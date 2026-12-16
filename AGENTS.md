@@ -392,6 +392,12 @@
   `T` is copyable), so `create`, `Box` and `List.add` need no `@move`
   (`tests/language/src/box_moves_copyable`); one read again later, or
   borrowed, copies unless it says `@move(value)`.
+- `Standard.Collections.Iterator[T]` walks anything that is not a
+  `List` (which has `view`): a scoped structure of an erased `ref`, a
+  number and a step function (`from`), so `Map.iterator` gives
+  `KeyValue`s holding `ref`s into the map. A `Map` key with no `hash`
+  hashes by its bytes; one with its own `@eql` and no `hash` is a
+  `@compile_error` (`E031`).
 - `Standard.Io` (`docs/io-implementation.md`): `Writer` and `Reader` are
   handles like `Allocator`: a target address and a `ref` to a static
   table (`WriterTable[T]`: `write`, `flush`; `ReaderTable[T]`: `read`),

@@ -331,17 +331,49 @@ main: function () nothing {
 - `contains(key)`, `remove(key)`, `clear()` and `get_count()` do what
   their names say.
 
-Two limits to know about today:
+To go through a whole map, ask it for an **iterator**. Each step gives a
+`KeyValue` with the pair's `key` and `value`:
 
-- A map can't be walked through: there's no view of its keys or values.
-  If you need to list them, keep the keys in a `List` as you add them.
-- The key type needs a `hash` method. `String` has one; `Int` doesn't yet,
-  so `Map[Int, V]` doesn't compile.
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+
+main: function () nothing {
+    prices: Map[String, Int] = Map[String, Int].new()
+    prices.add("apple", 3)
+    prices.add("pear", 4)
+
+    rise: Iterator[KeyValue[String, Int]] = prices.iterator()
+    loop if rise.next() -> item: KeyValue[String, Int] {
+        item.value += 1
+    }
+
+    total: Int = 0
+    walk: Iterator[KeyValue[String, Int]] = prices.iterator()
+    loop if walk.next() -> item: KeyValue[String, Int] {
+        total += item.value
+    }
+    print_line($"one of each costs {total}")
+}
+```
+
+```text
+one of each costs 9
+```
+
+`item.value` is the value inside the map, so `item.value += 1` changes the
+map. The pairs come in no particular order, and the map must not gain or
+lose keys while you walk it.
+
+Any type can be a key. One of your own works as it is, unless you gave it
+an `@eql` hook (chapter 10): then it also needs a `hash` method that gives
+equal keys the same number, and the compiler tells you so.
 
 ## Sets
 
 A `Set[K]` is a map with keys only: it remembers which values it holds,
-each at most once.
+each at most once. `iterator()` walks it, giving each item.
 
 ```lilac
 using Standard

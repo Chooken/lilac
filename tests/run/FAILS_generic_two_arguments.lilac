@@ -1,0 +1,26 @@
+// expect-error: E042
+// expect-stderr: error[E042]: types `Point`, `Standard.Int` do not satisfy `Pair.is_first_larger[A, B]` requirements
+// A generic with two parameters names both types, not one joined type.
+
+using Standard
+
+Point: structure {
+    x: Int
+}
+
+Pair[A, B]: structure {
+    first: A
+    other: A
+    last: B
+
+    is_first_larger: function (self) Bool => self.first > self.other
+}
+
+main: function () nothing {
+    pair: Pair[Point, Int] {
+        first = Point { x = 1 }
+        other = Point { x = 2 }
+        last = 3
+    }
+    larger: Bool = pair.is_first_larger()
+}

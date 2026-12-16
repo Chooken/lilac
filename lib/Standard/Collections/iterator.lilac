@@ -1,0 +1,47 @@
+/// Walks the items of something one at a time, whatever it is: a
+/// [`Map`]'s pairs, a [`Set`]'s items.
+///
+/// ```
+/// walk: Iterator[KeyValue[String, Int]] = ages.iterator()
+/// loop if walk.next() -> person: KeyValue[String, Int] {
+///     print_line($"{person.key} is {person.value}")
+/// }
+/// ```
+///
+/// An iterator is scoped: it lives in locals and parameters, and never
+/// outlives what it walks. [from] makes one for a type of your own.
+Iterator[T]: scoped structure {
+
+    private {
+        index: Int
+        data: ref unknown
+        next_function: ref function (data: ref unknown, index: Int) (next_index: Int, item: Optional[T])
+    }
+
+    /// An iterator over `data`. Each step calls `next_function` with
+    /// `data` and a number of its own to say where the walk is, 0 at first;
+    /// it gives the number for the next step, and the item, or `.None` at
+    /// the end.
+    from[D]: function (
+        data: ref D,
+        next_function: ref function (data: ref D, index: Int) (next_index: Int, item: Optional[T])
+    ) Iterator[T] => Iterator[T] {
+        index = 0
+        data = ref data as ref unknown
+        next_function = next_function as ref unknown as ref function (data: ref unknown, index: Int) (next_index: Int, item: Optional[T])
+    }
+
+    /// The next item; fails when there are none left.
+    next: function (self) value: T else nothing {
+
+        next_index: Int, item: Optional[T] = self.next_function(self.data, self.index)
+        self.index = next_index
+
+        if item.get() -> found: T {
+            value = found
+            return
+        }
+
+        fail
+    }
+}

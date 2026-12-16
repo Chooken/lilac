@@ -1,0 +1,22 @@
+// expect-error: E031
+// expect-stderr: error[E031]: a `Map` or `Set` key with its own `@eql` needs a `hash: function (self) @bit64` that is the same for equal keys
+// expect-stderr:                     at main (FAILS_map_key_without_hash.lilac:21:5)
+// A `Map` key that says itself what is equal (`@eql`) has to say how it
+// hashes too: hashing its bytes would put equal keys in different places,
+// and lookups would miss them.
+
+using Standard
+using Standard.Collections
+
+Caseless: structure {
+    written: Int
+    meaning: Int
+
+    @eql: function (lhs: ref Caseless, rhs: ref Caseless) Bool => lhs.meaning == rhs.meaning
+}
+
+main: function () nothing {
+    counts: Map[Caseless, Int] = Map[Caseless, Int].new()
+
+    counts.add(Caseless { written = 1 meaning = 5 }, 10)
+}

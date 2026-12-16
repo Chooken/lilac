@@ -222,6 +222,11 @@ today only because those bits happen to be zero. Objective-C passes
 
 ### 1.2 `Map`: finish the iterator and the hashing (M) [friction 7]
 
+**Done** (2026-12-16). Two things came out differently. There is no
+`keys()` or `values()`, since `iterator()` gives both. `Set.iterator()`
+copies each item, because `Iterator[K]` can't hold references. The missing
+`hash` is `E031`, traced to the user's call.
+
 Two bugs in the code as it stands in the tree, both reproduced:
 
 - **Walking a map corrupts it.** `key_value_iterator_next` has

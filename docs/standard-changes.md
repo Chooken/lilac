@@ -45,3 +45,19 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Files.** `lib/Standard/C/c_pointer.lilac`.
 - **Tests.** `tests/standard/src/C/c_pointer.lilac`: "is_null reads a
   readonly pointer".
+
+
+## `Map` and `Set` can be walked, and take any key
+
+- **What.** `Map.iterator()` gives an `Iterator[KeyValue[K, V]]`, whose
+  `next` fails at the end. A `KeyValue` refers to the pair in the map, so
+  writing its `value` changes the map. `Set` gains `iterator()` (a copy of
+  each item), `get_count()` and `clear()`. `Iterator[T]` is scoped, and
+  `Iterator.from` makes one for any type. A key with no `hash` method is
+  hashed by its bytes, so `Map[Int, V]` works. One with its own `@eql` and
+  no `hash` is a compile error, since equal keys could be lost.
+- **Why.** The book listed both as limits, and Waffle needs to walk a map.
+- **Files.** `lib/Standard/Collections/iterator.lilac`, `map.lilac`,
+  `set.lilac`.
+- **Tests.** `tests/standard/src/Collections/map/map.lilac`,
+  `tests/run/FAILS_map_key_without_hash.lilac`.

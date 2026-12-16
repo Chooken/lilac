@@ -129,3 +129,101 @@ test "clear drops each value once and leaves the map empty" {
     }
     Transcript.expect_printed("xx|y")
 }
+
+// Keys with no `hash`: compared by their bytes, so hashed by them too.
+Cell: structure {
+    x: Int
+    y: Int
+}
+
+test "keys with no hash method are hashed by their bytes" {
+    numbers: Map[Int, Int] = Map[Int, Int].new()
+    cells: Map[Cell, Int] = Map[Cell, Int].new()
+    i: Int = 0
+    loop if i < 100 {
+        numbers.add(i, i * 2)
+        cells.add(Cell { x = i y = 0 - i }, i)
+        i += 1
+    }
+    doubled: ref Int = numbers.get(61) else { @panic("61 is missing") }
+    Standard.Testing.expect_equal[Int](doubled, 122)
+    cell: ref Int = cells.get(Cell { x = 40 y = -40 }) else { @panic("the cell is missing") }
+    Standard.Testing.expect_equal[Int](cell, 40)
+    Standard.Testing.expect(not cells.contains(Cell { x = 40 y = 40 }))
+    Standard.Testing.expect(not numbers.contains(100))
+}
+
+// The sum and the count of a walk: each key once, whatever the order.
+walk: function (map: ref Map[Key, Int]) sum: Int, count: Int {
+    sum = 0
+    count = 0
+    pairs: Iterator[KeyValue[Key, Int]] = map.iterator()
+    loop if pairs.next() -> pair: KeyValue[Key, Int] {
+        sum += pair.key.n * 1000 + pair.value
+        count += 1
+    }
+}
+
+test "an iterator gives each pair once, and leaves the map as it was" {
+    map: Map[Key, Int] = Map[Key, Int].new()
+    empty_sum: Int, empty_count: Int = walk(ref map)
+    Standard.Testing.expect_equal[Int](empty_count, 0)
+
+    i: Int = 1
+    loop if i <= 20 {
+        map.add(Key { n = i }, i)
+        i += 1
+    }
+    map.remove(Key { n = 20 })
+
+    first_sum: Int, first_count: Int = walk(ref map)
+    second_sum: Int, second_count: Int = walk(ref map)
+    Standard.Testing.expect_equal[Int](first_count, 19)
+    Standard.Testing.expect_equal[Int](first_sum, 190 * 1001)
+    Standard.Testing.expect_equal[Int](second_count, 19)
+    Standard.Testing.expect_equal[Int](second_sum, 190 * 1001)
+    Standard.Testing.expect_equal[Int](map.get_count(), 19)
+}
+
+test "writing through a pair's value changes the map" {
+    map: Map[String, Int] = Map[String, Int].new()
+    map.add("one", 1)
+    map.add("two", 2)
+    pairs: Iterator[KeyValue[String, Int]] = map.iterator()
+    loop if pairs.next() -> pair: KeyValue[String, Int] {
+        pair.value += 10
+    }
+    two: ref Int = map.get("two") else { @panic("two is missing") }
+    Standard.Testing.expect_equal[Int](two, 12)
+}
+
+test "walking a map copies none of its values" {
+    {
+        leaves: Map[Key, Leaf] = Map[Key, Leaf].new()
+        leaves.add(Key { n = 1 }, Leaf { c = 'x' })
+        leaves.add(Key { n = 2 }, Leaf { c = 'x' })
+        pairs: Iterator[KeyValue[Key, Leaf]] = leaves.iterator()
+        loop if pairs.next() -> pair: KeyValue[Key, Leaf] {
+            print(".")
+        }
+        print("|")
+    }
+    Transcript.expect_printed("..|xx")
+}
+
+test "a set walks its items, and clears" {
+    words: Set[String] = Set[String].new()
+    words.add("a")
+    words.add("bcd")
+    words.add("a")
+    Standard.Testing.expect_equal[Int](words.get_count(), 2)
+    length: Int = 0
+    items: Iterator[String] = words.iterator()
+    loop if items.next() -> word: String {
+        length += word.get_count()
+    }
+    Standard.Testing.expect_equal[Int](length, 4)
+    words.clear()
+    Standard.Testing.expect_equal[Int](words.get_count(), 0)
+    Standard.Testing.expect(not words.contains("a"))
+}

@@ -413,12 +413,21 @@ impl Checker<'_> {
             .map(|(_, span)| *span)?;
         let name = self.function_name(key.def);
         let params = self.scope_of(key.def).join(", ");
-        let arg_list: Vec<String> = key.args.iter().map(|arg| self.show(*arg)).collect();
+        let arg_list: Vec<String> = key
+            .args
+            .iter()
+            .map(|arg| format!("`{}`", self.show(*arg)))
+            .collect();
+        let (noun, verb) = if arg_list.len() == 1 {
+            ("type", "does")
+        } else {
+            ("types", "do")
+        };
         let pretty = self.instance_display(key);
         let mut diagnostic = Diagnostic::error(
             codes::E042,
             format!(
-                "type `{}` does not satisfy `{name}[{params}]` requirements",
+                "{noun} {} {verb} not satisfy `{name}[{params}]` requirements",
                 arg_list.join(", ")
             ),
         );

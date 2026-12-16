@@ -1,6 +1,8 @@
 using Standard.Memory
 using Standard.Heap as Heap
 
+/// Values found by their keys. A key is of any type: its `hash`
+/// method is used when it has one, else its bytes.
 Map[K, V]: structure {
 
     private {
@@ -9,7 +11,7 @@ Map[K, V]: structure {
         used: Int
 
         DEFAULT_INITIAL_CAPACITY: Int => 16
-        MAX_OCCUPENCY: Int => 75
+        MAX_OCCUPANCY: Int => 75
     }
 
     new: function () result: Map[K, V] {
@@ -28,7 +30,7 @@ Map[K, V]: structure {
 
     add: function (self, key: K, value: V) nothing {
 
-        if self.get_occupency() >= MAX_OCCUPENCY {
+        if self.get_occupancy() >= MAX_OCCUPANCY {
             self.grow()
         }
 
@@ -131,7 +133,7 @@ Map[K, V]: structure {
 
     reserve: function (self, capacity: Int) nothing {
 
-        Standard.Debug.assert(Int.is_power_of_two(capacity), true, "Dictionary's can only reserve capacities that are a power of two.")
+        Standard.Debug.assert(Int.is_power_of_two(capacity), true, "Maps can only reserve capacities that are a power of two.")
 
         old_capacity: Int = self.data.get_count()
 
@@ -158,6 +160,17 @@ Map[K, V]: structure {
         self.data.free()
         self.data = new_data
     }
+
+    /// Walks the pairs, in no particular order. Adding or removing keys
+    /// during a walk may skip pairs or give one twice.
+    ///
+    /// ```
+    /// walk: Iterator[KeyValue[String, Int]] = counts.iterator()
+    /// loop if walk.next() -> pair: KeyValue[String, Int] {
+    ///     print_line($"{pair.key}: {pair.value}")
+    /// }
+    /// ```
+    iterator: function (self: ref Map[K, V]) Iterator[KeyValue[K, V]] => Iterator[KeyValue[K, V]].from[Map[K, V]](ref self, ref Map[K, V].next_pair)
 
     @on_copy: function (self) to: Map[K, V] {
 
@@ -208,7 +221,7 @@ Map[K, V]: structure {
 
     private {
 
-        get_occupency: function (self: readonly Map[K, V]) Int => ((self.used + 1) * 100) / self.data.get_count()
+        get_occupancy: function (self: readonly Map[K, V]) Int => ((self.used + 1) * 100) / self.data.get_count()
 
         /// `capacity` buckets, all unoccupied.
         empty_buckets: function (capacity: Int, allocator: Heap.Allocator) data: Memory[MapBucket[K, V]] {
@@ -221,7 +234,22 @@ Map[K, V]: structure {
         }
 
         get_ideal_index: function (key: ref K, capacity: Int) index: Int {
-            hash: @bit64 = key.hash()
+
+            hash: @bit64 = 0
+
+            if @has_method(K, hash, function (key: lent K) @bit64) {
+                hash = key.hash()
+            } else {
+                // Equal keys must hash alike. With no `@eql`, `==` compares
+                // a key's bytes, so they can be hashed; a type that says
+                // itself what is equal has to say how it hashes too.
+                if @has_hook(@eql, function (K, K) Bool) or @has_hook(@eql, function (ref K, ref K) Bool)
+                    or @has_hook(@eql, function (K, K) @bit8) or @has_hook(@eql, function (ref K, ref K) @bit8) {
+                    @compile_error("a `Map` or `Set` key with its own `@eql` needs a `hash: function (self) @bit64` that is the same for equal keys")
+                }
+                hash = Hash.Wyhash.hash(0, UnsafeSlice[Byte].new(ref key as ref unknown as ref Byte, @size_of(K)))
+            }
+
             index = @truncate(@bit_and_64(hash, @extend_zero((capacity - 1) as @bit_native))) as @bit_native
         }
 
@@ -291,8 +319,34 @@ Map[K, V]: structure {
 
             fail
         } 
+
+        /// `Iterator`'s step: the pair in the first occupied bucket from
+        /// `index` on.
+        next_pair: function (self: ref Map[K, V], index: Int) next_index: Int, item: Optional[KeyValue[K, V]] {
+
+            next_index = index
+            item = .None
+
+            loop if next_index < self.data.get_count() {
+
+                bucket: ref MapBucket[K, V] = ref self.data.get(next_index)
+                next_index += 1
+
+                if bucket.is_occupied {
+                    item = .Some(KeyValue[K, V] { key = ref bucket.key value = ref bucket.value })
+                    return
+                }
+            }
+        }
     }
-    
+}
+
+/// A key of a [`Map`] and its value, in place: writing `value` changes the
+/// map. They last until the map next changes its keys.
+KeyValue[K, V]: structure {
+    /// The key. Changing it would lose the pair: remove it and add another.
+    key: ref K
+    value: ref V
 }
 
 private {
