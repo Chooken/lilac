@@ -10,6 +10,9 @@
 //! executable elsewhere. In a manifest build the linker runs in the
 //! manifest's folder, so a relative link argument is relative to it, and
 //! every path Lilac passes it is absolute.
+//!
+//! An iOS target links against Xcode's SDK into `<mode dir>/<name>.app`,
+//! which [`crate::ios::bundle`] then fills and signs.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -19,6 +22,7 @@ use lilac_codegen::Backend as _;
 use lilac_driver::{Entry, ErrorFormat, LinkInfo, OptimizeMode, Progress, Session};
 use lilac_manifest::{Overrides, Settings};
 
+use crate::ios;
 use crate::link;
 use crate::progress::{Reporter, Verbosity};
 
@@ -50,6 +54,8 @@ pub fn parse_build_flags(
             overrides.linker = Some(PathBuf::from(nonempty(path, "--linker=")?));
         } else if let Some(value) = arg.strip_prefix("--link-arg=") {
             overrides.link_args.push(nonempty(value, "--link-arg=")?);
+        } else if let Some(value) = arg.strip_prefix("--device=") {
+            overrides.device = Some(nonempty(value, "--device=")?);
         } else {
             rest.push(arg.clone());
         }
@@ -124,6 +130,12 @@ pub fn cmd_build(args: &[String]) -> ExitCode {
 pub struct Built {
     /// Where it is.
     pub exe: PathBuf,
+    /// The app bundle holding it, for an iOS target.
+    pub app: Option<PathBuf>,
+    /// The target it is for.
+    pub target: lilac_driver::Target,
+    /// The settings it was built with.
+    pub settings: Settings,
     /// The compile's session (a test build's [`Session::tests`]).
     pub session: Session,
     /// The reporter the build printed through.
@@ -133,18 +145,7 @@ pub struct Built {
 /// Compiles and links the program `args` name; with `testing`, its test
 /// executable (`<name>-test`), whose entry runs the tests.
 pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
-    let mut overrides = Overrides::default();
-    let (output, rest) = match parse_build_flags(args, &mut overrides) {
-        Ok(parsed) => parsed,
-        Err(message) => {
-            eprintln!("{message}\n{}", crate::HELP_HINT);
-            return Err(ExitCode::from(2));
-        }
-    };
-    let mut common = crate::parse_common(&rest, false)?;
-    common.overrides.build_dir = overrides.build_dir;
-    common.overrides.linker = overrides.linker;
-    common.overrides.link_args = overrides.link_args;
+    let (output, mut common) = parse_args(args)?;
     let (settings, input) = common.configure()?;
     let verbosity = common
         .verbosity(Some(Verbosity::Normal))
@@ -182,6 +183,7 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
         }
     });
     let mut paths = layout(&name, &build_dir, output.as_deref(), mode, cross, &info);
+    let app = App::prepare(&settings, session.target, testing, &name, &mut paths)?;
     // The linker runs in the manifest's folder, so Lilac's own paths are
     // absolute.
     let link_dir = settings.manifest_dir.clone();
@@ -221,18 +223,113 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
         info: &info,
         paths: &paths,
         dir: link_dir.as_deref(),
+        sdk: app.as_ref().map(|app| &app.sdk),
     };
     if let Err(err) = emit_and_link(&module, &session, &link, &reporter) {
         reporter.error(&err);
         return Err(ExitCode::from(1));
     }
-    let shown = std::fs::canonicalize(&paths.exe).unwrap_or_else(|_| paths.exe.clone());
+    if let Some(app) = &app {
+        app.finish(&name, &settings, session.target, &paths, &reporter)?;
+    }
+    let app = app.and_then(|_| paths.exe.parent().map(Path::to_path_buf));
+    let product = app.as_ref().unwrap_or(&paths.exe);
+    let shown = std::fs::canonicalize(product).unwrap_or_else(|_| product.clone());
     reporter.finished(mode, &display_path(&shown));
     Ok(Built {
         exe: paths.exe,
+        app,
+        target: session.target,
+        settings,
         session,
         reporter,
     })
+}
+
+/// `-o` and the common flags, with the build-only ones among their
+/// overrides.
+fn parse_args(args: &[String]) -> Result<(Option<PathBuf>, crate::Common), ExitCode> {
+    let mut overrides = Overrides::default();
+    let (output, rest) = parse_build_flags(args, &mut overrides).map_err(|message| {
+        eprintln!("{message}\n{}", crate::HELP_HINT);
+        ExitCode::from(2)
+    })?;
+    let mut common = crate::parse_common(&rest, false)?;
+    common.overrides.build_dir = overrides.build_dir;
+    common.overrides.linker = overrides.linker;
+    common.overrides.link_args = overrides.link_args;
+    common.overrides.device = overrides.device;
+    Ok((output, common))
+}
+
+/// An iOS build's app bundle (`<mode dir>/<name>.app`, the folder the
+/// executable is linked into) and the SDK it links against.
+struct App {
+    sdk: ios::Sdk,
+}
+
+impl App {
+    /// For an iOS target: refuses a test build, `libc` and a missing
+    /// bundle identifier, finds the SDK, and moves the executable into
+    /// the app. `None` for any other target.
+    fn prepare(
+        settings: &Settings,
+        target: lilac_driver::Target,
+        testing: bool,
+        name: &str,
+        paths: &mut Layout,
+    ) -> Result<Option<Self>, ExitCode> {
+        if target.os != lilac_driver::Os::Ios {
+            return Ok(None);
+        }
+        let problem = if testing {
+            Some(format!(
+                "`lilac test` runs tests on this machine: build them for the host, not `{target}`"
+            ))
+        } else if settings.libc == Some(true) {
+            Some("an iOS app links natively, against Xcode's SDK: turn `libc` off".to_owned())
+        } else {
+            ios::bundle_id(&settings.ios).err()
+        };
+        if let Some(message) = problem {
+            eprintln!("error: {message}");
+            return Err(ExitCode::from(2));
+        }
+        let sdk = ios::find_sdk(target).map_err(|message| {
+            eprintln!("error: {message}");
+            ExitCode::from(1)
+        })?;
+        paths.exe = ios::app_dir(&paths.exe, name).join(name);
+        Ok(Some(Self { sdk }))
+    }
+
+    /// Fills and signs the app around the linked executable.
+    fn finish(
+        &self,
+        name: &str,
+        settings: &Settings,
+        target: lilac_driver::Target,
+        paths: &Layout,
+        reporter: &Reporter,
+    ) -> Result<(), ExitCode> {
+        let work = paths
+            .obj
+            .parent()
+            .map_or_else(|| PathBuf::from("obj"), Path::to_path_buf);
+        let bundle = ios::Bundle {
+            name,
+            ios: &settings.ios,
+            target: &target,
+            sdk: &self.sdk,
+            app: paths.exe.parent().unwrap_or(Path::new(".")),
+            work: &work,
+        };
+        let step = |verb: &str, what: &str| reporter.status(verb, what);
+        ios::bundle(&bundle, &step).map_err(|err| {
+            reporter.error(&err);
+            ExitCode::from(1)
+        })
+    }
 }
 
 /// The closing line of a build that did not compile (human output only).
@@ -259,6 +356,8 @@ struct Link<'a> {
     /// The folder the linker runs in: the manifest's, else the working
     /// folder (`None`).
     dir: Option<&'a Path>,
+    /// The SDK an iOS target links against.
+    sdk: Option<&'a ios::Sdk>,
 }
 
 /// Compiles `module` to the object file and links the executable.
@@ -343,15 +442,26 @@ fn link_command(
     let program = sysroot
         .join("bin")
         .join(format!("lld{}", std::env::consts::EXE_SUFFIX));
-    let args = link::native_args(
-        link.info,
-        &triple,
-        session.target.arch.as_str(),
-        &sysroot,
-        &paths.obj,
-        &paths.exe,
-        &settings.link_args,
-    );
+    let args = match link.sdk {
+        Some(sdk) => ios::link_args(
+            link.info,
+            session.target,
+            sdk,
+            &settings.ios,
+            &paths.obj,
+            &paths.exe,
+            &settings.link_args,
+        ),
+        None => link::native_args(
+            link.info,
+            &triple,
+            session.target.arch.as_str(),
+            &sysroot,
+            &paths.obj,
+            &paths.exe,
+            &settings.link_args,
+        ),
+    };
     Ok((program, args, "lld".to_owned()))
 }
 
@@ -398,6 +508,7 @@ mod tests {
                 "--release",
                 "--link-arg=a.lib",
                 "--link-arg=b.lib",
+                "--device=phone",
                 "--build-dir=b",
                 "--linker=clang",
                 "-q",
@@ -410,6 +521,7 @@ mod tests {
         assert_eq!(overrides.link_args, ["a.lib", "b.lib"]);
         assert_eq!(overrides.build_dir, Some(PathBuf::from("b")));
         assert_eq!(overrides.linker, Some(PathBuf::from("clang")));
+        assert_eq!(overrides.device.as_deref(), Some("phone"));
         assert_eq!(rest, ["--libc", "--release", "-q", "src"]);
     }
 
@@ -420,6 +532,7 @@ mod tests {
             &["--build-dir="],
             &["--link-arg="],
             &["--linker="],
+            &["--device="],
         ] {
             assert!(parse_build_flags(&args(bad), &mut Overrides::default()).is_err());
         }

@@ -73,9 +73,9 @@ These declarations of the headers have no binding: write what a program needs by
 - `SDL_ALLOC_SIZE`: a function-like macro
 - `SDL_ALLOC_SIZE2`: a function-like macro
 - `SDL_ALIGNED`: a function-like macro
-- `SDL_UNUSED`: a macro whose value is not a constant (on `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`, `aarch64-apple-darwin`)
-- `SDL_DECLSPEC`: a macro whose value is not a constant (on `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`, `aarch64-apple-darwin`)
-- `SDL_MALLOC`: a macro whose value is not a constant (on `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`, `aarch64-apple-darwin`)
+- `SDL_UNUSED`: a macro whose value is not a constant (on `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`, `aarch64-apple-darwin`, `aarch64-apple-ios`)
+- `SDL_DECLSPEC`: a macro whose value is not a constant (on `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`, `aarch64-apple-darwin`, `aarch64-apple-ios`)
+- `SDL_MALLOC`: a macro whose value is not a constant (on `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`, `aarch64-apple-darwin`, `aarch64-apple-ios`)
 
 ## `SDL3/SDL_assert.h`
 

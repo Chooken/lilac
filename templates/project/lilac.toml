@@ -38,3 +38,44 @@ libc = false
 # More linker arguments (--link-arg=). Relative paths are relative to
 # this file.
 args = []
+
+[ios]
+# Used when the target is iOS: aarch64-apple-ios, or
+# aarch64-apple-ios-simulator.
+# The app's identifier. An iOS build needs one.
+# bundle-id = "com.example.{{name}}"
+# The name under the app's icon. By default, the program's name.
+# display-name = "{{name}}"
+# The version people see in the App Store.
+version = "1.0"
+# The build of that version; raise it for each upload.
+build-number = "1"
+# The oldest iOS the app runs on.
+minimum-version = "15.0"
+# "iphone", "ipad" or "universal".
+devices = "universal"
+# "landscape", "portrait" and "portrait-upside-down".
+orientations = ["landscape"]
+# A 1024x1024 PNG, the app's icon.
+# icon = "icon.png"
+# Files and folders copied into the app, beside the program.
+resources = []
+# System frameworks to link, such as "UIKit" or "Metal".
+frameworks = []
+# Frameworks and dylibs copied into the app and signed.
+embed = []
+# More linker arguments, for iOS builds only. {sdk} is iphoneos
+# or iphonesimulator, as in "sdl/{sdk}/libSDL3.a".
+link-args = []
+# The signing team's ID (developer.apple.com, Membership).
+# team = "ABCDE12345"
+# The certificate that signs a device build.
+identity = "Apple Development"
+# A .mobileprovision. By default, the one installed for bundle-id
+# and team.
+# profile = "game.mobileprovision"
+# An entitlements .plist. By default, the profile's.
+# entitlements = "game.entitlements"
+# The device `lilac run` installs on (--device=). By default, the
+# only one connected.
+# device = "00008110-001234567890801E"

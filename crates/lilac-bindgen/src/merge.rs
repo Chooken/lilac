@@ -203,7 +203,10 @@ fn os_test(os: Os, syntax: Syntax) -> String {
         Syntax::Lilac => format!("@builtin.Target.os == .{}", os.builtin_name()),
         Syntax::C => match os {
             Os::Windows => "defined(_WIN32)",
-            Os::Macos => "defined(__APPLE__)",
+            // Both define `__APPLE__`; Clang's deployment-target macro
+            // tells them apart.
+            Os::Macos => "defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)",
+            Os::Ios => "defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)",
             _ => "defined(__linux__)",
         }
         .to_owned(),
@@ -357,7 +360,7 @@ if @builtin.Target.os == .Windows or @builtin.Target.os == .MacOs {
             merge(&targets, &per_target, Syntax::C),
             "A: alias CInt
 
-#if defined(_WIN32) || defined(__APPLE__)
+#if defined(_WIN32) || defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)
 W: alias CInt
 X: alias CInt
 #endif"

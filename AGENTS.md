@@ -290,7 +290,9 @@
   `spawn`/`join`/`yield_thread`, waiting on an address:
   `wait_on_address`/`_timeout`, `wake_one`/`wake_all`,
   `current_thread_id`; `wait.lilac`), each
-  function one `match @builtin.Target.os` over them; `--libc` only moves
+  function one `match PLATFORM` over them (`platform.lilac`: Standard's
+  own `Platform`, `Darwin` for both macOS and iOS, so a system sharing
+  another's interface is one line there); `--libc` only moves
   the exit to C. `Os` has no heap (a heap is policy): its own scratch
   memory (paths, thread start blocks) is pages. The rest of `Standard` uses only `Os`, and
   `Standard.C` is ISO C only. Every `Os.Windows`/`Os.MacOs` function must
@@ -926,7 +928,9 @@
   `records`, `types`, `macros`) writes each declaration as a
   `merge::Unit`. `merge.rs` writes a declaration that is the same on
   every target once, and puts one that differs under a top-level `if
-  @builtin.Target.os == …` (`#if defined(…)` in `layout_test.c`).
+  @builtin.Target.os == …` (`#if defined(…)` in `layout_test.c`: macOS
+  and iOS by Clang's `__ENVIRONMENT_…_VERSION_MIN_REQUIRED__`, since both
+  define `__APPLE__`; the stub `TargetConditionals.h` follows it).
   `docs.rs` converts Doxygen by `docs/doc-comments.md`.
 - The output is one file per header, starting with `HEADER_LINE`.
   `SKIPPED.md` lists what has no binding. `layout_test.c` and
@@ -1114,6 +1118,22 @@
 
 - `Target::link_info` in `lilac-target` is the single table of per-OS link
   facts (`LinkInfo`: lld flavor, suffixes, entry symbol, system stubs).
+- iOS (`docs/ios-plan.md`): `Os::Ios` and `Abi::Simulator`
+  (`aarch64-apple-ios`, `aarch64-`/`x86_64-apple-ios-simulator`);
+  `Os::is_apple` is every "Darwin" test (C ABI, the `LC_MAIN` entry,
+  thread-local slots, `@builtin.Target.libc`, pages). `lilac build` links
+  it against Xcode's SDK (`lilac-cli/src/ios.rs`: `find_sdk`, `SDKROOT`
+  else `xcrun`; `link_args`: `-syslibroot`, `-lSystem -lobjc`, the
+  `[ios]` frameworks, `{sdk}` in `ios.link-args`, Clang's
+  `libclang_rt.ios[sim].a` last) straight into `<mode dir>/<name>.app`,
+  then `ios::bundle` writes `Info.plist` (`info_plist`), compiles the
+  icon (`actool`), copies resources and `embed`, and signs: ad hoc for
+  the Simulator, else `codesign` with `ios.identity`, the profile
+  (`ios.profile`, else `choose_profile` over Xcode's installed ones,
+  decoded by `security cms -D`) and its entitlements. `[ios]` is
+  `lilac-manifest/src/settings/ios.rs`. `lilac run` (`run.rs`) runs a
+  host program, or installs and launches the app (`simctl`/`devicectl`).
+  The pure steps are unit-tested; the tools need a Mac.
 - **Native mode is the default** (`Entry::Native`, on Windows, Linux and
   macOS). It links with the sysroot's `lld` and `toolchain/` stubs
   (`kernel32.lib`, `bcryptprimitives.lib` and `synchronization.lib`
@@ -1558,7 +1578,7 @@ Where things live:
   `Requirement::Ownership`), so it is dependent in templates and `E042`
   in instances.
 - `ref` variables (SPEC "A `ref` variable stands for what it points
-  at", `docs/book-friction-plan.md` item 38): a `ref` local, parameter,
+  at"): a `ref` local, parameter,
   field, global, capture, call result or stand-in names its value
   wherever it is read (`Checker::implicit_deref`, run by `check_expr`
   after `check_named`, never under `Expr::RefOf`: it wraps the

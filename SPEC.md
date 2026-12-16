@@ -427,15 +427,15 @@ It needs no `using`, and since `@` names are reserved it cannot collide with
 user code. Its names are always written qualified:
 
 ```lilac
-@builtin.Os: either { Windows, Linux, MacOs, None }
+@builtin.Os: either { Windows, Linux, MacOs, Ios, None }
 @builtin.Arch: either { X86, X86_64, Arm, Aarch64, Riscv32, Riscv64, Wasm32, Wasm64 }
 @builtin.Mode: either { Debug, Release, ReleaseSmall }
 
-@builtin.Target.os: Os                    // None for bare and unknown targets
+@builtin.Target.os: Os                    // None for bare and unknown targets; Ios for the Simulator too
 @builtin.Target.arch: Arch
 @builtin.Target.pointer_size: @bit_native // in bytes
-@builtin.Target.page_size: @bit_native    // 16 KiB on Apple arm64, 64 KiB on wasm, else 4 KiB
-@builtin.Target.libc: @bit8               // 0x1 when the C library is linked
+@builtin.Target.page_size: @bit_native    // 16 KiB on Apple arm64 (macOS, iOS), 64 KiB on wasm, else 4 KiB
+@builtin.Target.libc: @bit8               // 0x1 when the C library is linked (always on macOS and iOS: libSystem)
 
 @builtin.Build.mode: Mode
 ```

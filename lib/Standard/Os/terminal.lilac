@@ -8,7 +8,7 @@ using Standard.Os.MacOs as MacOs
 /// Whether `handle` is an interactive terminal: a console on Windows, a
 /// tty elsewhere. A pipe or a file is not. A target with no OS has none.
 is_terminal: function (handle: Handle) terminal: Bool {
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             // Only a console has a console mode.
             mode: @bit32 = 0x0
@@ -21,7 +21,7 @@ is_terminal: function (handle: Handle) terminal: Bool {
             address: @bit_native = @ptr_to_address(ref @array_at(ref termios, 0x0) as ref unknown)
             terminal = Linux.ioctl(fd(handle), Linux.TCGETS, address) == 0x0
         }
-        .MacOs => {
+        .Darwin => {
             terminal = MacOs.isatty(fd(handle)) == 0x1
         }
     } else {
@@ -34,7 +34,7 @@ is_terminal: function (handle: Handle) terminal: Bool {
 /// A console shows UTF-16 whatever its code page; `is_terminal` says
 /// whether `handle` is one. `.Unsupported` off Windows.
 write_console: function (handle: Handle, units: ref @bit16, count: @bit_native) result: Result[@bit_native, Error] {
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             written: @bit32 = 0x0
             ok: @bit32 = Windows.WriteConsoleW(handle_ptr(handle), ref units as ref unknown, windows_count(count), ref written, null())
@@ -50,7 +50,7 @@ write_console: function (handle: Handle, units: ref @bit16, count: @bit_native) 
 /// whatever its code page; `is_terminal` says whether `handle` is one.
 /// `.Unsupported` off Windows.
 read_console: function (handle: Handle, units: ref @bit16, count: @bit_native) result: Result[@bit_native, Error] {
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             got: @bit32 = 0x0
             ok: @bit32 = Windows.ReadConsoleW(handle_ptr(handle), ref units as ref unknown, windows_count(count), ref got, null())
@@ -66,7 +66,7 @@ read_console: function (handle: Handle, units: ref @bit16, count: @bit_native) r
 /// the mode it had before, to restore. Fails on a console too old for
 /// it, and with `.Unsupported` off Windows.
 enable_virtual_terminal: function (handle: Handle) result: Result[@bit32, Error] {
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             mode: @bit32 = 0x0
             if Windows.GetConsoleMode(handle_ptr(handle), ref mode) == Windows.FALSE {
@@ -97,7 +97,7 @@ TerminalSize: structure {
 /// elsewhere `ioctl(TIOCGWINSZ)`. Fails when `handle` is not a terminal,
 /// and with `.Unsupported` on a target with no OS.
 terminal_size: function (handle: Handle) result: Result[TerminalSize, Error] {
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             info: Windows.CONSOLE_SCREEN_BUFFER_INFO = Windows.CONSOLE_SCREEN_BUFFER_INFO {
                 dwSize = Windows.COORD { X = 0x0, Y = 0x0 }
@@ -127,7 +127,7 @@ terminal_size: function (handle: Handle) result: Result[TerminalSize, Error] {
             }
             result = .Ok(TerminalSize { rows = @array_at(ref size, 0x0), columns = @array_at(ref size, 0x1) })
         }
-        .MacOs => {
+        .Darwin => {
             size: @array(@bit16, 4) = @array(@bit16, 4) {}
             if MacOs.ioctl(fd(handle), MacOs.TIOCGWINSZ, ref @array_at(ref size, 0x0) as ref unknown) == 0xFFFFFFFF {
                 result = .Error(error_of_errno(MacOs.errno()))
@@ -156,7 +156,7 @@ TerminalMode: structure {
 /// not a terminal, and with `.Unsupported` on a target with no OS.
 terminal_mode: function (handle: Handle) result: Result[TerminalMode, Error] {
     mode: TerminalMode = empty_terminal_mode()
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             if Windows.GetConsoleMode(handle_ptr(handle), ref mode.windows) == Windows.FALSE {
                 result = .Error(error_of_windows(Windows.GetLastError()))
@@ -170,7 +170,7 @@ terminal_mode: function (handle: Handle) result: Result[TerminalMode, Error] {
                 return
             }
         }
-        .MacOs => {
+        .Darwin => {
             if MacOs.tcgetattr(fd(handle), ref mode.mac) == 0xFFFFFFFF {
                 result = .Error(error_of_errno(MacOs.errno()))
                 return
@@ -188,7 +188,7 @@ terminal_mode: function (handle: Handle) result: Result[TerminalMode, Error] {
 /// `ioctl(TCSETSW)` on Linux, `tcsetattr(TCSADRAIN)` on macOS.
 set_terminal_mode: function (handle: Handle, mode: TerminalMode) error: Optional[Error] {
     error = .None
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             if Windows.SetConsoleMode(handle_ptr(handle), mode.windows) == Windows.FALSE {
                 error = .Some(error_of_windows(Windows.GetLastError()))
@@ -200,7 +200,7 @@ set_terminal_mode: function (handle: Handle, mode: TerminalMode) error: Optional
                 error = .Some(error_of_errno(Linux.errno_of(answer)))
             }
         }
-        .MacOs => {
+        .Darwin => {
             if MacOs.tcsetattr(fd(handle), MacOs.TCSADRAIN, ref mode.mac) == 0xFFFFFFFF {
                 error = .Some(error_of_errno(MacOs.errno()))
             }
@@ -219,7 +219,7 @@ set_terminal_mode: function (handle: Handle, mode: TerminalMode) error: Optional
 /// a new line.
 raw_terminal_mode: function (mode: TerminalMode) raw: TerminalMode {
     raw = mode
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             off: @bit32 = @bit_or_32(@bit_or_32(Windows.ENABLE_LINE_INPUT, Windows.ENABLE_ECHO_INPUT), Windows.ENABLE_PROCESSED_INPUT)
             raw.windows = @bit_or_32(@bit_and_32(mode.windows, @bit_not_32(off)), Windows.ENABLE_VIRTUAL_TERMINAL_INPUT)
@@ -236,7 +236,7 @@ raw_terminal_mode: function (mode: TerminalMode) raw: TerminalMode {
             @array_at(ref raw.linux.c_cc, Linux.VMIN) = 0x1
             @array_at(ref raw.linux.c_cc, Linux.VTIME) = 0x0
         }
-        .MacOs => {
+        .Darwin => {
             input_off: @bit_native = @bit_or_native(
                 @bit_or_native(@bit_or_native(MacOs.IGNBRK, MacOs.BRKINT), @bit_or_native(MacOs.PARMRK, MacOs.ISTRIP)),
                 @bit_or_native(@bit_or_native(MacOs.INLCR, MacOs.IGNCR), @bit_or_native(MacOs.ICRNL, MacOs.IXON))
@@ -261,7 +261,7 @@ raw_terminal_mode: function (mode: TerminalMode) raw: TerminalMode {
 /// ready.
 wait_readable: function (handle: Handle, millis: @bit32) ready: Bool {
     ready = true
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             if not is_terminal(handle) {
                 return
@@ -316,7 +316,7 @@ wait_readable: function (handle: Handle, millis: @bit32) ready: Bool {
                 ready = false
             }
         }
-        .MacOs => {
+        .Darwin => {
             poll: MacOs.pollfd = MacOs.pollfd { fd = fd(handle), events = MacOs.POLLIN, revents = 0x0 }
             if MacOs.poll(ref poll, 0x1, millis) == 0x0 {
                 ready = false

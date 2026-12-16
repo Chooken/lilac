@@ -1,0 +1,52 @@
+using Standard
+using Standard.C
+
+/// Runs `game`, the program's own main function, the way the platform
+/// wants an SDL app run. On iOS that is inside UIKit's app loop: SDL's
+/// `SDL_RunApp` starts it, and calls `game` once the app has launched;
+/// `run_app` returns when `game` does. Everywhere else it calls `game`
+/// directly. So a program's `main` is one line, and the same code builds
+/// for every target:
+///
+/// ```
+/// main: function () nothing {
+///     SDL.run_app(ref game)
+/// }
+///
+/// game: function () nothing {
+///     sdl: Sdl = Sdl.start() else -> error: Error { ... }
+///     ...
+/// }
+/// ```
+run_app: function (game: ref function () nothing) nothing {
+    if @builtin.Target.os == .Ios {
+        app_entry = .Some(AppEntry { run = game })
+        SDL_RunApp(0, @address_to_ptr(0x0), ref run_app_entry, @address_to_ptr(0x0))
+        app_entry = .None
+    } else {
+        game()
+    }
+}
+
+private {
+    /// The function `run_app` was given, for `run_app_entry`.
+    AppEntry: structure {
+        run: ref function () nothing
+    }
+
+    app_entry: Optional[AppEntry] = .None
+
+    /// The `SDL_main_func` `SDL_RunApp` calls: it runs `run_app`'s game.
+    run_app_entry: export "lilac_sdl_run_app_entry" function (count: CInt, arguments: ref unknown) result: CInt {
+        match app_entry {
+            .Some -> entry: AppEntry {
+                entry.run()
+            }
+        }
+        result = 0
+    }
+
+    /// `SDL_main.h`'s `SDL_RunApp`, which the generated bindings leave out
+    /// (that header defines a C `main`).
+    SDL_RunApp: extern function (count: CInt, arguments: ref unknown, main: ref export function (count: CInt, arguments: ref unknown) result: CInt, reserved: ref unknown) result: CInt
+}

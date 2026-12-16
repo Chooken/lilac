@@ -6,7 +6,7 @@ using Standard.Os.MacOs as MacOs
 
 /// Fills `length` bytes at `buffer` with secure random bytes.
 fill_random: function (buffer: ref unknown, length: @bit_native) nothing {
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             if @builtin.Target.libc {
                 // The C runtime links no `bcryptprimitives`: use its own
@@ -42,7 +42,7 @@ fill_random: function (buffer: ref unknown, length: @bit_native) nothing {
                 done = @i_add_native(done, result)
             }
         }
-        .MacOs => {
+        .Darwin => {
             // `getentropy` fills at most 256 bytes per call.
             done: @bit_native = 0x0
             loop {

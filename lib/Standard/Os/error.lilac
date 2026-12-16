@@ -5,8 +5,8 @@ using Standard.Os.Windows as Windows
 using Standard.Os.MacOs as MacOs
 
 // `errno` values are the target's: Darwin's differ from Linux's.
-match @builtin.Target.os {
-    .MacOs => using Standard.Os.MacOs as Posix
+if @builtin.Target.os == .MacOs or @builtin.Target.os == .Ios {
+    using Standard.Os.MacOs as Posix
 } else {
     using Standard.Os.Linux as Posix
 }
@@ -119,8 +119,8 @@ private {
     /// The calling thread's `errno` after a failed C call. Linux system
     /// calls return theirs instead (`Linux.errno_of`).
     posix_errno: function () code: @bit32 {
-        match @builtin.Target.os {
-            .MacOs => {
+        match PLATFORM {
+            .Darwin => {
                 code = MacOs.errno()
             }
         } else {

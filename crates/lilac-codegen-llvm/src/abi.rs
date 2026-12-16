@@ -857,7 +857,7 @@ fn i386_return(target: Target, shape: &Shape) -> Return {
     // Windows and Darwin return small records in registers; the System V
     // psABI (Linux, bare metal) returns every record in memory.
     let windows = target.os == Os::Windows;
-    if !(windows || target.os == Os::Macos) || !i386_in_register(shape, target) {
+    if !(windows || target.os.is_apple()) || !i386_in_register(shape, target) {
         return indirect;
     }
     if let Some(one) = single_element(shape, target) {
@@ -889,7 +889,7 @@ fn aarch64_param(target: Target, shape: &Shape) -> Pass {
     let align = shape.align(target);
     if let Some((base, members)) = aarch64_hfa(shape, target) {
         // AAPCS64 aligns the stack slot of an HFA; Darwin and Windows do not.
-        let aapcs = !matches!(target.os, Os::Macos | Os::Windows);
+        let aapcs = !(target.os.is_apple() || target.os == Os::Windows);
         return Pass::Direct {
             parts: vec![Part {
                 offset: 0,

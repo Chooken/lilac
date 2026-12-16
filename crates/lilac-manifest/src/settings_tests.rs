@@ -13,8 +13,8 @@ use lilac_span::SourceMap;
 use lilac_target::Target;
 
 use crate::settings::{
-    bundled_dir, bundled_libraries, default_name, is_program_name, Manifest, Overrides, Settings,
-    TargetChoice, SECTIONS, SETTINGS,
+    bundled_dir, bundled_libraries, default_name, is_program_name, Devices, Ios, Manifest,
+    Orientation, Overrides, Settings, TargetChoice, SECTIONS, SETTINGS,
 };
 
 /// An in-memory file system: files, and every folder above them.
@@ -496,6 +496,82 @@ fn modes_and_targets() {
 }
 
 #[test]
+fn the_ios_section_reads() {
+    let text = "\
+[ios]
+bundle-id = \"com.example.game\"
+display-name = \"Game\"
+version = \"1.2\"
+build-number = \"7\"
+minimum-version = \"16.0\"
+devices = \"iphone\"
+orientations = [\"portrait\", \"landscape\"]
+icon = \"icon.png\"
+resources = [\"assets\"]
+frameworks = [\"UIKit\", \"Metal\"]
+embed = []
+link-args = [\"lib/libSDL3.a\"]
+team = \"ABCDE12345\"
+identity = \"Apple Distribution\"
+device = \"phone\"
+";
+    let read = manifest(text, &["proj/icon.png", "proj/assets"]);
+    let ios = Settings::resolve(Some(&read), &Overrides::default(), host()).ios;
+    let dir = PathBuf::from(DIR);
+    assert_eq!(
+        ios,
+        Ios {
+            bundle_id: Some("com.example.game".to_owned()),
+            display_name: Some("Game".to_owned()),
+            version: "1.2".to_owned(),
+            build_number: "7".to_owned(),
+            minimum_version: "16.0".to_owned(),
+            devices: Devices::Iphone,
+            orientations: vec![Orientation::Portrait, Orientation::Landscape],
+            icon: Some(dir.join("icon.png")),
+            resources: vec![dir.join("assets")],
+            frameworks: vec!["UIKit".to_owned(), "Metal".to_owned()],
+            embed: Vec::new(),
+            link_args: vec!["lib/libSDL3.a".to_owned()],
+            team: Some("ABCDE12345".to_owned()),
+            identity: "Apple Distribution".to_owned(),
+            profile: None,
+            entitlements: None,
+            device: Some("phone".to_owned()),
+        }
+    );
+}
+
+#[test]
+fn ios_mistakes() {
+    assert_eq!(
+        error("[ios]\nbundle-id = \"game\"\n"),
+        pair("invalid bundle identifier `game`", "\"game\"")
+    );
+    assert_eq!(
+        error("[ios]\nversion = \"1.x\"\n"),
+        pair("invalid version `1.x`", "\"1.x\"")
+    );
+    assert_eq!(fix("[ios]\ndevices = \"iphon\"\n"), pair("iphon", "iphone"));
+    assert_eq!(
+        error("[ios]\norientations = [\"landscape\", \"landscape\"]\n"),
+        pair("`landscape` is listed twice", "\"landscape\"")
+    );
+    assert_eq!(
+        error("[ios]\norientations = []\n"),
+        pair("`ios.orientations` needs at least one entry", "[]")
+    );
+    assert_eq!(
+        error("[ios]\nicon = \"missing.png\"\n"),
+        pair("cannot find `missing.png`", "\"missing.png\"")
+    );
+    assert_eq!(
+        fix("[ios]\nbundle_id = \"com.a.b\"\n"),
+        pair("bundle_id", "bundle-id")
+    );
+}
+
+#[test]
 fn project_names() {
     for good in ["hello", "my-app", "app_2", "v1.0", "_x", "9lives"] {
         assert!(is_program_name(good), "{good}");
@@ -669,6 +745,7 @@ fn an_empty_manifest_is_the_defaults() {
             libc: Some(false),
             linker: None,
             link_args: Vec::new(),
+            ios: Ios::default(),
         }
     );
 }
@@ -755,9 +832,11 @@ fn every_flag_overrides_its_key() {
         linker: Some(PathBuf::from("gcc")),
         link_args: vec!["-lz".to_owned(), "-lm".to_owned()],
         env_linker: None,
+        device: Some("phone".to_owned()),
     };
     let settings = Settings::resolve(Some(&full()), &overrides, host());
     let dir = PathBuf::from(DIR);
+    assert_eq!(settings.ios.device.as_deref(), Some("phone"));
     assert_eq!(settings.mode, OptimizeMode::ReleaseSmall);
     assert_eq!(settings.target, Some(host()));
     assert_eq!(settings.stack_traces, Some(true));

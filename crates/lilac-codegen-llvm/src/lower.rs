@@ -220,7 +220,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         let c_main = i32_ty.fn_type(&[i32_ty.into(), ptr.into(), ptr.into()], false);
         let (name, ty) = match entry {
             Entry::CMain => ("main", c_main),
-            Entry::Native if self.os == Some(Os::Macos) => (".lilac.native_entry", c_main),
+            Entry::Native if self.os.is_some_and(Os::is_apple) => (".lilac.native_entry", c_main),
             Entry::Native if self.os == Some(Os::Windows) => (
                 ".lilac.native_entry",
                 self.context.void_type().fn_type(&[], false),

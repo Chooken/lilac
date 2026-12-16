@@ -12,7 +12,28 @@ if @builtin.Target.os == .MacOs {
     /// See also [SDL_PLATFORM_MACOS], `SDL_PLATFORM_IOS`, `SDL_PLATFORM_TVOS` and
     /// `SDL_PLATFORM_VISIONOS`.
     SDL_PLATFORM_APPLE: CInt => 1
+} else if @builtin.Target.os == .Ios {
+    /// A preprocessor macro that is only defined if compiling for Apple platforms.
+    ///
+    /// iOS, macOS, etc will additionally define a more specific platform macro.
+    ///
+    /// Since: SDL 3.2.0.
+    ///
+    /// See also `SDL_PLATFORM_MACOS`, [SDL_PLATFORM_IOS], `SDL_PLATFORM_TVOS` and
+    /// `SDL_PLATFORM_VISIONOS`.
+    SDL_PLATFORM_APPLE: CInt => 1
+}
 
+if @builtin.Target.os == .Ios {
+    /// A preprocessor macro that is only defined if compiling for iOS or visionOS.
+    ///
+    /// Since: SDL 3.2.0.
+    ///
+    /// See also [SDL_PLATFORM_APPLE].
+    SDL_PLATFORM_IOS: CInt => 1
+}
+
+if @builtin.Target.os == .MacOs {
     /// A preprocessor macro that is only defined if compiling for macOS.
     ///
     /// Since: SDL 3.2.0.

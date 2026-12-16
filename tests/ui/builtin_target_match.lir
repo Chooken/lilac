@@ -21,7 +21,7 @@ function @main
     call @.root.on_bare (in) (out)
     call @.root.with_libc (in) (out)
     zero %tmp.1
-    &1: #bit8 = const 0x3
+    &1: #bit8 = const 0x4
     copy &1 -> %tmp.1.tag  // idx 0
     copy %tmp.1 -> %os
     return

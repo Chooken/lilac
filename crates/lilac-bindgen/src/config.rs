@@ -576,14 +576,14 @@ impl<'a> Reader<'a> {
                     continue;
                 }
             };
-            if !matches!(target.os, Os::Linux | Os::Windows | Os::Macos) {
+            if !matches!(target.os, Os::Linux | Os::Windows | Os::Macos | Os::Ios) {
                 self.diags.emit(
                     Diagnostic::error(
                         codes::E081,
                         format!("`{text}` has no operating system to bind"),
                     )
                     .label(item.span, true, "")
-                    .note("bindings are generated for Windows, Linux and macOS targets"),
+                    .note("bindings are generated for Windows, Linux, macOS and iOS targets"),
                 );
                 continue;
             }

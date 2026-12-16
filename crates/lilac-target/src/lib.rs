@@ -186,16 +186,20 @@ pub enum Os {
     Windows,
     /// macOS (rendered as `darwin`).
     Macos,
+    /// iOS (and iPadOS), on a device or, with [`Abi::Simulator`], in the
+    /// Simulator.
+    Ios,
 }
 
 impl Os {
     /// Every operating system, in declaration order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::None,
         Self::Unknown,
         Self::Linux,
         Self::Windows,
         Self::Macos,
+        Self::Ios,
     ];
 
     /// Parses an operating-system name.
@@ -210,12 +214,13 @@ impl Os {
             "linux" => Some(Self::Linux),
             "windows" => Some(Self::Windows),
             "darwin" | "macos" => Some(Self::Macos),
+            "ios" => Some(Self::Ios),
             _ => None,
         }
     }
 
-    /// The variant name in `@builtin.Os` (`Windows`, `Linux`, `MacOs`, or
-    /// `None` for no or an unknown operating system).
+    /// The variant name in `@builtin.Os` (`Windows`, `Linux`, `MacOs`,
+    /// `Ios`, or `None` for no or an unknown operating system).
     #[must_use]
     pub fn builtin_name(self) -> &'static str {
         match self {
@@ -223,6 +228,7 @@ impl Os {
             Self::Linux => "Linux",
             Self::Windows => "Windows",
             Self::Macos => "MacOs",
+            Self::Ios => "Ios",
         }
     }
 
@@ -235,7 +241,15 @@ impl Os {
             Self::Linux => "linux",
             Self::Windows => "windows",
             Self::Macos => "darwin",
+            Self::Ios => "ios",
         }
+    }
+
+    /// Whether this is one of Apple's systems (macOS or iOS): Darwin's C
+    /// ABI, Mach-O, and libSystem as the C library.
+    #[must_use]
+    pub fn is_apple(self) -> bool {
+        matches!(self, Self::Macos | Self::Ios)
     }
 }
 
@@ -250,11 +264,20 @@ pub enum Abi {
     Msvc,
     /// musl ABI.
     Musl,
+    /// Apple's Simulator (LLVM's `simulator` environment): iOS code run on
+    /// the Mac.
+    Simulator,
 }
 
 impl Abi {
     /// Every ABI, in declaration order.
-    pub const ALL: [Self; 4] = [Self::None, Self::Gnu, Self::Msvc, Self::Musl];
+    pub const ALL: [Self; 5] = [
+        Self::None,
+        Self::Gnu,
+        Self::Msvc,
+        Self::Musl,
+        Self::Simulator,
+    ];
 
     /// Parses an ABI name.
     #[must_use]
@@ -264,6 +287,7 @@ impl Abi {
             "gnu" => Some(Self::Gnu),
             "msvc" => Some(Self::Msvc),
             "musl" => Some(Self::Musl),
+            "simulator" => Some(Self::Simulator),
             _ => None,
         }
     }
@@ -276,6 +300,7 @@ impl Abi {
             Self::Gnu => "gnu",
             Self::Msvc => "msvc",
             Self::Musl => "musl",
+            Self::Simulator => "simulator",
         }
     }
 }
@@ -317,12 +342,37 @@ impl Target {
                 target.arch.as_str()
             )));
         }
+        if target.os == Os::Ios {
+            let fits = match target.abi {
+                Abi::None => target.arch == Arch::Aarch64,
+                Abi::Simulator => matches!(target.arch, Arch::Aarch64 | Arch::X86_64),
+                _ => false,
+            };
+            if !fits {
+                return Err(ParseError::Unsupported(
+                    "iOS runs on `aarch64-apple-ios`, and in the Simulator on \
+                     `aarch64-apple-ios-simulator` or `x86_64-apple-ios-simulator`"
+                        .to_owned(),
+                ));
+            }
+        } else if target.abi == Abi::Simulator {
+            return Err(ParseError::Unsupported(
+                "only iOS has a Simulator: write `<arch>-apple-ios-simulator`".to_owned(),
+            ));
+        }
         Ok(target)
+    }
+
+    /// Whether this is Apple's Simulator.
+    #[must_use]
+    pub fn is_simulator(&self) -> bool {
+        self.abi == Abi::Simulator
     }
 
     /// Every target [`Target::parse`] accepts, one per architecture and
     /// operating system: that system's usual vendor and ABI (`pc` and
-    /// `msvc` on Windows, `apple` on macOS, `gnu` on Linux).
+    /// `msvc` on Windows, `apple` on macOS and iOS, `gnu` on Linux). The
+    /// Simulator's triples are not listed: their C ABI is the device's.
     #[must_use]
     pub fn supported() -> Vec<Self> {
         let mut targets = Vec::new();
@@ -330,7 +380,7 @@ impl Target {
             for os in Os::ALL {
                 let (vendor, abi) = match os {
                     Os::Windows => (Vendor::Pc, Abi::Msvc),
-                    Os::Macos => (Vendor::Apple, Abi::None),
+                    Os::Macos | Os::Ios => (Vendor::Apple, Abi::None),
                     Os::Linux => (Vendor::Unknown, Abi::Gnu),
                     Os::None | Os::Unknown => (Vendor::Unknown, Abi::None),
                 };
@@ -497,17 +547,29 @@ impl Target {
                 libc_libs: &[],
                 dynamic_linker: None,
             },
+            // iOS links against the SDK (`-syslibroot`), which has the
+            // frameworks a program needs besides libSystem.
+            Os::Ios => LinkInfo {
+                flavor: LinkFlavor::MachO,
+                exe_suffix: "",
+                obj_suffix: ".o",
+                entry_symbol: ".lilac.native_entry",
+                system_libs: &[],
+                libc_libs: &[],
+                dynamic_linker: None,
+            },
             Os::None | Os::Unknown => return None,
         };
         Some(info)
     }
 
-    /// The memory page size in bytes: 16 KiB on Apple arm64, 64 KiB on
+    /// The memory page size in bytes: 16 KiB on Apple arm64 (macOS and
+    /// iOS; the Simulator runs on the Mac's pages), 64 KiB on
     /// WebAssembly, 4 KiB elsewhere.
     #[must_use]
     pub fn page_size(&self) -> u64 {
         match (self.arch, self.os) {
-            (Arch::Aarch64, Os::Macos) => 0x4000,
+            (Arch::Aarch64, Os::Macos | Os::Ios) => 0x4000,
             (Arch::Wasm32 | Arch::Wasm64, _) => 0x1_0000,
             _ => 0x1000,
         }
@@ -525,7 +587,7 @@ impl Target {
     /// APCS rules the backend does not implement.
     #[must_use]
     pub fn passes_c_aggregates(&self) -> bool {
-        !(self.arch == Arch::Arm && self.os == Os::Macos)
+        !(self.arch == Arch::Arm && self.os.is_apple())
     }
 
     /// Returns the native pointer width in bits for this target.
@@ -566,7 +628,7 @@ impl Target {
     fn aligns_8_byte_scalars_to_4(self) -> bool {
         match self.arch {
             Arch::X86 => self.os != Os::Windows,
-            Arch::Arm => self.os == Os::Macos,
+            Arch::Arm => self.os.is_apple(),
             _ => false,
         }
     }
@@ -684,7 +746,7 @@ pub enum LinkFlavor {
     Coff,
     /// ELF (Linux): `lld -flavor gnu`.
     Elf,
-    /// Mach-O (macOS): `lld -flavor darwin`.
+    /// Mach-O (macOS, iOS): `lld -flavor darwin`.
     MachO,
 }
 
@@ -845,6 +907,30 @@ mod tests {
     }
 
     #[test]
+    fn ios_and_its_simulator() {
+        let device = Target::parse("aarch64-apple-ios").expect("valid");
+        assert_eq!((device.os, device.abi), (Os::Ios, Abi::None));
+        assert!(device.os.is_apple() && !device.is_simulator());
+        assert_eq!(device.page_size(), 0x4000);
+        for triple in ["aarch64-apple-ios-simulator", "x86_64-apple-ios-simulator"] {
+            let target = Target::parse(triple).expect(triple);
+            assert!(target.is_simulator(), "{triple}");
+            assert_eq!(target.to_triple(), triple);
+        }
+        for refused in [
+            "x86_64-apple-ios",
+            "arm-apple-ios",
+            "aarch64-apple-ios-gnu",
+            "aarch64-apple-darwin-simulator",
+            "x86_64-unknown-linux-simulator",
+        ] {
+            let error = Target::parse(refused).expect_err(refused);
+            assert!(matches!(error, ParseError::Unsupported(_)), "{refused}");
+        }
+        assert!(Os::Macos.is_apple() && !Os::Linux.is_apple());
+    }
+
+    #[test]
     fn rejects_unknown_and_malformed() {
         assert!(matches!(
             Target::parse("foo"),
@@ -928,7 +1014,14 @@ mod tests {
         let macos = info("aarch64-apple-darwin").expect("macos links");
         assert_eq!(macos.flavor, LinkFlavor::MachO);
         assert_eq!(macos.system_libs, ["libSystem.tbd"]);
-        for info in [windows, linux, macos] {
+        let ios = info("aarch64-apple-ios").expect("ios links");
+        assert_eq!(ios.flavor, LinkFlavor::MachO);
+        assert!(ios.system_libs.is_empty());
+        assert_eq!(
+            info("x86_64-apple-ios-simulator").map(|i| i.flavor),
+            Some(LinkFlavor::MachO)
+        );
+        for info in [windows, linux, macos, ios] {
             assert_eq!(info.entry_symbol, ".lilac.native_entry");
         }
         for unsupported in [
@@ -991,7 +1084,9 @@ mod tests {
     #[test]
     fn supported_is_every_accepted_pair() {
         let supported = Target::supported();
-        assert_eq!(supported.len(), 6 * Os::ALL.len() + 2 * 2);
+        // The six native architectures on each OS but iOS (aarch64 only),
+        // and WebAssembly's two on `none` and `unknown`.
+        assert_eq!(supported.len(), 6 * (Os::ALL.len() - 1) + 1 + 2 * 2);
         for target in &supported {
             assert_eq!(Target::parse(&target.to_triple()).as_ref(), Ok(target));
         }

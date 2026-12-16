@@ -1,0 +1,25 @@
+// Which family of operating systems the target is, as `Standard.Os` tells
+// them apart. Every portable function matches on `PLATFORM`, never on
+// `@builtin.Target.os`, so a system that shares another's interface (iOS
+// is Darwin, as macOS is) needs one line here and no other change.
+
+/// An operating system's family, by the interface `Standard.Os` calls.
+Platform: either {
+    /// Windows: `kernel32` (`Os.Windows`).
+    Windows
+    /// Linux: system calls (`Os.Linux`).
+    Linux
+    /// macOS and iOS: libSystem (`Os.MacOs`).
+    Darwin
+    /// No operating system Standard knows: only what `--libc` brings.
+    None
+}
+
+/// The target's platform.
+PLATFORM: Platform =>
+    match @builtin.Target.os {
+        .Windows => .Windows
+        .Linux => .Linux
+        .MacOs => .Darwin
+        .Ios => .Darwin
+    } else .None

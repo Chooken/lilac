@@ -7,3 +7,6 @@ build/
 package/
 tools/math-reference/data
 __pycache__/
+
+# SDL3 built for iOS (scripts/build-sdl-ios.sh).
+examples/ios/sdl/

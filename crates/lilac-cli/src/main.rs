@@ -1,10 +1,12 @@
 //! The `lilac` binary: `check` / `emit-ir` / `emit-llvm` / `build` /
-//! `test` / `init` / `explain` / `demangle`.
+//! `run` / `test` / `init` / `explain` / `demangle`.
 
 mod build;
 mod init;
+mod ios;
 mod link;
 mod progress;
+mod run;
 mod std_fs;
 mod test;
 
@@ -19,11 +21,12 @@ use std::process::ExitCode;
 use std_fs::StdFs;
 
 /// The commands, for did-you-mean.
-const COMMANDS: [&str; 9] = [
+const COMMANDS: [&str; 10] = [
     "check",
     "emit-ir",
     "emit-llvm",
     "build",
+    "run",
     "test",
     "init",
     "explain",
@@ -32,7 +35,7 @@ const COMMANDS: [&str; 9] = [
 ];
 
 /// Every flag any command takes (without its `=value`), for did-you-mean.
-const FLAGS: [&str; 21] = [
+const FLAGS: [&str; 22] = [
     "--error-format",
     "--color",
     "--target",
@@ -52,6 +55,7 @@ const FLAGS: [&str; 21] = [
     "--linker",
     "--link-arg",
     "--filter",
+    "--device",
     "-h",
     "--help",
 ];
@@ -83,6 +87,7 @@ fn unknown_flag(arg: &str) -> String {
 fn usage() -> &'static str {
     "usage:\n  lilac check [<file-or-dir>] [--error-format=human|json] [--color=auto|always|never] [--target=<triple>|host] [--verbose] [--mode=debug|release|release-small] [--release] [--stack-traces=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [-q|--quiet]\n  lilac emit-ir [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small] [--release] [--stack-traces=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [-q|--quiet]\n  lilac emit-llvm [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small] [--release] [--stack-traces=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [-q|--quiet]
   lilac build [<file-or-dir>] [-o <path>] [--build-dir=<dir>] [--mode=debug|release|release-small] [--release] [--stack-traces=on|off] [--target=<triple>|host] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--linker=<path>] [--link-arg=<arg>]... [--timings] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never] [--dump-lir=<dir>]
+  lilac run [<file-or-dir>] [--device=<id>] and `lilac build`'s options [-- <arguments>...]
   lilac test [<file-or-dir>] [--filter=<text>]... and `lilac build`'s options
   lilac init [<dir>] [-q|--quiet]
   lilac explain <code>
@@ -91,6 +96,8 @@ fn usage() -> &'static str {
 A folder with a lilac.toml is a project: its settings apply, and a flag
 overrides its setting for one run. The folder defaults to `.`. `lilac init`
 starts a project from the install's template (lilac.toml, src/main.lilac).
+`lilac run` builds, then runs the program, or installs and launches an iOS
+app in the Simulator or on the device (`--device` picks one).
 `lilac test` builds the program's `test \"name\" { … }` blocks and runs each;
 `--filter` runs those whose name contains its text."
 }
@@ -128,6 +135,7 @@ fn run() -> ExitCode {
         "emit-ir" => cmd_emit_ir(&args[1..]),
         "emit-llvm" => cmd_emit_llvm(&args[1..]),
         "build" => build::cmd_build(&args[1..]),
+        "run" => run::cmd_run(&args[1..]),
         "test" => test::cmd_test(&args[1..]),
         "init" => init::cmd_init(&args[1..]),
         "explain" => cmd_explain(&args[1..]),

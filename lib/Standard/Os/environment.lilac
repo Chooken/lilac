@@ -10,14 +10,14 @@ using Standard.Os.Windows as Windows
 /// when the variable is not set. A length past `capacity` says the value
 /// does not fit, and `buffer` then holds nothing of it.
 environment_variable: function (name: @byte_buffer, buffer: ref @bit8, capacity: @bit_native) length: Optional[@bit_native] {
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             length = windows_environment_variable(name, ref buffer, capacity)
         }
         .Linux => {
             length = vector_environment_variable(name, ref buffer, capacity)
         }
-        .MacOs => {
+        .Darwin => {
             length = vector_environment_variable(name, ref buffer, capacity)
         }
     } else {

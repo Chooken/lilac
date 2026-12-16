@@ -8,7 +8,7 @@ using Standard.C as C
 /// Ends the process with `code`. Does not return. Under `--libc` (and on
 /// macOS) this is C's `exit`, which flushes C `stdio` first.
 exit: function (code: @bit32) nothing {
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             if @builtin.Target.libc {
                 C.exit(code)
@@ -23,7 +23,7 @@ exit: function (code: @bit32) nothing {
                 result: @bit_native = Linux.exit_group(code)
             }
         }
-        .MacOs => MacOs.exit(code)
+        .Darwin => MacOs.exit(code)
     } else {
         needs_libc()
         C.exit(code)

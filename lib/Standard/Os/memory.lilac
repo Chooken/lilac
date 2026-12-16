@@ -10,7 +10,7 @@ using Standard.C as C
 /// `size` bytes of fresh zeroed pages (`size` is rounded up to whole
 /// pages). Release them with `unmap_pages`, passing the same `size`.
 map_pages: function (size: @bit_native) memory: ref unknown else why: Error {
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             memory = Windows.VirtualAlloc(null(), size, @bit_or_32(Windows.MEM_COMMIT, Windows.MEM_RESERVE), Windows.PAGE_READWRITE)
             if @ptr_to_address(memory) == 0x0 {
@@ -29,7 +29,7 @@ map_pages: function (size: @bit_native) memory: ref unknown else why: Error {
                 }
             }
         }
-        .MacOs => {
+        .Darwin => {
             memory = MacOs.mmap(null(), size, @bit_or_32(MacOs.PROT_READ, MacOs.PROT_WRITE), @bit_or_32(MacOs.MAP_PRIVATE, MacOs.MAP_ANON), 0xFFFFFFFF, 0x0)
             if @ptr_to_address(memory) == MacOs.MAP_FAILED {
                 why = error_of_errno(MacOs.errno())
@@ -50,7 +50,7 @@ map_pages: function (size: @bit_native) memory: ref unknown else why: Error {
 /// Releases the `size` bytes of pages at `memory`, from `map_pages`.
 unmap_pages: function (memory: ref unknown, size: @bit_native) error: Optional[Error] {
     error = .None
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             if Windows.VirtualFree(memory, 0x0, Windows.MEM_RELEASE) == Windows.FALSE {
                 error = .Some(error_of_windows(Windows.GetLastError()))
@@ -63,7 +63,7 @@ unmap_pages: function (memory: ref unknown, size: @bit_native) error: Optional[E
                 }
             }
         }
-        .MacOs => {
+        .Darwin => {
             if MacOs.munmap(memory, size) == 0xFFFFFFFF {
                 error = .Some(error_of_errno(MacOs.errno()))
             }

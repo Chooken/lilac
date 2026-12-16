@@ -7,7 +7,7 @@ using Standard.Os.MacOs as MacOs
 /// A clock that only moves forward, from an arbitrary start: for measuring
 /// time between two readings.
 monotonic_nanos: function () nanos: @bit64 {
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             counter: @bit64 = 0x0
             frequency: @bit64 = 0x1
@@ -21,7 +21,7 @@ monotonic_nanos: function () nanos: @bit64 {
         .Linux => {
             nanos = linux_clock(Linux.CLOCK_MONOTONIC)
         }
-        .MacOs => {
+        .Darwin => {
             nanos = MacOs.clock_gettime_nsec_np(MacOs.CLOCK_UPTIME_RAW)
         }
     } else {
@@ -31,7 +31,7 @@ monotonic_nanos: function () nanos: @bit64 {
 
 /// The time of day: nanoseconds since 1970-01-01 00:00 UTC.
 wall_clock_nanos: function () nanos: @bit64 {
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             // 100-nanosecond ticks since 1601.
             time: Windows.FILETIME { dwLowDateTime = 0x0, dwHighDateTime = 0x0 }
@@ -42,7 +42,7 @@ wall_clock_nanos: function () nanos: @bit64 {
         .Linux => {
             nanos = linux_clock(Linux.CLOCK_REALTIME)
         }
-        .MacOs => {
+        .Darwin => {
             nanos = MacOs.clock_gettime_nsec_np(MacOs.CLOCK_REALTIME)
         }
     } else {
@@ -53,7 +53,7 @@ wall_clock_nanos: function () nanos: @bit64 {
 /// Pauses the calling thread for at least `nanos`.
 /// Doesn't do anything if unsupported.
 sleep: function (nanos: @bit64) nothing {
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             // Whole milliseconds, rounded up, in slices `Sleep` accepts.
             millis: @bit64 = @i_div_u_64(@i_add_64(nanos, 0xF423F), 0xF4240)
@@ -86,7 +86,7 @@ sleep: function (nanos: @bit64) nothing {
                 break
             }
         }
-        .MacOs => {
+        .Darwin => {
             request: MacOs.Timespec {
                 tv_sec = @i_div_u_64(nanos, nanos_per_second)
                 tv_nsec = @i_mod_u_64(nanos, nanos_per_second)

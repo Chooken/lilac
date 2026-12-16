@@ -209,6 +209,57 @@ args = ["-lm", "vendor/libgreet.a"]
   read, `E076` for an unknown setting or a wrong value), and nothing
   builds until it is fixed.
 
+`lilac run` builds the program, then runs it with the arguments after
+`--` (`lilac run -- input.txt`), and exits with its code.
+
+## iOS apps
+
+With an iOS target (`aarch64-apple-ios`, or `aarch64-apple-ios-simulator`
+and `x86_64-apple-ios-simulator` for the Simulator), `lilac build` makes
+an app, `build/<triple>/debug/<name>.app`, on a Mac with Xcode:
+
+1. It links against Xcode's SDK (`SDKROOT`, else `xcrun`).
+2. It writes `Info.plist` and compiles the icon (`actool`).
+3. It copies in the resources and the embedded frameworks.
+4. It signs the app: ad hoc for the Simulator, else with your
+   development certificate, the provisioning profile Xcode installed for
+   the bundle identifier, and that profile's entitlements.
+
+`lilac run` installs the app and launches it, in the Simulator (booting
+one if needed) or on the connected device, and shows its output.
+`[ios]` in `lilac.toml` describes the app:
+
+```toml
+[ios]
+bundle-id = "com.example.game"
+display-name = "Game"
+icon = "icon.png"
+resources = ["assets"]
+frameworks = ["UIKit", "Metal"]
+link-args = ["sdl/{sdk}/libSDL3.a", "-ObjC"]
+team = "ABCDE12345"
+```
+
+| Setting | Value | Default |
+| --- | --- | --- |
+| `ios.bundle-id` | reverse-DNS, such as `"com.example.game"` | none: an iOS build needs one |
+| `ios.display-name` | the name under the icon | the program's name |
+| `ios.version`, `ios.build-number` | `"1.2"`, `"7"` | `"1.0"`, `"1"` |
+| `ios.minimum-version` | the oldest iOS it runs on | `"15.0"` |
+| `ios.devices` | `"iphone"`, `"ipad"` or `"universal"` | `"universal"` |
+| `ios.orientations` | `"landscape"`, `"portrait"`, `"portrait-upside-down"` | `["landscape"]` |
+| `ios.icon` | a 1024x1024 PNG | none |
+| `ios.resources` | files and folders copied into the app | `[]` |
+| `ios.frameworks` | system frameworks to link | `[]` |
+| `ios.embed` | frameworks and dylibs copied into `Frameworks/` and signed | `[]` |
+| `ios.link-args` | more linker arguments; `{sdk}` is `iphoneos` or `iphonesimulator` | `[]` |
+| `ios.team` | the signing team's ID | none |
+| `ios.identity` | the signing certificate | `"Apple Development"` |
+| `ios.profile`, `ios.entitlements` | files of your own | the installed profile, and its entitlements |
+| `ios.device` | the device or Simulator `lilac run` uses (`--device=`) | the one connected, or a booted Simulator |
+
+`examples/ios` is an SDL3 game that runs on both, step by step.
+
 ## Testing a program
 
 A `test` block is a named piece of code that `lilac test` runs; it passes

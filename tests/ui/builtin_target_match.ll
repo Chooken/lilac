@@ -22,7 +22,7 @@ entry:
   call void @.root.on_bare()
   call void @.root.with_libc()
   call void @llvm.memset.p0.i64(ptr align 1 %tmp.1, i8 0, i64 1, i1 false)
-  store i8 3, ptr %tmp.1, align 1
+  store i8 4, ptr %tmp.1, align 1
   call void @llvm.memcpy.p0.p0.i64(ptr align 1 %os, ptr align 1 %tmp.1, i64 1, i1 false)
   ret void
 }

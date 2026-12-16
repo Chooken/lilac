@@ -18,6 +18,10 @@ use lilac_target::Target;
 
 use crate::toml::{self, Entry as TomlEntry, Table, Value, ValueKind};
 
+mod ios;
+
+pub use ios::{Devices, Ios, IosManifest, Orientation};
+
 /// The environment variable naming the folder of bundled libraries.
 pub const LIB_DIR_VAR: &str = "LILAC_LIB_DIR";
 
@@ -42,6 +46,20 @@ pub enum Kind {
     Strings,
     /// An array of `using`s: `"A.B"` or `"A.B as Name"`.
     Usings,
+    /// A string that is not empty.
+    Text,
+    /// A version: one to three numbers joined by `.`, such as `"15.0"`.
+    Version,
+    /// A reverse-DNS bundle identifier, such as `"com.example.game"`.
+    BundleId,
+    /// One of the listed words.
+    Choice(&'static [&'static str]),
+    /// An array of the listed words.
+    Choices(&'static [&'static str]),
+    /// A file, relative to the manifest.
+    File,
+    /// An array of files and folders, relative to the manifest.
+    Paths,
 }
 
 /// One setting of [`SETTINGS`].
@@ -70,7 +88,7 @@ impl Setting {
 }
 
 /// The sections of a manifest, in the order a template writes them.
-pub const SECTIONS: &[&str] = &["project", "build", "libraries", "link"];
+pub const SECTIONS: &[&str] = &["project", "build", "libraries", "link", "ios"];
 
 /// Every setting a manifest takes: what `Manifest::read` checks keys
 /// against, and what `lilac init`'s template (`templates/project/`) and
@@ -166,6 +184,142 @@ pub const SETTINGS: &[Setting] = &[
         flag: Some("--link-arg="),
         about: "More linker arguments. Relative paths are relative to this file.",
     },
+    Setting {
+        section: "ios",
+        key: "bundle-id",
+        kind: Kind::BundleId,
+        default: None,
+        flag: None,
+        about: "The app's identifier, such as \"com.example.game\". An iOS build needs one.",
+    },
+    Setting {
+        section: "ios",
+        key: "display-name",
+        kind: Kind::Text,
+        default: None,
+        flag: None,
+        about: "The name under the app's icon. By default, the program's name.",
+    },
+    Setting {
+        section: "ios",
+        key: "version",
+        kind: Kind::Version,
+        default: Some("\"1.0\""),
+        flag: None,
+        about: "The version people see in the App Store.",
+    },
+    Setting {
+        section: "ios",
+        key: "build-number",
+        kind: Kind::Version,
+        default: Some("\"1\""),
+        flag: None,
+        about: "The build of that version; raise it for each upload.",
+    },
+    Setting {
+        section: "ios",
+        key: "minimum-version",
+        kind: Kind::Version,
+        default: Some("\"15.0\""),
+        flag: None,
+        about: "The oldest iOS the app runs on.",
+    },
+    Setting {
+        section: "ios",
+        key: "devices",
+        kind: Kind::Choice(ios::DEVICES),
+        default: Some("\"universal\""),
+        flag: None,
+        about: "\"iphone\", \"ipad\" or \"universal\".",
+    },
+    Setting {
+        section: "ios",
+        key: "orientations",
+        kind: Kind::Choices(ios::ORIENTATIONS),
+        default: Some("[\"landscape\"]"),
+        flag: None,
+        about: "\"landscape\", \"portrait\" and \"portrait-upside-down\".",
+    },
+    Setting {
+        section: "ios",
+        key: "icon",
+        kind: Kind::File,
+        default: None,
+        flag: None,
+        about: "A 1024x1024 PNG, the app's icon.",
+    },
+    Setting {
+        section: "ios",
+        key: "resources",
+        kind: Kind::Paths,
+        default: Some("[]"),
+        flag: None,
+        about: "Files and folders copied into the app, beside the program.",
+    },
+    Setting {
+        section: "ios",
+        key: "frameworks",
+        kind: Kind::Strings,
+        default: Some("[]"),
+        flag: None,
+        about: "System frameworks to link, such as \"UIKit\" or \"Metal\".",
+    },
+    Setting {
+        section: "ios",
+        key: "embed",
+        kind: Kind::Paths,
+        default: Some("[]"),
+        flag: None,
+        about: "Frameworks and dylibs copied into the app and signed.",
+    },
+    Setting {
+        section: "ios",
+        key: "link-args",
+        kind: Kind::Strings,
+        default: Some("[]"),
+        flag: None,
+        about: "More linker arguments, for iOS builds only. {sdk} is iphoneos or iphonesimulator.",
+    },
+    Setting {
+        section: "ios",
+        key: "team",
+        kind: Kind::Text,
+        default: None,
+        flag: None,
+        about: "The signing team's ID (Xcode's Signing & Capabilities, or developer.apple.com).",
+    },
+    Setting {
+        section: "ios",
+        key: "identity",
+        kind: Kind::Text,
+        default: Some("\"Apple Development\""),
+        flag: None,
+        about: "The certificate that signs a device build.",
+    },
+    Setting {
+        section: "ios",
+        key: "profile",
+        kind: Kind::File,
+        default: None,
+        flag: None,
+        about: "A .mobileprovision. By default, the one installed for bundle-id and team.",
+    },
+    Setting {
+        section: "ios",
+        key: "entitlements",
+        kind: Kind::File,
+        default: None,
+        flag: None,
+        about: "An entitlements .plist. By default, the profile's.",
+    },
+    Setting {
+        section: "ios",
+        key: "device",
+        kind: Kind::Text,
+        default: None,
+        flag: Some("--device="),
+        about: "The device `lilac run` installs on. By default, the only one connected.",
+    },
 ];
 
 /// The names of the optimization modes, as `build.mode` takes them.
@@ -246,6 +400,8 @@ pub struct Manifest {
     pub linker: Option<Spanned<PathBuf>>,
     /// `link.args`.
     pub link_args: Option<Spanned<Vec<String>>>,
+    /// `[ios]`.
+    pub ios: IosManifest,
 }
 
 impl Manifest {
@@ -266,6 +422,7 @@ impl Manifest {
             libc: None,
             linker: None,
             link_args: None,
+            ios: IosManifest::default(),
         }
     }
 
@@ -386,6 +543,10 @@ impl Reader<'_> {
         let name = format!("{section}.{}", setting.key);
         let value = &entry.value;
         let span = value.span;
+        if section == "ios" {
+            self.ios_setting(setting, &name, value);
+            return;
+        }
         match setting.key {
             "name" => {
                 let read = self.name(&name, value);
@@ -953,6 +1114,8 @@ pub struct Overrides {
     pub link_args: Vec<String>,
     /// `LILAC_LINKER`: after `--linker=`, before `link.linker`.
     pub env_linker: Option<PathBuf>,
+    /// `--device=`.
+    pub device: Option<String>,
 }
 
 /// The settings of one run: the flags over the manifest, the manifest
@@ -986,6 +1149,8 @@ pub struct Settings {
     pub linker: Option<PathBuf>,
     /// The linker arguments: the manifest's, then the flags'.
     pub link_args: Vec<String>,
+    /// `[ios]`, its paths joined to the manifest's folder.
+    pub ios: Ios,
 }
 
 impl Settings {
@@ -1059,6 +1224,10 @@ impl Settings {
                 });
             }
             settings.link_args = spanned_value(manifest.link_args.as_ref()).unwrap_or_default();
+            settings.ios = Ios::resolve(&manifest.ios, dir);
+        }
+        if let Some(device) = &overrides.device {
+            settings.ios.device = Some(device.clone());
         }
         for (name, dir) in &overrides.libraries {
             match settings

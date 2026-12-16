@@ -96,7 +96,7 @@ fn thread_slot<'ctx>(lower: &Lower<'ctx, '_>, name: &str, ty: BasicTypeEnum<'ctx
         Some(Os::Linux) => {
             slot.set_thread_local_mode(Some(ThreadLocalMode::LocalExecTLSModel));
         }
-        Some(Os::Windows | Os::Macos) => slot.set_thread_local(true),
+        Some(Os::Windows | Os::Macos | Os::Ios) => slot.set_thread_local(true),
         _ => {}
     }
 

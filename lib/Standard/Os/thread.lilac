@@ -48,7 +48,7 @@ spawn_with: function (entry: ref ThreadEntry, argument: ref unknown, stack_size:
         result = .Error(.InvalidInput)
         return
     }
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             start: ref unknown = map_pages(start_size) else -> why: Error {
                 result = .Error(why)
@@ -74,7 +74,7 @@ spawn_with: function (entry: ref ThreadEntry, argument: ref unknown, stack_size:
                 result = clone_thread(entry, argument, size)
             }
         }
-        .MacOs => {
+        .Darwin => {
             result = posix_spawn_thread(entry, argument, size)
         }
     } else {
@@ -85,7 +85,7 @@ spawn_with: function (entry: ref ThreadEntry, argument: ref unknown, stack_size:
 /// Waits for `thread` to finish, then releases it.
 join: function (thread: Thread) error: Optional[Error] {
     error = .None
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             handle: ref unknown = @address_to_ptr(thread.value)
             if Windows.WaitForSingleObject(handle, Windows.INFINITE) == Windows.WAIT_FAILED {
@@ -112,7 +112,7 @@ join: function (thread: Thread) error: Optional[Error] {
                 unmap_pages(thread.memory, thread.size)
             }
         }
-        .MacOs => {
+        .Darwin => {
             error = posix_join_thread(thread)
         }
     } else {
@@ -123,14 +123,14 @@ join: function (thread: Thread) error: Optional[Error] {
 /// Lets another thread run.
 /// Doesn't do anything if unsupported.
 yield_thread: function () nothing {
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             Windows.SwitchToThread()
         }
         .Linux => {
             Linux.sched_yield()
         }
-        .MacOs => {
+        .Darwin => {
             sched_yield()
         }
     }
@@ -141,7 +141,7 @@ yield_thread: function () nothing {
 /// group, at most 64). At least 1, and 1 where it cannot be found.
 available_parallelism: function () count: @bit_native {
     count = 0x1
-    match @builtin.Target.os {
+    match PLATFORM {
         .Windows => {
             // `SYSTEM_INFO` is 48 bytes on 64-bit targets, 36 on 32-bit.
             storage: @array(@bit64, 6) = @array(@bit64, 6) {}
@@ -175,7 +175,7 @@ available_parallelism: function () count: @bit_native {
                 count = total
             }
         }
-        .MacOs => {
+        .Darwin => {
             online: @bit_native = MacOs.sysconf(MacOs._SC_NPROCESSORS_ONLN)
             // `-1` on failure; anything from 1 to 65,536 is an answer.
             if @i_less_than_u_native(@i_sub_native(online, 0x1), 0x10000) {
