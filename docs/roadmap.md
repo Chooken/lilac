@@ -133,11 +133,15 @@ Made earlier:
 
 ### 0.1 Land the working tree (S)
 
+**Done** (2026-12-16).
+
 Commit what is there, in pieces, since every later step is its own
 commit: the iOS work, the guide and engine documents, and the map work
 (after 1.2).
 
 ### 0.2 The gates pass on a fresh clone (S)
+
+**Done** (2026-12-16).
 
 `crates/lilac-cli/tests/math.rs` reads `tools/math-reference/data/` with
 `include_str!`, and `.gitignore` lists that folder. So tests and clippy
@@ -151,6 +155,9 @@ don't compile on a clone until someone runs `gen_tests.py`.
 
 ### 0.3 CI (M)
 
+**Written** (2026-12-16), in `.github/workflows/ci.yml`. It hasn't run yet,
+since nothing has been pushed.
+
 One GitHub workflow runs the three gates on Windows, Linux and macOS.
 
 - LLVM 18.1.8 is installed as `AGENTS.md` describes. On Windows that
@@ -162,6 +169,8 @@ One GitHub workflow runs the three gates on Windows, Linux and macOS.
   `examples/ios` against the real SDK, and starts it in the Simulator.
 
 ### 0.4 The book is a test (S) [friction step 0]
+
+**Done** (2026-12-16).
 
 `crates/lilac-cli/tests/book.rs` builds and runs every ` ```lilac `
 block in `docs/book/*.md` that declares `main:`, with `Standard` mounted
@@ -179,6 +188,8 @@ and empty input.
 ## Stage 1: Fix what is wrong today
 
 ### 1.1 Small values in C calls (M) [mobile phase 0]
+
+**Done** (2026-12-16).
 
 C passes 8- and 16-bit arguments in 32-bit registers, and on most targets
 the callee trusts the caller to have filled the upper bits. Lilac fills

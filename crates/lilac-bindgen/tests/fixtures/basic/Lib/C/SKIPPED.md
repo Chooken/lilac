@@ -10,6 +10,7 @@ These declarations of the headers have no binding: write what a program needs by
 - `LIB_DECLSPEC`: a macro whose value is not a constant
 - `Lib_Packed`: its field `a` is a bitfield; bound as opaque bytes
 - `Lib_WindowHandle`: a pointer typedef: write `ref Lib_Window`
+- `Lib_Many(last)`: bound, but a negative value for this small signed parameter arrives wrong on some targets
 - `Lib_Precise`: its result is `long double`
 - `Lib_Twice`: an inline function
 - `Lib_Global`: a variable (Lilac has no `extern` variables)

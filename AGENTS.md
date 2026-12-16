@@ -844,6 +844,20 @@
   accepts and compares the normalized signatures; `tests/run/c_abi_objects`
   calls real C both ways (`// c-source:`). Change the classifier only with
   that test green.
+- Small scalars in C calls: sizes in the compiler, signs in the bindings.
+  Most C ABIs pass an 8- or 16-bit scalar in a wider register and trust
+  the writer to have filled it. Lilac zero-fills (`zeroext`,
+  `Lower::extension` in `c_call.rs`) every one it hands to C, on every
+  target: a call's arguments and an `export`'s result (RISC-V 64 also
+  sign-fills 32-bit ones), and marks nothing it receives. Lilac's types
+  have no sign there, so a signed 8- or 16-bit parameter is declared
+  `CInt` and the caller converts with `as`, which fills it: write a
+  hand-written `extern` so too. `lilac-bindgen` does (`widen_signed`),
+  but for one past the eighth integer argument, which Apple arm64 packs
+  on the stack by size (listed in `SKIPPED.md`); a callback's parameters
+  keep their sizes, and its signed small result is `CInt`. Nothing inside
+  a structure is filled. `c_abi.rs`'s `small_scalars_fill_their_registers`
+  compares with clang on every target.
 - Externs sharing a link name lower to one `LirFunc` (named by the link
   name); `check_extern_signatures` makes a signature mismatch `E028`.
 - Variadic externs (`...`, `FuncDecl::variadic` → `LirFunc::variadic`,

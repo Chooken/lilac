@@ -149,6 +149,15 @@ extern int Lib_Log(const char *format, ...);
 extern void Lib_Match(int match, int ref);
 extern void Lib_GetWindows(Lib_WindowHandle *windows, int *count);
 extern Lib_WindowID Lib_GetWindowID(Lib_WindowHandle window);
+/** Sets an axis, from -32768 to 32767. */
+LIB_DECLSPEC bool Lib_SetAxis(Lib_Window *window, int axis, int16_t value, signed char trim);
+
+/** Its last parameter may travel on the stack. */
+LIB_DECLSPEC void Lib_Many(int a, int b, int c, int d, int e, int f, int g, int h, int8_t last);
+
+/** Gives an axis, for the library to read. */
+typedef int16_t (*Lib_AxisCallback)(void *userdata, int16_t previous);
+
 extern long double Lib_Precise(void);
 static inline int Lib_Twice(int x) { return x * 2; }
 extern int Lib_Global;

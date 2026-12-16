@@ -124,6 +124,33 @@ pub(super) fn is_integer(ty: Type) -> bool {
     )
 }
 
+/// Whether `ty` is a signed 8- or 16-bit integer, through typedefs and
+/// enums. Plain `char` is not: it is text, and its sign is the target's.
+fn is_signed_small(ty: Type) -> bool {
+    let canonical = ty.get_canonical_type();
+    let kind = match canonical.get_kind() {
+        TypeKind::Enum => canonical
+            .get_declaration()
+            .and_then(|decl| decl.get_enum_underlying_type())
+            .map(|inner| inner.get_canonical_type().get_kind()),
+        kind => Some(kind),
+    };
+    matches!(kind, Some(TypeKind::SChar | TypeKind::Short))
+}
+
+/// The integer registers an argument of type `ty` may take.
+fn registers(ty: Type) -> usize {
+    match ty.get_canonical_type().get_kind() {
+        TypeKind::Float | TypeKind::Double | TypeKind::Half | TypeKind::Float16 => 0,
+        TypeKind::Record => 2,
+        _ => 1,
+    }
+}
+
+/// How many integer arguments surely travel in registers: the eight of
+/// Arm64, whose Apple ABI packs the rest on the stack by size.
+const REGISTER_ARGUMENTS: usize = 8;
+
 /// The calling conventions the bindings call by: the target's C one.
 fn plain_convention(ty: Type) -> Result<(), String> {
     use clang::CallingConvention as C;
@@ -216,7 +243,7 @@ impl Extractor<'_> {
             TypeKind::Void => Ok(Ty::RefUnknown),
             TypeKind::CharS | TypeKind::CharU => Ok(Ty::Named("CString".to_owned())),
             TypeKind::FunctionPrototype | TypeKind::FunctionNoPrototype => {
-                let sig = self.signature(peeled, &[])?;
+                let sig = self.pointer_signature(peeled, &[])?;
                 Ok(Ty::Func(Box::new(sig)))
             }
             TypeKind::Typedef => {
@@ -274,6 +301,51 @@ impl Extractor<'_> {
                     .map_err(|reason| format!("its result is {reason}"))?,
             );
         }
+        Ok(sig)
+    }
+
+    /// Widens the signed 8- and 16-bit parameters of the function type
+    /// `function` in its signature `sig` to `CInt`. C reads such an argument
+    /// as a 32-bit register filled with its sign, and the compiler fills a
+    /// small value with zeros, knowing no sign; converting to `CInt` at the
+    /// call fills it right. A parameter that may travel on the stack keeps
+    /// its type, since there a wider one would move those after it; returns
+    /// their names.
+    pub(super) fn widen_signed(function: Type, sig: &mut Sig) -> Vec<String> {
+        let mut kept = Vec::new();
+        let mut used = 0;
+        let types = function.get_argument_types().unwrap_or_default();
+        for (ty, (name, mapped)) in types.into_iter().zip(&mut sig.params) {
+            if is_signed_small(ty) {
+                if used < REGISTER_ARGUMENTS {
+                    *mapped = Ty::Named("CInt".to_owned());
+                } else {
+                    kept.push(name.clone());
+                }
+            }
+            used += registers(ty);
+        }
+        kept
+    }
+
+    /// Widens the signed 8- or 16-bit result of a function type that Lilac
+    /// functions are given as (a callback), which hands the result to C, as
+    /// [`Self::widen_signed`] does an argument.
+    fn widen_signed_result(function: Type, sig: &mut Sig) {
+        if function.get_result_type().is_some_and(is_signed_small) {
+            sig.result = Some(Ty::Named("CInt".to_owned()));
+        }
+    }
+
+    /// The signature of a function pointer's type. Its parameters keep
+    /// their sizes: C fills them, or does not, for a callback to read.
+    pub(super) fn pointer_signature(
+        &self,
+        function: Type,
+        params: &[String],
+    ) -> Result<Sig, String> {
+        let mut sig = self.signature(function, params)?;
+        Self::widen_signed_result(function, &mut sig);
         Ok(sig)
     }
 

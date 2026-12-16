@@ -153,6 +153,15 @@ Lib_Match: extern function (match_: CInt, ref_: CInt) nothing
 Lib_GetWindows: extern function (windows: ref CPointer[Lib_Window], count: ref CInt) nothing
 Lib_GetWindowID: extern function (window: ref Lib_Window) result: Lib_WindowID
 
+/// Sets an axis, from -32768 to 32767.
+Lib_SetAxis: extern function (window: ref Lib_Window, axis: CInt, value: CInt, trim: CInt) result: CBool
+
+/// Its last parameter may travel on the stack.
+Lib_Many: extern function (a: CInt, b: CInt, c: CInt, d: CInt, e: CInt, f: CInt, g: CInt, h: CInt, last: Standard.Int8) nothing
+
+/// Gives an axis, for the library to read.
+Lib_AxisCallback: alias export function (userdata: ref unknown, previous: Standard.Int16) result: CInt
+
 if @builtin.Target.os == .Windows {
     /// What the system names a window by.
     Lib_Platform: structure {

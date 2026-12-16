@@ -1022,7 +1022,7 @@ SDL_WriteU8: extern function (dst: ref SDL_IOStream, value: Standard.Uint8) resu
 /// Thread safety: Do not use the same SDL_IOStream from two threads at once.
 ///
 /// Since: SDL 3.2.0.
-SDL_WriteS8: extern function (dst: ref SDL_IOStream, value: Standard.Int8) result: CBool
+SDL_WriteS8: extern function (dst: ref SDL_IOStream, value: CInt) result: CBool
 
 /// Use this function to write 16 bits in native format to an SDL_IOStream as
 /// little-endian data.
@@ -1062,7 +1062,7 @@ SDL_WriteU16LE: extern function (dst: ref SDL_IOStream, value: Standard.Uint16) 
 /// Thread safety: Do not use the same SDL_IOStream from two threads at once.
 ///
 /// Since: SDL 3.2.0.
-SDL_WriteS16LE: extern function (dst: ref SDL_IOStream, value: Standard.Int16) result: CBool
+SDL_WriteS16LE: extern function (dst: ref SDL_IOStream, value: CInt) result: CBool
 
 /// Use this function to write 16 bits in native format to an SDL_IOStream as
 /// big-endian data.
@@ -1100,7 +1100,7 @@ SDL_WriteU16BE: extern function (dst: ref SDL_IOStream, value: Standard.Uint16) 
 /// Thread safety: Do not use the same SDL_IOStream from two threads at once.
 ///
 /// Since: SDL 3.2.0.
-SDL_WriteS16BE: extern function (dst: ref SDL_IOStream, value: Standard.Int16) result: CBool
+SDL_WriteS16BE: extern function (dst: ref SDL_IOStream, value: CInt) result: CBool
 
 /// Use this function to write 32 bits in native format to an SDL_IOStream as
 /// little-endian data.

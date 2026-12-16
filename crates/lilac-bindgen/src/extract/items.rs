@@ -164,7 +164,7 @@ impl Extractor<'_> {
             let function = Self::function_of(under)
                 .ok_or_else(|| "a function libclang cannot read".to_owned());
             function
-                .and_then(|function| self.signature(function, &params))
+                .and_then(|function| self.pointer_signature(function, &params))
                 .map(|sig| {
                     doc.params = params
                         .iter()
@@ -367,7 +367,15 @@ impl Extractor<'_> {
         let Some(ty) = entity.get_type() else { return };
         let params = Self::param_names(entity);
         match self.signature(ty, &params) {
-            Ok(sig) => {
+            Ok(mut sig) => {
+                for param in Self::widen_signed(ty, &mut sig) {
+                    self.skip(
+                        header,
+                        &format!("{name}({param})"),
+                        "bound, but a negative value for this small signed parameter \
+                         arrives wrong on some targets",
+                    );
+                }
                 let lilac = self.lilac_name(&name);
                 let symbol = if lilac == name {
                     String::new()

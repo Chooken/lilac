@@ -8,6 +8,14 @@
 //! that does not come back in registers is written through a hidden first
 //! parameter (`sret`). Every signature is built once by
 //! [`Lower::c_signature`], which declarations, calls and entries share.
+//!
+//! C passes an 8- or 16-bit scalar in a wider register, and on most targets
+//! the side that reads it trusts the side that wrote it to have filled the
+//! rest. So Lilac fills what it hands to C (a call's arguments, an entry's
+//! result) with zeros on every target, and claims nothing about what C
+//! hands it. The fill follows from the size alone: Lilac's types have no
+//! sign here, so a binding declares a signed 8- or 16-bit parameter as
+//! `CInt` and the caller's conversion fills it with its sign.
 
 use std::num::NonZeroU32;
 
@@ -21,6 +29,7 @@ use inkwell::values::{
 
 use lilac_error::bug;
 use lilac_ir::{builtin_layout, LirExport, LirLayout, LirLayoutKind, LirTy, PlaceName};
+use lilac_target::Arch;
 
 use super::{FnState, Lower};
 use crate::abi::{self, Pass, Piece, Return, Shape};
@@ -257,10 +266,56 @@ impl<'ctx> Lower<'ctx, '_> {
         attributes
     }
 
-    /// Adds the ABI attributes to a C function's declaration.
-    pub(super) fn add_c_attributes(&self, function: FunctionValue<'ctx>, sig: &CSignature<'ctx>) {
+    /// How a scalar Lilac hands to C fills its register, if it must: zeros
+    /// above 8 and 16 bits, and on RISC-V 64 the top bit's copies above 32,
+    /// whatever the C type's sign (the psABI's rule).
+    fn extension(&self, ty: &LirTy) -> Option<Attribute> {
+        let name = match ty {
+            LirTy::Bit(8 | 16) => "zeroext",
+            LirTy::Bit(32) if self.lir.target.arch == Arch::Riscv64 => "signext",
+            _ => return None,
+        };
+        let kind = Attribute::get_named_enum_kind_id(name);
+        Some(self.context.create_enum_attribute(kind, 0))
+    }
+
+    /// The [`Self::extension`] of each scalar argument.
+    fn argument_extensions(&self, sig: &CSignature<'ctx>) -> Vec<(AttributeLoc, Attribute)> {
+        sig.abi
+            .params
+            .iter()
+            .zip(&sig.params)
+            .zip(&sig.starts)
+            .filter(|((pass, _), _)| matches!(pass, Pass::Scalar))
+            .filter_map(|((_, ty), start)| Some((AttributeLoc::Param(*start), self.extension(ty)?)))
+            .collect()
+    }
+
+    /// Adds the ABI attributes to an `extern`'s declaration.
+    pub(super) fn add_extern_attributes(
+        &self,
+        function: FunctionValue<'ctx>,
+        sig: &CSignature<'ctx>,
+    ) {
+        let attributes = self.c_attributes(sig);
+        for (loc, attribute) in attributes.into_iter().chain(self.argument_extensions(sig)) {
+            function.add_attribute(loc, attribute);
+        }
+    }
+
+    /// Adds the ABI attributes to an `export`'s C entry.
+    pub(super) fn add_entry_attributes(
+        &self,
+        function: FunctionValue<'ctx>,
+        sig: &CSignature<'ctx>,
+    ) {
         for (loc, attribute) in self.c_attributes(sig) {
             function.add_attribute(loc, attribute);
+        }
+        if let (Return::Scalar, Some(ty)) = (&sig.abi.ret, &sig.ret) {
+            if let Some(extension) = self.extension(ty) {
+                function.add_attribute(AttributeLoc::Return, extension);
+            }
         }
     }
 
@@ -436,11 +491,18 @@ impl<'ctx> Lower<'ctx, '_> {
                 }
             }
         }
-        args.extend(
-            ins.iter()
-                .skip(sig.params.len())
-                .map(|place| BasicMetadataValueEnum::from(self.load_place(place, builder, state))),
-        );
+        let mut extensions = self.argument_extensions(sig);
+        for place in ins.iter().skip(sig.params.len()) {
+            if let Some(extension) = state
+                .place_types
+                .get(place)
+                .and_then(|ty| self.extension(ty))
+            {
+                let at = u32::try_from(args.len()).unwrap_or(u32::MAX);
+                extensions.push((AttributeLoc::Param(at), extension));
+            }
+            args.push(self.load_place(place, builder, state).into());
+        }
         let call: CallSiteValue<'ctx> = match target {
             CTarget::Func(function) => {
                 self.checked(builder.build_call(function, &args, ""), "C call")
@@ -450,7 +512,7 @@ impl<'ctx> Lower<'ctx, '_> {
                 "C indirect call",
             ),
         };
-        for (loc, attribute) in self.c_attributes(sig) {
+        for (loc, attribute) in self.c_attributes(sig).into_iter().chain(extensions) {
             call.add_attribute(loc, attribute);
         }
         let (Some(out), Some(ty)) = (outs.first(), &sig.ret) else {

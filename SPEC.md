@@ -2185,6 +2185,14 @@ structures and eithers compares every byte, padding included, and one C built
 may hold garbage in its padding or past its live payload: compare such
 values field by field.)
 
+**Small integers.** C passes an 8- or 16-bit integer in a wider register.
+Lilac fills the rest with zeros, whatever it calls, so an unsigned one or a
+`bool` always arrives whole. A bit integer has no sign, so declare a
+parameter that is `signed char` or `short` in C as `CInt`, and convert at
+the call: `set_axis(value as CInt)` fills it with the value's sign, which is
+what C reads. An `export`'s result follows the same rule. Nothing needs it
+for a result C gives back, nor inside a structure.
+
 **Link names.** The symbol an `extern` links is its declared name, unmangled
 (no namespace prefix), unless a string after `extern` names it:
 

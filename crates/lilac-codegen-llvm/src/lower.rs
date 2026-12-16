@@ -605,7 +605,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
                 }
                 None => {
                     let function = self.module.add_function(func.name.as_str(), fn_type, None);
-                    self.add_c_attributes(function, &sig);
+                    self.add_extern_attributes(function, &sig);
                 }
             }
             return Ok(());
@@ -626,7 +626,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             let entry = self
                 .module
                 .add_function(export.symbol.as_str(), sig.fn_type, None);
-            self.add_c_attributes(entry, &sig);
+            self.add_entry_attributes(entry, &sig);
         }
         Ok(())
     }

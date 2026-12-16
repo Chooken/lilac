@@ -495,7 +495,7 @@ SDL_IsJoystickVirtual: extern function (instance_id: SDL_JoystickID) result: CBo
 /// See also [SDL_SetJoystickVirtualButton], [SDL_SetJoystickVirtualBall],
 /// [SDL_SetJoystickVirtualHat], [SDL_SetJoystickVirtualTouchpad] and
 /// `SDL_SetJoystickVirtualSensorData`.
-SDL_SetJoystickVirtualAxis: extern function (joystick: ref SDL_Joystick, axis: CInt, value: Standard.Int16) result: CBool
+SDL_SetJoystickVirtualAxis: extern function (joystick: ref SDL_Joystick, axis: CInt, value: CInt) result: CBool
 
 /// Generate ball motion on an opened virtual joystick.
 ///
@@ -522,7 +522,7 @@ SDL_SetJoystickVirtualAxis: extern function (joystick: ref SDL_Joystick, axis: C
 /// See also [SDL_SetJoystickVirtualAxis], [SDL_SetJoystickVirtualButton],
 /// [SDL_SetJoystickVirtualHat], [SDL_SetJoystickVirtualTouchpad] and
 /// `SDL_SetJoystickVirtualSensorData`.
-SDL_SetJoystickVirtualBall: extern function (joystick: ref SDL_Joystick, ball: CInt, xrel: Standard.Int16, yrel: Standard.Int16) result: CBool
+SDL_SetJoystickVirtualBall: extern function (joystick: ref SDL_Joystick, ball: CInt, xrel: CInt, yrel: CInt) result: CBool
 
 /// Set the state of a button on an opened virtual joystick.
 ///

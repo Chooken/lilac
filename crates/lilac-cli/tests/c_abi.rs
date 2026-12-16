@@ -13,8 +13,11 @@
 //!
 //! A top-level object of one scalar field is left out: Lilac passes it as
 //! that field (its numeric types are such objects), where C passes the
-//! struct. So are 8- and 16-bit scalar slots, whose C extension attributes
-//! Lilac does not give.
+//! struct.
+//!
+//! Scalars have a test of their own: wherever Clang fills a small value's
+//! register (`zeroext`, `signext`), Lilac must fill what it hands to C, and
+//! it must claim nothing about what C hands it.
 
 mod support;
 
@@ -558,4 +561,125 @@ fn objects_cross_the_c_abi_as_clang_passes_them() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+/// The small scalars: the Lilac type a binding gives a parameter of the C
+/// type. A signed one is 32 bits wide, so the caller's conversion to it
+/// fills it (`lilac-bindgen`).
+const SMALL: [(&str, &str); 8] = [
+    ("@bit8", "_Bool"),
+    ("@bit8", "uint8_t"),
+    ("@bit16", "uint16_t"),
+    ("@bit32", "int8_t"),
+    ("@bit32", "int16_t"),
+    ("@bit32", "int32_t"),
+    ("@bit32", "uint32_t"),
+    ("@bit64", "uint64_t"),
+];
+
+/// `zeroext` or `signext` on each parameter of `name`'s `declare` or
+/// `define`, after the result's.
+fn extensions(ir: &str, name: &str) -> Vec<Option<&'static str>> {
+    let line = ir
+        .lines()
+        .filter(|line| line.starts_with("declare ") || line.starts_with("define "))
+        .find(|line| line.contains(&format!(" @{name}(")))
+        .unwrap_or_else(|| panic!("no `{name}` in:\n{ir}"));
+    let (head, rest) = line.split_once(&format!(" @{name}(")).expect("just found");
+    let (params, _) = rest.split_once(')').expect("a closed parameter list");
+    let find = |text: &str| {
+        ["zeroext", "signext"]
+            .into_iter()
+            .find(|word| text.split_whitespace().any(|part| part == *word))
+    };
+    std::iter::once(find(head))
+        .chain(params.split(',').map(find))
+        .collect()
+}
+
+#[test]
+fn small_scalars_fill_their_registers() {
+    let Some(clang) = support::clang() else {
+        eprintln!("skipping: no clang");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("lilac-c-small-{}", std::process::id()));
+    let mut lilac_src = String::new();
+    let mut c_src = String::from("#include <stdint.h>\n");
+    for (at, (lilac, c)) in SMALL.iter().enumerate() {
+        let _ = write!(
+            lilac_src,
+            "take{at}: extern function (x: {lilac}) r: {lilac}\n\
+             give{at}: export function (x: {lilac}) r: {lilac} {{\n    r = take{at}(x)\n}}\n"
+        );
+        let _ = write!(
+            c_src,
+            "{c} take{at}({c});\n{c} give{at}({c} x) {{ return take{at}(x); }}\n"
+        );
+    }
+    lilac_src.push_str("main: function () nothing {}\n");
+    let targets = Target::supported();
+    let results = support::parallel(&targets, |&target| {
+        let dir = dir.join(target.to_string());
+        std::fs::create_dir_all(&dir).expect("scratch folder");
+        let run = |command: &mut Command, what: &str| {
+            let output = command.output().expect("runs the compiler");
+            assert!(
+                output.status.success(),
+                "{target}: {what} failed:\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8_lossy(&output.stdout).into_owned()
+        };
+        std::fs::write(dir.join("small.lilac"), &lilac_src).expect("writes the Lilac source");
+        std::fs::write(dir.join("small.c"), &c_src).expect("writes the C source");
+        let ours = run(
+            Command::new(env!("CARGO_BIN_EXE_lilac"))
+                .args(["emit-llvm", "-q"])
+                .arg(format!("--target={target}"))
+                .arg(dir.join("small.lilac")),
+            "lilac",
+        );
+        let theirs = run(
+            Command::new(&clang)
+                .args(["-S", "-emit-llvm", "-O0", "-ffreestanding", "-o", "-"])
+                .args(clang_flags(target))
+                .arg(dir.join("small.c")),
+            "clang",
+        );
+        let mut failures = Vec::new();
+        let mut filled = 0;
+        for (at, (lilac, c)) in SMALL.iter().enumerate() {
+            let pair = |name: &str| {
+                let name = format!("{name}{at}");
+                (extensions(&ours, &name), extensions(&theirs, &name))
+            };
+            let (take, clang_take) = pair("take");
+            let (give, clang_give) = pair("give");
+            // What Lilac hands to C: an argument and an entry's result. A
+            // signed small value is already filled, in a wider slot.
+            for (what, ours, theirs) in [
+                ("argument", take[1], clang_take[1]),
+                ("result", give[0], clang_give[0]),
+            ] {
+                let widened = *lilac == "@bit32" && matches!(*c, "int8_t" | "int16_t");
+                if theirs.is_some() && !widened {
+                    filled += 1;
+                    if ours != theirs {
+                        failures.push(format!(
+                            "{target}: {what} `{c}`: lilac {ours:?}, clang {theirs:?}"
+                        ));
+                    }
+                }
+            }
+            // What C hands to Lilac.
+            if take[0].is_some() || give[1].is_some() {
+                failures.push(format!("{target}: `{c}` from C is taken as filled"));
+            }
+        }
+        (filled, failures)
+    });
+    assert!(results.iter().map(|(filled, _)| filled).sum::<i32>() > 0);
+    let failures: Vec<String> = results.into_iter().flat_map(|(_, found)| found).collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
