@@ -274,6 +274,13 @@ luck.
 
 ### 1.4 Debug builds inline what the IR says is inline (S) [architecture 1.1]
 
+**Done** (2026-12-16). Inlining alone changed nothing: without
+optimizations LLVM called `memset` for every zeroed temporary, even one
+byte, and that hid everything else. Debug builds now zero small places
+with stores as well. Together, loops run 6 times faster and `bench/math`
+11 times. Executables grow from about 300 to 530 KB. It also showed that
+`arm-pc-windows-msvc` never built, which is fixed.
+
 At `O0` the backend runs no passes, so `alwaysinline` does nothing. Every
 field address, every `@ptr_add` and every `=>` function is a real call in
 a debug build, on top of overflow checks and stack traces.

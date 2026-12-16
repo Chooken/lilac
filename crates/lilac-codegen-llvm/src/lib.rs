@@ -44,15 +44,17 @@ impl LlvmBackend {
     }
 
     /// The codegen [`OptLevel`]'s optimization level and new-pass-manager
-    /// pipeline, together. `O0` runs no passes; every other level builds LLVM's
-    /// `default<O*>` pipeline.
-    fn optimize_settings(&self) -> (OptimizationLevel, Option<&'static str>) {
+    /// pipeline, together. `O0` only inlines what is marked `alwaysinline`
+    /// (field addresses, `@ptr_add`, `=>` functions), which would otherwise
+    /// be a call each; every other level builds LLVM's `default<O*>`
+    /// pipeline.
+    fn optimize_settings(&self) -> (OptimizationLevel, &'static str) {
         match self.optimize {
-            OptLevel::O0 => (OptimizationLevel::None, None),
-            OptLevel::O1 => (OptimizationLevel::Less, Some("default<O1>")),
-            OptLevel::O2 => (OptimizationLevel::Default, Some("default<O2>")),
-            OptLevel::O3 => (OptimizationLevel::Aggressive, Some("default<O3>")),
-            OptLevel::Os => (OptimizationLevel::Default, Some("default<Os>")),
+            OptLevel::O0 => (OptimizationLevel::None, "always-inline"),
+            OptLevel::O1 => (OptimizationLevel::Less, "default<O1>"),
+            OptLevel::O2 => (OptimizationLevel::Default, "default<O2>"),
+            OptLevel::O3 => (OptimizationLevel::Aggressive, "default<O3>"),
+            OptLevel::Os => (OptimizationLevel::Default, "default<Os>"),
         }
     }
 
@@ -74,7 +76,8 @@ impl LlvmBackend {
         let (optimize, _) = self.optimize_settings();
         let arch = self.triple.split('-').next().and_then(Arch::parse);
         let cpu = arch.map_or("generic", Arch::baseline_cpu);
-        let features = arch.map_or("", Arch::baseline_features);
+        let features = lilac_target::Target::parse(&self.triple)
+            .map_or("", lilac_target::Target::baseline_features);
         let machine: TargetMachine = target
             .create_target_machine(&triple, cpu, features, optimize, reloc, CodeModel::Default)
             .ok_or_else(|| format!("failed to create target machine for `{}`", self.triple))?;
@@ -84,9 +87,30 @@ impl LlvmBackend {
     }
 
     /// Lowers, verifies and optimizes `lir` into a fresh LLVM module, calling
-    /// `on_step` before each step. Shared by [`Backend::emit_llvm`] and
+    /// `on_step` before each step (no `Optimize` at `O0`, which only
+    /// inlines). Shared by [`Backend::emit_llvm`] and
     /// [`Backend::emit_object`].
     fn build_module<'ctx>(
+        &self,
+        context: &'ctx Context,
+        lir: &LirModule,
+        reloc: RelocMode,
+        entry: Entry,
+        on_step: &mut dyn FnMut(CodegenStep),
+    ) -> Result<(Module<'ctx>, TargetMachine), String> {
+        let (module, machine) = self.lower_module(context, lir, reloc, entry, on_step)?;
+        let pipeline = self.optimize_settings().1;
+        if self.optimize != OptLevel::O0 {
+            on_step(CodegenStep::Optimize);
+        }
+        module
+            .run_passes(pipeline, &machine, PassBuilderOptions::create())
+            .map_err(|e| format!("optimization pipeline `{pipeline}` failed: {e}"))?;
+        Ok((module, machine))
+    }
+
+    /// Lowers and verifies `lir`, before any pass.
+    fn lower_module<'ctx>(
         &self,
         context: &'ctx Context,
         lir: &LirModule,
@@ -97,6 +121,9 @@ impl LlvmBackend {
         let (module, machine) = self.prepare_module(context, reloc)?;
         on_step(CodegenStep::Lower);
         let mut lower = lower::Lower::new(context, module, lir, &self.triple);
+        if self.optimize == OptLevel::O0 {
+            lower = lower.zero_with_stores();
+        }
         if let Err(diagnostic) = lower.run(entry) {
             return Err(lilac_error::EmitterHuman::new()
                 .render(&diagnostic, &lilac_span::SourceMap::default()));
@@ -110,12 +137,6 @@ impl LlvmBackend {
         module
             .verify()
             .map_err(|e| format!("module verification failed: {e}"))?;
-        if let Some(pipeline) = self.optimize_settings().1 {
-            on_step(CodegenStep::Optimize);
-            module
-                .run_passes(pipeline, &machine, PassBuilderOptions::create())
-                .map_err(|e| format!("optimization pipeline `{pipeline}` failed: {e}"))?;
-        }
         Ok((module, machine))
     }
 
@@ -195,8 +216,93 @@ mod tests {
         lilac_codegen_llvm::LlvmBackend::new("x86_64-pc-windows-msvc", OptLevel::O0)
     }
 
+    /// The IR lowering writes, before any pass.
     fn emit(module: &LirModule) -> String {
-        backend().emit_llvm(module).expect("emits")
+        let context = inkwell::context::Context::create();
+        let (module, _) = backend()
+            .lower_module(
+                &context,
+                module,
+                inkwell::targets::RelocMode::Default,
+                Entry::CMain,
+                &mut |_| {},
+            )
+            .expect("emits");
+        module.print_to_string().to_string()
+    }
+
+    /// Debug builds run no optimizations, but what is marked to inline is:
+    /// a field address, a `@ptr_add` and a `=>` function are no calls.
+    #[test]
+    fn a_debug_build_inlines_what_is_marked() {
+        let calls = |text: &str| {
+            text.lines()
+                .filter(|line| line.contains(" call ") || line.trim_start().starts_with("call "))
+                .filter(|line| {
+                    [".lilac.offset(", ".lilac.ptr_add(", "@quick("]
+                        .iter()
+                        .any(|name| line.contains(name))
+                })
+                .count()
+        };
+        let mut quick = func("quick", &[], &[], vec![ret_block("entry", Vec::new())]);
+        quick.inline = true;
+        let mut module = all_leaves_module();
+        let mut insts = Vec::new();
+        call(&mut insts, LirCallee::Func("quick".into()), &[], &[]);
+        module.funcs.push(quick);
+        module
+            .funcs
+            .push(func("caller", &[], &[], vec![ret_block("entry", insts)]));
+        for module in [module, inst_module()] {
+            assert!(calls(&emit(&module)) > 0);
+            let text = backend().emit_llvm(&module).expect("emits");
+            assert_eq!(calls(&text), 0, "{text}");
+        }
+    }
+
+    /// Without optimizations LLVM calls `memset` for the smallest
+    /// `llvm.memset`, so a debug build zeroes small places with stores; an
+    /// optimized one keeps the `memset`, whatever the size.
+    #[test]
+    fn a_debug_build_zeroes_small_places_with_stores() {
+        let zeroed = |size: &str, optimize: OptLevel| {
+            let mut module = LirModule::new(
+                lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"),
+            );
+            let mut insts = Vec::new();
+            alloca(&mut insts, "place", size);
+            insts.push(LirInst::Zero {
+                place: "place".into(),
+                span: span(),
+            });
+            module
+                .funcs
+                .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+            let context = inkwell::context::Context::create();
+            let (module, _) =
+                lilac_codegen_llvm::LlvmBackend::new("x86_64-pc-windows-msvc", optimize)
+                    .lower_module(
+                        &context,
+                        &module,
+                        inkwell::targets::RelocMode::Default,
+                        Entry::CMain,
+                        &mut |_| {},
+                    )
+                    .expect("lowers");
+            module.print_to_string().to_string()
+        };
+        let small = zeroed("[7 x #bit8]", OptLevel::O0);
+        for store in [
+            "store i32 0, ptr %place, align 1",
+            "store i16 0, ptr %",
+            "store i8 0, ptr %",
+        ] {
+            assert!(small.contains(store), "no `{store}` in:\n{small}");
+        }
+        assert!(!small.contains("llvm.memset"), "{small}");
+        assert!(zeroed("[100 x #bit8]", OptLevel::O0).contains("llvm.memset"));
+        assert!(zeroed("[7 x #bit8]", OptLevel::O2).contains("llvm.memset"));
     }
 
     /// One function whose signature covers every scalar type plus the two
@@ -274,9 +380,9 @@ mod tests {
             "store i32 0, ptr %p32, align 4",
             "store i64 0, ptr %p64, align 8",
             "store ptr null, ptr %pr, align 8",
-            "call void @llvm.memset.p0.i64(ptr align 4 %ppair, i8 0, i64 8, i1 false)",
-            "call void @llvm.memset.p0.i64(ptr align 8 %pbb, i8 0, i64 16, i1 false)",
-            "call void @llvm.memset.p0.i64(ptr align 8 %pfa, i8 0, i64 16, i1 false)",
+            "store i64 0, ptr %ppair, align 4",
+            "store i64 0, ptr %pbb, align 8",
+            "store i64 0, ptr %pfa, align 8",
         ] {
             assert!(text.contains(needle), "missing `{needle}` in:\n{text}");
         }
@@ -1030,7 +1136,7 @@ mod tests {
             "store ptr @c0, ptr %bpslot, align 8",
             "store ptr %x, ptr %adslot, align 8",
             "%pair = alloca [8 x i8], align 4",
-            "call void @llvm.memset.p0.i64(ptr align 4 %pair, i8 0, i64 8, i1 false)",
+            "store i64 0, ptr %pair, align 4",
             "call void @llvm.memcpy.p0.p0.i64(ptr align 4 %pair2, ptr align 4 %pair, i64 8, i1 false)",
             "call ptr @.lilac.offset(ptr %pair, i64 4)",
             "define internal ptr @.lilac.offset(ptr %base, i64 %offset)",
@@ -2452,7 +2558,7 @@ mod target_tests {
         llvm.create_target_machine(
             &triple,
             target.arch.baseline_cpu(),
-            target.arch.baseline_features(),
+            target.baseline_features(),
             OptimizationLevel::None,
             RelocMode::Default,
             CodeModel::Default,
@@ -2466,6 +2572,50 @@ mod target_tests {
         assert!(targets.len() > 300, "{} targets", targets.len());
         for target in &targets {
             machine(*target);
+        }
+    }
+
+    /// Every supported target makes an object, in debug and optimized:
+    /// LLVM refuses (or crashes on) a machine whose features its system
+    /// does not run, such as Arm code on Windows, which is Thumb only.
+    #[test]
+    fn every_supported_target_makes_an_object() {
+        for target in Target::supported() {
+            for optimize in [OptLevel::O0, OptLevel::O2] {
+                let context = Context::create();
+                let (module, machine) = super::LlvmBackend::new(&target.to_string(), optimize)
+                    .prepare_module(&context, RelocMode::Default)
+                    .unwrap_or_else(|error| panic!("{target}: {error}"));
+                let ty = context.void_type().fn_type(&[], false);
+                let builder = context.create_builder();
+                let [inlined, caller] = ["inlined", "caller"].map(|name| {
+                    let function = module.add_function(name, ty, None);
+                    builder.position_at_end(context.append_basic_block(function, "entry"));
+                    builder.build_return(None).expect("a return");
+                    function
+                });
+                let first = caller
+                    .get_first_basic_block()
+                    .and_then(inkwell::basic_block::BasicBlock::get_terminator);
+                builder.position_before(&first.expect("the return"));
+                builder.build_call(inlined, &[], "").expect("a call");
+                let kind = inkwell::attributes::Attribute::get_named_enum_kind_id("alwaysinline");
+                inlined.add_attribute(
+                    inkwell::attributes::AttributeLoc::Function,
+                    context.create_enum_attribute(kind, 0),
+                );
+                let backend = super::LlvmBackend::new(&target.to_string(), optimize);
+                module
+                    .run_passes(
+                        backend.optimize_settings().1,
+                        &machine,
+                        inkwell::passes::PassBuilderOptions::create(),
+                    )
+                    .unwrap_or_else(|error| panic!("{target}: {error}"));
+                machine
+                    .write_to_memory_buffer(&module, inkwell::targets::FileType::Object)
+                    .unwrap_or_else(|error| panic!("{target}: {error}"));
+            }
         }
     }
 

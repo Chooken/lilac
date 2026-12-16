@@ -286,8 +286,9 @@ fn drops_and_zero_init_visible() {
         String::from_utf8_lossy(&output.stderr)
     );
     let text = String::from_utf8(output.stdout).expect("utf8 IR");
-    // Aggregate places are zeroed with `memset`.
-    assert!(text.contains("call void @llvm.memset."), "{text}");
+    // Small aggregate places are zeroed with stores.
+    assert!(text.contains("%box = alloca [4 x i8]"), "{text}");
+    assert!(text.contains("store i32 0, ptr %box"), "{text}");
     assert!(
         text.contains("call void @\"GenBox[m].@on_drop(RI6GenBoxmEE)\""),
         "{text}"

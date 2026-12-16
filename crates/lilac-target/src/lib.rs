@@ -123,17 +123,6 @@ impl Arch {
             _ => "generic",
         }
     }
-
-    /// The LLVM features added to [`Self::baseline_cpu`]: `VFPv2` on 32-bit
-    /// Arm, so floats use the FPU (the C ABI still passes them in integer
-    /// registers), else none.
-    #[must_use]
-    pub fn baseline_features(self) -> &'static str {
-        match self {
-            Self::Arm => "+vfp2",
-            _ => "",
-        }
-    }
 }
 
 /// Vendor component of a target triple.
@@ -319,6 +308,19 @@ pub struct Target {
 }
 
 impl Target {
+    /// The LLVM features added to [`Arch::baseline_cpu`]: `VFPv2` on 32-bit
+    /// Arm, so floats use the FPU (the C ABI still passes them in integer
+    /// registers), and Armv7 Thumb code on Windows, which runs no other;
+    /// else none.
+    #[must_use]
+    pub fn baseline_features(self) -> &'static str {
+        match (self.arch, self.os) {
+            (Arch::Arm, Os::Windows) => "+v7,+vfp2,+thumb-mode",
+            (Arch::Arm, _) => "+vfp2",
+            _ => "",
+        }
+    }
+
     /// Parses a target triple into its structured components.
     ///
     /// Canonical output is produced by [`Target::to_triple`]; the parser also

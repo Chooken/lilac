@@ -601,8 +601,13 @@
   `lilac-codegen-llvm`). `Target::supported()` lists one target per
   accepted architecture and OS pair.
 - The target machine's CPU and features are `Arch::baseline_cpu` and
-  `baseline_features`: `pentium4` on 32-bit x86 (SSE2; x87 rounds twice)
-  and `+vfp2` on 32-bit Arm, else `generic`.
+  `Target::baseline_features`: `pentium4` on 32-bit x86 (SSE2; x87 rounds
+  twice), `+vfp2` on 32-bit Arm (and Armv7 Thumb on Windows, which runs no
+  Arm code), else `generic`.
+- Debug builds (`O0`) run one pass, `always-inline`, so a field address, a
+  `@ptr_add` and a `=>` function are no calls, and zero a place of up to 64
+  bytes with stores (`Lower::zero_with_stores`): without optimizations LLVM
+  calls the `memset` function for every `llvm.memset`, even of one byte.
 
 ## Layouts (`lilac-layout`)
 

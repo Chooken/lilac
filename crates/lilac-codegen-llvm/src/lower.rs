@@ -87,7 +87,12 @@ pub(crate) struct Lower<'ctx, 'a> {
     /// Each `export`'s C entry symbol, by its LIR name: its address is the
     /// entry's ([`Self::function_address`]).
     exports: HashMap<&'a str, &'a str>,
+    /// Whether a small `zero` is written as stores ([`Self::zero_bytes`]).
+    zero_with_stores: bool,
 }
+
+/// The largest `zero` a debug build writes as stores, in bytes.
+const MAX_ZERO_STORES: u64 = 64;
 
 impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// Creates a lowering context over `module` for `triple`, which picks
@@ -119,7 +124,16 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
                     Some((func.name.as_str(), func.export.as_ref()?.symbol.as_str()))
                 })
                 .collect(),
+            zero_with_stores: false,
         }
+    }
+
+    /// Writes small zeroes as integer stores, for a build with no
+    /// optimizations: there LLVM calls the `memset` function for every
+    /// `llvm.memset`, however small, and each temporary starts zeroed.
+    pub(crate) fn zero_with_stores(mut self) -> Self {
+        self.zero_with_stores = true;
+        self
     }
 
     /// Where an ICE points: the LIR instruction or terminator being lowered
@@ -428,18 +442,61 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     }
 
     /// Zeroes the `ty` at `ptr`: a scalar with one store, an aggregate with
-    /// an `llvm.memset` of its size, at its alignment.
+    /// an `llvm.memset` of its size, at its alignment, or in a debug build
+    /// with a few stores when it is small ([`Self::zero_with_stores`]).
     fn zero_bytes(&self, builder: &Builder<'ctx>, ptr: PointerValue<'ctx>, ty: &LirTy) {
         if ty.is_scalar() {
             self.store(builder, ptr, self.lir_type(ty).const_zero(), "zero");
             return;
         }
-        let size = self.native.const_int(self.size_align(ty).size, false);
+        let bytes = self.size_align(ty).size;
+        if self.zero_with_stores && bytes <= MAX_ZERO_STORES {
+            self.store_zeros(builder, ptr, bytes, self.align_of(ty));
+            return;
+        }
+        let size = self.native.const_int(bytes, false);
         let zero = self.context.i8_type().const_zero();
         self.checked(
             builder.build_memset(ptr, self.align_of(ty), zero, size),
             "zero",
         );
+    }
+
+    /// Stores zeros over the `bytes` at `ptr`, aligned to `align`, in the
+    /// widest integers the target and the rest of it take.
+    fn store_zeros(
+        &self,
+        builder: &Builder<'ctx>,
+        ptr: PointerValue<'ctx>,
+        bytes: u64,
+        align: u32,
+    ) {
+        let widest = u64::from(self.native.get_bit_width() / 8);
+        let mut offset = 0;
+        while offset < bytes {
+            let mut width = widest;
+            while width > bytes - offset {
+                width /= 2;
+            }
+            let at = match offset {
+                0 => ptr,
+                _ => self.offset_ptr(builder, ptr, self.native.const_int(offset, false)),
+            };
+            let int = match width {
+                8 => self.context.i64_type(),
+                4 => self.context.i32_type(),
+                2 => self.context.i16_type(),
+                _ => self.context.i8_type(),
+            };
+            let store = self.checked(builder.build_store(at, int.const_zero()), "zero");
+            let width_align = if offset == 0 {
+                align
+            } else {
+                1 << offset.trailing_zeros()
+            };
+            self.aligned(Some(store), align.min(width_align), "zero");
+            offset += width;
+        }
     }
 
     /// `base + offset`, keeping `base`'s provenance: a call of the
@@ -1085,19 +1142,13 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         self.store(builder, dst, value, "copy store");
     }
 
-    /// Lowers `zero %place`: an `llvm.memset` of the place's size, at its
-    /// alignment.
+    /// Lowers `zero %place` ([`Self::zero_bytes`]).
     fn lower_zero(&self, place: &PlaceName, builder: &Builder<'ctx>, state: &FnState<'ctx>) {
         let ptr = self.place_ptr(place, state);
         let Some(ty) = state.place_types.get(place) else {
             bug!(self.at(), "zero of undeclared place `{place}`");
         };
-        let size = self.native.const_int(self.size_align(ty).size, false);
-        let zero = self.context.i8_type().const_zero();
-        self.checked(
-            builder.build_memset(ptr, self.align_of(ty), zero, size),
-            "zero place",
-        );
+        self.zero_bytes(builder, ptr, ty);
     }
 
     /// Lowers an atomic instruction. `atomicrmw` and `cmpxchg` take their
