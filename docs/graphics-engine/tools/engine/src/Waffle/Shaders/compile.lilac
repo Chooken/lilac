@@ -177,8 +177,8 @@ private {
             }
             i += 1
         }
-        is_compute: Bool = computes == 1 as Int and vertices == 0 as Int and fragments == 0 as Int
-        is_graphics: Bool = computes == 0 as Int and vertices == 1 as Int and fragments == 1 as Int
+        is_compute: Bool = computes == 1 and vertices == 0 and fragments == 0
+        is_graphics: Bool = computes == 0 and vertices == 1 and fragments == 1
         if not is_compute and not is_graphics {
             if found.is_empty() {
                 found = String.new("none")
@@ -226,7 +226,7 @@ private {
                     a += 1
                     continue
                 }
-                state.depth_write = value != 0 as Int
+                state.depth_write = value != 0
             } else if attribute.argument_count() > 0 {
                 value: String = attribute.argument_string(0) else {
                     a += 1

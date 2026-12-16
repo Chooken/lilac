@@ -164,7 +164,7 @@ ShaderLibrary: structure {
                 @panic($"{name} cannot be loaded")
             }
             print_error_line($"{name} runs as the error shader until it compiles")
-            if entry.dependencies.get_count() == 0 as Int {
+            if entry.dependencies.get_count() == 0 {
                 path: String = String.new($"shaders/{name}.slang")
                 entry.dependencies.add(Dependency { path = path, stamp = stamp_of(path) })
             }

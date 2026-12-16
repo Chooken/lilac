@@ -311,7 +311,7 @@ Evens: scoped structure {
 
     next: function (self) value: Int else nothing {
         loop if self.view.next() -> n: Int {
-            if n % 2 == 0 as Int {
+            if n % 2 == 0 {
                 value = n
                 return
             }

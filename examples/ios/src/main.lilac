@@ -102,15 +102,15 @@ place: function (window: ref SDL_Window, px: Float32, py: Float32, x: ref Float3
 
 /// One of six colors.
 color: function (renderer: ref SDL_Renderer, hue: Int) nothing {
-    if hue == 0 as Int {
+    if hue == 0 {
         SDL_SetRenderDrawColor(ref renderer, 0xC8, 0xA2, 0xC8, 0xFF)
-    } else if hue == 1 as Int {
+    } else if hue == 1 {
         SDL_SetRenderDrawColor(ref renderer, 0x7F, 0xD1, 0xB9, 0xFF)
-    } else if hue == 2 as Int {
+    } else if hue == 2 {
         SDL_SetRenderDrawColor(ref renderer, 0xF4, 0xD3, 0x5E, 0xFF)
-    } else if hue == 3 as Int {
+    } else if hue == 3 {
         SDL_SetRenderDrawColor(ref renderer, 0xEE, 0x96, 0x4B, 0xFF)
-    } else if hue == 4 as Int {
+    } else if hue == 4 {
         SDL_SetRenderDrawColor(ref renderer, 0x5B, 0x8C, 0xDE, 0xFF)
     } else {
         SDL_SetRenderDrawColor(ref renderer, 0xE8, 0x5D, 0x75, 0xFF)

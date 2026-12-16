@@ -42,7 +42,7 @@ SharedMemory[T]: structure {
 
     get_reference_count: function (self: readonly SharedMemory[T]) Int => self.ptr.strong_references.get()
 
-    has_single_owner: function (self: readonly SharedMemory[T]) Bool => self.ptr.strong_references.get() == 1 as Int
+    has_single_owner: function (self: readonly SharedMemory[T]) Bool => self.ptr.strong_references.get() == 1
 
     resize: function (self, new_size: Int) nothing {
 
@@ -73,7 +73,7 @@ SharedMemory[T]: structure {
 
     @on_drop: function (self) nothing {
         value: Int = self.ptr.strong_references.decrement()
-        if value == 1 as Int {
+        if value == 1 {
             release[T](self.ptr)
         }
     }
@@ -89,7 +89,7 @@ WeakMemory[T]: structure {
         count: Int = self.ptr.strong_references.get()
         loop {
 
-            if count == 0 as Int {
+            if count == 0 {
                 fail
             }
 
@@ -123,7 +123,7 @@ private {
 
     release[T]: function (shared_data: ref SharedHeader[T]) nothing {
         value: Int = shared_data.weak_references.decrement()
-        if value == 1 as Int {
+        if value == 1 {
             allocator: Heap.Allocator = shared_data.allocator
             allocator.free[SharedHeader[T]](shared_data)
         }

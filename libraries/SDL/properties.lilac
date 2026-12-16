@@ -18,7 +18,7 @@ Properties: structure {
     /// An empty group.
     new: function () properties: Properties else error: Error {
         id: C.SDL_PropertiesID = C.SDL_CreateProperties()
-        if id == 0 as Uint32 {
+        if id == 0 {
             error = Error.current()
             fail
         }

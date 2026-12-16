@@ -671,7 +671,7 @@ check_buffer_layout[T]: function (resource: readonly Resource) nothing else prob
         }
         scalar: String = String.new(@layout_scalar(T, at))
         wanted: @byte_buffer = if leaf.kind == .Float then "@fbit32" else "@bit32"
-        if scalar != wanted or (@layout_size(T, at) as Int) != 4 as Int {
+        if scalar != wanted or (@layout_size(T, at) as Int) != 4 {
             problem = String.new($"`{name}` element `{leaf.path}` is a 32-bit {if leaf.kind == .Float then "float" else "integer"} in the shader and `{scalar}` in Lilac (`{lilac_path}`)")
             fail
         }
@@ -688,7 +688,7 @@ private {
         segment = String.new("")
         view: StringByteView = path.bytes()
         loop if view.next() -> byte: Byte {
-            if byte == 46 as Byte or byte == 91 as Byte {
+            if byte == 46 or byte == 91 {
                 return
             }
             segment.add_bytes_lossy(UnsafeSlice[Byte].new(ref byte, 1))

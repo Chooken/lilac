@@ -29,11 +29,11 @@ main: function () nothing {
         }
 
         canvas.clear()
-        if scene == 1 as Int {
+        if scene == 1 {
             ball.step(ref canvas)
             canvas.set_style(Style.new().yellow().bold())
             canvas.write(ball.x, ball.y, "O")
-        } else if scene == 2 as Int {
+        } else if scene == 2 {
             plasma(ref canvas, time)
         } else {
             life.step(ref canvas)
@@ -109,7 +109,7 @@ Life: structure {
             loop if x < self.width {
                 around: Int = self.neighbors(x, y)
                 alive: Bool = self.alive(x, y)
-                next.add(around == 3 as Int or alive and around == 2 as Int)
+                next.add(around == 3 or alive and around == 2)
                 if alive {
                     canvas.set_pixel(x, y, .BrightGreen)
                 }
@@ -128,7 +128,7 @@ Life: structure {
         loop if dy <= 1 {
             dx: Int = -1
             loop if dx <= 1 {
-                if (dx != 0 as Int or dy != 0 as Int) and self.alive(x + dx, y + dy) {
+                if (dx != 0 or dy != 0) and self.alive(x + dx, y + dy) {
                     count += 1
                 }
                 dx += 1
@@ -139,6 +139,6 @@ Life: structure {
 
     random: function (self) alive: Bool {
         self.seed = (self.seed * 1103515245 + 12345) % 2147483648
-        alive = self.seed % 3 == 0 as Int
+        alive = self.seed % 3 == 0
     }
 }

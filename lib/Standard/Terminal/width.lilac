@@ -101,15 +101,15 @@ private {
             text = false
             state: @bit8 = self.state
             if state == 0x0 {
-                if byte == 0x1B as Byte {
+                if byte == 0x1B {
                     self.state = 0x1
                     return
                 }
                 text = true
             } else if state == 0x1 {
-                if byte == 0x5B as Byte {
+                if byte == 0x5B {
                     self.state = 0x2
-                } else if byte == 0x5D as Byte {
+                } else if byte == 0x5D {
                     self.state = 0x3
                 } else {
                     self.state = 0x0
@@ -121,16 +121,16 @@ private {
                     self.state = 0x0
                 }
             } else if state == 0x3 {
-                if byte == 0x07 as Byte {
+                if byte == 0x07 {
                     self.state = 0x0
-                } else if byte == 0x1B as Byte {
+                } else if byte == 0x1B {
                     self.state = 0x4
                 }
             } else {
                 // `ESC \` ends an OSC; another `ESC` keeps waiting.
-                if byte == 0x5C as Byte {
+                if byte == 0x5C {
                     self.state = 0x0
-                } else if byte != 0x1B as Byte {
+                } else if byte != 0x1B {
                     self.state = 0x3
                 }
             }
@@ -177,7 +177,7 @@ private {
 
         /// Takes one text byte.
         text_byte: function (self, byte: Byte) nothing {
-            if self.held_count == 0 as Int {
+            if self.held_count == 0 {
                 self.held_start = self.plain
                 if byte < 0x80 {
                     self.plain += 1
@@ -233,7 +233,7 @@ private {
                 self.close()
                 self.current = Unicode.scalar_width(scalar.value())
                 self.current_start = start
-            } else if self.current == 1 as Int and scalar.value() == Unicode.PRESENTATION_SELECTOR {
+            } else if self.current == 1 and scalar.value() == Unicode.PRESENTATION_SELECTOR {
                 self.current = 2
             }
         }

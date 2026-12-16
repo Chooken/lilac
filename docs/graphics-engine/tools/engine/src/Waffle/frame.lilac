@@ -113,7 +113,7 @@ Frame: structure {
     /// Copies `texture` back from the GPU, as it is at this point of the
     /// frame. Its texels must be 4 bytes.
     read_back: function (self, texture: readonly Texture) back: Readback {
-        if texture.get_format().bytes_per_texel() != 4 as Int {
+        if texture.get_format().bytes_per_texel() != 4 {
             @panic($"read_back takes 4-byte texels, and this texture has {texture.get_format().bytes_per_texel()}")
         }
         count: Int = texture.get_width() * texture.get_height()

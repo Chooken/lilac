@@ -266,7 +266,7 @@ private {
             index: Int = 0
 
             loop if index < text.get_count() {
-                if text.get(index) == 0 as Byte {
+                if text.get(index) == 0 {
                     error = .InvalidInput
                     fail
                 }

@@ -19,7 +19,7 @@ Countdown: structure {
 
     // The next number, until none are left; the failure out is a `Leaf`.
     next: function (self) number: Int else leaf: Leaf {
-        if self.left == 0 as Int {
+        if self.left == 0 {
             leaf = Leaf { c = 'z' }
             fail
         }
@@ -64,7 +64,7 @@ program: function () nothing {
     j: Int = 0
     loop if j < 10 {
         j += 1
-        if j % 2 == 0 as Int {
+        if j % 2 == 0 {
             continue
         }
         sum += j
@@ -76,7 +76,7 @@ program: function () nothing {
         k = 0
     } else {
         k += 1
-        if k == 4 as Int {
+        if k == 4 {
             break
         }
     }

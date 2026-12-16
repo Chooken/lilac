@@ -151,7 +151,7 @@ filter_voice: function (state: ref unknown, samples: UnsafeSlice[Float32], chann
     i: Int = 0
     loop if i < total {
         sample: ref Float32 = ref samples.get(i)
-        if channels >= 2 and i % 2 == 1 as Int {
+        if channels >= 2 and i % 2 == 1 {
             filter.right += (sample - filter.right) * amount
             sample = filter.right
         } else {
@@ -210,7 +210,7 @@ Echo: structure {
 }
 
 echo_group: function (state: ref unknown, samples: UnsafeSlice[Float32], channels: Int) nothing {
-    if channels == 2 as Int {
+    if channels == 2 {
         echo: ref Echo = state as ref Echo
         echo.run(samples)
     }

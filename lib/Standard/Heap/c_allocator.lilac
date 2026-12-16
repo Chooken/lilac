@@ -71,7 +71,7 @@ CAllocator: structure {
     allocate_raw: function (self, size: Int, alignment: Int) allocation: ref unknown {
         check_request(size, alignment)
         within_c_alignment(alignment)
-        if size == 0 as Int {
+        if size == 0 {
             allocation = empty_allocation(alignment)
             return
         }
@@ -88,11 +88,11 @@ CAllocator: structure {
         check_request(old_size, alignment)
         check_request(new_size, alignment)
         within_c_alignment(alignment)
-        if old_size == 0 as Int {
+        if old_size == 0 {
             allocation = self.allocate_raw(new_size, alignment)
             return
         }
-        if new_size == 0 as Int {
+        if new_size == 0 {
             self.free_raw(memory, old_size, alignment)
             allocation = empty_allocation(alignment)
             return
@@ -112,7 +112,7 @@ CAllocator: structure {
     free_raw: function (self, memory: ref unknown, size: Int, alignment: Int) nothing {
         check_request(size, alignment)
         within_c_alignment(alignment)
-        if size == 0 as Int {
+        if size == 0 {
             return
         }
         C.free(memory)

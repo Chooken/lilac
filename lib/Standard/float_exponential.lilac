@@ -143,7 +143,7 @@ private {
     ln_positive: function (x: Float64) res: Dd {
         m: Float64, e: Int32 = split_log(x)
         lm: Dd = log_mantissa(Dd.of(m))
-        if e == 0 as Int32 {
+        if e == 0 {
             res = lm
             return
         }
@@ -232,7 +232,7 @@ private {
             e = e + 1
         }
         lm: Dd = log_mantissa(m)
-        if e == 0 as Int32 {
+        if e == 0 {
             res = Scaled.plain(lm)
             return
         }

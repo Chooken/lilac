@@ -175,30 +175,30 @@ test "Padded counts scalars split between writes" {
 
 /// One scalar of each kind the segmentation rules tell apart, as UTF-8.
 sample: function (kind: Int) @byte_buffer =>
-    if kind == 0 as Int then "a"
-    else if kind == 1 as Int then "\x0D"
-    else if kind == 2 as Int then "\n"
-    else if kind == 3 as Int then "\x01"
+    if kind == 0 then "a"
+    else if kind == 1 then "\x0D"
+    else if kind == 2 then "\n"
+    else if kind == 3 then "\x01"
     // Extend: a combining acute.
-    else if kind == 4 as Int then "\xCC\x81"
+    else if kind == 4 then "\xCC\x81"
     // ZWJ.
-    else if kind == 5 as Int then "\xE2\x80\x8D"
+    else if kind == 5 then "\xE2\x80\x8D"
     // A regional indicator.
-    else if kind == 6 as Int then "\xF0\x9F\x87\xA6"
+    else if kind == 6 then "\xF0\x9F\x87\xA6"
     // Prepend: ARABIC NUMBER SIGN.
-    else if kind == 7 as Int then "\xD8\x80"
+    else if kind == 7 then "\xD8\x80"
     // SpacingMark: DEVANAGARI SIGN VISARGA.
-    else if kind == 8 as Int then "\xE0\xA4\x83"
+    else if kind == 8 then "\xE0\xA4\x83"
     // Hangul L, V, T, LV and LVT.
-    else if kind == 9 as Int then "\xE1\x84\x80"
-    else if kind == 10 as Int then "\xE1\x85\xA0"
-    else if kind == 11 as Int then "\xE1\x86\xA8"
-    else if kind == 12 as Int then "\xEA\xB0\x80"
-    else if kind == 13 as Int then "\xEA\xB0\x81"
+    else if kind == 9 then "\xE1\x84\x80"
+    else if kind == 10 then "\xE1\x85\xA0"
+    else if kind == 11 then "\xE1\x86\xA8"
+    else if kind == 12 then "\xEA\xB0\x80"
+    else if kind == 13 then "\xEA\xB0\x81"
     // Extended_Pictographic.
-    else if kind == 14 as Int then "\xF0\x9F\x91\x8B"
+    else if kind == 14 then "\xF0\x9F\x91\x8B"
     // Indic conjunct Consonant and Linker: KA, VIRAMA.
-    else if kind == 15 as Int then "\xE0\xA4\x95"
+    else if kind == 15 then "\xE0\xA4\x95"
     else "\xE0\xA5\x8D"
 
 /// How many kinds `sample` has.

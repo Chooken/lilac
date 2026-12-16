@@ -113,7 +113,7 @@ find_bytes: function (haystack: UnsafeSlice[Byte], needle: UnsafeSlice[Byte], fr
     length: Int = needle.get_count()
     total: Int = haystack.get_count()
 
-    if length == 0 as Int {
+    if length == 0 {
         if from < 0 or from > total {
             fail
         }

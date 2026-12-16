@@ -78,70 +78,70 @@ private {
     cube_step: function (value: Int) Int => if value < 48 then 0 else if value < 115 then 1 else (value - 35) / 40
 
     /// The level of the cube step `step`: 0, 95, 135, 175, 215 or 255.
-    cube_level: function (step: Int) Int => if step == 0 as Int then 0 else 55 + 40 * step
+    cube_level: function (step: Int) Int => if step == 0 then 0 else 55 + 40 * step
 
     /// The squared distance between two colors.
     distance: function (red: Int, green: Int, blue: Int, other_red: Int, other_green: Int, other_blue: Int) Int => (red - other_red) * (red - other_red) + (green - other_green) * (green - other_green) + (blue - other_blue) * (blue - other_blue)
 
     /// The basic color `index` (0 to 15) by xterm's defaults.
     basic_rgb: function (index: Int) color: Rgb {
-        if index == 0 as Int {
+        if index == 0 {
             color = Rgb { red = 0, green = 0, blue = 0 }
             return
         }
-        if index == 1 as Int {
+        if index == 1 {
             color = Rgb { red = 205, green = 0, blue = 0 }
             return
         }
-        if index == 2 as Int {
+        if index == 2 {
             color = Rgb { red = 0, green = 205, blue = 0 }
             return
         }
-        if index == 3 as Int {
+        if index == 3 {
             color = Rgb { red = 205, green = 205, blue = 0 }
             return
         }
-        if index == 4 as Int {
+        if index == 4 {
             color = Rgb { red = 0, green = 0, blue = 238 }
             return
         }
-        if index == 5 as Int {
+        if index == 5 {
             color = Rgb { red = 205, green = 0, blue = 205 }
             return
         }
-        if index == 6 as Int {
+        if index == 6 {
             color = Rgb { red = 0, green = 205, blue = 205 }
             return
         }
-        if index == 7 as Int {
+        if index == 7 {
             color = Rgb { red = 229, green = 229, blue = 229 }
             return
         }
-        if index == 8 as Int {
+        if index == 8 {
             color = Rgb { red = 127, green = 127, blue = 127 }
             return
         }
-        if index == 9 as Int {
+        if index == 9 {
             color = Rgb { red = 255, green = 0, blue = 0 }
             return
         }
-        if index == 10 as Int {
+        if index == 10 {
             color = Rgb { red = 0, green = 255, blue = 0 }
             return
         }
-        if index == 11 as Int {
+        if index == 11 {
             color = Rgb { red = 255, green = 255, blue = 0 }
             return
         }
-        if index == 12 as Int {
+        if index == 12 {
             color = Rgb { red = 92, green = 92, blue = 255 }
             return
         }
-        if index == 13 as Int {
+        if index == 13 {
             color = Rgb { red = 255, green = 0, blue = 255 }
             return
         }
-        if index == 14 as Int {
+        if index == 14 {
             color = Rgb { red = 0, green = 255, blue = 255 }
             return
         }

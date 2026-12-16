@@ -1,0 +1,126 @@
+// Every number type compares with a literal, on either side.
+
+using Standard
+using Standard.Testing as Testing
+
+test "Int8 equals a literal" {
+    n: Int8 = 42
+    Testing.expect(n == 42 and 42 == n and n != 43 and 43 != n)
+    Testing.expect(not (n == 43) and not (42 != n))
+    m: Int8 = -42
+    Testing.expect(m == -42 and -42 == m and m != 42)
+}
+
+test "Int16 equals a literal" {
+    n: Int16 = 42
+    Testing.expect(n == 42 and 42 == n and n != 43 and 43 != n)
+    Testing.expect(not (n == 43) and not (42 != n))
+    m: Int16 = -42
+    Testing.expect(m == -42 and -42 == m and m != 42)
+}
+
+test "Int32 equals a literal" {
+    n: Int32 = 42
+    Testing.expect(n == 42 and 42 == n and n != 43 and 43 != n)
+    Testing.expect(not (n == 43) and not (42 != n))
+    m: Int32 = -42
+    Testing.expect(m == -42 and -42 == m and m != 42)
+}
+
+test "Int64 equals a literal" {
+    n: Int64 = 42
+    Testing.expect(n == 42 and 42 == n and n != 43 and 43 != n)
+    Testing.expect(not (n == 43) and not (42 != n))
+    m: Int64 = -42
+    Testing.expect(m == -42 and -42 == m and m != 42)
+}
+
+test "Int equals a literal" {
+    n: Int = 42
+    Testing.expect(n == 42 and 42 == n and n != 43 and 43 != n)
+    Testing.expect(not (n == 43) and not (42 != n))
+    m: Int = -42
+    Testing.expect(m == -42 and -42 == m and m != 42)
+}
+
+test "Uint8 equals a literal" {
+    n: Uint8 = 42
+    Testing.expect(n == 42 and 42 == n and n != 43 and 43 != n)
+    Testing.expect(not (n == 43) and not (42 != n))
+}
+
+test "Uint16 equals a literal" {
+    n: Uint16 = 42
+    Testing.expect(n == 42 and 42 == n and n != 43 and 43 != n)
+    Testing.expect(not (n == 43) and not (42 != n))
+}
+
+test "Uint32 equals a literal" {
+    n: Uint32 = 42
+    Testing.expect(n == 42 and 42 == n and n != 43 and 43 != n)
+    Testing.expect(not (n == 43) and not (42 != n))
+}
+
+test "Uint64 equals a literal" {
+    n: Uint64 = 42
+    Testing.expect(n == 42 and 42 == n and n != 43 and 43 != n)
+    Testing.expect(not (n == 43) and not (42 != n))
+}
+
+test "Uint equals a literal" {
+    n: Uint = 42
+    Testing.expect(n == 42 and 42 == n and n != 43 and 43 != n)
+    Testing.expect(not (n == 43) and not (42 != n))
+}
+
+test "Float16 equals a literal" {
+    n: Float16 = 2.5
+    Testing.expect(n == 2.5 and 2.5 == n and n != 3.5 and 3.5 != n)
+    Testing.expect(not (n == 3.5) and not (2.5 != n))
+    m: Float16 = -2.5
+    Testing.expect(m == -2.5 and -2.5 == m and m != 2.5)
+}
+
+test "Float32 equals a literal" {
+    n: Float32 = 2.5
+    Testing.expect(n == 2.5 and 2.5 == n and n != 3.5 and 3.5 != n)
+    Testing.expect(not (n == 3.5) and not (2.5 != n))
+    m: Float32 = -2.5
+    Testing.expect(m == -2.5 and -2.5 == m and m != 2.5)
+}
+
+test "Float64 equals a literal" {
+    n: Float64 = 2.5
+    Testing.expect(n == 2.5 and 2.5 == n and n != 3.5 and 3.5 != n)
+    Testing.expect(not (n == 3.5) and not (2.5 != n))
+    m: Float64 = -2.5
+    Testing.expect(m == -2.5 and -2.5 == m and m != 2.5)
+}
+
+test "float equality with a literal compares bits" {
+    zero: Float32 = 0.0
+    negative: Float32 = -zero
+    Testing.expect(zero == 0.0 and negative != 0.0 and negative.equals(zero))
+}
+
+// A constant condition folds through the hook.
+SIZE: Int => 4
+
+test "a constant compared with a literal is constant" {
+    if SIZE == 4 {
+        return
+    } else {
+        @compile_error("SIZE is 4")
+    }
+}
+
+test "a negative literal takes the other operand's type" {
+    x: Float32 = 2.0
+    n: Int = -5
+    small: Int8 = 5
+    Testing.expect(x * -0.5 == -1.0 and -20.0 + x == -18.0 and x - -1.5 == 3.5)
+    Testing.expect(n < -4 and -6 < n and -1 - n == 4 and n * -2 == 10)
+    Testing.expect(small + -100 == -95)
+    n += -1
+    Testing.expect(n == -6)
+}

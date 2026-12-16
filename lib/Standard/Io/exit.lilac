@@ -9,7 +9,7 @@
 /// past that.
 at_exit: function (hook: ref function () nothing) nothing {
     exit_hooks_lock.lock()
-    if exit_hook_count == 8 as Int {
+    if exit_hook_count == 8 {
         exit_hooks_lock.unlock()
         @panic("at_exit: more than 8 exit hooks")
     }

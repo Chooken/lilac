@@ -169,7 +169,7 @@ private {
             }
             here: @bit64 = wide_get(w, i - q)
             v: @bit64 = here
-            if r != 0 as Int {
+            if r != 0 {
                 above: @bit64 = wide_get(w, i - q - 1)
                 v = @bit_or_64(@bit_shift_right_u_64(here, rb), @bit_shift_left_64(above, @i_sub_64(0x40, rb)))
             }
@@ -193,7 +193,7 @@ private {
             }
             here: @bit64 = wide_get(w, i + q)
             v: @bit64 = here
-            if r != 0 as Int {
+            if r != 0 {
                 below: @bit64 = wide_get(w, i + q + 1)
                 v = @bit_or_64(@bit_shift_left_64(here, rb), @bit_shift_right_u_64(below, @i_sub_64(0x40, rb)))
             }
@@ -382,14 +382,14 @@ private {
             digit: @bit64 = 0x0
             if h < 2 * MP_LIMBS {
                 limb: @bit64 = mp_limb(ref x, h / 2)
-                digit = if h - (h / 2) * 2 == 0 as Int then @bit_shift_right_u_64(limb, 0x20) else @bit_and_64(limb, 0xFFFFFFFF)
+                digit = if h - (h / 2) * 2 == 0 then @bit_shift_right_u_64(limb, 0x20) else @bit_and_64(limb, 0xFFFFFFFF)
             }
             current: @bit64 = @bit_or_64(@bit_shift_left_64(rem, 0x20), digit)
             q: @bit64 = @i_div_u_64(current, k)
             rem = @i_sub_64(current, @i_mul_64(q, k))
             at: Int = h / 2
             old: @bit64 = wide_get(ref w, at)
-            if h - at * 2 == 0 as Int {
+            if h - at * 2 == 0 {
                 wide_set(ref w, at, @bit_or_64(old, @bit_shift_left_64(q, 0x20)))
             } else {
                 wide_set(ref w, at, @bit_or_64(old, q))
@@ -408,7 +408,7 @@ private {
         bits: @bit64 = x.to_bits() as @bit64
         biased: Int = int_of(@bit_and_64(@bit_shift_right_u_64(bits, 0x34), 0x7FF))
         m: @bit64 = @bit_and_64(bits, 0xFFFFFFFFFFFFF)
-        if biased != 0 as Int {
+        if biased != 0 {
             m = @bit_or_64(m, 0x10000000000000)
         } else {
             biased = 1
@@ -423,7 +423,7 @@ private {
     /// The integer `n` exactly.
     mp_of_int: function (n: Int) a: Mp {
         a = mp_zero()
-        if n == 0 as Int {
+        if n == 0 {
             return
         }
         m: @bit64 = bits_of(n)
@@ -493,7 +493,7 @@ private {
         m: Mp = a
         m.negative = false
         m.exponent = 0
-        if e - (e / 2) * 2 != 0 as Int {
+        if e - (e / 2) * 2 != 0 {
             m.exponent = -1
             e = e + 1
         }

@@ -60,12 +60,12 @@ test "Small writes reach the inner writer in one write at flush" {
         expect_with(false, $"write failed: {error}")
         return
     }
-    expect(recorder.writes == 0 as Int)
+    expect(recorder.writes == 0)
     writer.flush() else -> error: Error {
         expect_with(false, $"flush failed: {error}")
         return
     }
-    expect(recorder.writes == 1 as Int)
+    expect(recorder.writes == 1)
     expect(Standard.Memory.equal_bytes(recorder.written(), "one 2 three, four\n"))
 }
 
@@ -84,7 +84,7 @@ test "A write as large as the buffer goes straight through" {
         return
     }
     // The buffered "ab" first, then the large write unbuffered.
-    expect(recorder.writes == 2 as Int)
+    expect(recorder.writes == 2)
     expect(recorder.used == BUFFER_COUNT + 2)
     expect(Standard.Memory.equal_bytes(recorder.written().slice(Range.of(0, 3)), "aba"))
 }
@@ -99,20 +99,20 @@ test "A write that overflows the buffer writes the buffer out first" {
         expect_with(false, $"write failed: {error}")
         return
     }
-    expect(recorder.writes == 0 as Int)
+    expect(recorder.writes == 0)
     writer.write_bytes(filled(whole, 20, 0x62)) else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return
     }
-    expect(recorder.writes == 1 as Int)
+    expect(recorder.writes == 1)
     expect(recorder.used == BUFFER_COUNT - 10)
     writer.flush() else -> error: Error {
         expect_with(false, $"flush failed: {error}")
         return
     }
-    expect(recorder.writes == 2 as Int)
+    expect(recorder.writes == 2)
     expect(recorder.used == BUFFER_COUNT + 10)
-    expect(recorder.written().get(BUFFER_COUNT - 10) == 0x62 as Byte)
+    expect(recorder.written().get(BUFFER_COUNT - 10) == 0x62)
 }
 
 test "Line mode writes through the last newline" {
@@ -123,13 +123,13 @@ test "Line mode writes through the last newline" {
         expect_with(false, $"write failed: {error}")
         return
     }
-    expect(recorder.writes == 0 as Int)
+    expect(recorder.writes == 0)
     writer.write_bytes(" yet\nsecond\nthird") else -> error: Error {
         expect_with(false, $"write failed: {error}")
         return
     }
     // The buffered start and both lines in one write; "third" waits.
-    expect(recorder.writes == 1 as Int)
+    expect(recorder.writes == 1)
     expect(Standard.Memory.equal_bytes(recorder.written(), "no newline yet\nsecond\n"))
     writer.flush() else -> error: Error {
         expect_with(false, $"flush failed: {error}")

@@ -190,7 +190,7 @@ ATLAS_H: Int => 1024
 
 to_u32_index: function (value: Int) Uint32 => value.to_uint32_wrapping()
 
-component: function (v: Vector2, axis: Int) Float32 => if axis == 0 as Int then v.x else v.y
+component: function (v: Vector2, axis: Int) Float32 => if axis == 0 then v.x else v.y
 
 curve_max: function (c: readonly CurveData, axis: Int) Float32 =>
     component(c.p0, axis).max(component(c.p1, axis)).max(component(c.p2, axis))
@@ -768,8 +768,8 @@ winding_at: function (curves: readonly List[CurveData], first: Int, count: Int, 
             shift += 4
         }
         code: Int = 11892 / pow2_of(shift)
-        first_root: Bool = code % 2 == 1 as Int
-        second_root: Bool = (code / 256) % 2 == 1 as Int
+        first_root: Bool = code % 2 == 1
+        second_root: Bool = (code / 256) % 2 == 1
         if first_root or second_root {
             a: Vector2 = p1 - p2 * (2.0 as Float32) + p3
             b: Vector2 = p1 - p2

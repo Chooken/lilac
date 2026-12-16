@@ -61,7 +61,7 @@ spirv_bindings: function (words: readonly List[Uint32]) bindings: List[SpirvBind
         first: Bits32 = words.read(i).to_bits()
         opcode: Int = first.intersection(0xFFFF as Bits32).to_uint32().to_int_wrapping()
         length: Int = first.shift_right(16).to_uint32().to_int_wrapping()
-        if length == 0 as Int or i + length > words.get_count() {
+        if length == 0 or i + length > words.get_count() {
             problem = String.new("the SPIR-V is cut short")
             fail
         }
@@ -98,7 +98,7 @@ spirv_bindings: function (words: readonly List[Uint32]) bindings: List[SpirvBind
         }
         i += length
     }
-    if entries != 1 as Int {
+    if entries != 1 {
         problem = String.new($"the SPIR-V has {entries} entry points, not one")
         fail
     }

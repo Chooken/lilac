@@ -30,7 +30,7 @@ private {
             e = e + 1
         }
         lm: Dd = log_mantissa(scaled)
-        if e == 0 as Int32 {
+        if e == 0 {
             res = lm
         } else {
             res = LN_2 * (e as Float64) + lm

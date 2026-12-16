@@ -87,7 +87,7 @@ ByteReader: structure {
         raw: Uint32 = self.u32() else {
             fail
         }
-        value = raw != 0 as Uint32
+        value = raw != 0
     }
 
     float: function (self) value: Float32 else nothing {

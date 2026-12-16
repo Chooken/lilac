@@ -55,11 +55,11 @@ test "The holding thread locks again, and the lock is held until its last unlock
 
     // One guard left: still held.
     expect(run(ref cannot_lock))
-    expect(outer.value() == 2 as Int)
+    expect(outer.value() == 2)
     @move(outer).unlock()
 
     expect(run(ref can_lock))
-    expect(held.lock().value() == 102 as Int)
+    expect(held.lock().value() == 102)
 }
 
 counted: Sync.ReentrantMutex[Int] = Sync.ReentrantMutex[Int].new(0)
@@ -111,12 +111,12 @@ test "Under contention each count comes out exact" {
         index = @i_add_native(index, 0x1)
     }
     expect(not raw.is_locked())
-    expect(counted.lock().value() == 40000 as Int)
-    expect(raw_count as Uint32 == 80000 as Uint32)
+    expect(counted.lock().value() == 40000)
+    expect(raw_count as Uint32 == 80000)
 }
 
 test "A mutex being set up is reached with no lock" {
     local: Sync.ReentrantMutex[Int] = Sync.ReentrantMutex[Int].new(1)
     local.get_unlocked() += 1
-    expect(@move(local).into_inner() == 2 as Int)
+    expect(@move(local).into_inner() == 2)
 }

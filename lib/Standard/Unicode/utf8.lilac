@@ -32,20 +32,20 @@ decode: function (bytes: UnsafeSlice[Byte], at: Int) scalar: Uint32, length: Int
     } else if lead < 0xF0 {
         need = 2
         scalar = @bit_and_8(lead as @bit8, 0x0F) as Byte
-        if lead == 0xE0 as Byte {
+        if lead == 0xE0 {
             // Below A0 is overlong (under U+0800).
             low = 0xA0
-        } else if lead == 0xED as Byte {
+        } else if lead == 0xED {
             // Above 9F is a surrogate (U+D800..DFFF).
             high = 0x9F
         }
     } else if lead < 0xF5 {
         need = 3
         scalar = @bit_and_8(lead as @bit8, 0x07) as Byte
-        if lead == 0xF0 as Byte {
+        if lead == 0xF0 {
             // Below 90 is overlong (under U+10000).
             low = 0x90
-        } else if lead == 0xF4 as Byte {
+        } else if lead == 0xF4 {
             // Above 8F is past U+10FFFF.
             high = 0x8F
         }
@@ -73,13 +73,13 @@ decode: function (bytes: UnsafeSlice[Byte], at: Int) scalar: Uint32, length: Int
 
             // A continuation byte outside the narrowed range: the lead
             // says why.
-            if index == 1 as Int and 0x80 <= byte and byte <= 0xBF {
+            if index == 1 and 0x80 <= byte and byte <= 0xBF {
 
-                if lead == 0xE0 as Byte or lead == 0xF0 as Byte {
+                if lead == 0xE0 or lead == 0xF0 {
                     kind = .Overlong
-                } else if lead == 0xED as Byte {
+                } else if lead == 0xED {
                     kind = .Surrogate
-                } else if lead == 0xF4 as Byte {
+                } else if lead == 0xF4 {
                     kind = .TooLarge
                 }
             }

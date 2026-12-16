@@ -247,7 +247,7 @@ KeyDecoder: structure {
 
         /// A byte between keys.
         ground: function (self, value: Int) event: Event else nothing {
-            if value == 0x1B as Int {
+            if value == 0x1B {
                 self.state = .Escape
                 fail
             }
@@ -267,13 +267,13 @@ KeyDecoder: structure {
             alt: Bool = self.alt
             self.alt = false
             event = .Key(KeyEvent { key = .Character(' '), control = false, alt = alt, shift = false })
-            if value == 0x0D as Int {
+            if value == 0x0D {
                 event = .Key(KeyEvent { key = .Enter, control = false, alt = alt, shift = false })
-            } else if value == 0x09 as Int {
+            } else if value == 0x09 {
                 event = .Key(KeyEvent { key = .Tab, control = false, alt = alt, shift = false })
-            } else if value == 0x7F as Int or value == 0x08 as Int {
+            } else if value == 0x7F or value == 0x08 {
                 event = .Key(KeyEvent { key = .Backspace, control = false, alt = alt, shift = false })
-            } else if value == 0 as Int {
+            } else if value == 0 {
                 // Ctrl+Space (or Ctrl+@).
                 event = .Key(KeyEvent { key = .Character(' '), control = true, alt = alt, shift = false })
             } else if value <= 0x1A {
@@ -295,7 +295,7 @@ KeyDecoder: structure {
 
         /// A byte after `ESC`.
         after_escape: function (self, value: Int) event: Event else nothing {
-            if value == 0x5B as Int {
+            if value == 0x5B {
                 self.state = .Csi
                 self.parameter_count = 0
                 self.first = 0
@@ -303,11 +303,11 @@ KeyDecoder: structure {
                 self.unrecognized = false
                 fail
             }
-            if value == 0x4F as Int {
+            if value == 0x4F {
                 self.state = .Ss3
                 fail
             }
-            if value == 0x1B as Int {
+            if value == 0x1B {
                 if self.alt {
                     // `ESC ESC ESC`: Alt+Escape, and a new start.
                     event = .Key(KeyEvent { key = .Escape, control = false, alt = true, shift = false })
@@ -330,17 +330,17 @@ KeyDecoder: structure {
         control_sequence: function (self, value: Int) event: Event else nothing {
             if value >= 0x30 and value <= 0x39 {
                 digit: Int = value - 0x30
-                if self.parameter_count == 0 as Int {
+                if self.parameter_count == 0 {
                     self.parameter_count = 1
                 }
-                if self.parameter_count == 1 as Int and self.first < 10000 {
+                if self.parameter_count == 1 and self.first < 10000 {
                     self.first = self.first * 10 + digit
-                } else if self.parameter_count == 2 as Int and self.second < 10000 {
+                } else if self.parameter_count == 2 and self.second < 10000 {
                     self.second = self.second * 10 + digit
                 }
                 fail
             }
-            if value == 0x3B as Int {
+            if value == 0x3B {
                 // An empty first parameter is the default.
                 self.parameter_count = Int.max(self.parameter_count, 1) + 1
                 fail
@@ -354,7 +354,7 @@ KeyDecoder: structure {
                 // Not part of a sequence: the sequence is broken off.
                 self.state = .Ground
                 self.alt = false
-                if value == 0x1B as Int {
+                if value == 0x1B {
                     self.state = .Escape
                 }
                 fail
@@ -367,8 +367,8 @@ KeyDecoder: structure {
             }
             modifiers: Int = if self.parameter_count >= 2 then self.second else 1
 
-            if value == 0x7E as Int {
-                if self.first == 200 as Int {
+            if value == 0x7E {
+                if self.first == 200 {
                     self.alt = false
                     self.state = .Paste
                     self.paste_end = 0
@@ -381,7 +381,7 @@ KeyDecoder: structure {
                 event = self.key_event(key, modifiers)
                 return
             }
-            if value == 0x5A as Int {
+            if value == 0x5A {
                 event = .Key(KeyEvent { key = .Tab, control = false, alt = self.alt, shift = true })
                 self.alt = false
                 return
@@ -399,9 +399,9 @@ KeyDecoder: structure {
             bits: Int = Int.max(modifiers - 1, 0)
             event = .Key(KeyEvent {
                 key = key
-                control = bits / 4 % 2 == 1 as Int
-                alt = self.alt or bits / 2 % 2 == 1 as Int
-                shift = bits % 2 == 1 as Int
+                control = bits / 4 % 2 == 1
+                alt = self.alt or bits / 2 % 2 == 1
+                shift = bits % 2 == 1
             })
             self.alt = false
         }
@@ -476,7 +476,7 @@ KeyDecoder: structure {
                 index += 1
             }
             self.paste_end = 0
-            if byte == 0x1B as Byte {
+            if byte == 0x1B {
                 self.paste_end = 1
                 fail
             }
@@ -506,17 +506,17 @@ private {
 
     /// The key of the final byte `value` of `ESC O` or `ESC [`.
     ss3_key: function (value: Int) key: Key else nothing {
-        if value == 0x41 as Int {
+        if value == 0x41 {
             key = .Up
-        } else if value == 0x42 as Int {
+        } else if value == 0x42 {
             key = .Down
-        } else if value == 0x43 as Int {
+        } else if value == 0x43 {
             key = .Right
-        } else if value == 0x44 as Int {
+        } else if value == 0x44 {
             key = .Left
-        } else if value == 0x48 as Int {
+        } else if value == 0x48 {
             key = .Home
-        } else if value == 0x46 as Int {
+        } else if value == 0x46 {
             key = .End
         } else if value >= 0x50 and value <= 0x53 {
             key = .Function((value - 0x4F).to_uint8_wrapping())
@@ -527,23 +527,23 @@ private {
 
     /// The key of `ESC [ number ~`.
     tilde_key: function (number: Int) key: Key else nothing {
-        if number == 1 as Int or number == 7 as Int {
+        if number == 1 or number == 7 {
             key = .Home
-        } else if number == 2 as Int {
+        } else if number == 2 {
             key = .Insert
-        } else if number == 3 as Int {
+        } else if number == 3 {
             key = .Delete
-        } else if number == 4 as Int or number == 8 as Int {
+        } else if number == 4 or number == 8 {
             key = .End
-        } else if number == 5 as Int {
+        } else if number == 5 {
             key = .PageUp
-        } else if number == 6 as Int {
+        } else if number == 6 {
             key = .PageDown
         } else if number >= 11 and number <= 15 {
             key = .Function((number - 10).to_uint8_wrapping())
         } else if number >= 17 and number <= 21 {
             key = .Function((number - 11).to_uint8_wrapping())
-        } else if number == 23 as Int or number == 24 as Int {
+        } else if number == 23 or number == 24 {
             key = .Function((number - 12).to_uint8_wrapping())
         } else {
             fail
@@ -552,11 +552,11 @@ private {
 
     /// The byte `index` of the end of a paste, `ESC [ 201 ~`.
     paste_end_byte: function (index: Int) Byte =>
-        if index == 0 as Int then 0x1B as Byte
-        else if index == 1 as Int then 0x5B as Byte
-        else if index == 2 as Int then 0x32 as Byte
-        else if index == 3 as Int then 0x30 as Byte
-        else if index == 4 as Int then 0x31 as Byte
+        if index == 0 then 0x1B as Byte
+        else if index == 1 then 0x5B as Byte
+        else if index == 2 then 0x32 as Byte
+        else if index == 3 then 0x30 as Byte
+        else if index == 4 then 0x31 as Byte
         else 0x7E as Byte
 
     /// The scalar `value`, an ASCII byte.

@@ -105,7 +105,7 @@ ATLAS_H: Int => 1024
 
 to_u32_index: function (value: Int) Uint32 => value.to_uint32_wrapping()
 
-component: function (v: Vector2, axis: Int) Float32 => if axis == 0 as Int then v.x else v.y
+component: function (v: Vector2, axis: Int) Float32 => if axis == 0 then v.x else v.y
 
 curve_max: function (c: readonly CurveData, axis: Int) Float32 =>
     component(c.p0, axis).max(component(c.p1, axis)).max(component(c.p2, axis))

@@ -66,7 +66,7 @@ program: function () nothing {
     guard.unlock()
 
     if shared.try_lock() -> held: Sync.MutexGuard[Int] {
-        check(held.value() == 7 as Int, 0x4)
+        check(held.value() == 7, 0x4)
     } else {
         Transcript.fail_with(0x5)
     }
@@ -82,12 +82,12 @@ program: function () nothing {
     match Os.join(thread) {
         .Some => Transcript.fail_with(0x7)
     }
-    check(shared.lock().value() == 107 as Int, 0x8)
+    check(shared.lock().value() == 107, 0x8)
 
     // Nothing else can reach a mutex that is still being set up.
     local: Sync.Mutex[Int] = Sync.Mutex[Int].new(1)
     local.get_unlocked() += 1
-    check(@move(local).into_inner() == 2 as Int, 0x9)
+    check(@move(local).into_inner() == 2, 0x9)
     print_line("done")
 }
 

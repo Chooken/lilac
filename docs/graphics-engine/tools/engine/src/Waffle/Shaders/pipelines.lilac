@@ -20,7 +20,7 @@ private {
         /// The same, with one more color target, the fragment shader's next output.
         with_color: function (self: PipelineKey, format: SDL.GPU.TextureFormat) key: PipelineKey {
             key = self
-            if key.color_count == 8 as Int32 {
+            if key.color_count == 8 {
                 @panic("a draw writes at most 8 color targets")
             }
             @array_at(ref key.colors, (key.color_count as Int) as @bit_native) = @tag(format)
@@ -55,7 +55,7 @@ private {
         /// The depth target's format, if there is one.
         depth_format: function (self: readonly PipelineKey) format: Optional[SDL.GPU.TextureFormat] {
             format = .None
-            if self.depth != 0 as Int32 {
+            if self.depth != 0 {
                 format = .Some(@from_tag(SDL.GPU.TextureFormat, self.depth))
             }
         }

@@ -110,7 +110,7 @@ Table: scoped structure {
     noisy: readonly Noisy
 
     find: function (self: readonly Table, name: readonly String) found: Entry else nothing {
-        if name.get_count() == 0x0 as Int { fail }
+        if name.get_count() == 0x0 { fail }
         found = Entry { noisy = ref self.noisy }
     }
 }

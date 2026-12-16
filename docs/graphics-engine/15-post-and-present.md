@@ -169,7 +169,7 @@ PostPass: structure {
         color: Texture = frame.board.texture("color")
         i: Int = 0
         loop if i < BLOOM_LEVELS {
-            source: Texture = if i == 0 as Int then color else self.chain_down.read(i - 1)
+            source: Texture = if i == 0 then color else self.chain_down.read(i - 1)
             self.down.set[Vector2]("source_size", size_of_texture(source))
             self.down.texture("source", source)
             self.down.image("output", self.chain_down.read(i))

@@ -140,7 +140,7 @@ ChunkReader: structure {
             fail
         }
         items = List[T].new()
-        if count == 0 as Int {
+        if count == 0 {
             return
         }
         memory: UnsafeSlice[T] = get_default_allocator().allocate[T](count)

@@ -50,7 +50,7 @@ program: function () nothing {
     pointer = 0x1
     check(count == 0x1, 0x8)
     total = total + 0x1 as Int32
-    check(total == 0x6 as Int32, 0x9)
+    check(total == 0x6, 0x9)
 }
 
 test "globals" {

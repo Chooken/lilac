@@ -54,12 +54,12 @@ test "Scalar.from refuses surrogates and values past U+10FFFF" {
     if Scalar.from(0xDFFF) -> _: Scalar {} else { refused += 1 }
     if Scalar.from(0x110000) -> _: Scalar {} else { refused += 1 }
     if Scalar.from(0xFFFFFFFF) -> _: Scalar {} else { refused += 1 }
-    expect(refused == 4 as Int)
+    expect(refused == 4)
 }
 
 test "A character literal converts to a Scalar" {
     e: Scalar = 'é'
-    expect(e.value() == 0xE9 as Uint32)
+    expect(e.value() == 0xE9)
     expect(e == 'é')
     expect('é' == e)
     expect(e != 'e')

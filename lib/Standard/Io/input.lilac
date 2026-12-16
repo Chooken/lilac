@@ -228,7 +228,7 @@ private {
             self.end = 0
 
             count: Int = got as Int
-            if count == 0 as Int {
+            if count == 0 {
                 if self.high != 0x0 {
                     self.high = 0x0
                     self.add(Scalar.REPLACEMENT)
@@ -277,18 +277,18 @@ private {
                 self.add(value)
             }
 
-            if self.end == 0 as Int {
+            if self.end == 0 {
                 more = true
                 return
             }
 
-            if not raw and self.line_start and self.pending_view().get(0) == 0x1A as Byte {
+            if not raw and self.line_start and self.pending_view().get(0) == 0x1A {
                 self.end = 0
                 more = false
                 return
             }
 
-            self.line_start = self.pending_view().get(self.end - 1) == 0x0A as Byte
+            self.line_start = self.pending_view().get(self.end - 1) == 0x0A
             more = true
         }
 

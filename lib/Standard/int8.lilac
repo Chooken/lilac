@@ -35,7 +35,7 @@ Int8: structure {
         Int8 { data = if @builtin.Build.mode == .Debug and @i_sub_overflows_8(0x0, value.data) then @panic("attempt to negate with overflow") else @i_negate_8(value.data) }
 
     // With a bit container on either side, so a literal operand
-    // takes this type's width: `n * 2`, `1 < n`.
+    // takes this type's width: `n * 2`, `1 < n`, `n == 0`.
     @add: function (lhs: Int8, rhs: @bit8) Int8 =>
         Int8 { data = if @builtin.Build.mode == .Debug and @i_add_overflows_8(lhs.data, rhs) then @panic("attempt to add with overflow") else @i_add_8(lhs.data, rhs) }
     @sub: function (lhs: Int8, rhs: @bit8) Int8 =>
@@ -49,6 +49,7 @@ Int8: structure {
     @greater_than: function (lhs: Int8, rhs: @bit8) Bool => @i_greater_than_8(lhs.data, rhs)
     @less_than_or_equal: function (lhs: Int8, rhs: @bit8) Bool => @i_less_than_or_equal_8(lhs.data, rhs)
     @greater_than_or_equal: function (lhs: Int8, rhs: @bit8) Bool => @i_greater_than_or_equal_8(lhs.data, rhs)
+    @eql: function (lhs: Int8, rhs: @bit8) Bool => lhs.data == rhs
 
     @add: function (lhs: @bit8, rhs: Int8) Int8 =>
         Int8 { data = if @builtin.Build.mode == .Debug and @i_add_overflows_8(lhs, rhs.data) then @panic("attempt to add with overflow") else @i_add_8(lhs, rhs.data) }
@@ -63,6 +64,7 @@ Int8: structure {
     @greater_than: function (lhs: @bit8, rhs: Int8) Bool => @i_greater_than_8(lhs, rhs.data)
     @less_than_or_equal: function (lhs: @bit8, rhs: Int8) Bool => @i_less_than_or_equal_8(lhs, rhs.data)
     @greater_than_or_equal: function (lhs: @bit8, rhs: Int8) Bool => @i_greater_than_or_equal_8(lhs, rhs.data)
+    @eql: function (lhs: @bit8, rhs: Int8) Bool => lhs == rhs.data
 
     /// How `self` orders against `other`: `.Less`, `.Equal` or `.Greater`.
     compare: function (self: Int8, other: Int8) Ordering =>

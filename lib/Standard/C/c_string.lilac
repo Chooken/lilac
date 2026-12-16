@@ -24,7 +24,7 @@ CString: structure {
         bytes: UnsafeSlice[Byte] = from.byte_slice()
         at: Int = 0
         loop if at < bytes.get_count() {
-            if bytes.get(at) == 0 as Byte {
+            if bytes.get(at) == 0 {
                 @panic($"Tried to make a CString from a String with a zero byte at {at}.")
             }
             at += 1

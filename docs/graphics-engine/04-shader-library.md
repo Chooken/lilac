@@ -229,7 +229,7 @@ ShaderLibrary: structure {
                 @panic($"{name} cannot be loaded")
             }
             print_error_line($"{name} runs as the error shader until it compiles")
-            if entry.dependencies.get_count() == 0 as Int {
+            if entry.dependencies.get_count() == 0 {
                 path: String = String.new($"shaders/{name}.slang")
                 entry.dependencies.add(Dependency { path = path, stamp = stamp_of(path) })
             }
@@ -1198,7 +1198,7 @@ private {
         /// The same, with one more color target, the fragment shader's next output.
         with_color: function (self: PipelineKey, format: SDL.GPU.TextureFormat) key: PipelineKey {
             key = self
-            if key.color_count == 8 as Int32 {
+            if key.color_count == 8 {
                 @panic("a draw writes at most 8 color targets")
             }
             @array_at(ref key.colors, (key.color_count as Int) as @bit_native) = @tag(format)
@@ -1233,7 +1233,7 @@ private {
         /// The depth target's format, if there is one.
         depth_format: function (self: readonly PipelineKey) format: Optional[SDL.GPU.TextureFormat] {
             format = .None
-            if self.depth != 0 as Int32 {
+            if self.depth != 0 {
                 format = .Some(@from_tag(SDL.GPU.TextureFormat, self.depth))
             }
         }
@@ -1715,7 +1715,7 @@ check_buffer_layout[T]: function (resource: readonly Resource) nothing else prob
         }
         scalar: String = String.new(@layout_scalar(T, at))
         wanted: @byte_buffer = if leaf.kind == .Float then "@fbit32" else "@bit32"
-        if scalar != wanted or (@layout_size(T, at) as Int) != 4 as Int {
+        if scalar != wanted or (@layout_size(T, at) as Int) != 4 {
             problem = String.new($"`{name}` element `{leaf.path}` is a 32-bit {if leaf.kind == .Float then "float" else "integer"} in the shader and `{scalar}` in Lilac (`{lilac_path}`)")
             fail
         }
@@ -1732,7 +1732,7 @@ private {
         segment = String.new("")
         view: StringByteView = path.bytes()
         loop if view.next() -> byte: Byte {
-            if byte == 46 as Byte or byte == 91 as Byte {
+            if byte == 46 or byte == 91 {
                 return
             }
             segment.add_bytes_lossy(UnsafeSlice[Byte].new(ref byte, 1))
@@ -1866,7 +1866,7 @@ ByteReader: structure {
         raw: Uint32 = self.u32() else {
             fail
         }
-        value = raw != 0 as Uint32
+        value = raw != 0
     }
 
     float: function (self) value: Float32 else nothing {

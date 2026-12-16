@@ -88,7 +88,7 @@ private {
             e = e - 1
         }
         l = mp_ln_near_one(m)
-        if e != 0 as Int {
+        if e != 0 {
             l = mp_add(mp_mul(mp_of_int(e), mp_ln_2()), l)
         }
     }
@@ -245,7 +245,7 @@ private {
     /// The sine of `n pi / 2 + t`.
     mp_sin_of: function (r: MpAngle) s: Mp {
         q: Int = r.quadrant
-        if q == 0 as Int or q == 2 as Int {
+        if q == 0 or q == 2 {
             s = mp_sin_series(r.angle)
         } else {
             s = mp_cos_series(r.angle)
@@ -258,12 +258,12 @@ private {
     /// The cosine of `n pi / 2 + t`.
     mp_cos_of: function (r: MpAngle) c: Mp {
         q: Int = r.quadrant
-        if q == 0 as Int or q == 2 as Int {
+        if q == 0 or q == 2 {
             c = mp_cos_series(r.angle)
         } else {
             c = mp_sin_series(r.angle)
         }
-        if q == 1 as Int or q == 2 as Int {
+        if q == 1 or q == 2 {
             c = mp_neg(c)
         }
     }
@@ -273,7 +273,7 @@ private {
         s: Mp = mp_sin_series(r.angle)
         c: Mp = mp_cos_series(r.angle)
         q: Int = r.quadrant
-        if q == 0 as Int or q == 2 as Int {
+        if q == 0 or q == 2 {
             t = mp_div(s, c)
         } else {
             t = mp_neg(mp_div(c, s))

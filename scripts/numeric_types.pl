@@ -130,7 +130,7 @@ sub int_file {
         my ($l, $r, $a, $b) = @{$shapes[$i]};
         if ($i == 1) {
             $text .= "    // With a bit container on either side, so a literal operand\n"
-                . "    // takes this type's width: `n * 2`, `1 < n`.\n";
+                . "    // takes this type's width: `n * 2`, `1 < n`, `n == 0`.\n";
         }
         for my $op (qw(add sub mul div mod)) {
             if (my $word = $checked{$op}) {
@@ -143,6 +143,8 @@ sub int_file {
         for my $op (@compare) {
             $text .= "    \@$op: function (lhs: $l, rhs: $r) Bool => \@i_$op$u\_$s($a, $b)\n";
         }
+        # `(T, T)` needs none: without an `@eql`, `==` compares the bits.
+        $text .= "    \@eql: function (lhs: $l, rhs: $r) Bool => $a == $b\n" if $i > 0;
         $text .= "\n";
         if ($i == 0 && $signed) {
             $text .= "    \@negate: function (value: $name) $name =>\n        $name { data = if \@builtin.Build.mode == .Debug and \@i_sub_overflows_$s(0x0, value.data) then \@panic(\"attempt to negate with overflow\") else \@i_negate_$s(value.data) }\n\n";
@@ -831,7 +833,7 @@ sub float_file {
         my ($l, $r, $a, $b) = @{$shapes[$i]};
         if ($i == 1) {
             $text .= "    // With a float container on either side, so a literal operand\n"
-                . "    // takes this type's width: `x * 2.0`, `1.0 < x`.\n";
+                . "    // takes this type's width: `x * 2.0`, `1.0 < x`, `x == 0.5`.\n";
         }
         for my $op (qw(add sub mul div mod)) {
             $text .= "    \@$op: function (lhs: $l, rhs: $r) $name => $name { data = \@f_$op\_$s($a, $b) }\n";
@@ -840,6 +842,8 @@ sub float_file {
         for my $op (@compare) {
             $text .= "    \@$op: function (lhs: $l, rhs: $r) Bool => \@f_$op\_$s($a, $b)\n";
         }
+        # `(T, T)` needs none: without an `@eql`, `==` compares the bits.
+        $text .= "    \@eql: function (lhs: $l, rhs: $r) Bool => $a == $b\n" if $i > 0;
         $text .= "\n";
         if ($i == 0) {
             $text .= "    \@negate: function (value: $name) $name => $name { data = \@f_negate_$s(value.data) }\n\n";
@@ -965,7 +969,7 @@ sub float_file {
 
     $text .= "    /// `self * 2^n` rounded once (IEEE 754 `scaleB` / C's `ldexp`).\n";
     $text .= "    scale_by_power_of_two: function (self: $name, n: Int32) scaled: $name {\n";
-    $text .= "        if self.is_nan() or self.is_infinite() or self.is_zero() or n == 0 as Int32 {\n            scaled = self\n            return\n        }\n";
+    $text .= "        if self.is_nan() or self.is_infinite() or self.is_zero() or n == 0 {\n            scaled = self\n            return\n        }\n";
     $text .= "        norm: $c = self.data\n";
     $text .= "        adj: Int64 = n as Int64\n";
     $text .= "        if self.is_subnormal() {\n";

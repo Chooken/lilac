@@ -32,7 +32,7 @@ Uint: structure {
     @greater_than_or_equal: function (lhs: Uint, rhs: Uint) Bool => @i_greater_than_or_equal_u_native(lhs.data, rhs.data)
 
     // With a bit container on either side, so a literal operand
-    // takes this type's width: `n * 2`, `1 < n`.
+    // takes this type's width: `n * 2`, `1 < n`, `n == 0`.
     @add: function (lhs: Uint, rhs: @bit_native) Uint =>
         Uint { data = if @builtin.Build.mode == .Debug and @i_add_overflows_u_native(lhs.data, rhs) then @panic("attempt to add with overflow") else @i_add_native(lhs.data, rhs) }
     @sub: function (lhs: Uint, rhs: @bit_native) Uint =>
@@ -46,6 +46,7 @@ Uint: structure {
     @greater_than: function (lhs: Uint, rhs: @bit_native) Bool => @i_greater_than_u_native(lhs.data, rhs)
     @less_than_or_equal: function (lhs: Uint, rhs: @bit_native) Bool => @i_less_than_or_equal_u_native(lhs.data, rhs)
     @greater_than_or_equal: function (lhs: Uint, rhs: @bit_native) Bool => @i_greater_than_or_equal_u_native(lhs.data, rhs)
+    @eql: function (lhs: Uint, rhs: @bit_native) Bool => lhs.data == rhs
 
     @add: function (lhs: @bit_native, rhs: Uint) Uint =>
         Uint { data = if @builtin.Build.mode == .Debug and @i_add_overflows_u_native(lhs, rhs.data) then @panic("attempt to add with overflow") else @i_add_native(lhs, rhs.data) }
@@ -60,6 +61,7 @@ Uint: structure {
     @greater_than: function (lhs: @bit_native, rhs: Uint) Bool => @i_greater_than_u_native(lhs, rhs.data)
     @less_than_or_equal: function (lhs: @bit_native, rhs: Uint) Bool => @i_less_than_or_equal_u_native(lhs, rhs.data)
     @greater_than_or_equal: function (lhs: @bit_native, rhs: Uint) Bool => @i_greater_than_or_equal_u_native(lhs, rhs.data)
+    @eql: function (lhs: @bit_native, rhs: Uint) Bool => lhs == rhs.data
 
     /// How `self` orders against `other`: `.Less`, `.Equal` or `.Greater`.
     compare: function (self: Uint, other: Uint) Ordering =>

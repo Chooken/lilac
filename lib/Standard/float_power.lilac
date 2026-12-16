@@ -144,12 +144,12 @@ private {
 
     /// The `n`-th root.
     root_kernel: function (x: Float64, n: Int32) res: Scaled {
-        if n == 0 as Int32 or x.is_nan() {
+        if n == 0 or x.is_nan() {
             res = Scaled.exact(Float64.NAN)
             return
         }
         nf: Float64 = n as Float64
-        odd: Bool = n.rem_euclid(2 as Int32) == 1 as Int32
+        odd: Bool = n.rem_euclid(2 as Int32) == 1
         if x < 0.0 and not odd {
             res = Scaled.exact(Float64.NAN)
             return

@@ -180,7 +180,7 @@ main: function () nothing {
     print_line($"compute: {COUNT} values doubled")
     pixels: UnsafeSlice[Uint8] = results.slice[Uint8](COUNT * 4, 64)
     print_line($"render and blit: first texel {pixels.read(0)}, {pixels.read(1)}, {pixels.read(2)}, {pixels.read(3)}")
-    if not near(pixels.read(0), 64) or not near(pixels.read(1), 128) or not near(pixels.read(2), 191) or pixels.read(3) != 255 as Uint8 {
+    if not near(pixels.read(0), 64) or not near(pixels.read(1), 128) or not near(pixels.read(2), 191) or pixels.read(3) != 255 {
         @panic("the texel is not the tint (64, 128, 191, 255)")
     }
     download.unmap(results)

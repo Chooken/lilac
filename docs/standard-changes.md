@@ -76,3 +76,14 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   friction for a beginner.
 - **Tests.** `tests/standard/src/values.lilac`, and the list, string and
   run tests that used the old names.
+
+
+## `==` and `!=` take a number literal
+
+- **What.** Every integer and float type has `@eql` with its bit or float
+  container on either side, so `n % 2 == 0` and `x != 0.5` compile with no
+  `0 as Int`. Float `==` still compares bits (`equals` is the IEEE one).
+- **Why.** `<` already took a literal, and the book had to explain the
+  difference.
+- **Files.** `scripts/numeric_types.pl` and the number files it writes.
+- **Tests.** `tests/standard/src/Numbers/equality.lilac`.

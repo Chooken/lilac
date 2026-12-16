@@ -26,7 +26,7 @@ StreamState: structure {
     /// Waits for work. False once the workers should leave.
     next_request: function (self: ref StreamState, key: ref ChunkKey) found: Bool {
         guard: Sync.MutexGuard[Requests] = self.requests.lock()
-        loop if guard.value().keys.get_count() == 0 as Int and not guard.value().stopping {
+        loop if guard.value().keys.get_count() == 0 and not guard.value().stopping {
             guard = @move(guard).wait(ref self.wake)
         }
         found = false

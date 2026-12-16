@@ -206,8 +206,8 @@ tangent_at: function (c: CurveData, t: Float32) Vector2 => (c.p1 - c.p0) * (2.0 
 /// Air just above the curve's middle, and solid just below it: ground.
 is_surface: function (curves: readonly List[CurveData], first: Int, count: Int, curve: CurveData) surface: Bool {
     middle: Vector2 = point_at(curve, 0.5)
-    surface = winding_at(curves, first, count, middle - Vector2.new(0.0, 1.5)) == 0 as Int
-        and winding_at(curves, first, count, middle + Vector2.new(0.0, 1.5)) != 0 as Int
+    surface = winding_at(curves, first, count, middle - Vector2.new(0.0, 1.5)) == 0
+        and winding_at(curves, first, count, middle + Vector2.new(0.0, 1.5)) != 0
 }
 ```
 

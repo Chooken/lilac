@@ -61,7 +61,7 @@ draw_box: function (size: TerminalSize) {
     row: Int = 1
     loop if row <= size.rows {
         move_to(row, 1)
-        if row == 1 as Int or row == size.rows {
+        if row == 1 or row == size.rows {
             print($"{cyan("+")}")
             column: Int = 2
             loop if column < size.columns {

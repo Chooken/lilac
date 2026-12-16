@@ -225,45 +225,6 @@ says what happens when the number doesn't fit:
 If you try an `as` that isn't allowed, the error lists the methods you can
 use instead.
 
-### Comparing with a number
-
-There is one surprise when comparing an `Int` with a number literal using
-`==` or `!=`:
-
-```lilac,fails
-// does not compile
-using Standard
-using Standard.Io
-
-main: function () nothing {
-    x: Int = 5
-    if x == 5 {
-        print_line("five")
-    }
-}
-```
-
-```text
-error[E010]: mismatched types: `==` needs identical types, found Standard.Int and @bit_native
-```
-
-`<` and `>` accept a bare number, but `==` and `!=` don't yet. Say which
-type the number is with `as`:
-
-```lilac
-using Standard
-using Standard.Io
-
-main: function () nothing {
-    x: Int = 5
-    if x == 5 as Int {
-        print_line("five")
-    }
-}
-```
-
-This is a known rough edge that will go away.
-
 ## Functions
 
 You've already seen `main`. Here is a function with parameters and a
@@ -413,7 +374,7 @@ main: function () nothing {
     n: Int = 0
     loop {
         n += 1
-        if n % 2 == 0 as Int {
+        if n % 2 == 0 {
             continue
         }
         if n > 9 {

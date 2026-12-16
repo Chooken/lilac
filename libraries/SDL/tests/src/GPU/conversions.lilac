@@ -11,9 +11,9 @@ test "BufferCreateInfo to C" {
         expect_with(false, "a 4096-byte buffer converts")
         return
     }
-    expect(c.size == 4096 as Uint32)
+    expect(c.size == 4096)
     expect(c.usage == BufferUsage.VERTEX.compute_read().raw())
-    expect(c.props == 0 as Uint32)
+    expect(c.props == 0)
 }
 
 test "BufferCreateInfo refuses sizes SDL cannot hold" {
@@ -40,10 +40,10 @@ test "TextureCreateInfo to C" {
     expect(c.format == SDL.C.SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT)
     expect(c.type == SDL.C.SDL_GPU_TEXTURETYPE_2D_ARRAY)
     expect(c.usage == TextureUsage.SAMPLER.color_target().raw())
-    expect(c.width == 384 as Uint32)
-    expect(c.height == 216 as Uint32)
-    expect(c.layer_count_or_depth == 4 as Uint32)
-    expect(c.num_levels == 3 as Uint32)
+    expect(c.width == 384)
+    expect(c.height == 216)
+    expect(c.layer_count_or_depth == 4)
+    expect(c.num_levels == 3)
     expect(c.sample_count == SDL.C.SDL_GPU_SAMPLECOUNT_1)
 }
 

@@ -82,7 +82,7 @@ PathReader: scoped structure {
     }
 
     skip_separators: function (self) nothing {
-        loop if self.peek() == 32 as Int or self.peek() == 44 as Int or self.peek() == 9 as Int or self.peek() == 10 as Int or self.peek() == 13 as Int {
+        loop if self.peek() == 32 or self.peek() == 44 or self.peek() == 9 or self.peek() == 10 or self.peek() == 13 {
             self.at += 1
         }
     }
@@ -111,7 +111,7 @@ PathReader: scoped structure {
                 digits += 1
             }
         }
-        if digits == 0 as Int {
+        if digits == 0 {
             self.complain("expected a number")
             value = 0.0
             return
@@ -212,7 +212,7 @@ add_svg_path: function (book: ref ShapeBook, d: readonly String, tolerance: Floa
         if is_letter(next) {
             command = next
             reader.at += 1
-        } else if command == 0 as Int {
+        } else if command == 0 {
             reader.complain("a path starts with a command")
             continue
         }
@@ -400,7 +400,7 @@ test "an svg path keeps its shape" {
         return
     }
     expect_equal[Int](book.curves.get_count(), 4)
-    expect(winding_at(book.curves, 0, 4, Vector2.new(5.0, 5.0)) != 0 as Int)
+    expect(winding_at(book.curves, 0, 4, Vector2.new(5.0, 5.0)) != 0)
     expect_equal[Int](winding_at(book.curves, 0, 4, Vector2.new(15.0, 5.0)), 0)
 }
 

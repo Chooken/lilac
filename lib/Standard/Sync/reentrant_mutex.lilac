@@ -79,7 +79,7 @@ RawReentrantMutex: structure {
             }
         }
         self.depth -= 1
-        if self.depth == 0 as Int {
+        if self.depth == 0 {
             @atomic_store_relaxed_64(ref self.owner, 0x0)
             self.raw.unlock()
         }

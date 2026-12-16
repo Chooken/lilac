@@ -82,7 +82,7 @@ Reader: structure {
                 fail
             }
 
-            if count == 0 as Int {
+            if count == 0 {
                 break
             }
 
@@ -255,7 +255,7 @@ BufferedReader: structure {
                     fail
                 }
 
-                if available == 0 as Int {
+                if available == 0 {
                     // Nothing since the last line: the end of the input.
                     if not got_any {
                         error = .None
@@ -326,7 +326,7 @@ private {
         text: UnsafeSlice[Byte] = line
         count: Int = text.get_count()
 
-        if count > 0 and text.get(count - 1) == 0x0D as Byte {
+        if count > 0 and text.get(count - 1) == 0x0D {
             text = text.slice(Range.of(0, count - 1))
         }
 

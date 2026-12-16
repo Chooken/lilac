@@ -403,7 +403,7 @@ World: structure {
         /// Takes the waiting chunk nearest the camera, if a slot is free.
         next_upload: function (self, camera: Vector2) chunk: Optional[ChunkData] {
             chunk = .None
-            if self.waiting.get_count() == 0 as Int or self.free_slot() < 0 {
+            if self.waiting.get_count() == 0 or self.free_slot() < 0 {
                 return
             }
             best: Int = 0

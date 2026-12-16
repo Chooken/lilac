@@ -104,7 +104,7 @@ add_crossings: function (c: CurveData, axis: Int, value: Float32, cuts: lent Lis
     // The form that does not subtract nearly equal numbers.
     q: Float32 = if b < 0.0 then (root - b) * 0.5 else (0.0 - b - root) * 0.5
     add_cut(ref cuts, q / a)
-    if q != (0.0 as Float32) {
+    if q != 0.0 {
         add_cut(ref cuts, k / q)
     }
 }
@@ -343,7 +343,7 @@ test "a box inside a solid is held up by its caps alone" {
     clip_into(ref book, 0, count, box)
     clipped: Int = book.mark() - count
     expect_equal[Int](clipped, 1)
-    expect(winding_at(book.curves, count, clipped, Vector2.new(0.0, 0.0)) != 0 as Int)
+    expect(winding_at(book.curves, count, clipped, Vector2.new(0.0, 0.0)) != 0)
 }
 ```
 
@@ -510,7 +510,7 @@ ChunkReader: structure {
             fail
         }
         items = List[T].new()
-        if count == 0 as Int {
+        if count == 0 {
             return
         }
         memory: UnsafeSlice[T] = get_default_allocator().allocate[T](count)
@@ -724,7 +724,7 @@ StreamState: structure {
     /// Waits for work. False once the workers should leave.
     next_request: function (self: ref StreamState, key: ref ChunkKey) found: Bool {
         guard: Sync.MutexGuard[Requests] = self.requests.lock()
-        loop if guard.value().keys.get_count() == 0 as Int and not guard.value().stopping {
+        loop if guard.value().keys.get_count() == 0 and not guard.value().stopping {
             guard = @move(guard).wait(ref self.wake)
         }
         found = false
@@ -1366,7 +1366,7 @@ standing at a boundary from loading and evicting the same chunk over and over.
         /// Takes the waiting chunk nearest the camera, if a slot is free.
         next_upload: function (self, camera: Vector2) chunk: Optional[ChunkData] {
             chunk = .None
-            if self.waiting.get_count() == 0 as Int or self.free_slot() < 0 {
+            if self.waiting.get_count() == 0 or self.free_slot() < 0 {
                 return
             }
             best: Int = 0

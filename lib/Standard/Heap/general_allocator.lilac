@@ -135,7 +135,7 @@ GeneralAllocator: structure {
     /// panics when the request is bad or out of memory.
     allocate_raw: function (self, size: Int, alignment: Int) allocation: ref unknown {
         check_request(size, alignment)
-        if size == 0 as Int {
+        if size == 0 {
             allocation = empty_allocation(alignment)
             return
         }
@@ -153,11 +153,11 @@ GeneralAllocator: structure {
     reallocate_raw: function (self, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown {
         check_request(old_size, alignment)
         check_request(new_size, alignment)
-        if old_size == 0 as Int {
+        if old_size == 0 {
             allocation = self.allocate_raw(new_size, alignment)
             return
         }
-        if new_size == 0 as Int {
+        if new_size == 0 {
             self.free_raw(memory, old_size, alignment)
             allocation = empty_allocation(alignment)
             return
@@ -171,7 +171,7 @@ GeneralAllocator: structure {
     /// allocator.
     free_raw: function (self, memory: ref unknown, size: Int, alignment: Int) nothing {
         check_request(size, alignment)
-        if size == 0 as Int {
+        if size == 0 {
             return
         }
         self.mutex.lock()
@@ -624,7 +624,7 @@ private {
             base: @bit_native = @ptr_to_address(slab.base)
             if @i_greater_than_or_equal_u_native(address, base) and @i_less_than_u_native(address, @i_add_native(base, slab.carved as @bit_native)) {
                 offset: Int = @i_sub_native(address, base)
-                if offset % slot_size != 0 as Int {
+                if offset % slot_size != 0 {
                     @panic(NOT_OURS)
                 }
                 flag = @ptr_add(ref slab as ref unknown, (@size_of(Slab) + offset / slot_size) as @bit_native) as ref @bit8

@@ -26,8 +26,8 @@ winding_at: function (curves: readonly List[CurveData], first: Int, count: Int, 
             shift += 4
         }
         code: Int = 11892 / pow2_of(shift)
-        first_root: Bool = code % 2 == 1 as Int
-        second_root: Bool = (code / 256) % 2 == 1 as Int
+        first_root: Bool = code % 2 == 1
+        second_root: Bool = (code / 256) % 2 == 1
         if first_root or second_root {
             a: Vector2 = p1 - p2 * (2.0 as Float32) + p3
             b: Vector2 = p1 - p2

@@ -25,7 +25,7 @@ keep[T]: function (items: readonly List[T], test: ref function (readonly T) Bool
     }
 }
 
-is_even: function (n: readonly Int) Bool => n % 2 == 0 as Int
+is_even: function (n: readonly Int) Bool => n % 2 == 0
 is_big: function (n: readonly Int) Bool => n > 100
 
 main: function () nothing {

@@ -1074,8 +1074,8 @@ private {
             }
             i += 1
         }
-        is_compute: Bool = computes == 1 as Int and vertices == 0 as Int and fragments == 0 as Int
-        is_graphics: Bool = computes == 0 as Int and vertices == 1 as Int and fragments == 1 as Int
+        is_compute: Bool = computes == 1 and vertices == 0 and fragments == 0
+        is_graphics: Bool = computes == 0 and vertices == 1 and fragments == 1
         if not is_compute and not is_graphics {
             if found.is_empty() {
                 found = String.new("none")
@@ -1123,7 +1123,7 @@ private {
                     a += 1
                     continue
                 }
-                state.depth_write = value != 0 as Int
+                state.depth_write = value != 0
             } else if attribute.argument_count() > 0 {
                 value: String = attribute.argument_string(0) else {
                     a += 1
@@ -1908,7 +1908,7 @@ spirv_bindings: function (words: readonly List[Uint32]) bindings: List[SpirvBind
         first: Bits32 = words.read(i).to_bits()
         opcode: Int = first.intersection(0xFFFF as Bits32).to_uint32().to_int_wrapping()
         length: Int = first.shift_right(16).to_uint32().to_int_wrapping()
-        if length == 0 as Int or i + length > words.get_count() {
+        if length == 0 or i + length > words.get_count() {
             problem = String.new("the SPIR-V is cut short")
             fail
         }
@@ -1945,7 +1945,7 @@ spirv_bindings: function (words: readonly List[Uint32]) bindings: List[SpirvBind
         }
         i += length
     }
-    if entries != 1 as Int {
+    if entries != 1 {
         problem = String.new($"the SPIR-V has {entries} entry points, not one")
         fail
     }
@@ -2088,7 +2088,7 @@ msl_entry: function (code: readonly List[Byte], stage: Stage) entry: MslEntry el
             depth += 1
         } else if byte == CLOSE_PAREN {
             depth -= 1
-            if depth == 0 as Int {
+            if depth == 0 {
                 break
             }
         }
@@ -2160,7 +2160,7 @@ private {
     find_line_start: function (code: readonly List[Byte], text: readonly String) at: Int else nothing {
         at = 0
         loop if at < code.get_count() {
-            if (at == 0 as Int or code.read(at - 1) == NEWLINE) and matches_at(code, at, text) {
+            if (at == 0 or code.read(at - 1) == NEWLINE) and matches_at(code, at, text) {
                 return
             }
             at += 1
@@ -2203,10 +2203,10 @@ private {
 
     is_digit: function (byte: Byte) Bool => byte >= 48 and byte <= 57
 
-    is_space: function (byte: Byte) Bool => byte == 32 as Byte or byte == 9 as Byte or byte == 10 as Byte or byte == 13 as Byte
+    is_space: function (byte: Byte) Bool => byte == 32 or byte == 9 or byte == 10 or byte == 13
 
     is_identifier: function (byte: Byte) Bool =>
-        is_digit(byte) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte == 95 as Byte
+        is_digit(byte) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte == 95
 }
 ```
 
@@ -2269,7 +2269,7 @@ test "every shader compiles for both targets" {
         problems: Problems = Problems.new()
         shader: CompiledShader = compile_shader(session, names.read(i), .None, ref problems)
         expect_with(not problems.any(), $"{names.read(i)}: {problems.text()}")
-        expect_with(shader.targets.get_count() == 2 as Int, $"{names.read(i)} compiled for {shader.targets.get_count()} targets")
+        expect_with(shader.targets.get_count() == 2, $"{names.read(i)} compiled for {shader.targets.get_count()} targets")
         i += 1
     }
 }
@@ -2287,17 +2287,17 @@ private {
             first: Bits32 = words.read(i).to_bits()
             count: Int = first.shift_right(16).to_uint32().to_int_wrapping()
             opcode: Int = first.intersection(0xFFFF as Bits32).to_uint32().to_int_wrapping()
-            if count == 0 as Int {
+            if count == 0 {
                 return
             }
-            if opcode == 5 as Int and words.read(i + 1).to_int_wrapping() == id {
+            if opcode == 5 and words.read(i + 1).to_int_wrapping() == id {
                 w: Int = i + 2
                 loop if w < i + count {
                     bits: Bits32 = words.read(w).to_bits()
                     b: Int = 0
                     loop if b < 4 {
                         byte: Byte = bits.shift_right(b * 8).intersection(0xFF as Bits32).to_uint32().to_uint8_wrapping()
-                        if byte == 0 as Byte {
+                        if byte == 0 {
                             return
                         }
                         name.add_bytes_lossy(UnsafeSlice[Byte].new(ref byte, 1))
@@ -2348,11 +2348,11 @@ private {
     msl_name: function (code: readonly List[Byte], at: Int) name: String {
         name = String.new("")
         j: Int = at - 1
-        loop if j > 0 and code.read(j) != 91 as Byte {
+        loop if j > 0 and code.read(j) != 91 {
             j -= 1
         }
         j -= 2
-        loop if j > 0 and code.read(j) == 32 as Byte {
+        loop if j > 0 and code.read(j) == 32 {
             j -= 1
         }
         end: Int = j + 1
@@ -2368,7 +2368,7 @@ private {
     }
 
     is_name_byte: function (byte: Byte) Bool =>
-        (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte == 95 as Byte
+        (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte == 95
 
     slot_text: function (slots: readonly StageSlots) text: String {
         text = String.new("")
@@ -2389,7 +2389,7 @@ test "a resource gets a slot in each stage that uses it" {
     problems: Problems = Problems.new()
     shader: CompiledShader = compile_shader(session, String.new("TwoStages"), .Some(String.new(TWO_STAGES)), ref problems)
     expect_with(not problems.any(), $"{problems.text()}")
-    if shader.targets.get_count() != 2 as Int {
+    if shader.targets.get_count() != 2 {
         return
     }
     spirv: readonly TargetCode = ref shader.for_target(.Spirv)

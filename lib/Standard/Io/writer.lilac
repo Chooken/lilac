@@ -84,7 +84,7 @@ Writer: structure {
             }
 
             // Nothing written: the rest would never be.
-            if result == 0 as Int {
+            if result == 0 {
                 error = .WriteZero
                 fail
             }

@@ -118,7 +118,7 @@ StringWriter: structure {
                 }
 
                 // Still short with nothing left: wait for the next write.
-                if self.held < need and rest.get_count() == 0 as Int {
+                if self.held < need and rest.get_count() == 0 {
                     result = .Ok(bytes.get_count())
                     return
                 }

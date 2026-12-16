@@ -141,7 +141,7 @@ MemoryView[T]: scoped structure {
 
         loop if index < self.get_count() {
 
-            if index != 0 as Int {
+            if index != 0 {
                 out.write_bytes(", ")
             }
 

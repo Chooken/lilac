@@ -156,7 +156,7 @@ read_width: function (path: String) width: Int else error: SettingError {
         fail
     }
     lines: List[String] = text.lines()
-    if lines.get_count() == 0 as Int {
+    if lines.get_count() == 0 {
         error = .Empty
         fail
     }

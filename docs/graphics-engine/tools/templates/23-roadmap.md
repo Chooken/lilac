@@ -114,7 +114,7 @@ that you may want to look at:
 - **`@size_of` being `@bit_native`** means a conversion at nearly every use. The
   `byte_size` helper hides it.
 - **Literals with a type on the other side** are the most frequent small friction, as in
-  `x == 0 as Int`, and `v * (0.5 as Float32)`.
+  `x == 0`, and `v * (0.5 as Float32)`.
 
 None of these got in the way of anything that mattered. By-value methods, explicit
 ownership, C layouts by default, reflection tests like `@is_same`, a generic function's

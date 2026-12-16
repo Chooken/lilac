@@ -77,7 +77,7 @@ msl_entry: function (code: readonly List[Byte], stage: Stage) entry: MslEntry el
             depth += 1
         } else if byte == CLOSE_PAREN {
             depth -= 1
-            if depth == 0 as Int {
+            if depth == 0 {
                 break
             }
         }
@@ -149,7 +149,7 @@ private {
     find_line_start: function (code: readonly List[Byte], text: readonly String) at: Int else nothing {
         at = 0
         loop if at < code.get_count() {
-            if (at == 0 as Int or code.read(at - 1) == NEWLINE) and matches_at(code, at, text) {
+            if (at == 0 or code.read(at - 1) == NEWLINE) and matches_at(code, at, text) {
                 return
             }
             at += 1
@@ -192,8 +192,8 @@ private {
 
     is_digit: function (byte: Byte) Bool => byte >= 48 and byte <= 57
 
-    is_space: function (byte: Byte) Bool => byte == 32 as Byte or byte == 9 as Byte or byte == 10 as Byte or byte == 13 as Byte
+    is_space: function (byte: Byte) Bool => byte == 32 or byte == 9 or byte == 10 or byte == 13
 
     is_identifier: function (byte: Byte) Bool =>
-        is_digit(byte) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte == 95 as Byte
+        is_digit(byte) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte == 95
 }

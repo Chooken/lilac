@@ -1850,6 +1850,10 @@ impl Checker<'_> {
         rhs: &Expr,
     ) -> (HirExpr, HirExpr) {
         let (left_lit, right_lit) = (needs_context(lhs), needs_context(rhs));
+        // Beside another literal `-1` keeps a type of its own, which the
+        // other one takes.
+        let left_lit = left_lit || (!right_lit && is_negative_literal(lhs));
+        let right_lit = right_lit || (!left_lit && is_negative_literal(rhs));
         if left_lit && right_lit {
             let left = self.check_expr(fcx, lhs, None);
             let right = self.check_expr(fcx, rhs, None);
@@ -2503,6 +2507,17 @@ fn needs_context(expr: &Expr) -> bool {
         Expr::Call { callee, .. } => matches!(**callee, Expr::Tag(..)),
         _ => is_foldable_literal(expr),
     }
+}
+
+/// Whether `expr` is a number literal behind a `-` (`@negate(1)`).
+fn is_negative_literal(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::Call { callee, generic_args, args, .. }
+            if generic_args.is_empty()
+                && matches!(&**callee, Expr::Ident(name, _) if name == NEGATE_HOOK)
+                && matches!(args.as_slice(), [Expr::Number(..)])
+    )
 }
 
 /// The name token of a struct-literal field (fields begin at their name).

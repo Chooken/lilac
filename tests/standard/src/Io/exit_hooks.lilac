@@ -20,6 +20,6 @@ test "exit hooks run once, newest first" {
     at_exit(ref second_hook)
     run_exit_hooks()
     run_exit_hooks()
-    expect(exit_hook_runs == 2 as Int)
-    expect(exit_hook_order == 21 as Int)
+    expect(exit_hook_runs == 2)
+    expect(exit_hook_order == 21)
 }

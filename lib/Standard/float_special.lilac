@@ -241,7 +241,7 @@ private {
         sine: Scaled, cosine: Scaled = sincos_pi(x)
         magnitude: Dd = if sine.v.hi < 0.0 then -sine.v else sine.v
         logs: Dd = ln_of(PI / magnitude)
-        if sine.k != 0 as Int32 {
+        if sine.k != 0 {
             logs = logs - LN_2 * (sine.k as Float64)
         }
         res = Scaled.plain(logs - lgamma_pair(Dd.two_sum(1.0, -x)))

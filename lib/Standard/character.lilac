@@ -79,6 +79,6 @@ Character: structure {
         /// control (or CR before LF) to the segmenter, so such a
         /// character is that scalar alone, or `\r\n`.
         is_newline_scalar: function (value: Uint32) Bool =>
-            (value >= 0x0A and value <= 0x0D) or value == 0x85 as Uint32 or value == 0x2028 as Uint32 or value == 0x2029 as Uint32
+            (value >= 0x0A and value <= 0x0D) or value == 0x85 or value == 0x2028 or value == 0x2029
     }
 }

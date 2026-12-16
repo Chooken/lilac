@@ -196,13 +196,13 @@ private {
         r: Reduced = reduce_angle(a)
         ss: Dd, cc: Dd = sincos_series(r.angle)
         q: Int32 = r.quadrant
-        if q == 0 as Int32 {
+        if q == 0 {
             s = ss
             c = cc
-        } else if q == 1 as Int32 {
+        } else if q == 1 {
             s = cc
             c = -ss
-        } else if q == 2 as Int32 {
+        } else if q == 2 {
             s = -ss
             c = -cc
         } else {
@@ -288,13 +288,13 @@ private {
         if r.is_zero() {
             // x is a multiple of 1/2: the values are 0, 1 or -1
             zero: Float64 = (0.0 as Float64).copy_sign(x)
-            if q == 0 as Int32 {
+            if q == 0 {
                 s = Scaled.exact(zero)
                 c = Scaled.exact(1.0)
-            } else if q == 1 as Int32 {
+            } else if q == 1 {
                 s = Scaled.exact(1.0)
                 c = Scaled.exact(0.0)
-            } else if q == 2 as Int32 {
+            } else if q == 2 {
                 s = Scaled.exact(zero)
                 c = Scaled.exact(-1.0)
             } else {
@@ -309,13 +309,13 @@ private {
             tiny: Dd = Dd.of(r.scale_by_power_of_two(600)) * PI
             one: Dd = Dd.of(1.0)
             k600: Int32 = -600
-            if q == 0 as Int32 {
+            if q == 0 {
                 s = Scaled.new(tiny, k600)
                 c = Scaled.plain(one)
-            } else if q == 1 as Int32 {
+            } else if q == 1 {
                 s = Scaled.plain(one)
                 c = Scaled.new(-tiny, k600)
-            } else if q == 2 as Int32 {
+            } else if q == 2 {
                 s = Scaled.new(-tiny, k600)
                 c = Scaled.plain(-one)
             } else {
@@ -327,13 +327,13 @@ private {
         ss: Dd, cc: Dd = sincos_series(Dd.of(r) * PI)
         s = Scaled.plain(ss)
         c = Scaled.plain(cc)
-        if q == 1 as Int32 {
+        if q == 1 {
             s = Scaled.plain(cc)
             c = Scaled.plain(-ss)
-        } else if q == 2 as Int32 {
+        } else if q == 2 {
             s = Scaled.plain(-ss)
             c = Scaled.plain(-cc)
-        } else if q == 3 as Int32 {
+        } else if q == 3 {
             s = Scaled.plain(-cc)
             c = Scaled.plain(ss)
         }
@@ -367,7 +367,7 @@ private {
         }
         q: Int32, r: Float64 = reduce_pi(x)
         if r.is_zero() {
-            if q.rem_euclid(2 as Int32) == 0 as Int32 {
+            if q.rem_euclid(2 as Int32) == 0 {
                 res = Scaled.exact((0.0 as Float64).copy_sign(x))
             } else {
                 res = Scaled.exact(Float64.INFINITY.copy_sign(x))
@@ -375,12 +375,12 @@ private {
             return
         }
         s: Scaled, c: Scaled = sincos_pi(x)
-        if s.k != 0 as Int32 {
+        if s.k != 0 {
             // a tiny angle in an even quadrant: tan is the sine
             res = s
             return
         }
-        if c.k != 0 as Int32 {
+        if c.k != 0 {
             // a tiny angle in an odd quadrant: tan is s / c with c scaled
             res = Scaled.new(s.v / c.v, 600)
             return

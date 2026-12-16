@@ -659,7 +659,7 @@ private {
                 big_sub_assign(ref r, ref s)
                 d = @i_add_8(d, 0x1)
             }
-            if made == 0 as Int64 {
+            if made == 0 {
                 pending = d
             } else if d == 0x9 {
                 nines = nines + 1
@@ -987,7 +987,7 @@ private {
                     } else {
                         if d != 0x0 {
                             @store_u8(ref dfirst, 780, 0x1)
-                            if dcount == 780 as Int32 { dcount = 781 }
+                            if dcount == 780 { dcount = 781 }
                         }
                         exp10 = exp10 + 1
                     }
@@ -1019,13 +1019,13 @@ private {
                 if @i_greater_than_or_equal_u_8(ch, 0x30) and @i_less_than_or_equal_u_8(ch, 0x39) {
                     saw_frac = 0x1
                     d: @bit8 = @i_sub_8(ch, 0x30)
-                    if dcount == 0 as Int32 and d == 0x0 {
+                    if dcount == 0 and d == 0x0 {
                         exp10 = exp10 - 1
                     } else if dcount < 780 {
                         @store_u8(ref dfirst, (dcount as Int) as @bit_native, d)
                         dcount = dcount + 1
                         exp10 = exp10 - 1
-                    } else if d != 0x0 and dcount == 780 as Int32 {
+                    } else if d != 0x0 and dcount == 780 {
                         @store_u8(ref dfirst, 780, 0x1)
                         dcount = 781
                         exp10 = exp10 - 1
@@ -1100,7 +1100,7 @@ private {
                 break
             }
         }
-        if dcount == 0 as Int32 {
+        if dcount == 0 {
             bits = sign_bit
             return
         }
@@ -1125,7 +1125,7 @@ private {
             chunk_val: @bit64 = 0x0
             step: Int32 = 0
             loop {
-                if step == 19 as Int32 or idx == dcount { break }
+                if step == 19 or idx == dcount { break }
                 d: @bit64 = @extend_zero(@load_u8(ref dfirst, (idx as Int) as @bit_native))
                 chunk_scale = @i_mul_64(chunk_scale, 0xA)
                 chunk_val = @i_add_64(@i_mul_64(chunk_val, 0xA), d)

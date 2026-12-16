@@ -9,7 +9,7 @@ using Standard.Heap
 bytes_of: function (memory: ref unknown) ref @bit8 => memory as ref @bit8
 
 /// Whether `memory` is aligned to `alignment` (a power of two).
-aligned_to: function (memory: ref unknown, alignment: Int) Bool => address(memory) % alignment == 0 as Int
+aligned_to: function (memory: ref unknown, alignment: Int) Bool => address(memory) % alignment == 0
 
 /// Whether the first `size` bytes at `memory` are zero.
 all_zero: function (memory: ref unknown, size: Int) zero: Bool {
@@ -56,7 +56,7 @@ general_checks: function (base: @bit32) nothing {
         }
         alignment = alignment * 2
     }
-    check(general.get_used() == 0 as Int, @i_add_32(base, 0x3))
+    check(general.get_used() == 0, @i_add_32(base, 0x3))
 
     // Freeing one allocation leaves its neighbours alone.
     a: ref unknown = general.allocate_raw(16, 8)
@@ -142,13 +142,13 @@ general_checks: function (base: @bit32) nothing {
     first: ref unknown = general.allocate_raw(48, 16)
     count: Int = 1
     loop {
-        if count == 5000 as Int {
+        if count == 5000 {
             break
         }
         general.allocate_raw(48, 16)
         count = count + 1
     }
-    check(general.get_used() == 32 as Int + 48 * 5000, @i_add_32(base, 0x18))
+    check(general.get_used() == 32 + 48 * 5000, @i_add_32(base, 0x18))
     mapped: Int = general.get_capacity()
     general.free_raw(first, 48, 16)
     reused: ref unknown = general.allocate_raw(48, 16)

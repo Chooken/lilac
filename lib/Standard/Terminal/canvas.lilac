@@ -230,7 +230,7 @@ Canvas: structure {
             top = at.style.foreground
             bottom = at.style.background
         }
-        if y % 2 == 0 as Int {
+        if y % 2 == 0 {
             top = color
         } else {
             bottom = color
@@ -249,7 +249,7 @@ Canvas: structure {
         if not cell.is_pixel {
             return
         }
-        color = if y % 2 == 0 as Int then cell.style.foreground else cell.style.background
+        color = if y % 2 == 0 then cell.style.foreground else cell.style.background
     }
 
     /// Sends what changed since the last `show` to the terminal, in one

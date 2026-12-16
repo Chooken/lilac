@@ -1967,7 +1967,8 @@ Resolution order (normative):
    no operand conversion is attempted, so a miss is `E043` naming the exact
    pair. A direct `@hook(a)` call likewise
    requires an exact overload: a non-`ref` argument whose type is not the
-   parameter type is `E010`. Numeric literals and tags (`.None`, `.Some(x)`)
+   parameter type is `E010`. Numeric literals (a negative one too, as in
+   `x * -0.5`) and tags (`.None`, `.Some(x)`)
    still take the parameter/operand type (literal typing, not conversion), so
    `os == .Windows` types the tag from `os`. Typed contexts
    (let/assign/return) and ordinary function-call arguments

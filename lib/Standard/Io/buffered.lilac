@@ -118,7 +118,7 @@ BufferedWriter: structure {
         /// the write fails.
         flush_buffer: function (self) nothing else error: Error {
 
-            if self.used == 0 as Int {
+            if self.used == 0 {
                 return
             }
 
@@ -166,7 +166,7 @@ private {
 
         loop if index > 0 {
             index -= 1
-            if bytes.get(index) == 0x0A as Byte {
+            if bytes.get(index) == 0x0A {
                 at = index
                 return
             }

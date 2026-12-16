@@ -66,8 +66,8 @@ test "ByteListWriter grows the list across many writes" {
         }
         index += 1
     }
-    expect(list.get_unsafe_slice().get_count() == 1000 as Int)
-    expect(list.get_unsafe_slice().get(999) == 0x78 as Byte)
+    expect(list.get_unsafe_slice().get_count() == 1000)
+    expect(list.get_unsafe_slice().get(999) == 0x78)
 }
 
 test "ByteListWriter flushes without changing the list" {

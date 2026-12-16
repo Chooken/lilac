@@ -328,6 +328,8 @@ Each step stands alone. Numbers in brackets are friction items.
 
 ### 2.2 `==` takes a literal (S) [1]
 
+**Done** (2026-12-16).
+
 `n % 2 == 0` on an `Int` is an error today. `scripts/numeric_types.pl`
 emits `@eql` for `(T, @bitN)` and `(@bitN, T)` beside the mixed
 arithmetic hooks, for every integer and float type. `!=` follows. Remove

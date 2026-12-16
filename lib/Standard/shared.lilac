@@ -60,7 +60,7 @@ Shared[T]: structure {
 
     @on_drop: function (self) nothing {
         value: Int = self.ptr.strong_references.decrement()
-        if value == 1 as Int {
+        if value == 1 {
             // The last owner: the value goes now, its memory once no
             // `Weak` needs to look at the counts.
             @drop(ref self.ptr.data)
@@ -87,7 +87,7 @@ Weak[T]: structure {
         count: Int = self.ptr.strong_references.get()
         loop {
 
-            if count == 0 as Int {
+            if count == 0 {
                 fail
             }
 
@@ -128,7 +128,7 @@ private {
     // dropped) with the last.
     release[T]: function (shared_data: ref SharedData[T]) nothing {
         value: Int = shared_data.weak_references.decrement()
-        if value == 1 as Int {
+        if value == 1 {
             allocator: Heap.Allocator = shared_data.allocator
             allocator.free[SharedData[T]](ref shared_data)
         }

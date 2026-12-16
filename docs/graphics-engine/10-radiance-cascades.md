@@ -821,7 +821,7 @@ then what surfaces look like to rays, then the SDF, then the cascades, then the 
                 self.flood.image("output", if from_a then b else a)
                 frame.dispatch(ref self.flood, a.get_width(), a.get_height(), 1)
                 from_a = not from_a
-                if step == 1 as Int and extra {
+                if step == 1 and extra {
                     extra = false
                 } else {
                     step /= 2

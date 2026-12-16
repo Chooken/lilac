@@ -147,7 +147,7 @@ test "read_line keeps a scalar split by a refill whole" {
     bytes.add(0x0A)
     // 8,191 bytes, the two of `é` and the `|`: not `!|`.
     text: String = lines_of(bytes.get_unsafe_slice())
-    expect(text.bytes().get_count() == 8194 as Int)
+    expect(text.bytes().get_count() == 8194)
 }
 
 test "read_line fails on a line that is not UTF-8 and goes on with the next" {
@@ -223,7 +223,7 @@ test "a BufferedReader reads a large request straight through" {
         expect_with(false, $"read failed: {error}")
         return
     }
-    expect(count == 9000 as Int)
+    expect(count == 9000)
 }
 
 test "Reader.read retries a read a signal cut short" {

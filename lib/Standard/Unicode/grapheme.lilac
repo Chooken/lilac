@@ -105,7 +105,7 @@ is_grapheme_boundary: function (bytes: UnsafeSlice[Byte], at: Int) boundary: Boo
 
     boundary = true
 
-    if at == 0 as Int or at == bytes.get_count() {
+    if at == 0 or at == bytes.get_count() {
         return
     }
 
@@ -127,7 +127,7 @@ is_grapheme_boundary: function (bytes: UnsafeSlice[Byte], at: Int) boundary: Boo
         boundary = false
     } else if class_of(before) == REGIONAL and class_of(after) == REGIONAL {
         // GB12, GB13: a break only after an even run of them.
-        boundary = regionals_ending(bytes, start) % 2 == 0 as Int
+        boundary = regionals_ending(bytes, start) % 2 == 0
     }
 }
 
@@ -144,7 +144,7 @@ next_grapheme_boundary: function (bytes: UnsafeSlice[Byte], at: Int) end: Int {
 /// it is 0.
 previous_grapheme_boundary: function (bytes: UnsafeSlice[Byte], at: Int) start: Int {
     start = at
-    if start == 0 as Int {
+    if start == 0 {
         return
     }
     start = scalar_start(bytes, start)
@@ -186,7 +186,7 @@ skip_graphemes: function (bytes: UnsafeSlice[Byte], from: Int, count: Int) at: I
             skipped += 1
         }
 
-        simple = scalar < 0x80 and scalar != 0x0D as Uint32
+        simple = scalar < 0x80 and scalar != 0x0D
         at += length
     }
 }
@@ -295,7 +295,7 @@ private {
                 found = 0x1
                 return
             }
-            if conjunct != CONJUNCT_EXTEND or at == 0 as Int {
+            if conjunct != CONJUNCT_EXTEND or at == 0 {
                 found = 0x0
                 return
             }
@@ -308,7 +308,7 @@ private {
     ends_pictographic: function (bytes: UnsafeSlice[Byte], start: Int) found: @bit8 {
         at: Int = start
         loop {
-            if at == 0 as Int {
+            if at == 0 {
                 found = 0x0
                 return
             }
@@ -332,7 +332,7 @@ private {
         at: Int = start
         loop if class_of(property_at(bytes, at)) == REGIONAL {
             count += 1
-            if at == 0 as Int {
+            if at == 0 {
                 return
             }
             at = scalar_start(bytes, at)

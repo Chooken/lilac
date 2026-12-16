@@ -73,7 +73,7 @@ Normalizer: structure {
                 self.handed = 0
 
                 if self.ended {
-                    if self.held == 0 as Int {
+                    if self.held == 0 {
                         fail
                     }
                     self.ready = self.held
@@ -87,7 +87,7 @@ Normalizer: structure {
 
                 // Blocked: a starter, or a mark of this class or higher,
                 // stands between it and the starter.
-                blocked: Bool = if class == 0 as Uint8 then self.held - 1 != self.starter else self.last != 0 as Uint8 and self.last >= class
+                blocked: Bool = if class == 0 then self.held - 1 != self.starter else self.last != 0 and self.last >= class
                 if self.starter >= 0 and not blocked {
                     if compose(self.scalar_at(self.starter), scalar) -> composite: Uint32 {
                         self.scalar_at(self.starter) = composite
@@ -95,7 +95,7 @@ Normalizer: structure {
                     }
                 }
 
-                if class == 0 as Uint8 {
+                if class == 0 {
                     // Nothing held can change now.
                     self.ready = self.held
                     self.starter = self.held
@@ -163,7 +163,7 @@ is_nfc: function (bytes: UnsafeSlice[Byte]) nfc: Bool {
         }
         scalar: Uint32, length: Int = decode_valid(bytes, at)
         class: Uint8 = combining_class(scalar)
-        if (class != 0 as Uint8 and last > class) or nfc_quick_check(scalar) != 0x0 {
+        if (class != 0 and last > class) or nfc_quick_check(scalar) != 0x0 {
             nfc = false
             return
         }
@@ -338,7 +338,7 @@ private {
         next: function (self) scalar: Uint32, class: Uint8 else nothing {
             if self.handed == self.count {
                 self.refill()
-                if self.count == 0 as Int {
+                if self.count == 0 {
                     fail
                 }
             }
@@ -371,7 +371,7 @@ private {
                 }
                 scalar: Uint32, length: Int = decode_valid(self.bytes, self.at)
                 marks: Int = leading_marks(scalar)
-                if marks == 0 as Int {
+                if marks == 0 {
                     break
                 }
                 if self.marks() + marks > MAX_MARKS {
@@ -390,7 +390,7 @@ private {
             count = 0
             index: Int = 0
             loop if index < self.count {
-                if @array_at(ref self.classes, index as @bit_native) != 0 as Uint8 {
+                if @array_at(ref self.classes, index as @bit_native) != 0 {
                     count += 1
                 }
                 index += 1
@@ -409,7 +409,7 @@ private {
                 index: Uint32 = scalar - S_BASE
                 self.push(L_BASE + index / N_COUNT, 0)
                 self.push(V_BASE + index % N_COUNT / T_COUNT, 0)
-                if index % T_COUNT != 0 as Uint32 {
+                if index % T_COUNT != 0 {
                     self.push(T_BASE + index % T_COUNT, 0)
                 }
                 return
@@ -438,7 +438,7 @@ private {
                 loop if at > 0 {
                     before: Uint8 = @array_at(ref self.classes, (at - 1) as @bit_native)
                     class: Uint8 = @array_at(ref self.classes, at as @bit_native)
-                    if class == 0 as Uint8 or before <= class {
+                    if class == 0 or before <= class {
                         break
                     }
                     swap_at[Uint32](ref self.scalars, at)
@@ -483,7 +483,7 @@ private {
             composite = S_BASE + ((first - L_BASE) * V_COUNT + (second - V_BASE)) * T_COUNT
             return
         }
-        if first >= S_BASE and first < S_BASE + S_COUNT and (first - S_BASE) % T_COUNT == 0 as Uint32 and second > T_BASE and second < T_BASE + T_COUNT {
+        if first >= S_BASE and first < S_BASE + S_COUNT and (first - S_BASE) % T_COUNT == 0 and second > T_BASE and second < T_BASE + T_COUNT {
             composite = first + (second - T_BASE)
             return
         }

@@ -121,7 +121,7 @@ TestWorld: structure {
         first: Int = book.mark()
         clip_into(ref book, whole_first, whole_count, box)
         count: Int = book.mark() - first
-        if count == 0 as Int {
+        if count == 0 {
             chunk = ChunkData.empty(key, book)
             return
         }

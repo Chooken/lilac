@@ -40,7 +40,7 @@ ArenaAllocator: structure {
             @panic("Can't allocate a negative block size.")
         }
 
-        if default_block_size == 0 as Int {
+        if default_block_size == 0 {
             @panic("Can't allocate 0 bytes.")
         }
 
@@ -123,7 +123,7 @@ ArenaAllocator: structure {
 
         check_request(size, alignment)
 
-        if size == 0 as Int {
+        if size == 0 {
             allocation = empty_allocation(alignment)
             return
         }
@@ -165,12 +165,12 @@ ArenaAllocator: structure {
         check_request(old_size, alignment)
         check_request(new_size, alignment)
 
-        if old_size == 0 as Int {
+        if old_size == 0 {
             allocation = self.allocate_raw(new_size, alignment)
             return
         }
 
-        if new_size == 0 as Int {
+        if new_size == 0 {
             allocation = empty_allocation(alignment)
             return
         }

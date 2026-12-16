@@ -43,7 +43,7 @@ test "ShaderFormat constants" {
     expect(ShaderFormat.DXIL.raw() == SDL.C.SDL_GPU_SHADERFORMAT_DXIL)
     expect(ShaderFormat.MSL.raw() == SDL.C.SDL_GPU_SHADERFORMAT_MSL)
     expect(ShaderFormat.METALLIB.raw() == SDL.C.SDL_GPU_SHADERFORMAT_METALLIB)
-    expect(ShaderFormat.NONE.raw() == 0 as Uint32)
+    expect(ShaderFormat.NONE.raw() == 0)
     both: ShaderFormat = ShaderFormat.PRIVATE.spirv()
     expect(both.contains(ShaderFormat.PRIVATE))
     expect(both.contains(ShaderFormat.SPIRV))

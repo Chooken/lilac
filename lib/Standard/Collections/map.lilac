@@ -94,7 +94,7 @@ Map[K, V]: structure {
 
             next_bucket: ref MapBucket[K, V] = ref self.data.get(index)
 
-            if not next_bucket.is_occupied or next_bucket.psl == 0 as Int32 {
+            if not next_bucket.is_occupied or next_bucket.psl == 0 {
                 break
             }
 

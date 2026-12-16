@@ -125,7 +125,7 @@ UnsafeSlice[T]: structure {
 
         loop if index < self.count {
 
-            if index != 0 as Int {
+            if index != 0 {
                 out.write_bytes(", ")
             }
 

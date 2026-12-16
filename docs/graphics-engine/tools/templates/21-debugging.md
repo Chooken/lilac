@@ -117,9 +117,7 @@ Every one of these stopped a build of this engine at least once.
 
 | What goes wrong | What to write |
 | --- | --- |
-| `==` and `!=` need exactly one type on both sides | `count == 0 as Int`, `q != (0.0 as Float32)` |
 | An operator on your own type takes exactly what its hook says, so a bare literal doesn't fit | `v * (0.5 as Float32)` |
-| `x * -0.12` and `-20.0 + y` don't compile with a `Float32` | `0.0 - x * 0.12`, `y - 20.0` |
 | `as` exists only where every value fits, so not between `Int` and `Uint`, or `Int32` and `Uint32` | `x.to_uint32_wrapping()` |
 | `@size_of(T)` is a `@bit_native` | `(@size_of(T) as Uint).to_int_wrapping()`, or a helper like `byte_size` |
 | `return` takes no value | Name the out and assign it |

@@ -307,7 +307,7 @@ private {
             // the exponent field moves by `k`, staying in the normal range
             step: @bit64 = @bit_shift_left_64((s.k as Int64).to_uint64_wrapping() as @bit64, 0x34)
             r = Float64.from_bits(@i_add_64(bits, step) as Uint64)
-        } else if a.is_zero() and s.k == 0 as Int32 {
+        } else if a.is_zero() and s.k == 0 {
             r = a
         } else {
             r = Float64.NAN
@@ -353,7 +353,7 @@ private {
     /// `(d.hi + d.lo) * 2^k` as a `Float64`, rounded once to nearest.
     finish64: function (d: Dd, k: Int32) r: Float64 {
         r = d.hi
-        if k == 0 as Int32 or d.hi.is_zero() or not d.hi.is_finite() {
+        if k == 0 or d.hi.is_zero() or not d.hi.is_finite() {
             return
         }
         ex: Int32 = d.hi.exponent()
@@ -402,7 +402,7 @@ private {
     /// The value for a narrower type to round: the round-to-odd double.
     finish_wide: function (d: Dd, k: Int32) r: Float64 {
         r = round_odd(d.hi, d.lo)
-        if k != 0 as Int32 and r.is_finite() and not r.is_zero() {
+        if k != 0 and r.is_finite() and not r.is_zero() {
             r = r.scale_by_power_of_two(k)
         }
     }
