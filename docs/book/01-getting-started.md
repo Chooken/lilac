@@ -95,7 +95,7 @@ Lilac code lives in *namespaces*. `Standard` is the standard library, and
 files. `using Standard.Io` lets this file use the names in `Standard.Io`
 directly, so it can say `print_line` instead of `Standard.Io.print_line`.
 
-```lilac
+```lilac,ignore
 main: function () nothing {
 ```
 
@@ -157,7 +157,7 @@ The rest of the book uses projects, because they need no extra flags.
 Let's make a mistake on purpose. Change `print_line` to `print_lime` and
 build again:
 
-```lilac
+```lilac,fails
 // does not compile
 using Standard.Io
 

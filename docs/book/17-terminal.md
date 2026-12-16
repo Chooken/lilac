@@ -84,7 +84,7 @@ main: function () nothing {
 }
 ```
 
-```text
+```text,varies
 [name      ][日本      ]
 [a very lo…]
 4 columns
@@ -154,7 +154,7 @@ the user's terminal in a mess.
 user presses Enter. A game needs each key the moment it's pressed. For
 that, the terminal goes into **raw mode**:
 
-```lilac
+```lilac,ignore
 using Standard
 using Standard.Io
 using Standard.Terminal as Terminal

@@ -82,7 +82,7 @@ can say exactly which:
 
 So `Noisy` moves:
 
-```lilac
+```lilac,fails
 // does not compile
 using Standard
 using Standard.Io
@@ -272,7 +272,7 @@ stops that by making views **scoped**: a scoped value can only live in a
 local variable or a parameter, never in a field of an ordinary structure,
 a list or a global, so it can't outlast the function that made it.
 
-```lilac
+```lilac,fails
 // does not compile
 using Standard
 using Standard.Collections
@@ -344,7 +344,7 @@ Lilac also follows what each scoped value borrows. `evens_of` may return a
 view because it borrows from a `readonly` parameter, which belongs to
 the caller and outlives the call. A view of a local can't leave its function:
 
-```lilac
+```lilac,fails
 // does not compile
 using Standard
 using Standard.Collections

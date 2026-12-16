@@ -183,7 +183,7 @@ A thread that already holds a lock and asks for it again waits for
 itself, forever. That's a **deadlock**. In a debug build, Lilac catches the
 simplest kind:
 
-```lilac
+```lilac,panics
 using Standard
 using Standard.Io
 using Standard.Sync as Sync

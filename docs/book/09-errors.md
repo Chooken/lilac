@@ -15,7 +15,7 @@ number, networks drop. Lilac sorts problems into two kinds:
 You've seen a panic already, from a list. You can cause one yourself with
 `@panic`:
 
-```lilac
+```lilac,panics
 using Standard
 using Standard.Io
 
@@ -294,7 +294,7 @@ when you need to store an outcome.
 When `main` ends, the program exits with code 0, meaning success. To exit
 with another code, use `Standard.Process`:
 
-```lilac
+```lilac,exits
 using Standard
 using Standard.Io
 using Standard.Process as Process

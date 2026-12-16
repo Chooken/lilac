@@ -73,7 +73,7 @@ heap, see chapter 15) is one: a box has exactly one owner, ever. Assigning
 it or passing it to a function **moves** it, and the old variable is left
 empty:
 
-```lilac
+```lilac,fails
 // does not compile
 using Standard
 using Standard.Io
@@ -258,7 +258,7 @@ else (`loud = ref other`), and assigning a value writes where it points:
 While a reference to a variable exists, Lilac won't move that variable
 behind your back, since the reference would be left pointing at nothing:
 
-```lilac
+```lilac,fails
 // does not compile
 using Standard
 using Standard.Io

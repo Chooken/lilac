@@ -55,7 +55,7 @@ describe: function () String => "carrots, peas"
 
 `src/main.lilac`:
 
-```lilac
+```lilac,ignore
 using Standard.Io
 using Garden
 using Garden.Vegetables as Veg

@@ -71,7 +71,7 @@ arguments; you always write it.
 `largest` compares items with `>`. What if `T` is a type that can't be
 compared?
 
-```lilac
+```lilac,fails
 // does not compile
 using Standard
 using Standard.Io

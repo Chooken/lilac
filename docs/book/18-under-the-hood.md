@@ -156,7 +156,7 @@ a board is 72 bytes
 Indexes are checked. One known while compiling is checked while
 compiling:
 
-```lilac
+```lilac,fails
 // does not compile
 using Standard
 using Standard.Io
@@ -212,7 +212,7 @@ main: function () nothing {
 }
 ```
 
-```text
+```text,varies
 you rolled 4 and 3
 ```
 
@@ -250,7 +250,7 @@ int64_t total_score(int64_t a, int64_t b) {
 `triple` is plain C. `total_score` calls back into a function,
 `lilac_score`, that we'll write in Lilac.
 
-```lilac
+```lilac,ignore
 using Standard
 using Standard.Io
 

@@ -182,7 +182,7 @@ Use them as `Rectangle.UNIT`.
 
 What happens if we print a rectangle directly?
 
-```lilac
+```lilac,fails
 // does not compile
 using Standard
 using Standard.Io

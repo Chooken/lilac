@@ -230,7 +230,7 @@ use instead.
 There is one surprise when comparing an `Int` with a number literal using
 `==` or `!=`:
 
-```lilac
+```lilac,fails
 // does not compile
 using Standard
 using Standard.Io

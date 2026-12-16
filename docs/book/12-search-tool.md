@@ -184,7 +184,7 @@ It doesn't decide what to tell the user; that's `main`'s job.
 
 `src/main.lilac`:
 
-```lilac
+```lilac,ignore
 using Standard.Process as Process
 using Search
 

@@ -44,7 +44,7 @@ Two things behave differently between the modes.
 Each number type has a range: an `Int8` holds -128 to 127. What happens
 when arithmetic leaves the range?
 
-```lilac
+```lilac,panics
 using Standard
 using Standard.Io
 

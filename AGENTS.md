@@ -1701,6 +1701,12 @@ directives. The harness runs `lilac` in `tests/run` with the program's bare
 name, so source locations are machine-independent. Add a run test for every
 bug fix that changes generated code.
 
+The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
+`docs/book/` with a `main:` is built and run, and compared with the
+` ```text ` block after it. Its fence says what to expect (`lilac`,
+`lilac,fails`, `lilac,panics`, `lilac,exits`, `lilac,ignore`), and a
+`text,varies` block is not compared.
+
 ## Panics and stack traces
 
 - `@panic(msg)` lowers to a call to `.lilac.panic(msg, site)` followed by
