@@ -256,6 +256,7 @@ team = "ABCDE12345"
 | `ios.team` | the signing team's ID | none |
 | `ios.identity` | the signing certificate | `"Apple Development"` |
 | `ios.profile`, `ios.entitlements` | files of your own | the installed profile, and its entitlements |
+| `ios.info` | more `Info.plist` keys, such as `NSCameraUsageDescription = "why"`: text, `true`/`false` or a list of text | `{}` |
 | `ios.device` | the device or Simulator `lilac run` uses (`--device=`) | the one connected, or a booted Simulator |
 
 `examples/ios` is an SDL3 game that runs on both, step by step.

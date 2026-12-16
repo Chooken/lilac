@@ -79,3 +79,8 @@ identity = "Apple Development"
 # The device `lilac run` installs on (--device=). By default, the
 # only one connected.
 # device = "00008110-001234567890801E"
+# More Info.plist keys: what the app says when it asks for the camera,
+# or the modes it runs in behind others. For a long list, write them
+# under [ios.info] instead.
+#   info = { NSCameraUsageDescription = "Scans your codes" }
+info = {}

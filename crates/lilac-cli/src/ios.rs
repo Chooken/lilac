@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use lilac_driver::{LinkInfo, Target};
-use lilac_manifest::{Devices, Ios};
+use lilac_manifest::{Devices, InfoValue, Ios};
 
 /// The SDK a target builds against.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -288,6 +288,16 @@ pub fn info_plist(facts: &PlistFacts<'_>) -> String {
     }
     if ios.devices != Devices::Iphone {
         dict.strings("UISupportedInterfaceOrientations~ipad", &orientations);
+    }
+    for (key, value) in &ios.info {
+        match value {
+            InfoValue::Text(text) => dict.string(key, text),
+            InfoValue::Bool(flag) => dict.boolean(key, *flag),
+            InfoValue::Texts(texts) => {
+                let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+                dict.strings(key, &texts);
+            }
+        }
     }
     dict.document()
 }
@@ -1114,6 +1124,17 @@ mod tests {
             bundle_id: Some("com.example.game".to_owned()),
             display_name: Some("My <Game>".to_owned()),
             orientations: vec![Orientation::Landscape, Orientation::PortraitUpsideDown],
+            info: vec![
+                (
+                    "NSCameraUsageDescription".to_owned(),
+                    InfoValue::Text("Scans & reads".to_owned()),
+                ),
+                ("UIFileSharingEnabled".to_owned(), InfoValue::Bool(true)),
+                (
+                    "UIBackgroundModes".to_owned(),
+                    InfoValue::Texts(vec!["audio".to_owned()]),
+                ),
+            ],
             ..Ios::default()
         };
         let device = target("aarch64-apple-ios");
@@ -1149,6 +1170,9 @@ mod tests {
              <string>UIInterfaceOrientationLandscapeLeft</string>\n\
              <string>UIInterfaceOrientationLandscapeRight</string>\n\
              <string>UIInterfaceOrientationPortraitUpsideDown</string>\n</array>",
+            "<key>NSCameraUsageDescription</key>\n<string>Scans &amp; reads</string>",
+            "<key>UIFileSharingEnabled</key>\n<true/>",
+            "<key>UIBackgroundModes</key>\n<array>\n<string>audio</string>\n</array>",
         ] {
             assert!(plist.contains(line), "{line}\n{plist}");
         }
@@ -1172,6 +1196,39 @@ mod tests {
         );
         assert!(!plist.contains("~ipad"), "{plist}");
         assert!(!plist.contains("CFBundleIcons"), "{plist}");
+    }
+
+    /// The keys the build writes are the ones `ios.info` refuses.
+    #[test]
+    fn written_info_keys_are_listed() {
+        let target = target("aarch64-apple-ios");
+        let plist = info_plist(&PlistFacts {
+            name: "game",
+            bundle_id: "a.b",
+            ios: &Ios::default(),
+            target: &target,
+            sdk: &sdk(),
+            xcode: &parse_xcode("Xcode 16.2\nBuild version 16C5032a\n"),
+            icon: true,
+        });
+        // The icons' dictionaries hold keys of their own.
+        let nested = [
+            "CFBundlePrimaryIcon",
+            "CFBundleIconFiles",
+            "CFBundleIconName",
+        ];
+        let mut written: Vec<&str> = plist
+            .split("<key>")
+            .skip(1)
+            .filter_map(|rest| rest.split("</key>").next())
+            .filter(|key| !nested.contains(key))
+            .collect();
+        written.sort_unstable();
+        let listed: Vec<&str> = lilac_manifest::WRITTEN_INFO
+            .iter()
+            .map(|(key, _)| *key)
+            .collect();
+        assert_eq!(written, listed);
     }
 
     const PROFILE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>

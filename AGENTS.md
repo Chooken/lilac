@@ -1160,7 +1160,9 @@
   the Simulator, else `codesign` with `ios.identity`, the profile
   (`ios.profile`, else `choose_profile` over Xcode's installed ones,
   decoded by `security cms -D`) and its entitlements. `[ios]` is
-  `lilac-manifest/src/settings/ios.rs`. `lilac run` (`run.rs`) runs a
+  `lilac-manifest/src/settings/ios.rs`. A key `info_plist`
+  writes is listed in its `WRITTEN_INFO` (a test compares them), which
+  `ios.info` refuses. `lilac run` (`run.rs`) runs a
   host program, or installs and launches the app (`simctl`/`devicectl`).
   The pure steps are unit-tested; the tools need a Mac.
 - **Native mode is the default** (`Entry::Native`, on Windows, Linux and

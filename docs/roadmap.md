@@ -294,6 +294,9 @@ a debug build, on top of overflow checks and stack traces.
 
 ### 1.5 iOS on a Mac (S–M) [mobile phase 0]
 
+**`[ios] info` is done** (2026-12-16). The rest needs a Mac, a phone and
+the App Store, so it is still open.
+
 - Run `examples/ios` in the Simulator and on a phone, and fix what that
   finds.
 - Add `[ios] info`: extra `Info.plist` keys (text, booleans, lists of

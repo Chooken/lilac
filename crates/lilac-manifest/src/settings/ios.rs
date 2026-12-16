@@ -121,7 +121,57 @@ pub struct IosManifest {
     pub entitlements: Option<Spanned<PathBuf>>,
     /// `ios.device`.
     pub device: Option<Spanned<String>>,
+    /// `ios.info`'s keys that have a right value, in the file's order.
+    pub info: Vec<(String, InfoValue)>,
 }
+
+/// The value of an `Info.plist` key of `ios.info`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InfoValue {
+    /// `<string>`.
+    Text(String),
+    /// `<true/>` or `<false/>`.
+    Bool(bool),
+    /// An `<array>` of `<string>`s.
+    Texts(Vec<String>),
+}
+
+/// The `Info.plist` keys an iOS build writes, which `ios.info` may not
+/// give, each with the `[ios]` setting that decides it, if one does.
+pub const WRITTEN_INFO: &[(&str, Option<&str>)] = &[
+    ("CFBundleDevelopmentRegion", None),
+    ("CFBundleDisplayName", Some("display-name")),
+    ("CFBundleExecutable", None),
+    ("CFBundleIcons", Some("icon")),
+    ("CFBundleIcons~ipad", Some("icon")),
+    ("CFBundleIdentifier", Some("bundle-id")),
+    ("CFBundleInfoDictionaryVersion", None),
+    ("CFBundleName", None),
+    ("CFBundlePackageType", None),
+    ("CFBundleShortVersionString", Some("version")),
+    ("CFBundleSupportedPlatforms", None),
+    ("CFBundleVersion", Some("build-number")),
+    ("DTCompiler", None),
+    ("DTPlatformBuild", None),
+    ("DTPlatformName", None),
+    ("DTPlatformVersion", None),
+    ("DTSDKBuild", None),
+    ("DTSDKName", None),
+    ("DTXcode", None),
+    ("DTXcodeBuild", None),
+    ("LSRequiresIPhoneOS", None),
+    ("MinimumOSVersion", Some("minimum-version")),
+    ("UIDeviceFamily", Some("devices")),
+    ("UILaunchScreen", None),
+    ("UIRequiredDeviceCapabilities", None),
+    ("UIRequiresFullScreen", None),
+    ("UIStatusBarHidden", None),
+    ("UISupportedInterfaceOrientations", Some("orientations")),
+    (
+        "UISupportedInterfaceOrientations~ipad",
+        Some("orientations"),
+    ),
+];
 
 /// `[ios]` resolved: the defaults filled in, paths joined to the
 /// manifest's folder.
@@ -161,6 +211,8 @@ pub struct Ios {
     pub entitlements: Option<PathBuf>,
     /// The device `lilac run` installs on.
     pub device: Option<String>,
+    /// More `Info.plist` keys.
+    pub info: Vec<(String, InfoValue)>,
 }
 
 impl Default for Ios {
@@ -183,6 +235,7 @@ impl Default for Ios {
             profile: None,
             entitlements: None,
             device: None,
+            info: Vec::new(),
         }
     }
 }
@@ -221,6 +274,7 @@ impl Ios {
             profile: path(manifest.profile.as_ref()),
             entitlements: path(manifest.entitlements.as_ref()),
             device: spanned_value(manifest.device.as_ref()),
+            info: manifest.info.clone(),
         }
     }
 }
@@ -331,7 +385,47 @@ impl Reader<'_> {
                 let read = self.text(name, value);
                 self.manifest.ios.device = spanned(read, span);
             }
+            "info" => self.info(name, value),
             _ => unreachable!("every setting is read: {name}"),
+        }
+    }
+
+    /// The `Info.plist` keys of `ios.info`. The build writes some keys
+    /// itself ([`WRITTEN_INFO`]), and one key cannot be there twice.
+    fn info(&mut self, setting: &str, value: &Value) {
+        let ValueKind::Table(table) = &value.kind else {
+            self.wrong_type(setting, "a table of `Info.plist` keys", value);
+            return;
+        };
+        for entry in &table.entries {
+            let key = &entry.key;
+            if let Some((_, decided_by)) = WRITTEN_INFO.iter().find(|(name, _)| name == key) {
+                let diagnostic =
+                    Diagnostic::error(codes::E076, format!("the build writes `{key}` itself"))
+                        .label(entry.key_span, true, "");
+                self.diags.emit(match decided_by {
+                    Some(name) => diagnostic.help(format!("set `ios.{name}` instead")),
+                    None => diagnostic.help("remove it"),
+                });
+                continue;
+            }
+            let name = format!("{setting}.{key}");
+            let read = match &entry.value.kind {
+                ValueKind::String(text) => Some(InfoValue::Text(text.clone())),
+                ValueKind::Bool(flag) => Some(InfoValue::Bool(*flag)),
+                ValueKind::Array(_) => self.strings(&name, &entry.value).map(InfoValue::Texts),
+                ValueKind::Table(_) => {
+                    self.wrong_type(
+                        &name,
+                        "a string, a boolean or an array of strings",
+                        &entry.value,
+                    );
+                    None
+                }
+            };
+            if let Some(read) = read {
+                self.manifest.ios.info.push((key.clone(), read));
+            }
         }
     }
 

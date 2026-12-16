@@ -13,8 +13,8 @@ use lilac_span::SourceMap;
 use lilac_target::Target;
 
 use crate::settings::{
-    bundled_dir, bundled_libraries, default_name, is_program_name, Devices, Ios, Manifest,
-    Orientation, Overrides, Settings, TargetChoice, SECTIONS, SETTINGS,
+    bundled_dir, bundled_libraries, default_name, is_program_name, Devices, InfoValue, Ios,
+    Manifest, Orientation, Overrides, Settings, TargetChoice, SECTIONS, SETTINGS,
 };
 
 /// An in-memory file system: files, and every folder above them.
@@ -514,6 +514,11 @@ link-args = [\"lib/libSDL3.a\"]
 team = \"ABCDE12345\"
 identity = \"Apple Distribution\"
 device = \"phone\"
+
+[ios.info]
+NSCameraUsageDescription = \"Scans codes\"
+UIFileSharingEnabled = true
+UIBackgroundModes = [\"audio\", \"fetch\"]
 ";
     let read = manifest(text, &["proj/icon.png", "proj/assets"]);
     let ios = Settings::resolve(Some(&read), &Overrides::default(), host()).ios;
@@ -538,6 +543,17 @@ device = \"phone\"
             profile: None,
             entitlements: None,
             device: Some("phone".to_owned()),
+            info: vec![
+                (
+                    "NSCameraUsageDescription".to_owned(),
+                    InfoValue::Text("Scans codes".to_owned()),
+                ),
+                ("UIFileSharingEnabled".to_owned(), InfoValue::Bool(true)),
+                (
+                    "UIBackgroundModes".to_owned(),
+                    InfoValue::Texts(vec!["audio".to_owned(), "fetch".to_owned()]),
+                ),
+            ],
         }
     );
 }
@@ -568,6 +584,20 @@ fn ios_mistakes() {
     assert_eq!(
         fix("[ios]\nbundle_id = \"com.a.b\"\n"),
         pair("bundle_id", "bundle-id")
+    );
+    assert_eq!(
+        error("[ios]\ninfo = { CFBundleVersion = \"2\" }\n"),
+        pair(
+            "the build writes `CFBundleVersion` itself",
+            "CFBundleVersion"
+        )
+    );
+    assert_eq!(
+        error("[ios.info]\nA = { b = true }\n"),
+        pair(
+            "`ios.info.A` takes a string, a boolean or an array of strings",
+            "{ b = true }"
+        )
     );
 }
 

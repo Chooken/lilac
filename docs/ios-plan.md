@@ -69,6 +69,7 @@ Read only when the target's OS is iOS:
 | `identity` | `"Apple Development"` | the `codesign` identity |
 | `profile` | found | a `.mobileprovision` |
 | `entitlements` | from the profile | a `.plist` |
+| `info` | `{}` | more `Info.plist` keys; one the build writes itself is `E076` |
 | `device` | the only one connected | the device `lilac run` installs on |
 
 ## 4. `lilac build` for iOS

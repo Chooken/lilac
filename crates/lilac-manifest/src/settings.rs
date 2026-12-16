@@ -20,7 +20,7 @@ use crate::toml::{self, Entry as TomlEntry, Table, Value, ValueKind};
 
 mod ios;
 
-pub use ios::{Devices, Ios, IosManifest, Orientation};
+pub use ios::{Devices, InfoValue, Ios, IosManifest, Orientation, WRITTEN_INFO};
 
 /// The environment variable naming the folder of bundled libraries.
 pub const LIB_DIR_VAR: &str = "LILAC_LIB_DIR";
@@ -60,6 +60,9 @@ pub enum Kind {
     File,
     /// An array of files and folders, relative to the manifest.
     Paths,
+    /// A table of `Info.plist` keys, each a string, a boolean or an array
+    /// of strings.
+    Info,
 }
 
 /// One setting of [`SETTINGS`].
@@ -319,6 +322,14 @@ pub const SETTINGS: &[Setting] = &[
         default: None,
         flag: Some("--device="),
         about: "The device `lilac run` installs on. By default, the only one connected.",
+    },
+    Setting {
+        section: "ios",
+        key: "info",
+        kind: Kind::Info,
+        default: Some("{}"),
+        flag: None,
+        about: "More Info.plist keys, such as NSCameraUsageDescription = \"why\".",
     },
 ];
 
