@@ -1120,7 +1120,7 @@ Creating a world allocates the slots and uploads the props book, which stays for
         uploader.to_buffer_range[ShapeData](ref copy, shapes_at.to_int_wrapping(), scene.shapes, span(0, props_shapes))
         uploader.to_buffer_range[MaterialData](ref copy, materials_at.to_int_wrapping(), scene.materials, span(0, to_u32(materials.get_count())))
         bake_normals(tools, ref setup, props, scene)
-        @move(setup).finish()
+        setup.finish()
 
         world = World {
             scene = scene

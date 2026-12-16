@@ -505,7 +505,7 @@ or keep writing to one it has shown.
         if self.presenter.get_ref() -> presenter: ref Presenter {
             presenter.present(ref recording.recorder.outside(), self.renderer.picture(), snapped.fraction)
         }
-        @move(recording).submit()
+        recording.submit()
     }
 ```
 

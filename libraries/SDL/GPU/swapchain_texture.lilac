@@ -3,8 +3,9 @@ using Standard.C
 
 /// This frame's texture of a window's swapchain, from
 /// `CommandBuffer.acquire_swapchain_texture`. SDL owns it: it is shown
-/// when the command buffer is submitted, and is not used after that, which
-/// the compiler checks, since it borrows the command buffer.
+/// when the command buffer is submitted. It borrows the command buffer,
+/// so it cannot outlive it, and a blit to it through that command buffer
+/// after the submit panics. Don't give it to another command buffer.
 ///
 /// A window that cannot be shown (a minimized one) gives no texture:
 /// `is_available` is false, and there is nothing to draw to this frame.

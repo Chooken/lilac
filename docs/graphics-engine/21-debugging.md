@@ -47,7 +47,7 @@ Profiler: structure {
         (SDL.Time.performance_counter() - before).to_float64_rounded() * 1000.0 / self.frequency.to_float64_rounded()
 
     /// Submits `frame`, waits, and says how long each of the iterations took.
-    finish: function (self: Profiler, frame: Frame) each: Float64 {
+    finish: function (self: Profiler, frame: lent Frame) each: Float64 {
         before: Uint64 = SDL.Time.performance_counter()
         frame.finish()
         each = self.since(before) / self.iterations.to_float64_rounded()
@@ -66,7 +66,7 @@ Profiler: structure {
                     renderer.render_only(pass, ref frame, view, lighting, water)
                     i += 1
                 }
-                print_line($"  {renderer.pass_name(pass)}: {self.finish(@move(frame)).fixed(2)} ms")
+                print_line($"  {renderer.pass_name(pass)}: {self.finish(ref frame).fixed(2)} ms")
             }
             pass += 1
         }

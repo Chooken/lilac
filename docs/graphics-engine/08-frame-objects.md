@@ -434,7 +434,7 @@ SceneBuffers: structure {
         }
         uploader.end()
         bake_normals(tools, ref setup, book, scene)
-        @move(setup).finish()
+        setup.finish()
     }
 
     /// Binds what every shader that draws curves reads.
@@ -663,8 +663,9 @@ Passes receive one `Frame`, which holds everything they may look at, and
 everything they do goes through it. It records statefully: a pass never
 begins or ends anything. `dispatch`, `draw`, `Buffer.write` and `read_back`
 each open the SDL pass they need through the frame's `Recorder`, and
-`submit`, or dropping the frame, ends what is open and sends the work. It
-also has three helpers for what many passes have in common.
+`submit`, or dropping the frame, ends what is open and sends the work.
+Like the command buffer's, `submit` leaves the frame in place, and a
+second one panics. It also has three helpers for what many passes have in common.
 
 ```lilac
 // file: src/Waffle/frame.lilac
@@ -717,6 +718,13 @@ Frame: structure {
                 uploader = ref uploader
                 staged = false
                 readbacks = List[Shared[ReadbackSlot]].new()
+            }
+        }
+
+        /// Panics if the frame was already sent.
+        check_unsent: function (self: readonly Frame) nothing {
+            if self.recorder.is_submitted() {
+                @panic("a frame was submitted twice")
             }
         }
 
@@ -794,14 +802,17 @@ Frame: structure {
     /// counts them, since on tiled GPUs each costs a store and a load.
     pass_count: function (self: readonly Frame) Int => self.recorder.passes
 
-    /// Ends what is open and sends the work to the GPU.
-    submit: function (self: Frame) nothing {
+    /// Ends what is open and sends the work to the GPU. Nothing can be
+    /// recorded after it, and submitting again panics.
+    submit: function (self) nothing {
+        self.check_unsent()
         self.send(false)
     }
 
     /// Sends the work and waits for the GPU to finish it: for tools,
-    /// tests and timing.
-    finish: function (self: Frame) nothing {
+    /// tests and timing. Like `submit`, it can be done once.
+    finish: function (self) nothing {
+        self.check_unsent()
         self.send(true)
     }
 

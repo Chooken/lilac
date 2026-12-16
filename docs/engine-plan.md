@@ -462,9 +462,7 @@ From `libraries/SDL/GPU` as started, and from the `sdl3` crate:
   crate's `end_render_pass(pass)` does. No `@move` is needed: each call on
   the pass lends it (the bare `self` is `lent`), so it is borrowed only
   for that call and moves on its last use. The same holds for
-  `cmd.submit()` and `transfer.unmap(mapping)`; a command buffer a
-  swapchain texture borrows (below) stays borrowed, so submitting it is
-  `@move(cmd).submit()`.
+  `transfer.unmap(mapping)`.
   - Each pass type has an `@on_drop` that only panics ("a render pass was
     dropped without being ended"). It never calls SDL or follows a
     reference, so it is harmless whenever it runs, and having it makes the
@@ -484,11 +482,16 @@ From `libraries/SDL/GPU` as started, and from the `sdl3` crate:
   `Optional[Mapping]`, moved out with `Optional.take()`.
 - **The swapchain texture is scoped.** `cmd.acquire_swapchain_texture(window)`
   returns a scoped structure borrowing the command buffer, with no
-  `@on_drop`. SDL owns the texture until the submit, and `E080` rejects any
-  use of it after `cmd` is moved into `submit`.
+  `@on_drop`. SDL owns the texture until the submit; a blit to it through
+  the submitted command buffer panics.
 - **A command buffer is move-only** (an `@on_drop` and no `@on_copy`, as
-  `Box`). Dropping one unsubmitted cancels it. `submit(self: CommandBuffer)`
-  takes it by value.
+  `Box`). Dropping one unsubmitted cancels it. `submit`,
+  `submit_with_fence` and `cancel` take a bare (lent) `self` and mark it
+  done; any later use panics, in every build, since SDL may already be
+  reusing the handle. They took it by value at first, but the swapchain
+  texture borrows the command buffer for the rest of its scope, so nearly
+  every frame had to write `@move(cmd).submit()`. Waffle's
+  `Frame.submit`/`finish` and `Recorder.finish` work the same way.
 - **Binding is one slot per call** (`pass.bind_fragment_sampler(slot,
   texture, sampler)`), with SDL's count of 1, and takes `readonly`
   wrappers, so a draw allocates nothing and touches no reference count.

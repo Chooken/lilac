@@ -391,7 +391,7 @@ CloudsPass: structure {
         bake.set[Int32]("size", to_i32(NOISE_SIZE))
         bake.image("output", pass.noise)
         bake.record_dispatch(ref setup, NOISE_SIZE, NOISE_SIZE, NOISE_SIZE)
-        @move(setup).finish()
+        setup.finish()
     }
 
     run: function (self, frame: ref Frame) nothing {

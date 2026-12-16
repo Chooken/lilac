@@ -4,11 +4,12 @@ using Standard.C
 /// A frame's GPU work, recorded then submitted (`SDL_GPUCommandBuffer`):
 /// `Device.acquire_command_buffer` gives one.
 ///
-/// It cannot be copied. `submit` takes it, and dropping one unsubmitted
-/// cancels it. Passes are begun and ended by hand, one at a time: each
-/// `begin_*_pass` returns the pass, and `end_*_pass` takes it back. In
-/// Debug, beginning a second pass, submitting with one open or ending one
-/// from another command buffer panics. Record on the thread that
+/// It cannot be copied. `submit` sends the work and `cancel` throws it
+/// away; after either, using it again panics, and dropping one that was
+/// neither cancels it. Passes are begun and ended by hand, one at a time:
+/// each `begin_*_pass` returns the pass, and `end_*_pass` takes it back.
+/// In Debug, beginning a second pass, submitting with one open or ending
+/// one from another command buffer panics. Record on the thread that
 /// acquired it.
 ///
 /// ```
@@ -25,11 +26,29 @@ CommandBuffer: structure {
         device: Device
         /// The address of the open pass's handle, 0 when none is open.
         open: @bit_native
+        /// Whether it was submitted or cancelled: SDL has taken the handle
+        /// back, and may already be reusing it.
+        is_done: Bool
 
         over: function (handle: ref C.SDL_GPUCommandBuffer, device: Device) CommandBuffer => CommandBuffer {
             handle = ref handle
             device = device
             open = 0x0
+            is_done = false
+        }
+
+        /// The handle, after checking SDL has not taken it back.
+        live: function (self: readonly CommandBuffer) handle: ref C.SDL_GPUCommandBuffer {
+            if self.is_done {
+                @panic("a command buffer was used after it was submitted or cancelled")
+            }
+            handle = ref self.handle as ref unknown as ref C.SDL_GPUCommandBuffer
+        }
+
+        /// Hands the handle back to SDL: `live` refuses it from now on.
+        finish: function (self) handle: ref C.SDL_GPUCommandBuffer {
+            handle = ref self.live()
+            self.is_done = true
         }
 
         /// Notes `pass` as open, after checking none was.
@@ -59,7 +78,7 @@ CommandBuffer: structure {
     /// Begins a copy pass, for uploads and downloads
     /// (`SDL_BeginGPUCopyPass`).
     begin_copy_pass: function (self) pass: CopyPass {
-        pass = CopyPass.over(ref C.SDL_BeginGPUCopyPass(ref self.handle))
+        pass = CopyPass.over(ref C.SDL_BeginGPUCopyPass(ref self.live()))
         self.opened(ref pass.raw() as ref unknown)
     }
 
@@ -75,7 +94,7 @@ CommandBuffer: structure {
         textures: ref C.SDL_GPUStorageTextureReadWriteBinding = ref @array_at(ref targets.textures as ref unknown as ref @array(C.SDL_GPUStorageTextureReadWriteBinding, 8), 0x0)
         buffers: ref C.SDL_GPUStorageBufferReadWriteBinding = ref @array_at(ref targets.buffers as ref unknown as ref @array(C.SDL_GPUStorageBufferReadWriteBinding, 8), 0x0)
         pass = ComputePass.over(ref C.SDL_BeginGPUComputePass(
-            ref self.handle,
+            ref self.live(),
             ref textures,
             targets.texture_count.to_uint32_wrapping(),
             ref buffers,
@@ -99,7 +118,7 @@ CommandBuffer: structure {
             depth = ref target as ref unknown as ref C.SDL_GPUDepthStencilTargetInfo
         }
         pass = RenderPass.over(ref C.SDL_BeginGPURenderPass(
-            ref self.handle,
+            ref self.live(),
             ref colors,
             targets.color_count.to_uint32_wrapping(),
             ref depth
@@ -117,42 +136,42 @@ CommandBuffer: structure {
     /// Sets uniform buffer `slot` of the vertex shaders drawn after it to
     /// `value`'s bytes (`SDL_PushGPUVertexUniformData`).
     push_vertex_uniform[T]: function (self, slot: Int, value: readonly T) nothing {
-        C.SDL_PushGPUVertexUniformData(ref self.handle, slot.to_uint32_wrapping(), ref value as ref unknown, (@size_of(T) as Uint).to_uint32_wrapping())
+        C.SDL_PushGPUVertexUniformData(ref self.live(), slot.to_uint32_wrapping(), ref value as ref unknown, (@size_of(T) as Uint).to_uint32_wrapping())
     }
 
     /// Sets uniform buffer `slot` of the fragment shaders drawn after it
     /// (`SDL_PushGPUFragmentUniformData`).
     push_fragment_uniform[T]: function (self, slot: Int, value: readonly T) nothing {
-        C.SDL_PushGPUFragmentUniformData(ref self.handle, slot.to_uint32_wrapping(), ref value as ref unknown, (@size_of(T) as Uint).to_uint32_wrapping())
+        C.SDL_PushGPUFragmentUniformData(ref self.live(), slot.to_uint32_wrapping(), ref value as ref unknown, (@size_of(T) as Uint).to_uint32_wrapping())
     }
 
     /// Sets uniform buffer `slot` of the compute shaders dispatched after
     /// it (`SDL_PushGPUComputeUniformData`).
     push_compute_uniform[T]: function (self, slot: Int, value: readonly T) nothing {
-        C.SDL_PushGPUComputeUniformData(ref self.handle, slot.to_uint32_wrapping(), ref value as ref unknown, (@size_of(T) as Uint).to_uint32_wrapping())
+        C.SDL_PushGPUComputeUniformData(ref self.live(), slot.to_uint32_wrapping(), ref value as ref unknown, (@size_of(T) as Uint).to_uint32_wrapping())
     }
 
     /// `push_vertex_uniform` with bytes laid out by hand, as a shader's
     /// reflection places them.
     push_vertex_uniform_bytes: function (self, slot: Int, bytes: UnsafeSlice[Byte]) nothing {
-        C.SDL_PushGPUVertexUniformData(ref self.handle, slot.to_uint32_wrapping(), ref bytes.base() as ref unknown, bytes.get_count().to_uint32_wrapping())
+        C.SDL_PushGPUVertexUniformData(ref self.live(), slot.to_uint32_wrapping(), ref bytes.base() as ref unknown, bytes.get_count().to_uint32_wrapping())
     }
 
     /// `push_fragment_uniform` with bytes laid out by hand.
     push_fragment_uniform_bytes: function (self, slot: Int, bytes: UnsafeSlice[Byte]) nothing {
-        C.SDL_PushGPUFragmentUniformData(ref self.handle, slot.to_uint32_wrapping(), ref bytes.base() as ref unknown, bytes.get_count().to_uint32_wrapping())
+        C.SDL_PushGPUFragmentUniformData(ref self.live(), slot.to_uint32_wrapping(), ref bytes.base() as ref unknown, bytes.get_count().to_uint32_wrapping())
     }
 
     /// `push_compute_uniform` with bytes laid out by hand.
     push_compute_uniform_bytes: function (self, slot: Int, bytes: UnsafeSlice[Byte]) nothing {
-        C.SDL_PushGPUComputeUniformData(ref self.handle, slot.to_uint32_wrapping(), ref bytes.base() as ref unknown, bytes.get_count().to_uint32_wrapping())
+        C.SDL_PushGPUComputeUniformData(ref self.live(), slot.to_uint32_wrapping(), ref bytes.base() as ref unknown, bytes.get_count().to_uint32_wrapping())
     }
 
     /// Copies `blit`'s source to its destination, outside any pass
     /// (`SDL_BlitGPUTexture`).
     blit: function (self, blit: readonly Blit) nothing {
         info: C.SDL_GPUBlitInfo = blit.to_c()
-        C.SDL_BlitGPUTexture(ref self.handle, ref info)
+        C.SDL_BlitGPUTexture(ref self.live(), ref info)
     }
 
     /// This frame's texture of `window`'s swapchain, waiting until one is
@@ -163,7 +182,7 @@ CommandBuffer: structure {
         slot: CPointer[C.SDL_GPUTexture] = CPointer[C.SDL_GPUTexture].null()
         width: Uint32 = 0
         height: Uint32 = 0
-        if not C.SDL_WaitAndAcquireGPUSwapchainTexture(ref self.handle, ref window.window().raw(), ref slot, ref width, ref height) {
+        if not C.SDL_WaitAndAcquireGPUSwapchainTexture(ref self.live(), ref window.window().raw(), ref slot, ref width, ref height) {
             error = Error.current()
             fail
         }
@@ -177,52 +196,48 @@ CommandBuffer: structure {
     /// Fills `texture`'s other mipmap levels from its first, outside any
     /// pass (`SDL_GenerateMipmapsForGPUTexture`).
     generate_mipmaps: function (self, texture: readonly Texture) nothing {
-        C.SDL_GenerateMipmapsForGPUTexture(ref self.handle, ref texture.raw())
+        C.SDL_GenerateMipmapsForGPUTexture(ref self.live(), ref texture.raw())
     }
 
     /// Names the commands recorded until `pop_debug_group` in GPU
     /// debuggers (`SDL_PushGPUDebugGroup`).
     push_debug_group: function (self, name: readonly String) nothing {
         text: CString = name
-        C.SDL_PushGPUDebugGroup(ref self.handle, text)
+        C.SDL_PushGPUDebugGroup(ref self.live(), text)
     }
 
     /// Ends the last `push_debug_group` (`SDL_PopGPUDebugGroup`).
     pop_debug_group: function (self) nothing {
-        C.SDL_PopGPUDebugGroup(ref self.handle)
+        C.SDL_PopGPUDebugGroup(ref self.live())
     }
 
-    /// Sends the work to the GPU (`SDL_SubmitGPUCommandBuffer`).
-    submit: function (self: CommandBuffer) nothing else error: Error {
+    /// Sends the work to the GPU (`SDL_SubmitGPUCommandBuffer`). Nothing
+    /// can be recorded after it, and submitting again panics.
+    submit: function (self) nothing else error: Error {
         self.check_closed()
-        submitted: Bool = C.SDL_SubmitGPUCommandBuffer(ref self.handle)
-        @discard(self)
-        if not submitted {
+        if not C.SDL_SubmitGPUCommandBuffer(ref self.finish()) {
             error = Error.current()
             fail
         }
     }
 
     /// Sends the work to the GPU and gives a fence signalled when it is
-    /// done (`SDL_SubmitGPUCommandBufferAndAcquireFence`).
-    submit_with_fence: function (self: CommandBuffer) fence: Fence else error: Error {
+    /// done (`SDL_SubmitGPUCommandBufferAndAcquireFence`). Like `submit`,
+    /// it can be done once.
+    submit_with_fence: function (self) fence: Fence else error: Error {
         self.check_closed()
-        device: Device = self.device
-        handle: CPointer[C.SDL_GPUFence] = CPointer[C.SDL_GPUFence].new(ref C.SDL_SubmitGPUCommandBufferAndAcquireFence(ref self.handle))
-        @discard(self)
+        handle: CPointer[C.SDL_GPUFence] = CPointer[C.SDL_GPUFence].new(ref C.SDL_SubmitGPUCommandBufferAndAcquireFence(ref self.finish()))
         if handle.is_null() {
             error = Error.current()
             fail
         }
-        fence = Fence.over(ref handle.address, device)
+        fence = Fence.over(ref handle.address, self.device)
     }
 
     /// Throws the work away (`SDL_CancelGPUCommandBuffer`). Dropping an
     /// unsubmitted command buffer does the same, without the error.
-    cancel: function (self: CommandBuffer) nothing else error: Error {
-        cancelled: Bool = C.SDL_CancelGPUCommandBuffer(ref self.handle)
-        @discard(self)
-        if not cancelled {
+    cancel: function (self) nothing else error: Error {
+        if not C.SDL_CancelGPUCommandBuffer(ref self.finish()) {
             error = Error.current()
             fail
         }
@@ -230,11 +245,12 @@ CommandBuffer: structure {
 
     /// The `SDL_GPUCommandBuffer`, for a call to SDL itself: the escape
     /// hatch to SDL's own API. It stays valid until this is submitted or
-    /// cancelled.
-    raw: function (self: readonly CommandBuffer) ref C.SDL_GPUCommandBuffer =>
-        ref self.handle as ref unknown as ref C.SDL_GPUCommandBuffer
+    /// cancelled, and asking for it after that panics.
+    raw: function (self: readonly CommandBuffer) ref C.SDL_GPUCommandBuffer => ref self.live()
 
     @on_drop: function (self) nothing {
-        C.SDL_CancelGPUCommandBuffer(ref self.handle)
+        if not self.is_done {
+            C.SDL_CancelGPUCommandBuffer(ref self.handle)
+        }
     }
 }

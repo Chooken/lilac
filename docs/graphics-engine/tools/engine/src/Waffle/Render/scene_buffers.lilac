@@ -49,7 +49,7 @@ SceneBuffers: structure {
         }
         uploader.end()
         bake_normals(tools, ref setup, book, scene)
-        @move(setup).finish()
+        setup.finish()
     }
 
     /// Binds what every shader that draws curves reads.

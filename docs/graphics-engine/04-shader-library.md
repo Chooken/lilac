@@ -1017,7 +1017,7 @@ private {
         }
 
         /// Submits and waits for the GPU to finish the work.
-        finish: function (self: Recorder) nothing {
+        finish: function (self) nothing {
             fence: Optional[SDL.GPU.Fence] = self.submit_now(true)
             if fence.read() -> done: readonly SDL.GPU.Fence {
                 wait_for(done)

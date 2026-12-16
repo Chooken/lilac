@@ -50,6 +50,13 @@ Frame: structure {
             }
         }
 
+        /// Panics if the frame was already sent.
+        check_unsent: function (self: readonly Frame) nothing {
+            if self.recorder.is_submitted() {
+                @panic("a frame was submitted twice")
+            }
+        }
+
         /// Ends what is open and submits, giving any readbacks their
         /// fence; with `wait`, waits for the GPU too.
         send: function (self, wait: Bool) nothing {
@@ -124,14 +131,17 @@ Frame: structure {
     /// counts them, since on tiled GPUs each costs a store and a load.
     pass_count: function (self: readonly Frame) Int => self.recorder.passes
 
-    /// Ends what is open and sends the work to the GPU.
-    submit: function (self: Frame) nothing {
+    /// Ends what is open and sends the work to the GPU. Nothing can be
+    /// recorded after it, and submitting again panics.
+    submit: function (self) nothing {
+        self.check_unsent()
         self.send(false)
     }
 
     /// Sends the work and waits for the GPU to finish it: for tools,
-    /// tests and timing.
-    finish: function (self: Frame) nothing {
+    /// tests and timing. Like `submit`, it can be done once.
+    finish: function (self) nothing {
+        self.check_unsent()
         self.send(true)
     }
 

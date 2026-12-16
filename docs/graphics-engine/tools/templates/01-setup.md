@@ -189,18 +189,14 @@ main: function () nothing {
         purple: SDL.GPU.ColorTarget = SDL.GPU.ColorTarget.new(colour).cleared(SDL.GPU.Color.new(0.35, 0.20, 0.55, 1.0))
         pass: SDL.GPU.RenderPass = cmd.begin_render_pass(SDL.GPU.RenderTargets.new().with_color(purple))
         cmd.end_render_pass(pass)
-        // A block, so the swapchain texture, which borrows `cmd`, is gone
-        // before `cmd` is submitted.
-        if true {
-            screen: SDL.GPU.SwapchainTexture = cmd.acquire_swapchain_texture(claimed) else -> error: SDL.Error {
-                print_error_line($"acquiring the swapchain: {error}")
-                return
-            }
-            if screen.is_available() {
-                cmd.blit(SDL.GPU.Blit.new(colour.blit_region(), screen.blit_region()))
-            }
+        screen: SDL.GPU.SwapchainTexture = cmd.acquire_swapchain_texture(claimed) else -> error: SDL.Error {
+            print_error_line($"acquiring the swapchain: {error}")
+            return
         }
-        @move(cmd).submit() else -> error: SDL.Error {
+        if screen.is_available() {
+            cmd.blit(SDL.GPU.Blit.new(colour.blit_region(), screen.blit_region()))
+        }
+        cmd.submit() else -> error: SDL.Error {
             print_error_line($"submitting: {error}")
             return
         }

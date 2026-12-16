@@ -147,8 +147,9 @@ Passes receive one `Frame`, which holds everything they may look at, and
 everything they do goes through it. It records statefully: a pass never
 begins or ends anything. `dispatch`, `draw`, `Buffer.write` and `read_back`
 each open the SDL pass they need through the frame's `Recorder`, and
-`submit`, or dropping the frame, ends what is open and sends the work. It
-also has three helpers for what many passes have in common.
+`submit`, or dropping the frame, ends what is open and sends the work.
+Like the command buffer's, `submit` leaves the frame in place, and a
+second one panics. It also has three helpers for what many passes have in common.
 
 <<< src/Waffle/frame.lilac >>>
 

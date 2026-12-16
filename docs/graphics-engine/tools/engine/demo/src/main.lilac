@@ -56,7 +56,7 @@ Demo: structure {
             i += 1
         }
         back: Readback = frame.read_back(engine.renderer.picture())
-        print_line($"{name}: {profiler.finish(@move(frame)).fixed(2)} ms per frame")
+        print_line($"{name}: {profiler.finish(ref frame).fixed(2)} ms per frame")
         back.wait().save($"{name}.bmp") else -> error: String {
             @panic(error)
         }

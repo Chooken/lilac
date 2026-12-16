@@ -79,7 +79,7 @@ LightFieldPass: structure {
             i += 1
         }
         setup.render_pass(DrawTargets.new().color(pass.cascades.read(0)))
-        @move(setup).finish()
+        setup.finish()
     }
 
     //# run

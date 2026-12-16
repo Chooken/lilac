@@ -276,7 +276,7 @@ between the right brightness and too dark.
             i += 1
         }
         back: Readback = frame.read_back(engine.renderer.picture())
-        print_line($"{name}: {profiler.finish(@move(frame)).fixed(2)} ms per frame")
+        print_line($"{name}: {profiler.finish(ref frame).fixed(2)} ms per frame")
         back.wait().save($"{name}.bmp") else -> error: String {
             @panic(error)
         }
@@ -684,7 +684,7 @@ run_open_world: function (painted: Bool, low_power: Bool) nothing {
     loop if settle < 240 {
         frame: Frame = engine.begin(ref world.scene)
         world.update(ref frame, camera, Vector2.new(0.0, 0.0))
-        profiler.finish(@move(frame))
+        profiler.finish(ref frame)
         Standard.Os.yield_thread()
         settle += 1
     }
@@ -705,7 +705,7 @@ run_open_world: function (painted: Bool, low_power: Bool) nothing {
         world.update(ref frame, camera, velocity)
         holes += world.holes_in_view(camera)
         engine.renderer.render(ref frame, View.at(camera, 1.0), lighting, water)
-        cost: Float64 = profiler.finish(@move(frame))
+        cost: Float64 = profiler.finish(ref frame)
         uploaded: Int = world.take_upload_count()
         if uploaded > 0 {
             upload_frames += 1
@@ -731,14 +731,14 @@ run_open_world: function (painted: Bool, low_power: Bool) nothing {
         frame: Frame = engine.begin(ref world.scene)
         world.update(ref frame, camera, Vector2.new(0.0, 0.0))
         engine.renderer.render(ref frame, View.at(camera, 1.0), lighting, water)
-        profiler.finish(@move(frame))
+        profiler.finish(ref frame)
         let_settle += 1
     }
     frame: Frame = engine.begin(ref world.scene)
     world.update(ref frame, camera, Vector2.new(0.0, 0.0))
     engine.renderer.render(ref frame, View.at(camera, 1.0), lighting, water)
     back: Readback = frame.read_back(engine.renderer.picture())
-    @move(frame).submit()
+    frame.submit()
     back.wait().save("seam.bmp") else -> error: String {
         @panic(error)
     }

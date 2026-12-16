@@ -49,7 +49,9 @@ object when the last copy goes, so nothing is released by hand. A call
 that can fail fails with an `SDL.Error`. A pass is begun and ended by hand,
 and passes, mappings and the command buffer are move-only, so ending one
 is `cmd.end_render_pass(pass)` and using it afterwards does not
-compile. C's enumerations are `either(CInt)`s with SDL's numbers as tags,
+compile. Submitting is the exception: `cmd.submit()` leaves `cmd` where
+it is, since the swapchain texture of every frame borrows it, and using
+it after that panics. C's enumerations are `either(CInt)`s with SDL's numbers as tags,
 and its flags are structures with a method per flag:
 `SDL.GPU.TextureUsage.SAMPLER.compute_write()`.
 

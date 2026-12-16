@@ -717,7 +717,7 @@ it's first written, and SDL's textures don't start zeroed.
             i += 1
         }
         setup.render_pass(DrawTargets.new().color(pass.cascades.read(0)))
-        @move(setup).finish()
+        setup.finish()
     }
 ```
 
