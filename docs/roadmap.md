@@ -1,0 +1,987 @@
+# Lilac roadmap
+
+> Status: agreed and started, 2026-12-16. One plan in place of three:
+> `architecture-review-plan.md`, `book-friction-plan.md` (with
+> `book-friction-implementation.md`) and `mobile-plan.md`. Everything
+> still open in them is here, checked against the tree on 2026-12-16.
+> What is finished or declined is left out. The appendix says where each
+> old item went. The old files are in git's history.
+
+The goals behind them:
+
+- **A beginner's first programs need no apologies.** The book
+  (`docs/book/`) explains nothing away.
+- **The language is separate from the standard library.** Someone can
+  write another one: smaller, for one architecture, or for an operating
+  system of their own.
+- **A phone game can be written in Lilac**, with notifications and
+  purchases, and Android can be added later without changing games.
+- **The compiler works each fact out once**, in one place, in the
+  earliest pass that can.
+
+## The order
+
+| Stage | What | Needs | Size |
+|---|---|---|---|
+| 0 | A safety net: land the tree, CI, the book as a test | nothing | M |
+| 1 | Fix what is wrong today: C calls, `Map`, views of temporaries, slow debug builds, iOS on a Mac | 0 | M |
+| 2 | Library and first-chapter friction | 0 | L |
+| 3 | Phone services: notifications and purchases | 1.1, 1.5, 2.12, a Mac | L |
+| 4 | Compiler groundwork | 0 | XL |
+| 5 | Language features | 4 | L |
+| 6 | A second standard library can be written | 0, and 1.1 for 6.4 | XL |
+| 7 | Later | varies | |
+
+Sizes (S, M, L, XL) compare steps with each other.
+
+After stage 1, stages 2, 3, 4 and 6 don't depend on each other, apart
+from the one step stage 3 takes from stage 2. The recommended order is 0,
+1, 2, 4, 5, 6, with 3 fitted in when a Mac and a phone are at hand and a
+game is close to needing it (Waffle's roadmap puts phones last, at its
+M7).
+
+## Where things stand
+
+Done since the three plans were written:
+
+- Bits types, `ref` variables that always read through, and readonly
+  parameters (friction 36, 38 and 23). Only 23's rename is left.
+- `lilac run` (friction 26), built with the iOS work.
+- The iOS target, `[ios]`, bundling, signing and `SDL.run_app`
+  (`docs/ios-plan.md`). It has never run on a Mac.
+- `GetCommandLineW` is bound and in the `kernel32` stub, which was the
+  awkward part of command-line arguments (friction 6).
+
+Started, in the working tree: `Map` hashes keys with no `hash` method by
+their bytes, and `Map.iterator()` walks a map. Step 1.2 finishes both.
+
+Nothing in the architecture review has been started.
+
+**The working tree holds all of it uncommitted**: 65 changed files and 11
+new ones.
+
+## What merging changed
+
+Where the plans overlapped or disagreed, this one picks:
+
+| Topic | Before | Now |
+|---|---|---|
+| Checking top-level arms that aren't built | Friction 5.1 re-ran the compiler from `conditional.rs`. Architecture phase 5 deletes that file | Only the second: guards (4.6), then the check on top (4.7) |
+| Walking a map or a range | Friction planned `MapView` and `RangeView`. The tree has a new `Iterator[T]` | `Iterator[T]` for both, made scoped (1.2, 2.5) |
+| Conditions as `Bool`, and numbers in `match` | Early, taught to each of the places that fold constants | After there is one evaluator (4.5), so each is taught once (5.1, 5.2) |
+| Functions that never return | On its own | After the three "does this end the path" tests become one (4.3) |
+| Inferring generic arguments | On its own | After a type parameter knows its owner (4.3). Today the caller's `T` and the callee's `T` are one type |
+| New error messages | Added to `E010` | After `E010` and `E060` are split (4.4), where a step would add to them |
+| What keeps a library's function alive | "A function named `main`" | `@root` (6.1), written so a shared library's `export`s can be roots too. Android and Waffle's reloadable game module both need that |
+| The frameworks a phone library needs | Every game lists them | The same at first. Once libraries have manifests (6.5), `Mobile` lists its own |
+| Testing on a Mac | By hand | CI's macOS machine has Xcode, so linking, bundling, the Simulator and `ObjC` are tested there (0.3) |
+
+## Decisions
+
+Made on 2026-12-16:
+
+- **`Iterator[T]` is scoped, and its entries hold `ref`s** (1.2). An
+  iterator that copies each key and value is slow for `String` keys, and
+  changing `pair.value` would change a copy. An unscoped one can outlive
+  its map.
+- **An arm that isn't built is checked as part of a build that picks
+  it** (4.7). An arm for Linux is checked as the Linux program, so it
+  sees what it would see there.
+
+Made earlier:
+
+- **Friction:** `for` loops, dangling-`ref` checks, default types for
+  literals and `return` with a value are declined. Items the review had
+  no comment on count as approved.
+- **Debug inlining** first, then one audited `unsafe` module (1.4, 4.3).
+- **"Live" has one meaning** (4.5): an error about a constant operand
+  always reports. An error about reaching a function needs a root.
+- **`main` leaves the compiler** (6.1). `@entry` stays the entry point,
+  and `main` is only what `Standard` calls.
+- **A second backend** stays possible and isn't planned.
+- **The math reference tables are checked in** (0.2).
+- **`E010` and `E060` are split** by what the user has to do (4.4).
+- **A custom operating system must be possible** (stage 6).
+- **The store is StoreKit's Objective-C API.** It is deprecated since iOS
+  18 but works, needs no Swift in the build, and can be replaced later
+  without changing a game.
+- **The first phone cut** is notifications and purchases.
+- **C calls: sizes in the compiler, signs in the bindings** (1.1).
+
+## Ground rules
+
+- A step is one commit (or a few) that passes the `AGENTS.md` gates, and
+  `AGENTS.md` and `SPEC.md` change in the step that changes what they say.
+- A bug fix lands with a test that failed before it.
+- A step that fixes something the book works around also fixes the book:
+  the listing and the prose.
+- A change to `Standard` is logged in `docs/standard-changes.md`. One
+  that renames or changes a signature also updates `libraries/`,
+  `examples/`, Waffle, and the guide's engine
+  (`docs/graphics-engine/tools/engine`), which is Waffle's copy.
+- Snapshots (`tests/ui/*.lir`, `*.ll`) stay byte-identical except where a
+  step says otherwise (1.1, 1.4, 4.3 and 6.1). A re-bless is its
+  own commit.
+- A step that claims a speed-up is measured before and after
+  (`lilac check --timings`, release compiler, `Standard` mounted).
+- The compiler names no library type, function or convention.
+- No new warnings. Optional advice is a faded editor hint.
+
+---
+
+## Stage 0: A safety net
+
+### 0.1 Land the working tree (S)
+
+Commit what is there, in pieces, since every later step is its own
+commit: the iOS work, the guide and engine documents, and the map work
+(after 1.2).
+
+### 0.2 The gates pass on a fresh clone (S)
+
+`crates/lilac-cli/tests/math.rs` reads `tools/math-reference/data/` with
+`include_str!`, and `.gitignore` lists that folder. So tests and clippy
+don't compile on a clone until someone runs `gen_tests.py`.
+
+- Check the tables in (102 files, 1 MB) and drop the ignore line.
+- Add a test that regenerates one small table and compares it, skipped
+  without Python.
+- Delete the empty, tracked `SPEC.md.new`.
+- Rename `m0.rs` to `m6.rs` and `m4_regressions.rs` by area.
+
+### 0.3 CI (M)
+
+One GitHub workflow runs the three gates on Windows, Linux and macOS.
+
+- LLVM 18.1.8 is installed as `AGENTS.md` describes. On Windows that
+  includes making the `libxml2s.lib` stub, which the official release
+  lacks.
+- Clang, libclang and `lld` are present, and the job fails when a test
+  prints `skipping:`, so a missing tool is never a silent pass.
+- The macOS job also builds SDL for the Simulator (cached), builds
+  `examples/ios` against the real SDK, and starts it in the Simulator.
+
+### 0.4 The book is a test (S) [friction step 0]
+
+`crates/lilac-cli/tests/book.rs` builds and runs every ` ```lilac `
+block in `docs/book/*.md` that declares `main:`, with `Standard` mounted
+and empty input.
+
+- Fence tags say what to expect: `lilac` builds and exits 0,
+  `lilac,fails` doesn't compile, `lilac,panics` exits 101, and
+  `lilac,ignore` is skipped (C examples, projects of several files).
+- A ` ```text ` block straight after it, whose first line isn't a `$`
+  command, is the expected output.
+- A program that reads input carries a `<!-- stdin: … -->` comment.
+
+---
+
+## Stage 1: Fix what is wrong today
+
+### 1.1 Small values in C calls (M) [mobile phase 0]
+
+C passes 8- and 16-bit arguments in 32-bit registers, and on most targets
+the callee trusts the caller to have filled the upper bits. Lilac fills
+nothing, so a `bool` or `Uint8` can reach SDL with junk in it. It works
+today only because those bits happen to be zero. Objective-C passes
+`BOOL` everywhere, so stage 3 can't start without this.
+
+- Clang widens on x86-64 Linux and macOS, 32-bit x86 and Arm, RISC-V,
+  Apple arm64 and WebAssembly. x86-64 Windows widens only `bool`. AArch64
+  Linux and Windows widen nothing. No target widens inside a structure.
+- **The compiler zero-fills** every 8- and 16-bit scalar it hands to C,
+  on every target: a call's arguments and an `export`'s result, where
+  the slot is a bare `@bitN` or a structure wrapping exactly one
+  (`abi_slot`). `CSignature` adds `zeroext` there. RISC-V 64 also needs
+  every 32-bit integer sign-extended.
+- **It assumes nothing about what it receives**: an `export`'s
+  parameters or a call's result.
+- **Bindings carry the sign.** `lilac-bindgen` declares a signed 8- or
+  16-bit parameter as `CInt`, and the caller converts with `as`, which
+  sign-fills. Five functions in all of `libraries/` change:
+  `SDL_SetJoystickVirtualAxis`, `SDL_SetJoystickVirtualBall`,
+  `SDL_WriteS8`, `SDL_WriteS16LE` and `SDL_WriteS16BE`. Hand-written
+  `extern`s follow the same rule, stated in `AGENTS.md`.
+- One exception: Apple arm64 packs stack arguments by size, so past the
+  eighth integer argument the binding keeps the small type, and
+  `SKIPPED.md` says why. None of the five comes near it.
+- **Test:** `c_abi.rs` stops filtering out `zeroext` and `signext`, and
+  checks that Lilac widens every argument clang does. The `.ll`
+  snapshots with small C arguments are re-blessed.
+
+### 1.2 `Map`: finish the iterator and the hashing (M) [friction 7]
+
+Two bugs in the code as it stands in the tree, both reproduced:
+
+- **Walking a map corrupts it.** `key_value_iterator_next` has
+  `bucket = self.data.get(new_index)`. A `ref` variable writes through,
+  so this copies the next bucket over an empty one, and a second walk
+  finds entries twice. It should be `bucket = ref self.data.get(…)`.
+- **A key with its own `@eql` and no `hash` is lost.** It hashes by its
+  bytes, so two equal keys with different bytes land apart and `get`
+  doesn't find the entry. Make it a `@compile_error` ("`K` has `@eql`
+  but no `hash`"), which the user sees as `E042` at their `Map[…]`. Test
+  for the hook with `@has_hook` in both forms, operands by value and by
+  `ref`, since it matches exact signatures.
+
+Then finish it:
+
+- `Iterator[T]` becomes `scoped`, and `KeyValue[K, V]` holds `key: ref K`
+  and `value: ref V`. Document that adding to a map during
+  a walk may skip or repeat entries, and may leave a held entry pointing
+  at freed memory.
+- `keys()` and `values()` on `Map`, and `iterator()` on `Set`.
+- `MAX_OCCUPENCY` and `get_occupency` are spelled "occupancy", and the
+  assert says "Maps can only reserve".
+- `E042` prints the instance (`Map[Int, Empty]`), not its argument list
+  (`instance_failure`).
+- Tests: `Int`, `Scalar` and plain structures as keys; two walks giving
+  the same entries; writing through `pair.value`; run tests for the two
+  errors. Book ch. 8 drops its "limits" section.
+
+### 1.3 A view of a temporary (S–M) [new]
+
+Found while checking this plan. `view: MemoryView[Int] = make_list().view()`
+compiles, but the list is a temporary, dropped at the end of the
+statement, so the view reads freed memory. A list view panics in Debug
+with a message about something else. A map's iterator finds nothing.
+
+`E080` already stops a view outliving a local, and a new local that holds
+a format already keeps the format's temporaries alive (`extend_holes`).
+Do the same here: a new local of a scoped type keeps the temporaries it
+borrows until its block ends. Assigned to an existing local, it is
+`E080`. Then `Range.of(0, 10).iterator()` (2.5) is safe by rule, not by
+luck.
+
+### 1.4 Debug builds inline what the IR says is inline (S) [architecture 1.1]
+
+At `O0` the backend runs no passes, so `alwaysinline` does nothing. Every
+field address, every `@ptr_add` and every `=>` function is a real call in
+a debug build, on top of overflow checks and stack traces.
+
+- `LlvmBackend::optimize_settings` gives `O0` a pipeline of the
+  always-inline pass alone. `emit-llvm` runs the same one.
+- **Test:** an `O0` module has no call of `.lilac.offset`,
+  `.lilac.ptr_add` or a `=>` function. Run tests give the same output in
+  Debug. The `.ll` snapshots are re-blessed once. Measure a debug build
+  of `bench/math`.
+
+### 1.5 iOS on a Mac (S–M) [mobile phase 0]
+
+- Run `examples/ios` in the Simulator and on a phone, and fix what that
+  finds.
+- Add `[ios] info`: extra `Info.plist` keys (text, booleans, lists of
+  text), for usage strings and `UIBackgroundModes`. A key the build
+  writes itself is `E076`.
+- Check the question App Review may ask about: `__ulock_wait2` is a
+  private `libSystem` symbol. Its public replacement needs iOS 17.4.
+
+---
+
+## Stage 2: Library and first-chapter friction
+
+Each step stands alone. Numbers in brackets are friction items.
+
+### 2.1 Cleanups (S) [9, 10, 13, 23, 27]
+
+- `Optional`'s and `Result`'s `unwrap_or…` methods become `get_or…`, to
+  match `get` (`get_or_panic`, `get_or`, `get_or_default`).
+  `Result.error` becomes `get_error`, and `Result` gets `is_error`.
+- `List.pop` fails like `get` (`value: T else nothing`) instead of giving
+  an `Optional`. Waffle calls it twice.
+- `String.repeating` becomes `String.repeat`.
+- `Debug.assert(condition, message)` loses its `expected` argument.
+- "struct literal" in messages becomes "structure literal". Look for
+  other leftover `struct`, `enum` and `object` wording.
+- `examples/terminal/canvas` writes `-self.dx`, not `0 - self.dx`.
+
+### 2.2 `==` takes a literal (S) [1]
+
+`n % 2 == 0` on an `Int` is an error today. `scripts/numeric_types.pl`
+emits `@eql` for `(T, @bitN)` and `(@bitN, T)` beside the mixed
+arithmetic hooks, for every integer and float type. `!=` follows. Remove
+`== 0 as Int` from `lib`, `tests`, the book and Waffle.
+
+### 2.3 The project template has `using`s (S) [16]
+
+`templates/project/lilac.toml` sets `usings = ["Standard",
+"Standard.Io", "Standard.Collections"]`. Book ch. 1 shows a `main.lilac`
+with none, and ch. 7 explains the line.
+
+### 2.4 Small additions (M) [3, 5, 17, 24, 29, 30]
+
+- **Parsing text:** `Int.parse(line)` takes a `Format`, through
+  `gathered.lilac`. The byte form stays as `parse_bytes`.
+- **Exit code:** `Process.exit(code: Int32)`, so `Process.exit(1)` works.
+- **`Box`:** `value() ref T`, `read()` and `set`.
+- **`Character`:** a conversion from `Scalar`, so `'z'` fits a
+  `Character` slot.
+- **`List`:** `clear`, `reverse`, `first`, `last`, `contains`,
+  `index_of`, `sort` (a stable merge sort over `<`) and `sort_by`.
+- **Tests:** `Testing.fail(message)`.
+
+### 2.5 Walking lists and ranges (S) [8]
+
+- `Range.iterator()` gives an `Iterator[Int]`, so a counting loop is
+  `numbers: Iterator[Int] = Range.of(0, 10).iterator()` and then
+  `loop if numbers.next() -> i: Int`. It needs 1.3.
+- `MemoryView` moves to `Standard`'s root, so walking a list doesn't need
+  `using Standard.Memory`. `List.view` stays the checked, readonly way to
+  walk a list.
+
+### 2.6 String escapes (S) [35]
+
+`\t`, `\r`, `\0`, `\'` and `\u{…}` (one to six hex digits) in strings and
+character literals (`Lexer::escape`). A surrogate, or a value past
+U+10FFFF, is `E000`.
+
+### 2.7 Two better syntax errors (S) [14, 37]
+
+- `Point { x: 1 }` is a cascade of errors today. `parse_struct_lit`
+  reports "a field's value is written `x = 1`" with a fix, then reads the
+  value as if `=` were there.
+- The help for `return x` shows the two ways to hand back a value: a
+  named out, and a `=>` body.
+
+### 2.8 A missing `using` is named (S) [15]
+
+Before a did-you-mean, look the name up in every loaded namespace:
+"`List` is in `Standard.Collections`", with a fix that adds the `using`
+after the file's last one. It works in the editor too.
+
+### 2.9 `Random` (M) [4]
+
+A wyrand generator seeded from `Os.fill_random`: `new`, `seeded(seed)`,
+`int_in(range)` (unbiased), `float`, `bool`, `shuffle`, `pick`, and
+`Random.int(from, to)` over a program-wide one. `seeded` gives fixed
+sequences, which Waffle's match-3 board needs for its tests.
+
+### 2.10 Command-line arguments (M) [6]
+
+`Process.arguments() -> List[String]`. Windows splits `GetCommandLineW`
+by `CommandLineToArgvW`'s rules, in Lilac, as a pure function tested as a
+table. Elsewhere it reads `Os.argument_vector`. Run tests get an
+`// args:` directive. Book ch. 12's tool takes its arguments.
+
+### 2.11 Case mapping (M) [28]
+
+`gen_tables.py` adds simple mappings, `SpecialCasing.txt` and
+`CaseFolding.txt`. `Scalar.to_lowercase`/`to_uppercase` are simple, and
+`String.lowercased`/`uppercased`/`case_folded` are full. `unicode.rs`
+checks every scalar.
+
+### 2.12 `List.new()` in a global (M) [32]
+
+`List`, `String`'s heap form and `Map` hold an `Optional[Allocator]`,
+where `.None` means the default allocator, looked up at the first
+allocation. `new` becomes `=>`, so `Sync.Mutex[List[T]].new(List[T].new())`
+is constant. `Mobile`'s event queue (3.2) is one of these.
+
+### 2.13 Tests that expect a panic, and `lilac run` in the book (S) [26, 30]
+
+- `Testing.expect_panic(message)` writes a marker to standard error, and
+  `lilac test` passes a test that wrote it and panicked with that
+  message. It already runs each test in its own process.
+- The book's 18 uses of `lilac build` become `lilac run` where the
+  program is then run.
+
+---
+
+## Stage 3: Phone services
+
+Moderate work, and almost none of it in the compiler: the Objective-C
+runtime is a C API, so `extern`s, function values and `export`s reach
+every iOS service. The difficulty is Apple's side: delegates, the store's
+rules, App Store Connect, and testing on a phone.
+
+Two libraries, neither in `Standard`:
+
+```
+libraries/ObjC/        the Objective-C runtime, for any Apple API
+libraries/Mobile/
+    mobile.lilac         start, poll, Event, Error, open_settings
+    Notifications/  Store/
+    Apple/               the iOS backend, over ObjC
+    Desktop/             a simulated backend (Windows, Linux, macOS)
+    tests/               a test project on the desktop backend
+```
+
+SDL already covers going to the background, the safe area, opening a web
+page, languages, battery, tilt, the camera, save folders, keeping the
+screen on, the keyboard and tablet detection. Those get wrappers in
+`libraries/SDL` as games need them. Lifecycle events must be handled
+inside an `SDL_AddEventWatch` callback, so that wrapper is
+`SDL.on_lifecycle(ref handler)`.
+
+### 3.1 `ObjC` (M)
+
+- **`Object`** is an owned `id`: `@on_copy` retains and `@on_drop`
+  releases, so Lilac's ownership does the reference counting.
+  `Object.owned(raw)` takes a +1 result and `Object.borrowed(raw)`
+  retains a +0 one. A null is an `Optional`.
+- **`Class.named`** and **`Selector.named`**. A missing class panics,
+  naming the framework to add to `[ios] frameworks`.
+- **Messages:** `objc_msgSend` is declared once, and each message shape
+  has a private helper that casts it to the method's C signature.
+- **`ObjC.string`**, **`ObjC.text`**, and the little of `NSNumber`,
+  `NSArray`, `NSDictionary` and `NSError` the backends read.
+- **`AutoreleasePool`**, move-only. Under SDL the run loop pass never
+  ends, so every backend function and delegate method opens its own.
+- **Blocks** are built on the stack with an `export` as `invoke`. An API
+  that keeps one copies it.
+- **`ClassBuilder`** makes delegate classes with `export`s as methods.
+  Delegates are single objects whose state is in Lilac globals.
+- **`ObjC.constant(name)`** reads exported values through `dlsym`, since
+  Lilac has no `extern` data.
+- **Test** (macOS, in CI, linked with `--libc -framework Foundation`): an
+  `NSString` round trip, a built class called back, and a block run by
+  `enumerateObjectsUsingBlock:`.
+
+### 3.2 `Mobile` and its desktop backend (S)
+
+Rules of the surface:
+
+- A game names only `Mobile`. Each function matches a constant,
+  `BACKEND`, with the desktop backend as the `else`, so a platform with
+  no backend runs simulated.
+- Everything that answers later answers through `Mobile.poll()`, called
+  once a frame. Callbacks only push plain data onto a locked queue. Game
+  code never runs inside one.
+- Calls come from the main thread. Debug checks it.
+- `Mobile.start()` goes in `main` before `SDL.run_app`, because Apple
+  wants the notification delegate and purchase observer in place before
+  launch finishes.
+- What fails at once is `else error: Mobile.Error`. What fails later is
+  an event. An option only one platform uses is a field the other
+  ignores.
+
+```lilac
+main: function () nothing {
+    Mobile.start()
+    SDL.run_app(ref game)
+}
+
+game: function () nothing {
+    Mobile.Store.add_product("coins_100", .Consumable)
+    Mobile.Store.fetch()
+    Mobile.Notifications.request_permission()
+    ...
+    loop if Mobile.poll() -> event: Mobile.Event {
+        match event {
+            .Purchased -> purchase: Mobile.Purchase {
+                save.grant(purchase.product)    // keep it first,
+                Mobile.Store.finish(purchase)   // then tell the store
+            }
+            ...
+        }
+    }
+}
+```
+
+The desktop backend lets a game's store and notification logic run, and
+be tested, on a PC. It sells the products the game added at made-up
+prices. `Store.simulate(.Succeed | .Cancel | .Fail | .Pending)`, or
+`LILAC_MOBILE_STORE=cancel`, picks what the next `buy` does.
+`Notifications.pending()` lists what is scheduled. Each service prints
+one line unless `Mobile.quiet()`.
+
+**Tests:** `libraries/Mobile/tests` covers the queue, every store outcome
+and the notification bookkeeping. `ios_link.rs` links a program using
+`Mobile` for the three iOS targets.
+
+### 3.3 Notifications (S–M)
+
+The surface:
+
+- `request_permission()` and `check_permission()` answer
+  `.NotificationPermission` (`Granted`, `Denied` or `NotAsked`).
+- `schedule(id, Notification, Trigger) else error`. A `Notification` has
+  `title`, `body`, `sound`, `badge: Optional[Int]`, `data` and `channel`
+  (Android only). A `Trigger` is `After(seconds)`, `At(unix_seconds)` or
+  `Daily(hour, minute)`. Scheduling an id again replaces it.
+- `cancel(id)`, `cancel_all()`, `set_badge(n)` and
+  `show_in_foreground(false)`.
+- `.NotificationOpened` when the player taps one, including the tap that
+  started the app.
+
+On iOS this is `UNUserNotificationCenter`, with a `ClassBuilder`
+delegate. Its completion handlers run on a background queue, which is
+why the event queue is locked. The badge is `setBadgeCount:` from iOS 16.
+
+### 3.4 The store (L)
+
+The surface:
+
+- `add_product(id, .Consumable | .NonConsumable | .Subscription)`.
+- `fetch()` answers `.Products` (localized title, description and price
+  text, plus `price_micros` and `currency`, and the ids the store didn't
+  know) or `.ProductsFailed`.
+- `can_pay()`.
+- `buy(id)` answers `.Purchased`, `.PurchasePending`,
+  `.PurchaseCancelled` or `.PurchaseFailed`.
+- `finish(purchase)`, once the game has saved it. Until then the store
+  delivers it again at every launch, and Android refunds it after three
+  days.
+- `restore()` answers `.Restored` for each, then `.RestoreFinished` or
+  `.RestoreFailed`.
+- `StoreError` is `NotAllowed`, `Network`, `UnknownProduct`,
+  `AlreadyOwned`, `Unavailable` or `Other(String)`. Checking receipts on
+  a server is the game's own business.
+
+On iOS this is an `SKPaymentQueue` observer and an `SKProductsRequest`
+delegate. Failed and cancelled transactions are finished at once, as
+StoreKit requires.
+
+**By hand, on a phone:** `examples/mobile`, with a button per service and
+a checklist. Purchases need a sandbox account, an app record and products
+in App Store Connect, and the Paid Apps agreement.
+
+**To find out on a Mac first:** that the notification delegate and the
+payment observer may be set before `UIApplicationMain` runs. If not,
+`start` moves into SDL's `didFinishLaunching`, through a method added to
+its delegate class.
+
+---
+
+## Stage 4: Compiler groundwork
+
+No step changes what a correct program does, except where 4.5 and 4.7
+say.
+
+### 4.1 Load and parse each file once (M) [architecture 2]
+
+The loader parses every file to find its `using`s and throws the tree
+away. Then every file is parsed again, and the whole project is cloned to
+add `@builtin`.
+
+- `FileUnit` keeps the parsed tree and its held diagnostics, and loses
+  `src` (readers use the `SourceMap`).
+- `with_builtin` adds its three namespaces to the project it is given.
+- `Namespace` records its `origin` (project, library or builtin), which
+  replaces `FileUnit::global_usings` and the name tests in
+  `select_tests`.
+- **Done when** a test counts one lexer run per file.
+
+### 4.2 HIR nodes have ids (M) [architecture 3]
+
+Last-use analysis, the implicit-move table and `copyable_tests` are keyed
+by span, and desugarings already make nodes that share one. Stage 5 adds
+more desugarings, so this comes first.
+
+- `HirExpr` gets an `id`, given by one numbering walk over the finished
+  body, before `liveness::last_uses`.
+- `last_uses` and `Pass::implicit` use ids. A folded reflection test
+  keeps its tested type on the node, replacing `copyable_tests`.
+- `template_errors` and the editor's hints stay keyed by span, with a
+  comment saying why.
+- **Test:** a compound assignment on a type with `@on_copy` still gets
+  its last-use move.
+
+### 4.3 Small pieces later steps stand on (M) [architecture 1.2, 8, 9.5, 9.6]
+
+- **One "ends the path" rule** on `HirExpr`, in place of the three tests
+  for `@panic`, `@trap` and `@compile_error` (one compares the name's
+  text). 5.3 adds to it.
+- **A type parameter knows its owner.** `TypeKind::Param` is interned by
+  `(index, name)`, so every generic's first `T` is the same type. Add the
+  owning `DefId`. 5.8 relies on it. Also drop one of `TypeRef::plain` and
+  `writable`, which have the same body.
+- **A safe pointer-offset wrapper:** one module with
+  `#![allow(unsafe_code)]` holding one function. The workspace lint
+  becomes `deny`, every other crate states `forbid`, and a test checks
+  that. `.lilac.offset` and `.lilac.ptr_add` go, and the `.ll` snapshots
+  are re-blessed.
+- **The backend's hand-written IR:** list each routine with the test that
+  pins it, and write the missing tests. That list is what a second
+  backend would owe. No new float or memory routine is written as LLVM
+  text: it goes in `lilac_ir::runtime` as LIR, and `AGENTS.md` says so.
+- **The `Backend` trait** loses `build_exe_and_run`, and takes a `Target`
+  instead of parsing the triple again.
+
+### 4.4 Split `E010` and `E060` (S–M) [architecture 9.7]
+
+About 50 sites report `E010` for unrelated mistakes, so `lilac explain
+E010` explains none of them. `E060` covers both literal ranges and
+constant panics. Split each by what the user has to do, with a page for
+each new code. The next free code is `E085`.
+
+### 4.5 One constant evaluator (L) [architecture 4]
+
+The evaluator belongs to lowering, so `literals.rs`, `indices.rs`,
+reflection and the driver each fold constants their own way.
+`@array(T, N)` takes only a literal, and "does this program check" needs
+lowering to answer.
+
+1. **Extract it** to a crate, `lilac-const`, over the HIR. What it needs
+   from its caller is a small trait: a type's layout, a function's body,
+   a constant's value, an either's tag numbers. `Lower` implements it
+   first, and nothing changes.
+2. **Typeck implements the trait**, and the literal folder calls the same
+   kernels.
+3. **Report in typeck:** `E037`, `E038` and `E060` are found after each
+   body is checked. Each constant condition's answer is recorded on the
+   HIR, and lowering reads it. `indices.rs` goes. The driver still adds
+   the caller traces after lowering.
+4. **One meaning of "live":** `E037` and `E060` always report. `E031`,
+   `E035` and `E078` need a root, so a library checked alone reports
+   none. Write it in `SPEC.md`.
+5. **Constant array lengths:** `@array(T, SIZE)`, with a cycle reported
+   like `E074`.
+
+**Done when** `lilac-lower` holds no evaluator.
+
+### 4.6 Top-level conditionals are decided once (L) [architecture 5]
+
+`conditional.rs` resolves the whole program again in every round, with a
+new type table, checker and `Lower`.
+
+- The resolver defines the items of every arm, each with a guard
+  (undecided, live or dead). Lookup sees an item only when its guard is
+  live. Two arms may declare one name.
+- Typeck decides the guards before it collects hooks, using 4.5's
+  evaluator. A selector that fails waits for another to be decided, as
+  now, then reports, or is `E039`.
+- `conditional.rs`, `check_selectors` and `evaluate_selectors` go. The
+  editor's sites inside conditions become ordinary ones.
+- **Done when** a compile calls `lilac_resolve::resolve` once.
+
+### 4.7 Arms that aren't built are checked (M) [friction 34]
+
+A typo in a Windows-only top-level arm is found today only on Windows.
+
+- For each dead arm, find a build that picks it: this architecture with
+  each other OS, then the modes, then `libc` on and off. Arms that share
+  a build share one check, so the cost is one extra type check per build,
+  not per arm. Nearly every arm today tests only the OS.
+- That check decides the guards again for that build and type checks with
+  its `Target`, since layouts differ. Nothing is lowered.
+- An arm no build picks (a program's own constant) is checked with this
+  build and that one guard turned over.
+- Errors already reported are dropped. The others say "when built for
+  `x86_64-unknown-linux-gnu`".
+- It runs in `lilac check`, `lilac test` and the editor, never in
+  `build`. Measure it on `Standard` first.
+
+### 4.8 When the code is open anyway (S each) [architecture 9.1–9.4]
+
+- Split `lilac-toml` out of `lilac-manifest`, so bindgen stops building
+  the whole frontend, and move `Settings::apply` to the driver.
+- Split `Session` into its configuration and its results, and make stage
+  names an enum.
+- Move `Def`'s kind-specific fields into `DefKind`.
+- Group `Checker`'s fifty or so fields by what owns them.
+
+---
+
+## Stage 5: Language features
+
+In this order. Each is one commit, with a `tests/language` program, run
+tests for its errors, and its book chapters.
+
+### 5.1 Numbers in `match` (M) [2]
+
+`match guess { 3 => … }` on an `Int`. A literal pattern matches any type
+with an `@eql` for that literal (2.2 provides them), as
+`HirPattern::Eql`. It lowers to an `if` chain in arm order, and raw
+`@bitN` values keep their switch. It is never exhaustive, so a `match`
+value needs an `else`. `'a'` works on a `Scalar` the same way.
+
+### 5.2 Conditions are `Bool` (M) [22]
+
+`$"{not x}"` prints `1` today, and `$"{x}"` prints `true`.
+`Standard` declares `@condition: alias Bool`, found and checked like a
+platform hook: one definition, over one `@bit8`. Then `not`, `and`, `or`
+and `!=` give that type. Without it they stay `@bit8`, so programs with
+no library lower exactly as now.
+
+### 5.3 Functions that never return (M) [31]
+
+`exit: function (code: Int32) never`. A call is a value of any expected
+type, and ends the path through 4.3's rule. A body that can reach its end
+is an error. `Os.exit`, `Process.exit`, `Testing.fail` and the `@exit`
+hook use it, and `return` after `exit` disappears from the book.
+
+### 5.4 Guards on assignments, captures in `if` values (M) [20]
+
+`x = f() else { … }` with the same must-leave rule as a declaration, and
+`n: Int = if Int.parse(text) -> v: Int then v else 0`.
+
+### 5.5 `else fail` (S) [19]
+
+A guard's whole `else`, when the call's failure outs have the same types
+as the function's. Otherwise it is `E062`, showing both lists.
+
+### 5.6 A `match` value that names every variant (S) [21]
+
+It needs no `else`. When variants are missing, the error lists them. For
+a statement `match`, the editor offers "add the missing arms", with no
+warning.
+
+### 5.7 Fixed locals (S) [12]
+
+`limit: Int => 4` inside a body. Assigning to it, or lending it where it
+could be written, is an error. Lending it to a `readonly` parameter is
+fine.
+
+### 5.8 Generic arguments are inferred (L) [11]
+
+`largest(ref numbers)` in place of `largest[Int](ref numbers)`.
+
+- Only when the brackets are left out, so explicit calls are untouched.
+- Each parameter's declared type is matched with its argument's, left to
+  right, with no conversions (`lilac_ty::unify`). Literals take their
+  type after the other arguments have fixed it.
+- A parameter nothing fixes is `E044`, naming it and showing the call
+  written out. Two answers that disagree are an error at the second
+  argument.
+- Function values and a generic type's static functions keep their
+  brackets.
+
+Last, because the book's generic chapters are rewritten once for it.
+Then reread the book from chapter 1.
+
+---
+
+## Stage 6: A second standard library can be written
+
+### 6.1 `@entry` reaches the program through `@root` (M) [architecture 6]
+
+Inside `@entry`, any unknown name is taken for the program's. So a
+wrongly shaped `main` is reported inside `Standard`, and a typo in a
+runtime library says nothing under `lilac check`.
+
+- `@root.name` names an item of the program's root namespace. `Standard`
+  writes `@root.main()`, and every other name resolves normally.
+- A missing one is `E032` in an executable. Elsewhere the hook is left
+  out of lowering by a named state, not an unreported error.
+- A shape that doesn't fit is reported at the program's declaration:
+  "`main` must be `function () nothing`", with the runtime's call as the
+  second label.
+- `main` leaves the compiler: it is mangled like any root function, and
+  the two reservations and the backend's rename go.
+- A compile's roots are a list: the entry stub, or what `@entry` names
+  through `@root`. Leave room for a third kind, a shared library's
+  `export`s.
+- The language server asks the same question instead of looking for
+  `main` (`declares_main`).
+- Snapshots change where they name `main`'s symbol.
+
+### 6.2 LIR states facts instead of spelling them (S–M) [architecture 7.1, 7.2]
+
+- `LirCallee::Builtin` holds an enum of leaves, not a `String`.
+- `LirFunc` has an `abi` and an `origin`, in place of tests for a
+  `.lilac.` prefix. `LirModule` holds its roots from 6.1.
+
+### 6.3 Keep it true (S) [architecture 10.1, 10.2]
+
+- A fixture library that shares nothing with `Standard`: its own hooks,
+  an entry not called `main`, its own `@test_entry`. One run test and one
+  `lilac test` use it on every host. `LILAC_TEST` is documented as the
+  one agreement between `lilac test` and a runtime.
+- `raw_operator_help` finds a type by its shape instead of suggesting
+  "`Standard`'s `Int32`". `E033` says "a runtime library, such as
+  `Standard`".
+
+### 6.4 Assembly functions (M) [architecture 10.5]
+
+An operating system needs instructions the language has no words for.
+
+```lilac
+if @builtin.Target.arch == .X86_64 {
+    port_write: assembly function (port: @bit16, value: @bit8) nothing {
+        "movw %di, %dx"
+        "movb %sil, %al"
+        "outb %al, %dx"
+        "ret"
+    }
+}
+```
+
+It is `extern` with a body: the C ABI, an unmangled symbol, top-level and
+not generic. Small arguments arrive zero-filled (1.1). The compiler
+checks the signature and nothing inside. First, try getting an assembler
+error back through inkwell as a diagnostic at its line's string.
+
+### 6.5 Libraries say what they link (L) [architecture 10.3]
+
+`toolchain/` lists by hand exactly the functions `Standard.Os` declares,
+so another library calling one more `kernel32` function doesn't link.
+
+- A mounted library may have a `lilac.toml` with `[imports]`, mapping a
+  system library to the namespaces whose `extern`s it provides:
+  `"kernel32.dll" = ["Os.Windows"]`.
+- At link time the compiler writes the stubs itself from the `extern`s
+  still in use: an import library per DLL, a `.tbd` per dylib.
+- `Standard`'s Windows `extern`s are regrouped, one namespace per DLL.
+  `toolchain/`, `LinkInfo::system_libs` and `tests/toolchain.rs` go.
+- The same manifest may carry `[ios] frameworks`, so `Mobile` and `SDL`
+  name their own and a game lists none.
+- **Try first:** that `lld-link` takes an import library written without
+  LLVM's writer. If it doesn't, the library ships `.def` and `.tbd` text,
+  and packaging builds the stub.
+
+### 6.6 Build for a machine with no OS (M) [architecture 10.4, 10.6]
+
+- `lilac build --target=x86_64-unknown-none` links a static ELF with the
+  sysroot's `lld`. The entry is `.lilac.native_entry`, taking nothing and
+  assuming a stack.
+- New settings, with flags and template lines: `link.script`,
+  `link.entry` and `build.code-model`. `--emit=object` stops at the
+  object file.
+- x86-64 with no OS has no red zone, since an interrupt would overwrite
+  it.
+- Written down as the library's duties: turning SSE on and saving it in
+  interrupts. Stack traces are one per program there, so a library that
+  starts threads or cores turns them off.
+
+### 6.7 Proof: `examples/bare` (S–M) [architecture 10.7]
+
+A program with its own three hooks and no library that boots in QEMU's
+`virt` machine (aarch64 or riscv64) and writes a line to the serial port.
+Its README says what a library for a new system has to provide.
+
+---
+
+## Stage 7: Later
+
+### Phone services after the first cut [mobile phases 5–7]
+
+- **Small ones (S):** `Haptics` (`impact`, `selection`, `notify`),
+  `Share` (`text`, `link`, answering `.ShareFinished`),
+  `Review.request()`, `Mobile.open_settings()`, and `SecureStorage`
+  (`save`, `load`, `remove`, over the Keychain). On iPad the share sheet
+  needs a popover anchor, or UIKit raises an exception.
+- **Games (M):** `sign_in`, `submit_score`, `unlock`, `progress`,
+  `show_leaderboard` and `show_achievements`, over GameKit. It comes with
+  `[ios] capabilities = ["push", "game-center"]`, which checks the
+  profile's entitlements before signing and says what to turn on.
+- **Push (S):** `.PushToken`, by adding a method to SDL's app delegate at
+  run time. Sending a push needs a server and is out of scope.
+
+### Android (its own plan, bigger than iOS was)
+
+- The targets `aarch64-linux-android` and `x86_64-linux-android`, the
+  NDK's sysroot, and a check that Android allows the system calls
+  `Standard` makes.
+- A shared library: SDL's Java activity loads `libmain.so`. This is the
+  same output Waffle needs for reloading game code, so design it once for
+  both.
+- A generated Gradle project, since Play Billing and Play Games come from
+  Maven, plus a keystore for signing and `adb` for `lilac run`.
+- A Java helper in `Mobile/Android`, and JNI from Lilac: `jni.h` through
+  `lilac-bindgen`, called through function values.
+
+| `Mobile` | iOS | Android |
+|---|---|---|
+| `request_permission` | `requestAuthorizationWithOptions:` | `POST_NOTIFICATIONS` (13 and later) |
+| `schedule` | `UNNotificationRequest` | `AlarmManager` and a receiver |
+| `channel`, `badge` | ignored, the app badge | `NotificationChannel`, ignored |
+| `fetch`, `buy` | `SKProductsRequest`, `addPayment:` | `queryProductDetailsAsync`, `launchBillingFlow` |
+| `finish` | `finishTransaction:` | `consumeAsync` or `acknowledgePurchase`, by product kind |
+| `restore` | `restoreCompletedTransactions` | `queryPurchasesAsync` |
+| `Haptics`, `Share` | feedback generators, `UIActivityViewController` | `Vibrator`, `ACTION_SEND` |
+| `Review`, `Games` | `SKStoreReviewController`, GameKit | Play In-App Review, Play Games v2 |
+| `SecureStorage` | Keychain | Android Keystore |
+| push | APNs | needs Firebase, so deferred |
+
+### Threads (L) [friction 25]
+
+`docs/threads-plan.md`, phases 2 and 3, then book ch. 16 over
+`Thread[Job].start`. That plan needs a refresh first: its `E080` is now
+the scoped-borrow error, and its decision 4 says Lilac has no readonly
+references, which it has had since.
+
+### Compiler
+
+- **LIR by index** (L) [architecture 7.3]: registers, places, labels,
+  symbols and layouts become indices into tables that keep the names for
+  printing. Snapshots prove it. Worth doing when compile time matters.
+- **Tables for `@test_*` and `@layout_*`** (S) [architecture 4.6], in
+  place of a generated `match`.
+- **Linux's leaves move to `Standard`** (M) [architecture 10.8]:
+  `@linux_syscall`, `@linux_thread_clone` and `@spin_hint` as assembly
+  functions, once 6.4 has been used in anger. `E035` goes with them.
+- **The pure float and memory routines move out of LLVM text** (L)
+  [architecture 8.2]. This is a second backend's first step, not work to
+  do ahead of it.
+
+### Not planned
+
+A control-flow graph between HIR and LIR. Three passes encode loops and
+early exits, and nothing is broken. Revisit it if a fourth is needed or
+the ownership rules grow.
+
+### Planned elsewhere
+
+Waffle's roadmap lists what it needs from Lilac: shared libraries, a
+hosted runtime, debug information, walking a structure's fields, compile
+time, and the scoped-local drop bug. None of it was in the three plans,
+so it isn't here. Two steps help it: 6.1 leaves room for an
+`export` to be a root, and 4.1 shortens every reload's build.
+
+---
+
+## Risks
+
+- **The iOS work has never met a Mac.** Stage 3 sits on it. 0.3 and 1.5
+  come first for that reason.
+- **StoreKit 1 could be removed.** Games only see `Mobile.Store`, so the
+  backend can move to StoreKit 2 through a small Swift file without
+  changing them.
+- **2.1 breaks callers** through renames and `List.pop`. The compiler
+  finds every one, but Waffle and the guide's engine must change in the
+  same sitting.
+- **4.6 touches name lookup for every program.** The fixtures where one
+  conditional waits on another are the ones to watch.
+- **4.7 adds a type check per extra OS.** It stays out of `build`, and it
+  is measured before it is on by default.
+- **5.2 touches every condition.** `Bool` has to stay one `@bit8`, and
+  the no-library snapshots have to stay identical.
+
+## Appendix: where each old item went
+
+**Architecture review**
+
+| Item | Here |
+|---|---|
+| 0.1, 0.3; 0.2 | 0.2; 0.3 |
+| 1.1; 1.2 | 1.4; 4.3 |
+| 2 | 4.1 |
+| 3 | 4.2 |
+| 4.1–4.5; 4.6 | 4.5; stage 7 |
+| 5.1–5.3; 5.4 | 4.6; 4.7 |
+| 6 | 6.1 |
+| 7.1, 7.2; 7.3 | 6.2; stage 7 |
+| 8.1, 8.3, 8.4, 8.5; 8.2 | 4.3; stage 7 |
+| 9.1–9.4; 9.5, 9.6; 9.7 | 4.8; 4.3; 4.4 |
+| 10.1, 10.2; 10.3; 10.4, 10.6 | 6.3; 6.5; 6.6 |
+| 10.5; 10.7; 10.8 | 6.4; 6.7; stage 7 |
+
+**Book friction**
+
+| Item | Here | Item | Here |
+|---|---|---|---|
+| step 0 | 0.4 | 20 | 5.4 |
+| 1 | 2.2 | 21 | 5.6 |
+| 2 | 5.1 | 22 | 5.2 |
+| 3, 5, 17, 24, 29 | 2.4 | 23 | done; rename in 2.1 |
+| 4 | 2.9 | 25 | stage 7 |
+| 6 | 2.10 | 26 | done; book in 2.13 |
+| 7 | 1.2 | 28 | 2.11 |
+| 8 | 2.5; `for` declined | 30 | 2.4, 2.13 |
+| 9, 10, 13, 27 | 2.1 | 31 | 5.3 |
+| 11 | 5.8 | 32 | 2.12 |
+| 12 | 5.7 | 34 | 4.7 |
+| 14 | 2.7 | 35 | 2.6 |
+| 15 | 2.8 | 36, 38 | done |
+| 16 | 2.3 | 37 | declined; its help text in 2.7 |
+| 19 | 5.5 | 18 | declined |
+
+**Phone services**
+
+| Phase | Here |
+|---|---|
+| 0 | 1.1 (C calls), 1.5 (a Mac, `[ios] info`) |
+| 1; 2; 3; 4 | 3.1; 3.2; 3.3; 3.4 |
+| 5, 6, 7 | stage 7 |
+| Android | stage 7 |
