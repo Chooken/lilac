@@ -20,13 +20,8 @@ entry:
 
 define void @".root.gen_function[m]"(ptr %in0, ptr %out0) {
 entry:
-  call void @llvm.memset.p0.i64(ptr align 4 %out0, i8 0, i64 4, i1 false)
+  store i32 0, ptr %out0, align 4
   %0 = load i32, ptr %in0, align 4
   store i32 %0, ptr %out0, align 4
   ret void
 }
-
-; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: write)
-declare void @llvm.memset.p0.i64(ptr nocapture writeonly, i8, i64, i1 immarg) #0
-
-attributes #0 = { nocallback nofree nounwind willreturn memory(argmem: write) }

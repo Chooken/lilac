@@ -6,47 +6,51 @@ target triple = "x86_64-unknown-none"
 define void @.lilac.main() {
 entry:
   %holder = alloca [20 x i8], align 4
-  call void @llvm.memset.p0.i64(ptr align 4 %holder, i8 0, i64 20, i1 false)
+  store i64 0, ptr %holder, align 4
+  %address.i10 = getelementptr inbounds i8, ptr %holder, i64 8
+  store i64 0, ptr %address.i10, align 4
+  %address.i9 = getelementptr inbounds i8, ptr %holder, i64 16
+  store i32 0, ptr %address.i9, align 4
   %tmp.1 = alloca [20 x i8], align 4
-  call void @llvm.memset.p0.i64(ptr align 4 %tmp.1, i8 0, i64 20, i1 false)
+  store i64 0, ptr %tmp.1, align 4
+  %address.i8 = getelementptr inbounds i8, ptr %tmp.1, i64 8
+  store i64 0, ptr %address.i8, align 4
+  %address.i7 = getelementptr inbounds i8, ptr %tmp.1, i64 16
+  store i32 0, ptr %address.i7, align 4
   %tmp.2 = alloca [16 x i8], align 4
-  call void @llvm.memset.p0.i64(ptr align 4 %tmp.2, i8 0, i64 16, i1 false)
+  store i64 0, ptr %tmp.2, align 4
+  %address.i6 = getelementptr inbounds i8, ptr %tmp.2, i64 8
+  store i64 0, ptr %address.i6, align 4
   %slot = alloca ptr, align 8
   store ptr null, ptr %slot, align 8
   %tmp.3 = alloca ptr, align 8
   store ptr null, ptr %tmp.3, align 8
   %count = alloca i64, align 8
   store i64 0, ptr %count, align 8
-  call void @llvm.memset.p0.i64(ptr align 4 %tmp.1, i8 0, i64 20, i1 false)
+  store i64 0, ptr %tmp.1, align 4
+  %address.i5 = getelementptr inbounds i8, ptr %tmp.1, i64 8
+  store i64 0, ptr %address.i5, align 4
+  %address.i4 = getelementptr inbounds i8, ptr %tmp.1, i64 16
+  store i32 0, ptr %address.i4, align 4
   store i8 1, ptr %tmp.1, align 1
-  call void @llvm.memset.p0.i64(ptr align 4 %tmp.2, i8 0, i64 16, i1 false)
-  %0 = call ptr @.lilac.offset(ptr %tmp.1, i64 4)
-  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %0, ptr align 4 %tmp.2, i64 16, i1 false)
+  store i64 0, ptr %tmp.2, align 4
+  %address.i3 = getelementptr inbounds i8, ptr %tmp.2, i64 8
+  store i64 0, ptr %address.i3, align 4
+  %address.i2 = getelementptr inbounds i8, ptr %tmp.1, i64 4
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %address.i2, ptr align 4 %tmp.2, i64 16, i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr align 4 %holder, ptr align 4 %tmp.1, i64 20, i1 false)
-  %1 = call ptr @.lilac.offset(ptr %holder, i64 4)
-  store ptr %1, ptr %tmp.3, align 8
-  %2 = load ptr, ptr %tmp.3, align 8
-  %3 = call ptr @.lilac.offset(ptr %2, i64 8)
-  store ptr %3, ptr %slot, align 8
-  %4 = load ptr, ptr %slot, align 8
-  store i32 7, ptr %4, align 4
+  %address.i1 = getelementptr inbounds i8, ptr %holder, i64 4
+  store ptr %address.i1, ptr %tmp.3, align 8
+  %0 = load ptr, ptr %tmp.3, align 8
+  %address.i = getelementptr inbounds i8, ptr %0, i64 8
+  store ptr %address.i, ptr %slot, align 8
+  %1 = load ptr, ptr %slot, align 8
+  store i32 7, ptr %1, align 4
   store i64 4, ptr %count, align 8
   ret void
 }
 
-; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: write)
-declare void @llvm.memset.p0.i64(ptr nocapture writeonly, i8, i64, i1 immarg) #0
-
-; Function Attrs: alwaysinline nounwind
-define internal ptr @.lilac.offset(ptr %base, i64 %offset) #1 {
-entry:
-  %address = getelementptr inbounds i8, ptr %base, i64 %offset
-  ret ptr %address
-}
-
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg) #2
+declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg) #0
 
-attributes #0 = { nocallback nofree nounwind willreturn memory(argmem: write) }
-attributes #1 = { alwaysinline nounwind }
-attributes #2 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
+attributes #0 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }

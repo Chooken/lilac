@@ -79,11 +79,11 @@ entry:
   store ptr null, ptr %slot, align 8
   %0 = load ptr, ptr %in0, align 8
   %1 = load i64, ptr %in1, align 8
-  %2 = call ptr @.lilac.ptr_add(ptr %0, i64 %1)
-  store ptr %2, ptr %slot, align 8
-  %3 = load ptr, ptr %slot, align 8
-  %4 = load i8, ptr %in2, align 1
-  store i8 %4, ptr %3, align 1
+  %address.i = getelementptr i8, ptr %0, i64 %1
+  store ptr %address.i, ptr %slot, align 8
+  %2 = load ptr, ptr %slot, align 8
+  %3 = load i8, ptr %in2, align 1
+  store i8 %3, ptr %2, align 1
   ret void
 }
 

@@ -44,9 +44,9 @@ entry:
   %tmp.2 = alloca i64, align 8
   store i64 0, ptr %tmp.2, align 8
   %s = alloca [8 x i8], align 8
-  call void @llvm.memset.p0.i64(ptr align 8 %s, i8 0, i64 8, i1 false)
+  store i64 0, ptr %s, align 8
   %tmp.3 = alloca [8 x i8], align 8
-  call void @llvm.memset.p0.i64(ptr align 8 %tmp.3, i8 0, i64 8, i1 false)
+  store i64 0, ptr %tmp.3, align 8
   %tmp.4 = alloca ptr, align 8
   store ptr null, ptr %tmp.4, align 8
   %tmp.5 = alloca i8, align 1
@@ -59,7 +59,7 @@ entry:
   store ptr %1, ptr %tmp.1, align 8
   %2 = load ptr, ptr %tmp.1, align 8
   store ptr %2, ptr %raw, align 8
-  call void @llvm.memset.p0.i64(ptr align 8 %tmp.3, i8 0, i64 8, i1 false)
+  store i64 0, ptr %tmp.3, align 8
   %3 = load ptr, ptr %raw, align 8
   store ptr %3, ptr %tmp.3, align 8
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %s, ptr align 8 %tmp.3, i64 8, i1 false)
@@ -80,20 +80,16 @@ entry:
   store ptr null, ptr %slot, align 8
   %0 = load ptr, ptr %in0, align 8
   %1 = load i64, ptr %in1, align 8
-  %2 = call ptr @.lilac.ptr_add(ptr %0, i64 %1)
-  store ptr %2, ptr %slot, align 8
-  %3 = load ptr, ptr %slot, align 8
-  %4 = load i8, ptr %in2, align 1
-  store i8 %4, ptr %3, align 1
+  %address.i = getelementptr i8, ptr %0, i64 %1
+  store ptr %address.i, ptr %slot, align 8
+  %2 = load ptr, ptr %slot, align 8
+  %3 = load i8, ptr %in2, align 1
+  store i8 %3, ptr %2, align 1
   ret void
 }
 
-; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: write)
-declare void @llvm.memset.p0.i64(ptr nocapture writeonly, i8, i64, i1 immarg) #1
-
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg) #2
+declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg) #1
 
 attributes #0 = { alwaysinline nounwind }
-attributes #1 = { nocallback nofree nounwind willreturn memory(argmem: write) }
-attributes #2 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
+attributes #1 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }

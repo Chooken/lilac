@@ -35,7 +35,7 @@ define void @.root.total(ptr %in0, ptr %out0) {
 entry:
   %count = alloca ptr, align 8
   store ptr null, ptr %count, align 8
-  call void @llvm.memset.p0.i64(ptr align 4 %out0, i8 0, i64 4, i1 false)
+  store i32 0, ptr %out0, align 4
   %0 = load ptr, ptr %in0, align 8
   store ptr %0, ptr %count, align 8
   %1 = load ptr, ptr %count, align 8
@@ -72,41 +72,41 @@ entry:
   store ptr null, ptr %tmp.12, align 8
   store ptr @.root.sink, ptr %tmp.1, align 8
   %0 = load ptr, ptr %tmp.1, align 8
-  %1 = call ptr @.lilac.offset(ptr %0, i64 8)
-  %2 = load ptr, ptr %1, align 8
-  store ptr %2, ptr %tmp.2, align 8
-  %3 = load ptr, ptr %tmp.2, align 8
-  %4 = load ptr, ptr %3, align 8
-  store ptr %4, ptr %tmp.3, align 8
+  %address.i2 = getelementptr inbounds i8, ptr %0, i64 8
+  %1 = load ptr, ptr %address.i2, align 8
+  store ptr %1, ptr %tmp.2, align 8
+  %2 = load ptr, ptr %tmp.2, align 8
+  %3 = load ptr, ptr %2, align 8
+  store ptr %3, ptr %tmp.3, align 8
   store ptr @.root.sink, ptr %tmp.4, align 8
-  %5 = load ptr, ptr %tmp.4, align 8
-  %6 = load ptr, ptr %5, align 8
-  store ptr %6, ptr %tmp.5, align 8
+  %4 = load ptr, ptr %tmp.4, align 8
+  %5 = load ptr, ptr %4, align 8
+  store ptr %5, ptr %tmp.5, align 8
   store i32 3, ptr %tmp.6, align 4
-  %7 = load ptr, ptr %tmp.3, align 8
-  call void %7(ptr %tmp.5, ptr %tmp.6)
+  %6 = load ptr, ptr %tmp.3, align 8
+  call void %6(ptr %tmp.5, ptr %tmp.6)
   store ptr @.root.sink, ptr %tmp.8, align 8
-  %8 = load ptr, ptr %tmp.8, align 8
-  %9 = call ptr @.lilac.offset(ptr %8, i64 8)
-  %10 = load ptr, ptr %9, align 8
-  store ptr %10, ptr %tmp.9, align 8
-  %11 = load ptr, ptr %tmp.9, align 8
-  %12 = call ptr @.lilac.offset(ptr %11, i64 8)
-  %13 = load ptr, ptr %12, align 8
-  store ptr %13, ptr %tmp.10, align 8
+  %7 = load ptr, ptr %tmp.8, align 8
+  %address.i1 = getelementptr inbounds i8, ptr %7, i64 8
+  %8 = load ptr, ptr %address.i1, align 8
+  store ptr %8, ptr %tmp.9, align 8
+  %9 = load ptr, ptr %tmp.9, align 8
+  %address.i = getelementptr inbounds i8, ptr %9, i64 8
+  %10 = load ptr, ptr %address.i, align 8
+  store ptr %10, ptr %tmp.10, align 8
   store ptr @.root.sink, ptr %tmp.11, align 8
-  %14 = load ptr, ptr %tmp.11, align 8
-  %15 = load ptr, ptr %14, align 8
-  store ptr %15, ptr %tmp.12, align 8
-  %16 = load ptr, ptr %tmp.10, align 8
-  call void %16(ptr %tmp.12, ptr %tmp.7)
-  %17 = load i32, ptr %tmp.7, align 4
-  %18 = icmp eq i32 %17, 5
-  %19 = zext i1 %18 to i8
-  %20 = icmp eq i8 %19, 0
-  %21 = zext i1 %20 to i8
-  %22 = icmp ne i8 %21, 0
-  br i1 %22, label %l.1, label %l.2
+  %11 = load ptr, ptr %tmp.11, align 8
+  %12 = load ptr, ptr %11, align 8
+  store ptr %12, ptr %tmp.12, align 8
+  %13 = load ptr, ptr %tmp.10, align 8
+  call void %13(ptr %tmp.12, ptr %tmp.7)
+  %14 = load i32, ptr %tmp.7, align 4
+  %15 = icmp eq i32 %14, 5
+  %16 = zext i1 %15 to i8
+  %17 = icmp eq i8 %16, 0
+  %18 = zext i1 %17 to i8
+  %19 = icmp ne i8 %18, 0
+  br i1 %19, label %l.1, label %l.2
 
 l.1:                                              ; preds = %entry
   call void @.lilac.abort()
@@ -119,16 +119,4 @@ l.3:                                              ; preds = %l.2
   ret void
 }
 
-; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: write)
-declare void @llvm.memset.p0.i64(ptr nocapture writeonly, i8, i64, i1 immarg) #1
-
-; Function Attrs: alwaysinline nounwind
-define internal ptr @.lilac.offset(ptr %base, i64 %offset) #2 {
-entry:
-  %address = getelementptr inbounds i8, ptr %base, i64 %offset
-  ret ptr %address
-}
-
 attributes #0 = { cold noreturn nounwind memory(inaccessiblemem: write) }
-attributes #1 = { nocallback nofree nounwind willreturn memory(argmem: write) }
-attributes #2 = { alwaysinline nounwind }

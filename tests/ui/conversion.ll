@@ -5,7 +5,7 @@ target triple = "x86_64-unknown-none"
 
 define void @"@conversion(mEh)"(ptr %in0, ptr %out0) {
 entry:
-  call void @llvm.memset.p0.i64(ptr align 1 %out0, i8 0, i64 1, i1 false)
+  store i8 0, ptr %out0, align 1
   %0 = load i32, ptr %in0, align 4
   %1 = trunc i32 %0 to i8
   store i8 %1, ptr %out0, align 1
@@ -30,8 +30,3 @@ entry:
   store i8 %1, ptr %b, align 1
   ret void
 }
-
-; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: write)
-declare void @llvm.memset.p0.i64(ptr nocapture writeonly, i8, i64, i1 immarg) #0
-
-attributes #0 = { nocallback nofree nounwind willreturn memory(argmem: write) }

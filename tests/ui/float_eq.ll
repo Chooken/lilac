@@ -6,7 +6,7 @@ target triple = "x86_64-unknown-none"
 ; Function Attrs: alwaysinline
 define void @.root.f(ptr %in0, ptr %in1, ptr %out0) #0 {
 entry:
-  call void @llvm.memset.p0.i64(ptr align 1 %out0, i8 0, i64 1, i1 false)
+  store i8 0, ptr %out0, align 1
   %0 = load float, ptr %in0, align 4
   %1 = load float, ptr %in1, align 4
   %2 = bitcast float %0 to i32
@@ -37,14 +37,17 @@ entry:
   store float %0, ptr %tmp.2, align 4
   %1 = load float, ptr %b, align 4
   store float %1, ptr %tmp.3, align 4
-  call void @.root.f(ptr %tmp.2, ptr %tmp.3, ptr %tmp.1)
-  %2 = load i8, ptr %tmp.1, align 1
-  store i8 %2, ptr %eq, align 1
+  store i8 0, ptr %tmp.1, align 1
+  %2 = load float, ptr %tmp.2, align 4
+  %3 = load float, ptr %tmp.3, align 4
+  %4 = bitcast float %2 to i32
+  %5 = bitcast float %3 to i32
+  %6 = icmp eq i32 %4, %5
+  %7 = zext i1 %6 to i8
+  store i8 %7, ptr %tmp.1, align 1
+  %8 = load i8, ptr %tmp.1, align 1
+  store i8 %8, ptr %eq, align 1
   ret void
 }
 
-; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: write)
-declare void @llvm.memset.p0.i64(ptr nocapture writeonly, i8, i64, i1 immarg) #1
-
 attributes #0 = { alwaysinline }
-attributes #1 = { nocallback nofree nounwind willreturn memory(argmem: write) }

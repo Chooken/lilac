@@ -40,9 +40,13 @@ entry:
 define void @.lilac.main() {
 entry:
   %pair = alloca [16 x i8], align 8
-  call void @llvm.memset.p0.i64(ptr align 8 %pair, i8 0, i64 16, i1 false)
+  store i64 0, ptr %pair, align 8
+  %address.i4 = getelementptr inbounds i8, ptr %pair, i64 8
+  store i64 0, ptr %address.i4, align 8
   %tmp.1 = alloca [16 x i8], align 8
-  call void @llvm.memset.p0.i64(ptr align 8 %tmp.1, i8 0, i64 16, i1 false)
+  store i64 0, ptr %tmp.1, align 8
+  %address.i3 = getelementptr inbounds i8, ptr %tmp.1, i64 8
+  store i64 0, ptr %address.i3, align 8
   %base = alloca ptr, align 8
   store ptr null, ptr %base, align 8
   %tmp.2 = alloca ptr, align 8
@@ -65,47 +69,49 @@ entry:
   store i64 0, ptr %address, align 8
   %again = alloca ptr, align 8
   store ptr null, ptr %again, align 8
-  call void @llvm.memset.p0.i64(ptr align 8 %tmp.1, i8 0, i64 16, i1 false)
+  store i64 0, ptr %tmp.1, align 8
+  %address.i2 = getelementptr inbounds i8, ptr %tmp.1, i64 8
+  store i64 0, ptr %address.i2, align 8
   store i64 506097522914230528, ptr %tmp.1, align 8
-  %0 = call ptr @.lilac.offset(ptr %tmp.1, i64 8)
-  store i64 0, ptr %0, align 8
+  %address.i1 = getelementptr inbounds i8, ptr %tmp.1, i64 8
+  store i64 0, ptr %address.i1, align 8
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %pair, ptr align 8 %tmp.1, i64 16, i1 false)
   store ptr %pair, ptr %base, align 8
-  %1 = load ptr, ptr %base, align 8
-  store ptr %1, ptr %tmp.2, align 8
+  %0 = load ptr, ptr %base, align 8
+  store ptr %0, ptr %tmp.2, align 8
   store i64 2, ptr %tmp.3, align 8
-  %2 = load ptr, ptr %tmp.2, align 8
-  %3 = load i64, ptr %tmp.3, align 8
-  %4 = call ptr @.lilac.ptr_add(ptr %2, i64 %3)
-  store ptr %4, ptr %tmp.4, align 8
-  %5 = load ptr, ptr %base, align 8
-  store ptr %5, ptr %tmp.5, align 8
+  %1 = load ptr, ptr %tmp.2, align 8
+  %2 = load i64, ptr %tmp.3, align 8
+  %address.i = getelementptr i8, ptr %1, i64 %2
+  store ptr %address.i, ptr %tmp.4, align 8
+  %3 = load ptr, ptr %base, align 8
+  store ptr %3, ptr %tmp.5, align 8
   store i64 8, ptr %tmp.6, align 8
-  %6 = load ptr, ptr %tmp.4, align 8
-  %7 = load ptr, ptr %tmp.5, align 8
-  %8 = load i64, ptr %tmp.6, align 8
-  call void @.lilac.memmove(ptr %6, ptr %7, i64 %8)
-  %9 = load ptr, ptr %base, align 8
-  store ptr %9, ptr %tmp.7, align 8
+  %4 = load ptr, ptr %tmp.4, align 8
+  %5 = load ptr, ptr %tmp.5, align 8
+  %6 = load i64, ptr %tmp.6, align 8
+  call void @.lilac.memmove(ptr %4, ptr %5, i64 %6)
+  %7 = load ptr, ptr %base, align 8
+  store ptr %7, ptr %tmp.7, align 8
   store i8 0, ptr %tmp.8, align 1
   store i64 8, ptr %tmp.9, align 8
-  %10 = load ptr, ptr %tmp.7, align 8
-  %11 = load i8, ptr %tmp.8, align 1
-  %12 = load i64, ptr %tmp.9, align 8
-  call void @.lilac.memset(ptr %10, i8 %11, i64 %12)
-  %13 = load ptr, ptr %base, align 8
-  %14 = ptrtoint ptr %13 to i64
-  store i64 %14, ptr %address, align 8
-  %15 = load i64, ptr %address, align 8
-  %16 = inttoptr i64 %15 to ptr
-  store ptr %16, ptr %again, align 8
-  %17 = load ptr, ptr %again, align 8
-  %18 = ptrtoint ptr %17 to i64
-  %19 = load i64, ptr %address, align 8
-  %20 = icmp ult i64 %18, %19
-  %21 = zext i1 %20 to i8
-  %22 = icmp ne i8 %21, 0
-  br i1 %22, label %l.1, label %l.2
+  %8 = load ptr, ptr %tmp.7, align 8
+  %9 = load i8, ptr %tmp.8, align 1
+  %10 = load i64, ptr %tmp.9, align 8
+  call void @.lilac.memset(ptr %8, i8 %9, i64 %10)
+  %11 = load ptr, ptr %base, align 8
+  %12 = ptrtoint ptr %11 to i64
+  store i64 %12, ptr %address, align 8
+  %13 = load i64, ptr %address, align 8
+  %14 = inttoptr i64 %13 to ptr
+  store ptr %14, ptr %again, align 8
+  %15 = load ptr, ptr %again, align 8
+  %16 = ptrtoint ptr %15 to i64
+  %17 = load i64, ptr %address, align 8
+  %18 = icmp ult i64 %16, %17
+  %19 = zext i1 %18 to i8
+  %20 = icmp ne i8 %19, 0
+  br i1 %20, label %l.1, label %l.2
 
 l.1:                                              ; preds = %entry
   call void @.lilac.abort()
@@ -116,13 +122,6 @@ l.2:                                              ; preds = %entry
 
 l.3:                                              ; preds = %l.2
   ret void
-}
-
-; Function Attrs: alwaysinline nounwind
-define internal ptr @.lilac.offset(ptr %base, i64 %offset) #2 {
-entry:
-  %address = getelementptr inbounds i8, ptr %base, i64 %offset
-  ret ptr %address
 }
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)

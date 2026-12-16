@@ -14,7 +14,7 @@ entry:
 
 define void @.root.one(ptr %in0, ptr %out0) {
 entry:
-  call void @llvm.memset.p0.i64(ptr align 4 %out0, i8 0, i64 4, i1 false)
+  store i32 0, ptr %out0, align 4
   %0 = load i32, ptr %in0, align 4
   %1 = add i32 %0, 1
   store i32 %1, ptr %out0, align 4
@@ -23,7 +23,7 @@ entry:
 
 define void @.root.same(ptr %in0, ptr %out0) {
 entry:
-  call void @llvm.memset.p0.i64(ptr align 4 %out0, i8 0, i64 4, i1 false)
+  store i32 0, ptr %out0, align 4
   %0 = load i32, ptr %in0, align 4
   %1 = add i32 %0, 1
   store i32 %1, ptr %out0, align 4
@@ -114,8 +114,4 @@ l.9:                                              ; preds = %l.8
   ret void
 }
 
-; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: write)
-declare void @llvm.memset.p0.i64(ptr nocapture writeonly, i8, i64, i1 immarg) #1
-
 attributes #0 = { cold noreturn nounwind memory(inaccessiblemem: write) }
-attributes #1 = { nocallback nofree nounwind willreturn memory(argmem: write) }
