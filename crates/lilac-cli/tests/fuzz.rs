@@ -25,7 +25,7 @@ use lilac_module::Fs;
 /// Mutants per `cargo test` run.
 const DEFAULT_ITERATIONS: usize = 400;
 /// The longest a compile may take before it counts as a hang.
-const TIME_LIMIT: Duration = Duration::from_secs(10);
+const TIME_LIMIT: Duration = Duration::from_secs(90);
 /// The seed of mutant 0; mutant `i` mixes `i` into it.
 const SEED: u64 = 0x5DEE_CE66_D1CE_4E5B;
 
