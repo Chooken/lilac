@@ -1963,3 +1963,8 @@ cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
+
+`.github/workflows/ci.yml` runs them on Windows, Linux and macOS with
+every tool installed, and fails when a test prints a line starting with
+`skipping`, so print exactly that when a tool is missing. It also links
+`examples/ios` for a device and starts it in the Simulator.

@@ -1,0 +1,154 @@
+# The gates of AGENTS.md on the three host systems, and the iOS example in
+# the Simulator.
+name: CI
+
+on:
+  push:
+    branches: [main, ai]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Pinned, so a new clippy lint fails no unrelated change.
+  RUST_VERSION: "1.98.1"
+  LLVM_VERSION: "18.1.8"
+
+jobs:
+  format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal -c rustfmt && rustup default "$RUST_VERSION"
+      - run: cargo fmt --check
+
+  gates:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal -c clippy && rustup default "$RUST_VERSION"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: LLVM (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-18 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
+          sudo apt-get install -y llvm-18-dev libpolly-18-dev clang-18 lld-18 libclang-18-dev \
+            libzstd-dev libffi-dev libxml2-dev zlib1g-dev
+          echo "LLVM_SYS_181_PREFIX=/usr/lib/llvm-18" >> "$GITHUB_ENV"
+
+      - name: LLVM (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install llvm@18 zstd
+          echo "LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)" >> "$GITHUB_ENV"
+
+      - name: LLVM, cached (Windows)
+        if: runner.os == 'Windows'
+        id: llvm
+        uses: actions/cache@v4
+        with:
+          path: C:\llvm
+          key: llvm-${{ env.LLVM_VERSION }}-windows-${{ hashFiles('scripts/ci/libxml2s.c') }}
+      - name: LLVM (Windows)
+        if: runner.os == 'Windows' && steps.llvm.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o llvm.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VERSION/clang%2Bllvm-$LLVM_VERSION-x86_64-pc-windows-msvc.tar.xz"
+          mkdir -p /c/llvm
+          7z x llvm.tar.xz -so | 7z x -si -ttar -o'C:\llvm-unpacked' > /dev/null
+          mv /c/llvm-unpacked/*/* /c/llvm/
+          rm llvm.tar.xz
+          # The release names this library and leaves it out.
+          /c/llvm/bin/clang.exe -c scripts/ci/libxml2s.c -o "$RUNNER_TEMP/libxml2s.obj"
+          /c/llvm/bin/llvm-lib.exe "/out:C:\\llvm\\lib\\libxml2s.lib" "$(cygpath -w "$RUNNER_TEMP/libxml2s.obj")"
+        env:
+          MSYS2_ARG_CONV_EXCL: "/out:"
+      - name: LLVM's place (Windows)
+        if: runner.os == 'Windows'
+        run: echo 'LLVM_SYS_181_PREFIX=C:\llvm' >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo test
+        run: |
+          set -o pipefail
+          cargo test --workspace --no-fail-fast -- --show-output | tee "$RUNNER_TEMP/test.log"
+
+      # A test that lacks a tool says so and passes. Here every tool is
+      # installed, so that would hide a gap.
+      - name: Nothing was skipped
+        run: |
+          if grep -E '^skipping' "$RUNNER_TEMP/test.log" | sort | uniq -c; then
+            echo "::error::tests were skipped (above)"
+            exit 1
+          fi
+
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      SDL_VERSION: "3.4.0"
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal && rustup default "$RUST_VERSION"
+      - run: |
+          brew install llvm@18 zstd
+          echo "LLVM_SYS_181_PREFIX=$(brew --prefix llvm@18)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+      - id: sdl
+        uses: actions/cache@v4
+        with:
+          path: examples/ios/sdl
+          key: sdl-${{ env.SDL_VERSION }}-ios-${{ hashFiles('scripts/build-sdl-ios.sh') }}
+      - name: SDL for iOS
+        if: steps.sdl.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL "https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL3-$SDL_VERSION.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          scripts/build-sdl-ios.sh "$RUNNER_TEMP/SDL3-$SDL_VERSION"
+      - run: scripts/package.sh
+      - name: Link for a device
+        run: |
+          # No signing identity here, so stop at the linked program.
+          package/bin/lilac build examples/ios --target=aarch64-apple-ios || true
+          file examples/ios/build/aarch64-apple-ios/debug/lilac_ios.app/lilac_ios | grep "Mach-O 64-bit executable arm64"
+      - name: Build for the Simulator and start it
+        run: |
+          package/bin/lilac build examples/ios
+          app=examples/ios/build/aarch64-apple-ios-simulator/debug/lilac_ios.app
+          codesign --verify "$app"
+          device=$(xcrun simctl list devices available | grep -oE 'iPhone[^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}' | head -1)
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$app"
+          xcrun simctl launch "$device" com.example.lilac-ios
+          # Still running after ten seconds: it started and did not crash.
+          sleep 10
+          xcrun simctl spawn "$device" launchctl list | grep com.example.lilac-ios
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/ios.png"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-simulator
+          path: ${{ runner.temp }}/ios.png
+          if-no-files-found: ignore
