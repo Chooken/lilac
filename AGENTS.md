@@ -336,7 +336,7 @@
   address and a count, owning nothing). `UnsafeSlice.copy_to` copies element
   by element with `@write` from a `ref T`, so `@on_copy` runs;
   `move_to` is a `@memmove` that leaves the source slots empty.
-  `MemoryView[T]` (`Memory/memory_view.lilac`, `docs/views-plan.md`) is
+  `MemoryView[T]` (`memory_view.lilac`, `docs/views-plan.md`) is
   the safe run: a scoped structure holding `readonly Memory[T]` and a
   `readonly` live count (a list's, or the memory's own), which every
   access checks `back` against; it only reads (`read`, `next`,
@@ -400,7 +400,9 @@
   number and a step function (`from`), so `Map.iterator` gives
   `KeyValue`s holding `ref`s into the map. A `Map` key with no `hash`
   hashes by its bytes; one with its own `@eql` and no `hash` is a
-  `@compile_error` (`E031`).
+  `@compile_error` (`E031`). `Range.iterator` counts with one.
+  `List.sort` (by `<`) and `sort_by` are a stable merge sort that moves
+  the elements as bytes, so no `@on_copy` or `@on_drop` runs.
 - `Standard.Io` (`docs/io-implementation.md`): `Writer` and `Reader` are
   handles like `Allocator`: a target address and a `ref` to a static
   table (`WriterTable[T]`: `write`, `flush`; `ReaderTable[T]`: `read`),
@@ -1095,7 +1097,8 @@
   existing `lilac.toml` is an error (exit 1) and nothing is written;
   any other existing file is kept. The template's `lilac.toml` must
   state every `SETTINGS` key with its flag and the true defaults
-  (`settings_tests::the_template_*` read the repository's file), so a
+  but `project.usings`, which it sets to the three
+  `Standard` namespaces most files use (`settings_tests::the_template_*` read the repository's file), so a
   new setting needs a line there.
 - Tests: `test "name" { … }` (`ItemKind::Test`, `Parser::parse_test`;
   an empty, blank or control-character name, or a test in a type body,

@@ -9,7 +9,6 @@
 
 using Standard
 using Standard.Collections
-using Standard.Memory
 using Transcript
 
 Loud: structure {

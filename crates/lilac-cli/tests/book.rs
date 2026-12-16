@@ -1,5 +1,7 @@
 //! The book (`docs/book/`) as a test: every listing that declares `main:`
-//! is built as a program of its own, with `Standard` mounted, and run.
+//! is built as a program of its own, with `Standard` mounted, and run. One
+//! with no `using` is built as a project whose `lilac.toml` has the
+//! `usings` `lilac init` writes.
 //!
 //! A listing's fence says what to expect:
 //!
@@ -130,17 +132,34 @@ fn comparable(text: &str) -> String {
     lines.collect::<Vec<_>>().join("\n").trim_end().to_owned()
 }
 
+/// The line of the project template that gives every file its `using`s.
+fn template_usings() -> &'static str {
+    include_str!("../../../templates/project/lilac.toml")
+        .lines()
+        .find(|line| line.starts_with("usings = "))
+        .expect("the template has usings")
+}
+
 /// What is wrong with the listing, if anything.
 fn check(listing: &Listing, dir: &Path, sysroot: &Path) -> Option<String> {
     let standard = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/Standard");
     std::fs::create_dir_all(dir).expect("makes the folder");
     std::fs::write(dir.join("main.lilac"), &listing.code).expect("writes the listing");
     let exe = dir.join(format!("main{}", std::env::consts::EXE_SUFFIX));
-    let build = Command::new(env!("CARGO_BIN_EXE_lilac"))
+    let mut build = Command::new(env!("CARGO_BIN_EXE_lilac"));
+    build
         .args(["build", "-q", "--build-dir=build", "-o"])
         .arg(&exe)
-        .arg(format!("--lib=Standard={}", standard.display()))
-        .arg("main.lilac")
+        .arg(format!("--lib=Standard={}", standard.display()));
+    let manifest = dir.join("lilac.toml");
+    if listing.code.lines().any(|line| line.starts_with("using ")) {
+        let _ = std::fs::remove_file(manifest);
+        build.arg("main.lilac");
+    } else {
+        std::fs::write(manifest, format!("[project]\n{}\n", template_usings()))
+            .expect("writes the manifest");
+    }
+    let build = build
         .current_dir(dir)
         .env("LILAC_SYSROOT", sysroot)
         .output()

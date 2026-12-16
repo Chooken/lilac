@@ -542,7 +542,18 @@ Uint64: structure {
 
     /// Parses an unsigned integer in decimal, `0x` hexadecimal or `0b` binary
     /// (`_` separators allowed).
-    parse: function (text: @byte_buffer) value: Uint64 else error: ParseError {
+    parse: function (text: Format) value: Uint64 else error: ParseError {
+        gathered: Gathered = gather(text)
+        if Uint64.parse_bytes(gathered.bytes()) -> parsed: Uint64 {
+            value = parsed
+        } else -> err: ParseError {
+            error = err
+            fail
+        }
+    }
+
+    /// [`parse`] for text that is already bytes, such as a part of a file.
+    parse_bytes: function (text: UnsafeSlice[Byte]) value: Uint64 else error: ParseError {
         raw: @bit64 = parse_unsigned_int(text, Uint64.MAX.data) else -> err: ParseError {
             error = err
             fail

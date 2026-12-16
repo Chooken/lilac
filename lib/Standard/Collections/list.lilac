@@ -78,6 +78,45 @@ List[T]: structure {
         view = MemoryView[T].counted(ref self.data, ref self.count, range)
     }
 
+    /// The first element, in place, to read or write; fails when the list
+    /// is empty.
+    first: function (self) value: ref T else nothing {
+        if self.count == 0 {
+            fail
+        }
+        value = ref self.data.get(0)
+    }
+
+    /// The last element, in place, to read or write; fails when the list
+    /// is empty.
+    last: function (self) value: ref T else nothing {
+        if self.count == 0 {
+            fail
+        }
+        value = ref self.data.get(self.count - 1)
+    }
+
+    /// Whether an element equals `item` (by `==`).
+    contains: function (self: readonly List[T], item: readonly T) found: Bool {
+        found = false
+        if self.index_of(item) -> _index: Int {
+            found = true
+        }
+    }
+
+    /// The index of the first element that equals `item` (by `==`); fails
+    /// when none does.
+    index_of: function (self: readonly List[T], item: readonly T) index: Int else nothing {
+        index = 0
+        loop if index < self.count {
+            if self.data.read(index) == item {
+                return
+            }
+            index += 1
+        }
+        fail
+    }
+
     /// The raw run of the elements, `count` of them, unchecked: it dangles
     /// once the list next grows, shrinks or shifts its elements.
     get_unsafe_slice: function (self: readonly List[T]) UnsafeSlice[T] => self.data.slice(Range.of(0, self.count))
@@ -274,6 +313,143 @@ List[T]: structure {
         }
 
         self.count = total
+    }
+
+    /// Drops every element. The capacity stays, so filling the list again
+    /// allocates nothing.
+    clear: function (self) nothing {
+        self.remove_range(Range.of(0, self.count))
+    }
+
+    /// Turns the elements around: the last becomes the first.
+    reverse: function (self) nothing {
+        low: Int = 0
+        high: Int = self.count - 1
+        loop if low < high {
+            held: T = @read(ref self.data.get(low))
+            @write(ref self.data.get(low), @read(ref self.data.get(high)))
+            @write(ref self.data.get(high), @move(held))
+            low += 1
+            high -= 1
+        }
+    }
+
+    /// Sorts the elements from the smallest to the largest, by their `<`.
+    /// Equal elements keep their order.
+    sort: function (self) nothing {
+        self.sort_by(ref List[T].is_less)
+    }
+
+    /// Sorts the elements so that `is_before(a, b)` holds for no later `a`
+    /// and earlier `b`. Elements neither of which comes before the other
+    /// keep their order.
+    ///
+    /// ```
+    /// by_age: function (a: readonly Person, b: readonly Person) Bool => a.age < b.age
+    ///
+    /// people.sort_by(ref by_age)
+    /// ```
+    sort_by: function (self, is_before: ref function (a: readonly T, b: readonly T) Bool) nothing {
+
+        // Short runs are sorted in place by insertion, then neighboring
+        // runs are merged, each pass from one memory into the other.
+        run: Int = 8
+        start: Int = 0
+        loop if start < self.count {
+            end: Int = (start + run).min(self.count)
+            index: Int = start + 1
+            loop if index < end {
+                self.sink(index, start, is_before)
+                index += 1
+            }
+            start = end
+        }
+
+        if self.count <= run {
+            return
+        }
+
+        allocator: Heap.Allocator = self.data.get_allocator()
+        scratch: UnsafeSlice[T] = allocator.allocate[T](self.count)
+        source: UnsafeSlice[T] = self.data.slice(Range.of(0, self.count))
+        target: UnsafeSlice[T] = scratch
+        in_scratch: Bool = false
+
+        loop if run < self.count {
+            start = 0
+            loop if start < self.count {
+                middle: Int = (start + run).min(self.count)
+                end: Int = (middle + run).min(self.count)
+                merge(source, target, start, middle, end, is_before)
+                start = end
+            }
+            held: UnsafeSlice[T] = source
+            source = target
+            target = held
+            in_scratch = not in_scratch
+            run *= 2
+        }
+
+        if in_scratch {
+            scratch.move_to(self.data.get_slice(), 0)
+        }
+        allocator.deallocate[T](scratch)
+    }
+
+    private {
+
+        /// The order `sort` sorts by.
+        is_less: function (a: readonly T, b: readonly T) Bool => a < b
+
+        /// Moves the element at `index` down to its place in the sorted
+        /// run that starts at `start` and ends before it.
+        sink: function (self, index: Int, start: Int, is_before: ref function (a: readonly T, b: readonly T) Bool) nothing {
+            place: Int = index
+            loop if place > start and is_before(self.data.read(index), self.data.read(place - 1)) {
+                place -= 1
+            }
+            if place == index {
+                return
+            }
+            held: T = @read(ref self.data.get(index))
+            moved: UnsafeSlice[T] = self.data.slice(Range.of(place, index))
+            moved.move_to(self.data.get_slice(), place + 1)
+            @write(ref self.data.get(place), @move(held))
+        }
+
+        /// Merges the sorted runs `start..middle` and `middle..end` of
+        /// `source` into the same place of `target`, moving the elements.
+        merge: function (
+            source: UnsafeSlice[T],
+            target: UnsafeSlice[T],
+            start: Int,
+            middle: Int,
+            end: Int,
+            is_before: ref function (a: readonly T, b: readonly T) Bool
+        ) nothing {
+            left: Int = start
+            right: Int = middle
+            place: Int = start
+            loop if left < middle and right < end {
+                // The left one first unless the right one must come before
+                // it, so equal elements keep their order.
+                if is_before(source.read(right), source.read(left)) {
+                    @write(ref target.get(place), @read(ref source.get(right)))
+                    right += 1
+                } else {
+                    @write(ref target.get(place), @read(ref source.get(left)))
+                    left += 1
+                }
+                place += 1
+            }
+            if left < middle {
+                rest: UnsafeSlice[T] = source.slice(Range.of(left, middle))
+                rest.move_to(target, place)
+            } else if right < end {
+                rest: UnsafeSlice[T] = source.slice(Range.of(right, end))
+                rest.move_to(target, place)
+            }
+        }
     }
 
     /// Doubles the capacity (to 4 when it is 0).

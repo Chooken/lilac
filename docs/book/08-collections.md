@@ -108,7 +108,6 @@ Counting with an index works, but the usual way to visit every item is a
 using Standard
 using Standard.Io
 using Standard.Collections
-using Standard.Memory
 
 main: function () nothing {
     names: List[String] = List[String].new()
@@ -134,9 +133,76 @@ out the next item, and fails when there are none left, which ends the
 `loop if`. It's the same failing-call-with-capture you saw with
 `Optional.get()`.
 
-`MemoryView` lives in `Standard.Memory`, hence the extra `using`. Views
-also check the list on every step: if the list shrinks while you're
+Views also check the list on every step: if the list shrinks while you're
 walking it, you get a clear panic, not garbage.
+
+To walk through numbers instead, take an **iterator** over a range. It
+works the same way:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+
+main: function () nothing {
+    numbers: Iterator[Int] = Range.of(1, 4).iterator()
+    loop if numbers.next() -> n: Int {
+        print_line($"{n} times 7 is {n * 7}")
+    }
+}
+```
+
+```text
+1 times 7 is 7
+2 times 7 is 14
+3 times 7 is 21
+```
+
+`Range.of(1, 4)` covers 1, 2 and 3: the end is not included.
+
+### Searching and sorting
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+
+Player: structure {
+    name: String
+    score: Int
+}
+
+by_score: function (a: readonly Player, b: readonly Player) Bool => a.score > b.score
+
+main: function () nothing {
+    numbers: List[Int] = List[Int].new()
+    numbers.add(5)
+    numbers.add(1)
+    numbers.add(3)
+    numbers.sort()
+    print_line($"{numbers.read(0)} {numbers.read(1)} {numbers.read(2)}")
+    print_line($"is 3 there? {numbers.contains(3)}")
+
+    players: List[Player] = List[Player].new()
+    players.add(Player { name = "Ada" score = 12 })
+    players.add(Player { name = "Grace" score = 30 })
+    players.sort_by(ref by_score)
+    if players.first() -> best: Player {
+        print_line($"{best.name} leads with {best.score}")
+    }
+}
+```
+
+```text
+1 3 5
+is 3 there? true
+Grace leads with 30
+```
+
+`sort` uses the items' own `<`. `sort_by` takes a function that says
+whether one item comes before another (chapter 13 is about passing
+functions), and items that tie keep their order. `index_of`, `reverse`,
+`last` and `clear` do what they say.
 
 ### Lists copy
 
@@ -300,7 +366,6 @@ Here is a program that counts how often each word appears:
 using Standard
 using Standard.Io
 using Standard.Collections
-using Standard.Memory
 
 main: function () nothing {
     text: String = "the cat saw the dog and the bird"
@@ -398,8 +463,10 @@ been to Paris: true, Lima: false
 
 ## Summary
 
-- `List[T]`: `add`, `get(i)`, `insert`, `remove`, `pop`, `get_count`;
-  walk it with `view()` and `loop if view.next() -> item: T`.
+- `List[T]`: `add`, `get(i)`, `insert`, `remove`, `pop`, `sort`,
+  `contains`, `get_count`; walk it with `view()` and
+  `loop if view.next() -> item: T`.
+- `Range.of(from, to).iterator()` counts.
 - `String`: `+`, `add`, `contains`, `replace`, `trim`, `split`, `words`,
   and `characters()` for letters as people see them.
 - `Map[K, V]`: `add`, `get` (fails when missing, gives a reference),

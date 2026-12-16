@@ -783,7 +783,18 @@ Float32: structure {
 
     /// Parses a `Float32` from decimal text (`1.5`, `1e-4`, `inf`, `-inf`, `nan`;
     /// `_` separators allowed), rounded once to nearest (ties to even).
-    parse: function (text: @byte_buffer) value: Float32 else error: ParseError {
+    parse: function (text: Format) value: Float32 else error: ParseError {
+        gathered: Gathered = gather(text)
+        if Float32.parse_bytes(gathered.bytes()) -> parsed: Float32 {
+            value = parsed
+        } else -> err: ParseError {
+            error = err
+            fail
+        }
+    }
+
+    /// [`parse`] for text that is already bytes, such as a part of a file.
+    parse_bytes: function (text: UnsafeSlice[Byte]) value: Float32 else error: ParseError {
         raw: @bit64 = parse_float_bits(text, 32) else -> err: ParseError {
             error = err
             fail

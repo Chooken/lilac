@@ -34,3 +34,21 @@ test "a result's value, or its error" {
         @panic($"an `Ok` has the error {unexpected}")
     }
 }
+
+test "a box's value, in place" {
+    box: Box[Int] = Box[Int].new(4)
+    box.value() += 1
+    Testing.expect(box.read() == 5)
+    box.set(9)
+    Testing.expect(box.value() == 9)
+    Testing.expect((@move(box)).into_inner() == 9)
+}
+
+test "a character literal is a character" {
+    letter: Character = 'z'
+    Testing.expect(letter == 'z' and 'a' != letter and letter == "z")
+    accented: Character = 'é'
+    Testing.expect(accented == "e\xCC\x81")
+    scalar: Scalar = 'q'
+    Testing.expect((scalar as Character) == 'q')
+}

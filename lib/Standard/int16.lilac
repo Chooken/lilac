@@ -528,7 +528,18 @@ Int16: structure {
 
     /// Parses a signed integer in decimal, `0x` hexadecimal or `0b` binary
     /// (`_` separators allowed).
-    parse: function (text: @byte_buffer) value: Int16 else error: ParseError {
+    parse: function (text: Format) value: Int16 else error: ParseError {
+        gathered: Gathered = gather(text)
+        if Int16.parse_bytes(gathered.bytes()) -> parsed: Int16 {
+            value = parsed
+        } else -> err: ParseError {
+            error = err
+            fail
+        }
+    }
+
+    /// [`parse`] for text that is already bytes, such as a part of a file.
+    parse_bytes: function (text: UnsafeSlice[Byte]) value: Int16 else error: ParseError {
         raw: @bit64 = parse_signed_int(text, @extend_zero(@i_negate_16(Int16.MIN.data)), @extend_zero(Int16.MAX.data)) else -> err: ParseError {
             error = err
             fail

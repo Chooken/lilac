@@ -45,3 +45,14 @@ test "narrow floats" {
     if Float16.parse("65520.0") -> v: Float16 { @panic($"65520.0 parsed as {v}") } else -> e: ParseError { expect_text(e, "Overflow") }
     if Float64.parse(".") -> v: Float64 { @panic($". parsed as {v}") } else -> e: ParseError { expect_text(e, "InvalidDigit") }
 }
+
+test "parse takes any text" {
+    line: String = "42"
+    from_string: Int = Int.parse(line) else { @panic("a string") }
+    from_format: Int = Int.parse($"{line}0") else { @panic("a format") }
+    from_bytes: Int = Int.parse_bytes(line.bytes().unsafe_slice()) else { @panic("bytes") }
+    from_float: Float64 = Float64.parse($"{line}.5") else { @panic("a float") }
+    if from_string != 42 or from_format != 420 or from_bytes != 42 or from_float != 42.5 {
+        @panic("parsed another number")
+    }
+}

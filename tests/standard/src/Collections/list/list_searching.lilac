@@ -1,0 +1,149 @@
+// `List`'s searching, sorting and reordering.
+
+using Standard
+using Standard.Collections
+using Standard.Testing as Testing
+using Transcript
+
+Person: structure {
+    name: String
+    joined: Int
+    age: Int
+}
+
+// Copies print, so moving an element without copying it is seen.
+Counted: structure {
+    n: Int
+
+    @on_copy: function (self) copy: Counted {
+        print("+")
+        copy = Counted { n = self.n }
+    }
+
+    @on_drop: function (self) nothing {
+        print("-")
+    }
+}
+
+list_of: function (count: Int, value_at: ref function (index: Int) Int) list: List[Int] {
+    list = List[Int].new()
+    i: Int = 0
+    loop if i < count {
+        list.add(value_at(i))
+        i += 1
+    }
+}
+
+scattered: function (index: Int) Int => (index * 7919 + 13) % 1009
+
+few_values: function (index: Int) Int => (index * 31) % 5
+
+is_sorted: function (list: readonly List[Int]) sorted: Bool {
+    sorted = true
+    i: Int = 1
+    loop if i < list.get_count() {
+        if list.read(i) < list.read(i - 1) {
+            sorted = false
+        }
+        i += 1
+    }
+}
+
+total: function (list: readonly List[Int]) sum: Int {
+    sum = 0
+    view: MemoryView[Int] = list.view()
+    loop if view.next() -> n: Int {
+        sum += n
+    }
+}
+
+test "sort orders lists of every length" {
+    // Past 8 elements the sort merges: try lengths around each doubling.
+    count: Int = 0
+    loop if count < 140 {
+        list: List[Int] = list_of(count, ref scattered)
+        sum: Int = total(list)
+        list.sort()
+        Testing.expect_with(is_sorted(list) and list.get_count() == count and total(list) == sum, $"a list of {count}")
+        list = list_of(count, ref few_values)
+        list.sort()
+        Testing.expect_with(is_sorted(list), $"a list of {count} with equal elements")
+        count += 1
+    }
+}
+
+by_age: function (a: readonly Person, b: readonly Person) Bool => a.age < b.age
+
+test "sort_by keeps the order of equal elements" {
+    people: List[Person] = List[Person].new()
+    i: Int = 0
+    loop if i < 100 {
+        people.add(Person { name = $"person {i}" joined = i age = (i * 7) % 4 })
+        i += 1
+    }
+    people.sort_by(ref by_age)
+    previous: Person = people.read(0)
+    i = 1
+    loop if i < 100 {
+        person: Person = people.read(i)
+        Testing.expect(previous.age <= person.age)
+        if previous.age == person.age {
+            Testing.expect(previous.joined < person.joined)
+        }
+        previous = person
+        i += 1
+    }
+}
+
+larger_first: function (a: readonly Counted, b: readonly Counted) Bool => a.n > b.n
+
+test "sort and reverse move the elements, copying and dropping none" {
+    {
+        list: List[Counted] = List[Counted].new()
+        i: Int = 0
+        loop if i < 20 {
+            list.add(Counted { n = (i * 3) % 20 })
+            i += 1
+        }
+        list.sort_by(ref larger_first)
+        Testing.expect(list.read(0).n == 19 and list.read(19).n == 0)
+        list.reverse()
+        Testing.expect(list.read(0).n == 0 and list.read(19).n == 19)
+        print("|")
+    }
+    Transcript.expect_printed("|--------------------")
+}
+
+test "strings sort, and are found" {
+    names: List[String] = List[String].new()
+    names.add("pear")
+    names.add("apple")
+    names.add("fig")
+    names.sort()
+    Testing.expect_text($"{names.read(0)} {names.read(1)} {names.read(2)}", "apple fig pear")
+    Testing.expect(names.contains("fig") and not names.contains("plum"))
+    index: Int = names.index_of("pear") else { @panic("no pear") }
+    Testing.expect_equal[Int](index, 2)
+}
+
+test "first, last, reverse and clear" {
+    list: List[Int] = list_of(5, ref scattered)
+    list.reverse()
+    first: Int = list.first() else { @panic("no first") }
+    last: Int = list.last() else { @panic("no last") }
+    Testing.expect(first == scattered(4) and last == scattered(0))
+    if list.first() -> item: ref Int {
+        item = 1
+    }
+    Testing.expect(list.read(0) == 1)
+    capacity: Int = list.get_capacity()
+    list.clear()
+    Testing.expect(list.get_count() == 0 and list.get_capacity() == capacity)
+    if list.first() -> _item: Int { Testing.fail_with("an empty list has a first element") }
+    if list.last() -> _item: Int { Testing.fail_with("an empty list has a last element") }
+    list.clear()
+    list.reverse()
+    list.sort()
+    list.add(3)
+    Testing.expect(list.read(0) == 3)
+}

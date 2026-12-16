@@ -1,0 +1,32 @@
+using Standard
+using Standard.Collections
+using Standard.Testing as Testing
+
+sum: function (range: readonly Range) total: Int, count: Int {
+    total = 0
+    count = 0
+    numbers: Iterator[Int] = range.iterator()
+    loop if numbers.next() -> n: Int {
+        total += n
+        count += 1
+    }
+}
+
+test "a range's iterator gives each integer, first to last" {
+    total: Int, count: Int = sum(Range.of(2, 6))
+    Testing.expect(total == 14 and count == 4)
+    backward: Int, backward_count: Int = sum(Range.of(6, 2))
+    Testing.expect(backward == 14 and backward_count == 4)
+    negative: Int, negative_count: Int = sum(Range.of(-3, 1))
+    Testing.expect(negative == -6 and negative_count == 4)
+    _none: Int, none_count: Int = sum(Range.of(5, 5))
+    Testing.expect(none_count == 0)
+
+    previous: Int = 9
+    numbers: Iterator[Int] = Range.of(10, 13).iterator()
+    loop if numbers.next() -> n: Int {
+        Testing.expect(n == previous + 1)
+        previous = n
+    }
+    Testing.expect(previous == 12)
+}

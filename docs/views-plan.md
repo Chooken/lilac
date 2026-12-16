@@ -127,7 +127,7 @@ may hold.
   `unsafe_slice.lilac`), with every user in `Standard`, the tests and the
   examples. `Memory.get_slice`/`slice`, `Heap`'s typed arrays and
   `Memory.byte_buffer_to_slice` keep returning it.
-- `MemoryView[T]` (`lib/Standard/Memory/memory_view.lilac`), scoped:
+- `MemoryView[T]` (`lib/Standard/memory_view.lilac`), scoped:
   `ref Memory[T]`, `front`, `back`. `get_count`, `is_empty`, `get(i) ref
   T`, `view(range)`, `next`/`next_back` (`T else nothing`, copying the
   element), `first`/`last`, `@format`. Each access checks `back` against

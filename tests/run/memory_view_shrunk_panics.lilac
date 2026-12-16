@@ -1,14 +1,13 @@
 // build-arg: --stack-traces=off
 // expect-exit: 101
 // expect-stderr: panic: The memory changed while a view read it: the view reaches 3 but only 2 elements are left.
-// expect-stderr:   at Standard.Memory.MemoryView[Standard.Int].check (Standard/Memory/memory_view.lilac:23:17)
+// expect-stderr:   at Standard.MemoryView[Standard.Int].check (Standard/memory_view.lilac:25:17)
 // expect-stderr:   (stack trace disabled; build with --stack-traces=on)
 // A `MemoryView` checks its range against the list's count on each
 // access, so one over a list that shrank panics instead of reading past
 // the elements.
 
 using Standard
-using Standard.Memory
 using Standard.Collections
 
 main: function () nothing {

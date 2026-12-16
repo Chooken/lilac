@@ -2,8 +2,7 @@
 // blocks into an executable whose `@test_entry` (`Standard.Runtime`)
 // calls `run`, and runs it once per test, naming the test in the
 // environment variable `LILAC_TEST`. A test passes when it returns and
-// fails when it panics: the expectations here panic with what went wrong,
-// and `@panic(message)` fails a test outright.
+// fails when it panics: the expectations here panic with what went wrong.
 
 using Standard.Os as Os
 using Standard.Io as Io
@@ -33,6 +32,11 @@ run: function () nothing {
         index = @i_add_native(index, 0x1)
     }
     Io.print_line($"{count} passed")
+}
+
+/// Fails the test, saying `message`: for code a test must not reach.
+fail_with: function (message: Format) nothing {
+    @panic(message)
 }
 
 /// Fails the test unless `condition` holds.

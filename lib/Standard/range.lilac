@@ -1,3 +1,5 @@
+using Standard.Collections
+
 /// The integers from the smaller of `from` and `to` up to, not including,
 /// the larger: `Range.of(2, 5)` and `Range.of(5, 2)` both cover 2, 3 and
 /// 4, and `Range.of(3, 3)` covers nothing.
@@ -17,6 +19,23 @@ Range: structure {
 
     /// How many integers are covered.
     length: function (self: readonly Range) Int => self.max() - self.min()
+
+    /// Walks the integers covered, from the first up: a counting loop.
+    ///
+    /// ```
+    /// numbers: Iterator[Int] = Range.of(0, 10).iterator()
+    /// loop if numbers.next() -> i: Int { print_line($"{i}") }
+    /// ```
+    iterator: function (self: readonly Range) Iterator[Int] =>
+        Iterator[Int].from[Range](ref self as ref unknown as ref Range, ref Range.next_integer)
+
+    private {
+        /// `Iterator`'s step: the integer `index` places past the first.
+        next_integer: function (self: ref Range, index: Int) next_index: Int, item: Optional[Int] {
+            next_index = index + 1
+            item = if index < self.length() then .Some(self.min() + index) else .None
+        }
+    }
 
     @format: function (self: readonly Range, out: ref Formatter) nothing {
         out.write($"{self.from}..{self.to}")

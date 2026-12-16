@@ -90,7 +90,7 @@ main: function () nothing {
     }
     line.trim()
 
-    guess: Int = Int.parse(line.bytes().unsafe_slice()) else {
+    guess: Int = Int.parse(line) else {
         print_line("That's not a number!")
         return
     }
@@ -105,11 +105,6 @@ as `42`.
 `Int` is Lilac's everyday whole-number type. `Int.parse` reads a number out
 of text, and it can fail too (what number is `"hello"`?), so it gets its
 own guard.
-
-The `line.bytes().unsafe_slice()` part is the one awkward bit of this
-program: `Int.parse` reads raw bytes rather than a `String`, so we ask the
-string for its bytes. You'll see this pattern whenever you parse a number;
-just copy it for now.
 
 ## Generating a secret number
 
@@ -185,7 +180,7 @@ main: function () nothing {
         }
         line.trim()
 
-        guess: Int = Int.parse(line.bytes().unsafe_slice()) else {
+        guess: Int = Int.parse(line) else {
             print_line("Please type a number!")
             continue
         }

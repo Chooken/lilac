@@ -112,17 +112,16 @@ setting with a comment; here are the parts you'll change most.
 [project]
 name = "garden"
 root = "src"
-usings = ["Standard", "Standard.Io"]
+usings = ["Standard", "Standard.Io", "Standard.Collections"]
 ```
 
 `usings` is a list of `using`s that **every file of the project** gets,
-as if each file started with them. Putting `"Standard"` and
-`"Standard.Io"` here means you never write those two lines again. A file
-can still add its own `using`s.
+as if each file started with them. `lilac init` writes the three you need
+most, so you never write those lines yourself. A file can still add its
+own `using`s, and you can add to the list what most of your files use.
 
-The rest of this book keeps the `using` lines in each listing, so that
-every listing is complete on its own. In your own projects, the `usings`
-setting is the more pleasant way.
+This book keeps the `using` lines in each listing, so that every listing
+is complete on its own.
 
 ### `[libraries]`
 

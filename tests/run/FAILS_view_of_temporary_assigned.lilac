@@ -1,13 +1,12 @@
 // expect-error: E072
-// expect-stderr:   --> FAILS_view_of_temporary_assigned.lilac:18:5
-// expect-stderr:   --> FAILS_view_of_temporary_assigned.lilac:24:5
+// expect-stderr:   --> FAILS_view_of_temporary_assigned.lilac:17:5
+// expect-stderr:   --> FAILS_view_of_temporary_assigned.lilac:23:5
 // expect-stderr: error[E072]: a scoped value in an `if` or `match` arm cannot borrow a temporary
 // A view of a temporary that is not a new local's own value reads a list
 // that has dropped: as an out, assigned, or as one arm of a value `if`.
 
 using Standard
 using Standard.Collections
-using Standard.Memory
 
 numbers: function () list: List[Int] {
     list = List[Int].new()

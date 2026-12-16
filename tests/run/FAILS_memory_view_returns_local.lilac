@@ -2,7 +2,6 @@
 // A view of a local list cannot be returned: the list drops first.
 
 using Standard
-using Standard.Memory
 using Standard.Collections
 
 leak: function () view: MemoryView[Int] {

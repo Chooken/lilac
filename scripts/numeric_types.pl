@@ -26,6 +26,15 @@ my @floats = (
 sub container { my ($b) = @_; $b eq 'native' ? '@bit_native' : "\@bit$b" }
 sub minb { my ($b) = @_; $b eq 'native' ? 32 : $b }
 sub maxb { my ($b) = @_; $b eq 'native' ? 64 : $b }
+# The body of `parse`, which reads a format's text through `parse_bytes`.
+sub parse_text {
+    my ($name) = @_;
+    return "        gathered: Gathered = gather(text)\n"
+        . "        if $name.parse_bytes(gathered.bytes()) -> parsed: $name {\n"
+        . "            value = parsed\n"
+        . "        } else -> err: ParseError {\n"
+        . "            error = err\n            fail\n        }\n    }\n\n";
+}
 sub method_name { lc $_[0] }    # Int32 -> int32
 
 # Whether every value of integer type $t is a value of integer type $u.
@@ -588,7 +597,10 @@ sub int_file {
         my $min_mag64 = $bits eq '64' ? "\@i_negate_64($name.MIN.data)" : "\@extend_zero(\@i_negate_$s($name.MIN.data))";
         $text .= "    /// Parses a signed integer in decimal, `0x` hexadecimal or `0b` binary\n";
         $text .= "    /// (`_` separators allowed).\n";
-        $text .= "    parse: function (text: \@byte_buffer) value: $name else error: ParseError {\n";
+        $text .= "    parse: function (text: Format) value: $name else error: ParseError {\n";
+        $text .= parse_text($name);
+        $text .= "    /// [`parse`] for text that is already bytes, such as a part of a file.\n";
+        $text .= "    parse_bytes: function (text: UnsafeSlice[Byte]) value: $name else error: ParseError {\n";
         $text .= "        raw: \@bit64 = parse_signed_int(text, $min_mag64, $max64) else -> err: ParseError {\n";
         $text .= "            error = err\n            fail\n        }\n";
         $text .= "        value = $name { data = $trunc_from64 }\n    }\n\n";
@@ -598,7 +610,10 @@ sub int_file {
     } else {
         $text .= "    /// Parses an unsigned integer in decimal, `0x` hexadecimal or `0b` binary\n";
         $text .= "    /// (`_` separators allowed).\n";
-        $text .= "    parse: function (text: \@byte_buffer) value: $name else error: ParseError {\n";
+        $text .= "    parse: function (text: Format) value: $name else error: ParseError {\n";
+        $text .= parse_text($name);
+        $text .= "    /// [`parse`] for text that is already bytes, such as a part of a file.\n";
+        $text .= "    parse_bytes: function (text: UnsafeSlice[Byte]) value: $name else error: ParseError {\n";
         $text .= "        raw: \@bit64 = parse_unsigned_int(text, $max64) else -> err: ParseError {\n";
         $text .= "            error = err\n            fail\n        }\n";
         $text .= "        value = $name { data = $trunc_from64 }\n    }\n\n";
@@ -1110,7 +1125,10 @@ sub float_file {
     my $from_bits64 = $bits == 64 ? "\@bits_to_fbit_64(raw)" : "\@bits_to_fbit_$s(\@truncate(raw))";
     $text .= "    /// Parses a `$name` from decimal text (`1.5`, `1e-4`, `inf`, `-inf`, `nan`;\n";
     $text .= "    /// `_` separators allowed), rounded once to nearest (ties to even).\n";
-    $text .= "    parse: function (text: \@byte_buffer) value: $name else error: ParseError {\n";
+    $text .= "    parse: function (text: Format) value: $name else error: ParseError {\n";
+    $text .= parse_text($name);
+    $text .= "    /// [`parse`] for text that is already bytes, such as a part of a file.\n";
+    $text .= "    parse_bytes: function (text: UnsafeSlice[Byte]) value: $name else error: ParseError {\n";
     $text .= "        raw: \@bit64 = parse_float_bits(text, $bits) else -> err: ParseError {\n";
     $text .= "            error = err\n            fail\n        }\n";
     $text .= "        value = $name { data = $from_bits64 }\n    }\n\n";

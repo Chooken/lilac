@@ -161,7 +161,7 @@ read_width: function (path: String) width: Int else error: SettingError {
         fail
     }
     first: String = lines.get(0)
-    parsed: Int = Int.parse(first.bytes().unsafe_slice()) else {
+    parsed: Int = Int.parse(first) else {
         error = .NotANumber(first)
         fail
     }
@@ -228,7 +228,7 @@ using Standard.Io
 main: function () nothing {
     line: String = "not a number"
     count: Int = 10
-    if Int.parse(line.bytes().unsafe_slice()) -> parsed: Int {
+    if Int.parse(line) -> parsed: Int {
         count = parsed
     }
     print_line($"count is {count}")
@@ -301,14 +301,12 @@ using Standard.Process as Process
 
 main: function () nothing {
     print_error_line("something went wrong")
-    Process.exit(0x1)
+    Process.exit(1)
 }
 ```
 
 `print_error_line` writes to the error output instead of the normal output,
-which is where error messages belong. The odd-looking `0x1` is a raw
-number: `Process.exit` takes the exit code in the machine's own format
-(chapter 18), written in hexadecimal.
+which is where error messages belong.
 
 ## Summary
 

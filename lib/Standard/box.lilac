@@ -5,7 +5,7 @@ using Standard.Heap as Heap
 Box[T]: structure {
 
     private {
-        value: ref T
+        data: ref T
         allocator: Heap.Allocator
     }
 
@@ -19,19 +19,30 @@ Box[T]: structure {
     /// must stay in place while the box lives.
     new_using: function(data: T, allocator: Heap.Allocator) box: Box[T] {
         box = Box[T] {
-            value = ref allocator.create[T](data)
+            data = ref allocator.create[T](data)
             allocator = allocator
         }
+    }
+
+    /// The value, in place, to read or write.
+    value: function (self) ref T => ref self.data
+
+    /// The value, in place, to read.
+    read: function (self: readonly Box[T]) readonly T => ref self.data
+
+    /// Puts `data` in the box and drops the value it held.
+    set: function (self, data: T) nothing {
+        self.data = data
     }
 
     /// The value, moved out of the box; the box's memory is freed.
     into_inner: function(self: Box[T]) data: T {
         @discard(self)
-        data = @read(ref self.value)
-        self.allocator.free[T](ref self.value)
+        data = @read(ref self.data)
+        self.allocator.free[T](ref self.data)
     }
 
     @on_drop: function(self) nothing {
-        self.allocator.destroy[T](ref self.value)
+        self.allocator.destroy[T](ref self.data)
     }
 }

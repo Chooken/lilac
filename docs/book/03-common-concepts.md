@@ -417,7 +417,7 @@ Liftoff!
 ```
 
 Lilac has no `for` loop. To count, use a variable and `loop if`, as above.
-Chapter 8 shows how to walk through a list.
+Chapter 8 shows how to walk through a list, and a shorter way to count.
 
 ## Summary
 

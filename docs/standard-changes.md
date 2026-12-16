@@ -87,3 +87,23 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   difference.
 - **Files.** `scripts/numeric_types.pl` and the number files it writes.
 - **Tests.** `tests/standard/src/Numbers/equality.lilac`.
+
+
+## Small things beginners reach for
+
+- **What.**
+  - `Int.parse` and every other `parse` take a `Format`, so a `String`, a
+    literal or an f-string. `parse_bytes` takes bytes.
+  - `Process.exit` takes an `Int32`, so `Process.exit(1)` works.
+  - `Box` has `value()`, `read()` and `set`.
+  - `Character` converts from a character literal and from a `Scalar`, and
+    compares with a literal.
+  - `List` has `first`, `last`, `contains`, `index_of`, `clear`, `reverse`,
+    `sort` (by `<`) and `sort_by`. Both sorts are stable, and move the
+    elements without copying them.
+  - `Range.iterator()` gives an `Iterator[Int]`.
+  - `Testing.fail_with(message)` fails a test.
+  - `MemoryView` is in `Standard`, no longer in `Standard.Memory`.
+- **Why.** Each was a workaround in the book.
+- **Tests.** `tests/standard/src/Collections/list/list_searching.lilac`,
+  `values.lilac`, `Numbers/parse.lilac`, `Collections/range.lilac`.

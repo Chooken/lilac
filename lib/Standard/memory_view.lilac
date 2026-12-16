@@ -1,3 +1,5 @@
+using Standard.Memory
+
 /// A view of a run of a `Memory[T]`'s elements, such as a list's: it owns
 /// nothing and reads through the memory on every access, so it sees the
 /// memory move when its container grows. Each access also checks the run

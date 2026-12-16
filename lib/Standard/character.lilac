@@ -8,6 +8,12 @@ Character: structure {
         text: String
     }
 
+    /// A character literal (`c: Character = 'z'`). As for [`Scalar`], a
+    /// constant that is no scalar is a compile-time error.
+    @conversion: function (from: @bit32) Character => Character { text = String.new($"{from as Scalar}") }
+
+    @conversion: function (from: Scalar) Character => Character { text = String.new($"{from}") }
+
     /// The text of the character, as a string.
     to_string: function (self: readonly Character) String => self.text
 
@@ -57,6 +63,10 @@ Character: structure {
     @eql: function (lhs: Character, rhs: @byte_buffer) Bool => lhs.text == rhs
 
     @eql: function (lhs: @byte_buffer, rhs: Character) Bool => lhs == rhs.text
+
+    @eql: function (lhs: Character, rhs: @bit32) Bool => lhs == (rhs as Character)
+
+    @eql: function (lhs: @bit32, rhs: Character) Bool => (lhs as Character) == rhs
 
     @less_than: function (lhs: Character, rhs: Character) Bool => lhs.text < rhs.text
     @greater_than: function (lhs: Character, rhs: Character) Bool => lhs.text > rhs.text

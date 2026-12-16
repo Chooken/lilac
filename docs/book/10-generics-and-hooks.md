@@ -29,7 +29,6 @@ the function a **type parameter**:
 using Standard
 using Standard.Io
 using Standard.Collections
-using Standard.Memory
 
 largest[T]: function (items: readonly List[T]) result: T {
     result = items.read(0)
@@ -76,7 +75,6 @@ compared?
 using Standard
 using Standard.Io
 using Standard.Collections
-using Standard.Memory
 
 largest[T]: function (items: readonly List[T]) result: T {
     result = items.read(0)
@@ -102,15 +100,15 @@ main: function () nothing {
 
 ```text
 error[E042]: type `Point` does not satisfy `largest[T]` requirements
-  --> main.lilac:25:22
+  --> main.lilac:24:22
    |
- 7 |   largest[T]: function (items: readonly List[T]) result: T {
+ 6 |   largest[T]: function (items: readonly List[T]) result: T {
    |  _-
 ...  |
-11 | |         if item > result {
+10 | |         if item > result {
    | |            ------------- no exact operator overload
 ...  |
-25 |       biggest: Point = largest[Point](points)
+24 |       biggest: Point = largest[Point](points)
    |                        ^^^^^^^^^^^^^^^^^^^^^^ instantiated here
 ```
 
@@ -231,7 +229,6 @@ meaning; say, furthest to the right:
 using Standard
 using Standard.Io
 using Standard.Collections
-using Standard.Memory
 
 largest[T]: function (items: readonly List[T]) result: T {
     result = items.read(0)

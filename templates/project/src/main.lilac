@@ -1,5 +1,3 @@
-using Standard.Io
-
 main: function () nothing {
     print_line("Hello, world!")
 }

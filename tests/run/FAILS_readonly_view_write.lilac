@@ -5,7 +5,6 @@
 
 using Standard
 using Standard.Collections
-using Standard.Memory
 
 main: function () nothing {
     items: List[Int] = List[Int].new()

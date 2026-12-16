@@ -337,11 +337,16 @@ arithmetic hooks, for every integer and float type. `!=` follows. Remove
 
 ### 2.3 The project template has `using`s (S) [16]
 
+**Done** (2026-12-16).
+
 `templates/project/lilac.toml` sets `usings = ["Standard",
 "Standard.Io", "Standard.Collections"]`. Book ch. 1 shows a `main.lilac`
 with none, and ch. 7 explains the line.
 
 ### 2.4 Small additions (M) [3, 5, 17, 24, 29, 30]
+
+**Done** (2026-12-16). `fail` is a keyword, so the test helper is
+`Testing.fail_with`.
 
 - **Parsing text:** `Int.parse(line)` takes a `Format`, through
   `gathered.lilac`. The byte form stays as `parse_bytes`.
@@ -354,6 +359,8 @@ with none, and ch. 7 explains the line.
 - **Tests:** `Testing.fail(message)`.
 
 ### 2.5 Walking lists and ranges (S) [8]
+
+**Done** (2026-12-16).
 
 - `Range.iterator()` gives an `Iterator[Int]`, so a counting loop is
   `numbers: Iterator[Int] = Range.of(0, 10).iterator()` and then

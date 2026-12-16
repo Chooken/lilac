@@ -184,11 +184,19 @@ the sum is 6
 ```
 
 `Box[Node].new(third)` moves `third` onto the heap. `into_inner()` takes
-it back out, and frees the box.
+it back out, and frees the box, so this `sum` uses the list up.
 
-`Box` can only give its value back by moving it out today; there's no way
-to look at the value inside while it stays in the box. That's why `sum`
-takes the list by value, using it up.
+To look at the value while it stays in the box, use `read()`, or `value()`
+when you want to change it. A `sum` that only reads keeps the list:
+
+```lilac
+sum: function (node: readonly Node) total: Int {
+    total = node.value
+    match node.next {
+        .Some -> rest: readonly Box[Node] => total += sum(rest.read())
+    }
+}
+```
 
 ## `Shared`: one value, many owners
 
@@ -276,7 +284,6 @@ a list or a global, so it can't outlast the function that made it.
 // does not compile
 using Standard
 using Standard.Collections
-using Standard.Memory
 
 Cursor: structure {
     view: MemoryView[Int]
@@ -288,10 +295,10 @@ main: function () nothing {
 
 ```text
 error[E072]: a scoped value cannot be a field
- --> main.lilac:7:5
+ --> main.lilac:6:5
   |
-7 |     view: MemoryView[Int]
-  |     ^^^^^^^^^^^^^^^^^^^^^ `Standard.Memory.MemoryView[Standard.Int]` here
+6 |     view: MemoryView[Int]
+  |     ^^^^^^^^^^^^^^^^^^^^^ `Standard.MemoryView[Standard.Int]` here
   |
   = note: a scoped structure borrows what it views, so only locals and parameters hold one
   = help: keep what it views instead, or make the holder a `scoped structure`
@@ -304,7 +311,6 @@ scoped itself. Here's one that walks only the even numbers of a list:
 using Standard
 using Standard.Io
 using Standard.Collections
-using Standard.Memory
 
 Evens: scoped structure {
     view: MemoryView[Int]
@@ -348,7 +354,6 @@ the caller and outlives the call. A view of a local can't leave its function:
 // does not compile
 using Standard
 using Standard.Collections
-using Standard.Memory
 
 broken: function () view: MemoryView[Int] {
     numbers: List[Int] = List[Int].new()
@@ -363,9 +368,9 @@ main: function () nothing {
 
 ```text
 error[E080]: `view` cannot borrow `numbers`, which drops when the function returns
- --> main.lilac:9:12
+ --> main.lilac:8:12
   |
-9 |     view = numbers.view()
+8 |     view = numbers.view()
   |            ^^^^^^^^^^^^^^ borrows `numbers`
   |            |
   |            `numbers` is borrowed here

@@ -153,7 +153,7 @@ other code. When the failure means the test failed, say so:
 ```lilac
 test "the width setting parses" {
     width: Int = Int.parse("80") else {
-        expect_with(false, "80 should parse")
+        fail_with("80 should parse")
         return
     }
     expect_equal[Int](width, 80)
@@ -165,7 +165,7 @@ And when failing is what you expect:
 ```lilac
 test "words are not numbers" {
     if Int.parse("eighty") -> width: Int {
-        expect_with(false, $"`eighty` parsed as {width}")
+        fail_with($"`eighty` parsed as {width}")
     }
 }
 ```
@@ -186,7 +186,8 @@ function panics, keep that check out of `lilac test` for now.
 ## Summary
 
 - `test "name" { ... }` declares a test; `Standard.Testing`'s `expect`,
-  `expect_with`, `expect_equal[T]` and `expect_text` check results.
+  `expect_with`, `expect_equal[T]` and `expect_text` check results, and
+  `fail_with` fails a test outright.
 - `lilac test` builds and runs every test of your project, each on its
   own; `--filter` picks some.
 - Tests can use their namespace's private items, and never end up in the

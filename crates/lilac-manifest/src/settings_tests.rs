@@ -1042,7 +1042,8 @@ fn filled(libraries: &[String]) -> String {
 }
 
 /// The template's manifest reads back with no diagnostic and states the
-/// true defaults: it resolves like an empty manifest, but for its root.
+/// true defaults: it resolves like an empty manifest, but for its root and
+/// the `using`s it gives every file.
 #[test]
 fn the_template_is_the_defaults() {
     let text = filled(&[]);
@@ -1053,10 +1054,18 @@ fn the_template_is_the_defaults() {
         &Overrides::default(),
         host(),
     );
+    let usings = settings.usings.clone().expect("the template has usings");
+    let named: Vec<String> = usings
+        .usings
+        .iter()
+        .map(|using| using.path.clone())
+        .collect();
+    assert_eq!(named, ["Standard", "Standard.Io", "Standard.Collections"]);
     assert_eq!(
         settings,
         Settings {
             root: Some(Path::new(DIR).join("src")),
+            usings: Some(usings),
             ..empty
         }
     );

@@ -13,7 +13,6 @@ test? The caller decides, by passing a function:
 using Standard
 using Standard.Io
 using Standard.Collections
-using Standard.Memory
 
 keep[T]: function (items: readonly List[T], test: ref function (readonly T) Bool) kept: List[T] {
     kept = List[T].new()
@@ -127,7 +126,6 @@ list:
 using Standard
 using Standard.Io
 using Standard.Collections
-using Standard.Memory
 
 Operation: structure {
     symbol: String
@@ -184,7 +182,6 @@ chose? Pass the extra value along, as a *context*:
 using Standard
 using Standard.Io
 using Standard.Collections
-using Standard.Memory
 
 keep_with[T, C]: function (items: readonly List[T], context: readonly C, test: ref function (readonly T, readonly C) Bool) kept: List[T] {
     kept = List[T].new()

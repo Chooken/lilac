@@ -56,8 +56,6 @@ hello/
 Open `src/main.lilac`. It already holds the first program:
 
 ```lilac
-using Standard.Io
-
 main: function () nothing {
     print_line("Hello, world!")
 }
@@ -86,15 +84,6 @@ Congratulations, you have written a Lilac program!
 
 Let's look at it line by line.
 
-```lilac
-using Standard.Io
-```
-
-Lilac code lives in *namespaces*. `Standard` is the standard library, and
-`Standard.Io` is its part for input and output: printing, reading lines,
-files. `using Standard.Io` lets this file use the names in `Standard.Io`
-directly, so it can say `print_line` instead of `Standard.Io.print_line`.
-
 ```lilac,ignore
 main: function () nothing {
 ```
@@ -114,6 +103,13 @@ This calls the function `print_line` with the text `"Hello, world!"`.
 `print_line` prints its text followed by a new line. There is also `print`,
 which doesn't add the new line.
 
+Where does `print_line` come from? Lilac code lives in *namespaces*.
+`Standard` is the standard library, and `Standard.Io` is its part for input
+and output: printing, reading lines, files. A file says `using Standard.Io`
+to use the names in it directly, so it can write `print_line` instead of
+`Standard.Io.print_line`. Your new project says it for every file, in
+`lilac.toml`.
+
 Notice there are no semicolons: each statement is on its own line.
 
 ## The project file
@@ -126,12 +122,14 @@ can be changed. The important lines are:
 [project]
 name = "hello"
 root = "src"
+usings = ["Standard", "Standard.Io", "Standard.Collections"]
 
 [libraries]
 Standard = { bundled = true }
 ```
 
-`name` is the program's name, `root` is the folder holding the code, and
+`name` is the program's name and `root` is the folder holding the code.
+`usings` are the namespaces every file uses without saying so, and
 `[libraries]` says the project uses the standard library that came with
 Lilac. Chapter 7 covers the rest.
 
@@ -143,14 +141,17 @@ You don't always need a project. `lilac build` also takes a single file:
 lilac build hello.lilac
 ```
 
-A lone file has no `lilac.toml`, so it has no `[libraries]` either. Tell
-`lilac` where the standard library is with `--lib`:
+A lone file has no `lilac.toml`, so it has no `usings` and no
+`[libraries]` either. It writes its own `using Standard.Io` at the top, and
+you tell `lilac` where the standard library is with `--lib`:
 
 ```bash
 lilac build hello.lilac --lib=Standard=path/to/lilac/lib/Standard
 ```
 
-The rest of the book uses projects, because they need no extra flags.
+The rest of the book uses projects, because they need no extra flags. Its
+listings still start with their `using`s, so that each one is complete on
+its own. In your project you may leave out the three it already has.
 
 ## When things go wrong
 
@@ -159,8 +160,6 @@ build again:
 
 ```lilac,fails
 // does not compile
-using Standard.Io
-
 main: function () nothing {
     print_lime("Hello, world!")
 }
@@ -168,15 +167,15 @@ main: function () nothing {
 
 ```text
 error[E021]: unresolved name `print_lime`
- --> main.lilac:5:5
+ --> main.lilac:3:5
   |
-5 |     print_lime("Hello, world!")
+3 |     print_lime("Hello, world!")
   |     ^^^^^^^^^^ not a local, item, or intrinsic
   |
   = help: did you mean `print_line`?
 ```
 
-Lilac's errors say where the problem is (`main.lilac`, line 5, column 5),
+Lilac's errors say where the problem is (`main.lilac`, line 3, column 5),
 what it is, and often how to fix it. Each error has a code like `E021`;
 `lilac explain E021` prints a longer explanation with examples. Appendix B
 has more on reading errors.
