@@ -121,7 +121,7 @@ main: function () nothing {
         Terminal.move_to(2, 4)
         print("loading")
         Terminal.move_to(4, 4)
-        print($"[{Terminal.pad(Terminal.green(String.repeating("#", step)), 20)}] {step * 5}%")
+        print($"[{Terminal.pad(Terminal.green(String.repeat("#", step)), 20)}] {step * 5}%")
         Terminal.sleep(100)
         step += 1
     }

@@ -154,20 +154,19 @@ List[T]: structure {
         self.count += 1
     }
 
-    /// The last element, moved out of the list, or `.None` when it is
-    /// empty.
-    pop: function (self) value: Optional[T] {
+    /// The last element, moved out of the list; fails when it is empty.
+    /// `loop if list.pop() -> item: T { … }` empties a list from its end.
+    pop: function (self) value: T else nothing {
 
         if self.count == 0 as Int {
-            value = .None
-            return
+            fail
         }
 
         self.count -= 1
 
         item: ref T = ref self.data.get(self.count)
 
-        value = .Some(@read(ref item))
+        value = @read(ref item)
 
         @memset(ref item as ref unknown, 0x0, @size_of(T))
     }

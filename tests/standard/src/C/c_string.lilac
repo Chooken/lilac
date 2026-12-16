@@ -44,7 +44,7 @@ test "a string literal is a C string with no zero written" {
 }
 
 check_size: function (size: Int) nothing {
-    text: String = String.repeating("x", size)
+    text: String = String.repeat("x", size)
     expect_equal[Int](read_by_c(text), size)
     expect_equal[Int](read_borrowed(text), size)
 }
@@ -75,7 +75,7 @@ test "a string stays terminated through its edits" {
     inline.clear()
     expect_equal[Int](read_by_c(inline), 0)
 
-    heap: String = String.repeating("y", 100)
+    heap: String = String.repeat("y", 100)
     heap.remove(StringRange.of(at(ref heap, 30), heap.end_index()))
     expect_equal[Int](read_by_c(heap), 30)
     heap.add("zz")
@@ -87,7 +87,7 @@ test "a string stays terminated through its edits" {
 }
 
 test "a copied string is terminated" {
-    heap: String = String.repeating("y", 100)
+    heap: String = String.repeat("y", 100)
     copy: String = heap
     copy.add("z")
     expect_equal[Int](read_by_c(heap), 100)

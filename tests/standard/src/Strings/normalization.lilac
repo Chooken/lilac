@@ -128,17 +128,17 @@ test "Equivalent keys are one key in a Map" {
 
 test "Long and stream-safe text" {
     // Long enough to hash in several chunks on the slow path.
-    long_decomposed: String = String.repeating(E_ACUTE_DECOMPOSED, 100)
-    long_composed: String = String.repeating(E_ACUTE_COMPOSED, 100)
+    long_decomposed: String = String.repeat(E_ACUTE_DECOMPOSED, 100)
+    long_composed: String = String.repeat(E_ACUTE_COMPOSED, 100)
     expect(long_decomposed == long_composed)
     expect_equal[Uint64](long_decomposed.hash() as Uint64, long_composed.hash() as Uint64)
     expect(long_decomposed.normalized(.Nfc).bytes() == long_composed.bytes())
 
     // Past 30 marks a combining grapheme joiner (U+034F) starts the rest.
     marks: String = String.new("a")
-    marks.add(String.repeating("\xCC\x81", 31))
+    marks.add(String.repeat("\xCC\x81", 31))
     expected: String = String.new("\xC3\xA1")
-    expected.add(String.repeating("\xCC\x81", 29))
+    expected.add(String.repeat("\xCC\x81", 29))
     expected.add("\xCD\x8F\xCC\x81")
     expect(marks.normalized(.Nfc).bytes() == expected.bytes())
 }

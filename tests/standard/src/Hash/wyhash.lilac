@@ -42,7 +42,7 @@ test "Wyhash matches the reference vectors" {
 }
 
 test "Wyhash takes inputs of every length" {
-    long: String = String.repeating("0123456789", 30)
+    long: String = String.repeat("0123456789", 30)
     bytes: UnsafeSlice[Byte] = long.bytes().unsafe_slice()
     length: Int = 0
     loop if length <= 300 {

@@ -1,0 +1,36 @@
+// `Optional`'s and `Result`'s ways to take a value out.
+
+using Standard
+using Standard.Testing as Testing
+
+Grade: structure {
+    points: Int
+
+    default: function () Grade => Grade { points = 50 }
+}
+
+parsed: function (good: Bool) result: Result[Int, Bool] {
+    result = if good then .Ok(7) else .Error(true)
+}
+
+test "an optional's value or another" {
+    some: Optional[Int] = .Some(3)
+    none: Optional[Int] = .None
+    Testing.expect_equal[Int](some.get_or(9), 3)
+    Testing.expect_equal[Int](none.get_or(9), 9)
+    Testing.expect_equal[Int](some.get_or_panic(), 3)
+    grade: Optional[Grade] = .None
+    Testing.expect_equal[Int](grade.get_or_default().points, 50)
+}
+
+test "a result's value, or its error" {
+    Testing.expect(parsed(true).is_ok() and not parsed(true).is_error())
+    Testing.expect(parsed(false).is_error() and not parsed(false).is_ok())
+    Testing.expect_equal[Int](parsed(true).get_or(1), 7)
+    Testing.expect_equal[Int](parsed(false).get_or(1), 1)
+    why: Bool = parsed(false).get_error() else { @panic("no error") }
+    Testing.expect(why)
+    if parsed(true).get_error() -> unexpected: Bool {
+        @panic($"an `Ok` has the error {unexpected}")
+    }
+}

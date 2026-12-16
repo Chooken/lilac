@@ -3287,7 +3287,7 @@ fn failed_type_is_an_error_type_for_later_uses() {
         "make: function () out: E {\n    out = .B\n}\nmain: function () nothing {\n    x: E = make()\n    if x == .B {\n    }\n    if .B == x {\n    }\n    y: E = .B as E\n}\n",
         // An `if` value whose `then` has the failed type.
         "make: function () out: E {\n    out = .B\n}\nmain: function () nothing {\n    x: E = make()\n    y: E = if x == .B then x else .B\n}\n",
-        // A struct literal inferred from it, and one of a type holding it.
+        // A structure literal inferred from it, and one of a type holding it.
         "Box[T]: structure {\n    v: T\n}\nHolder: structure {\n    e: E\n}\nmain: function () nothing {\n    b: Box[E] = Box { v = .B }\n    h: Holder = Holder { e = .B }\n}\n",
         // Calling a local whose function type names it.
         "take: function (e: E) nothing {\n}\nmain: function () nothing {\n    f: ref function (e: E) nothing = ref take\n    f(.B)\n}\n",
@@ -3299,7 +3299,7 @@ fn failed_type_is_an_error_type_for_later_uses() {
 }
 
 /// Errors that do not follow from the failed type are still reported:
-/// inside a global's initializer, a failed struct literal's values, and
+/// inside a global's initializer, a failed structure literal's values, and
 /// an assignment whose place failed.
 #[test]
 fn failed_type_hides_no_other_error() {
@@ -3339,7 +3339,7 @@ fn oversized_type_is_an_error_type_for_later_uses() {
 const BOX: &str = "Box[T]: structure {\n    value: T\n    make: function (value: T) b: Box[T] {\n        b = Box[T] { value = value }\n    }\n}\n";
 
 /// An alias is its type: values move between the two spellings with no
-/// conversion, through statics, struct literals and generic instances.
+/// conversion, through statics, structure literals and generic instances.
 #[test]
 fn an_alias_is_the_type_it_names() {
     let src = format!(

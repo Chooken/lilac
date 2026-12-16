@@ -285,10 +285,10 @@ test "join puts the separator between parts" {
 }
 
 test "repeating writes the text again and again" {
-    expect_same(String.repeating("ab", 3), "ababab")
-    expect_same(String.repeating("ab", 0), "")
+    expect_same(String.repeat("ab", 3), "ababab")
+    expect_same(String.repeat("ab", 0), "")
     count: Int = 7
-    long: String = String.repeating($"{count}-", 20)
+    long: String = String.repeat($"{count}-", 20)
     expect_equal[Int](long.get_count(), 40)
     expect(long.starts_with("7-7-"))
 }

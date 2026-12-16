@@ -133,7 +133,7 @@ Map[K, V]: structure {
 
     reserve: function (self, capacity: Int) nothing {
 
-        Standard.Debug.assert(Int.is_power_of_two(capacity), true, "Maps can only reserve capacities that are a power of two.")
+        Standard.Debug.assert(Int.is_power_of_two(capacity), "Maps can only reserve capacities that are a power of two.")
 
         old_capacity: Int = self.data.get_count()
 

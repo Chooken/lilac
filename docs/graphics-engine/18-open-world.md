@@ -813,15 +813,8 @@ Streamer: structure {
     /// Moves what has finished into `into`.
     collect: function (self, into: lent List[ChunkData]) nothing {
         guard: Sync.MutexGuard[List[ChunkData]] = self.state.finished.lock()
-        loop if guard.value().get_count() > 0 {
-            match guard.value().pop() {
-                .Some -> data: ChunkData {
-                    into.add(data)
-                }
-                .None {
-                    break
-                }
-            }
+        loop if guard.value().pop() -> data: ChunkData {
+            into.add(data)
         }
     }
 
@@ -1182,7 +1175,7 @@ And this is all that happens per frame. The sequence is the design:
         has_chunk: Bool = false
         chunk: ChunkData = ChunkData.empty(ChunkKey { x = 0, y = 0 }, ShapeBook.in_atlas(1, 1, 0, 0))
         if upload.is_some() {
-            chunk = upload.unwrap_or_panic()
+            chunk = upload.get_or_panic()
             slot: Int = self.take_slot()
             place = self.place_of(slot)
             self.check_fits(chunk)
@@ -1390,7 +1383,9 @@ standing at a boundary from loading and evicting the same chunk over and over.
                 self.waiting.get(best) = self.waiting.read(last)
                 self.waiting.get(last) = held
             }
-            chunk = self.waiting.pop()
+            if self.waiting.pop() -> nearest: ChunkData {
+                chunk = .Some(nearest)
+            }
         }
 
         free_slot: function (self: readonly World) found: Int {

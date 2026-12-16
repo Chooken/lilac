@@ -56,9 +56,9 @@ String: structure {
         self.append_raw("\n")
     }
 
-    /// A string of `text` written `count` times: `String.repeating("ab", 3)`
+    /// A string of `text` written `count` times: `String.repeat("ab", 3)`
     /// is `ababab`. Panics when `count` is negative.
-    repeating: function (text: Format, count: Int) result: String {
+    repeat: function (text: Format, count: Int) result: String {
         if count < 0 {
             @panic($"Tried to repeat text {count} times.")
         }

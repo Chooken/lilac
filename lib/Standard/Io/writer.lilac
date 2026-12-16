@@ -122,7 +122,7 @@ Writer: structure {
     /// Pushes anything the target holds back (a buffer, a split scalar) to
     /// where it goes.
     flush: function (self) nothing else error: Error {
-        if self.functions.flush(self.target).error() -> flush_error: Error {
+        if self.functions.flush(self.target).get_error() -> flush_error: Error {
             error = flush_error
             fail
         }

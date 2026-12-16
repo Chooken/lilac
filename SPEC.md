@@ -1797,10 +1797,10 @@ through `Shared`. Applying a generic with the wrong number of arguments —
 too few, too many, or any argument on a non-generic declaration — is `E044`;
 the bogus application is never built. In expression position `Name[args]`
 may be followed by `(` (a generic call), `.` (a static member,
-`GenObject[@bit32].make()`), or `{` (a struct literal,
+`GenObject[@bit32].make()`), or `{` (a structure literal,
 `GenObject[@bit32] { value = 0x0 }`), or end a function's instance under
 `ref` (`ref gen_function[@bit32]`, `ref GenObject[@bit32].convert[@bit8]`,
-"Function values"). A struct literal may omit the
+"Function values"). A structure literal may omit the
 arguments when the expected type supplies them:
 `x: GenObject[@bit32] = GenObject { value = 0x0 }`.
 

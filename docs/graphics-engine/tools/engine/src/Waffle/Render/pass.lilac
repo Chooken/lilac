@@ -137,10 +137,10 @@ test "the board hands back what was published last" {
     board.publish("color", 1)
     board.publish("other", 2)
     board.publish("color", 2)
-    expect_equal[Int](board.find("color").unwrap_or(0), 2)
-    expect_equal[Int](board.find("other").unwrap_or(0), 2)
+    expect_equal[Int](board.find("color").get_or(0), 2)
+    expect_equal[Int](board.find("other").get_or(0), 2)
     board.clear()
     board.publish("color", 1)
-    expect_equal[Int](board.find("color").unwrap_or(0), 1)
+    expect_equal[Int](board.find("color").get_or(0), 1)
     expect(board.find("other").is_none())
 }

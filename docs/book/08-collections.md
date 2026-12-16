@@ -90,10 +90,13 @@ List[Int]`, uses `read` instead: `items.read(0)` is the same item in
 place, to read and not to change.
 
 `pop` removes the last item and gives it back. The list might be empty, so
-it returns an `Optional`:
+it can fail, as `Int.parse` did in chapter 2:
 
 ```lilac
-    last: Optional[Int] = scores.pop()
+    last: Int = scores.pop() else {
+        print_line("no scores left")
+        return
+    }
 ```
 
 ### Walking through a list

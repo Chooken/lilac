@@ -365,7 +365,12 @@ impl Parser {
         let mut fields = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
-                return Err(Self::unclosed(diags, &open, "struct literal", self.peek()));
+                return Err(Self::unclosed(
+                    diags,
+                    &open,
+                    "structure literal",
+                    self.peek(),
+                ));
             }
             let name = self.expect(diags, TokenKind::Ident, "field name")?;
             self.expect(diags, TokenKind::Eq, "`=` after field name")?;

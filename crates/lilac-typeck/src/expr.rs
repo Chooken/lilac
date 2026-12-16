@@ -2148,7 +2148,7 @@ impl Checker<'_> {
                 self.diags.emit(
                     Diagnostic::error(
                         codes::E020,
-                        format!("duplicate field `{}` in struct literal", field.name),
+                        format!("duplicate field `{}` in structure literal", field.name),
                     )
                     .label(field.span, true, "redefined here"),
                 );
@@ -2225,7 +2225,7 @@ impl Checker<'_> {
             self.diags.emit(
                 Diagnostic::error(
                     codes::E022,
-                    format!("struct literal missing field `{first}` of `{display}`"),
+                    format!("structure literal missing field `{first}` of `{display}`"),
                 )
                 .label(span, true, "add the missing field"),
             );
@@ -2246,7 +2246,7 @@ impl Checker<'_> {
         }
     }
 
-    /// A struct literal whose type failed (reported): still checks each
+    /// A structure literal whose type failed (reported): still checks each
     /// field's value, against the error type so a tag or literal does not
     /// ask for one, so errors inside the values are reported too.
     fn struct_lit_failed(&mut self, fcx: &mut FnCx, fields: &[StructField], span: Span) -> HirExpr {

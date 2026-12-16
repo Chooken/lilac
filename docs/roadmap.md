@@ -313,6 +313,8 @@ Each step stands alone. Numbers in brackets are friction items.
 
 ### 2.1 Cleanups (S) [9, 10, 13, 23, 27]
 
+**Done** (2026-12-16).
+
 - `Optional`'s and `Result`'s `unwrap_or…` methods become `get_or…`, to
   match `get` (`get_or_panic`, `get_or`, `get_or_default`).
   `Result.error` becomes `get_error`, and `Result` gets `is_error`.

@@ -107,15 +107,8 @@ Streamer: structure {
     /// Moves what has finished into `into`.
     collect: function (self, into: lent List[ChunkData]) nothing {
         guard: Sync.MutexGuard[List[ChunkData]] = self.state.finished.lock()
-        loop if guard.value().get_count() > 0 {
-            match guard.value().pop() {
-                .Some -> data: ChunkData {
-                    into.add(data)
-                }
-                .None {
-                    break
-                }
-            }
+        loop if guard.value().pop() -> data: ChunkData {
+            into.add(data)
         }
     }
 

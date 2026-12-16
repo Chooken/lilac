@@ -58,8 +58,8 @@ Ball: structure {
     step: function (self, canvas: ref Canvas) nothing {
         self.x += self.dx
         self.y += self.dy
-        if self.x <= 1 or self.x >= canvas.get_width() - 2 { self.dx = 0 - self.dx }
-        if self.y <= 1 or self.y >= canvas.get_height() - 3 { self.dy = 0 - self.dy }
+        if self.x <= 1 or self.x >= canvas.get_width() - 2 { self.dx = -self.dx }
+        if self.y <= 1 or self.y >= canvas.get_height() - 3 { self.dy = -self.dy }
     }
 }
 

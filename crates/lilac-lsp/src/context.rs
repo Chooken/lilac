@@ -129,7 +129,7 @@ impl<'a> Context<'a> {
     /// The call whose parentheses hold the cursor: its callee path
     /// (`add`, `p.sum`, `@i_add_8`) and the index of the argument the
     /// cursor is in. Brackets are matched over tokens, so strings,
-    /// characters, comments, f-string holes and struct literals are
+    /// characters, comments, f-string holes and structure literals are
     /// skipped whole; `None` when the innermost open bracket is not a
     /// call's `(` or the cursor is in a comment.
     #[must_use]

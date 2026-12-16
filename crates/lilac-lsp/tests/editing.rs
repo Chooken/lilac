@@ -751,7 +751,7 @@ fn aliases_navigate_complete_and_rename() {
     params["context"] = serde_json::json!({ "includeDeclaration": true });
     let references = request(&client, "textDocument/references", params).expect("references");
     let references = references.as_array().expect("locations");
-    // The declaration, the annotation, the struct literal and the call.
+    // The declaration, the annotation, the structure literal and the call.
     assert_eq!(references.len(), 4, "{references:?}");
     assert_eq!(references[0]["range"], declared);
 

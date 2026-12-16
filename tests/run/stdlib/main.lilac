@@ -104,7 +104,7 @@ optionals: function () nothing {
         exit(0x33)
     }
     expect(value == 0x9 as Int32, 0x31)
-    expect(none.unwrap_or(0x2 as Int32) == 0x2 as Int32, 0x32)
+    expect(none.get_or(0x2 as Int32) == 0x2 as Int32, 0x32)
 }
 
 boxes: function () nothing {

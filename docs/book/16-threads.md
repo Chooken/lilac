@@ -63,7 +63,7 @@ main: function () nothing {
         i += 1
     }
 
-    loop if threads.pop().get() -> thread: Os.Thread {
+    loop if threads.pop() -> thread: Os.Thread {
         Os.join(thread)
     }
 
@@ -149,7 +149,7 @@ main: function () nothing {
         threads.add(thread)
         i += 1
     }
-    loop if threads.pop().get() -> thread: Os.Thread {
+    loop if threads.pop() -> thread: Os.Thread {
         Os.join(thread)
     }
 
@@ -247,7 +247,7 @@ main: function () nothing {
         threads.add(thread)
         i += 1
     }
-    loop if threads.pop().get() -> thread: Os.Thread {
+    loop if threads.pop() -> thread: Os.Thread {
         Os.join(thread)
     }
     print_line($"{visits.get()} visits")

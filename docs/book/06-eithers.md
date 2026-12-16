@@ -248,7 +248,7 @@ main: function () nothing {
     five: Optional[Int] = .Some(5)
     six: Optional[Int] = plus_one(five)
     nothing_here: Optional[Int] = plus_one(.None)
-    print_line($"{six.unwrap_or(0)} {nothing_here.unwrap_or(0)}")
+    print_line($"{six.get_or(0)} {nothing_here.get_or(0)}")
 }
 ```
 
@@ -263,10 +263,10 @@ never use a maybe-missing value by mistake: you must look inside first.
 | Method | Does |
 | --- | --- |
 | `is_some()`, `is_none()` | tells you which variant it is |
-| `unwrap_or(default)` | the value, or `default` when it's `None` |
+| `get_or(default)` | the value, or `default` when it's `None` |
 | `get()` | the value; **fails** on `None` (see below) |
 | `get_ref()` | a reference to the value in place; fails on `None` |
-| `unwrap_or_panic(message)` | the value, or stops the program with `message` |
+| `get_or_panic()` | the value, or stops the program on `None` |
 
 `get()` is a function that can fail, like `ask` and `Int.parse` in
 chapter 2. A failing function can be the condition of an `if`, with a

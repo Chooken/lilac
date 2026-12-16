@@ -49,7 +49,7 @@ that type: read from the bottom to find your own call.
 | `E010` | mismatched types | a value of one type where another is expected; `5` where an `Int` variable is wanted is fine, but `count == 0` needs `0 as Int` | 3 |
 | `E021` | unresolved name | a typo in a variable or function name, or a missing `using` | 1, 7 |
 | `E023` | unknown type | a typo in a type name, or a missing `using` (`List` needs `using Standard.Collections`) | 7, 8 |
-| `E022` | wrong arity or shape | too many or too few arguments, or a structure literal missing a field ("struct literal missing field `y`") | 3, 5 |
+| `E022` | wrong arity or shape | too many or too few arguments, or a structure literal missing a field ("structure literal missing field `y`") | 3, 5 |
 | `E026` | private member | using something inside another type's `private` block | 7 |
 | `E042` | unsatisfied generic requirements | a generic used with a type that lacks something it needs, like `>` or `@format` | 10 |
 | `E043` | missing conversion | `as` between types with no `@conversion`; the help lists methods like `to_int()` | 10 |

@@ -38,7 +38,7 @@ pub struct Parser {
     /// anything inside them recovered, so an unterminated-block diagnostic is
     /// not emitted on top of an already-reported failure.
     recoveries: usize,
-    /// Whether `Ident { ... }` parses as a struct literal (Rust-style
+    /// Whether `Ident { ... }` parses as a structure literal (Rust-style
     /// brace restriction: `if`/`loop` heads and `match` scrutinees parse
     /// with this off, so a trailing `{` opens a block; parentheses and
     /// other complete subexpressions reset it on).
@@ -367,7 +367,7 @@ impl Parser {
         diags.emit(Diagnostic::error(codes::E001, msg).label(span, true, String::new()))
     }
 
-    /// Runs `f` with struct literals allowed or disallowed, restoring the
+    /// Runs `f` with structure literals allowed or disallowed, restoring the
     /// previous setting after (mirrors rustc's `with_res` for restrictions).
     fn with_struct_lit<T>(&mut self, allowed: bool, f: impl FnOnce(&mut Self) -> T) -> T {
         let previous = std::mem::replace(&mut self.allow_struct_lit, allowed);

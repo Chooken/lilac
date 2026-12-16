@@ -1,9 +1,10 @@
-
-
-assert: function (condition: Bool, expected: Bool, format: Format) nothing {
-    if @builtin.Build.mode == @builtin.Mode.Debug {
-        if condition != expected {
-            @panic(format)
+/// Panics with `message` unless `condition` holds. Only Debug builds check
+/// it: for what a program must check everywhere, write an `if` and a
+/// `@panic`.
+assert: function (condition: Bool, message: Format) nothing {
+    if @builtin.Build.mode == .Debug {
+        if not condition {
+            @panic(message)
         }
     }
 }

@@ -1,5 +1,5 @@
 // expect-stdout: paths
-// Namespaces named by path in types, struct literals and expressions:
+// Namespaces named by path in types, structure literals and expressions:
 // `Geo.Shapes` is loaded by `Geo` but never `using`d here, and `Standard`
 // is reached without a `using`.
 

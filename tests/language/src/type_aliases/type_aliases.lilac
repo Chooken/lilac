@@ -1,5 +1,5 @@
 // An alias is another name for a type, the same type: of a builtin, a
-// function type, an array, a structure (its statics and struct literals
+// function type, an array, a structure (its statics and structure literals
 // too), a generic instance, and another alias. Values pass between the
 // spellings with no conversion.
 

@@ -84,7 +84,7 @@ files: function () nothing {
     check_none(Os.close(file), 0x1F)
 
     missing: Result[Os.Handle, Os.Error] = Os.open("os_layer.missing", .Read)
-    why: Os.Error = missing.error() else {
+    why: Os.Error = missing.get_error() else {
         exit(0x20)
         return
     }

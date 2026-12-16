@@ -57,7 +57,7 @@ program: function () nothing {
         show(ref list)
 
         {
-            popped: Optional[Leaf] = list.pop()
+            popped: Leaf = list.pop() else { return }
         }
         print("|")
         list.remove_range(Range.of(3, 1))

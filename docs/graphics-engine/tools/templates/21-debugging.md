@@ -125,7 +125,6 @@ Every one of these stopped a build of this engine at least once.
 | `return` takes no value | Name the out and assign it |
 | A call that can fail must be handled where it's made | `if f() -> value: T { … }`, or `value: T = f() else { … }` |
 | A guard works only on a declaration, and its block has to leave | Use the capture form otherwise |
-| `List.pop` gives an `Optional`, so it has no `-> capture` of its own | `match list.pop() { .Some -> d: T { … } .None { … } }` |
 | A `match` used as a value needs an `else` | Add one, even when every variant is named |
 | `ref` of a call's by-value result is `E010` | A `readonly` parameter takes the value bare, or name it first |
 | `ref self.field` through a `readonly` self is `E082` | Read it, or make the method take bare `self` |

@@ -282,7 +282,7 @@ problem: an age can't be negative
 ```
 
 `get()` turns a `Result` back into a failing call: it works with the `Ok`
-value or fails with the `Error` value. `unwrap_or(default)` gives the `Ok`
+value or fails with the `Error` value. `get_or(default)` gives the `Ok`
 value or the default.
 
 Which should you write? Prefer a failing function: it's the most direct,

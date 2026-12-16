@@ -129,7 +129,7 @@ using Standard
 using Standard.Io
 
 main: function () nothing {
-    long_text: String = String.repeating("la", 1000)
+    long_text: String = String.repeat("la", 1000)
     kept: String = @move(long_text)
     print_line($"{kept.get_count()} characters")
 }

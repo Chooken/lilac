@@ -302,7 +302,7 @@ fn self_containing_enum_reports_once() {
 
 /// Problem 13 at every kind of use (`tests/ui/FAILS_failed_type_cascade`):
 /// bindings, assignments, a constant and a global, a comparison, an `if`
-/// value, a cast, an inferred struct literal and a call through a local.
+/// value, a cast, an inferred structure literal and a call through a local.
 #[test]
 fn failed_type_cascade_reports_once() {
     let ui = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/ui");

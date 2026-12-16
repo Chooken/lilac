@@ -61,3 +61,18 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   `set.lilac`.
 - **Tests.** `tests/standard/src/Collections/map/map.lilac`,
   `tests/run/FAILS_map_key_without_hash.lilac`.
+
+
+## Friendlier names: `get_or`, `get_error`, `String.repeat`, a failing `pop`
+
+- **What.** `Optional`'s and `Result`'s `unwrap_or`, `unwrap_or_default` and
+  `unwrap_or_panic` are `get_or`, `get_or_default` and `get_or_panic`.
+  `Result.error` is `get_error`, and `Result.is_error` is new.
+  `List.pop` fails on an empty list instead of giving an `Optional`, so
+  `loop if list.pop() -> item: T { … }` works. `String.repeating` is
+  `String.repeat`. `Debug.assert(condition, message)` no longer takes an
+  expected value.
+- **Why.** `get` already was the name for taking a value out. The rest were
+  friction for a beginner.
+- **Tests.** `tests/standard/src/values.lilac`, and the list, string and
+  run tests that used the old names.

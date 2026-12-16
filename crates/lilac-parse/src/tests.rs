@@ -766,7 +766,7 @@ fn structlit_equals_form_parses() {
         panic!("expected let, got {:?}", block.stmts[0]);
     };
     let Expr::StructLit { ty, fields, .. } = value else {
-        panic!("expected struct literal, got {value:?}");
+        panic!("expected structure literal, got {value:?}");
     };
     assert_eq!(ty.head(), "Object");
     assert_eq!(fields.len(), 1);
@@ -1153,7 +1153,7 @@ B: tagless either {
 #[test]
 fn lowercase_ident_brace_is_not_structlit() {
     // `if x {` and `match number {` must not parse the trailing block
-    // as a struct literal (struct literals name a `Type`).
+    // as a structure literal (structure literals name a `Type`).
     let src = "main: function () nothing {\n    x: @bit8 = 0x1\n    if x {\n    }\n}\n";
     let (program, diags, _) = parse(src);
     assert!(
@@ -1188,7 +1188,7 @@ fn first_stmt(src: &str) -> (Option<Stmt>, Diags) {
 
 #[test]
 fn if_head_rejects_struct_literal() {
-    // `if Foo {` is a condition plus a block, never a struct literal.
+    // `if Foo {` is a condition plus a block, never a structure literal.
     let (stmt, diags) = first_stmt("main: function () nothing {\n    if Foo {\n    }\n}\n");
     assert!(
         !diags.has_errors(),
@@ -1206,7 +1206,7 @@ fn if_head_rejects_struct_literal() {
 
 #[test]
 fn parenthesized_struct_literal_in_head() {
-    // Parentheses reset the restriction: a struct literal works in `if`.
+    // Parentheses reset the restriction: a structure literal works in `if`.
     let (stmt, diags) =
         first_stmt("main: function () nothing {\n    if (Foo { member = 0x1 }) {\n    }\n}\n");
     assert!(
@@ -1225,7 +1225,7 @@ fn parenthesized_struct_literal_in_head() {
 
 #[test]
 fn lowercase_struct_literal_in_let() {
-    // Case never decides: any identifier opens a struct literal outside
+    // Case never decides: any identifier opens a structure literal outside
     // head position (the checker rejects unknown type names later).
     let (stmt, diags) = first_stmt(
         "Object: structure {\n    member: @bit8\n}\nmain: function () nothing {\n    v: Object = foo { member = 0x1 }\n}\n",
@@ -1247,7 +1247,7 @@ fn lowercase_struct_literal_in_let() {
 #[test]
 fn if_head_brace_always_opens_the_block() {
     // `if x { y = 0x1 }` is a condition and a block holding an assignment;
-    // a struct literal in a head needs parentheses.
+    // a structure literal in a head needs parentheses.
     let (stmt, diags) = first_stmt("main: function () nothing {\n    if x { y = 0x1 }\n}\n");
     assert!(
         !diags.has_errors(),

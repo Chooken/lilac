@@ -83,7 +83,8 @@ Optional[T]: either {
         payload_address: function (self: readonly Optional[T]) ref unknown => @ptr_add(ref self as ref unknown, @align_of(T))
     }
 
-    unwrap_or: function(self: Optional[T], default: T) value: T {
+    /// The value of a `Some`, or `default` for a `None`.
+    get_or: function(self: Optional[T], default: T) value: T {
         match self {
             .Some -> some_value: T {
                 value = some_value
@@ -93,8 +94,9 @@ Optional[T]: either {
         }
     }
 
-    /// Only usable when T has a static `default()`; checked when called.
-    unwrap_or_default: function(self: Optional[T]) value: T {
+    /// The value of a `Some`, or `T.default()` for a `None`. Only usable
+    /// when `T` has a static `default()`; checked when called.
+    get_or_default: function(self: Optional[T]) value: T {
         match self {
             .Some -> some_value: T {
                 value = some_value
@@ -104,13 +106,14 @@ Optional[T]: either {
         }
     }
 
-    unwrap_or_panic: function(self: Optional[T]) value: T {
+    /// The value of a `Some`; panics on a `None`.
+    get_or_panic: function(self: Optional[T]) value: T {
         match self {
             .Some -> some_value: T {
                 value = some_value
             }
         } else {
-            @panic("Tried to unwrap an Optional with a none value.")
+            @panic("Tried to get the value of an `Optional` that is `None`.")
         }
     }
 
