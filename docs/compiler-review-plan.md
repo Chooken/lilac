@@ -293,7 +293,7 @@ writes `self` bare, as a declaration does, and names the other parameters
 
 ---
 
-## Phase 9 (optional): Test layout
+## Phase 9: Test layout (done)
 
 Rename the milestone test files (`crates/lilac-cli/tests/m0.rs` … `m6.rs`,
 `m4_regressions.rs`) by area (`parse.rs`, `modules.rs`, `generics.rs`,

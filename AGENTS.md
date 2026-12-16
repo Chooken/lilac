@@ -559,7 +559,8 @@
   through an `@array` view, unrolled Horner evaluators): change the
   generator and rerun it. Reference tables for the tests are
   `tools/math-reference/data/*.txt`, written by `python
-  tools/math-reference/gen_tests.py [function]` (standard library Python,
+  tools/math-reference/gen_tests.py [function]` (checked in, and
+  `math.rs` regenerates a few to compare; standard library Python,
   `reference.py` computes with `decimal`; the output is deterministic).
   `crates/lilac-cli/tests/math.rs` checks them in Debug and Release,
   `tools/math-reference/stress.py <function> <width> <rows>` checks fresh
@@ -899,7 +900,7 @@
   only through `ref unknown` (`check_cast`; another function type is
   `E010`). `lir_ty` makes a bare function type an ICE. Addresses are
   identities: the backend never sets `unnamed_addr` on a function
-  (`m5b.rs`'s `functions_keep_their_addresses`).
+  (`codegen.rs`'s `functions_keep_their_addresses`).
 - C function values: `ref export function (…)` (`FuncType::is_export`,
   `TypeKind::Func::c_abi`). `ref` of an `export` or non-variadic `extern`
   has that type, and `addr.func` of an export is its C entry. A call

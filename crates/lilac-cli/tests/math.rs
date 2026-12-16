@@ -532,3 +532,44 @@ fn float32_agrees_with_the_float64_path_on_every_input() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(run.status.success(), "disagreements:\n{output}");
 }
+
+/// The checked-in tables are what the generator writes: a few of them,
+/// regenerated. Skipped without Python.
+#[test]
+fn tables_match_their_generator() {
+    let names = ["cbrt", "ln_1p", "sin"];
+    let tools = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/math-reference");
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("math-reference");
+    let mut generate = Command::new("python");
+    generate
+        .arg(tools.join("gen_tests.py"))
+        .arg(format!("--out={}", out.display()))
+        .args(names);
+    let output = match generate.output() {
+        Ok(output) => output,
+        Err(error) => {
+            eprintln!("skipping: no Python ({error})");
+            return;
+        }
+    };
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let read = |path: &Path| {
+        std::fs::read_to_string(path)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+            .replace("\r\n", "\n")
+    };
+    for name in names {
+        for width in [16, 32, 64] {
+            let file = format!("{name}.{width}.txt");
+            assert_eq!(
+                read(&out.join(&file)),
+                read(&tools.join("data").join(&file)),
+                "{file} is stale: run gen_tests.py {name}"
+            );
+        }
+    }
+}

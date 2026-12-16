@@ -1,9 +1,9 @@
 """Writes the reference tables the math tests read.
 
-    python tools/math-reference/gen_tests.py [function ...]
+    python tools/math-reference/gen_tests.py [--out=<dir>] [function ...]
 
 For each function and each float width (16, 32, 64) it writes
-`data/<function>.<width>.txt`, one row per line: the argument bit
+`data/<function>.<width>.txt` (or under `--out`), one row per line: the argument bit
 patterns then the correctly rounded result's, in hexadecimal. The rows are
 
   * the special values (zeros, infinities, NaN, extremes, the points C
@@ -1111,6 +1111,10 @@ def write(spec, width):
 
 
 def main(argv):
+    global DATA
+    for arg in [arg for arg in argv if arg.startswith('--out=')]:
+        DATA = arg[len('--out='):]
+        argv.remove(arg)
     names = set(argv)
     for spec in all_specs():
         if names and spec.name not in names:
