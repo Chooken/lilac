@@ -1392,6 +1392,13 @@ one), and it cannot be used after a variable it borrows moved by
 `@move`. A call that takes a `ref` to a scoped variable may store its
 other arguments in it, so the variable borrows what they borrow.
 
+A new local that takes a scoped value keeps the temporaries the value
+borrows, as one that takes a format does: in `view: MemoryView[Int] =
+make_list().view()` the list lives, and drops, with `view`'s block. A
+guard, a capture `if` and a declaration of several locals do the same. A
+scoped value that borrows a temporary and is assigned to an existing local
+or an out, or is an arm of a value `if` or `match`, is `E072`.
+
 ```lilac
 ListView: scoped structure {
     private {

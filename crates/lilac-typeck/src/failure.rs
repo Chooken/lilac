@@ -281,8 +281,8 @@ impl Checker<'_> {
     ) {
         self.capture_count(captures, call.success, "success", call);
         self.capture_count(else_captures, call.failure(), "failure", call);
-        let (stmts, hidden, flag) = Self::bind_outs(fcx, call);
-        let mut stmts = vec![stmts];
+        let mut stmts = Vec::new();
+        let (hidden, flag) = self.bind_outs(fcx, call, &mut stmts);
         let (success, failure) = call.outs.split_at(call.success);
         let (successes, failures) = hidden.split_at(call.success);
         let then = self.captured_block(fcx, then, captures, successes, success);
@@ -347,8 +347,7 @@ impl Checker<'_> {
         let (successes, success) = if let Some(call) = &call {
             self.capture_count_bindings(bindings, call);
             self.capture_count(captures, call.failure(), "failure", call);
-            let (stmt, hidden, flag) = Self::bind_outs(fcx, call);
-            out.push(stmt);
+            let (hidden, flag) = self.bind_outs(fcx, call, out);
             let (success, failure) = call.outs.split_at(call.success);
             let (successes, failures) = hidden.split_at(call.success);
             let els = self.captured_block(fcx, els, captures, failures, failure);
@@ -390,21 +389,29 @@ impl Checker<'_> {
         out.extend(Self::bind_rest(fcx, &successes, &success, bindings.len()));
     }
 
-    /// Binds every out of `call` to a hidden local: the statement, the
-    /// locals, and the flag as a condition.
-    fn bind_outs(fcx: &mut FnCx, call: &FailingCall) -> (HirStmt, Vec<LocalId>, HirExpr) {
+    /// Binds every out of `call` to a hidden local, in `out`: the locals,
+    /// and the flag as a condition. What a scoped out borrows from a
+    /// temporary lives as long as they do.
+    fn bind_outs(
+        &mut self,
+        fcx: &mut FnCx,
+        call: &FailingCall,
+        out: &mut Vec<HirStmt>,
+    ) -> (Vec<LocalId>, HirExpr) {
         let span = call.call.span;
+        let mut bound = call.call.clone();
+        self.extend_call(fcx, &mut bound, &call.outs, out);
         let hidden: Vec<LocalId> = call.outs.iter().map(|ty| fcx.hidden(*ty, span)).collect();
         let flag = hidden.last().copied().unwrap_or(LocalId(0));
-        let stmt = HirStmt::MultiLet {
+        out.push(HirStmt::MultiLet {
             locals: hidden.clone(),
-            call: call.call.clone(),
-        };
+            call: bound,
+        });
         let cond = local_expr(flag, Builtin::Bit8.value(), span);
         let count = call.outs.len() - 1;
         let mut hidden = hidden;
         hidden.truncate(count);
-        (stmt, hidden, cond)
+        (hidden, cond)
     }
 
     /// `block` as a scope that first binds `captures` from `locals` (of

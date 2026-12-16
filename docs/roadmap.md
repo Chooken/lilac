@@ -257,6 +257,9 @@ Then finish it:
 
 ### 1.3 A view of a temporary (S–M) [new]
 
+**Done** (2026-12-16). The error is `E072`, as it already was for formats,
+not `E080`.
+
 Found while checking this plan. `view: MemoryView[Int] = make_list().view()`
 compiles, but the list is a temporary, dropped at the end of the
 statement, so the view reads freed memory. A list view panics in Debug

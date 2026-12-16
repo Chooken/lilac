@@ -1,0 +1,105 @@
+// A new local of a scoped type keeps the temporaries it borrows: each is
+// evaluated into a hidden local before it, and drops with the block, after
+// the statement that made the view.
+
+using Standard
+using Standard.Collections
+using Standard.Memory
+using Transcript
+
+Noisy: structure {
+    n: Int
+
+    @on_drop: function (self) nothing {
+        print($"drop {self.n}|")
+    }
+
+    reader: function (self: ref Noisy) Reader => Reader { noisy = ref self }
+
+    if_positive: function (self: ref Noisy) reader: Reader else nothing {
+        if self.n <= 0 { fail }
+        reader = Reader { noisy = ref self }
+    }
+
+    with_number: function (self: ref Noisy) reader: Reader, number: Int {
+        reader = Reader { noisy = ref self }
+        number = self.n
+    }
+}
+
+Reader: scoped structure {
+    noisy: ref Noisy
+
+    number: function (self: readonly Reader) Int => self.noisy.n
+
+    again: function (self: ref Reader) Reader => Reader { noisy = ref self.noisy }
+}
+
+Holder: structure {
+    inner: Noisy
+}
+
+make: function (n: Int) noisy: Noisy {
+    noisy = Noisy { n = n }
+}
+
+hold: function (n: Int) holder: Holder {
+    holder = Holder { inner = Noisy { n = n } }
+}
+
+numbers: function () list: List[Int] {
+    list = List[Int].new()
+    list.add(7)
+    list.add(8)
+}
+
+lists: function () list: List[List[Int]] {
+    list = List[List[Int]].new()
+    list.add(numbers())
+}
+
+sum: function (view: ref MemoryView[Int]) total: Int {
+    total = 0
+    loop if view.next() -> item: Int {
+        total += item
+    }
+}
+
+program: function () nothing {
+    {
+        first: Reader = make(1).reader()
+        // The temporary is what holds the field.
+        second: Reader = hold(2).inner.reader()
+        // A view made from a temporary view.
+        third: Reader = make(3).reader().again()
+        print($"{first.number()} {second.number()} {third.number()}|")
+    }
+    // No local to keep it: the temporary ends with the statement.
+    print($"{make(4).reader().number()}|")
+
+    list: MemoryView[Int] = numbers().view()
+    print($"{sum(ref list)}|")
+    // Through a call that hands back a reference into the temporary.
+    nested: MemoryView[Int] = lists().get(0).view()
+    print($"{sum(ref nested)}|")
+}
+
+// The other ways a call's result becomes a local.
+bindings: function () nothing {
+    guarded: Reader = make(5).if_positive() else { return }
+    if make(6).if_positive() -> captured: Reader {
+        print($"{captured.number()}|")
+    }
+    paired: Reader, number: Int = make(7).with_number()
+    print($"{guarded.number()} {paired.number()} {number}|")
+}
+
+test "a guard, a capture and several locals keep them too" {
+    bindings()
+    Transcript.expect_printed("6|drop 6|5 7 7|drop 7|drop 5|")
+}
+
+test "a new local keeps the temporaries it borrows" {
+    program()
+    Transcript.expect_printed("1 2 3|drop 3|drop 2|drop 1|4|drop 4|15|15|")
+}

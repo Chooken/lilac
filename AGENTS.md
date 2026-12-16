@@ -135,8 +135,11 @@
   A new local's by-value scoped value has its formats' temporary holes
   extended like a format's (`extend_holes`, through call arguments and
   structure fields of scoped type, which moves those holes' evaluation
-  before the call's other arguments); assigned or in an arm it is `E072`
-  (`has_temporary_hole`, `temporary_in_arm`). The ownership pass tracks what each
+  before the call's other arguments), and so is a temporary the value
+  borrows by `ref` (`extend_borrowed`, `extend_place`: `make_list().view()`
+  keeps the list; `extend_call` for guards, capture `if`s and several
+  locals); assigned or in an arm it is `E072`
+  (`has_temporary_hole`, `borrows_temporary`, `temporary_in_arm`). The ownership pass tracks what each
   by-value scoped local borrows (`Flow::sources`, `Pass::sources`: `ref x`
   of an owned local, a scoped local's own sources, a format's holes'
   sources, and a call returning

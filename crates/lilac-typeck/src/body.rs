@@ -851,7 +851,7 @@ impl Checker<'_> {
             );
             return;
         }
-        let call = HirExpr {
+        let mut call = HirExpr {
             ty: outs[0],
             span: *call_span,
             kind: HirExprKind::Call {
@@ -860,6 +860,7 @@ impl Checker<'_> {
                 rest: outs[1..].to_vec(),
             },
         };
+        self.extend_call(fcx, &mut call, &outs, out);
         let exact = outs
             .iter()
             .zip(&declared)

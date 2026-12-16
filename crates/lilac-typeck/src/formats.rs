@@ -477,12 +477,20 @@ impl Checker<'_> {
             return Err(self.emit_involving(diagnostic, &[value.ty.id]));
         }
         if self.has_temporary_hole(value) {
-            let diagnostic = Diagnostic::error(
-                codes::E072,
-                "this format borrows a temporary that ends with the statement",
-            )
-            .label(span, true, "the local outlives the statement")
-            .help("declare a new local for it: `name: Format = $\"...\"`");
+            let (message, help) = if is_format {
+                (
+                    "this format borrows a temporary that ends with the statement",
+                    "declare a new local for it: `name: Format = $\"...\"`",
+                )
+            } else {
+                (
+                    "this value borrows a temporary that ends with the statement",
+                    "declare a new local with it, which keeps the temporary, or give the temporary a name first",
+                )
+            };
+            let diagnostic = Diagnostic::error(codes::E072, message)
+                .label(span, true, "the target outlives the statement")
+                .help(help);
             return Err(self.emit_involving(diagnostic, &[value.ty.id]));
         }
         Ok(())
@@ -494,8 +502,11 @@ impl Checker<'_> {
     /// (and drops with the block, after it). Holes of a nested format are
     /// extended the same way, first, and so are those of the formats a
     /// scoped value is built from (the scoped arguments of a call, the
-    /// fields of a structure literal), so they run before the call. A
-    /// temporary hole in an arm of a value `if` or `match` is `E072`.
+    /// fields of a structure literal), so they run before the call. What
+    /// such a call or literal borrows by `ref` is extended too
+    /// ([`Self::extend_borrowed`]): `view: MemoryView[Int] = make().view()`
+    /// keeps the list. A temporary in an arm of a value `if` or `match` is
+    /// `E072`.
     pub(crate) fn extend_holes(
         &mut self,
         fcx: &mut FnCx,
@@ -530,17 +541,13 @@ impl Checker<'_> {
         } else if !value.ty.is_ref && self.scoped_structure(value.ty.id).is_some() {
             match &mut value.kind {
                 HirExprKind::Call { args, .. } => {
-                    for arg in args.iter_mut().filter(|arg| !arg.ty.is_ref) {
-                        if self.is_scoped(arg.ty.id) {
-                            self.extend_holes(fcx, arg, out);
-                        }
+                    for arg in args {
+                        self.extend_part(fcx, arg, out);
                     }
                 }
                 HirExprKind::Struct(values) => {
-                    for field in values.iter_mut().filter(|field| !field.ty.is_ref) {
-                        if self.is_scoped(field.ty.id) {
-                            self.extend_holes(fcx, field, out);
-                        }
+                    for field in values {
+                        self.extend_part(fcx, field, out);
                     }
                 }
                 HirExprKind::Move(inner) | HirExprKind::Retype(inner) => {
@@ -553,8 +560,73 @@ impl Checker<'_> {
         }
     }
 
+    /// [`Self::extend_holes`] for a call whose outs, of types `outs`, go to
+    /// new locals: when one is scoped, it may borrow from any argument.
+    pub(crate) fn extend_call(
+        &mut self,
+        fcx: &mut FnCx,
+        call: &mut HirExpr,
+        outs: &[TypeRef],
+        out: &mut Vec<HirStmt>,
+    ) {
+        let HirExprKind::Call { args, .. } = &mut call.kind else {
+            return;
+        };
+        if outs.iter().any(|ty| !ty.is_ref && self.is_scoped(ty.id)) {
+            for arg in args {
+                self.extend_part(fcx, arg, out);
+            }
+        }
+    }
+
+    /// Extends what `part`, an argument or a field a new local's scoped value
+    /// is built from, borrows.
+    fn extend_part(&mut self, fcx: &mut FnCx, part: &mut HirExpr, out: &mut Vec<HirStmt>) {
+        if part.ty.is_ref {
+            self.extend_borrowed(fcx, part, out);
+        } else if self.is_scoped(part.ty.id) {
+            self.extend_holes(fcx, part, out);
+        }
+    }
+
+    /// Evaluates the temporary that the reference `value` points into, if
+    /// any, into a hidden local: the value itself, or what a call that hands
+    /// back a reference was lent.
+    fn extend_borrowed(&mut self, fcx: &mut FnCx, value: &mut HirExpr, out: &mut Vec<HirStmt>) {
+        match &mut value.kind {
+            HirExprKind::RefOf(place) => self.extend_place(fcx, place, out),
+            HirExprKind::Call { args, .. } => {
+                for arg in args {
+                    self.extend_part(fcx, arg, out);
+                }
+            }
+            HirExprKind::Retype(inner) => self.extend_borrowed(fcx, inner, out),
+            _ => {}
+        }
+    }
+
+    /// [`Self::extend_borrowed`] for the place a reference was taken of.
+    fn extend_place(&mut self, fcx: &mut FnCx, place: &mut HirExpr, out: &mut Vec<HirStmt>) {
+        match &mut place.kind {
+            HirExprKind::Local(_) | HirExprKind::Global(_) => {}
+            HirExprKind::Field { base, .. }
+            | HirExprKind::Assumed {
+                base: Some(base), ..
+            } => self.extend_place(fcx, base, out),
+            HirExprKind::Deref(reference) => self.extend_borrowed(fcx, reference, out),
+            _ => {
+                self.extend_holes(fcx, place, out);
+                let (ty, span) = (place.ty, place.span);
+                let local: LocalId = fcx.hidden(ty, span);
+                let kind = HirExprKind::Local(local);
+                let value = std::mem::replace(place, HirExpr { ty, span, kind });
+                out.push(HirStmt::Let { local, value });
+            }
+        }
+    }
+
     /// `E072` for a value `if` or `match` of a scoped value with an arm
-    /// whose format borrows a temporary: no hidden local can hold it for
+    /// that borrows a temporary: no hidden local can hold it for
     /// one arm only.
     fn temporary_in_arm(&mut self, value: &HirExpr) {
         if matches!(
@@ -564,33 +636,43 @@ impl Checker<'_> {
             && self.is_scoped(value.ty.id)
             && self.has_temporary_hole(value)
         {
-            let diagnostic = Diagnostic::error(
-                codes::E072,
-                "a format in an `if` or `match` arm cannot borrow a temporary",
-            )
-            .label(value.span, true, "a hole here ends with the statement")
-            .help("declare a local for the value the hole formats, before this one");
+            let (message, label, help) = if self.format_writer(value.ty.id).is_some() {
+                (
+                    "a format in an `if` or `match` arm cannot borrow a temporary",
+                    "a hole here ends with the statement",
+                    "declare a local for the value the hole formats, before this one",
+                )
+            } else {
+                (
+                    "a scoped value in an `if` or `match` arm cannot borrow a temporary",
+                    "what it borrows here ends with the statement",
+                    "declare a local for the temporary, before this one",
+                )
+            };
+            let diagnostic = Diagnostic::error(codes::E072, message)
+                .label(value.span, true, label)
+                .help(help);
             self.emit_involving(diagnostic, &[value.ty.id]);
         }
     }
     /// Whether a format value (or any arm of a value `if`/`match` of one,
     /// or a format a scoped value is built from) has a hole that borrows a
-    /// temporary.
+    /// temporary, or a scoped value borrows one itself.
     fn has_temporary_hole(&self, value: &HirExpr) -> bool {
-        let scoped = |expr: &&HirExpr| !expr.ty.is_ref && self.is_scoped(expr.ty.id);
+        let part = |expr: &HirExpr| {
+            if expr.ty.is_ref {
+                self.borrows_temporary(expr)
+            } else {
+                self.is_scoped(expr.ty.id) && self.has_temporary_hole(expr)
+            }
+        };
         match &value.kind {
             HirExprKind::Format(format) => format.holes.iter().any(|hole| match &hole.value.kind {
                 HirExprKind::RefOf(inner) => !is_lasting(inner),
                 _ => false,
             }),
-            HirExprKind::Call { args, .. } => args
-                .iter()
-                .filter(scoped)
-                .any(|arg| self.has_temporary_hole(arg)),
-            HirExprKind::Struct(values) => values
-                .iter()
-                .filter(scoped)
-                .any(|field| self.has_temporary_hole(field)),
+            HirExprKind::Call { args, .. } => args.iter().any(part),
+            HirExprKind::Struct(values) => values.iter().any(part),
             HirExprKind::Move(inner) | HirExprKind::Retype(inner) => self.has_temporary_hole(inner),
             HirExprKind::If { then, els, .. } => {
                 self.has_temporary_hole(then) || self.has_temporary_hole(els)
@@ -600,6 +682,38 @@ impl Checker<'_> {
                     || self.has_temporary_hole(els)
             }
             _ => false,
+        }
+    }
+
+    /// Whether the reference `value` points into a temporary
+    /// ([`Self::extend_borrowed`] would extend one).
+    fn borrows_temporary(&self, value: &HirExpr) -> bool {
+        match &value.kind {
+            HirExprKind::RefOf(place) => self.is_in_temporary(place),
+            HirExprKind::Call { args, .. } => args.iter().any(|arg| {
+                if arg.ty.is_ref {
+                    self.borrows_temporary(arg)
+                } else {
+                    self.is_scoped(arg.ty.id) && self.has_temporary_hole(arg)
+                }
+            }),
+            HirExprKind::Retype(inner) => self.borrows_temporary(inner),
+            _ => false,
+        }
+    }
+
+    /// Whether `place` is, or lies inside, a temporary.
+    fn is_in_temporary(&self, place: &HirExpr) -> bool {
+        match &place.kind {
+            HirExprKind::Local(_) | HirExprKind::Global(_) => false,
+            HirExprKind::Field { base, .. }
+            | HirExprKind::Assumed {
+                base: Some(base), ..
+            } => self.is_in_temporary(base),
+            HirExprKind::Deref(reference) => self.borrows_temporary(reference),
+            // A view made from a temporary view borrows what that one does.
+            _ if self.is_scoped(place.ty.id) => self.has_temporary_hole(place),
+            _ => true,
         }
     }
 }
