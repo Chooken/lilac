@@ -103,3 +103,32 @@ test "a new local keeps the temporaries it borrows" {
     program()
     Transcript.expect_printed("1 2 3|drop 3|drop 2|drop 1|4|drop 4|15|15|")
 }
+
+// `self` is readonly, so the call cannot keep `name` in it: a temporary
+// passed beside a scoped value does not have to outlive that value.
+Table: scoped structure {
+    noisy: readonly Noisy
+
+    find: function (self: readonly Table, name: readonly String) found: Entry else nothing {
+        if name.get_count() == 0x0 as Int { fail }
+        found = Entry { noisy = ref self.noisy }
+    }
+}
+
+Entry: scoped structure {
+    noisy: readonly Noisy
+}
+
+look_up: function (table: Table) nothing {
+    if table.find("one") -> found: Entry {
+        print($"{found.noisy.n}|")
+    }
+    again: Entry = table.find("two") else { return }
+    print($"{again.noisy.n}|")
+}
+
+test "a temporary beside a readonly scoped value is not kept in it" {
+    noisy: Noisy = make(8)
+    look_up(Table { noisy = ref noisy })
+    Transcript.expect_printed("8|8|")
+}

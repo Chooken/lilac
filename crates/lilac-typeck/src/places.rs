@@ -1032,7 +1032,7 @@ impl Pass<'_, '_> {
                         _ => self.expr(arg, true),
                     }
                 }
-                self.call_stores(args);
+                self.call_stores(callee, args);
                 // A `@panic` or `@trap` value (`if c then @panic(m) else
                 // x`) ends its path like the statement does.
                 if matches!(
@@ -1157,7 +1157,19 @@ impl Pass<'_, '_> {
         if hands_back {
             return Vec::new();
         }
-        let params = match callee {
+        self.callee_params(callee)
+            .map(|params| {
+                params
+                    .iter()
+                    .map(|param| param.is_ref && (param.is_lent || param.is_readonly))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The declared parameters of `callee`; none for an intrinsic.
+    fn callee_params(&self, callee: &HirCallee) -> Option<&Vec<TypeRef>> {
+        match callee {
             HirCallee::Func(key) => self.c.instances.get(key).map(|found| &found.sig.params),
             HirCallee::Value(value) => match self.c.types.kind(value.ty.id) {
                 TypeKind::Func { params, .. } => Some(params),
@@ -1168,15 +1180,7 @@ impl Pass<'_, '_> {
                 _ => None,
             },
             HirCallee::Intrinsic(_) => None,
-        };
-        params
-            .map(|params| {
-                params
-                    .iter()
-                    .map(|param| param.is_ref && (param.is_lent || param.is_readonly))
-                    .collect()
-            })
-            .unwrap_or_default()
+        }
     }
 
     // ---- scoped values -------------------------------------------------
@@ -1393,9 +1397,16 @@ impl Pass<'_, '_> {
 
     /// A call may store what its arguments borrow into a scoped local it
     /// gets a `ref` to (`pair.set(view)`), so that local takes the other
-    /// arguments' sources.
-    fn call_stores(&mut self, args: &[HirExpr]) {
+    /// arguments' sources. A `readonly` parameter is stored into by no one.
+    fn call_stores(&mut self, callee: &HirCallee, args: &[HirExpr]) {
+        let readonly: Vec<bool> = self
+            .callee_params(callee)
+            .map(|params| params.iter().map(|param| param.is_readonly).collect())
+            .unwrap_or_default();
         for (index, arg) in args.iter().enumerate() {
+            if readonly.get(index).copied().unwrap_or(false) {
+                continue;
+            }
             let HirExprKind::RefOf(inner) = &arg.kind else {
                 continue;
             };
