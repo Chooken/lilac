@@ -1,0 +1,40 @@
+// `else fail`: a guard that fails with the call's own failure.
+
+using Standard
+using Standard.Testing
+
+// The failure outs match by type, whatever their names.
+eighth: function (value: Int) eighth: Int else left: Int, reason: String {
+    quarter: Int = halve(value) else fail
+    quarter = halve(quarter) else fail
+    eighth = halve(quarter) else fail
+}
+
+both: function (value: Int) nothing else nothing {
+    ready(value) else fail
+    ready(value + 5) else fail
+}
+
+owned: function (good: Bool) name: String else lost: Token {
+    made: Token, spare: Token = token(good) else fail
+    name = made.name
+}
+
+test "a failure is passed on with its values" {
+    expect(if eighth(40) -> v: Int then v == 5 else false)
+    why: String = if eighth(12) -> v: Int then "" else -> left: Int, reason: String => $"{left}: {reason}" as String
+    expect_text(why, "3: 3 is odd")
+}
+
+test "one with no values too" {
+    expect(if both(4) then true else false)
+    expect(if both(5) then false else true)
+}
+
+test "what it passes on moves" {
+    dropped = 0
+    copied = 0
+    name: String = if owned(false) -> name: String then name else -> lost: Token => lost.name
+    expect_text(name, "old")
+    expect(dropped == 1 and copied == 0)
+}

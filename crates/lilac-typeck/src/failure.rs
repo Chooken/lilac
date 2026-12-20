@@ -12,7 +12,7 @@
 
 use lilac_ast::{Block, Expr, LetBinding, Param, Stmt};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
-use lilac_hir::{HirBlock, HirCallee, HirExpr, HirExprKind, HirStmt, LocalId};
+use lilac_hir::{HirBlock, HirCallee, HirExpr, HirExprKind, HirOld, HirStmt, LocalId};
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
@@ -37,6 +37,17 @@ pub(crate) enum Subject {
     },
     /// Not a call.
     Value(HirExpr),
+}
+
+/// What follows a guard's `else`.
+#[derive(Clone, Copy)]
+pub(crate) struct GuardElse<'a> {
+    /// The failure-out bindings.
+    pub captures: &'a [Param],
+    /// Whether it is `else fail`.
+    pub passes_on: bool,
+    /// The block (or the `fail`).
+    pub body: &'a Block,
 }
 
 /// What an `if` decides by ([`Checker::check_head`]).
@@ -366,11 +377,15 @@ impl Checker<'_> {
         bindings: &[LetBinding],
         target: Option<&Expr>,
         value: &Expr,
-        captures: &[Param],
-        els: &Block,
+        els: GuardElse,
         span: Span,
         out: &mut Vec<HirStmt>,
     ) {
+        let GuardElse {
+            captures,
+            passes_on,
+            body: els,
+        } = els;
         let declared: Vec<TypeRef> = match (bindings, value) {
             ([only], Expr::Construct { function, .. }) => {
                 vec![self.construct_type(&only.ty, function)]
@@ -389,28 +404,7 @@ impl Checker<'_> {
             [only] if !only.is_error() => Some(only.id),
             _ => None,
         };
-        let call = match self.check_subject(fcx, value, expected) {
-            Ok(Subject::Fails(call)) => Some(call),
-            Ok(Subject::Call { call, name, .. }) => {
-                self.diags.emit(
-                    Diagnostic::error(codes::E062, format!("`{name}` cannot fail"))
-                        .label(call.span, true, "this call cannot fail")
-                        .help("remove the `else` block"),
-                );
-                None
-            }
-            Ok(Subject::Value(value)) => {
-                if !value.ty.is_error() {
-                    self.diags.emit(
-                        Diagnostic::error(codes::E062, "a guard needs a call that can fail")
-                            .label(value.span, true, "not a call that can fail")
-                            .help("remove the `else` block"),
-                    );
-                }
-                None
-            }
-            Err(_) => None,
-        };
+        let call = self.guard_call(fcx, value, expected);
         let errors = self.diags.errors();
         let (els_finishes, successes) = if let Some(call) = &call {
             self.capture_count_bindings(bindings, call);
@@ -420,7 +414,11 @@ impl Checker<'_> {
             }
             let (mut successes, flag) = self.bind_outs(fcx, call, out);
             let failures = successes.split_off(call.success);
-            let els = self.captured_block(fcx, els, captures, &failures);
+            let els = if passes_on {
+                self.pass_on(fcx, call, &failures, els.span)
+            } else {
+                self.captured_block(fcx, els, captures, &failures)
+            };
             let finishes = !els.never_finishes();
             out.push(HirStmt::If {
                 cond: flag,
@@ -468,6 +466,95 @@ impl Checker<'_> {
         // The success outs nothing takes drop with the current scope.
         let taken = bindings.len() + usize::from(target.is_some());
         out.extend(Self::bind_rest(fcx, &successes, taken));
+    }
+
+    /// A guard's call, which must be one that can fail (`E062`).
+    fn guard_call(
+        &mut self,
+        fcx: &mut FnCx,
+        value: &Expr,
+        expected: Option<TypeId>,
+    ) -> Option<FailingCall> {
+        match self.check_subject(fcx, value, expected) {
+            Ok(Subject::Fails(call)) => Some(call),
+            Ok(Subject::Call { call, name, .. }) => {
+                self.diags.emit(
+                    Diagnostic::error(codes::E062, format!("`{name}` cannot fail"))
+                        .label(call.span, true, "this call cannot fail")
+                        .help("remove the `else` block"),
+                );
+                None
+            }
+            Ok(Subject::Value(value)) => {
+                if !value.ty.is_error() {
+                    self.diags.emit(
+                        Diagnostic::error(codes::E062, "a guard needs a call that can fail")
+                            .label(value.span, true, "not a call that can fail")
+                            .help("remove the `else` block"),
+                    );
+                }
+                None
+            }
+            Err(_) => None,
+        }
+    }
+
+    /// `else fail` at `span`: the function fails with the failure outs
+    /// `failures` of `call`, whose types must be its own failure outs'
+    /// (`E062`).
+    fn pass_on(
+        &mut self,
+        fcx: &mut FnCx,
+        call: &FailingCall,
+        failures: &[Bound],
+        span: Span,
+    ) -> HirBlock {
+        let mut stmts = Vec::new();
+        let outs: Vec<Bound> = fcx
+            .fail_outs
+            .iter()
+            .map(|out| (*out, fcx.ty(*out)))
+            .collect();
+        let types = |outs: &[Bound]| outs.iter().map(|(_, ty)| *ty).collect::<Vec<_>>();
+        let (want, got) = (types(&outs), types(failures));
+        if fcx.fail_flag.is_none() || want == got {
+            for ((out, ty), (local, _)) in outs.iter().zip(failures) {
+                stmts.push(HirStmt::Assign {
+                    place: local_expr(*out, *ty, span),
+                    value: moved_local(*local, *ty, span),
+                    old: HirOld::Full,
+                });
+            }
+        } else if !want.iter().chain(&got).any(|ty| ty.is_error()) {
+            let (want_text, got_text) = (self.outs_text(&want), self.outs_text(&got));
+            let captures = if got.is_empty() { "" } else { "-> name: Type " };
+            let ids: Vec<TypeId> = want.iter().chain(&got).map(|ty| ty.id).collect();
+            self.emit_involving(
+                Diagnostic::error(
+                    codes::E062,
+                    format!("`else fail` passes on {got_text}, but this function fails with {want_text}"),
+                )
+                .label(span, true, "these failures differ")
+                .label(
+                    call.call.span,
+                    false,
+                    format!("`{}` fails with {got_text}", call.name),
+                )
+                .help(format!("write `else {captures}{{ … }}`, set this function's failure outs, then `fail`")),
+                &ids,
+            );
+        }
+        self.check_fail(fcx, span, &mut stmts);
+        HirBlock { stmts, span }
+    }
+
+    /// Failure outs as a signature writes them, in backticks.
+    fn outs_text(&self, outs: &[TypeRef]) -> String {
+        if outs.is_empty() {
+            return "`nothing`".to_owned();
+        }
+        let shown: Vec<String> = outs.iter().map(|ty| self.show(*ty)).collect();
+        format!("`{}`", shown.join(", "))
     }
 
     /// Binds every out of `call` to a hidden local, in `out`: the locals (but

@@ -1602,7 +1602,9 @@ Where things live:
   body entry and cleared before `HirStmt::Fail`, which lowers like
   `return`. A call that can fail is allowed only where `FnCx::handled`
   names it (a capture `if`, a guard, a `loop if`); elsewhere it is `E057`.
-  A guard may assign a place (`Stmt::Guard::target`) instead of binding. An
+  A guard may assign a place (`Stmt::Guard::target`) instead of binding,
+  and `else fail` (`passes_on`) moves the call's failure outs into the
+  function's (`FnCx::fail_outs`, `pass_on`). An
   `if` value over such a call (`check_if_value`, `check_head`) is built
   from `HirExprKind::Bind`s (`failure::bound`: locals bound in scope of one
   value), whose locals the ownership pass drops after the value is taken;

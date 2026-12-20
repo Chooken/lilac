@@ -500,6 +500,9 @@ pub enum Stmt {
         value: Expr,
         /// `-> e: E` failure-out bindings.
         captures: Vec<Param>,
+        /// Whether it is `else fail`, which fails with the call's failure
+        /// outs (`els` is then the `fail`).
+        passes_on: bool,
         /// The `else` block.
         els: Block,
         /// Whole-statement span.

@@ -208,9 +208,32 @@ Inside a failing function:
   success. Set the failure outs first.
 
 Notice how each failure of a call inside `read_width` is turned into a
-`SettingError`: set `error`, then `fail`. Lilac has no shortcut for
-"pass this failure on to my caller", so you write those lines out. That
-also means every way a function can fail is visible in its body.
+`SettingError`: set `error`, then `fail`. When a call fails with exactly
+what your function fails with, there is nothing to turn, and `else fail`
+passes the failure on:
+
+```lilac
+using Standard
+using Standard.Io
+
+copy_file: function (from: String, to: String) nothing else error: Error {
+    text: String = read_file(from) else fail
+    write_file(to, text) else fail
+}
+
+main: function () nothing {
+    copy_file("missing.txt", "copy.txt") else -> why: Error {
+        print_line($"could not copy: {why}")
+        return
+    }
+}
+```
+
+```text
+could not copy: not found
+```
+
+Either way, every place a function can fail is visible in its body.
 
 Also notice the last guard: it fills the out `width`, which already exists,
 so there is no type. A guard can assign any variable or field this way,

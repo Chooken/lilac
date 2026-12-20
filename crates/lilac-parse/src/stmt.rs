@@ -233,7 +233,7 @@ impl Parser {
         self.parse_block(diags)
     }
 
-    /// The `else [-> captures] { ... }` of a guard, after `bindings` (or
+    /// The `else [-> captures] { ... }` or `else fail` of a guard, after `bindings` (or
     /// the `target` it assigns) and the call `value`.
     fn parse_guard(
         &mut self,
@@ -244,14 +244,22 @@ impl Parser {
         start: Span,
     ) -> Result<Stmt, ErrorGuaranteed> {
         self.bump();
-        let captures = self.parse_captures(diags)?;
-        let els = self.parse_capture_block(diags)?;
+        let passes_on = self.peek().kind == TokenKind::KwFail;
+        let (captures, els) = if passes_on {
+            let span = self.bump().span;
+            let stmts = vec![Stmt::Fail { span }];
+            (Vec::new(), Block { stmts, span })
+        } else {
+            let captures = self.parse_captures(diags)?;
+            (captures, self.parse_capture_block(diags)?)
+        };
         let span = join_spans(start, els.span);
         Ok(Stmt::Guard {
             bindings,
             target,
             value,
             captures,
+            passes_on,
             els,
             span,
         })

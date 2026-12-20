@@ -792,7 +792,7 @@ halve: function (n: @bit32) half: @bit32 else odd: @bit32 {
 
 A call that can fail must be handled where it happens, in one of three
 forms; anywhere else it is `E057` (there is no automatic propagation: to
-pass a failure on, handle it and `fail`). Each binds outs **by position**,
+pass a failure on, handle it and `fail`, or write `else fail`). Each binds outs **by position**,
 under any names; binding fewer than there are drops the rest, and more is
 `E062`:
 
@@ -806,6 +806,7 @@ half: @bit32 = halve(n) else -> odd: @bit32 {
 }
 half = halve(n) else { return }         // an assignment takes the first out
 halve(n) else { return }                // the statement form binds nothing
+half: @bit32 = halve(n) else fail       // fails with the call's failure outs
 
 // If: success outs in the `then` block, failure outs in the `else` block.
 if halve(n) -> half: @bit32 {
@@ -821,6 +822,10 @@ loop if lines.next() -> line: Text {
     ...
 }
 ```
+
+A guard's whole `else` may be `fail`: the function then fails with the
+call's failure outs, which must be of the types of its own, in order
+(`E062`).
 
 An assigning guard assigns after the call, so a place is left as it was when
 the call fails. In an `if` value each side's captures are in scope in that

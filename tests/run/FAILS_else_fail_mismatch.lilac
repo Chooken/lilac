@@ -1,0 +1,28 @@
+// `else fail` passes the call's failure on, so the outs' types must match.
+// expect-error: E062
+// expect-stderr: error[E062]: `else fail` passes on `Standard.Int, Standard.String`, but this function fails with `nothing`
+// expect-stderr: error[E062]: `else fail` passes on `nothing`, but this function fails with `Standard.Int`
+// expect-stderr: error[E058]: `fail` outside a function that can fail
+using Standard
+
+plain: function () nothing else nothing {
+    fail
+}
+
+rich: function () nothing else code: Int, why: String {
+    code = 1
+    why = "no"
+    fail
+}
+
+first: function () nothing else nothing {
+    rich() else fail
+}
+
+second: function () nothing else code: Int {
+    plain() else fail
+}
+
+main: function () nothing {
+    plain() else fail
+}

@@ -20,6 +20,7 @@ use lilac_span::Span;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeRef};
 
 use crate::calls::Called;
+use crate::failure::GuardElse;
 use crate::lent::is_lent_value;
 use crate::readonly::{is_readonly_place, is_readonly_value, Slot};
 use crate::reflect::Assumption;
@@ -49,6 +50,8 @@ pub(crate) struct FnCx {
     pub handled: Option<Span>,
     /// The flag out of a function that can fail (`HirFunc::failure`).
     pub fail_flag: Option<LocalId>,
+    /// Its failure outs.
+    pub fail_outs: Vec<LocalId>,
     /// Set while a `loop`'s own statement is an `if` chain: the chain's
     /// last `if`, when it has no `else`, breaks when nothing ran
     /// (`Checker::check_if` takes it).
@@ -74,6 +77,7 @@ impl FnCx {
             loops: 0,
             handled: None,
             fail_flag: None,
+            fail_outs: Vec::new(),
             implicit_break: false,
             assumed: Vec::new(),
             tested: None,
@@ -320,6 +324,7 @@ impl Checker<'_> {
         let failure = match (&decl.failures, sig.returns.get(returns.len())) {
             (Some(_), Some(ty)) => {
                 let flag = fcx.hidden(*ty, span);
+                fcx.fail_outs = returns[decl.returns.len()..].to_vec();
                 returns.push(flag);
                 fcx.fail_flag = Some(flag);
                 Some(HirFailure {
@@ -542,11 +547,17 @@ impl Checker<'_> {
                 target,
                 value,
                 captures,
+                passes_on,
                 els,
                 span,
             } => {
+                let guard = GuardElse {
+                    captures,
+                    passes_on: *passes_on,
+                    body: els,
+                };
                 let target = target.as_ref();
-                self.check_guard(fcx, bindings, target, value, captures, els, *span, out);
+                self.check_guard(fcx, bindings, target, value, guard, *span, out);
             }
             Stmt::Break { span } => {
                 if fcx.loops == 0 {

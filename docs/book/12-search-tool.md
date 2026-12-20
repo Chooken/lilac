@@ -202,10 +202,7 @@ Still in `search.lilac`, `run` puts the pieces together:
 
 ```lilac
 run: function (config: readonly Config) nothing else error: Error {
-    contents: String = read_file(config.path) else -> why: Error {
-        error = why
-        fail
-    }
+    contents: String = read_file(config.path) else fail
     matches: List[String] = search(config.query, contents)
     view: MemoryView[String] = matches.view()
     loop if view.next() -> line: String {
@@ -214,7 +211,7 @@ run: function (config: readonly Config) nothing else error: Error {
 }
 ```
 
-`run` can fail the same way `read_file` can, so it passes the `Error` on.
+`run` can fail the same way `read_file` can, so `else fail` passes the `Error` on.
 It doesn't decide what to tell the user; that's `main`'s job.
 
 `src/main.lilac`:
