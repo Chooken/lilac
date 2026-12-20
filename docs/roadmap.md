@@ -6,6 +6,10 @@
 > still open in them is here, checked against the tree on 2026-12-16.
 > What is finished or declined is left out. The appendix says where each
 > old item went. The old files are in git's history.
+>
+> Steps marked [review] were added on 2026-12-20 from an outside review of
+> the language at commit `7296993`. Each claim was checked against the tree
+> first. The appendix says what was taken and what wasn't.
 
 The goals behind them:
 
@@ -24,7 +28,7 @@ The goals behind them:
 | Stage | What | Needs | Size |
 |---|---|---|---|
 | 0 | A safety net: land the tree, CI, the book as a test | nothing | M |
-| 1 | Fix what is wrong today: C calls, `Map`, views of temporaries, slow debug builds, iOS on a Mac | 0 | M |
+| 1 | Fix what is wrong today: C calls, `Map`, views of temporaries, slow debug builds, iOS on a Mac, guards that outlive their value, equality | 0 | M |
 | 2 | Library and first-chapter friction | 0 | L |
 | 3 | Phone services: notifications and purchases | 1.1, 1.5, 2.12, a Mac | L |
 | 4 | Compiler groundwork | 0 | XL |
@@ -52,13 +56,9 @@ Done since the three plans were written:
 - `GetCommandLineW` is bound and in the `kernel32` stub, which was the
   awkward part of command-line arguments (friction 6).
 
-Started, in the working tree: `Map` hashes keys with no `hash` method by
-their bytes, and `Map.iterator()` walks a map. Step 1.2 finishes both.
-
-Nothing in the architecture review has been started.
-
-**The working tree holds all of it uncommitted**: 65 changed files and 11
-new ones.
+As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
+waiting for a Mac, and stage 2 is done up to 2.5. CI has never run. **1.6
+and 1.7 come next**, before 2.6: both are wrong answers with no error.
 
 ## What merging changed
 
@@ -87,6 +87,13 @@ Made on 2026-12-16:
 - **An arm that isn't built is checked as part of a build that picks
   it** (4.7). An arm for Linux is checked as the Linux program, so it
   sees what it would see there.
+
+Waiting for an answer:
+
+- **Does `==` on a structure compare its fields?** (1.7). Recommended:
+  yes. It changes a rule in `SPEC.md`.
+- **Is float `==` IEEE equality?** (1.8). Recommended: yes. It reverses a
+  choice the math plan left open until the library had been used.
 
 Made earlier:
 
@@ -126,6 +133,9 @@ Made earlier:
   (`lilac check --timings`, release compiler, `Standard` mounted).
 - The compiler names no library type, function or convention.
 - No new warnings. Optional advice is a faded editor hint.
+- A plan never picks an error number. The step that adds the error takes
+  the next free one in `lilac_error::codes`. The threads plan picked
+  `E080` and `E081`, and both have since been used for other things.
 
 ---
 
@@ -305,6 +315,77 @@ the App Store, so it is still open.
 - Check the question App Review may ask about: `__ulock_wait2` is a
   private `libSystem` symbol. Its public replacement needs iOS 17.4.
 
+### 1.6 A drop counts as a use (S) [review 3.4]
+
+A guard can run its `@on_drop` on a value that is already gone. This
+compiles, and the guard reads a freed list:
+
+```lilac
+guard: Guard = Guard { list = ref list }    // scoped, with an @on_drop
+take(@move(list))
+```
+
+`E080` checks a stale scoped local where it is read, not where it drops.
+Reproduced at the end of a block, at an early `return`, at a `break` and
+when the guard is assigned again. Nothing in `Standard` has such a hook
+yet, but Waffle's editor documents will.
+
+- In the ownership pass, a drop of a scoped local whose type runs an
+  `@on_drop` reads it, so a stale one is `E080`. The error is at the move,
+  with the place it drops as the second label. A scoped value with no hook
+  to run, such as a `MemoryView`, is as free as today.
+- **Tests:** each exit: the end of the block, `return`, `fail`, `break`,
+  `continue`, a reassignment, and a move on only one path. One that must
+  still compile: the guard's block ends before the move.
+
+### 1.7 Equality goes through the fields (M) [review 3.1, and new]
+
+Two wrong answers, both reproduced:
+
+- **A structure that holds a `String` isn't equal to its twin.** With no
+  `@eql`, `==` compares bytes, so it compares where the text is kept.
+  `Key { name }` works in a test with a short name, which is stored inline,
+  and fails with one past 22 bytes. `Optional[String]` does the same, two
+  `List`s with the same items are never equal, and `List.contains` and a
+  `Map` key follow.
+- **`Map` misses an equal key whose `@eql` mixes its operands.** It looks
+  for the hook by exact signature, and `(Key, readonly Key)` is none of the
+  four it tries, so it hashes the bytes. This is what is left of 1.2.
+
+**Recommended: `==` compares the way a copy copies.** A type with no `@eql`
+and no field that has one compares its bytes, as now, so its code doesn't
+change. One that does have such a field compares field by field, each with
+its own `==`. An either compares its tag, then the live payload. Like the
+copy and drop glue, this names no library type. The alternative is an error
+asking for an `@eql`, which is less work but makes every structure with a
+name in it need one.
+
+- A reflection test says whether `==` on `T` compares bytes. `Map` hashes
+  by bytes only when it does, replacing its list of signatures, and
+  otherwise needs a `hash`. `@mem_eql` still always compares bytes.
+- `List` gets an `@eql` over its items, and a `hash`. `Map` and `Set` get an
+  `@eql`. `Shared` and `Box` keep comparing which object they hold.
+- The message for a `hash` of the wrong shape says what it found. Today a
+  `hash` that takes `self: Key` is called missing.
+- **Tests:** long and short text, in a field, an `Optional`, a `List` and a
+  `Map` key; text that is equal in two Unicode forms; an `@eql` by value, by
+  `ref`, by `readonly` and mixed. `SPEC.md`'s equality paragraph changes.
+
+### 1.8 Float `==` is IEEE equality (S) [review 4]
+
+`x == 0.0` is false when `x` is `-0.0`, which a game gets from `-speed` at
+rest. `x <= 0.0` and `x >= 0.0` are both true. The book doesn't mention it.
+
+- `Standard`'s floats get an `@eql` that is today's `equals`, in both mixed
+  forms too, and constants fold the same way. `@mem_eql` compares bits.
+  `equals` goes.
+- A `NaN` is then not equal to itself, so `List.index_of` can't find one.
+- With 1.7, a float key in a `Map` needs a `hash`: `0.0` and `-0.0` hash
+  alike. `NaN` as a key panics in Debug, since it could never be found.
+- The book's numbers chapter gets a short "comparing floats" note.
+
+Do it straight after 1.7, since every `==` that changes is checked once.
+
 ---
 
 ## Stage 2: Library and first-chapter friction
@@ -424,6 +505,13 @@ is constant. `Mobile`'s event queue (3.2) is one of these.
   message. It already runs each test in its own process.
 - The book's 18 uses of `lilac build` become `lilac run` where the
   program is then run.
+
+### 2.14 An index of the plans (S) [review 2]
+
+`docs/` has over twenty plans, and several say "proposed" for work that has
+shipped (`c-interop-plan.md`, `manifest-plan.md`). `docs/README.md` lists
+each with its status, what is still open, and whether this file has taken
+it over. The status lines at the top of the plans are corrected.
 
 ---
 
@@ -668,7 +756,9 @@ lowering to answer.
 5. **Constant array lengths:** `@array(T, SIZE)`, with a cycle reported
    like `E074`.
 
-**Done when** `lilac-lower` holds no evaluator.
+**Done when** `lilac-lower` holds no evaluator, and a test evaluates one
+list of expressions as a global, as a constant condition and at run time,
+with the same values and errors each way [review 6].
 
 ### 4.6 Top-level conditionals are decided once (L) [architecture 5]
 
@@ -927,9 +1017,42 @@ Its README says what a library for a new system has to provide.
 ### Threads (L) [friction 25]
 
 `docs/threads-plan.md`, phases 2 and 3, then book ch. 16 over
-`Thread[Job].start`. That plan needs a refresh first: its `E080` is now
-the scoped-borrow error, and its decision 4 says Lilac has no readonly
-references, which it has had since.
+`Thread[Job].start`. That plan needs a refresh first [review 3.2, 3.3]:
+
+- **Its error numbers are taken**, and it says Lilac has no readonly
+  references, which it has had since.
+- **A job may not hold a `ref`.** The plan lets a job hold a `ref` to an
+  `AtomicInt`, since an atomic is safe to share. It isn't safe to outlive:
+  a function can return the `Thread`, or `detach` it, and the atomic is
+  gone. An ordinary thread takes values and `Shared` handles only.
+- **Scoped threads come forward** from "later", into phase 3. Their jobs
+  may hold a `ref`, because the scope joins them before it ends, on every
+  way out. The plan held them back for readonly references.
+- **Arenas need a better answer.** A `List` made in an `ArenaAllocator`
+  can be sent to a thread, and a Debug-only check leaves Release racing.
+  First measure what the owner check costs in Release. If that is too much,
+  decide between a second handle type and a mark in `AllocatorTable` that
+  starting a thread can check. The last `Shared` or `Weak` can also be let
+  go on another thread, so freeing counts as much as allocating.
+- **The proof** is one Waffle-shaped program: workers load assets, with
+  an arena each, share them, the main thread looks them up by `String`, and
+  a render pass is left early.
+
+### Seeing what a program does [review 5]
+
+- **What calls this?** (S–M): a command that prints every path from one
+  function to another, such as from a game's `draw` to an allocation. The
+  call graph and its `reached from:` printer exist. It takes the target by
+  name, so the compiler knows no allocator, and it lists calls through
+  function values as unknown. A report only, never a promise that a path
+  doesn't allocate.
+- **`@embed_file(path)`** (S): a file's bytes as a constant, for shaders
+  and fonts in small programs. Nothing is cached between builds, so there
+  is nothing to go stale.
+- **`--timings` says what was slow** (S): instances per generic and code
+  size per function. Worth it when compile time starts to hurt.
+- **Zeroing in Release** (S): measure big buffers that are written straight
+  after. Do something only if LLVM leaves the zeroing in.
 
 ### Compiler
 
@@ -954,9 +1077,10 @@ the ownership rules grow.
 ### Planned elsewhere
 
 Waffle's roadmap lists what it needs from Lilac: shared libraries, a
-hosted runtime, debug information, walking a structure's fields, compile
-time, and the scoped-local drop bug. None of it was in the three plans,
-so it isn't here. Two steps help it: 6.1 leaves room for an
+hosted runtime, debug information, walking a structure's fields and compile
+time. None of it was in the three plans, so it isn't here. Its scoped-local
+drop bug is now 1.6. SIMD is phase 10 of `docs/math-plan.md`. Two steps help
+it: 6.1 leaves room for an
 `export` to be a root, and 4.1 shortens every reload's build.
 
 ---
@@ -1025,3 +1149,22 @@ so it isn't here. Two steps help it: 6.1 leaves room for an
 | 1; 2; 3; 4 | 3.1; 3.2; 3.3; 3.4 |
 | 5, 6, 7 | stage 7 |
 | Android | stage 7 |
+
+**The review of 2026-12-20**
+
+| Point | Here |
+|---|---|
+| 2 an index of the plans | 2.14 |
+| 3.1 hashing and equality | 1.7. The rest of it was fixed in 1.2 |
+| 3.2 thread lifetimes; 3.3 allocators | stage 7, Threads |
+| 3.4 destruction is a use | 1.6 |
+| 3.5 error numbers | a ground rule. The registry it asks for exists |
+| 4 float equality | 1.8 |
+| 4 uncovered variants as an editor action | already in 5.6 |
+| 4 zeroing cost; 5 allocations, embedding, build reports | stage 7 |
+| 6 compiler order | already stage 4; its test is now in 4.5 |
+| 1 a hint for an out never set | not needed: it is `E065` |
+| 4 document zeroed against constructed | already in `SPEC.md`, and reading an empty place is an error |
+| 5 layout checks | exists: `@layout_*`, and the C layout tests |
+| 5 the same maths on every target | exists: exact results checked bit for bit, and CI runs it on x86-64 and Arm |
+| 5 SIMD | `docs/math-plan.md`, phase 10 |
