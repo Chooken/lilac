@@ -175,7 +175,7 @@ impl<'t> Region<'t> {
                         self.out.push('E');
                     }
                 }
-                TypeKind::Param { index, name } => {
+                TypeKind::Param { index, name, .. } => {
                     self.out.push('p');
                     push_base62(&mut self.out, u64::from(*index));
                     push_ident(&mut self.out, name);
@@ -956,8 +956,8 @@ mod tests {
         for def in 1..=5 {
             out.push(TypeRef::value(types.intern_object(DefId(def))));
         }
-        out.push(TypeRef::value(types.intern_param(0, "T")));
-        out.push(TypeRef::value(types.intern_param(1, "U")));
+        out.push(TypeRef::value(types.intern_param(DefId(0), 0, "T")));
+        out.push(TypeRef::value(types.intern_param(DefId(0), 1, "U")));
         let base = out.clone();
         for (index, ty) in base.iter().enumerate() {
             let other = base[(index * 7 + 3) % base.len()];

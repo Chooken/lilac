@@ -1,6 +1,8 @@
 //! The `lilac` binary: `check` / `emit-ir` / `emit-llvm` / `build` /
 //! `run` / `test` / `init` / `explain` / `demangle`.
 
+#![forbid(unsafe_code)]
+
 mod build;
 mod init;
 mod ios;
@@ -700,8 +702,6 @@ fn cmd_emit_llvm(args: &[String]) -> ExitCode {
     if settings.target.is_none() {
         session.target = session.host;
     }
-    let target = session.target;
-    let triple = target.to_triple();
     let (result, dump_err) = match compile_input(&mut session, &input, common.dump_lir.as_deref()) {
         Ok(pair) => pair,
         Err(code) => return code,
@@ -716,7 +716,7 @@ fn cmd_emit_llvm(args: &[String]) -> ExitCode {
     if let Some(err) = &dump_err {
         eprintln!("{err}");
     }
-    let backend = lilac_codegen_llvm::LlvmBackend::new(&triple, opt_level(session.optimize));
+    let backend = lilac_codegen_llvm::LlvmBackend::new(session.target, opt_level(session.optimize));
     let emitted = match backend.emit_llvm(&module) {
         Ok(emitted) => emitted,
         Err(err) => {

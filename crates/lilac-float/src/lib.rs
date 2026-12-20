@@ -22,6 +22,8 @@
 //! Std-only and LLVM-free: typeck, the HIR, the LIR and every backend share
 //! [`FloatBits`].
 
+#![forbid(unsafe_code)]
+
 mod big;
 mod ops;
 #[cfg(test)]

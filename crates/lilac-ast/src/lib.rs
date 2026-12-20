@@ -5,6 +5,8 @@
 //! statement/expression forms (`if` values lower later; `match` arms keep
 //! their `=>`-or-block bodies).
 
+#![forbid(unsafe_code)]
+
 use lilac_span::{Doc, Span};
 
 /// A whole file: one namespace unit (folders share namespaces, see `SPEC.md` §6).

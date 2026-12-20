@@ -13,6 +13,8 @@
 //! Errors never stop lexing, and every item consumes input (see
 //! [`Lexer`]): a bad literal is reported and still yields its token.
 
+#![forbid(unsafe_code)]
+
 use lilac_error::{codes, Diagnostic};
 use lilac_span::{Doc, FileId, Span, BYTE_ORDER_MARK};
 

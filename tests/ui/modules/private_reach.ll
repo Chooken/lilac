@@ -3,13 +3,6 @@ source_filename = "lilac"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-none"
 
-; Function Attrs: alwaysinline nounwind
-define ptr @.lilac.ptr_add(ptr %base, i64 %offset) #0 {
-entry:
-  %address = getelementptr i8, ptr %base, i64 %offset
-  ret ptr %address
-}
-
 define void @.root.root_bump(ptr %in0) {
 entry:
   %tmp.1 = alloca ptr, align 8
@@ -79,12 +72,10 @@ entry:
   store ptr null, ptr %slot, align 8
   %0 = load ptr, ptr %in0, align 8
   %1 = load i64, ptr %in1, align 8
-  %address.i = getelementptr i8, ptr %0, i64 %1
-  store ptr %address.i, ptr %slot, align 8
-  %2 = load ptr, ptr %slot, align 8
-  %3 = load i8, ptr %in2, align 1
-  store i8 %3, ptr %2, align 1
+  %2 = getelementptr i8, ptr %0, i64 %1
+  store ptr %2, ptr %slot, align 8
+  %3 = load ptr, ptr %slot, align 8
+  %4 = load i8, ptr %in2, align 1
+  store i8 %4, ptr %3, align 1
   ret void
 }
-
-attributes #0 = { alwaysinline nounwind }

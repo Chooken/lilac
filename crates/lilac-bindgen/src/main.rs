@@ -2,6 +2,8 @@
 //! bindings a `bindings.toml` describes, or with `--check` fails when the
 //! checked-in ones differ from what it would write.
 
+#![forbid(unsafe_code)]
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};

@@ -6,6 +6,8 @@
 //! Every fallible node carries a [`Span`]; `-x` desugars to `@negate(x)` per
 //! `SPEC.md` §8 at parse time.
 
+#![forbid(unsafe_code)]
+
 mod expr;
 mod items;
 mod stmt;

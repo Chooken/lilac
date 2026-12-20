@@ -7,7 +7,9 @@ version = "0.2.0"
 edition = "2021"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# Every crate but `lilac-codegen-llvm` forbids it; that one allows it in
+# one module (`crates/lilac-cli/tests/unsafe_code.rs`).
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }

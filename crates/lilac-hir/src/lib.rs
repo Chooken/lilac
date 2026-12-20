@@ -15,6 +15,8 @@
 //! [`HirStmt::Drop`] says, and an assignment says what happens to the old
 //! value ([`HirOld`]).
 
+#![forbid(unsafe_code)]
+
 pub mod intrinsics;
 
 use std::collections::HashMap;
@@ -867,6 +869,20 @@ impl HirExpr {
         Self::new(TypeRef::ERROR, span, HirExprKind::Poison)
     }
 
+    /// Whether evaluating this as a statement or a value never finishes,
+    /// so the path ends there: a call of `@panic` or `@trap`, or a
+    /// `@compile_error`, which fails the build where it is reached.
+    #[must_use]
+    pub fn ends_path(&self) -> bool {
+        matches!(
+            self.kind,
+            HirExprKind::Call {
+                callee: HirCallee::Intrinsic(Intrinsic::Panic | Intrinsic::Trap),
+                ..
+            } | HirExprKind::CompileError { .. }
+        )
+    }
+
     /// Whether this expression denotes a place.
     #[must_use]
     pub fn is_place(&self) -> bool {
@@ -1014,6 +1030,42 @@ macro_rules! walkers {
             }
         }
     };
+}
+
+impl HirStmt {
+    /// Whether the block never goes on after this statement alone: it
+    /// leaves, or its expression ends the path ([`HirExpr::ends_path`]).
+    #[must_use]
+    pub fn ends_path(&self) -> bool {
+        match self {
+            Self::Return(_) | Self::Fail(_) | Self::Break(_) | Self::Continue(_) => true,
+            Self::Expr(expr) => expr.ends_path(),
+            _ => false,
+        }
+    }
+
+    /// Whether no way through this statement reaches its end: it ends the
+    /// path, or every branch of it does. (A `match` with no `else` counts
+    /// as one that can finish, though its arms may name every variant.)
+    #[must_use]
+    pub fn never_finishes(&self) -> bool {
+        match self {
+            Self::Block(block) => block.never_finishes(),
+            Self::If { then, els, .. } => then.never_finishes() && els.never_finishes(),
+            Self::Match { arms, els, .. } => {
+                arms.iter().all(|arm| arm.body.never_finishes()) && els.never_finishes()
+            }
+            _ => self.ends_path(),
+        }
+    }
+}
+
+impl HirBlock {
+    /// Whether running the block never reaches its end.
+    #[must_use]
+    pub fn never_finishes(&self) -> bool {
+        self.stmts.iter().any(HirStmt::never_finishes)
+    }
 }
 
 walkers!(walk, walk_exprs);

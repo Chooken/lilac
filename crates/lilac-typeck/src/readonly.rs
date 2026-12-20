@@ -70,7 +70,7 @@ impl Checker<'_> {
             return resolved;
         }
         if self.types.is_opaque_ref(resolved) {
-            let shown = self.show(resolved.writable());
+            let shown = self.show(resolved.plain());
             self.diags.emit(
                 Diagnostic::error(codes::E082, format!("`{shown}` cannot be readonly"))
                     .label(ty.span, true, "`readonly` takes a value type")
@@ -78,7 +78,7 @@ impl Checker<'_> {
                         "`{shown}` has nothing to read through it: write `{shown}`"
                     )),
             );
-            return resolved.writable();
+            return resolved.plain();
         }
         resolved.with_readonly(true)
     }
@@ -393,7 +393,7 @@ impl Checker<'_> {
         let change = if name == "self" {
             "to change it, take a bare `self`".to_string()
         } else {
-            let ty = self.show(local_info.ty.writable());
+            let ty = self.show(local_info.ty.plain());
             format!("to change it, declare `{name}: {ty}`")
         };
         diagnostic

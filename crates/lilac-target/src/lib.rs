@@ -7,6 +7,8 @@
 //! of the target C ABI's scalar sizes and alignments, from which
 //! `lilac-layout` builds every aggregate layout.
 
+#![forbid(unsafe_code)]
+
 /// Instruction-set architecture component of a target triple.
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Arch {
@@ -825,17 +827,6 @@ impl std::fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-/// Returns whether the target triple denotes a 64-bit architecture.
-#[must_use]
-pub fn is_64_bit_triple(s: &str) -> bool {
-    let arch = s.split('-').next().unwrap_or("");
-    if let Some(arch) = Arch::parse(arch) {
-        arch.is_64_bit()
-    } else {
-        arch.contains("64")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -975,14 +966,7 @@ mod tests {
             };
             assert_eq!(t.bit_native_width(), width, "{arch:?}");
             assert_eq!(arch.is_64_bit(), width == 64, "{arch:?}");
-            assert_eq!(
-                is_64_bit_triple(&t.to_triple()),
-                arch.is_64_bit(),
-                "{arch:?}"
-            );
         }
-        assert_eq!(is_64_bit_triple("riscv64-unknown-none"), true);
-        assert_eq!(is_64_bit_triple("riscv32-unknown-none"), false);
     }
 
     #[test]

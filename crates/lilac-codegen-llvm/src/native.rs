@@ -26,6 +26,8 @@ use inkwell::context::Context;
 use inkwell::module::{Linkage, Module};
 use inkwell::types::IntType;
 
+use lilac_target::{Arch, Os, Target};
+
 use crate::float::HALF;
 use crate::threads::{append_assembly, append_ir, has_thread_locals, windows_tls_directory};
 
@@ -112,31 +114,31 @@ const ENTRY_AARCH64: &str = r#"
     brk #0
 "#;
 
-/// Defines the native support symbols in `module` for `triple`.
+/// Defines the native support symbols in `module` for `target`.
 pub(crate) fn define<'ctx>(
     context: &'ctx Context,
     module: &Module<'ctx>,
-    triple: &str,
+    target: Target,
     native: IntType<'ctx>,
 ) {
     // x86-64 converts half-precision floats by calling compiler-rt's
     // routines, which no native program links (`libSystem` exports them,
     // but its stub lists only what `Standard` declares).
-    if triple.starts_with("x86_64") {
+    if target.arch == Arch::X86_64 {
         append_ir(module, "half", HALF);
     }
-    if is_apple(triple) {
+    if target.os.is_apple() {
         return;
     }
     let width = format!("i{}", native.get_bit_width());
     append_ir(module, "memory", &MEMORY.replace("INATIVE", &width));
-    if triple.contains("windows") {
+    if target.os == Os::Windows {
         let fltused = module.add_global(context.i32_type(), None, "_fltused");
         fltused.set_initializer(&context.i32_type().const_zero());
         fltused.set_linkage(Linkage::WeakAny);
-        if triple.starts_with("x86_64") {
+        if target.arch == Arch::X86_64 {
             append_assembly(module, "__chkstk", CHKSTK_X86_64);
-        } else if triple.starts_with("aarch64") {
+        } else if target.arch == Arch::Aarch64 {
             append_assembly(module, "__chkstk", CHKSTK_AARCH64);
         }
         if has_thread_locals(module) {
@@ -145,25 +147,18 @@ pub(crate) fn define<'ctx>(
     }
     // Linux enters a process with its arguments on the stack, which only
     // assembly can read: the entry passes them to `.lilac.native_main`.
-    if triple.contains("linux") && module.get_function(".lilac.native_main").is_some() {
-        if triple.starts_with("x86_64") {
+    if target.os == Os::Linux && module.get_function(".lilac.native_main").is_some() {
+        if target.arch == Arch::X86_64 {
             append_assembly(module, ".lilac.native_entry", ENTRY_X86_64);
-        } else if triple.starts_with("aarch64") {
+        } else if target.arch == Arch::Aarch64 {
             append_assembly(module, ".lilac.native_entry", ENTRY_AARCH64);
         }
     }
 }
 
-/// Whether `triple` is an Apple target (`-apple-darwin`, `-apple-macos…`).
-fn is_apple(triple: &str) -> bool {
-    triple.contains("-apple-")
-}
-
 /// `memcpy`, `memmove`, `memset` and `memcmp`, as C declares them, each a
 /// byte loop. They are marked `no-builtins` so the optimizer cannot turn a
-/// loop back into a call to itself, and address bytes with
-/// `getelementptr` (inkwell's GEP builders are `unsafe`, so they are IR
-/// text). `INATIVE` stands for the pointer-sized integer.
+/// loop back into a call to itself. `INATIVE` stands for the pointer-sized integer.
 const MEMORY: &str = r#"
 define weak ptr @memcpy(ptr %dest, ptr %src, INATIVE %len) #0 {
 entry:

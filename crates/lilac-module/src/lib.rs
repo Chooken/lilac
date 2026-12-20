@@ -30,6 +30,8 @@
 //! specific span available (the `using` span where there is one, a dummy
 //! span otherwise, with the path named in the headline) and fails the load.
 
+#![forbid(unsafe_code)]
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::io;

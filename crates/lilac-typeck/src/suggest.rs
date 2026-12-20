@@ -52,7 +52,7 @@ impl Checker<'_> {
         let mut names = self.visible_names(|kind| {
             matches!(kind, DefKind::Object | DefKind::Enum | DefKind::Alias(_))
         });
-        names.extend(self.env.params.iter().cloned());
+        names.extend(self.env.params.iter().map(|param| param.name.clone()));
         names.extend(lilac_ty::Builtin::ALL.map(|builtin| builtin.name().to_owned()));
         names
     }

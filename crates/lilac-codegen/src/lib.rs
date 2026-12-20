@@ -3,6 +3,8 @@
 //! Mirrors `rustc_codegen_ssa`: backends implement one trait, the driver picks
 //! with `--backend=` (LLVM today).
 
+#![forbid(unsafe_code)]
+
 pub use lilac_ir::Entry;
 use lilac_ir::LirModule;
 
@@ -67,10 +69,5 @@ pub trait Backend {
     /// the backend so a `--backend=` mismatch is diagnosable.
     fn emit_llvm(&self, _module: &LirModule) -> Result<String, String> {
         Err(format!("backend `{}` cannot emit LLVM IR", self.name()))
-    }
-
-    /// Builds and runs a host executable (build scripts; post-v1).
-    fn build_exe_and_run(&self, _module: &LirModule) -> Result<i32, String> {
-        Err("build-script execution is post-v1".to_owned())
     }
 }

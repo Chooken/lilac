@@ -509,19 +509,7 @@ impl Pass<'_, '_> {
             }
             HirStmt::Expr(mut expr) => {
                 self.expr(&mut expr, false);
-                // `@panic` and `@trap` never return, and a `@compile_error`
-                // that is reached fails the build.
-                let ends = matches!(
-                    expr.kind,
-                    HirExprKind::Call {
-                        callee: HirCallee::Intrinsic(Intrinsic::Panic | Intrinsic::Trap),
-                        ..
-                    } | HirExprKind::CompileError { .. }
-                );
                 out.push(HirStmt::Expr(expr));
-                if ends {
-                    self.state = None;
-                }
             }
             HirStmt::Return(span) | HirStmt::Fail(span) => {
                 let fails = matches!(stmt, HirStmt::Fail(_));
@@ -1012,14 +1000,6 @@ impl Pass<'_, '_> {
                     }
                 }
                 self.call_stores(callee, args);
-                // A `@panic` or `@trap` value (`if c then @panic(m) else
-                // x`) ends its path like the statement does.
-                if matches!(
-                    callee,
-                    HirCallee::Intrinsic(Intrinsic::Panic | Intrinsic::Trap)
-                ) {
-                    self.state = None;
-                }
             }
             HirExprKind::RefOf(inner) => {
                 self.expr(inner, false);
@@ -1110,6 +1090,10 @@ impl Pass<'_, '_> {
             | HirExprKind::Assumed { .. }
             | HirExprKind::CompileError { .. }
             | HirExprKind::Poison => {}
+        }
+        // As a statement, or as a value (`if c then @panic(m) else x`).
+        if expr.ends_path() {
+            self.state = None;
         }
     }
 

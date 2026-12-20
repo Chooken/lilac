@@ -1,5 +1,7 @@
 //! `lilac-lsp`: the Lilac language server binary.
 
+#![forbid(unsafe_code)]
+
 fn main() {
     let (connection, io_threads) = lsp_server::Connection::stdio();
     // The server drops (and the worker builds) whole syntax trees, which

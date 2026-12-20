@@ -9,6 +9,8 @@
 //! object's fields with their offsets, size and alignment) are computed once
 //! by `lilac-layout` for the module's target; everything after reads them.
 
+#![forbid(unsafe_code)]
+
 use std::collections::HashMap;
 use std::fmt;
 

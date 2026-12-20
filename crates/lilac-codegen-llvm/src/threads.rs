@@ -74,8 +74,8 @@ pub(crate) fn thread_clone(lower: &Lower<'_, '_>) {
     tls_init(lower.module(), lower.arch());
     append_ir(lower.module(), ".lilac.linux_thread_clone", THREAD_CLONE);
     let assembly = match lower.arch() {
-        Some(Arch::X86_64) => CLONE_X86_64,
-        Some(Arch::Aarch64) => CLONE_AARCH64,
+        Arch::X86_64 => CLONE_X86_64,
+        Arch::Aarch64 => CLONE_AARCH64,
         other => bug!(
             Span::dummy(),
             "`@linux_thread_clone` has no `clone` for {other:?}"
@@ -88,11 +88,11 @@ pub(crate) fn thread_clone(lower: &Lower<'_, '_>) {
 /// unless it has one, and returns it.
 pub(crate) fn main_tls<'ctx>(
     module: &Module<'ctx>,
-    arch: Option<Arch>,
+    arch: Arch,
 ) -> inkwell::values::FunctionValue<'ctx> {
     tls_init(module, arch);
     let (read, write) = match arch {
-        Some(Arch::X86_64) => (
+        Arch::X86_64 => (
             // `arch_prctl(ARCH_GET_FS, &slot)`.
             "%slot = alloca i64\n  store i64 0, ptr %slot\n  \
              %got = call i64 asm sideeffect \"syscall\", \"={rax},{rax},{rdi},{rsi},~{rcx},~{r11},~{memory}\"(i64 158, i64 4099, ptr %slot)\n  \
@@ -101,7 +101,7 @@ pub(crate) fn main_tls<'ctx>(
             "%address = ptrtoint ptr %tp to i64\n  \
              %set = call i64 asm sideeffect \"syscall\", \"={rax},{rax},{rdi},{rsi},~{rcx},~{r11},~{memory}\"(i64 158, i64 4098, i64 %address)",
         ),
-        Some(Arch::Aarch64) => (
+        Arch::Aarch64 => (
             "%current = call i64 asm sideeffect \"mrs $0, tpidr_el0\", \"=r\"()",
             "call void asm sideeffect \"msr tpidr_el0, $0\", \"r\"(ptr %tp)",
         ),
@@ -138,13 +138,13 @@ pub(crate) fn main_tls<'ctx>(
 /// Defines `.lilac.tls_init(ptr area, i64 size) -> ptr` once: lays out a
 /// thread's TLS block in the zeroed `area` and returns its thread pointer,
 /// or null when `size` bytes are too few.
-fn tls_init(module: &Module<'_>, arch: Option<Arch>) {
+fn tls_init(module: &Module<'_>, arch: Arch) {
     if module.get_function(".lilac.tls_init").is_some() {
         return;
     }
     let layout = match arch {
-        Some(Arch::X86_64) => TLS_LAYOUT_X86_64,
-        Some(Arch::Aarch64) => TLS_LAYOUT_AARCH64,
+        Arch::X86_64 => TLS_LAYOUT_X86_64,
+        Arch::Aarch64 => TLS_LAYOUT_AARCH64,
         other => bug!(Span::dummy(), "no TLS layout for {other:?}"),
     };
     append_ir(

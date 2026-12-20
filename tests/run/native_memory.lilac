@@ -1,0 +1,67 @@
+// The `memcpy`, `memmove`, `memset` and `memcmp` a native program brings
+// itself: overlapping moves both ways, an empty range, and the sign of a
+// comparison (bytes are unsigned).
+// expect-stdout: copied 1234
+// expect-stdout: up 1123
+// expect-stdout: down 2344
+// expect-stdout: set 17f7f4
+// expect-stdout: compare 0 less greater 0
+
+using Standard
+using Standard.Io
+
+memcpy: extern function (to: ref unknown, from: ref unknown, count: @bit_native) out: ref unknown
+memmove: extern function (to: ref unknown, from: ref unknown, count: @bit_native) out: ref unknown
+memset: extern function (to: ref unknown, value: @bit32, count: @bit_native) out: ref unknown
+memcmp: extern function (a: ref unknown, b: ref unknown, count: @bit_native) order: @bit32
+
+Four: structure {
+    a: Uint8
+    b: Uint8
+    c: Uint8
+    d: Uint8
+}
+
+show: function (name: Format, four: readonly Four) nothing {
+    print_line($"{name} {four.a.hex()}{four.b.hex()}{four.c.hex()}{four.d.hex()}")
+}
+
+compare: function (a: ref Four, b: ref Four, count: @bit_native) nothing {
+    order: @bit32 = memcmp(ref a as ref unknown, ref b as ref unknown, count)
+    if @i_less_than_32(order, 0x0) {
+        print(" less")
+    } else if @i_greater_than_32(order, 0x0) {
+        print(" greater")
+    } else {
+        print(" 0")
+    }
+}
+
+main: function () nothing {
+    start: Four = Four { a = 1, b = 2, c = 3, d = 4 }
+    four: Four = Four { a = 0, b = 0, c = 0, d = 0 }
+    base: ref unknown = ref four as ref unknown
+    memcpy(base, ref start as ref unknown, 0x4)
+    show("copied", four)
+
+    memmove(@ptr_add(base, 0x1), base, 0x3)
+    show("up", four)
+
+    four = start
+    memmove(base, @ptr_add(base, 0x1), 0x3)
+    show("down", four)
+
+    four = start
+    memset(@ptr_add(base, 0x1), 0x17f, 0x2)
+    memset(base, 0xff, 0x0)
+    show("set", four)
+
+    high: Four = Four { a = 1, b = 0x80, c = 0, d = 0 }
+    low: Four = Four { a = 1, b = 0x7f, c = 0xff, d = 0 }
+    print("compare")
+    compare(ref high, ref high, 0x4)
+    compare(ref low, ref high, 0x4)
+    compare(ref high, ref low, 0x4)
+    compare(ref high, ref low, 0x1)
+    print_line("")
+}

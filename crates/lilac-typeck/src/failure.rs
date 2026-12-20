@@ -16,7 +16,7 @@ use lilac_hir::{HirBlock, HirCallee, HirExpr, HirExprKind, HirStmt, LocalId};
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
-use crate::body::{empty_block, local_expr, moved_local, never_finishes, set_flag, FnCx};
+use crate::body::{empty_block, local_expr, moved_local, set_flag, FnCx};
 use crate::calls::Called;
 use crate::readonly::Slot;
 use crate::reflect::{is_member_test, Facts};
@@ -344,25 +344,29 @@ impl Checker<'_> {
             }
             Err(_) => None,
         };
-        let (successes, success) = if let Some(call) = &call {
+        let errors = self.diags.errors();
+        let (els_finishes, successes, success) = if let Some(call) = &call {
             self.capture_count_bindings(bindings, call);
             self.capture_count(captures, call.failure(), "failure", call);
             let (hidden, flag) = self.bind_outs(fcx, call, out);
             let (success, failure) = call.outs.split_at(call.success);
             let (successes, failures) = hidden.split_at(call.success);
             let els = self.captured_block(fcx, els, captures, failures, failure);
+            let finishes = !els.never_finishes();
             out.push(HirStmt::If {
                 cond: flag,
                 then: empty_block(span),
                 els,
             });
-            (successes.to_vec(), success.to_vec())
+            (finishes, successes.to_vec(), success.to_vec())
         } else {
             let els = self.captured_block(fcx, els, captures, &[], &[]);
+            let finishes = !els.never_finishes();
             out.push(HirStmt::Block(els));
-            (Vec::new(), Vec::new())
+            (finishes, Vec::new(), Vec::new())
         };
-        if !block_leaves(&els.stmts) {
+        // A statement that failed to check may be the one that leaves.
+        if els_finishes && self.diags.errors() == errors {
             self.diags.emit(
                 Diagnostic::error(codes::E059, "a guard's `else` block must leave")
                     .label(els.span, true, "this block can finish")
@@ -562,34 +566,5 @@ impl Checker<'_> {
             .label(extra, true, "no out for this binding")
             .label(call.call.span, false, "this call"),
         );
-    }
-}
-
-/// Whether running `stmts` never reaches their end: one of them leaves.
-pub(crate) fn block_leaves(stmts: &[Stmt]) -> bool {
-    stmts.iter().any(leaves)
-}
-
-/// Whether `stmt` never finishes: it leaves (`return`, `fail`, `break`,
-/// `continue`, `@panic`, `@trap`), or every way through it does.
-fn leaves(stmt: &Stmt) -> bool {
-    match stmt {
-        Stmt::Block(block) => block_leaves(&block.stmts),
-        Stmt::If {
-            then,
-            els: Some(els),
-            ..
-        } => block_leaves(&then.stmts) && leaves(els),
-        Stmt::Match {
-            arms,
-            els: Some(els),
-            ..
-        } => {
-            arms.iter().all(|arm| match &arm.body {
-                lilac_ast::MatchArmBody::Block(block) => block_leaves(&block.stmts),
-                lilac_ast::MatchArmBody::Inline(stmt) => leaves(stmt),
-            }) && block_leaves(&els.stmts)
-        }
-        _ => never_finishes(stmt),
     }
 }

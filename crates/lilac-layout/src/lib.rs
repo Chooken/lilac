@@ -19,6 +19,8 @@
 //! (by their [`SizeAlign`]) and then the aggregate, so no type is laid out
 //! twice. [`layout`] does the same over a whole [`Shape`] tree.
 
+#![forbid(unsafe_code)]
+
 use std::fmt;
 
 use lilac_target::{Scalar, Target};

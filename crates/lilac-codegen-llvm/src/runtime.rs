@@ -3,7 +3,7 @@
 //! The byte-buffer, format-args, and byte-access runtime is ordinary LIR
 //! (`.lilac.*` functions built by `lilac_ir::runtime` and lowered through the
 //! normal pointer-ABI function path), so the backend defines only the
-//! target-specific leaves: `@ptr_add` (a `getelementptr`), `@memcpy`
+//! target-specific leaves: `@memcpy`
 //! (`llvm.memcpy`), `@memmove`/`@memset` (`llvm.memmove`/`llvm.memset`),
 //! `@memcmp` (C's `memcmp`),
 //! `@lilac_abort` (`llvm.trap` + `unreachable`), `@spin_hint` (`pause` or
@@ -44,9 +44,6 @@ pub(crate) fn emit_runtime(lower: &Lower<'_, '_>) {
     }
     if used.contains("@memcmp") {
         memcmp(lower);
-    }
-    if used.contains("@ptr_add") {
-        ptr_add(lower);
     }
     if used.contains("@lilac_abort") {
         abort(lower);
@@ -93,10 +90,10 @@ fn thread_slot<'ctx>(lower: &Lower<'ctx, '_>, name: &str, ty: BasicTypeEnum<'ctx
     slot.set_linkage(Linkage::Internal);
     slot.set_initializer(&ty.const_zero());
     match lower.os() {
-        Some(Os::Linux) => {
+        Os::Linux => {
             slot.set_thread_local_mode(Some(ThreadLocalMode::LocalExecTLSModel));
         }
-        Some(Os::Windows | Os::Macos | Os::Ios) => slot.set_thread_local(true),
+        Os::Windows | Os::Macos | Os::Ios => slot.set_thread_local(true),
         _ => {}
     }
 
@@ -198,47 +195,6 @@ fn memset(lower: &Lower<'_, '_>) {
     checked(builder.build_return(None), "return void");
 }
 
-/// `@ptr_add(ref i8, iNative) -> ref i8`: `base + offset`, a plain
-/// `getelementptr i8`, so the result keeps `base`'s provenance and may
-/// wrap or leave its object as integer arithmetic could. inkwell's GEP
-/// builders are `unsafe`, so it is linked in as IR text.
-/// `lower::builtin_symbol` maps the LIR builtin name `@ptr_add` here.
-fn ptr_add(lower: &Lower<'_, '_>) {
-    let native = lower.native_int().get_bit_width();
-    let text = format!(
-        "define ptr @.lilac.ptr_add(ptr %base, i{native} %offset) alwaysinline nounwind {{\n\
-         entry:\n  \
-         %address = getelementptr i8, ptr %base, i{native} %offset\n  \
-         ret ptr %address\n\
-         }}\n"
-    );
-    append_ir(lower.module(), ".lilac.ptr_add", &text);
-}
-
-/// Defines `.lilac.offset(ptr %base, iNative %offset) -> ptr`, an internal,
-/// always-inline `getelementptr inbounds i8`: a field's or a bounds-checked
-/// element's address, which stays in its object (`Lower::offset_ptr`).
-pub(crate) fn offset_helper<'ctx>(lower: &Lower<'ctx, '_>) -> FunctionValue<'ctx> {
-    let native = lower.native_int().get_bit_width();
-    let text = format!(
-        "define ptr @.lilac.offset(ptr %base, i{native} %offset) alwaysinline nounwind {{\n\
-         entry:\n  \
-         %address = getelementptr inbounds i8, ptr %base, i{native} %offset\n  \
-         ret ptr %address\n\
-         }}\n"
-    );
-    // Linked as an external definition (the linker drops an unreferenced
-    // internal one), then made internal.
-    append_ir(lower.module(), ".lilac.offset", &text);
-    match lower.module().get_function(".lilac.offset") {
-        Some(function) => {
-            function.set_linkage(Linkage::Internal);
-            function
-        }
-        None => bug!(Span::dummy(), "`.lilac.offset` was not defined"),
-    }
-}
-
 /// `@memcmp(ref i8, ref i8, iNative) -> i32`: a declaration of C's
 /// `memcmp`, which aggregate `==` calls. The optimizer expands a small
 /// constant-size one inline; otherwise the C library defines it, or the
@@ -269,13 +225,13 @@ fn abort(lower: &Lower<'_, '_>) {
 /// `ARMv6K` and RISC-V's `pause` an extension the baseline does not assume).
 fn spin_hint(lower: &Lower<'_, '_>) {
     let (declare, call) = match lower.arch() {
-        Some(Arch::X86 | Arch::X86_64) => (
+        Arch::X86 | Arch::X86_64 => (
             "declare void @llvm.x86.sse2.pause()
 ",
             "  call void @llvm.x86.sse2.pause()
 ",
         ),
-        Some(Arch::Aarch64) => (
+        Arch::Aarch64 => (
             "declare void @llvm.aarch64.hint(i32)
 ",
             "  call void @llvm.aarch64.hint(i32 1)
@@ -298,11 +254,11 @@ fn spin_hint(lower: &Lower<'_, '_>) {
 /// (or `-errno`) in the first. Only 64-bit x86 and Arm have one.
 fn syscall(lower: &Lower<'_, '_>) {
     let (assembly, constraints) = match lower.arch() {
-        Some(Arch::X86_64) => (
+        Arch::X86_64 => (
             "syscall",
             "={rax},{rax},{rdi},{rsi},{rdx},{r10},{r8},{r9},~{rcx},~{r11},~{memory}",
         ),
-        Some(Arch::Aarch64) => (
+        Arch::Aarch64 => (
             "svc #0",
             "={x0},{x8},{x0},{x1},{x2},{x3},{x4},{x5},~{memory}",
         ),

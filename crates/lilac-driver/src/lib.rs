@@ -2,6 +2,8 @@
 //! the generated `@builtin` namespace ([`builtin`]), parse, resolve, check, lower, runtime injection, DCE, the live
 //! `@compile_error` check, stack-trace instrumentation, and verification.
 
+#![forbid(unsafe_code)]
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};

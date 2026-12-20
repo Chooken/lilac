@@ -1,5 +1,7 @@
 //! Types: the interner, `TypeRef`, and function signatures.
 
+#![forbid(unsafe_code)]
+
 mod mangle;
 
 use std::collections::HashMap;
@@ -135,16 +137,6 @@ impl TypeRef {
         }
     }
 
-    /// The same reference without `readonly`.
-    #[must_use]
-    pub fn writable(self) -> Self {
-        Self {
-            is_readonly: false,
-            is_lent: false,
-            ..self
-        }
-    }
-
     /// Whether this is poison.
     #[must_use]
     pub fn is_error(self) -> bool {
@@ -194,7 +186,9 @@ pub enum TypeKind {
     /// A declaration's generic parameter placeholder (`T` is index 0).
     /// Appears only in templates, never in concrete output.
     Param {
-        /// Position in the declaration's parameter list.
+        /// The definition that declares it.
+        owner: DefId,
+        /// Position in its scope: its type's parameters come first.
         index: u32,
         /// Source name, for diagnostics.
         name: String,
@@ -375,7 +369,7 @@ pub struct Types {
     /// when two do ([`Types::add_alias`]).
     alias_names: HashMap<TypeId, Option<String>>,
     funcs: HashMap<FuncKey, TypeId>,
-    params: HashMap<(u32, String), TypeId>,
+    params: HashMap<(DefId, u32), TypeId>,
     instances: HashMap<(DefId, Vec<TypeRef>), TypeId>,
     arrays: HashMap<(TypeId, u64), TypeId>,
     format_args: HashMap<TypeId, TypeId>,
@@ -432,16 +426,19 @@ impl Types {
         id
     }
 
-    /// Interns (or finds) a generic parameter placeholder (`T` -> index 0).
-    pub fn intern_param(&mut self, index: u32, name: &str) -> TypeId {
-        if let Some(&id) = self.params.get(&(index, name.to_owned())) {
+    /// Interns (or finds) the generic parameter `name` that `owner`
+    /// declares, the one at `index` of its scope (a type's parameters come
+    /// before its member's own). Two generics' `T`s are two types.
+    pub fn intern_param(&mut self, owner: DefId, index: u32, name: &str) -> TypeId {
+        if let Some(&id) = self.params.get(&(owner, index)) {
             return id;
         }
         let id = self.push(TypeKind::Param {
+            owner,
             index,
             name: name.to_owned(),
         });
-        self.params.insert((index, name.to_owned()), id);
+        self.params.insert((owner, index), id);
         id
     }
 
@@ -917,7 +914,7 @@ mod tests {
         assert_ne!(one, nullary);
         assert_eq!(types.display(nullary), "function () nothing");
         // Failure outs are part of the type, and substitution walks them.
-        let param = TypeRef::value(types.intern_param(0, "T"));
+        let param = TypeRef::value(types.intern_param(DefId(0), 0, "T"));
         let failing = types.intern_function(Vec::new(), Vec::new(), Some(vec![param]), false);
         assert_ne!(failing, nullary);
         assert!(types.contains_param(failing));
@@ -937,7 +934,7 @@ mod tests {
         assert_ne!(types.intern_array(bit32, 5), array);
         assert_eq!(types.display(array), "@array(@bit32, 4)");
         assert_eq!(types.mangle(array), "[Am3_]");
-        let param = types.intern_param(0, "T");
+        let param = types.intern_param(DefId(0), 0, "T");
         let template = types.intern_array(param, 4);
         assert!(types.contains_param(template));
         assert_eq!(
@@ -949,10 +946,14 @@ mod tests {
     #[test]
     fn param_interns_dedups_and_displays() {
         let mut types = Types::new();
-        let first = types.intern_param(0, "T");
-        let again = types.intern_param(0, "T");
+        let first = types.intern_param(DefId(0), 0, "T");
+        let again = types.intern_param(DefId(0), 0, "T");
         assert_eq!(first, again);
         assert_eq!(types.display(first), "T");
+        // Another generic's first `T` is another type.
+        let other = types.intern_param(DefId(1), 0, "T");
+        assert_ne!(first, other);
+        assert_eq!(types.display(other), "T");
     }
 
     #[test]
@@ -1054,7 +1055,7 @@ mod tests {
             is_readonly: false,
             is_lent: false,
         };
-        let param0 = types.intern_param(0, "T");
+        let param0 = types.intern_param(DefId(0), 0, "T");
         let param_arg = TypeRef {
             id: param0,
             is_ref: false,
@@ -1151,7 +1152,7 @@ mod tests {
     #[test]
     fn huge_types_are_cheap_to_ask_about() {
         let mut types = Types::new();
-        let param = TypeRef::value(types.intern_param(0, "T"));
+        let param = TypeRef::value(types.intern_param(DefId(0), 0, "T"));
         let concrete = doubled(&mut types, 200, Builtin::Bit32.value());
         let template = doubled(&mut types, 200, param);
         assert!(!types.contains_param(concrete.id));

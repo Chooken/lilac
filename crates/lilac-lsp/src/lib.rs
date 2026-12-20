@@ -1,5 +1,7 @@
 //! Lilac language server: lifecycle and message loop.
 
+#![forbid(unsafe_code)]
+
 use std::error::Error;
 
 use lsp_server::Connection;

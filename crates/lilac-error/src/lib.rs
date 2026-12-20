@@ -5,6 +5,8 @@
 //! [`Emitter`]. Emitted diagnostics are deduplicated so one bad generic
 //! instantiation produces one error, never note spam.
 
+#![forbid(unsafe_code)]
+
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::hash::{Hash, Hasher};

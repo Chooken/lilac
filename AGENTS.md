@@ -23,9 +23,11 @@
   `scripts/lld/main.cpp`, every flavor). Both scripts refuse a binary that
   loads a library outside `/usr/lib`.
 - **`inkwell` is confined to `lilac-codegen-llvm`.** No other crate may depend
-  on `inkwell`, `llvm-sys`, or link LLVM. Only `lilac-codegen-llvm` needs
-  `unsafe` internally via those crates; the workspace `unsafe_code = "forbid"`
-  lint stays in force for our own code.
+  on `inkwell`, `llvm-sys`, or link LLVM. The
+  workspace denies `unsafe_code`, every other crate has
+  `#![forbid(unsafe_code)]`, and `lilac-codegen-llvm` allows it in one
+  module, `address.rs` (one function: a `getelementptr`);
+  `crates/lilac-cli/tests/unsafe_code.rs` checks all of that.
 
 ## Runtime and symbols
 
@@ -37,10 +39,13 @@
   `@memcmp`, `@lilac_abort`, `@linux_syscall`: the Linux system-call
   instruction, `@trace_head` and `@panic_depth`: thread-local slots,
   `@spin_hint`: x86 `pause`, aarch64 `yield`, else nothing, and the
-  thread leaves below).
-- Instruction builtins (`Intrinsic::leaf_builtin`): `@ptr_add`/`@memcpy`/
-  `@memmove`/`@memset`/`@linux_syscall`/`@spin_hint` call their leaf (`.lilac.ptr_add`
-  is an always-inline wrapping `getelementptr i8`), `@trap` calls
+  thread leaves below). `IR_SPEC.md`, "What a backend writes itself",
+  lists every hand-written routine with the test that pins it. Write no
+  new float or memory routine as LLVM text: it goes in
+  `lilac_ir::runtime` as LIR, where any backend gets it.
+- Instruction builtins (`Intrinsic::leaf_builtin`): `@memcpy`/
+  `@memmove`/`@memset`/`@linux_syscall`/`@spin_hint` call their leaf, `@ptr_add`
+  is a `getelementptr i8` in place (wrapping, not `inbounds`), `@trap` calls
   `@lilac_abort` then ends the block `unreachable`, and `@ptr_to_address`/
   `@address_to_ptr` lower inline to `bitcast`s. `@align_of` is a constant like `@size_of`. A reachable user
   `@linux_syscall` or `@linux_thread_clone` off Linux x86-64/aarch64
@@ -91,8 +96,8 @@
   points to (`FnState::read_place`/`read_into`); aggregate `==` is
   `@memcmp` of the two places against zero (the C `memcmp`; native mode
   defines it). In LLVM an aggregate is `[size x i8]` with the layout's
-  alignment, a field is the base plus its offset (`.lilac.offset`, an
-  always-inline `getelementptr inbounds i8` linked by `append_ir`), and
+  alignment, a field is the base plus its offset (`Lower::offset_ptr`, a
+  `getelementptr inbounds i8`), and
   every scalar load and store carries its alignment, so the IR's layout
   (`lilac-layout`) is the only one and LLVM has no struct types. A data
   `const` is a `ref #bit8`; string literals fill a `#byte_buffer` place
@@ -166,7 +171,7 @@
   the in-bounds block only (the array and index cross the check in
   places, since a register lives in its block), the
   `elem.addr` instruction (LLVM: the index times the element size through
-  `.lilac.offset`, since a dynamic GEP is `unsafe` in inkwell);
+  `Lower::offset_ptr`);
   `@array_len` folds in typeck.
 - Memory builtins (`Intrinsic::is_memory`, checked in
   `lilac-typeck/src/memory.rs`): `@move(place)` becomes
@@ -597,7 +602,7 @@
   `Table` in `math.rs`, and a line in `numeric_link.rs`'s `MATH_*` lists.
   A kernel's `///` accuracy is stated by `accuracy_text` in the script.
 - Compiler-generated symbols use the reserved `.lilac.` namespace
-  (`.lilac.byte_buffer_ptr`, `.lilac.main`, `.lilac.ptr_add`). User
+  (`.lilac.byte_buffer_ptr`, `.lilac.main`, `.lilac.memcpy`). User
   identifiers cannot contain `.`, so the namespace is collision-proof; the IR
   verifier also rejects duplicate function names.
 - `inkwell` is still confined to `lilac-codegen-llvm` (see above); the runtime
@@ -605,8 +610,8 @@
 - The single pointer-width rule lives in `lilac-target` and funnels through
   `Arch::is_64_bit`. Typeck and lowering read
   `Target::bit_native_width()` (which calls `Arch::is_64_bit`), and
-  `lilac-codegen-llvm` calls `is_64_bit_triple` (which also delegates
-  to `Arch::is_64_bit`) to pick `@bit_native`'s LLVM width. Because both funnel
+  `lilac-codegen-llvm` (`LlvmBackend::new` takes the `Target`) reads
+  `Arch::is_64_bit` to pick `@bit_native`'s LLVM width. Because both funnel
   through `Arch::is_64_bit`, their widths cannot drift. Typeck takes the whole
   `Target` (`Options::target`), lowering takes it as a `lower` argument, and
   `LirModule::target` is a `Target` (printed as its triple).
@@ -621,8 +626,8 @@
   `Target::baseline_features`: `pentium4` on 32-bit x86 (SSE2; x87 rounds
   twice), `+vfp2` on 32-bit Arm (and Armv7 Thumb on Windows, which runs no
   Arm code), else `generic`.
-- Debug builds (`O0`) run one pass, `always-inline`, so a field address, a
-  `@ptr_add` and a `=>` function are no calls, and zero a place of up to 64
+- Debug builds (`O0`) run one pass, `always-inline`, so a
+  `=>` function is no call, and zero a place of up to 64
   bytes with stores (`Lower::zero_with_stores`): without optimizations LLVM
   calls the `memset` function for every `llvm.memset`, even of one byte.
 
@@ -1437,7 +1442,8 @@
   `self` and `_`-prefixed names), unused `using … as` aliases, unused
   top-level `private` items (no `NameSite`), and unreachable statements
   (`HirProgram::unreachable`: the rest of a block after `return`, `break`,
-  `continue`, `@panic` or `@trap`, recorded by typeck's `check_stmts`),
+  `continue`, `@panic`, `@trap` or `@compile_error`, recorded by
+  typeck's `check_stmts`),
   and statements whose value has no effect (`HirProgram::no_effect`, from
   `HirExpr::has_no_effect`: nothing in them is a call, so `5 + 5` but not
   `a + b`, which calls an operator hook). A scope with an error gets none.
@@ -1627,7 +1633,10 @@ Where things live:
   first, since a desugaring gives several nodes one span). `E063`/`E064`/`E079` go through
   `emit_requirement` (`Requirement::Ownership`), so a failing generic
   instance folds them into `E042`; `E065` is plain.
-  `@panic`, `@trap` and `@compile_error` end a path, and a `match`
+  `@panic`, `@trap` and `@compile_error` end a path, as a statement or
+  a value (`HirExpr::ends_path`, the one rule, which the last-use walk,
+  the unreachable hints and a guard's `else` (`HirBlock::never_finishes`,
+  `E059`) read too), and a `match`
   naming every variant has no `else` path. `@discard(x)` makes `x`
   `Own::Discarded`: per field like `Parts`, but its `@on_drop` does not
   run and its fields may move out; a path that joins one without

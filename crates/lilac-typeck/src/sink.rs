@@ -72,6 +72,16 @@ impl<'a> Sink<'a> {
         self.diags.error_count()
     }
 
+    /// How many errors were reported or are held: code that checked without
+    /// one leaves it as it was.
+    pub(crate) fn errors(&self) -> usize {
+        let held = self.held.iter().flatten();
+        self.diags.error_count()
+            + held
+                .filter(|pending| pending.diagnostic.level == Level::Error)
+                .count()
+    }
+
     /// Whether an error is held.
     pub(crate) fn holds_error(&self) -> bool {
         self.held.as_deref().is_some_and(has_error)

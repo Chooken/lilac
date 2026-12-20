@@ -4,6 +4,8 @@
 //! owns file contents, and [`Interner`] deduplicates identifier strings so hot
 //! paths pass [`Symbol`] instead of `String`.
 
+#![forbid(unsafe_code)]
+
 use std::collections::HashMap;
 
 /// Index of a file in the [`SourceMap`].

@@ -179,10 +179,9 @@ fn no_runtime_fixture_emits_no_runtime_text() {
     ] {
         assert!(!text.contains(needle), "unexpected `{needle}` in:\n{text}");
     }
-    // The backend hand-writes the three leaf definitions only when a program
-    // reaches them; this program reaches none, so they are culled too.
+    // The backend writes a leaf's definition only when a program reaches
+    // it; this program reaches none, so they are culled too.
     for def in [
-        "define ptr @.lilac.ptr_add(ptr %base, i64 %offset)",
         "define void @.lilac.memcpy(ptr %dest, ptr %src, i64 %len)",
         "define void @.lilac.abort()",
         "declare void @llvm.trap()",
@@ -190,11 +189,7 @@ fn no_runtime_fixture_emits_no_runtime_text() {
         assert!(!text.contains(def), "unexpected `{def}` in:\n{text}");
     }
     // This program calls none of the leaves.
-    for call in [
-        "call ptr @.lilac.ptr_add",
-        "call void @.lilac.memcpy",
-        "call void @.lilac.abort",
-    ] {
+    for call in ["call void @.lilac.memcpy", "call void @.lilac.abort"] {
         assert!(!text.contains(call), "unexpected `{call}` in:\n{text}");
     }
 }

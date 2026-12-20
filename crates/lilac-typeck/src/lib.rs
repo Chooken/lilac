@@ -12,6 +12,8 @@
 //! (expressions and places), `calls` (call and member resolution), `literals`
 //! (number literals), `generics` (instance diagnostics).
 
+#![forbid(unsafe_code)]
+
 mod aliases;
 mod arrays;
 mod body;
@@ -221,19 +223,35 @@ pub(crate) enum TypeState {
     Failed,
 }
 
+/// A generic parameter in scope.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GenericParam {
+    /// The definition that declares it: a member's own, or its type.
+    pub owner: DefId,
+    /// Its name.
+    pub name: String,
+}
+
 /// The environment a body or signature is checked in.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Env {
     /// File whose scope resolves names.
     pub file: Option<FileId>,
-    /// Generic parameter names in scope (owning type's first).
-    pub params: Vec<String>,
+    /// Generic parameters in scope (owning type's first).
+    pub params: Vec<GenericParam>,
     /// Their concrete arguments (empty for templates).
     pub args: Vec<TypeRef>,
     /// The type whose member is being checked (private-member access).
     pub owner: Option<DefId>,
     /// The instance being checked.
     pub key: Option<FuncKey>,
+}
+
+impl Env {
+    /// The index of the generic parameter `name`, when one is in scope.
+    pub(crate) fn param(&self, name: &str) -> Option<usize> {
+        self.params.iter().position(|param| param.name == name)
+    }
 }
 
 /// A duck-typing requirement failure recorded alongside its diagnostic, so
@@ -619,11 +637,25 @@ impl Checker<'_> {
     /// `def`'s generic parameters as abstract types: the arguments of its
     /// template instance (empty when `def` is not generic).
     pub(crate) fn template_args(&mut self, def: DefId) -> Vec<TypeRef> {
-        self.scope_of(def)
+        self.abstract_params(&self.scope_of(def))
+    }
+
+    /// `params`, a whole scope, as abstract types.
+    pub(crate) fn abstract_params(&mut self, params: &[GenericParam]) -> Vec<TypeRef> {
+        params
             .iter()
             .zip(0u32..)
-            .map(|(name, index)| TypeRef::value(self.types.intern_param(index, name)))
+            .map(|(param, index)| {
+                TypeRef::value(self.types.intern_param(param.owner, index, &param.name))
+            })
             .collect()
+    }
+
+    /// Generic parameter `index` of the current scope, as an abstract type.
+    pub(crate) fn env_param(&mut self, index: usize) -> TypeRef {
+        let param = &self.env.params[index];
+        let index = u32::try_from(index).unwrap_or(u32::MAX);
+        TypeRef::value(self.types.intern_param(param.owner, index, &param.name))
     }
 
     // ---- environment ---------------------------------------------------
@@ -657,16 +689,22 @@ impl Checker<'_> {
         }
     }
 
-    /// The generic parameter names in scope for `def`: its owning type's,
+    /// The generic parameters in scope for `def`: its owning type's,
     /// then its own.
-    pub(crate) fn scope_of(&self, def: DefId) -> Vec<String> {
+    pub(crate) fn scope_of(&self, def: DefId) -> Vec<GenericParam> {
         let d = self.res.def(def);
-        let mut scope = match d.parent {
-            Some(parent) if !d.is_type() => self.res.def(parent).generic_params.clone(),
-            _ => Vec::new(),
-        };
-        scope.extend(d.generic_params.iter().cloned());
-        scope
+        let parent = d.parent.filter(|_| !d.is_type());
+        parent
+            .into_iter()
+            .chain([def])
+            .flat_map(|owner| {
+                let names = &self.res.def(owner).generic_params;
+                names.iter().map(move |name| GenericParam {
+                    owner,
+                    name: name.clone(),
+                })
+            })
+            .collect()
     }
 
     // ---- instances -----------------------------------------------------

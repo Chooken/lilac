@@ -20,6 +20,8 @@
 //! modify its parameters). Every function zeroes its return slots on entry:
 //! storage is zero-filled, but an out is empty until it is set.
 
+#![forbid(unsafe_code)]
+
 mod calls;
 mod constant;
 mod control;

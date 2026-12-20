@@ -256,7 +256,7 @@ impl Checker<'_> {
         match expr {
             Expr::Ident(name, _) => {
                 if fcx.lookup(name).is_some()
-                    || self.env.params.iter().any(|param| param == name)
+                    || self.env.param(name).is_some()
                     || self.own_member(name).is_some()
                     || self.types.builtin(name).is_some()
                 {

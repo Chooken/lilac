@@ -3,6 +3,8 @@
 //! text), the settings it holds ([`settings`]), and the project
 //! templates `lilac init` copies ([`template`]).
 
+#![forbid(unsafe_code)]
+
 pub mod settings;
 pub mod template;
 pub mod toml;

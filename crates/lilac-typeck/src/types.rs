@@ -279,18 +279,14 @@ impl Checker<'_> {
             };
             self.record_semantic(name_span, kind);
         }
-        if let Some(index) = self.env.params.iter().position(|param| param == name) {
+        if let Some(index) = self.env.param(name) {
             if !args.is_empty() {
                 self.arity_error(ty, name, None, args.len());
                 return TypeRef::ERROR;
             }
-            let index = u32::try_from(index).unwrap_or(u32::MAX);
-            let id = self.types.intern_param(index, name);
             return TypeRef {
-                id,
                 is_ref: ty.is_ref,
-                is_readonly: false,
-                is_lent: false,
+                ..self.env_param(index)
             };
         }
         if let Some(id) = self.types.builtin(name) {
@@ -359,7 +355,7 @@ impl Checker<'_> {
     /// owner but without the type's parameters.
     pub(crate) fn is_owner_param(&self, name: &str) -> bool {
         self.env.owner.is_some_and(|owner| {
-            !self.env.params.iter().any(|param| param == name)
+            self.env.param(name).is_none()
                 && self
                     .res
                     .def(owner)
@@ -424,15 +420,7 @@ impl Checker<'_> {
 
     /// The template type of a type definition (`Box[T]` with `T` as `Param`).
     pub(crate) fn template_of(&mut self, def: DefId) -> TypeRef {
-        let params = self.res.def(def).generic_params.clone();
-        let args = params
-            .iter()
-            .enumerate()
-            .map(|(index, name)| {
-                let index = u32::try_from(index).unwrap_or(u32::MAX);
-                TypeRef::value(self.types.intern_param(index, name))
-            })
-            .collect();
+        let args = self.abstract_params(&self.scope_of(def));
         self.type_of_def(def, args)
     }
 

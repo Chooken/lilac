@@ -13,8 +13,8 @@ entry:
   store i64 0, ptr %tmp.2, align 4
   store i64 0, ptr %tmp.1, align 4
   store i8 0, ptr %tmp.1, align 1
-  %address.i = getelementptr inbounds i8, ptr %tmp.1, i64 4
-  store i32 0, ptr %address.i, align 4
+  %0 = getelementptr inbounds i8, ptr %tmp.1, i64 4
+  store i32 0, ptr %0, align 4
   call void @llvm.memcpy.p0.p0.i64(ptr align 4 %variable, ptr align 4 %tmp.1, i64 8, i1 false)
   store i64 0, ptr %tmp.2, align 4
   store i8 1, ptr %tmp.2, align 1

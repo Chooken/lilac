@@ -343,8 +343,8 @@ then `@lilac_abort`; the backend's entry wrapper, `main` or
 `.lilac.native_entry`, calls it), the
 platform hooks (`.lilac.entry`, `.lilac.exit`, `.lilac.compiler_print`: the
 program's `@entry`, `@exit` and `@compiler_print`), the renamed Lilac
-`main` in LLVM (`.lilac.main`), and the backend's three leaf intrinsics
-(`.lilac.ptr_add`, `.lilac.memcpy`, `.lilac.abort`). An `extern` whose name
+`main` in LLVM (`.lilac.main`), and the backend's leaf intrinsics
+(`.lilac.memcpy`, `.lilac.abort`, …). An `extern` whose name
 starts `.lilac.` declares a hook defined elsewhere and keeps the place ABI
 (`LirFunc::uses_c_abi`); every other `extern` uses the C ABI. LLVM 18 prints `.`-leading and dotted names unquoted,
 and quotes one with a bracket, a parenthesis or an `@`
@@ -538,7 +538,7 @@ call c &f (in %a) (out %b)
 
 | builtin | in-args | out | LLVM lowering |
 | --- | --- | --- | --- |
-| `@ptr_add` | `ref #bit8`, `#bit_native` | `ref #bit8` | `getelementptr i8` (wrapping: no `inbounds`) in an always-inline IR helper (as `.lilac.ptr_add`) |
+| `@ptr_add` | `ref #bit8`, `#bit_native` | `ref #bit8` | `getelementptr i8` in place (wrapping: no `inbounds`) |
 | `@memcpy` | `ref #bit8`, `ref #bit8`, `#bit_native` | — | `llvm.memcpy` (as `.lilac.memcpy`) |
 | `@memmove` | `ref #bit8`, `ref #bit8`, `#bit_native` | — | `llvm.memmove` (as `.lilac.memmove`) |
 | `@memset` | `ref #bit8`, `#bit8`, `#bit_native` | — | `llvm.memset` (as `.lilac.memset`) |
@@ -773,6 +773,33 @@ one.
   as the same `f64`, not the source spelling.
 * Strings: `!c: str = "..."` in `data`; `&1: ref #bit8 = const !c` is its
   address, stored with the length into a `#byte_buffer` place.
+
+## What a backend writes itself
+
+LIR is the same for every backend, and so is the runtime written in it
+(`lilac_ir::runtime`, `panic_runtime`). What is left is below: each routine
+the LLVM backend writes by hand, and the test that says what it must do.
+Another backend owes the same list. A new float or memory routine does not
+join it: it is written once, as LIR, in `lilac_ir::runtime`.
+
+| Routine | What it is | Pinned by |
+| --- | --- | --- |
+| `memcpy`, `memmove`, `memset`, `memcmp` | C's, weak, in a native object (not macOS) | `tests/run/native_memory`, `tests/run/c_own_memory` |
+| `__chkstk` | Windows: probes a frame larger than a page | `tests/language/src/aggregate_copy_large` (x86-64); on Arm its text only, `native_entry_defines_its_own_support` |
+| `_fltused` | Windows: a symbol any float use references | any float program run natively |
+| `__extendhfsf2`, `__truncsfhf2` | x86-64: half to single and back | `numeric_differential.rs` (the 16-bit rows) |
+| `.lilac.fmod.32`, `.64` | the exact remainder | `numeric_differential.rs`, `tests/language/src/float_remainder` |
+| `.lilac.trunc`, `floor`, `ceil`, `round`, `roundeven`, `fmin`, `fmax` | float rounding, least and greatest, where the target has no instruction | `numeric_differential.rs` |
+| `.lilac.fma.64` (and `.lilac.add.odd`, `.lilac.narrow.odd`) | the fused multiply-add, likewise | `numeric_differential.rs` |
+| `.lilac.linux_syscall` | the system-call instruction | every run test on Linux; its text, `linux_system_calls_and_entry` |
+| `.lilac.native_entry` (assembly) | Linux: reads `argc`, `argv` and `envp` off the stack | `tests/run/entry_arguments` on Linux; its text, `linux_system_calls_and_entry` |
+| `.lilac.main_tls`, `.lilac.tls_init` | Linux: a thread's thread-local block | `tests/standard/src/Sync` on Linux |
+| `.lilac.linux_thread_clone`, `.lilac.clone_raw` (assembly) | Linux: a new thread | `tests/standard/src/Sync` on Linux |
+| `_tls_used`, `_tls_index` | Windows: the thread-local directory | `tests/standard/src/Sync` on Windows; its text, `windows_thread_locals` |
+| `.lilac.spin_hint` | `pause`, `yield`, or nothing | `sync_link.rs` (every native target builds it) |
+| `.lilac.trace_head`, `.lilac.panic_depth` | a thread-local slot's address | the panic and stack-trace run tests |
+| `.lilac.abort` | `llvm.trap` | `lilac_abort_builtin_calls_runtime_definition` |
+| the C entry of an `export`, the entry wrapper | an ABI shim | `c_abi.rs`, `tests/run/c_abi_objects`, `tests/run/entry_arguments` |
 
 ## Verification (`lilac-ir::verify`, runs before any backend)
 1. Header present with supported `lilac_ir` version; `target` resolves `@bit_native`.

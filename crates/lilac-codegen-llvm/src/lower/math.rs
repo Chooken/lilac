@@ -33,7 +33,7 @@ impl<'ctx> Lower<'ctx, '_> {
     /// Whether the target's baseline has the float rounding, fused
     /// multiply-add and IEEE `minimum`/`maximum` instructions.
     fn float_instructions(&self) -> bool {
-        self.arch == Some(Arch::Aarch64)
+        self.target.arch == Arch::Aarch64
     }
 
     /// Calls LLVM intrinsic `name` overloaded at `types`.

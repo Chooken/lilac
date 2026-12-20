@@ -17,7 +17,7 @@
 
 use std::collections::HashSet;
 
-use lilac_hir::{ExprId, HirBlock, HirCallee, HirExpr, HirExprKind, HirStmt, Intrinsic, LocalId};
+use lilac_hir::{ExprId, HirBlock, HirCallee, HirExpr, HirExprKind, HirStmt, LocalId};
 
 /// The reads of a whole local that are its last on every path from them.
 /// `body` is numbered.
@@ -87,14 +87,7 @@ impl Walk {
                 live
             }
             HirStmt::Expr(expr) => {
-                let ends = matches!(
-                    expr.kind,
-                    HirExprKind::Call {
-                        callee: HirCallee::Intrinsic(Intrinsic::Panic | Intrinsic::Trap),
-                        ..
-                    } | HirExprKind::CompileError { .. }
-                );
-                if ends {
+                if expr.ends_path() {
                     live.clear();
                 }
                 self.expr(expr, live)

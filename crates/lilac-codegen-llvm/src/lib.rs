@@ -10,43 +10,40 @@ use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::passes::PassBuilderOptions;
 use inkwell::targets::{
-    CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine, TargetTriple,
+    CodeModel, FileType, InitializationConfig, RelocMode, TargetMachine, TargetTriple,
 };
 use inkwell::OptimizationLevel;
 
 use lilac_codegen::{Backend, CodegenStep, Entry, OptLevel};
 use lilac_error::Emitter;
 use lilac_ir::LirModule;
-use lilac_target::Arch;
+use lilac_target::{Os, Target};
 
 mod abi;
+mod address;
 mod float;
 mod lower;
 mod native;
 mod runtime;
 mod threads;
 
-/// LLVM backend for a fixed target triple and optimization level.
+/// LLVM backend for a fixed target and optimization level.
 #[derive(Debug)]
 pub struct LlvmBackend {
-    triple: String,
+    target: Target,
     optimize: OptLevel,
 }
 
 impl LlvmBackend {
-    /// Creates the backend for `triple` at `optimize`.
+    /// Creates the backend for `target` at `optimize`.
     #[must_use]
-    pub fn new(triple: &str, optimize: OptLevel) -> Self {
-        Self {
-            triple: triple.to_owned(),
-            optimize,
-        }
+    pub fn new(target: Target, optimize: OptLevel) -> Self {
+        Self { target, optimize }
     }
 
     /// The codegen [`OptLevel`]'s optimization level and new-pass-manager
     /// pipeline, together. `O0` only inlines what is marked `alwaysinline`
-    /// (field addresses, `@ptr_add`, `=>` functions), which would otherwise
-    /// be a call each; every other level builds LLVM's `default<O*>`
+    /// (`=>` functions and leaves such as `@spin_hint`); every other level builds LLVM's `default<O*>`
     /// pipeline.
     fn optimize_settings(&self) -> (OptimizationLevel, &'static str) {
         match self.optimize {
@@ -67,20 +64,21 @@ impl LlvmBackend {
         reloc: RelocMode,
     ) -> Result<(Module<'ctx>, TargetMachine), String> {
         let module = context.create_module("lilac");
-        let triple = TargetTriple::create(&self.triple);
+        let triple = TargetTriple::create(&self.target.to_triple());
         module.set_triple(&triple);
 
-        Target::initialize_all(&InitializationConfig::default());
-        let target = Target::from_triple(&triple)
-            .map_err(|e| format!("unknown target triple `{}`: {e}", self.triple))?;
+        inkwell::targets::Target::initialize_all(&InitializationConfig::default());
+        let llvm = inkwell::targets::Target::from_triple(&triple)
+            .map_err(|e| format!("unknown target triple `{}`: {e}", self.target.to_triple()))?;
         let (optimize, _) = self.optimize_settings();
-        let arch = self.triple.split('-').next().and_then(Arch::parse);
-        let cpu = arch.map_or("generic", Arch::baseline_cpu);
-        let features = lilac_target::Target::parse(&self.triple)
-            .map_or("", lilac_target::Target::baseline_features);
-        let machine: TargetMachine = target
+        let cpu = self.target.arch.baseline_cpu();
+        let features = self.target.baseline_features();
+        let machine: TargetMachine = llvm
             .create_target_machine(&triple, cpu, features, optimize, reloc, CodeModel::Default)
-            .ok_or_else(|| format!("failed to create target machine for `{}`", self.triple))?;
+            .ok_or_else(|| {
+                let triple = self.target.to_triple();
+                format!("failed to create target machine for `{triple}`")
+            })?;
         module.set_data_layout(&machine.get_target_data().get_data_layout());
 
         Ok((module, machine))
@@ -120,7 +118,7 @@ impl LlvmBackend {
     ) -> Result<(Module<'ctx>, TargetMachine), String> {
         let (module, machine) = self.prepare_module(context, reloc)?;
         on_step(CodegenStep::Lower);
-        let mut lower = lower::Lower::new(context, module, lir, &self.triple);
+        let mut lower = lower::Lower::new(context, module, lir, self.target);
         if self.optimize == OptLevel::O0 {
             lower = lower.zero_with_stores();
         }
@@ -131,7 +129,7 @@ impl LlvmBackend {
         let native = lower.native_int();
         let module = lower.into_module();
         if entry == Entry::Native {
-            native::define(context, &module, &self.triple, native);
+            native::define(context, &module, self.target, native);
         }
         on_step(CodegenStep::Verify);
         module
@@ -144,7 +142,7 @@ impl LlvmBackend {
     /// targets (PIE is the default executable kind there), else the default.
     /// Textual IR does not record it.
     fn object_reloc(&self) -> RelocMode {
-        if self.triple.contains("linux") {
+        if self.target.os == Os::Linux {
             RelocMode::PIC
         } else {
             RelocMode::Default
@@ -183,6 +181,11 @@ impl Backend for LlvmBackend {
 
 #[cfg(test)]
 mod tests {
+    /// The target named `triple`.
+    fn target(triple: &str) -> lilac_target::Target {
+        lilac_target::Target::parse(triple).expect("a triple")
+    }
+
     fn t(text: &str) -> lilac_ir::LirTy {
         lilac_ir::LirTy::parse(text).expect("type spelling")
     }
@@ -213,7 +216,7 @@ mod tests {
     }
 
     fn backend() -> lilac_codegen_llvm::LlvmBackend {
-        lilac_codegen_llvm::LlvmBackend::new("x86_64-pc-windows-msvc", OptLevel::O0)
+        lilac_codegen_llvm::LlvmBackend::new(target("x86_64-pc-windows-msvc"), OptLevel::O0)
     }
 
     /// The IR lowering writes, before any pass.
@@ -231,20 +234,9 @@ mod tests {
         module.print_to_string().to_string()
     }
 
-    /// Debug builds run no optimizations, but what is marked to inline is:
-    /// a field address, a `@ptr_add` and a `=>` function are no calls.
+    /// Debug builds run no optimizations, but a `=>` function is no call.
     #[test]
     fn a_debug_build_inlines_what_is_marked() {
-        let calls = |text: &str| {
-            text.lines()
-                .filter(|line| line.contains(" call ") || line.trim_start().starts_with("call "))
-                .filter(|line| {
-                    [".lilac.offset(", ".lilac.ptr_add(", "@quick("]
-                        .iter()
-                        .any(|name| line.contains(name))
-                })
-                .count()
-        };
         let mut quick = func("quick", &[], &[], vec![ret_block("entry", Vec::new())]);
         quick.inline = true;
         let mut module = all_leaves_module();
@@ -254,11 +246,9 @@ mod tests {
         module
             .funcs
             .push(func("caller", &[], &[], vec![ret_block("entry", insts)]));
-        for module in [module, inst_module()] {
-            assert!(calls(&emit(&module)) > 0);
-            let text = backend().emit_llvm(&module).expect("emits");
-            assert_eq!(calls(&text), 0, "{text}");
-        }
+        assert!(emit(&module).contains("call void @quick("));
+        let text = backend().emit_llvm(&module).expect("emits");
+        assert!(!text.contains("call void @quick("), "{text}");
     }
 
     /// Without optimizations LLVM calls `memset` for the smallest
@@ -267,9 +257,7 @@ mod tests {
     #[test]
     fn a_debug_build_zeroes_small_places_with_stores() {
         let zeroed = |size: &str, optimize: OptLevel| {
-            let mut module = LirModule::new(
-                lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"),
-            );
+            let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
             let mut insts = Vec::new();
             alloca(&mut insts, "place", size);
             insts.push(LirInst::Zero {
@@ -281,7 +269,7 @@ mod tests {
                 .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
             let context = inkwell::context::Context::create();
             let (module, _) =
-                lilac_codegen_llvm::LlvmBackend::new("x86_64-pc-windows-msvc", optimize)
+                lilac_codegen_llvm::LlvmBackend::new(target("x86_64-pc-windows-msvc"), optimize)
                     .lower_module(
                         &context,
                         &module,
@@ -309,8 +297,7 @@ mod tests {
     /// builtin aggregates, and whose body allocas every type (including the
     /// `#Pair` layout) so the stores are observable.
     fn type_module() -> LirModule {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.layouts.insert(
             "Pair".to_owned(),
             struct_layout(&[("a", "#bit32"), ("b", "#bit8")]),
@@ -405,8 +392,7 @@ mod tests {
     /// the pointer-place ABI internal functions use, and emits no body.
     #[test]
     fn extern_decl_uses_c_signature() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.funcs.push(LirFunc {
             name: "write".into(),
             ins: vec![
@@ -431,8 +417,7 @@ mod tests {
     /// An aggregate parameter is still `E028`.
     #[test]
     fn extern_float_types_use_c_signature() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.funcs.push(LirFunc {
             name: "scale".into(),
             ins: vec![("x".into(), t("#fbit64"))],
@@ -446,8 +431,7 @@ mod tests {
         let text = emit(&module);
         assert!(text.contains("declare float @scale(double)"), "{text}");
 
-        let mut bad =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut bad = LirModule::new(target("x86_64-pc-windows-msvc"));
         bad.funcs.push(LirFunc {
             name: "puts".into(),
             ins: vec![("s".into(), t("[4 x #bit8]"))],
@@ -470,8 +454,7 @@ mod tests {
     /// pointer-place ABI.
     #[test]
     fn extern_call_uses_c_abi() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.data.push(LirData {
             name: "data".into(),
             bytes: "hi".as_bytes().to_vec(),
@@ -561,9 +544,7 @@ mod tests {
     /// places by value after the fixed ones.
     #[test]
     fn variadic_extern_call_passes_extras() {
-        let mut module = LirModule::new(
-            lilac_target::Target::parse("x86_64-unknown-linux-gnu").expect("triple"),
-        );
+        let mut module = LirModule::new(target("x86_64-unknown-linux-gnu"));
         module.funcs.push(LirFunc {
             name: "open".into(),
             ins: vec![
@@ -612,8 +593,7 @@ mod tests {
     /// a mis-compiled pointer.
     #[test]
     fn extern_array_param_is_e028() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.funcs.push(LirFunc {
             name: "puts".into(),
             ins: vec![("s".into(), t("[4 x #bit8]"))],
@@ -633,8 +613,7 @@ mod tests {
     /// An `extern` declaring more than one out place is `E028`.
     #[test]
     fn extern_multi_out_is_e028() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.funcs.push(LirFunc {
             name: "pair".into(),
             ins: Vec::new(),
@@ -658,8 +637,7 @@ mod tests {
     /// rather than panic when driven directly.
     #[test]
     fn extern_main_does_not_ice() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.funcs.push(LirFunc {
             name: "main".into(),
             ins: Vec::new(),
@@ -677,8 +655,7 @@ mod tests {
 
     #[test]
     fn lowers_data_globals_in_order() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.data.push(LirData {
             name: "c0".into(),
             bytes: "hi".as_bytes().to_vec(),
@@ -702,7 +679,7 @@ mod tests {
     /// A `main` that formats `%x: #bit32` through `!fmt0: format "a" {@show}
     /// "" ` and then, in a second block, `!fmt1: format "none"`.
     fn format_module(triple: &str) -> LirModule {
-        let mut module = LirModule::new(lilac_target::Target::parse(triple).expect("triple"));
+        let mut module = LirModule::new(target(triple));
         module.formats.push(lilac_ir::LirFormat {
             name: "fmt0".into(),
             pieces: vec![b"a".to_vec(), Vec::new()],
@@ -808,7 +785,7 @@ mod tests {
     }
 
     fn backend_for(triple: &str) -> lilac_codegen_llvm::LlvmBackend {
-        lilac_codegen_llvm::LlvmBackend::new(triple, OptLevel::O0)
+        lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O0)
     }
 
     fn alloca(insts: &mut Vec<LirInst>, place: &str, ty: &str) {
@@ -882,8 +859,7 @@ mod tests {
 
     /// A `main` calling all three leaf builtins, so every leaf must be emitted.
     fn all_leaves_module() -> LirModule {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let mut insts = Vec::new();
         for (place, ty) in [
             ("dest", "ref #bit8"),
@@ -924,8 +900,7 @@ mod tests {
     /// LLVM's builder cannot fold the opcodes away.
     #[allow(clippy::too_many_lines)]
     fn inst_module() -> LirModule {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.layouts.insert(
             "Pair".to_owned(),
             struct_layout(&[("a", "#bit32"), ("b", "#bit8")]),
@@ -1138,9 +1113,7 @@ mod tests {
             "%pair = alloca [8 x i8], align 4",
             "store i64 0, ptr %pair, align 4",
             "call void @llvm.memcpy.p0.p0.i64(ptr align 4 %pair2, ptr align 4 %pair, i64 8, i1 false)",
-            "call ptr @.lilac.offset(ptr %pair, i64 4)",
-            "define internal ptr @.lilac.offset(ptr %base, i64 %offset)",
-            "getelementptr inbounds i8, ptr %base, i64 %offset",
+            "getelementptr inbounds i8, ptr %pair, i64 4",
             "trunc i32",
             "zext i8",
             "add i32",
@@ -1172,8 +1145,7 @@ mod tests {
     /// passes the address of the caller's reference slot).
     #[test]
     fn field_through_ref_loads_reference_first() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.layouts.insert(
             "Pair".to_owned(),
             struct_layout(&[("a", "#bit32"), ("b", "#bit8")]),
@@ -1211,7 +1183,7 @@ mod tests {
         let text = emit(&module);
         assert!(text.contains("load ptr, ptr %in0"), "{text}");
         assert!(
-            text.contains("call ptr @.lilac.offset(ptr %0, i64 4)"),
+            text.contains("getelementptr inbounds i8, ptr %0, i64 4"),
             "{text}"
         );
     }
@@ -1220,8 +1192,7 @@ mod tests {
     /// outs); the place ABI means the callee signature is all `ptr`.
     #[test]
     fn lowers_direct_call_with_place_pointers() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.funcs.push(func(
             "g",
             &[("a", "#bit32")],
@@ -1243,8 +1214,7 @@ mod tests {
     /// by the block's single `ret void` — no phantom out argument.
     #[test]
     fn lowers_void_call_with_no_places() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module
             .funcs
             .push(func("g", &[], &[], vec![ret_block("entry", Vec::new())]));
@@ -1263,8 +1233,7 @@ mod tests {
     /// verifies the module.
     #[test]
     fn lowers_forward_referenced_callee() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let mut insts = Vec::new();
         alloca(&mut insts, "x", "#bit32");
         alloca(&mut insts, "y", "#bit32");
@@ -1296,8 +1265,7 @@ mod tests {
     /// address, `inttoptr` at the call) and passes the same place pointers.
     #[test]
     fn lowers_indirect_call_through_addr_func() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.funcs.push(func(
             "addOne",
             &[("v", "#bit32")],
@@ -1332,13 +1300,13 @@ mod tests {
         assert!(text.contains("(ptr %value, ptr %out)"), "{text}");
     }
 
-    /// Leaf builtin calls use the value ABI: inputs are loaded, the declared
-    /// runtime symbol is called, and the single result is stored into the out
-    /// place.
+    /// `@ptr_add` is an address computed in place from the loaded inputs: a
+    /// plain `getelementptr i8`, which keeps the base pointer's provenance
+    /// (no integer arithmetic, and no `inbounds`: the result may leave the
+    /// object), and no call.
     #[test]
-    fn lowers_leaf_builtin_call_with_value_abi() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+    fn ptr_add_is_an_instruction() {
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let mut insts = Vec::new();
         alloca(&mut insts, "base", "ref #bit8");
         alloca(&mut insts, "off", "#bit_native");
@@ -1354,18 +1322,16 @@ mod tests {
             .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
         let text = emit(&module);
         assert!(
-            text.contains("define ptr @.lilac.ptr_add(ptr %base, i64 %offset)"),
+            text.contains("= getelementptr i8, ptr %0, i64 %1"),
             "{text}"
         );
-        assert!(
-            !text.contains("declare ptr @.lilac.ptr_add"),
-            "runtime definition must be reused, not re-declared:\n{text}"
-        );
-        assert!(text.contains("call ptr @.lilac.ptr_add(ptr %"), "{text}");
-        assert!(text.contains("store ptr %"), "{text}");
+        assert!(text.contains("store ptr %2, ptr %out"), "{text}");
+        for needle in ["ptrtoint", "inttoptr", "call "] {
+            assert!(!text.contains(needle), "{text}");
+        }
     }
 
-    /// After the runtime moved into LIR, codegen defines only the three leaf
+    /// After the runtime moved into LIR, codegen defines only the leaf
     /// intrinsics (once each), and only when the module calls them; the moved
     /// functions are ordinary LIR now.
     #[test]
@@ -1373,7 +1339,6 @@ mod tests {
         let text = emit(&all_leaves_module());
         for needle in [
             "define void @.lilac.memcpy(ptr %dest, ptr %src, i64 %len)",
-            "define ptr @.lilac.ptr_add(ptr %base, i64 %offset)",
             "define void @.lilac.abort()",
         ] {
             assert_eq!(
@@ -1399,43 +1364,17 @@ mod tests {
         }
     }
 
-    /// `@ptr_add` is emitted as `.lilac.ptr_add(ptr, iNative) -> ptr`, a plain
-    /// `getelementptr i8` that keeps the base pointer's provenance (no
-    /// integer arithmetic, and no `inbounds`: the result may leave the object).
-    #[test]
-    fn emits_ptr_add_runtime_definition() {
-        let text = emit(&all_leaves_module());
-        assert!(
-            text.contains("define ptr @.lilac.ptr_add(ptr %base, i64 %offset)"),
-            "{text}"
-        );
-        let body = text
-            .split("\ndefine ")
-            .find(|segment| segment.starts_with("ptr @.lilac.ptr_add"))
-            .expect("ptr_add definition");
-        assert!(
-            body.contains("getelementptr i8, ptr %base, i64 %offset"),
-            "{body}"
-        );
-        assert!(
-            !body.contains("ptrtoint") && !body.contains("inttoptr"),
-            "{body}"
-        );
-    }
-
     /// A module that calls no leaf builtin emits none of the
-    /// three leaf definitions and never declares `llvm.trap`.
+    /// leaf definitions and never declares `llvm.trap`.
     #[test]
     fn culls_all_unused_leaf_builtins() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module
             .funcs
             .push(func("main", &[], &[], vec![ret_block("entry", Vec::new())]));
         let text = emit(&module);
         for needle in [
             "define void @.lilac.memcpy",
-            "define ptr @.lilac.ptr_add",
             "define void @.lilac.abort",
             "declare void @llvm.trap",
         ] {
@@ -1447,12 +1386,11 @@ mod tests {
     }
 
     /// Only the leaves a module calls are emitted: a `@memcpy` call emits
-    /// `.lilac.memcpy` alone, with no `.lilac.ptr_add`/`.lilac.abort` and no
+    /// `.lilac.memcpy` alone, with no `.lilac.abort` and no
     /// `llvm.trap` declaration.
     #[test]
     fn emits_only_the_called_leaf_builtin() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let mut insts = Vec::new();
         for (place, ty) in [
             ("dest", "ref #bit8"),
@@ -1472,44 +1410,15 @@ mod tests {
             .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
         let text = emit(&module);
         assert!(text.contains("define void @.lilac.memcpy"), "{text}");
-        assert!(!text.contains("define ptr @.lilac.ptr_add"), "{text}");
         assert!(!text.contains("define void @.lilac.abort"), "{text}");
         assert!(!text.contains("declare void @llvm.trap"), "{text}");
-    }
-
-    /// A `@ptr_add` call emits `.lilac.ptr_add` but not `.lilac.memcpy`.
-    #[test]
-    fn emits_ptr_add_only_when_called() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
-        let mut insts = Vec::new();
-        for (place, ty) in [
-            ("base", "ref #bit8"),
-            ("off", "#bit_native"),
-            ("out", "ref #bit8"),
-        ] {
-            alloca(&mut insts, place, ty);
-        }
-        call(
-            &mut insts,
-            LirCallee::Builtin("@ptr_add".to_owned()),
-            &["base", "off"],
-            &["out"],
-        );
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
-        let text = emit(&module);
-        assert!(text.contains("define ptr @.lilac.ptr_add"), "{text}");
-        assert!(!text.contains("define void @.lilac.memcpy"), "{text}");
     }
 
     /// The `@lilac_abort` builtin resolves to the already-emitted
     /// `.lilac.abort` runtime definition, not an undefined `@lilac_abort`.
     #[test]
     fn lilac_abort_builtin_calls_runtime_definition() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let mut insts = Vec::new();
         call(
             &mut insts,
@@ -1529,8 +1438,7 @@ mod tests {
     /// returns a zeroed internal pointer global.
     #[test]
     fn trace_head_builtin_returns_the_slot() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let mut insts = vec![LirInst::Alloca {
             ty: lilac_ir::LirTy::trace_frame().to_ref().to_ref(),
             place: "head".into(),
@@ -1557,8 +1465,7 @@ mod tests {
     /// The panic handler (its shadow-stack walk included) lowers to LLVM.
     #[test]
     fn panic_handler_lowers() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.funcs = lilac_ir::build_runtime(&module.target);
         module.funcs.extend(lilac_ir::hook_externs());
         lilac_ir::panic_runtime(lilac_ir::PanicMessage::Bytes).add_to(&mut module);
@@ -1575,8 +1482,7 @@ mod tests {
     /// and a trace site through a template on its stack.
     #[test]
     fn format_panic_handler_lowers() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.funcs = lilac_ir::build_runtime(&module.target);
         let [exit, mut print] = lilac_ir::hook_externs();
         print.ins[0].1 = lilac_ir::LirTy::format_args();
@@ -1606,14 +1512,14 @@ mod tests {
         assert!(text.contains("%pbb = alloca [16 x i8], align 8"), "{text}");
         assert!(text.contains("%pfa = alloca [16 x i8], align 8"), "{text}");
         let triple = "i686-unknown-linux-gnu";
-        let mut module = LirModule::new(lilac_target::Target::parse(triple).expect("triple"));
+        let mut module = LirModule::new(target(triple));
         let mut insts = Vec::new();
         alloca(&mut insts, "bb", "#byte_buffer");
         alloca(&mut insts, "fa", "#format_args");
         module
             .funcs
             .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
-        let text = lilac_codegen_llvm::LlvmBackend::new(triple, OptLevel::O0)
+        let text = lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O0)
             .emit_llvm(&module)
             .expect("emits");
         assert!(text.contains("%bb = alloca [8 x i8], align 4"), "{text}");
@@ -1625,8 +1531,7 @@ mod tests {
     /// `format_args`/`byte_buffer` runtime is gone.
     #[test]
     fn keeps_only_the_trap_backed_leaf_runtime() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let mut insts = Vec::new();
         call(
             &mut insts,
@@ -1647,7 +1552,7 @@ mod tests {
     /// template's pointer.
     #[test]
     fn format_readers_lower() {
-        let target = lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple");
+        let target = target("x86_64-pc-windows-msvc");
         let mut module = LirModule::new(target);
         module.funcs = lilac_ir::runtime::build_runtime(&target);
         let text = emit(&module);
@@ -1662,8 +1567,7 @@ mod tests {
     /// with explicit then/else edges.
     #[test]
     fn lowers_branch_and_branch_if() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let mut entry = Vec::new();
         alloca(&mut entry, "c", "#bit8");
         entry.push(LirInst::CopyReg {
@@ -1717,8 +1621,7 @@ mod tests {
     /// the false edge.
     #[test]
     fn lowers_branch_if_fallthrough() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let mut entry = Vec::new();
         alloca(&mut entry, "c", "#bit8");
         entry.push(LirInst::CopyReg {
@@ -1762,8 +1665,7 @@ mod tests {
     /// nothing.
     #[test]
     fn lowers_terminators_and_drop() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module
             .funcs
             .push(func("ret", &[], &[], vec![ret_block("entry", Vec::new())]));
@@ -1798,8 +1700,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "cannot be a")]
     fn aggregate_data_const_is_ice() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.data.push(LirData {
             name: "c0".into(),
             bytes: "hi".as_bytes().to_vec(),
@@ -1833,9 +1734,9 @@ mod tests {
     fn unknown_type_is_ice() {
         let context = inkwell::context::Context::create();
         let module = context.create_module("ice");
-        let lir =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
-        let lower = crate::lower::Lower::new(&context, module, &lir, "x86_64-pc-windows-msvc");
+        let lir = LirModule::new(target("x86_64-pc-windows-msvc"));
+        let lower =
+            crate::lower::Lower::new(&context, module, &lir, target("x86_64-pc-windows-msvc"));
         let _ = lower.lir_type(&t("#bogus"));
     }
 
@@ -1843,9 +1744,9 @@ mod tests {
     fn lir_type_maps_fbit_types() {
         let context = inkwell::context::Context::create();
         let module = context.create_module("fbits");
-        let lir =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
-        let lower = crate::lower::Lower::new(&context, module, &lir, "x86_64-pc-windows-msvc");
+        let lir = LirModule::new(target("x86_64-pc-windows-msvc"));
+        let lower =
+            crate::lower::Lower::new(&context, module, &lir, target("x86_64-pc-windows-msvc"));
         for (ty, expected) in [
             ("#fbit16", "half"),
             ("#fbit32", "float"),
@@ -1862,8 +1763,7 @@ mod tests {
 
     #[test]
     fn lowers_fbit_bitcast() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let insts = vec![
             LirInst::CopyReg {
                 src: LirOperand::Place("x".into()),
@@ -1908,8 +1808,7 @@ mod tests {
     /// bitcast to `i32` and compared with `icmp`, never `fcmp`.
     #[test]
     fn lowers_float_eq_as_bit_equality() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let insts = vec![
             LirInst::CopyReg {
                 src: LirOperand::Place("a".into()),
@@ -1966,9 +1865,7 @@ mod tests {
                 "noop"
             }
         }
-        let m = lilac_ir::LirModule::new(
-            lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"),
-        );
+        let m = lilac_ir::LirModule::new(target("x86_64-pc-windows-msvc"));
         let err = Noop.emit_llvm(&m).expect_err("noop cannot emit LLVM IR");
         assert!(err.contains("noop"), "error must name the backend: {err}");
         let err = Noop
@@ -1978,7 +1875,7 @@ mod tests {
     }
 
     fn main_module(triple: &str) -> LirModule {
-        let mut module = LirModule::new(lilac_target::Target::parse(triple).expect("triple"));
+        let mut module = LirModule::new(target(triple));
         module
             .funcs
             .push(func("main", &[], &[], vec![ret_block("entry", Vec::new())]));
@@ -1988,7 +1885,7 @@ mod tests {
     /// An executable: `main` with `insts`, an `@entry` hook (`.lilac.entry`)
     /// calling it, the other two hooks declared, and the entry stub.
     fn executable_module(triple: &str, insts: Vec<LirInst>) -> LirModule {
-        let mut module = LirModule::new(lilac_target::Target::parse(triple).expect("triple"));
+        let mut module = LirModule::new(target(triple));
         module
             .funcs
             .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
@@ -2032,7 +1929,7 @@ mod tests {
     #[test]
     fn emits_elf_object_when_optimizing() {
         let backend =
-            lilac_codegen_llvm::LlvmBackend::new("x86_64-unknown-linux-gnu", OptLevel::O2);
+            lilac_codegen_llvm::LlvmBackend::new(target("x86_64-unknown-linux-gnu"), OptLevel::O2);
         let mut steps = Vec::new();
         let bytes = backend
             .emit_object(
@@ -2047,7 +1944,7 @@ mod tests {
 
     /// The native IR for `triple`, as `emit_object` builds it.
     fn native_ir(triple: &str) -> String {
-        let backend = lilac_codegen_llvm::LlvmBackend::new(triple, OptLevel::O0);
+        let backend = lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O0);
         let context = inkwell::context::Context::create();
         let (module, _) = backend
             .build_module(
@@ -2126,7 +2023,7 @@ mod tests {
                 &["r"],
             );
             let module = executable_module(triple, insts);
-            let backend = lilac_codegen_llvm::LlvmBackend::new(triple, OptLevel::O0);
+            let backend = lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O0);
             let context = inkwell::context::Context::create();
             let (built, _) = backend
                 .build_module(
@@ -2151,7 +2048,7 @@ mod tests {
     /// The native module text of an executable whose `main` runs `insts`.
     fn native_text(triple: &str, insts: Vec<LirInst>) -> String {
         let module = executable_module(triple, insts);
-        let backend = lilac_codegen_llvm::LlvmBackend::new(triple, OptLevel::O0);
+        let backend = lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O0);
         let context = inkwell::context::Context::create();
         let (built, _) = backend
             .build_module(
@@ -2246,7 +2143,7 @@ mod tests {
     fn macos_native_uses_libsystem() {
         let triple = "aarch64-apple-darwin";
         let module = executable_module(triple, Vec::new());
-        let backend = lilac_codegen_llvm::LlvmBackend::new(triple, OptLevel::O0);
+        let backend = lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O0);
         let context = inkwell::context::Context::create();
         let (built, _) = backend
             .build_module(
@@ -2287,10 +2184,9 @@ mod tests {
     /// darwin` is deliberately neither `x86_64` nor Windows.
     #[test]
     fn emits_for_non_native_triple() {
-        let backend = lilac_codegen_llvm::LlvmBackend::new("aarch64-apple-darwin", OptLevel::O0);
-        let module = lilac_ir::LirModule::new(
-            lilac_target::Target::parse("aarch64-apple-darwin").expect("triple"),
-        );
+        let backend =
+            lilac_codegen_llvm::LlvmBackend::new(target("aarch64-apple-darwin"), OptLevel::O0);
+        let module = lilac_ir::LirModule::new(target("aarch64-apple-darwin"));
         let text = backend.emit_llvm(&module).expect("non-native target emits");
         assert!(
             text.contains("target triple = \"aarch64-apple-darwin\""),
@@ -2301,12 +2197,10 @@ mod tests {
     #[test]
     fn empty_module_emits_verifyable_ir() {
         let backend = lilac_codegen_llvm::LlvmBackend::new(
-            "x86_64-pc-windows-msvc",
+            target("x86_64-pc-windows-msvc"),
             lilac_codegen::OptLevel::O0,
         );
-        let module = lilac_ir::LirModule::new(
-            lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"),
-        );
+        let module = lilac_ir::LirModule::new(target("x86_64-pc-windows-msvc"));
         let text = backend.emit_llvm(&module).expect("emits");
         assert!(
             text.contains("target triple = \"x86_64-pc-windows-msvc\""),
@@ -2315,7 +2209,7 @@ mod tests {
     }
 
     fn backend_with(optimize: OptLevel) -> lilac_codegen_llvm::LlvmBackend {
-        lilac_codegen_llvm::LlvmBackend::new("x86_64-pc-windows-msvc", optimize)
+        lilac_codegen_llvm::LlvmBackend::new(target("x86_64-pc-windows-msvc"), optimize)
     }
 
     /// A LIR `main` is emitted as `.lilac.main`, and an executable gains an
@@ -2335,8 +2229,7 @@ mod tests {
     /// pointer out of it), not the value's own address.
     #[test]
     fn coerces_value_argument_to_ref_parameter() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module
             .layouts
             .insert("Pair".to_owned(), struct_layout(&[("a", "#bit32")]));
@@ -2362,9 +2255,7 @@ mod tests {
     /// wrapper, even with a `main`.
     #[test]
     fn omits_entry_wrapper_without_the_stub() {
-        let text = emit(&LirModule::new(
-            lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"),
-        ));
+        let text = emit(&LirModule::new(target("x86_64-pc-windows-msvc")));
         assert!(!text.contains(".lilac.main"), "{text}");
         assert!(!text.contains("define i32 @main"), "{text}");
         let text = emit(&main_module("x86_64-pc-windows-msvc"));
@@ -2376,8 +2267,7 @@ mod tests {
     /// renamed `.lilac.main` symbol.
     #[test]
     fn renames_calls_and_addr_func_to_main() {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let mut insts = Vec::new();
         alloca(&mut insts, "fptr", "#bit64");
         call(&mut insts, LirCallee::Func("main".into()), &[], &[]);
@@ -2408,8 +2298,7 @@ mod tests {
     /// keeps the `add`/`mul`, `-O2` folds them away, so the two printouts
     /// differ (the pass pipeline ran).
     fn redundant_arith_module() -> LirModule {
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let mut insts = Vec::new();
         alloca(&mut insts, "a", "#bit32");
         insts.push(LirInst::Const {
@@ -2465,8 +2354,7 @@ mod tests {
     #[test]
     fn instruction_ice_carries_its_span() {
         let at = Span::new(7, 9, lilac_span::FileId(3));
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let insts = vec![LirInst::CopyReg {
             src: LirOperand::Reg("missing".into()),
             dst: "x".into(),
@@ -2487,8 +2375,7 @@ mod tests {
     #[test]
     fn terminator_ice_carries_its_span() {
         let at = Span::new(11, 20, lilac_span::FileId(2));
-        let mut module =
-            LirModule::new(lilac_target::Target::parse("x86_64-pc-windows-msvc").expect("triple"));
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let block = LirBlock {
             label: "entry".into(),
             insts: Vec::new(),
@@ -2583,7 +2470,7 @@ mod target_tests {
         for target in Target::supported() {
             for optimize in [OptLevel::O0, OptLevel::O2] {
                 let context = Context::create();
-                let (module, machine) = super::LlvmBackend::new(&target.to_string(), optimize)
+                let (module, machine) = super::LlvmBackend::new(target, optimize)
                     .prepare_module(&context, RelocMode::Default)
                     .unwrap_or_else(|error| panic!("{target}: {error}"));
                 let ty = context.void_type().fn_type(&[], false);
@@ -2604,7 +2491,7 @@ mod target_tests {
                     inkwell::attributes::AttributeLoc::Function,
                     context.create_enum_attribute(kind, 0),
                 );
-                let backend = super::LlvmBackend::new(&target.to_string(), optimize);
+                let backend = super::LlvmBackend::new(target, optimize);
                 module
                     .run_passes(
                         backend.optimize_settings().1,
@@ -2624,7 +2511,10 @@ mod target_tests {
     #[test]
     fn x86_floats_use_sse2() {
         let context = Context::create();
-        let backend = super::LlvmBackend::new("i686-unknown-linux-gnu", OptLevel::O0);
+        let backend = super::LlvmBackend::new(
+            Target::parse("i686-unknown-linux-gnu").expect("a triple"),
+            OptLevel::O0,
+        );
         let (module, machine) = backend
             .prepare_module(&context, RelocMode::Default)
             .expect("an i686 machine");
@@ -2758,7 +2648,7 @@ mod target_tests {
             .collect();
             let outer = LirLayout::of_struct(fields, &module.layouts, &target).expect("fits");
             module.layouts.insert("Outer".to_owned(), outer);
-            let backend = crate::LlvmBackend::new(&target.to_triple(), OptLevel::O0);
+            let backend = crate::LlvmBackend::new(target, OptLevel::O0);
             backend
                 .emit_llvm(&module)
                 .unwrap_or_else(|error| panic!("{target}: {error}"));

@@ -399,7 +399,7 @@ impl Checker<'_> {
         let mut reached = true;
         for (index, stmt) in stmts.iter().enumerate() {
             self.check_stmt(fcx, stmt, out);
-            if reached && never_finishes(stmt) {
+            if reached && out.last().is_some_and(HirStmt::ends_path) {
                 reached = false;
                 if let (Some(first), Some(last)) = (stmts.get(index + 1), stmts.last()) {
                     let (first, last) = (first.span(), last.span());
@@ -1163,19 +1163,5 @@ pub(crate) fn empty_block(span: Span) -> HirBlock {
     HirBlock {
         stmts: Vec::new(),
         span,
-    }
-}
-
-/// Whether `stmt` never lets the block go on: `return`, `fail`, `break`,
-/// `continue`, or a call of `@panic` or `@trap`.
-pub(crate) fn never_finishes(stmt: &Stmt) -> bool {
-    match stmt {
-        Stmt::Return { .. } | Stmt::Fail { .. } | Stmt::Break { .. } | Stmt::Continue { .. } => {
-            true
-        }
-        Stmt::ExprStmt(Expr::Call { callee, .. }) => {
-            matches!(&**callee, Expr::Ident(name, _) if name == "@panic" || name == "@trap")
-        }
-        _ => false,
     }
 }

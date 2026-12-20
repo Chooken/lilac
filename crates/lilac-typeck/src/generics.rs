@@ -412,7 +412,12 @@ impl Checker<'_> {
             .and_then(|instance| instance.origin.as_ref())
             .map(|(_, span)| *span)?;
         let name = self.function_name(key.def);
-        let params = self.scope_of(key.def).join(", ");
+        let params: Vec<String> = self
+            .scope_of(key.def)
+            .into_iter()
+            .map(|param| param.name)
+            .collect();
+        let params = params.join(", ");
         let arg_list: Vec<String> = key
             .args
             .iter()
@@ -564,7 +569,7 @@ impl Checker<'_> {
     /// current arguments, concrete otherwise.
     pub(crate) fn display_in_body(&self, ty: TypeRef) -> String {
         if let Some(index) = self.env.args.iter().position(|arg| arg.id == ty.id) {
-            if let Some(name) = self.env.params.get(index) {
+            if let Some(crate::GenericParam { name, .. }) = self.env.params.get(index) {
                 if ty.is_ref && !self.env.args[index].is_ref {
                     return format!("ref {name}");
                 }

@@ -375,7 +375,7 @@ fn emit_and_link(
     };
     let opt = crate::opt_level(session.optimize);
     let object_name = file_name(&paths.obj);
-    let backend = lilac_codegen_llvm::LlvmBackend::new(&session.target.to_triple(), opt);
+    let backend = lilac_codegen_llvm::LlvmBackend::new(session.target, opt);
     let bytes = backend.emit_object(module, session.entry, &mut |step| {
         reporter.codegen(step, session.optimize.title(), &object_name);
     })?;

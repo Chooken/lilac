@@ -12,6 +12,8 @@
 //! them by signature. Duplicate *names* are `E020` here; duplicate hook
 //! *signatures* are `E020` in typeck, where types are known.
 
+#![forbid(unsafe_code)]
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 

@@ -36,7 +36,7 @@ use lilac_ir::{
     LirOperand, LirTerm, LirTy, PlaceName, Reg, RmwOp, Symbol,
 };
 use lilac_span::Span;
-use lilac_target::{is_64_bit_triple, Arch, Os, Scalar, Target};
+use lilac_target::{Arch, Os, Scalar, Target};
 
 /// Turns a fallible inkwell builder call in generated glue (which has no
 /// span) into an ICE. Lowering LIR uses [`Lower::checked`].
@@ -75,11 +75,7 @@ pub(crate) struct Lower<'ctx, 'a> {
     module: Module<'ctx>,
     lir: &'a LirModule,
     native: IntType<'ctx>,
-    arch: Option<Arch>,
-    os: Option<Os>,
-    /// `.lilac.offset`, once a field or element address has needed it
-    /// ([`Self::offset_ptr`]).
-    offset: Cell<Option<FunctionValue<'ctx>>>,
+    target: Target,
     /// The span of the LIR instruction or terminator being lowered, which
     /// an ICE points at; `Span::dummy()` outside one (declarations, and
     /// glue the backend writes itself).
@@ -95,15 +91,15 @@ pub(crate) struct Lower<'ctx, 'a> {
 const MAX_ZERO_STORES: u64 = 64;
 
 impl<'ctx, 'a> Lower<'ctx, 'a> {
-    /// Creates a lowering context over `module` for `triple`, which picks
+    /// Creates a lowering context over `module` for `target`, which picks
     /// `iNative` and the `@linux_syscall` instruction.
     pub(crate) fn new(
         context: &'ctx Context,
         module: Module<'ctx>,
         lir: &'a LirModule,
-        triple: &str,
+        target: Target,
     ) -> Self {
-        let native = if is_64_bit_triple(triple) {
+        let native = if target.arch.is_64_bit() {
             context.i64_type()
         } else {
             context.i32_type()
@@ -113,9 +109,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             module,
             lir,
             native,
-            arch: Target::parse(triple).ok().map(|target| target.arch),
-            os: Target::parse(triple).ok().map(|target| target.os),
-            offset: Cell::new(None),
+            target,
             at: Cell::new(Span::dummy()),
             exports: lir
                 .funcs
@@ -162,14 +156,14 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         &self.module
     }
 
-    /// The target's architecture, when the triple parses.
-    pub(crate) fn arch(&self) -> Option<Arch> {
-        self.arch
+    /// The target's architecture.
+    pub(crate) fn arch(&self) -> Arch {
+        self.target.arch
     }
 
-    /// The target's operating system, when the triple parses.
-    pub(crate) fn os(&self) -> Option<Os> {
-        self.os
+    /// The target's operating system.
+    pub(crate) fn os(&self) -> Os {
+        self.target.os
     }
 
     /// The target's `iNative` integer width.
@@ -234,8 +228,8 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         let c_main = i32_ty.fn_type(&[i32_ty.into(), ptr.into(), ptr.into()], false);
         let (name, ty) = match entry {
             Entry::CMain => ("main", c_main),
-            Entry::Native if self.os.is_some_and(Os::is_apple) => (".lilac.native_entry", c_main),
-            Entry::Native if self.os == Some(Os::Windows) => (
+            Entry::Native if self.target.os.is_apple() => (".lilac.native_entry", c_main),
+            Entry::Native if self.target.os == Os::Windows => (
                 ".lilac.native_entry",
                 self.context.void_type().fn_type(&[], false),
             ),
@@ -251,10 +245,10 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         let block = self.context.append_basic_block(wrapper, "entry");
         builder.position_at_end(block);
         if entry == Entry::Native
-            && self.os == Some(Os::Linux)
+            && self.target.os == Os::Linux
             && crate::threads::has_thread_locals(&self.module)
         {
-            let main_tls = crate::threads::main_tls(&self.module, self.arch);
+            let main_tls = crate::threads::main_tls(&self.module, self.target.arch);
             self.checked(builder.build_call(main_tls, &[], ""), "main thread TLS");
         }
         let (count, arguments, environment) = match wrapper.get_params().as_slice() {
@@ -499,30 +493,19 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         }
     }
 
-    /// `base + offset`, keeping `base`'s provenance: a call of the
-    /// always-inline `.lilac.offset`, a `getelementptr inbounds i8`
-    /// (inkwell's own GEP builders are `unsafe`). The helper is defined the
-    /// first time an address needs it, so a module with no field or element
-    /// access has none.
+    /// `base + offset`, inside the object `base` points into: a field's
+    /// or a bounds-checked element's address.
     fn offset_ptr(
         &self,
         builder: &Builder<'ctx>,
         base: PointerValue<'ctx>,
         offset: IntValue<'ctx>,
     ) -> PointerValue<'ctx> {
-        let helper = self.offset.get().unwrap_or_else(|| {
-            let helper = crate::runtime::offset_helper(self);
-            self.offset.set(Some(helper));
-            helper
-        });
-        let call = self.checked(
-            builder.build_call(helper, &[base.into(), offset.into()], ""),
+        let byte = self.context.i8_type();
+        self.checked(
+            crate::address::offset(builder, byte, base, offset, true),
             "offset",
-        );
-        match call.try_as_basic_value() {
-            ValueKind::Basic(BasicValueEnum::PointerValue(address)) => address,
-            _ => bug!(self.at(), "`.lilac.offset` returned no pointer"),
-        }
+        )
     }
 
     /// The opaque `ptr` type used for every place under the pointer ABI.
@@ -1537,6 +1520,10 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         builder: &Builder<'ctx>,
         state: &FnState<'ctx>,
     ) {
+        if name == "@ptr_add" {
+            self.lower_ptr_add(ins, outs, builder, state);
+            return;
+        }
         let Some(sig) = builtin_sig(name) else {
             bug!(self.at(), "call to unknown builtin `{name}`");
         };
@@ -1584,6 +1571,37 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
                 "builtin result store",
             );
         }
+    }
+
+    /// `@ptr_add(ref i8, iNative) -> ref i8`: `base + offset` in place, an
+    /// address that may leave its object.
+    fn lower_ptr_add(
+        &self,
+        ins: &[PlaceName],
+        outs: &[PlaceName],
+        builder: &Builder<'ctx>,
+        state: &FnState<'ctx>,
+    ) {
+        let ([base, offset], [out]) = (ins, outs) else {
+            bug!(self.at(), "`@ptr_add` takes two places and sets one");
+        };
+        let (BasicValueEnum::PointerValue(base), BasicValueEnum::IntValue(offset)) = (
+            self.load_place(base, builder, state),
+            self.load_place(offset, builder, state),
+        ) else {
+            bug!(self.at(), "`@ptr_add` takes a pointer and an integer");
+        };
+        let byte = self.context.i8_type();
+        let address = self.checked(
+            crate::address::offset(builder, byte, base, offset, false),
+            "ptr_add",
+        );
+        self.store(
+            builder,
+            self.place_ptr(out, state),
+            address.into(),
+            "ptr_add result store",
+        );
     }
 
     /// Declares (once) `void @name(...)` with `fn_type`, reusing any existing
@@ -2192,7 +2210,7 @@ pub(crate) fn symbol(name: &str) -> &str {
 
 /// The LLVM symbol a `@`-prefixed leaf LIR builtin emits under. `@memcpy`
 /// becomes `.lilac.memcpy` so its in-module definition cannot collide with the
-/// host C library's `memcpy`; `@ptr_add`/`@lilac_abort`/`@linux_syscall` map to
+/// host C library's `memcpy`; `@lilac_abort`/`@linux_syscall` map to
 /// their `.lilac.` leaves (`syscall` is also a C library function). `@memcmp`
 /// is C's own `memcmp`, which the optimizer expands inline for a small
 /// constant size and the C library (or, natively, [`crate::native`])
@@ -2203,7 +2221,6 @@ fn builtin_symbol(name: &str) -> &str {
         "@memmove" => ".lilac.memmove",
         "@memset" => ".lilac.memset",
         "@memcmp" => "memcmp",
-        "@ptr_add" => ".lilac.ptr_add",
         "@lilac_abort" => ".lilac.abort",
         "@spin_hint" => ".lilac.spin_hint",
         "@linux_syscall" => ".lilac.linux_syscall",

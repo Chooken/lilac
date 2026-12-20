@@ -470,7 +470,7 @@ impl Checker<'_> {
             self.record_local_use(fcx, local, span);
             return local_expr(local, fcx.ty(local), span);
         }
-        if self.env.params.iter().any(|param| param == name) {
+        if self.env.param(name).is_some() {
             self.diags.emit(
                 Diagnostic::error(codes::E021, format!("cannot use type `{name}` as a value"))
                     .label(span, true, "name a variable instead"),
@@ -700,13 +700,11 @@ impl Checker<'_> {
                 if fcx.lookup(name).is_some() || self.own_member(name).is_some() {
                     return None;
                 }
-                if let Some(index) = self.env.params.iter().position(|param| param == name) {
+                if let Some(index) = self.env.param(name) {
                     self.record_semantic(*span, SemanticKind::UserType);
-                    let ty = if let Some(arg) = self.env.args.get(index) {
-                        *arg
-                    } else {
-                        let index = u32::try_from(index).unwrap_or(u32::MAX);
-                        TypeRef::value(self.types.intern_param(index, name))
+                    let ty = match self.env.args.get(index) {
+                        Some(arg) => *arg,
+                        None => self.env_param(index),
                     };
                     return Some(Ok(Receiver::Type(ty)));
                 }
@@ -2095,7 +2093,7 @@ impl Checker<'_> {
     ) -> HirExpr {
         let plain = match &ty.shape {
             TypeShape::Named { name, args }
-                if args.is_empty() && !self.env.params.contains(name) =>
+                if args.is_empty() && self.env.param(name).is_none() =>
             {
                 Some(name.as_str())
             }

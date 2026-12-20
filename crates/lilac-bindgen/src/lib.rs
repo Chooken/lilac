@@ -8,6 +8,8 @@
 //! The `clang` crate (and `clang-sys` under it) is confined to this
 //! crate, so the compiler crates stay std-only.
 
+#![forbid(unsafe_code)]
+
 mod config;
 mod docs;
 mod extract;

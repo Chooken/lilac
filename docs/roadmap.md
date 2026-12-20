@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac. CI has never run. 1.6 to 1.8
-and 5.1 are done too. Stage 2 is done, and stage 4 is under way. **4.3
+and 5.1 are done too. Stage 2 is done, and stage 4 is under way. **4.4
 comes next.**
 
 ## What merging changed
@@ -749,6 +749,9 @@ more desugarings, so this comes first.
   its last-use move.
 
 ### 4.3 Small pieces later steps stand on (M) [architecture 1.2, 8, 9.5, 9.6]
+
+**Done** (2026-12-20). The list of hand-written routines is in
+`IR_SPEC.md`, "What a backend writes itself".
 
 - **One "ends the path" rule** on `HirExpr`, in place of the three tests
   for `@panic`, `@trap` and `@compile_error` (one compares the name's

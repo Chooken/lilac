@@ -7,20 +7,20 @@ define void @.lilac.main() {
 entry:
   %holder = alloca [20 x i8], align 4
   store i64 0, ptr %holder, align 4
-  %address.i10 = getelementptr inbounds i8, ptr %holder, i64 8
-  store i64 0, ptr %address.i10, align 4
-  %address.i9 = getelementptr inbounds i8, ptr %holder, i64 16
-  store i32 0, ptr %address.i9, align 4
+  %0 = getelementptr inbounds i8, ptr %holder, i64 8
+  store i64 0, ptr %0, align 4
+  %1 = getelementptr inbounds i8, ptr %holder, i64 16
+  store i32 0, ptr %1, align 4
   %tmp.1 = alloca [20 x i8], align 4
   store i64 0, ptr %tmp.1, align 4
-  %address.i8 = getelementptr inbounds i8, ptr %tmp.1, i64 8
-  store i64 0, ptr %address.i8, align 4
-  %address.i7 = getelementptr inbounds i8, ptr %tmp.1, i64 16
-  store i32 0, ptr %address.i7, align 4
+  %2 = getelementptr inbounds i8, ptr %tmp.1, i64 8
+  store i64 0, ptr %2, align 4
+  %3 = getelementptr inbounds i8, ptr %tmp.1, i64 16
+  store i32 0, ptr %3, align 4
   %tmp.2 = alloca [16 x i8], align 4
   store i64 0, ptr %tmp.2, align 4
-  %address.i6 = getelementptr inbounds i8, ptr %tmp.2, i64 8
-  store i64 0, ptr %address.i6, align 4
+  %4 = getelementptr inbounds i8, ptr %tmp.2, i64 8
+  store i64 0, ptr %4, align 4
   %slot = alloca ptr, align 8
   store ptr null, ptr %slot, align 8
   %tmp.3 = alloca ptr, align 8
@@ -28,24 +28,24 @@ entry:
   %count = alloca i64, align 8
   store i64 0, ptr %count, align 8
   store i64 0, ptr %tmp.1, align 4
-  %address.i5 = getelementptr inbounds i8, ptr %tmp.1, i64 8
-  store i64 0, ptr %address.i5, align 4
-  %address.i4 = getelementptr inbounds i8, ptr %tmp.1, i64 16
-  store i32 0, ptr %address.i4, align 4
+  %5 = getelementptr inbounds i8, ptr %tmp.1, i64 8
+  store i64 0, ptr %5, align 4
+  %6 = getelementptr inbounds i8, ptr %tmp.1, i64 16
+  store i32 0, ptr %6, align 4
   store i8 1, ptr %tmp.1, align 1
   store i64 0, ptr %tmp.2, align 4
-  %address.i3 = getelementptr inbounds i8, ptr %tmp.2, i64 8
-  store i64 0, ptr %address.i3, align 4
-  %address.i2 = getelementptr inbounds i8, ptr %tmp.1, i64 4
-  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %address.i2, ptr align 4 %tmp.2, i64 16, i1 false)
+  %7 = getelementptr inbounds i8, ptr %tmp.2, i64 8
+  store i64 0, ptr %7, align 4
+  %8 = getelementptr inbounds i8, ptr %tmp.1, i64 4
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %8, ptr align 4 %tmp.2, i64 16, i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr align 4 %holder, ptr align 4 %tmp.1, i64 20, i1 false)
-  %address.i1 = getelementptr inbounds i8, ptr %holder, i64 4
-  store ptr %address.i1, ptr %tmp.3, align 8
-  %0 = load ptr, ptr %tmp.3, align 8
-  %address.i = getelementptr inbounds i8, ptr %0, i64 8
-  store ptr %address.i, ptr %slot, align 8
-  %1 = load ptr, ptr %slot, align 8
-  store i32 7, ptr %1, align 4
+  %9 = getelementptr inbounds i8, ptr %holder, i64 4
+  store ptr %9, ptr %tmp.3, align 8
+  %10 = load ptr, ptr %tmp.3, align 8
+  %11 = getelementptr inbounds i8, ptr %10, i64 8
+  store ptr %11, ptr %slot, align 8
+  %12 = load ptr, ptr %slot, align 8
+  store i32 7, ptr %12, align 4
   store i64 4, ptr %count, align 8
   ret void
 }

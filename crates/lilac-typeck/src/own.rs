@@ -25,7 +25,7 @@ impl Checker<'_> {
     /// being checked. A generic parameter of that name comes first.
     pub(crate) fn own_member(&self, name: &str) -> Option<DefId> {
         let owner = self.env.owner?;
-        if self.env.params.iter().any(|param| param == name) {
+        if self.env.param(name).is_some() {
             return None;
         }
         let member = self.res.member(owner, name)?;
@@ -54,21 +54,15 @@ impl Checker<'_> {
     /// which is one value for every instance.
     fn own_type(&mut self) -> Option<TypeRef> {
         let owner = self.env.owner?;
-        let names = self.res.def(owner).generic_params.clone();
-        if !self.env.params.starts_with(&names) {
+        let params = self.scope_of(owner);
+        if !self.env.params.starts_with(&params) {
             return None;
         }
-        let args = names
-            .iter()
-            .zip(0u32..)
-            .map(|(name, index)| {
-                self.env
-                    .args
-                    .get(index as usize)
-                    .copied()
-                    .unwrap_or_else(|| TypeRef::value(self.types.intern_param(index, name)))
-            })
-            .collect();
+        let args = if self.env.args.is_empty() {
+            self.abstract_params(&params)
+        } else {
+            self.env.args[..params.len()].to_vec()
+        };
         Some(self.type_of_def(owner, args))
     }
 
