@@ -318,6 +318,8 @@ the App Store, so it is still open.
 
 ### 1.6 A drop counts as a use (S) [review 3.4]
 
+**Done** (2026-12-20).
+
 A guard can run its `@on_drop` on a value that is already gone. This
 compiles, and the guard reads a freed list:
 

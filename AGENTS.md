@@ -149,7 +149,9 @@
   an out or stored through a `ref`, set into a scoped local its source
   drops before (`drops_before`: an inner scope, or later in the same
   one), or used after a source moved (`invalidate` in `move_path` marks
-  it `Flow::stale`). A call taking `ref v` of a scoped local gives `v`
+  it `Flow::stale`). A drop that runs a scoped type's `@on_drop` is a use
+  (`drop_reads`, `check_stale_drop`; `check_old_drop` for an assignment).
+  A call taking `ref v` of a scoped local gives `v`
   its other arguments' sources (`call_stores`).
 - Atomics (`Intrinsic::Atomic(AtomicOp, Ordering, IntWidth)`,
   `Intrinsic::Fence`): the ordering is in the name and an invalid one is no

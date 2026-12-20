@@ -1389,7 +1389,8 @@ a variable cannot be set into an out or stored through a `ref` (`self`
 included), a scoped variable cannot take a value borrowing a variable
 that drops before it (declared in an inner block, or later in the same
 one), and it cannot be used after a variable it borrows moved by
-`@move`. A call that takes a `ref` to a scoped variable may store its
+`@move`. Its own `@on_drop`, or a scoped field's, may read what it borrows,
+so running one is a use too. A call that takes a `ref` to a scoped variable may store its
 other arguments in it, so the variable borrows what they borrow.
 
 A new local that takes a scoped value keeps the temporaries the value

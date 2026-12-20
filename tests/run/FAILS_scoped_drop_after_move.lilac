@@ -1,0 +1,107 @@
+// expect-error: E080
+// expect-stderr: error[E080]: `list` is moved before `guard`, which borrows it, drops
+// expect-stderr:    = help: let `guard` drop first: declare it in an inner block that ends before the move
+// expect-stderr:   --> FAILS_scoped_drop_after_move.lilac:35:10
+// expect-stderr:   --> FAILS_scoped_drop_after_move.lilac:42:14
+// expect-stderr:   --> FAILS_scoped_drop_after_move.lilac:51:14
+// expect-stderr:   --> FAILS_scoped_drop_after_move.lilac:60:14
+// expect-stderr:   --> FAILS_scoped_drop_after_move.lilac:71:14
+// expect-stderr:   --> FAILS_scoped_drop_after_move.lilac:80:10
+// expect-stderr:   --> FAILS_scoped_drop_after_move.lilac:88:14
+// expect-stderr:   --> FAILS_scoped_drop_after_move.lilac:95:10
+// expect-stderr: error: aborting due to 8 previous errors
+// A scoped value's `@on_drop` may read what it borrows, so its drop is a
+// use: at the end of a block, at each early exit, and when the old value
+// drops in an assignment. A move on one path only counts too.
+
+using Standard
+using Standard.Collections
+
+Guard: scoped structure {
+    list: readonly List[Int]
+    @on_drop: function (self) nothing { _count: Int = self.list.get_count() }
+}
+
+// A scoped field's `@on_drop` runs too.
+Outer: scoped structure {
+    guard: Guard
+}
+
+take: function (_list: List[Int]) nothing {}
+
+at_end: function () nothing {
+    list: List[Int] = List[Int].new()
+    guard: Guard = Guard { list = ref list }
+    take(@move(list))
+}
+
+at_return: function (stop: Bool) nothing {
+    list: List[Int] = List[Int].new()
+    guard: Guard = Guard { list = ref list }
+    if stop {
+        take(@move(list))
+        return
+    }
+}
+
+at_fail: function (stop: Bool) nothing else nothing {
+    list: List[Int] = List[Int].new()
+    guard: Guard = Guard { list = ref list }
+    if stop {
+        take(@move(list))
+        fail
+    }
+}
+
+at_break: function () nothing {
+    loop {
+        list: List[Int] = List[Int].new()
+        guard: Guard = Guard { list = ref list }
+        take(@move(list))
+        break
+    }
+}
+
+at_continue: function () nothing {
+    count: Int = 0
+    loop if count < 3 {
+        count += 1
+        list: List[Int] = List[Int].new()
+        guard: Guard = Guard { list = ref list }
+        take(@move(list))
+        continue
+    }
+}
+
+at_assignment: function () nothing {
+    list: List[Int] = List[Int].new()
+    other: List[Int] = List[Int].new()
+    guard: Guard = Guard { list = ref list }
+    take(@move(list))
+    guard = Guard { list = ref other }
+}
+
+on_one_path: function (stop: Bool) nothing {
+    list: List[Int] = List[Int].new()
+    guard: Guard = Guard { list = ref list }
+    if stop {
+        take(@move(list))
+    }
+}
+
+in_a_field: function () nothing {
+    list: List[Int] = List[Int].new()
+    outer: Outer = Outer { guard = Guard { list = ref list } }
+    take(@move(list))
+}
+
+main: function () nothing {
+    at_end()
+    at_return(true)
+    if at_fail(true) {}
+    at_break()
+    at_continue()
+    at_assignment()
+    on_one_path(true)
+    in_a_field()
+}

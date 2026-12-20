@@ -191,7 +191,8 @@ struct Flow {
     /// locals whose address it may hold, each with where it was taken.
     sources: HashMap<LocalId, Sources>,
     /// The scoped locals one of whose sources `@move` emptied: the source
-    /// and where it moved. A use of one is `E080`.
+    /// and where it moved. A use of one, or a drop that runs its `@on_drop`,
+    /// is `E080`.
     stale: HashMap<LocalId, (LocalId, Span)>,
 }
 
@@ -278,7 +279,7 @@ impl Checker<'_> {
         }
         if pass.state.is_some() {
             let end = end_of(body.span);
-            let mut drops = pass.frame_drops(0);
+            let mut drops = pass.frame_drops(0, end);
             pass.check_outs(false, end, &mut drops);
             push_drops(&mut stmts, drops, end);
         }
@@ -497,6 +498,7 @@ impl Pass<'_, '_> {
                 ..
             } => {
                 self.expr(&mut value, true);
+                self.check_old_drop(&place);
                 self.store_sources(&place, &value);
                 let old = self.assign(&mut place);
                 out.push(HirStmt::Assign { place, value, old });
@@ -521,7 +523,7 @@ impl Pass<'_, '_> {
                 let fails = matches!(stmt, HirStmt::Fail(_));
                 let mut drops = Vec::new();
                 for index in (0..self.frames.len()).rev() {
-                    drops.extend(self.frame_drops(index));
+                    drops.extend(self.frame_drops(index, span));
                 }
                 self.check_outs(fails, span, &mut drops);
                 push_drops(out, drops, span);
@@ -535,7 +537,7 @@ impl Pass<'_, '_> {
                     .map_or(self.frames.len(), |frame| frame.depth);
                 let mut drops = Vec::new();
                 for index in (depth..self.frames.len()).rev() {
-                    drops.extend(self.frame_drops(index));
+                    drops.extend(self.frame_drops(index, span));
                 }
                 push_drops(out, drops, span);
                 let mut state = self.state.take();
@@ -632,8 +634,9 @@ impl Pass<'_, '_> {
             self.stmt(stmt, &mut stmts);
         }
         if self.state.is_some() {
-            let drops = self.frame_drops(self.frames.len() - 1);
-            push_drops(&mut stmts, drops, end_of(block.span));
+            let end = end_of(block.span);
+            let drops = self.frame_drops(self.frames.len() - 1, end);
+            push_drops(&mut stmts, drops, end);
         }
         block.stmts = stmts;
         if let (Some(state), Some(frame)) = (&mut self.state, self.frames.pop()) {
@@ -1462,6 +1465,8 @@ impl Pass<'_, '_> {
             .iter()
             .filter(|(_, sources)| sources.contains_key(&local))
             .map(|(holder, _)| *holder)
+            // One that itself moved out holds nothing any more.
+            .filter(|holder| !matches!(state.owns.get(holder), Some(Own::Empty(_))))
             .collect();
         for holder in holders {
             state.stale.entry(holder).or_insert((local, span));
@@ -1489,6 +1494,62 @@ impl Pass<'_, '_> {
             .label(moved, false, format!("`{name}` is moved here"))
             .help(format!("finish with `{holder}` before moving `{name}`")),
         );
+    }
+
+    /// Whether dropping a `ty` runs an `@on_drop` that may read what it
+    /// borrows: a scoped structure's own, or one of a scoped field.
+    fn drop_reads(&self, ty: TypeRef) -> bool {
+        !ty.is_ref
+            && self.c.is_scoped(ty.id)
+            && (self.c.has_own_drop(ty)
+                || self
+                    .c
+                    .field_types(ty)
+                    .into_iter()
+                    .any(|field| self.drop_reads(field)))
+    }
+
+    /// `E080` when the scoped local `local`, whose `@on_drop` runs at
+    /// `span`, borrows a local that moved out. Reported once.
+    fn check_stale_drop(&mut self, local: LocalId, span: Span) {
+        let Some((source, moved)) = self
+            .state
+            .as_mut()
+            .and_then(|state| state.stale.remove(&local))
+        else {
+            return;
+        };
+        let name = self.source_name(source);
+        let holder = self.source_name(local);
+        self.report(
+            Diagnostic::error(
+                codes::E080,
+                format!("`{name}` is moved before `{holder}`, which borrows it, drops"),
+            )
+            .label(moved, true, format!("`{name}` is moved here"))
+            .label(
+                span,
+                false,
+                format!("`{holder}` drops here, and its `@on_drop` may read `{name}`"),
+            )
+            .help(format!(
+                "let `{holder}` drop first: declare it in an inner block that ends before the move"
+            )),
+        );
+    }
+
+    /// `place = …`, after the value: the old value drops here, so it must
+    /// not borrow a local that moved out.
+    fn check_old_drop(&mut self, place: &HirExpr) {
+        let Some(path) = HirPath::of(place) else {
+            return;
+        };
+        let full = self
+            .own_at(&path)
+            .is_some_and(|own| !matches!(own, Own::Empty(_)));
+        if full && self.drop_reads(place.ty) {
+            self.check_stale_drop(path.local, place.span);
+        }
     }
 
     /// How a diagnostic names a whole local.
@@ -1877,14 +1938,19 @@ impl Pass<'_, '_> {
         set_in(self.c, root, ty, &path.fields, value);
     }
 
-    /// The drops of what scope `index` still owns, newest local first.
-    fn frame_drops(&mut self, index: usize) -> Vec<HirDrop> {
+    /// The drops of what scope `index` still owns, newest local first, which
+    /// run at `span`.
+    fn frame_drops(&mut self, index: usize, span: Span) -> Vec<HirDrop> {
         let mut drops = Vec::new();
         for local in self.frames[index].clone().into_iter().rev() {
             let path = HirPath::local(local);
             if let Some(own) = self.own_at(&path) {
                 let ty = self.local_ty(local);
+                let first = drops.len();
                 self.drops_of(path, ty, &own, &mut drops);
+                if drops[first..].iter().any(|drop| self.drop_reads(drop.ty)) {
+                    self.check_stale_drop(local, span);
+                }
             }
         }
         drops

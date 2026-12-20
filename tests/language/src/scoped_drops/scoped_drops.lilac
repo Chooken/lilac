@@ -1,29 +1,86 @@
+// A scoped value whose `@on_drop` reads what it borrows drops while that is
+// still there: the borrowed value moves after the block that held the
+// borrow, or after the borrowing value moved itself.
+
+using Standard
+using Standard.Collections
 using Transcript
 
-Noisy: structure {
-    tag: @bit32
+Guard: scoped structure {
+    list: readonly List[Int]
 
     @on_drop: function (self) nothing {
-        print("d")
+        print($"drop sees {self.list.get_count()}|")
     }
 }
 
-program: function () nothing {
-    i: @bit32 = 0x0
-    loop {
-        if @i_less_than_32(i, 0x3) {
-            n: Noisy = Noisy { tag = i }
-            i = @i_add_32(i, 0x1)
-        } else break
-    }
+// A view with no `@on_drop` to run is free to be stale when it drops.
+Plain: scoped structure {
+    list: readonly List[Int]
+}
+
+numbers: function () list: List[Int] {
+    list = List[Int].new()
+    list.add(1)
+    list.add(2)
+}
+
+take: function (list: List[Int]) nothing {
+    print($"took {list.get_count()}|")
+}
+
+finish: function (guard: Guard) nothing {
+    print($"finish {guard.list.get_count()}|")
+}
+
+test "a guard in an inner block drops before the move" {
+    list: List[Int] = numbers()
     {
-        m: Noisy = Noisy { tag = 0x9 }
+        guard: Guard = Guard { list = ref list }
+        print($"{guard.list.get_count()}|")
     }
-    print("!")
-    print("\n")
+    take(@move(list))
+    Transcript.expect_printed("2|drop sees 2|took 2|")
 }
 
-test "scoped_drops" {
-    program()
-    Transcript.expect_printed("dddd!\n")
+test "a guard that moved away no longer borrows" {
+    list: List[Int] = numbers()
+    guard: Guard = Guard { list = ref list }
+    finish(@move(guard))
+    take(@move(list))
+    Transcript.expect_printed("finish 2|drop sees 2|took 2|")
+}
+
+may_finish: function (early: Bool) nothing {
+    list: List[Int] = numbers()
+    guard: Guard = Guard { list = ref list }
+    if early {
+        finish(@move(guard))
+        take(@move(list))
+        return
+    }
+    print("late|")
+}
+
+test "only the path that moves both is affected" {
+    may_finish(true)
+    may_finish(false)
+    Transcript.expect_printed("finish 2|drop sees 2|took 2|late|drop sees 2|")
+}
+
+test "a guard set again drops its old value first" {
+    list: List[Int] = numbers()
+    other: List[Int] = List[Int].new()
+    guard: Guard = Guard { list = ref list }
+    guard = Guard { list = ref other }
+    take(@move(list))
+    Transcript.expect_printed("drop sees 2|took 2|")
+}
+
+test "a view with no hook may be stale when it drops" {
+    list: List[Int] = numbers()
+    plain: Plain = Plain { list = ref list }
+    print($"{plain.list.get_count()}|")
+    take(@move(list))
+    Transcript.expect_printed("2|took 2|")
 }
