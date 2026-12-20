@@ -236,7 +236,9 @@ impl Checker<'_> {
         let span = def.span;
         let env = self.env_of(key.def, key.args.clone(), Some(key.clone()));
         let outer = self.diags.hold();
-        self.entry_unresolved = false;
+        let entry_unresolved = std::mem::take(&mut self.entry_unresolved);
+        let locals = std::mem::take(&mut self.body_locals);
+        self.checking.push(key.def);
         let func = self.with_env(env, |c| {
             let mut func = c.check_func(key, &decl, &sig, span);
             // Ownership is decided on bodies that checked: an error left
@@ -247,7 +249,9 @@ impl Checker<'_> {
             func
         });
         let held = self.diags.release(outer);
-        if std::mem::take(&mut self.entry_unresolved) {
+        self.checking.pop();
+        self.body_locals = locals;
+        if std::mem::replace(&mut self.entry_unresolved, entry_unresolved) {
             // An `@entry` naming a missing root item, outside an executable:
             // nothing enters the program, so the hook is left out.
             if let Some(instance) = self.instances.get_mut(key) {
@@ -266,6 +270,7 @@ impl Checker<'_> {
             };
         }
         self.settle(key, held);
+        self.func_index.insert(key.clone(), self.out.funcs.len());
         self.out.funcs.push(func);
     }
 

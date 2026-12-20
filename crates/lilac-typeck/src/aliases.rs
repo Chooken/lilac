@@ -7,6 +7,8 @@
 //! [`Types::display`]: lilac_ty::Types::display
 //! [`Types::add_alias`]: lilac_ty::Types::add_alias
 
+use std::collections::HashSet;
+
 use lilac_ast::TypeShape;
 use lilac_error::{codes, Diagnostic};
 use lilac_resolve::{DefId, DefKind};
@@ -30,9 +32,12 @@ impl Checker<'_> {
     /// of the generic that first named it) and every alias is known to
     /// [`lilac_ty::Types::display`] before the first diagnostic. `@builtin`
     /// declares none.
-    pub(crate) fn resolve_aliases(&mut self) {
+    /// One over a type in `late` waits for the hooks its array length needs
+    /// ([`Checker::computed_length_types`]).
+    pub(crate) fn resolve_aliases(&mut self, late: &HashSet<String>) {
         for id in self.res.ids() {
-            if matches!(self.res.def(id).kind, DefKind::Alias(_)) {
+            let def = self.res.def(id);
+            if matches!(def.kind, DefKind::Alias(_)) && !late.contains(&def.name) {
                 let span = self.res.def(id).name_span;
                 let _ = self.alias_type(id, span);
             }

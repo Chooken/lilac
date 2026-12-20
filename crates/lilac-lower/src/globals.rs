@@ -1,45 +1,27 @@
 //! Global variables: one `LirGlobal` per checked global, its initializer
 //! folded to bytes in the target's layout, and the place a use names.
 
-use lilac_hir::Layout;
+use lilac_hir::{Layout, Value};
 use lilac_ir::{AddressTarget, LirAddress, LirGlobal, LirInst, LirTy, Symbol};
 use lilac_resolve::DefId;
 use lilac_span::Span;
 use lilac_ty::TypeRef;
 
-use crate::constant::Value;
 use crate::symbols::namespace_prefix;
-use crate::{BadPanic, FnState, Lower, Place};
+use crate::{FnState, Lower, Place};
 
 impl Lower<'_> {
-    /// Adds every global to the module. An initializer that is not a
-    /// constant expression is recorded in `bad_globals` (`E038`), or in
-    /// `bad_panics` (`E085`) when a division in it panics, and the
-    /// global starts zeroed.
+    /// Adds every global to the module, with the value typeck found for its
+    /// initializer. One with none starts zeroed (`E038` or `E085` says why).
     pub(crate) fn lower_globals(&mut self) {
         let mut globals: Vec<(&DefId, &lilac_hir::HirGlobal)> = self.hir.globals.iter().collect();
         globals.sort_by_key(|(def, _)| def.0);
         for (def, global) in globals {
             let ty = self.lir_ty(global.ty);
             let (init, addresses) = global
-                .value
+                .constant
                 .as_ref()
-                .and_then(|value| match self.global_constant(value) {
-                    Ok(constant) => Some(self.encode_value(&constant, global.ty)),
-                    // A division that panics is the reason: `E085`, not `E038`.
-                    Err(Some(panic)) => {
-                        self.bad_panics.push(BadPanic {
-                            func: None,
-                            span: value.span,
-                            panic,
-                        });
-                        None
-                    }
-                    Err(None) => {
-                        self.bad_globals.push(value.span);
-                        None
-                    }
-                })
+                .map(|constant| self.encode_value(constant, global.ty))
                 .unwrap_or_default();
             let name = self.global_symbol(*def);
             self.module.globals.push(LirGlobal {

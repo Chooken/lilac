@@ -17,7 +17,10 @@
 
 #![forbid(unsafe_code)]
 
+mod constant;
 pub mod intrinsics;
+
+pub use constant::{Known, Value};
 
 use std::collections::HashMap;
 
@@ -218,8 +221,11 @@ impl Layout {
 pub struct HirGlobal {
     /// Declared type.
     pub ty: TypeRef,
-    /// Initializer (`None` starts zeroed); lowering requires it constant.
+    /// Initializer (`None` starts zeroed).
     pub value: Option<HirExpr>,
+    /// The initializer's value, once the constant walk has found it;
+    /// `None` starts zeroed (one that has no value is `E038` or `E085`).
+    pub constant: Option<Value>,
     /// Declaration span.
     pub span: Span,
 }
@@ -682,6 +688,9 @@ pub struct HirExpr {
     /// `T`, when this is the answer of an `@is_copyable(T)` that is not
     /// known true: the ownership pass takes `T` to copy where it holds.
     pub copy_test: Option<TypeId>,
+    /// What the constant walk found out about it, where lowering asks:
+    /// conditions, scrutinees, array indexes and division operands.
+    pub known: Option<Known>,
 }
 
 /// A call target.
@@ -860,6 +869,7 @@ impl HirExpr {
             span,
             kind,
             copy_test: None,
+            known: None,
         }
     }
 
@@ -900,12 +910,18 @@ impl HirExpr {
 /// The walks over every expression of a body, by `&` and by `&mut`: one
 /// list of each shape's parts.
 macro_rules! walkers {
-    ($walk:ident, $walk_exprs:ident $(, $mut:tt)?) => {
+    ($walk:ident, $parts:ident, $walk_exprs:ident $(, $mut:tt)?) => {
         impl HirExpr {
             /// Calls `f` on this expression, then on every sub-expression,
             /// depth-first.
             pub fn $walk(& $($mut)? self, f: &mut dyn FnMut(& $($mut)? HirExpr)) {
-            f(self);
+                f(self);
+                self.$parts(&mut |part| part.$walk(f));
+            }
+
+            /// Calls `f` on each expression directly inside this one, in
+            /// the order it is written.
+            pub fn $parts(& $($mut)? self, f: &mut dyn FnMut(& $($mut)? HirExpr)) {
             match & $($mut)? self.kind {
                 HirExprKind::Field { base, .. }
                 | HirExprKind::Deref(base)
@@ -918,52 +934,52 @@ macro_rules! walkers {
                 | HirExprKind::IsTag { number: base, .. }
                 | HirExprKind::Assumed {
                     base: Some(base), ..
-                } => base.$walk(f),
+                } => f(base),
                 HirExprKind::Format(format) => {
                     for hole in & $($mut)? format.holes {
-                        hole.value.$walk(f);
+                        f(& $($mut)? hole.value);
                     }
                 }
                 HirExprKind::Struct(values) => {
                     for value in values {
-                        value.$walk(f);
+                        f(value);
                     }
                 }
                 HirExprKind::Variant { payload, .. } | HirExprKind::AssumedVariant { payload, .. } => {
                     if let Some(payload) = payload {
-                        payload.$walk(f);
+                        f(payload);
                     }
                 }
                 HirExprKind::Call { callee, args, .. } => {
                     if let HirCallee::Value(callee) = callee {
-                        callee.$walk(f);
+                        f(callee);
                     }
                     for arg in args {
-                        arg.$walk(f);
+                        f(arg);
                     }
                 }
                 HirExprKind::Eq(lhs, rhs)
                 | HirExprKind::PartsEq(lhs, rhs)
                 | HirExprKind::Logic { lhs, rhs, .. } => {
-                    lhs.$walk(f);
-                    rhs.$walk(f);
+                    f(lhs);
+                    f(rhs);
                 }
                 HirExprKind::If { cond, then, els } => {
-                    cond.$walk(f);
-                    then.$walk(f);
-                    els.$walk(f);
+                    f(cond);
+                    f(then);
+                    f(els);
                 }
                 HirExprKind::Match {
                     scrutinee,
                     arms,
                     els,
                 } => {
-                    scrutinee.$walk(f);
+                    f(scrutinee);
                     for arm in arms {
-                        arm.pattern.$walk(f);
-                        arm.value.$walk(f);
+                        arm.pattern.$parts(f);
+                        f(& $($mut)? arm.value);
                     }
-                    els.$walk(f);
+                    f(els);
                 }
                 HirExprKind::Local(_)
                 | HirExprKind::Int(_)
@@ -984,9 +1000,9 @@ macro_rules! walkers {
 
         impl HirPattern {
             /// The condition an [`HirPattern::Eql`] tests.
-            fn $walk(& $($mut)? self, f: &mut dyn FnMut(& $($mut)? HirExpr)) {
+            pub fn $parts(& $($mut)? self, f: &mut dyn FnMut(& $($mut)? HirExpr)) {
                 if let Self::Eql { test, .. } = self {
-                    test.$walk(f);
+                    f(test);
                 }
             }
         }
@@ -1020,7 +1036,7 @@ macro_rules! walkers {
                     } => {
                         scrutinee.$walk(f);
                         for arm in arms {
-                            arm.pattern.$walk(f);
+                            arm.pattern.$parts(&mut |test| test.$walk(f));
                             arm.body.$walk_exprs(f);
                         }
                         els.$walk_exprs(f);
@@ -1068,16 +1084,27 @@ impl HirBlock {
     }
 }
 
-walkers!(walk, walk_exprs);
-walkers!(walk_mut, walk_exprs_mut, mut);
+walkers!(walk, parts, walk_exprs);
+walkers!(walk_mut, parts_mut, walk_exprs_mut, mut);
 
 impl HirBlock {
     /// Numbers every expression of this finished body, from 0.
     pub fn number(&mut self) {
         let mut next = 0;
-        self.walk_exprs_mut(&mut |expr| {
-            expr.id = ExprId(next);
-            next += 1;
-        });
+        self.walk_exprs_mut(&mut |expr| expr.take_number(&mut next));
+    }
+}
+
+impl HirExpr {
+    /// Numbers this expression that is a body of its own (a constant's
+    /// value) and everything in it, from 0.
+    pub fn number(&mut self) {
+        let mut next = 0;
+        self.walk_mut(&mut |expr| expr.take_number(&mut next));
+    }
+
+    fn take_number(&mut self, next: &mut u32) {
+        self.id = ExprId(*next);
+        *next += 1;
     }
 }

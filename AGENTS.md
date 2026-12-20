@@ -166,7 +166,15 @@
 - Arrays (`TypeKind::Array`, `LirTy::Array`, spelled `[N x #t]`): the
   element is by value and hook-free (`E087`, `E089`, checked after hooks bind,
   `Checker::check_array_hooks`), so arrays copy and drop as bytes and need
-  no glue. `@array(T, N) {}` is a zeroed `Struct` with no fields.
+  no glue. `@array(T, N) {}` is a zeroed `Struct` with no fields. `N` is a
+  literal or any constant expression of one integer
+  (`lilac-typeck/src/lengths.rs`, `Checker::array_length`, memoized by the
+  expression's span; `E093`): a type needs it before the program's
+  constants and functions are checked, so `check_used` checks what it
+  reaches on demand (`Checker::checking` is the stack that finds a cycle),
+  with `type_stack` set aside. It may call hooks, so `collect_hooks` takes
+  hooks and aliases over a type with such a length after every other one
+  (`computed_length_types`, by name, from the syntax).
   `@array_at` lowers to an unsigned bounds check that panics, then, in
   the in-bounds block only (the array and index cross the check in
   places, since a register lives in its block), the
@@ -235,7 +243,7 @@
   and a call `@name(…)` (`stand_in_hook_call`) bind a
   `HirCallee::Assumed`.
   Lowering
-  `bug!`s on a stand-in: `Lower::outcome` keeps it from ever lowering
+  `bug!`s on a stand-in: `Evaluator::outcome` keeps it from ever lowering
   one. An `@is_copyable(T)` test not known true keeps `T` on
   its node (`HirExpr::copy_test`); the ownership
   pass reads `not`/`and`/`or` over them (`places::copy_facts`) and pushes
@@ -245,8 +253,8 @@
 - Globals: a top-level `name: T = constant` (or `name: T`, zeroed) is a
   `DefKind::Global` (`=>` stays a `Const`), checked into
   `HirProgram::globals` and named by `HirExprKind::Global`, a place (an
-  assignment target too: `Checker::item_place`). `lilac-lower/src/globals.rs`
-  folds each initializer with the constant evaluator (`global_constant`:
+  assignment target too: `Checker::item_place`). Typeck folds each
+  initializer (`Evaluator::global_constant`, into `HirGlobal::constant`:
   struct and variant literals of hooked types too, since building one runs
   no hook and a global never drops, so `Optional[T] = .None` is constant
   for any `T`; a `=>` constant's or `=>` function's body builds in place
@@ -256,11 +264,11 @@
   only as a `HirExprKind::Move` into the value (it leaves the frame), so
   `Mutex[Optional[T]].new(.None)` is constant, while a body that copies
   it is not and one that leaves it unmoved has a drop `inline_body`
-  refuses: `FAILS_global_hooked_argument_copied`/`_dropped`) and encodes it as
-  runs (`LirGlobal::init`: `(offset, bytes)` over an otherwise zero object,
+  refuses: `FAILS_global_hooked_argument_copied`/`_dropped`), and
+  `lilac-lower/src/globals.rs` encodes it as runs (`LirGlobal::init`: `(offset, bytes)` over an otherwise zero object,
   never the whole structure; the backend fills the gaps with
-  `zeroinitializer`) in the C layout (a non-constant one is `E038`,
-  `check_global_initializers`); a use is `addr.global` into an indirect
+  `zeroinitializer`) in the C layout (a non-constant one is `E038`);
+  a use is `addr.global` into an indirect
   place. `LirModule::globals` are pruned by DCE like data, never dropped.
   An initializer may hold addresses (static vtables): the constant
   evaluator's `Value::Func` (`ref f`) and `Value::Global` (`ref G`), passed
@@ -776,8 +784,8 @@
   diagnostics (the resolver skips conditionals), build each outermost
   one's selector (an `if`/`match` value of the arm index), check just the
   selectors (`lilac_typeck::check_selectors`: every hook body is parked,
-  `Checker::park_hooks`, and queued when checked code uses it), fold them
-  (`lilac_lower::evaluate_selectors`), splice the arm in. A selector that
+  `Checker::park_hooks`, and queued when checked code uses it), which also
+  folds them (`Selected`), and splice the arm in. A selector that
   fails to check waits while others progress, then reports its in-condition
   errors (or `E039`); one that checks but is not constant is `E039`. The
   loader loads every arm's `using`s; `lilac_module::usings_of` resets a
@@ -805,8 +813,8 @@
   `DefKind::Alias`) follows the same rule.
 - Type aliases (`lilac-typeck/src/aliases.rs`) are transparent: an alias
   is its type's `TypeId`. Typeck resolves every alias first
-  (`Checker::resolve_aliases`, before the hooks, in the alias's own file
-  scope, memoized; a cycle is `E074`), so an alias's error is never folded
+  (`Checker::resolve_aliases`, before the hooks, except one over a type
+  with a computed array length, in the alias's own file scope, memoized; a cycle is `E074`), so an alias's error is never folded
   into an instance's `E042`; `resolve_named`, `static_receiver` and
   `check_struct_lit` then see through it. `Types::add_alias` records it
   for display only (a type spelled with arguments that one alias names
@@ -1472,17 +1480,35 @@
 `Project::report_syntax`, and the `using`s) → the generated `@builtin`
 namespaces (`Project::add_generated`) → top-level conditionals → `lilac-resolve` → `lilac-typeck` (a
 worklist of `(def, type args)` instances emitting HIR directly, then the
-ownership pass over each body that checked) →
+ownership pass over each body that checked, then the constant walk over
+the whole program, below) →
 `lilac-lower` (HIR → LIR: the moves, drops and drop flags typeck decided,
-copies, drop/copy glue, and constant conditions: only the live arm of an
-`if`/`and`/`or`/`match` on a constant expression is lowered, and of an
-`if` or `and`/`or` whose outcome is known though part of it runs,
-`Lower::outcome`, after lowering the condition for its effects:
-`known_condition`) → runtime
+copies, drop/copy glue, and constant conditions as typeck recorded them:
+only the live arm of an `if`/`and`/`or`/`match` on a constant expression
+is lowered, and of one whose outcome is known though part of it runs,
+after lowering the condition for its effects: `known_condition`) → runtime
 injection → DCE →
 live `@compile_error` check → stack-trace instrumentation (when on) →
 verify → backend. `Session::run` in `lilac-driver` is the only
 orchestration.
+
+Constants have one evaluator, `lilac-const` (`Evaluator`, over the HIR;
+what it reads comes through the `Facts` trait, which `Checker` implements).
+`Checker::check_constants` (`lilac-typeck/src/constants.rs`) runs its walk
+(`Evaluator::answers`) over every checked body, constant and global once the
+whole program has checked. The walk visits what lowering lowers, so an arm
+a constant condition rules out is skipped. It leaves what is known on the
+expression (`HirExpr::known`, a `Known`: a condition's outcome, a `match`'s
+arm, an array index or division operand), which is all lowering reads: it
+evaluates nothing. What fails whenever it runs (`E037`, `E038`, `E085`) is a
+`BadConstant` in `Checked::bad_constants`, which the driver reports
+(`report_bad_constants`), after lowering with every call that reaches it,
+live or not, and without those beside a program's other errors. In a
+program with errors, and in a template, code behind a condition with no
+value that reads no local is left alone (`unsure`). Selectors and array
+lengths use the same evaluator. `crates/lilac-cli/tests/constants.rs`
+evaluates one list of expressions as a global, a condition, an array length
+and at run time and wants one answer: add new foldable operations to it.
 
 `@builtin` (`lilac-driver/src/builtin.rs`) is Lilac source the driver
 generates from the session (`Target`, `Entry`, `OptimizeMode`) and appends to
@@ -1822,11 +1848,12 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   the `reached from:` caller tree (levels past five elided unless
   `--verbose`); the JSON emitter nests it as `trace`. The checks run right
   after DCE, before `trace::instrument`.
-- `E037` (a constant `@array_at` index out of bounds) is found while
-  lowering (`Lowered::bad_indices`) and reported by
-  `lilac_lower::check_constant_indices` before DCE, traced through the full
-  call graph, so it fires in functions nothing calls. Arms a constant
-  condition rules out are never lowered, so they are not checked.
+- `E037` (a constant `@array_at` index out of bounds) is found by the
+  constant walk ("Pipeline") and traced through the full call graph, so it
+  fires in functions nothing calls.
+- `E031`, `E035` and `E078` need a root (`main`, the entry, an `export`):
+  in a library checked alone, `lilac_ir::drop_unused_failures` drops what
+  cannot be compiled and no `export` reaches, with everything naming it.
 - Integer division (`@i_div*`/`@i_mod*`) panics: lowering
   (`Lower::check_division`) tests the operands before the `i.div`/`i.mod`
   and branches to `.lilac.panic` with "division by zero", and for the
@@ -1835,13 +1862,11 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   so a backend never sees a zero divisor or the overflow (an `IR_SPEC.md`
   precondition); `branches` counts a division as branching. The constant
   evaluator says why a division is not constant
-  (`constant::division_panic`, `eval_arith`'s `Err(ConstantPanic)`), and
-  a live one that panics is `E085` like `E037`: `Lowered::bad_panics`,
-  reported by `lilac_lower::check_constant_panics` before DCE. It is
-  found at the intrinsic (a constant zero divisor alone, or both
+  (`lilac_const::ConstantPanic`), and a live one that panics is `E085`,
+  found by the same walk as `E037`. It is found at the intrinsic (a constant zero divisor alone, or both
   operands for `MIN / -1`), at a `=>` call whose body reaches one with
   the call's constant arguments and the others unknown
-  (`Lower::inline_call_panic`: `Standard`'s `/` hooks; a body that panics
+  (`Evaluator::inline_call_panic`: `Standard`'s `/` hooks; a body that panics
   with no argument known is its own function's report), and in a global
   initializer. Typeck's literal fold (`1 / 0`) uses the same message.
   A `=>` body that reaches a `@panic` with a literal message (or a
@@ -1955,9 +1980,9 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   instance (`reports_template`), so nothing is reported twice; a template
   instance always records its other errors in `template_errors`. A new error
   site whose cause can be `T` must go through `emit_involving`, or unused
-  generics in `lib/Standard` start failing. Templates also get `E037` from
-  typeck (`indices.rs`): a literal or `const` index, skipping arms whose
-  condition reads no local.
+  generics in `lib/Standard` start failing. Templates also get `E037` and
+  `E085` (`check_template_constants`), skipping arms whose condition has no
+  value and reads no local.
 - Drops carry real spans so both traces can place them: a scope-end drop is
   at the block's closing `}` (`end_of`), an early exit's drops at the
   `return`/`break`/`continue`, and statement temporaries at the statement's expression

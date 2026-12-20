@@ -48,8 +48,12 @@ Lilac operates on raw memory containers rather than semantic primitives. The com
 ### Fixed-size arrays
 
 * **`@array(T, N)`**: `N` values of `T` in a row, laid out like a C array
-  (size `N` times the size of `T`, aligned to `T`). `N` is a number literal
-  from 1 to `0xffffffff`. `T` is held by value: a `ref` element is `E087`
+  (size `N` times the size of `T`, aligned to `T`). `N` is a constant
+  expression ([Constant conditions](#constant-conditions-and-compile_error))
+  of one integer, a literal or not (`@array(Int, WIDTH * HEIGHT)`), from 1
+  to `0xffffffff` (`E060`); one that is not constant, that depends on a
+  generic parameter, or that needs the array's own type is `E093`. Two
+  lengths of one value make one type. `T` is held by value: a `ref` element is `E087`
   (wrap it in a structure), and an element with an RAII hook, itself or
   in a field, is `E089`, because an array copies and drops as plain bytes.
 * An array value is written `@array(T, N) {}` and starts zeroed, like all
@@ -366,7 +370,10 @@ Two rules decide whether a `@compile_error(msg)` is an error:
    call chain from a root, innermost first, in stack-trace form
    (`at Holder[@bit32].make (main.lilac:5:9)`); compiler glue frames are
    hidden, and a frame that only takes the next function's address is marked
-   `[address taken]`.
+   `[address taken]`. `E035` and `E078` follow the same rule: a library
+   checked alone, whose only roots are its `export`s, reports none of the
+   three elsewhere. `E037` and `E085` are reported in every function, since
+   no caller can make them right.
 2. **Constant conditions.** An `if` (statement or value), an `and`/`or`
    operand, or a `match` whose condition or scrutinee is a *constant
    expression* has only its live arm compiled. The dead arm's calls never
@@ -390,7 +397,7 @@ An expression is constant when it is one of:
 | `if c then x else y` | the arm a constant `c` selects (the other is not evaluated) |
 | `a and b`, `a or b` | short-circuit over a constant `a` (`b` only when it decides) |
 | a value `match` | the arm a constant scrutinee selects (a variant pattern binds its capture), else the `else` value |
-| an integer intrinsic | `@i_*` arithmetic and comparisons, `@truncate`, `@extend_zero`, `@extend_sign`, over constant arguments |
+| a numeric intrinsic | `@i_*`, `@bit_*` and `@f_*` operations and comparisons, `@truncate`, `@extend_zero`, `@extend_sign` and the number conversions, over constant arguments |
 | a call to a `=>` function | with constant arguments: its body, with the parameters bound |
 
 and nothing else. In particular:
@@ -404,7 +411,8 @@ and nothing else. In particular:
   constant, so evaluation always terminates. There is no step limit.
 - Integer arithmetic wraps like the runtime operation; a division or
   remainder that panics (see [Integer division](#integer-division)) is not
-  constant. Neither is a `@panic` or `@trap` it reaches. Float arithmetic is never constant.
+  constant. Neither is a `@panic` or `@trap` it reaches. Float arithmetic is
+  constant, rounded as at run time, unless its result is a NaN.
 
 A condition that is not constant can still have a known outcome: `not c`
 when `c`'s is known, `a and b` when either side is known false or both

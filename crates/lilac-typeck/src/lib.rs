@@ -18,14 +18,15 @@ mod aliases;
 mod arrays;
 mod body;
 mod calls;
+mod constants;
 mod equality;
 mod expr;
 mod failure;
 mod formats;
 mod generics;
-mod indices;
 mod layout;
 mod leaves;
+mod lengths;
 mod lent;
 mod literals;
 mod liveness;
@@ -45,13 +46,16 @@ mod types;
 #[cfg(test)]
 mod tests;
 
+pub use constants::BadConstant;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use lilac_ast::Expr;
+use lilac_const::{Evaluator, Value};
 use lilac_error::{codes, Diagnostic, Diags, ErrorGuaranteed, Unreported};
-use lilac_hir::{FuncKey, HirExpr, HirFunc, HirProgram};
+use lilac_hir::{FuncKey, HirFunc, HirProgram};
 use lilac_resolve::{DefId, DefKind, Resolved};
 use lilac_span::{FileId, Span};
 use lilac_target::Target;
@@ -70,6 +74,9 @@ pub struct Checked {
     /// their parameters left abstract ([`Checker::check_templates`]). Never
     /// lowered; they exist for semantic tokens and hovers.
     pub templates: Vec<HirFunc>,
+    /// What fails whenever it runs, for the driver to report with the
+    /// calls that reach it.
+    pub bad_constants: Vec<BadConstant>,
 }
 
 /// What a unit is checked for.
@@ -94,6 +101,9 @@ pub struct Options {
 pub fn check(res: &Resolved, types: &mut Types, diags: &mut Diags, options: Options) -> Checked {
     let mut checker = Checker::new(res, types, diags, options);
     checker.run();
+    if !checker.cancelled() {
+        checker.check_constants();
+    }
     let templates = checker.check_templates();
     checker.emit_failures();
     let sigs = checker.sigs.clone();
@@ -101,17 +111,28 @@ pub fn check(res: &Resolved, types: &mut Types, diags: &mut Diags, options: Opti
         hir: std::mem::take(&mut checker.out),
         sigs,
         templates,
+        bad_constants: std::mem::take(&mut checker.bad_constants),
     }
+}
+
+/// What became of one selector.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selected {
+    /// Checking it reported an error.
+    Failed,
+    /// It checks, and is not constant (`E039`).
+    NotConstant,
+    /// The index of the arm it selects.
+    Arm(usize),
 }
 
 /// What [`check_selectors`] produced.
 #[derive(Clone, Debug, Default)]
 pub struct Selectors {
-    /// What evaluating the selectors needs: constants, the bodies of the
-    /// `=>` functions they call, and layouts.
+    /// The editor sites of the checked conditions.
     pub hir: HirProgram,
-    /// Each selector checked, or `None` when checking it reported an error.
-    pub values: Vec<Option<HirExpr>>,
+    /// What became of each selector.
+    pub selected: Vec<Selected>,
 }
 
 /// Checks the selector of each top-level conditional: an expression in
@@ -136,7 +157,7 @@ pub fn check_selectors(
     checker.drain_queue();
     checker.emit_failures();
     let ty = TypeRef::value(Builtin::Bit32.id());
-    let mut values = Vec::with_capacity(selectors.len());
+    let mut selected = Vec::with_capacity(selectors.len());
     for (file, expr) in selectors {
         let before = checker.diags.error_count();
         let empty_before = checker.empty_names;
@@ -154,11 +175,16 @@ pub fn check_selectors(
         // A tag or member still being typed leaves the selector undecided
         // (the parser reported it).
         let decided = checker.diags.error_count() == before && checker.empty_names == empty_before;
-        values.push(decided.then_some(hir));
+        let value = Evaluator::new(&checker).constant(&hir);
+        selected.push(match value {
+            _ if !decided => Selected::Failed,
+            Some(Value::Int(bits, _)) => Selected::Arm(usize::try_from(bits).unwrap_or(usize::MAX)),
+            _ => Selected::NotConstant,
+        });
     }
     Selectors {
         hir: std::mem::take(&mut checker.out),
-        values,
+        selected,
     }
 }
 
@@ -322,6 +348,17 @@ pub(crate) struct Checker<'a> {
     /// The size and alignment of each concrete object, enum and array type
     /// laid out so far (`layout.rs`).
     pub sizes: HashMap<TypeId, lilac_layout::SizeAlign>,
+    /// Each computed array length, by the span of its expression
+    /// ([`Checker::array_length`]); `None` after its error.
+    pub lengths: HashMap<Span, Option<u64>>,
+    /// The constants and functions being checked, outermost first.
+    pub checking: Vec<DefId>,
+    /// The names of the locals the body being checked has declared so far.
+    pub body_locals: HashSet<String>,
+    /// Where each checked instance is in `out.funcs`.
+    pub func_index: HashMap<FuncKey, usize>,
+    /// [`Checked::bad_constants`].
+    pub bad_constants: Vec<BadConstant>,
     /// Types whose layout is being computed (innermost last).
     pub type_stack: Vec<TypeId>,
     /// How many times each definition is on [`Checker::type_stack`].
@@ -454,6 +491,11 @@ impl<'a> Checker<'a> {
             park_hooks: false,
             type_states: HashMap::new(),
             sizes: HashMap::new(),
+            lengths: HashMap::new(),
+            checking: Vec::new(),
+            body_locals: HashSet::new(),
+            func_index: HashMap::new(),
+            bad_constants: Vec::new(),
             type_stack: Vec::new(),
             type_counts: HashMap::new(),
             deferred_refs: Vec::new(),
@@ -489,7 +531,6 @@ impl<'a> Checker<'a> {
 
 impl Checker<'_> {
     fn run(&mut self) {
-        self.resolve_aliases();
         self.collect_hooks();
         self.out.panic_message = self.panic_hook_message();
         self.check_types();
@@ -590,7 +631,7 @@ impl Checker<'_> {
         let templates = self.out.funcs.split_off(funcs);
         for func in &templates {
             if self.reports_template(&func.key) {
-                self.check_template_indices(func);
+                self.check_template_constants(func);
             }
         }
         templates
@@ -1225,6 +1266,10 @@ impl Checker<'_> {
         span: Span,
     ) {
         let decl = fcx.decl_span(local);
+        let name = &fcx.locals[local.0 as usize].name;
+        if span == decl && !self.body_locals.contains(name) {
+            self.body_locals.insert(name.clone());
+        }
         if !span.is_dummy() && !decl.is_dummy() {
             self.out.locals.push(lilac_hir::LocalSite {
                 span,

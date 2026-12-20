@@ -23,12 +23,12 @@
 #![forbid(unsafe_code)]
 
 mod calls;
-mod constant;
 mod control;
 mod equality;
 mod expr;
 mod globals;
 mod intrinsics;
+mod numeric;
 mod ownership;
 mod symbols;
 mod tags;
@@ -39,7 +39,6 @@ use symbols::extern_symbol;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use lilac_error::{codes, Diagnostic, Diags};
 use lilac_hir::{FuncKey, HirFunc, HirPath, HirProgram, HirStmt, Layout, LocalId};
 use lilac_ir::{
     ConvertOp, Label, LirBlock, LirConst, LirExport, LirFunc, LirInst, LirLayout, LirLayoutKind,
@@ -57,131 +56,8 @@ pub struct Lowered {
     /// LIR symbol -> name as written in source (`Holder[@bit32].make`);
     /// stack traces print these.
     pub names: HashMap<String, String>,
-    /// Constant `@array_at` indexes past the array's end, in lowering order
-    /// ([`check_constant_indices`] reports them).
-    pub bad_indices: Vec<BadIndex>,
-    /// Integer divisions and remainders that panic whatever runs before
-    /// them, in lowering order ([`check_constant_panics`] reports them).
-    pub bad_panics: Vec<BadPanic>,
-    /// Global initializers that are not constant expressions
-    /// ([`check_global_initializers`] reports them).
-    pub bad_globals: Vec<Span>,
-}
-
-/// A constant `@array_at` index that is out of bounds: `E037`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BadIndex {
-    /// LIR symbol of the function holding the access.
-    pub func: String,
-    /// The index argument.
-    pub span: Span,
-    /// The index's value.
-    pub index: u64,
-    /// The array's length.
-    pub len: u64,
-}
-
-/// Why an operation with constant operands panics.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ConstantPanic {
-    /// An integer division's divisor is zero.
-    ByZero,
-    /// A signed `MIN` divided by `-1`: the quotient does not fit.
-    Overflow,
-    /// A `=>` body reaches a `@panic` with this literal message
-    /// (`Standard`'s overflow checks).
-    Message(String),
-}
-
-impl ConstantPanic {
-    /// The panic message, also the `E085` message.
-    #[must_use]
-    pub fn message(&self) -> &str {
-        match self {
-            Self::ByZero => "division by zero",
-            Self::Overflow => "division overflow",
-            Self::Message(message) => message,
-        }
-    }
-
-    /// The `E085` label at the operation.
-    #[must_use]
-    pub fn label(&self) -> &'static str {
-        match self {
-            Self::ByZero => "the divisor is zero",
-            Self::Overflow => "the minimum signed value divided by -1 does not fit",
-            Self::Message(_) => "this panics with these constant operands",
-        }
-    }
-}
-
-/// A division or remainder, or a `=>` call, in a live arm whose constant
-/// operands make it panic: `E085`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BadPanic {
-    /// LIR symbol of the function holding it (`None` in a global's
-    /// initializer).
-    pub func: Option<String>,
-    /// The intrinsic call, or the `=>` call whose body divides.
-    pub span: Span,
-    /// Why it panics.
-    pub panic: ConstantPanic,
-}
-
-/// Reports every [`Lowered::bad_panics`] entry as `E085`, traced like
-/// [`check_constant_indices`]: through every caller, live or not. Run it
-/// before DCE.
-pub fn check_constant_panics(lowered: &Lowered, diags: &mut Diags) {
-    if lowered.bad_panics.is_empty() {
-        return;
-    }
-    let graph = lilac_ir::CallGraph::new(&lowered.module);
-    for bad in &lowered.bad_panics {
-        let mut diagnostic = Diagnostic::error(codes::E085, bad.panic.message()).label(
-            bad.span,
-            true,
-            bad.panic.label(),
-        );
-        if let Some(func) = &bad.func {
-            diagnostic = diagnostic.trace(graph.trace(func, bad.span, &lowered.names));
-        }
-        diags.emit(diagnostic);
-    }
-}
-
-/// Reports every [`Lowered::bad_indices`] entry as `E037`, traced through
-/// every caller in `lowered`'s module, live or not: a constant index is
-/// wrong whether or not anything calls the function yet. Run it before DCE.
-/// It only emits, so the live checks after DCE still report too.
-pub fn check_constant_indices(lowered: &Lowered, diags: &mut Diags) {
-    if lowered.bad_indices.is_empty() {
-        return;
-    }
-    let graph = lilac_ir::CallGraph::new(&lowered.module);
-    for bad in &lowered.bad_indices {
-        diags.emit(
-            Diagnostic::error(
-                codes::E037,
-                format!(
-                    "index {} is out of bounds for an array of length {}",
-                    bad.index, bad.len
-                ),
-            )
-            .label(bad.span, true, format!("the last index is {}", bad.len - 1))
-            .trace(graph.trace(&bad.func, bad.span, &lowered.names)),
-        );
-    }
-}
-
-/// Reports every [`Lowered::bad_globals`] entry as `E038`.
-pub fn check_global_initializers(lowered: &Lowered, diags: &mut Diags) {
-    for span in &lowered.bad_globals {
-        diags.emit(
-            Diagnostic::error(codes::E038, "a global's initializer must be constant")
-                .label(*span, true, "not a constant expression")
-                .help("assign it at run time instead, or leave the global zeroed: `name: Type`"),
-        );
-    }
+    /// LIR symbol of every function instance.
+    pub symbols: HashMap<FuncKey, Symbol>,
 }
 
 /// Lowers checked, error-free HIR to LIR for `target` (which fixes every
@@ -215,32 +91,8 @@ pub fn lower(
     Lowered {
         module: lower.module,
         names: lower.names,
-        bad_indices: lower.bad_indices,
-        bad_panics: lower.bad_panics,
-        bad_globals: lower.bad_globals,
+        symbols: lower.symbols,
     }
-}
-
-/// The value of each selector `lilac_typeck::check_selectors` checked
-/// (the index of a top-level conditional's selected arm), or `None` when
-/// it failed to check or is not constant (`E039`).
-#[must_use]
-pub fn evaluate_selectors(
-    hir: &HirProgram,
-    res: &Resolved,
-    types: &Types,
-    sources: &SourceMap,
-    target: Target,
-    selectors: &[Option<lilac_hir::HirExpr>],
-) -> Vec<Option<u64>> {
-    let mut lower = Lower::new(hir, res, types, sources, target);
-    selectors
-        .iter()
-        .map(|selector| match lower.constant(selector.as_ref()?)? {
-            constant::Value::Int(bits, _) => Some(bits),
-            _ => None,
-        })
-        .collect()
 }
 
 impl<'a> Lower<'a> {
@@ -259,9 +111,6 @@ impl<'a> Lower<'a> {
             types,
             sources,
             names: HashMap::new(),
-            bad_indices: Vec::new(),
-            bad_panics: Vec::new(),
-            bad_globals: Vec::new(),
             target,
             module: LirModule::new(target),
             symbols: HashMap::new(),
@@ -356,12 +205,6 @@ struct Lower<'a> {
     sources: &'a SourceMap,
     /// Source name of every function with a body, by LIR symbol.
     names: HashMap<String, String>,
-    /// Constant out-of-bounds `@array_at` indexes (`E037`).
-    bad_indices: Vec<BadIndex>,
-    /// Divisions and remainders that panic on constant operands (`E085`).
-    bad_panics: Vec<BadPanic>,
-    /// Global initializers that are not constant (`E038`).
-    bad_globals: Vec<Span>,
     /// The target: every layout, and `@bit_native`'s width.
     target: Target,
     module: LirModule,
@@ -381,7 +224,7 @@ struct Lower<'a> {
     /// The LIR name of each laid-out object and enum type, encoded once
     /// ([`Lower::type_name`]).
     type_names: HashMap<TypeId, String>,
-    /// Every function instance by key (constant `=>` calls).
+    /// Every function instance by key.
     funcs: HashMap<FuncKey, &'a HirFunc>,
 }
 
@@ -731,6 +574,15 @@ impl Lower<'_> {
         lilac_ir::size_align(&self.module.layouts, ty, &self.target).unwrap_or_else(|| {
             lilac_error::bug!(Span::dummy(), "`{ty}` has no size on `{}`", self.target)
         })
+    }
+
+    /// Width of an integer type, or `None` for anything else.
+    fn int_width(&self, ty: TypeRef) -> Option<u32> {
+        match self.lir_ty(ty) {
+            LirTy::Bit(bits) => Some(u32::from(bits)),
+            LirTy::BitNative => Some(self.native_bits()),
+            _ => None,
+        }
     }
 
     /// `@bit_native`'s width in bits.

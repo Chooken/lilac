@@ -61,11 +61,11 @@ copy: @array(@bit32, 4) = @array(@bit32, 4) {}
     let TypeShape::Array { element, len, .. } = &ty.shape else {
         panic!("expected an array, got {ty:?}");
     };
-    assert_eq!(len, "0x2");
+    assert!(matches!(&**len, Expr::Number(text, _) if text == "0x2"));
     let TypeShape::Array { element, len, .. } = &element.shape else {
         panic!("expected an inner array, got {element:?}");
     };
-    assert_eq!(len, "3");
+    assert!(matches!(&**len, Expr::Number(text, _) if text == "3"));
     assert_eq!(element.name(), Some("@bit16"));
     let ItemKind::Func(func) = &program.items[1].kind else {
         panic!("expected a function");

@@ -16,6 +16,7 @@ use lilac_error::TraceFrame;
 use lilac_span::Span;
 
 use crate::trace::is_hidden;
+use crate::verify::cannot_compile;
 use crate::{
     AddressTarget, LirCallee, LirConst, LirFormat, LirFunc, LirGlobal, LirInst, LirModule, LirTy,
     Symbol,
@@ -278,6 +279,69 @@ pub fn prune_unreachable<S: BuildHasher>(
         .retain(|global| live_globals.contains(&global.name));
     prune_layouts(module);
     Some(reach)
+}
+
+/// For a module with no program in it (a library checked alone), which
+/// [`prune_unreachable`] leaves whole: drops every function that cannot be
+/// compiled for the target ([`crate::check_live_compile_errors`] and the
+/// other live checks) and that no `export` in `exports` reaches, with
+/// everything that names it. Nothing runs it, so it is no mistake; a program
+/// that reaches it gets the error.
+pub fn drop_unused_failures<S: BuildHasher>(
+    module: &mut LirModule,
+    exports: &HashSet<String, S>,
+    has_syscall: bool,
+) {
+    let live = reach(module, exports);
+    let is_live = |name: &str| live.as_ref().is_some_and(|live| live.contains(name));
+    let mut dropped: HashSet<Symbol> = module
+        .funcs
+        .iter()
+        .filter(|func| !is_live(func.name.as_str()) && cannot_compile(func, has_syscall))
+        .map(|func| func.name.clone())
+        .collect();
+    if dropped.is_empty() {
+        return;
+    }
+    {
+        // What names a dropped function goes with it.
+        let formats = formats_by_name(module);
+        let globals = global_funcs(module);
+        loop {
+            let before = dropped.len();
+            for func in &module.funcs {
+                let names_one = callees(func, &formats, &globals)
+                    .into_iter()
+                    .any(|(target, _, _)| dropped.contains(&target));
+                if names_one {
+                    dropped.insert(func.name.clone());
+                }
+            }
+            if dropped.len() == before {
+                break;
+            }
+        }
+    }
+    module.funcs.retain(|func| !dropped.contains(&func.name));
+    module
+        .formats
+        .retain(|format| !format.formats.iter().any(|name| dropped.contains(name)));
+    loop {
+        let before = module.globals.len();
+        let kept: HashSet<Symbol> = module.globals.iter().map(|g| g.name.clone()).collect();
+        module.globals.retain(|global| {
+            global
+                .addresses
+                .iter()
+                .all(|address| match &address.target {
+                    AddressTarget::Func(name) => !dropped.contains(name),
+                    AddressTarget::Global(name) => kept.contains(name),
+                })
+        });
+        if module.globals.len() == before {
+            return;
+        }
+    }
 }
 
 /// Keeps only the layouts the surviving functions use.

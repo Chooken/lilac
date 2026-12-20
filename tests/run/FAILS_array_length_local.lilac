@@ -1,0 +1,8 @@
+// expect-error: E093
+// expect-stderr: error[E093]: an array length must be constant
+using Standard
+
+main: function () nothing {
+    count: Int = 4
+    values: @array(Int, count) {}
+}

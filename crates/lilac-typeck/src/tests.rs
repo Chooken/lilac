@@ -3,6 +3,7 @@
 
 use std::fmt::Write as _;
 
+use lilac_const::{BadKind, ConstantPanic};
 use lilac_error::Diags;
 use lilac_hir::{HirExprKind, HirProgram, HirStmt};
 use lilac_span::SourceMap;
@@ -4048,4 +4049,148 @@ fn a_scoped_value_may_borrow_what_outlives_it() {
          main: function () nothing {{\n    a: Data = Data {{ value = 0x1 }}\n    v: View = make(ref a)\n    loop {{\n        b: Data = Data {{ value = 0x2 }}\n        w: View = make(ref b)\n        w = v\n        break\n    }}\n    p: Pair = Pair {{ first = v }}\n    p.set(make(ref a))\n    n: @bit32 = v.data.value\n    moved: Data = @move(a)\n}}\n"
     ));
     assert!(!diags.has_errors(), "{diags:?}");
+}
+
+/// Where (a function's name) and why of each constant mistake.
+fn bad_constants(src: &str) -> Vec<(String, BadKind)> {
+    let mut sources = SourceMap::new();
+    let mut diags = Diags::new();
+    let mut project = lilac_module::single_file("test.lilac", src, &mut sources);
+    project.report_syntax(&mut diags, false);
+    let res = lilac_resolve::resolve(&project, &mut diags);
+    let options = crate::Options {
+        target: target_of_width(64),
+        require_entry: false,
+        cancel: None,
+    };
+    let checked = crate::check(&res, &mut Types::new(), &mut diags, options);
+    checked
+        .bad_constants
+        .into_iter()
+        .map(|bad| {
+            let name = bad
+                .func
+                .map_or_else(String::new, |func| res.def(func.def).name.clone());
+            (name, bad.kind)
+        })
+        .collect()
+}
+
+/// The [`bad_constants`] that panic.
+fn bad_panics(src: &str) -> Vec<(String, ConstantPanic)> {
+    bad_constants(src)
+        .into_iter()
+        .map(|(name, kind)| match kind {
+            BadKind::Panic(panic) => (name, panic),
+            other => panic!("{name}: {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn constant_divisions_that_panic_are_collected() {
+    let found = bad_panics(
+        "div: function (a: @bit32, b: @bit32) r: @bit32 => @i_div_32(a, b)
+twice: function (a: @bit32) r: @bit32 => div(a, 0x0)
+pass: function (a: @bit32, b: @bit32) r: @bit32 => div(a, b)
+zero: @bit32 => 0x0
+by_zero: function () r: @bit32 {
+    r = @i_div_u_32(0x1, 0x0)
+}
+runtime_dividend: function (a: @bit8) r: @bit8 {
+    r = @i_mod_8(a, 0x0)
+}
+overflow: function () r: @bit64 {
+    r = @i_mod_64(0x8000000000000000, 0xFFFFFFFFFFFFFFFF)
+}
+through_hook: function (a: @bit32) r: @bit32 {
+    r = div(a, zero)
+}
+through_nested: function (a: @bit32) r: @bit32 {
+    r = twice(a)
+}
+through_pass: function (a: @bit32) r: @bit32 {
+    r = pass(a, 0x0)
+}
+fine: function (a: @bit32, b: @bit32) r: @bit32 {
+    r = @i_div_32(a, 0xFFFFFFFF)
+    r = @i_div_32(0x80000000, b)
+    r = @i_div_32(0x80000000, 0x2)
+    r = div(a, 0x3)
+    if 0x0 {
+        r = @i_div_u_32(a, 0x0)
+    }
+}
+main: function () nothing {
+}
+",
+    );
+    let found: Vec<(&str, ConstantPanic)> = found
+        .iter()
+        .map(|(name, panic)| (name.as_str(), panic.clone()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            // `twice`'s own body divides by zero; its callers are not
+            // reported again (`through_nested`), but one whose constant
+            // argument reaches a division is (`through_pass`).
+            ("twice", ConstantPanic::ByZero),
+            ("by_zero", ConstantPanic::ByZero),
+            ("runtime_dividend", ConstantPanic::ByZero),
+            ("overflow", ConstantPanic::Overflow),
+            ("through_hook", ConstantPanic::ByZero),
+            ("through_pass", ConstantPanic::ByZero),
+        ]
+    );
+}
+
+#[test]
+fn a_global_initializer_that_divides_by_zero_is_e085() {
+    let found = bad_panics("g: @bit32 = @i_div_u_32(0x1, 0x0)\nmain: function () nothing {\n}\n");
+    assert_eq!(found, [(String::new(), ConstantPanic::ByZero)]);
+}
+
+#[test]
+fn a_constant_call_that_reaches_a_panic_is_e085_with_its_message() {
+    let found = bad_panics(
+        "pick: function (a: @bit32) r: @bit32 => if @i_less_than_u_32(a, 0x2) then @panic(\"too small\") else a
+g: @bit32 = pick(0x1)
+small: function () r: @bit32 {
+    r = pick(0x0)
+}
+fine: function (a: @bit32) r: @bit32 {
+    r = pick(0x5)
+    r = pick(a)
+}
+main: function () nothing {
+}
+",
+    );
+    let message = ConstantPanic::Message("too small".to_owned());
+    assert_eq!(
+        found,
+        [
+            (String::new(), message.clone()),
+            ("small".to_owned(), message),
+        ]
+    );
+}
+
+#[test]
+fn a_guard_with_not_equal_rules_out_an_inline_division() {
+    let found = bad_panics(
+        "safe: function (a: @bit32, b: @bit32) r: @bit32 => if b != 0x0 then @i_div_32(a, b) else 0x0
+unsafe: function (a: @bit32, b: @bit32) r: @bit32 => if not (b == 0x1) then @i_div_32(a, b) else 0x0
+fine: function (a: @bit32) r: @bit32 {
+    r = safe(a, 0x0)
+}
+bad: function (a: @bit32) r: @bit32 {
+    r = unsafe(a, 0x0)
+}
+main: function () nothing {
+}
+",
+    );
+    assert_eq!(found, [("bad".to_owned(), ConstantPanic::ByZero)]);
 }

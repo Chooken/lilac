@@ -205,6 +205,13 @@ pub enum NumOp {
 }
 
 impl NumOp {
+    /// Whether this is an integer division or remainder (the operations
+    /// that can panic); the float ones share its names but never do.
+    #[must_use]
+    pub fn is_division(self) -> bool {
+        matches!(self, Self::Div | Self::DivU | Self::Mod | Self::ModU)
+    }
+
     fn parse(name: &str, float: bool) -> Option<Self> {
         let op = match name {
             "add" => Self::Add,

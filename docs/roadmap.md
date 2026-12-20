@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac. CI has never run. 1.6 to 1.8
-and 5.1 are done too. Stage 2 is done, and stage 4 is under way. **4.5
+and 5.1 are done too. Stage 2 is done, and stage 4 is under way. **4.6
 comes next.**
 
 ## What merging changed
@@ -786,7 +786,7 @@ can be none), `E088` (a tagless either has no tag), `E089` (hooks where
 only plain data goes), `E090` (a literal pattern that can never match),
 `E091` (an either's tag) and `E092` (the wrong kind of type). A few sites
 went to codes that already said it: `E022`, `E064` and `E077`. The next
-free code is `E093`.
+free code was `E093`.
 
 ### 4.5 One constant evaluator (L) [architecture 4]
 
@@ -810,6 +810,14 @@ lowering to answer.
    none. Write it in `SPEC.md`.
 5. **Constant array lengths:** `@array(T, SIZE)`, with a cycle reported
    like `E074`.
+
+**Done** (2026-12-20). The evaluator is `lilac-const`, and typeck runs it:
+lowering reads the answers off the HIR and evaluates nothing. So constant
+mistakes now show beside a program's other errors. Array lengths are
+any constant expression, `E093` when they are not. The literal folder keeps
+its own integers, which have no width until they are used, and shares the
+panic messages. A library checked alone used to report `E031` for functions
+nothing calls; it no longer does. The next free code is `E094`.
 
 **Done when** `lilac-lower` holds no evaluator, and a test evaluates one
 list of expressions as a global, as a constant condition and at run time,

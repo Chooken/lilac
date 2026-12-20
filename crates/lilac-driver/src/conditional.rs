@@ -22,8 +22,9 @@ use lilac_ast::{ArmTest, Conditional, Expr, Item, ItemKind, MatchArm, MatchArmBo
 use lilac_error::{codes, Diagnostic, Diags, Level};
 use lilac_hir::{MemberReceiver, MemberSite, SemanticSite, TagSite};
 use lilac_module::Project;
-use lilac_span::{FileId, SourceMap, Span};
+use lilac_span::{FileId, Span};
 use lilac_target::Target;
+use lilac_typeck::Selected;
 
 /// What happens to one conditional this round.
 enum Decision {
@@ -49,7 +50,6 @@ struct Found<'p> {
 pub(crate) fn select(
     project: &mut Project,
     diags: &mut Diags,
-    sources: &SourceMap,
     target: Target,
     cancel: Option<&Arc<AtomicBool>>,
 ) -> Sites {
@@ -62,7 +62,7 @@ pub(crate) fn select(
         if cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed)) {
             return sites;
         }
-        let decisions = round(project, diags, sources, target, cancel, &mut sites);
+        let decisions = round(project, diags, target, cancel, &mut sites);
         if decisions.is_empty() {
             return sites;
         }
@@ -92,7 +92,6 @@ pub(crate) struct Sites {
 fn round(
     project: &Project,
     diags: &mut Diags,
-    sources: &SourceMap,
     target: Target,
     cancel: Option<&Arc<AtomicBool>>,
     sites: &mut Sites,
@@ -131,28 +130,23 @@ fn round(
             .iter()
             .filter(|site| matches!(site.receiver, MemberReceiver::Namespace(_))),
     );
-    let values = lilac_lower::evaluate_selectors(
-        &checked.hir,
-        &resolved,
-        &types,
-        sources,
-        target,
-        &checked.values,
-    );
     // While some selector checks, the failed ones may be waiting on an item
     // it declares: they are retried next round.
-    let progress = checked.values.iter().any(Option::is_some);
+    let progress = checked
+        .selected
+        .iter()
+        .any(|selected| *selected != Selected::Failed);
     let mut decisions = HashMap::new();
-    for ((found, checked), value) in found.iter().zip(&checked.values).zip(values) {
+    for (found, selected) in found.iter().zip(&checked.selected) {
         let tests = found.conditional.test_spans();
-        let decision = match (checked, value) {
-            (Some(_), Some(index)) => Decision::Arm(usize::try_from(index).unwrap_or(usize::MAX)),
-            (Some(_), None) => {
+        let decision = match *selected {
+            Selected::Arm(index) => Decision::Arm(index),
+            Selected::NotConstant => {
                 diags.emit(not_constant(&tests));
                 Decision::Remove
             }
-            (None, _) if progress => continue,
-            (None, _) => {
+            Selected::Failed if progress => continue,
+            Selected::Failed => {
                 report_stuck(&scratch, &tests, diags);
                 Decision::Remove
             }

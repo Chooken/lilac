@@ -1,0 +1,16 @@
+[package]
+name = "lilac-const"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lilac-float = { path = "../lilac-float" }
+lilac-hir = { path = "../lilac-hir" }
+lilac-layout = { path = "../lilac-layout" }
+lilac-resolve = { path = "../lilac-resolve" }
+lilac-span = { path = "../lilac-span" }
+lilac-target = { path = "../lilac-target" }
+lilac-ty = { path = "../lilac-ty" }
+
+[lints]
+workspace = true

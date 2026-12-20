@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+lilac-const = { path = "../lilac-const" }
 lilac-span = { path = "../lilac-span" }
 lilac-error = { path = "../lilac-error" }
 lilac-float = { path = "../lilac-float" }

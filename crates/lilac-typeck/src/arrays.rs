@@ -12,19 +12,12 @@ use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
 use crate::body::FnCx;
 use crate::calls::Called;
-use crate::literals::integer_magnitude;
 use crate::{Checker, Requirement};
 
 impl Checker<'_> {
-    /// Resolves `@array(T, N)` syntax: `T` by value, `N` a literal from 1
-    /// to `u32::MAX` (LLVM's array limit).
-    pub(crate) fn resolve_array(
-        &mut self,
-        ty: &AstType,
-        element: &AstType,
-        len: &str,
-        len_span: Span,
-    ) -> TypeRef {
+    /// Resolves `@array(T, N)` syntax: `T` by value, `N` a constant
+    /// ([`Checker::array_length`]).
+    pub(crate) fn resolve_array(&mut self, ty: &AstType, element: &AstType, len: &Expr) -> TypeRef {
         if !ty.name_span.is_dummy() {
             self.record_semantic(ty.name_span, SemanticKind::BuiltinType);
         }
@@ -40,18 +33,11 @@ impl Checker<'_> {
             );
             return TypeRef::ERROR;
         }
-        let len = integer_magnitude(len)
-            .and_then(|len| u32::try_from(len).ok())
-            .filter(|len| *len > 0);
-        let Some(len) = len else {
-            self.diags.emit(
-                Diagnostic::error(codes::E060, "an array length must be from 1 to 0xffffffff")
-                    .label(len_span, true, "not a valid length"),
-            );
+        let Some(len) = self.array_length(len) else {
             return TypeRef::ERROR;
         };
         TypeRef {
-            id: self.types.intern_array(elem.id, u64::from(len)),
+            id: self.types.intern_array(elem.id, len),
             is_ref: ty.is_ref,
             is_readonly: false,
             is_lent: false,

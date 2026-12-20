@@ -4,13 +4,12 @@
 use lilac_hir::intrinsics::Intrinsic;
 use lilac_hir::{
     HirArm, HirBlock, HirCallee, HirExpr, HirExprKind, HirFunc, HirLocal, HirOld, HirPath,
-    HirPattern, HirStmt, HirValueArm, Layout, LocalId,
+    HirPattern, HirStmt, HirValueArm, Known, Layout, LocalId,
 };
 use lilac_ir::{ArithOp, LirCallee, LirConst, LirInst, LirOperand, LirTerm, LirTy, PlaceName, Reg};
 use lilac_span::Span;
 use lilac_ty::TypeRef;
 
-use crate::constant::{arith_op, is_division};
 use crate::{end_of, stmt_span, FnState, Lower, Place, Scope};
 
 impl Lower<'_> {
@@ -162,20 +161,21 @@ impl Lower<'_> {
         state.scopes[scope].temps.truncate(mark);
     }
 
-    /// Which way a branch on `cond` goes, when [`Lower::outcome`] knows:
-    /// a condition that is not constant is lowered first for its effects
-    /// (its value is not needed). `None` lowers nothing.
+    /// Which way a branch on `cond` goes, when typeck knows
+    /// ([`Known::Goes`]): a condition that is not constant is lowered first
+    /// for its effects (its value is not needed). `None` lowers nothing.
     fn known_condition(
         &mut self,
         state: &mut FnState,
         func: &HirFunc,
         cond: &HirExpr,
     ) -> Option<bool> {
-        if let Some(value) = self.constant(cond) {
-            return value.truthy();
+        let Some(Known::Goes { taken, runs }) = cond.known else {
+            return None;
+        };
+        if runs {
+            self.value_reg(state, func, cond);
         }
-        let taken = self.outcome(cond)?;
-        self.value_reg(state, func, cond);
         Some(taken)
     }
 
@@ -311,9 +311,7 @@ impl Lower<'_> {
         arms: &[HirArm],
         els: &HirBlock,
     ) {
-        if let Some((choice, _)) =
-            self.constant_choice(scrutinee, arms.iter().map(|arm| &arm.pattern))
-        {
+        if let Some(Known::Arm(choice)) = scrutinee.known {
             // A constant scrutinee lowers only the chosen arm.
             let Some(arm) = choice.map(|index| &arms[index]) else {
                 self.lower_block(state, func, els);
@@ -639,7 +637,7 @@ impl Lower<'_> {
                 callee: HirCallee::Intrinsic(Intrinsic::Int(op, _)),
                 ..
             } => {
-                found |= arith_op(*op, false).is_some_and(|op| is_division(&op));
+                found |= op.is_division();
             }
             HirExprKind::Const(def) => {
                 if let Some(value) = self.hir.consts.get(def) {
@@ -682,9 +680,7 @@ impl Lower<'_> {
     ) -> LirOperand {
         let span = expr.span;
         let result = self.tmp(state, expr.ty, span);
-        if let Some((choice, _)) =
-            self.constant_choice(scrutinee, arms.iter().map(|arm| &arm.pattern))
-        {
+        if let Some(Known::Arm(choice)) = scrutinee.known {
             // A constant scrutinee lowers only the chosen arm.
             match choice.map(|index| &arms[index]) {
                 Some(arm) => {

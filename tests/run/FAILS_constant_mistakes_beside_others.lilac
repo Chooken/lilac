@@ -1,0 +1,28 @@
+// A constant mistake is reported beside the program's other errors, except
+// behind a condition one of them left without a value.
+// expect-error: E021
+// expect-stderr: error[E021]: unresolved name `missing_name`
+// expect-stderr: error[E037]: index 9 is out of bounds for an array of length 4
+// expect-stderr: error[E085]: division by zero
+// expect-stderr: error: aborting due to 4 previous errors
+using Standard
+
+BROKEN: Int => missing_name
+
+wrong: function () nothing {
+    n: Int = "text"
+}
+
+index: function (values: ref @array(Int, 4)) n: Int {
+    n = @array_at(ref values, 0x9)
+}
+
+divide: function (n: Int) r: Int {
+    if BROKEN == 1 {
+        r = n / 0
+    }
+    r = n / 0
+}
+
+main: function () nothing {
+}

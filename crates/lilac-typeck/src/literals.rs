@@ -5,6 +5,7 @@
 //! takes, and folds at that type's precision.
 
 use lilac_ast::{BinOp, Expr, MatchArm, PatternLiteral};
+use lilac_const::ConstantPanic;
 use lilac_error::{codes, Diagnostic};
 use lilac_float::{FloatBits, FloatError, FloatOp};
 use lilac_hir::{HirExpr, HirExprKind, HirPattern, Layout};
@@ -755,14 +756,14 @@ impl Checker<'_> {
                     }
                 };
                 let (left, right) = (signed(ln, lm), signed(rn, rm));
-                // The same `E085` lowering reports for a constant zero
-                // divisor (`lilac_lower::ConstantPanic`).
+                // The panic the division would be at run time.
                 if matches!(op, BinOp::Div | BinOp::Mod) && right == 0 {
+                    let panic = ConstantPanic::ByZero;
                     self.diags
-                        .emit(Diagnostic::error(codes::E085, "division by zero").label(
+                        .emit(Diagnostic::error(codes::E085, panic.message()).label(
                             span,
                             true,
-                            "the divisor is zero",
+                            panic.label(),
                         ));
                     return None;
                 }

@@ -83,16 +83,12 @@ impl Checker<'_> {
     /// written in it is laid out at its own length, so an array too large
     /// for the target (`E067`) is reported at the length that made it so.
     fn ensure_syntax(&mut self, ty: TypeRef, syntax: &AstType) -> Result<(), ErrorGuaranteed> {
-        if let (
-            TypeShape::Array {
-                element, len_span, ..
-            },
-            TypeKind::Array { elem, .. },
-        ) = (&syntax.shape, self.types.kind(ty.id).clone())
+        if let (TypeShape::Array { element, len }, TypeKind::Array { elem, .. }) =
+            (&syntax.shape, self.types.kind(ty.id).clone())
         {
             self.ensure_syntax(TypeRef::value(elem), element)?;
             self.note_array(ty.id, syntax.span);
-            return self.lay_out_array(ty.id, *len_span);
+            return self.lay_out_array(ty.id, len.span());
         }
         self.ensure_type(ty, syntax.span)
     }
@@ -125,11 +121,7 @@ impl Checker<'_> {
                 // A bare one recovers as the reference it should be.
                 self.function_value(ty, TypeRef::reference(id))
             }
-            TypeShape::Array {
-                element,
-                len,
-                len_span,
-            } => self.resolve_array(ty, element, len, *len_span),
+            TypeShape::Array { element, len } => self.resolve_array(ty, element, len),
             TypeShape::FormatArgs { writer } => self.resolve_format_args(ty, writer),
             // Outside a method's receiver, `self` names no type.
             TypeShape::SelfType => self.resolve_named(ty, "self", &[], false),
@@ -506,16 +498,7 @@ impl Checker<'_> {
                 return Ok(());
             }
             Some(TypeState::Active) => {
-                let name = self.show_id(ty.id);
-                return Err(self.diags.emit(
-                    Diagnostic::error(codes::E053, format!("`{name}` contains itself by value"))
-                        .label(
-                            span,
-                            true,
-                            "this field would make the type infinitely large",
-                        )
-                        .help("store it behind a `ref` instead"),
-                ));
+                return Err(self.holds_itself(ty.id, span));
             }
             None => {}
         }
@@ -656,6 +639,24 @@ impl Checker<'_> {
         self.diags.emit(diagnostic.note(format!(
             "a type may contain itself at most {MAX_RECURSION} times, and `{name}` would contain itself once more"
         )))
+    }
+
+    /// `ty`, named at `span`, is being laid out: it contains itself
+    /// (`E053`), or the length of an array in it needs its size.
+    fn holds_itself(&mut self, ty: TypeId, span: Span) -> ErrorGuaranteed {
+        let name = self.show_id(ty);
+        if !self.type_stack.contains(&ty) {
+            return self.length_cycle(&name, span);
+        }
+        self.diags.emit(
+            Diagnostic::error(codes::E053, format!("`{name}` contains itself by value"))
+                .label(
+                    span,
+                    true,
+                    "this field would make the type infinitely large",
+                )
+                .help("store it behind a `ref` instead"),
+        )
     }
 
     /// Resolves a type's fields (or variants) in its own environment.

@@ -2,7 +2,7 @@
 //! atomics.
 
 use lilac_hir::intrinsics::{AtomicOp, Intrinsic, NumOp, Ordering};
-use lilac_hir::{HirExpr, HirExprKind, HirFunc, HirOld};
+use lilac_hir::{HirExpr, HirExprKind, HirFunc, HirOld, Known};
 use lilac_ir::{
     ArithOp, AtomicOrdering, ConvertOp, FloatBits, FloatWidth, LirCallee, LirConst, LirInst,
     LirOperand, LirTerm, LirTy, PlaceName, Reg, RmwOp, UnaryOp,
@@ -10,8 +10,9 @@ use lilac_ir::{
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeKind, TypeRef};
 
-use crate::constant;
-use crate::{BadIndex, BadPanic, ConstantPanic, FnState, Lower};
+use lilac_const::{mask_of, ConstantPanic};
+
+use crate::{numeric, FnState, Lower};
 
 impl Lower<'_> {
     #[allow(clippy::too_many_lines)]
@@ -69,7 +70,7 @@ impl Lower<'_> {
                 };
                 state.emit(LirInst::Const {
                     dst: ones.clone(),
-                    value: LirConst::Int(constant::mask_of(width)),
+                    value: LirConst::Int(mask_of(width)),
                     ty: lir.clone(),
                     span,
                 });
@@ -98,10 +99,10 @@ impl Lower<'_> {
                 LirOperand::Reg(reg)
             }
             Intrinsic::Int(op, _) | Intrinsic::Float(op, _)
-                if constant::unary_op(op, matches!(intrinsic, Intrinsic::Float(..))).is_some() =>
+                if numeric::unary_op(op, matches!(intrinsic, Intrinsic::Float(..))).is_some() =>
             {
                 let float = matches!(intrinsic, Intrinsic::Float(..));
-                let op: UnaryOp = constant::unary_op(op, float).expect("checked by the guard");
+                let op: UnaryOp = numeric::unary_op(op, float).expect("checked by the guard");
                 let src = self.value_reg(state, func, &args[0]);
                 let reg = state.reg();
                 state.emit(LirInst::Unary {
@@ -115,13 +116,13 @@ impl Lower<'_> {
             }
             Intrinsic::Int(op, _) | Intrinsic::Float(op, _) => {
                 let float = matches!(intrinsic, Intrinsic::Float(..));
-                let Some(op) = constant::arith_op(op, float) else {
+                let mut regs = self.regs(state, func, args);
+                if !float && op.is_division() {
+                    regs = self.check_division(state, func, op, args, regs, span);
+                }
+                let Some(op) = numeric::arith_op(op, float) else {
                     lilac_error::bug!(span, "intrinsic without an IR operation");
                 };
-                let mut regs = self.regs(state, func, args);
-                if !float && constant::is_division(&op) {
-                    regs = self.check_division(state, func, &op, args, regs, span);
-                }
                 let reg = state.reg();
                 state.emit(LirInst::Arith {
                     op,
@@ -309,14 +310,14 @@ impl Lower<'_> {
     /// panics with "division by zero", and for a signed `op`, `MIN` with
     /// `-1` panics with "division overflow". A test the constant operands
     /// rule out is not emitted, so the backend never divides by zero or
-    /// overflows. Constant operands that make it panic are `E085`
-    /// ([`BadPanic`]). Returns the operands in the block that divides
+    /// overflows. Constant operands that make it panic are
+    /// `E085`. Returns the operands in the block that divides
     /// (registers do not cross blocks, so a tested pair is kept in places).
     fn check_division(
         &mut self,
         state: &mut FnState,
         func: &HirFunc,
-        op: &ArithOp,
+        op: NumOp,
         args: &[HirExpr],
         regs: Vec<Reg>,
         span: Span,
@@ -326,25 +327,12 @@ impl Lower<'_> {
             LirTy::Bit(bits) => u32::from(*bits),
             _ => self.native_bits(),
         };
-        let mask = constant::mask_of(width);
+        let mask = mask_of(width);
         let min = 1u64 << (width - 1);
-        let mut known = |expr: &HirExpr| match self.constant(expr) {
-            Some(constant::Value::Int(bits, _)) => Some(bits & mask),
-            _ => None,
-        };
-        let divisor = known(&args[1]);
-        let dividend = known(&args[0]);
-        if let Some(panic) =
-            divisor.and_then(|right| constant::division_panic(op, dividend, right, width))
-        {
-            self.bad_panics.push(BadPanic {
-                func: Some(self.symbols[&func.key].as_str().to_owned()),
-                span,
-                panic,
-            });
-        }
+        let divisor = known_int(&args[1]).map(|bits| bits & mask);
+        let dividend = known_int(&args[0]).map(|bits| bits & mask);
         let by_zero = divisor.is_none_or(|right| right == 0);
-        let overflow = matches!(op, ArithOp::IDiv | ArithOp::IMod)
+        let overflow = matches!(op, NumOp::Div | NumOp::Mod)
             && divisor.is_none_or(|right| right == mask)
             && dividend.is_none_or(|left| left == min);
         if !by_zero && !overflow {
@@ -468,19 +456,8 @@ impl Lower<'_> {
         let TypeKind::Array { elem, len } = *self.types.kind(args[0].ty.id) else {
             lilac_error::bug!(span, "`@array_at` of a non-array");
         };
-        let index = match self.constant(&args[1]) {
-            Some(constant::Value::Int(index, _)) => Some(index),
-            _ => None,
-        };
-        let in_bounds = index.is_some_and(|index| index < len);
-        if let Some(index) = index.filter(|_| !in_bounds) {
-            self.bad_indices.push(BadIndex {
-                func: self.symbols[&func.key].as_str().to_owned(),
-                span: args[1].span,
-                index,
-                len,
-            });
-        }
+        // One past the end is `E037`.
+        let in_bounds = known_int(&args[1]).is_some_and(|index| index < len);
         let operands = self.regs(state, func, args);
         let ty = self.lir_ty(TypeRef::reference(elem));
         let addr = state.reg();
@@ -750,4 +727,12 @@ fn deref(pointer: &HirExpr) -> HirExpr {
         pointer.span,
         HirExprKind::Deref(Box::new(pointer.clone())),
     )
+}
+
+/// The bits of `expr`, when typeck knows them ([`Known::Int`]).
+fn known_int(expr: &HirExpr) -> Option<u64> {
+    match expr.known {
+        Some(Known::Int(bits)) => Some(bits),
+        _ => None,
+    }
 }

@@ -5,6 +5,8 @@
 //! with identical signatures are `E020`. Hooks of a generic type are added per
 //! instance when the type is instantiated (`types.rs`).
 
+use std::collections::HashSet;
+
 use lilac_error::{codes, Diagnostic};
 use lilac_hir::{FuncKey, SemanticKind};
 use lilac_resolve::{DefId, DefKind};
@@ -124,8 +126,29 @@ impl Checker<'_> {
 
     /// Collects every hook of a non-generic owner (or top level) into the
     /// table and queues its body (parks it under [`Checker::park_hooks`]).
+    /// Aliases are resolved first (a
+    /// selector, which parks hooks, leaves them to their first use). What needs an array length that is
+    /// computed comes after every other hook, which the length may call.
     pub(crate) fn collect_hooks(&mut self) {
-        for def in self.res.hooks.clone() {
+        let late = self.computed_length_types();
+        let aliases = !self.park_hooks;
+        if aliases {
+            self.resolve_aliases(&late);
+        }
+        let (later, first): (Vec<DefId>, Vec<DefId>) = self
+            .res
+            .hooks
+            .iter()
+            .partition(|def| self.needs_length(**def, &late));
+        self.collect_hooks_of(&first);
+        if aliases && !late.is_empty() {
+            self.resolve_aliases(&HashSet::new());
+        }
+        self.collect_hooks_of(&later);
+    }
+
+    fn collect_hooks_of(&mut self, hooks: &[DefId]) {
+        for &def in hooks {
             let d = self.res.def(def);
             let generic_owner = d
                 .parent

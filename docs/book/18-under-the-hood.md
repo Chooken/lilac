@@ -148,6 +148,8 @@ a board is 72 bytes
 ```
 
 - `@array(Int, 9) {}` is an array of nine zeros.
+- The length is part of the type, so it must be known while compiling: a
+  number, or a constant such as `SIZE: Int => 9` (`@array(Int, SIZE)`).
 - `@array_at(ref array, index)` is a reference to one item, so you can
   read it or assign through it.
 - `@array_len(array)` is its length, known while compiling.

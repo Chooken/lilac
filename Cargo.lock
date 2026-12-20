@@ -317,6 +317,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "lilac-const"
+version = "0.2.0"
+dependencies = [
+ "lilac-float",
+ "lilac-hir",
+ "lilac-layout",
+ "lilac-resolve",
+ "lilac-span",
+ "lilac-target",
+ "lilac-ty",
+]
+
+[[package]]
 name = "lilac-driver"
 version = "0.2.0"
 dependencies = [
@@ -385,6 +398,7 @@ dependencies = [
 name = "lilac-lower"
 version = "0.2.0"
 dependencies = [
+ "lilac-const",
  "lilac-error",
  "lilac-float",
  "lilac-hir",
@@ -483,6 +497,7 @@ name = "lilac-typeck"
 version = "0.2.0"
 dependencies = [
  "lilac-ast",
+ "lilac-const",
  "lilac-error",
  "lilac-float",
  "lilac-hir",

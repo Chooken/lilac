@@ -1,0 +1,68 @@
+// `@array(T, N)` with a length that is worked out: constants, `=>`
+// functions and operators, in a field, an alias, a global, a signature and
+// a local, before and after what they use is declared.
+
+using Standard
+using Standard.Io
+using Standard.Testing
+
+Row: alias @array(Int32, WIDTH)
+
+Grid: structure {
+    cells: @array(Row, HEIGHT)
+
+    CELLS: Int => WIDTH * HEIGHT
+
+    row: function (self, y: Int) r: ref @array(Int32, WIDTH) {
+        r = ref @array_at(ref self.cells, y as @bit_native)
+    }
+
+    // The hook's own type holds a computed length, and the length needs
+    // other hooks first.
+    @eql: function (lhs: readonly Grid, rhs: readonly Grid) equal: Bool => @array_at(ref @array_at(ref lhs.cells, 0x0), 0x0) == @array_at(ref @array_at(ref rhs.cells, 0x0), 0x0)
+}
+
+// A generic type's length does not depend on its parameter.
+Ring[T]: structure {
+    items: @array(T, WIDTH * 2)
+}
+
+Packet: structure {
+    head: @array(Uint8, @size_of(@bit64))
+    body: @array(Uint8, Grid.CELLS - 1)
+}
+
+WIDTH: Int => 4
+HEIGHT: Int => double(WIDTH) + 2
+
+double: function (n: Int) r: Int => n * 2
+
+shared: @array(Uint8, double(WIDTH))
+
+sum: function (row: readonly @array(Int32, WIDTH)) total: Int32 {
+    total = 0
+    i: Int = 0
+    loop if i < WIDTH {
+        total += @array_at(ref row, i as @bit_native)
+        i += 1
+    }
+}
+
+test "array lengths are constant expressions" {
+    expect(@size_of(Grid) as Int == 4 * 10 * 4)
+    expect(@size_of(Packet) as Int == 8 + 39)
+    expect(@array_len(shared) as Int == 8)
+    expect(@size_of(Ring[Int16]) as Int == 16)
+
+    grid: Grid = Grid { cells = @array(Row, HEIGHT) {} }
+    same: Grid = grid
+    row: ref Row = ref grid.row(9)
+    @array_at(ref row, 0x1) = 5
+    @array_at(ref row, 0x3) = 7
+    expect(sum(row) == 12)
+    expect(grid == same)
+
+    // The same length written another way is the same type.
+    line: @array(Int32, 2 + 2) = grid.row(9)
+    expect(sum(line) == 12)
+}

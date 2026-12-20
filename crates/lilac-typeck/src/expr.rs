@@ -2413,9 +2413,15 @@ impl Checker<'_> {
                 c.coerce(hir, ty, value.span())
             })
         });
-        self.out
-            .globals
-            .insert(def, lilac_hir::HirGlobal { ty, value, span });
+        self.out.globals.insert(
+            def,
+            lilac_hir::HirGlobal {
+                ty,
+                value,
+                constant: None,
+                span,
+            },
+        );
     }
 
     /// Checks one constant's initializer into the output.
@@ -2426,12 +2432,23 @@ impl Checker<'_> {
         let value = value.clone();
         let ty = self.const_type(def);
         let env = self.const_env(def);
+        self.checking.push(def);
+        let locals = std::mem::take(&mut self.body_locals);
         let hir = self.with_env(env, |c| {
             let mut fcx = FnCx::new(Span::dummy());
             let hir = c.check_expr(&mut fcx, &value, Some(ty.id));
             c.coerce(hir, ty, value.span())
         });
+        self.body_locals = locals;
+        self.checking.pop();
         self.out.consts.insert(def, hir);
+    }
+
+    /// Checks the constant `def` unless it is checked already.
+    pub(crate) fn ensure_const(&mut self, def: DefId) {
+        if !self.out.consts.contains_key(&def) {
+            self.check_const(def);
+        }
     }
 
     /// Checks a `@builtin` constant the first time code names it, so its

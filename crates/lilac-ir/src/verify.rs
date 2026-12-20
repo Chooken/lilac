@@ -89,7 +89,7 @@ pub fn check_live_syscalls<S: std::hash::BuildHasher>(
             else {
                 continue;
             };
-            if name != "@linux_syscall" && name != "@linux_thread_clone" {
+            if !is_system_call(name) {
                 continue;
             }
             failed = true;
@@ -125,7 +125,6 @@ pub fn check_live_wide_floats<S: std::hash::BuildHasher>(
     names: &HashMap<String, String, S>,
     diags: &mut Diags,
 ) -> Result<(), ErrorGuaranteed> {
-    let wide = LirTy::FBit(128);
     let mut graph = None;
     let mut failed = false;
     for func in module
@@ -133,41 +132,25 @@ pub fn check_live_wide_floats<S: std::hash::BuildHasher>(
         .iter()
         .filter(|func| !trace::is_hidden(func.name.as_str()))
     {
-        for block in &func.blocks {
-            // A register lives in its block, so its type is its definition's
-            // there.
-            let mut types: HashMap<&Reg, &LirTy> = HashMap::new();
-            for inst in &block.insts {
-                if let Some(span) = wide_float_operation(inst, &types, &wide) {
-                    {
-                        failed = true;
-                        let graph = graph.get_or_insert_with(|| CallGraph::new(module));
-                        diags.emit(
-                            Diagnostic::error(
-                                codes::E078,
-                                format!(
-                                    "128-bit float arithmetic is not available on `{}`",
-                                    module.target
-                                ),
-                            )
-                            .label(span, true, "an operation on an `@fbit128`".to_owned())
-                            .help(
-                                "an `@fbit128` can be stored, copied and compared with `==`; \
-                                 compute in `@fbit64`"
-                                    .to_owned(),
-                            )
-                            .trace(graph.trace(
-                                func.name.as_str(),
-                                span,
-                                names,
-                            )),
-                        );
-                    }
-                }
-                if let Some((dst, ty)) = defined_reg(inst) {
-                    types.insert(dst, ty);
-                }
-            }
+        for span in wide_float_operations(func) {
+            failed = true;
+            let graph = graph.get_or_insert_with(|| CallGraph::new(module));
+            diags.emit(
+                Diagnostic::error(
+                    codes::E078,
+                    format!(
+                        "128-bit float arithmetic is not available on `{}`",
+                        module.target
+                    ),
+                )
+                .label(span, true, "an operation on an `@fbit128`".to_owned())
+                .help(
+                    "an `@fbit128` can be stored, copied and compared with `==`; \
+                     compute in `@fbit64`"
+                        .to_owned(),
+                )
+                .trace(graph.trace(func.name.as_str(), span, names)),
+            );
         }
     }
     if failed {
@@ -175,6 +158,44 @@ pub fn check_live_wide_floats<S: std::hash::BuildHasher>(
     } else {
         Ok(())
     }
+}
+
+/// Where `func` does 128-bit float arithmetic.
+fn wide_float_operations(func: &LirFunc) -> Vec<Span> {
+    let wide = LirTy::FBit(128);
+    let mut spans = Vec::new();
+    for block in &func.blocks {
+        // A register lives in its block, so its type is its definition's
+        // there.
+        let mut types: HashMap<&Reg, &LirTy> = HashMap::new();
+        for inst in &block.insts {
+            spans.extend(wide_float_operation(inst, &types, &wide));
+            if let Some((dst, ty)) = defined_reg(inst) {
+                types.insert(dst, ty);
+            }
+        }
+    }
+    spans
+}
+
+/// Whether `func` holds something the `check_live_*` checks report: it
+/// cannot be compiled for the module's target.
+pub(crate) fn cannot_compile(func: &LirFunc, has_syscall: bool) -> bool {
+    let hidden = trace::is_hidden(func.name.as_str());
+    let site = |inst: &LirInst| match inst {
+        LirInst::CompileError { .. } => true,
+        LirInst::Call {
+            func: LirCallee::Builtin(name),
+            ..
+        } => !hidden && !has_syscall && is_system_call(name),
+        _ => false,
+    };
+    func.blocks.iter().flat_map(|block| &block.insts).any(site)
+        || (!hidden && !wide_float_operations(func).is_empty())
+}
+
+fn is_system_call(name: &str) -> bool {
+    name == "@linux_syscall" || name == "@linux_thread_clone"
 }
 
 /// The span of `inst` when it is float arithmetic on an `@fbit128`

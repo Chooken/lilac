@@ -208,6 +208,7 @@ impl Analysis {
             mut hir,
             sigs,
             templates,
+            bad_constants: _,
         } = checked;
         hir.tags.extend(conditions.tags);
         hir.members.extend(conditions.members);
@@ -568,7 +569,6 @@ impl Session {
         let condition_sites = conditional::select(
             &mut project,
             &mut self.diags,
-            &self.source_map,
             self.target,
             self.cancel.as_ref(),
         );
@@ -598,7 +598,7 @@ impl Session {
         if self.cancelled() {
             return Err(stopped());
         }
-        let result = self.lower_checked(&checked.hir, &resolved, &types, on_stage);
+        let result = self.lower_checked(&checked, &resolved, &types, on_stage);
         // Kept even when a later stage failed; a cancelled compile's is
         // incomplete, so it is not.
         if self.keep_analysis != Keep::Nothing && !self.cancelled() {
@@ -612,13 +612,15 @@ impl Session {
     /// instrumentation and verification.
     fn lower_checked(
         &mut self,
-        hir: &lilac_hir::HirProgram,
+        checked: &lilac_typeck::Checked,
         resolved: &lilac_resolve::Resolved,
         types: &lilac_ty::Types,
         on_stage: &mut dyn FnMut(&'static str, &LirModule),
     ) -> Result<LirModule, ErrorGuaranteed> {
         const DONE: StageEvent = StageEvent::End { count: None };
+        let hir = &checked.hir;
         if self.diags.has_errors() {
+            self.report_bad_constants(&checked.bad_constants, None);
             return Err(self.diags.already_reported());
         }
         let target = self.target;
@@ -627,6 +629,7 @@ impl Session {
             self.check_platform_hooks(resolved);
         }
         if self.diags.has_errors() {
+            self.report_bad_constants(&checked.bad_constants, None);
             return Err(self.diags.already_reported());
         }
         self.report(
@@ -647,9 +650,7 @@ impl Session {
         if self.cancelled() {
             return Err(stopped());
         }
-        lilac_lower::check_constant_indices(&lowered, &mut self.diags);
-        lilac_lower::check_constant_panics(&lowered, &mut self.diags);
-        lilac_lower::check_global_initializers(&lowered, &mut self.diags);
+        self.report_bad_constants(&checked.bad_constants, Some(&lowered));
         let mut lir = lowered.module;
         on_stage("lower", &lir);
         self.report(Stage::Lower, DONE);
@@ -658,21 +659,24 @@ impl Session {
         on_stage("runtime", &lir);
         self.report(Stage::Runtime, DONE);
         self.report(Stage::Prune, StageEvent::Begin);
-        let mut roots: HashSet<String> = HashSet::new();
-        if self.require_entry {
-            roots.insert(".lilac.start".to_owned());
-        }
+        let exports: HashSet<String> = lir
+            .funcs
+            .iter()
+            .filter(|func| func.export.is_some())
+            .map(|func| func.name.as_str().to_owned())
+            .collect();
         // Every `export` is kept, but only once something roots the module:
-        // with no entry (a library checked alone) nothing is pruned.
+        // with no entry (a library checked alone) nothing is pruned but
+        // what cannot be compiled and nothing runs.
         if self.require_entry || lir.funcs.iter().any(|func| func.name == "main") {
-            roots.extend(
-                lir.funcs
-                    .iter()
-                    .filter(|func| func.export.is_some())
-                    .map(|func| func.name.as_str().to_owned()),
-            );
+            let mut roots = exports;
+            if self.require_entry {
+                roots.insert(".lilac.start".to_owned());
+            }
+            lilac_ir::prune_unreachable(&mut lir, &roots);
+        } else {
+            lilac_ir::drop_unused_failures(&mut lir, &exports, self.target.has_syscall());
         }
-        lilac_ir::prune_unreachable(&mut lir, &roots);
         if self.cancelled() {
             return Err(stopped());
         }
@@ -701,6 +705,31 @@ impl Session {
         self.report(Stage::Verify, DONE);
         on_stage("final", &lir);
         Ok(lir)
+    }
+
+    /// Reports what typeck found to fail whenever it runs (`E037`, `E038`,
+    /// `E085`). In a program that was `lowered`, each lists every call that
+    /// reaches it, live or not: it is wrong whether or not anything calls
+    /// the function yet.
+    fn report_bad_constants(
+        &mut self,
+        bad: &[lilac_typeck::BadConstant],
+        lowered: Option<&lilac_lower::Lowered>,
+    ) {
+        if bad.is_empty() {
+            return;
+        }
+        let graph = lowered.map(|lowered| (lilac_ir::CallGraph::new(&lowered.module), lowered));
+        for bad in bad {
+            let mut diagnostic = bad.diagnostic();
+            if let (Some((graph, lowered)), Some(func)) = (&graph, &bad.func) {
+                if let Some(symbol) = lowered.symbols.get(func) {
+                    let trace = graph.trace(symbol.as_str(), bad.span, &lowered.names);
+                    diagnostic = diagnostic.trace(trace);
+                }
+            }
+            self.diags.emit(diagnostic);
+        }
     }
 
     fn human_emitter(&self) -> EmitterHuman {

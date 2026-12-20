@@ -26,7 +26,7 @@ pub mod trace;
 mod ty;
 mod verify;
 
-pub use dce::{prune_unreachable, reach, CallGraph, Edge, EdgeKind, Reach};
+pub use dce::{drop_unused_failures, prune_unreachable, reach, CallGraph, Edge, EdgeKind, Reach};
 pub use lilac_float::{FloatBits, FloatWidth};
 pub use names::{Label, PlaceName, Reg, Symbol};
 pub use runtime::{

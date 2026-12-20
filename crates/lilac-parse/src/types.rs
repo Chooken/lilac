@@ -219,8 +219,8 @@ impl Parser {
         }
     }
 
-    /// Parses `(Type, length)` after `@array`; the length is a number
-    /// literal.
+    /// Parses `(Type, length)` after `@array`; the length is an
+    /// expression.
     pub(crate) fn parse_array_type(
         &mut self,
         diags: &mut lilac_error::Diags,
@@ -229,13 +229,12 @@ impl Parser {
         self.expect(diags, TokenKind::LParen, "`(` after `@array`")?;
         let elem = self.parse_type_inner(diags)?;
         self.expect(diags, TokenKind::Comma, "`,` before the array length")?;
-        let len = self.expect(diags, TokenKind::Number, "an array length literal")?;
+        let len = self.parse_expr(diags)?;
         let close = self.expect(diags, TokenKind::RParen, "`)` to close `@array`")?;
         Ok(Type {
             shape: TypeShape::Array {
                 element: Box::new(elem),
-                len: len.text,
-                len_span: len.span,
+                len: Box::new(len),
             },
             name_span: name.span,
             is_ref: false,

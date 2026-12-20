@@ -4,14 +4,14 @@
 //! may be a structure of one field (`either(Uint32)`): its scalar is at
 //! offset 0, reached through the field chain.
 
-use lilac_hir::{HirExpr, HirExprKind, HirFunc, Layout};
+use lilac_const::ConstantPanic;
+use lilac_hir::{HirExpr, HirFunc, Layout};
 use lilac_ir::{ArithOp, LirConst, LirInst, LirOperand, LirTy, Reg};
 use lilac_span::Span;
 use lilac_ty::TypeRef;
 
-use crate::constant::{Eval, Value};
 use crate::intrinsics::equals_const;
-use crate::{ConstantPanic, FnState, Lower, Place};
+use crate::{FnState, Lower, Place};
 
 /// The panic of a `@from_tag` whose number no variant has.
 const NO_VARIANT: &str = "no variant has this tag number";
@@ -251,61 +251,6 @@ impl Lower<'_> {
             let none = state.constant(LirConst::Int(0), LirTy::Bit(8), span);
             state.reg_of(none, &LirTy::Bit(8), span)
         })
-    }
-
-    /// A tag `number` as a constant of the tag type `ty`: the scalar,
-    /// inside each one-field structure of the type.
-    pub(crate) fn tag_constant(&self, number: u64, ty: TypeRef) -> Option<Value> {
-        let (path, scalar) = self.tag_path(ty);
-        let width = self.int_width(scalar)?;
-        let value = Value::Int(number, width);
-        Some(
-            path.iter()
-                .fold(value, |inner, _| Value::Aggregate(vec![inner])),
-        )
-    }
-
-    /// The scalar bits of a constant of a tag type.
-    pub(crate) fn tag_bits(value: &Value) -> Option<u64> {
-        match value {
-            Value::Int(bits, _) => Some(*bits),
-            Value::Aggregate(fields) => match fields.as_slice() {
-                [field] => Self::tag_bits(field),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-
-    /// `@tag`, `@is_tag` and `@from_tag` in the constant evaluator. A
-    /// `@from_tag` number no variant has is not constant: it panics when
-    /// it runs.
-    pub(crate) fn eval_tag(&mut self, eval: &mut Eval, expr: &HirExpr) -> Option<Value> {
-        match &expr.kind {
-            HirExprKind::Tag(inner) => {
-                let Value::Variant(index, _) = self.eval(eval, inner)? else {
-                    return None;
-                };
-                let number = self.layout(inner.ty.id)?.tag_number(index);
-                self.tag_constant(number, expr.ty)
-            }
-            HirExprKind::IsTag { number, either } => {
-                let number = Self::tag_bits(&self.eval(eval, number)?)?;
-                let Layout::Enum { numbers, .. } = self.layout(*either)? else {
-                    return None;
-                };
-                Some(Value::Int(u64::from(numbers.contains(&number)), 8))
-            }
-            HirExprKind::FromTag(number) => {
-                let number = Self::tag_bits(&self.eval(eval, number)?)?;
-                let Layout::Enum { numbers, .. } = self.layout(expr.ty.id)? else {
-                    return None;
-                };
-                let index = numbers.iter().position(|&n| n == number)?;
-                Some(Value::Variant(u32::try_from(index).ok()?, None))
-            }
-            _ => None,
-        }
     }
 }
 

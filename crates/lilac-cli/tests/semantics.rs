@@ -466,3 +466,56 @@ fn top_level_condition_must_be_constant() {
         "stderr:\n{stderr}"
     );
 }
+
+/// In a library checked alone nothing runs but its exports: what cannot be
+/// compiled is an error only where an `export` reaches it, and goes with
+/// everything that names it otherwise.
+#[test]
+fn a_library_alone_reports_only_what_its_exports_reach() {
+    let library = "bad: function () nothing {
+    @compile_error(\"never\")
+}
+wrap: function () nothing {
+    bad()
+}
+held: structure {
+    run: ref function () nothing
+}
+table: held = held { run = ref wrap }
+through: function () nothing {
+    table.run()
+}
+wide: function (x: @fbit128) r: @fbit128 => @f_add_128(x, x)
+call: function () r: @bit_native {
+    r = @linux_syscall(0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0)
+}
+fine: function () r: @bit8 => 0x1
+";
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("library_alone");
+    std::fs::create_dir_all(&dir).expect("scratch folder");
+    let check = |name: &str, command: &str, source: &str| {
+        let file = dir.join(name);
+        std::fs::write(&file, source).expect("writes");
+        let output = lilac()
+            .arg(command)
+            .arg(&file)
+            .output()
+            .expect("runs lilac");
+        (
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    let (_, stderr) = check("alone.lilac", "check", library);
+    assert_eq!(stderr, "");
+    let (ir, stderr) = check("alone.lilac", "emit-llvm", library);
+    assert_eq!(stderr, "");
+    assert!(ir.contains("@.root.fine"), "{ir}");
+    assert!(!ir.contains("@.root.wrap"), "{ir}");
+
+    let exported = format!("{library}go: export function () nothing {{\n    wrap()\n}}\n");
+    let (_, stderr) = check("exported.lilac", "check", &exported);
+    assert!(stderr.contains("error[E031]: never"), "{stderr}");
+    assert!(stderr.contains("at go ("), "{stderr}");
+    assert!(!stderr.contains("E078"), "{stderr}");
+}

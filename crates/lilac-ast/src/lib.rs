@@ -303,10 +303,8 @@ pub enum TypeShape {
     Array {
         /// The element type.
         element: Box<Type>,
-        /// The length literal's text.
-        len: String,
-        /// The length literal's span.
-        len_span: Span,
+        /// The length: a number literal, or any constant expression.
+        len: Box<Expr>,
     },
     /// `@format_args(W)`: an f-string formatted into a `W`.
     FormatArgs {
