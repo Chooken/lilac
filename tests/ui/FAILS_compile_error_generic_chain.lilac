@@ -13,3 +13,7 @@ helper: function () nothing {
 main: function () nothing {
     helper()
 }
+
+@entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {
+    @root.main()
+}

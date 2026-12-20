@@ -14,7 +14,7 @@ use lilac_ast::{Item, ItemKind};
 use lilac_driver::{Keep, LirStage, Session, Target};
 use lilac_error::{Diagnostic, Diags, ErrorGuaranteed};
 use lilac_ir::LirModule;
-use lilac_lex::Lexer;
+use lilac_lex::{Lexer, TokenKind};
 use lilac_manifest::{Overrides, Settings};
 use lilac_parse::Parser;
 use lilac_span::FileId;
@@ -320,6 +320,7 @@ impl Job {
         // first and covered files are neither recompiled nor re-published.
         let mut new_per_file: HashMap<Url, Arc<Retained>> = HashMap::new();
         let mut units: HashMap<Unit, Vec<Url>> = HashMap::new();
+        let roots = entry_roots(&self.settings.libraries);
         for (uri, document) in self.documents.iter() {
             if covered.contains(&canonical_file_uri(uri)) {
                 continue;
@@ -329,6 +330,7 @@ impl Job {
                     &document.path,
                     &document.text,
                     &self.settings.libraries,
+                    &roots,
                 ))
                 .or_default()
                 .push(uri.clone());
@@ -458,9 +460,10 @@ impl Unit {
 
 /// The unit an open file belongs to: its namespace when it lies in a mounted
 /// library; its folder when the folder is a program (has a `main.lilac`) or
-/// the file declares no `main` (library-style code that needs its siblings);
-/// else the file alone (a loose program next to other programs).
-fn unit_of(path: &Path, text: &str, libraries: &[(String, PathBuf)]) -> Unit {
+/// the file declares none of the `roots` (library-style code that needs its
+/// siblings); else the file alone (a loose program next to other programs,
+/// or any file when no mounted library has an `@entry`).
+fn unit_of(path: &Path, text: &str, libraries: &[(String, PathBuf)], roots: &[String]) -> Unit {
     let Some(dir) = path.parent() else {
         return Unit::File(path.to_path_buf());
     };
@@ -476,30 +479,106 @@ fn unit_of(path: &Path, text: &str, libraries: &[(String, PathBuf)]) -> Unit {
             return Unit::Namespace(namespace);
         }
     }
-    if dir.join("main.lilac").is_file() || !declares_main(text) {
+    // With no runtime mounted nothing enters a program, so nothing tells
+    // one from a library: the file alone is the safe unit.
+    if dir.join("main.lilac").is_file() || (!roots.is_empty() && !declares_root(text, roots)) {
         return Unit::Folder(dir.to_path_buf());
     }
     Unit::File(path.to_path_buf())
 }
 
-/// Whether `text` declares a top-level `main` function, as the parser
-/// reads it (in a `private` block or an arm of a conditional too).
-fn declares_main(text: &str) -> bool {
-    fn any_main(items: &[Item]) -> bool {
+/// Whether `text` declares a top-level function named one of `roots`, as
+/// the parser reads it (in a `private` block or an arm of a conditional
+/// too).
+fn declares_root(text: &str, roots: &[String]) -> bool {
+    fn any_root(items: &[Item], roots: &[String]) -> bool {
         items.iter().any(|item| match &item.kind {
-            ItemKind::Func(_) | ItemKind::Error { function: true } => item.name == "main",
-            ItemKind::Private { items } => any_main(items),
+            ItemKind::Func(_) | ItemKind::Error { function: true } => roots.contains(&item.name),
+            ItemKind::Private { items } => any_root(items, roots),
             ItemKind::Conditional(conditional) => {
-                conditional.arms.iter().any(|arm| any_main(&arm.items))
-                    || conditional.els.as_deref().is_some_and(any_main)
+                conditional
+                    .arms
+                    .iter()
+                    .any(|arm| any_root(&arm.items, roots))
+                    || conditional
+                        .els
+                        .as_deref()
+                        .is_some_and(|items| any_root(items, roots))
             }
             _ => false,
         })
     }
+    if roots.is_empty() {
+        return false;
+    }
+    any_root(&parse(text).items, roots)
+}
+
+/// `text` parsed, its errors ignored.
+fn parse(text: &str) -> lilac_ast::Program {
     let (tokens, _) = Lexer::lex_all(text, FileId(0));
     let mut ignore = Diags::new();
-    let program = Parser::new(tokens, FileId(0)).parse_program(&mut ignore);
-    any_main(&program.items)
+    Parser::new(tokens, FileId(0)).parse_program(&mut ignore)
+}
+
+/// The names the mounted libraries' top-level `@entry` reaches through
+/// `@root` (`Standard`'s calls `@root.main()`): what makes a file a program
+/// of its own. Read from the libraries' files as they are on disk.
+fn entry_roots(libraries: &[(String, PathBuf)]) -> Vec<String> {
+    let mut roots = Vec::new();
+    let mut folders: Vec<PathBuf> = libraries.iter().map(|(_, dir)| dir.clone()).collect();
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            if path
+                .extension()
+                .is_none_or(|extension| extension != "lilac")
+            {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            if text.contains("@entry") {
+                root_names(&text, &mut roots);
+            }
+        }
+    }
+    roots.sort();
+    roots.dedup();
+    roots
+}
+
+/// Adds to `roots` each `@root.name` inside `text`'s top-level `@entry`.
+fn root_names(text: &str, roots: &mut Vec<String>) {
+    let program = parse(text);
+    let Some(entry) = program.items.iter().find(|item| item.name == "@entry") else {
+        return;
+    };
+    let (tokens, _) = Lexer::lex_all(text, FileId(0));
+    let inside: Vec<_> = tokens
+        .iter()
+        .filter(|token| entry.span.lo <= token.span.lo && token.span.hi <= entry.span.hi)
+        .collect();
+    for window in inside.windows(4) {
+        if let [at, head, dot, name] = window {
+            if at.kind == TokenKind::At
+                && head.kind == TokenKind::Ident
+                && head.text == "root"
+                && dot.kind == TokenKind::Dot
+                && name.kind == TokenKind::Ident
+            {
+                roots.push(name.text.clone());
+            }
+        }
+    }
 }
 
 /// Publishes a finished multi-file compile's diagnostics into `by_uri` and
@@ -623,27 +702,52 @@ mod tests {
     #[test]
     fn a_file_declaring_main_compiles_alone() {
         let text = "main : function () nothing {\n}\n";
-        assert!(matches!(unit_of(&lone(), text, &[]), Unit::File(_)));
+        assert!(matches!(
+            unit_of(&lone(), text, &[], &main()),
+            Unit::File(_)
+        ));
+    }
+
+    fn main() -> Vec<String> {
+        vec!["main".to_owned()]
     }
 
     #[test]
-    fn main_is_a_top_level_function_as_parsed() {
-        assert!(declares_main(
+    fn a_root_is_a_top_level_function_as_parsed() {
+        let declares = |text: &str| declares_root(text, &main());
+        assert!(declares(
             "private {\n    main: function () nothing {\n    }\n}\n"
         ));
-        assert!(!declares_main("// main: function () nothing {}\n"));
-        assert!(!declares_main(
+        assert!(!declares("// main: function () nothing {}\n"));
+        assert!(!declares(
             "s: @byte_buffer => \"main: function () nothing {}\"\n"
         ));
-        assert!(!declares_main("main: structure {\n}\n"));
-        assert!(!declares_main(
+        assert!(!declares("main: structure {\n}\n"));
+        assert!(!declares(
             "Holder: structure {\n    main: function () nothing {\n    }\n}\n"
         ));
+    }
+
+    /// What `@entry` calls through `@root` is what a program declares.
+    #[test]
+    fn roots_are_read_from_entry() {
+        let mut roots = Vec::new();
+        root_names(
+            "@entry: function () nothing {\n    setup()\n    @root.start()\n}\nother: function () nothing {\n    @root.not_this()\n}\n",
+            &mut roots,
+        );
+        assert_eq!(roots, ["start"]);
+        let standard = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/Standard");
+        assert_eq!(entry_roots(&[("Standard".to_owned(), standard)]), ["main"]);
     }
 
     #[test]
     fn a_file_without_main_compiles_with_its_folder() {
         let text = "helper: function () nothing {\n}\n";
-        assert!(matches!(unit_of(&lone(), text, &[]), Unit::Folder(_)));
+        assert!(matches!(
+            unit_of(&lone(), text, &[], &main()),
+            Unit::Folder(_)
+        ));
+        assert!(matches!(unit_of(&lone(), text, &[], &[]), Unit::File(_)));
     }
 }

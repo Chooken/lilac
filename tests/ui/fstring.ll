@@ -13,7 +13,7 @@ entry:
   ret void
 }
 
-define void @.lilac.main() {
+define void @.root.main() {
 entry:
   %0 = alloca [8 x i8], align 8
   %part = alloca [16 x i8], align 8

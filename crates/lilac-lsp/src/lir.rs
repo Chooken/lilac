@@ -78,7 +78,7 @@ mod tests {
         assert!(value["text"]
             .as_str()
             .expect("text")
-            .contains("function @main"));
+            .contains("function @.root.main"));
         assert_eq!(value["files"]["0"], uri.as_str());
         assert_eq!(value["files"]["1"], other.as_str());
         let spans = value["spans"].as_array().expect("spans");

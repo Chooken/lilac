@@ -71,12 +71,12 @@ fn an_unused_library_adds_only_its_exports_to_the_ir() {
             .map(str::to_owned)
             .collect()
     };
-    assert_eq!(functions(emit(None)), ["function @main"]);
+    assert_eq!(functions(emit(None)), ["function @.root.main"]);
     let mounted = emit(Some(format!("--lib=Standard={}", standard_dir().display())));
     assert_eq!(
         functions(mounted),
         [
-            "function @main",
+            "function @.root.main",
             "inline function @Standard.Os.null",
             "function @Standard.Os.thread_start",
         ]

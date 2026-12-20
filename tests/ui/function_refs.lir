@@ -24,7 +24,7 @@ function @.root.same
     copy &3 -> %result
     return
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca ref #unknown %a : zeroed

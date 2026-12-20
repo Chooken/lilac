@@ -24,7 +24,7 @@ function @.root.run
     copy %tmp.1 -> %y
     return
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #bit32 %tmp.1 : zeroed

@@ -59,7 +59,7 @@ function @.root.parse
     copy %acc -> %result
     return
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #bit_native %total : zeroed

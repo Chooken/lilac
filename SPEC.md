@@ -1675,8 +1675,8 @@ signatures are written in a compact encoding of their types
 (`GenBox[m]` is `GenBox[@bit32]`; `IR_SPEC.md`, "Symbol names"), which
 `lilac demangle` reads back. A root-namespace free
 function is prefixed `.root` (`.root.foo`), which no user name or C symbol
-can spell, so it never takes a symbol an `extern` links against; root `main`
-stays `main` (`Standard`'s `@entry` calls it). Root types and their methods take no prefix
+can spell, so it never takes a symbol an `extern` links against (`main` is
+`.root.main`). Root types and their methods take no prefix
 (`Object.Method`): they already contain a `.`.
 User-defined type names and generic instances are qualified the same way, so
 same-named types in different namespaces stay distinct, while builtin types are
@@ -2200,10 +2200,13 @@ defines them:
   panics) does not recurse: the second panic on the thread writes `panic
   while writing a panic message` through `@compiler_print` and exits with
   101, and a third (the hook itself panics) traps at once.
-- **`@entry` calls `main` itself.** Inside an `@entry` body, a name not
-  found in the hook's own scope is looked up in the program's root
-  namespace, so `Standard`'s `@entry` calls the program's `main`. Another
-  runtime library may enter the program under any name.
+- **`@entry` names the program through `@root`.** `@root` is the
+  program's root namespace, so `Standard`'s `@entry` calls
+  `@root.main()`. Another runtime library may enter the program under any
+  name; the compiler gives none a meaning. A function `@entry` calls
+  through `@root` is a root of the program, and must be a plain function
+  (not generic, not failing) the call fits, else `E022` at its
+  declaration.
 - **Each hook is defined at most once** in the program (`E034`, whatever
   the signatures), at the top level, with exactly its signature (`E022`). Hooks are unit-global and carry
   no namespace prefix; they are emitted as `.lilac.entry`, `.lilac.test_entry`, `.lilac.exit` and
@@ -2211,11 +2214,12 @@ defines them:
 - **An executable** (`lilac build`) needs `@entry`, `@exit` and
   `@compiler_print`, and a test executable (`lilac test`) `@test_entry`
   in place of `@entry`: a missing one is
-  `E033`, and an `@entry` that names a missing `main` is `E032`. The stub
+  `E033`, and an `@entry` that names a missing `@root` item is `E032`. The stub
   roots reachability.
 - **Anything else** (`check`, `emit-*`, and static libraries later) needs
-  none. `@entry` is not a root, and an `@entry` that names a missing `main`
-  is left out silently. A missing `@exit` or `@compiler_print` is declared as
+  none. An `@entry` that names a missing `@root` item is left out
+  silently, and with no `@entry` the compile is a library: every function
+  it defines is kept. A missing `@exit` or `@compiler_print` is declared as
   an external symbol under its fixed name, so the panics of code linked into
   another program resolve against that program's hooks.
 
@@ -2269,10 +2273,9 @@ value as its C struct does (below). A single return slot becomes the C
 return value; no return slot is `void`. More than one out, an array by
 value (C has none; pass a `ref`, or wrap it in a structure), an empty structure
 (C has no empty struct) or an aggregate on 32-bit Arm macOS is `E028`,
-validated before codegen so it reports as an ordinary diagnostic. An `extern`
-may not be named `main`: extern symbols are unmangled, so the C symbol `main`
-would collide with the entry point the LLVM backend emits, and that is also
-`E028`. Calls typecheck only against the declared signature (a wrong
+validated before codegen so it reports as an ordinary diagnostic. With
+`--libc` the C library enters the program through a C `main` the compiler
+writes, so there an `extern` of the C symbol `main` is also `E028`. Calls typecheck only against the declared signature (a wrong
 declaration is user error and is diagnosed nowhere — declare carefully);
 libraries to link (`link = ["c"]`) are declared in the package manifest,
 never in code. No overloads, no calling-convention annotations in v1.
@@ -2310,7 +2313,7 @@ sees `write`. Externs that link the same symbol, in any namespaces, are one
 declaration when their C signatures match (parameter and return types, and
 `...`), and `E028` when they differ. C sees only a pointer, so `ref T`s
 match whatever their pointee (`ref @bit8` and `ref Text` declare the same
-`puts`). The link name `main` is `E028`, like an `extern` named `main`.
+`puts`).
 
 **Variadic externs.** A trailing `...` lets an `extern` take C varargs:
 
@@ -2351,7 +2354,8 @@ lilac_scale: export "scale" function (x: @bit32) y: @bit32 => @i_mul_32(x, 0x2)
 Rules (`E055` unless noted):
 
 - An `export` is a top-level function: not a method, a hook or generic.
-- Its symbol is not `main`, and no other `export` or `extern` names it (an
+- No other `export` or `extern` names its symbol, and with `--libc` it is
+  not `main`, the C library's entry (an
   `export` defines the symbol; a second definition or a declaration of it
   would clash).
 - Its parameters and result follow the `extern` rules: C types, at most one

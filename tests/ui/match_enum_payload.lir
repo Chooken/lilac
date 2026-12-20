@@ -4,7 +4,7 @@ type #OptionalBit32 tagged size 8 align 4 {
     tag: #bit8,
     Some: #bit32,
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #OptionalBit32 %number : zeroed

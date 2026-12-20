@@ -6,7 +6,7 @@ extern @write
   in ref #unknown %buf
   in #bit_native %n
   out #bit_native %result
-function @main
+function @.root.main
 {
   $entry:
     alloca #byte_buffer %s : zeroed

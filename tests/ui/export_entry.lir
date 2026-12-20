@@ -1,6 +1,11 @@
 lilac_ir = "0.5"
 target = "x86_64-unknown-none"
-function @main
+function @.root.api
+{
+  $entry:
+    return
+}
+function @.root.main
 {
   $entry:
     return

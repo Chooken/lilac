@@ -996,6 +996,11 @@ Then reread the book from chapter 1.
 
 ### 6.1 `@entry` reaches the program through `@root` (M) [architecture 6]
 
+**Done** (2026-12-21). Under `--libc` the C symbol `main` stays taken,
+since the C library enters through it: an `export` or `extern` of it is
+`E055`/`E028` there only. With no root a compile is a library and keeps
+every function it defines.
+
 Inside `@entry`, any unknown name is taken for the program's. So a
 wrongly shaped `main` is reported inside `Standard`, and a typo in a
 runtime library says nothing under `lilac check`.

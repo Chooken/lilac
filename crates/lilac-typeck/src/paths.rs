@@ -15,6 +15,9 @@ use lilac_hir::{HirExpr, HirExprKind, MemberReceiver, SemanticKind};
 use lilac_resolve::{DefId, Lookup, NsId, Segment};
 use lilac_span::Span;
 
+/// The path head that names the program's root namespace (`@root.main`).
+pub(crate) const ROOT_HEAD: &str = "@root";
+
 use crate::body::FnCx;
 use crate::expr::tail_span;
 use crate::sigs::leading;
@@ -110,15 +113,16 @@ impl Checker<'_> {
         if let Some(ns) = self.res.alias(self.file(), name) {
             return Head::One(Segment::Ns(ns));
         }
+        // `@root` is the program's root namespace, from anywhere.
+        if name == ROOT_HEAD {
+            if let Some(root) = self.res.root_namespace() {
+                return Head::One(Segment::Ns(root));
+            }
+        }
         match self.res.lookup(self.file(), name) {
             Some(Lookup::One(id)) => return Head::One(Segment::Def(*id)),
             Some(Lookup::Ambiguous(sites)) => return Head::Ambiguous(sites.clone()),
             None => {}
-        }
-        if self.in_entry() {
-            if let Some(id) = self.res.root_item(name) {
-                return Head::One(Segment::Def(id));
-            }
         }
         match self.res.namespace_named(self.file_ns(), name) {
             Some(ns) => Head::One(Segment::Ns(ns)),

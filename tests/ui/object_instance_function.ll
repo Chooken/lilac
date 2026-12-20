@@ -12,7 +12,7 @@ entry:
   ret void
 }
 
-define void @.lilac.main() {
+define void @.root.main() {
 entry:
   %variable = alloca [4 x i8], align 4
   store i32 0, ptr %variable, align 4

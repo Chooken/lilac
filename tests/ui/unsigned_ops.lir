@@ -177,7 +177,7 @@ function @.root.run
     copy &60 -> %wide_remainder
     return
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #bit32 %tmp.1 : zeroed

@@ -286,11 +286,19 @@
   `@entry`, `@exit` and `@compiler_print`, emitted as `.lilac.entry`,
   `.lilac.exit` and `.lilac.compiler_print`, and `@test_entry`
   (`.lilac.test_entry`), which replaces `@entry` in a test build. Typeck checks their shapes
-  (`E022`, `sigs::platform_hook_shape_ok`) and duplicates (`E034`); an
-  `@entry` body falls back to the root namespace for names
-  (`Checker::in_entry`, `Resolved::root_item`), so `Standard`'s `@entry`
-  calls `main`, and a miss is `E032` under `Options::require_entry` or drops
-  the hook otherwise. The driver reports a missing hook under
+  (`E022`, `sigs::platform_hook_shape_ok`) and duplicates (`E034`). An
+  `@entry` body names the program through `@root` (`paths::ROOT_HEAD`,
+  `Resolved::root_namespace`: `@root.main()` in `Standard`'s), and each
+  function it calls there is a root (`Checker::entry_root`,
+  `HirProgram::roots`, `Lowered::roots`), checked against the call: a
+  plain, non-generic, non-failing function the call fits, else `E022` at
+  its declaration. A miss is `E032` under `Options::require_entry`, else
+  the hook is dropped (`State::Dropped`, `entry_unresolved`). The compiler
+  names no program function: `main` is `.root.main` like any root
+  function, and a compile with no root (no `@entry`, no stub) is a
+  library, whose own functions all stay. Under `--libc` an `export` or
+  `extern` of the C symbol `main` is `E055`/`E028`
+  (`Session::check_c_main`). The driver reports a missing hook under
   `require_entry` as `E033` (`check_platform_hooks`). The stub calls
   `.lilac.entry`, `.lilac.exit(0)`, then traps; the panic handler prints
   through `.lilac.compiler_print`, calls `.lilac.exit(101)`, then traps. A
@@ -610,7 +618,7 @@
   `Table` in `math.rs`, and a line in `numeric_link.rs`'s `MATH_*` lists.
   A kernel's `///` accuracy is stated by `accuracy_text` in the script.
 - Compiler-generated symbols use the reserved `.lilac.` namespace
-  (`.lilac.byte_buffer_ptr`, `.lilac.main`, `.lilac.memcpy`). User
+  (`.lilac.byte_buffer_ptr`, `.lilac.start`, `.lilac.memcpy`). User
   identifiers cannot contain `.`, so the namespace is collision-proof; the IR
   verifier also rejects duplicate function names.
 - `inkwell` is still confined to `lilac-codegen-llvm` (see above); the runtime
@@ -863,7 +871,7 @@
 - Namespace qualification: every non-root symbol/type is prefixed by its dotted
   namespace path (`A.B.foo`, `A.Object.Method`). A **root free function is
   `.root.`-prefixed** (`.root.foo`, `lilac_lower::namespace_prefix`) so it
-  can never take a C symbol; root `main` stays `main`, and root types and
+  can never take a C symbol (`main` too), and root types and
   their methods stay unprefixed (`Object.Method` already has a `.`).
   `extern` and `export` symbols stay unmangled, and a file argument on the CLI
   is single-file mode (its parent is not a project root).
@@ -936,7 +944,7 @@
   drift.
 - `export` (`FuncDecl::is_export`) is `extern` with a body: C calls it by
   its unmangled symbol. The resolver checks it (`E055`, `check_exports`:
-  top-level, not generic, not `main`, no other `export` or `extern` of the
+  top-level, not generic, no other `export` or `extern` of the
   symbol); `check_extern_signatures` checks its slots (`E028`). It lowers
   as an ordinary place-ABI function with `LirFunc::export` (a
   `LirExport`: the symbol and the C slot types), and the backend emits the
@@ -1305,10 +1313,11 @@
   the file is in its root (`Job::compile_other_projects`, which is how a
   later folder of a multi-root workspace gets its settings); else as its library
   namespace (`Session::compile_namespace_with_stages`), else its folder, else
-  alone (`compile::unit_of`: alone when the parser finds a top-level `main`
-  function, `declares_main`, counting a failed declaration whose header
-  read `main: function`: `ItemKind::Error` keeps the name and
-  `function`). Sessions run tolerant and keep their
+  alone (`compile::unit_of`: alone when the parser finds a top-level
+  function that a mounted library's `@entry` calls through `@root`,
+  `declares_root` over `entry_roots`, counting a failed declaration whose
+  header read `main: function`: `ItemKind::Error` keeps the name and
+  `function`; with no `@entry` mounted, always alone). Sessions run tolerant and keep their
   analysis (`Config::keep_analysis` is `Keep::Partial`; the CLI's is
   `Keep::Nothing`). `Analysis` owns the resolver output, the type table
   and the HIR, which lowering borrowed before they moved in, so keeping it
@@ -2071,8 +2080,7 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
 - `ErrorGuaranteed` is earned: only `Diags::emit` makes one, or
   `Diags::already_reported` (debug-asserts an error was recorded) for
   poison passed along. Typeck uses `Sink::already_reported`, which also
-  accepts an error it holds (`ErrorGuaranteed::held`). The one stop with
-  no error is named: `ErrorGuaranteed::unreported(Unreported::DroppedEntry)`.
+  accepts an error it holds (`ErrorGuaranteed::held`).
 - A did-you-mean is a fix, not prose: `Diagnostic::suggest(span, name)`
   adds the `help: did you mean ...?` line and the `Suggestion` the editor
   applies (and the JSON emitter's `suggestions`). `span` must cover just

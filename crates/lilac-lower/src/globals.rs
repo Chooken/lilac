@@ -42,10 +42,7 @@ impl Lower<'_> {
             return Symbol::new(self.res.qualified_name(def));
         }
         let path = self.res.namespace_path(data.ns);
-        let prefix = match namespace_prefix(path, &data.name).as_str() {
-            "" => ".root".to_owned(),
-            prefix => prefix.to_owned(),
-        };
+        let prefix = namespace_prefix(path);
         Symbol::new(format!("{prefix}.{}", data.name))
     }
 

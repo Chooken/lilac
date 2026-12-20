@@ -12,7 +12,7 @@ inline function @.root.addOne
     copy &3 -> %out.1
     return
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #bit32 %variable : zeroed

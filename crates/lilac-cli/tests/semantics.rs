@@ -378,11 +378,16 @@ fn misspellings_suggest_the_closest_name() {
     );
 }
 
-/// By default an unreachable `api` is swept from `export_entry.lilac`.
+/// An unreachable `api` is swept from `export_entry.lilac` once a runtime's
+/// `@entry` roots the program at `main`.
 #[test]
 fn unexported_function_is_pruned() {
     let output = lilac()
-        .args(["emit-ir", &ui("export_entry.lilac")])
+        .args([
+            "emit-ir",
+            "--lib=Standard=../../lib/Standard",
+            &ui("export_entry.lilac"),
+        ])
         .output()
         .expect("runs lilac");
     assert!(

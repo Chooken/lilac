@@ -194,7 +194,7 @@ fn lir_request_returns_the_final_module() {
     assert!(value["text"]
         .as_str()
         .expect("text")
-        .contains("function @main"));
+        .contains("function @.root.main"));
     let spans = value["spans"].as_array().expect("spans");
     assert!(!spans.is_empty());
     assert!(
@@ -239,7 +239,7 @@ fn lir_request_is_null_for_an_unreached_stage() {
     let (client, handle) = start_server();
     initialize(&client);
     let uri = Url::parse("file:///c:/main.lilac").expect("uri");
-    let text = "boom: function () nothing {\n    @compile_error(\"live\")\n}\n\nmain: function () nothing {\n    boom()\n}\n";
+    let text = "boom: function () nothing {\n    @compile_error(\"live\")\n}\n\nmain: function () nothing {\n    boom()\n}\n@entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {\n    @root.main()\n}\n";
     did_open(&client, &uri, text);
     let _ = publish_for(&client, &uri);
 
@@ -306,7 +306,7 @@ fn lir_request_falls_back_for_a_file_outside_the_project() {
         value["text"]
             .as_str()
             .expect("text")
-            .contains("function @main"),
+            .contains("function @.root.main"),
         "{value}"
     );
 
@@ -328,7 +328,7 @@ fn the_ir_view_keeps_working_after_its_first_request() {
 
     let value = lir_request(&client, &uri, "lower");
     let text = value["text"].as_str().expect("text");
-    assert!(text.contains("function @main"), "{value}");
+    assert!(text.contains("function @.root.main"), "{value}");
     assert!(!text.contains("@.root.extra"), "{value}");
 
     did_change(

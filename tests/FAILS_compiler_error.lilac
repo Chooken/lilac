@@ -1,3 +1,7 @@
 main: function () nothing {
     @compile_error("This is expected.")
 }
+
+@entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {
+    @root.main()
+}

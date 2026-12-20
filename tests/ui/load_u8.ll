@@ -5,7 +5,7 @@ target triple = "x86_64-unknown-none"
 
 @c0 = private unnamed_addr constant [6 x i8] c"hello\00"
 
-define void @.lilac.main() {
+define void @.root.main() {
 entry:
   %s = alloca [16 x i8], align 8
   store i64 0, ptr %s, align 8

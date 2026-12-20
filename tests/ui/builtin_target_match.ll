@@ -3,6 +3,21 @@ source_filename = "lilac"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-none"
 
+define void @.root.on_windows() {
+entry:
+  ret void
+}
+
+define void @.root.on_linux() {
+entry:
+  ret void
+}
+
+define void @.root.on_macos() {
+entry:
+  ret void
+}
+
 define void @.root.on_bare() {
 entry:
   ret void
@@ -13,7 +28,7 @@ entry:
   ret void
 }
 
-define void @.lilac.main() {
+define void @.root.main() {
 entry:
   %os = alloca [1 x i8], align 1
   store i8 0, ptr %os, align 1

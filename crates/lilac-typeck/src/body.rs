@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use lilac_ast::{
     BinOp, Block, Expr, FuncBody, FuncDecl, MatchArm, MatchArmBody, MatchPattern, Param, Stmt,
 };
-use lilac_error::{codes, Diagnostic, ErrorGuaranteed, Unreported};
+use lilac_error::{codes, Diagnostic};
 use lilac_hir::intrinsics::Intrinsic;
 use lilac_hir::{
     FuncKey, HirArm, HirBlock, HirExpr, HirExprKind, HirFailure, HirFunc, HirLocal, HirOld,
@@ -261,6 +261,7 @@ impl Checker<'_> {
         let env = self.env_of(key.def, key.args.clone(), Some(key.clone()));
         let outer = self.diags.hold();
         let entry_unresolved = std::mem::take(&mut self.work.entry_unresolved);
+        let entry_roots = std::mem::take(&mut self.work.entry_roots);
         let locals = std::mem::take(&mut self.lengths.body_locals);
         self.lengths.checking.push(key.def);
         let func = self.with_env(env, |c| {
@@ -275,16 +276,17 @@ impl Checker<'_> {
         let held = self.diags.release(outer);
         self.lengths.checking.pop();
         self.lengths.body_locals = locals;
+        let roots = std::mem::replace(&mut self.work.entry_roots, entry_roots);
         if std::mem::replace(&mut self.work.entry_unresolved, entry_unresolved) {
             // An `@entry` naming a missing root item, outside an executable:
             // nothing enters the program, so the hook is left out.
             if let Some(instance) = self.work.instances.get_mut(key) {
-                instance.state =
-                    State::Unusable(ErrorGuaranteed::unreported(Unreported::DroppedEntry));
+                instance.state = State::Dropped;
             }
             self.report(held);
             return;
         }
+        self.out.roots.extend(roots);
         let failed = has_error(&held);
         if let Some(instance) = self.work.instances.get_mut(key) {
             instance.state = if failed {

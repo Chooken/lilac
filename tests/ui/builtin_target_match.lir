@@ -3,6 +3,21 @@ target = "x86_64-unknown-none"
 type #@builtin.Os tagged size 1 align 1 {
     tag: #bit8,
 }
+function @.root.on_windows
+{
+  $entry:
+    return
+}
+function @.root.on_linux
+{
+  $entry:
+    return
+}
+function @.root.on_macos
+{
+  $entry:
+    return
+}
 function @.root.on_bare
 {
   $entry:
@@ -13,7 +28,7 @@ function @.root.with_libc
   $entry:
     return
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #@builtin.Os %os : zeroed

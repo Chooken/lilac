@@ -30,7 +30,7 @@ function @.root.b_use
     copy %tmp.2 -> %m
     return
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #a.GenBox[m] %x : zeroed

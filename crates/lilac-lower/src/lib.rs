@@ -58,6 +58,8 @@ pub struct Lowered {
     pub names: HashMap<String, String>,
     /// LIR symbol of every function instance.
     pub symbols: HashMap<FuncKey, Symbol>,
+    /// What `@entry` calls through `@root` ([`HirProgram::roots`]).
+    pub roots: Vec<Symbol>,
 }
 
 /// Lowers checked, error-free HIR to LIR for `target` (which fixes every
@@ -88,10 +90,22 @@ pub fn lower(
         }
         lower.module.funcs.push(lowered);
     }
+    let roots = hir
+        .roots
+        .iter()
+        .filter_map(|&def| {
+            let key = FuncKey {
+                def,
+                args: Vec::new(),
+            };
+            lower.symbols.get(&key).cloned()
+        })
+        .collect();
     Lowered {
         module: lower.module,
         names: lower.names,
         symbols: lower.symbols,
+        roots,
     }
 }
 

@@ -643,6 +643,9 @@ impl Session {
             return Err(stopped());
         }
         self.report_bad_constants(&checked.bad_constants, Some(&lowered));
+        if self.config.require_entry && self.config.entry == lilac_ir::Entry::CMain {
+            self.check_c_main(&lowered, resolved)?;
+        }
         let mut lir = lowered.module;
         on_stage(LirStage::Lower, &lir);
         self.report(Stage::Lower, DONE);
@@ -657,17 +660,28 @@ impl Session {
             .filter(|func| func.export.is_some())
             .map(|func| func.name.as_str().to_owned())
             .collect();
-        // Every `export` is kept, but only once something roots the module:
-        // with no entry (a library checked alone) nothing is pruned but
-        // what cannot be compiled and nothing runs.
-        if self.config.require_entry || lir.funcs.iter().any(|func| func.name == "main") {
+        // The roots: the entry stub in an executable, else what `@entry`
+        // calls through `@root`, and every `export` beside them. With
+        // neither (a library checked alone) nothing is pruned but what
+        // cannot be compiled and nothing runs.
+        if self.config.require_entry || !lowered.roots.is_empty() {
             let mut roots = exports;
+            roots.extend(lowered.roots.iter().map(|root| root.as_str().to_owned()));
             if self.config.require_entry {
                 roots.insert(".lilac.start".to_owned());
             }
             lilac_ir::prune_unreachable(&mut lir, &roots);
         } else {
+            // A library: everything it defines is kept, and of the runtime
+            // only what that uses.
             lilac_ir::drop_unused_failures(&mut lir, &exports, self.config.target.has_syscall());
+            let defined: HashSet<String> = lir
+                .funcs
+                .iter()
+                .filter(|func| !lilac_ir::trace::is_hidden(func.name.as_str()))
+                .map(|func| func.name.as_str().to_owned())
+                .collect();
+            lilac_ir::prune_unreachable(&mut lir, &defined);
         }
         if self.cancelled() {
             return Err(stopped());
@@ -806,6 +820,47 @@ impl Session {
         }
     }
 
+    /// Through a C library (`--libc`) the program is entered by its C
+    /// `main`, which the backend writes: an `export` or `extern` of that
+    /// symbol would be a second (`E055`, `E028`).
+    fn check_c_main(
+        &mut self,
+        lowered: &lilac_lower::Lowered,
+        resolved: &lilac_resolve::Resolved,
+    ) -> Result<(), ErrorGuaranteed> {
+        let mut found = None;
+        for func in &lowered.module.funcs {
+            let export = func
+                .export
+                .as_ref()
+                .is_some_and(|export| export.symbol == "main");
+            if export || (func.is_extern && func.name.as_str() == "main") {
+                found = Some((func.name.clone(), export));
+            }
+        }
+        let Some((name, export)) = found else {
+            return Ok(());
+        };
+        let span = lowered
+            .symbols
+            .iter()
+            .find(|(_, symbol)| **symbol == name)
+            .map_or_else(lilac_span::Span::dummy, |(key, _)| {
+                resolved.def(key.def).name_span
+            });
+        let (code, kind) = if export {
+            (codes::E055, "an `export`")
+        } else {
+            (codes::E028, "an `extern`")
+        };
+        Err(self.diags.emit(
+            Diagnostic::error(code, format!("{kind} takes the C symbol `main`"))
+                .label(span, true, "the symbol `main`")
+                .note("with `--libc` the C library enters the program through its own `main`")
+                .help("give it another symbol, or build without `--libc`"),
+        ))
+    }
+
     /// `E033` for each platform hook (`lilac_hir::PLATFORM_HOOKS`) the
     /// program does not define. An executable needs `@exit`,
     /// `@compiler_print` and `@entry`, or a test build `@test_entry`;
@@ -928,7 +983,7 @@ mod tests {
     /// a `@compile_error` in a dead arm is silent.
     #[test]
     fn builtin_target_match_keeps_the_live_arm() {
-        let src = "win: function () nothing {\n    @compile_error(\"dead\")\n}\nlin: function () nothing {}\nmain: function () nothing {\n    match @builtin.Target.os {\n        .Windows => win()\n        .Linux => lin()\n    }\n}\n";
+        let src = "win: function () nothing {\n    @compile_error(\"dead\")\n}\nlin: function () nothing {}\nmain: function () nothing {\n    match @builtin.Target.os {\n        .Windows => win()\n        .Linux => lin()\n    }\n}\n\n@entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {\n    @root.main()\n}\n";
         let mut session = Session::new();
         session.config.target = Target::parse("x86_64-unknown-linux-gnu").expect("triple");
         let text = session
@@ -1034,7 +1089,7 @@ main: function () nothing {
         let names: Vec<&str> = lir.funcs.iter().map(|func| func.name.as_str()).collect();
         assert!(names.contains(&".root.free"), "{names:?}");
         assert!(names.contains(&"free"), "{names:?}");
-        assert!(names.contains(&"main"), "{names:?}");
+        assert!(names.contains(&".root.main"), "{names:?}");
     }
 
     /// A live `@linux_syscall` off Linux x86-64/aarch64 is `E035`, with the call
@@ -1046,6 +1101,9 @@ main: function () nothing {
 }
 main: function () nothing {
     r: @bit_native = call()
+}
+@entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {
+    @root.main()
 }
 ";
         let mut session = Session::new();
@@ -1188,7 +1246,7 @@ main: function () nothing {}
         let module = session
             .compile_lir("hello.lilac", "main: function () nothing {\n}\n")
             .expect("hello should compile");
-        assert!(module.funcs.iter().any(|func| func.name == "main"));
+        assert!(module.funcs.iter().any(|func| func.name == ".root.main"));
         assert_eq!(session.render_diagnostics(), "");
     }
 
@@ -1663,7 +1721,7 @@ main: function () nothing {}
         let mut session = Session::new();
         let result = session.compile_lir(
             "live.lilac",
-            "boom: function () nothing {\n    @compile_error(\"live\")\n}\n\nmain: function () nothing {\n    boom()\n}\n",
+            "boom: function () nothing {\n    @compile_error(\"live\")\n}\n\nmain: function () nothing {\n    boom()\n}\n\n@entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {\n    @root.main()\n}\n",
         );
         assert!(result.is_err());
         let rendered = session.render_diagnostics();
@@ -1683,7 +1741,7 @@ main: function () nothing {}
         let mut session = Session::new();
         let result = session.compile_lir(
             "many.lilac",
-            "boom: function () nothing {\n    @compile_error(\"many\")\n}\n\nagain: function () nothing {\n    boom()\n    again()\n}\n\nmain: function () nothing {\n    boom()\n    again()\n}\n",
+            "boom: function () nothing {\n    @compile_error(\"many\")\n}\n\nagain: function () nothing {\n    boom()\n    again()\n}\n\nmain: function () nothing {\n    boom()\n    again()\n}\n\n@entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {\n    @root.main()\n}\n",
         );
         assert!(result.is_err());
         let rendered = session.render_diagnostics();
@@ -1703,7 +1761,7 @@ main: function () nothing {}
         let mut session = Session::new();
         let result = session.compile_lir(
             "addr.lilac",
-            "boom: function () nothing {\n    @compile_error(\"addr\")\n}\n\nmain: function () nothing {\n    f: ref function () nothing = ref boom\n}\n",
+            "boom: function () nothing {\n    @compile_error(\"addr\")\n}\n\nmain: function () nothing {\n    f: ref function () nothing = ref boom\n}\n\n@entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {\n    @root.main()\n}\n",
         );
         let rendered = session.render_diagnostics();
         assert!(result.is_err(), "{rendered}");
@@ -1737,7 +1795,7 @@ main: function () nothing {}
         let module = session
             .compile_lir(
                 "lib.lilac",
-                "api: export \"lib_api\" function (x: @bit32) y: @bit32 {\n    y = x\n}\n\ndead: function () nothing {\n}\n\nmain: function () nothing {\n}\n",
+                "api: export \"lib_api\" function (x: @bit32) y: @bit32 {\n    y = x\n}\n\ndead: function () nothing {\n}\n\nmain: function () nothing {\n}\n\n@entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {\n    @root.main()\n}\n",
             )
             .unwrap_or_else(|_| panic!("{}", session.render_diagnostics()));
         let api = module.funcs.iter().find(|func| func.name == ".root.api");
@@ -1748,7 +1806,7 @@ main: function () nothing {}
 
     /// The platform hooks a program can define itself.
     const HOOKS: &str = "@entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {
-    main()
+    @root.main()
 }
 
                          @exit: function (code: @bit32) nothing {
@@ -1794,9 +1852,38 @@ main: function () nothing {}
             )
             .unwrap_or_else(|_| panic!("{}", session.render_diagnostics()));
         let names: Vec<&str> = module.funcs.iter().map(|func| func.name.as_str()).collect();
-        for name in [".lilac.start", ".lilac.entry", ".lilac.exit", "main"] {
+        for name in [".lilac.start", ".lilac.entry", ".lilac.exit", ".root.main"] {
             assert!(names.contains(&name), "{name}: {names:?}");
         }
+    }
+
+    /// Only a `--libc` build reserves the C symbol `main`, for the C
+    /// library's entry: an `extern` of it checks, and links natively.
+    #[test]
+    fn libc_reserves_the_c_main() {
+        let program = format!("{HOOKS}\nmain: function () nothing {{\n}}\nstart: extern \"main\" function () nothing\n");
+        let mut session = Session::new();
+        assert!(
+            session.compile_lir("c.lilac", &program).is_ok(),
+            "{}",
+            session.render_diagnostics()
+        );
+        let mut session = Session::new();
+        session.config.require_entry = true;
+        session.config.entry = lilac_ir::Entry::Native;
+        assert!(
+            session.compile_lir("c.lilac", &program).is_ok(),
+            "{}",
+            session.render_diagnostics()
+        );
+        let mut session = Session::new();
+        session.config.require_entry = true;
+        assert!(session.compile_lir("c.lilac", &program).is_err());
+        let rendered = session.render_diagnostics();
+        assert!(
+            rendered.contains("error[E028]: an `extern` takes the C symbol `main`"),
+            "{rendered}"
+        );
     }
 
     /// An `@entry` that calls a missing `main` is `E032` in an executable;

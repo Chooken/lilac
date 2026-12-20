@@ -9,7 +9,7 @@ function @Object.get
     copy &1 -> %result
     return
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #bit32 %result : zeroed

@@ -69,17 +69,6 @@ pub fn check_extern_signatures(
         }
         let kind = if is_export { "export" } else { "extern" };
         let name = &extern_symbol(res, func.key.def);
-        // An export named `main` is `E055`.
-        if name == "main" && !is_export {
-            diags.emit(
-                Diagnostic::error(
-                    codes::E028,
-                    "`extern` function `main` conflicts with the program entry point",
-                )
-                .label(func.span, true, "`main` is reserved for the entry point")
-                .help("rename the `extern`; an `extern` symbol is unmangled and cannot be `main`"),
-            );
-        }
         let mut anonymous = 0;
         let mut place = |id: LocalId, prefix: &str| {
             let local = func.local(id);
@@ -287,15 +276,13 @@ pub(crate) fn check_link_names(lower: &Lower<'_>, diags: &mut Diags) {
 
 /// The symbol prefix of a free function `name` in namespace `path`: the
 /// path itself, or for the root namespace `.root` (so `foo` is `.root.foo`
-/// and cannot take a C symbol an `extern` links against). Root `main` stays
-/// bare: it is the entry point.
-pub(crate) fn namespace_prefix(path: &str, name: &str) -> String {
-    if !path.is_empty() {
-        path.to_owned()
-    } else if name == "main" {
-        String::new()
-    } else {
+/// and cannot take a C symbol an `extern` links against). `main` is no
+/// exception.
+pub(crate) fn namespace_prefix(path: &str) -> String {
+    if path.is_empty() {
         ".root".to_owned()
+    } else {
+        path.to_owned()
     }
 }
 
@@ -400,7 +387,7 @@ impl Lower<'_> {
         // A test's name is text, so its symbol is its place in the list:
         // `.root.test.0`, `A.B.test.2`.
         if let Some(index) = self.res.test_index(func.key.def) {
-            let prefix = namespace_prefix(self.res.namespace_path(def.ns), "");
+            let prefix = namespace_prefix(self.res.namespace_path(def.ns));
             return format!("{prefix}.test.{index}");
         }
         let is_hook = matches!(def.kind, DefKind::Hook(_));
@@ -422,7 +409,7 @@ impl Lower<'_> {
             }
             None if is_hook => (String::new(), &func.key.args[..]),
             None => (
-                namespace_prefix(self.res.namespace_path(def.ns), &def.name),
+                namespace_prefix(self.res.namespace_path(def.ns)),
                 &func.key.args[..],
             ),
         };

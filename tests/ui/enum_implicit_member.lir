@@ -3,7 +3,7 @@ target = "x86_64-unknown-none"
 type #Number tagged size 1 align 1 {
     tag: #bit8,
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #Number %number : zeroed

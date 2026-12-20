@@ -653,9 +653,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         let arity = func.ins.len() + func.outs.len();
         let param_types = vec![self.ptr_type().into(); arity];
         let fn_type = self.context.void_type().fn_type(&param_types, false);
-        let function = self
-            .module
-            .add_function(symbol(func.name.as_str()), fn_type, None);
+        let function = self.module.add_function(func.name.as_str(), fn_type, None);
         if func.inline {
             let kind = Attribute::get_named_enum_kind_id("alwaysinline");
             let attribute = self.context.create_enum_attribute(kind, 0);
@@ -715,11 +713,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// Lowers one function body: its signature places are bound to the incoming
     /// pointer arguments, then its blocks and terminators are emitted.
     fn lower_func(&self, func: &LirFunc) {
-        let name = if func.is_extern {
-            func.name.as_str()
-        } else {
-            symbol(func.name.as_str())
-        };
+        let name = func.name.as_str();
         let Some(function) = self.module.get_function(name) else {
             bug!(self.at(), "function `{}` was not declared", func.name);
         };
@@ -956,7 +950,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
                     global.as_pointer_value().into(),
                 ));
                 let formatter = match format.formats.get(index) {
-                    Some(name) => match self.module.get_function(symbol(name.as_str())) {
+                    Some(name) => match self.module.get_function(name.as_str()) {
                         Some(function) => function.as_global_value().as_pointer_value(),
                         None => bug!(format.span, "formatter `{name}` was not declared"),
                     },
@@ -1310,7 +1304,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             .exports
             .get(name.as_str())
             .copied()
-            .unwrap_or_else(|| symbol(name.as_str()));
+            .unwrap_or_else(|| name.as_str());
         match self.module.get_function(target) {
             Some(function) => function.as_global_value().as_pointer_value(),
             None => bug!(span, "address of unknown function `{name}`"),
@@ -1371,12 +1365,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         let Some(callee) = self.lir.funcs.iter().find(|func| func.name == *name) else {
             bug!(self.at(), "call to unknown function `{name}`");
         };
-        let llvm_name = if callee.is_extern {
-            name.as_str()
-        } else {
-            symbol(name.as_str())
-        };
-        let Some(function) = self.module.get_function(llvm_name) else {
+        let Some(function) = self.module.get_function(name.as_str()) else {
             bug!(self.at(), "call to unknown function `{name}`");
         };
         if callee.uses_c_abi() {
@@ -2193,18 +2182,6 @@ impl<'ctx> Lower<'ctx, '_> {
         if let Err(err) = inst.set_alignment(align) {
             bug!(self.at(), "cannot align {what} to {align}: {err}");
         }
-    }
-}
-
-/// The LLVM symbol a LIR function emits under. LIR `main` is renamed
-/// `.lilac.main` so the generated C `main` wrapper can take the real entry
-/// symbol; every other function keeps its name. Calls and `addr.func` are
-/// mapped through this too, so references to `main` stay consistent.
-pub(crate) fn symbol(name: &str) -> &str {
-    if name == "main" {
-        ".lilac.main"
-    } else {
-        name
     }
 }
 

@@ -86,7 +86,7 @@ l.2:                                              ; preds = %l.4
   ret void
 }
 
-define void @.lilac.main() {
+define void @.root.main() {
 entry:
   %total = alloca i64, align 8
   store i64 0, ptr %total, align 8

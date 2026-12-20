@@ -1201,7 +1201,7 @@ mod tests {
         assert!(responses(&client).is_empty());
         let kept = job(&server).run().expect("not cancelled");
         server.finish_compile(kept.generation, Outcome::Compiled(Box::new(kept)));
-        assert!(lir_answer(&client).contains("function @main"));
+        assert!(lir_answer(&client).contains("function @.root.main"));
         let held = server.retained_for(&uri).expect("retained");
         let stages: Vec<&str> = held
             .stages

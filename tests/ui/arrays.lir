@@ -4,7 +4,7 @@ type #Holder size 20 align 4 {
     tag: #bit8,
     items: [4 x #bit32],
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #Holder %holder : zeroed

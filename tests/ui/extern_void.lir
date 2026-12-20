@@ -2,7 +2,7 @@ lilac_ir = "0.5"
 target = "x86_64-unknown-none"
 extern @srand
   in #bit32 %seed
-function @main
+function @.root.main
 {
   $entry:
     alloca #bit32 %tmp.1 : zeroed

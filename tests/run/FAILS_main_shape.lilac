@@ -1,0 +1,9 @@
+// A `main` the runtime cannot call is reported at its own declaration, with
+// the runtime's call beside it.
+// expect-error: E022
+// expect-stderr: error[E022]: `main` must be `function () nothing`
+// expect-stderr:    = help: declare it `main: function () nothing { … }`
+using Standard
+
+main: function (count: Int) nothing {
+}

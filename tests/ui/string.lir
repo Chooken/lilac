@@ -1,7 +1,7 @@
 lilac_ir = "0.5"
 target = "x86_64-unknown-none"
 !c0: str = "hello"
-function @main
+function @.root.main
 {
   $entry:
     alloca #byte_buffer %s : zeroed

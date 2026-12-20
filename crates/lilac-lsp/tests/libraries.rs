@@ -390,7 +390,7 @@ fn a_library_compile_error_marks_the_users_call() {
     .expect("write");
     let main = dir.join("app").join("main.lilac");
     std::fs::create_dir_all(main.parent().expect("parent")).expect("mkdir");
-    let text = "main: function () nothing {\n    Lib.refuse()\n}\n";
+    let text = "main: function () nothing {\n    Lib.refuse()\n}\n@entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {\n    @root.main()\n}\n";
     std::fs::write(&main, text).expect("write");
 
     let (client, handle) = start_server();

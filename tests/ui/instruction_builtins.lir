@@ -4,7 +4,7 @@ type #Pair size 16 align 8 {
     low: #bit64,
     high: #bit64,
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #Pair %pair : zeroed

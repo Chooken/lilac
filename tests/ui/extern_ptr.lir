@@ -5,7 +5,7 @@ extern @malloc
   out ref #unknown %result
 extern @free
   in ref #unknown %p
-function @main
+function @.root.main
 {
   $entry:
     alloca ref #bit8 %p : zeroed

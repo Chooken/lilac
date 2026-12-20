@@ -331,7 +331,7 @@ fn two_namespaces_same_named_generics_keep_their_own_shapes() {
 
     // The generic `tag[T]` bodies differ per namespace (0x1 vs 0x2); each call
     // must fold from its own namespace's specialization.
-    let main = block_after(&ir, "function @main");
+    let main = block_after(&ir, "function @.root.main");
     assert!(main.contains("const 0x1"), "{main}");
     assert!(
         !main.contains("const 0x2"),
@@ -507,37 +507,6 @@ fn unsupported_extern_signatures_are_e028() {
                 "{fixture} (`{cmd}`) leaked the internal-error framing:\n{stderr}"
             );
         }
-    }
-}
-
-/// An `extern` named `main` keeps the unmangled C symbol `main`, which collides
-/// with the entry wrapper the LLVM backend emits (the backend looks up
-/// `.lilac.main` and used to ICE). It must be a clean pre-codegen `E028` for
-/// both `check` and `emit-llvm`, never a panic/signal.
-#[test]
-fn extern_named_main_is_e028() {
-    let fixture = ui("FAILS_extern_main.lilac");
-    for cmd in ["check", "emit-llvm"] {
-        let output = lilac().args([cmd, &fixture]).output().expect("runs lilac");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_ne!(
-            output.status.code(),
-            Some(101),
-            "extern `main` (`{cmd}`) panicked:\n{stderr}"
-        );
-        assert_eq!(
-            output.status.code(),
-            Some(1),
-            "extern `main` (`{cmd}`) stderr:\n{stderr}"
-        );
-        assert!(
-            stderr.contains("error[E028]"),
-            "extern `main` (`{cmd}`) stderr:\n{stderr}"
-        );
-        assert!(
-            !stderr.contains("internal error:"),
-            "extern `main` (`{cmd}`) leaked the internal-error framing:\n{stderr}"
-        );
     }
 }
 

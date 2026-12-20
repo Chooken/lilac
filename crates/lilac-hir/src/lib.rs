@@ -125,6 +125,9 @@ pub struct HirProgram {
     /// (`@byte_buffer` or an `@format_args(W)`), `None` (a `@byte_buffer`)
     /// when the program defines no hook.
     pub panic_message: Option<TypeId>,
+    /// What the top-level `@entry` calls through `@root` (the program's
+    /// `main`): the compile's roots when nothing else is.
+    pub roots: Vec<DefId>,
 }
 
 impl HirProgram {

@@ -11,7 +11,7 @@ function @@conversion(mEh)
     copy &2 -> %to
     return
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #bit32 %a : zeroed

@@ -47,7 +47,7 @@ function @.root.b_use
     drop %x
     return
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #a.Thing %x : zeroed

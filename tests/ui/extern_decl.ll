@@ -7,7 +7,7 @@ target triple = "x86_64-unknown-none"
 
 declare i64 @write(i32, ptr, i64)
 
-define void @.lilac.main() {
+define void @.root.main() {
 entry:
   %s = alloca [16 x i8], align 8
   store i64 0, ptr %s, align 8

@@ -496,12 +496,14 @@ impl Resolved {
         false
     }
 
-    /// The top-level item `name` in the root namespace, whatever its
-    /// visibility (`@entry` falls back to it).
+    /// The root namespace: the program's, which `@root` names.
     #[must_use]
-    pub fn root_item(&self, name: &str) -> Option<DefId> {
-        let root = self.namespaces.iter().find(|data| data.path.is_empty())?;
-        root.items.get(name).copied()
+    pub fn root_namespace(&self) -> Option<NsId> {
+        let index = self
+            .namespaces
+            .iter()
+            .position(|data| data.path.is_empty())?;
+        Some(NsId(u32::try_from(index).ok()?))
     }
 
     /// The dotted path of `ns` (`""` for the root).
@@ -754,11 +756,6 @@ fn check_exports(resolved: &Resolved, diags: &mut Diags) {
                 Some((
                     "an `export` cannot be generic",
                     "C has one symbol per function",
-                ))
-            } else if symbol == "main" {
-                Some((
-                    "an `export` cannot be named `main`",
-                    "`main` is the program's entry point",
                 ))
             } else {
                 None

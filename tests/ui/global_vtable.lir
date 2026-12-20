@@ -38,7 +38,7 @@ function @.root.total
     copy &2 -> %total
     return
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca ref #Sink %tmp.1 : zeroed

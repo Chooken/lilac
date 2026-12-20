@@ -5,7 +5,7 @@
 // again, and the third panic traps at once.
 
 @entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {
-    main()
+    @root.main()
 }
 
 @exit: function (code: @bit32) nothing {

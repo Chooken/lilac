@@ -30,7 +30,7 @@ entry:
   unreachable
 }
 
-define void @.lilac.main() {
+define void @.root.main() {
 entry:
   %pair = alloca [16 x i8], align 8
   store i64 0, ptr %pair, align 8

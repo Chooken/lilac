@@ -571,7 +571,7 @@ impl<'ctx> Lower<'ctx, '_> {
         let Some(entry) = self.module.get_function(symbol) else {
             bug!(self.at(), "export `{symbol}` was not declared");
         };
-        let Some(body) = self.module.get_function(super::symbol(func.name.as_str())) else {
+        let Some(body) = self.module.get_function(func.name.as_str()) else {
             bug!(self.at(), "export of undeclared `{}`", func.name);
         };
         let sig = self.export_signature(export);

@@ -182,7 +182,7 @@ fn assert_arm(prelude: &str, cond: &str, taken: Option<bool>) {
         "{prelude}\nthen_arm: function () nothing {{\n}}\nelse_arm: function () nothing {{\n}}\nmain: function () nothing {{\n    if {cond} {{\n        then_arm()\n    }} else {{\n        else_arm()\n    }}\n}}\n"
     );
     let (text, _) = lower_src(&src);
-    let main = text.split("function @main").nth(1).expect("main");
+    let main = text.split("function @.root.main").nth(1).expect("main");
     let has = |name: &str| main.contains(&format!("call @.root.{name}"));
     if let Some(taken) = taken {
         assert!(!main.contains("branch.if"), "{cond}:\n{main}");
@@ -316,7 +316,7 @@ fn constant_match_statement_lowers_one_arm() {
     let (text, _) = lower_src(
         "Opt: either {\n    None\n    Some: @bit8\n}\nboom: function () nothing {\n}\nkeep: function (v: @bit8) nothing {\n}\nmain: function () nothing {\n    match Opt.Some(0x4) {\n        .None => boom()\n        .Some -> v: @bit8 => keep(v)\n    }\n}\n",
     );
-    let main = text.split("function @main").nth(1).expect("main");
+    let main = text.split("function @.root.main").nth(1).expect("main");
     assert!(!main.contains("call @.root.boom"), "{main}");
     assert!(main.contains("call @.root.keep"), "{main}");
     assert!(!main.contains("branch.if"), "{main}");

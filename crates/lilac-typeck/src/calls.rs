@@ -171,6 +171,22 @@ impl Checker<'_> {
         }
     }
 
+    /// Reports a call's name that names nothing: `E032` for an `@entry`'s
+    /// `@root` item, else `E021` with what might have been meant.
+    fn unresolved_callee(&mut self, fcx: &FnCx, name: &str, name_span: Span) -> ErrorGuaranteed {
+        if self.in_entry() && name.starts_with("@root.") {
+            return self.entry_unresolved(name, name_span);
+        }
+        let diagnostic = Diagnostic::error(codes::E021, format!("unresolved name `{name}`")).label(
+            name_span,
+            true,
+            "not a local, item, or intrinsic",
+        );
+        let diagnostic = self.own_instance_help(fcx, diagnostic, name);
+        let diagnostic = self.suggest_value(fcx, diagnostic, name, name_span);
+        self.diags.emit(diagnostic)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn check_named_call(
         &mut self,
@@ -245,21 +261,14 @@ impl Checker<'_> {
         }
         let found = self.lookup_item(name, name_span);
         let Some(def) = self.callee(fcx, args, found)? else {
-            let error = if self.in_entry() {
-                self.entry_unresolved(name, name_span)
-            } else {
-                let diagnostic = Diagnostic::error(
-                    codes::E021,
-                    format!("unresolved name `{name}`"),
-                )
-                .label(name_span, true, "not a local, item, or intrinsic");
-                let diagnostic = self.own_instance_help(fcx, diagnostic, name);
-                let diagnostic = self.suggest_value(fcx, diagnostic, name, name_span);
-                self.diags.emit(diagnostic)
-            };
+            let error = self.unresolved_callee(fcx, name, name_span);
             return Err(self.callee_failed(fcx, args, error));
         };
         self.record_use(crate::paths::path_tail(name_span, name), def);
+        if self.in_entry() && name.starts_with("@root.") {
+            let checked = self.entry_root(fcx, def, span, generic_args, args);
+            self.callee(fcx, args, checked)?;
+        }
         match self.res.def(def).kind {
             DefKind::Func(_) => {
                 return self.func_call(fcx, def, Vec::new(), generic_args, args, span, None);
@@ -809,6 +818,11 @@ impl Checker<'_> {
     }
 
     /// The type an expression would have, without keeping its diagnostics.
+    pub(crate) fn probe_type(&mut self, fcx: &mut FnCx, expr: &Expr) -> Option<TypeRef> {
+        self.probe(fcx, expr)
+    }
+
+    /// [`Self::probe_type`].
     fn probe(&mut self, fcx: &mut FnCx, expr: &Expr) -> Option<TypeRef> {
         let outer = self.diags.hold();
         let ty = self.check_expr(fcx, expr, None).ty;

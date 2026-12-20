@@ -15,7 +15,7 @@ function @.root.root_bump
     call @.lilac.store_u8 (in %tmp.1, %tmp.2, %tmp.3) (out)
     return
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #bit8 %cell : zeroed

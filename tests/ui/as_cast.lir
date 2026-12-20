@@ -37,7 +37,7 @@ function @.root.run
     copy &4 -> %round_trip
     return
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #bit32 %tmp.1 : zeroed

@@ -5,7 +5,7 @@ target triple = "x86_64-unknown-none"
 
 declare void @srand(i32)
 
-define void @.lilac.main() {
+define void @.root.main() {
 entry:
   %tmp.1 = alloca i32, align 4
   store i32 0, ptr %tmp.1, align 4

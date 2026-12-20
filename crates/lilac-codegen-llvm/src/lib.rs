@@ -264,9 +264,12 @@ mod tests {
                 place: "place".into(),
                 span: span(),
             });
-            module
-                .funcs
-                .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+            module.funcs.push(func(
+                ".root.main",
+                &[],
+                &[],
+                vec![ret_block("entry", insts)],
+            ));
             let context = inkwell::context::Context::create();
             let (module, _) =
                 lilac_codegen_llvm::LlvmBackend::new(target("x86_64-pc-windows-msvc"), optimize)
@@ -510,9 +513,12 @@ mod tests {
             &["fd", "buf", "n"],
             &["written"],
         );
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", insts)],
+        ));
         let text = emit(&module);
         // The values `(fd=1, buf=@data, n=2)` are materialized into their
         // places; at O0 their loads pass as SSA values, not folded literals.
@@ -573,9 +579,12 @@ mod tests {
             &["path", "flags", "mode"],
             &["fd"],
         );
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", insts)],
+        ));
         let text = emit(&module);
         assert!(text.contains("declare i32 @open(ptr, i32, ...)"), "{text}");
         let call = text
@@ -630,11 +639,8 @@ mod tests {
         assert!(err.contains("error[E028]"), "{err}");
     }
 
-    /// An `extern` named `main` keeps the unmangled C symbol `main`; the entry
-    /// wrapper must not mistake it for the Lilac entry and look up the absent
-    /// `.lilac.main`, which used to ICE on user input. The frontend rejects it
-    /// as `E028`; the backend must still emit (declaring `@main` and no wrapper)
-    /// rather than panic when driven directly.
+    /// An `extern` named `main` keeps the unmangled C symbol `main`, and a
+    /// module with no entry stub gets no wrapper to clash with it.
     #[test]
     fn extern_main_does_not_ice() {
         let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
@@ -717,7 +723,7 @@ mod tests {
             },
         ];
         module.funcs.push(func(
-            "main",
+            ".root.main",
             &[],
             &[],
             vec![
@@ -763,7 +769,7 @@ mod tests {
             text.contains("@1 = private unnamed_addr constant [0 x i8] zeroinitializer"),
             "{text}"
         );
-        let main = &text[text.find("define void @.lilac.main").expect("main")..];
+        let main = &text[text.find("define void @.root.main").expect("main")..];
         let entry = &main[..main.find("next:").expect("next block")];
         assert!(entry.contains("alloca [8 x i8], align 8"), "{main}");
         assert!(main.contains("store ptr @fmt0"), "{main}");
@@ -889,9 +895,12 @@ mod tests {
             &[],
             &[],
         );
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", insts)],
+        ));
         module
     }
 
@@ -1203,9 +1212,12 @@ mod tests {
         alloca(&mut insts, "a", "#bit32");
         alloca(&mut insts, "o", "#bit32");
         call(&mut insts, LirCallee::Func("g".into()), &["a"], &["o"]);
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", insts)],
+        ));
         let text = emit(&module);
         assert!(text.contains("call void @g(ptr %a, ptr %o)"), "{text}");
     }
@@ -1220,9 +1232,12 @@ mod tests {
             .push(func("g", &[], &[], vec![ret_block("entry", Vec::new())]));
         let mut insts = Vec::new();
         call(&mut insts, LirCallee::Func("g".into()), &[], &[]);
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", insts)],
+        ));
         let text = emit(&module);
         assert!(text.contains("call void @g()\n  ret void"), "{text}");
     }
@@ -1246,9 +1261,12 @@ mod tests {
             span: span(),
         });
         copy_place(&mut insts, LirOperand::Reg("1".into()), "fptr");
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", insts)],
+        ));
         module.funcs.push(func(
             "later",
             &[("a", "#bit32")],
@@ -1290,9 +1308,12 @@ mod tests {
             span: span(),
         });
         call(&mut insts, LirCallee::Reg("3".into()), &["value"], &["out"]);
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", insts)],
+        ));
         let text = emit(&module);
         assert!(text.contains("ptrtoint (ptr @addOne to i64)"), "{text}");
         assert!(text.contains("inttoptr i64"), "{text}");
@@ -1317,9 +1338,12 @@ mod tests {
             &["base", "off"],
             &["out"],
         );
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", insts)],
+        ));
         let text = emit(&module);
         assert!(
             text.contains("= getelementptr i8, ptr %0, i64 %1"),
@@ -1369,9 +1393,12 @@ mod tests {
     #[test]
     fn culls_all_unused_leaf_builtins() {
         let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", Vec::new())]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", Vec::new())],
+        ));
         let text = emit(&module);
         for needle in [
             "define void @.lilac.memcpy",
@@ -1405,9 +1432,12 @@ mod tests {
             &["dest", "src", "len"],
             &[],
         );
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", insts)],
+        ));
         let text = emit(&module);
         assert!(text.contains("define void @.lilac.memcpy"), "{text}");
         assert!(!text.contains("define void @.lilac.abort"), "{text}");
@@ -1426,9 +1456,12 @@ mod tests {
             &[],
             &[],
         );
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", insts)],
+        ));
         let text = emit(&module);
         assert!(text.contains("call void @.lilac.abort()"), "{text}");
         assert!(!text.contains("@lilac_abort"), "{text}");
@@ -1450,9 +1483,12 @@ mod tests {
             &[],
             &["head"],
         );
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", insts)],
+        ));
         let text = emit(&module);
         assert!(
             text.contains("@.lilac.trace_head.slot = internal thread_local global ptr null"),
@@ -1516,9 +1552,12 @@ mod tests {
         let mut insts = Vec::new();
         alloca(&mut insts, "bb", "#byte_buffer");
         alloca(&mut insts, "fa", "#format_args");
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", insts)],
+        ));
         let text = lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O0)
             .emit_llvm(&module)
             .expect("emits");
@@ -1539,9 +1578,12 @@ mod tests {
             &[],
             &[],
         );
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", insts)],
+        ));
         let text = emit(&module);
         assert!(text.contains("declare void @llvm.trap()"), "{text}");
         assert!(text.contains("call void @llvm.trap()"), "{text}");
@@ -1606,7 +1648,7 @@ mod tests {
             span: span(),
         };
         module.funcs.push(func(
-            "main",
+            ".root.main",
             &[],
             &[],
             vec![entry, then, els, ret_block("join", Vec::new())],
@@ -1651,7 +1693,7 @@ mod tests {
             span: span(),
         };
         module.funcs.push(func(
-            "main",
+            ".root.main",
             &[],
             &[],
             vec![entry, ret_block("join", Vec::new()), then],
@@ -1876,9 +1918,12 @@ mod tests {
 
     fn main_module(triple: &str) -> LirModule {
         let mut module = LirModule::new(target(triple));
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", Vec::new())]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", Vec::new())],
+        ));
         module
     }
 
@@ -1886,11 +1931,14 @@ mod tests {
     /// calling it, the other two hooks declared, and the entry stub.
     fn executable_module(triple: &str, insts: Vec<LirInst>) -> LirModule {
         let mut module = LirModule::new(target(triple));
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", insts)],
+        ));
         let mut entry = Vec::new();
-        call(&mut entry, LirCallee::Func("main".into()), &[], &[]);
+        call(&mut entry, LirCallee::Func(".root.main".into()), &[], &[]);
         module.funcs.push(func(
             ".lilac.entry",
             &[
@@ -2212,16 +2260,16 @@ mod tests {
         lilac_codegen_llvm::LlvmBackend::new(target("x86_64-pc-windows-msvc"), optimize)
     }
 
-    /// A LIR `main` is emitted as `.lilac.main`, and an executable gains an
+    /// A LIR function keeps its name, and an executable gains an
     /// `i32 @main(argc, argv, envp)` wrapper that calls the entry stub, which
     /// never returns.
     #[test]
     fn emits_main_entry_wrapper() {
         let text = emit(&executable_module("x86_64-pc-windows-msvc", Vec::new()));
-        assert!(text.contains("define void @.lilac.main()"), "{text}");
+        assert!(text.contains("define void @.root.main()"), "{text}");
         assert!(text.contains("define i32 @main(i32"), "{text}");
         assert!(text.contains("call void @.lilac.start(ptr"), "{text}");
-        assert!(text.contains("call void @.lilac.main()"), "{text}");
+        assert!(text.contains("call void @.root.main()"), "{text}");
     }
 
     /// A value place passed to a `ref` parameter is spilled into a pointer
@@ -2242,9 +2290,12 @@ mod tests {
         let mut insts = Vec::new();
         alloca(&mut insts, "p", "#Pair");
         call(&mut insts, LirCallee::Func("hook".into()), &["p"], &[]);
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", insts)]));
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", insts)],
+        ));
         let text = emit(&module);
         assert!(text.contains("define void @hook(ptr %in0)"), "{text}");
         assert!(text.contains("store ptr %p, ptr %ref.arg"), "{text}");
@@ -2256,42 +2307,11 @@ mod tests {
     #[test]
     fn omits_entry_wrapper_without_the_stub() {
         let text = emit(&LirModule::new(target("x86_64-pc-windows-msvc")));
-        assert!(!text.contains(".lilac.main"), "{text}");
+        assert!(!text.contains(".root.main"), "{text}");
         assert!(!text.contains("define i32 @main"), "{text}");
         let text = emit(&main_module("x86_64-pc-windows-msvc"));
-        assert!(text.contains("define void @.lilac.main()"), "{text}");
+        assert!(text.contains("define void @.root.main()"), "{text}");
         assert!(!text.contains("define i32 @main"), "{text}");
-    }
-
-    /// A `call` and an `addr.func` targeting LIR `main` are rewritten to the
-    /// renamed `.lilac.main` symbol.
-    #[test]
-    fn renames_calls_and_addr_func_to_main() {
-        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
-        let mut insts = Vec::new();
-        alloca(&mut insts, "fptr", "#bit64");
-        call(&mut insts, LirCallee::Func("main".into()), &[], &[]);
-        insts.push(LirInst::AddrFunc {
-            func: "main".into(),
-            dst: "1".into(),
-            ty: t("#bit64"),
-            span: span(),
-        });
-        copy_place(&mut insts, LirOperand::Reg("1".into()), "fptr");
-        module
-            .funcs
-            .push(func("h", &[], &[], vec![ret_block("entry", insts)]));
-        module
-            .funcs
-            .push(func("main", &[], &[], vec![ret_block("entry", Vec::new())]));
-        let text = emit(&module);
-        assert!(text.contains("call void @.lilac.main()"), "{text}");
-        assert!(
-            text.contains("ptrtoint (ptr @.lilac.main to i64)"),
-            "{text}"
-        );
-        assert!(!text.contains("call void @main()"), "{text}");
-        assert!(!text.contains("ptr @main to i64"), "{text}");
     }
 
     /// A function whose arithmetic is redundant under a loaded value: `-O0`

@@ -1802,7 +1802,10 @@ fn dce_keeps_a_live_template_and_its_formatters() {
         span: test_span(),
     });
     module.funcs.push(formatter("fmt_c", "ref #bit8"));
-    prune_unreachable(&mut module, &std::collections::HashSet::<String>::new());
+    prune_unreachable(
+        &mut module,
+        &std::collections::HashSet::from(["main".to_owned()]),
+    );
     let funcs: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(funcs, ["main", "fmt_a", "fmt_b"]);
     let formats: Vec<&str> = module.formats.iter().map(|f| f.name.as_str()).collect();

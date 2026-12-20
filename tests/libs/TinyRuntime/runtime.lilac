@@ -3,7 +3,7 @@
 // and panics print nothing.
 
 @entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {
-    start()
+    @root.start()
 }
 
 @exit: function (code: @bit32) nothing {

@@ -57,7 +57,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use lilac_error::{codes, Diagnostic, Diags, ErrorGuaranteed, Unreported};
+use lilac_error::{codes, Diagnostic, Diags, ErrorGuaranteed};
 use lilac_hir::{FuncKey, HirFunc, HirProgram};
 use lilac_resolve::{ArmId, DefId, DefKind, Resolved};
 use lilac_span::{FileId, Span};
@@ -178,9 +178,12 @@ pub(crate) enum State {
     BodyFailed,
     /// The instance cannot be called at all (a signature type failed, its
     /// definition recursed too deep (`E051`), the instance budget ran out
-    /// (`E068`), or a dropped `@entry`); later uses fail with the same
-    /// error and stay silent.
+    /// (`E068`)); later uses fail with the same error and stay silent.
     Unusable(ErrorGuaranteed),
+    /// `@entry` outside an executable, naming through `@root` an item the
+    /// program does not have: nothing enters the program, so the hook is
+    /// left out of lowering, and nothing is reported.
+    Dropped,
 }
 
 /// One function instance.
@@ -771,6 +774,11 @@ impl Checker<'_> {
         let instance = self.work.instances.get_mut(key)?;
         Some(match instance.state {
             State::Unusable(error) => Err(error),
+            State::Dropped => Err(self.diags.emit(
+                Diagnostic::error(codes::E032, "`@entry` is left out of this compile")
+                    .label(use_span, true, "called here")
+                    .note("`@entry` names an item through `@root` that the program does not have"),
+            )),
             State::Parked if !park => {
                 instance.state = State::Queued;
                 instance.origin = Some((origin, use_span));
@@ -821,9 +829,8 @@ impl Checker<'_> {
 
     // ---- name lookup ---------------------------------------------------
 
-    /// Whether the body being checked is the top-level `@entry` hook, whose
-    /// unfound names fall back to the program's root namespace (so a
-    /// runtime library's `@entry` can call the program's `main`).
+    /// Whether the body being checked is the top-level `@entry` hook, which
+    /// reaches the program through `@root`.
     pub(crate) fn in_entry(&self) -> bool {
         self.env.key.as_ref().is_some_and(|key| {
             let def = self.res.def(key.def);
@@ -831,24 +838,74 @@ impl Checker<'_> {
         })
     }
 
-    /// The error for a name `@entry` finds nowhere: `E032` in an
-    /// executable; otherwise nothing, and the hook is dropped
-    /// ([`Options::require_entry`]).
+    /// The error for an item `@entry` names through `@root` that the
+    /// program lacks: `E032` in an executable. Anywhere else nothing enters
+    /// the program, so the hook is [`State::Dropped`] and the diagnostic
+    /// is dropped with it ([`Options::require_entry`]).
     pub(crate) fn entry_unresolved(&mut self, name: &str, span: Span) -> ErrorGuaranteed {
+        let item = name.strip_prefix("@root.").unwrap_or(name);
+        let diagnostic = Diagnostic::error(
+            codes::E032,
+            format!("the program has no `{item}`, which `@entry` calls"),
+        )
+        .label(span, true, format!("`@entry` calls `{item}` here"))
+        .note(format!(
+            "`@root.{item}` is an item of the program's root namespace; define `{item}` in a file at the project root"
+        ));
         if !self.options.require_entry {
             self.work.entry_unresolved = true;
-            return ErrorGuaranteed::unreported(Unreported::DroppedEntry);
+            return ErrorGuaranteed::held(&diagnostic);
         }
-        self.diags.emit(
-            Diagnostic::error(
-                codes::E032,
-                format!("the program has no `{name}`, which `@entry` calls"),
-            )
-            .label(span, true, format!("`@entry` calls `{name}` here"))
-            .note(format!(
-                "`@entry` looks names up in the program's root namespace; define `{name}` in a file at the project root"
-            )),
-        )
+        self.diags.emit(diagnostic)
+    }
+
+    /// Checks the item `def` that `@entry` calls through `@root` at
+    /// `span` (`@root.main(...)`) with `args` against the call, at the
+    /// program's declaration: a function, not generic, that cannot fail
+    /// and takes what it is given. It is a root of the compile.
+    pub(crate) fn entry_root(
+        &mut self,
+        fcx: &mut crate::body::FnCx,
+        def: DefId,
+        span: Span,
+        generic_args: &[lilac_ast::Type],
+        args: &[lilac_ast::Expr],
+    ) -> Result<(), ErrorGuaranteed> {
+        let probed = args
+            .iter()
+            .map(|arg| self.probe_type(fcx, arg))
+            .collect::<Vec<_>>();
+        let decl = self.res.def(def);
+        let fits = decl.func().is_some_and(|func| {
+            func.failures.is_none() && !func.is_extern && func.params.len() == args.len()
+        }) && decl.generic_params.is_empty()
+            && generic_args.is_empty()
+            && match self.sig_of(def) {
+                Ok(sig) => sig.params.iter().zip(&probed).all(|(param, found)| {
+                    found.is_none_or(|found| {
+                        param.id == found.id && (param.is_ref == found.is_ref || param.is_readonly)
+                    })
+                }),
+                // `sig_of` reported it.
+                Err(_) => true,
+            };
+        if fits {
+            self.work.entry_roots.push(def);
+            return Ok(());
+        }
+        let name = decl.name.clone();
+        let name_span = decl.name_span;
+        let params: Vec<String> = probed
+            .iter()
+            .map(|found| found.map_or_else(|| "…".to_owned(), |found| self.show(found)))
+            .collect();
+        let shape = format!("function ({}) nothing", params.join(", "));
+        Err(self.diags.emit(
+            Diagnostic::error(codes::E022, format!("`{name}` must be `{shape}`"))
+                .label(name_span, true, "declared here")
+                .label(span, false, format!("`@entry` calls `{name}` here"))
+                .help(format!("declare it `{name}: {shape} {{ … }}`")),
+        ))
     }
 
     // ---- diagnostics ---------------------------------------------------

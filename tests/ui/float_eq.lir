@@ -13,7 +13,7 @@ inline function @.root.f
     copy &3 -> %out.1
     return
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #fbit32 %a : zeroed

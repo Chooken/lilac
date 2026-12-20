@@ -53,6 +53,8 @@ pub(crate) struct Worklist {
     /// Set when the `@entry` body being checked names a missing root item
     /// outside an executable, so the hook is dropped rather than reported.
     pub entry_unresolved: bool,
+    /// What the `@entry` being checked calls through `@root`.
+    pub entry_roots: Vec<DefId>,
     /// Generic instances built so far in this pass (`E068` past
     /// `MAX_INSTANCES`); the template pass counts its own.
     pub generic_instances: usize,

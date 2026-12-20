@@ -1,11 +1,11 @@
-//! Reachability sweep: drops functions with no path from `main`, data
+//! Reachability sweep: drops functions with no path from a root, data
 //! consts and templates no surviving instruction names, globals neither a
 //! surviving instruction nor a surviving global names, and layouts no
 //! surviving type names.
 //!
 //! The frontend lowers every declaration, so a function that nothing calls and a
 //! `!data` const nothing references still survive into `verify`. This pass is
-//! conservative and infallible: with no `main` it leaves the module untouched.
+//! conservative and infallible: with no root it leaves the module untouched.
 //! [`CallGraph`] keeps every edge, for the caller trees of `E031`, `E035`
 //! and `E037`.
 
@@ -167,7 +167,7 @@ fn display<S: BuildHasher>(func: &str, names: &HashMap<String, String, S>) -> St
     names.get(func).cloned().unwrap_or_else(|| func.to_owned())
 }
 
-/// Walks the call graph breadth-first from `main` and `extra_roots`.
+/// Walks the call graph breadth-first from `extra_roots`.
 /// Returns `None` when there is no root (the pass is then a no-op).
 #[must_use]
 pub fn reach<S: BuildHasher>(
@@ -183,11 +183,6 @@ pub fn reach<S: BuildHasher>(
     let globals = global_funcs(module);
     let mut reached: HashSet<Symbol> = HashSet::new();
     let mut queue: VecDeque<Symbol> = VecDeque::new();
-    for func in &module.funcs {
-        if func.name == "main" && reached.insert(func.name.clone()) {
-            queue.push_back(func.name.clone());
-        }
-    }
     let mut extra: Vec<&String> = extra_roots.iter().collect();
     extra.sort();
     for root in extra {
@@ -215,8 +210,8 @@ pub fn reach<S: BuildHasher>(
 /// Removes functions unreachable from a root and data consts nothing names,
 /// and returns the reachability it pruned by (`None` when it was a no-op).
 ///
-/// Roots are every function named `main` plus every name in `extra_roots`
-/// (build-system export hints). Reachability follows direct `call` and
+/// Roots are the names in `extra_roots`: the entry stub, the functions
+/// `@entry` calls through `@root`, and the `export`s. Reachability follows direct `call` and
 /// `addr.func` targets (an address-taken function survives even when it is
 /// never called directly). A `format` reaches its template's formatters.
 /// Data consts survive only when a surviving instruction names them (a
@@ -225,9 +220,8 @@ pub fn reach<S: BuildHasher>(
 /// surviving global's initial value points at them (an `addr.global`
 /// reaches the functions such a chain of globals points at). Layouts
 /// survive when a surviving function's signature or instruction type names
-/// them, directly or through another surviving layout's fields. With no `main`
-/// and no `extra_roots` the pass is a no-op; a non-empty `extra_roots` prunes
-/// even when `main` is absent, so an exported entry point roots a library.
+/// them, directly or through another surviving layout's fields. With no
+/// `extra_roots` the pass is a no-op.
 pub fn prune_unreachable<S: BuildHasher>(
     module: &mut LirModule,
     extra_roots: &HashSet<String, S>,
@@ -569,6 +563,12 @@ mod tests {
     /// exactly two functions exist (indirect-only reachability). The last
     /// function carries a `Const` reference to `data[0]` when data is given,
     /// so a dead function can pin otherwise-dead data.
+    /// The tests' modules are rooted at `main`, as `@entry` roots a
+    /// program's.
+    fn main_root() -> HashSet<String> {
+        HashSet::from(["main".to_owned()])
+    }
+
     fn module_with(names: &[&str], data: &[&str]) -> LirModule {
         let mut module =
             LirModule::new(lilac_target::Target::parse("x86_64-unknown-none").expect("triple"));
@@ -611,7 +611,7 @@ mod tests {
     fn sweeps_unreachable_funcs_and_data() {
         // main -> a; b is dead; !c0 is referenced only by b's Const.
         let mut module = module_with(&["main", "a", "b"], &["c0"]);
-        prune_unreachable(&mut module, &HashSet::new());
+        prune_unreachable(&mut module, &main_root());
         let names: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["main", "a"]);
         assert!(module.data.iter().all(|d| d.name != "c0"));
@@ -646,7 +646,7 @@ mod tests {
         module
             .layouts
             .insert("Dead".to_owned(), layout("value", "#bit32"));
-        prune_unreachable(&mut module, &HashSet::new());
+        prune_unreachable(&mut module, &main_root());
         let mut layouts: Vec<&str> = module.layouts.keys().map(String::as_str).collect();
         layouts.sort_unstable();
         assert_eq!(layouts, ["Inner", "Outer"]);
@@ -656,16 +656,16 @@ mod tests {
     fn addr_func_target_survives() {
         // main takes `addr.func @only_indirect` but never `call`s it.
         let mut module = module_with(&["main", "only_indirect"], &[]);
-        prune_unreachable(&mut module, &HashSet::new());
+        prune_unreachable(&mut module, &main_root());
         let names: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["main", "only_indirect"]);
     }
 
     #[test]
-    fn no_main_is_a_noop() {
+    fn no_root_is_a_noop() {
         let mut module = module_with(&["a", "b"], &[]);
         let before = module.funcs.len();
-        prune_unreachable(&mut module, &HashSet::new());
+        prune_unreachable(&mut module, &HashSet::<String>::new());
         assert_eq!(module.funcs.len(), before);
     }
 
@@ -673,7 +673,7 @@ mod tests {
     fn const_reference_retains_data() {
         // main -> a (via `addr.func`); only a names `!c0`.
         let mut module = module_with(&["main", "a"], &["c0"]);
-        prune_unreachable(&mut module, &HashSet::new());
+        prune_unreachable(&mut module, &main_root());
         assert!(
             module.data.iter().any(|d| d.name == "c0"),
             "a surviving Const must keep its data const"
@@ -684,7 +684,7 @@ mod tests {
     fn data_referenced_only_by_dead_func_is_swept() {
         // main -> a; b is dead and is the only referencer of `!c0`.
         let mut module = module_with(&["main", "a", "b"], &["c0"]);
-        prune_unreachable(&mut module, &HashSet::new());
+        prune_unreachable(&mut module, &main_root());
         assert!(
             module.data.is_empty(),
             "data referenced only by a swept function must be swept too"
@@ -695,7 +695,7 @@ mod tests {
     fn extra_root_survives_without_a_call() {
         // main -> a; b and api are never called, but api is exported.
         let mut module = module_with(&["main", "a", "b", "api"], &[]);
-        let roots = HashSet::from(["api".to_owned()]);
+        let roots = HashSet::from(["main".to_owned(), "api".to_owned()]);
         prune_unreachable(&mut module, &roots);
         let names: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["main", "a", "api"]);
@@ -848,7 +848,7 @@ mod tests {
     #[test]
     fn a_chain_of_globals_keeps_its_functions() {
         let mut module = vtable_module();
-        prune_unreachable(&mut module, &HashSet::new());
+        prune_unreachable(&mut module, &main_root());
         let funcs: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(funcs, ["main", "f", "g"]);
         let globals: Vec<&str> = module.globals.iter().map(|g| g.name.as_str()).collect();
@@ -859,7 +859,7 @@ mod tests {
     fn an_unnamed_vtable_keeps_nothing() {
         let mut module = vtable_module();
         module.funcs[0] = func("main", &[], &[]);
-        prune_unreachable(&mut module, &HashSet::new());
+        prune_unreachable(&mut module, &main_root());
         let funcs: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(funcs, ["main"]);
         assert!(module.globals.is_empty());

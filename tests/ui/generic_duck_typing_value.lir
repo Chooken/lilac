@@ -14,7 +14,7 @@ function @Object.get
     copy %tmp.1 -> %result
     return
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #Object %source : zeroed

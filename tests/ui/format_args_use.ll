@@ -62,7 +62,7 @@ entry:
   ret void
 }
 
-define void @.lilac.main() {
+define void @.root.main() {
 entry:
   %part.base.i3 = alloca ptr, align 8
   %part.at.i4 = alloca i64, align 8

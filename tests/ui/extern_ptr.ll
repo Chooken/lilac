@@ -7,7 +7,7 @@ declare ptr @malloc(i64)
 
 declare void @free(ptr)
 
-define void @.lilac.main() {
+define void @.root.main() {
 entry:
   %p = alloca ptr, align 8
   store ptr null, ptr %p, align 8

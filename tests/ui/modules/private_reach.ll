@@ -19,7 +19,7 @@ entry:
   ret void
 }
 
-define void @.lilac.main() {
+define void @.root.main() {
 entry:
   %cell = alloca i8, align 1
   store i8 0, ptr %cell, align 1

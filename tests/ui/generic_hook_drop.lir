@@ -3,7 +3,7 @@ target = "x86_64-unknown-none"
 type #GenBox[m] size 4 align 4 {
     value: #bit32,
 }
-function @main
+function @.root.main
 {
   $entry:
     alloca #GenBox[m] %box : zeroed
