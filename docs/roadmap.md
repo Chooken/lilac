@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac, and stage 2 is done up to 2.5. CI has never run. 1.6 to 1.8
-and 5.1 are done too. 2.6 to 2.8 are done. **2.9 comes next.**
+and 5.1 are done too. 2.6 to 2.9 are done. **2.10 comes next.**
 
 ## What merging changed
 
@@ -486,6 +486,10 @@ Before a did-you-mean, look the name up in every loaded namespace:
 after the file's last one. It works in the editor too.
 
 ### 2.9 `Random` (M) [4]
+
+**Done** (2026-12-20). It is in its own namespace, `Standard.Random`, since
+a program may well have a `Random` of its own (Waffle does). `Random.int`
+includes both ends, like a die.
 
 A wyrand generator seeded from `Os.fill_random`: `new`, `seeded(seed)`,
 `int_in(range)` (unbiased), `float`, `bool`, `shuffle`, `pick`, and

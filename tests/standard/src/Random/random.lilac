@@ -1,0 +1,150 @@
+using Standard
+using Standard.Collections
+using Standard.Random
+using Standard.Testing as Testing
+
+test "a seed gives the same numbers everywhere" {
+    // Checked against wyrand worked out with big integers.
+    random: Random = Random.seeded(42)
+    Testing.expect_text($"{random.next()} {random.next()} {random.next()}", "12558987674375533620 16846851108956068306 14652274819296609082")
+    again: Random = Random.seeded(42)
+    other: Random = Random.seeded(-1)
+    Testing.expect_text($"{other.next()}", "13411095257499393348")
+    random = again
+    loop_count: Int = 0
+    loop if loop_count < 100 {
+        Testing.expect(random.next() == again.next())
+        loop_count += 1
+    }
+}
+
+test "every number of a range comes up, and no other" {
+    random: Random = Random.seeded(7)
+    counts: @array(Int, 6) = @array(Int, 6) {}
+    i: Int = 0
+    loop if i < 60000 {
+        roll: Int = random.int_in(Range.of(-2, 4))
+        Testing.expect(roll >= -2 and roll < 4)
+        @array_at(ref counts, (roll + 2) as @bit_native) += 1
+        i += 1
+    }
+    i = 0
+    loop if i < 6 {
+        count: Int = @array_at(ref counts, i as @bit_native)
+        Testing.expect(count > 9500 and count < 10500)
+        i += 1
+    }
+}
+
+test "the widest ranges" {
+    random: Random = Random.seeded(1)
+    negative: Bool = false
+    positive: Bool = false
+    i: Int = 0
+    loop if i < 200 {
+        n: Int = random.int_in(Range.of(Int.MIN, Int.MAX))
+        if n < 0 {
+            negative = true
+        } else {
+            positive = true
+        }
+        n = Random.int(Int.MAX, Int.MIN)
+        Testing.expect(random.int_in(Range.of(Int.MAX, Int.MAX - 1)) == Int.MAX - 1)
+        i += 1
+    }
+    Testing.expect(negative and positive)
+}
+
+test "floats fill 0 to 1 and coins land both ways" {
+    random: Random = Random.seeded(3)
+    sum: Float64 = 0.0
+    heads: Int = 0
+    i: Int = 0
+    loop if i < 10000 {
+        x: Float64 = random.float()
+        Testing.expect(x >= 0.0 and x < 1.0)
+        sum += x
+        if random.bool() {
+            heads += 1
+        }
+        i += 1
+    }
+    Testing.expect(sum > 4900.0 and sum < 5100.0)
+    Testing.expect(heads > 4800 and heads < 5200)
+}
+
+test "a shuffle keeps every element" {
+    random: Random = Random.seeded(5)
+    names: List[String] = List[String].new()
+    i: Int = 0
+    loop if i < 50 {
+        names.add($"a name too long to be kept inline, number {i}")
+        i += 1
+    }
+    before: List[String] = names
+    random.shuffle[String](ref names)
+    Testing.expect(names != before)
+    names.sort()
+    before.sort()
+    Testing.expect(names == before)
+
+    empty: List[Int] = List[Int].new()
+    random.shuffle[Int](ref empty)
+    Testing.expect(empty.get_count() == 0)
+}
+
+test "every order of a shuffle is as likely" {
+    random: Random = Random.seeded(9)
+    counts: Map[Int, Int] = Map[Int, Int].new()
+    i: Int = 0
+    loop if i < 6000 {
+        list: List[Int] = List[Int].new()
+        list.add(1)
+        list.add(2)
+        list.add(3)
+        random.shuffle[Int](ref list)
+        order: Int = list.get(0) * 100 + list.get(1) * 10 + list.get(2)
+        if counts.get(order) -> count: ref Int {
+            count += 1
+        } else {
+            counts.add(order, 1)
+        }
+        i += 1
+    }
+    Testing.expect(counts.get_count() == 6)
+    entries: Iterator[KeyValue[Int, Int]] = counts.iterator()
+    loop if entries.next() -> entry: KeyValue[Int, Int] {
+        Testing.expect(entry.value > 850 and entry.value < 1150)
+    }
+}
+
+test "picking from a list" {
+    random: Random = Random.new()
+    list: List[String] = List[String].new()
+    if random.pick[String](list) -> item: readonly String {
+        Testing.expect(false)
+    }
+    list.add("red")
+    list.add("blue")
+    i: Int = 0
+    loop if i < 20 {
+        item: readonly String = random.pick[String](list) else {
+            @panic("the list is not empty")
+        }
+        Testing.expect(list.contains(item))
+        i += 1
+    }
+}
+
+test "the program's generator rolls dice" {
+    seen: Set[Int] = Set[Int].new()
+    i: Int = 0
+    loop if i < 1000 {
+        roll: Int = Random.int(1, 6)
+        Testing.expect(roll >= 1 and roll <= 6)
+        seen.add(roll)
+        i += 1
+    }
+    Testing.expect(seen.get_count() == 6)
+    Testing.expect(Random.int(5, 5) == 5)
+}

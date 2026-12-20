@@ -133,3 +133,14 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** `x == 0.0` was false for the `-0.0` that `-speed` gives at rest.
 - **Tests.** `tests/standard/src/Floats/comparison.lilac`,
   `tests/run/nan_map_key_panics.lilac`.
+
+
+## `Standard.Random`
+
+- **What.** `Random`, a wyrand generator: `new` (seeded by the operating
+  system), `seeded(seed)` (the same numbers every time), `next`,
+  `int_in(range)`, `float`, `bool`, `shuffle`, `pick`, and
+  `Random.int(from, to)` over a generator the program shares.
+- **Why.** The book's guessing game filled a `Uint` through `ref unknown`
+  and took a remainder, which is also slightly uneven.
+- **Tests.** `tests/standard/src/Random/random.lilac`.

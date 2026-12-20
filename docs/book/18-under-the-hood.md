@@ -191,7 +191,8 @@ those.
 You met `ref unknown` in chapter 16: a reference whose type has been
 forgotten. Functions that work on plain bytes, whatever they hold, take
 one, along with a size in bytes. `Standard.Os.fill_random` is one: it fills
-memory with random bytes from the operating system.
+memory with random bytes from the operating system. (For a die, use
+`Random.int(1, 6)`; this shows what is under it.)
 
 ```lilac
 using Standard

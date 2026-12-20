@@ -108,36 +108,33 @@ own guard.
 
 ## Generating a secret number
 
-The standard library doesn't have a random-number generator yet, but the
-operating system does. `Standard.Os` exposes it as `fill_random`, which
-fills memory with random bytes:
+`Standard.Random` makes random numbers:
 
 ```lilac
 using Standard
 using Standard.Io
-using Standard.Os as Os
+using Standard.Random
 
 main: function () nothing {
-    random: Uint = 0
-    Os.fill_random(ref random as ref unknown, @size_of(Uint))
-    secret: Int = (random % 100).to_int_wrapping() + 1
+    secret: Int = Random.int(1, 100)
 
     print_line($"The secret number is: {secret}")
 }
 ```
 
-`using Standard.Os as Os` is a different kind of `using`: instead of
-bringing in every name, it gives the namespace a short name, so we write
-`Os.fill_random`. That is handy for namespaces whose names would collide
-with yours.
+`Random.int(1, 100)` gives a number from 1 to 100, both included, and a
+different one each time you run the program.
 
-`Uint` is an unsigned (never negative) whole number. We fill it with random
-bits, take the remainder after dividing by 100 (`%`), which is between 0
-and 99, convert it to an `Int` and add 1.
+`Random` can also roll fractions, shuffle a list and pick from one. When
+you want the same numbers on every run, for a test or a game level that can
+be replayed, make a generator with a **seed** of your choice:
 
-`ref random as ref unknown` and `@size_of(Uint)` reach below the standard
-library; chapter 18 explains them. Until a proper `Random` type exists, this
-is the recipe.
+```lilac
+    random: Random = Random.seeded(42)
+    card: Int = random.int_in(Range.of(0, 52))
+```
+
+A `Range` stops just before its second number, so this is 0 to 51.
 
 ## Comparing the guess
 
@@ -165,14 +162,12 @@ program:
 ```lilac
 using Standard
 using Standard.Io
-using Standard.Os as Os
+using Standard.Random
 
 main: function () nothing {
     print_line("Guess the number!")
 
-    random: Uint = 0
-    Os.fill_random(ref random as ref unknown, @size_of(Uint))
-    secret: Int = (random % 100).to_int_wrapping() + 1
+    secret: Int = Random.int(1, 100)
 
     loop {
         line: String = ask("Please input your guess: ") else {

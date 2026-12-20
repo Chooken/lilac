@@ -1,0 +1,128 @@
+using Standard
+using Standard.Collections
+using Standard.Os as Os
+using Standard.Sync as Sync
+
+/// Random numbers: fast and evenly spread, for games, tests and samples.
+/// They can be predicted, so never make a password or a key from them.
+///
+/// `Random.int(1, 6)` rolls a die with the program's own generator. Make
+/// one of your own with `new`, or with `seeded` for the same numbers every
+/// time:
+///
+/// ```
+/// random: Random = Random.seeded(42)
+/// card: Int = random.int_in(Range.of(0, 52))
+/// ```
+///
+/// A copy of a generator gives the same numbers as the one it was copied
+/// from, so hand one to a function by `ref`.
+Random: structure {
+
+    private {
+        state: @bit64
+
+        /// A number below `bound`, each as likely as the others. `bound`
+        /// is above 0.
+        below: function (self, bound: Uint64) value: Uint64 {
+            // Lemire's method: the high half of a random number times
+            // `bound` is below `bound`. The few low halves that would favor
+            // some numbers are drawn again.
+            loop {
+                high: Uint64, low: Uint64 = self.next().widening_multiply(bound)
+                if low >= bound or low >= bound.wrapping_negate() % bound {
+                    value = high
+                    return
+                }
+            }
+        }
+
+        /// A number from `from` to `to`, both included; `from` is no more
+        /// than `to`.
+        between: function (self, from: Int, to: Int) value: Int {
+            distance: Uint64 = to.wrapping_subtract(from).to_uint_wrapping() as Uint64
+            offset: Uint64 = if distance == Uint64.MAX then self.next() else self.below(distance + 1)
+            value = from.wrapping_add(offset.to_int_wrapping())
+        }
+    }
+
+    /// A generator with a seed from the operating system: different numbers
+    /// every time the program runs.
+    new: function () random: Random {
+        random = Random { state = 0x0 }
+        Os.fill_random(ref random.state as ref unknown, @size_of(@bit64))
+    }
+
+    /// A generator that gives the same numbers every time for the same
+    /// `seed`, on every system.
+    seeded: function (seed: Int) Random => Random { state = @extend_sign(seed as @bit_native) }
+
+    /// 64 random bits, as a number.
+    next: function (self) value: Uint64 {
+        // wyrand, final version 4.
+        self.state = @i_add_64(self.state, 0xa0761d6478bd642f)
+        left: Uint64 = self.state as Uint64
+        right: Uint64 = @bit_xor_64(self.state, 0xe7037ed1a0b428db) as Uint64
+        high: Uint64, low: Uint64 = left.widening_multiply(right)
+        value = @bit_xor_64(high as @bit64, low as @bit64) as Uint64
+    }
+
+    /// One of the integers `range` covers, each as likely as the others.
+    /// Panics when it covers none.
+    int_in: function (self, range: Range) value: Int {
+        if range.from == range.to {
+            @panic("a random number from an empty range")
+        }
+        value = self.between(range.min(), range.max() - 1)
+    }
+
+    /// A number from 0 up to, not including, 1.
+    float: function (self) Float64 =>
+        // The top 53 bits, as many as a `Float64` keeps, times 2^-53.
+        (self.next() / 2048).to_float64_rounded() * 0.00000000000000011102230246251565
+
+    /// `true` or `false`, a coin toss.
+    bool: function (self) Bool => self.next() > Uint64.MAX / 2
+
+    /// Puts the elements of `list` in a random order.
+    shuffle[T]: function (self, list: ref List[T]) nothing {
+        items: UnsafeSlice[T] = list.get_unsafe_slice()
+        last: Int = list.get_count() - 1
+        loop if last > 0 {
+            other: Int = self.between(0, last)
+            if other != last {
+                held: T = @read(ref items.get(last))
+                @write(ref items.get(last), @read(ref items.get(other)))
+                @write(ref items.get(other), held)
+            }
+            last -= 1
+        }
+    }
+
+    /// One of the elements of `list`, each as likely as the others. Fails
+    /// when the list is empty.
+    pick[T]: function (self, list: readonly List[T]) item: readonly T else nothing {
+        if list.get_count() == 0 {
+            fail
+        }
+        item = ref list.read(self.between(0, list.get_count() - 1))
+    }
+
+    /// A number from `from` to `to`, both included, from the program's own
+    /// generator: `Random.int(1, 6)` rolls a die. Any thread may call it.
+    int: function (from: Int, to: Int) value: Int {
+        guard: Sync.MutexGuard[Optional[Random]] = program_random.lock()
+        generator: ref Optional[Random] = ref guard.value()
+        if generator.is_none() {
+            generator = .Some(Random.new())
+        }
+        value = match generator {
+            .Some -> random: ref Random => random.between(Int.min(from, to), Int.max(from, to))
+        } else 0
+    }
+}
+
+private {
+    /// What [`Random.int`] draws from, seeded at its first use.
+    program_random: Sync.Mutex[Optional[Random]] = Sync.Mutex[Optional[Random]].new(.None)
+}
