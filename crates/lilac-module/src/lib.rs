@@ -78,9 +78,13 @@ pub struct FileUnit {
     /// Whether a construct failed to parse. (A lex error alone is in
     /// [`FileUnit::held`] but does not set this.)
     pub broken: bool,
-    /// The file's `using` directives, in source order. A broken file has
-    /// none, so loading never follows what a half-read file seems to say.
+    /// The file's `using` directives outside top-level conditionals, in
+    /// source order. A broken file has none, so loading never follows what a
+    /// half-read file seems to say.
     pub usings: Vec<Using>,
+    /// The ones in the arms of its conditionals, whichever arm is picked:
+    /// what any of them names is loaded.
+    pub arm_usings: Vec<Using>,
 }
 
 impl FileUnit {
@@ -105,10 +109,11 @@ impl FileUnit {
         let program = parser.parse_program(&mut diags);
         held.extend(diags.diagnostics().iter().cloned());
         let broken = parser.had_errors();
-        let mut usings = Vec::new();
+        let (mut usings, mut arm_usings) = (Vec::new(), Vec::new());
         if !broken {
+            usings = usings_of(&program.items, ns_path);
             for item in &program.items {
-                collect_usings(item, ns_path, true, &mut usings);
+                collect_arm_usings(item, ns_path, &mut arm_usings);
             }
         }
         Self {
@@ -120,6 +125,7 @@ impl FileUnit {
             held,
             broken,
             usings,
+            arm_usings,
         }
     }
 }
@@ -509,7 +515,7 @@ impl Loader<'_> {
         self.namespaces[ns].files.push(files.len());
 
         let mut failed = false;
-        for using in &unit.usings {
+        for using in unit.usings.iter().chain(&unit.arm_usings) {
             failed |= self.reach_using(using, fs, diags);
         }
         files.push(unit);
@@ -933,47 +939,50 @@ fn resolve_dir(root: &Path, libraries: &[(String, PathBuf)], dotted: &str) -> Pa
     dir
 }
 
-/// The `using`s of `program`'s live items (its file in namespace
-/// `ns_path`): conditional items are skipped, since the driver decides them
-/// and splices the selected arm in before resolving.
+/// The `using`s among `items` (of a file in namespace `ns_path`), outside
+/// the conditionals among them.
 #[must_use]
-pub fn usings_of(program: &Program, ns_path: &str) -> Vec<Using> {
+pub fn usings_of(items: &[Item], ns_path: &str) -> Vec<Using> {
     let mut usings = Vec::new();
-    for item in &program.items {
-        collect_usings(item, ns_path, false, &mut usings);
+    for item in items {
+        match &item.kind {
+            ItemKind::Using {
+                path,
+                relative,
+                alias,
+                segments,
+            } => usings.push(Using {
+                path: if *relative && !ns_path.is_empty() {
+                    format!("{ns_path}.{path}")
+                } else {
+                    path.clone()
+                },
+                span: item.span,
+                alias: alias.clone(),
+                segments: segments.clone(),
+            }),
+            ItemKind::Private { items } => usings.extend(usings_of(items, ns_path)),
+            _ => {}
+        }
     }
     usings
 }
 
-/// Collects `using`s from `item`, descending into `private` blocks, and into
-/// every arm of a conditional when `all_arms` is set (the loader loads what
-/// any arm may name).
-fn collect_usings(item: &Item, ns_path: &str, all_arms: bool, out: &mut Vec<Using>) {
+/// Collects the `using`s in every arm of the conditionals in `item`.
+fn collect_arm_usings(item: &Item, ns_path: &str, out: &mut Vec<Using>) {
     match &item.kind {
-        ItemKind::Using {
-            path,
-            relative,
-            alias,
-            segments,
-        } => out.push(Using {
-            path: if *relative && !ns_path.is_empty() {
-                format!("{ns_path}.{path}")
-            } else {
-                path.clone()
-            },
-            span: item.span,
-            alias: alias.clone(),
-            segments: segments.clone(),
-        }),
         ItemKind::Private { items } => {
             for inner in items {
-                collect_usings(inner, ns_path, all_arms, out);
+                collect_arm_usings(inner, ns_path, out);
             }
         }
-        ItemKind::Conditional(conditional) if all_arms => {
+        ItemKind::Conditional(conditional) => {
             let arms = conditional.arms.iter().map(|arm| &arm.items);
-            for inner in arms.chain(conditional.els.iter()).flatten() {
-                collect_usings(inner, ns_path, all_arms, out);
+            for items in arms.chain(conditional.els.iter()) {
+                out.extend(usings_of(items, ns_path));
+                for inner in items {
+                    collect_arm_usings(inner, ns_path, out);
+                }
             }
         }
         _ => {}

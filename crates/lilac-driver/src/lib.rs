@@ -18,7 +18,6 @@ use lilac_module::Fs;
 use lilac_span::{FileId, SourceMap};
 
 pub mod builtin;
-mod conditional;
 
 pub use lilac_ir::Entry;
 pub use lilac_target::{Arch, LinkFlavor, LinkInfo, Os, Target};
@@ -100,10 +99,10 @@ pub enum Stage {
     /// Loading and parsing the source files (the module loader, or the one
     /// file).
     Load,
-    /// Reporting syntax errors, and deciding the top-level conditionals.
-    Conditions,
-    /// Building the definition table.
+    /// Reporting syntax errors, and building the definition table.
     Resolve,
+    /// Deciding the top-level conditionals.
+    Conditions,
     /// Type checking.
     Check,
     /// HIR to LIR.
@@ -184,8 +183,8 @@ pub struct Analysis {
     pub types: lilac_ty::Types,
     /// Declared signature of every function and hook.
     pub sigs: std::collections::HashMap<lilac_resolve::DefId, lilac_ty::FuncSig>,
-    /// Checked HIR (carries `uses`), with the top-level conditions' tag and
-    /// member sites added. Its `semantics` moved to [`Analysis::semantics`].
+    /// Checked HIR (carries `uses`), with the sites inside top-level
+    /// conditions. Its `semantics` moved to [`Analysis::semantics`].
     pub hir: lilac_hir::HirProgram,
     /// The never-lowered bodies of uninstantiated generic functions
     /// (`Checked::templates`), for semantic tokens and hovers.
@@ -202,7 +201,7 @@ impl Analysis {
         resolved: lilac_resolve::Resolved,
         types: lilac_ty::Types,
         checked: lilac_typeck::Checked,
-        conditions: conditional::Sites,
+        conditions: lilac_hir::HirProgram,
     ) -> Self {
         let lilac_typeck::Checked {
             mut hir,
@@ -210,8 +209,7 @@ impl Analysis {
             templates,
             bad_constants: _,
         } = checked;
-        hir.tags.extend(conditions.tags);
-        hir.members.extend(conditions.members);
+        hir.add_sites(conditions);
         let namespaces = resolved
             .namespace_sites
             .iter()
@@ -221,9 +219,8 @@ impl Analysis {
             });
         // A generic parameter's declaration colors like its uses.
         let generics = resolved
-            .defs
-            .iter()
-            .flat_map(|def| &def.generic_spans)
+            .ids()
+            .flat_map(|id| &resolved.def(id).generic_spans)
             .map(|&span| lilac_hir::SemanticSite {
                 span,
                 kind: lilac_hir::SemanticKind::UserType,
@@ -231,7 +228,6 @@ impl Analysis {
         let semantics = merge_semantics(
             std::mem::take(&mut hir.semantics)
                 .into_iter()
-                .chain(conditions.semantics)
                 .chain(namespaces)
                 .chain(generics),
         );
@@ -562,31 +558,15 @@ impl Session {
             mode: self.optimize,
         };
         builtin::add_builtin(&mut project, facts, &mut self.source_map);
-        self.report(Stage::Conditions, StageEvent::Begin);
+        self.report(Stage::Resolve, StageEvent::Begin);
         if project.report_syntax(&mut self.diags, strict) && strict {
             return Err(self.diags.already_reported());
         }
-        let condition_sites = conditional::select(
-            &mut project,
-            &mut self.diags,
-            self.target,
-            self.cancel.as_ref(),
-        );
-        if self.cancelled() {
-            return Err(stopped());
-        }
-        self.report(Stage::Conditions, DONE);
-        self.report(Stage::Resolve, StageEvent::Begin);
         let mut resolved = lilac_resolve::resolve(&project, &mut self.diags);
-        self.select_tests(&mut resolved);
-        if self.cancelled() {
-            return Err(stopped());
-        }
-        if self.diags.has_errors() && strict {
-            return Err(self.diags.already_reported());
-        }
+        // Every item now lives in `resolved`.
+        drop(project);
         self.report(Stage::Resolve, DONE);
-        self.report(Stage::Check, StageEvent::Begin);
+        self.report(Stage::Conditions, StageEvent::Begin);
         let mut types = lilac_ty::Types::new();
         let options = lilac_typeck::Options {
             target: self.target,
@@ -594,6 +574,17 @@ impl Session {
             require_entry: self.require_entry && !self.testing,
             cancel: self.cancel.clone(),
         };
+        let condition_sites =
+            lilac_typeck::decide_conditions(&mut resolved, &mut types, &mut self.diags, &options);
+        if self.cancelled() {
+            return Err(stopped());
+        }
+        self.select_tests(&mut resolved);
+        if self.diags.has_errors() && strict {
+            return Err(self.diags.already_reported());
+        }
+        self.report(Stage::Conditions, DONE);
+        self.report(Stage::Check, StageEvent::Begin);
         let checked = lilac_typeck::check(&resolved, &mut types, &mut self.diags, options);
         if self.cancelled() {
             return Err(stopped());
@@ -1973,8 +1964,8 @@ main: function () nothing {
         let events = events.lock().expect("unpoisoned");
         let stages = [
             Stage::Load,
-            Stage::Conditions,
             Stage::Resolve,
+            Stage::Conditions,
             Stage::Check,
             Stage::Lower,
             Stage::Runtime,

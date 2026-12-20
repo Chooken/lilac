@@ -18,6 +18,7 @@ mod aliases;
 mod arrays;
 mod body;
 mod calls;
+mod conditions;
 mod constants;
 mod equality;
 mod expr;
@@ -46,14 +47,13 @@ mod types;
 #[cfg(test)]
 mod tests;
 
+pub use conditions::decide_conditions;
 pub use constants::BadConstant;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use lilac_ast::Expr;
-use lilac_const::{Evaluator, Value};
 use lilac_error::{codes, Diagnostic, Diags, ErrorGuaranteed, Unreported};
 use lilac_hir::{FuncKey, HirFunc, HirProgram};
 use lilac_resolve::{DefId, DefKind, Resolved};
@@ -96,6 +96,16 @@ pub struct Options {
     pub cancel: Option<Arc<AtomicBool>>,
 }
 
+impl Options {
+    /// Whether [`Options::cancel`] is set.
+    #[must_use]
+    pub fn cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|cancel| cancel.load(Ordering::Relaxed))
+    }
+}
+
 /// Checks every definition in `res`, generic functions nothing instantiates
 /// included (as templates).
 pub fn check(res: &Resolved, types: &mut Types, diags: &mut Diags, options: Options) -> Checked {
@@ -112,79 +122,6 @@ pub fn check(res: &Resolved, types: &mut Types, diags: &mut Diags, options: Opti
         sigs,
         templates,
         bad_constants: std::mem::take(&mut checker.bad_constants),
-    }
-}
-
-/// What became of one selector.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Selected {
-    /// Checking it reported an error.
-    Failed,
-    /// It checks, and is not constant (`E039`).
-    NotConstant,
-    /// The index of the arm it selects.
-    Arm(usize),
-}
-
-/// What [`check_selectors`] produced.
-#[derive(Clone, Debug, Default)]
-pub struct Selectors {
-    /// The editor sites of the checked conditions.
-    pub hir: HirProgram,
-    /// What became of each selector.
-    pub selected: Vec<Selected>,
-}
-
-/// Checks the selector of each top-level conditional: an expression in
-/// its file's scope whose `@bit32` value is the index of the selected arm.
-/// Only what the selectors reach is checked (plus the hooks and
-/// constants), so code naming items of undecided conditionals stays out
-/// of it.
-pub fn check_selectors(
-    res: &Resolved,
-    types: &mut Types,
-    diags: &mut Diags,
-    options: Options,
-    selectors: &[(FileId, Expr)],
-) -> Selectors {
-    let mut checker = Checker::new(res, types, diags, options);
-    // Only what a selector reaches is checked: every hook is parked
-    // (`@entry` reaches the whole program) and queued when something checked
-    // uses it.
-    checker.park_hooks = true;
-    checker.collect_hooks();
-    checker.check_consts();
-    checker.drain_queue();
-    checker.emit_failures();
-    let ty = TypeRef::value(Builtin::Bit32.id());
-    let mut selected = Vec::with_capacity(selectors.len());
-    for (file, expr) in selectors {
-        let before = checker.diags.error_count();
-        let empty_before = checker.empty_names;
-        let env = Env {
-            file: Some(*file),
-            ..Env::default()
-        };
-        let hir = checker.with_env(env, |c| {
-            let mut fcx = body::FnCx::new(Span::dummy());
-            let hir = c.check_expr(&mut fcx, expr, Some(ty.id));
-            c.coerce(hir, ty, expr.span())
-        });
-        checker.drain_queue();
-        checker.emit_failures();
-        // A tag or member still being typed leaves the selector undecided
-        // (the parser reported it).
-        let decided = checker.diags.error_count() == before && checker.empty_names == empty_before;
-        let value = Evaluator::new(&checker).constant(&hir);
-        selected.push(match value {
-            _ if !decided => Selected::Failed,
-            Some(Value::Int(bits, _)) => Selected::Arm(usize::try_from(bits).unwrap_or(usize::MAX)),
-            _ => Selected::NotConstant,
-        });
-    }
-    Selectors {
-        hir: std::mem::take(&mut checker.out),
-        selected,
     }
 }
 
@@ -341,7 +278,7 @@ pub(crate) struct Checker<'a> {
     /// Instances whose bodies are still to be checked.
     pub queue: VecDeque<FuncKey>,
     /// Whether every hook is parked until something checked uses it, not
-    /// only the non-RAII hooks of generic instances ([`check_selectors`]).
+    /// only the non-RAII hooks of generic instances ([`decide_conditions`]).
     pub park_hooks: bool,
     /// Concrete object/enum types seen so far.
     pub type_states: HashMap<TypeId, TypeState>,

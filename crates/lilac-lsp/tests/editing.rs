@@ -579,8 +579,7 @@ fn reflection_names_complete_from_the_type_operand() {
     handle.join().expect("server thread");
 }
 
-/// A top-level condition's namespace paths complete, though the final
-/// check never sees the condition.
+/// A top-level condition's namespace paths complete.
 #[test]
 fn top_level_condition_members_complete() {
     let (client, handle) = start_server();

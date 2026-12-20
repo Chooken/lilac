@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac. CI has never run. 1.6 to 1.8
-and 5.1 are done too. Stage 2 is done, and stage 4 is under way. **4.6
+and 5.1 are done too. Stage 2 is done, and stage 4 is under way. **4.7
 comes next.**
 
 ## What merging changed
@@ -837,6 +837,10 @@ new type table, checker and `Lower`.
 - `conditional.rs`, `check_selectors` and `evaluate_selectors` go. The
   editor's sites inside conditions become ordinary ones.
 - **Done when** a compile calls `lilac_resolve::resolve` once.
+
+**Done** (2026-12-20). Checking `tests/standard` spends about 70 ms deciding
+conditions, down from 360 ms or more, since a round checks only what the
+conditions use. Go to definition and hover now work inside a condition.
 
 ### 4.7 Arms that aren't built are checked (M) [friction 34]
 

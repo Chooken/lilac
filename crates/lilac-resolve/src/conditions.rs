@@ -1,0 +1,145 @@
+//! Top-level conditionals (SPEC §6 "Conditional items"): an `if` chain or
+//! `match` over items whose condition is constant.
+//!
+//! The items of every arm are defined, and each [`Def`](crate::Def) says
+//! which [`Arm`] it is in. An item exists (a name finds it, a hook is
+//! called, a `using` imports) only once its arm is live. Nothing is at first:
+//! the type checker evaluates each open condition's selector and says what
+//! it found ([`Resolved::decide`]), which may open the conditions inside the
+//! arm it picks.
+
+use std::collections::HashMap;
+
+use lilac_ast::{ArmTest, Conditional, Expr, MatchArm, MatchArmBody, Stmt};
+use lilac_error::Diags;
+use lilac_span::{FileId, Span};
+
+use crate::Resolved;
+
+/// Identity of one top-level conditional: an index into
+/// [`Resolved::conditions`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct ConditionId(pub usize);
+
+/// Identity of one arm of a conditional.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct ArmId(pub(crate) usize);
+
+/// One top-level conditional.
+#[derive(Clone, Debug)]
+pub struct Condition {
+    /// The file it is in.
+    pub file: FileId,
+    /// Its span.
+    pub span: Span,
+    /// The arm of another conditional it is in.
+    pub parent: Option<ArmId>,
+    /// An `if` or `match` value over its tests: the index of the arm whose
+    /// test holds first, else the number of arms (the `else`'s index).
+    pub selector: Expr,
+    /// The spans of what decides it: the conditions, or the scrutinee and
+    /// the patterns.
+    pub tests: Vec<Span>,
+    /// Its arms in order, then its `else`, if any.
+    pub arms: Vec<ArmId>,
+    /// Whether [`Resolved::decide`] was told its arm, or that it has none.
+    pub decided: bool,
+}
+
+/// One arm of a conditional.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Arm {
+    /// Its conditional picks it, and the arm holding that one is live too.
+    pub live: bool,
+}
+
+impl Resolved {
+    /// Whether what is declared in `arm` exists (`None`: in no conditional).
+    #[must_use]
+    pub fn arm_is_live(&self, arm: Option<ArmId>) -> bool {
+        arm.is_none_or(|arm| self.arms[arm.0].live)
+    }
+
+    /// The conditionals to decide now: undecided, in no arm but live ones.
+    #[must_use]
+    pub fn open_conditions(&self) -> Vec<ConditionId> {
+        self.conditions
+            .iter()
+            .enumerate()
+            .filter(|(_, condition)| !condition.decided && self.arm_is_live(condition.parent))
+            .map(|(index, _)| ConditionId(index))
+            .collect()
+    }
+
+    /// Decides open conditionals: each one's arm by index (`None`, or the
+    /// index of an `else` there is none of: no arm). Names are then looked up
+    /// among what is live, and what depends on that (`E020`, `E054`,
+    /// `E055`) is reported once no conditional is open.
+    pub fn decide(&mut self, decisions: &HashMap<ConditionId, Option<usize>>, diags: &mut Diags) {
+        for (id, arm) in decisions {
+            let condition = &mut self.conditions[id.0];
+            condition.decided = true;
+            if let Some(arm) = arm.and_then(|arm| condition.arms.get(arm)) {
+                self.arms[arm.0].live = true;
+            }
+        }
+        self.settle(diags);
+    }
+
+    /// Binds names to what is live, reporting only when nothing is open.
+    pub(crate) fn settle(&mut self, diags: &mut Diags) {
+        if self.open_conditions().is_empty() {
+            self.bind(diags);
+        } else {
+            self.bind(&mut Diags::new());
+        }
+    }
+}
+
+/// [`Condition::selector`] of `conditional`.
+pub(crate) fn selector(conditional: &Conditional, span: Span) -> Expr {
+    let index = |at: usize, span: Span| Expr::Number(at.to_string(), span);
+    let fallback = index(conditional.arms.len(), span);
+    match &conditional.scrutinee {
+        None => conditional
+            .arms
+            .iter()
+            .enumerate()
+            .rev()
+            .fold(fallback, |els, (at, arm)| {
+                let ArmTest::If(cond) = &arm.test else {
+                    return els;
+                };
+                Expr::IfValue {
+                    cond: Box::new(cond.clone()),
+                    then: Box::new(index(at, cond.span())),
+                    els: Box::new(els),
+                    span,
+                }
+            }),
+        Some(scrutinee) => Expr::MatchValue {
+            scrutinee: Box::new(scrutinee.clone()),
+            arms: conditional
+                .arms
+                .iter()
+                .enumerate()
+                .filter_map(|(at, arm)| {
+                    let ArmTest::Pattern(pattern, pattern_span) = &arm.test else {
+                        return None;
+                    };
+                    Some(MatchArm {
+                        pattern: pattern.clone(),
+                        capture: None,
+                        body: MatchArmBody::Inline(Box::new(Stmt::ExprStmt(index(
+                            at,
+                            *pattern_span,
+                        )))),
+                        span: arm.span,
+                    })
+                })
+                .collect(),
+            els: Box::new(fallback),
+            span,
+        },
+    }
+}

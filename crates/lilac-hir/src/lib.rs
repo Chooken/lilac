@@ -124,6 +124,35 @@ pub struct HirProgram {
     pub panic_message: Option<TypeId>,
 }
 
+impl HirProgram {
+    /// Takes the editor's sites out, the program they lie in aside.
+    #[must_use]
+    pub fn take_sites(&mut self) -> Self {
+        Self {
+            uses: std::mem::take(&mut self.uses),
+            semantics: std::mem::take(&mut self.semantics),
+            locals: std::mem::take(&mut self.locals),
+            alias_uses: std::mem::take(&mut self.alias_uses),
+            holes: std::mem::take(&mut self.holes),
+            tags: std::mem::take(&mut self.tags),
+            members: std::mem::take(&mut self.members),
+            ..Self::default()
+        }
+    }
+
+    /// Adds the sites [`HirProgram::take_sites`] took from another program
+    /// over the same definitions and types.
+    pub fn add_sites(&mut self, sites: Self) {
+        self.uses.extend(sites.uses);
+        self.semantics.extend(sites.semantics);
+        self.locals.extend(sites.locals);
+        self.alias_uses.extend(sites.alias_uses);
+        self.holes.extend(sites.holes);
+        self.tags.extend(sites.tags);
+        self.members.extend(sites.members);
+    }
+}
+
 impl HirExpr {
     /// Whether evaluating this has no effect: it calls nothing (operator
     /// hooks and intrinsics are calls too), moves nothing (a moved value

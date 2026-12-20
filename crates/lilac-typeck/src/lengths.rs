@@ -150,7 +150,7 @@ impl Checker<'_> {
     /// Checks every constant and `=>` function the value of `expr` uses, at
     /// any depth. Returns one that is being checked already: it needs the
     /// length to be known first.
-    fn check_used(&mut self, expr: &HirExpr) -> Option<DefId> {
+    pub(crate) fn check_used(&mut self, expr: &HirExpr) -> Option<DefId> {
         let mut seen = HashSet::new();
         let mut uses = Vec::new();
         collect_uses(expr, &mut uses);

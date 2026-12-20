@@ -167,6 +167,25 @@ fn definition_jumps_to_the_callee_declaration() {
     handle.join().expect("server thread");
 }
 
+/// A name in a top-level condition is a use like any other.
+#[test]
+fn definition_works_inside_a_top_level_condition() {
+    let (client, handle) = start_server();
+    initialize(&client);
+    let uri = Url::parse("file:///c:/main.lilac").expect("uri");
+    let text = "FAST: @bit8 => 0x1\nif FAST == 0x1 {\n    pick: function () nothing {}\n}\nmain: function () nothing {\n    pick()\n}\n";
+    did_open(&client, &uri, text);
+    let _ = publish_for(&client, &uri);
+
+    let location = definition_at(&client, &uri, 1, 4).expect("definition");
+    assert_eq!(location.range.start.line, 0);
+    let location = definition_at(&client, &uri, 5, 5).expect("definition");
+    assert_eq!(location.range.start.line, 2);
+
+    shutdown(&client);
+    handle.join().expect("server thread");
+}
+
 #[test]
 fn definition_crosses_files() {
     // project root with two files; main calls a function declared in lib

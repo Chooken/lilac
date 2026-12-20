@@ -14,13 +14,18 @@
 
 #![forbid(unsafe_code)]
 
+mod conditions;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use lilac_ast::{Expr, FuncDecl, Item, ItemKind, Type as AstType};
+use lilac_ast::{Conditional, Expr, FuncDecl, Item, ItemKind, Type as AstType};
 use lilac_error::{codes, Diagnostic, Diags};
-use lilac_module::{FileUnit, Origin, Project, Using};
+use lilac_module::{Origin, Project, Using};
 use lilac_span::{Doc, FileId, Span};
+
+use conditions::Arm;
+pub use conditions::{ArmId, Condition, ConditionId};
 
 /// Identity of one namespace (`NsId(0)` is the root).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -118,6 +123,9 @@ pub struct Def {
     pub tag_type: Option<AstType>,
     /// A variant's explicit tag number, `QUIT = 0x100`.
     pub tag: Option<Arc<Expr>>,
+    /// The arm of a top-level conditional it is declared in: it exists only
+    /// when that is live ([`Resolved::arm_is_live`]).
+    pub arm: Option<ArmId>,
 }
 
 impl Def {
@@ -231,7 +239,8 @@ impl UsingSite {
 /// A resolved compilation unit.
 #[derive(Clone, Debug, Default)]
 pub struct Resolved {
-    /// Every definition, indexed by [`DefId`].
+    /// Every definition, indexed by [`DefId`], those of every conditional's
+    /// arms included ([`Resolved::ids`] lists the live ones).
     pub defs: Vec<Def>,
     /// Every namespace, indexed by [`NsId`].
     pub namespaces: Vec<Namespace>,
@@ -247,6 +256,34 @@ pub struct Resolved {
     pub namespace_sites: Vec<Span>,
     /// Every `test "name" { … }`, in declaration order.
     pub tests: Vec<Test>,
+    /// Every top-level conditional, an outer one before those in its arms.
+    pub conditions: Vec<Condition>,
+    /// The arms of `conditions`.
+    arms: Vec<Arm>,
+    /// What the files declare, live or not.
+    declared: Declared,
+}
+
+/// What the files declare, in every arm of their conditionals:
+/// [`Resolved::bind`] fills the tables from what of it is live.
+#[derive(Clone, Debug, Default)]
+struct Declared {
+    /// Top-level named items, in order.
+    items: Vec<DefId>,
+    hooks: Vec<DefId>,
+    tests: Vec<Test>,
+    files: Vec<DeclaredFile>,
+    /// The project's global `using`s.
+    globals: Vec<Using>,
+}
+
+#[derive(Clone, Debug)]
+struct DeclaredFile {
+    file: FileId,
+    ns: NsId,
+    /// Its `using`s in order, each with the arm it is in.
+    usings: Vec<(Using, Option<ArmId>)>,
+    using_site: Option<UsingSite>,
 }
 
 /// One `test "name" { … }`: a function with no parameters or outs that no
@@ -269,9 +306,13 @@ impl Resolved {
         &self.defs[id.0 as usize]
     }
 
-    /// Every definition id, in declaration order.
-    pub fn ids(&self) -> impl Iterator<Item = DefId> {
-        (0..self.defs.len()).map(|index| DefId(u32::try_from(index).unwrap_or(u32::MAX)))
+    /// Every live definition's id, in declaration order.
+    pub fn ids(&self) -> impl Iterator<Item = DefId> + '_ {
+        self.defs
+            .iter()
+            .enumerate()
+            .filter(|(_, def)| self.arm_is_live(def.arm))
+            .map(|(index, _)| DefId(u32::try_from(index).unwrap_or(u32::MAX)))
     }
 
     /// The binding `name` denotes in `file`, if any.
@@ -473,7 +514,8 @@ impl Resolved {
     }
 }
 
-/// Resolves a loaded project.
+/// Resolves a loaded project. Call it once: deciding its top-level
+/// conditionals ([`Resolved::decide`]) updates the result in place.
 pub fn resolve(project: &Project, diags: &mut Diags) -> Resolved {
     let mut resolved = Resolved {
         namespaces: project
@@ -497,47 +539,97 @@ pub fn resolve(project: &Project, diags: &mut Diags) -> Resolved {
     for ns in &mut resolved.namespaces {
         ns.parent = nearest_ancestor(&ns.path, &by_path);
     }
-    resolved.ns_by_path.clone_from(&by_path);
+    resolved.ns_by_path = by_path;
+    resolved.declared.globals.clone_from(&project.usings);
 
     for unit in &project.files {
+        let usings = unit.usings.iter().map(|using| (using.clone(), None));
         let mut collector = Collector {
+            usings: usings.collect(),
             resolved: &mut resolved,
             diags,
             ns: ns_id(unit.ns),
             file: unit.file,
+            arm: None,
         };
         collector.top_level(&unit.program.items, Visibility::Public);
+        let mut usings = collector.usings;
+        usings.sort_by_key(|(using, _)| using.span.lo);
+        resolved.declared.files.push(DeclaredFile {
+            file: unit.file,
+            ns: ns_id(unit.ns),
+            usings,
+            using_site: UsingSite::of(&unit.program.items),
+        });
     }
-    check_exports(&resolved, diags);
-    check_tests(&resolved, diags);
-
-    for unit in &project.files {
-        let ns = ns_id(unit.ns);
-        let globals: &[Using] = if project.namespaces[unit.ns].origin == Origin::Project {
-            &project.usings
-        } else {
-            &[]
-        };
-        let mut visible = compute_visible(&resolved, ns, unit, globals, &by_path);
-        let mut aliases = collect_aliases(&resolved, ns, unit, &by_path, diags);
-        let sites = using_namespace_sites(unit, &by_path, &aliases);
-        resolved.namespace_sites.extend(sites);
-        global_aliases(&resolved, ns, globals, &by_path, &mut aliases);
-        for name in aliases.keys() {
-            visible.remove(name);
-        }
-        resolved.files.insert(
-            unit.file,
-            FileScope {
-                file: unit.file,
-                ns,
-                visible,
-                aliases,
-                using_site: UsingSite::of(&unit.program.items),
-            },
-        );
-    }
+    resolved.settle(diags);
     resolved
+}
+
+impl Resolved {
+    /// Fills the names every file sees, the hooks and the tests from the live
+    /// declarations, and reports the clashes among them.
+    fn bind(&mut self, diags: &mut Diags) {
+        let declared = std::mem::take(&mut self.declared);
+        let live = |id: &DefId| self.arm_is_live(self.def(*id).arm);
+        let items: Vec<DefId> = declared.items.iter().copied().filter(live).collect();
+        self.hooks = declared.hooks.iter().copied().filter(live).collect();
+        let live = |test: &&Test| self.arm_is_live(self.def(test.def).arm);
+        self.tests = declared.tests.iter().filter(live).cloned().collect();
+        for namespace in &mut self.namespaces {
+            namespace.items.clear();
+        }
+        for id in items {
+            let def = &self.defs[id.0 as usize];
+            let items = &mut self.namespaces[def.ns.0 as usize].items;
+            if let Some(previous) = items.get(&def.name) {
+                let previous = self.defs[previous.0 as usize].span;
+                duplicate(diags, &def.name, def.span, previous);
+            } else {
+                items.insert(def.name.clone(), id);
+            }
+        }
+        check_exports(self, diags);
+        check_tests(self, diags);
+
+        let by_path = std::mem::take(&mut self.ns_by_path);
+        self.namespace_sites.clear();
+        self.files.clear();
+        for file in &declared.files {
+            let ns = file.ns;
+            let usings: Vec<&Using> = file
+                .usings
+                .iter()
+                .filter(|(_, arm)| self.arm_is_live(*arm))
+                .map(|(using, _)| using)
+                .collect();
+            let globals: &[Using] = if self.origin(ns) == Origin::Project {
+                &declared.globals
+            } else {
+                &[]
+            };
+            let mut visible = compute_visible(self, ns, &usings, globals, &by_path);
+            let mut aliases = collect_aliases(self, ns, &usings, &by_path, diags);
+            let sites = using_namespace_sites(&usings, &by_path, &aliases);
+            self.namespace_sites.extend(sites);
+            global_aliases(self, ns, globals, &by_path, &mut aliases);
+            for name in aliases.keys() {
+                visible.remove(name);
+            }
+            self.files.insert(
+                file.file,
+                FileScope {
+                    file: file.file,
+                    ns,
+                    visible,
+                    aliases,
+                    using_site: file.using_site,
+                },
+            );
+        }
+        self.ns_by_path = by_path;
+        self.declared = declared;
+    }
 }
 
 /// `E020`: two tests of one namespace share a name.
@@ -563,7 +655,8 @@ fn check_tests(resolved: &Resolved, diags: &mut Diags) {
 fn check_exports(resolved: &Resolved, diags: &mut Diags) {
     // C symbol -> (whether an export takes it, the first declaration).
     let mut symbols: HashMap<&str, (bool, Span)> = HashMap::new();
-    for def in &resolved.defs {
+    for id in resolved.ids() {
+        let def = resolved.def(id);
         let (DefKind::Func(decl) | DefKind::Hook(decl)) = &def.kind else {
             continue;
         };
@@ -648,13 +741,17 @@ struct Collector<'a> {
     diags: &'a mut Diags,
     ns: NsId,
     file: FileId,
+    /// The conditional arm being collected.
+    arm: Option<ArmId>,
+    /// The file's `using`s so far.
+    usings: Vec<(Using, Option<ArmId>)>,
 }
 
 impl Collector<'_> {
     fn push(&mut self, def: Def) -> DefId {
         let id = DefId(u32::try_from(self.resolved.defs.len()).unwrap_or(u32::MAX));
         if matches!(def.kind, DefKind::Hook(_)) {
-            self.resolved.hooks.push(id);
+            self.resolved.declared.hooks.push(id);
         }
         self.resolved.defs.push(def);
         id
@@ -680,6 +777,7 @@ impl Collector<'_> {
             tagless: false,
             tag_type: None,
             tag: None,
+            arm: self.arm,
         }
     }
 
@@ -695,24 +793,47 @@ impl Collector<'_> {
                 self.test(item, *name_span, body);
                 continue;
             }
+            if let ItemKind::Conditional(conditional) = &item.kind {
+                self.conditional(item.span, conditional, vis);
+                continue;
+            }
             let is_hook = item.name.starts_with('@');
             let vis = if is_hook { Visibility::Public } else { vis };
             let Some(id) = self.item(item, vis, None) else {
                 continue;
             };
-            if is_hook {
-                continue;
-            }
-            let ns = self.ns.0 as usize;
-            if let Some(previous) = self.resolved.namespaces[ns].items.get(&item.name) {
-                let previous = self.resolved.def(*previous).span;
-                duplicate(self.diags, &item.name, item.span, previous);
-            } else {
-                self.resolved.namespaces[ns]
-                    .items
-                    .insert(item.name.clone(), id);
+            if !is_hook {
+                self.resolved.declared.items.push(id);
             }
         }
+    }
+
+    /// Collects the items of every arm, each marked with its arm.
+    fn conditional(&mut self, span: Span, conditional: &Conditional, vis: Visibility) {
+        let parent = self.arm;
+        let index = self.resolved.conditions.len();
+        self.resolved.conditions.push(Condition {
+            file: self.file,
+            span,
+            parent,
+            selector: conditions::selector(conditional, span),
+            tests: conditional.test_spans(),
+            arms: Vec::new(),
+            decided: false,
+        });
+        let arms = conditional.arms.iter().map(|arm| &arm.items);
+        for items in arms.chain(&conditional.els) {
+            let arm = ArmId(self.resolved.arms.len());
+            self.resolved.arms.push(Arm { live: false });
+            self.resolved.conditions[index].arms.push(arm);
+            self.arm = Some(arm);
+            let usings =
+                lilac_module::usings_of(items, &self.resolved.namespaces[self.ns.0 as usize].path);
+            self.usings
+                .extend(usings.into_iter().map(|using| (using, Some(arm))));
+            self.top_level(items, vis);
+        }
+        self.arm = parent;
     }
 
     /// Collects a test: a function definition no namespace names.
@@ -739,7 +860,7 @@ impl Collector<'_> {
         def.name_span = name_span;
         def.doc.clone_from(&item.doc);
         let id = self.push(def);
-        self.resolved.tests.push(Test {
+        self.resolved.declared.tests.push(Test {
             def: id,
             name: item.name.clone(),
             run: true,
@@ -765,7 +886,6 @@ impl Collector<'_> {
                 ty: ty.clone(),
                 value: value.clone().map(Arc::new),
             },
-            // A conditional defines nothing until the driver splices its arm in.
             ItemKind::Using { .. }
             | ItemKind::Private { .. }
             | ItemKind::Conditional(_)
@@ -921,7 +1041,7 @@ fn nearest_ancestor(path: &str, by_path: &HashMap<String, NsId>) -> Option<NsId>
 fn compute_visible(
     resolved: &Resolved,
     ns: NsId,
-    unit: &FileUnit,
+    usings: &[&Using],
     globals: &[Using],
     by_path: &HashMap<String, NsId>,
 ) -> HashMap<String, Lookup> {
@@ -936,7 +1056,7 @@ fn compute_visible(
 
     let mut imported: HashMap<String, Vec<(DefId, Span)>> = HashMap::new();
     let mut seen = HashSet::new();
-    for using in unit.usings.iter().chain(globals) {
+    for using in usings.iter().copied().chain(globals) {
         if using.alias.is_some() {
             continue;
         }
@@ -979,17 +1099,17 @@ fn ancestry(resolved: &Resolved, ns: NsId) -> Vec<NsId> {
     chain
 }
 
-/// The namespace names `unit`'s `using`s write (see
+/// The namespace names a file's `usings` write (see
 /// [`Resolved::namespace_sites`]). A written segment is the tail of the
 /// joined path, so segment `i` of `n` ends the path's first
 /// `path_len - n + i + 1` segments.
 fn using_namespace_sites(
-    unit: &FileUnit,
+    usings: &[&Using],
     by_path: &HashMap<String, NsId>,
     aliases: &HashMap<String, (NsId, Span)>,
 ) -> Vec<Span> {
     let mut sites = Vec::new();
-    for using in &unit.usings {
+    for using in usings {
         let parts: Vec<&str> = using.path.split('.').collect();
         let Some(skipped) = parts.len().checked_sub(using.segments.len()) else {
             continue;
@@ -1011,12 +1131,12 @@ fn using_namespace_sites(
 fn collect_aliases(
     resolved: &Resolved,
     ns: NsId,
-    unit: &FileUnit,
+    usings: &[&Using],
     by_path: &HashMap<String, NsId>,
     diags: &mut Diags,
 ) -> HashMap<String, (NsId, Span)> {
     let mut aliases: HashMap<String, (NsId, Span)> = HashMap::new();
-    for using in &unit.usings {
+    for using in usings {
         let Some((name, span)) = &using.alias else {
             continue;
         };
@@ -1088,7 +1208,7 @@ fn global_aliases(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lilac_module::Namespace as LoadedNs;
+    use lilac_module::{FileUnit, Namespace as LoadedNs};
     use lilac_span::SourceMap;
     use std::path::{Path, PathBuf};
 
@@ -1734,5 +1854,74 @@ shown: function () nothing {}
         assert_eq!(doc(dot).as_deref(), Some("A dot."));
         let line = resolved.member(shape, "Line").expect("Line");
         assert_eq!(doc(line), None);
+    }
+
+    /// Two arms may declare one name. An item exists once its arm is picked,
+    /// and only then do clashes with it count.
+    #[test]
+    fn an_arms_items_exist_once_it_is_picked() {
+        let (mut resolved, file, diags) = resolve_one(
+            "if 0x1 {
+    first: function () nothing {}
+    same: function () nothing {}
+} else {
+    same: function () nothing {}
+    if 0x1 {
+        inner: function () nothing {}
+        main: function () nothing {}
+    }
+}
+main: function () nothing {}
+",
+        );
+        assert!(!diags.has_errors(), "{diags:?}");
+        assert!(resolved.lookup(file, "same").is_none());
+        assert_eq!(resolved.ids().count(), 1, "only `main` is live");
+        let outer = resolved.open_conditions();
+        assert_eq!(outer, [ConditionId(0)], "the inner one waits");
+
+        let mut diags = Diags::new();
+        resolved.decide(&HashMap::from([(outer[0], Some(1))]), &mut diags);
+        assert!(resolved.lookup(file, "first").is_none());
+        let same = one(&resolved, file, "same");
+        assert_eq!(resolved.def(same).span.lo.0, 89, "the `else`'s");
+        assert!(resolved.lookup(file, "inner").is_none());
+        assert_eq!(e020(&diags), 0);
+
+        let inner = resolved.open_conditions();
+        assert_eq!(inner, [ConditionId(1)]);
+        resolved.decide(&HashMap::from([(inner[0], Some(0))]), &mut diags);
+        one(&resolved, file, "inner");
+        assert_eq!(e020(&diags), 1, "two `main`s: {diags:?}");
+        assert!(resolved.open_conditions().is_empty());
+    }
+
+    /// A `using` in an arm imports nothing until the arm is picked, and a
+    /// conditional no arm of which is picked defines nothing.
+    #[test]
+    fn an_arms_usings_wait_for_it() {
+        let source = "if 0x1 {\n    using Lib\n}\nif 0x0 {\n    gone: alias @bit8\n}\n";
+        let (mut resolved, files, _) = resolve_files(
+            &["", "Lib"],
+            &[
+                Spec {
+                    ns: 0,
+                    src: source,
+                    usings: &[],
+                },
+                Spec {
+                    ns: 1,
+                    src: "helper: function () nothing {}\n",
+                    usings: &[],
+                },
+            ],
+        );
+        assert!(resolved.lookup(files[0], "helper").is_none());
+        let decisions = HashMap::from([(ConditionId(0), Some(0)), (ConditionId(1), None)]);
+        let mut diags = Diags::new();
+        resolved.decide(&decisions, &mut diags);
+        one(&resolved, files[0], "helper");
+        assert!(resolved.lookup(files[0], "gone").is_none());
+        assert!(!diags.has_errors(), "{diags:?}");
     }
 }

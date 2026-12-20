@@ -779,17 +779,25 @@
   (`collect_aliases`). Locals shadow aliases; a failed member access on such
   a local says so (`Checker::shadowed_alias`).
 - Conditional items (`ItemKind::Conditional`: a top-level `if` chain or
-  `match` over items) are decided in the driver before resolution
-  (`lilac-driver/src/conditional.rs`), in rounds: resolve with scratch
-  diagnostics (the resolver skips conditionals), build each outermost
-  one's selector (an `if`/`match` value of the arm index), check just the
-  selectors (`lilac_typeck::check_selectors`: every hook body is parked,
-  `Checker::park_hooks`, and queued when checked code uses it), which also
-  folds them (`Selected`), and splice the arm in. A selector that
-  fails to check waits while others progress, then reports its in-condition
-  errors (or `E039`); one that checks but is not constant is `E039`. The
-  loader loads every arm's `using`s; `lilac_module::usings_of` resets a
-  file's `using`s to its live items.
+  `match` over items) are decided once the program is resolved, which
+  happens once per compile. The resolver defines the items of every arm and
+  marks each `Def` with its arm (`Def::arm`; `lilac-resolve/src/conditions.rs`:
+  `Resolved::conditions`, each with a `selector`, an `if`/`match` value of
+  the arm index). `Resolved::bind` fills the namespaces' items, `hooks`,
+  `tests` and file scopes from the live declarations only, and
+  `Resolved::ids` lists the live ones, so walk those, never `defs`.
+  Two arms may declare one name; clashes (`E020`, `E054`, `E055`) are
+  reported once no condition is open. `lilac_typeck::decide_conditions`
+  (`conditions.rs`) runs in rounds over the open ones (in live code,
+  undecided): check just their selectors and the constants and functions
+  those use (every hook body is parked, `Checker::park_hooks`, and queued
+  when checked code uses it; `check_used`), evaluate them, and tell
+  `Resolved::decide`. A selector that fails to check waits while others
+  progress, then reports its in-condition errors (or `E039`); one that
+  checks but is not constant is `E039`. The rounds and the final check
+  share one `Types`, so the editor sites inside the conditions are
+  ordinary ones (`HirProgram::take_sites`/`add_sites`). The loader loads
+  every arm's `using`s (`FileUnit::arm_usings`).
 - Visibility reach is ancestor-public + descendant-private (Rust's rule). A
   top-level `private { … }` excludes an item from `using` (importers see it as
   unresolved, not `E026`); an structure-member `private { … }` reaches the same
@@ -1110,8 +1118,7 @@
   (`Walk::Whole`), which reaches each (`E025` at the manifest) and keeps
   them as `Project::usings`. The resolver adds them after a file's own
   when its namespace's `Origin` is `Project` (not a mounted
-  library's or `@builtin`'s; `conditional.rs` resets only the file's
-  own), and a global alias yields silently to the file's own alias and
+  library's or `@builtin`'s), and a global alias yields silently to the file's own alias and
   to an item of its namespace or an ancestor's (`global_aliases`). The
   language server's folder units outside the project take none.
 - `lilac init [<dir>]` (`init.rs`) copies the project template
@@ -1418,8 +1425,7 @@
   and `lookup_item`'s path steps); else the `HirProgram::tags`
   site lists the expected either's variants (`Checker::record_tag`), minus
   those other `match` arms name, and none when no either is expected. The
-  driver adds the top-level conditions' tags and namespace members
-  (`conditional::Sites`). The parser reads a `.` with no name after it on
+  parser reads a `.` with no name after it on
   its line as an empty tag, member or path segment (one `E001`, at the
   `.`), so the rest parses; typeck stops there silently, and a selector
   holding one stays undecided (`Checker::empty_names`).
@@ -1432,9 +1438,8 @@
   new code (a missing `@format`) waits for a formatter, since the
   compiler keeps no layout to place it by.
 - Semantic tokens (`handlers::semantic_tokens`) merge item declarations
-  and uses with `Analysis::semantics`: typeck's `SemanticSite`s, the
-  driver's top-level-condition checks (`conditional::select` returns
-  them) and the resolver's `Resolved::namespace_sites` (each `using`
+  and uses with `Analysis::semantics`: typeck's `SemanticSite`s
+  and the resolver's `Resolved::namespace_sites` (each `using`
   segment naming a loaded namespace, and each alias name, from the
   parser's `ItemKind::Using::segments`). A path segment that walks a
   namespace (`Checker::lookup_item`) is a `Namespace` site, placed by
@@ -1478,7 +1483,8 @@
 `lilac-module` load, which lexes and parses each file once
 (`FileUnit::parse`: the tree, the syntax errors it holds until
 `Project::report_syntax`, and the `using`s) → the generated `@builtin`
-namespaces (`Project::add_generated`) → top-level conditionals → `lilac-resolve` → `lilac-typeck` (a
+namespaces (`Project::add_generated`) → `lilac-resolve` (once) →
+top-level conditionals (`decide_conditions`) → `lilac-typeck` (a
 worklist of `(def, type args)` instances emitting HIR directly, then the
 ownership pass over each body that checked, then the constant walk over
 the whole program, below) →

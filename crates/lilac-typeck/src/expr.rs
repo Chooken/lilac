@@ -2372,15 +2372,20 @@ impl Checker<'_> {
                 self.check_const(def);
             }
         }
-        let mut done = HashSet::new();
-        let consts: Vec<DefId> = self.out.consts.keys().copied().collect();
-        for def in consts {
-            self.const_cycle(def, &mut Vec::new(), &mut done);
-        }
+        self.check_constant_cycles();
         for def in self.res.ids() {
             if matches!(self.res.def(def).kind, DefKind::Global { .. }) {
                 self.check_global(def);
             }
+        }
+    }
+
+    /// `E022` for each checked constant whose value needs itself.
+    pub(crate) fn check_constant_cycles(&mut self) {
+        let mut done = HashSet::new();
+        let consts: Vec<DefId> = self.out.consts.keys().copied().collect();
+        for def in consts {
+            self.const_cycle(def, &mut Vec::new(), &mut done);
         }
     }
 
