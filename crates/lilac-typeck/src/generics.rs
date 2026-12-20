@@ -94,6 +94,7 @@ impl Checker<'_> {
                 break;
             }
             current = self
+                .work
                 .instances
                 .get(&key)
                 .and_then(|instance| instance.origin.as_ref())
@@ -107,7 +108,7 @@ impl Checker<'_> {
     /// One frame per recorded origin of `key`, a generic requester expanded
     /// once (later frames of it are repeats).
     fn origin_frames(&self, key: &FuncKey, expanded: &mut HashSet<FuncKey>) -> Vec<TraceFrame> {
-        let Some(origins) = self.origins.get(key) else {
+        let Some(origins) = self.generics.origins.get(key) else {
             return Vec::new();
         };
         origins
@@ -144,14 +145,14 @@ impl Checker<'_> {
     /// that requested its instance, also ones requested after the failing
     /// body was checked.
     pub(crate) fn close_failures(&mut self) {
-        let mut failures = std::mem::take(&mut self.failures);
+        let mut failures = std::mem::take(&mut self.generics.failures);
         for failure in &mut failures {
             if failure.callers.is_none() {
                 let mut expanded = HashSet::from([failure.key.clone()]);
                 failure.callers = Some(self.origin_frames(&failure.key, &mut expanded));
             }
         }
-        self.failures = failures;
+        self.generics.failures = failures;
     }
 
     /// Reports the failures: a requirement the generic's template fails too,
@@ -160,10 +161,11 @@ impl Checker<'_> {
     /// through every site that requested it.
     pub(crate) fn emit_failures(&mut self) {
         self.close_failures();
-        for failure in std::mem::take(&mut self.failures) {
+        for failure in std::mem::take(&mut self.generics.failures) {
             let mut folded = Vec::new();
             for (diagnostic, requirement) in failure.requirements {
                 let own = self
+                    .generics
                     .template_errors
                     .get(&failure.key.def)
                     .and_then(|own| own.get(&error_site(&diagnostic)))
@@ -177,7 +179,7 @@ impl Checker<'_> {
                     None => folded.push((diagnostic, requirement)),
                 }
             }
-            if folded.is_empty() || !self.reported.insert(failure.key.clone()) {
+            if folded.is_empty() || !self.generics.reported.insert(failure.key.clone()) {
                 continue;
             }
             let Some(diagnostic) = self.requirement_failure(&failure.key, &folded) else {
@@ -285,8 +287,8 @@ impl Checker<'_> {
         key: &FuncKey,
         use_span: Span,
     ) -> Option<ErrorGuaranteed> {
-        if self.instance_limit.is_some() || self.generic_instances < MAX_INSTANCES {
-            return self.instance_limit;
+        if self.work.instance_limit.is_some() || self.work.generic_instances < MAX_INSTANCES {
+            return self.work.instance_limit;
         }
         let mut keys = self.chain_keys(self.env.key.clone().as_ref());
         keys.push(key.clone());
@@ -305,8 +307,8 @@ impl Checker<'_> {
         let diagnostic =
             diagnostic.note(format!("instantiation chain: {}", self.chain_text(&keys)));
         let error = self.diags.report_now(diagnostic);
-        self.instance_limit = Some(error);
-        self.instance_limit
+        self.work.instance_limit = Some(error);
+        self.work.instance_limit
     }
 
     /// One note for each of the (up to three) definitions with the most
@@ -314,7 +316,7 @@ impl Checker<'_> {
     /// shows how their arguments grow.
     fn busiest_definitions(&self) -> Vec<String> {
         let mut busiest: HashMap<DefId, Built> = HashMap::new();
-        for (key, instance) in &self.instances {
+        for (key, instance) in &self.work.instances {
             if key.args.is_empty() {
                 continue;
             }
@@ -390,7 +392,7 @@ impl Checker<'_> {
             }
         }
         if !requirements.is_empty() {
-            self.failures.push(Failure {
+            self.generics.failures.push(Failure {
                 key: key.clone(),
                 requirements,
                 callers: None,
@@ -407,6 +409,7 @@ impl Checker<'_> {
         requirements: &[(Diagnostic, Requirement)],
     ) -> Option<Diagnostic> {
         let use_span = self
+            .work
             .instances
             .get(key)
             .and_then(|instance| instance.origin.as_ref())
@@ -504,7 +507,7 @@ impl Checker<'_> {
                 .filter(|pending| !pending.varies && pending.diagnostic.level == Level::Error)
                 .map(|pending| (error_site(&pending.diagnostic), pending.diagnostic.clone()))
                 .collect();
-            self.template_errors.insert(key.def, own);
+            self.generics.template_errors.insert(key.def, own);
         }
         if !self.reports_template(key) {
             return;
@@ -527,7 +530,7 @@ impl Checker<'_> {
                     owner_def: Some(def),
                     ..
                 } => {
-                    let members = self.res.def(*def).members.keys().map(String::as_str);
+                    let members = self.res.def(*def).members().map(|(name, _)| name);
                     if let Some(best) = lilac_error::closest(name, members) {
                         helps.push(format!("`{owner}` has `{best}`, did you mean `{best}`?"));
                     }

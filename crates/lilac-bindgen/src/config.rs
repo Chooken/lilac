@@ -1,14 +1,14 @@
 //! `bindings.toml`: the headers to bind, for which targets, and where the
-//! bindings go. It is read with `lilac-manifest`'s TOML reader, so its
+//! bindings go. It is read with the same TOML reader, so its
 //! syntax errors are `E075` like a `lilac.toml`'s, and a setting this
 //! module does not know or a wrong value is `E081`.
 
 use std::path::{Path, PathBuf};
 
 use lilac_error::{closest, codes, Diagnostic, Diags};
-use lilac_manifest::toml::{self, Entry, Table, ValueKind};
 use lilac_span::{FileId, SourceMap, Span};
 use lilac_target::{Os, Target};
+use lilac_toml::{Entry, Table, ValueKind};
 
 /// The configuration's file name.
 pub const CONFIG_FILE: &str = "bindings.toml";
@@ -133,7 +133,7 @@ impl Config {
         let mut source_map = SourceMap::new();
         let file = source_map.add_file(name, text);
         let mut diags = Diags::new();
-        let config = toml::read(file, text, &mut diags)
+        let config = lilac_toml::read(file, text, &mut diags)
             .and_then(|table| Reader::new(dir, file, &mut diags, chain).read(&table));
         match config {
             Some(config) if !diags.has_errors() => Ok(config),

@@ -9,6 +9,7 @@ lilac-span = { path = "../lilac-span" }
 lilac-error = { path = "../lilac-error" }
 lilac-resolve = { path = "../lilac-resolve" }
 lilac-module = { path = "../lilac-module" }
+lilac-manifest = { path = "../lilac-manifest" }
 lilac-ty = { path = "../lilac-ty" }
 lilac-hir = { path = "../lilac-hir" }
 lilac-typeck = { path = "../lilac-typeck" }

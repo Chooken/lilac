@@ -35,7 +35,10 @@ impl Checker<'_> {
         // An enum's slots are its tag, then each payload: the parts of its
         // tagged union, in the order `tagged_layout` numbers them.
         let (placed, part) = match layout {
-            Layout::Object { .. } => (lilac_layout::struct_layout(&self.target, &parts), "field"),
+            Layout::Object { .. } => (
+                lilac_layout::struct_layout(&self.options.target, &parts),
+                "field",
+            ),
             Layout::Enum { tag, .. } => {
                 let Some(tag) = self.tag_scalar(*tag) else {
                     lilac_error::bug!(
@@ -45,15 +48,18 @@ impl Checker<'_> {
                     );
                 };
                 (
-                    lilac_layout::tagged_layout(&self.target, tag, &parts[1..]),
+                    lilac_layout::tagged_layout(&self.options.target, tag, &parts[1..]),
                     "variant",
                 )
             }
-            Layout::Union { .. } => (lilac_layout::union_layout(&self.target, &parts), "variant"),
+            Layout::Union { .. } => (
+                lilac_layout::union_layout(&self.options.target, &parts),
+                "variant",
+            ),
         };
         match placed {
             Ok(placed) => {
-                self.sizes.insert(id, placed.size_align());
+                self.layouts.sizes.insert(id, placed.size_align());
                 Ok(())
             }
             Err(too_large) => {
@@ -82,7 +88,7 @@ impl Checker<'_> {
         id: TypeId,
         len_span: Span,
     ) -> Result<(), ErrorGuaranteed> {
-        if self.sizes.contains_key(&id) || self.types.contains_param(id) {
+        if self.layouts.sizes.contains_key(&id) || self.types.contains_param(id) {
             return Ok(());
         }
         let TypeKind::Array { elem, len } = *self.types.kind(id) else {
@@ -90,9 +96,9 @@ impl Checker<'_> {
         };
         self.scoped_place(TypeRef::value(elem), len_span, "an array element")?;
         let elem = self.size_of_laid_out(TypeRef::value(elem));
-        match lilac_layout::array_layout(&self.target, elem, len) {
+        match lilac_layout::array_layout(&self.options.target, elem, len) {
             Ok(sized) => {
-                self.sizes.insert(id, sized);
+                self.layouts.sizes.insert(id, sized);
                 Ok(())
             }
             // Not remembered: each place that names the array is an error.
@@ -122,7 +128,7 @@ impl Checker<'_> {
         .label(span, true, label)
         .note(format!(
             "a structure on `{}` is at most {} bytes",
-            self.target, too_large.limit
+            self.options.target, too_large.limit
         ));
         self.emit_requirement(diagnostic, Requirement::Size, &[id])
     }
@@ -131,7 +137,7 @@ impl Checker<'_> {
     /// pointer, or a type [`Self::lay_out_type`] or
     /// [`Self::lay_out_array`] already measured).
     pub(crate) fn size_of_laid_out(&self, ty: TypeRef) -> SizeAlign {
-        let scalar = |scalar| SizeAlign::scalar(&self.target, scalar);
+        let scalar = |scalar| SizeAlign::scalar(&self.options.target, scalar);
         if ty.is_ref {
             return scalar(Scalar::Pointer);
         }
@@ -153,7 +159,7 @@ impl Checker<'_> {
                 self.builtin_struct(&[pointer, pointer])
             }
             TypeKind::Object(_) | TypeKind::Instance { .. } | TypeKind::Array { .. } => {
-                match self.sizes.get(&ty.id) {
+                match self.layouts.sizes.get(&ty.id) {
                     Some(sized) => *sized,
                     None => lilac_error::bug!(
                         Span::dummy(),
@@ -181,13 +187,13 @@ impl Checker<'_> {
 
     /// `@byte_buffer`: a length and a pointer (`lilac_ir::builtin_fields`).
     fn byte_buffer(&self) -> SizeAlign {
-        let pointer = SizeAlign::scalar(&self.target, Scalar::Pointer);
+        let pointer = SizeAlign::scalar(&self.options.target, Scalar::Pointer);
         self.builtin_struct(&[pointer, pointer])
     }
 
     /// A builtin aggregate's C struct; always far below any limit.
     fn builtin_struct(&self, parts: &[SizeAlign]) -> SizeAlign {
-        match lilac_layout::struct_layout(&self.target, parts) {
+        match lilac_layout::struct_layout(&self.options.target, parts) {
             Ok(placed) => placed.size_align(),
             Err(too_large) => lilac_error::bug!(Span::dummy(), "a builtin aggregate: {too_large}"),
         }

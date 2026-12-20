@@ -1,8 +1,8 @@
 //! The settings `lilac.toml` holds: the table of them ([`SETTINGS`]), the
 //! reader that checks a manifest against it ([`Manifest::read`], `E076`
 //! for a setting that is unknown or has a wrong value), and how the
-//! settings meet the flags ([`Settings::resolve`]) and a session
-//! ([`Settings::apply`]).
+//! settings meet the flags ([`Settings::resolve`]). A session takes the
+//! result (`lilac_driver::Session::configure`).
 //!
 //! Nothing here touches the machine: files come through
 //! [`lilac_module::Fs`], and the environment and the compiler's folder are
@@ -10,13 +10,11 @@
 
 use std::path::{Path, PathBuf};
 
-use lilac_driver::{Entry, OptimizeMode, Session};
 use lilac_error::{closest, codes, Diagnostic, Diags, ErrorGuaranteed};
 use lilac_module::{is_identifier, Fs, Using, MANIFEST_FILE};
 use lilac_span::{SourceMap, Span};
-use lilac_target::Target;
-
-use crate::toml::{self, Entry as TomlEntry, Table, Value, ValueKind};
+use lilac_target::{OptimizeMode, Target};
+use lilac_toml::{Entry as TomlEntry, Table, Value, ValueKind};
 
 mod ios;
 
@@ -468,7 +466,7 @@ impl Manifest {
             }
         };
         let file = sources.add_file(MANIFEST_FILE, &text);
-        let Some(table) = toml::read(file, &text, diags) else {
+        let Some(table) = lilac_toml::read(file, &text, diags) else {
             return Some(Err(diags.already_reported()));
         };
         let mut reader = Reader {
@@ -1254,47 +1252,6 @@ impl Settings {
             .link_args
             .extend(overrides.link_args.iter().cloned());
         settings
-    }
-
-    /// Sets what a compile reads from the settings on `session`: the
-    /// libraries, the global `using`s (the manifest's text added to its
-    /// source map, so their spans are the session's), the target, the
-    /// mode, the entry (from `libc`) and, with a manifest, the build
-    /// folder the loader skips. A setting given by
-    /// neither the flags nor a manifest leaves the session's own; without a
-    /// manifest the loader skips `<root>/build`, whatever `--build-dir`
-    /// says, as it always has.
-    pub fn apply(&self, session: &mut Session) {
-        session.libraries.clone_from(&self.libraries);
-        session.usings = self.usings.as_ref().map_or_else(Vec::new, |globals| {
-            let file = session.source_map.add_file(MANIFEST_FILE, &globals.source);
-            let moved = |span: Span| Span::new(span.lo.0, span.hi.0, file);
-            globals
-                .usings
-                .iter()
-                .map(|using| Using {
-                    path: using.path.clone(),
-                    span: moved(using.span),
-                    alias: using
-                        .alias
-                        .as_ref()
-                        .map(|(name, span)| (name.clone(), moved(*span))),
-                    segments: using.segments.iter().copied().map(moved).collect(),
-                })
-                .collect()
-        });
-        if let Some(target) = self.target {
-            session.target = target;
-        }
-        session.optimize = self.mode;
-        if let Some(libc) = self.libc {
-            session.entry = if libc { Entry::CMain } else { Entry::Native };
-        }
-        session.build_dir = if self.manifest_dir.is_some() {
-            self.build_dir.clone()
-        } else {
-            None
-        };
     }
 }
 

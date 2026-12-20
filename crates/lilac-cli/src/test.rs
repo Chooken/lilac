@@ -126,7 +126,7 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
         Ok(built) => built,
         Err(code) => return code,
     };
-    let tests = &built.session.tests;
+    let tests = &built.session.output.tests;
     let chosen: Vec<usize> = (0..tests.len())
         .filter(|&i| selected(&tests[i], &filters))
         .collect();

@@ -1,10 +1,15 @@
-//! A TOML reader for `lilac.toml`: TOML 1.0, less what no setting takes
+//! The TOML reader for `lilac.toml` and `bindings.toml`: TOML 1.0, less what no setting takes
 //! (numbers, dates and times, multi-line strings and arrays of tables),
 //! which is `E075` like any other mistake.
 //!
 //! Every key and value keeps its span, so what reads the table reports
 //! like the compiler. The reader recovers at the next line, so one read
 //! reports every mistake; it returns a table only when it found none.
+
+#![forbid(unsafe_code)]
+
+#[cfg(test)]
+mod tests;
 
 use lilac_error::{codes, Diagnostic, Diags};
 use lilac_span::{FileId, Span, BYTE_ORDER_MARK};

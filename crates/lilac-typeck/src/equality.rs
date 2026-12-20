@@ -54,6 +54,7 @@ impl Checker<'_> {
     fn has_eql(&self, ty: TypeRef) -> bool {
         !ty.is_ref
             && (self
+                .decls
                 .hooks
                 .get(EQL_HOOK)
                 .is_some_and(|hooks| hooks.iter().any(|hook| compares(&hook.sig, ty.id)))
@@ -104,6 +105,7 @@ impl Checker<'_> {
     /// it has none.
     fn use_equality(&mut self, whole: TypeRef, part: TypeRef, span: Span) -> bool {
         let found = self
+            .decls
             .hooks
             .get(EQL_HOOK)
             .and_then(|hooks| hooks.iter().find(|hook| compares(&hook.sig, part.id)))

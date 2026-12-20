@@ -136,7 +136,7 @@ pub struct Built {
     pub target: lilac_driver::Target,
     /// The settings it was built with.
     pub settings: Settings,
-    /// The compile's session (a test build's [`Session::tests`]).
+    /// The compile's session (a test build's [`Output::tests`]).
     pub session: Session,
     /// The reporter the build printed through.
     pub reporter: Reporter,
@@ -151,19 +151,19 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
         .verbosity(Some(Verbosity::Normal))
         .unwrap_or(Verbosity::Normal);
     let mut session = common.session;
-    session.stack_traces = settings
+    session.config.stack_traces = settings
         .stack_traces
-        .unwrap_or(session.optimize == OptimizeMode::Debug);
+        .unwrap_or(session.config.optimize == OptimizeMode::Debug);
     if settings.target.is_none() {
-        session.target = session.host;
+        session.config.target = session.config.host;
     }
-    let triple = session.target.to_triple();
+    let triple = session.config.target.to_triple();
     let command = if testing { "test" } else { "build" };
-    let Some(info) = session.target.link_info() else {
+    let Some(info) = session.config.target.link_info() else {
         eprintln!("error: `lilac {command}` cannot link executables for `{triple}`");
         return Err(ExitCode::from(2));
     };
-    let reporter = Reporter::new(verbosity, session.opts.color);
+    let reporter = Reporter::new(verbosity, session.config.opts.color);
 
     let is_dir = crate::is_dir(&input);
     let mut name = settings
@@ -173,8 +173,8 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
     if testing {
         name.push_str("-test");
     }
-    let mode = session.optimize.name();
-    let cross = (session.target != session.host).then_some(triple.as_str());
+    let mode = session.config.optimize.name();
+    let cross = (session.config.target != session.config.host).then_some(triple.as_str());
     let build_dir = settings.build_dir.clone().unwrap_or_else(|| {
         if is_dir {
             input.join("build")
@@ -183,7 +183,7 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
         }
     });
     let mut paths = layout(&name, &build_dir, output.as_deref(), mode, cross, &info);
-    let app = App::prepare(&settings, session.target, testing, &name, &mut paths)?;
+    let app = App::prepare(&settings, session.config.target, testing, &name, &mut paths)?;
     // The linker runs in the manifest's folder, so Lilac's own paths are
     // absolute.
     let link_dir = settings.manifest_dir.clone();
@@ -198,14 +198,14 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
         "Compiling",
         &format!("{name} ({}) [{mode}, {triple}]", common.file),
     );
-    session.require_entry = true;
-    session.testing = testing;
-    session.check_arms = testing;
+    session.config.require_entry = true;
+    session.config.testing = testing;
+    session.config.check_arms = testing;
     if settings.libc.is_none() {
-        session.entry = Entry::Native;
+        session.config.entry = Entry::Native;
     }
     let hook = reporter.clone();
-    session.progress = Some(Progress::new(move |stage, event| hook.stage(stage, event)));
+    session.config.progress = Some(Progress::new(move |stage, event| hook.stage(stage, event)));
     let (result, dump_err) =
         crate::compile_input(&mut session, &input, common.dump_lir.as_deref())?;
     reporter.end();
@@ -231,7 +231,7 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
         return Err(ExitCode::from(1));
     }
     if let Some(app) = &app {
-        app.finish(&name, &settings, session.target, &paths, &reporter)?;
+        app.finish(&name, &settings, session.config.target, &paths, &reporter)?;
     }
     let app = app.and_then(|_| paths.exe.parent().map(Path::to_path_buf));
     let product = app.as_ref().unwrap_or(&paths.exe);
@@ -240,7 +240,7 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
     Ok(Built {
         exe: paths.exe,
         app,
-        target: session.target,
+        target: session.config.target,
         settings,
         session,
         reporter,
@@ -335,7 +335,7 @@ impl App {
 
 /// The closing line of a build that did not compile (human output only).
 fn could_not_compile(session: &Session, reporter: &Reporter, name: &str) {
-    if session.opts.error_format != ErrorFormat::Human {
+    if session.config.opts.error_format != ErrorFormat::Human {
         return;
     }
     let errors = session.diags.error_count();
@@ -374,11 +374,11 @@ fn emit_and_link(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default()
     };
-    let opt = crate::opt_level(session.optimize);
+    let opt = crate::opt_level(session.config.optimize);
     let object_name = file_name(&paths.obj);
-    let backend = lilac_codegen_llvm::LlvmBackend::new(session.target, opt);
-    let bytes = backend.emit_object(module, session.entry, &mut |step| {
-        reporter.codegen(step, session.optimize.title(), &object_name);
+    let backend = lilac_codegen_llvm::LlvmBackend::new(session.config.target, opt);
+    let bytes = backend.emit_object(module, session.config.entry, &mut |step| {
+        reporter.codegen(step, session.config.optimize.title(), &object_name);
     })?;
     write_file(&paths.obj, &bytes)?;
     if let Some(parent) = paths.exe.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -409,9 +409,9 @@ fn link_command(
             path
         }
     };
-    let triple = session.target.to_triple();
+    let triple = session.config.target.to_triple();
     let (settings, paths) = (link.settings, link.paths);
-    if session.entry == Entry::CMain {
+    if session.config.entry == Entry::CMain {
         let program = link::find_driver(
             settings.linker.as_deref(),
             None,
@@ -419,8 +419,9 @@ fn link_command(
             &exists,
         )?;
         let program = place(program);
-        let cross = (session.target != session.host).then_some(triple.as_str());
+        let cross = (session.config.target != session.config.host).then_some(triple.as_str());
         let libs = session
+            .config
             .target
             .link_info()
             .map_or(&[][..], |info| info.libc_libs);
@@ -446,7 +447,7 @@ fn link_command(
     let args = match link.sdk {
         Some(sdk) => ios::link_args(
             link.info,
-            session.target,
+            session.config.target,
             sdk,
             &settings.ios,
             &paths.obj,
@@ -456,7 +457,7 @@ fn link_command(
         None => link::native_args(
             link.info,
             &triple,
-            session.target.arch.as_str(),
+            session.config.target.arch.as_str(),
             &sysroot,
             &paths.obj,
             &paths.exe,

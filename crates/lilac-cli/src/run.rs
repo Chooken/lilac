@@ -32,7 +32,7 @@ pub fn cmd_run(args: &[String]) -> ExitCode {
             }
         };
     }
-    if built.target != built.session.host {
+    if built.target != built.session.config.host {
         eprintln!(
             "error: `lilac run` runs programs for this machine; `{}` is built for `{}`",
             build::display_path(&built.exe),

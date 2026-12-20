@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender};
 use lilac_ast::{Item, ItemKind};
-use lilac_driver::{Keep, Session, Target};
+use lilac_driver::{Keep, LirStage, Session, Target};
 use lilac_error::{Diagnostic, Diags, ErrorGuaranteed};
 use lilac_ir::LirModule;
 use lilac_lex::Lexer;
@@ -353,7 +353,7 @@ impl Job {
                 }
                 Unit::Folder(dir) => {
                     // A folder outside the project is no file of it.
-                    session.usings.clear();
+                    session.config.usings.clear();
                     session.compile_project_with_stages(dir, &mut fs, &mut on_stage)
                 }
                 Unit::File(_) => {
@@ -393,10 +393,10 @@ impl Job {
 /// it never requires the platform hooks, which only a build needs.
 fn new_session(settings: &Settings, cancel: &Arc<AtomicBool>) -> Session {
     let mut session = Session::new();
-    settings.apply(&mut session);
-    session.cancel = Some(Arc::clone(cancel));
-    session.keep_analysis = Keep::Partial;
-    session.check_arms = true;
+    session.configure(settings);
+    session.config.cancel = Some(Arc::clone(cancel));
+    session.config.keep_analysis = Keep::Partial;
+    session.config.check_arms = true;
     session
 }
 
@@ -417,9 +417,9 @@ impl Capture {
 
     /// The compile's `on_stage` callback: copies each stage but the last,
     /// `final`, which is the compile's result ([`Capture::finish`]).
-    fn stage(&mut self, name: &'static str, lir: &LirModule) {
-        if self.on && name != "final" {
-            self.stages.modules.push((name, lir.clone()));
+    fn stage(&mut self, stage: LirStage, lir: &LirModule) {
+        if self.on && stage != LirStage::Final {
+            self.stages.modules.push((stage, lir.clone()));
         }
     }
 
@@ -427,7 +427,7 @@ impl Capture {
     /// moved in as `final`.
     fn finish(mut self, result: Result<LirModule, ErrorGuaranteed>) -> LirStages {
         if let (true, Ok(module)) = (self.on, result) {
-            self.stages.modules.push(("final", module));
+            self.stages.modules.push((LirStage::Final, module));
         }
         self.stages
     }

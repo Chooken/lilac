@@ -17,7 +17,7 @@
 //! is checked in every instance. A condition's [`Facts`] say what it proves
 //! where it is true and where it is false; `if`, `and` and `or` push them
 //! over the code they guard ([`Checker::assume`]: a hook's on
-//! [`Checker::assumed_hooks`], the rest on [`FnCx::assumed`]). Lowering compiles only
+//! [`Assumed::hooks`], the rest on [`FnCx::assumed`]). Lowering compiles only
 //! the arm a known condition picks (`Lower::outcome`), so it never meets
 //! a stand-in. An `@is_copyable(T)` test not known true is noted in
 //! [`HirExpr::copy_test`], and the ownership pass assumes `T` copies
@@ -199,15 +199,15 @@ impl FnCx {
 
 impl Checker<'_> {
     /// Assumes `facts` over the code checked next: a hook's on
-    /// [`Checker::assumed_hooks`], the rest on [`FnCx::assumed`].
+    /// [`Assumed::hooks`], the rest on [`FnCx::assumed`].
     pub(crate) fn assume(&mut self, fcx: &mut FnCx, facts: &[Assumption]) -> Mark {
         let mark = Mark {
             members: fcx.assumed.len(),
-            hooks: self.assumed_hooks.len(),
+            hooks: self.assumed.hooks.len(),
         };
         for fact in facts {
             if fact.test == Intrinsic::HasHook {
-                self.assumed_hooks.push(fact.clone());
+                self.assumed.hooks.push(fact.clone());
             } else {
                 fcx.assumed.push(fact.clone());
             }
@@ -218,7 +218,7 @@ impl Checker<'_> {
     /// Ends the facts assumed since `mark`.
     pub(crate) fn unassume(&mut self, fcx: &mut FnCx, mark: Mark) {
         fcx.assumed.truncate(mark.members);
-        self.assumed_hooks.truncate(mark.hooks);
+        self.assumed.hooks.truncate(mark.hooks);
     }
 
     /// The hook `name` whose signature `matches`: a stand-in a `@has_hook`
@@ -264,7 +264,8 @@ impl Checker<'_> {
             };
             Some((callee, sig))
         };
-        self.assumed_hooks
+        self.assumed
+            .hooks
             .iter()
             .rev()
             .filter(|assumed| assumed.name == name)
@@ -751,7 +752,7 @@ impl Checker<'_> {
         let owner = owner.deref();
         let member = match self.type_parts(owner.id) {
             Some((def, _)) => match self.res.member(def, name) {
-                Some(member) if matches!(self.res.def(member).kind, DefKind::Variant(_)) => {
+                Some(member) if matches!(self.res.def(member).kind, DefKind::Variant { .. }) => {
                     Some(member)
                 }
                 _ => return Some(false),

@@ -56,11 +56,11 @@ impl Facts for Checker<'_> {
     }
 
     fn target(&self) -> &Target {
-        &self.target
+        &self.options.target
     }
 
     fn func(&self, key: &FuncKey) -> Option<&HirFunc> {
-        self.out.funcs.get(*self.func_index.get(key)?)
+        self.out.funcs.get(*self.work.func_index.get(key)?)
     }
 
     fn constant(&self, def: DefId) -> Option<&HirExpr> {
@@ -75,7 +75,7 @@ impl Facts for Checker<'_> {
         let known = ty.is_ref
             || match self.types.kind(ty.id) {
                 TypeKind::Object(_) | TypeKind::Instance { .. } | TypeKind::Array { .. } => {
-                    self.sizes.contains_key(&ty.id)
+                    self.layouts.sizes.contains_key(&ty.id)
                 }
                 TypeKind::Unknown | TypeKind::Param { .. } | TypeKind::Error => false,
                 _ => true,
@@ -98,7 +98,7 @@ impl Checker<'_> {
     /// In a program with errors a condition may have no value because of
     /// one, so the code behind it is left alone.
     pub(crate) fn check_constants(&mut self) {
-        let unsure = !self.failures.is_empty() || self.has_errors();
+        let unsure = !self.generics.failures.is_empty() || self.has_errors();
         for value in self.out.consts.values_mut() {
             value.number();
         }
@@ -147,6 +147,7 @@ impl Checker<'_> {
         let mut funcs = Vec::new();
         for func in &self.out.funcs {
             let checked = self
+                .work
                 .instances
                 .get(&func.key)
                 .is_some_and(|instance| instance.state == State::Done);

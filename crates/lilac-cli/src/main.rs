@@ -176,7 +176,7 @@ impl Common {
     /// command's own default (`build` prints a line per step, the others
     /// nothing).
     fn verbosity(&self, normal: Option<Verbosity>) -> Option<Verbosity> {
-        if self.session.opts.error_format == ErrorFormat::Json {
+        if self.session.config.opts.error_format == ErrorFormat::Json {
             Some(Verbosity::Quiet)
         } else {
             self.progress.or(normal)
@@ -223,9 +223,10 @@ impl Common {
         self.overrides.env_linker = std::env::var_os(link::LINKER_VAR)
             .filter(|linker| !linker.is_empty())
             .map(PathBuf::from);
-        let settings = Settings::resolve(manifest.as_ref(), &self.overrides, self.session.host);
-        settings.apply(&mut self.session);
-        self.session.stack_traces = self.overrides.stack_traces.unwrap_or(false);
+        let settings =
+            Settings::resolve(manifest.as_ref(), &self.overrides, self.session.config.host);
+        self.session.configure(&settings);
+        self.session.config.stack_traces = self.overrides.stack_traces.unwrap_or(false);
         let input = settings.root.clone().unwrap_or(given);
         Ok((settings, input))
     }
@@ -244,9 +245,9 @@ fn stage_timings(verbosity: Option<Verbosity>, session: &mut Session) -> Option<
     if verbosity != Some(Verbosity::Timings) {
         return None;
     }
-    let reporter = Reporter::new(Verbosity::Timings, session.opts.color);
+    let reporter = Reporter::new(Verbosity::Timings, session.config.opts.color);
     let hook = reporter.clone();
-    session.progress = Some(Progress::new(move |stage, event| hook.stage(stage, event)));
+    session.config.progress = Some(Progress::new(move |stage, event| hook.stage(stage, event)));
     Some(reporter)
 }
 
@@ -278,14 +279,14 @@ fn parse_common(args: &[String], allow_check_flag: bool) -> Result<Common, ExitC
     let mut progress: Option<Verbosity> = None;
     let mut overrides = Overrides::default();
     let mut session = Session::new();
-    session.opts.color = progress::auto_color();
+    session.config.opts.color = progress::auto_color();
     for arg in args {
         if let Some(choice) = arg.strip_prefix("--color=") {
-            session.opts.color = parse_color(choice)?;
+            session.config.opts.color = parse_color(choice)?;
         } else if let Some(format) = arg.strip_prefix("--error-format=") {
             match format {
-                "human" => session.opts.error_format = ErrorFormat::Human,
-                "json" => session.opts.error_format = ErrorFormat::Json,
+                "human" => session.config.opts.error_format = ErrorFormat::Human,
+                "json" => session.config.opts.error_format = ErrorFormat::Json,
                 _ => {
                     eprintln!("unknown --error-format={format}");
                     return Err(ExitCode::from(2));
@@ -300,7 +301,7 @@ fn parse_common(args: &[String], allow_check_flag: bool) -> Result<Common, ExitC
         } else if parse_setting_flag(arg, &mut overrides)? {
             // `--mode=`, `--release`, `--stack-traces=`, `--libc`.
         } else if *arg == "--verbose" {
-            session.opts.verbose = true;
+            session.config.opts.verbose = true;
         } else if let Some(dir) = arg.strip_prefix("--dump-lir=") {
             if dir.is_empty() {
                 eprintln!("--dump-lir= needs a path\n{HELP_HINT}");
@@ -444,7 +445,7 @@ fn compile_with_dumps(
         if io_error.is_some() {
             return;
         }
-        let path = dir.join(format!("{stem}.{stage}.lir"));
+        let path = dir.join(format!("{stem}.{}.lir", stage.name()));
         if let Err(err) = std::fs::write(&path, lir.to_text()) {
             io_error = Some(format!("cannot write LIR dump {}: {err}", path.display()));
         }
@@ -517,7 +518,7 @@ fn compile_project_with_dumps(
         if io_error.is_some() {
             return;
         }
-        let path = dir.join(format!("{stem}.{stage}.lir"));
+        let path = dir.join(format!("{stem}.{}.lir", stage.name()));
         if let Err(err) = std::fs::write(&path, lir.to_text()) {
             io_error = Some(format!("cannot write LIR dump {}: {err}", path.display()));
         }
@@ -608,7 +609,7 @@ fn cmd_check(args: &[String]) -> ExitCode {
     };
     let timings = stage_timings(common.verbosity(None), &mut common.session);
     let mut session = common.session;
-    session.check_arms = true;
+    session.config.check_arms = true;
     let (result, dump_err) = match compile_input(&mut session, &input, common.dump_lir.as_deref()) {
         Ok(pair) => pair,
         Err(code) => return code,
@@ -701,7 +702,7 @@ fn cmd_emit_llvm(args: &[String]) -> ExitCode {
     // data layout matches the machine it will run on. An explicit `--target=`
     // still wins.
     if settings.target.is_none() {
-        session.target = session.host;
+        session.config.target = session.config.host;
     }
     let (result, dump_err) = match compile_input(&mut session, &input, common.dump_lir.as_deref()) {
         Ok(pair) => pair,
@@ -717,7 +718,10 @@ fn cmd_emit_llvm(args: &[String]) -> ExitCode {
     if let Some(err) = &dump_err {
         eprintln!("{err}");
     }
-    let backend = lilac_codegen_llvm::LlvmBackend::new(session.target, opt_level(session.optimize));
+    let backend = lilac_codegen_llvm::LlvmBackend::new(
+        session.config.target,
+        opt_level(session.config.optimize),
+    );
     let emitted = match backend.emit_llvm(&module) {
         Ok(emitted) => emitted,
         Err(err) => {

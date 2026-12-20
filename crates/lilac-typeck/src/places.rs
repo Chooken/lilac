@@ -299,12 +299,12 @@ impl Checker<'_> {
     /// own `@on_copy` copies, its own `@on_drop` moves, and otherwise it
     /// copies when every field (or payload) does.
     pub(crate) fn is_copyable(&mut self, ty: TypeRef) -> bool {
-        if ty.is_ref || self.assumed_copyable.contains(&ty.id) {
+        if ty.is_ref || self.assumed.copyable.contains(&ty.id) {
             return true;
         }
         // An assumption may change the answer, so none is cached under one.
-        let assuming = !self.assumed_copyable.is_empty();
-        if let Some(known) = self.copyable.get(&ty.id).filter(|_| !assuming) {
+        let assuming = !self.assumed.copyable.is_empty();
+        if let Some(known) = self.layouts.copyable.get(&ty.id).filter(|_| !assuming) {
             return *known;
         }
         let result = match self.types.kind(ty.id).clone() {
@@ -323,7 +323,7 @@ impl Checker<'_> {
             _ => return true,
         };
         if !assuming && self.out.layouts.contains_key(&ty.id) {
-            self.copyable.insert(ty.id, result);
+            self.layouts.copyable.insert(ty.id, result);
         }
         result
     }
@@ -352,7 +352,7 @@ impl Checker<'_> {
         if ty.is_ref {
             return false;
         }
-        if let Some(known) = self.droppable.get(&ty.id) {
+        if let Some(known) = self.layouts.droppable.get(&ty.id) {
             return *known;
         }
         let result = match self.types.kind(ty.id) {
@@ -366,7 +366,7 @@ impl Checker<'_> {
             _ => return false,
         };
         if self.out.layouts.contains_key(&ty.id) {
-            self.droppable.insert(ty.id, result);
+            self.layouts.droppable.insert(ty.id, result);
         }
         result
     }
@@ -377,7 +377,7 @@ impl Checker<'_> {
         if ty.is_ref {
             return false;
         }
-        if let Some(known) = self.copy_hooked.get(&ty.id) {
+        if let Some(known) = self.layouts.copy_hooked.get(&ty.id) {
             return *known;
         }
         let result = match self.types.kind(ty.id) {
@@ -391,7 +391,7 @@ impl Checker<'_> {
             _ => return false,
         };
         if self.out.layouts.contains_key(&ty.id) {
-            self.copy_hooked.insert(ty.id, result);
+            self.layouts.copy_hooked.insert(ty.id, result);
         }
         result
     }
@@ -660,13 +660,13 @@ impl Pass<'_, '_> {
 
     /// Runs `walk` with the types `facts` name assumed to copy.
     fn assuming<R>(&mut self, facts: &[Assumption], walk: impl FnOnce(&mut Self) -> R) -> R {
-        let mark = self.c.assumed_copyable.len();
+        let mark = self.c.assumed.copyable.len();
         let types = facts
             .iter()
             .filter(|fact| fact.test == Intrinsic::IsCopyable);
-        self.c.assumed_copyable.extend(types.map(|fact| fact.owner));
+        self.c.assumed.copyable.extend(types.map(|fact| fact.owner));
         let result = walk(self);
-        self.c.assumed_copyable.truncate(mark);
+        self.c.assumed.copyable.truncate(mark);
         result
     }
 
@@ -1134,7 +1134,12 @@ impl Pass<'_, '_> {
     /// The declared parameters of `callee`; none for an intrinsic.
     fn callee_params(&self, callee: &HirCallee) -> Option<&Vec<TypeRef>> {
         match callee {
-            HirCallee::Func(key) => self.c.instances.get(key).map(|found| &found.sig.params),
+            HirCallee::Func(key) => self
+                .c
+                .work
+                .instances
+                .get(key)
+                .map(|found| &found.sig.params),
             HirCallee::Value(value) => match self.c.types.kind(value.ty.id) {
                 TypeKind::Func { params, .. } => Some(params),
                 _ => None,

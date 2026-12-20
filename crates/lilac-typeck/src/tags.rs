@@ -29,7 +29,7 @@ impl Checker<'_> {
     /// The tag of the either `def`, whose `count` variants are resolved.
     /// `None` after an error.
     pub(crate) fn either_tags(&mut self, def: DefId, count: usize) -> Option<Tags> {
-        let declared = match self.res.def(def).tag_type.clone() {
+        let declared = match self.res.def(def).tag_type().cloned() {
             Some(syntax) => {
                 let ty = self.resolve_type(&syntax);
                 if ty.is_error() {
@@ -56,7 +56,7 @@ impl Checker<'_> {
             None => None,
         };
         let width = declared.map(|(_, container)| self.bit_width(container));
-        let slots = self.res.def(def).slots.clone();
+        let slots = self.res.def(def).slots().to_vec();
         let mut numbers: Vec<u64> = Vec::with_capacity(count);
         let mut failed = false;
         // The previous variant's number, as written (a negative one below 0).
@@ -64,7 +64,7 @@ impl Checker<'_> {
         for &slot in &slots {
             let variant = self.res.def(slot);
             let span = variant.name_span;
-            let tag = variant.tag.clone();
+            let tag = variant.tag().cloned();
             let value = match &tag {
                 Some(expr) => self.tag_literal(expr, width.is_some()),
                 None => Some(previous.map_or(0, |previous| previous + 1)),

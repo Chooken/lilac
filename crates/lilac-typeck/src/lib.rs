@@ -39,6 +39,7 @@ mod readonly;
 mod reflect;
 mod sigs;
 mod sink;
+mod state;
 mod suggest;
 mod tags;
 mod testing;
@@ -50,7 +51,7 @@ mod tests;
 pub use conditions::decide_conditions;
 pub use constants::BadConstant;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -61,6 +62,7 @@ use lilac_span::{FileId, Span};
 use lilac_target::Target;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeKind, TypeRef, Types};
 use sink::{Pending, Sink};
+use state::{Assumed, Declarations, GenericErrors, Lengths, TypeLayouts, Worklist};
 
 /// The result of checking a unit.
 #[derive(Clone, Debug, Default)]
@@ -116,7 +118,7 @@ pub fn check(res: &Resolved, types: &mut Types, diags: &mut Diags, options: Opti
     }
     let templates = checker.check_templates();
     checker.emit_failures();
-    let sigs = checker.sigs.clone();
+    let sigs = checker.decls.sigs.clone();
     Checked {
         hir: std::mem::take(&mut checker.out),
         sigs,
@@ -135,8 +137,8 @@ pub fn check_arms(
     arms: &[ArmId],
 ) {
     let mut checker = Checker::new(res, types, diags, options);
-    checker.only = Some(arms.iter().copied().collect());
-    checker.park_hooks = true;
+    checker.work.only = Some(arms.iter().copied().collect());
+    checker.work.park_hooks = true;
     checker.run();
     if !checker.cancelled() {
         checker.check_constants();
@@ -289,125 +291,31 @@ pub(crate) struct Checker<'a> {
     pub res: &'a Resolved,
     pub types: &'a mut Types,
     pub diags: Sink<'a>,
-    pub target: Target,
-    /// Declared signatures by definition (templates for generic ones).
-    pub sigs: HashMap<DefId, FuncSig>,
-    /// Definitions whose signature failed (callers stay silent).
-    pub failed_sigs: HashSet<DefId>,
-    /// The concrete hook table: name to overloads.
-    pub hooks: HashMap<String, Vec<Hook>>,
-    /// Every requested function instance.
-    pub instances: HashMap<FuncKey, Instance>,
-    /// Instances whose bodies are still to be checked.
-    pub queue: VecDeque<FuncKey>,
-    /// Whether every hook is parked until something checked uses it, not
-    /// only the non-RAII hooks of generic instances ([`decide_conditions`]).
-    pub park_hooks: bool,
-    /// Checks only what these arms declare, and what it uses
-    /// ([`check_arms`]).
-    pub only: Option<HashSet<ArmId>>,
-    /// Concrete object/enum types seen so far.
-    pub type_states: HashMap<TypeId, TypeState>,
-    /// The size and alignment of each concrete object, enum and array type
-    /// laid out so far (`layout.rs`).
-    pub sizes: HashMap<TypeId, lilac_layout::SizeAlign>,
-    /// Each computed array length, by the span of its expression
-    /// ([`Checker::array_length`]); `None` after its error.
-    pub lengths: HashMap<Span, Option<u64>>,
-    /// The constants and functions being checked, outermost first.
-    pub checking: Vec<DefId>,
-    /// The names of the locals the body being checked has declared so far.
-    pub body_locals: HashSet<String>,
-    /// Where each checked instance is in `out.funcs`.
-    pub func_index: HashMap<FuncKey, usize>,
+    /// What the unit is checked for.
+    pub options: Options,
+    /// What the program declares, as it is resolved.
+    pub decls: Declarations,
+    /// The function instances: which there are, which wait, and the limits on
+    /// how many there may be.
+    pub work: Worklist,
+    /// The concrete types laid out, and what is known of each.
+    pub layouts: TypeLayouts,
+    /// What computed array lengths need (`lengths.rs`).
+    pub lengths: Lengths,
+    /// What `E042` is made from (`generics.rs`): who asked for each instance, and
+    /// which failed.
+    pub generics: GenericErrors,
+    /// What reflection tests let the code they guard assume.
+    pub assumed: Assumed,
     /// [`Checked::bad_constants`].
     pub bad_constants: Vec<BadConstant>,
-    /// Types whose layout is being computed (innermost last).
-    pub type_stack: Vec<TypeId>,
-    /// How many times each definition is on [`Checker::type_stack`].
-    pub type_counts: HashMap<DefId, u32>,
-    /// Referents of `ref`s met while a type is laid out, laid out once it
-    /// is (`Checker::ensure_type`).
-    pub(crate) deferred_refs: Vec<(TypeRef, Span)>,
-    /// Each type alias met so far ([`aliases::AliasState`]).
-    pub(crate) aliases: HashMap<DefId, aliases::AliasState>,
-    /// The aliases being resolved, innermost last (for `E074`'s chain).
-    pub(crate) alias_stack: Vec<DefId>,
-    /// Concrete array types met so far, with a span that names each, for
-    /// the element hook check.
-    pub arrays: Vec<(TypeId, Span)>,
-    /// The types in [`Checker::arrays`].
-    pub noted_arrays: HashSet<TypeId>,
-    /// Concrete `tagless either` types laid out so far, with their
-    /// definitions, for the payload hook check.
-    pub(crate) unions: Vec<(TypeId, DefId)>,
-    /// Function and array types `ensure_type` has made sure of (objects and
-    /// enums are in [`Checker::type_states`]).
-    pub ensured: HashSet<TypeId>,
-    /// Declared types of module constants.
-    pub const_types: HashMap<DefId, TypeRef>,
     /// Output being built.
     pub out: HirProgram,
     /// Current environment.
     pub env: Env,
-    /// Generic functions with a concrete instance, whose errors that
-    /// instance reports (so a template check of them stays silent).
-    pub instantiated: HashSet<DefId>,
-    /// `E042`s already reported, by instance (one per instance).
-    pub reported: HashSet<FuncKey>,
-    /// Every site that requested each instance: the requesting instance
-    /// (`None` outside a function body) and the use. `E042` traces them.
-    pub origins: HashMap<FuncKey, Vec<(Option<FuncKey>, Span)>>,
-    /// Failed generic instances, reported once every template that can
-    /// tell their own errors from their requirements has been checked
-    /// ([`Self::emit_failures`]).
-    pub failures: Vec<generics::Failure>,
-    /// Each checked template's errors about no parameter, by code and
-    /// primary span: an instance failing one has an error of its own, not
-    /// of its arguments. By span, not by [`lilac_hir::ExprId`]: the two
-    /// are separate checks of one source text, with trees of their own.
-    pub template_errors: HashMap<DefId, HashMap<(&'static str, Span), Diagnostic>>,
-    /// [`Options::require_entry`].
-    pub require_entry: bool,
-    /// Set when the `@entry` body being checked names a missing root item
-    /// outside an executable, so the hook is dropped rather than reported.
-    pub entry_unresolved: bool,
     /// How many tags and members with no name (a `.` mid-edit, which the
     /// parser reported) were met; a selector that meets one is not decided.
     pub empty_names: usize,
-    /// [`Checker::is_copyable`] per laid-out type.
-    pub copyable: HashMap<TypeId, bool>,
-    /// The types the ownership pass assumes copy over the code it walks
-    /// ([`Checker::is_copyable`] answers true for them).
-    pub assumed_copyable: Vec<TypeId>,
-    /// The hooks a `@has_hook` test assumes over the code being checked
-    /// (`reflect.rs`), kept here rather than on the `FnCx` since a
-    /// conversion or a format slot finds its hook with none at hand.
-    pub assumed_hooks: Vec<reflect::Assumption>,
-    /// [`Checker::needs_drop`] per laid-out type.
-    pub droppable: HashMap<TypeId, bool>,
-    /// [`Checker::needs_copy`] per laid-out type.
-    pub copy_hooked: HashMap<TypeId, bool>,
-    /// [`Options::cancel`].
-    pub cancel: Option<Arc<AtomicBool>>,
-    /// Generic instances built so far in this pass (`E068` past
-    /// [`MAX_INSTANCES`]); the template pass counts its own.
-    pub generic_instances: usize,
-    /// The `E068` that stopped instantiating, once the budget ran out:
-    /// every later new instance fails with it.
-    pub instance_limit: Option<ErrorGuaranteed>,
-    /// Instances recursive requests put at the front of the queue while
-    /// the current body is checked ([`Checker::request`]).
-    pub front: usize,
-    /// Each generic definition that recursed too deep (`E051`), with whether
-    /// the chain was a template's: a later recursive request of it fails
-    /// rather than starting the descent again.
-    pub recursion_limited: HashSet<(DefId, bool)>,
-    /// Each definition whose layout recursed too deep (`E051`): a later
-    /// layout of it inside itself fails.
-    pub type_recursion_limited: HashSet<DefId>,
-    /// The first recursion `E051`, which those later failures carry.
-    pub recursion_error: Option<ErrorGuaranteed>,
 }
 
 /// How many times one generic definition may appear on an instantiation
@@ -442,63 +350,27 @@ impl<'a> Checker<'a> {
             res,
             types,
             diags: Sink::new(diags),
-            target: options.target,
-            require_entry: options.require_entry,
-            entry_unresolved: false,
-            empty_names: 0,
-            sigs: HashMap::new(),
-            failed_sigs: HashSet::new(),
-            hooks: HashMap::new(),
-            instances: HashMap::new(),
-            queue: VecDeque::new(),
-            park_hooks: false,
-            only: None,
-            type_states: HashMap::new(),
-            sizes: HashMap::new(),
-            lengths: HashMap::new(),
-            checking: Vec::new(),
-            body_locals: HashSet::new(),
-            func_index: HashMap::new(),
+            options,
+            decls: Declarations::default(),
+            work: Worklist::default(),
+            layouts: TypeLayouts::default(),
+            lengths: Lengths::default(),
+            generics: GenericErrors::default(),
+            assumed: Assumed::default(),
             bad_constants: Vec::new(),
-            type_stack: Vec::new(),
-            type_counts: HashMap::new(),
-            deferred_refs: Vec::new(),
-            aliases: HashMap::new(),
-            alias_stack: Vec::new(),
-            arrays: Vec::new(),
-            noted_arrays: HashSet::new(),
-            unions: Vec::new(),
-            ensured: HashSet::new(),
-            const_types: HashMap::new(),
             out: HirProgram::default(),
             env: Env::default(),
-            instantiated: HashSet::new(),
-            reported: HashSet::new(),
-            origins: HashMap::new(),
-            failures: Vec::new(),
-            template_errors: HashMap::new(),
-            copyable: HashMap::new(),
-            assumed_copyable: Vec::new(),
-            assumed_hooks: Vec::new(),
-            droppable: HashMap::new(),
-            copy_hooked: HashMap::new(),
-            cancel: options.cancel,
-            generic_instances: 0,
-            instance_limit: None,
-            front: 0,
-            recursion_limited: HashSet::new(),
-            type_recursion_limited: HashSet::new(),
-            recursion_error: None,
+            empty_names: 0,
         }
     }
 }
 
 impl Checker<'_> {
     /// The definitions to check: every live one, or those in
-    /// [`Checker::only`].
+    /// [`Worklist::only`].
     pub(crate) fn checked_ids(&self) -> Vec<DefId> {
         let wanted = |id: &DefId| {
-            self.only.as_ref().is_none_or(|only| {
+            self.work.only.as_ref().is_none_or(|only| {
                 let arm = self.res.def(*id).arm;
                 arm.is_some_and(|arm| only.contains(&arm))
             })
@@ -519,7 +391,7 @@ impl Checker<'_> {
                     .is_some_and(|parent| !self.res.def(parent).generic_params.is_empty());
             // Under `only`, hooks are parked, so the arms' own are asked for.
             let wanted = matches!(def.kind, DefKind::Func(_))
-                || (self.only.is_some() && matches!(def.kind, DefKind::Hook(_)));
+                || (self.work.only.is_some() && matches!(def.kind, DefKind::Hook(_)));
             if wanted && !generic {
                 let span = def.span;
                 let _ = self.request(FuncKey::plain(id), span);
@@ -540,12 +412,12 @@ impl Checker<'_> {
     /// [`MAX_RECURSION`] bodies, however many calls each level makes.
     /// A cancelled check ([`Options::cancel`]) drops the rest of the queue.
     fn drain_queue(&mut self) {
-        while let Some(key) = self.queue.pop_front() {
+        while let Some(key) = self.work.queue.pop_front() {
             if self.cancelled() {
-                self.queue.clear();
+                self.work.queue.clear();
                 return;
             }
-            self.front = 0;
+            self.work.front = 0;
             self.check_instance(&key);
         }
         self.close_failures();
@@ -553,9 +425,7 @@ impl Checker<'_> {
 
     /// Whether [`Options::cancel`] is set: the check stops, incomplete.
     fn cancelled(&self) -> bool {
-        self.cancel
-            .as_ref()
-            .is_some_and(|cancel| cancel.load(Ordering::Relaxed))
+        self.options.cancelled()
     }
 
     /// Checks each generic function no instance reached, with its generic
@@ -570,7 +440,8 @@ impl Checker<'_> {
         let layouts: HashSet<TypeId> = self.out.layouts.keys().copied().collect();
         // A parked hook's body was never checked, so it leaves its template
         // to be.
-        self.instantiated = self
+        self.generics.instantiated = self
+            .work
             .instances
             .iter()
             .filter(|(_, instance)| instance.state != State::Parked)
@@ -578,8 +449,8 @@ impl Checker<'_> {
             .collect();
         // A budget of its own: what the program leaves unused never takes
         // instances from what it uses, and the reverse.
-        self.generic_instances = 0;
-        self.instance_limit = None;
+        self.work.generic_instances = 0;
+        self.work.instance_limit = None;
         for id in self.checked_ids() {
             if self.cancelled() {
                 break;
@@ -593,7 +464,7 @@ impl Checker<'_> {
                     .parent
                     .is_some_and(|parent| !self.res.def(parent).generic_params.is_empty());
             if !(matches!(def.kind, DefKind::Func(_)) || member_hook)
-                || self.instantiated.contains(&id)
+                || self.generics.instantiated.contains(&id)
             {
                 continue;
             }
@@ -624,10 +495,13 @@ impl Checker<'_> {
         let mut tried = HashSet::new();
         loop {
             let defs: Vec<DefId> = self
+                .generics
                 .failures
                 .iter()
                 .map(|failure| failure.key.def)
-                .filter(|def| !self.template_errors.contains_key(def) && tried.insert(*def))
+                .filter(|def| {
+                    !self.generics.template_errors.contains_key(def) && tried.insert(*def)
+                })
                 .collect();
             if defs.is_empty() || self.cancelled() {
                 return;
@@ -650,7 +524,7 @@ impl Checker<'_> {
     /// generic, would repeat errors reported elsewhere.
     pub(crate) fn reports_template(&mut self, key: &FuncKey) -> bool {
         !key.args.is_empty()
-            && !self.instantiated.contains(&key.def)
+            && !self.generics.instantiated.contains(&key.def)
             && key.args == self.template_args(key.def)
     }
 
@@ -689,10 +563,10 @@ impl Checker<'_> {
     pub(crate) fn with_env<T>(&mut self, env: Env, f: impl FnOnce(&mut Self) -> T) -> T {
         let saved = std::mem::replace(&mut self.env, env);
         // Another body assumes none of this one's hooks.
-        let hooks = std::mem::take(&mut self.assumed_hooks);
+        let hooks = std::mem::take(&mut self.assumed.hooks);
         let result = f(self);
         self.env = saved;
-        self.assumed_hooks = hooks;
+        self.assumed.hooks = hooks;
         result
     }
 
@@ -765,6 +639,7 @@ impl Checker<'_> {
     /// as an origin of a generic instance.
     pub(crate) fn use_hook(&mut self, key: &FuncKey, span: Span) {
         let parked = self
+            .work
             .instances
             .get(key)
             .is_some_and(|instance| instance.state == State::Parked);
@@ -782,7 +657,7 @@ impl Checker<'_> {
     ) -> Result<FuncSig, ErrorGuaranteed> {
         if !park {
             let origin = (self.env.key.clone(), use_span);
-            let origins = self.origins.entry(key.clone()).or_default();
+            let origins = self.generics.origins.entry(key.clone()).or_default();
             if !origins.contains(&origin) {
                 origins.push(origin);
             }
@@ -809,7 +684,7 @@ impl Checker<'_> {
         } else {
             let mut counts = origin_key
                 .as_ref()
-                .and_then(|parent| self.instances.get(parent))
+                .and_then(|parent| self.work.instances.get(parent))
                 .map(|parent| parent.recursion.clone())
                 .unwrap_or_default();
             match counts.iter_mut().find(|(def, _)| *def == key.def) {
@@ -826,23 +701,28 @@ impl Checker<'_> {
             sig: sig.clone(),
             origin: Some((origin_key, use_span)),
             recursion,
-            serial: self.generic_instances,
+            serial: self.work.generic_instances,
             state: State::Queued,
         };
         if !key.args.is_empty() {
             if let Some(error) = self.instance_budget(&key, use_span) {
                 instance.state = State::Unusable(error);
-                self.instances.insert(key, instance);
+                self.work.instances.insert(key, instance);
                 return Err(error);
             }
-            self.generic_instances += 1;
+            self.work.generic_instances += 1;
         }
         let template_chain = key.args.iter().any(|arg| self.types.contains_param(arg.id));
-        if count > 1 && self.recursion_limited.contains(&(key.def, template_chain)) {
+        if count > 1
+            && self
+                .work
+                .recursion_limited
+                .contains(&(key.def, template_chain))
+        {
             // The descent this definition started already reported `E051`.
-            if let Some(error) = self.recursion_error {
+            if let Some(error) = self.work.recursion_error {
                 instance.state = State::Unusable(error);
-                self.instances.insert(key, instance);
+                self.work.instances.insert(key, instance);
                 return Err(error);
             }
         }
@@ -850,25 +730,27 @@ impl Checker<'_> {
             let parent = self.env.key.clone();
             let error = self.recursion_error(&key, parent.as_ref(), use_span);
             instance.state = State::Unusable(error);
-            self.instances.insert(key.clone(), instance);
-            self.recursion_limited.insert((key.def, template_chain));
-            self.recursion_error.get_or_insert(error);
+            self.work.instances.insert(key.clone(), instance);
+            self.work
+                .recursion_limited
+                .insert((key.def, template_chain));
+            self.work.recursion_error.get_or_insert(error);
             return Err(error);
         }
         // Every type the signature mentions must exist before the body runs.
         for ty in sig.params.iter().chain(sig.returns.iter()) {
             if let Err(error) = self.ensure_type(*ty, use_span) {
                 instance.state = State::Unusable(error);
-                self.instances.insert(key, instance);
+                self.work.instances.insert(key, instance);
                 return Err(error);
             }
         }
         if park {
             instance.state = State::Parked;
-            self.instances.insert(key, instance);
+            self.work.instances.insert(key, instance);
             return Ok(sig);
         }
-        self.instances.insert(key.clone(), instance);
+        self.work.instances.insert(key.clone(), instance);
         self.enqueue(key, count);
         Ok(sig)
     }
@@ -883,7 +765,7 @@ impl Checker<'_> {
         park: bool,
     ) -> Option<Result<FuncSig, ErrorGuaranteed>> {
         let origin = self.env.key.clone();
-        let instance = self.instances.get_mut(key)?;
+        let instance = self.work.instances.get_mut(key)?;
         Some(match instance.state {
             State::Unusable(error) => Err(error),
             State::Parked if !park => {
@@ -906,28 +788,30 @@ impl Checker<'_> {
     /// chain (`count > 1`), so recursion runs depth first, else last.
     fn enqueue(&mut self, key: FuncKey, count: u32) {
         if count > 1 {
-            self.queue.insert(self.front.min(self.queue.len()), key);
-            self.front += 1;
+            self.work
+                .queue
+                .insert(self.work.front.min(self.work.queue.len()), key);
+            self.work.front += 1;
         } else {
-            self.queue.push_back(key);
+            self.work.queue.push_back(key);
         }
     }
 
     /// The declared signature of a function or hook (a template when generic).
     pub(crate) fn sig_of(&mut self, def: DefId) -> Result<FuncSig, ErrorGuaranteed> {
-        if let Some(sig) = self.sigs.get(&def) {
+        if let Some(sig) = self.decls.sigs.get(&def) {
             return Ok(sig.clone());
         }
-        if self.failed_sigs.contains(&def) {
+        if self.decls.failed_sigs.contains(&def) {
             // Reported when it first failed.
             return Err(self.diags.already_reported());
         }
         if let Some(sig) = self.collect_sig(def) {
-            self.sigs.insert(def, sig.clone());
+            self.decls.sigs.insert(def, sig.clone());
             Ok(sig)
         } else {
             // `collect_sig` reported each unresolved type.
-            self.failed_sigs.insert(def);
+            self.decls.failed_sigs.insert(def);
             Err(self.diags.already_reported())
         }
     }
@@ -948,8 +832,8 @@ impl Checker<'_> {
     /// executable; otherwise nothing, and the hook is dropped
     /// ([`Options::require_entry`]).
     pub(crate) fn entry_unresolved(&mut self, name: &str, span: Span) -> ErrorGuaranteed {
-        if !self.require_entry {
-            self.entry_unresolved = true;
+        if !self.options.require_entry {
+            self.work.entry_unresolved = true;
             return ErrorGuaranteed::unreported(Unreported::DroppedEntry);
         }
         self.diags.emit(
@@ -1246,8 +1130,8 @@ impl Checker<'_> {
     ) {
         let decl = fcx.decl_span(local);
         let name = &fcx.locals[local.0 as usize].name;
-        if span == decl && !self.body_locals.contains(name) {
-            self.body_locals.insert(name.clone());
+        if span == decl && !self.lengths.body_locals.contains(name) {
+            self.lengths.body_locals.insert(name.clone());
         }
         if !span.is_dummy() && !decl.is_dummy() {
             self.out.locals.push(lilac_hir::LocalSite {
@@ -1286,7 +1170,7 @@ impl Checker<'_> {
             TypeKind::Bit16 => 16,
             TypeKind::Bit32 => 32,
             TypeKind::Bit64 => 64,
-            TypeKind::BitNative => self.target.bit_native_width(),
+            TypeKind::BitNative => self.options.target.bit_native_width(),
             _ => lilac_error::bug!(Span::dummy(), "bit width of a non-bit type"),
         }
     }
@@ -1314,7 +1198,8 @@ impl Checker<'_> {
 
     /// Every concrete `@conversion` as `(from, to)`.
     pub(crate) fn conversion_pairs(&self) -> Vec<(TypeId, TypeId)> {
-        self.hooks
+        self.decls
+            .hooks
             .get("@conversion")
             .map(|hooks| {
                 hooks

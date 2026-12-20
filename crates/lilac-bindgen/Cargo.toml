@@ -8,9 +8,9 @@ description = "Generates Lilac bindings from C headers through libclang."
 clang = { version = "2.0", features = ["runtime", "clang_10_0"] }
 lilac-error = { path = "../lilac-error" }
 lilac-lex = { path = "../lilac-lex" }
-lilac-manifest = { path = "../lilac-manifest" }
 lilac-span = { path = "../lilac-span" }
 lilac-target = { path = "../lilac-target" }
+lilac-toml = { path = "../lilac-toml" }
 
 [lints]
 workspace = true

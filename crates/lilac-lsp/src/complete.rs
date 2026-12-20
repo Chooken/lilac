@@ -162,7 +162,7 @@ impl<'a> Scope<'a> {
 
     fn item(&self, id: DefId) -> Named {
         match &self.analysis.resolved.def(id).kind {
-            DefKind::Object | DefKind::Enum => Named::Type(id),
+            DefKind::Object { .. } | DefKind::Enum { .. } => Named::Type(id),
             // An alias of an object or enum has that type's statics.
             DefKind::Alias(_) => {
                 let types = &self.analysis.types;
@@ -263,7 +263,7 @@ impl<'a> Scope<'a> {
         let resolved = &self.analysis.resolved;
         resolved
             .def(def)
-            .slots
+            .slots()
             .iter()
             .filter(|slot| matches!(resolved.def(**slot).kind, DefKind::Field(_)))
             .map(|slot| (resolved.def(*slot).name.clone(), None))
@@ -278,13 +278,13 @@ impl<'a> Scope<'a> {
             DefKind::Func(_) if info.parent.is_some() => CompletionItemKind::METHOD,
             DefKind::Func(_) => CompletionItemKind::FUNCTION,
             DefKind::Hook(_) => return None,
-            DefKind::Object => CompletionItemKind::STRUCT,
-            DefKind::Enum => CompletionItemKind::ENUM,
+            DefKind::Object { .. } => CompletionItemKind::STRUCT,
+            DefKind::Enum { .. } => CompletionItemKind::ENUM,
             DefKind::Alias(_) => CompletionItemKind::TYPE_PARAMETER,
             DefKind::Const { .. } => CompletionItemKind::CONSTANT,
             DefKind::Global { .. } => CompletionItemKind::VARIABLE,
             DefKind::Field(_) => CompletionItemKind::FIELD,
-            DefKind::Variant(_) => CompletionItemKind::ENUM_MEMBER,
+            DefKind::Variant { .. } => CompletionItemKind::ENUM_MEMBER,
         };
         Some(Entry {
             label: info.name.clone(),
@@ -316,27 +316,27 @@ impl<'a> Scope<'a> {
             }
             Named::Type(def) => resolved
                 .def(def)
-                .members
-                .values()
+                .members()
+                .map(|(_, id)| id)
                 .filter(|id| {
                     matches!(
-                        resolved.def(**id).kind,
-                        DefKind::Func(_) | DefKind::Variant(_) | DefKind::Const { .. }
+                        resolved.def(*id).kind,
+                        DefKind::Func(_) | DefKind::Variant { .. } | DefKind::Const { .. }
                     )
                 })
-                .filter_map(|id| self.item_entry(*id))
+                .filter_map(|id| self.item_entry(id))
                 .collect(),
             Named::Constructor(def) => resolved
                 .def(def)
-                .members
-                .values()
-                .filter(|id| match &resolved.def(**id).kind {
+                .members()
+                .map(|(_, id)| id)
+                .filter(|id| match &resolved.def(*id).kind {
                     DefKind::Func(decl) => {
                         decl.params.first().is_none_or(|param| !param.is_receiver())
                     }
                     _ => false,
                 })
-                .filter_map(|id| self.item_entry(*id))
+                .filter_map(|id| self.item_entry(id))
                 .collect(),
             Named::Value(ty) => {
                 let types = &self.analysis.types;
@@ -354,10 +354,10 @@ impl<'a> Scope<'a> {
                     entries.extend(
                         resolved
                             .def(def)
-                            .members
-                            .values()
-                            .filter(|id| matches!(resolved.def(**id).kind, DefKind::Func(_)))
-                            .filter_map(|id| self.item_entry(*id)),
+                            .members()
+                            .map(|(_, id)| id)
+                            .filter(|id| matches!(resolved.def(*id).kind, DefKind::Func(_)))
+                            .filter_map(|id| self.item_entry(id)),
                     );
                 }
                 entries
@@ -430,10 +430,10 @@ impl<'a> Scope<'a> {
             entries.extend(
                 resolved
                     .def(owner)
-                    .members
-                    .values()
-                    .filter(|id| resolved.def(**id).is_own_name())
-                    .filter_map(|id| self.item_entry(*id)),
+                    .members()
+                    .map(|(_, id)| id)
+                    .filter(|id| resolved.def(*id).is_own_name())
+                    .filter_map(|id| self.item_entry(id)),
             );
         }
         if let Some(scope) = self.analysis.resolved.files.get(&self.file) {
@@ -483,7 +483,7 @@ impl<'a> Scope<'a> {
         let tested = |kind: &DefKind| match (test, kind) {
             (Intrinsic::HasField, DefKind::Field(_))
             | (Intrinsic::HasConstant, DefKind::Const { .. })
-            | (Intrinsic::HasVariant, DefKind::Variant(_)) => true,
+            | (Intrinsic::HasVariant, DefKind::Variant { .. }) => true,
             (Intrinsic::HasMethod | Intrinsic::HasFunction, DefKind::Func(decl)) => {
                 let method = decl.params.first().is_some_and(Param::is_receiver);
                 decl.generic_params.is_empty() && method == (test == Intrinsic::HasMethod)
@@ -493,10 +493,10 @@ impl<'a> Scope<'a> {
         Some(
             resolved
                 .def(def)
-                .members
-                .values()
-                .filter(|id| tested(&resolved.def(**id).kind))
-                .filter_map(|id| self.item_entry(*id))
+                .members()
+                .map(|(_, id)| id)
+                .filter(|id| tested(&resolved.def(*id).kind))
+                .filter_map(|id| self.item_entry(id))
                 .collect(),
         )
     }

@@ -433,7 +433,7 @@ impl Checker<'_> {
     /// error, so a type that grows in two fields stops in linear time.
     ///
     /// A function or array type is walked once, like an object
-    /// ([`Checker::ensured`]), so one nested `n` deep whose text doubles at
+    /// ([`TypeLayouts::ensured`]), so one nested `n` deep whose text doubles at
     /// each level (`function (T, T)` again and again) costs `n` steps, not
     /// `2^n`.
     pub(crate) fn ensure_type(&mut self, ty: TypeRef, span: Span) -> Result<(), ErrorGuaranteed> {
@@ -441,7 +441,7 @@ impl Checker<'_> {
     }
 
     /// [`Checker::ensure_type`]; with `defer`, a `ref` met while a type is
-    /// laid out waits for that type ([`Checker::deferred_refs`]).
+    /// laid out waits for that type ([`TypeLayouts::deferred_refs`]).
     fn ensure(&mut self, ty: TypeRef, span: Span, defer: bool) -> Result<(), ErrorGuaranteed> {
         match self.types.kind(ty.id).clone() {
             TypeKind::Func {
@@ -450,7 +450,7 @@ impl Checker<'_> {
                 failures,
                 ..
             } => {
-                if self.ensured.contains(&ty.id) {
+                if self.layouts.ensured.contains(&ty.id) {
                     return Ok(());
                 }
                 for slot in params
@@ -460,11 +460,11 @@ impl Checker<'_> {
                 {
                     self.ensure_type(*slot, span)?;
                 }
-                self.ensured.insert(ty.id);
+                self.layouts.ensured.insert(ty.id);
                 return Ok(());
             }
             TypeKind::Array { elem, .. } => {
-                if self.ensured.contains(&ty.id) {
+                if self.layouts.ensured.contains(&ty.id) {
                     return Ok(());
                 }
                 self.ensure_type(TypeRef::value(elem), span)?;
@@ -472,7 +472,7 @@ impl Checker<'_> {
                 // Not remembered when too large: each place that names it
                 // is an error (`lay_out_array`).
                 self.lay_out_array(ty.id, span)?;
-                self.ensured.insert(ty.id);
+                self.layouts.ensured.insert(ty.id);
                 return Ok(());
             }
             TypeKind::FormatArgs { writer } => {
@@ -481,20 +481,22 @@ impl Checker<'_> {
             TypeKind::Object(_) | TypeKind::Instance { .. } => {}
             _ => return Ok(()),
         }
-        match self.type_states.get(&ty.id) {
+        match self.layouts.type_states.get(&ty.id) {
             Some(TypeState::Done) => return Ok(()),
             // Reported when its layout first failed, maybe held by a failed
             // instance until the end of the check.
             Some(TypeState::Failed) => {
-                return Err(match self.failures.first().and_then(Failure::held) {
-                    Some(held) => ErrorGuaranteed::held(held),
-                    None => self.diags.already_reported(),
-                });
+                return Err(
+                    match self.generics.failures.first().and_then(Failure::held) {
+                        Some(held) => ErrorGuaranteed::held(held),
+                        None => self.diags.already_reported(),
+                    },
+                );
             }
             Some(TypeState::Active) if ty.is_ref => return Ok(()),
             // Laid out once the type being laid out is.
-            None if defer && ty.is_ref && !self.type_stack.is_empty() => {
-                self.deferred_refs.push((ty, span));
+            None if defer && ty.is_ref && !self.layouts.type_stack.is_empty() => {
+                self.layouts.deferred_refs.push((ty, span));
                 return Ok(());
             }
             Some(TypeState::Active) => {
@@ -505,28 +507,28 @@ impl Checker<'_> {
         let Some((def, args)) = self.type_parts(ty.id) else {
             return Ok(());
         };
-        let count = self.type_counts.get(&def).copied().unwrap_or(0) + 1;
-        if count > 1 && self.type_recursion_limited.contains(&def) {
+        let count = self.layouts.type_counts.get(&def).copied().unwrap_or(0) + 1;
+        if count > 1 && self.layouts.type_recursion_limited.contains(&def) {
             // The descent this definition started already reported `E051`.
-            if let Some(error) = self.recursion_error {
-                self.type_states.insert(ty.id, TypeState::Failed);
+            if let Some(error) = self.work.recursion_error {
+                self.layouts.type_states.insert(ty.id, TypeState::Failed);
                 return Err(error);
             }
         }
-        if count > MAX_RECURSION || self.type_stack.len() >= MAX_TYPE_NESTING {
-            self.type_states.insert(ty.id, TypeState::Failed);
+        if count > MAX_RECURSION || self.layouts.type_stack.len() >= MAX_TYPE_NESTING {
+            self.layouts.type_states.insert(ty.id, TypeState::Failed);
             let error = self.type_depth_error(def, ty.id, span);
             if count > MAX_RECURSION {
-                self.type_recursion_limited.insert(def);
-                self.recursion_error.get_or_insert(error);
+                self.layouts.type_recursion_limited.insert(def);
+                self.work.recursion_error.get_or_insert(error);
             }
             return Err(error);
         }
-        let nest_root = !defer || self.type_stack.is_empty();
-        self.type_states.insert(ty.id, TypeState::Active);
-        self.type_stack.push(ty.id);
-        self.type_counts.insert(def, count);
-        let mark = self.deferred_refs.len();
+        let nest_root = !defer || self.layouts.type_stack.is_empty();
+        self.layouts.type_states.insert(ty.id, TypeState::Active);
+        self.layouts.type_stack.push(ty.id);
+        self.layouts.type_counts.insert(def, count);
+        let mark = self.layouts.deferred_refs.len();
         let laid_out = self.lay_out_active(ty, def, &args, span);
         // A `ref`'s referent never shapes this layout, so it is laid out
         // after the whole by-value nest holding the `ref`: laying it out
@@ -538,15 +540,15 @@ impl Checker<'_> {
         // `MAX_RECURSION`. A referent's own error is its own: this type's
         // layout stands.
         if nest_root {
-            let deferred = self.deferred_refs.split_off(mark);
+            let deferred = self.layouts.deferred_refs.split_off(mark);
             if laid_out.is_ok() {
                 for (referent, at) in deferred {
                     let _ = self.ensure(referent, at, false);
                 }
             }
         }
-        self.type_stack.pop();
-        self.type_counts.insert(def, count - 1);
+        self.layouts.type_stack.pop();
+        self.layouts.type_counts.insert(def, count - 1);
         laid_out
     }
 
@@ -563,22 +565,22 @@ impl Checker<'_> {
         let layout = self.with_env(env, |c| c.compute_layout(def));
         let Ok((layout, spans)) = layout else {
             // `compute_layout` reported it.
-            self.type_states.insert(ty.id, TypeState::Failed);
+            self.layouts.type_states.insert(ty.id, TypeState::Failed);
             return Err(self.diags.already_reported());
         };
         if let Err(error) = self.no_scoped_slots(def, &layout, &spans) {
-            self.type_states.insert(ty.id, TypeState::Failed);
+            self.layouts.type_states.insert(ty.id, TypeState::Failed);
             return Err(error);
         }
         if let Err(error) = self.lay_out_type(ty.id, &layout, &spans) {
-            self.type_states.insert(ty.id, TypeState::Failed);
+            self.layouts.type_states.insert(ty.id, TypeState::Failed);
             return Err(error);
         }
         if matches!(layout, Layout::Union { .. }) && !self.types.contains_param(ty.id) {
-            self.unions.push((ty.id, def));
+            self.layouts.unions.push((ty.id, def));
         }
         self.out.layouts.insert(ty.id, layout);
-        self.type_states.insert(ty.id, TypeState::Done);
+        self.layouts.type_states.insert(ty.id, TypeState::Done);
         if !args.is_empty() {
             self.register_instance_hooks(def, args, span);
         }
@@ -594,11 +596,11 @@ impl Checker<'_> {
     }
 
     /// The layout `E051` for `ty` (of definition `def`), met at `span`
-    /// while the types on [`Checker::type_stack`] are laid out: `def` would
+    /// while the types on [`TypeLayouts::type_stack`] are laid out: `def` would
     /// appear past [`MAX_RECURSION`] times among them, or they would nest
     /// past [`MAX_TYPE_NESTING`].
     fn type_depth_error(&mut self, def: DefId, ty: TypeId, span: Span) -> ErrorGuaranteed {
-        let mut chain = self.type_stack.clone();
+        let mut chain = self.layouts.type_stack.clone();
         chain.push(ty);
         let shown = |id: TypeId| self.show_id(id);
         let chain_note = format!(
@@ -606,7 +608,7 @@ impl Checker<'_> {
             elide_chain(chain.len(), |index| shown(chain[index]))
         );
         let name = self.res.def(def).name.clone();
-        let recursive = self.type_counts.get(&def).copied().unwrap_or(0) >= MAX_RECURSION;
+        let recursive = self.layouts.type_counts.get(&def).copied().unwrap_or(0) >= MAX_RECURSION;
         if !recursive {
             return self.diags.emit(
                 Diagnostic::error(codes::E051, "types nest too deeply to lay out")
@@ -645,7 +647,7 @@ impl Checker<'_> {
     /// (`E053`), or the length of an array in it needs its size.
     fn holds_itself(&mut self, ty: TypeId, span: Span) -> ErrorGuaranteed {
         let name = self.show_id(ty);
-        if !self.type_stack.contains(&ty) {
+        if !self.layouts.type_stack.contains(&ty) {
             return self.length_cycle(&name, span);
         }
         self.diags.emit(
@@ -663,12 +665,12 @@ impl Checker<'_> {
     /// Returns the layout with where each of its [`Layout::slots`] is
     /// declared (an enum's tag at the enum).
     fn compute_layout(&mut self, def: DefId) -> Result<(Layout, Vec<Span>), ErrorGuaranteed> {
-        let slots = self.res.def(def).slots.clone();
+        let slots = self.res.def(def).slots().to_vec();
         let mut failed = false;
-        if self.res.def(def).tagless {
+        if self.res.def(def).is_tagless() {
             return self.union_layout(def, &slots);
         }
-        if matches!(self.res.def(def).kind, DefKind::Enum) {
+        if matches!(self.res.def(def).kind, DefKind::Enum { .. }) {
             let mut variants = Vec::with_capacity(slots.len());
             let mut spans = vec![self.res.def(def).name_span];
             for slot in slots {
@@ -676,7 +678,9 @@ impl Checker<'_> {
                 let name = variant.name.clone();
                 let span = variant.span;
                 let payload = match &variant.kind {
-                    DefKind::Variant(Some(ty)) => {
+                    DefKind::Variant {
+                        payload: Some(ty), ..
+                    } => {
                         let ty = ty.clone();
                         let resolved = self.slot_type(&ty, failed);
                         failed |= resolved.is_error();
@@ -706,7 +710,7 @@ impl Checker<'_> {
         let mut fields = Vec::with_capacity(slots.len());
         let mut spans = Vec::with_capacity(slots.len());
         // A scoped structure is a view: its fields may be readonly.
-        let scoped = self.res.def(def).scoped;
+        let scoped = self.res.def(def).is_scoped();
         for slot in slots {
             let field = self.res.def(slot);
             let name = field.name.clone();
@@ -747,7 +751,7 @@ impl Checker<'_> {
             let variant = self.res.def(slot);
             let name = variant.name.clone();
             let (span, name_span) = (variant.span, variant.name_span);
-            let DefKind::Variant(payload) = &variant.kind else {
+            let DefKind::Variant { payload, .. } = &variant.kind else {
                 continue;
             };
             let Some(ty) = payload.clone() else {
@@ -811,7 +815,7 @@ impl Checker<'_> {
     /// ([`Checker::use_hook`]), so one that fails for these arguments is an
     /// error only where it is used with them.
     fn register_instance_hooks(&mut self, def: DefId, args: &[TypeRef], span: Span) {
-        for hook in self.res.def(def).hooks.clone() {
+        for hook in self.res.def(def).hooks().to_vec() {
             let key = FuncKey {
                 def: hook,
                 args: args.to_vec(),
@@ -820,7 +824,7 @@ impl Checker<'_> {
                 self.res.def(hook).name.as_str(),
                 "@on_drop" | "@on_copy" | "@on_override"
             );
-            let registered = if raii && !self.park_hooks {
+            let registered = if raii && !self.work.park_hooks {
                 self.request(key.clone(), span)
             } else {
                 self.park(key.clone(), span)
@@ -837,13 +841,13 @@ impl Checker<'_> {
         for id in self.checked_ids() {
             let def = self.res.def(id);
             match &def.kind {
-                DefKind::Variant(_) => {
+                DefKind::Variant { .. } => {
                     let span = def.name_span;
                     self.record_semantic(span, SemanticKind::Variant);
                 }
                 // `@builtin`'s generated types are laid out on first use, so
                 // they stay out of programs that never name them.
-                DefKind::Object | DefKind::Enum if self.is_builtin(id) => {}
+                DefKind::Object { .. } | DefKind::Enum { .. } if self.is_builtin(id) => {}
                 // Laid out like a type of its own, so an unused alias of a
                 // type too large (`E067`) is still reported.
                 DefKind::Alias(_) => {
@@ -854,19 +858,19 @@ impl Checker<'_> {
                         let _ = self.with_env(env, |c| c.ensure_type(ty, span));
                     }
                 }
-                DefKind::Object | DefKind::Enum if def.generic_params.is_empty() => {
+                DefKind::Object { .. } | DefKind::Enum { .. } if def.generic_params.is_empty() => {
                     let span = def.span;
                     let ty = self.type_of_def(id, Vec::new());
                     let env = self.env_of(id, Vec::new(), None);
                     let _ = self.with_env(env, |c| c.ensure_type(ty, span));
                 }
-                DefKind::Object | DefKind::Enum => {
+                DefKind::Object { .. } | DefKind::Enum { .. } => {
                     // Templates: resolve field syntax once so unknown names
                     // are reported even when the type is never instantiated.
                     // A scoped structure's fields may be readonly.
                     let env = self.env_of(id, Vec::new(), None);
-                    let slots = def.slots.clone();
-                    let scoped = def.scoped;
+                    let slots = def.slots().to_vec();
+                    let scoped = def.is_scoped();
                     self.with_env(env, |c| {
                         for slot in slots {
                             match &c.res.def(slot).kind {
@@ -874,7 +878,10 @@ impl Checker<'_> {
                                     let ty = ty.clone();
                                     let _ = c.resolve_slot_syntax(&ty);
                                 }
-                                DefKind::Field(ty) | DefKind::Variant(Some(ty)) => {
+                                DefKind::Field(ty)
+                                | DefKind::Variant {
+                                    payload: Some(ty), ..
+                                } => {
                                     let ty = ty.clone();
                                     let _ = c.resolve_syntax(&ty);
                                 }
@@ -905,7 +912,7 @@ impl Checker<'_> {
 
     /// The RAII hook `name` whose first parameter is `ref ty`.
     pub(crate) fn raii_hook(&self, name: &str, ty: TypeId) -> Option<FuncKey> {
-        self.hooks.get(name)?.iter().find_map(|hook| {
+        self.decls.hooks.get(name)?.iter().find_map(|hook| {
             let first = hook.sig.params.first()?;
             (first.is_ref && first.id == ty).then(|| hook.key.clone())
         })

@@ -225,7 +225,7 @@ impl Checker<'_> {
                     .iter()
                     .map(|(_, field)| self.size_of_laid_out(*field))
                     .collect();
-                let placed = match lilac_layout::struct_layout(&self.target, &parts) {
+                let placed = match lilac_layout::struct_layout(&self.options.target, &parts) {
                     Ok(placed) => placed,
                     // `lay_out_type` placed it already.
                     Err(too_large) => lilac_error::bug!(Span::dummy(), "{too_large}"),

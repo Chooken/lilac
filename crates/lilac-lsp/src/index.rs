@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use lilac_driver::{Analysis, Session};
+use lilac_driver::{Analysis, LirStage, Session};
 use lilac_hir::{AliasSite, HoleSite, LocalSite, NameSite, SemanticSite};
 use lilac_ir::LirModule;
 use lilac_resolve::{DefId, DefKind};
@@ -56,7 +56,7 @@ pub struct AnalysisIndex {
 #[derive(Clone, Debug, Default)]
 pub struct LirStages {
     /// Stage name → module as it stood at that boundary, in pipeline order.
-    pub modules: Vec<(&'static str, LirModule)>,
+    pub modules: Vec<(LirStage, LirModule)>,
 }
 
 /// A retained compile: the session plus its derived index and URI maps.
@@ -114,13 +114,13 @@ fn build_index(analysis: &Analysis) -> AnalysisIndex {
         let kind = match &def.kind {
             DefKind::Func(_) => "function",
             DefKind::Hook(_) => "hook",
-            DefKind::Object => "structure",
-            DefKind::Enum => "either",
+            DefKind::Object { .. } => "structure",
+            DefKind::Enum { .. } => "either",
             DefKind::Alias(_) => "alias",
             DefKind::Const { .. } => "const",
             DefKind::Global { .. } => "global",
             DefKind::Field(_) => "field",
-            DefKind::Variant(_) => "variant",
+            DefKind::Variant { .. } => "variant",
         };
         defs.insert(
             id,
@@ -196,7 +196,7 @@ mod tests {
 
     fn retained(src: &str) -> Retained {
         let mut session = lilac_driver::Session::new();
-        session.keep_analysis = lilac_driver::Keep::Analysis;
+        session.config.keep_analysis = lilac_driver::Keep::Analysis;
         let _ = session.compile_lir("test.lilac", src);
         let uri = Url::parse("file:///c:/test.lilac").expect("uri");
         Retained::build(
@@ -224,7 +224,12 @@ mod tests {
             HashMap::from([(uri, FileId(0))]),
             stages,
         );
-        let names: Vec<&str> = retained.stages.modules.iter().map(|(n, _)| *n).collect();
+        let names: Vec<&str> = retained
+            .stages
+            .modules
+            .iter()
+            .map(|(stage, _)| stage.name())
+            .collect();
         assert_eq!(names, vec!["lower", "runtime", "final"]);
     }
 

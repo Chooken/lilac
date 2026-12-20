@@ -8,7 +8,7 @@ use lilac_error::{closest, codes, Diagnostic};
 use lilac_span::Span;
 
 use super::{list, spanned_value, Reader, Setting, Spanned};
-use crate::toml::{Value, ValueKind};
+use lilac_toml::{Value, ValueKind};
 
 /// `ios.devices`' words.
 pub const DEVICES: &[&str] = &["iphone", "ipad", "universal"];

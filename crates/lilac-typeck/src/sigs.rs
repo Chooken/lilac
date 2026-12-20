@@ -125,13 +125,13 @@ impl Checker<'_> {
     }
 
     /// Collects every hook of a non-generic owner (or top level) into the
-    /// table and queues its body (parks it under [`Checker::park_hooks`]).
+    /// table and queues its body (parks it under [`Worklist::park_hooks`]).
     /// Aliases are resolved first (a
     /// selector, which parks hooks, leaves them to their first use). What needs an array length that is
     /// computed comes after every other hook, which the length may call.
     pub(crate) fn collect_hooks(&mut self) {
         let late = self.computed_length_types();
-        let aliases = !self.park_hooks;
+        let aliases = !self.work.park_hooks;
         if aliases {
             self.resolve_aliases(&late);
         }
@@ -163,7 +163,7 @@ impl Checker<'_> {
             }
             let span = d.span;
             let key = FuncKey::plain(def);
-            let registered = if self.park_hooks {
+            let registered = if self.work.park_hooks {
                 self.park(key.clone(), span)
             } else {
                 self.request(key.clone(), span)
@@ -183,7 +183,7 @@ impl Checker<'_> {
         if !self.hook_shape_ok(&name, key, &sig) {
             return;
         }
-        let overloads = self.hooks.entry(name.clone()).or_default();
+        let overloads = self.decls.hooks.entry(name.clone()).or_default();
         // A platform hook has one definition, whatever its signature.
         let platform = is_platform_hook(&name);
         let operator = is_operator_hook(&name);
@@ -380,13 +380,13 @@ impl Checker<'_> {
     /// (`HirProgram::panic_message`); `None` when the program defines none,
     /// and `@panic` takes a `@byte_buffer`.
     pub(crate) fn panic_hook_message(&self) -> Option<TypeId> {
-        let hook = self.hooks.get("@compiler_print")?.first()?;
+        let hook = self.decls.hooks.get("@compiler_print")?.first()?;
         hook.sig.params.first().map(|param| param.id)
     }
 
     /// The overloads of hook `name` (empty when none exist).
     pub(crate) fn overloads(&self, name: &str) -> Vec<Hook> {
-        self.hooks.get(name).cloned().unwrap_or_default()
+        self.decls.hooks.get(name).cloned().unwrap_or_default()
     }
 }
 

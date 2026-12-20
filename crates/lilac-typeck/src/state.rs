@@ -1,0 +1,148 @@
+//! The [`Checker`](crate::Checker)'s state, by what owns it.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use lilac_error::{Diagnostic, ErrorGuaranteed};
+use lilac_hir::FuncKey;
+use lilac_resolve::{ArmId, DefId};
+use lilac_span::Span;
+use lilac_ty::{FuncSig, TypeId, TypeRef};
+
+use crate::{aliases, generics, reflect, Hook, Instance, TypeState};
+
+/// What the program declares, as it is resolved.
+#[derive(Default)]
+pub(crate) struct Declarations {
+    /// Declared signatures by definition (templates for generic ones).
+    pub sigs: HashMap<DefId, FuncSig>,
+    /// Definitions whose signature failed (callers stay silent).
+    pub failed_sigs: HashSet<DefId>,
+    /// The concrete hook table: name to overloads.
+    pub hooks: HashMap<String, Vec<Hook>>,
+    /// Declared types of module constants.
+    pub const_types: HashMap<DefId, TypeRef>,
+    /// Each type alias met so far (`aliases::AliasState`).
+    pub aliases: HashMap<DefId, aliases::AliasState>,
+    /// The aliases being resolved, innermost last (for `E074`'s chain).
+    pub alias_stack: Vec<DefId>,
+}
+
+/// The function instances: which there are, which wait, and the limits on
+/// how many there may be.
+#[derive(Default)]
+pub(crate) struct Worklist {
+    /// Every requested function instance.
+    pub instances: HashMap<FuncKey, Instance>,
+    /// Instances whose bodies are still to be checked.
+    pub queue: VecDeque<FuncKey>,
+    /// Instances recursive requests put at the front of the queue while
+    /// the current body is checked (`Checker::request`).
+    pub front: usize,
+    /// Where each checked instance is in `out.funcs`.
+    pub func_index: HashMap<FuncKey, usize>,
+    /// Whether every hook is parked until something checked uses it, not
+    /// only the non-RAII hooks of generic instances (`decide_conditions`).
+    pub park_hooks: bool,
+    /// Checks only what these arms declare, and what it uses
+    /// (`check_arms`).
+    pub only: Option<HashSet<ArmId>>,
+    /// Set when the `@entry` body being checked names a missing root item
+    /// outside an executable, so the hook is dropped rather than reported.
+    pub entry_unresolved: bool,
+    /// Generic instances built so far in this pass (`E068` past
+    /// `MAX_INSTANCES`); the template pass counts its own.
+    pub generic_instances: usize,
+    /// The `E068` that stopped instantiating, once the budget ran out:
+    /// every later new instance fails with it.
+    pub instance_limit: Option<ErrorGuaranteed>,
+    /// Each generic definition that recursed too deep (`E051`), with whether
+    /// the chain was a template's: a later recursive request of it fails
+    /// rather than starting the descent again.
+    pub recursion_limited: HashSet<(DefId, bool)>,
+    /// The first recursion `E051`, which those later failures carry.
+    pub recursion_error: Option<ErrorGuaranteed>,
+}
+
+/// The concrete types laid out, and what is known of each.
+#[derive(Default)]
+pub(crate) struct TypeLayouts {
+    /// Concrete object/enum types seen so far.
+    pub type_states: HashMap<TypeId, TypeState>,
+    /// The size and alignment of each concrete object, enum and array type
+    /// laid out so far (`layout.rs`).
+    pub sizes: HashMap<TypeId, lilac_layout::SizeAlign>,
+    /// Function and array types `ensure_type` has made sure of (objects and
+    /// enums are in [`TypeLayouts::type_states`]).
+    pub ensured: HashSet<TypeId>,
+    /// Types whose layout is being computed (innermost last).
+    pub type_stack: Vec<TypeId>,
+    /// How many times each definition is on [`TypeLayouts::type_stack`].
+    pub type_counts: HashMap<DefId, u32>,
+    /// Each definition whose layout recursed too deep (`E051`): a later
+    /// layout of it inside itself fails.
+    pub type_recursion_limited: HashSet<DefId>,
+    /// Referents of `ref`s met while a type is laid out, laid out once it
+    /// is (`Checker::ensure_type`).
+    pub deferred_refs: Vec<(TypeRef, Span)>,
+    /// Concrete array types met so far, with a span that names each, for
+    /// the element hook check.
+    pub arrays: Vec<(TypeId, Span)>,
+    /// The types in [`TypeLayouts::arrays`].
+    pub noted_arrays: HashSet<TypeId>,
+    /// Concrete `tagless either` types laid out so far, with their
+    /// definitions, for the payload hook check.
+    pub unions: Vec<(TypeId, DefId)>,
+    /// `Checker::is_copyable` per laid-out type.
+    pub copyable: HashMap<TypeId, bool>,
+    /// `Checker::needs_drop` per laid-out type.
+    pub droppable: HashMap<TypeId, bool>,
+    /// `Checker::needs_copy` per laid-out type.
+    pub copy_hooked: HashMap<TypeId, bool>,
+}
+
+/// What computed array lengths need (`lengths.rs`).
+#[derive(Default)]
+pub(crate) struct Lengths {
+    /// Each computed array length, by the span of its expression
+    /// (`Checker::array_length`); `None` after its error.
+    pub known: HashMap<Span, Option<u64>>,
+    /// The constants and functions being checked, outermost first.
+    pub checking: Vec<DefId>,
+    /// The names of the locals the body being checked has declared so far.
+    pub body_locals: HashSet<String>,
+}
+
+/// What `E042` is made from (`generics.rs`): who asked for each instance, and
+/// which failed.
+#[derive(Default)]
+pub(crate) struct GenericErrors {
+    /// Generic functions with a concrete instance, whose errors that
+    /// instance reports (so a template check of them stays silent).
+    pub instantiated: HashSet<DefId>,
+    /// `E042`s already reported, by instance (one per instance).
+    pub reported: HashSet<FuncKey>,
+    /// Every site that requested each instance: the requesting instance
+    /// (`None` outside a function body) and the use. `E042` traces them.
+    pub origins: HashMap<FuncKey, Vec<(Option<FuncKey>, Span)>>,
+    /// Failed generic instances, reported once every template that can
+    /// tell their own errors from their requirements has been checked
+    /// (`Checker::emit_failures`).
+    pub failures: Vec<generics::Failure>,
+    /// Each checked template's errors about no parameter, by code and
+    /// primary span: an instance failing one has an error of its own, not
+    /// of its arguments. By span, not by [`lilac_hir::ExprId`]: the two
+    /// are separate checks of one source text, with trees of their own.
+    pub template_errors: HashMap<DefId, HashMap<(&'static str, Span), Diagnostic>>,
+}
+
+/// What reflection tests let the code they guard assume.
+#[derive(Default)]
+pub(crate) struct Assumed {
+    /// The types the ownership pass assumes copy over the code it walks
+    /// (`Checker::is_copyable` answers true for them).
+    pub copyable: Vec<TypeId>,
+    /// The hooks a `@has_hook` test assumes over the code being checked
+    /// (`reflect.rs`), kept here rather than on the `FnCx` since a
+    /// conversion or a format slot finds its hook with none at hand.
+    pub hooks: Vec<reflect::Assumption>,
+}

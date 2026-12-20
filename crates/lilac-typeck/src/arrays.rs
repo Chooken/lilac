@@ -153,8 +153,8 @@ impl Checker<'_> {
 
     /// Remembers a concrete array type for [`Self::check_array_hooks`].
     pub(crate) fn note_array(&mut self, id: TypeId, span: Span) {
-        if self.noted_arrays.insert(id) {
-            self.arrays.push((id, span));
+        if self.layouts.noted_arrays.insert(id) {
+            self.layouts.arrays.push((id, span));
         }
     }
 
@@ -163,7 +163,7 @@ impl Checker<'_> {
     /// as plain bytes. Runs once hooks are bound.
     pub(crate) fn check_array_hooks(&mut self) {
         let mut known = HashMap::new();
-        for (id, span) in std::mem::take(&mut self.arrays) {
+        for (id, span) in std::mem::take(&mut self.layouts.arrays) {
             let TypeKind::Array { elem, .. } = *self.types.kind(id) else {
                 continue;
             };
@@ -179,12 +179,12 @@ impl Checker<'_> {
                 );
             }
         }
-        for (id, def) in std::mem::take(&mut self.unions) {
+        for (id, def) in std::mem::take(&mut self.layouts.unions) {
             let Some(Layout::Union { variants }) = self.out.layouts.get(&id) else {
                 continue;
             };
             let variants = variants.clone();
-            let slots = self.res.def(def).slots.clone();
+            let slots = self.res.def(def).slots().to_vec();
             for ((name, payload), slot) in variants.into_iter().zip(slots) {
                 if payload.is_ref || !self.has_hooks(payload.id, &mut known) {
                     continue;

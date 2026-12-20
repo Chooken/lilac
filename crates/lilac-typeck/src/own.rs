@@ -39,10 +39,9 @@ impl Checker<'_> {
             .map(|owner| {
                 self.res
                     .def(owner)
-                    .members
-                    .iter()
-                    .filter(|(_, id)| self.res.def(**id).is_own_name())
-                    .map(|(name, _)| name.clone())
+                    .members()
+                    .filter(|(_, id)| self.res.def(*id).is_own_name())
+                    .map(|(name, _)| name.to_owned())
                     .collect()
             })
             .unwrap_or_default()

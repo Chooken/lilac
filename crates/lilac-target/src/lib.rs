@@ -9,6 +9,10 @@
 
 #![forbid(unsafe_code)]
 
+mod mode;
+
+pub use mode::OptimizeMode;
+
 /// Instruction-set architecture component of a target triple.
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Arch {

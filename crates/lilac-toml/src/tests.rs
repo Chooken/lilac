@@ -4,7 +4,7 @@
 use lilac_error::{Diagnostic, Diags, Emitter as _, EmitterHuman};
 use lilac_span::{SourceMap, Span};
 
-use crate::toml::{read, Table, Value, ValueKind, MAX_NESTING};
+use crate::{read, Table, Value, ValueKind, MAX_NESTING};
 
 /// Reads `text`, which must have no mistake.
 fn table(text: &str) -> Table {

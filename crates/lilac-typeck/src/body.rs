@@ -222,7 +222,7 @@ pub(crate) fn moved_local(id: LocalId, ty: TypeRef, span: Span) -> HirExpr {
 impl Checker<'_> {
     /// Checks one queued instance's body and records its `HirFunc`.
     pub(crate) fn check_instance(&mut self, key: &FuncKey) {
-        let Some(instance) = self.instances.get(key) else {
+        let Some(instance) = self.work.instances.get(key) else {
             return;
         };
         if instance.state != State::Queued {
@@ -236,9 +236,9 @@ impl Checker<'_> {
         let span = def.span;
         let env = self.env_of(key.def, key.args.clone(), Some(key.clone()));
         let outer = self.diags.hold();
-        let entry_unresolved = std::mem::take(&mut self.entry_unresolved);
-        let locals = std::mem::take(&mut self.body_locals);
-        self.checking.push(key.def);
+        let entry_unresolved = std::mem::take(&mut self.work.entry_unresolved);
+        let locals = std::mem::take(&mut self.lengths.body_locals);
+        self.lengths.checking.push(key.def);
         let func = self.with_env(env, |c| {
             let mut func = c.check_func(key, &decl, &sig, span);
             // Ownership is decided on bodies that checked: an error left
@@ -249,12 +249,12 @@ impl Checker<'_> {
             func
         });
         let held = self.diags.release(outer);
-        self.checking.pop();
-        self.body_locals = locals;
-        if std::mem::replace(&mut self.entry_unresolved, entry_unresolved) {
+        self.lengths.checking.pop();
+        self.lengths.body_locals = locals;
+        if std::mem::replace(&mut self.work.entry_unresolved, entry_unresolved) {
             // An `@entry` naming a missing root item, outside an executable:
             // nothing enters the program, so the hook is left out.
-            if let Some(instance) = self.instances.get_mut(key) {
+            if let Some(instance) = self.work.instances.get_mut(key) {
                 instance.state =
                     State::Unusable(ErrorGuaranteed::unreported(Unreported::DroppedEntry));
             }
@@ -262,7 +262,7 @@ impl Checker<'_> {
             return;
         }
         let failed = has_error(&held);
-        if let Some(instance) = self.instances.get_mut(key) {
+        if let Some(instance) = self.work.instances.get_mut(key) {
             instance.state = if failed {
                 State::BodyFailed
             } else {
@@ -270,7 +270,9 @@ impl Checker<'_> {
             };
         }
         self.settle(key, held);
-        self.func_index.insert(key.clone(), self.out.funcs.len());
+        self.work
+            .func_index
+            .insert(key.clone(), self.out.funcs.len());
         self.out.funcs.push(func);
     }
 

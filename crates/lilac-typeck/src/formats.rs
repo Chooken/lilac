@@ -373,7 +373,7 @@ impl Checker<'_> {
             TypeKind::Instance { base, .. } => *base,
             _ => return None,
         };
-        self.res.def(def).scoped.then_some(def)
+        self.res.def(def).is_scoped().then_some(def)
     }
 
     /// Whether a by-value `id` borrows, so only locals and parameters may
@@ -432,7 +432,7 @@ impl Checker<'_> {
         spans: &[Span],
     ) -> Result<(), ErrorGuaranteed> {
         let (what, holder_scoped) = match layout {
-            Layout::Object { .. } => ("a field", self.res.def(def).scoped),
+            Layout::Object { .. } => ("a field", self.res.def(def).is_scoped()),
             Layout::Enum { .. } | Layout::Union { .. } => ("an either payload", false),
         };
         if holder_scoped {

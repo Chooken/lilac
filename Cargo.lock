@@ -274,9 +274,9 @@ dependencies = [
  "clang",
  "lilac-error",
  "lilac-lex",
- "lilac-manifest",
  "lilac-span",
  "lilac-target",
+ "lilac-toml",
 ]
 
 [[package]]
@@ -339,6 +339,7 @@ dependencies = [
  "lilac-ir",
  "lilac-lex",
  "lilac-lower",
+ "lilac-manifest",
  "lilac-module",
  "lilac-resolve",
  "lilac-span",
@@ -438,11 +439,11 @@ dependencies = [
 name = "lilac-manifest"
 version = "0.2.0"
 dependencies = [
- "lilac-driver",
  "lilac-error",
  "lilac-module",
  "lilac-span",
  "lilac-target",
+ "lilac-toml",
 ]
 
 [[package]]
@@ -483,6 +484,14 @@ version = "0.2.0"
 [[package]]
 name = "lilac-target"
 version = "0.2.0"
+
+[[package]]
+name = "lilac-toml"
+version = "0.2.0"
+dependencies = [
+ "lilac-error",
+ "lilac-span",
+]
 
 [[package]]
 name = "lilac-ty"

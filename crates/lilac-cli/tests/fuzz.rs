@@ -370,14 +370,14 @@ enum Mode {
 /// Compiles a mutant once.
 fn compile(seed: &Seed, text: &str, mode: Mode) {
     let mut session = Session::new();
-    session.libraries.clone_from(&seed.libraries);
+    session.config.libraries.clone_from(&seed.libraries);
     match mode {
-        Mode::Tolerant => session.keep_analysis = Keep::Partial,
+        Mode::Tolerant => session.config.keep_analysis = Keep::Partial,
         Mode::Strict => {
-            session.target = session.host;
-            session.require_entry = true;
-            session.entry = Entry::Native;
-            session.stack_traces = true;
+            session.config.target = session.config.host;
+            session.config.require_entry = true;
+            session.config.entry = Entry::Native;
+            session.config.stack_traces = true;
         }
     }
     let (name, program, mut fs) = match seed.host {

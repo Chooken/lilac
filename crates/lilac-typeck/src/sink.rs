@@ -17,7 +17,7 @@ pub(crate) struct Pending {
     pub dependent: bool,
     /// Whether some generic arguments could make it pass: only then is a
     /// template's error an instance's requirement, never the body's own
-    /// (`Checker::template_errors`). Never set when `dependent` is not.
+    /// (`GenericErrors::template_errors`). Never set when `dependent` is not.
     pub varies: bool,
 }
 

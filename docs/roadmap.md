@@ -58,8 +58,8 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac. CI has never run. 1.6 to 1.8
-and 5.1 are done too. Stage 2 is done, and stage 4 is under way. **4.8
-comes next.**
+and 5.1 are done too. Stages 2 and 4 are done. **5.2 comes
+next.**
 
 ## What merging changed
 
@@ -873,6 +873,10 @@ Linux, macOS and iOS (`tests/standard` with `--target=`).
   names an enum.
 - Move `Def`'s kind-specific fields into `DefKind`.
 - Group `Checker`'s fifty or so fields by what owns them.
+
+**Done** (2026-12-20). `OptimizeMode` moved to `lilac-target` with the first,
+so the manifest no longer needs the driver. `Session::configure` is what
+`Settings::apply` was, and `Checker`'s groups are in `state.rs`.
 
 ---
 

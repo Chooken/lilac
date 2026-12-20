@@ -531,7 +531,7 @@ impl Server {
                 retained,
                 uri,
                 params.position,
-                &retained.session.libraries,
+                &retained.session.config.libraries,
             )
             .map_err(refused)?
             .and_then(|range| serde_json::to_value(range).ok())
@@ -551,7 +551,7 @@ impl Server {
                 uri,
                 position.position,
                 &params.new_name,
-                &retained.session.libraries,
+                &retained.session.config.libraries,
             )
             .map_err(refused)?
             .and_then(|edit| serde_json::to_value(edit).ok())
@@ -1197,7 +1197,12 @@ mod tests {
         server.finish_compile(kept.generation, Outcome::Compiled(Box::new(kept)));
         assert!(lir_answer(&client).contains("function @main"));
         let held = server.retained_for(&uri).expect("retained");
-        let stages: Vec<&str> = held.stages.modules.iter().map(|(name, _)| *name).collect();
+        let stages: Vec<&str> = held
+            .stages
+            .modules
+            .iter()
+            .map(|(stage, _)| stage.name())
+            .collect();
         assert_eq!(stages, ["lower", "runtime", "final"]);
 
         change(

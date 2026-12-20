@@ -6,11 +6,10 @@ use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use lilac_driver::{Entry, OptimizeMode, Session};
 use lilac_error::{Diags, Emitter as _, EmitterHuman};
 use lilac_module::Fs;
 use lilac_span::SourceMap;
-use lilac_target::Target;
+use lilac_target::{OptimizeMode, Target};
 
 use crate::settings::{
     bundled_dir, bundled_libraries, default_name, is_program_name, Devices, InfoValue, Ios,
@@ -350,29 +349,6 @@ fn global_using_mistakes() {
             "\"Standard\""
         )
     );
-}
-
-/// `apply` puts the manifest's text in the session's source map and the
-/// global `using`s' spans in it.
-#[test]
-fn applying_moves_global_usings_into_the_session() {
-    let text = "[project]\nusings = [\"Standard.Io as Io\"]\n";
-    let read = manifest(text, &[]);
-    let settings = Settings::resolve(Some(&read), &Overrides::default(), host());
-    let mut session = Session::new();
-    session.source_map.add_file("other.lilac", "x");
-    settings.apply(&mut session);
-    let [using] = session.usings.as_slice() else {
-        panic!("{:?}", session.usings);
-    };
-    let (_, alias) = using.alias.as_ref().expect("alias");
-    let file = session.source_map.file(alias.file).expect("the manifest");
-    assert_eq!(&file.src[alias.lo.0 as usize..alias.hi.0 as usize], "Io");
-    assert!(using
-        .segments
-        .iter()
-        .chain([&using.span])
-        .all(|span| span.file == alias.file));
 }
 
 #[test]
@@ -784,11 +760,6 @@ fn an_empty_manifest_is_the_defaults() {
 fn no_manifest_keeps_the_commands_defaults() {
     let settings = Settings::resolve(None, &Overrides::default(), host());
     assert_eq!(settings, Settings::default());
-    let mut session = Session::new();
-    let before = (session.target, session.entry, session.optimize);
-    settings.apply(&mut session);
-    assert_eq!((session.target, session.entry, session.optimize), before);
-    assert!(session.build_dir.is_none());
 }
 
 /// The manifest every override test starts from.
@@ -837,14 +808,6 @@ fn the_manifest_over_the_defaults() {
     assert_eq!(settings.libc, Some(true));
     assert_eq!(settings.linker, Some(dir.join("tools/cc")));
     assert_eq!(settings.link_args, ["-lm"]);
-
-    let mut session = Session::new();
-    settings.apply(&mut session);
-    assert_eq!(session.libraries, settings.libraries);
-    assert_eq!(session.target, settings.target.expect("a target"));
-    assert_eq!(session.optimize, OptimizeMode::Release);
-    assert_eq!(session.entry, Entry::CMain);
-    assert_eq!(session.build_dir, Some(dir.join("out")));
 }
 
 #[test]
@@ -886,11 +849,6 @@ fn every_flag_overrides_its_key() {
     // `--link-arg`s come after `link.args`, in order.
     assert_eq!(settings.link_args, ["-lm", "-lz", "-lm"]);
 
-    let mut session = Session::new();
-    settings.apply(&mut session);
-    assert_eq!(session.entry, Entry::Native);
-    assert_eq!(session.target, host());
-
     let triple = Target::parse("aarch64-apple-darwin").expect("a target");
     let overrides = Overrides {
         target: Some(TargetChoice::Triple(triple)),
@@ -915,10 +873,6 @@ fn flags_without_a_manifest() {
     assert_eq!(settings.target, None);
     assert_eq!(settings.name, None);
     assert_eq!(settings.build_dir, Some(PathBuf::from("out")));
-    // Without a manifest the loader still skips `<root>/build`.
-    let mut session = Session::new();
-    settings.apply(&mut session);
-    assert_eq!(session.build_dir, None);
     assert_eq!(
         settings.libraries,
         [("Util".to_owned(), PathBuf::from("util"))]

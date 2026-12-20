@@ -57,15 +57,32 @@ pub enum DefKind {
     /// `@name: function ...` (operator, conversion, or RAII hook).
     Hook(Arc<FuncDecl>),
     /// `name: structure { ... }`.
-    Object,
+    Object {
+        /// A `scoped structure`: a view, held only by locals and parameters.
+        scoped: bool,
+        /// Its fields, methods and hooks.
+        body: TypeBody,
+    },
     /// `name: either { ... }`.
-    Enum,
+    Enum {
+        /// A `tagless either`: a C union, never matched.
+        tagless: bool,
+        /// The tag type, `either(@bit32)`.
+        tag_type: Option<AstType>,
+        /// Its variants, methods and hooks.
+        body: TypeBody,
+    },
     /// `name: alias Type`: another name for a type.
     Alias(AstType),
     /// `member: Type` inside an object.
     Field(AstType),
     /// `Variant` / `Variant: Type` inside an enum.
-    Variant(Option<AstType>),
+    Variant {
+        /// What it holds, if anything.
+        payload: Option<AstType>,
+        /// Its explicit tag number, `QUIT = 0x100`.
+        tag: Option<Arc<Expr>>,
+    },
     /// `name: Type => expr` inline constant; in a type's body, `parent` is
     /// the type and it is named `Type.name`.
     Const {
@@ -81,6 +98,17 @@ pub enum DefKind {
         /// Constant initializer (`None` starts zeroed).
         value: Option<Arc<Expr>>,
     },
+}
+
+/// What a structure's or an either's braces hold.
+#[derive(Clone, Debug, Default)]
+pub struct TypeBody {
+    /// Members by name: fields, methods, constants and variants (not hooks).
+    pub members: HashMap<String, DefId>,
+    /// Member hooks, in declaration order.
+    pub hooks: Vec<DefId>,
+    /// A structure's fields, or an either's variants, in declaration order.
+    pub slots: Vec<DefId>,
 }
 
 /// One definition.
@@ -106,22 +134,8 @@ pub struct Def {
     pub generic_params: Vec<String>,
     /// Each generic parameter's name span, in order.
     pub generic_spans: Vec<Span>,
-    /// Object/enum members by name: fields, methods, and variants (not hooks).
-    pub members: HashMap<String, DefId>,
-    /// Object/enum member hooks, in declaration order.
-    pub hooks: Vec<DefId>,
-    /// Object fields, or enum variants, in declaration order.
-    pub slots: Vec<DefId>,
     /// The doc comment on its declaration.
     pub doc: Option<Doc>,
-    /// A `scoped structure`: a view, held only by locals and parameters.
-    pub scoped: bool,
-    /// A `tagless either`: a C union, never matched.
-    pub tagless: bool,
-    /// An either's tag type, `either(@bit32)`.
-    pub tag_type: Option<AstType>,
-    /// A variant's explicit tag number, `QUIT = 0x100`.
-    pub tag: Option<Arc<Expr>>,
     /// The arm of a top-level conditional it is declared in: it exists only
     /// when that is live ([`Resolved::arm_is_live`]).
     pub arm: Option<ArmId>,
@@ -140,7 +154,65 @@ impl Def {
     /// Whether this is an object or an enum.
     #[must_use]
     pub fn is_type(&self) -> bool {
-        matches!(self.kind, DefKind::Object | DefKind::Enum)
+        self.body().is_some()
+    }
+
+    /// A type's members, hooks and slots.
+    #[must_use]
+    pub fn body(&self) -> Option<&TypeBody> {
+        match &self.kind {
+            DefKind::Object { body, .. } | DefKind::Enum { body, .. } => Some(body),
+            _ => None,
+        }
+    }
+
+    /// A type's named members, in no order (none for anything else).
+    pub fn members(&self) -> impl Iterator<Item = (&str, DefId)> {
+        let members = self.body().into_iter().flat_map(|body| &body.members);
+        members.map(|(name, id)| (name.as_str(), *id))
+    }
+
+    /// A type's member hooks, in declaration order (none for anything else).
+    #[must_use]
+    pub fn hooks(&self) -> &[DefId] {
+        self.body().map_or(&[], |body| &body.hooks)
+    }
+
+    /// A structure's fields or an either's variants, in declaration order
+    /// (none for anything else).
+    #[must_use]
+    pub fn slots(&self) -> &[DefId] {
+        self.body().map_or(&[], |body| &body.slots)
+    }
+
+    /// Whether it is a `scoped structure`.
+    #[must_use]
+    pub fn is_scoped(&self) -> bool {
+        matches!(self.kind, DefKind::Object { scoped: true, .. })
+    }
+
+    /// An either's declared tag type.
+    #[must_use]
+    pub fn tag_type(&self) -> Option<&AstType> {
+        match &self.kind {
+            DefKind::Enum { tag_type, .. } => tag_type.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// A variant's explicit tag number.
+    #[must_use]
+    pub fn tag(&self) -> Option<&Arc<Expr>> {
+        match &self.kind {
+            DefKind::Variant { tag, .. } => tag.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// Whether it is a `tagless either`.
+    #[must_use]
+    pub fn is_tagless(&self) -> bool {
+        matches!(self.kind, DefKind::Enum { tagless: true, .. })
     }
 
     /// Whether this member of a type is a bare name in the type's own
@@ -472,7 +544,7 @@ impl Resolved {
     /// A member of type `owner` by name (fields, methods, variants).
     #[must_use]
     pub fn member(&self, owner: DefId, name: &str) -> Option<DefId> {
-        self.def(owner).members.get(name).copied()
+        self.def(owner).body()?.members.get(name).copied()
     }
 
     /// What a link `[path]` in `def`'s doc comment names (`[List.add]`,
@@ -768,14 +840,7 @@ impl Collector<'_> {
             vis,
             generic_params: Vec::new(),
             generic_spans: Vec::new(),
-            members: HashMap::new(),
-            hooks: Vec::new(),
-            slots: Vec::new(),
             doc: None,
-            scoped: false,
-            tagless: false,
-            tag_type: None,
-            tag: None,
             arm: self.arm,
         }
     }
@@ -880,8 +945,17 @@ impl Collector<'_> {
                 DefKind::Hook(Arc::new(decl.clone()))
             }
             ItemKind::Func(decl) => DefKind::Func(Arc::new(decl.clone())),
-            ItemKind::Object { .. } => DefKind::Object,
-            ItemKind::Enum { .. } => DefKind::Enum,
+            ItemKind::Object { scoped, .. } => DefKind::Object {
+                scoped: *scoped,
+                body: TypeBody::default(),
+            },
+            ItemKind::Enum {
+                tag_type, tagless, ..
+            } => DefKind::Enum {
+                tagless: *tagless,
+                tag_type: tag_type.clone(),
+                body: TypeBody::default(),
+            },
             ItemKind::Alias { ty } => DefKind::Alias(ty.clone()),
             ItemKind::Field { ty } => DefKind::Field(ty.clone()),
             ItemKind::Const { ty, value } => DefKind::Const {
@@ -901,14 +975,6 @@ impl Collector<'_> {
         let mut def = self.new_def(&item.name, kind, item.span, vis);
         def.parent = parent;
         def.doc.clone_from(&item.doc);
-        def.scoped = matches!(item.kind, ItemKind::Object { scoped: true, .. });
-        if let ItemKind::Enum {
-            tag_type, tagless, ..
-        } = &item.kind
-        {
-            def.tag_type.clone_from(tag_type);
-            def.tagless = *tagless;
-        }
         (def.generic_params, def.generic_spans) = match &item.kind {
             ItemKind::Func(decl) => (decl.generic_params.clone(), decl.generic_spans.clone()),
             ItemKind::Object {
@@ -932,17 +998,19 @@ impl Collector<'_> {
                 for variant in variants {
                     let mut def = self.new_def(
                         &variant.name,
-                        DefKind::Variant(variant.payload.clone()),
+                        DefKind::Variant {
+                            payload: variant.payload.clone(),
+                            tag: variant.tag.clone().map(Arc::new),
+                        },
                         variant.span,
                         Visibility::Public,
                     );
                     def.name_span = variant.name_span;
                     def.doc.clone_from(&variant.doc);
-                    def.tag = variant.tag.clone().map(Arc::new);
                     def.parent = Some(id);
                     let variant_id = self.push(def);
                     self.add_member(id, &variant.name, variant_id, variant.span);
-                    self.resolved.defs[id.0 as usize].slots.push(variant_id);
+                    self.body_mut(id).slots.push(variant_id);
                 }
                 self.members(id, members, Visibility::Public);
             }
@@ -969,9 +1037,9 @@ impl Collector<'_> {
                 continue;
             };
             match self.resolved.def(id).kind {
-                DefKind::Hook(_) => self.resolved.defs[owner.0 as usize].hooks.push(id),
+                DefKind::Hook(_) => self.body_mut(owner).hooks.push(id),
                 DefKind::Field(_) => {
-                    self.resolved.defs[owner.0 as usize].slots.push(id);
+                    self.body_mut(owner).slots.push(id);
                     self.add_member(owner, &item.name, id, item.span);
                 }
                 _ => self.add_member(owner, &item.name, id, item.span),
@@ -1006,15 +1074,22 @@ impl Collector<'_> {
         );
     }
 
+    /// The body of the type `owner`, whose members are being collected.
+    fn body_mut(&mut self, owner: DefId) -> &mut TypeBody {
+        let def = &mut self.resolved.defs[owner.0 as usize];
+        match &mut def.kind {
+            DefKind::Object { body, .. } | DefKind::Enum { body, .. } => body,
+            _ => lilac_error::bug!(def.span, "`{}` has no members", def.name),
+        }
+    }
+
     fn add_member(&mut self, owner: DefId, name: &str, id: DefId, span: Span) {
-        if let Some(previous) = self.resolved.def(owner).members.get(name) {
-            let previous = self.resolved.def(*previous).span;
+        if let Some(previous) = self.resolved.member(owner, name) {
+            let previous = self.resolved.def(previous).span;
             duplicate(self.diags, name, span, previous);
             return;
         }
-        self.resolved.defs[owner.0 as usize]
-            .members
-            .insert(name.to_owned(), id);
+        self.body_mut(owner).members.insert(name.to_owned(), id);
     }
 }
 
@@ -1400,8 +1475,8 @@ test \"a\" {
         assert_eq!(resolved.hooks.len(), 3);
         assert!(resolved.lookup(file, "@add").is_none());
         let num = one(&resolved, file, "Num");
-        assert_eq!(resolved.def(num).hooks.len(), 1);
-        let negate = resolved.def(num).hooks[0];
+        assert_eq!(resolved.def(num).hooks().len(), 1);
+        let negate = resolved.def(num).hooks()[0];
         assert_eq!(resolved.def(negate).parent, Some(num));
         assert_eq!(resolved.qualified_name(negate), "Num.@negate");
     }
@@ -1415,7 +1490,7 @@ test \"a\" {
         let object = one(&resolved, file, "Object");
         let def = resolved.def(object);
         let fields: Vec<_> = def
-            .slots
+            .slots()
             .iter()
             .map(|id| resolved.def(*id).name.as_str())
             .collect();
@@ -1437,7 +1512,7 @@ test \"a\" {
         assert_eq!(resolved.def(opt).generic_params, ["T"]);
         let variants: Vec<_> = resolved
             .def(opt)
-            .slots
+            .slots()
             .iter()
             .map(|id| resolved.def(*id).name.as_str())
             .collect();

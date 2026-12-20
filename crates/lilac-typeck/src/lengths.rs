@@ -28,11 +28,11 @@ impl Checker<'_> {
             return self.length_in_range(integer_magnitude(text), *span);
         }
         let span = len.span();
-        if let Some(known) = self.lengths.get(&span) {
+        if let Some(known) = self.lengths.known.get(&span) {
             return *known;
         }
         let known = self.computed_length(len);
-        self.lengths.insert(span, known);
+        self.lengths.known.insert(span, known);
         known
     }
 
@@ -61,8 +61,8 @@ impl Checker<'_> {
         }
         let errors = self.diags.error_count();
         // A type being laid out is no part of what the length uses.
-        let stack = std::mem::take(&mut self.type_stack);
-        let deferred = std::mem::take(&mut self.deferred_refs);
+        let stack = std::mem::take(&mut self.layouts.type_stack);
+        let deferred = std::mem::take(&mut self.layouts.deferred_refs);
         // The length is the same for every instance, so a generic parameter
         // in scope stays abstract.
         let env = Env {
@@ -74,8 +74,8 @@ impl Checker<'_> {
             c.check_expr(&mut fcx, len, None)
         });
         let cycle = self.check_used(&hir);
-        self.type_stack = stack;
-        self.deferred_refs = deferred;
+        self.layouts.type_stack = stack;
+        self.layouts.deferred_refs = deferred;
         if hir.ty.is_error() || self.diags.error_count() > errors {
             return None;
         }
@@ -134,6 +134,7 @@ impl Checker<'_> {
     fn local_in(&self, len: &Expr) -> Option<(String, Span)> {
         match len {
             Expr::Ident(name, span) => self
+                .lengths
                 .body_locals
                 .contains(name)
                 .then(|| (name.clone(), *span)),
@@ -160,7 +161,7 @@ impl Checker<'_> {
                     if !seen.insert(FuncKey::plain(def)) {
                         continue;
                     }
-                    if self.checking.contains(&def) {
+                    if self.lengths.checking.contains(&def) {
                         return Some(def);
                     }
                     self.ensure_const(def);
@@ -175,14 +176,15 @@ impl Checker<'_> {
                     if !inline || !seen.insert(key.clone()) {
                         continue;
                     }
-                    if self.checking.contains(&key.def) {
+                    if self.lengths.checking.contains(&key.def) {
                         return Some(key.def);
                     }
-                    if matches!(self.instances.get(&key), Some(instance) if instance.state == State::Queued)
+                    if matches!(self.work.instances.get(&key), Some(instance) if instance.state == State::Queued)
                     {
                         self.check_instance(&key);
                     }
                     let func = self
+                        .work
                         .func_index
                         .get(&key)
                         .map(|index| &self.out.funcs[*index]);
@@ -205,7 +207,10 @@ impl Checker<'_> {
             for id in self.res.ids() {
                 let def = self.res.def(id);
                 let (name, ty) = match &def.kind {
-                    DefKind::Field(ty) | DefKind::Variant(Some(ty)) => {
+                    DefKind::Field(ty)
+                    | DefKind::Variant {
+                        payload: Some(ty), ..
+                    } => {
                         let Some(parent) = def.parent else { continue };
                         (&self.res.def(parent).name, ty)
                     }

@@ -44,36 +44,36 @@ pub fn declaration(resolved: &Resolved, def: DefId, slots: usize) -> Rendered {
         DefKind::Func(decl) | DefKind::Hook(decl) => {
             function(resolved, def, decl, false, &mut out);
         }
-        DefKind::Object | DefKind::Enum => {
-            let keyword = if matches!(data.kind, DefKind::Object) {
+        DefKind::Object { .. } | DefKind::Enum { .. } => {
+            let keyword = if matches!(data.kind, DefKind::Object { .. }) {
                 "structure"
             } else {
                 "either"
             };
             out.push(&generic_name(&data.name, &data.generic_params));
             out.push(": ");
-            if data.scoped {
+            if data.is_scoped() {
                 out.push("scoped ");
             }
-            if data.tagless {
+            if data.is_tagless() {
                 out.push("tagless ");
             }
             out.push(keyword);
-            if let Some(tag_type) = &data.tag_type {
+            if let Some(tag_type) = data.tag_type() {
                 out.push("(");
                 out.push(&type_text(tag_type));
                 out.push(")");
             }
             if slots > 0 {
-                if data.slots.is_empty() {
+                if data.slots().is_empty() {
                     out.push(" {}");
                 } else {
                     out.push(" {");
-                    for slot in data.slots.iter().take(slots) {
+                    for slot in data.slots().iter().take(slots) {
                         out.push("\n    ");
                         member(resolved, *slot, &mut out);
                     }
-                    let more = data.slots.len().saturating_sub(slots);
+                    let more = data.slots().len().saturating_sub(slots);
                     if more > 0 {
                         let noun = match (keyword, more) {
                             ("structure", 1) => "field",
@@ -87,7 +87,7 @@ pub fn declaration(resolved: &Resolved, def: DefId, slots: usize) -> Rendered {
                 }
             }
         }
-        DefKind::Field(_) | DefKind::Variant(_) => member(resolved, def, &mut out),
+        DefKind::Field(_) | DefKind::Variant { .. } => member(resolved, def, &mut out),
         DefKind::Alias(ty) => {
             out.push(&generic_name(&data.name, &data.generic_params));
             out.push(": alias ");
@@ -227,7 +227,7 @@ pub fn intrinsic(name: &str, intrinsic: Intrinsic) -> Rendered {
 pub fn context(resolved: &Resolved, def: DefId) -> Option<String> {
     let data = resolved.def(def);
     if let Some(owner) = data.parent {
-        if matches!(data.kind, DefKind::Field(_) | DefKind::Variant(_)) {
+        if matches!(data.kind, DefKind::Field(_) | DefKind::Variant { .. }) {
             let owner = resolved.def(owner);
             return Some(generic_name(&owner.name, &owner.generic_params));
         }
@@ -345,13 +345,16 @@ fn member(resolved: &Resolved, def: DefId, out: &mut Out) {
     let data = resolved.def(def);
     out.push(&data.name);
     match &data.kind {
-        DefKind::Field(ty) | DefKind::Variant(Some(ty)) => {
+        DefKind::Field(ty)
+        | DefKind::Variant {
+            payload: Some(ty), ..
+        } => {
             out.push(": ");
             out.push(&type_text(ty));
         }
         _ => {}
     }
-    if let Some(tag) = &data.tag {
+    if let Some(tag) = data.tag() {
         let mut text = Value::default();
         expr_text(tag, 0, &mut text);
         out.push(" = ");

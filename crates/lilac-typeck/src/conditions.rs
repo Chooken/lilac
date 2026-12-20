@@ -99,7 +99,7 @@ fn select(
     let mut checker = Checker::new(res, types, diags, options.clone());
     // Every hook is parked (`@entry` reaches the whole program) and queued
     // when something checked uses it.
-    checker.park_hooks = true;
+    checker.work.park_hooks = true;
     checker.collect_hooks();
     checker.emit_failures();
     let ty = TypeRef::value(Builtin::Bit32.id());

@@ -47,7 +47,7 @@ impl Checker<'_> {
     /// The type the alias `def` names, named at `span`. A cycle is `E074`
     /// at the use that closes it.
     pub(crate) fn alias_type(&mut self, def: DefId, span: Span) -> TypeRef {
-        match self.aliases.get(&def) {
+        match self.decls.aliases.get(&def) {
             Some(AliasState::Done(ty)) => return *ty,
             Some(AliasState::Active) => {
                 self.alias_cycle(def, span);
@@ -59,8 +59,8 @@ impl Checker<'_> {
             lilac_error::bug!(span, "`{}` is not an alias", self.res.def(def).name);
         };
         let syntax = syntax.clone();
-        self.aliases.insert(def, AliasState::Active);
-        self.alias_stack.push(def);
+        self.decls.aliases.insert(def, AliasState::Active);
+        self.decls.alias_stack.push(def);
         let env = self.env_of(def, Vec::new(), None);
         // An alias's target is the one place a bare function type may be
         // written: each use then writes `ref Name`.
@@ -69,13 +69,13 @@ impl Checker<'_> {
             TypeShape::Named { name, args } => c.resolve_named(&syntax, name, args, true),
             _ => c.resolve_syntax(&syntax),
         });
-        self.alias_stack.pop();
+        self.decls.alias_stack.pop();
         // A cycle through this alias already failed it.
-        let ty = match self.aliases.get(&def) {
+        let ty = match self.decls.aliases.get(&def) {
             Some(AliasState::Done(failed)) => *failed,
             _ => resolved,
         };
-        self.aliases.insert(def, AliasState::Done(ty));
+        self.decls.aliases.insert(def, AliasState::Done(ty));
         if !ty.is_error() {
             let name = self.res.qualified_name(def);
             self.types.add_alias(def, &name, ty.id);
@@ -87,13 +87,15 @@ impl Checker<'_> {
     /// with it, so it is reported once.
     fn alias_cycle(&mut self, def: DefId, span: Span) {
         let start = self
+            .decls
             .alias_stack
             .iter()
             .position(|alias| *alias == def)
             .unwrap_or(0);
-        let chain: Vec<DefId> = self.alias_stack[start..].to_vec();
+        let chain: Vec<DefId> = self.decls.alias_stack[start..].to_vec();
         for alias in &chain {
-            self.aliases
+            self.decls
+                .aliases
                 .insert(*alias, AliasState::Done(TypeRef::ERROR));
         }
         let name = self.res.def(def).name.clone();

@@ -127,7 +127,7 @@
   alias): `Io.print*` and `Runtime`'s `@compiler_print` take a `Format`,
   so the compiler still names no formatter.
 - Scoped structures (`docs/views-plan.md`): `Name: scoped structure { … }`
-  (`ItemKind::Object::scoped`, `Def::scoped`; `scoped` is contextual,
+  (`ItemKind::Object::scoped`, `Def::is_scoped`; `scoped` is contextual,
   only before `structure`) is a view, confined like a format by `E072`
   (`formats.rs`: `is_scoped`, `scoped_place`, `no_scoped_slots`,
   `scoped_store`, `Requirement::ScopedPlace`): locals, parameters, outs
@@ -171,7 +171,7 @@
   (`lilac-typeck/src/lengths.rs`, `Checker::array_length`, memoized by the
   expression's span; `E093`): a type needs it before the program's
   constants and functions are checked, so `check_used` checks what it
-  reaches on demand (`Checker::checking` is the stack that finds a cycle),
+  reaches on demand (`Lengths::checking` is the stack that finds a cycle),
   with `type_stack` set aside. It may call hooks, so `collect_hooks` takes
   hooks and aliases over a type with such a length after every other one
   (`computed_length_types`, by name, from the syntax).
@@ -234,7 +234,7 @@
   (failure outs and flag appended, `E057` unless handled), a variant
   `HirExprKind::AssumedVariant` (built by `variant_value`, from a tag,
   `T.Name` or `T.Name(p)`) and `HirPattern::Assumed` (`check_pattern`).
-  Hook assumptions live on `Checker::assumed_hooks` (conversions and
+  Hook assumptions live on `Assumed::hooks` (conversions and
   format slots are checked with no `FnCx`; `Checker::assume`/`unassume`
   push both stacks, `with_env` clears it for another body), and
   `Checker::find_hook` tries them before the real overloads: an
@@ -247,7 +247,7 @@
   one. An `@is_copyable(T)` test not known true keeps `T` on
   its node (`HirExpr::copy_test`); the ownership
   pass reads `not`/`and`/`or` over them (`places::copy_facts`) and pushes
-  `T` on `Checker::assumed_copyable` over the guarded code
+  `T` on `Assumed::copyable` over the guarded code
   (`Pass::assuming`), where `is_copyable` answers true and caches
   nothing.
 - Globals: a top-level `name: T = constant` (or `name: T`, zeroed) is a
@@ -686,7 +686,7 @@
   copies are whole-object, and globals encode over a zero object; nothing
   writes one payload into a place that held another variant.
 - Tagless eithers (`docs/c-interop-plan.md`, step 2): `Name: tagless
-  either { … }` (`ItemKind::Enum::tagless`, `Def::tagless`; `tagless` is
+  either { … }` (`ItemKind::Enum::tagless`, `Def::is_tagless`; `tagless` is
   contextual, only before `either`; a tag type or `= n` on one is `E001`)
   is a C union: `Layout::Union` (`union_layout`, every payload at 0, no
   tag; `LirLayoutKind::Union`, an abi `Shape::Union`). `fields_of` lists
@@ -696,14 +696,14 @@
   rest of the bytes zero). It is never matched (`check_scrutinee`), never
   a structure literal and has no `@tag` (`E088`, `Checker::is_union`);
   every variant has a payload, and a payload with an RAII hook is `E089`
-  once hooks bind (`Checker::unions`, beside `check_array_hooks`), so it
+  once hooks bind (`TypeLayouts::unions`, beside `check_array_hooks`), so it
   copies, drops and compares as bytes.
 - Typeck lays out each concrete structure, either and array type when
-  `ensure_type` first builds it (`layout.rs`, `Checker::sizes`); one past
+  `ensure_type` first builds it (`layout.rs`, `TypeLayouts::sizes`); one past
   the limit is `E067` at the field or array length that crossed it, through
   `emit_requirement` (`Requirement::Size`), so a generic instance folds it
   into `E042`. Templates are never laid out. A `ref`'s referent met
-  while a type is laid out waits in `Checker::deferred_refs` until the
+  while a type is laid out waits in `TypeLayouts::deferred_refs` until the
   whole by-value nest holding it is `Done`, then is laid out with the
   nest's outermost type still on `type_stack` (so growth through a `ref`
   still meets `E051`): laid out inside, it would find the nest's field
@@ -754,7 +754,7 @@
 - Libraries: `--lib=Name=dir` and `lilac.toml`'s `[libraries]` (the
   language server's `lilac.libraries` setting is its `--lib=`) mount `dir`
   as the top-level namespace `Name`;
-  `Session.libraries` carries them into `lilac_module::load_with_status`.
+  `Config::libraries` carries them into `lilac_module::load_with_status`.
   `using *.A` is relative to the importing file's namespace.
 - Projects and mounted libraries load whole: after the `using` fixpoint
   the loader reaches every identifier-named folder under the root and each
@@ -790,7 +790,7 @@
   reported once no condition is open. `lilac_typeck::decide_conditions`
   (`conditions.rs`) runs in rounds over the open ones (in live code,
   undecided): check just their selectors and the constants and functions
-  those use (every hook body is parked, `Checker::park_hooks`, and queued
+  those use (every hook body is parked, `Worklist::park_hooks`, and queued
   when checked code uses it; `check_used`), evaluate them, and tell
   `Resolved::decide`. A selector that fails to check waits while others
   progress, then reports its in-condition errors (or `E039`); one that
@@ -799,12 +799,12 @@
   ordinary ones (`HirProgram::take_sites`/`add_sites`). The loader loads
   every arm's `using`s (`FileUnit::arm_usings`).
 - Arms this build does not pick (`lilac-driver/src/builds.rs`,
-  `Session::check_arms`: set by `check`, `test` and the editor) are checked
+  `Config::check_arms`: set by `check`, `test` and the editor) are checked
   after the program, each in a build that picks it: a clone of the
   undecided `Resolved` whose `@builtin` constants say the other facts
   (`state`), for each other OS, then modes, then libc, then those inside
   another system's arm. `lilac_typeck::check_arms` checks only what the
-  picked arms declare and what that uses (`Checker::only`, hooks parked).
+  picked arms declare and what that uses (`Worklist::only`, hooks parked).
   One no build picks is forced (`Resolved::force`), and a name it misses
   that a dead arm declares is not reported. Only errors inside the arms
   count, with a note naming the build; a mounted library's arms are
@@ -997,7 +997,7 @@
   `LIBCLANG_PATH`, else clang-sys's search (`llvm-config`, `PATH`). The
   tests set `LIBCLANG_PATH` from `LLVM_SYS_181_PREFIX`. Only one `Clang`
   may exist in a process, which `generate`'s mutex enforces.
-- `bindings.toml` (`config.rs`) is read with `lilac-manifest`'s TOML
+- `bindings.toml` (`config.rs`) is read with `lilac-toml`, the same TOML
   reader. Syntax errors are `E075`; an unknown key or a wrong value is
   `E081`, with did-you-mean fixes.
 - For each target, the headers are parsed with `-nostdinc` over the
@@ -1100,7 +1100,8 @@
   host, `build` `Entry::Native`; with a manifest the target is the host
   and `link.libc` is off. `check`/`emit-*` take stack traces only from
   the flag. `--libc[=on|off]` and `--target=host` are common flags.
-- `lilac.toml` (`lilac-manifest`, std-only, no TOML crate): `toml::read`
+- `lilac.toml` (`lilac-manifest`, std-only, no TOML crate):
+  `lilac_toml::read` (its own crate, which `lilac-bindgen` reads with too)
   is TOML 1.0
   less numbers, dates, multi-line strings and `[[…]]`, all `E075` like
   every other mistake (TOML's redefinition rules: `Kind` says what made a
@@ -1116,16 +1117,16 @@
   with an error is left out. `Settings::resolve` puts `Overrides` (the
   flags, and `LILAC_LINKER` after `--linker=`) over the manifest over the
   defaults, joining the manifest's paths to its folder, and
-  `Settings::apply` sets the session. `{ bundled = true }` mounts
+  `Session::configure` (the driver's) takes it. `{ bundled = true }` mounts
   `bundled_dir()/Name` (`LILAC_LIB_DIR`, else `<exe dir>/../lib`).
-  `Session::build_dir` is the folder the loader skips
+  `Config::build_dir` is the folder the loader skips
   (`load_with_status`'s `build_dir`; `None` is `<root>/build`); `apply`
   sets it only with a manifest, so without one nothing changes.
 - Global `using`s: `project.usings` (`"A.B"`, `"A.B as Name"`; relative
   `*.` and duplicate aliases are `E076`) is a `GlobalUsings`, the
-  `lilac_module::Using`s and the manifest's text. `Settings::apply` adds
+  `lilac_module::Using`s and the manifest's text. `Session::configure` adds
   that text to the session's source map and moves the spans there
-  (`Session::usings`), since the language server reads the manifest into
+  (`Config::usings`), since the language server reads the manifest into
   a map of its own; a folder compile passes them to `load_with_status`
   (`Walk::Whole`), which reaches each (`E025` at the manifest) and keeps
   them as `Project::usings`. The resolver adds them after a file's own
@@ -1156,9 +1157,9 @@
   (`lilac_lower` symbols). `@test_count`, `@test_name(i)` and
   `@test_function(i)` (`lilac-typeck/src/testing.rs`) fold over the run
   set, the tests outside mounted libraries (`Session::select_tests`,
-  also `Session::tests`, a `TestInfo` each): the count a constant, the
+  also `Output::tests`, a `TestInfo` each): the count a constant, the
   others a `match` on the index that traps past the last.
-  `Session::testing` swaps `@entry` for `@test_entry` in the required
+  `Config::testing` swaps `@entry` for `@test_entry` in the required
   hooks and the entry stub (`lilac_ir::test_entry_point`), so `main` is
   not required; otherwise a test is dead code DCE drops. `lilac test`
   (`lilac-cli/src/test.rs`) builds through `build::build(args, true)`
@@ -1259,9 +1260,9 @@
   builds while that is phased out. Shared C libraries work in native mode
   (an `extern` plus `--link-arg=`); free their memory with their own free
   function, and note a native exit skips C `atexit`/`stdio` flushing.
-- `build` sets `Session.require_entry` (all three hooks required, see
+- `build` sets `Config::require_entry` (all three hooks required, see
   "Runtime and symbols") and
-  `Session.progress`, a `Stage`/`StageEvent` callback. The driver only calls
+  `Config::progress`, a `Stage`/`StageEvent` callback. The driver only calls
   it; timing and printing stay in `lilac-cli` (`progress.rs`), so the driver
   stays I/O-free.
 - A file argument is compiled with `Session::compile_file_with_stages`
@@ -1289,7 +1290,7 @@
   `lilac.toml`, read from disk by `Manifest::read` and resolved with the
   `lilac.libraries` setting as the `--lib=` overrides
   (`Settings::resolve`), so the editor checks what `lilac build` builds:
-  `new_session` calls `Settings::apply` (root, libraries, target, mode,
+  `new_session` calls `Session::configure` (root, libraries, target, mode,
   libc, build folder; `require_entry` stays off), and without a manifest
   the session is the default one. An `E075` keeps the last good manifest
   (`Server::good_manifest`), an `E076` drops only its setting. The
@@ -1308,7 +1309,7 @@
   function, `declares_main`, counting a failed declaration whose header
   read `main: function`: `ItemKind::Error` keeps the name and
   `function`). Sessions run tolerant and keep their
-  analysis (`Session::keep_analysis` is `Keep::Partial`; the CLI's is
+  analysis (`Config::keep_analysis` is `Keep::Partial`; the CLI's is
   `Keep::Nothing`). `Analysis` owns the resolver output, the type table
   and the HIR, which lowering borrowed before they moved in, so keeping it
   copies nothing; the bodies of uninstantiated generics
@@ -1332,7 +1333,7 @@
   When the next compile is due while one runs, the running one is
   cancelled: each `Job` carries a cancel token (`Job::cancel`, an
   `Arc<AtomicBool>` the server keeps as `Server::running`) that every
-  session of the job gets as `Session::cancel`. The driver checks it
+  session of the job gets as `Config::cancel`. The driver checks it
   between stages, typeck before each instance (`drain_queue`) and
   template, and lowering before each function; a cancelled compile
   returns an error with no diagnostic (`Unreported::Cancelled`,
@@ -1851,7 +1852,7 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   trace head's): a second panic writes `panic while writing a panic
   message` and exits 101, a third traps.
 - Stack traces are a shadow stack, not native unwinding:
-  `lilac_ir::trace::instrument` runs after DCE when `Session.stack_traces` is
+  `lilac_ir::trace::instrument` runs after DCE when `Config::stack_traces` is
   set and links a `#.lilac.frame` record per user function call (the head
   slot comes from `@trace_head`, the only backend leaf it adds; the frame is
   a builtin layout). `lilac build` turns it on in debug and
@@ -1948,11 +1949,11 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   definition, as rustc does. `Instance::recursion` counts each generic
   definition on the instance's first-origin chain; one appearing past
   `MAX_RECURSION` (64) is `E051` (`recursion_error`), and so is a
-  definition laid out inside itself past 64 times (`Checker::type_counts`
+  definition laid out inside itself past 64 times (`TypeLayouts::type_counts`
   over `type_stack`). Chains of distinct generics are unlimited; types
   nest at most `MAX_TYPE_NESTING` (1,024) deep, a native-stack bound (also
   `E051`). A recursive request (its definition already on the chain) goes
-  to the front of the queue (`Checker::front`), so recursion runs depth
+  to the front of the queue (`Worklist::front`), so recursion runs depth
   first and branching recursion meets `E051` after 64 bodies; then every
   later recursive request of that definition fails with it
   (`recursion_limited`, `type_recursion_limited`), so it ends in linear
@@ -1966,15 +1967,15 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   200 characters): a type nested `n` deep can be `2^n` long, so
   `Types::contains_param` is decided once per type at interning.
 - `E042` traces every site that requested the failing instance
-  (`Checker::origins`, recorded on every `request`, cached or not), through
+  (`GenericErrors::origins`, recorded on every `request`, cached or not), through
   generic requesters down to plain functions. A failed instance's
-  requirements wait in `Checker::failures` (`generics::Failure`): its
+  requirements wait in `GenericErrors::failures` (`generics::Failure`): its
   callers are taken when the worklist drains (`close_failures`), so origins
   requested later are included and a template's are not, and it is reported
   at the end of the check (`emit_failures`), after `check_failed_templates`
   has checked the template of every generic with one. A requirement the
   template also fails where no arguments could make it pass (same code and
-  primary span, `Checker::template_errors`; `Pending::varies`, narrower
+  primary span, `GenericErrors::template_errors`; `Pending::varies`, narrower
   than `dependent`: `Checker::could_vary` says a mismatch or conversion
   between types that can never become one, `Memory[T]` and `UnsafeSlice[T]`,
   does not vary) is the body's own error, not its arguments': it is reported as the template words it (`T`, not

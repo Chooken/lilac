@@ -477,10 +477,9 @@ impl Checker<'_> {
         let ty = match receiver {
             Receiver::Type(ty) => ty,
             Receiver::Bare(def) => {
-                let is_variant = self
-                    .res
-                    .member(def, field)
-                    .is_some_and(|member| matches!(self.res.def(member).kind, DefKind::Variant(_)));
+                let is_variant = self.res.member(def, field).is_some_and(|member| {
+                    matches!(self.res.def(member).kind, DefKind::Variant { .. })
+                });
                 if !is_variant {
                     let name = self.res.def(def).name.clone();
                     let count = self.res.def(def).generic_params.len();
@@ -524,7 +523,7 @@ impl Checker<'_> {
         };
         let member_name = tail_span(member_span, field);
         match &self.res.def(member).kind {
-            DefKind::Variant(_) => {
+            DefKind::Variant { .. } => {
                 if !generic_args.is_empty() {
                     let error = self.generic_arity(span, field, 0, generic_args.len());
                     return Err(self.callee_failed(fcx, args, error));
@@ -963,7 +962,7 @@ impl Checker<'_> {
         let member = self.res.member(def, function)?;
         let owner = self.show(ty);
         let (message, label, help) = match &self.res.def(member).kind {
-            DefKind::Variant(_) => (
+            DefKind::Variant { .. } => (
                 format!("`{function}` is a variant of `{owner}`, not a static function"),
                 "a variant",
                 format!("write `variable: {owner} = .{function}`, with its payload if it has one"),

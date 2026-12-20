@@ -34,7 +34,7 @@ fn uri() -> Url {
 /// `PROGRAM` compiled and retained as a single file.
 fn retained() -> Retained {
     let mut session = lilac_driver::Session::new();
-    session.keep_analysis = lilac_driver::Keep::Analysis;
+    session.config.keep_analysis = lilac_driver::Keep::Analysis;
     let _ = session.compile_lir("main.lilac", PROGRAM);
     Retained::build(
         session,

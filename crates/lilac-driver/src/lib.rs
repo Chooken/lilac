@@ -19,9 +19,10 @@ use lilac_span::{FileId, SourceMap};
 
 mod builds;
 pub mod builtin;
+mod settings;
 
 pub use lilac_ir::Entry;
-pub use lilac_target::{Arch, LinkFlavor, LinkInfo, Os, Target};
+pub use lilac_target::{Arch, LinkFlavor, LinkInfo, OptimizeMode, Os, Target};
 
 /// The stack a compile needs: run [`Session`]s on a thread this big.
 ///
@@ -46,55 +47,7 @@ pub enum ErrorFormat {
     Json,
 }
 
-/// Optimization mode (Zig-style names). The CLI maps each onto the LLVM
-/// backend's [`lilac_codegen::OptLevel`].
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum OptimizeMode {
-    /// No optimization (default).
-    #[default]
-    Debug,
-    /// Standard optimization (`--release`).
-    Release,
-    /// Optimize for size.
-    ReleaseSmall,
-}
-
-impl OptimizeMode {
-    /// Parses one of `debug`/`release`/`release-small`; `None` otherwise.
-    #[must_use]
-    pub fn parse(name: &str) -> Option<Self> {
-        match name {
-            "debug" => Some(Self::Debug),
-            "release" => Some(Self::Release),
-            "release-small" => Some(Self::ReleaseSmall),
-            _ => None,
-        }
-    }
-
-    /// The mode's name, as [`OptimizeMode::parse`] reads it and as `lilac
-    /// build` names its output folder.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Debug => "debug",
-            Self::Release => "release",
-            Self::ReleaseSmall => "release-small",
-        }
-    }
-
-    /// The mode's title, as `@builtin.Build.Mode` names its variant and
-    /// `lilac build` reports it.
-    #[must_use]
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Debug => "Debug",
-            Self::Release => "Release",
-            Self::ReleaseSmall => "ReleaseSmall",
-        }
-    }
-}
-
-/// A pipeline stage, reported to [`Session::progress`].
+/// A pipeline stage, reported to [`Config::progress`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Stage {
     /// Loading and parsing the source files (the module loader, or the one
@@ -158,7 +111,8 @@ pub struct Opts {
     /// Colour human diagnostics with ANSI codes.
     pub color: bool,
 }
-/// What a compile keeps for editor tooling ([`Session::keep_analysis`]).
+
+/// What a compile keeps for editor tooling ([`Config::keep_analysis`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Keep {
     /// Nothing (the CLI): the pipeline stops at the first failing stage,
@@ -174,7 +128,7 @@ pub enum Keep {
 }
 
 /// What the last compile found, for editor tooling
-/// ([`Session::keep_analysis`]). It owns the passes' outputs: the pipeline
+/// ([`Config::keep_analysis`]). It owns the passes' outputs: the pipeline
 /// lowers from them and then moves them in, so keeping it copies nothing.
 #[derive(Debug)]
 pub struct Analysis {
@@ -260,7 +214,7 @@ fn merge_semantics(
     sites
 }
 
-/// One test of the run set ([`Session::tests`]).
+/// One test of the run set ([`Output::tests`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TestInfo {
     /// Its name, the text of `test "name"`.
@@ -271,44 +225,36 @@ pub struct TestInfo {
     pub location: String,
 }
 
-/// Compilation session: source map + diagnostics + targets + options.
-///
-/// Threaded explicitly through every pass (no globals, unlike the old Zig
-/// `Logger`); mirrors `rustc_session`.
+/// What to compile for and how: set before a compile, which only reads it.
 #[derive(Debug)]
 #[allow(clippy::struct_excessive_bools)]
-pub struct Session {
-    /// File contents.
-    pub source_map: SourceMap,
-    /// Collected diagnostics.
-    pub diags: Diags,
-    /// Host (build scripts run here).
+pub struct Config {
+    /// Host (the compiler runs here).
     pub host: Target,
     /// Target (code runs here; fixes `@bit_native`).
     pub target: Target,
-    /// Flags.
+    /// How diagnostics print.
     pub opts: Opts,
     /// Optimization level (read by the LLVM backend).
     pub optimize: OptimizeMode,
-    /// The last compile's loaded files: identity to path.
-    pub project_files: Vec<(FileId, PathBuf)>,
+    /// How the program enters: [`Entry::Native`] (`lilac build` without
+    /// `--libc`) enters at `.lilac.start`; [`Entry::CMain`] has the C
+    /// `main` call it, and sets `@builtin.Target.libc`.
+    pub entry: Entry,
+    /// Whether to instrument functions for panic stack traces
+    /// (`lilac_ir::trace`); the CLI sets it from the mode and
+    /// `--stack-traces`.
+    pub stack_traces: bool,
     /// Mounted libraries (`--lib Name=dir`): `using Name.X` loads `dir/X`.
     pub libraries: Vec<(String, PathBuf)>,
     /// The build folder, which a folder compile does not load as a
     /// namespace; `None` means `<root>/build`. A manifest names it
-    /// (`lilac_manifest::Settings::apply`).
+    /// ([`Session::configure`]).
     pub build_dir: Option<PathBuf>,
     /// The project's global `using`s (`lilac.toml`'s `project.usings`,
     /// their spans in [`Session::source_map`]): a folder compile gives
     /// them to every project file ([`lilac_module::Project::usings`]).
     pub usings: Vec<lilac_module::Using>,
-    /// The last compile's analysis, when [`Session::keep_analysis`] keeps
-    /// one and the compile got through type checking (a later failure
-    /// keeps it).
-    pub analysis: Option<Analysis>,
-    /// What a compile keeps for editor tooling, and so whether it runs
-    /// past errors.
-    pub keep_analysis: Keep,
     /// Whether the unit is an executable (`lilac build`): it needs the three
     /// platform hooks (`E033`), its `@entry` must find what it calls
     /// (`E032`), and the entry stub `.lilac.start` is added as the root.
@@ -318,26 +264,15 @@ pub struct Session {
     /// executable needs `@test_entry`, `@exit` and `@compiler_print`, and
     /// `main` may be missing (the `@entry` that calls it is dropped).
     pub testing: bool,
-    /// The last compile's run set: the project's tests, in the order
-    /// `@test_name` and `@test_function` number them.
-    pub tests: Vec<TestInfo>,
     /// Whether the arms of top-level conditionals this build does not pick
     /// are checked too, each as a build that picks it (`lilac check`, `lilac
     /// test` and the editor). A mounted library's are left to the library.
     pub check_arms: bool,
-    /// The namespace [`Session::compile_namespace_with_stages`] compiles:
-    /// its code is the user's own, though a library's.
-    own_namespace: Option<String>,
-    /// How the program enters: [`Entry::Native`] (`lilac build` without
-    /// `--libc`) enters at `.lilac.start`; [`Entry::CMain`] has the C
-    /// `main` call it, and sets `@builtin.Target.libc`.
-    pub entry: Entry,
+    /// What a compile keeps for editor tooling, and so whether it runs
+    /// past errors.
+    pub keep_analysis: Keep,
     /// Called at the start and end of each pipeline [`Stage`].
     pub progress: Option<Progress>,
-    /// Whether to instrument functions for panic stack traces
-    /// (`lilac_ir::trace`); the CLI sets it from the mode and
-    /// `--stack-traces`.
-    pub stack_traces: bool,
     /// Cancels the compile when set, by whoever holds the other end (the
     /// language server, when a newer compile is due). The pipeline checks
     /// it between stages, before each function instance it type checks and
@@ -347,33 +282,83 @@ pub struct Session {
     pub cancel: Option<Arc<AtomicBool>>,
 }
 
-impl Default for Session {
-    /// Session with the real build host, the canonical default target, and
-    /// human errors. Kept identical to [`Session::new`] so neither construction
-    /// path surprises the other.
+impl Default for Config {
+    /// The real host, the canonical default target, and human errors.
     fn default() -> Self {
         Self {
-            source_map: SourceMap::default(),
-            diags: Diags::default(),
             host: Target::host(),
             target: Target::default(),
             opts: Opts::default(),
             optimize: OptimizeMode::default(),
-            project_files: Vec::new(),
+            entry: Entry::CMain,
+            stack_traces: false,
             libraries: Vec::new(),
             build_dir: None,
             usings: Vec::new(),
-            analysis: None,
-            keep_analysis: Keep::Nothing,
             require_entry: false,
             testing: false,
             check_arms: false,
-            own_namespace: None,
-            tests: Vec::new(),
-            entry: Entry::CMain,
+            keep_analysis: Keep::Nothing,
             progress: None,
-            stack_traces: false,
             cancel: None,
+        }
+    }
+}
+
+/// What the last compile leaves beside its module; the next one starts
+/// from an empty one.
+#[derive(Debug, Default)]
+pub struct Output {
+    /// The loaded files: identity to path.
+    pub project_files: Vec<(FileId, PathBuf)>,
+    /// The analysis, when [`Config::keep_analysis`] keeps one and the
+    /// compile got through type checking (a later failure keeps it).
+    pub analysis: Option<Analysis>,
+    /// The run set: the project's tests, in the order `@test_name` and
+    /// `@test_function` number them.
+    pub tests: Vec<TestInfo>,
+    /// The namespace [`Session::compile_namespace_with_stages`] compiles:
+    /// its code is the user's own, though a library's.
+    own_namespace: Option<String>,
+}
+
+/// Compilation session, threaded explicitly through every pass (no
+/// globals): the configuration, the files and diagnostics that build up as it
+/// compiles, and the last compile's results.
+#[derive(Debug, Default)]
+pub struct Session {
+    /// What to compile for and how.
+    pub config: Config,
+    /// File contents.
+    pub source_map: SourceMap,
+    /// Collected diagnostics.
+    pub diags: Diags,
+    /// The last compile's results.
+    pub output: Output,
+}
+
+/// A point of the pipeline where a compile shows its module, in order.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LirStage {
+    /// As lowering made it.
+    Lower,
+    /// With the `.lilac.*` runtime injected, before dead-code elimination.
+    Runtime,
+    /// The module the compile returns.
+    Final,
+}
+
+impl LirStage {
+    /// Every stage, in order.
+    pub const ALL: [Self; 3] = [Self::Lower, Self::Runtime, Self::Final];
+
+    /// Its name, as `--dump-lir` names its files and the editor asks for it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Lower => "lower",
+            Self::Runtime => "runtime",
+            Self::Final => "final",
         }
     }
 }
@@ -388,7 +373,7 @@ impl Session {
     /// Compiles one source file (a one-file project) through IR
     /// verification, returning the verified module.
     pub fn compile_lir(&mut self, name: &str, src: &str) -> Result<LirModule, ErrorGuaranteed> {
-        self.compile_lir_with_stages(name, src, &mut |_: &'static str, _: &LirModule| {})
+        self.compile_lir_with_stages(name, src, &mut |_: LirStage, _: &LirModule| {})
     }
 
     /// Like [`Session::compile_lir`], but invokes `on_stage` at every pipeline
@@ -400,7 +385,7 @@ impl Session {
         &mut self,
         name: &str,
         src: &str,
-        on_stage: &mut dyn FnMut(&'static str, &LirModule),
+        on_stage: &mut dyn FnMut(LirStage, &LirModule),
     ) -> Result<LirModule, ErrorGuaranteed> {
         self.begin_load();
         let project = lilac_module::single_file(name, src, &mut self.source_map);
@@ -415,7 +400,7 @@ impl Session {
         root: &Path,
         fs: &mut dyn Fs,
     ) -> Result<LirModule, ErrorGuaranteed> {
-        self.compile_project_with_stages(root, fs, &mut |_: &'static str, _: &LirModule| {})
+        self.compile_project_with_stages(root, fs, &mut |_: LirStage, _: &LirModule| {})
     }
 
     /// Like [`Session::compile_project`], but fires `on_stage` at every pipeline
@@ -424,14 +409,14 @@ impl Session {
         &mut self,
         root: &Path,
         fs: &mut dyn Fs,
-        on_stage: &mut dyn FnMut(&'static str, &LirModule),
+        on_stage: &mut dyn FnMut(LirStage, &LirModule),
     ) -> Result<LirModule, ErrorGuaranteed> {
         self.begin_load();
         let (project, failed) = lilac_module::load_with_status(
             root,
-            &self.libraries,
-            self.build_dir.as_deref(),
-            &self.usings,
+            &self.config.libraries,
+            self.config.build_dir.as_deref(),
+            &self.config.usings,
             fs,
             &mut self.source_map,
             &mut self.diags,
@@ -448,13 +433,13 @@ impl Session {
         name: &str,
         src: &str,
         fs: &mut dyn Fs,
-        on_stage: &mut dyn FnMut(&'static str, &LirModule),
+        on_stage: &mut dyn FnMut(LirStage, &LirModule),
     ) -> Result<LirModule, ErrorGuaranteed> {
         self.begin_load();
         let (project, failed) = lilac_module::load_file(
             name,
             src,
-            &self.libraries,
+            &self.config.libraries,
             fs,
             &mut self.source_map,
             &mut self.diags,
@@ -465,9 +450,7 @@ impl Session {
     /// Starts a compile: the last one's files and analysis go, and the Load
     /// stage begins.
     fn begin_load(&mut self) {
-        self.project_files.clear();
-        self.own_namespace = None;
-        self.analysis = None;
+        self.output = Output::default();
         self.report(Stage::Load, StageEvent::Begin);
     }
 
@@ -478,9 +461,9 @@ impl Session {
         &mut self,
         project: lilac_module::Project,
         failed: bool,
-        on_stage: &mut dyn FnMut(&'static str, &LirModule),
+        on_stage: &mut dyn FnMut(LirStage, &LirModule),
     ) -> Result<LirModule, ErrorGuaranteed> {
-        self.project_files = project
+        self.output.project_files = project
             .files
             .iter()
             .map(|file| (file.file, file.path.clone()))
@@ -505,14 +488,14 @@ impl Session {
         root: &Path,
         namespace: &str,
         fs: &mut dyn Fs,
-        on_stage: &mut dyn FnMut(&'static str, &LirModule),
+        on_stage: &mut dyn FnMut(LirStage, &LirModule),
     ) -> Result<LirModule, ErrorGuaranteed> {
         self.begin_load();
-        self.own_namespace = Some(namespace.to_owned());
+        self.output.own_namespace = Some(namespace.to_owned());
         let (project, failed) = lilac_module::load_namespace(
             root,
             namespace,
-            &self.libraries,
+            &self.config.libraries,
             fs,
             &mut self.source_map,
             &mut self.diags,
@@ -524,51 +507,52 @@ impl Session {
     /// diagnostic spans to file paths.
     #[must_use]
     pub fn project_files(&self) -> &[(FileId, PathBuf)] {
-        &self.project_files
+        &self.output.project_files
     }
 
-    /// The last compile's analysis ([`Session::analysis`]).
+    /// The last compile's analysis ([`Output::analysis`]).
     #[must_use]
     pub fn analysis(&self) -> Option<&Analysis> {
-        self.analysis.as_ref()
+        self.output.analysis.as_ref()
     }
 
-    /// Whether [`Session::cancel`] is set: a compile that returned an
+    /// Whether [`Config::cancel`] is set: a compile that returned an
     /// error was cut short, not failed, and its diagnostics are incomplete.
     #[must_use]
     pub fn cancelled(&self) -> bool {
-        self.cancel
+        self.config
+            .cancel
             .as_ref()
             .is_some_and(|cancel| cancel.load(Ordering::Relaxed))
     }
 
     /// Calls the progress hook, if any.
     fn report(&mut self, stage: Stage, event: StageEvent) {
-        if let Some(Progress(hook)) = &mut self.progress {
+        if let Some(Progress(hook)) = &mut self.config.progress {
             hook(stage, event);
         }
     }
 
     /// Conditions → resolve → check → lower → inject runtime → prune → live
     /// `@compile_error` check (with the reach chain) → trace (when
-    /// [`Session::stack_traces`] is set) → verify. Strict mode (the CLI) stops at the
+    /// [`Config::stack_traces`] is set) → verify. Strict mode (the CLI) stops at the
     /// first failing stage; under [`Keep::Partial`] (editor tooling) it keeps going
     /// through checking, so a broken program has a partial analysis.
-    /// A set [`Session::cancel`] stops it at the next check.
+    /// A set [`Config::cancel`] stops it at the next check.
     fn run(
         &mut self,
         mut project: lilac_module::Project,
-        on_stage: &mut dyn FnMut(&'static str, &LirModule),
+        on_stage: &mut dyn FnMut(LirStage, &LirModule),
     ) -> Result<LirModule, ErrorGuaranteed> {
         const DONE: StageEvent = StageEvent::End { count: None };
         if self.cancelled() {
             return Err(stopped());
         }
-        let strict = self.keep_analysis != Keep::Partial;
+        let strict = self.config.keep_analysis != Keep::Partial;
         let facts = builtin::Facts {
-            target: self.target,
-            entry: self.entry,
-            mode: self.optimize,
+            target: self.config.target,
+            entry: self.config.entry,
+            mode: self.config.optimize,
         };
         builtin::add_builtin(&mut project, facts, &mut self.source_map);
         self.report(Stage::Resolve, StageEvent::Begin);
@@ -582,10 +566,10 @@ impl Session {
         self.report(Stage::Conditions, StageEvent::Begin);
         let mut types = lilac_ty::Types::new();
         let options = lilac_typeck::Options {
-            target: self.target,
+            target: self.config.target,
             // A test build may have no `main`: its `@entry` is dropped.
-            require_entry: self.require_entry && !self.testing,
-            cancel: self.cancel.clone(),
+            require_entry: self.config.require_entry && !self.config.testing,
+            cancel: self.config.cancel.clone(),
         };
         let undecided = self.undecided(&resolved);
         let condition_sites =
@@ -609,8 +593,8 @@ impl Session {
         let result = self.lower_checked(&checked, &resolved, &types, on_stage);
         // Kept even when a later stage failed; a cancelled compile's is
         // incomplete, so it is not.
-        if self.keep_analysis != Keep::Nothing && !self.cancelled() {
-            self.analysis = Some(Analysis::new(resolved, types, checked, condition_sites));
+        if self.config.keep_analysis != Keep::Nothing && !self.cancelled() {
+            self.output.analysis = Some(Analysis::new(resolved, types, checked, condition_sites));
         }
         result
     }
@@ -623,7 +607,7 @@ impl Session {
         checked: &lilac_typeck::Checked,
         resolved: &lilac_resolve::Resolved,
         types: &lilac_ty::Types,
-        on_stage: &mut dyn FnMut(&'static str, &LirModule),
+        on_stage: &mut dyn FnMut(LirStage, &LirModule),
     ) -> Result<LirModule, ErrorGuaranteed> {
         const DONE: StageEvent = StageEvent::End { count: None };
         let hir = &checked.hir;
@@ -631,9 +615,9 @@ impl Session {
             self.report_bad_constants(&checked.bad_constants, None);
             return Err(self.diags.already_reported());
         }
-        let target = self.target;
+        let target = self.config.target;
         lilac_lower::check_extern_signatures(hir, resolved, types, &target, &mut self.diags);
-        if self.require_entry {
+        if self.config.require_entry {
             self.check_platform_hooks(resolved);
         }
         if self.diags.has_errors() {
@@ -652,19 +636,19 @@ impl Session {
             resolved,
             types,
             &self.source_map,
-            self.target,
-            self.cancel.as_deref(),
+            self.config.target,
+            self.config.cancel.as_deref(),
         );
         if self.cancelled() {
             return Err(stopped());
         }
         self.report_bad_constants(&checked.bad_constants, Some(&lowered));
         let mut lir = lowered.module;
-        on_stage("lower", &lir);
+        on_stage(LirStage::Lower, &lir);
         self.report(Stage::Lower, DONE);
         self.report(Stage::Runtime, StageEvent::Begin);
         self.inject_runtime(&mut lir);
-        on_stage("runtime", &lir);
+        on_stage(LirStage::Runtime, &lir);
         self.report(Stage::Runtime, DONE);
         self.report(Stage::Prune, StageEvent::Begin);
         let exports: HashSet<String> = lir
@@ -676,14 +660,14 @@ impl Session {
         // Every `export` is kept, but only once something roots the module:
         // with no entry (a library checked alone) nothing is pruned but
         // what cannot be compiled and nothing runs.
-        if self.require_entry || lir.funcs.iter().any(|func| func.name == "main") {
+        if self.config.require_entry || lir.funcs.iter().any(|func| func.name == "main") {
             let mut roots = exports;
-            if self.require_entry {
+            if self.config.require_entry {
                 roots.insert(".lilac.start".to_owned());
             }
             lilac_ir::prune_unreachable(&mut lir, &roots);
         } else {
-            lilac_ir::drop_unused_failures(&mut lir, &exports, self.target.has_syscall());
+            lilac_ir::drop_unused_failures(&mut lir, &exports, self.config.target.has_syscall());
         }
         if self.cancelled() {
             return Err(stopped());
@@ -698,12 +682,12 @@ impl Session {
         lilac_ir::check_live_compile_errors(&lir, &lowered.names, &mut self.diags)?;
         lilac_ir::check_live_syscalls(
             &lir,
-            self.target.has_syscall(),
+            self.config.target.has_syscall(),
             &lowered.names,
             &mut self.diags,
         )?;
         lilac_ir::check_live_wide_floats(&lir, &lowered.names, &mut self.diags)?;
-        if self.stack_traces {
+        if self.config.stack_traces {
             lilac_ir::trace::instrument(&mut lir, &self.source_map, &lowered.names);
         }
         lilac_ir::verify(&lir, &mut self.diags)?;
@@ -711,7 +695,7 @@ impl Session {
             return Err(self.diags.already_reported());
         }
         self.report(Stage::Verify, DONE);
-        on_stage("final", &lir);
+        on_stage(LirStage::Final, &lir);
         Ok(lir)
     }
 
@@ -742,8 +726,8 @@ impl Session {
 
     fn human_emitter(&self) -> EmitterHuman {
         EmitterHuman {
-            color: self.opts.color,
-            verbose: self.opts.verbose,
+            color: self.config.opts.color,
+            verbose: self.config.opts.verbose,
         }
     }
 
@@ -752,7 +736,7 @@ impl Session {
     /// every one.
     #[must_use]
     pub fn render_diagnostics(&self) -> String {
-        match self.opts.error_format {
+        match self.config.opts.error_format {
             ErrorFormat::Human => {
                 let human = self.human_emitter();
                 self.diags
@@ -781,7 +765,7 @@ impl Session {
     /// blank line; empty for JSON or when nothing was reported.
     #[must_use]
     pub fn render_summary(&self) -> String {
-        if self.opts.error_format == ErrorFormat::Json {
+        if self.config.opts.error_format == ErrorFormat::Json {
             return String::new();
         }
         let warnings = self
@@ -804,9 +788,8 @@ impl Session {
 impl Session {
     /// Keeps the project's own tests in the run set (a mounted library's
     /// and `@builtin`'s are checked, never run) and records them in
-    /// [`Session::tests`].
+    /// [`Output::tests`].
     fn select_tests(&mut self, resolved: &mut lilac_resolve::Resolved) {
-        self.tests.clear();
         for index in 0..resolved.tests.len() {
             let def = resolved.def(resolved.tests[index].def);
             let path = resolved.namespace_path(def.ns).to_owned();
@@ -814,7 +797,7 @@ impl Session {
             let location = self.source_map.location(def.name_span).unwrap_or_default();
             resolved.tests[index].run = run;
             if run {
-                self.tests.push(TestInfo {
+                self.output.tests.push(TestInfo {
                     name: resolved.tests[index].name.clone(),
                     namespace: path,
                     location,
@@ -828,7 +811,7 @@ impl Session {
     /// `@compiler_print` and `@entry`, or a test build `@test_entry`;
     /// duplicates are `E034` in the checker.
     fn check_platform_hooks(&mut self, resolved: &lilac_resolve::Resolved) {
-        let skipped = if self.testing {
+        let skipped = if self.config.testing {
             "@entry"
         } else {
             "@test_entry"
@@ -861,16 +844,17 @@ impl Session {
     /// symbol, so the panic handler links against whatever defines it.
     fn inject_runtime(&self, lir: &mut LirModule) {
         let message = lilac_ir::PanicMessage::of(lir);
-        lir.funcs.extend(lilac_ir::build_runtime(&self.target));
+        lir.funcs
+            .extend(lilac_ir::build_runtime(&self.config.target));
         for hook in lilac_ir::hook_externs() {
             if !lir.funcs.iter().any(|func| func.name == hook.name) {
                 lir.funcs.push(hook);
             }
         }
         lilac_ir::panic_runtime(message).add_to(lir);
-        if self.require_entry && self.testing {
+        if self.config.require_entry && self.config.testing {
             lir.funcs.push(lilac_ir::test_entry_point());
-        } else if self.require_entry {
+        } else if self.config.require_entry {
             lir.funcs.push(lilac_ir::entry_point());
         }
     }
@@ -946,7 +930,7 @@ mod tests {
     fn builtin_target_match_keeps_the_live_arm() {
         let src = "win: function () nothing {\n    @compile_error(\"dead\")\n}\nlin: function () nothing {}\nmain: function () nothing {\n    match @builtin.Target.os {\n        .Windows => win()\n        .Linux => lin()\n    }\n}\n";
         let mut session = Session::new();
-        session.target = Target::parse("x86_64-unknown-linux-gnu").expect("triple");
+        session.config.target = Target::parse("x86_64-unknown-linux-gnu").expect("triple");
         let text = session
             .compile_lir("m.lilac", src)
             .unwrap_or_else(|_| panic!("{}", session.render_diagnostics()))
@@ -955,7 +939,7 @@ mod tests {
         assert!(!text.contains("@.root.win"), "{text}");
 
         let mut session = Session::new();
-        session.target = Target::parse("x86_64-pc-windows-msvc").expect("triple");
+        session.config.target = Target::parse("x86_64-pc-windows-msvc").expect("triple");
         assert!(session.compile_lir("m.lilac", src).is_err());
         assert!(session.render_diagnostics().contains("error[E031]: dead"));
     }
@@ -1065,7 +1049,7 @@ main: function () nothing {
 }
 ";
         let mut session = Session::new();
-        session.target = Target::parse("x86_64-pc-windows-msvc").expect("triple");
+        session.config.target = Target::parse("x86_64-pc-windows-msvc").expect("triple");
         assert!(session.compile_lir("s.lilac", src).is_err());
         let text = session.render_diagnostics();
         assert!(
@@ -1078,7 +1062,7 @@ main: function () nothing {
 
         for triple in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"] {
             let mut session = Session::new();
-            session.target = Target::parse(triple).expect("triple");
+            session.config.target = Target::parse(triple).expect("triple");
             assert!(
                 session.compile_lir("s.lilac", src).is_ok(),
                 "{}",
@@ -1092,7 +1076,7 @@ main: function () nothing {
 main: function () nothing {}
 ";
         let mut session = Session::new();
-        session.target = Target::parse("x86_64-pc-windows-msvc").expect("triple");
+        session.config.target = Target::parse("x86_64-pc-windows-msvc").expect("triple");
         assert!(
             session.compile_lir("s.lilac", dead).is_ok(),
             "{}",
@@ -1117,15 +1101,15 @@ main: function () nothing {}
     fn a_cancelled_compile_stops_and_keeps_nothing() {
         let src = "main: function () nothing {\n    x: @bit8 = nope\n}\n";
         let mut session = Session::new();
-        session.keep_analysis = Keep::Partial;
+        session.config.keep_analysis = Keep::Partial;
         assert!(session.compile_lir("c.lilac", src).is_err());
         assert!(session.analysis().is_some());
         assert!(!session.cancelled());
 
         let cancel = Arc::new(AtomicBool::new(true));
         let mut session = Session::new();
-        session.keep_analysis = Keep::Partial;
-        session.cancel = Some(Arc::clone(&cancel));
+        session.config.keep_analysis = Keep::Partial;
+        session.config.cancel = Some(Arc::clone(&cancel));
         assert!(session.compile_lir("c.lilac", src).is_err());
         assert!(session.cancelled());
         assert!(session.analysis().is_none());
@@ -1138,11 +1122,11 @@ main: function () nothing {}
 
         // An analysis from before the cancel is not left for a reader.
         let mut session = Session::new();
-        session.keep_analysis = Keep::Partial;
-        session.cancel = Some(Arc::new(AtomicBool::new(false)));
+        session.config.keep_analysis = Keep::Partial;
+        session.config.cancel = Some(Arc::new(AtomicBool::new(false)));
         assert!(session.compile_lir("c.lilac", src).is_err());
         assert!(session.analysis().is_some());
-        session.cancel = Some(cancel);
+        session.config.cancel = Some(cancel);
         assert!(session.compile_lir("c.lilac", src).is_err());
         assert!(session.analysis().is_none());
     }
@@ -1181,7 +1165,7 @@ main: function () nothing {}
             .stack_size(COMPILE_STACK_BYTES)
             .spawn(move || {
                 let mut session = Session::new();
-                session.cancel = Some(token);
+                session.config.cancel = Some(token);
                 let result = session.compile_lir("slow.lilac", &src);
                 (result.is_err(), session.cancelled())
             })
@@ -1238,7 +1222,7 @@ main: function () nothing {}
         let text = off.compile_lir("p.lilac", src).expect("compiles").to_text();
         assert!(!text.contains("%.lilac.frame"), "{text}");
         let mut on = Session::new();
-        on.stack_traces = true;
+        on.config.stack_traces = true;
         let text = on.compile_lir("p.lilac", src).expect("compiles").to_text();
         assert!(text.contains("call @trace_head"), "{text}");
         assert!(text.contains("%.lilac.frame"), "{text}");
@@ -1258,7 +1242,7 @@ main: function () nothing {}
     #[test]
     fn analysis_is_retained_on_a_type_error() {
         let mut session = Session::new();
-        session.keep_analysis = Keep::Analysis;
+        session.config.keep_analysis = Keep::Analysis;
         let result = session.compile_lir(
             "bad.lilac",
             "pi: @bit32 = 0x2A\nmain: function () nothing {\n    y: @bit8 = pi\n}\n",
@@ -1278,7 +1262,7 @@ main: function () nothing {}
         // does not stop the pipeline, and the surviving items still contribute
         // name/type sites to the retained HIR.
         let mut session = Session::new();
-        session.keep_analysis = Keep::Partial;
+        session.config.keep_analysis = Keep::Partial;
         let result = session.compile_lir(
             "syntax.lilac",
             "broken: function ( {\n}\npi: @bit32 = 0x2A\nmain: function () nothing {\n    x: @bit32 = pi\n}\n",
@@ -1294,7 +1278,7 @@ main: function () nothing {}
         // (b) A type error in one body: `check_bodies` runs to completion and
         // its partial HIR is retained.
         let mut session = Session::new();
-        session.keep_analysis = Keep::Partial;
+        session.config.keep_analysis = Keep::Partial;
         let result = session.compile_lir(
             "type.lilac",
             "pi: @bit32 = 0x2A\nmain: function () nothing {\n    y: @bit8 = pi\n    x: @bit32 = pi\n}\n",
@@ -1314,7 +1298,7 @@ main: function () nothing {}
     #[test]
     fn strict_analysis_is_not_retained_on_syntax_error() {
         let mut session = Session::new();
-        session.keep_analysis = Keep::Analysis;
+        session.config.keep_analysis = Keep::Analysis;
         let result = session.compile_lir(
             "syntax.lilac",
             "broken: function ( {\n}\npi: @bit32 = 0x2A\nmain: function () nothing {\n    x: @bit32 = pi\n}\n",
@@ -1329,7 +1313,7 @@ main: function () nothing {}
     #[test]
     fn analysis_is_retained_on_success() {
         let mut session = Session::new();
-        session.keep_analysis = Keep::Analysis;
+        session.config.keep_analysis = Keep::Analysis;
         let result = session.compile_lir(
             "ok.lilac",
             "pi: @bit32 = 0x2A\nmain: function () nothing {\n    x: @bit32 = pi\n}\n",
@@ -1350,7 +1334,7 @@ main: function () nothing {}
         assert!(session.analysis().is_none());
 
         let mut session = Session::new();
-        session.keep_analysis = Keep::Analysis;
+        session.config.keep_analysis = Keep::Analysis;
         assert!(session.compile_lir("ok.lilac", src).is_ok());
         assert!(session.analysis().is_some());
         assert!(session
@@ -1365,7 +1349,7 @@ main: function () nothing {}
     fn templates_are_kept_apart_from_the_lowered_functions() {
         let src = "same[T]: function (value: T) result: T {\n    result = value\n}\nmain: function () nothing {}\n";
         let mut session = Session::new();
-        session.keep_analysis = Keep::Analysis;
+        session.config.keep_analysis = Keep::Analysis;
         let lir = session
             .compile_lir("t.lilac", src)
             .unwrap_or_else(|_| panic!("{}", session.render_diagnostics()));
@@ -1385,7 +1369,7 @@ main: function () nothing {}
     #[test]
     fn semantic_analysis_populated_on_success_and_type_error() {
         let mut session = Session::new();
-        session.keep_analysis = Keep::Analysis;
+        session.config.keep_analysis = Keep::Analysis;
         let result = session.compile_lir(
             "ok.lilac",
             "main: function () nothing {\n    x: @bit32 = 0x1\n    y: @bit32 = x\n}\n",
@@ -1399,7 +1383,7 @@ main: function () nothing {}
         );
 
         let mut session = Session::new();
-        session.keep_analysis = Keep::Analysis;
+        session.config.keep_analysis = Keep::Analysis;
         let result = session.compile_lir(
             "bad.lilac",
             "pi: @bit32 = 0x2A\nmain: function () nothing {\n    y: @bit8 = pi\n}\n",
@@ -1619,7 +1603,7 @@ main: function () nothing {}
             ("riscv32-unknown-none", vec![12, 4]),
         ] {
             let mut session = Session::new();
-            session.target = Target::parse(triple).expect("valid triple");
+            session.config.target = Target::parse(triple).expect("valid triple");
             let module = session
                 .compile_lir(
                     "fs.lilac",
@@ -1639,7 +1623,7 @@ main: function () nothing {}
     #[test]
     fn stages_hook_fires_in_order() {
         let mut session = Session::new();
-        let mut texts: Vec<(&'static str, String)> = Vec::new();
+        let mut texts: Vec<(LirStage, String)> = Vec::new();
         let module = session
             .compile_lir_with_stages(
                 "s.lilac",
@@ -1647,8 +1631,8 @@ main: function () nothing {}
                 &mut |stage, lir| texts.push((stage, lir.to_text())),
             )
             .unwrap_or_else(|_| panic!("{}", session.render_diagnostics()));
-        let names: Vec<&str> = texts.iter().map(|(stage, _)| *stage).collect();
-        assert_eq!(names, ["lower", "runtime", "final"]);
+        let names: Vec<&str> = texts.iter().map(|(stage, _)| stage.name()).collect();
+        assert_eq!(names, LirStage::ALL.map(LirStage::name));
         assert_ne!(
             texts[0].1, texts[1].1,
             "runtime injection must change the module"
@@ -1794,12 +1778,12 @@ main: function () nothing {}
         assert!(session.compile_lir("main.lilac", main).is_ok());
 
         let mut session = Session::new();
-        session.require_entry = true;
+        session.config.require_entry = true;
         assert!(session.compile_lir("main.lilac", main).is_err());
         assert_eq!(codes(&session), ["E033", "E033", "E033"]);
 
         let mut session = Session::new();
-        session.require_entry = true;
+        session.config.require_entry = true;
         let module = session
             .compile_lir(
                 "main.lilac",
@@ -1832,7 +1816,7 @@ helper: function () nothing {{
         assert!(module.funcs.iter().all(|func| func.name != ".lilac.entry"));
 
         let mut session = Session::new();
-        session.require_entry = true;
+        session.config.require_entry = true;
         assert!(session.compile_lir("lib.lilac", &lib).is_err());
         let rendered = session.render_diagnostics();
         assert_eq!(codes(&session), ["E032"], "{rendered}");
@@ -1972,7 +1956,7 @@ main: function () nothing {
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&events);
         let mut session = Session::new();
-        session.progress = Some(Progress::new(move |stage, event| {
+        session.config.progress = Some(Progress::new(move |stage, event| {
             sink.lock().expect("unpoisoned").push((stage, event));
         }));
         session
@@ -2122,9 +2106,9 @@ main: function () nothing {
             .compile_project(&root, &mut fs)
             .unwrap_or_else(|_| panic!("{}", session.render_diagnostics()));
         let facts = builtin::Facts {
-            target: session.target,
-            entry: session.entry,
-            mode: session.optimize,
+            target: session.config.target,
+            entry: session.config.entry,
+            mode: session.config.optimize,
         };
         assert_eq!(
             lilac_lex::runs() - before,
@@ -2163,8 +2147,8 @@ main: function () nothing {
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&events);
         let mut session = Session::new();
-        session.libraries = vec![("Util".to_owned(), lib)];
-        session.progress = Some(Progress::new(move |stage, event| {
+        session.config.libraries = vec![("Util".to_owned(), lib)];
+        session.config.progress = Some(Progress::new(move |stage, event| {
             sink.lock().expect("unpoisoned").push((stage, event));
         }));
         session

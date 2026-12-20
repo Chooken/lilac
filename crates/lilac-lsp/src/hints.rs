@@ -142,8 +142,8 @@ fn unused_private_items(retained: &Retained, hints: &mut Vec<Hint>) {
         let item = matches!(
             def.kind,
             DefKind::Func(_)
-                | DefKind::Object
-                | DefKind::Enum
+                | DefKind::Object { .. }
+                | DefKind::Enum { .. }
                 | DefKind::Alias(_)
                 | DefKind::Const { .. }
                 | DefKind::Global { .. }

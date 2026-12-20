@@ -50,7 +50,10 @@ impl Checker<'_> {
     /// objects, enums and aliases, the generic parameters, and the builtins.
     pub(crate) fn type_names(&self) -> Vec<String> {
         let mut names = self.visible_names(|kind| {
-            matches!(kind, DefKind::Object | DefKind::Enum | DefKind::Alias(_))
+            matches!(
+                kind,
+                DefKind::Object { .. } | DefKind::Enum { .. } | DefKind::Alias(_)
+            )
         });
         names.extend(self.env.params.iter().map(|param| param.name.clone()));
         names.extend(lilac_ty::Builtin::ALL.map(|builtin| builtin.name().to_owned()));
@@ -110,11 +113,18 @@ impl Checker<'_> {
     ) -> Diagnostic {
         if name.contains('.') {
             return self.suggest_path(diagnostic, name, span, |kind| {
-                matches!(kind, DefKind::Object | DefKind::Enum | DefKind::Alias(_))
+                matches!(
+                    kind,
+                    DefKind::Object { .. } | DefKind::Enum { .. } | DefKind::Alias(_)
+                )
             });
         }
-        let is_type =
-            |kind: &DefKind| matches!(kind, DefKind::Object | DefKind::Enum | DefKind::Alias(_));
+        let is_type = |kind: &DefKind| {
+            matches!(
+                kind,
+                DefKind::Object { .. } | DefKind::Enum { .. } | DefKind::Alias(_)
+            )
+        };
         if let Some(missing) = self.missing_using(&diagnostic, name, is_type) {
             return missing;
         }
@@ -163,7 +173,7 @@ impl Checker<'_> {
                         if last {
                             wanted(kind)
                         } else {
-                            matches!(kind, DefKind::Object | DefKind::Enum)
+                            matches!(kind, DefKind::Object { .. } | DefKind::Enum { .. })
                         }
                     };
                     let names = match current {
@@ -300,7 +310,7 @@ impl Checker<'_> {
         called: bool,
     ) -> Diagnostic {
         let names = self.member_names(owner, |kind| match kind {
-            DefKind::Func(_) | DefKind::Variant(_) => called,
+            DefKind::Func(_) | DefKind::Variant { .. } => called,
             DefKind::Field(_) => !called,
             _ => false,
         });
@@ -315,10 +325,9 @@ impl Checker<'_> {
     ) -> Vec<String> {
         self.res
             .def(owner)
-            .members
-            .iter()
-            .filter(|(_, id)| wanted(&self.res.def(**id).kind))
-            .map(|(name, _)| name.clone())
+            .members()
+            .filter(|(_, id)| wanted(&self.res.def(*id).kind))
+            .map(|(name, _)| name.to_owned())
             .collect()
     }
 }

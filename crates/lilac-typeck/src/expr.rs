@@ -334,9 +334,8 @@ impl Checker<'_> {
         let mut members: Vec<(String, DefId)> = self
             .res
             .def(def)
-            .members
-            .iter()
-            .map(|(name, id)| (name.clone(), *id))
+            .members()
+            .map(|(name, id)| (name.to_owned(), id))
             .collect();
         members.sort();
         let mut methods = Vec::new();
@@ -499,7 +498,7 @@ impl Checker<'_> {
         match &self.res.def(def).kind {
             DefKind::Func(_) => self.func_value(def, Vec::new(), name, span, naming),
             DefKind::Const { .. } | DefKind::Global { .. } => self.item_value(def, span),
-            DefKind::Object | DefKind::Enum | DefKind::Alias(_) => {
+            DefKind::Object { .. } | DefKind::Enum { .. } | DefKind::Alias(_) => {
                 self.diags.emit(
                     Diagnostic::error(codes::E021, format!("cannot use type `{name}` as a value"))
                         .label(span, true, "name a variable instead"),
@@ -516,7 +515,7 @@ impl Checker<'_> {
                 );
                 HirExpr::poison(span)
             }
-            DefKind::Field(_) | DefKind::Variant(_) => {
+            DefKind::Field(_) | DefKind::Variant { .. } => {
                 self.diags.emit(
                     Diagnostic::error(codes::E021, format!("unresolved name `{name}`")).label(
                         span,
@@ -2338,7 +2337,7 @@ impl Checker<'_> {
 
     /// The declared type of a constant or global.
     pub(crate) fn const_type(&mut self, def: DefId) -> TypeRef {
-        if let Some(ty) = self.const_types.get(&def) {
+        if let Some(ty) = self.decls.const_types.get(&def) {
             return *ty;
         }
         let (DefKind::Const { ty, .. } | DefKind::Global { ty, .. }) = &self.res.def(def).kind
@@ -2356,7 +2355,7 @@ impl Checker<'_> {
         if self.scoped_place(resolved, ty.span, what).is_err() {
             resolved = TypeRef::ERROR;
         }
-        self.const_types.insert(def, resolved);
+        self.decls.const_types.insert(def, resolved);
         resolved
     }
 
@@ -2437,15 +2436,15 @@ impl Checker<'_> {
         let value = value.clone();
         let ty = self.const_type(def);
         let env = self.const_env(def);
-        self.checking.push(def);
-        let locals = std::mem::take(&mut self.body_locals);
+        self.lengths.checking.push(def);
+        let locals = std::mem::take(&mut self.lengths.body_locals);
         let hir = self.with_env(env, |c| {
             let mut fcx = FnCx::new(Span::dummy());
             let hir = c.check_expr(&mut fcx, &value, Some(ty.id));
             c.coerce(hir, ty, value.span())
         });
-        self.body_locals = locals;
-        self.checking.pop();
+        self.lengths.body_locals = locals;
+        self.lengths.checking.pop();
         self.out.consts.insert(def, hir);
     }
 

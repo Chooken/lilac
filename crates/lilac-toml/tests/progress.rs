@@ -10,8 +10,8 @@
 //! branches on, from a fixed seed, so a failure reproduces exactly.
 
 use lilac_error::Diags;
-use lilac_manifest::toml::read;
 use lilac_span::SourceMap;
+use lilac_toml::read;
 
 /// Inputs per property run.
 const CASES: usize = 100_000;

@@ -17,7 +17,7 @@ pub fn lir_payload(retained: &Retained, _uri: &Url, stage: &str) -> Option<Value
         .stages
         .modules
         .iter()
-        .find(|(name, _)| *name == stage)
+        .find(|(captured, _)| captured.name() == stage)
         .map(|(_, module)| module)?;
     let spanned = module.to_text_spanned();
     let spans: Vec<[u32; 4]> = spanned

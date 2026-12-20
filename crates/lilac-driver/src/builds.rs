@@ -1,5 +1,5 @@
 //! Checks the arms of top-level conditionals this build does not pick
-//! ([`Session::check_arms`]), so a typo in Windows-only code is found on
+//! ([`Config::check_arms`]), so a typo in Windows-only code is found on
 //! every system.
 //!
 //! Each such arm is checked as part of a build that picks it: this
@@ -28,7 +28,7 @@ impl Session {
     /// user's own has to be checked as other builds.
     pub(crate) fn undecided(&self, resolved: &Resolved) -> Option<Resolved> {
         let own = |condition: &lilac_resolve::Condition| self.is_own(resolved, condition);
-        (self.check_arms && resolved.conditions.iter().any(own)).then(|| resolved.clone())
+        (self.config.check_arms && resolved.conditions.iter().any(own)).then(|| resolved.clone())
     }
 
     /// Whether `condition` is in the project, or in the library being
@@ -39,7 +39,7 @@ impl Session {
         };
         let path = resolved.namespace_path(scope.ns);
         resolved.origin(scope.ns) == Origin::Project
-            || self.own_namespace.as_deref().is_some_and(|own| {
+            || self.output.own_namespace.as_deref().is_some_and(|own| {
                 path.strip_prefix(own)
                     .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
             })
@@ -149,7 +149,7 @@ impl Session {
         lilac_typeck::Options {
             target: facts.target,
             require_entry: false,
-            cancel: self.cancel.clone(),
+            cancel: self.config.cancel.clone(),
         }
     }
 
