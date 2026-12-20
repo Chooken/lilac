@@ -1,2 +1,2 @@
 
-exit: extern function (code: Int32) nothing
+exit: extern function (code: Int32) never

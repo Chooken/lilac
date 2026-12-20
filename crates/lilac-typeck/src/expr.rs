@@ -197,6 +197,13 @@ impl Checker<'_> {
                 },
             );
         }
+        if let (true, Some(want)) = (self.never_returns(&callee), expected) {
+            let rest = Vec::new();
+            let call = HirExprKind::Call { callee, args, rest };
+            let call = HirExpr::new(TypeRef::ERROR, span, call);
+            let ty = self.types.value_type(want);
+            return HirExpr::new(ty, span, HirExprKind::Never(Box::new(call)));
+        }
         let Some((&first, rest)) = outs.split_first() else {
             self.diags.emit(
                 Diagnostic::error(codes::E022, "this call returns no value").label(
@@ -220,6 +227,14 @@ impl Checker<'_> {
                 rest: rest.to_vec(),
             },
         )
+    }
+
+    /// Whether `callee` is a function whose out is `never`.
+    pub(crate) fn never_returns(&self, callee: &HirCallee) -> bool {
+        let HirCallee::Func(key) = callee else {
+            return false;
+        };
+        matches!(&self.res.def(key.def).kind, DefKind::Func(decl) if decl.never)
     }
 
     /// Fits `expr` into a `want` slot: deref, exact, or one conversion.

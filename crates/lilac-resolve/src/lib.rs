@@ -926,6 +926,7 @@ impl Collector<'_> {
             params: Vec::new(),
             returns: Vec::new(),
             failures: None,
+            never: false,
             body: Some(lilac_ast::FuncBody::Block(body.clone())),
             is_extern: false,
             is_export: false,

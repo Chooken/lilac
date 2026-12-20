@@ -1,0 +1,29 @@
+// A function whose out is `never` returns on no path.
+// expect-error: E094
+// expect-stderr: 13 | }
+// expect-stderr:    | ^ the body ends here
+// expect-stderr: 21 |         return
+// expect-stderr:    |         ^^^^^^ it returns here
+using Standard
+
+stop: function (code: Int) never {
+    if code == 0 {
+        @panic("no code")
+    }
+}
+
+leave: function () never {
+    stop(1)
+}
+
+early: function (code: Int) never {
+    if code == 0 {
+        return
+    }
+    stop(code)
+}
+
+main: function () nothing {
+    early(1)
+    leave()
+}

@@ -278,7 +278,12 @@ impl Lower<'_> {
     /// What a call that never returns gives as a value of `ty` (`if c
     /// then @panic(m) else x`): a place in the unreachable block after
     /// it, for the value's consumer to read.
-    fn never_value(&mut self, state: &mut FnState, ty: TypeRef, span: Span) -> LirOperand {
+    pub(crate) fn never_value(
+        &mut self,
+        state: &mut FnState,
+        ty: TypeRef,
+        span: Span,
+    ) -> LirOperand {
         if ty.is_error() {
             LirOperand::Reg(Reg::default())
         } else {

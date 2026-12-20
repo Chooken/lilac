@@ -1607,6 +1607,14 @@ Where things live:
   owns into a capture or a hidden local (`bind_captures`, `bind_rest`):
   the ownership pass tracks a hidden out as full only on its side of the
   flag (`Own::Cond`, refined by `if flag`), so none is left to drop.
+- Functions that never return (`FuncDecl::never`, the contextual out
+  `never`; a declaration's only): `Checker::never_returns` reads it off a
+  `HirCallee::Func`, and `call_value` and `check_expr_stmt` wrap such a
+  call in `HirExprKind::Never` (of whatever type is expected), which
+  `HirExpr::ends_path` names and lowering ends with `unreachable`. The
+  ownership pass, which knows what is reached, reports a body that
+  returns (`Pass::returns_never`, `E094`). A function value of one is a
+  plain `nothing` one.
 - Operators (`+` to `>=`, `-x`, `==`) find their hook by
   `Checker::operator_hook`: the operand types exactly, each parameter
   taking its operand by value or by `ref` (`operand_arg` borrows it with
@@ -1686,7 +1694,8 @@ Where things live:
   first, since a desugaring gives several nodes one span). `E063`/`E064`/`E079` go through
   `emit_requirement` (`Requirement::Ownership`), so a failing generic
   instance folds them into `E042`; `E065` is plain.
-  `@panic`, `@trap` and `@compile_error` end a path, as a statement or
+  `@panic`, `@trap`, `@compile_error` and a call that never returns end a
+  path, as a statement or
   a value (`HirExpr::ends_path`, the one rule, which the last-use walk,
   the unreachable hints and a guard's `else` (`HirBlock::never_finishes`,
   `E059`) read too), and a `match`

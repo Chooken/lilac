@@ -42,6 +42,7 @@ Lilac operates on raw memory containers rather than semantic primitives. The com
 * **`ref function (params) outs`**: A function value: the address of a function's code (§4). Like `unknown`, a function type lives only behind a reference; a bare `function (…)` type is `E077`, except as a type alias's target (§6). `ref export function (params) outs` is a C function's address (§9). More than one out is parenthesized: `ref function (@bit32) (@bit32, @bit32)`.
 
 * **`nothing`**: A parse-time keyword used exclusively in a function's return slot to indicate zero return variables (and in `else nothing`: a function that can fail with no failure outs, §4). It is not a type and occupies no memory.
+* **`never`**: In place of a declaration's outs, says that a call of the function does not come back (§4). A name everywhere else, and not a type.
 
 * **`self`**: A function-prototype-only type. It always desugars to `self: ref SelfType` — a reference to the enclosing structure type, never a by-value copy. `instance.Method()` desugars to `Object.Method(ref instance)`.
 
@@ -798,7 +799,8 @@ under any names; binding fewer than there are drops the rest, and more is
 ```lilac
 // Guard: the success outs land in the current scope. The `else` block
 // (with optional `-> captures` of the failure outs) must leave: it ends in
-// `return`, `fail`, `break`, `continue`, `@panic` or `@trap` (E059).
+// `return`, `fail`, `break`, `continue`, `@panic`, `@trap` or a call of a
+// function that never returns (E059).
 half: @bit32 = halve(n) else -> odd: @bit32 {
     return
 }
@@ -848,6 +850,21 @@ main: function () nothing {
     four: @bit32 = apply(ref double, 0x2)
 }
 ```
+
+A declaration whose out is `never` does not come back from a call:
+
+```lilac
+exit: function (code: Int32) never { … }
+
+port: Int = Int.parse(text) else { Process.exit(1) }
+```
+
+Every path through its body must end in `@panic`, `@trap`, another such
+call or a `loop` nothing leaves: one that reaches its end or a `return` is
+`E094`, and an `extern` is believed. A call ends the path it is on, as
+`@panic` does: nothing after it runs, no drop either, and as a value it has
+whatever type is expected. It has no failure outs (`E001`), and its
+function type, as a value, has the out `nothing`.
 
 A function type's outs are `nothing`, one slot, or a parenthesized list
 (`ref function (n: @bit32) (quotient: @bit32, remainder: @bit32)`), as in
@@ -2121,7 +2138,7 @@ defines them:
 | Hook | Signature | Called |
 | --- | --- | --- |
 | **`@entry`** | `function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing` | By the process entry stub, with the process's argument count and argument and environment vectors (C's `argc`, `argv` and `envp`; zero and null on native Windows, whose command line comes from `GetCommandLineW`). It runs the program. |
-| **`@exit`** | `function (code: @bit32) nothing` | After `@entry` returns (code 0), and by the panic handler (code 101). It must end the process. |
+| **`@exit`** | `function (code: @bit32) never` (or `nothing`) | After `@entry` returns (code 0), and by the panic handler (code 101). It must end the process. |
 | **`@compiler_print`** | `function (text: M) nothing`, where `M` is `@byte_buffer` or an `@format_args(W)` | By the panic handler, for the message and each stack-trace line, each as an `M`. `@panic` takes an `M` too. |
 | **`@test_entry`** | `function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing` | In place of `@entry` when the program is built to run its tests (`lilac test`, [Tests](#tests)). It runs them. |
 

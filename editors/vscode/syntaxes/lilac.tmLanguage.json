@@ -58,6 +58,7 @@
         { "match": "\\b(using)\\b", "name": "keyword.control.import.lilac" },
         { "match": "\\b(private)\\b", "name": "storage.modifier.lilac" },
         { "match": "\\b(ref|unknown|nothing|self)\\b", "name": "storage.type.lilac" },
+        { "match": "(?<=\\))[ \\t]*\\bnever\\b(?![ \\t]*[:.\\[])", "name": "storage.type.lilac" },
         { "match": "\\b(readonly|lent)(?=[ \\t]+[A-Za-z_@])", "name": "storage.type.lilac" },
         { "match": "\\b(if|then|else|loop|match|break|continue|return|fail)\\b", "name": "keyword.control.lilac" },
         { "match": "\\b(and|or|not)\\b", "name": "keyword.operator.lilac" },

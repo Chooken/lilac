@@ -2,7 +2,8 @@
 
 use lilac_hir::{HirCallee, HirExpr, HirExprKind, HirFormat, HirFunc, Layout};
 use lilac_ir::{
-    ArithOp, LirConst, LirData, LirFormat, LirInst, LirOperand, LirTy, PlaceName, Reg, Symbol,
+    ArithOp, LirConst, LirData, LirFormat, LirInst, LirOperand, LirTerm, LirTy, PlaceName, Reg,
+    Symbol,
 };
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeRef};
@@ -215,6 +216,14 @@ impl Lower<'_> {
             HirExprKind::Field { .. } | HirExprKind::Deref(_) | HirExprKind::Global(_) => {
                 let place = self.place_of(state, func, expr);
                 state.read_place(&place, &lir, span)
+            }
+            HirExprKind::Never(call) => {
+                let HirExprKind::Call { callee, args, .. } = &call.kind else {
+                    lilac_error::bug!(span, "a `never` that is no call");
+                };
+                self.emit_call(state, func, callee, args, &[], span);
+                state.end(LirTerm::Unreachable { span });
+                self.never_value(state, expr.ty, span)
             }
             HirExprKind::Move(inner) => {
                 // The bits move into a temporary the statement owns until

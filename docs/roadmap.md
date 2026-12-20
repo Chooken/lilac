@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac. CI has never run. 1.6 to 1.8
-and 5.1 are done too. Stages 2 and 4 are done. **5.3 comes
+and 5.1 are done too. Stages 2 and 4 are done. **5.4 comes
 next.**
 
 ## What merging changed
@@ -929,6 +929,9 @@ again. A `Bool` made so is always 1 or 0 (`raw and 0x4` was 4).
 type, and ends the path through 4.3's rule. A body that can reach its end
 is an error. `Os.exit`, `Process.exit`, `Testing.fail` and the `@exit`
 hook use it, and `return` after `exit` disappears from the book.
+
+**Done** (2026-12-20). `Testing.fail_with` is the testing one, `E094` the
+error, and the platforms' own `exit`s have it too.
 
 ### 5.4 Guards on assignments, captures in `if` values (M) [20]
 

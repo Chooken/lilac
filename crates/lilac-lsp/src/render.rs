@@ -332,7 +332,11 @@ fn function(resolved: &Resolved, def: DefId, decl: &FuncDecl, skip_receiver: boo
         out.push("...");
     }
     out.push(") ");
-    out.push(&outs_text(&decl.returns));
+    if decl.never {
+        out.push("never");
+    } else {
+        out.push(&outs_text(&decl.returns));
+    }
     if let Some(failures) = &decl.failures {
         out.push(" else ");
         out.push(&outs_text(failures));

@@ -308,6 +308,17 @@ main: function () nothing {
 `print_error_line` writes to the error output instead of the normal output,
 which is where error messages belong.
 
+`Process.exit` never comes back, and its declaration says so, with `never`
+where the results go:
+
+```lilac,ignore
+exit: function (code: Int32) never
+```
+
+So a call of it can end a guard's `else` block, with no `return` after it,
+as `@panic` can. Write `never` on your own functions that always stop:
+Lilac checks that no path through one comes back.
+
 ## Summary
 
 - A panic stops the program; use it for bugs.

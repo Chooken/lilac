@@ -196,3 +196,12 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   and a built-in `==` give a `Bool` as a value.
 - **Why.** `$"{not x}"` printed `1`, where `$"{x}"` printed `true`.
 - **Tests.** `tests/language/src/condition_values`.
+
+
+## Functions that never return
+
+- **What.** `Process.exit`, `Os.exit`, the `@exit` hook, `C.exit`,
+  `Windows.ExitProcess`, macOS's `exit`, `_exit` and `abort`, and
+  `Testing.fail_with` have the out `never`.
+- **Why.** A guard that exits needed a `return` after it.
+- **Tests.** `tests/language/src/never_returns`.

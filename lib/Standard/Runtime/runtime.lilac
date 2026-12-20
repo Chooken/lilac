@@ -31,7 +31,7 @@ using Standard.Testing as Testing
 
 /// Runs the exit hooks (`Io.at_exit`), writes out standard output
 /// (`Io.flush_standard`), then ends the process with `code`.
-@exit: function (code: @bit32) nothing {
+@exit: function (code: @bit32) never {
     Io.run_exit_hooks()
     Io.flush_standard()
     Os.exit(code)

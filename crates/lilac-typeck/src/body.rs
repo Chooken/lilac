@@ -343,6 +343,15 @@ impl Checker<'_> {
                     span: block.span,
                 })
             }
+            // `=> exit(1)` of a function that never returns is a statement.
+            Some(FuncBody::Inline(expr)) if decl.never => {
+                let mut stmts = Vec::new();
+                self.check_expr_stmt(&mut fcx, expr, &mut stmts);
+                Some(HirBlock {
+                    stmts,
+                    span: expr.span(),
+                })
+            }
             Some(FuncBody::Inline(expr)) => Some(self.check_inline_body(&mut fcx, expr, &returns)),
         };
         HirFunc {
@@ -766,11 +775,12 @@ impl Checker<'_> {
                     Some((&first, rest)) => (first, rest.to_vec()),
                     None => (TypeRef::ERROR, Vec::new()),
                 };
-                out.push(HirStmt::Expr(HirExpr::new(
-                    ty,
-                    *span,
-                    HirExprKind::Call { callee, args, rest },
-                )));
+                let never = self.never_returns(&callee);
+                let mut call = HirExpr::new(ty, *span, HirExprKind::Call { callee, args, rest });
+                if never {
+                    call = HirExpr::new(ty, *span, HirExprKind::Never(Box::new(call)));
+                }
+                out.push(HirStmt::Expr(call));
             }
             Ok(Called::Value(hir)) => {
                 self.note_no_effect(&hir);

@@ -342,7 +342,7 @@ impl Checker<'_> {
                 ),
                 "@exit" => (
                     &[(Builtin::Bit32, false)],
-                    "`@exit: function(code: @bit32) nothing`",
+                    "`@exit: function(code: @bit32) never` (or `nothing`)",
                 ),
                 _ => (
                     &[(Builtin::ByteBuffer, false)],

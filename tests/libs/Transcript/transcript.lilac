@@ -35,7 +35,7 @@ expect_printed: function (expected: @byte_buffer) nothing {
 }
 
 /// Fails the test with `code`: where a program would have exited with it.
-fail_with: function (code: @bit32) nothing {
+fail_with: function (code: @bit32) never {
     @panic($"failed with code {code}")
 }
 

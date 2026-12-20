@@ -271,6 +271,16 @@ impl Parser {
         &mut self,
         diags: &mut lilac_error::Diags,
     ) -> Result<Vec<Param>, ErrorGuaranteed> {
+        if self.at_never() {
+            // Read as `nothing`, so the rest parses.
+            let never = self.bump().span;
+            diags.emit(
+                Diagnostic::error(codes::E001, "only a declaration's out is `never`")
+                    .label(never, true, "")
+                    .fix(never, "nothing", "a function type's is `nothing`"),
+            );
+            return Ok(Vec::new());
+        }
         match self.peek().kind {
             TokenKind::KwNothing => {
                 self.bump();

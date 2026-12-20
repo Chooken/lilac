@@ -1,0 +1,80 @@
+// A function whose out is `never`: a call of it ends the path, and is a
+// value of whatever type is expected.
+
+using Standard
+using Standard.Testing
+using Standard.Process as Process
+
+// Owned by a path a call ends: nothing is dropped there, or needed after.
+stop: function (why: String) never {
+    if why == "" {
+        @panic("stopped")
+    }
+    @panic($"stopped: {why}")
+}
+
+stop_now: function () never => stop("now")
+
+forever: function (value: Int) never {
+    loop {
+        if value > 3 {
+            stop("past three")
+        }
+    }
+}
+
+// No out is set on the path that stops, and no `return` is needed.
+checked: function (value: Int) half: Int {
+    if value < 0 {
+        stop_now()
+    }
+    half = value / 2
+}
+
+as_value: function (value: Int) Int => if value < 10 then value else forever(value)
+
+parse: function (text: String) value: Int {
+    number: Int = Int.parse(text) else {
+        stop($"{text} is no number")
+    }
+    value = number
+}
+
+named: function (value: Int) text: String {
+    match value {
+        1 => text = "one"
+        2 => text = "two"
+    } else {
+        stop("not a name")
+    }
+}
+
+// `never` is a name everywhere else.
+label: function (never: Int) Int => never + 1
+
+test "a path that does not stop goes on" {
+    expect(checked(8) == 4)
+    expect(as_value(3) == 3)
+    expect(parse("12") == 12)
+    expect(named(2) == "two")
+}
+
+test "one that stops does not come back" {
+    expect_panic("stopped: past three")
+    expect(as_value(11) == 0)
+}
+
+test "a guard's else may stop" {
+    expect_panic("stopped: x is no number")
+    expect(parse("x") == 0)
+}
+
+test "an arm may stop" {
+    expect_panic("stopped: not a name")
+    expect(named(3) == "")
+}
+
+test "a `=>` function may stop" {
+    expect_panic("stopped: now")
+    expect(checked(-1) == 0)
+}

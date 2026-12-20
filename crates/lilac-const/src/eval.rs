@@ -477,6 +477,7 @@ impl<'a, F: Facts> Evaluator<'a, F> {
             // Taken by `eval_address`.
             | HirExprKind::FuncRef(_)
             | HirExprKind::RefOf(_)
+            | HirExprKind::Never(_)
             | HirExprKind::Retype(_) => None,
         }
     }

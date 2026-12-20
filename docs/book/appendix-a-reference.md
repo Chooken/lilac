@@ -17,6 +17,7 @@ chapter that explains each.
 | `private` | a block of declarations only the namespace (or type) reaches | 7 |
 | `test` | `test "name" { ... }`, a test | 11 |
 | `nothing` | a function with no outs, or no failure outs | 3, 9 |
+| `never` | in place of a function's outs: a call of it does not come back | 9 |
 | `self` | the value a method was called on | 5 |
 | `ref` | a reference: `ref T` the type, `ref x` the value; a `ref` variable stands for what it points at, so `ref r` passes it on | 4 |
 | `readonly` | before a parameter's type: a reference the function only reads, passed without `ref`; on an out or local, a reference bound with `ref` that is only read | 4 |

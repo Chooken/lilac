@@ -46,6 +46,7 @@ use lilac_hir::{
     ExprId, HirBlock, HirCallee, HirDrop, HirExpr, HirExprKind, HirFunc, HirLocal, HirOld, HirPath,
     HirStmt, Intrinsic, LocalId,
 };
+use lilac_resolve::DefKind;
 use lilac_span::{BytePos, Span};
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
@@ -266,8 +267,14 @@ impl Checker<'_> {
         }
         body.number();
         let last = crate::liveness::last_uses(&body, &func.returns);
+        let decl = match &self.res.def(func.key.def).kind {
+            DefKind::Func(decl) => Some(decl),
+            _ => None,
+        };
+        let never = decl.is_some_and(|decl| decl.never);
         let mut pass = Pass {
             c: self,
+            never,
             locals: &mut func.locals,
             flags: &mut func.flags,
             successes,
@@ -287,6 +294,7 @@ impl Checker<'_> {
         }
         if pass.state.is_some() {
             let end = end_of(body.span);
+            pass.returns_never(end, "the body ends here");
             let mut drops = pass.frame_drops(0, end);
             pass.check_outs(false, end, &mut drops);
             push_drops(&mut stmts, drops, end);
@@ -438,6 +446,8 @@ impl FieldTypes for Checker<'_> {
 /// The ownership pass over one body.
 struct Pass<'p, 'a> {
     c: &'p mut Checker<'a>,
+    /// Whether the function's out is `never`.
+    never: bool,
     locals: &'p mut Vec<HirLocal>,
     flags: &'p mut Vec<(HirPath, LocalId)>,
     /// The outs set on success.
@@ -513,6 +523,7 @@ impl Pass<'_, '_> {
             }
             HirStmt::Return(span) | HirStmt::Fail(span) => {
                 let fails = matches!(stmt, HirStmt::Fail(_));
+                self.returns_never(span, "it returns here");
                 let mut drops = Vec::new();
                 for index in (0..self.frames.len()).rev() {
                     drops.extend(self.frame_drops(index, span));
@@ -1007,7 +1018,8 @@ impl Pass<'_, '_> {
                     self.borrow(path.local, span);
                 }
             }
-            HirExprKind::Retype(inner)
+            HirExprKind::Never(inner)
+            | HirExprKind::Retype(inner)
             | HirExprKind::Not(inner)
             | HirExprKind::Tag(inner)
             | HirExprKind::FromTag(inner)
@@ -1095,6 +1107,22 @@ impl Pass<'_, '_> {
         if expr.ends_path() {
             self.state = None;
         }
+    }
+
+    /// `E094` when the function says it never returns and a path reaches
+    /// `at`, where it does.
+    fn returns_never(&mut self, at: Span, label: &str) {
+        if !self.never || self.dry || self.state.is_none() {
+            return;
+        }
+        self.c.diags.emit(
+            Diagnostic::error(codes::E094, "a function whose out is `never` returns")
+                .label(at, true, label)
+                .help(
+                    "end every path with `@panic`, `@trap` or a call that never returns, \
+                     or write `nothing` for the out",
+                ),
+        );
     }
 
     /// Whether the by-value read of `path` (a `ty`, which copies) at

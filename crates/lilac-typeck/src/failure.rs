@@ -371,7 +371,8 @@ impl Checker<'_> {
                 Diagnostic::error(codes::E059, "a guard's `else` block must leave")
                     .label(els.span, true, "this block can finish")
                     .help(
-                        "end it with `return`, `fail`, `break`, `continue`, `@panic` or `@trap`; \
+                        "end it with `return`, `fail`, `break`, `continue`, `@panic`, `@trap` \
+                         or a call that never returns; \
                          the bindings have no value after it",
                     ),
             );

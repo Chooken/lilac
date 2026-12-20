@@ -5,9 +5,9 @@ using Standard.Os.Linux as Linux
 using Standard.Os.MacOs as MacOs
 using Standard.C as C
 
-/// Ends the process with `code`. Does not return. Under `--libc` (and on
+/// Ends the process with `code`. Under `--libc` (and on
 /// macOS) this is C's `exit`, which flushes C `stdio` first.
-exit: function (code: @bit32) nothing {
+exit: function (code: @bit32) never {
     match PLATFORM {
         .Windows => {
             if @builtin.Target.libc {
@@ -21,6 +21,7 @@ exit: function (code: @bit32) nothing {
                 C.exit(code)
             } else {
                 result: @bit_native = Linux.exit_group(code)
+                @trap()
             }
         }
         .Darwin => MacOs.exit(code)

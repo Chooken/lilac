@@ -5,8 +5,8 @@ using Standard.Io as Io
 
 /// Runs the exit hooks (`Io.at_exit`), writes out standard output
 /// (`Io.flush_standard`), then ends the process with `code`:
-/// 0 says it worked, anything else that it failed. Does not return.
-exit: function (code: Int32) nothing {
+/// 0 says it worked, anything else that it failed.
+exit: function (code: Int32) never {
     Io.run_exit_hooks()
     Io.flush_standard()
     Os.exit(code)

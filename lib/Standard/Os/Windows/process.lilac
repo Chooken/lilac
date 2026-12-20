@@ -1,6 +1,6 @@
 // Processes, threads, the environment and errors.
 
-ExitProcess: extern function (uExitCode: @bit32) nothing
+ExitProcess: extern function (uExitCode: @bit32) never
 GetLastError: extern function () error: @bit32
 SetLastError: extern function (dwErrCode: @bit32) nothing
 GetCommandLineW: extern function () commandLine: ref @bit16

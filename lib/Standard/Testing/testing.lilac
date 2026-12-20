@@ -35,7 +35,7 @@ run: function () nothing {
 }
 
 /// Fails the test, saying `message`: for code a test must not reach.
-fail_with: function (message: Format) nothing {
+fail_with: function (message: Format) never {
     @panic(message)
 }
 

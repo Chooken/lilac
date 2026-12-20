@@ -202,6 +202,7 @@ pub struct EnumVariant {
 }
 
 /// `function (params) returns body`: named multi-return slots, bare `return`.
+#[allow(clippy::struct_excessive_bools)] // Independent facts of the syntax.
 #[derive(Clone, Debug)]
 pub struct FuncDecl {
     /// Generic parameters (`[T]` in `GenFunc[T]`).
@@ -215,6 +216,8 @@ pub struct FuncDecl {
     /// The failure outs after `else` (empty for `else nothing`); `None`
     /// for a function that cannot fail.
     pub failures: Option<Vec<Param>>,
+    /// Whether the out is `never`: a call of it does not come back.
+    pub never: bool,
     /// Body (`None` for `extern` declarations).
     pub body: Option<FuncBody>,
     /// Whether this is an `extern` (foreign, C ABI) declaration.

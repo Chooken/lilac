@@ -227,20 +227,17 @@ main: function () nothing {
     config: Config = Config.from_arguments(Process.arguments()) else {
         print_error_line("usage: seek <text> <file> [--ignore-case]")
         Process.exit(1)
-        return
     }
     run(config) else -> why: Error {
         print_error_line($"couldn't read {config.path}: {why}")
         Process.exit(1)
-        return
     }
 }
 ```
 
 When something goes wrong, `main` prints a message to the error output
-and exits with code 1, the convention for "this didn't work". (Lilac
-doesn't know that `Process.exit` never comes back, so the guard still
-ends with a `return`.)
+and exits with code 1, the convention for "this didn't work".
+`Process.exit` never comes back, so the guards need no `return`.
 
 ```text
 $ lilac run -q -- frog poem.txt

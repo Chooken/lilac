@@ -896,7 +896,12 @@ impl Parser {
             }
         }
         self.bump();
-        let (returns, failures) = self.parse_returns(diags)?;
+        let never = self.parse_never(diags)?;
+        let (returns, failures) = if never {
+            (Vec::new(), None)
+        } else {
+            self.parse_returns(diags)?
+        };
         let body = self.parse_func_body(diags, is_extern)?;
         Ok(FuncDecl {
             generic_params,
@@ -904,6 +909,7 @@ impl Parser {
             params,
             returns,
             failures,
+            never,
             body,
             is_extern,
             is_export: false,
@@ -994,6 +1000,37 @@ impl Parser {
             first.kind,
             TokenKind::Ident | TokenKind::KwRef | TokenKind::KwSelf | TokenKind::KwUnknown
         ) && second.kind != TokenKind::Colon
+    }
+
+    /// Whether the outs are `never` (contextual: `never: T` is a slot, and
+    /// `never.T` a path), which it then takes.
+    fn parse_never(&mut self, diags: &mut lilac_error::Diags) -> Result<bool, ErrorGuaranteed> {
+        if !self.at_never() {
+            return Ok(false);
+        }
+        self.bump();
+        if self.peek().kind == TokenKind::KwElse {
+            // Read and left out, so the rest parses.
+            let start = self.bump().span;
+            self.parse_out_slots(diags)?;
+            Self::err(
+                diags,
+                join_spans(start, self.prev_span()),
+                "a function that never returns has no failure outs",
+            );
+        }
+        Ok(true)
+    }
+
+    /// Whether the next token is the out `never`.
+    pub(crate) fn at_never(&self) -> bool {
+        let token = self.peek();
+        token.kind == TokenKind::Ident
+            && token.text == "never"
+            && !matches!(
+                self.peek_at(1).kind,
+                TokenKind::Colon | TokenKind::Dot | TokenKind::LBracket
+            )
     }
 
     /// A signature's outs: the success outs, then, for a function that can

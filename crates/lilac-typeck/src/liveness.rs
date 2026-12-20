@@ -153,6 +153,7 @@ impl Walk {
             | HirExprKind::Deref(inner)
             | HirExprKind::Move(inner)
             | HirExprKind::RefOf(inner)
+            | HirExprKind::Never(inner)
             | HirExprKind::Retype(inner)
             | HirExprKind::Not(inner)
             | HirExprKind::Tag(inner)

@@ -778,6 +778,9 @@ pub enum HirExprKind {
         /// Payload value.
         payload: Option<Box<HirExpr>>,
     },
+    /// A call (the inner expression, with no outs) of a function that never
+    /// returns, as a value of whatever type is expected.
+    Never(Box<HirExpr>),
     /// A call: its type is its first out's type (the error type for none).
     Call {
         /// Target.
@@ -909,8 +912,8 @@ impl HirExpr {
     }
 
     /// Whether evaluating this as a statement or a value never finishes,
-    /// so the path ends there: a call of `@panic` or `@trap`, or a
-    /// `@compile_error`, which fails the build where it is reached.
+    /// so the path ends there: a call of `@panic`, `@trap` or a function
+    /// whose out is `never`, or a `@compile_error`, which fails the build where it is reached.
     #[must_use]
     pub fn ends_path(&self) -> bool {
         matches!(
@@ -918,7 +921,8 @@ impl HirExpr {
             HirExprKind::Call {
                 callee: HirCallee::Intrinsic(Intrinsic::Panic | Intrinsic::Trap),
                 ..
-            } | HirExprKind::CompileError { .. }
+            } | HirExprKind::Never(_)
+                | HirExprKind::CompileError { .. }
         )
     }
 
@@ -957,6 +961,7 @@ macro_rules! walkers {
                 | HirExprKind::Move(base)
                 | HirExprKind::RefOf(base)
                 | HirExprKind::Not(base)
+                | HirExprKind::Never(base)
                 | HirExprKind::Retype(base)
                 | HirExprKind::Tag(base)
                 | HirExprKind::FromTag(base)
