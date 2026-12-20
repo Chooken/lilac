@@ -1,0 +1,125 @@
+// Case mapping (Unicode 18): the default mappings of `UnicodeData.txt`,
+// `SpecialCasing.txt` and `CaseFolding.txt`, read from the rows of
+// `CASE_ROWS` (`tables.lilac`). None depends on a language, so `I` is
+// always the capital of `i`, in Turkish text too.
+
+/// Which way `map_case` maps.
+CaseMapping: either {
+    /// To capitals: `ß` becomes `SS`.
+    Upper
+    /// To small letters. A `Σ` becomes `σ`; that it is `ς` at the end of
+    /// a word is `String.lowercased`'s rule, which sees the word.
+    Lower
+    /// To the form used to compare text while ignoring case.
+    Fold
+}
+
+/// What the scalar `value` becomes under the full mapping `mapping`:
+/// `count` scalars (1 to 3), the rest 0. One that has no mapping stays
+/// itself. `value` must be at most U+10FFFF.
+map_case: function (value: Uint32, mapping: CaseMapping) first: Uint32, second: Uint32, third: Uint32, count: Int {
+    second = 0
+    third = 0
+    count = 1
+    row: @bit_native = row_of(value)
+    // Where the mapping's sum and its list are in the row.
+    sum: @bit_native = 0x1
+    entry: @bit_native = 0xA
+    match mapping {
+        .Upper {}
+        .Lower {
+            sum = 0x4
+            entry = 0xC
+        }
+        .Fold {
+            sum = 0x7
+            entry = 0xE
+        }
+    }
+    list: @bit_native = read2(CASE_ROWS, @i_add_native(row, entry))
+    if list == 0x0 {
+        first = shifted(value, @i_add_native(row, sum))
+        return
+    }
+    // The list is the count, then 3 bytes a scalar; `list` is 1 past its
+    // offset, so it is where the scalars start.
+    parts: Uint8 = @load_u8(ref @byte_buffer_ptr(CASE_LISTS), @i_sub_native(list, 0x1))
+    count = parts as Int
+    first = read3(CASE_LISTS, list)
+    if count > 1 {
+        second = read3(CASE_LISTS, @i_add_native(list, 0x3))
+    }
+    if count > 2 {
+        third = read3(CASE_LISTS, @i_add_native(list, 0x6))
+    }
+}
+
+/// The one scalar `value` becomes in capitals, or itself: `ß` has no
+/// single one. `value` must be at most U+10FFFF.
+simple_uppercase: function (value: Uint32) Uint32 => shifted(value, @i_add_native(row_of(value), 0x1))
+
+/// The one scalar `value` becomes in small letters, or itself. `value`
+/// must be at most U+10FFFF.
+simple_lowercase: function (value: Uint32) Uint32 => shifted(value, @i_add_native(row_of(value), 0x4))
+
+/// Whether the scalar `value` has case (Cased): a capital, small or
+/// title letter. `value` must be at most U+10FFFF.
+is_cased: function (value: Uint32) Bool => @bit_and_8(@load_u8(ref @byte_buffer_ptr(CASE_ROWS), row_of(value)), 0x1) != 0x0
+
+/// Whether a word goes on through the scalar `value` when looking for a
+/// letter beside it (Case_Ignorable): marks, apostrophes, full stops.
+/// `value` must be at most U+10FFFF.
+is_case_ignorable: function (value: Uint32) Bool => @bit_and_8(@load_u8(ref @byte_buffer_ptr(CASE_ROWS), row_of(value)), 0x2) != 0x0
+
+/// Whether the letter at byte `at` of the valid UTF-8 `bytes` is the last
+/// of a word (Final_Sigma): past any case-ignorable scalars, a letter
+/// with case comes before it and none after.
+ends_word: function (bytes: UnsafeSlice[Byte], at: Int) last: Bool {
+    last = false
+    before: Int = at
+    loop if before > 0 {
+        before -= 1
+        // The bytes after a scalar's first are `10xxxxxx`.
+        if @bit_and_8(bytes.get(before) as @bit8, 0xC0) == 0x80 {
+            continue
+        }
+        value: Uint32, _length: Int = decode_valid(bytes, before)
+        if not is_case_ignorable(value) {
+            last = is_cased(value)
+            break
+        }
+    }
+    if not last {
+        return
+    }
+    _letter: Uint32, letter_length: Int = decode_valid(bytes, at)
+    after: Int = at + letter_length
+    loop if after < bytes.get_count() {
+        value: Uint32, length: Int = decode_valid(bytes, after)
+        if not is_case_ignorable(value) {
+            last = not is_cased(value)
+            return
+        }
+        after += length
+    }
+}
+
+private {
+    /// Where `value`'s row starts in `CASE_ROWS`.
+    row_of: function (value: Uint32) at: @bit_native {
+        row: @bit_native = @extend_zero(case_row(value))
+        at = @i_mul_native(row, 0x10)
+    }
+
+    /// `value` plus the 3 bytes at `at` of `CASE_ROWS`, modulo 2^24.
+    shifted: function (value: Uint32, at: @bit_native) Uint32 =>
+        @bit_and_32(@i_add_32(value as @bit32, read3(CASE_ROWS, at) as @bit32), 0xFFFFFF) as Uint32
+
+    /// The 2 bytes from byte `at` of `data`, little-endian.
+    read2: function (data: @byte_buffer, at: @bit_native) value: @bit_native {
+        bytes: ref @bit8 = ref @byte_buffer_ptr(data)
+        low: @bit_native = @extend_zero(@load_u8(ref bytes, at))
+        high: @bit_native = @extend_zero(@load_u8(ref bytes, @i_add_native(at, 0x1)))
+        value = @bit_or_native(low, @bit_shift_left_native(high, 0x8))
+    }
+}

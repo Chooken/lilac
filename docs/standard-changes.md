@@ -156,3 +156,14 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** The book's search tool had to ask its questions.
 - **Tests.** `tests/standard/src/Process/arguments.lilac` (a table made with
   Windows' own function), `tests/run/process_arguments*.lilac`.
+
+
+## Case mapping
+
+- **What.** `String.lowercased`, `uppercased` and `case_folded` are
+  Unicode's full mappings: `ß` gives `SS`, and a `Σ` that ends a word gives
+  `ς`. `Scalar.to_lowercase` and `to_uppercase` are the one-scalar ones.
+  `Unicode.map_case` is under them. None follows a language's own rules.
+- **Why.** The book's search tool wrote its own, for A to Z only.
+- **Tests.** `tests/standard/src/Strings/case.lilac`, and every scalar in
+  `crates/lilac-cli/tests/unicode.rs`.

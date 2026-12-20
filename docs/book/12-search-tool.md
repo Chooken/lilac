@@ -281,45 +281,27 @@ test "case insensitive" {
 }
 ```
 
-The plan is to lowercase both the query and each line, then compare.
-`Standard` doesn't have a lowercase function yet, so we write a small one
-that handles the letters A to Z. It walks the string's scalars and shifts
-each capital letter down to its lowercase partner, which in Unicode is 32
-places further on:
+The plan is to take the case out of both the query and each line, then
+compare. `case_folded` gives a copy of a string made for exactly that:
+`Rust`, `RUST` and `rUsT` all fold to `rust`.
 
 ```lilac
 search_case_insensitive: function (query: readonly String, contents: readonly String) results: List[String] {
     results = List[String].new()
-    lowered: String = lowercase(query)
+    folded: String = query.case_folded()
     lines: List[String] = contents.lines()
     view: MemoryView[String] = lines.view()
     loop if view.next() -> line: String {
-        if lowercase(line).contains(lowered) {
+        if line.case_folded().contains(folded) {
             results.add(line)
-        }
-    }
-}
-
-private {
-    lowercase: function (text: readonly String) result: String {
-        result = ""
-        scalars: StringScalarView = text.scalars()
-        loop if scalars.next() -> scalar: Scalar {
-            if scalar >= 'A' and scalar <= 'Z' {
-                lower: Scalar = Scalar.from(scalar.value() + 32) else {
-                    @panic("a letter's lowercase is always a scalar")
-                }
-                result.add($"{lower}")
-            } else {
-                result.add($"{scalar}")
-            }
         }
     }
 }
 ```
 
-`Scalar.from` fails for numbers that aren't Unicode scalars. We know
-`a` to `z` are, so failing here would be a bug in our program: a panic.
+It works for every script, not only A to Z: `straße` finds `STRASSE`,
+since the capitals of `ß` are `SS`. To show text in one case rather than
+compare it, there are `lowercased` and `uppercased`.
 
 Finally, `run` picks the search by the setting, with an `if` value:
 

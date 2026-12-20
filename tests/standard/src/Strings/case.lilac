@@ -1,0 +1,67 @@
+// Case mapping: `lowercased`, `uppercased` and `case_folded`, and a
+// scalar's one-scalar forms. `crates/lilac-cli/tests/unicode.rs` checks
+// every scalar; these are the rules around it.
+
+using Standard
+using Standard.Testing
+
+/// Expects the three mappings of `text`, byte for byte.
+expect_case: function (text: String, lower: String, upper: String, folded: String) nothing {
+    expect_with(text.lowercased().bytes() == lower.bytes(), $"`{text}` lowercased is `{text.lowercased()}`")
+    expect_with(text.uppercased().bytes() == upper.bytes(), $"`{text}` uppercased is `{text.uppercased()}`")
+    expect_with(text.case_folded().bytes() == folded.bytes(), $"`{text}` folded is `{text.case_folded()}`")
+}
+
+test "ASCII letters change and nothing else does" {
+    expect_case("", "", "", "")
+    expect_case("Hello, World!", "hello, world!", "HELLO, WORLD!", "hello, world!")
+    expect_case("@AZ[`az{ 09", "@az[`az{ 09", "@AZ[`AZ{ 09", "@az[`az{ 09")
+    expect_case("a line Longer than a string keeps Inline", "a line longer than a string keeps inline", "A LINE LONGER THAN A STRING KEEPS INLINE", "a line longer than a string keeps inline")
+}
+
+test "Other scripts have case too" {
+    expect_case("Àé Ж ω", "àé ж ω", "ÀÉ Ж Ω", "àé ж ω")
+    expect_case("日本 ع 1", "日本 ع 1", "日本 ع 1", "日本 ع 1")
+    // Four bytes each: Deseret's long I.
+    expect_case("\u{10400}\u{10428}", "\u{10428}\u{10428}", "\u{10400}\u{10400}", "\u{10428}\u{10428}")
+}
+
+test "One letter can become several" {
+    expect_case("Straße", "straße", "STRASSE", "strasse")
+    expect_case("ﬃ", "ﬃ", "FFI", "ffi")
+    expect_case("\u{130}", "i\u{307}", "\u{130}", "i\u{307}")
+    expect_case("ΐ", "ΐ", "\u{399}\u{308}\u{301}", "\u{3B9}\u{308}\u{301}")
+}
+
+test "A sigma that ends a word is written ς" {
+    expect_case("ΟΔΟΣ ΣΟΦΟΣ", "οδος σοφος", "ΟΔΟΣ ΣΟΦΟΣ", "οδοσ σοφοσ")
+    // Alone it is no word's end.
+    expect_text($"{String.new("Σ").lowercased()}", "σ")
+    expect_text($"{String.new("1Σ").lowercased()}", "1σ")
+    // Marks and apostrophes are not the end of a word.
+    expect_text($"{String.new("ΑΣ'Α").lowercased()}", "ασ'α")
+    expect_text($"{String.new("ΑΣ' Α").lowercased()}", "ας' α")
+    expect_text($"{String.new("Α\u{301}Σ.").lowercased()}", "α\u{301}ς.")
+    // Either way it folds to σ.
+    expect(String.new("ΟΔΟΣ").case_folded() == String.new("οδος").case_folded())
+}
+
+test "Equal strings fold to equal strings" {
+    // The same letter, its marks in two orders: U+0345 folds to a letter.
+    one: String = "α\u{345}\u{301}"
+    two: String = "α\u{301}\u{345}"
+    expect(one == two)
+    expect(one.case_folded() == two.case_folded())
+    expect(String.new("CAFE\u{301}").case_folded() == String.new("café").case_folded())
+}
+
+test "A scalar maps to one scalar or stays" {
+    e: Scalar = 'É'
+    expect(e.to_lowercase() == 'é')
+    expect(e.to_lowercase().to_uppercase() == e)
+    sharp: Scalar = 'ß'
+    expect(sharp.to_uppercase() == sharp)
+    digit: Scalar = '7'
+    expect(digit.to_lowercase() == digit and digit.to_uppercase() == digit)
+    expect(Scalar.MAX.to_lowercase() == Scalar.MAX)
+}

@@ -578,6 +578,31 @@ String: structure {
         }
     }
 
+    /// The string in small letters, in any script: `"ÀÉ Straße"` gives
+    /// `"àé straße"`. A `Σ` that ends a word becomes `ς`. No language's own
+    /// rules apply, so `I` gives `i` in Turkish text too.
+    lowercased: function (self: readonly String) String => map_case(self.byte_slice(), .Lower)
+
+    /// The string in capitals, in any script. It can grow: `"Straße"`
+    /// gives `"STRASSE"`.
+    uppercased: function (self: readonly String) String => map_case(self.byte_slice(), .Upper)
+
+    /// The string with its differences in case taken out, to compare with
+    /// another while ignoring case: `"Straße"` and `"STRASSE"` both give
+    /// `"strasse"`. Use it to compare, not to show. Equal strings fold to
+    /// equal strings.
+    case_folded: function (self: readonly String) folded: String {
+        bytes: UnsafeSlice[Byte] = self.byte_slice()
+        if Unicode.is_normalized(bytes, .Nfc) {
+            folded = map_case(bytes, .Fold)
+            return
+        }
+        // U+0345, a mark, folds to a letter, so the order of the marks
+        // must be settled first.
+        composed: String = self.normalized(.Nfc)
+        folded = map_case(composed.byte_slice(), .Fold)
+    }
+
     /// Whether the string is in normal form `form` already.
     is_normalized: function (self: readonly String, form: Unicode.NormalForm) Bool => Unicode.is_normalized(self.byte_slice(), form)
 
@@ -722,6 +747,65 @@ String: structure {
             }
             result.append_raw(bytes)
         }
+
+        /// The valid UTF-8 `bytes` under the full case mapping `mapping`.
+        map_case: function (bytes: UnsafeSlice[Byte], mapping: Unicode.CaseMapping) result: String {
+            result = String.new("")
+            count: Int = bytes.get_count()
+            result.reserve(count)
+            at: Int = 0
+            loop if at < count {
+                end: Int = at
+                loop if end < count and bytes.get(end) < 0x80 {
+                    end += 1
+                }
+                if end > at {
+                    start: Int = result.count()
+                    result.append_raw(bytes.slice(Range.of(at, end)))
+                    map_ascii(result.byte_slice().slice(Range.of(start, result.count())), mapping)
+                    at = end
+                    continue
+                }
+
+                value: Uint32, length: Int = Unicode.decode_valid(bytes, at)
+                if mapping == .Lower and value == 0x3A3 as Uint32 and Unicode.ends_word(bytes, at) {
+                    result.append_raw("ς")
+                } else {
+                    first: Uint32, second: Uint32, third: Uint32, parts: Int = Unicode.map_case(value, mapping)
+                    result.append_scalar(first)
+                    if parts > 1 {
+                        result.append_scalar(second)
+                    }
+                    if parts > 2 {
+                        result.append_scalar(third)
+                    }
+                }
+                at += length
+            }
+        }
+
+        /// Maps the ASCII letters of `bytes`, all ASCII, in place.
+        map_ascii: function (bytes: UnsafeSlice[Byte], mapping: Unicode.CaseMapping) nothing {
+            // From `a` or from `A`: the two differ by the bit 0x20.
+            from: Byte = if mapping == .Upper then 0x61 else 0x41
+            index: Int = 0
+            loop if index < bytes.get_count() {
+                byte: Byte = bytes.get(index)
+                if byte >= from and byte < from + 26 {
+                    bytes.get(index) = @bit_xor_8(byte as @bit8, 0x20) as Byte
+                }
+                index += 1
+            }
+        }
+
+        /// Adds the scalar `value`, which must be one, as UTF-8.
+        append_scalar: function (self, value: Uint32) nothing {
+            encoded: @array(Byte, 4) = @array(Byte, 4) {}
+            view: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref encoded, 0x0), 4)
+            length: Int = Unicode.encode(value as @bit32 as Scalar, view)
+            self.append_raw(view.slice(Range.of(0, length)))
+        }
+
 
         /// The start of the character holding byte `at` of `bytes`: `at`
         /// itself on a boundary.

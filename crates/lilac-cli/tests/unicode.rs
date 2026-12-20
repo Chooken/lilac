@@ -1,5 +1,6 @@
 //! Grapheme segmentation (string plan phase 3) and normalization (phase
-//! 5) against Unicode's own conformance files in `tools/unicode/ucd`.
+//! 5) against Unicode's own conformance files in `tools/unicode/ucd`,
+//! and case mapping against its data files.
 //!
 //! Graphemes: each row of the file is a run of scalars with `÷` (a boundary) or `×`
 //! (none) between them. This test packs every row into one byte string:
@@ -21,11 +22,19 @@
 //! does not list is its own NFC and NFD; those go as ranges, 3 bytes per
 //! end.
 //!
+//! Case: each scalar that `UnicodeData.txt`, `SpecialCasing.txt` or
+//! `CaseFolding.txt` maps is a row of its own UTF-8, its simple lowercase
+//! and uppercase, then its full lowercase, uppercase and folding, packed
+//! as the normalization rows are. Every other scalar must map to itself.
+//! `is_cased` and `is_case_ignorable` are checked for every scalar, from
+//! ranges of 7 bytes: both ends and the two answers.
+//!
 //! Update the data with the Unicode release's files (`tools/unicode/ucd`),
 //! then rerun `tools/unicode/gen_tables.py`.
 
 mod support;
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
@@ -348,6 +357,230 @@ check: function (columns: ref List[String]) ok: Bool {{
     (source, rows)
 }
 
+/// The case rows packed (see the module comment), the row count, and the
+/// ranges of `Cased` and `Case_Ignorable` over all scalars.
+fn packed_case() -> (Vec<u8>, usize, Vec<u8>) {
+    const UNICODE_DATA: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/unicode/ucd/UnicodeData.txt"
+    ));
+    const SPECIAL_CASING: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/unicode/ucd/SpecialCasing.txt"
+    ));
+    const CASE_FOLDING: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/unicode/ucd/CaseFolding.txt"
+    ));
+    const CORE_PROPERTIES: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/unicode/ucd/DerivedCoreProperties.txt"
+    ));
+    let scalars = |text: &str| -> String {
+        text.split_whitespace()
+            .map(|value| {
+                let value = u32::from_str_radix(value, 16).expect("a code point");
+                char::from_u32(value).expect("the files map scalars only")
+            })
+            .collect()
+    };
+    let fields = |line: &'static str| -> Vec<&'static str> {
+        let line = line.split('#').next().unwrap_or("");
+        line.split(';').map(str::trim).collect()
+    };
+
+    // Simple lower and upper, then full lower, upper and fold.
+    let mut rows: BTreeMap<String, [String; 5]> = BTreeMap::new();
+    let mut set = |scalar: &str, columns: &[usize], to: &str| {
+        let row = rows
+            .entry(scalar.to_owned())
+            .or_insert_with(|| std::array::from_fn(|_| scalar.to_owned()));
+        for &column in columns {
+            to.clone_into(&mut row[column]);
+        }
+    };
+    for line in UNICODE_DATA.lines() {
+        let fields: Vec<&str> = line.split(';').collect();
+        if !fields[12].is_empty() {
+            set(&scalars(fields[0]), &[1, 3], &scalars(fields[12]));
+        }
+        if !fields[13].is_empty() {
+            set(&scalars(fields[0]), &[0, 2], &scalars(fields[13]));
+        }
+    }
+    for line in SPECIAL_CASING.lines() {
+        let fields = fields(line);
+        // A fifth field with text is a condition.
+        if fields.len() >= 5 && fields[4].is_empty() {
+            set(&scalars(fields[0]), &[2], &scalars(fields[1]));
+            set(&scalars(fields[0]), &[3], &scalars(fields[3]));
+        }
+    }
+    for line in CASE_FOLDING.lines() {
+        let fields = fields(line);
+        if fields.len() >= 3 && matches!(fields[1], "C" | "F") {
+            set(&scalars(fields[0]), &[4], &scalars(fields[2]));
+        }
+    }
+    let mut bytes = Vec::new();
+    for (scalar, columns) in &rows {
+        for column in std::iter::once(scalar).chain(columns) {
+            bytes.extend_from_slice(column.as_bytes());
+            bytes.push(0xFE);
+        }
+        bytes.push(0xC0);
+    }
+
+    let mut properties = vec![[0_u8; 2]; 0x11_0000];
+    for line in CORE_PROPERTIES.lines() {
+        let fields = fields(line);
+        let property = match fields.get(1) {
+            Some(&"Cased") => 0,
+            Some(&"Case_Ignorable") => 1,
+            _ => continue,
+        };
+        let (first, last) = fields[0].split_once("..").unwrap_or((fields[0], fields[0]));
+        let end = |text| usize::from_str_radix(text, 16).expect("a code point");
+        for answers in &mut properties[end(first)..=end(last)] {
+            answers[property] = 1;
+        }
+    }
+    let mut ranges = Vec::new();
+    for (from, to) in [(0, 0xD800), (0xE000, 0x11_0000_usize)] {
+        let mut first = from;
+        for next in from + 1..=to {
+            if next < to && properties[next] == properties[first] {
+                continue;
+            }
+            for end in [first, next - 1] {
+                ranges.extend_from_slice(&end.to_le_bytes()[..3]);
+            }
+            ranges.extend_from_slice(&properties[first]);
+            first = next;
+        }
+    }
+    (bytes, rows.len(), ranges)
+}
+
+#[allow(clippy::too_many_lines)] // One program's source.
+fn case_program() -> (String, usize) {
+    let (bytes, rows, ranges) = packed_case();
+    assert!(rows > 2_500, "only {rows} rows");
+    let data = escaped(&bytes);
+    let ranges = escaped(&ranges);
+    let source = format!(
+        r#"using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Unicode as Unicode
+
+DATA: @byte_buffer => "{data}"
+PROPERTIES: @byte_buffer => "{ranges}"
+
+main: function () nothing {{
+    data: UnsafeSlice[Byte] = DATA
+    at: Int = 0
+    row: Int = 0
+    failed: Int = 0
+    mapped: Set[Uint32] = Set[Uint32].new()
+    loop if at < data.get_count() {{
+        columns: List[String] = List[String].new()
+        start: Int = at
+        loop if data.get(at) != 0xC0 as Byte {{
+            if data.get(at) == 0xFE as Byte {{
+                columns.add(String.from_bytes_lossy(data.slice(Range.of(start, at))))
+                start = at + 1
+            }}
+            at += 1
+        }}
+        at += 1
+        scalar: Scalar = only(ref columns.get(0))
+        mapped.add(scalar.value())
+        if not check(scalar, ref columns) {{
+            print_line($"FAIL {{columns.get(0)}} (U+{{scalar.value().hex()}})")
+            failed += 1
+        }}
+        row += 1
+    }}
+
+    properties: UnsafeSlice[Byte] = PROPERTIES
+    scalars: Int = 0
+    at = 0
+    loop if at < properties.get_count() {{
+        value: Uint32 = read3(properties, at)
+        last: Uint32 = read3(properties, at + 3)
+        cased: Bool = properties.get(at + 6) != 0
+        ignorable: Bool = properties.get(at + 7) != 0
+        loop if value <= last {{
+            scalar: Scalar = Scalar.from(value) else {{
+                print_line($"FAIL {{value}} is no scalar")
+                break
+            }}
+            if Unicode.is_cased(value) != cased or Unicode.is_case_ignorable(value) != ignorable {{
+                print_line($"FAIL {{value}} has other case properties")
+                failed += 1
+            }}
+            if not mapped.contains(value) and not (stays(scalar, .Lower) and stays(scalar, .Upper) and stays(scalar, .Fold)) {{
+                print_line($"FAIL {{value}} maps to something else")
+                failed += 1
+            }}
+            scalars += 1
+            value += 1
+        }}
+        at += 8
+    }}
+    print_line($"checked {{row}} rows and {{scalars}} scalars, {{failed}} failed")
+}}
+
+/// The 3 bytes from byte `at` of `bytes`, little-endian.
+read3: function (bytes: UnsafeSlice[Byte], at: Int) value: Uint32 {{
+    low: Uint32 = bytes.get(at) as Uint32
+    middle: Uint32 = bytes.get(at + 1) as Uint32
+    high: Uint32 = bytes.get(at + 2) as Uint32
+    value = low + middle * 0x100 + high * 0x10000
+}}
+
+/// The one scalar of `text`.
+only: function (text: readonly String) scalar: Scalar {{
+    scalars: StringScalarView = text.scalars()
+    found: Scalar = scalars.next() else {{
+        @panic("an empty column")
+    }}
+    scalar = found
+}}
+
+/// Whether `mapping` leaves `scalar` as it is.
+stays: function (scalar: Scalar, mapping: Unicode.CaseMapping) Bool => becomes(scalar, mapping, $"{{scalar}}")
+
+/// Whether `mapping` makes `scalar` exactly `expected`.
+becomes: function (scalar: Scalar, mapping: Unicode.CaseMapping, expected: String) same: Bool {{
+    first: Uint32, second: Uint32, third: Uint32, count: Int = Unicode.map_case(scalar.value(), mapping)
+    text: String = $"{{first as @bit32 as Scalar}}"
+    if count > 1 {{
+        text.add($"{{second as @bit32 as Scalar}}")
+    }}
+    if count > 2 {{
+        text.add($"{{third as @bit32 as Scalar}}")
+    }}
+    same = text.bytes() == expected.bytes()
+}}
+
+/// Whether a row's scalar maps to its other five columns.
+check: function (scalar: Scalar, columns: ref List[String]) ok: Bool {{
+    ok = scalar.to_lowercase() == only(ref columns.get(1)) and scalar.to_uppercase() == only(ref columns.get(2))
+    ok = ok and becomes(scalar, .Lower, columns.get(3)) and becomes(scalar, .Upper, columns.get(4))
+    ok = ok and becomes(scalar, .Fold, columns.get(5))
+    // The same through a string, which composes before it folds.
+    text: String = columns.get(0)
+    ok = ok and text.lowercased().bytes() == columns.get(3).bytes()
+    ok = ok and text.uppercased().bytes() == columns.get(4).bytes()
+    ok = ok and text.case_folded() == columns.get(5)
+}}
+"#
+    );
+    (source, rows)
+}
+
 /// Builds `source` as `name` in Debug and Release, runs it, and returns
 /// each failure: its `FAIL` lines, or not printing `finished`.
 fn run_both_modes(name: &str, source: &str, finished: &str) -> Vec<String> {
@@ -417,5 +650,13 @@ fn normalization_matches_the_unicode_conformance_file() {
     let (source, rows) = normalization_program();
     let finished = format!("checked {rows} rows and ");
     let failures = run_both_modes("normalization", &source, &finished);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn case_mapping_matches_the_unicode_data_files() {
+    let (source, rows) = case_program();
+    let finished = format!("checked {rows} rows and 1112064 scalars");
+    let failures = run_both_modes("case", &source, &finished);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

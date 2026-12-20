@@ -372,6 +372,13 @@
   U+034F after 30 marks in a row (Stream-Safe Text Format);
   `String.normalized(form)`/`is_normalized` use it. `unicode.rs` also
   checks every `NormalizationTest.txt` row and every unlisted scalar.
+  Case mapping (`Unicode/case.lilac`) reads one row per code point from
+  `CASE_ROWS` (`case_row`, the generator's `case_mapping` has the
+  layout): the simple mappings as sums, the full ones that differ as
+  lists in `CASE_LISTS`, and Cased and Case_Ignorable. `String.map_case`
+  takes runs of ASCII in place and has the one rule that sees the text,
+  the final sigma (`Unicode.ends_word`); `case_folded` composes first, so
+  `==` strings fold alike. `unicode.rs` checks every scalar.
   `Hash.Wyhash` is Zig's final version 4, streaming (`new`, `update`,
   `final`) and one-shot alike (`tests/standard/src/Hash`). The text functions (`contains`,
   `find`, `replace`, `split`, `join`, ...) take a `Format` through

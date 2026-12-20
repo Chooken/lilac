@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac, and stage 2 is done up to 2.5. CI has never run. 1.6 to 1.8
-and 5.1 are done too. 2.6 to 2.10 are done. **2.11 comes next.**
+and 5.1 are done too. 2.6 to 2.11 are done. **2.12 comes next.**
 
 ## What merging changed
 
@@ -508,6 +508,9 @@ table. Elsewhere it reads `Os.argument_vector`. Run tests get an
 `// args:` directive. Book ch. 12's tool takes its arguments.
 
 ### 2.11 Case mapping (M) [28]
+
+**Done** (2026-12-20). `case_folded` composes the text first when it isn't
+NFC, so strings that are `==` fold to strings that are `==`.
 
 `gen_tables.py` adds simple mappings, `SpecialCasing.txt` and
 `CaseFolding.txt`. `Scalar.to_lowercase`/`to_uppercase` are simple, and

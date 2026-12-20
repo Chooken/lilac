@@ -50,6 +50,16 @@ Scalar: structure {
     /// Whether it is ASCII (below U+0080).
     is_ascii: function (self: Scalar) Bool => @i_less_than_u_32(self.bits, 0x80)
 
+    /// The scalar in small letters, or itself when it has no lowercase:
+    /// `'É'` gives `'é'`. Text maps with `String.lowercased`, which knows
+    /// the letters one scalar cannot say.
+    to_lowercase: function (self: Scalar) Scalar => Scalar { bits = Unicode.simple_lowercase(self.bits) }
+
+    /// The scalar in capitals, or itself when it has no single capital:
+    /// `'é'` gives `'É'`, and `'ß'` stays `'ß'`, since its capitals are
+    /// two letters. `String.uppercased` writes both.
+    to_uppercase: function (self: Scalar) Scalar => Scalar { bits = Unicode.simple_uppercase(self.bits) }
+
     /// A hash of the scalar, for `Map` keys.
     hash: function (self: readonly Scalar) @bit64 =>
         Hash.Wyhash.hash(0x0, UnsafeSlice[Byte].new(ref self.bits as ref unknown as ref Byte, 4))
