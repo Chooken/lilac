@@ -1023,6 +1023,9 @@ runtime library says nothing under `lilac check`.
 
 ### 6.2 LIR states facts instead of spelling them (S–M) [architecture 7.1, 7.2]
 
+**Done** (2026-12-21). Neither the ABI, the origin nor the roots are
+printed, so the LIR text is unchanged.
+
 - `LirCallee::Builtin` holds an enum of leaves, not a `String`.
 - `LirFunc` has an `abi` and an `origin`, in place of tests for a
   `.lilac.` prefix. `LirModule` holds its roots from 6.1.

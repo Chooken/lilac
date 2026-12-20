@@ -11,7 +11,7 @@
 //! system-call instruction, as inline assembly), `@trace_head` (the
 //! address of the shadow-stack head global) and `@panic_depth` (the address
 //! of the panic depth). Each uses the value ABI from
-//! `lilac_ir::builtin_sig`.
+//! `lilac_ir::Leaf::sig`.
 
 use inkwell::builder::Builder;
 use inkwell::module::Linkage;
@@ -20,6 +20,7 @@ use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, Val
 use inkwell::ThreadLocalMode;
 
 use lilac_error::bug;
+use lilac_ir::Leaf;
 use lilac_span::Span;
 use lilac_target::{Arch, Os};
 
@@ -33,34 +34,34 @@ use crate::threads::append_ir;
 /// `.lilac.abort` is emitted when `@lilac_abort` needs it.
 pub(crate) fn emit_runtime(lower: &Lower<'_, '_>) {
     let used = lower.used_builtins();
-    if used.contains("@memcpy") {
+    if used.contains(&Leaf::Memcpy) {
         memcpy(lower);
     }
-    if used.contains("@memmove") {
+    if used.contains(&Leaf::Memmove) {
         memmove(lower);
     }
-    if used.contains("@memset") {
+    if used.contains(&Leaf::Memset) {
         memset(lower);
     }
-    if used.contains("@memcmp") {
+    if used.contains(&Leaf::Memcmp) {
         memcmp(lower);
     }
-    if used.contains("@lilac_abort") {
+    if used.contains(&Leaf::Abort) {
         abort(lower);
     }
-    if used.contains("@linux_syscall") {
+    if used.contains(&Leaf::LinuxSyscall) {
         syscall(lower);
     }
-    if used.contains("@spin_hint") {
+    if used.contains(&Leaf::SpinHint) {
         spin_hint(lower);
     }
-    if used.contains("@trace_head") {
+    if used.contains(&Leaf::TraceHead) {
         trace_head(lower);
     }
-    if used.contains("@panic_depth") {
+    if used.contains(&Leaf::PanicDepth) {
         panic_depth(lower);
     }
-    if used.contains("@linux_thread_clone") {
+    if used.contains(&Leaf::LinuxThreadClone) {
         crate::threads::thread_clone(lower);
     }
 }
@@ -133,7 +134,7 @@ pub(crate) fn entry<'ctx>(lower: &Lower<'ctx, '_>, function: FunctionValue<'ctx>
 /// The emitted symbol is `.lilac.memcpy`, not `memcpy`: the in-module
 /// definition must not collide with the host C library's `memcpy` at link time
 /// (and the `llvm.memcpy` inside must lower to the C library, not recurse into
-/// itself). `lower::builtin_symbol` maps the LIR builtin name `@memcpy` here.
+/// itself). `lower::builtin_symbol` maps the LIR leaf `@memcpy` here.
 fn memcpy(lower: &Lower<'_, '_>) {
     let native = lower.native_int();
     let ptr = lower.ptr_type();

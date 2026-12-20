@@ -3,7 +3,7 @@
 
 use lilac_hir::{HirDrop, HirExpr, HirFunc, HirPath, HirPattern, Layout};
 use lilac_ir::{
-    Label, LirCallee, LirConst, LirInst, LirOperand, LirTerm, LirTy, PlaceName, Symbol,
+    Label, LirCallee, LirConst, LirInst, LirOperand, LirOrigin, LirTerm, LirTy, PlaceName, Symbol,
 };
 use lilac_span::Span;
 use lilac_ty::TypeRef;
@@ -312,7 +312,7 @@ impl Lower<'_> {
                 lower.drop_place(state, slot, slot_ty, span);
             }
         });
-        let func = state.finish(name.clone(), false, span);
+        let func = state.finish(name.clone(), false, LirOrigin::Compiler, span);
         self.module.funcs.push(func);
         name
     }
@@ -363,7 +363,7 @@ impl Lower<'_> {
                 state.at(skip);
             }
         }
-        let func = state.finish(name.clone(), false, span);
+        let func = state.finish(name.clone(), false, LirOrigin::Compiler, span);
         self.module.funcs.push(func);
         name
     }

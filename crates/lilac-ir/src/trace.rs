@@ -14,7 +14,7 @@ use lilac_span::{SourceMap, Span};
 
 use crate::runtime::fill_byte_buffer;
 use crate::{
-    LirCallee, LirData, LirFunc, LirInst, LirModule, LirOperand, LirTerm, LirTy, Reg, Symbol,
+    Leaf, LirCallee, LirData, LirFunc, LirInst, LirModule, LirOperand, LirTerm, LirTy, Reg, Symbol,
 };
 
 /// The frame record place, the place holding the head slot's address, and
@@ -32,13 +32,6 @@ pub fn site_text(func: &str, location: Option<&str>) -> String {
         Some(location) => format!("  at {func} ({location})\n"),
         None => format!("  at {func}\n"),
     }
-}
-
-/// Whether `func` is compiler runtime or glue (`.lilac.*`): never
-/// instrumented, and hidden from the `E031` reach chain.
-#[must_use]
-pub fn is_hidden(func: &str) -> bool {
-    func.starts_with(".lilac.")
 }
 
 /// Instruments every user function with a shadow-stack frame.
@@ -63,7 +56,7 @@ pub fn instrument<S: std::hash::BuildHasher>(
 ) {
     let mut sites = Sites::new(&module.data);
     for func in &mut module.funcs {
-        if func.is_extern || is_hidden(func.name.as_str()) || func.blocks.is_empty() {
+        if func.is_extern || func.is_hidden() || func.blocks.is_empty() {
             continue;
         }
         let name = names
@@ -139,7 +132,7 @@ fn prologue(top: Reg, me: Reg, site: Reg, span: Span) -> [LirInst; 10] {
             span,
         },
         LirInst::Call {
-            func: LirCallee::Builtin("@trace_head".to_owned()),
+            func: LirCallee::Builtin(Leaf::TraceHead),
             ins: Vec::new(),
             outs: vec![HEAD.into()],
             span,
@@ -252,7 +245,7 @@ mod tests {
 
     use super::instrument;
     use crate::{verify, LirBlock, LirCallee, LirFunc, LirInst, LirModule, LirOperand, LirTerm};
-    use crate::{LirData, LirTy};
+    use crate::{Leaf, LirAbi, LirData, LirOrigin, LirTy};
 
     fn call(func: &str, span: Span) -> LirInst {
         LirInst::Call {
@@ -284,6 +277,12 @@ mod tests {
             ins: Vec::new(),
             outs: Vec::new(),
             is_extern: false,
+            abi: LirAbi::Places,
+            origin: if name.starts_with(".lilac.") {
+                LirOrigin::Compiler
+            } else {
+                LirOrigin::Program
+            },
             export: None,
             variadic: false,
             inline: false,
@@ -340,6 +339,8 @@ mod tests {
         ));
         module.funcs.push(LirFunc {
             is_extern: true,
+            abi: LirAbi::C,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             ..func("e", Vec::new())
@@ -348,7 +349,13 @@ mod tests {
     }
 
     fn calls_trace_head(inst: &LirInst) -> bool {
-        matches!(inst, LirInst::Call { func: LirCallee::Builtin(name), .. } if name == "@trace_head")
+        matches!(
+            inst,
+            LirInst::Call {
+                func: LirCallee::Builtin(Leaf::TraceHead),
+                ..
+            }
+        )
     }
 
     /// Ends in `*head ← frame.prev`.

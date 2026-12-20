@@ -202,7 +202,7 @@ pub(crate) fn print_callee(callee: &LirCallee) -> String {
         LirCallee::Reg(reg) => reg.to_string(),
         LirCallee::CReg(reg) => format!("c {reg}"),
         LirCallee::Func(func) => func.to_string(),
-        LirCallee::Builtin(name) => name.clone(),
+        LirCallee::Builtin(leaf) => leaf.name().to_owned(),
     }
 }
 

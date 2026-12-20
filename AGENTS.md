@@ -43,7 +43,8 @@
   lists every hand-written routine with the test that pins it. Write no
   new float or memory routine as LLVM text: it goes in
   `lilac_ir::runtime` as LIR, where any backend gets it.
-- Instruction builtins (`Intrinsic::leaf_builtin`): `@memcpy`/
+- Instruction builtins (lowering's `leaf_of`, to a `lilac_ir::Leaf`, the
+  enum `LirCallee::Builtin` holds, with its signature, `Leaf::sig`): `@memcpy`/
   `@memmove`/`@memset`/`@linux_syscall`/`@spin_hint` call their leaf, `@ptr_add`
   is a `getelementptr i8` in place (wrapping, not `inbounds`), `@trap` calls
   `@lilac_abort` then ends the block `unreachable`, and `@ptr_to_address`/
@@ -303,8 +304,15 @@
   `.lilac.entry`, `.lilac.exit(0)`, then traps; the panic handler prints
   through `.lilac.compiler_print`, calls `.lilac.exit(101)`, then traps. A
   missing `@exit`/`@compiler_print` outside an executable is declared by
-  `lilac_ir::hook_externs`: a `.lilac.`-named `extern`, which keeps the
-  place ABI (`LirFunc::uses_c_abi`). `lib/Standard/Runtime` defines the hooks
+  `lilac_ir::hook_externs`: an `extern` of `LirAbi::Places`. A `LirFunc`
+  states how calls pass arguments (`abi`: `Places`, or `C` for a C
+  function's `extern`, which the verifier allows nowhere else) and who
+  wrote it (`origin`: `Program`; `Hook` for a platform hook's body;
+  `Compiler` for runtime, glue and hook declarations; the last two are
+  `LirFunc::is_hidden`: never instrumented, spliced out of traces); nothing tests a
+  name's `.lilac.` prefix. `LirModule::roots` are what DCE keeps alive
+  (`prune_unreachable`): the entry stub, `HirProgram::roots`, the exports,
+  or in a library every `Program` function. `lib/Standard/Runtime` defines the hooks
   over `Standard.Os`.
 - `Standard.Os` is two levels. The raw namespaces `Os.Windows` (kernel32
   `extern`s), `Os.Linux` (`@linux_syscall` wrappers, the calls x86-64 and Arm
@@ -1913,7 +1921,7 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
 - `E031`, `E035` and `E078` carry a compile-time trace: `Diagnostic::trace`, a
   `TraceFrame` tree of every call site that reaches the error, built by
   `lilac_ir::CallGraph::trace` from the module after DCE (so only live
-  callers), with `trace::is_hidden` (`.lilac.*`) glue spliced out. Each
+  callers), with the compiler's functions (`LirFunc::is_hidden`) spliced out. Each
   function's callers are listed once; a later frame of it is a `repeat`
   (`[see above]`), which also ends recursion. `lilac_error::trace_text` is
   the `reached from:` caller tree (levels past five elided unless

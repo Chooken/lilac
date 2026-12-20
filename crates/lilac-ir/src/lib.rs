@@ -55,6 +55,10 @@ pub struct LirModule {
     pub globals: Vec<LirGlobal>,
     /// Functions in source order.
     pub funcs: Vec<LirFunc>,
+    /// What keeps the program alive: the entry stub, the functions
+    /// `@entry` calls through `@root`, the `export`s; in a library, every
+    /// function it defines. DCE keeps what they reach. Not printed.
+    pub roots: Vec<Symbol>,
     /// Layout name (without `#`) → its layout on `target`.
     pub layouts: HashMap<String, LirLayout>,
 }
@@ -307,9 +311,12 @@ pub struct LirFunc {
     pub ins: Vec<(PlaceName, LirTy)>,
     /// `(place, type)` outputs (print as `out #t %p`).
     pub outs: Vec<(PlaceName, LirTy)>,
-    /// Whether this is an `extern` declaration with no body (see
-    /// [`Self::uses_c_abi`]).
+    /// Whether this is an `extern` declaration with no body.
     pub is_extern: bool,
+    /// How calls pass its arguments.
+    pub abi: LirAbi,
+    /// Who wrote it.
+    pub origin: LirOrigin,
     /// The C symbol an `export` defines, calling this function: a C-ABI
     /// entry the backend writes around it (see [`LirExport`]).
     pub export: Option<LirExport>,
@@ -323,14 +330,42 @@ pub struct LirFunc {
 }
 
 impl LirFunc {
-    /// Whether calls to this function use the platform C ABI: every
-    /// `extern` except a `.lilac.`-named one, which declares a Lilac function
-    /// defined elsewhere (a platform hook another object supplies) and keeps
-    /// the place ABI.
+    /// Whether calls to this function use the platform C ABI.
     #[must_use]
     pub fn uses_c_abi(&self) -> bool {
-        self.is_extern && !self.name.as_str().starts_with(".lilac.")
+        self.abi == LirAbi::C
     }
+
+    /// Whether it is plumbing rather than the program's own code (the
+    /// compiler's functions and the platform hooks): never instrumented,
+    /// and spliced out of traces.
+    #[must_use]
+    pub fn is_hidden(&self) -> bool {
+        self.origin != LirOrigin::Program
+    }
+}
+
+/// How calls to a function pass their arguments.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LirAbi {
+    /// Lilac's own: each `in` and `out` is a place, passed by address. An
+    /// `extern` of a platform hook another object defines keeps it.
+    Places,
+    /// The platform C ABI: a C function's `extern`.
+    C,
+}
+
+/// Who wrote a function.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LirOrigin {
+    /// The program, or a library it mounts.
+    Program,
+    /// A platform hook (`@entry`, `@exit`, `@compiler_print`,
+    /// `@test_entry`): the program's code, which only the compiler calls.
+    Hook,
+    /// The compiler: the runtime, copy/drop/equality glue, the entry stub
+    /// and the platform hooks' declarations.
+    Compiler,
 }
 
 /// The C entry of an `export`: the backend defines `symbol` with the C
@@ -384,10 +419,10 @@ pub enum LirCallee {
     CReg(Reg),
     /// Direct call by function name.
     Func(Symbol),
-    /// Direct call to a compiler builtin leaf (name keeps its `@` sigil,
-    /// e.g. `@ptr_add`). The runtime's other operations are `.lilac.*` LIR
-    /// functions, not builtins.
-    Builtin(String),
+    /// Direct call to a routine every backend writes itself (printed by
+    /// its name, `@ptr_add`). The runtime's other operations are `.lilac.*`
+    /// LIR functions, not builtins.
+    Builtin(Leaf),
 }
 
 /// Arithmetic/comparison operators (all explicitly typed at site).
@@ -1203,6 +1238,7 @@ impl LirModule {
             formats: Vec::new(),
             globals: Vec::new(),
             funcs: Vec::new(),
+            roots: Vec::new(),
             layouts: HashMap::new(),
         }
     }
@@ -1223,47 +1259,127 @@ pub struct BuiltinSig {
     pub outs: Vec<LirTy>,
 }
 
-/// Looks up a builtin's signature by its `@`-prefixed name.
-#[must_use]
-pub fn builtin_sig(name: &str) -> Option<BuiltinSig> {
-    let (ins, outs) = match name {
-        "@memcpy" | "@memmove" => (
-            vec![LirTy::byte_ref(), LirTy::byte_ref(), LirTy::BitNative],
-            vec![],
-        ),
-        "@memset" => (
-            vec![LirTy::byte_ref(), LirTy::Bit(8), LirTy::BitNative],
-            vec![],
-        ),
-        // C's `memcmp`: zero exactly when the two ranges hold the same bytes.
-        "@memcmp" => (
-            vec![LirTy::byte_ref(), LirTy::byte_ref(), LirTy::BitNative],
-            vec![LirTy::Bit(32)],
-        ),
-        "@ptr_add" => (
-            vec![LirTy::byte_ref(), LirTy::BitNative],
-            vec![LirTy::byte_ref()],
-        ),
-        "@lilac_abort" | "@spin_hint" => (vec![], vec![]),
-        "@linux_syscall" => (vec![LirTy::BitNative; 7], vec![LirTy::BitNative]),
-        "@linux_thread_clone" => (
-            vec![
-                LirTy::BitNative,
-                LirTy::opaque_ref(),
-                LirTy::opaque_ref(),
-                LirTy::opaque_ref(),
-                LirTy::opaque_ref(),
-                LirTy::BitNative,
-                LirTy::opaque_ref(),
-                LirTy::opaque_ref(),
-            ],
-            vec![LirTy::BitNative],
-        ),
-        "@trace_head" => (vec![], vec![LirTy::trace_frame().to_ref().to_ref()]),
-        "@panic_depth" => (vec![], vec![LirTy::BitNative.to_ref()]),
-        _ => return None,
-    };
-    Some(BuiltinSig { ins, outs })
+/// A routine every backend writes itself (`IR_SPEC.md`, "What a backend
+/// writes itself"), called through [`LirCallee::Builtin`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub enum Leaf {
+    /// `@memcpy(destination, source, count)`.
+    Memcpy,
+    /// `@memmove(destination, source, count)`.
+    Memmove,
+    /// `@memset(destination, byte, count)`.
+    Memset,
+    /// C's `memcmp`: zero exactly when the two ranges hold the same bytes.
+    Memcmp,
+    /// `@ptr_add(base, offset)`: an address that may leave its object.
+    PtrAdd,
+    /// `@lilac_abort()`: ends the program at once.
+    Abort,
+    /// `@spin_hint()`: x86 `pause`, aarch64 `yield`, else nothing.
+    SpinHint,
+    /// `@linux_syscall(number, six arguments)`: the system-call instruction.
+    LinuxSyscall,
+    /// `@linux_thread_clone(...)`: Linux's own thread.
+    LinuxThreadClone,
+    /// `@trace_head()`: the thread's stack-trace head slot.
+    TraceHead,
+    /// `@panic_depth()`: the thread's panic depth slot.
+    PanicDepth,
+}
+
+impl Leaf {
+    /// Every leaf.
+    pub const ALL: [Self; 11] = [
+        Self::Memcpy,
+        Self::Memmove,
+        Self::Memset,
+        Self::Memcmp,
+        Self::PtrAdd,
+        Self::Abort,
+        Self::SpinHint,
+        Self::LinuxSyscall,
+        Self::LinuxThreadClone,
+        Self::TraceHead,
+        Self::PanicDepth,
+    ];
+
+    /// Its printed name, with the `@`.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Memcpy => "@memcpy",
+            Self::Memmove => "@memmove",
+            Self::Memset => "@memset",
+            Self::Memcmp => "@memcmp",
+            Self::PtrAdd => "@ptr_add",
+            Self::Abort => "@lilac_abort",
+            Self::SpinHint => "@spin_hint",
+            Self::LinuxSyscall => "@linux_syscall",
+            Self::LinuxThreadClone => "@linux_thread_clone",
+            Self::TraceHead => "@trace_head",
+            Self::PanicDepth => "@panic_depth",
+        }
+    }
+
+    /// The leaf printed as `name`.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|leaf| leaf.name() == name)
+    }
+
+    /// Whether it is a Linux system call, which only
+    /// [`Target::has_syscall`] targets have (`E035`).
+    #[must_use]
+    pub fn is_system_call(self) -> bool {
+        matches!(self, Self::LinuxSyscall | Self::LinuxThreadClone)
+    }
+
+    /// Its input and output place types.
+    #[must_use]
+    pub fn sig(self) -> BuiltinSig {
+        let (ins, outs) = match self {
+            Self::Memcpy | Self::Memmove => (
+                vec![LirTy::byte_ref(), LirTy::byte_ref(), LirTy::BitNative],
+                vec![],
+            ),
+            Self::Memset => (
+                vec![LirTy::byte_ref(), LirTy::Bit(8), LirTy::BitNative],
+                vec![],
+            ),
+            Self::Memcmp => (
+                vec![LirTy::byte_ref(), LirTy::byte_ref(), LirTy::BitNative],
+                vec![LirTy::Bit(32)],
+            ),
+            Self::PtrAdd => (
+                vec![LirTy::byte_ref(), LirTy::BitNative],
+                vec![LirTy::byte_ref()],
+            ),
+            Self::Abort | Self::SpinHint => (vec![], vec![]),
+            Self::LinuxSyscall => (vec![LirTy::BitNative; 7], vec![LirTy::BitNative]),
+            Self::LinuxThreadClone => (
+                vec![
+                    LirTy::BitNative,
+                    LirTy::opaque_ref(),
+                    LirTy::opaque_ref(),
+                    LirTy::opaque_ref(),
+                    LirTy::opaque_ref(),
+                    LirTy::BitNative,
+                    LirTy::opaque_ref(),
+                    LirTy::opaque_ref(),
+                ],
+                vec![LirTy::BitNative],
+            ),
+            Self::TraceHead => (vec![], vec![LirTy::trace_frame().to_ref().to_ref()]),
+            Self::PanicDepth => (vec![], vec![LirTy::BitNative.to_ref()]),
+        };
+        BuiltinSig { ins, outs }
+    }
+}
+
+impl fmt::Display for Leaf {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
 }
 
 /// Whether a LIR type is representable in the platform C ABI used by

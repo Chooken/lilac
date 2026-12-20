@@ -31,8 +31,8 @@ use inkwell::{AddressSpace, AtomicRMWBinOp, FloatPredicate, IntPredicate};
 use lilac_codegen::Entry;
 use lilac_error::{bug, codes, Diagnostic};
 use lilac_ir::{
-    builtin_layout, builtin_sig, format_template_layout, AddressTarget, ArithOp, AtomicOrdering,
-    ConvertOp, FloatWidth, LirCallee, LirConst, LirFunc, LirGlobal, LirInst, LirLayout, LirModule,
+    builtin_layout, format_template_layout, AddressTarget, ArithOp, AtomicOrdering, ConvertOp,
+    FloatWidth, Leaf, LirCallee, LirConst, LirFunc, LirGlobal, LirInst, LirLayout, LirModule,
     LirOperand, LirTerm, LirTy, PlaceName, Reg, RmwOp, Symbol,
 };
 use lilac_span::Span;
@@ -281,7 +281,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// The leaf builtins this module references, so the runtime emits only the
     /// ones a surviving function calls: every `@`-builtin `call`. Names keep
     /// their `@` sigil.
-    pub(crate) fn used_builtins(&self) -> HashSet<&str> {
+    pub(crate) fn used_builtins(&self) -> HashSet<Leaf> {
         let mut used = HashSet::new();
         for func in &self.lir.funcs {
             for block in &func.blocks {
@@ -291,7 +291,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
                         ..
                     } = inst
                     {
-                        used.insert(name.as_str());
+                        used.insert(*name);
                     }
                 }
             }
@@ -1347,7 +1347,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             LirCallee::Func(name) => self.lower_direct_call(name, ins, outs, builder, state),
             LirCallee::Reg(reg) => self.lower_indirect_call(reg, ins, outs, builder, state),
             LirCallee::CReg(reg) => self.lower_c_indirect_call(reg, ins, outs, builder, state),
-            LirCallee::Builtin(name) => self.lower_builtin_call(name, ins, outs, builder, state),
+            LirCallee::Builtin(leaf) => self.lower_builtin_call(*leaf, ins, outs, builder, state),
         }
     }
 
@@ -1503,19 +1503,17 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// re-declared.
     fn lower_builtin_call(
         &self,
-        name: &str,
+        name: Leaf,
         ins: &[PlaceName],
         outs: &[PlaceName],
         builder: &Builder<'ctx>,
         state: &FnState<'ctx>,
     ) {
-        if name == "@ptr_add" {
+        if name == Leaf::PtrAdd {
             self.lower_ptr_add(ins, outs, builder, state);
             return;
         }
-        let Some(sig) = builtin_sig(name) else {
-            bug!(self.at(), "call to unknown builtin `{name}`");
-        };
+        let sig = name.sig();
         let params: Vec<BasicMetadataTypeEnum<'ctx>> = sig
             .ins
             .iter()
@@ -2192,19 +2190,19 @@ impl<'ctx> Lower<'ctx, '_> {
 /// is C's own `memcmp`, which the optimizer expands inline for a small
 /// constant size and the C library (or, natively, [`crate::native`])
 /// defines.
-fn builtin_symbol(name: &str) -> &str {
-    match name {
-        "@memcpy" => ".lilac.memcpy",
-        "@memmove" => ".lilac.memmove",
-        "@memset" => ".lilac.memset",
-        "@memcmp" => "memcmp",
-        "@lilac_abort" => ".lilac.abort",
-        "@spin_hint" => ".lilac.spin_hint",
-        "@linux_syscall" => ".lilac.linux_syscall",
-        "@trace_head" => ".lilac.trace_head",
-        "@panic_depth" => ".lilac.panic_depth",
-        "@linux_thread_clone" => ".lilac.linux_thread_clone",
-        other => other.strip_prefix('@').unwrap_or(other),
+fn builtin_symbol(leaf: Leaf) -> &'static str {
+    match leaf {
+        Leaf::Memcpy => ".lilac.memcpy",
+        Leaf::Memmove => ".lilac.memmove",
+        Leaf::Memset => ".lilac.memset",
+        Leaf::Memcmp => "memcmp",
+        Leaf::PtrAdd => ".lilac.ptr_add",
+        Leaf::Abort => ".lilac.abort",
+        Leaf::SpinHint => ".lilac.spin_hint",
+        Leaf::LinuxSyscall => ".lilac.linux_syscall",
+        Leaf::TraceHead => ".lilac.trace_head",
+        Leaf::PanicDepth => ".lilac.panic_depth",
+        Leaf::LinuxThreadClone => ".lilac.linux_thread_clone",
     }
 }
 

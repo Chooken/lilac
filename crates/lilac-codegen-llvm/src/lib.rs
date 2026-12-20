@@ -193,8 +193,8 @@ mod tests {
     use crate as lilac_codegen_llvm;
     use lilac_codegen::{Backend, CodegenStep, Entry, OptLevel};
     use lilac_ir::{
-        ArithOp, ConvertOp, LirBlock, LirCallee, LirConst, LirData, LirFunc, LirInst, LirModule,
-        LirOperand, LirTerm,
+        ArithOp, ConvertOp, Leaf, LirAbi, LirBlock, LirCallee, LirConst, LirData, LirFunc, LirInst,
+        LirModule, LirOperand, LirOrigin, LirTerm,
     };
     use lilac_span::Span;
 
@@ -338,6 +338,8 @@ mod tests {
             ],
             outs: vec![("out".into(), t("#bit32"))],
             is_extern: false,
+            abi: LirAbi::Places,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             inline: false,
@@ -405,6 +407,8 @@ mod tests {
             ],
             outs: vec![("written".into(), t("#bit_native"))],
             is_extern: true,
+            abi: LirAbi::C,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             inline: false,
@@ -426,6 +430,8 @@ mod tests {
             ins: vec![("x".into(), t("#fbit64"))],
             outs: vec![("out".into(), t("#fbit32"))],
             is_extern: true,
+            abi: LirAbi::C,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             inline: false,
@@ -440,6 +446,8 @@ mod tests {
             ins: vec![("s".into(), t("[4 x #bit8]"))],
             outs: Vec::new(),
             is_extern: true,
+            abi: LirAbi::C,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             inline: false,
@@ -472,6 +480,8 @@ mod tests {
             ],
             outs: vec![("written".into(), t("#bit_native"))],
             is_extern: true,
+            abi: LirAbi::C,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             inline: false,
@@ -559,6 +569,8 @@ mod tests {
             ],
             outs: vec![("fd".into(), t("#bit32"))],
             is_extern: true,
+            abi: LirAbi::C,
+            origin: LirOrigin::Program,
             export: None,
             variadic: true,
             inline: false,
@@ -608,6 +620,8 @@ mod tests {
             ins: vec![("s".into(), t("[4 x #bit8]"))],
             outs: Vec::new(),
             is_extern: true,
+            abi: LirAbi::C,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             inline: false,
@@ -628,6 +642,8 @@ mod tests {
             ins: Vec::new(),
             outs: vec![("a".into(), t("#bit32")), ("b".into(), t("#bit32"))],
             is_extern: true,
+            abi: LirAbi::C,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             inline: false,
@@ -649,6 +665,8 @@ mod tests {
             ins: Vec::new(),
             outs: Vec::new(),
             is_extern: true,
+            abi: LirAbi::C,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             inline: false,
@@ -838,6 +856,12 @@ mod tests {
                 .map(|(place, ty)| ((*place).into(), t(ty)))
                 .collect(),
             is_extern: false,
+            abi: LirAbi::Places,
+            origin: if name.starts_with(".lilac.") {
+                LirOrigin::Compiler
+            } else {
+                LirOrigin::Program
+            },
             export: None,
             variadic: false,
             inline: false,
@@ -879,22 +903,17 @@ mod tests {
         }
         call(
             &mut insts,
-            LirCallee::Builtin("@memcpy".to_owned()),
+            LirCallee::Builtin(Leaf::Memcpy),
             &["dest", "src", "len"],
             &[],
         );
         call(
             &mut insts,
-            LirCallee::Builtin("@ptr_add".to_owned()),
+            LirCallee::Builtin(Leaf::PtrAdd),
             &["base", "off"],
             &["out"],
         );
-        call(
-            &mut insts,
-            LirCallee::Builtin("@lilac_abort".to_owned()),
-            &[],
-            &[],
-        );
+        call(&mut insts, LirCallee::Builtin(Leaf::Abort), &[], &[]);
         module.funcs.push(func(
             ".root.main",
             &[],
@@ -1094,6 +1113,8 @@ mod tests {
             ins: vec![("p".into(), t("ref #bit32"))],
             outs: vec![("o".into(), t("#bit32"))],
             is_extern: false,
+            abi: LirAbi::Places,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             inline: false,
@@ -1179,6 +1200,8 @@ mod tests {
             ins: vec![("rp".into(), t("ref #Pair"))],
             outs: vec![("o".into(), t("#bit8"))],
             is_extern: false,
+            abi: LirAbi::Places,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             inline: false,
@@ -1334,7 +1357,7 @@ mod tests {
         alloca(&mut insts, "out", "ref #bit8");
         call(
             &mut insts,
-            LirCallee::Builtin("@ptr_add".to_owned()),
+            LirCallee::Builtin(Leaf::PtrAdd),
             &["base", "off"],
             &["out"],
         );
@@ -1428,7 +1451,7 @@ mod tests {
         }
         call(
             &mut insts,
-            LirCallee::Builtin("@memcpy".to_owned()),
+            LirCallee::Builtin(Leaf::Memcpy),
             &["dest", "src", "len"],
             &[],
         );
@@ -1450,12 +1473,7 @@ mod tests {
     fn lilac_abort_builtin_calls_runtime_definition() {
         let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let mut insts = Vec::new();
-        call(
-            &mut insts,
-            LirCallee::Builtin("@lilac_abort".to_owned()),
-            &[],
-            &[],
-        );
+        call(&mut insts, LirCallee::Builtin(Leaf::Abort), &[], &[]);
         module.funcs.push(func(
             ".root.main",
             &[],
@@ -1479,7 +1497,7 @@ mod tests {
         }];
         call(
             &mut insts,
-            LirCallee::Builtin("@trace_head".to_owned()),
+            LirCallee::Builtin(Leaf::TraceHead),
             &[],
             &["head"],
         );
@@ -1572,12 +1590,7 @@ mod tests {
     fn keeps_only_the_trap_backed_leaf_runtime() {
         let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         let mut insts = Vec::new();
-        call(
-            &mut insts,
-            LirCallee::Builtin("@lilac_abort".to_owned()),
-            &[],
-            &[],
-        );
+        call(&mut insts, LirCallee::Builtin(Leaf::Abort), &[], &[]);
         module.funcs.push(func(
             ".root.main",
             &[],
@@ -1753,6 +1766,8 @@ mod tests {
             ins: Vec::new(),
             outs: Vec::new(),
             is_extern: false,
+            abi: LirAbi::Places,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             inline: false,
@@ -1831,6 +1846,8 @@ mod tests {
             ins: vec![("x".into(), t("#bit32"))],
             outs: vec![("out".into(), t("#fbit32"))],
             is_extern: false,
+            abi: LirAbi::Places,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             inline: false,
@@ -1883,6 +1900,8 @@ mod tests {
             ins: vec![("a".into(), t("#fbit32")), ("b".into(), t("#fbit32"))],
             outs: vec![("out".into(), t("#bit8"))],
             is_extern: false,
+            abi: LirAbi::Places,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             inline: false,
@@ -2066,7 +2085,7 @@ mod tests {
             }
             call(
                 &mut insts,
-                LirCallee::Builtin("@linux_syscall".to_owned()),
+                LirCallee::Builtin(Leaf::LinuxSyscall),
                 &args,
                 &["r"],
             );
@@ -2116,7 +2135,7 @@ mod tests {
         alloca(&mut insts, "head", "ref ref #.lilac.frame");
         call(
             &mut insts,
-            LirCallee::Builtin("@trace_head".to_owned()),
+            LirCallee::Builtin(Leaf::TraceHead),
             &[],
             &["head"],
         );
@@ -2137,7 +2156,7 @@ mod tests {
             alloca(&mut insts, "id", "#bit_native");
             call(
                 &mut insts,
-                LirCallee::Builtin("@linux_thread_clone".to_owned()),
+                LirCallee::Builtin(Leaf::LinuxThreadClone),
                 &args,
                 &["id"],
             );

@@ -1561,24 +1561,6 @@ impl Intrinsic {
         )
     }
 
-    /// The backend leaf builtin (`lilac_ir::builtin_sig`) this intrinsic
-    /// calls, if it is one.
-    #[must_use]
-    pub fn leaf_builtin(self) -> Option<&'static str> {
-        Some(match self {
-            Self::Memcpy => "@memcpy",
-            Self::Memmove => "@memmove",
-            Self::Memset => "@memset",
-            Self::PtrAdd => "@ptr_add",
-            Self::LinuxSyscall => "@linux_syscall",
-            Self::LinuxThreadClone => "@linux_thread_clone",
-            Self::Trap => "@lilac_abort",
-            Self::SpinHint => "@spin_hint",
-
-            _ => return None,
-        })
-    }
-
     /// The LIR runtime function implementing this intrinsic, if it is one.
     #[must_use]
     pub fn runtime_symbol(self) -> Option<&'static str> {
@@ -1843,8 +1825,6 @@ mod tests {
             ]
         );
         assert_eq!(slots("@memcpy")[..2], [Slot::Ref(Ty::Unknown); 2]);
-        assert_eq!(Intrinsic::Trap.leaf_builtin(), Some("@lilac_abort"));
-        assert_eq!(Intrinsic::Memmove.leaf_builtin(), Some("@memmove"));
     }
 
     #[test]

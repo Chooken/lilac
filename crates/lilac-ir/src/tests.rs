@@ -17,11 +17,14 @@ pub(crate) fn canonical_module() -> LirModule {
         target: lilac_target::Target::default(),
         data: Vec::new(),
         formats: Vec::new(),
+        roots: Vec::new(),
         funcs: vec![LirFunc {
             name: "gen_function__bit32".into(),
             ins: vec![("in".into(), t("#bit32"))],
             outs: vec![("out".into(), t("#bit32"))],
             is_extern: false,
+            abi: LirAbi::Places,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             inline: false,
@@ -254,6 +257,8 @@ fn verify_rejects_copy_place_type_mismatch() {
         ins: Vec::new(),
         outs: Vec::new(),
         is_extern: false,
+        abi: LirAbi::Places,
+        origin: LirOrigin::Program,
         export: None,
         variadic: false,
         inline: false,
@@ -525,6 +530,12 @@ fn trivial_func(name: &str) -> LirFunc {
         ins: Vec::new(),
         outs: Vec::new(),
         is_extern: false,
+        abi: LirAbi::Places,
+        origin: if name.starts_with(".lilac.") {
+            LirOrigin::Compiler
+        } else {
+            LirOrigin::Program
+        },
         export: None,
         variadic: false,
         inline: false,
@@ -568,6 +579,8 @@ fn verify_accepts_ref_to_ref_copy() {
         ins: Vec::new(),
         outs: Vec::new(),
         is_extern: false,
+        abi: LirAbi::Places,
+        origin: LirOrigin::Program,
         export: None,
         variadic: false,
         inline: false,
@@ -890,11 +903,14 @@ fn printer_emits_bodyless_extern() {
         target: lilac_target::Target::default(),
         data: Vec::new(),
         formats: Vec::new(),
+        roots: Vec::new(),
         funcs: vec![LirFunc {
             name: "puts".into(),
             ins: vec![("s".into(), t("#byte_buffer"))],
             outs: Vec::new(),
             is_extern: true,
+            abi: LirAbi::C,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             inline: false,
@@ -929,11 +945,14 @@ fn extern_module() -> LirModule {
         target: lilac_target::Target::default(),
         data: Vec::new(),
         formats: Vec::new(),
+        roots: Vec::new(),
         funcs: vec![LirFunc {
             name: "puts".into(),
             ins: vec![("s".into(), t("#byte_buffer"))],
             outs: Vec::new(),
             is_extern: true,
+            abi: LirAbi::C,
+            origin: LirOrigin::Program,
             export: None,
             variadic: false,
             inline: false,
@@ -1006,13 +1025,15 @@ fn builtin_call_prints_and_verifies() {
         ins: Vec::new(),
         outs: Vec::new(),
         is_extern: false,
+        abi: LirAbi::Places,
+        origin: LirOrigin::Program,
         export: None,
         variadic: false,
         inline: false,
         blocks: vec![LirBlock {
             label: "entry".into(),
             insts: vec![LirInst::Call {
-                func: LirCallee::Builtin("@lilac_abort".into()),
+                func: LirCallee::Builtin(Leaf::Abort),
                 ins: Vec::new(),
                 outs: Vec::new(),
                 span: test_span(),
@@ -1029,16 +1050,16 @@ fn builtin_call_prints_and_verifies() {
 
 #[test]
 fn ptr_add_and_abort_builtin_signatures() {
-    let ptr_add = builtin_sig("@ptr_add").expect("@ptr_add is a builtin");
+    let ptr_add = Leaf::PtrAdd.sig();
     assert_eq!(ptr_add.ins, vec![t("ref #bit8"), t("#bit_native")]);
     assert_eq!(ptr_add.outs, vec![t("ref #bit8")]);
 
-    let abort = builtin_sig("@lilac_abort").expect("@lilac_abort is a builtin");
+    let abort = Leaf::Abort.sig();
     assert!(abort.ins.is_empty(), "{:?}", abort.ins);
     assert!(abort.outs.is_empty(), "{:?}", abort.outs);
 
     // Aggregate `==`: C's `memcmp`, an `int`.
-    let memcmp = builtin_sig("@memcmp").expect("@memcmp is a builtin");
+    let memcmp = Leaf::Memcmp.sig();
     assert_eq!(
         memcmp.ins,
         vec![t("ref #bit8"), t("ref #bit8"), t("#bit_native")]
@@ -1050,7 +1071,10 @@ fn ptr_add_and_abort_builtin_signatures() {
 /// builtins; every moved name is now an ordinary function symbol.
 #[test]
 fn builtin_sig_shrinks_to_leaves() {
-    assert!(builtin_sig("@memcpy").is_some());
+    assert_eq!(Leaf::named("@memcpy"), Some(Leaf::Memcpy));
+    for leaf in Leaf::ALL {
+        assert_eq!(Leaf::named(leaf.name()), Some(leaf));
+    }
     for removed in [
         "@byte_buffer_from",
         "@byte_buffer_ptr",
@@ -1063,7 +1087,7 @@ fn builtin_sig_shrinks_to_leaves() {
         "@store_u8",
     ] {
         assert!(
-            builtin_sig(removed).is_none(),
+            Leaf::named(removed).is_none(),
             "`{removed}` must no longer be a builtin"
         );
     }
@@ -1083,6 +1107,8 @@ fn data_symbol_const_verifies() {
         ins: Vec::new(),
         outs: Vec::new(),
         is_extern: false,
+        abi: LirAbi::Places,
+        origin: LirOrigin::Program,
         export: None,
         variadic: false,
         inline: false,
@@ -1111,6 +1137,8 @@ fn unknown_data_symbol_rejected() {
         ins: Vec::new(),
         outs: Vec::new(),
         is_extern: false,
+        abi: LirAbi::Places,
+        origin: LirOrigin::Program,
         export: None,
         variadic: false,
         inline: false,
@@ -1403,6 +1431,8 @@ fn field_on_byte_buffer_uses_builtin_layout() {
         ins: vec![("buffer".into(), t("#byte_buffer"))],
         outs: vec![("out".into(), t("ref #bit8"))],
         is_extern: false,
+        abi: LirAbi::Places,
+        origin: LirOrigin::Program,
         export: None,
         variadic: false,
         inline: false,
@@ -1488,6 +1518,8 @@ fn spanned_lines_carry_their_own_distinct_spans() {
         ins: Vec::new(),
         outs: Vec::new(),
         is_extern: false,
+        abi: LirAbi::Places,
+        origin: LirOrigin::Program,
         export: None,
         variadic: false,
         inline: false,
@@ -1575,6 +1607,8 @@ fn spanned_extern_only_module_is_consistent() {
         ins: vec![("s".into(), t("#bit8"))],
         outs: vec![],
         is_extern: true,
+        abi: LirAbi::C,
+        origin: LirOrigin::Program,
         export: None,
         variadic: false,
         inline: false,
@@ -1802,10 +1836,8 @@ fn dce_keeps_a_live_template_and_its_formatters() {
         span: test_span(),
     });
     module.funcs.push(formatter("fmt_c", "ref #bit8"));
-    prune_unreachable(
-        &mut module,
-        &std::collections::HashSet::from(["main".to_owned()]),
-    );
+    module.roots = vec!["main".into()];
+    prune_unreachable(&mut module);
     let funcs: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(funcs, ["main", "fmt_a", "fmt_b"]);
     let formats: Vec<&str> = module.formats.iter().map(|f| f.name.as_str()).collect();
@@ -1813,4 +1845,22 @@ fn dce_keeps_a_live_template_and_its_formatters() {
     let graph = CallGraph::new(&module);
     assert_eq!(graph.callers("fmt_a")[0].kind, EdgeKind::Address);
     assert_eq!(verify_messages(&module), Vec::<String>::new());
+}
+
+/// A function with a body keeps the place ABI: only an `extern` of a C
+/// function takes the C one (an `export`'s C entry is the backend's).
+#[test]
+fn only_an_extern_takes_the_c_abi() {
+    let mut module =
+        LirModule::new(lilac_target::Target::parse("x86_64-unknown-none").expect("triple"));
+    let mut func = trivial_func("f");
+    func.abi = LirAbi::C;
+    module.funcs.push(func);
+    let mut diags = lilac_error::Diags::new();
+    assert!(verify(&module, &mut diags).is_err());
+    let rendered = format!("{:?}", diags.diagnostics());
+    assert!(
+        rendered.contains("only an extern may take the C ABI"),
+        "{rendered}"
+    );
 }

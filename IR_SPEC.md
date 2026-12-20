@@ -343,9 +343,13 @@ then `@lilac_abort`; the backend's entry wrapper, `main` or
 `.lilac.native_entry`, calls it), the
 platform hooks (`.lilac.entry`, `.lilac.exit`, `.lilac.compiler_print`: the
 program's `@entry`, `@exit` and `@compiler_print`), and the backend's leaf intrinsics
-(`.lilac.memcpy`, `.lilac.abort`, …). An `extern` whose name
-starts `.lilac.` declares a hook defined elsewhere and keeps the place ABI
-(`LirFunc::uses_c_abi`); every other `extern` uses the C ABI. LLVM 18 prints `.`-leading and dotted names unquoted,
+(`.lilac.memcpy`, `.lilac.abort`, …). A function states its ABI and
+origin rather than spelling them (`LirFunc::abi`, `origin`; neither is
+printed): an `extern` of a hook defined elsewhere keeps the place ABI, a
+C function's `extern` takes the C ABI (only an `extern` may), and the
+compiler's own functions are never instrumented and are spliced out of
+compile-time traces. A module's roots (`LirModule::roots`, not printed)
+are what dead-code elimination keeps alive. LLVM 18 prints `.`-leading and dotted names unquoted,
 and quotes one with a bracket, a parenthesis or an `@`
 (`@"GenObject[m].get"`). The
 verifier rejects two functions with the same name (`E070`), so a
@@ -527,7 +531,8 @@ call c &f (in %a) (out %b)
 ```
 
 ### builtin calls
-* Callee is a `@`-builtin **leaf** name (`call @ptr_add (in %base, %off) (out %s)`)
+* Callee is a `@`-builtin **leaf** (`lilac_ir::Leaf`, printed by its name:
+  `call @ptr_add (in %base, %off) (out %s)`)
 * Only the target-specific leaves are builtins, verified against the
   signature table below. They lower to the `.lilac.*` backend symbols shown.
   `@size_of`/`@align_of` are `const`s, `@ptr_to_address`/

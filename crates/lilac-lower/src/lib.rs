@@ -41,8 +41,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use lilac_hir::{FuncKey, HirFunc, HirPath, HirProgram, HirStmt, Layout, LocalId};
 use lilac_ir::{
-    ConvertOp, Label, LirBlock, LirConst, LirExport, LirFunc, LirInst, LirLayout, LirLayoutKind,
-    LirModule, LirOperand, LirTerm, LirTy, PlaceName, Reg, Symbol,
+    ConvertOp, Label, LirAbi, LirBlock, LirConst, LirExport, LirFunc, LirInst, LirLayout,
+    LirLayoutKind, LirModule, LirOperand, LirOrigin, LirTerm, LirTy, PlaceName, Reg, Symbol,
 };
 use lilac_resolve::Resolved;
 use lilac_span::{BytePos, SourceMap, Span};
@@ -490,7 +490,7 @@ impl FnState {
     }
 
     /// Closes the function; an open block falls off the end at `span`.
-    fn finish(mut self, name: Symbol, inline: bool, span: Span) -> LirFunc {
+    fn finish(mut self, name: Symbol, inline: bool, origin: LirOrigin, span: Span) -> LirFunc {
         self.end(LirTerm::Return { span });
         if let Some(first) = self.blocks.first_mut() {
             let mut insts = std::mem::take(&mut self.allocas);
@@ -502,6 +502,8 @@ impl FnState {
             ins: self.ins,
             outs: self.outs,
             is_extern: false,
+            abi: LirAbi::Places,
+            origin,
             export: None,
             variadic: false,
             inline,
@@ -687,6 +689,8 @@ impl Lower<'_> {
                 ins: state.ins,
                 outs: state.outs,
                 is_extern: true,
+                abi: LirAbi::C,
+                origin: LirOrigin::Program,
                 export: None,
                 variadic: self
                     .res
@@ -720,7 +724,16 @@ impl Lower<'_> {
         if state.open {
             self.drop_scope(&mut state, 0, end);
         }
-        let mut lowered = state.finish(symbol, func.inline, end);
+        let def = self.res.def(func.key.def);
+        let hook = matches!(def.kind, lilac_resolve::DefKind::Hook(_))
+            && def.parent.is_none()
+            && lilac_hir::platform_hook_symbol(&def.name).is_some();
+        let origin = if hook {
+            LirOrigin::Hook
+        } else {
+            LirOrigin::Program
+        };
+        let mut lowered = state.finish(symbol, func.inline, origin, end);
         lowered.export = self.export_of(func);
         lowered
     }

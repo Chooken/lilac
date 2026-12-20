@@ -15,7 +15,6 @@ use std::hash::BuildHasher;
 use lilac_error::TraceFrame;
 use lilac_span::Span;
 
-use crate::trace::is_hidden;
 use crate::verify::cannot_compile;
 use crate::{
     AddressTarget, LirCallee, LirConst, LirFormat, LirFunc, LirGlobal, LirInst, LirModule, LirTy,
@@ -66,6 +65,8 @@ impl Reach {
 #[derive(Clone, Debug, Default)]
 pub struct CallGraph {
     callers: HashMap<Symbol, Vec<Edge>>,
+    /// The functions the compiler wrote, which traces splice out.
+    hidden: HashSet<Symbol>,
 }
 
 impl CallGraph {
@@ -85,7 +86,13 @@ impl CallGraph {
                 });
             }
         }
-        Self { callers }
+        let hidden = module
+            .funcs
+            .iter()
+            .filter(|func| func.is_hidden())
+            .map(|func| func.name.clone())
+            .collect();
+        Self { callers, hidden }
     }
 
     /// Every edge into `func`, in module order.
@@ -95,7 +102,7 @@ impl CallGraph {
     }
 
     /// The caller tree of `func`, whose own site is `site`: every call site
-    /// that reaches it, with `.lilac.*` glue spliced out (its callers stand in
+    /// that reaches it, with the compiler's glue spliced out (its callers stand in
     /// its place). Each function's callers are expanded once; a later frame of
     /// it is a `repeat`. Names come from `names` (LIR symbol to source name).
     #[must_use]
@@ -153,7 +160,7 @@ impl CallGraph {
         out: &mut Vec<&'a Edge>,
     ) {
         for edge in self.callers(func) {
-            if !is_hidden(edge.caller.as_str()) {
+            if !self.hidden.contains(&edge.caller) {
                 out.push(edge);
             } else if spliced.insert(edge.caller.as_str().to_owned()) {
                 self.visible_edges(edge.caller.as_str(), spliced, out);
@@ -210,8 +217,7 @@ pub fn reach<S: BuildHasher>(
 /// Removes functions unreachable from a root and data consts nothing names,
 /// and returns the reachability it pruned by (`None` when it was a no-op).
 ///
-/// Roots are the names in `extra_roots`: the entry stub, the functions
-/// `@entry` calls through `@root`, and the `export`s. Reachability follows direct `call` and
+/// Roots are the module's [`LirModule::roots`]. Reachability follows direct `call` and
 /// `addr.func` targets (an address-taken function survives even when it is
 /// never called directly). A `format` reaches its template's formatters.
 /// Data consts survive only when a surviving instruction names them (a
@@ -221,12 +227,14 @@ pub fn reach<S: BuildHasher>(
 /// reaches the functions such a chain of globals points at). Layouts
 /// survive when a surviving function's signature or instruction type names
 /// them, directly or through another surviving layout's fields. With no
-/// `extra_roots` the pass is a no-op.
-pub fn prune_unreachable<S: BuildHasher>(
-    module: &mut LirModule,
-    extra_roots: &HashSet<String, S>,
-) -> Option<Reach> {
-    let reach = reach(module, extra_roots)?;
+/// roots the pass is a no-op.
+pub fn prune_unreachable(module: &mut LirModule) -> Option<Reach> {
+    let roots: HashSet<String> = module
+        .roots
+        .iter()
+        .map(|root| root.as_str().to_owned())
+        .collect();
+    let reach = reach(module, &roots)?;
 
     module
         .funcs
@@ -515,7 +523,7 @@ mod tests {
     }
 
     use super::*;
-    use crate::{LirBlock, LirData, LirGlobal, LirTerm};
+    use crate::{LirAbi, LirBlock, LirData, LirGlobal, LirOrigin, LirTerm};
     use lilac_span::Span;
 
     /// Builds one function whose `entry` block calls each name in `calls`
@@ -543,6 +551,12 @@ mod tests {
             ins: Vec::new(),
             outs: Vec::new(),
             is_extern: false,
+            abi: LirAbi::Places,
+            origin: if name.starts_with(".lilac.") {
+                LirOrigin::Compiler
+            } else {
+                LirOrigin::Program
+            },
             export: None,
             variadic: false,
             inline: false,
@@ -563,6 +577,14 @@ mod tests {
     /// exactly two functions exist (indirect-only reachability). The last
     /// function carries a `Const` reference to `data[0]` when data is given,
     /// so a dead function can pin otherwise-dead data.
+    /// Prunes `module` from `roots`.
+    fn prune(module: &mut LirModule, roots: &HashSet<String>) {
+        let mut roots: Vec<&String> = roots.iter().collect();
+        roots.sort();
+        module.roots = roots.into_iter().map(|root| root.as_str().into()).collect();
+        prune_unreachable(module);
+    }
+
     /// The tests' modules are rooted at `main`, as `@entry` roots a
     /// program's.
     fn main_root() -> HashSet<String> {
@@ -611,7 +633,7 @@ mod tests {
     fn sweeps_unreachable_funcs_and_data() {
         // main -> a; b is dead; !c0 is referenced only by b's Const.
         let mut module = module_with(&["main", "a", "b"], &["c0"]);
-        prune_unreachable(&mut module, &main_root());
+        prune(&mut module, &main_root());
         let names: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["main", "a"]);
         assert!(module.data.iter().all(|d| d.name != "c0"));
@@ -646,7 +668,7 @@ mod tests {
         module
             .layouts
             .insert("Dead".to_owned(), layout("value", "#bit32"));
-        prune_unreachable(&mut module, &main_root());
+        prune(&mut module, &main_root());
         let mut layouts: Vec<&str> = module.layouts.keys().map(String::as_str).collect();
         layouts.sort_unstable();
         assert_eq!(layouts, ["Inner", "Outer"]);
@@ -656,7 +678,7 @@ mod tests {
     fn addr_func_target_survives() {
         // main takes `addr.func @only_indirect` but never `call`s it.
         let mut module = module_with(&["main", "only_indirect"], &[]);
-        prune_unreachable(&mut module, &main_root());
+        prune(&mut module, &main_root());
         let names: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["main", "only_indirect"]);
     }
@@ -665,7 +687,7 @@ mod tests {
     fn no_root_is_a_noop() {
         let mut module = module_with(&["a", "b"], &[]);
         let before = module.funcs.len();
-        prune_unreachable(&mut module, &HashSet::<String>::new());
+        prune(&mut module, &HashSet::<String>::new());
         assert_eq!(module.funcs.len(), before);
     }
 
@@ -673,7 +695,7 @@ mod tests {
     fn const_reference_retains_data() {
         // main -> a (via `addr.func`); only a names `!c0`.
         let mut module = module_with(&["main", "a"], &["c0"]);
-        prune_unreachable(&mut module, &main_root());
+        prune(&mut module, &main_root());
         assert!(
             module.data.iter().any(|d| d.name == "c0"),
             "a surviving Const must keep its data const"
@@ -684,7 +706,7 @@ mod tests {
     fn data_referenced_only_by_dead_func_is_swept() {
         // main -> a; b is dead and is the only referencer of `!c0`.
         let mut module = module_with(&["main", "a", "b"], &["c0"]);
-        prune_unreachable(&mut module, &main_root());
+        prune(&mut module, &main_root());
         assert!(
             module.data.is_empty(),
             "data referenced only by a swept function must be swept too"
@@ -696,7 +718,7 @@ mod tests {
         // main -> a; b and api are never called, but api is exported.
         let mut module = module_with(&["main", "a", "b", "api"], &[]);
         let roots = HashSet::from(["main".to_owned(), "api".to_owned()]);
-        prune_unreachable(&mut module, &roots);
+        prune(&mut module, &roots);
         let names: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["main", "a", "api"]);
     }
@@ -707,7 +729,7 @@ mod tests {
         let mut module = module_with(&["api"], &[]);
         module.funcs.push(func("dead", &[], &[]));
         let roots = HashSet::from(["api".to_owned()]);
-        prune_unreachable(&mut module, &roots);
+        prune(&mut module, &roots);
         let names: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["api"]);
     }
@@ -848,7 +870,7 @@ mod tests {
     #[test]
     fn a_chain_of_globals_keeps_its_functions() {
         let mut module = vtable_module();
-        prune_unreachable(&mut module, &main_root());
+        prune(&mut module, &main_root());
         let funcs: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(funcs, ["main", "f", "g"]);
         let globals: Vec<&str> = module.globals.iter().map(|g| g.name.as_str()).collect();
@@ -859,7 +881,7 @@ mod tests {
     fn an_unnamed_vtable_keeps_nothing() {
         let mut module = vtable_module();
         module.funcs[0] = func("main", &[], &[]);
-        prune_unreachable(&mut module, &main_root());
+        prune(&mut module, &main_root());
         let funcs: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(funcs, ["main"]);
         assert!(module.globals.is_empty());

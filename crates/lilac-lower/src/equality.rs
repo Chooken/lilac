@@ -4,8 +4,8 @@
 
 use lilac_hir::{HirExpr, HirFunc, Layout};
 use lilac_ir::{
-    ArithOp, Label, LirCallee, LirConst, LirInst, LirOperand, LirTerm, LirTy, PlaceName, Reg,
-    Symbol,
+    ArithOp, Label, Leaf, LirCallee, LirConst, LirInst, LirOperand, LirOrigin, LirTerm, LirTy,
+    PlaceName, Reg, Symbol,
 };
 use lilac_span::Span;
 use lilac_ty::{FuncSig, TypeKind, TypeRef};
@@ -117,7 +117,7 @@ impl Lower<'_> {
         });
         let order = state.tmp_lir(LirTy::Bit(32), span);
         state.emit(LirInst::Call {
-            func: LirCallee::Builtin("@memcmp".to_owned()),
+            func: LirCallee::Builtin(Leaf::Memcmp),
             ins: vec![left, right, size],
             outs: vec![order.clone()],
             span,
@@ -270,7 +270,7 @@ impl Lower<'_> {
         set(&mut state, "equal", 1, LirTy::Bit(8));
         state.branch(&differ, span);
         state.at(differ);
-        let func = state.finish(name.clone(), false, span);
+        let func = state.finish(name.clone(), false, LirOrigin::Compiler, span);
         self.module.funcs.push(func);
         name
     }

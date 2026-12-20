@@ -10,10 +10,10 @@ use lilac_target::Scalar;
 use crate::print::print_op;
 use crate::ConvertOp;
 use crate::{
-    builtin_fields, builtin_sig, fields_of, format_template_layout, is_c_abi_type,
-    is_variadic_arg_type, size_align, trace, AddressTarget, ArithOp, AtomicOrdering, CallGraph,
-    LirBlock, LirCallee, LirConst, LirExport, LirFunc, LirInst, LirLayout, LirModule, LirOperand,
-    LirTerm, LirTy, PlaceName, Reg, Symbol, UnaryOp, LILAC_IR_VERSION,
+    builtin_fields, fields_of, format_template_layout, is_c_abi_type, is_variadic_arg_type,
+    size_align, AddressTarget, ArithOp, AtomicOrdering, CallGraph, LirBlock, LirCallee, LirConst,
+    LirExport, LirFunc, LirInst, LirLayout, LirModule, LirOperand, LirTerm, LirTy, PlaceName, Reg,
+    Symbol, UnaryOp, LILAC_IR_VERSION,
 };
 
 /// Reports every `@compile_error` site in `module` as `E031`. Run after DCE:
@@ -75,11 +75,7 @@ pub fn check_live_syscalls<S: std::hash::BuildHasher>(
     }
     let graph = CallGraph::new(module);
     let mut failed = false;
-    for func in module
-        .funcs
-        .iter()
-        .filter(|func| !trace::is_hidden(func.name.as_str()))
-    {
+    for func in module.funcs.iter().filter(|func| !func.is_hidden()) {
         for inst in func.blocks.iter().flat_map(|block| &block.insts) {
             let LirInst::Call {
                 func: LirCallee::Builtin(name),
@@ -89,7 +85,7 @@ pub fn check_live_syscalls<S: std::hash::BuildHasher>(
             else {
                 continue;
             };
-            if !is_system_call(name) {
+            if !name.is_system_call() {
                 continue;
             }
             failed = true;
@@ -127,11 +123,7 @@ pub fn check_live_wide_floats<S: std::hash::BuildHasher>(
 ) -> Result<(), ErrorGuaranteed> {
     let mut graph = None;
     let mut failed = false;
-    for func in module
-        .funcs
-        .iter()
-        .filter(|func| !trace::is_hidden(func.name.as_str()))
-    {
+    for func in module.funcs.iter().filter(|func| !func.is_hidden()) {
         for span in wide_float_operations(func) {
             failed = true;
             let graph = graph.get_or_insert_with(|| CallGraph::new(module));
@@ -181,21 +173,17 @@ fn wide_float_operations(func: &LirFunc) -> Vec<Span> {
 /// Whether `func` holds something the `check_live_*` checks report: it
 /// cannot be compiled for the module's target.
 pub(crate) fn cannot_compile(func: &LirFunc, has_syscall: bool) -> bool {
-    let hidden = trace::is_hidden(func.name.as_str());
+    let hidden = func.is_hidden();
     let site = |inst: &LirInst| match inst {
         LirInst::CompileError { .. } => true,
         LirInst::Call {
             func: LirCallee::Builtin(name),
             ..
-        } => !hidden && !has_syscall && is_system_call(name),
+        } => !hidden && !has_syscall && name.is_system_call(),
         _ => false,
     };
     func.blocks.iter().flat_map(|block| &block.insts).any(site)
         || (!hidden && !wide_float_operations(func).is_empty())
-}
-
-fn is_system_call(name: &str) -> bool {
-    name == "@linux_syscall" || name == "@linux_thread_clone"
 }
 
 /// The span of `inst` when it is float arithmetic on an `@fbit128`
@@ -655,6 +643,15 @@ impl Verifier<'_> {
     fn verify_func<'a>(&mut self, func: &'a LirFunc) {
         if let Some(export) = &func.export {
             self.verify_export(func, export);
+        }
+        if func.uses_c_abi() && !func.is_extern {
+            self.error(
+                format!(
+                    "only an extern may take the C ABI, but `{}` does",
+                    func.name
+                ),
+                Span::dummy(),
+            );
         }
         if func.variadic && !func.is_extern {
             self.error(
@@ -1481,10 +1478,7 @@ impl Verifier<'_> {
                 }
             }
             LirCallee::Builtin(name) => {
-                let Some(sig) = builtin_sig(name) else {
-                    self.error(format!("call to unknown builtin `{name}`"), span);
-                    return;
-                };
+                let sig = name.sig();
                 if ins.len() != sig.ins.len() || outs.len() != sig.outs.len() {
                     self.error(
                         format!(

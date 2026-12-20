@@ -21,9 +21,9 @@ use lilac_span::Span;
 use lilac_target::{Scalar, Target};
 
 use crate::{
-    builtin_layout, format_template_layout, ArithOp, ConvertOp, LirBlock, LirCallee, LirConst,
-    LirData, LirFormat, LirFunc, LirInst, LirModule, LirOperand, LirTerm, LirTy, PlaceName, Reg,
-    Symbol,
+    builtin_layout, format_template_layout, ArithOp, ConvertOp, Leaf, LirAbi, LirBlock, LirCallee,
+    LirConst, LirData, LirFormat, LirFunc, LirInst, LirModule, LirOperand, LirOrigin, LirTerm,
+    LirTy, PlaceName, Reg, Symbol,
 };
 
 /// How a program enters: which symbol calls the entry stub `.lilac.start`.
@@ -86,7 +86,7 @@ fn start_calling(hook: &str) -> LirFunc {
     let mut insts = vec![call(hook, &ENTRY_PARAMS.map(|(name, _)| name), &[])];
     insts.extend(const_place("code", 0, LirTy::Bit(32)));
     insts.push(call(EXIT_HOOK, &["code"], &[]));
-    insts.push(call_builtin("@lilac_abort", &[], &[]));
+    insts.push(call_builtin(Leaf::Abort, &[], &[]));
     lir_func(
         ".lilac.start",
         &entry_params(),
@@ -274,7 +274,7 @@ fn panic_handler(message: PanicMessage) -> LirFunc {
         ]);
     }
     entry.extend([
-        call_builtin("@panic_depth", &[], &["depth"]),
+        call_builtin(Leaf::PanicDepth, &[], &["depth"]),
         load("depth", "d", LirTy::BitNative),
         constant("one", LirConst::Int(1), LirTy::BitNative),
         arith(ArithOp::IAdd, "d", "one", "deeper", LirTy::BitNative),
@@ -289,13 +289,13 @@ fn panic_handler(message: PanicMessage) -> LirFunc {
         constant("two", LirConst::Int(2), LirTy::BitNative),
         arith(ArithOp::Eq, "d", "two", "second", LirTy::Bit(8)),
     ];
-    let broken = vec![call_builtin("@lilac_abort", &[], &[])];
+    let broken = vec![call_builtin(Leaf::Abort, &[], &[])];
 
     let mut start = write_text(message, PANIC_HEAD, "a");
     start.push(call(PRINT_HOOK, &["msg"], &[]));
     start.extend(write_text(message, PANIC_NEWLINE, "c"));
     start.extend([
-        call_builtin("@trace_head", &[], &["head"]),
+        call_builtin(Leaf::TraceHead, &[], &["head"]),
         load("head", "top", frame_ref.clone()),
         copy_place(LirOperand::Reg("top".into()), "frame"),
     ]);
@@ -334,7 +334,7 @@ fn panic_handler(message: PanicMessage) -> LirFunc {
 
     let mut exit = const_place("code", PANIC_EXIT_CODE, LirTy::Bit(32)).to_vec();
     exit.push(call(EXIT_HOOK, &["code"], &[]));
-    exit.push(call_builtin("@lilac_abort", &[], &[]));
+    exit.push(call_builtin(Leaf::Abort, &[], &[]));
 
     lir_func(
         ".lilac.panic",
@@ -601,9 +601,9 @@ fn call(name: &str, ins: &[&str], outs: &[&str]) -> LirInst {
     }
 }
 
-fn call_builtin(name: &str, ins: &[&str], outs: &[&str]) -> LirInst {
+fn call_builtin(leaf: Leaf, ins: &[&str], outs: &[&str]) -> LirInst {
     LirInst::Call {
-        func: LirCallee::Builtin(name.to_owned()),
+        func: LirCallee::Builtin(leaf),
         ins: ins.iter().map(|place| (*place).into()).collect(),
         outs: outs.iter().map(|place| (*place).into()).collect(),
         span: span(),
@@ -660,6 +660,8 @@ fn lir_func(
             .map(|(place, ty)| ((*place).into(), ty.clone()))
             .collect(),
         is_extern: false,
+        abi: LirAbi::Places,
+        origin: LirOrigin::Compiler,
         export: None,
         variadic: false,
         inline: false,
@@ -670,6 +672,8 @@ fn lir_func(
 fn extern_func(name: &str, ins: &[(&str, LirTy)], outs: &[(&str, LirTy)]) -> LirFunc {
     LirFunc {
         is_extern: true,
+        abi: LirAbi::Places,
+        origin: LirOrigin::Compiler,
         export: None,
         variadic: false,
         ..lir_func(name, ins, outs, Vec::new())
@@ -764,7 +768,7 @@ fn load_u8() -> LirFunc {
             "entry",
             vec![
                 alloca(LirTy::byte_ref(), "slot"),
-                call_builtin("@ptr_add", &["base", "index"], &["slot"]),
+                call_builtin(Leaf::PtrAdd, &["base", "index"], &["slot"]),
                 load("slot", "r", LirTy::Bit(8)),
                 copy_place(LirOperand::Reg("r".into()), "out"),
             ],
@@ -790,7 +794,7 @@ fn store_u8() -> LirFunc {
             "entry",
             vec![
                 alloca(LirTy::byte_ref(), "slot"),
-                call_builtin("@ptr_add", &["base", "index"], &["slot"]),
+                call_builtin(Leaf::PtrAdd, &["base", "index"], &["slot"]),
                 store(LirOperand::Place("value".into()), "slot"),
             ],
             ret(),
@@ -887,7 +891,7 @@ fn index_into(name: &str, idx: u32, offset: u64, stride: u64, slot: &str) -> Vec
         alloca(LirTy::BitNative, &at),
         copy_place(LirOperand::Reg(format!("{slot}.sum").into()), &at),
         alloca(LirTy::opaque_ref(), slot),
-        call_builtin("@ptr_add", &[&base, &at], &[slot]),
+        call_builtin(Leaf::PtrAdd, &[&base, &at], &[slot]),
     ]
 }
 
@@ -951,7 +955,7 @@ fn always_inline(mut func: LirFunc) -> LirFunc {
 #[cfg(test)]
 mod tests {
     use super::{build_runtime, entry_point, hook_externs};
-    use crate::{verify, LirConst, LirFunc, LirInst, LirModule};
+    use crate::{verify, LirAbi, LirConst, LirFunc, LirInst, LirModule, LirOrigin};
 
     /// The panic handler and the entry stub verify against the hooks'
     /// declarations.
@@ -963,6 +967,8 @@ mod tests {
         module.funcs.extend(hook_externs());
         module.funcs.push(LirFunc {
             is_extern: true,
+            abi: LirAbi::Places,
+            origin: LirOrigin::Compiler,
             export: None,
             ..super::lir_func(".lilac.entry", &super::entry_params(), &[], Vec::new())
         });
@@ -1014,7 +1020,7 @@ mod tests {
         assert_eq!(calls.len(), 3, "{calls:?}");
         assert!(calls[0].contains(".lilac.entry"), "{calls:?}");
         assert!(calls[1].contains(".lilac.exit"), "{calls:?}");
-        assert!(calls[2].contains("@lilac_abort"), "{calls:?}");
+        assert!(calls[2].contains("Builtin(Abort)"), "{calls:?}");
     }
 
     fn runtime(triple: &str) -> Vec<LirFunc> {

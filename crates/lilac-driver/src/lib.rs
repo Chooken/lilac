@@ -670,18 +670,21 @@ impl Session {
             if self.config.require_entry {
                 roots.insert(".lilac.start".to_owned());
             }
-            lilac_ir::prune_unreachable(&mut lir, &roots);
+            let mut roots: Vec<String> = roots.into_iter().collect();
+            roots.sort();
+            lir.roots = roots.iter().map(|root| root.as_str().into()).collect();
+            lilac_ir::prune_unreachable(&mut lir);
         } else {
             // A library: everything it defines is kept, and of the runtime
             // only what that uses.
             lilac_ir::drop_unused_failures(&mut lir, &exports, self.config.target.has_syscall());
-            let defined: HashSet<String> = lir
+            lir.roots = lir
                 .funcs
                 .iter()
-                .filter(|func| !lilac_ir::trace::is_hidden(func.name.as_str()))
-                .map(|func| func.name.as_str().to_owned())
+                .filter(|func| !func.is_hidden())
+                .map(|func| func.name.clone())
                 .collect();
-            lilac_ir::prune_unreachable(&mut lir, &defined);
+            lilac_ir::prune_unreachable(&mut lir);
         }
         if self.cancelled() {
             return Err(stopped());

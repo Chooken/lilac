@@ -4,7 +4,7 @@
 use lilac_hir::intrinsics::{AtomicOp, Intrinsic, NumOp, Ordering};
 use lilac_hir::{HirExpr, HirExprKind, HirFunc, HirOld, Known};
 use lilac_ir::{
-    ArithOp, AtomicOrdering, ConvertOp, FloatBits, FloatWidth, LirCallee, LirConst, LirInst,
+    ArithOp, AtomicOrdering, ConvertOp, FloatBits, FloatWidth, Leaf, LirCallee, LirConst, LirInst,
     LirOperand, LirTerm, LirTy, PlaceName, Reg, RmwOp, UnaryOp,
 };
 use lilac_span::Span;
@@ -179,13 +179,13 @@ impl Lower<'_> {
             | Intrinsic::LinuxSyscall
             | Intrinsic::LinuxThreadClone
             | Intrinsic::SpinHint => {
-                let Some(name) = intrinsic.leaf_builtin() else {
+                let Some(name) = leaf_of(intrinsic) else {
                     lilac_error::bug!(span, "intrinsic `{intrinsic:?}` has no leaf");
                 };
                 let ins = args.iter().map(|arg| self.arg(state, func, arg)).collect();
                 let out = (!ty.is_error()).then(|| self.tmp(state, ty, span));
                 state.emit(LirInst::Call {
-                    func: LirCallee::Builtin(name.to_owned()),
+                    func: LirCallee::Builtin(name),
                     ins,
                     outs: out.iter().cloned().collect(),
                     span,
@@ -203,11 +203,11 @@ impl Lower<'_> {
                 LirOperand::Reg(Reg::default())
             }
             Intrinsic::Trap => {
-                let Some(leaf) = intrinsic.leaf_builtin() else {
+                let Some(leaf) = leaf_of(intrinsic) else {
                     lilac_error::bug!(span, "`@trap` has no leaf");
                 };
                 state.emit(LirInst::Call {
-                    func: LirCallee::Builtin(leaf.to_owned()),
+                    func: LirCallee::Builtin(leaf),
                     ins: Vec::new(),
                     outs: Vec::new(),
                     span,
@@ -740,4 +740,19 @@ fn known_int(expr: &HirExpr) -> Option<u64> {
         Some(Known::Int(bits)) => Some(bits),
         _ => None,
     }
+}
+
+/// The backend leaf an instruction intrinsic calls, if it is one.
+fn leaf_of(intrinsic: Intrinsic) -> Option<Leaf> {
+    Some(match intrinsic {
+        Intrinsic::Memcpy => Leaf::Memcpy,
+        Intrinsic::Memmove => Leaf::Memmove,
+        Intrinsic::Memset => Leaf::Memset,
+        Intrinsic::PtrAdd => Leaf::PtrAdd,
+        Intrinsic::LinuxSyscall => Leaf::LinuxSyscall,
+        Intrinsic::LinuxThreadClone => Leaf::LinuxThreadClone,
+        Intrinsic::Trap => Leaf::Abort,
+        Intrinsic::SpinHint => Leaf::SpinHint,
+        _ => return None,
+    })
 }
