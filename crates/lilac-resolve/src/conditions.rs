@@ -9,12 +9,13 @@
 //! arm it picks.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use lilac_ast::{ArmTest, Conditional, Expr, MatchArm, MatchArmBody, Stmt};
 use lilac_error::Diags;
 use lilac_span::{FileId, Span};
 
-use crate::Resolved;
+use crate::{DefKind, Resolved};
 
 /// Identity of one top-level conditional: an index into
 /// [`Resolved::conditions`].
@@ -48,7 +49,11 @@ pub struct Condition {
 
 /// One arm of a conditional.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Arm {
+pub struct Arm {
+    /// The conditional it is an arm of.
+    pub condition: ConditionId,
+    /// What its items span; `None` when it has none.
+    pub span: Option<Span>,
     /// Its conditional picks it, and the arm holding that one is live too.
     pub live: bool,
 }
@@ -84,6 +89,50 @@ impl Resolved {
             }
         }
         self.settle(diags);
+    }
+
+    /// Every arm of every conditional, an outer one before those inside it.
+    pub fn arms(&self) -> impl Iterator<Item = (ArmId, &Arm)> {
+        let arms = self.arms.iter().enumerate();
+        arms.map(|(index, arm)| (ArmId(index), arm))
+    }
+
+    /// The arm `id` names.
+    #[must_use]
+    pub fn arm(&self, id: ArmId) -> &Arm {
+        &self.arms[id.0]
+    }
+
+    /// Picks `arm` whatever its condition says, and the arms it is inside.
+    /// For a program whose conditionals are still undecided.
+    pub fn force(&mut self, arm: ArmId, diags: &mut Diags) {
+        let mut next = Some(arm);
+        while let Some(arm) = next {
+            self.arms[arm.0].live = true;
+            let condition = &mut self.conditions[self.arms[arm.0].condition.0];
+            condition.decided = true;
+            next = condition.parent;
+        }
+        self.settle(diags);
+    }
+
+    /// Gives the constant `path` (`@builtin.Target.os`) another value.
+    pub fn set_constant(&mut self, path: &str, new: Expr) {
+        let Some(id) = self.lookup_path(path) else {
+            return;
+        };
+        if let DefKind::Const { value, .. } = &mut self.defs[id.0 as usize].kind {
+            *value = Arc::new(new);
+        }
+    }
+
+    /// Whether an arm that is not live declares a top-level `name`.
+    #[must_use]
+    pub fn declared_in_dead_arm(&self, name: &str) -> bool {
+        self.declared.items.iter().any(|id| {
+            let def = self.def(*id);
+            def.name == name && !self.arm_is_live(def.arm)
+        })
     }
 
     /// Binds names to what is live, reporting only when nothing is open.

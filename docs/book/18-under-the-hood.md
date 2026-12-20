@@ -312,8 +312,8 @@ layer is `extern` declarations of the operating system's own functions.
 Chapter 14 showed `@builtin.Build.mode` in an `if`. The `@builtin`
 namespaces describe the build:
 
-- `@builtin.Target.os`: `.Windows`, `.Linux`, `.MacOs`, or `.None` (no
-  operating system).
+- `@builtin.Target.os`: `.Windows`, `.Linux`, `.MacOs`, `.Ios`, or
+  `.None` (no operating system).
 - `@builtin.Target.arch`: `.X86_64`, `.Aarch64`, `.X86`, `.Arm`, ...
 - `@builtin.Target.pointer_size`, `page_size` and `libc`.
 - `@builtin.Build.mode`: `.Debug`, `.Release`, `.ReleaseSmall`.
@@ -350,11 +350,13 @@ with `--target=aarch64-unknown-linux-gnu` and the program says something
 else. `Standard` uses this all through `Standard.Os` to pick each
 operating system's code, and in `Standard.C` to give `CLong` its size.
 
-Inside a function, Lilac still checks the arms that aren't built (they
-must make sense too), so a typo in the `.Aarch64` arm above shows up on an
-Intel computer. Declarations in a top-level arm that isn't built are left
-out before checking, though, so build for each target you support to
-check those.
+Lilac still checks the arms that aren't built (they must make sense too),
+so a typo in the `.Aarch64` arm above shows up on an Intel computer. The
+top-level arms are checked by `lilac check`, `lilac test` and your editor,
+each as a build that would use it, and the error says which:
+"when built for `x86_64-unknown-linux-gnu`". Only the arms are checked that
+way. If `main` itself calls something that exists only on Windows, you find
+out with `lilac check --target=x86_64-unknown-linux-gnu`.
 
 ## Asking about types: reflection
 

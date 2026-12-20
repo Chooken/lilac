@@ -56,7 +56,7 @@ use std::sync::Arc;
 
 use lilac_error::{codes, Diagnostic, Diags, ErrorGuaranteed, Unreported};
 use lilac_hir::{FuncKey, HirFunc, HirProgram};
-use lilac_resolve::{DefId, DefKind, Resolved};
+use lilac_resolve::{ArmId, DefId, DefKind, Resolved};
 use lilac_span::{FileId, Span};
 use lilac_target::Target;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeKind, TypeRef, Types};
@@ -122,6 +122,29 @@ pub fn check(res: &Resolved, types: &mut Types, diags: &mut Diags, options: Opti
         sigs,
         templates,
         bad_constants: std::mem::take(&mut checker.bad_constants),
+    }
+}
+
+/// Checks what `arms` (live in `res`) declare, and what it uses, for errors
+/// alone. Constants are all checked, since any may decide one.
+pub fn check_arms(
+    res: &Resolved,
+    types: &mut Types,
+    diags: &mut Diags,
+    options: Options,
+    arms: &[ArmId],
+) {
+    let mut checker = Checker::new(res, types, diags, options);
+    checker.only = Some(arms.iter().copied().collect());
+    checker.park_hooks = true;
+    checker.run();
+    if !checker.cancelled() {
+        checker.check_constants();
+    }
+    checker.check_templates();
+    checker.emit_failures();
+    for bad in std::mem::take(&mut checker.bad_constants) {
+        checker.diags.emit(bad.diagnostic());
     }
 }
 
@@ -280,6 +303,9 @@ pub(crate) struct Checker<'a> {
     /// Whether every hook is parked until something checked uses it, not
     /// only the non-RAII hooks of generic instances ([`decide_conditions`]).
     pub park_hooks: bool,
+    /// Checks only what these arms declare, and what it uses
+    /// ([`check_arms`]).
+    pub only: Option<HashSet<ArmId>>,
     /// Concrete object/enum types seen so far.
     pub type_states: HashMap<TypeId, TypeState>,
     /// The size and alignment of each concrete object, enum and array type
@@ -426,6 +452,7 @@ impl<'a> Checker<'a> {
             instances: HashMap::new(),
             queue: VecDeque::new(),
             park_hooks: false,
+            only: None,
             type_states: HashMap::new(),
             sizes: HashMap::new(),
             lengths: HashMap::new(),
@@ -467,18 +494,33 @@ impl<'a> Checker<'a> {
 }
 
 impl Checker<'_> {
+    /// The definitions to check: every live one, or those in
+    /// [`Checker::only`].
+    pub(crate) fn checked_ids(&self) -> Vec<DefId> {
+        let wanted = |id: &DefId| {
+            self.only.as_ref().is_none_or(|only| {
+                let arm = self.res.def(*id).arm;
+                arm.is_some_and(|arm| only.contains(&arm))
+            })
+        };
+        self.res.ids().filter(wanted).collect()
+    }
+
     fn run(&mut self) {
         self.collect_hooks();
         self.out.panic_message = self.panic_hook_message();
         self.check_types();
         self.check_consts();
-        for id in self.res.ids() {
+        for id in self.checked_ids() {
             let def = self.res.def(id);
             let generic = !def.generic_params.is_empty()
                 || def
                     .parent
                     .is_some_and(|parent| !self.res.def(parent).generic_params.is_empty());
-            if matches!(def.kind, DefKind::Func(_)) && !generic {
+            // Under `only`, hooks are parked, so the arms' own are asked for.
+            let wanted = matches!(def.kind, DefKind::Func(_))
+                || (self.only.is_some() && matches!(def.kind, DefKind::Hook(_)));
+            if wanted && !generic {
                 let span = def.span;
                 let _ = self.request(FuncKey::plain(id), span);
             }
@@ -538,7 +580,7 @@ impl Checker<'_> {
         // instances from what it uses, and the reverse.
         self.generic_instances = 0;
         self.instance_limit = None;
-        for id in self.res.ids() {
+        for id in self.checked_ids() {
             if self.cancelled() {
                 break;
             }

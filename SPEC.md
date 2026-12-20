@@ -1651,7 +1651,15 @@ emits. A missing library folder is `E025`.
 At the top level (and inside a top-level `private { }`), an `if` chain or a
 `match` can hold items instead of statements. Only the arm its condition
 selects exists: its items are declared in place of the conditional, as if
-written there, and the other arms are never checked or compiled.
+written there, and the other arms are never compiled.
+
+`lilac check`, `lilac test` and the editor still check the other arms, so a
+mistake in one shows on every system: each is checked as part of a build
+that picks it (another operating system, another mode, the C library on or
+off), and an error in it says which ("when built
+for `x86_64-unknown-linux-gnu`"). An arm no such build picks is checked with its
+condition turned over. The arms of a mounted library are left to the
+library, and `lilac build` checks only the arm it compiles.
 
 ```lilac
 if @builtin.Target.pointer_size == 0x8 {

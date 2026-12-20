@@ -396,6 +396,7 @@ fn new_session(settings: &Settings, cancel: &Arc<AtomicBool>) -> Session {
     settings.apply(&mut session);
     session.cancel = Some(Arc::clone(cancel));
     session.keep_analysis = Keep::Partial;
+    session.check_arms = true;
     session
 }
 

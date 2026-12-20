@@ -2373,7 +2373,7 @@ impl Checker<'_> {
             }
         }
         self.check_constant_cycles();
-        for def in self.res.ids() {
+        for def in self.checked_ids() {
             if matches!(self.res.def(def).kind, DefKind::Global { .. }) {
                 self.check_global(def);
             }

@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac. CI has never run. 1.6 to 1.8
-and 5.1 are done too. Stage 2 is done, and stage 4 is under way. **4.7
+and 5.1 are done too. Stage 2 is done, and stage 4 is under way. **4.8
 comes next.**
 
 ## What merging changed
@@ -858,6 +858,12 @@ A typo in a Windows-only top-level arm is found today only on Windows.
   `x86_64-unknown-linux-gnu`".
 - It runs in `lilac check`, `lilac test` and the editor, never in
   `build`. Measure it on `Standard` first.
+
+**Done** (2026-12-20). Only errors inside the arms are reported, since the
+rest of a program may be for one system, and a mounted library's arms are
+left to the library. Only what the arms declare and use is checked: about
+0.2 s a build in an unoptimized compiler. `Standard`'s own arms check for
+Linux, macOS and iOS (`tests/standard` with `--target=`).
 
 ### 4.8 When the code is open anyway (S each) [architecture 9.1–9.4]
 

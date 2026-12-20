@@ -200,6 +200,7 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
     );
     session.require_entry = true;
     session.testing = testing;
+    session.check_arms = testing;
     if settings.libc.is_none() {
         session.entry = Entry::Native;
     }

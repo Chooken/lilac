@@ -184,6 +184,24 @@ fn unknown_name_is_e021() {
     handle.join().expect("server thread");
 }
 
+/// An arm of a top-level conditional the editor's build does not pick is
+/// checked too, and the error says which build has it.
+#[test]
+fn other_builds_arms_are_checked() {
+    let (client, handle) = start_server();
+    initialize(&client, None);
+    let uri = main_uri();
+    let text = "if @builtin.Target.os == .Linux {\n    a: @bit8 => nope\n}\nif @builtin.Target.os == .Windows {\n    b: @bit8 => nope\n}\nmain: function () nothing {\n}\n";
+    did_open(&client, &uri, text);
+    let params = publish_for(&client, &uri);
+    assert_eq!(params.diagnostics.len(), 2, "{:?}", params.diagnostics);
+    assert!(has_code(&params, "E021"), "{:?}", params.diagnostics);
+    let told = |diagnostic: &lsp_types::Diagnostic| diagnostic.message.contains("when built for");
+    assert!(params.diagnostics.iter().any(told), "{params:?}");
+    shutdown(&client);
+    handle.join().expect("server thread");
+}
+
 #[test]
 fn use_after_move_links_the_move() {
     let (client, handle) = start_server();

@@ -608,6 +608,7 @@ fn cmd_check(args: &[String]) -> ExitCode {
     };
     let timings = stage_timings(common.verbosity(None), &mut common.session);
     let mut session = common.session;
+    session.check_arms = true;
     let (result, dump_err) = match compile_input(&mut session, &input, common.dump_lir.as_deref()) {
         Ok(pair) => pair,
         Err(code) => return code,

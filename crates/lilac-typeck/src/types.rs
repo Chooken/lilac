@@ -834,7 +834,7 @@ impl Checker<'_> {
     /// Checks every non-generic type declaration (layouts, variant tokens),
     /// except the generated `@builtin` ones.
     pub(crate) fn check_types(&mut self) {
-        for id in self.res.ids() {
+        for id in self.checked_ids() {
             let def = self.res.def(id);
             match &def.kind {
                 DefKind::Variant(_) => {

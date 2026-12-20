@@ -798,6 +798,18 @@
   share one `Types`, so the editor sites inside the conditions are
   ordinary ones (`HirProgram::take_sites`/`add_sites`). The loader loads
   every arm's `using`s (`FileUnit::arm_usings`).
+- Arms this build does not pick (`lilac-driver/src/builds.rs`,
+  `Session::check_arms`: set by `check`, `test` and the editor) are checked
+  after the program, each in a build that picks it: a clone of the
+  undecided `Resolved` whose `@builtin` constants say the other facts
+  (`state`), for each other OS, then modes, then libc, then those inside
+  another system's arm. `lilac_typeck::check_arms` checks only what the
+  picked arms declare and what that uses (`Checker::only`, hooks parked).
+  One no build picks is forced (`Resolved::force`), and a name it misses
+  that a dead arm declares is not reported. Only errors inside the arms
+  count, with a note naming the build; a mounted library's arms are
+  skipped (`Session::is_own`). `crates/lilac-cli/tests/arms.rs` has the
+  cases.
 - Visibility reach is ancestor-public + descendant-private (Rust's rule). A
   top-level `private { … }` excludes an item from `using` (importers see it as
   unresolved, not `E026`); an structure-member `private { … }` reaches the same

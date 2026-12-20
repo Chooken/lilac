@@ -17,6 +17,7 @@ use lilac_ir::LirModule;
 use lilac_module::Fs;
 use lilac_span::{FileId, SourceMap};
 
+mod builds;
 pub mod builtin;
 
 pub use lilac_ir::Entry;
@@ -275,6 +276,7 @@ pub struct TestInfo {
 /// Threaded explicitly through every pass (no globals, unlike the old Zig
 /// `Logger`); mirrors `rustc_session`.
 #[derive(Debug)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Session {
     /// File contents.
     pub source_map: SourceMap,
@@ -319,6 +321,13 @@ pub struct Session {
     /// The last compile's run set: the project's tests, in the order
     /// `@test_name` and `@test_function` number them.
     pub tests: Vec<TestInfo>,
+    /// Whether the arms of top-level conditionals this build does not pick
+    /// are checked too, each as a build that picks it (`lilac check`, `lilac
+    /// test` and the editor). A mounted library's are left to the library.
+    pub check_arms: bool,
+    /// The namespace [`Session::compile_namespace_with_stages`] compiles:
+    /// its code is the user's own, though a library's.
+    own_namespace: Option<String>,
     /// How the program enters: [`Entry::Native`] (`lilac build` without
     /// `--libc`) enters at `.lilac.start`; [`Entry::CMain`] has the C
     /// `main` call it, and sets `@builtin.Target.libc`.
@@ -358,6 +367,8 @@ impl Default for Session {
             keep_analysis: Keep::Nothing,
             require_entry: false,
             testing: false,
+            check_arms: false,
+            own_namespace: None,
             tests: Vec::new(),
             entry: Entry::CMain,
             progress: None,
@@ -455,6 +466,7 @@ impl Session {
     /// stage begins.
     fn begin_load(&mut self) {
         self.project_files.clear();
+        self.own_namespace = None;
         self.analysis = None;
         self.report(Stage::Load, StageEvent::Begin);
     }
@@ -496,6 +508,7 @@ impl Session {
         on_stage: &mut dyn FnMut(&'static str, &LirModule),
     ) -> Result<LirModule, ErrorGuaranteed> {
         self.begin_load();
+        self.own_namespace = Some(namespace.to_owned());
         let (project, failed) = lilac_module::load_namespace(
             root,
             namespace,
@@ -574,6 +587,7 @@ impl Session {
             require_entry: self.require_entry && !self.testing,
             cancel: self.cancel.clone(),
         };
+        let undecided = self.undecided(&resolved);
         let condition_sites =
             lilac_typeck::decide_conditions(&mut resolved, &mut types, &mut self.diags, &options);
         if self.cancelled() {
@@ -586,6 +600,9 @@ impl Session {
         self.report(Stage::Conditions, DONE);
         self.report(Stage::Check, StageEvent::Begin);
         let checked = lilac_typeck::check(&resolved, &mut types, &mut self.diags, options);
+        if let Some(undecided) = undecided {
+            self.check_other_builds(&undecided, &resolved, facts);
+        }
         if self.cancelled() {
             return Err(stopped());
         }

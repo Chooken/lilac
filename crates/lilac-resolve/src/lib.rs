@@ -24,8 +24,7 @@ use lilac_error::{codes, Diagnostic, Diags};
 use lilac_module::{Origin, Project, Using};
 use lilac_span::{Doc, FileId, Span};
 
-use conditions::Arm;
-pub use conditions::{ArmId, Condition, ConditionId};
+pub use conditions::{Arm, ArmId, Condition, ConditionId};
 
 /// Identity of one namespace (`NsId(0)` is the root).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -824,7 +823,14 @@ impl Collector<'_> {
         let arms = conditional.arms.iter().map(|arm| &arm.items);
         for items in arms.chain(&conditional.els) {
             let arm = ArmId(self.resolved.arms.len());
-            self.resolved.arms.push(Arm { live: false });
+            self.resolved.arms.push(Arm {
+                condition: ConditionId(index),
+                span: items
+                    .first()
+                    .zip(items.last())
+                    .map(|(first, last)| Span::new(first.span.lo.0, last.span.hi.0, self.file)),
+                live: false,
+            });
             self.resolved.conditions[index].arms.push(arm);
             self.arm = Some(arm);
             let usings =
