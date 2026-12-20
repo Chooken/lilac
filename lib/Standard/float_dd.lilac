@@ -323,7 +323,7 @@ private {
     /// format is the same as rounding `hi + lo` itself.
     round_odd: function (hi: Float64, lo: Float64) r: Float64 {
         r = hi
-        if lo.equals(0.0) or not hi.is_finite() {
+        if lo == 0.0 or not hi.is_finite() {
             return
         }
         bits: @bit64 = hi.to_bits() as @bit64
@@ -377,10 +377,10 @@ private {
         up: Bool = false
         if fraction > 0.5 {
             up = true
-        } else if fraction.equals(0.5) {
+        } else if fraction == 0.5 {
             if u.lo > 0.0 {
                 up = true
-            } else if u.lo.equals(0.0) {
+            } else if u.lo == 0.0 {
                 up = (whole * 0.5).floor() * 2.0 != whole
             }
         }

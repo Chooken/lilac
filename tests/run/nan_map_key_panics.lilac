@@ -1,0 +1,14 @@
+// build-arg: --stack-traces=off
+// expect-exit: 101
+// expect-stderr: panic: a NaN cannot be a key: it is not equal to itself
+// expect-stderr:   at Standard.Float64.hash (Standard/float64.lilac:282:13)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// A `NaN` equals nothing, so a map could never find it again.
+
+using Standard
+using Standard.Collections
+
+main: function () nothing {
+    map: Map[Float64, Int] = Map[Float64, Int].new()
+    map.add(Float64.NAN, 1)
+}

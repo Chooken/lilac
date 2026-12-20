@@ -1,15 +1,57 @@
-// Float comparison and interpolation (math plan phase 4): `equals`,
+// Float comparison and interpolation (math plan phase 4): `==`,
 // `approximately_equals`, `total_compare`, `compare`, `lerp`,
 // `inverse_lerp`, `remap` and `smooth_step`.
 
 using Standard
+using Standard.Collections
 using Standard.Testing
 
-test "equals" {
+test "== is IEEE equality" {
     pos_zero: Float64 = 0.0
     neg_zero: Float64 = -0.0
     nan: Float64 = Float64.NAN
-    expect_text($"{pos_zero == neg_zero} {pos_zero.equals(neg_zero)} {nan == nan} {nan.equals(nan)} {(1.0 as Float64).equals(2.0)} {Float64.INFINITY.equals(Float64.INFINITY)}", "0 true 1 false false true")
+    expect(pos_zero == neg_zero and not (pos_zero != neg_zero) and not @mem_eql(pos_zero, neg_zero))
+    expect(nan != nan and not (nan == nan) and @mem_eql(nan, nan))
+    expect(pos_zero != 1.0 and Float64.INFINITY == Float64.INFINITY and Float64.INFINITY != Float64.NEG_INFINITY)
+    half: Float16 = -0.0
+    single: Float32 = -0.0
+    expect(half == 0.0 and 0.0 == half and single == 0.0 and Float32.NAN != Float32.NAN)
+}
+
+Point: structure {
+    x: Float32
+    y: Float32
+}
+
+test "a structure of floats compares them as floats" {
+    a: Point = Point { x = 0.0 y = 1.5 }
+    b: Point = Point { x = -a.x y = 1.5 }
+    expect(a == b and not @mem_eql(a, b))
+    b.y = Float32.NAN
+    expect(a != b and b != b)
+    list: List[Float64] = List[Float64].new()
+    list.add(-0.0)
+    list.add(Float64.NAN)
+    expect(list.contains(0.0) and not list.contains(Float64.NAN))
+}
+
+// Folded as constants, as at run time.
+ZERO: Float64 => 0.0
+NEGATIVE: Float64 => -0.0
+SAME_ZERO: @bit8 = if ZERO == NEGATIVE then 1 else 0
+
+test "a constant comparison gives what run time does" {
+    expect(SAME_ZERO == 0x1)
+}
+
+test "0.0 and -0.0 are one map key" {
+    map: Map[Float32, Int] = Map[Float32, Int].new()
+    map.add(0.0, 1)
+    map.add(2.5, 2)
+    negative: Float32 = -0.0
+    expect(map.contains(negative) and map.contains(2.5) and not map.contains(3.5))
+    map.add(negative, 3)
+    expect(map.get_count() == 2)
 }
 
 test "approximately_equals" {

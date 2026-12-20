@@ -122,3 +122,14 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** `==` on a structure holding a `String` compared where the text
   was kept, and a `Map` missed a key whose `@eql` mixed its operands.
 - **Tests.** `tests/standard/src/Equality/equality.lilac`.
+
+
+## Float `==` is IEEE equality
+
+- **What.** `==` on `Float16`, `Float32` and `Float64` is what `equals` was:
+  `0.0 == -0.0`, and a `NaN` equals nothing. `equals` is gone, and
+  `@mem_eql` compares the bits. The floats have a `hash`, so they are still
+  `Map` keys. A `NaN` key panics in Debug.
+- **Why.** `x == 0.0` was false for the `-0.0` that `-speed` gives at rest.
+- **Tests.** `tests/standard/src/Floats/comparison.lilac`,
+  `tests/run/nan_map_key_panics.lilac`.

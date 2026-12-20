@@ -80,7 +80,7 @@ private {
             res = Scaled.exact(x)
             return
         }
-        if x.equals(Float64.INFINITY) {
+        if x == Float64.INFINITY {
             res = Scaled.exact(0.0)
             return
         }
@@ -162,15 +162,15 @@ private {
     }
 
     /// Whether the finite `x` is an integer.
-    is_whole: function (x: Float64) Bool => x.abs() >= 4503599627370496.0 or x.floor().equals(x)
+    is_whole: function (x: Float64) Bool => x.abs() >= 4503599627370496.0 or x.floor() == x
 
     /// `Gamma(x)`.
     gamma_kernel: function (x: Float64) res: Scaled {
-        if x.is_nan() or x.equals(Float64.INFINITY) {
+        if x.is_nan() or x == Float64.INFINITY {
             res = Scaled.exact(x)
             return
         }
-        if x.equals(Float64.NEG_INFINITY) {
+        if x == Float64.NEG_INFINITY {
             res = Scaled.exact(Float64.NAN)
             return
         }
@@ -196,7 +196,7 @@ private {
             return
         }
         if x < -190.0 {
-            odd: Bool = not (x.floor() * 0.5).floor().equals(x.floor() * 0.5)
+            odd: Bool = (x.floor() * 0.5).floor() != x.floor() * 0.5
             zero: Float64 = 0.0
             res = Scaled.exact(if odd then -zero else zero)
             return
@@ -221,7 +221,7 @@ private {
             res = Scaled.exact(Float64.INFINITY)
             return
         }
-        if x.equals(1.0) or x.equals(2.0) {
+        if x == 1.0 or x == 2.0 {
             res = Scaled.exact(0.0)
             return
         }

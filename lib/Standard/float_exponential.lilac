@@ -165,7 +165,7 @@ private {
             result = Float64.NEG_INFINITY
             return
         }
-        if x.equals(1.0) {
+        if x == 1.0 {
             result = 0.0
             return
         }
@@ -216,7 +216,7 @@ private {
             res = Scaled.exact(Float64.NAN)
             return
         }
-        if x.equals(-1.0) {
+        if x == -1.0 {
             res = Scaled.exact(Float64.NEG_INFINITY)
             return
         }
@@ -242,11 +242,11 @@ private {
 
     /// `ln x / ln base`.
     log_base_kernel: function (x: Float64, base: Float64) res: Scaled {
-        if x.is_nan() or base.is_nan() or x < 0.0 or base <= 0.0 or base.equals(1.0) {
+        if x.is_nan() or base.is_nan() or x < 0.0 or base <= 0.0 or base == 1.0 {
             res = Scaled.exact(Float64.NAN)
             return
         }
-        if not x.is_finite() or x.is_zero() or not base.is_finite() or x.equals(1.0) {
+        if not x.is_finite() or x.is_zero() or not base.is_finite() or x == 1.0 {
             // An infinite or zero logarithm: the quotient of the doubles.
             ln_x: Float64 = ln_kernel(x).v.hi
             ln_b: Float64 = ln_kernel(base).v.hi

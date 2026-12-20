@@ -343,7 +343,7 @@ private {
     atan_accurate: function (x: Float64) Mp => mp_atan(mp_of_float(x))
 
     asin_accurate: function (x: Float64) r: Mp {
-        if x.abs().equals(1.0) {
+        if x.abs() == 1.0 {
             r = mp_odd(mp_pi_2(), x)
             return
         }
@@ -353,7 +353,7 @@ private {
     }
 
     acos_accurate: function (x: Float64) r: Mp {
-        if x.equals(-1.0) {
+        if x == -1.0 {
             r = mp_pi()
             return
         }

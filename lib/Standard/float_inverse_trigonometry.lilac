@@ -136,7 +136,7 @@ private {
         }
         a: Float64 = x.abs()
         angle: Dd = PI_2
-        if not a.equals(1.0) {
+        if a != 1.0 {
             angle = atan_positive(Dd.of(a) / complement(a))
         }
         res = Scaled.plain(if x < 0.0 then -angle else angle)
@@ -148,11 +148,11 @@ private {
             res = Scaled.exact(Float64.NAN)
             return
         }
-        if x.equals(1.0) {
+        if x == 1.0 {
             res = Scaled.exact(0.0)
             return
         }
-        if x.equals(-1.0) {
+        if x == -1.0 {
             res = Scaled.plain(PI)
             return
         }

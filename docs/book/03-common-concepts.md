@@ -147,6 +147,12 @@ main: function () nothing {
 area 19.634954084936208, square root of the radius: 1.5811388300841898
 ```
 
+Floats are rounded to fit, so two ways of working out the same number can
+differ in the last digit: `0.1 + 0.2 == 0.3` is `false`. To ask whether
+two are close enough, use `approximately_equals`, which takes how far apart
+they may be, relative to their size and in all:
+`sum.approximately_equals(0.3, 0.000001, 0.0)`.
+
 ### Booleans
 
 `Bool` is `true` or `false`. Comparisons (`<`, `>`, `<=`, `>=`, `==`,

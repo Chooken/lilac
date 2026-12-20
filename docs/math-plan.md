@@ -446,7 +446,9 @@ Tests:
   - `exponent`, `mantissa`;
   - `scale_by_power_of_two(n)` (exact `ldexp`);
   - `split_exponent() fraction, exponent` (`frexp`).
-- **Comparison and equality.** `==` on floats is bit-equality (SPEC §8),
+- **Comparison and equality.** (Since 2026-12-20 `==` on `Standard`'s
+  floats is IEEE equality and `equals` is gone: `docs/roadmap.md`, 1.8.)
+  `==` on floats is bit-equality (SPEC §8),
   which surprises anyone who expects IEEE behavior: `0.0 == -0.0` is
   false, and `NAN == NAN` is true for the same NaN.
   - `equals(other) Bool` is IEEE equality.

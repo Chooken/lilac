@@ -3,9 +3,9 @@
 /// A 32-bit IEEE 754 binary floating-point number (C's `float`).
 ///
 /// Arithmetic is IEEE's, rounded to nearest (ties to even); `%` is C's
-/// `fmod`. `==` compares raw bits (`0.0 == -0.0` is `false` and equal
-/// NaNs are `true`); use `equals` for IEEE equality, `approximately_equals`
-/// for a tolerance and `total_compare` for sorting.
+/// `fmod`. `==` is IEEE's too: `0.0 == -0.0`, and a `NaN` equals nothing,
+/// itself included (`is_nan` finds one). Use `approximately_equals` for a
+/// tolerance, `total_compare` for sorting and `@mem_eql` for the bits.
 Float32: structure {
 
     private {
@@ -79,6 +79,7 @@ Float32: structure {
     @greater_than: function (lhs: Float32, rhs: Float32) Bool => @f_greater_than_32(lhs.data, rhs.data)
     @less_than_or_equal: function (lhs: Float32, rhs: Float32) Bool => @f_less_than_or_equal_32(lhs.data, rhs.data)
     @greater_than_or_equal: function (lhs: Float32, rhs: Float32) Bool => @f_greater_than_or_equal_32(lhs.data, rhs.data)
+    @eql: function (lhs: Float32, rhs: Float32) Bool => @f_less_than_or_equal_32(lhs.data, rhs.data) and @f_greater_than_or_equal_32(lhs.data, rhs.data)
 
     @negate: function (value: Float32) Float32 => Float32 { data = @f_negate_32(value.data) }
 
@@ -94,7 +95,7 @@ Float32: structure {
     @greater_than: function (lhs: Float32, rhs: @fbit32) Bool => @f_greater_than_32(lhs.data, rhs)
     @less_than_or_equal: function (lhs: Float32, rhs: @fbit32) Bool => @f_less_than_or_equal_32(lhs.data, rhs)
     @greater_than_or_equal: function (lhs: Float32, rhs: @fbit32) Bool => @f_greater_than_or_equal_32(lhs.data, rhs)
-    @eql: function (lhs: Float32, rhs: @fbit32) Bool => lhs.data == rhs
+    @eql: function (lhs: Float32, rhs: @fbit32) Bool => @f_less_than_or_equal_32(lhs.data, rhs) and @f_greater_than_or_equal_32(lhs.data, rhs)
 
     @add: function (lhs: @fbit32, rhs: Float32) Float32 => Float32 { data = @f_add_32(lhs, rhs.data) }
     @sub: function (lhs: @fbit32, rhs: Float32) Float32 => Float32 { data = @f_sub_32(lhs, rhs.data) }
@@ -106,7 +107,7 @@ Float32: structure {
     @greater_than: function (lhs: @fbit32, rhs: Float32) Bool => @f_greater_than_32(lhs, rhs.data)
     @less_than_or_equal: function (lhs: @fbit32, rhs: Float32) Bool => @f_less_than_or_equal_32(lhs, rhs.data)
     @greater_than_or_equal: function (lhs: @fbit32, rhs: Float32) Bool => @f_greater_than_or_equal_32(lhs, rhs.data)
-    @eql: function (lhs: @fbit32, rhs: Float32) Bool => lhs == rhs.data
+    @eql: function (lhs: @fbit32, rhs: Float32) Bool => @f_less_than_or_equal_32(lhs, rhs.data) and @f_greater_than_or_equal_32(lhs, rhs.data)
 
     /// Whether `self` is a `NaN`.
     is_nan: function (self: Float32) Bool => @i_greater_than_u_32(@bit_and_32(@fbit_to_bits_32(self.data), 0x7FFFFFFF), 0x7F800000)
@@ -273,13 +274,20 @@ Float32: structure {
         exponent = ((exp_field as Uint32).to_int32_wrapping() - 126) + adj
     }
 
-    /// IEEE 754 equality: `-0.0` equals `+0.0`, and `NaN` equals nothing.
-    equals: function (self: Float32, other: Float32) Bool =>
-        @f_less_than_or_equal_32(self.data, other.data) and @f_greater_than_or_equal_32(self.data, other.data)
+    /// The hash of a `Map` or `Set` key. `0.0` and `-0.0` are equal, so they
+    /// hash alike. A `NaN` equals nothing, so it could never be found: as a
+    /// key it panics in Debug.
+    hash: function (self: readonly Float32) result: @bit64 {
+        if @builtin.Build.mode == .Debug and self.is_nan() {
+            @panic("a NaN cannot be a key: it is not equal to itself")
+        }
+        bits: @bit32 = if self.is_zero() then 0x0 else @fbit_to_bits_32(self.data)
+        result = Hash.hash_of[@bit32](bits)
+    }
 
     /// Whether `|self - other| <= max(absolute, relative * max(|self|, |other|))`.
     approximately_equals: function (self: Float32, other: Float32, relative: Float32, absolute: Float32) Bool =>
-        if self.equals(other) then true else if not self.is_finite() or not other.is_finite() then false else (self - other).abs() <= absolute.max(relative * self.abs().max(other.abs()))
+        if self == other then true else if not self.is_finite() or not other.is_finite() then false else (self - other).abs() <= absolute.max(relative * self.abs().max(other.abs()))
 
     /// IEEE 754 `totalOrder`: `-NaN < -∞ < … < -0.0 < +0.0 < … < +∞ < +NaN`.
     total_compare: function (self: Float32, other: Float32) order: Ordering {
@@ -321,7 +329,7 @@ Float32: structure {
             interpolated = t * to + (1.0 - t) * self
             return
         }
-        if t.equals(1.0) {
+        if t == 1.0 {
             interpolated = to
             return
         }

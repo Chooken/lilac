@@ -380,6 +380,8 @@ name in it need one.
 
 ### 1.8 Float `==` is IEEE equality (S) [review 4]
 
+**Done** (2026-12-20).
+
 `x == 0.0` is false when `x` is `-0.0`, which a game gets from `-speed` at
 rest. `x <= 0.0` and `x >= 0.0` are both true. The book doesn't mention it.
 

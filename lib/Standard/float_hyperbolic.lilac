@@ -122,7 +122,7 @@ private {
             res = Scaled.exact(Float64.NAN)
             return
         }
-        if x.equals(1.0) {
+        if x == 1.0 {
             res = Scaled.exact(0.0)
             return
         }
@@ -151,7 +151,7 @@ private {
             return
         }
         a: Float64 = x.abs()
-        if a.equals(1.0) {
+        if a == 1.0 {
             res = Scaled.exact(Float64.INFINITY.copy_sign(x))
             return
         }

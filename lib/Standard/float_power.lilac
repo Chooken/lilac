@@ -8,16 +8,16 @@
 
 private {
     /// Whether the finite `y` is an integer.
-    is_integer: function (y: Float64) Bool => y.abs() >= 4503599627370496.0 or y.floor().equals(y)
+    is_integer: function (y: Float64) Bool => y.abs() >= 4503599627370496.0 or y.floor() == y
 
     /// Whether the finite `y` is an odd integer.
     is_odd_integer: function (y: Float64) Bool =>
-        y.abs() < 9007199254740992.0 and y.floor().equals(y) and not (y * 0.5).floor().equals(y * 0.5)
+        y.abs() < 9007199254740992.0 and y.floor() == y and (y * 0.5).floor() != y * 0.5
 
     /// `x^y` for `x != 0`, finite `y`, non-NaN `x`, with the sign decided
     /// by the caller: the magnitude `|x|^y` as a scaled pair.
     pow_magnitude: function (a: Float64, y: Float64) res: Scaled {
-        if a.equals(1.0) {
+        if a == 1.0 {
             res = Scaled.exact(1.0)
             return
         }
@@ -41,7 +41,7 @@ private {
 
     /// `x^y`, with the C Annex F special values.
     pow_kernel: function (x: Float64, y: Float64) res: Scaled {
-        if y.is_zero() or x.equals(1.0) {
+        if y.is_zero() or x == 1.0 {
             res = Scaled.exact(1.0)
             return
         }
@@ -53,7 +53,7 @@ private {
         odd: Bool = is_odd_integer(y)
         negative: Bool = x.is_sign_negative() and odd
         if y.is_infinite() {
-            if a.equals(1.0) {
+            if a == 1.0 {
                 res = Scaled.exact(1.0)
             } else if (a > 1.0) == (y > 0.0) {
                 res = Scaled.exact(Float64.INFINITY)
@@ -163,7 +163,7 @@ private {
         }
         a: Float64 = x.abs()
         s: Scaled = Scaled.exact(1.0)
-        if not a.equals(1.0) {
+        if a != 1.0 {
             t: Dd = ln_positive(a) / nf
             s = exp_reduced(t)
         }

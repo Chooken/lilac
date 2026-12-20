@@ -796,9 +796,9 @@ sub float_file {
     my $ctype = { 16 => '`_Float16`', 32 => "C's `float`", 64 => "C's `double`" }->{$bits};
     my $text = "/// A $bits-bit IEEE 754 binary floating-point number ($ctype).\n";
     $text .= "///\n/// Arithmetic is IEEE's, rounded to nearest (ties to even); `%` is C's\n";
-    $text .= "/// `fmod`. `==` compares raw bits (`0.0 == -0.0` is `false` and equal\n";
-    $text .= "/// NaNs are `true`); use `equals` for IEEE equality, `approximately_equals`\n";
-    $text .= "/// for a tolerance and `total_compare` for sorting.\n";
+    $text .= "/// `fmod`. `==` is IEEE's too: `0.0 == -0.0`, and a `NaN` equals nothing,\n";
+    $text .= "/// itself included (`is_nan` finds one). Use `approximately_equals` for a\n";
+    $text .= "/// tolerance, `total_compare` for sorting and `\@mem_eql` for the bits.\n";
     $text .= "$name: structure {\n\n    private {\n        data: $c\n    }\n\n";
 
     # Constants.
@@ -857,8 +857,7 @@ sub float_file {
         for my $op (@compare) {
             $text .= "    \@$op: function (lhs: $l, rhs: $r) Bool => \@f_$op\_$s($a, $b)\n";
         }
-        # `(T, T)` needs none: without an `@eql`, `==` compares the bits.
-        $text .= "    \@eql: function (lhs: $l, rhs: $r) Bool => $a == $b\n" if $i > 0;
+        $text .= "    \@eql: function (lhs: $l, rhs: $r) Bool => \@f_less_than_or_equal_$s($a, $b) and \@f_greater_than_or_equal_$s($a, $b)\n";
         $text .= "\n";
         if ($i == 0) {
             $text .= "    \@negate: function (value: $name) $name => $name { data = \@f_negate_$s(value.data) }\n\n";
@@ -1020,13 +1019,17 @@ sub float_file {
     $text .= "        exponent = ($exp_field_i32 - $bias_m1) + adj\n    }\n\n";
 
     # Comparison and equality.
-    $text .= "    /// IEEE 754 equality: `-0.0` equals `+0.0`, and `NaN` equals nothing.\n";
-    $text .= "    equals: function (self: $name, other: $name) Bool =>\n";
-    $text .= "        \@f_less_than_or_equal_$s(self.data, other.data) and \@f_greater_than_or_equal_$s(self.data, other.data)\n\n";
+    $text .= "    /// The hash of a `Map` or `Set` key. `0.0` and `-0.0` are equal, so they\n";
+    $text .= "    /// hash alike. A `NaN` equals nothing, so it could never be found: as a\n";
+    $text .= "    /// key it panics in Debug.\n";
+    $text .= "    hash: function (self: readonly $name) result: \@bit64 {\n";
+    $text .= "        if \@builtin.Build.mode == .Debug and self.is_nan() {\n            \@panic(\"a NaN cannot be a key: it is not equal to itself\")\n        }\n";
+    $text .= "        bits: \@bit$s = if self.is_zero() then 0x0 else \@fbit_to_bits_$s(self.data)\n";
+    $text .= "        result = Hash.hash_of[\@bit$s](bits)\n    }\n\n";
 
     $text .= "    /// Whether `|self - other| <= max(absolute, relative * max(|self|, |other|))`.\n";
     $text .= "    approximately_equals: function (self: $name, other: $name, relative: $name, absolute: $name) Bool =>\n";
-    $text .= "        if self.equals(other) then true else if not self.is_finite() or not other.is_finite() then false else (self - other).abs() <= absolute.max(relative * self.abs().max(other.abs()))\n\n";
+    $text .= "        if self == other then true else if not self.is_finite() or not other.is_finite() then false else (self - other).abs() <= absolute.max(relative * self.abs().max(other.abs()))\n\n";
 
     $text .= "    /// IEEE 754 `totalOrder`: `-NaN < -∞ < … < -0.0 < +0.0 < … < +∞ < +NaN`.\n";
     $text .= "    total_compare: function (self: $name, other: $name) order: Ordering {\n";
@@ -1050,7 +1053,7 @@ sub float_file {
     $text .= "    lerp: function (self: $name, to: $name, t: $name) interpolated: $name {\n";
     $text .= "        if (self <= 0.0 and to >= 0.0) or (self >= 0.0 and to <= 0.0) {\n";
     $text .= "            interpolated = t * to + (1.0 - t) * self\n            return\n        }\n";
-    $text .= "        if t.equals(1.0) {\n            interpolated = to\n            return\n        }\n";
+    $text .= "        if t == 1.0 {\n            interpolated = to\n            return\n        }\n";
     $text .= "        x: $name = self + t * (to - self)\n";
     $text .= "        if (t > 1.0) == (to > self) {\n            interpolated = x.max(to)\n        } else {\n            interpolated = x.min(to)\n        }\n    }\n\n";
 

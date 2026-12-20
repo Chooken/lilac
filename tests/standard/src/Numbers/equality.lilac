@@ -97,10 +97,10 @@ test "Float64 equals a literal" {
     Testing.expect(m == -2.5 and -2.5 == m and m != 2.5)
 }
 
-test "float equality with a literal compares bits" {
+test "float equality with a literal is IEEE equality" {
     zero: Float32 = 0.0
     negative: Float32 = -zero
-    Testing.expect(zero == 0.0 and negative != 0.0 and negative.equals(zero))
+    Testing.expect(zero == 0.0 and negative == 0.0 and 0.0 == negative and negative == zero)
 }
 
 // A constant condition folds through the hook.
