@@ -1,0 +1,82 @@
+// Collections a global starts with: `new` allocates nothing, so it is a
+// constant, and the default allocator is looked up at the first use.
+
+using Standard
+using Standard.Collections
+using Standard.Heap as Heap
+using Standard.Memory
+using Standard.Sync as Sync
+using Standard.Testing
+
+names: Sync.Mutex[List[String]] = Sync.Mutex[List[String]].new(List[String].new())
+counts: Sync.Mutex[Map[String, Int]] = Sync.Mutex[Map[String, Int]].new(Map[String, Int].new())
+seen: Sync.Mutex[Set[Int]] = Sync.Mutex[Set[Int]].new(Set[Int].new())
+title: Sync.Mutex[String] = Sync.Mutex[String].new(String.EMPTY)
+
+test "A global list, map, set and string start empty and grow" {
+    list: Sync.MutexGuard[List[String]] = names.lock()
+    expect(list.value().get_count() == 0)
+    list.value().add("a")
+    list.value().add("b")
+    expect(list.value().get_count() == 2)
+    expect_text($"{list.value().get(1)}", "b")
+
+    map: Sync.MutexGuard[Map[String, Int]] = counts.lock()
+    expect(not map.value().contains("x"))
+    map.value().add("x", 3)
+    expect(map.value().contains("x"))
+
+    set: Sync.MutexGuard[Set[Int]] = seen.lock()
+    set.value().add(7)
+    set.value().add(7)
+    expect(set.value().get_count() == 1)
+
+    text: Sync.MutexGuard[String] = title.lock()
+    text.value().add("a title too long to be kept inline")
+    expect_text($"{text.value()}", "a title too long to be kept inline")
+}
+
+test "An empty list or map allocates nothing until it is used" {
+    saved: Optional[Heap.Allocator] = Heap.default_allocator
+    Heap.default_allocator = .None
+    list: List[Int] = List[Int].new()
+    copy: List[Int] = list
+    map: Map[Int, Int] = Map[Int, Int].new()
+    other: Map[Int, Int] = map
+    map.remove(1)
+    map.clear()
+    list.trim()
+    list.clear()
+    found: Bool = map.contains(1)
+    equal: Bool = list == copy and map == other
+    Heap.default_allocator = saved
+    expect(not found)
+    expect(equal)
+    list.add(1)
+    expect(list.get_count() == 1 and copy.get_count() == 0)
+    map.add(1, 2)
+    expect(map.get_count() == 1 and other.get_count() == 0)
+}
+
+test "An empty map has no pairs to walk" {
+    map: Map[Int, Int] = Map[Int, Int].new()
+    walk: Iterator[KeyValue[Int, Int]] = map.iterator()
+    steps: Int = 0
+    loop if walk.next() -> _pair: KeyValue[Int, Int] {
+        steps += 1
+    }
+    expect(steps == 0)
+}
+
+test "Empty memory grows, shrinks to nothing and frees" {
+    memory: Memory[Int] = Memory[Int].empty()
+    expect(memory.get_count() == 0)
+    memory.resize(0)
+    memory.resize(3)
+    memory.get(2) = 5
+    expect(memory.get(0) == 0 and memory.get(2) == 5)
+    memory.resize(0)
+    memory.resize(1)
+    expect(memory.get(0) == 0)
+    memory.free()
+}

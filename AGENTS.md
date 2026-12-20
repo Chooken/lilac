@@ -400,7 +400,11 @@
   `Collections/list_copies`), so `List[T]` needs a copyable `T`: a
   move-only one fails the hook, `E042` traced to the user's `List[…]`
   (`FAILS_list_of_move_only`). `Box` stays move-only, the single-owner
-  wrapper (`docs/copies-plan.md`). A by-value `T` parameter
+  wrapper (`docs/copies-plan.md`). `List.new`, `Map.new` and `Set.new` are
+  constant: a `Memory` that has allocated nothing points at the shared
+  `empty_block` (`Memory/memory.lilac`, the one header whose allocator is
+  `.None`; only read, never resized or freed), and `resize` then takes
+  the default allocator. A `Map` so has no buckets before its first key. A by-value `T` parameter
   passed on or stored as its last use moves (a last-use move, even when
   `T` is copyable), so `create`, `Box` and `List.add` need no `@move`
   (`tests/language/src/box_moves_copyable`); one read again later, or

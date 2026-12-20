@@ -27,13 +27,14 @@ List[T]: structure {
     }
 
     /// An empty list over the default allocator. Nothing is allocated
-    /// until the first element is added.
-    new: function () list: List[T] {
-        list = new_using(Heap.get_default_allocator())
+    /// until the first element is added, so a global may start as one:
+    /// `names: Sync.Mutex[List[String]] = Sync.Mutex[List[String]].new(List[String].new())`.
+    new: function () List[T] => List[T] {
+        data = Memory[T].empty()
+        count = 0
     }
 
-    /// An empty list over `allocator`, which must outlive it. Nothing is
-    /// allocated until the first element is added.
+    /// An empty list over `allocator`, which must outlive it.
     new_using: function (allocator: Heap.Allocator) list: List[T] {
         list = List[T] {
             data = Memory[T].new_using(0, allocator)
@@ -498,10 +499,13 @@ List[T]: structure {
     }
 
     /// A list of copies of the elements, over the same allocator, with
-    /// room for exactly them; an empty list allocates nothing.
+    /// room for exactly them.
     @on_copy: function (self) copy: List[T] {
 
-        copy = new_using(self.data.get_allocator())
+        copy = List[T] {
+            data = Memory[T].empty_like(self.data)
+            count = 0
+        }
 
         if self.count == 0 {
             return

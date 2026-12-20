@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac, and stage 2 is done up to 2.5. CI has never run. 1.6 to 1.8
-and 5.1 are done too. 2.6 to 2.11 are done. **2.12 comes next.**
+and 5.1 are done too. 2.6 to 2.12 are done. **2.13 comes next.**
 
 ## What merging changed
 
@@ -518,6 +518,11 @@ NFC, so strings that are `==` fold to strings that are `==`.
 checks every scalar.
 
 ### 2.12 `List.new()` in a global (M) [32]
+
+**Done** (2026-12-20). The `Optional[Allocator]` is in the header of
+`Memory`'s block, so a list is no larger: every `Memory` that has
+allocated nothing shares one constant block. `Set` and `String.EMPTY` are
+constant too.
 
 `List`, `String`'s heap form and `Map` hold an `Optional[Allocator]`,
 where `.None` means the default allocator, looked up at the first

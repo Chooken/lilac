@@ -7,6 +7,9 @@ String: structure {
         layout: StringLayout
     }
 
+    /// The string with no text. A global may start as it.
+    EMPTY: String => String { layout = .Inline(StringInline.new()) }
+
     new: function (format: Format) result: String {
         result = String {
             layout = .Inline(StringInline.new())
@@ -1065,11 +1068,9 @@ StringInline: structure {
         @array_at(ref self.buffer, (self.count as Int) as @bit_native) = 0
     }
 
-    new: function () result: StringInline {
-        result = StringInline {
-            buffer = @array(Uint8, 23) {}
-            count = 0
-        }
+    new: function () StringInline => StringInline {
+        buffer = @array(Uint8, 23) {}
+        count = 0
     }
 
     add: function (self, text: UnsafeSlice[Byte]) nothing else buffer: StringHeap {

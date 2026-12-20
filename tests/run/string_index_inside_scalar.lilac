@@ -1,7 +1,7 @@
 // build-arg: --stack-traces=off
 // expect-exit: 101
 // expect-stderr: panic: Index 1 is inside a scalar of `éa`.
-// expect-stderr:   at Standard.String.check (Standard/string.lilac:698:17)
+// expect-stderr:   at Standard.String.check (Standard/string.lilac:701:17)
 // expect-stderr:   (stack trace disabled; build with --stack-traces=on)
 // A position from one string used on another is checked again: here it
 // lands inside `é`, so the insert panics instead of splitting it.

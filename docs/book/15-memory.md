@@ -264,7 +264,7 @@ main: function () nothing {
 ```
 
 ```text
-the arena has handed out 56 bytes
+the arena has handed out 64 bytes
 ```
 
 `Heap.Allocator` is a handle that can stand for any allocator; `from`

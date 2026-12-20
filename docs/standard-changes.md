@@ -167,3 +167,15 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** The book's search tool wrote its own, for A to Z only.
 - **Tests.** `tests/standard/src/Strings/case.lilac`, and every scalar in
   `crates/lilac-cli/tests/unicode.rs`.
+
+
+## Empty collections in a global
+
+- **What.** `List.new`, `Map.new` and `Set.new` allocate nothing and are
+  constant, and so is `String.EMPTY`, so
+  `Sync.Mutex[List[T]].new(List[T].new())` can start a global. They look up
+  the default allocator when they first grow. `Memory.empty` and
+  `Memory.empty_like` are under them.
+- **Why.** Shared state needed an `Optional` set up on first use. `new` also
+  allocated a header (and a map its 16 buckets) for a list never filled.
+- **Tests.** `tests/standard/src/Collections/empty_globals.lilac`.

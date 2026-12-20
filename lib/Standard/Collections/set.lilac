@@ -7,9 +7,9 @@ Set[K]: structure {
         map: Map[K, Empty]
     }
 
-    new: function () set: Set[K] {
-        set = Set[K] { map = Map[K, Empty].new() }
-    }
+    /// An empty set over the default allocator. Nothing is allocated until
+    /// the first item is added, so a global may start as one.
+    new: function () Set[K] => Set[K] { map = Map[K, Empty].new() }
 
     new_using: function (allocator: Heap.Allocator) set: Set[K] {
         set = Set[K] { map = Map[K, Empty].new_using(allocator) }

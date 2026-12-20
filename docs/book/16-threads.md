@@ -209,7 +209,8 @@ too, and that can't be caught. Keep locks held briefly, and when you need
 two, always take them in the same order.
 
 Notice `counter` is a **global**: `Mutex[Int].new(0)` can be worked out
-while compiling, so it's allowed as a global's starting value.
+while compiling, so it's allowed as a global's starting value. So are an
+empty `List`, `Map` or `Set` and `String.EMPTY`.
 `Mutex[List[String]].new(List[String].new())` can't (a new list asks the
 allocator for memory, which only happens while running), which is why the
 log above lives in `main` and is passed by reference.

@@ -1,7 +1,7 @@
 // build-arg: --stack-traces=off
 // expect-exit: 101
 // expect-stderr: panic: Index 5 is past the end of a 2-byte string.
-// expect-stderr:   at Standard.String.check (Standard/string.lilac:695:17)
+// expect-stderr:   at Standard.String.check (Standard/string.lilac:698:17)
 // expect-stderr:   (stack trace disabled; build with --stack-traces=on)
 // A position from a longer string is past the end of a shorter one.
 

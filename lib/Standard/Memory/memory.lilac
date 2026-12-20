@@ -8,6 +8,25 @@ Memory[T]: structure {
         count: Int
     }
 
+    /// No elements, over the default allocator. Nothing is allocated, and
+    /// the allocator is looked up, when it first grows (`resize`), so a
+    /// global may start as one.
+    empty: function () Memory[T] => Memory[T] {
+        ptr = ref empty_block as ref unknown as ref MemoryHeader[T]
+        count = 0
+    }
+
+    /// No elements, over the allocator of `other`.
+    empty_like: function (other: readonly Memory[T]) result: Memory[T] {
+        result = empty()
+        match other.ptr.allocator {
+            .Some -> allocator: Heap.Allocator {
+                result = new_using(0, allocator)
+            }
+        }
+    }
+
+    /// Room for `count` zeroed elements, from the default allocator.
     new: function (count: Int) result: Memory[T] {
         result = new_using(count, Heap.get_default_allocator())
     }
@@ -23,7 +42,7 @@ Memory[T]: structure {
         }
 
         result.ptr = MemoryHeader[T] {
-            allocator = allocator
+            allocator = .Some(allocator)
             data = ref elements_of(ref result.ptr)
         }
     }
@@ -42,7 +61,17 @@ Memory[T]: structure {
     /// so it is the way out of a readonly `Memory` too.
     get_slice: function (self: readonly Memory[T]) UnsafeSlice[T] => UnsafeSlice[T].new(ref self.ptr.data as ref unknown as ref T, self.count)
 
-    get_allocator: function (self: readonly Memory[T]) Heap.Allocator => self.ptr.allocator
+    /// The allocator the elements come from: the default one for memory
+    /// that started `empty` and hasn't grown.
+    get_allocator: function (self: readonly Memory[T]) allocator: Heap.Allocator {
+        match self.ptr.allocator {
+            .Some -> own: Heap.Allocator {
+                allocator = own
+            }
+        } else {
+            allocator = Heap.get_default_allocator()
+        }
+    }
 
     slice: function (self: readonly Memory[T], range: Range) UnsafeSlice[T] => self.get_slice().slice(range)
 
@@ -55,7 +84,15 @@ Memory[T]: structure {
     /// Makes room for exactly `new_size` elements; the elements may move.
     resize: function (self, new_size: Int) nothing {
 
-        allocator: Heap.Allocator = self.ptr.allocator
+        if self.ptr.allocator.is_none() {
+            // The block every empty `Memory` shares: never resized.
+            if new_size > 0 {
+                self = new(new_size)
+            }
+            return
+        }
+
+        allocator: Heap.Allocator = self.get_allocator()
 
         ptr: ref unknown = ref self.ptr as ref unknown
 
@@ -70,9 +107,14 @@ Memory[T]: structure {
         self.count = new_size
     }
 
+    /// Gives the elements' memory back, dropping none of them.
     free: function (self) nothing {
 
-        allocator: Heap.Allocator = self.ptr.allocator
+        if self.ptr.allocator.is_none() {
+            return
+        }
+
+        allocator: Heap.Allocator = self.get_allocator()
 
         allocator.free_raw(
             ref self.ptr as ref unknown, 
@@ -104,9 +146,19 @@ Memory[T]: structure {
 private {
 
     MemoryHeader[T]: structure {
-        allocator: Heap.Allocator
+        /// `.None` only in `empty_block`.
+        allocator: Optional[Heap.Allocator]
         data: ref T
     }
+
+    /// The block of every `Memory` that has allocated nothing. It is only
+    /// read; no element is ever read at its `data`.
+    empty_block: MemoryHeader[Empty] = MemoryHeader[Empty] {
+        allocator = .None
+        data = ref empty_elements
+    }
+
+    empty_elements: Empty = Empty {}
 
     /// `value` rounded up to a multiple of `alignment` (a power of two),
     /// wrapping: an address may be past `Int.MAX` on a 32-bit target.

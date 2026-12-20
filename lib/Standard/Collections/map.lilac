@@ -11,17 +11,22 @@ Map[K, V]: structure {
         data: Memory[MapBucket[K, V]]
         used: Int
 
+        /// The buckets a map first allocates; until then it has none.
         DEFAULT_INITIAL_CAPACITY: Int => 16
         MAX_OCCUPANCY: Int => 75
     }
 
-    new: function () result: Map[K, V] {
-        result = new_using(Heap.get_default_allocator())
+    /// An empty map over the default allocator. Nothing is allocated until
+    /// the first key is added, so a global may start as one.
+    new: function () Map[K, V] => Map[K, V] {
+        data = Memory[MapBucket[K, V]].empty()
+        used = 0
     }
 
+    /// An empty map over `allocator`, which must outlive it.
     new_using: function (allocator: Heap.Allocator) result: Map[K, V] {
-        result = Map[K,V] {
-            data = empty_buckets(DEFAULT_INITIAL_CAPACITY, allocator)
+        result = Map[K, V] {
+            data = Memory[MapBucket[K, V]].new_using(0, allocator)
             used = 0
         }
     }
@@ -193,6 +198,14 @@ Map[K, V]: structure {
 
         capacity: Int = self.data.get_count()
 
+        if capacity == 0 {
+            to = Map[K, V] {
+                data = Memory[MapBucket[K, V]].empty_like(self.data)
+                used = 0
+            }
+            return
+        }
+
         new_data: Memory[MapBucket[K, V]] = empty_buckets(capacity, self.data.get_allocator())
 
         index: Int = 0
@@ -238,7 +251,10 @@ Map[K, V]: structure {
 
     private {
 
-        get_occupancy: function (self: readonly Map[K, V]) Int => ((self.used + 1) * 100) / self.data.get_count()
+        /// How full the buckets would be with one more key, in percent;
+        /// full when there are none yet.
+        get_occupancy: function (self: readonly Map[K, V]) Int =>
+            if self.data.get_count() == 0 then 100 else ((self.used + 1) * 100) / self.data.get_count()
 
         /// `capacity` buckets, all unoccupied.
         empty_buckets: function (capacity: Int, allocator: Heap.Allocator) data: Memory[MapBucket[K, V]] {
@@ -247,7 +263,7 @@ Map[K, V]: structure {
         }
 
         grow: function (self) nothing {
-            self.reserve(self.data.get_count() * 2)
+            self.reserve((self.data.get_count() * 2).max(DEFAULT_INITIAL_CAPACITY))
         }
 
         get_ideal_index: function (key: ref K, capacity: Int) index: Int {
@@ -301,6 +317,9 @@ Map[K, V]: structure {
         get_index_of: function (key: K, slice: UnsafeSlice[MapBucket[K,V]]) index: Int else nothing {
 
             capacity: Int = slice.get_count()
+            if capacity == 0 {
+                fail
+            }
             index = get_ideal_index(ref key, capacity)
 
             probe_count: Int = 0
