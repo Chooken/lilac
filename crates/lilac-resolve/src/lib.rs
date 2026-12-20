@@ -15,9 +15,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use lilac_ast::{Expr, FuncDecl, Item, ItemKind, Program, Type as AstType};
+use lilac_ast::{Expr, FuncDecl, Item, ItemKind, Type as AstType};
 use lilac_error::{codes, Diagnostic, Diags};
-use lilac_module::{FileUnit, Project, Using};
+use lilac_module::{FileUnit, Origin, Project, Using};
 use lilac_span::{Doc, FileId, Span};
 
 /// Identity of one namespace (`NsId(0)` is the root).
@@ -176,6 +176,8 @@ pub enum Lookup {
 pub struct Namespace {
     /// Dotted path from the root (`""` for the root).
     pub path: String,
+    /// Whether it is the project's, a library's or the compiler's.
+    pub origin: Origin,
     /// Nearest loaded ancestor (`None` for the root).
     pub parent: Option<NsId>,
     /// Top-level non-hook definitions by name.
@@ -393,6 +395,12 @@ impl Resolved {
             .map_or("", |data| data.path.as_str())
     }
 
+    /// Where `ns` comes from.
+    #[must_use]
+    pub fn origin(&self, ns: NsId) -> Origin {
+        self.namespaces[ns.0 as usize].origin
+    }
+
     /// The fully qualified source name: namespace path, owning types, then the
     /// local name (`A.B.Object.method`; root items stay bare).
     #[must_use]
@@ -463,14 +471,15 @@ impl Resolved {
     }
 }
 
-/// Resolves a loaded project. `programs` pairs each file with its AST.
-pub fn resolve(project: &Project, programs: &[(FileId, Program)], diags: &mut Diags) -> Resolved {
+/// Resolves a loaded project.
+pub fn resolve(project: &Project, diags: &mut Diags) -> Resolved {
     let mut resolved = Resolved {
         namespaces: project
             .namespaces
             .iter()
             .map(|ns| Namespace {
                 path: ns.path.clone(),
+                origin: ns.origin,
                 parent: None,
                 items: HashMap::new(),
             })
@@ -488,25 +497,21 @@ pub fn resolve(project: &Project, programs: &[(FileId, Program)], diags: &mut Di
     }
     resolved.ns_by_path.clone_from(&by_path);
 
-    let asts: HashMap<FileId, &Program> = programs.iter().map(|(file, p)| (*file, p)).collect();
     for unit in &project.files {
-        let Some(program) = asts.get(&unit.file) else {
-            continue;
-        };
         let mut collector = Collector {
             resolved: &mut resolved,
             diags,
             ns: ns_id(unit.ns),
             file: unit.file,
         };
-        collector.top_level(&program.items, Visibility::Public);
+        collector.top_level(&unit.program.items, Visibility::Public);
     }
     check_exports(&resolved, diags);
     check_tests(&resolved, diags);
 
     for unit in &project.files {
         let ns = ns_id(unit.ns);
-        let globals: &[Using] = if unit.global_usings {
+        let globals: &[Using] = if project.namespaces[unit.ns].origin == Origin::Project {
             &project.usings
         } else {
             &[]
@@ -526,9 +531,7 @@ pub fn resolve(project: &Project, programs: &[(FileId, Program)], diags: &mut Di
                 ns,
                 visible,
                 aliases,
-                using_site: asts
-                    .get(&unit.file)
-                    .and_then(|program| UsingSite::of(&program.items)),
+                using_site: UsingSite::of(&unit.program.items),
             },
         );
     }
@@ -1083,11 +1086,9 @@ fn global_aliases(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lilac_lex::Lexer;
     use lilac_module::Namespace as LoadedNs;
-    use lilac_parse::Parser;
     use lilac_span::SourceMap;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     struct Spec {
         ns: usize,
@@ -1126,37 +1127,38 @@ mod tests {
                 path: (*path).to_owned(),
                 dir: PathBuf::from(path),
                 files: Vec::new(),
+                origin: if path.starts_with("Lib") {
+                    Origin::Library
+                } else {
+                    Origin::Project
+                },
             })
             .collect();
         let mut files = Vec::new();
-        let mut programs = Vec::new();
         for (index, spec) in specs.iter().enumerate() {
             let name = format!("f{index}.lilac");
-            let file = sm.add_file(&name, spec.src);
-            let (tokens, _) = Lexer::lex_all(spec.src, file);
-            let program = Parser::new(tokens, file)
-                .parse_program(&mut diags)
-                .expect("parses");
-            programs.push((file, program));
             namespaces[spec.ns].files.push(index);
-            files.push(FileUnit {
-                name: name.clone(),
-                path: PathBuf::from(&name),
-                file,
-                ns: spec.ns,
-                src: spec.src.to_owned(),
-                usings: spec.usings.iter().map(|u| using(u)).collect(),
-                global_usings: !paths[spec.ns].starts_with("Lib"),
-            });
+            let mut unit = FileUnit::parse(
+                &name,
+                &name,
+                Path::new(&name),
+                spec.ns,
+                paths[spec.ns],
+                spec.src,
+                &mut sm,
+            );
+            unit.usings = spec.usings.iter().map(|u| using(u)).collect();
+            files.push(unit);
         }
         let ids = files.iter().map(|f| f.file).collect();
-        let project = Project {
+        let mut project = Project {
             root: PathBuf::from("."),
             namespaces,
             files,
             usings: globals.iter().map(|u| using(u)).collect(),
         };
-        let resolved = resolve(&project, &programs, &mut diags);
+        project.report_syntax(&mut diags, false);
+        let resolved = resolve(&project, &mut diags);
         (resolved, ids, diags)
     }
 
@@ -1675,31 +1677,10 @@ shown: function () nothing {}
     fn error_items_define_nothing() {
         let mut sm = SourceMap::new();
         let src = "broken: function ( {\n}\nok: function () nothing {}\n";
-        let file = sm.add_file("t.lilac", src);
-        let (tokens, _) = Lexer::lex_all(src, file);
+        let mut project = lilac_module::single_file("t.lilac", src, &mut sm);
         let mut diags = Diags::new();
-        let program = Parser::new(tokens, file)
-            .parse_program(&mut diags)
-            .expect("recovers");
-        let project = Project {
-            root: PathBuf::from("."),
-            namespaces: vec![LoadedNs {
-                path: String::new(),
-                dir: PathBuf::from("."),
-                files: vec![0],
-            }],
-            files: vec![FileUnit {
-                name: "t.lilac".to_owned(),
-                path: PathBuf::from("t.lilac"),
-                file,
-                ns: 0,
-                src: src.to_owned(),
-                usings: Vec::new(),
-                global_usings: true,
-            }],
-            usings: Vec::new(),
-        };
-        let resolved = resolve(&project, &[(file, program)], &mut diags);
+        assert!(project.report_syntax(&mut diags, false));
+        let resolved = resolve(&project, &mut diags);
         assert_eq!(resolved.defs.len(), 1);
         assert_eq!(resolved.defs[0].name, "ok");
     }

@@ -13,10 +13,7 @@ fn parse(src: &str) -> (Program, Diags, SourceMap) {
         diags.emit(error);
     }
     let mut parser = Parser::new(tokens, file);
-    let program = parser.parse_program(&mut diags).unwrap_or(Program {
-        items: Vec::new(),
-        span: Span::dummy(),
-    });
+    let program = parser.parse_program(&mut diags);
     (program, diags, sm)
 }
 
@@ -113,9 +110,7 @@ fn item_error_recovery() {
         diags.emit(error);
     }
     let mut parser = Parser::new(tokens, file);
-    let program = parser
-        .parse_program(&mut diags)
-        .expect("parse_program must recover rather than return Err");
+    let program = parser.parse_program(&mut diags);
     assert_eq!(program.items.len(), 2, "one good item plus one error item");
     assert!(
         matches!(program.items[0].kind, ItemKind::Func(_)),
@@ -1475,9 +1470,7 @@ fn parse_with_status(src: &str) -> (Program, Diags, bool, SourceMap) {
         diags.emit(error);
     }
     let mut parser = Parser::new(tokens, file);
-    let program = parser
-        .parse_program(&mut diags)
-        .expect("parse_program must recover rather than return Err");
+    let program = parser.parse_program(&mut diags);
     (program, diags, parser.had_errors(), sm)
 }
 

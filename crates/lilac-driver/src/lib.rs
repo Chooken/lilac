@@ -95,10 +95,11 @@ impl OptimizeMode {
 /// A pipeline stage, reported to [`Session::progress`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Stage {
-    /// Loading the source files (the module loader, or the one file).
+    /// Loading and parsing the source files (the module loader, or the one
+    /// file).
     Load,
-    /// Parsing every file.
-    Parse,
+    /// Reporting syntax errors, and deciding the top-level conditionals.
+    Conditions,
     /// Building the definition table.
     Resolve,
     /// Type checking.
@@ -393,7 +394,7 @@ impl Session {
     ) -> Result<LirModule, ErrorGuaranteed> {
         self.begin_load();
         let project = lilac_module::single_file(name, src, &mut self.source_map);
-        self.run_loaded(&project, false, on_stage)
+        self.run_loaded(project, false, on_stage)
     }
 
     /// Compiles a folder project rooted at `root`, loading every file reachable
@@ -425,7 +426,7 @@ impl Session {
             &mut self.source_map,
             &mut self.diags,
         );
-        self.run_loaded(&project, failed, on_stage)
+        self.run_loaded(project, failed, on_stage)
     }
 
     /// Compiles one source file (`name`, already read as `src`) as the root
@@ -448,7 +449,7 @@ impl Session {
             &mut self.source_map,
             &mut self.diags,
         );
-        self.run_loaded(&project, failed, on_stage)
+        self.run_loaded(project, failed, on_stage)
     }
 
     /// Starts a compile: the last one's files and analysis go, and the Load
@@ -464,7 +465,7 @@ impl Session {
     /// after [`Session::begin_load`].
     fn run_loaded(
         &mut self,
-        project: &lilac_module::Project,
+        project: lilac_module::Project,
         failed: bool,
         on_stage: &mut dyn FnMut(&'static str, &LirModule),
     ) -> Result<LirModule, ErrorGuaranteed> {
@@ -504,7 +505,7 @@ impl Session {
             &mut self.source_map,
             &mut self.diags,
         );
-        self.run_loaded(&project, failed, on_stage)
+        self.run_loaded(project, failed, on_stage)
     }
 
     /// The last compile's loaded files, identities and paths; maps
@@ -536,7 +537,7 @@ impl Session {
         }
     }
 
-    /// Parse → resolve → check → lower → inject runtime → prune → live
+    /// Conditions → resolve → check → lower → inject runtime → prune → live
     /// `@compile_error` check (with the reach chain) → trace (when
     /// [`Session::stack_traces`] is set) → verify. Strict mode (the CLI) stops at the
     /// first failing stage; under [`Keep::Partial`] (editor tooling) it keeps going
@@ -544,7 +545,7 @@ impl Session {
     /// A set [`Session::cancel`] stops it at the next check.
     fn run(
         &mut self,
-        project: &lilac_module::Project,
+        mut project: lilac_module::Project,
         on_stage: &mut dyn FnMut(&'static str, &LirModule),
     ) -> Result<LirModule, ErrorGuaranteed> {
         const DONE: StageEvent = StageEvent::End { count: None };
@@ -557,27 +558,24 @@ impl Session {
             entry: self.entry,
             mode: self.optimize,
         };
-        let mut project = builtin::with_builtin(project, facts, &mut self.source_map);
-        self.report(Stage::Parse, StageEvent::Begin);
-        let (mut programs, failed) = lilac_module::parse_all(&project, &mut self.diags, strict);
-        if failed && strict {
+        builtin::add_builtin(&mut project, facts, &mut self.source_map);
+        self.report(Stage::Conditions, StageEvent::Begin);
+        if project.report_syntax(&mut self.diags, strict) && strict {
             return Err(self.diags.already_reported());
         }
         let condition_sites = conditional::select(
             &mut project,
-            &mut programs,
             &mut self.diags,
             &self.source_map,
             self.target,
             self.cancel.as_ref(),
         );
-        let project = &project;
         if self.cancelled() {
             return Err(stopped());
         }
-        self.report(Stage::Parse, DONE);
+        self.report(Stage::Conditions, DONE);
         self.report(Stage::Resolve, StageEvent::Begin);
-        let mut resolved = lilac_resolve::resolve(project, &programs, &mut self.diags);
+        let mut resolved = lilac_resolve::resolve(&project, &mut self.diags);
         self.select_tests(&mut resolved);
         if self.cancelled() {
             return Err(stopped());
@@ -769,17 +767,11 @@ impl Session {
     /// and `@builtin`'s are checked, never run) and records them in
     /// [`Session::tests`].
     fn select_tests(&mut self, resolved: &mut lilac_resolve::Resolved) {
-        let libraries: HashSet<&str> = self
-            .libraries
-            .iter()
-            .map(|(name, _)| name.as_str())
-            .collect();
         self.tests.clear();
         for index in 0..resolved.tests.len() {
             let def = resolved.def(resolved.tests[index].def);
             let path = resolved.namespace_path(def.ns).to_owned();
-            let head = path.split('.').next().unwrap_or_default();
-            let run = !libraries.contains(head) && !head.starts_with('@');
+            let run = resolved.origin(def.ns) == lilac_module::Origin::Project;
             let location = self.source_map.location(def.name_span).unwrap_or_default();
             resolved.tests[index].run = run;
             if run {
@@ -1950,7 +1942,7 @@ main: function () nothing {
         let events = events.lock().expect("unpoisoned");
         let stages = [
             Stage::Load,
-            Stage::Parse,
+            Stage::Conditions,
             Stage::Resolve,
             Stage::Check,
             Stage::Lower,
@@ -2025,9 +2017,8 @@ main: function () nothing {
     }
 
     /// Strict mode aborts a project compile at the first parse-failing file
-    /// (today's `?` on the old `Err` return), so later files are never parsed
-    /// or reported. Regression guard for item-level recovery making
-    /// `parse_program` always `Ok`.
+    /// (today's `?` on the old `Err` return), so later files' errors are not
+    /// reported.
     #[test]
     fn strict_project_aborts_at_first_parse_failing_file() {
         let root = PathBuf::from("proj");
@@ -2054,7 +2045,51 @@ main: function () nothing {
         assert!(rendered.contains("a.lilac"), "{rendered}");
         assert!(
             !rendered.contains("b.lilac"),
-            "the later file must not be parsed in strict mode:\n{rendered}"
+            "the later file must not be reported in strict mode:\n{rendered}"
+        );
+    }
+
+    /// Every file of a compile, `@builtin`'s included, is lexed once,
+    /// through a `using` and a top-level condition alike.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn each_file_is_lexed_once() {
+        let root = PathBuf::from("proj");
+        let main = root.join("main.lilac");
+        let util = root.join("Util");
+        let helper = util.join("helper.lilac");
+        let mut fs = TestFs {
+            files: [
+                (
+                    main.clone(),
+                    "using Util\n\nif @builtin.Target.os == .None {\n    \
+                     main: function () nothing { help() }\n}\n"
+                        .to_owned(),
+                ),
+                (helper.clone(), "help: function () nothing {}\n".to_owned()),
+            ]
+            .into_iter()
+            .collect(),
+            dirs: [
+                (root.clone(), vec![main, util.clone()]),
+                (util, vec![helper]),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        let mut session = Session::new();
+        let before = lilac_lex::runs();
+        session
+            .compile_project(&root, &mut fs)
+            .unwrap_or_else(|_| panic!("{}", session.render_diagnostics()));
+        let facts = builtin::Facts {
+            target: session.target,
+            entry: session.entry,
+            mode: session.optimize,
+        };
+        assert_eq!(
+            lilac_lex::runs() - before,
+            session.project_files().len() + builtin::sources(facts).len()
         );
     }
 

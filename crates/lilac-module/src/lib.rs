@@ -2,7 +2,7 @@
 //! [`Fs`].
 //!
 //! A directory is the root namespace; the `*.lilac` files directly inside it
-//! are read and parsed only far enough to collect `using` directives. Each
+//! are read and parsed, once ([`FileUnit::parse`] keeps the tree). Each
 //! `using A.B` resolves root-relative to `<root>/A/B`, and `using *.A.B`
 //! resolves relative to the importing file's own namespace; newly-reached folders
 //! are read and scanned, repeating until no new folder appears. Every folder is
@@ -35,7 +35,7 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use lilac_ast::{Item, ItemKind};
+use lilac_ast::{Item, ItemKind, Program};
 use lilac_error::{codes, Diagnostic, Diags, ErrorGuaranteed};
 use lilac_lex::Lexer;
 use lilac_parse::Parser;
@@ -62,17 +62,64 @@ pub struct FileUnit {
     pub name: String,
     /// Path the loader read this file from.
     pub path: PathBuf,
-    /// Identity of this file in the caller's [`SourceMap`].
+    /// Identity of this file in the caller's [`SourceMap`], which holds its
+    /// text.
     pub file: FileId,
     /// Owning namespace (index into [`Project::namespaces`]).
     pub ns: usize,
-    /// Raw source text.
-    pub src: String,
-    /// The file's `using` directives, in source order.
+    /// The file's syntax tree; a construct that did not parse is an
+    /// [`ItemKind::Error`] in it.
+    pub program: Program,
+    /// What lexing and parsing the file reported, held until
+    /// [`Project::report_syntax`].
+    pub held: Vec<Diagnostic>,
+    /// Whether a construct failed to parse. (A lex error alone is in
+    /// [`FileUnit::held`] but does not set this.)
+    pub broken: bool,
+    /// The file's `using` directives, in source order. A broken file has
+    /// none, so loading never follows what a half-read file seems to say.
     pub usings: Vec<Using>,
-    /// Whether [`Project::usings`] apply to this file: a project file, not
-    /// a mounted library's (or `@builtin`'s).
-    pub global_usings: bool,
+}
+
+impl FileUnit {
+    /// Lexes and parses `src` and registers it in `sources` as `display`.
+    /// This is the only place a compile parses a file. `ns` is its
+    /// namespace's index and `ns_path` its dotted path, which a relative
+    /// `using` is joined to.
+    #[must_use]
+    pub fn parse(
+        name: &str,
+        display: &str,
+        path: &Path,
+        ns: usize,
+        ns_path: &str,
+        src: &str,
+        sources: &mut SourceMap,
+    ) -> Self {
+        let file = sources.add_file(display, src);
+        let (tokens, mut held) = Lexer::lex_all(src, file);
+        let mut diags = Diags::new();
+        let mut parser = Parser::new(tokens, file);
+        let program = parser.parse_program(&mut diags);
+        held.extend(diags.diagnostics().iter().cloned());
+        let broken = parser.had_errors();
+        let mut usings = Vec::new();
+        if !broken {
+            for item in &program.items {
+                collect_usings(item, ns_path, true, &mut usings);
+            }
+        }
+        Self {
+            name: name.to_owned(),
+            path: path.to_path_buf(),
+            file,
+            ns,
+            program,
+            held,
+            broken,
+            usings,
+        }
+    }
 }
 
 /// One `using` directive.
@@ -92,6 +139,19 @@ pub struct Using {
     pub segments: Vec<Span>,
 }
 
+/// Where a namespace comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Origin {
+    /// The project being compiled: its files take the global `using`s
+    /// ([`Project::usings`]) and its tests run.
+    #[default]
+    Project,
+    /// A mounted library.
+    Library,
+    /// The compiler's own `@builtin` namespaces.
+    Builtin,
+}
+
 /// One namespace: a folder and the files directly inside it.
 #[derive(Clone, Debug)]
 pub struct Namespace {
@@ -101,6 +161,8 @@ pub struct Namespace {
     pub dir: PathBuf,
     /// Indices into [`Project::files`].
     pub files: Vec<usize>,
+    /// Whether it is the project's, a library's or the compiler's.
+    pub origin: Origin,
 }
 
 /// A whole loaded project: root folder, namespace tree, and files.
@@ -112,9 +174,49 @@ pub struct Project {
     pub namespaces: Vec<Namespace>,
     /// All source files, in load order.
     pub files: Vec<FileUnit>,
-    /// The global `using`s (`lilac.toml`'s `project.usings`): every file
-    /// whose [`FileUnit::global_usings`] is set has them after its own.
+    /// The global `using`s (`lilac.toml`'s `project.usings`): every file of
+    /// an [`Origin::Project`] namespace has them after its own.
     pub usings: Vec<Using>,
+}
+
+impl Project {
+    /// Adds each file's held syntax errors to `diags`, in load order, and
+    /// returns whether a construct failed to parse. With `stop_at_failure`,
+    /// the files after the first broken one keep theirs.
+    pub fn report_syntax(&mut self, diags: &mut Diags, stop_at_failure: bool) -> bool {
+        let mut failed = false;
+        for unit in &mut self.files {
+            for diagnostic in unit.held.drain(..) {
+                diags.emit(diagnostic);
+            }
+            failed |= unit.broken;
+            if failed && stop_at_failure {
+                break;
+            }
+        }
+        failed
+    }
+
+    /// Adds a namespace holding one file, `src`, that is in no folder (the
+    /// compiler's generated ones). `name` is the file's name.
+    pub fn add_generated(
+        &mut self,
+        path: &str,
+        name: &str,
+        src: &str,
+        origin: Origin,
+        sources: &mut SourceMap,
+    ) {
+        let ns = self.namespaces.len();
+        let unit = FileUnit::parse(name, name, Path::new(name), ns, path, src, sources);
+        self.namespaces.push(Namespace {
+            path: path.to_owned(),
+            dir: PathBuf::from(name),
+            files: vec![self.files.len()],
+            origin,
+        });
+        self.files.push(unit);
+    }
 }
 
 /// Loads the folder tree rooted at `root`, emitting `E025` for bad `using`s.
@@ -311,6 +413,7 @@ fn load_from(
             path: String::new(),
             dir: root.to_path_buf(),
             files: Vec::new(),
+            origin: Origin::Project,
         }],
         listings: vec![root_entries],
         ns_by_path: HashMap::from([(String::new(), 0)]),
@@ -334,16 +437,8 @@ fn load_from(
     }
 
     if let Some(file) = root_file {
-        let name = file.name.to_owned();
         failed |= loader.add_file(
-            &mut files,
-            0,
-            name,
-            file.path,
-            file.src.to_owned(),
-            fs,
-            sources,
-            diags,
+            &mut files, 0, file.name, file.path, file.src, fs, sources, diags,
         );
     }
 
@@ -399,33 +494,23 @@ impl Loader<'_> {
         &mut self,
         files: &mut Vec<FileUnit>,
         ns: usize,
-        name: String,
+        name: &str,
         path: &Path,
-        src: String,
+        src: &str,
         fs: &mut dyn Fs,
         sources: &mut SourceMap,
         diags: &mut Diags,
     ) -> bool {
-        let display = display_name(&self.namespaces[ns].path, &name);
-        let file_id = sources.add_file(&display, &src);
-        let usings = scan_usings(&src, file_id, &self.namespaces[ns].path);
-        let index = files.len();
-        let global_usings = !self.is_library(&self.namespaces[ns].path);
-        files.push(FileUnit {
-            name,
-            path: path.to_path_buf(),
-            file: file_id,
-            ns,
-            src,
-            usings: usings.clone(),
-            global_usings,
-        });
-        self.namespaces[ns].files.push(index);
+        let ns_path = &self.namespaces[ns].path;
+        let display = display_name(ns_path, name);
+        let unit = FileUnit::parse(name, &display, path, ns, ns_path, src, sources);
+        self.namespaces[ns].files.push(files.len());
 
         let mut failed = false;
-        for using in &usings {
+        for using in &unit.usings {
             failed |= self.reach_using(using, fs, diags);
         }
+        files.push(unit);
         failed
     }
 
@@ -484,6 +569,11 @@ impl Loader<'_> {
             path: path.to_owned(),
             dir,
             files: Vec::new(),
+            origin: if self.is_library(path) {
+                Origin::Library
+            } else {
+                Origin::Project
+            },
         });
         self.listings.push(entries);
         Reach::Loaded
@@ -645,7 +735,7 @@ impl Loader<'_> {
                     return true;
                 };
                 let name = file_name_str(&path);
-                failed |= self.add_file(files, ns, name, &path, src, fs, sources, diags);
+                failed |= self.add_file(files, ns, &name, &path, &src, fs, sources, diags);
             }
         }
         failed
@@ -765,54 +855,26 @@ fn canonical_folder(fs: &mut dyn Fs, dir: &Path) -> PathBuf {
     fs.canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
 }
 
-/// Lexes and parses every file of `project` (diagnostics into `diags`).
-/// Returns each file's AST and whether any construct failed to parse. With
-/// `stop_at_failure`, parsing stops after the first file that failed.
-pub fn parse_all(
-    project: &Project,
-    diags: &mut Diags,
-    stop_at_failure: bool,
-) -> (Vec<(FileId, lilac_ast::Program)>, bool) {
-    let mut programs = Vec::with_capacity(project.files.len());
-    let mut failed = false;
-    for unit in &project.files {
-        let (tokens, lex_errors) = Lexer::lex_all(&unit.src, unit.file);
-        for error in lex_errors {
-            diags.emit(error);
-        }
-        let mut parser = Parser::new(tokens, unit.file);
-        if let Ok(program) = parser.parse_program(diags) {
-            programs.push((unit.file, program));
-        }
-        failed |= parser.had_errors();
-        if failed && stop_at_failure {
-            break;
-        }
-    }
-    (programs, failed)
-}
-
 /// A one-file project: `src` is the whole root namespace (single-file mode, and
 /// tests). Its `using`s are recorded but cannot load anything.
 pub fn single_file(name: &str, src: &str, sources: &mut SourceMap) -> Project {
-    let file = sources.add_file(name, src);
-    let usings = scan_usings(src, file, "");
     Project {
         root: PathBuf::from("."),
         namespaces: vec![Namespace {
             path: String::new(),
             dir: PathBuf::from("."),
             files: vec![0],
+            origin: Origin::Project,
         }],
-        files: vec![FileUnit {
-            name: name.to_owned(),
-            path: PathBuf::from(name),
-            file,
-            ns: 0,
-            src: src.to_owned(),
-            usings,
-            global_usings: true,
-        }],
+        files: vec![FileUnit::parse(
+            name,
+            name,
+            Path::new(name),
+            0,
+            "",
+            src,
+            sources,
+        )],
         usings: Vec::new(),
     }
 }
@@ -869,34 +931,11 @@ fn resolve_dir(root: &Path, libraries: &[(String, PathBuf)], dotted: &str) -> Pa
     dir
 }
 
-/// Lexes and parses `src` far enough to collect its `using` paths (relative
-/// ones joined to `ns_path`, the file's own namespace) with their spans.
-fn scan_usings(src: &str, file: FileId, ns_path: &str) -> Vec<Using> {
-    let (tokens, _lex_errors) = Lexer::lex_all(src, file);
-    let mut ignore = Diags::new();
-    let mut parser = Parser::new(tokens, file);
-    let Ok(program) = parser.parse_program(&mut ignore) else {
-        return Vec::new();
-    };
-    // A file with any failed construct must contribute no `using`s: before
-    // item-level recovery a parse failure made this return early, so the loader
-    // never followed such a file's imports. Gate on the parser's failure signal
-    // (`parse_program` now always returns `Ok`) to keep strict loading identical.
-    if parser.had_errors() {
-        return Vec::new();
-    }
-    let mut usings = Vec::new();
-    for item in &program.items {
-        collect_usings(item, ns_path, true, &mut usings);
-    }
-    usings
-}
-
 /// The `using`s of `program`'s live items (its file in namespace
 /// `ns_path`): conditional items are skipped, since the driver decides them
 /// and splices the selected arm in before resolving.
 #[must_use]
-pub fn usings_of(program: &lilac_ast::Program, ns_path: &str) -> Vec<Using> {
+pub fn usings_of(program: &Program, ns_path: &str) -> Vec<Using> {
     let mut usings = Vec::new();
     for item in &program.items {
         collect_usings(item, ns_path, false, &mut usings);

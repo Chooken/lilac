@@ -102,9 +102,9 @@ fn source() -> String {
 fn lower_on(src: &str, target: Target) -> (LirModule, HashMap<String, bool>) {
     let mut sources = SourceMap::new();
     let mut diags = Diags::new();
-    let project = lilac_module::single_file("enums.lilac", src, &mut sources);
-    let (programs, _) = lilac_module::parse_all(&project, &mut diags, false);
-    let res = lilac_resolve::resolve(&project, &programs, &mut diags);
+    let mut project = lilac_module::single_file("enums.lilac", src, &mut sources);
+    project.report_syntax(&mut diags, false);
+    let res = lilac_resolve::resolve(&project, &mut diags);
     let mut types = Types::new();
     let options = lilac_typeck::Options {
         target,

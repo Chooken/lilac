@@ -324,6 +324,7 @@ dependencies = [
  "lilac-error",
  "lilac-hir",
  "lilac-ir",
+ "lilac-lex",
  "lilac-lower",
  "lilac-module",
  "lilac-resolve",
@@ -457,9 +458,7 @@ version = "0.2.0"
 dependencies = [
  "lilac-ast",
  "lilac-error",
- "lilac-lex",
  "lilac-module",
- "lilac-parse",
  "lilac-span",
 ]
 

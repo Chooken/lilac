@@ -1096,7 +1096,7 @@
   a map of its own; a folder compile passes them to `load_with_status`
   (`Walk::Whole`), which reaches each (`E025` at the manifest) and keeps
   them as `Project::usings`. The resolver adds them after a file's own
-  when `FileUnit::global_usings` (a project file: not a mounted
+  when its namespace's `Origin` is `Project` (not a mounted
   library's or `@builtin`'s; `conditional.rs` resets only the file's
   own), and a global alias yields silently to the file's own alias and
   to an item of its namespace or an ancestor's (`global_aliases`). The
@@ -1461,8 +1461,10 @@
 
 ## Pipeline
 
-lex → parse → `lilac-module` load (plus the generated `@builtin`
-namespaces) → `lilac-resolve` → `lilac-typeck` (a
+`lilac-module` load, which lexes and parses each file once
+(`FileUnit::parse`: the tree, the syntax errors it holds until
+`Project::report_syntax`, and the `using`s) → the generated `@builtin`
+namespaces (`Project::add_generated`) → top-level conditionals → `lilac-resolve` → `lilac-typeck` (a
 worklist of `(def, type args)` instances emitting HIR directly, then the
 ownership pass over each body that checked) →
 `lilac-lower` (HIR → LIR: the moves, drops and drop flags typeck decided,

@@ -371,6 +371,19 @@ pub struct Lexer<'a> {
     doc_breaks: u32,
 }
 
+#[cfg(debug_assertions)]
+thread_local! {
+    static RUNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times [`Lexer::lex_all`] ran on this thread, so a test can check
+/// that a compile lexes each file once. Debug builds only.
+#[cfg(debug_assertions)]
+#[must_use]
+pub fn runs() -> usize {
+    RUNS.with(std::cell::Cell::get)
+}
+
 impl<'a> Lexer<'a> {
     /// Creates a lexer over `src` (already registered as `file`). A UTF-8
     /// byte-order mark at the start is skipped as trivia; offsets stay
@@ -403,6 +416,8 @@ impl<'a> Lexer<'a> {
     /// inside it.
     #[must_use]
     pub fn lex_all(src: &'a str, file: FileId) -> (Vec<Token>, Vec<Diagnostic>) {
+        #[cfg(debug_assertions)]
+        RUNS.with(|runs| runs.set(runs.get() + 1));
         let mut lexer = Self::new(src, file);
         let mut tokens = Vec::new();
         let mut errors = Vec::new();

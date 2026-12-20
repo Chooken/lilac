@@ -8,10 +8,9 @@
 //! arm (SPEC "Constant conditions"). Their files are named `<builtin>`.
 
 use std::fmt::Write as _;
-use std::path::PathBuf;
 
 use lilac_ir::Entry;
-use lilac_module::{FileUnit, Namespace, Project};
+use lilac_module::{Origin, Project};
 use lilac_span::SourceMap;
 use lilac_target::{Arch, Os, Target};
 
@@ -73,26 +72,9 @@ pub fn sources(facts: Facts) -> [(&'static str, String); 3] {
     ]
 }
 
-/// `project` plus the `@builtin` namespaces, registered in `sources`.
-#[must_use]
-pub fn with_builtin(project: &Project, facts: Facts, sources_map: &mut SourceMap) -> Project {
-    let mut project = project.clone();
+/// Adds the `@builtin` namespaces to `project`.
+pub fn add_builtin(project: &mut Project, facts: Facts, source_map: &mut SourceMap) {
     for (path, src) in sources(facts) {
-        let file = sources_map.add_file(BUILTIN_FILE, &src);
-        project.namespaces.push(Namespace {
-            path: path.to_owned(),
-            dir: PathBuf::from(BUILTIN_FILE),
-            files: vec![project.files.len()],
-        });
-        project.files.push(FileUnit {
-            name: BUILTIN_FILE.to_owned(),
-            path: PathBuf::from(BUILTIN_FILE),
-            file,
-            ns: project.namespaces.len() - 1,
-            src,
-            usings: Vec::new(),
-            global_usings: false,
-        });
+        project.add_generated(path, BUILTIN_FILE, &src, Origin::Builtin, source_map);
     }
-    project
 }

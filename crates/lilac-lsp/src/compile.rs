@@ -497,9 +497,8 @@ fn declares_main(text: &str) -> bool {
     }
     let (tokens, _) = Lexer::lex_all(text, FileId(0));
     let mut ignore = Diags::new();
-    Parser::new(tokens, FileId(0))
-        .parse_program(&mut ignore)
-        .is_ok_and(|program| any_main(&program.items))
+    let program = Parser::new(tokens, FileId(0)).parse_program(&mut ignore);
+    any_main(&program.items)
 }
 
 /// Publishes a finished multi-file compile's diagnostics into `by_uri` and

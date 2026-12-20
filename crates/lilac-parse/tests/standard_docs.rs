@@ -75,9 +75,7 @@ fn every_standard_doc_comment_documents_a_declaration() {
         let tokens: Vec<_> = lexer.by_ref().filter_map(Result::ok).collect();
         let comments = lexer.take_comments();
         let mut diags = Diags::new();
-        let program = Parser::new(tokens, FileId(0))
-            .parse_program(&mut diags)
-            .expect("parses");
+        let program = Parser::new(tokens, FileId(0)).parse_program(&mut diags);
         let mut docs = Vec::new();
         attached(&program.items, &mut docs);
         for comment in comments

@@ -18,9 +18,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use lilac_ast::{
-    ArmTest, Conditional, Expr, Item, ItemKind, MatchArm, MatchArmBody, Program, Stmt,
-};
+use lilac_ast::{ArmTest, Conditional, Expr, Item, ItemKind, MatchArm, MatchArmBody, Stmt};
 use lilac_error::{codes, Diagnostic, Diags, Level};
 use lilac_hir::{MemberReceiver, MemberSite, SemanticSite, TagSite};
 use lilac_module::Project;
@@ -43,40 +41,36 @@ struct Found<'p> {
     conditional: &'p Conditional,
 }
 
-/// Decides every top-level conditional of `programs`, splicing in the
-/// selected arms, and refreshes `project`'s `using`s to the live ones.
+/// Decides every top-level conditional of `project`, splicing in the
+/// selected arms, and refreshes its files' `using`s to the live ones.
 /// Returns what the editor needs from the checked conditions, which the
 /// final check never sees. A set `cancel` stops between rounds (and the
 /// selector checks stop early); the caller then stops the compile.
 pub(crate) fn select(
     project: &mut Project,
-    programs: &mut [(FileId, Program)],
     diags: &mut Diags,
     sources: &SourceMap,
     target: Target,
     cancel: Option<&Arc<AtomicBool>>,
 ) -> Sites {
-    let mut any = false;
     let mut sites = Sites::default();
+    if outermost(project).is_empty() {
+        return sites;
+    }
+    refresh_usings(project);
     loop {
         if cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed)) {
             return sites;
         }
-        let decisions = round(
-            project, programs, diags, sources, target, cancel, &mut sites,
-        );
+        let decisions = round(project, diags, sources, target, cancel, &mut sites);
         if decisions.is_empty() {
-            break;
+            return sites;
         }
-        any = true;
-        for (_, program) in programs.iter_mut() {
-            splice(&mut program.items, &decisions);
+        for unit in &mut project.files {
+            splice(&mut unit.program.items, &decisions);
         }
+        refresh_usings(project);
     }
-    if any {
-        refresh_usings(project, programs);
-    }
-    sites
 }
 
 /// The editor sites of the checked conditions.
@@ -96,22 +90,17 @@ pub(crate) struct Sites {
 /// (empty when there are none left). The conditions' editor sites go to
 /// `sites`.
 fn round(
-    project: &mut Project,
-    programs: &[(FileId, Program)],
+    project: &Project,
     diags: &mut Diags,
     sources: &SourceMap,
     target: Target,
     cancel: Option<&Arc<AtomicBool>>,
     sites: &mut Sites,
 ) -> HashMap<Span, Decision> {
-    let mut found = Vec::new();
-    for (file, program) in programs {
-        outermost(*file, &program.items, &mut found);
-    }
+    let found = outermost(project);
     if found.is_empty() {
         return HashMap::new();
     }
-    refresh_usings(project, programs);
     // Scratch starts with the errors so far (the parser's), so poison from a
     // construct the parser reported finds its error.
     let mut scratch = Diags::new();
@@ -120,7 +109,7 @@ fn round(
             scratch.emit(diagnostic.clone());
         }
     }
-    let resolved = lilac_resolve::resolve(project, programs, &mut scratch);
+    let resolved = lilac_resolve::resolve(project, &mut scratch);
     let selectors: Vec<(FileId, Expr)> = found
         .iter()
         .map(|found| (found.file, selector(found.conditional, found.span)))
@@ -173,9 +162,18 @@ fn round(
     decisions
 }
 
+/// The conditionals of `project` not inside another one.
+fn outermost(project: &Project) -> Vec<Found<'_>> {
+    let mut found = Vec::new();
+    for unit in &project.files {
+        outermost_in(unit.file, &unit.program.items, &mut found);
+    }
+    found
+}
+
 /// Collects the conditionals of `items` not inside another one (looking
 /// through `private` blocks).
-fn outermost<'p>(file: FileId, items: &'p [Item], out: &mut Vec<Found<'p>>) {
+fn outermost_in<'p>(file: FileId, items: &'p [Item], out: &mut Vec<Found<'p>>) {
     for item in items {
         match &item.kind {
             ItemKind::Conditional(conditional) => out.push(Found {
@@ -183,7 +181,7 @@ fn outermost<'p>(file: FileId, items: &'p [Item], out: &mut Vec<Found<'p>>) {
                 span: item.span,
                 conditional,
             }),
-            ItemKind::Private { items } => outermost(file, items, out),
+            ItemKind::Private { items } => outermost_in(file, items, out),
             _ => {}
         }
     }
@@ -300,15 +298,9 @@ fn splice(items: &mut Vec<Item>, decisions: &HashMap<Span, Decision>) {
 }
 
 /// Sets each file's `using`s to those of its live items.
-fn refresh_usings(project: &mut Project, programs: &[(FileId, Program)]) {
-    let programs: HashMap<FileId, &Program> = programs
-        .iter()
-        .map(|(file, program)| (*file, program))
-        .collect();
+fn refresh_usings(project: &mut Project) {
     let namespaces = &project.namespaces;
     for unit in &mut project.files {
-        if let Some(program) = programs.get(&unit.file) {
-            unit.usings = lilac_module::usings_of(program, &namespaces[unit.ns].path);
-        }
+        unit.usings = lilac_module::usings_of(&unit.program, &namespaces[unit.ns].path);
     }
 }

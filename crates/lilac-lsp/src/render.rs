@@ -734,9 +734,7 @@ mod tests {
     fn printed(text: &str) -> String {
         let (tokens, _) = Lexer::lex_all(text, FileId(0));
         let mut diags = Diags::new();
-        let program = Parser::new(tokens, FileId(0))
-            .parse_program(&mut diags)
-            .expect("parses");
+        let program = Parser::new(tokens, FileId(0)).parse_program(&mut diags);
         let ItemKind::Const { ty, value } = &program.items[0].kind else {
             panic!("a constant");
         };

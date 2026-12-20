@@ -16,5 +16,8 @@ lilac-ir = { path = "../lilac-ir" }
 lilac-lower = { path = "../lilac-lower" }
 lilac-target = { path = "../lilac-target" }
 
+[dev-dependencies]
+lilac-lex = { path = "../lilac-lex" }
+
 [lints]
 workspace = true

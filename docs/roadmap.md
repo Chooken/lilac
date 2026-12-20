@@ -58,7 +58,8 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac. CI has never run. 1.6 to 1.8
-and 5.1 are done too. Stage 2 is done. **Stage 4 comes next.**
+and 5.1 are done too. Stage 2 is done, and stage 4 is under way. **4.2
+comes next.**
 
 ## What merging changed
 
@@ -713,6 +714,9 @@ No step changes what a correct program does, except where 4.5 and 4.7
 say.
 
 ### 4.1 Load and parse each file once (M) [architecture 2]
+
+**Done** (2026-12-20). `--timings` now counts parsing under `load`; what
+is left of the old `parse` line is `conditions`.
 
 The loader parses every file to find its `using`s and throws the tree
 away. Then every file is parsed again, and the whole project is cloned to

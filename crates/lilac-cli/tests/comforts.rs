@@ -112,7 +112,7 @@ fn check_takes_timings_and_quiet() {
     assert!(output.status.success(), "{}", stderr(&output));
     let text = stderr(&output);
     assert!(text.contains("Checking"), "{text}");
-    assert!(text.contains("parse"), "{text}");
+    assert!(text.contains("conditions"), "{text}");
 
     let output = lilac(&["check", "-q", &ui("FAILS_raw_operator.lilac")]);
     let quiet = stderr(&output);

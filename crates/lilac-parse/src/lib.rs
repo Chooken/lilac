@@ -102,13 +102,9 @@ impl Parser {
         self.had_errors
     }
 
-    /// Parses a whole file, recovering past broken items. Always returns `Ok`;
-    /// a failed item becomes an [`ItemKind::Error`] and [`Parser::had_errors`]
+    /// Parses a whole file, recovering past broken items: a failed item becomes an [`ItemKind::Error`] and [`Parser::had_errors`]
     /// records that a construct failed.
-    pub fn parse_program(
-        &mut self,
-        diags: &mut lilac_error::Diags,
-    ) -> Result<Program, ErrorGuaranteed> {
+    pub fn parse_program(&mut self, diags: &mut lilac_error::Diags) -> Program {
         let mut items = Vec::new();
         while self.peek().kind != TokenKind::Eof {
             let before = self.pos;
@@ -130,7 +126,7 @@ impl Parser {
             .map_or_else(Span::dummy, |(first, last)| {
                 join_spans(first.span, last.span)
             });
-        Ok(Program { items, span })
+        Program { items, span }
     }
 
     /// An [`ItemKind::Error`] item spanning the tokens consumed for a failed

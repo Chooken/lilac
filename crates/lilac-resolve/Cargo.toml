@@ -9,9 +9,5 @@ lilac-error = { path = "../lilac-error" }
 lilac-ast = { path = "../lilac-ast" }
 lilac-module = { path = "../lilac-module" }
 
-[dev-dependencies]
-lilac-lex = { path = "../lilac-lex" }
-lilac-parse = { path = "../lilac-parse" }
-
 [lints]
 workspace = true

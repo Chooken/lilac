@@ -187,7 +187,7 @@ fn plural(n: usize, noun: &str) -> String {
 fn stage_label(stage: Stage) -> &'static str {
     match stage {
         Stage::Load => "load",
-        Stage::Parse => "parse",
+        Stage::Conditions => "conditions",
         Stage::Resolve => "resolve",
         Stage::Check => "check",
         Stage::Lower => "lower",
