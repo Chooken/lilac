@@ -53,6 +53,17 @@ Window: structure {
     /// The id SDL's events name this window by.
     id: function (self: readonly Window) Uint32 => C.SDL_GetWindowID(ref self.raw())
 
+    /// Its size in screen coordinates, the ones mouse events use.
+    size: function (self: readonly Window) size: WindowSize else error: Error {
+        width: CInt = 0
+        height: CInt = 0
+        if not C.SDL_GetWindowSize(ref self.raw(), ref width, ref height) {
+            error = Error.current()
+            fail
+        }
+        size = WindowSize { width = width as Int, height = height as Int }
+    }
+
     /// Its drawable size in pixels, which a high-density screen makes
     /// larger than its size in screen coordinates.
     size_in_pixels: function (self: readonly Window) size: WindowSize else error: Error {

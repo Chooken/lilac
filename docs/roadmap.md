@@ -10,6 +10,9 @@
 > Steps marked [review] were added on 2026-12-20 from an outside review of
 > the language at commit `7296993`. Each claim was checked against the tree
 > first. The appendix says what was taken and what wasn't.
+>
+> Stage 7 was added on 2026-12-21, for Waffle. What was stage 7 is now
+> stage 8.
 
 The goals behind them:
 
@@ -34,15 +37,17 @@ The goals behind them:
 | 4 | Compiler groundwork | 0 | XL |
 | 5 | Language features | 4 | L |
 | 6 | A second standard library can be written | 0, and 1.1 for 6.4 | XL |
-| 7 | Later | varies | |
+| 7 | Code that changes while it runs | 6.1 | L |
+| 8 | Later | varies | |
 
 Sizes (S, M, L, XL) compare steps with each other.
 
 After stage 1, stages 2, 3, 4 and 6 don't depend on each other, apart
 from the one step stage 3 takes from stage 2. The recommended order is 0,
-1, 2, 4, 5, 6, with 3 fitted in when a Mac and a phone are at hand and a
+1, 2, 4, 5, 6, 7, with 3 fitted in when a Mac and a phone are at hand and a
 game is close to needing it (Waffle's roadmap puts phones last, at its
-M7).
+M7). Stage 7 has to be done before Waffle's M5 (its phase 6). Of stage 6 it
+needs only 6.1, so it can come forward if Waffle gets there first.
 
 ## Where things stand
 
@@ -73,7 +78,7 @@ Where the plans overlapped or disagreed, this one picks:
 | Functions that never return | On its own | After the three "does this end the path" tests become one (4.3) |
 | Inferring generic arguments | On its own | After a type parameter knows its owner (4.3). Today the caller's `T` and the callee's `T` are one type |
 | New error messages | Added to `E010` | After `E010` and `E060` are split (4.4), where a step would add to them |
-| What keeps a library's function alive | "A function named `main`" | `@root` (6.1), written so a shared library's `export`s can be roots too. Android and Waffle's reloadable game module both need that |
+| What keeps a library's function alive | "A function named `main`" | `@root` (6.1), written so a shared library's `export`s can be roots too (7.1). Android and Waffle's reloadable game module both need that |
 | The frameworks a phone library needs | Every game lists them | The same at first. Once libraries have manifests (6.5), `Mobile` lists its own |
 | Testing on a Mac | By hand | CI's macOS machine has Xcode, so linking, bundling, the Simulator and `ObjC` are tested there (0.3) |
 
@@ -1006,7 +1011,7 @@ runtime library says nothing under `lilac check`.
   the two reservations and the backend's rename go.
 - A compile's roots are a list: the entry stub, or what `@entry` names
   through `@root`. Leave room for a third kind, a shared library's
-  `export`s.
+  `export`s (7.1).
 - The language server asks the same question instead of looking for
   `main` (`declares_main`).
 - Snapshots change where they name `main`'s symbol.
@@ -1072,7 +1077,7 @@ so another library calling one more `kernel32` function doesn't link.
   assuming a stack.
 - New settings, with flags and template lines: `link.script`,
   `link.entry` and `build.code-model`. `--emit=object` stops at the
-  object file.
+  object file. 7.1 adds a shared library to the same setting.
 - x86-64 with no OS has no red zone, since an interrupt would overwrite
   it.
 - Written down as the library's duties: turning SSE on and saving it in
@@ -1087,7 +1092,143 @@ Its README says what a library for a new system has to provide.
 
 ---
 
-## Stage 7: Later
+## Stage 7: Code that changes while it runs
+
+Waffle keeps its window open while a game's code changes. The program that
+stays up (the host) loads the game as a shared library. When the code
+changes, it builds the library again and swaps it, and the game's state
+lives on. `../Waffle/docs/roadmap.md`, phase 6, has Waffle's half: watching
+the files, carrying the state over, and what the engine may keep. This stage
+is Lilac's half. It knows nothing of Waffle or of games, so a plugin for any
+program works the same way.
+
+**It was tried by hand on 2026-12-21**, with the compiler as it was at
+`36c0f1f`. The object files of two versions of a small library were linked
+into `.dll`s with the sysroot's `lld`. A Lilac program loaded the first,
+unloaded it and loaded the second, over one list of strings. What that
+showed:
+
+| Question | Answer |
+|---|---|
+| Does swapping work on Windows? | Yes, in Debug and Release, with nothing changed in the compiler |
+| Does state made by the old code survive? | Yes, when the library allocates through the host's allocator, with one exception: an empty `List` (7.2) |
+| What does a panic in the library do? | It prints its message and the library's part of the trace, then ends the program with 101. The host's exit hooks don't run (7.3) |
+| Linux? | It doesn't link. The linker reads the `@` in a name like `Standard.Int.@add` as a version, and the thread slots use a model that only a program may (7.1) |
+| macOS? | It links, with only the chosen names visible. Nobody has loaded it yet |
+
+### 7.1 `lilac build` writes a shared library (L) [Waffle 1]
+
+- `build.emit = "program" | "library" | "object"`, and `--emit=` for one
+  run. The same project can be built both ways: Waffle ships a game as a
+  program and develops it as a library. The file is `name.dll`, `libname.so`
+  or `libname.dylib`.
+- Its roots are its `export`s, through 6.1's list. It has no entry stub, it
+  needs no `@entry` and no `main`, and `@exit` and `@compiler_print` stay
+  required, since it can panic. A project with no `export` is an error that
+  says so.
+- **Only the project's own `export`s can be seen from outside.** Everything
+  else is hidden, which also gets rid of the `@` problem. A mounted
+  library's `export`, such as `Standard.Os`'s `lilac_thread_start`, stays
+  inside. Otherwise Linux may bind the library's threads to the host's copy
+  of it.
+- **Linux** goes through the C library, in the host and in the library,
+  because loading one needs the C library's loader. `Standard.Os` starts its
+  threads with `pthread_create` there already. The thread slots
+  (`.lilac.trace_head`, `.lilac.panic_depth`) need the general model instead
+  of local-exec. Programs keep the one they have.
+- **Windows** needs no entry for a library. It also writes the import
+  library, so that another program can link to it.
+- **macOS** hides all but the exports, and `lld` signs arm64 libraries as it
+  signs programs.
+- `LinkInfo` gets the names and the flags. Programs and their snapshots stay
+  byte-identical.
+- **Test**, on all three systems: a program loads a library, calls it,
+  unloads it and loads a changed one.
+
+### 7.2 An empty list points at nothing (S) [new]
+
+A `Memory` that has allocated nothing points at `empty_block`, a global in
+the code that made it. When that code is a library and is unloaded, the
+pointer dangles. In the trial, the new version added to an empty `List` the
+old one had made. That worked when the new library landed at the same
+address, and crashed when it didn't.
+
+- An empty `Memory` says so by itself (a private `Link`, as
+  `GeneralAllocator` uses) and points at no global. `List.new`, `Map.new`
+  and `Set.new` stay constant.
+- Measure `List.get`, `add` and the views before and after. None of them may
+  get slower.
+- Then look for others: no value in `Standard` that a program may keep can
+  hold an address in the code that made it, unless its doc says so. An
+  `Allocator`, a `Writer` and a `Reader` do, since they carry a table of
+  functions.
+- **Test**: 7.1's, with the old library's addresses kept occupied, so that
+  the new one has to land elsewhere. Without that, the bug passes by luck.
+
+### 7.3 A library uses the program's runtime (M) [Waffle 2]
+
+A library has its own copy of `Standard`, with its own default allocator,
+standard output and exit hooks. Setting `Heap.default_allocator` by hand
+works, and the rest needs a way in.
+
+- The host hands over a structure of function references, made by
+  `Standard.Runtime`: its default allocator, writing to standard output and
+  error, adding an exit hook, and exiting. The library connects to it before
+  anything else. Then:
+  - both print through one lock and one buffer, so lines from two threads
+    don't mix;
+  - a panic in the library runs the host's exit hooks and writes out its
+    output, so a terminal or a window is given back.
+- **Disconnecting**, before it is unloaded, takes back the library's exit
+  hooks and writes out what is buffered. It panics if a thread the library
+  started is still running, because that thread's code is about to go.
+- **The two have to match.** Connecting compares a fingerprint and refuses
+  with a message, instead of crashing later. It covers the compiler, the
+  target, the mode, and the sources of the libraries both mount. The
+  compiler knows those, so it is a constant in `@builtin.Build`.
+- All of this is `Standard`'s own design. The compiler names none of it, and
+  another standard library can do it differently.
+- The trace of a panic stops where the host called the library. Going on
+  past that means joining the two shadow stacks. Do it only if it is missed.
+
+### 7.4 A rebuild is quick (M) [Waffle 5]
+
+Every reload builds the whole library, with everything it uses. With a
+release compiler, on Windows:
+
+| Built whole | Debug | Release |
+|---|---|---|
+| A small program (`Standard` only) | 0.5 s | 0.7 s |
+| The Lost Grammar, with no pictures yet | 3.1 to 3.7 s | 5.5 to 6.7 s |
+| Waffle's demo, before linking | 4.2 s | 7.2 s |
+
+**The goal** is 3 seconds from saving to seeing the change, on a game the
+size of the demo. There is no cache between builds: that decision stands
+until this stage has shown it isn't enough. In the order to try:
+
+- **Checking our own output** (S). The demo's Debug build spends 0.4 s
+  checking the LIR. Another 0.7 s goes to LLVM's check and the inlining pass
+  after it, which `--timings` counts as one, so time them apart first. The
+  checks find the compiler's mistakes and not the user's. They could run in
+  the compiler's own tests and debug builds, and behind a flag elsewhere.
+- **Writing machine code on several threads** (M). It is 1.8 s of the
+  demo's 4.2 s and runs on one. Split the module by function into a few
+  parts, and link them.
+- **Building less** (L). Only if those two don't reach the goal.
+
+### 7.5 Proof: `examples/reload` (S)
+
+A host and a small game in a terminal, with no Waffle. You change a line in
+the game, and the running program shows it, with its state kept. CI runs it
+on all three systems with two versions built ahead.
+
+Its README says what a library may leave behind when it is unloaded and what
+it may not: function references, tables of functions, text that points at a
+literal (`@byte_buffer`), and running threads.
+
+---
+
+## Stage 8: Later
 
 ### Phone services after the first cut [mobile phases 5–7]
 
@@ -1108,9 +1249,8 @@ Its README says what a library for a new system has to provide.
 - The targets `aarch64-linux-android` and `x86_64-linux-android`, the
   NDK's sysroot, and a check that Android allows the system calls
   `Standard` makes.
-- A shared library: SDL's Java activity loads `libmain.so`. This is the
-  same output Waffle needs for reloading game code, so design it once for
-  both.
+- A shared library, from 7.1: SDL's Java activity loads `libmain.so` and
+  calls its `SDL_main`.
 - A generated Gradle project, since Play Billing and Play Games come from
   Maven, plus a keystore for signing and `adb` for `lilac run`.
 - A Java helper in `Mobile/Android`, and JNI from Lilac: `jni.h` through
@@ -1189,14 +1329,31 @@ A control-flow graph between HIR and LIR. Three passes encode loops and
 early exits, and nothing is broken. Revisit it if a fourth is needed or
 the ownership rules grow.
 
+### For Waffle's editor
+
+Waffle's roadmap has the reasons. Live reloading needs none of these.
+
+- **Debug information** (L) [Waffle 3]: CodeView on Windows, DWARF
+  elsewhere, so that a debugger can step through Lilac code. Every LIR
+  instruction has its span already, so lines come first, then locals and
+  types. Waffle wants it before its editor (phase 7). A reloaded library
+  then needs its debug file copied with it, since a debugger keeps the file
+  locked.
+- **Walking a structure's fields** (M) [Waffle 4]: an intrinsic that calls a
+  visitor's generic method once per field, with the field's name and a `ref`
+  to it, and `@type_name(T)`. Until then, games write one short function per
+  type for saving and reloading. `docs/reflection-plan.md` lists
+  `@fields(T)` as not planned, so it needs a design first.
+- **Going on after a panic in a library** (M) [Waffle 6]: the host marks a
+  call, and a panic inside returns there. It changes "a panic is an abort"
+  for those calls, so it is a decision about the language, and it isn't made.
+- **Interfaces** (M) [Waffle 7], such as the reflection plan's
+  `@satisfies`, in place of tables of functions written by hand. Nothing
+  waits for them.
+
 ### Planned elsewhere
 
-Waffle's roadmap lists what it needs from Lilac: shared libraries, a
-hosted runtime, debug information, walking a structure's fields and compile
-time. None of it was in the three plans, so it isn't here. Its scoped-local
-drop bug is now 1.6. SIMD is phase 10 of `docs/math-plan.md`. Two steps help
-it: 6.1 leaves room for an
-`export` to be a root, and 4.1 shortens every reload's build.
+SIMD is phase 10 of `docs/math-plan.md`.
 
 ---
 
@@ -1216,6 +1373,11 @@ it: 6.1 leaves room for an
   is measured before it is on by default.
 - **5.2 touches every condition.** `Bool` has to stay one `@bit8`, and
   the no-library snapshots have to stay identical.
+- **7.1 is tried only on Windows.** Linux needs the thread slots in another
+  model, and nobody has loaded a macOS library. CI's machines have to show
+  both.
+- **A pointer into unloaded code may work by luck**, when the new library
+  lands where the old one was. 7.2's test forces it elsewhere.
 
 ## Appendix: where each old item went
 
@@ -1227,14 +1389,14 @@ it: 6.1 leaves room for an
 | 1.1; 1.2 | 1.4; 4.3 |
 | 2 | 4.1 |
 | 3 | 4.2 |
-| 4.1–4.5; 4.6 | 4.5; stage 7 |
+| 4.1–4.5; 4.6 | 4.5; stage 8 |
 | 5.1–5.3; 5.4 | 4.6; 4.7 |
 | 6 | 6.1 |
-| 7.1, 7.2; 7.3 | 6.2; stage 7 |
-| 8.1, 8.3, 8.4, 8.5; 8.2 | 4.3; stage 7 |
+| 7.1, 7.2; 7.3 | 6.2; stage 8 |
+| 8.1, 8.3, 8.4, 8.5; 8.2 | 4.3; stage 8 |
 | 9.1–9.4; 9.5, 9.6; 9.7 | 4.8; 4.3; 4.4 |
 | 10.1, 10.2; 10.3; 10.4, 10.6 | 6.3; 6.5; 6.6 |
-| 10.5; 10.7; 10.8 | 6.4; 6.7; stage 7 |
+| 10.5; 10.7; 10.8 | 6.4; 6.7; stage 8 |
 
 **Book friction**
 
@@ -1244,7 +1406,7 @@ it: 6.1 leaves room for an
 | 1 | 2.2 | 21 | 5.6 |
 | 2 | 5.1 | 22 | 5.2 |
 | 3, 5, 17, 24, 29 | 2.4 | 23 | done; rename in 2.1 |
-| 4 | 2.9 | 25 | stage 7 |
+| 4 | 2.9 | 25 | stage 8 |
 | 6 | 2.10 | 26 | done; book in 2.13 |
 | 7 | 1.2 | 28 | 2.11 |
 | 8 | 2.5; `for` declined | 30 | 2.4, 2.13 |
@@ -1262,8 +1424,8 @@ it: 6.1 leaves room for an
 |---|---|
 | 0 | 1.1 (C calls), 1.5 (a Mac, `[ios] info`) |
 | 1; 2; 3; 4 | 3.1; 3.2; 3.3; 3.4 |
-| 5, 6, 7 | stage 7 |
-| Android | stage 7 |
+| 5, 6, 7 | stage 8 |
+| Android | stage 8 |
 
 **The review of 2026-12-20**
 
@@ -1271,15 +1433,25 @@ it: 6.1 leaves room for an
 |---|---|
 | 2 an index of the plans | 2.14 |
 | 3.1 hashing and equality | 1.7. The rest of it was fixed in 1.2 |
-| 3.2 thread lifetimes; 3.3 allocators | stage 7, Threads |
+| 3.2 thread lifetimes; 3.3 allocators | stage 8, Threads |
 | 3.4 destruction is a use | 1.6 |
 | 3.5 error numbers | a ground rule. The registry it asks for exists |
 | 4 float equality | 1.8 |
 | 4 uncovered variants as an editor action | already in 5.6 |
-| 4 zeroing cost; 5 allocations, embedding, build reports | stage 7 |
+| 4 zeroing cost; 5 allocations, embedding, build reports | stage 8 |
 | 6 compiler order | already stage 4; its test is now in 4.5 |
 | 1 a hint for an out never set | not needed: it is `E065` |
 | 4 document zeroed against constructed | already in `SPEC.md`, and reading an empty place is an error |
 | 5 layout checks | exists: `@layout_*`, and the C layout tests |
 | 5 the same maths on every target | exists: exact results checked bit for bit, and CI runs it on x86-64 and Arm |
 | 5 SIMD | `docs/math-plan.md`, phase 10 |
+
+**Waffle's list** (`../Waffle/docs/roadmap.md`, "What Lilac needs")
+
+| Item | Here |
+|---|---|
+| 1 shared libraries; 2 a hosted runtime | 7.1; 7.3 |
+| 3 debug information; 4 walking fields | stage 8, For Waffle's editor |
+| 5 compile time | 4.1 is done; 7.4 |
+| 6 recovering from a panic; 7 interfaces | stage 8, For Waffle's editor |
+| 8 the scoped-local drop bug | 1.6 |

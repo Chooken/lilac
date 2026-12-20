@@ -5,6 +5,11 @@ realistic sidescrollers, in Lilac, on SDL3. Waffle is a library: a game mounts i
 never sees SDL, Slang or a command buffer. The aim is to take what 3D renderers have learned
 about light and apply it to a 2D world drawn from curves.
 
+> **This guide is frozen.** It teaches Waffle as it was on 2026-12-21: the
+> 384×216 lit side-view engine, complete and checked. Waffle has moved on
+> since, towards any resolution, more than one look and an editor (see
+> Waffle's `docs/roadmap.md`), and the guide no longer changes with it.
+
 ![The realistic style](images/above.png)
 
 *The test scene in the realistic style: curves, radiance cascades, volumetric clouds and

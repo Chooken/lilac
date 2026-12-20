@@ -6,9 +6,10 @@ rebuild it.
 - `engine/` is Waffle, the engine the guide teaches, with its section
   markers (`//# name` lines): the library and the engine's own project
   (`lilac.toml`, `src/`), the demo (`demo/`) and the shaders (`shaders/`).
-  It is a copy of the Waffle repository's files, markers included, so the
-  two must be changed together. `engine/reference/` holds the pictures the
-  demo must render exactly.
+  It is Waffle's files as they were on 2026-12-21, markers included. The
+  guide was frozen then: Waffle has changed since, and this copy does not
+  follow it. `engine/reference/` holds the pictures the demo must render
+  exactly.
 - `templates/` are the chapters, with a `<<< path#section,section >>>` line
   wherever code goes (`<<< path >>>` for a whole file, and ` replace` before
   the `>>>` for a file shown again in full). The manifests, and the few
