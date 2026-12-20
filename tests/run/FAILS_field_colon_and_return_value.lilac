@@ -1,10 +1,10 @@
 // expect-error: E001
 // expect-stderr: error[E001]: `return` takes no value
-// expect-stderr:   = help: name the function's out and set it: `double: function (n: Int) result: Int { result = n * 2 }`
-// expect-stderr:   = help: or make the value the whole body: `double: function (n: Int) Int => n * 2`
+// expect-stderr:    = help: name the function's out and set it: `double: function (n: Int) result: Int { result = n * 2 }`
+// expect-stderr:    = help: or make the value the whole body: `double: function (n: Int) Int => n * 2`
 // expect-stderr: error[E001]: a field's value is written with `=`
-// expect-stderr:   = help: write `x = ...` to set the field `x`
-// expect-stderr:   = help: write `y = ...` to set the field `y`
+// expect-stderr:    = help: write `x = ...` to set the field `x`
+// expect-stderr:    = help: write `y = ...` to set the field `y`
 // expect-stderr: error: aborting due to 4 previous errors
 // Each mistake is one error, and what follows still parses.
 

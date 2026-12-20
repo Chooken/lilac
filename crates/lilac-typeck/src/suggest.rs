@@ -2,13 +2,16 @@
 //! fix ([`Diagnostic::suggest`]).
 
 use lilac_error::Diagnostic;
-use lilac_resolve::{DefKind, Lookup, NsId, Segment, Visibility};
+use lilac_resolve::{DefKind, Lookup, NsId, Segment, UsingSite, Visibility};
 use lilac_span::Span;
 
 use crate::body::FnCx;
 use crate::paths::Head;
 use crate::Checker;
 use lilac_error::closest;
+
+/// The most namespaces an unresolved name is said to be in.
+const SHOWN_NAMESPACES: usize = 3;
 
 /// Adds a fix replacing `span` with the candidate closest to `name`, if any.
 pub(crate) fn suggest<'a>(
@@ -87,6 +90,10 @@ impl Checker<'_> {
                 )
             });
         }
+        // A type or a namespace is the start of a path (`File.open()`).
+        if let Some(missing) = self.missing_using(&diagnostic, name, |_| true) {
+            return missing;
+        }
         // A misspelled bare name may be a path's head (`Mth.pow()`).
         let mut names = self.value_names(fcx);
         names.extend(self.head_names(|_| false));
@@ -105,6 +112,11 @@ impl Checker<'_> {
             return self.suggest_path(diagnostic, name, span, |kind| {
                 matches!(kind, DefKind::Object | DefKind::Enum | DefKind::Alias(_))
             });
+        }
+        let is_type =
+            |kind: &DefKind| matches!(kind, DefKind::Object | DefKind::Enum | DefKind::Alias(_));
+        if let Some(missing) = self.missing_using(&diagnostic, name, is_type) {
+            return missing;
         }
         let names = self.type_names();
         suggest(diagnostic, name, span, names.iter().map(String::as_str))
@@ -141,6 +153,12 @@ impl Checker<'_> {
                 Some(Segment::Ns(ns)) if !last => current = Some(ns),
                 Some(_) => return diagnostic,
                 None => {
+                    let missing = current
+                        .is_none()
+                        .then(|| self.missing_using(&diagnostic, segment, |_| true));
+                    if let Some(Some(missing)) = missing {
+                        return missing;
+                    }
                     let accepts = |kind: &DefKind| {
                         if last {
                             wanted(kind)
@@ -163,6 +181,66 @@ impl Checker<'_> {
                 .saturating_add(1);
         }
         diagnostic
+    }
+
+    /// `diagnostic`, about the unresolved `name`, with the `using` that
+    /// brings it here as a fix for each namespace (the shallowest
+    /// few)
+    /// holding a public item of that name `wanted` accepts, or the
+    /// `using … as` for a namespace so named when no item is. `None` when
+    /// nothing has the name.
+    fn missing_using(
+        &self,
+        diagnostic: &Diagnostic,
+        name: &str,
+        wanted: impl Fn(&DefKind) -> bool,
+    ) -> Option<Diagnostic> {
+        let site = self.res.files.get(&self.file())?.using_site?;
+        let mut holders: Vec<(bool, &str)> = Vec::new();
+        let mut named: Vec<(bool, &str)> = Vec::new();
+        for namespace in &self.res.namespaces {
+            let path = namespace.path.as_str();
+            // The root has no name to write, and `@builtin` takes no `using`.
+            if path.is_empty() || path.starts_with('@') {
+                continue;
+            }
+            let item = namespace.items.get(name).map(|id| self.res.def(*id));
+            if item.is_some_and(|def| def.vis == Visibility::Public && wanted(&def.kind)) {
+                // A raw C function comes after a Lilac one.
+                let raw = item
+                    .is_some_and(|def| matches!(&def.kind, DefKind::Func(func) if func.is_extern));
+                holders.push((raw, path));
+            }
+            if path.rsplit_once('.').is_some_and(|(_, last)| last == name) {
+                named.push((false, path));
+            }
+        }
+        let (mut paths, alias) = if holders.is_empty() {
+            (named, true)
+        } else {
+            (holders, false)
+        };
+        if paths.is_empty() {
+            return None;
+        }
+        paths.sort_by_key(|(raw, path)| (*raw, path.matches('.').count(), *path));
+        let mut diagnostic = diagnostic.clone();
+        for (_, path) in paths.iter().take(SHOWN_NAMESPACES) {
+            let (using, help) = if alias {
+                let using = format!("using {path} as {name}");
+                let help = format!("`{name}` is the namespace `{path}`; add `{using}`");
+                (using, help)
+            } else {
+                let using = format!("using {path}");
+                let help = format!("`{name}` is in `{path}`; add `{using}`");
+                (using, help)
+            };
+            diagnostic = match site {
+                UsingSite::After(span) => diagnostic.fix(span, format!("\n{using}"), help),
+                UsingSite::Before(span) => diagnostic.fix(span, format!("{using}\n\n"), help),
+            };
+        }
+        Some(diagnostic)
     }
 
     /// The names a path can start with here: the file's aliases, the

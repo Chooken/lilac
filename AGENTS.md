@@ -1967,7 +1967,10 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   (`suggest_path`), and that segment alone is matched against what the
   previous namespace holds, or at the head against the file's aliases,
   the namespaces within reach and its visible types (`head_names`); so a
-  path's span must start at its head.
+  path's span must start at its head. Before any did-you-mean, a name (or a
+  path's head) that some loaded namespace holds publicly is said to be there
+  (`missing_using`), with a fix inserting the `using` at
+  `FileScope::using_site`.
 - Parse errors say what they found: `Parser::expected` writes "expected
   {what}, found {token}" (`Token::describe`: "`function`", "a string",
   "end of file"). A delimiter the file ends inside is `Parser::unclosed`:

@@ -1,0 +1,24 @@
+// expect-error: E021
+// expect-stderr: error[E021]: unresolved name `greet`
+// expect-stderr:    = help: `greet` is in `A`; add `using A`
+// expect-stderr:    = help: `greet` is in `B`; add `using B`
+// expect-stderr: error[E023]: unknown type `List`
+// expect-stderr:    = help: `List` is in `Standard.Collections`; add `using Standard.Collections`
+// expect-stderr: error[E021]: unresolved name `File`
+// expect-stderr:    = help: `File` is in `Standard.Io`; add `using Standard.Io`
+// expect-stderr: error[E021]: unresolved name `Testing`
+// expect-stderr:    = help: `Testing` is the namespace `Standard.Testing`; add `using Standard.Testing as Testing`
+// expect-stderr: error[E021]: unresolved name `secret`
+// expect-stderr: error: aborting due to 5 previous errors
+// A name that is in a namespace this file does not import: the error says
+// which. A `private` one cannot be imported, so it is not named.
+
+using Standard
+
+main: function () nothing {
+    greet()
+    names: List[Int] = .new()
+    File.open("x")
+    Testing.expect(true)
+    secret()
+}

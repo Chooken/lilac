@@ -195,6 +195,33 @@ pub struct FileScope {
     /// An alias shadows namespaces and names reached from ancestors or other
     /// `using`s; one that clashes with the file's own namespace is `E054`.
     pub aliases: HashMap<String, (NsId, Span)>,
+    /// Where a `using` can be added (`None` in an empty file).
+    pub using_site: Option<UsingSite>,
+}
+
+/// Where a file takes another `using`: an empty span.
+#[derive(Clone, Copy, Debug)]
+pub enum UsingSite {
+    /// After the last of the `using`s the file starts with.
+    After(Span),
+    /// Before the file's first declaration (and its doc comment), in a file
+    /// that starts with no `using`.
+    Before(Span),
+}
+
+impl UsingSite {
+    fn of(items: &[Item]) -> Option<Self> {
+        let usings = items
+            .iter()
+            .take_while(|item| matches!(item.kind, ItemKind::Using { .. }));
+        if let Some(last) = usings.last() {
+            let end = last.span.hi.0;
+            return Some(Self::After(Span::new(end, end, last.span.file)));
+        }
+        let first = items.first()?;
+        let span = first.doc.as_ref().map_or(first.span, |doc| doc.span);
+        Some(Self::Before(Span::new(span.lo.0, span.lo.0, span.file)))
+    }
 }
 
 /// A resolved compilation unit.
@@ -499,6 +526,9 @@ pub fn resolve(project: &Project, programs: &[(FileId, Program)], diags: &mut Di
                 ns,
                 visible,
                 aliases,
+                using_site: asts
+                    .get(&unit.file)
+                    .and_then(|program| UsingSite::of(&program.items)),
             },
         );
     }

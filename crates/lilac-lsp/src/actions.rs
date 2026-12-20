@@ -50,15 +50,20 @@ pub fn code_actions(params: &CodeActionParams) -> Vec<CodeActionOrCommand> {
             } else {
                 uri
             };
+            let verb = if edit.range.start == edit.range.end {
+                "Add"
+            } else {
+                "Change to"
+            };
             actions.push(CodeActionOrCommand::CodeAction(CodeAction {
-                title: format!("Change to `{}`", edit.new_text),
+                title: format!("{verb} `{}`", edit.new_text.trim()),
                 kind: Some(CodeActionKind::QUICKFIX),
                 diagnostics: Some(vec![diagnostic.clone()]),
                 edit: Some(WorkspaceEdit {
                     changes: Some(HashMap::from([(uri, vec![edit])])),
                     ..WorkspaceEdit::default()
                 }),
-                is_preferred: Some(true),
+                is_preferred: Some(fixes.len() == 1),
                 ..CodeAction::default()
             }));
         }

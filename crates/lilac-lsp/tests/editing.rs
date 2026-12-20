@@ -871,6 +871,60 @@ fn did_you_mean_is_a_quick_fix() {
     handle.join().expect("server thread");
 }
 
+/// A name in a namespace the file does not import: the fix adds the `using`
+/// after the file's last one, not after one further down.
+#[test]
+fn a_missing_using_is_a_quick_fix() {
+    let dir = std::env::temp_dir().join(format!("lilac-lsp-using-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("Shapes")).expect("folder");
+    std::fs::create_dir_all(dir.join("Other")).expect("folder");
+    std::fs::write(
+        dir.join("Shapes/shapes.lilac"),
+        "area: function () @bit8 => 0x1\n",
+    )
+    .expect("write");
+    std::fs::write(
+        dir.join("Other/other.lilac"),
+        "other: function () @bit8 => 0x1\n",
+    )
+    .expect("write");
+    let text = "using Other\n\nmain: function () nothing {\n    x: @bit8 = area()\n}\n";
+    let path = dir.join("main.lilac");
+    std::fs::write(&path, text).expect("write");
+    let (client, handle) = start_server();
+    let root = Url::from_file_path(&dir).expect("uri");
+    initialize(
+        &client,
+        serde_json::json!({ "capabilities": {}, "rootUri": root.as_str() }),
+    );
+    let uri = Url::from_file_path(&path).expect("uri");
+    did_open(&client, &uri, text);
+    let published = publish_for(&client, &uri);
+    let result = request(
+        &client,
+        "textDocument/codeAction",
+        serde_json::json!({
+            "textDocument": { "uri": uri.as_str() },
+            "range": published.diagnostics[0].range,
+            "context": { "diagnostics": published.diagnostics },
+        }),
+    )
+    .expect("code actions");
+    let actions: Vec<CodeActionOrCommand> = serde_json::from_value(result).expect("actions");
+    let [CodeActionOrCommand::CodeAction(action)] = actions.as_slice() else {
+        panic!("one quick fix: {actions:?}");
+    };
+    assert_eq!(action.title, "Add `using Shapes`");
+    let changes = action.edit.as_ref().and_then(|edit| edit.changes.as_ref());
+    let edits = &changes.expect("changes")[&uri];
+    assert_eq!(edits[0].new_text, "\nusing Shapes");
+    assert_eq!(edits[0].range.start, lsp_types::Position::new(0, 11));
+    assert_eq!(edits[0].range.end, lsp_types::Position::new(0, 11));
+
+    shutdown(&client);
+    handle.join().expect("server thread");
+}
+
 /// A `.` with no name mid-edit (a tag, a member, a path segment) is one
 /// parse error; the rest of its function is still checked.
 #[test]
