@@ -296,7 +296,7 @@ fn capabilities_advertise_editing() {
     );
     assert_eq!(
         capabilities["codeActionProvider"]["codeActionKinds"],
-        serde_json::json!(["quickfix"])
+        serde_json::json!(["quickfix", "refactor.rewrite"])
     );
     shutdown(&client);
     handle.join().expect("server thread");
@@ -865,6 +865,57 @@ fn did_you_mean_is_a_quick_fix() {
     assert_eq!(edits[0].new_text, "count");
     assert_eq!(edits[0].range.start, lsp_types::Position::new(2, 19));
     assert_eq!(edits[0].range.end, lsp_types::Position::new(2, 24));
+
+    shutdown(&client);
+    handle.join().expect("server thread");
+}
+
+/// On a `match` statement's first line, with no `else`: an empty arm for
+/// each variant it leaves out. A `match` with one, or none missing, offers
+/// nothing, and neither is reported.
+#[test]
+fn missing_arms_are_added() {
+    let (client, handle) = start_server();
+    initialize(&client, serde_json::json!({ "capabilities": {} }));
+    let uri = Url::parse("file:///c:/main.lilac").expect("uri");
+    let text = "Light: either {\n    Red\n    Amber\n    Green\n}\n\nmain: function () nothing {\n    light: Light = .Red\n    match light {\n        .Amber {\n        }\n    }\n    match light { }\n    match light {\n        .Red {\n        }\n    } else {\n    }\n}\n";
+    did_open(&client, &uri, text);
+    let published = publish_for(&client, &uri);
+    assert!(published.diagnostics.is_empty(), "{published:?}");
+    let actions_at = |line: u32| -> Vec<CodeActionOrCommand> {
+        let at = serde_json::json!({ "line": line, "character": 6 });
+        let result = request(
+            &client,
+            "textDocument/codeAction",
+            serde_json::json!({
+                "textDocument": { "uri": uri.as_str() },
+                "range": { "start": at, "end": at },
+                "context": { "diagnostics": [] },
+            }),
+        );
+        serde_json::from_value(result.expect("code actions")).expect("actions")
+    };
+    let edit_at = |line: u32| {
+        let actions = actions_at(line);
+        let [CodeActionOrCommand::CodeAction(action)] = actions.as_slice() else {
+            panic!("one action: {actions:?}");
+        };
+        assert_eq!(action.title, "Add the missing arms");
+        let changes = action.edit.as_ref().and_then(|edit| edit.changes.as_ref());
+        changes.expect("changes")[&uri][0].clone()
+    };
+    let edit = edit_at(8);
+    assert_eq!(edit.range.start, lsp_types::Position::new(11, 0));
+    assert_eq!(
+        edit.new_text,
+        "        .Red {\n        }\n        .Green {\n        }\n"
+    );
+    let edit = edit_at(12);
+    assert_eq!(edit.range.start, lsp_types::Position::new(12, 18));
+    assert!(edit.new_text.starts_with("\n        .Red {\n"), "{edit:?}");
+    assert!(edit.new_text.ends_with("        }\n    "), "{edit:?}");
+    assert!(actions_at(9).is_empty());
+    assert!(actions_at(13).is_empty());
 
     shutdown(&client);
     handle.join().expect("server thread");

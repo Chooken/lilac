@@ -785,14 +785,10 @@ impl Pass<'_, '_> {
 
     /// Whether `arms` name every variant of the enum `scrutinee` holds.
     fn names_every_variant(&self, scrutinee: &HirExpr, arms: &[lilac_hir::HirArm]) -> bool {
-        let Some(variants) = self.c.variants_of(scrutinee.ty.id) else {
-            return false;
-        };
-        (0..variants.len()).all(|index| {
-            arms.iter().any(|arm| {
-                matches!(arm.pattern, lilac_hir::HirPattern::Variant(named) if named as usize == index)
-            })
-        })
+        let patterns = arms.iter().map(|arm| &arm.pattern);
+        self.c
+            .missing_variants(scrutinee.ty.id, patterns)
+            .is_some_and(|missing| missing.is_empty())
     }
 
     /// The flag local and success count when `call` is a call that can

@@ -1,0 +1,65 @@
+// A `match` value whose arms name every variant needs no `else`.
+
+using Standard
+using Standard.Testing
+
+Light: either {
+    Red
+    Amber
+    Green
+}
+
+Shape: either {
+    Dot
+    Square: Int
+    Label: String
+
+    area: function (self) Int => match self {
+        .Dot => 0
+        .Square -> side: Int => side * side
+        .Label -> text: String => text.get_count()
+    }
+}
+
+next: function (light: Light) Light => match light {
+    .Red => .Green
+    .Green => .Amber
+    .Amber => .Red
+}
+
+name: function (light: Light) text: String {
+    text = match light {
+        .Red => "red"
+        .Amber => "amber"
+        .Green => "green"
+    }
+}
+
+// A generic either too, and a constant.
+or_zero[T]: function (value: Optional[T], zero: T) T => match value {
+    .Some -> found: T => found
+    .None => zero
+}
+
+AFTER_RED: Light => next(.Red)
+
+test "each arm gives its value" {
+    expect_text(name(next(.Red)), "green")
+    expect_text(name(next(.Green)), "amber")
+    expect_text(name(next(.Amber)), "red")
+    expect_text(name(AFTER_RED), "green")
+}
+
+test "payloads are captured and dropped" {
+    expect(Shape.Dot.area() == 0)
+    square: Shape = .Square(5)
+    expect(square.area() == 25)
+    label: Shape = .Label("a longer label than fits inline")
+    expect(label.area() == 31)
+}
+
+test "a generic either" {
+    expect(or_zero[Int](.Some(4), 0) == 4)
+    expect(or_zero[Int](.None, 9) == 9)
+    expect_text(or_zero[String](.Some("text"), ""), "text")
+}

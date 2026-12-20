@@ -1,0 +1,22 @@
+// A `match` value with no `else` names every variant.
+// expect-error: E095
+// expect-stderr:    |                                             ^^^^^ `.Amber`, `.Green` have no arm
+// expect-stderr:    |                                           ^^^^^^ a `Standard.Int` has no variants
+using Standard
+
+Light: either {
+    Red
+    Amber
+    Green
+}
+
+stop: function (light: Light) Bool => match light {
+    .Red => true
+}
+
+name: function (number: Int) Int => match number {
+    1 => 10
+}
+
+main: function () nothing {
+}

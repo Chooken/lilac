@@ -659,14 +659,14 @@ pub enum Expr {
         /// Whole-expression span.
         span: Span,
     },
-    /// `match s { arms } else d` used as a value (`else` required).
+    /// `match s { arms } else d` used as a value.
     MatchValue {
         /// Inspected value.
         scrutinee: Box<Expr>,
         /// Arms (same shapes as statement `match`).
         arms: Vec<MatchArm>,
-        /// Required `else` value.
-        els: Box<Expr>,
+        /// The `else` value; none when the arms name every variant.
+        els: Option<Box<Expr>>,
         /// Whole-expression span.
         span: Span,
     },

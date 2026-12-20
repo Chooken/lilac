@@ -1,21 +1,93 @@
-//! Quick fixes: `textDocument/codeAction` over the fixes a published
+//! `textDocument/codeAction`: quick fixes over the fixes a published
 //! diagnostic carries in its `data` (`convert::fixes`), so no compile is
-//! consulted.
+//! consulted, and "add the missing arms" over the last compile's `match`
+//! statements.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
+use lilac_hir::MatchSite;
 use lsp_types::{
-    CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams, TextEdit, Url, WorkspaceEdit,
+    CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams, Range, TextEdit, Url,
+    WorkspaceEdit,
 };
+
+use crate::convert::LineIndex;
+use crate::handlers::file_for;
+use crate::index::Retained;
+
+/// Whether the request takes actions of `kind`.
+fn wants(params: &CodeActionParams, kind: &CodeActionKind) -> bool {
+    let only = params.context.only.as_ref();
+    only.is_none_or(|only| {
+        only.iter()
+            .any(|only| kind.as_str().starts_with(only.as_str()))
+    })
+}
+
+/// "Add the missing arms" for the `match` statement that starts on the
+/// request's line, has no `else` and leaves variants out: an empty arm for
+/// each, before its closing `}`. `retained` is a compile of `lines`' text.
+#[must_use]
+pub fn missing_arms(
+    params: &CodeActionParams,
+    retained: &Retained,
+    lines: &LineIndex,
+) -> Option<CodeActionOrCommand> {
+    if !wants(params, &CodeActionKind::REFACTOR_REWRITE) {
+        return None;
+    }
+    let uri = &params.text_document.uri;
+    let file = file_for(retained, uri)?;
+    let line = params.range.start.line;
+    let on_line = |site: &&MatchSite| {
+        site.span.file == file && lines.position(site.span.lo.0 as usize).line == line
+    };
+    let sites = retained
+        .session
+        .output
+        .analysis
+        .as_ref()?
+        .hir
+        .matches
+        .iter();
+    let site = sites.filter(on_line).max_by_key(|site| site.span.lo)?;
+    let text = lines.text();
+    let close = (site.span.hi.0 as usize).checked_sub(1)?;
+    let line_start = |at: usize| text[..at].rfind('\n').map_or(0, |newline| newline + 1);
+    let start = line_start(site.span.lo.0 as usize);
+    let indent: String = text[start..]
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .collect();
+    let mut arms = String::new();
+    for name in &site.missing {
+        let _ = write!(arms, "{indent}    .{name} {{\n{indent}    }}\n");
+    }
+    // The arms go on the lines before the `}`, which gets one of its own.
+    let close_line = line_start(close);
+    let (at, new_text) = if text[close_line..close].trim().is_empty() {
+        (close_line, arms)
+    } else {
+        (close, format!("\n{arms}{indent}"))
+    };
+    let position = lines.position(at);
+    let edit = TextEdit::new(Range::new(position, position), new_text);
+    Some(CodeActionOrCommand::CodeAction(CodeAction {
+        title: "Add the missing arms".to_owned(),
+        kind: Some(CodeActionKind::REFACTOR_REWRITE),
+        edit: Some(WorkspaceEdit {
+            changes: Some(HashMap::from([(uri.clone(), vec![edit])])),
+            ..WorkspaceEdit::default()
+        }),
+        ..CodeAction::default()
+    }))
+}
 
 /// One quick fix per fix of each diagnostic in the request's context.
 #[must_use]
 pub fn code_actions(params: &CodeActionParams) -> Vec<CodeActionOrCommand> {
-    let wanted = params.context.only.as_ref().is_none_or(|only| {
-        only.iter()
-            .any(|kind| CodeActionKind::QUICKFIX.as_str().starts_with(kind.as_str()))
-    });
-    if !wanted {
+    if !wants(params, &CodeActionKind::QUICKFIX) {
         return Vec::new();
     }
     let mut actions = Vec::new();

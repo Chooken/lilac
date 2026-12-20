@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac. CI has never run. 1.6 to 1.8
-and 5.1 are done too. Stages 2 and 4 are done. **5.6 comes
+and 5.1 are done too. Stages 2 and 4 are done. **5.7 comes
 next.**
 
 ## What merging changed
@@ -954,6 +954,8 @@ as the function's. Otherwise it is `E062`, showing both lists.
 It needs no `else`. When variants are missing, the error lists them. For
 a statement `match`, the editor offers "add the missing arms", with no
 warning.
+
+**Done** (2026-12-20): `E095`.
 
 ### 5.7 Fixed locals (S) [12]
 

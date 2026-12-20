@@ -597,7 +597,13 @@ impl Server {
             }
             "textDocument/codeAction" => {
                 let params = params!(request, lsp_types::CodeActionParams);
-                value!(Some(crate::actions::code_actions(&params)))
+                let mut actions = crate::actions::code_actions(&params);
+                let uri = &params.text_document.uri;
+                if let Some((document, [], retained)) = self.document_and_compile(uri) {
+                    let lines = document.lines();
+                    actions.extend(crate::actions::missing_arms(&params, retained, &lines));
+                }
+                value!(Some(actions))
             }
             _ => return None,
         };

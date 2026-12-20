@@ -14,7 +14,7 @@ use lilac_error::{codes, Diagnostic, ErrorGuaranteed, Unreported};
 use lilac_hir::intrinsics::Intrinsic;
 use lilac_hir::{
     FuncKey, HirArm, HirBlock, HirExpr, HirExprKind, HirFailure, HirFunc, HirLocal, HirOld,
-    HirPattern, HirStmt, LocalId, LocalKind, SemanticKind,
+    HirPattern, HirStmt, LocalId, LocalKind, MatchSite, SemanticKind,
 };
 use lilac_span::Span;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeRef};
@@ -633,10 +633,17 @@ impl Checker<'_> {
                             body,
                         }
                     })
-                    .collect();
-                let els = match els {
-                    Some(els) => self.check_block(fcx, els),
-                    None => empty_block(*span),
+                    .collect::<Vec<HirArm>>();
+                let els = if let Some(els) = els {
+                    self.check_block(fcx, els)
+                } else {
+                    let patterns = arms.iter().map(|arm| &arm.pattern);
+                    let missing = self.missing_variants(scrutinee.ty.id, patterns);
+                    if let Some(missing) = missing.filter(|missing| !missing.is_empty()) {
+                        let span = *span;
+                        self.out.matches.push(MatchSite { span, missing });
+                    }
+                    empty_block(*span)
                 };
                 out.push(HirStmt::Match {
                     scrutinee,

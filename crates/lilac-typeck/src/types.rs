@@ -5,9 +5,11 @@
 //! also when its member hooks are instantiated and registered, so operators,
 //! conversions and RAII hooks of `Box[@bit32]` exist as soon as the type does.
 
+use std::collections::HashSet;
+
 use lilac_ast::{FuncType, Type as AstType, TypeShape};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
-use lilac_hir::{FuncKey, Layout, SemanticKind, TypeHooks};
+use lilac_hir::{FuncKey, HirPattern, Layout, SemanticKind, TypeHooks};
 use lilac_resolve::{DefId, DefKind};
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
@@ -938,6 +940,25 @@ impl Checker<'_> {
         self.type_parts(ty)
             .and_then(|(def, _)| self.res.member(def, field))
             .is_some_and(|member| matches!(self.res.def(member).kind, DefKind::Field(_)))
+    }
+
+    /// The variants of the either `ty` no pattern names; `None` when it is
+    /// no either.
+    pub(crate) fn missing_variants<'p>(
+        &self,
+        ty: TypeId,
+        patterns: impl Iterator<Item = &'p HirPattern>,
+    ) -> Option<Vec<String>> {
+        let variants = self.variants_of(ty)?;
+        let named: HashSet<usize> = patterns
+            .filter_map(|pattern| match pattern {
+                HirPattern::Variant(index) => Some(*index as usize),
+                _ => None,
+            })
+            .collect();
+        let missing = variants.into_iter().enumerate();
+        let missing = missing.filter(|(index, _)| !named.contains(index));
+        Some(missing.map(|(_, (name, _))| name).collect())
     }
 
     /// The variants of an enum type (a `tagless either`'s builds them, but

@@ -1091,9 +1091,16 @@ A value of any other type but an either's variants, a `@byte_buffer` or a
 reference takes any literal it can be compared with by `==` (number, negative
 number, character or string), and the arm is taken when `value == literal` is
 true: the same `@eql`, found the same way, with the same errors. The value is
-read once, and the arms are tried in order. Literal patterns never cover every
-value, so a `match` value needs its `else`. Match is a
-statement: using a `match` as a value is rejected with `E001`. Because an arm
+read once, and the arms are tried in order.
+
+A `match` is also a value: each arm is `=> value`, and `} else value` gives
+the rest's. It needs no `else` when its arms name every variant of an
+either; otherwise leaving it out is `E095`, which lists the variants with
+no arm, and a value matched with literals always needs one. An either whose
+tag is no variant's (zeroed memory, or a C enumeration's) traps in a `match`
+value with no `else`. An `else` belongs to the nearest `match` or `if`
+before it, so a `match` value with none inside an `if` value's `then` goes
+in parentheses. Because an arm
 starts with `.`, a `.` at the start of a line never continues the previous
 line's expression as a member access. The name after a `.` (a member's, a
 path segment's, a tag's) is on the `.`'s line: a `.` ending a line is an

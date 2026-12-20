@@ -470,14 +470,18 @@ impl Parser {
             }
             arms.push(self.parse_match_arm(diags)?);
         }
-        self.bump();
-        self.expect(diags, TokenKind::KwElse, "`else` in `match` value")?;
-        let els = self.parse_expr(diags)?;
-        let span = join_spans(keyword_span, els.span());
+        let mut span = join_spans(keyword_span, self.bump().span);
+        let mut els = None;
+        if self.peek().kind == TokenKind::KwElse {
+            self.bump();
+            let value = self.parse_expr(diags)?;
+            span = join_spans(span, value.span());
+            els = Some(Box::new(value));
+        }
         Ok(Expr::MatchValue {
             scrutinee: Box::new(scrutinee),
             arms,
-            els: Box::new(els),
+            els,
             span,
         })
     }

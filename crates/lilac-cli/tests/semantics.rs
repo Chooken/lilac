@@ -161,8 +161,8 @@ fn if_as_value_is_e001() {
 }
 
 #[test]
-fn match_returns_value_is_e001() {
-    fails_with("FAILS_match_returns_value.lilac", "E001");
+fn match_value_with_no_else_is_e095() {
+    fails_with("FAILS_match_returns_value.lilac", "E095");
 }
 
 #[test]

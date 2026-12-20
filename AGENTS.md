@@ -1447,6 +1447,11 @@
   keeps what it has (`Expr::Error` for the rest), one `E001` each.
   A diagnostic's fixes ride in its published `data` (`convert::fixes`) and
   `textDocument/codeAction` turns them into quick fixes without a compile.
+  "Add the missing arms" (`actions::missing_arms`, a `refactor.rewrite`)
+  does read the last compile, when no edit came since: a
+  `HirProgram::matches` site per `match` statement with no `else` that
+  leaves variants out (never reported). A `match` value there is `E095`
+  (`check_no_else`), and an exhaustive one's `els` is a `@trap` value.
   A fix only replaces a span the compiler knows; one that would insert
   new code (a missing `@format`) waits for a formatter, since the
   compiler keeps no layout to place it by.

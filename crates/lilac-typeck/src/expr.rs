@@ -154,7 +154,7 @@ impl Checker<'_> {
                 arms,
                 els,
                 span,
-            } => self.check_match_value(fcx, scrutinee, arms, els, *span, expected),
+            } => self.check_match_value(fcx, scrutinee, arms, els.as_deref(), *span, expected),
             Expr::StructLit { ty, fields, span } => {
                 self.check_struct_lit(fcx, ty, fields, *span, expected)
             }
@@ -2046,22 +2046,49 @@ impl Checker<'_> {
         bound(head, choice)
     }
 
+    /// `E095` for a `match` value with no `else` whose arms leave variants
+    /// out (`None`: what it matches has none).
+    fn check_no_else(&mut self, scrutinee: &HirExpr, missing: Option<Vec<String>>) {
+        let label = match missing {
+            Some(missing) if missing.is_empty() => return,
+            Some(missing) => {
+                let names: Vec<String> = missing.iter().map(|name| format!("`.{name}`")).collect();
+                let verb = if names.len() == 1 { "has" } else { "have" };
+                format!("{} {verb} no arm", names.join(", "))
+            }
+            None => format!("a `{}` has no variants", self.show_id(scrutinee.ty.id)),
+        };
+        self.emit_involving(
+            Diagnostic::error(
+                codes::E095,
+                "a `match` value needs an `else`, or an arm for every variant",
+            )
+            .label(scrutinee.span, true, label)
+            .help("write `match … { … } else value`"),
+            &[scrutinee.ty.id],
+        );
+    }
+
     fn check_match_value(
         &mut self,
         fcx: &mut FnCx,
         scrutinee: &Expr,
         arms: &[MatchArm],
-        els: &Expr,
+        els: Option<&Expr>,
         span: Span,
         expected: Option<TypeId>,
     ) -> HirExpr {
+        let errors = self.diags.errors();
         let scrutinee = self.check_scrutinee(fcx, scrutinee);
+        let mut patterns_hold = self.diags.errors() == errors;
         let mut checked = Vec::with_capacity(arms.len());
         let mut first: Option<TypeRef> = None;
         let mut failed = false;
         for arm in arms {
             fcx.open(arm.span);
+            let errors = self.diags.errors();
             let (pattern, capture, by_ref) = self.check_pattern(fcx, arm, arms, &scrutinee);
+            patterns_hold &= self.diags.errors() == errors;
             let value = match &arm.body {
                 MatchArmBody::Inline(stmt) => {
                     if let Stmt::ExprStmt(value) = stmt.as_ref() {
@@ -2090,18 +2117,24 @@ impl Checker<'_> {
             }
             checked.push((pattern, capture, by_ref, value, arm.span));
         }
-        let els = self.check_expr(fcx, els, expected.or(first.map(|t| t.id)));
+        let els = els.map(|els| self.check_expr(fcx, els, expected.or(first.map(|t| t.id))));
+        if els.is_none() && patterns_hold {
+            let patterns = checked.iter().map(|(pattern, ..)| pattern);
+            let missing = self.missing_variants(scrutinee.ty.id, patterns);
+            self.check_no_else(&scrutinee, missing);
+        }
+        let els_ty = els.as_ref().map_or(TypeRef::ERROR, |els| els.ty);
         let result = match (expected, first) {
             (Some(want), _) => self.types.value_type(want),
             (None, Some(first)) => first,
-            (None, None) if !els.ty.is_error() => self.types.read_type(els.ty),
+            (None, None) if !els_ty.is_error() => self.types.read_type(els_ty),
             _ => return HirExpr::poison(span),
         };
         if expected.is_none() && !failed {
             let disagree = checked
                 .iter()
                 .map(|(_, _, _, value, _)| value.ty)
-                .chain(std::iter::once(els.ty))
+                .chain(std::iter::once(els_ty))
                 .any(|ty| !ty.is_error() && ty.id != result.id);
             if disagree {
                 self.diags.emit(
@@ -2125,7 +2158,10 @@ impl Checker<'_> {
                 drops: Vec::new(),
             })
             .collect();
-        let els = self.coerce(els, result, span);
+        let els = match els {
+            Some(els) => self.coerce(els, result, span),
+            None => trap(result, span),
+        };
         HirExpr::new(
             result,
             span,
@@ -2671,4 +2707,12 @@ fn op_symbol(op: BinOp) -> &'static str {
         BinOp::Div => "/",
         _ => "%",
     }
+}
+
+/// What an exhaustive `match` value is when no arm runs: the tag is no
+/// variant's (zeroed memory, or C's), so it traps.
+fn trap(ty: TypeRef, span: Span) -> HirExpr {
+    let callee = HirCallee::Intrinsic(Intrinsic::Trap);
+    let (args, rest) = (Vec::new(), Vec::new());
+    HirExpr::new(ty, span, HirExprKind::Call { callee, args, rest })
 }

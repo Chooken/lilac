@@ -768,20 +768,17 @@ fn structlit_equals_form_parses() {
     assert_eq!(fields[0].name, "member");
 }
 
+/// Whether it may go without one is the type checker's to say (`E095`).
 #[test]
-fn match_value_without_else_is_e001() {
-    let src = "main: function () nothing {\n    variable: @bit32 = match 0x0 {\n        0x1 => 0x1\n    }\n}\n";
-    let (_, diags, _) = parse(src);
-    assert!(diags.has_errors());
-    let messages: Vec<_> = diags.diagnostics().iter().map(|d| d.msg.clone()).collect();
-    assert!(
-        diags.diagnostics().iter().any(|d| d.code == "E001"),
-        "expected E001, got {messages:?}"
+fn match_value_without_else_parses() {
+    let stmts = main_stmts(
+        "main: function () nothing {\n    variable: @bit32 = match 0x0 {\n        0x1 => 0x1\n    }\n    return\n}\n",
     );
-    assert!(
-        messages.iter().any(|m| m.contains("else")),
-        "expected else-mentioning message, got {messages:?}"
-    );
+    assert!(matches!(
+        &stmts[0],
+        Stmt::Let { value: Expr::MatchValue { arms, els: None, .. }, .. } if arms.len() == 1
+    ));
+    assert!(matches!(&stmts[1], Stmt::Return { .. }));
 }
 
 #[test]

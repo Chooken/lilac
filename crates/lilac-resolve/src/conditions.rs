@@ -189,7 +189,7 @@ pub(crate) fn selector(conditional: &Conditional, span: Span) -> Expr {
                     })
                 })
                 .collect(),
-            els: Box::new(fallback),
+            els: Some(Box::new(fallback)),
             span,
         },
     }

@@ -78,12 +78,14 @@ An `else` after the `match` catches every variant the arms don't name:
 Be careful: a `match` statement doesn't have to name every variant, and if
 none of its arms fit and there is no `else`, nothing happens. Lilac won't
 warn you that you forgot a variant, so when you add a variant to an
-either, check the `match`es that use it.
+either, check the `match`es that use it. In the editor, the action "Add the
+missing arms" on a `match`'s first line writes the ones it leaves out.
 
 ### `match` as a value
 
 `match` can also be a value, like `if ... then ... else`. Each arm gives
-a value after `=>`, and the `else` value is required:
+a value after `=>`. The arms here name every coin, so there is always a
+value and no `else` is needed:
 
 ```lilac
 using Standard
@@ -101,20 +103,21 @@ cents: function (coin: Coin) Int => match coin {
     .Nickel => 5
     .Dime => 10
     .Quarter => 25
-} else 0
+}
 
 main: function () nothing {
     print_line($"a dime is {cents(.Dime)} cents")
 }
 ```
 
-Here the `else 0` can never happen, since the arms name every coin; for
-now Lilac needs it anyway.
+Leave a coin out, and Lilac refuses (`E095`) until you add its arm or an
+`else` with a value for the rest. That's useful: add a variant to `Coin`,
+and every `match` value that has to change is an error.
 
 ### Matching numbers and text
 
 `match` also works on numbers, characters and strings. An arm's pattern is
-then a literal:
+then a literal, and a `match` value always has an `else`:
 
 ```lilac
 using Standard
@@ -332,5 +335,6 @@ block; otherwise run the `else` block."
 
 - `Name: either { Variant  Variant: Payload ... }` declares an either.
 - `match` picks an arm per variant; `-> name: Type` captures a payload;
-  `else` catches the rest. A `match` statement may leave variants out.
+  `else` catches the rest. A `match` statement may leave variants out; a
+  `match` value with no `else` may not.
 - `Optional[T]` is how Lilac spells "maybe a `T`": no nulls.

@@ -114,6 +114,9 @@ pub struct HirProgram {
     /// Every tag (`.Name`, a `.` mid-edit) with the variants it may name
     /// (editor completion).
     pub tags: Vec<TagSite>,
+    /// Every `match` statement with no `else` that leaves out variants
+    /// (editor: "add the missing arms").
+    pub matches: Vec<MatchSite>,
     /// Every member name after a `.` (`x.field`, `Type.method`,
     /// `Ns.item`, a `.` mid-edit) with what it is looked up in (editor
     /// completion).
@@ -135,6 +138,7 @@ impl HirProgram {
             alias_uses: std::mem::take(&mut self.alias_uses),
             holes: std::mem::take(&mut self.holes),
             tags: std::mem::take(&mut self.tags),
+            matches: std::mem::take(&mut self.matches),
             members: std::mem::take(&mut self.members),
             ..Self::default()
         }
@@ -149,6 +153,7 @@ impl HirProgram {
         self.alias_uses.extend(sites.alias_uses);
         self.holes.extend(sites.holes);
         self.tags.extend(sites.tags);
+        self.matches.extend(sites.matches);
         self.members.extend(sites.members);
     }
 }
@@ -378,6 +383,15 @@ pub struct AliasSite {
     pub span: Span,
     /// The alias's name token in its `using` directive.
     pub decl: Span,
+}
+
+/// A `match` statement with no `else`, and the variants it leaves out.
+#[derive(Clone, Debug)]
+pub struct MatchSite {
+    /// The statement, to its closing `}`.
+    pub span: Span,
+    /// The variants with no arm, in declaration order.
+    pub missing: Vec<String>,
 }
 
 /// One f-string hole and the `@format` hook that formats it.
