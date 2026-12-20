@@ -348,13 +348,15 @@ impl Lower<'_> {
             } else {
                 state.label()
             };
-            let test = self.pattern_test(
+            let span = scrutinee.span;
+            let test = self.arm_test(
                 state,
+                func,
                 &subject,
                 scrutinee.ty,
                 is_enum,
                 &arm.pattern,
-                scrutinee.span,
+                span,
             );
             state.end(LirTerm::BranchIf {
                 cond: test,
@@ -459,6 +461,45 @@ impl Lower<'_> {
     }
 
     /// `&test: #bit8` for one arm pattern.
+    /// Whether the value at `subject` takes the arm of `pattern`: a
+    /// comparison by `==`, or [`Self::pattern_test`].
+    #[allow(clippy::too_many_arguments)]
+    fn arm_test(
+        &mut self,
+        state: &mut FnState,
+        func: &HirFunc,
+        subject: &Place,
+        ty: TypeRef,
+        is_enum: bool,
+        pattern: &HirPattern,
+        span: Span,
+    ) -> Reg {
+        let HirPattern::Eql {
+            subject: local,
+            test,
+        } = pattern
+        else {
+            return self.pattern_test(state, subject, ty, is_enum, pattern, span);
+        };
+        let address = self.ref_place(state, subject, ty, span);
+        state.places.insert(*local, address);
+        // What the comparison makes (a `String` of the literal) drops
+        // before the branch.
+        state.scopes.push(Scope::default());
+        let value = self.value(state, func, test);
+        let bit8 = LirTy::Bit(8);
+        let result = state.tmp_lir(bit8.clone(), span);
+        state.emit(LirInst::CopyPlace {
+            src: value,
+            dst: result.clone(),
+            span,
+        });
+        let index = state.scopes.len() - 1;
+        self.drop_scope(state, index, test.span);
+        state.scopes.pop();
+        state.reg_of(LirOperand::Place(result), &bit8, span)
+    }
+
     pub(crate) fn pattern_test(
         &mut self,
         state: &mut FnState,
@@ -685,8 +726,15 @@ impl Lower<'_> {
             } else {
                 state.label()
             };
-            let test =
-                self.pattern_test(state, &subject, scrutinee.ty, is_enum, &arm.pattern, span);
+            let test = self.arm_test(
+                state,
+                func,
+                &subject,
+                scrutinee.ty,
+                is_enum,
+                &arm.pattern,
+                span,
+            );
             state.end(LirTerm::BranchIf {
                 cond: test,
                 then: body.clone(),

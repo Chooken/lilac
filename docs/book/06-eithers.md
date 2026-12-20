@@ -111,6 +111,45 @@ main: function () nothing {
 Here the `else 0` can never happen, since the arms name every coin; for
 now Lilac needs it anyway.
 
+### Matching numbers and text
+
+`match` also works on numbers, characters and strings. An arm's pattern is
+then a literal:
+
+```lilac
+using Standard
+using Standard.Io
+
+describe: function (count: Int) String => match count {
+    0 => "none"
+    1 => "one"
+    2 => "a pair"
+} else "many"
+
+run: function (command: readonly String) nothing {
+    match command {
+        "hello" => print_line("Hello to you too!")
+        "quit" => print_line("Bye!")
+    } else {
+        print_line($"I don't know how to {command}.")
+    }
+}
+
+main: function () nothing {
+    print_line($"{describe(2)} of shoes, {describe(12)} of socks")
+    run("hello")
+    run("dance")
+}
+```
+
+```text
+a pair of shoes, many of socks
+Hello to you too!
+I don't know how to dance.
+```
+
+Each arm asks whether the value `==` its literal, from the top down.
+
 ### Comparing with `==`
 
 To check for one variant, `==` is often simplest:

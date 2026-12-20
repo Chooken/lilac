@@ -7,12 +7,15 @@
 use lilac_ast::{BinOp, Expr, MatchArm, PatternLiteral};
 use lilac_error::{codes, Diagnostic};
 use lilac_float::{FloatBits, FloatError, FloatOp};
-use lilac_hir::{HirExpr, HirExprKind, HirPattern};
+use lilac_hir::{HirExpr, HirExprKind, HirPattern, Layout};
 use lilac_span::Span;
-use lilac_ty::{Builtin, TypeId, TypeRef};
+use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
-use crate::sigs::NEGATE_HOOK;
-use crate::Checker;
+use crate::body::FnCx;
+use crate::lent::is_lent_value;
+use crate::readonly::is_readonly_value;
+use crate::sigs::{EQL_HOOK, NEGATE_HOOK};
+use crate::{Checker, Hook};
 
 /// Whether a number literal's source text names a float (`3.14`, `1e3`). A
 /// `0x`/`0b` form never does (`0xE` is an integer).
@@ -140,7 +143,7 @@ impl Checker<'_> {
 
     /// The single `@conversion(from: <bit|fbit>) -> expected` source width, so
     /// `x: Int16 = 5` grows the literal to `@bit16` (ambiguity yields `None`).
-    fn conversion_source(&self, expected: TypeId, want_float: bool) -> Option<TypeId> {
+    pub(crate) fn conversion_source(&self, expected: TypeId, want_float: bool) -> Option<TypeId> {
         let mut found = None;
         for (from, to) in self.conversion_pairs() {
             if to != expected {
@@ -295,28 +298,17 @@ impl Checker<'_> {
         Some((Self::bit_of_width(width), word(magnitude, span)))
     }
 
-    /// Checks `arm`'s literal pattern against `scrutinee`, which must be a
-    /// bit container (`E010`); a literal pattern captures nothing (`E022`).
+    /// Checks `arm`'s literal pattern against `scrutinee`: a bit container
+    /// compares an integer or a character with its bits, and any other type
+    /// is compared by its `==`. A literal pattern captures nothing (`E022`).
     pub(crate) fn literal_pattern(
         &mut self,
+        fcx: &mut FnCx,
         arm: &MatchArm,
         literal: &PatternLiteral,
         span: Span,
-        scrutinee: TypeId,
+        scrutinee: &HirExpr,
     ) -> HirPattern {
-        let bit = scrutinee != TypeId::ERROR && self.is_bit(scrutinee);
-        if scrutinee != TypeId::ERROR && !bit {
-            self.diags.emit(
-                Diagnostic::error(
-                    codes::E010,
-                    format!(
-                        "literal patterns need a bit container scrutinee, found {}",
-                        self.show_id(scrutinee)
-                    ),
-                )
-                .label(arm.span, true, "not a bit container"),
-            );
-        }
         if arm.capture.is_some() {
             self.diags.emit(
                 Diagnostic::error(codes::E022, "literal patterns capture nothing").label(
@@ -326,15 +318,100 @@ impl Checker<'_> {
                 ),
             );
         }
-        // A pattern that is not a value of the scrutinee has its error
-        // (above, or from `pattern_value`), so the body is never lowered
-        // and `0` stands in.
-        let value = if bit {
-            self.pattern_value(literal, span, scrutinee)
-        } else {
-            None
+        // A pattern that is not a value of the scrutinee has its error, so
+        // the body is never lowered and `0` stands in.
+        if scrutinee.ty.is_error() {
+            return HirPattern::Int(0);
+        }
+        if self.is_bit(scrutinee.ty.id) && !scrutinee.ty.is_ref {
+            let value = self.pattern_value(literal, span, scrutinee.ty.id);
+            return HirPattern::Int(value.unwrap_or(0));
+        }
+        self.equality_pattern(fcx, literal, span, scrutinee)
+    }
+
+    /// `scrutinee == literal` as a pattern, the scrutinee read through a
+    /// hidden `ref` (it is evaluated once).
+    fn equality_pattern(
+        &mut self,
+        fcx: &mut FnCx,
+        literal: &PatternLiteral,
+        span: Span,
+        scrutinee: &HirExpr,
+    ) -> HirPattern {
+        let id = scrutinee.ty.id;
+        // A raw `@byte_buffer`'s `==` compares where its bytes are, and a
+        // reference's where it points: neither is what a literal means.
+        let raw = matches!(
+            self.types.kind(id),
+            TypeKind::ByteBuffer
+                | TypeKind::FormatArgs { .. }
+                | TypeKind::Unknown
+                | TypeKind::Func { .. }
+        );
+        if scrutinee.ty.is_ref || raw {
+            let shown = self.show(scrutinee.ty);
+            self.diags.emit(
+                Diagnostic::error(
+                    codes::E010,
+                    format!("`{shown}` cannot be matched against a literal"),
+                )
+                .label(span, true, "a literal pattern")
+                .help("a literal pattern needs a value that `==` compares with it"),
+            );
+            return HirPattern::Int(0);
+        }
+        let either = matches!(self.out.layouts.get(&id), Some(Layout::Enum { .. }));
+        let compared = |hook: &Hook| hook.sig.params.first().is_some_and(|param| param.id == id);
+        if either && !self.overloads(EQL_HOOK).iter().any(compared) {
+            let shown = self.show_id(id);
+            self.diags.emit(
+                Diagnostic::error(
+                    codes::E010,
+                    format!("`{shown}` is an either, so its patterns are its variants"),
+                )
+                .label(span, true, "a literal pattern")
+                .help("name a variant, such as `.Name`; `-> name: Type` captures what it holds"),
+            );
+            return HirPattern::Int(0);
+        }
+        let reference = TypeRef::reference_of(id, is_readonly_value(scrutinee))
+            .with_lent(is_lent_value(scrutinee));
+        let subject = fcx.hidden(reference, scrutinee.span);
+        let value = HirExpr {
+            ty: TypeRef::value(id),
+            span: scrutinee.span,
+            kind: HirExprKind::Deref(Box::new(HirExpr {
+                ty: reference,
+                span: scrutinee.span,
+                kind: HirExprKind::Local(subject),
+            })),
         };
-        HirPattern::Int(value.unwrap_or(0))
+        let literal = match literal {
+            PatternLiteral::Number(text) => Expr::Number(text.clone(), span),
+            PatternLiteral::Negative(text) => Expr::Call {
+                callee: Box::new(Expr::Ident(NEGATE_HOOK.to_owned(), span)),
+                generic_args: Vec::new(),
+                args: vec![Expr::Number(text.clone(), span)],
+                span,
+            },
+            PatternLiteral::Char(scalar) => Expr::Char(*scalar, span),
+            PatternLiteral::Str(bytes) => Expr::Str(bytes.clone(), span),
+        };
+        let checked = self.check_expr(fcx, &literal, Some(id));
+        if checked.ty.is_error() {
+            return HirPattern::Int(0);
+        }
+        let literal = self.fit_literal(fcx, &value, &literal, checked, 1);
+        let test = self.equality_call(value, literal, span, "==");
+        let test = self.cond_of(test, "match");
+        if test.ty.is_error() {
+            return HirPattern::Int(0);
+        }
+        HirPattern::Eql {
+            subject,
+            test: Box::new(test),
+        }
     }
 
     /// The value of a literal pattern matched against bit type `scrutinee`:
@@ -353,12 +430,25 @@ impl Checker<'_> {
                 .label(span, true, format!("a {what}"))
                 .help("match a bit container against integers and characters")
         };
+        if let PatternLiteral::Negative(text) = literal {
+            if !is_float_literal(text) {
+                let number = Expr::Number(text.clone(), span);
+                let folded = self.fold_negative(&number, span, Some(scrutinee))?;
+                return match folded.kind {
+                    HirExprKind::Int(value) => Some(value),
+                    // `fold_negative` reported it.
+                    _ => None,
+                };
+            }
+        }
         let magnitude = match literal {
-            PatternLiteral::Number(text) if is_float_literal(text) => {
+            PatternLiteral::Number(text) | PatternLiteral::Negative(text)
+                if is_float_literal(text) =>
+            {
                 self.diags.emit(not_a_pattern("float literal"));
                 return None;
             }
-            PatternLiteral::Number(text) => {
+            PatternLiteral::Number(text) | PatternLiteral::Negative(text) => {
                 let Some(magnitude) = integer_magnitude(text) else {
                     self.diags.emit(
                         Diagnostic::error(codes::E060, "invalid integer literal").label(

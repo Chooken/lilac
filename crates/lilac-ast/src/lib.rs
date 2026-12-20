@@ -573,6 +573,8 @@ pub enum MatchPattern {
 pub enum PatternLiteral {
     /// A number's source text (`0x0`, `42`, `1.5`).
     Number(String),
+    /// A negated number's source text, without the `-`.
+    Negative(String),
     /// A character's scalar value.
     Char(char),
     /// A string's bytes.

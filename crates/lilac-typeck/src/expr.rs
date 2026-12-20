@@ -1802,7 +1802,87 @@ impl Checker<'_> {
         if left.ty.is_error() || right.ty.is_error() {
             return HirExpr::poison(span);
         }
-        let (left, right) = (self.auto_deref(left), self.auto_deref(right));
+        let (mut left, mut right) = (self.auto_deref(left), self.auto_deref(right));
+        match (is_literal(lhs), is_literal(rhs)) {
+            (false, true) => right = self.fit_literal(fcx, &left, rhs, right, 1),
+            (true, false) => left = self.fit_literal(fcx, &right, lhs, left, 0),
+            _ => {}
+        }
+        self.equality_call(left, right, span, what)
+    }
+
+    /// `literal`, operand `at` of an `==` with `value`, already checked as
+    /// `checked`. When no `@eql` takes it as that and exactly one compares
+    /// the value with another type the literal can be, it is that type:
+    /// `version == 2` with an `@eql` of a `Version` and an `Int`.
+    pub(crate) fn fit_literal(
+        &mut self,
+        fcx: &mut FnCx,
+        value: &HirExpr,
+        literal: &Expr,
+        checked: HirExpr,
+        at: usize,
+    ) -> HirExpr {
+        let id = value.ty.id;
+        if checked.ty.is_error() || checked.ty.id == id {
+            return checked;
+        }
+        let others: Vec<TypeId> = self
+            .overloads(EQL_HOOK)
+            .iter()
+            .filter(|hook| hook.sig.params.len() == 2 && hook.sig.params[1 - at].id == id)
+            .map(|hook| hook.sig.params[at].id)
+            .collect();
+        if others.contains(&checked.ty.id) {
+            return checked;
+        }
+        let mut fitting = others
+            .into_iter()
+            .filter(|other| *other != id && self.takes_literal(*other, literal));
+        let (Some(other), None) = (fitting.next(), fitting.next()) else {
+            return checked;
+        };
+        let literal = self.check_expr(fcx, literal, Some(other));
+        self.coerce(literal, TypeRef::value(other), checked.span)
+    }
+
+    /// Whether a `ty` can be set from `literal`.
+    fn takes_literal(&self, ty: TypeId, literal: &Expr) -> bool {
+        match literal {
+            Expr::Number(text, _) => {
+                let float = crate::literals::is_float_literal(text);
+                (if float {
+                    self.is_float(ty)
+                } else {
+                    self.is_bit(ty)
+                }) || self.conversion_source(ty, float).is_some()
+            }
+            Expr::Call { args, .. } => args.iter().all(|arg| self.takes_literal(ty, arg)),
+            Expr::Char(..) => self.is_bit(ty) || self.converts(Builtin::Bit32.id(), ty),
+            Expr::Str(..) => {
+                let text = Builtin::ByteBuffer.id();
+                ty == text || self.converts(text, ty)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether a `@conversion` makes a `to` from a `from`.
+    fn converts(&self, from: TypeId, to: TypeId) -> bool {
+        self.overloads("@conversion").iter().any(|hook| {
+            matches!(hook.sig.params.as_slice(), [param] if param.id == from)
+                && matches!(hook.sig.returns.as_slice(), [out] if out.id == to)
+        })
+    }
+
+    /// [`Self::check_equality`] of two checked operands.
+    pub(crate) fn equality_call(
+        &mut self,
+        left: HirExpr,
+        right: HirExpr,
+        span: Span,
+        what: &str,
+    ) -> HirExpr {
         match self.operator_hook(EQL_HOOK, [left, right], span) {
             Ok(call) => call,
             Err([left, right]) => self.equality_of_parts(left, right, span, what),
@@ -2508,6 +2588,12 @@ fn needs_context(expr: &Expr) -> bool {
         Expr::Call { callee, .. } => matches!(**callee, Expr::Tag(..)),
         _ => is_foldable_literal(expr),
     }
+}
+
+/// Whether `expr` is one literal: a number (negative too), a character or
+/// a string.
+fn is_literal(expr: &Expr) -> bool {
+    matches!(expr, Expr::Number(..) | Expr::Char(..) | Expr::Str(..)) || is_negative_literal(expr)
 }
 
 /// Whether `expr` is a number literal behind a `-` (`@negate(1)`).

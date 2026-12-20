@@ -594,6 +594,7 @@ impl Pass<'_, '_> {
                 let mut end: State = None;
                 for arm in &mut arms {
                     self.state = start.clone();
+                    self.pattern(&mut arm.pattern);
                     if let Some(capture) = arm.capture {
                         arm.moves =
                             self.bind_capture(&scrutinee, path.as_ref(), arm.by_ref, capture);
@@ -657,6 +658,14 @@ impl Pass<'_, '_> {
     /// at most [`Pass::round_bound`] times. A loop still changing past
     /// that broke the argument, so it is an internal error, never a
     /// guess at the drops.
+    /// The comparison a literal pattern makes. It reads the scrutinee
+    /// through a hidden `ref` and a literal, so no local's state changes.
+    fn pattern(&mut self, pattern: &mut lilac_hir::HirPattern) {
+        if let lilac_hir::HirPattern::Eql { test, .. } = pattern {
+            self.expr(test, false);
+        }
+    }
+
     /// What `cond` proves of copyability: the `@is_copyable(T)` tests in
     /// it ([`Checker::copyable_tests`]) through `not`, `and` and `or`.
     fn copy_facts(&self, cond: &HirExpr) -> Facts {
@@ -1094,6 +1103,7 @@ impl Pass<'_, '_> {
                 let mut end: State = None;
                 for arm in arms {
                     self.state = start.clone();
+                    self.pattern(&mut arm.pattern);
                     if let Some(capture) = arm.capture {
                         arm.moves =
                             self.bind_capture(scrutinee, path.as_ref(), arm.by_ref, capture);

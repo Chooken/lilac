@@ -45,6 +45,14 @@ impl Parser {
         Ok(Expr::Error { span })
     }
 
+    /// Whether a `match` arm for a negative number starts here (`-1 => …`):
+    /// no expression is followed by `=>`.
+    fn negative_arm_follows(&self) -> bool {
+        self.peek().kind == TokenKind::Minus
+            && self.peek_at(1).kind == TokenKind::Number
+            && self.peek_at(2).kind == TokenKind::FatArrow
+    }
+
     /// Parses binary operators and `as` by precedence climbing: operands
     /// bind to operators of at least `min_power` ([`binary_power`]).
     pub(crate) fn parse_binary(
@@ -55,7 +63,7 @@ impl Parser {
         self.chain(diags, |p, diags, chain| {
             let mut expr = p.parse_unary(diags)?;
             while let Some(power) = binary_power(p.peek().kind) {
-                if power < min_power {
+                if power < min_power || p.negative_arm_follows() {
                     break;
                 }
                 let op = p.bump();

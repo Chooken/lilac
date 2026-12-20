@@ -1,0 +1,151 @@
+// A `match` on a value that is no bit container compares it with each
+// arm's literal by `==`, in order, reading the value once.
+
+using Standard
+using Standard.Testing as Testing
+using Transcript
+
+describe: function (n: Int) String => match n {
+    0 => "none"
+    -1 => "minus one"
+    1 => "one"
+    2 => "a pair"
+} else "many"
+
+run_command: function (command: readonly String) nothing {
+    match command {
+        "quit" => print("bye|")
+        "help" => {
+            print("no help|")
+        }
+        "caf\xC3\xA9" => print("coffee|")
+    } else {
+        print($"what is {command}?|")
+    }
+}
+
+test "numbers, negative ones too" {
+    print($"{describe(0)}|{describe(-1)}|{describe(1)}|{describe(2)}|{describe(3)}|{describe(-2)}|")
+    Transcript.expect_printed("none|minus one|one|a pair|many|many|")
+}
+
+test "text, compared as `==` does" {
+    run_command("quit")
+    run_command("help")
+    run_command("cafe\xCC\x81")
+    long: String = "a command of more than twenty-two bytes"
+    run_command(long)
+    Transcript.expect_printed("bye|no help|coffee|what is a command of more than twenty-two bytes?|")
+}
+
+test "characters, scalars and floats" {
+    letter: Character = 'b'
+    print(match letter { 'a' => "a" 'b' => "b" } else "?")
+    for_scalar: Scalar = 'x'
+    match for_scalar {
+        'x' => print("|x|")
+    }
+    zero: Float32 = -0.0
+    print(match zero { 0.0 => "zero" 1.5 => "more" } else "?")
+    half: Float64 = -0.5
+    print(match half { 0.5 => "|up" -0.5 => "|down" } else "?")
+    small: Uint8 = 200
+    print(match small { 200 => "|200" } else "?")
+    Transcript.expect_printed("b|x|zero|down|200")
+}
+
+// What `==` with a number means here: the literal is what the hook takes.
+Version: structure {
+    major: Int
+    minor: Int
+    @eql: function (version: Version, major: Int) Bool => version.major == major
+}
+
+Loud: structure {
+    n: Int
+    @on_drop: function (self) nothing { print($"drop {self.n}|") }
+    @eql: function (loud: readonly Loud, n: @bit_native) same: Bool {
+        print($"is {loud.n} {n as Int}?|")
+        same = loud.n == n
+    }
+}
+
+make: function (n: Int) loud: Loud {
+    print($"call {n}|")
+    loud = Loud { n = n }
+}
+
+// Compared with text and with a character.
+Word: structure {
+    text: String
+    @eql: function (word: readonly Word, text: readonly String) Bool => word.text == text
+    @eql: function (word: readonly Word, first: Scalar) same: Bool {
+        same = false
+        scalars: StringScalarView = word.text.scalars()
+        if scalars.next() -> scalar: Scalar {
+            same = scalar == first
+        }
+    }
+}
+
+test "a type of your own" {
+    version: Version = Version { major = 2 minor = 7 }
+    Testing.expect(version == 2 and version != 3 and not (version == -2))
+    word: Word = Word { text = "hello" }
+    Testing.expect(word == "hello" and word != "bye")
+    match word {
+        "bye" => print("bye|")
+        "hello" => print("hello|")
+    }
+    print(match version { 1 => "old" 2 => "new" } else "?")
+    print(match word { 'z' => "z" 'h' => "|h" } else "?")
+    Transcript.expect_printed("hello|new|h")
+}
+
+test "the value is read once, and arms are tried in order" {
+    match make(2) {
+        1 => print("one|")
+        2 => print("two|")
+        3 => print("three|")
+    }
+    print("end|")
+    Transcript.expect_printed("call 2|is 2 1?|is 2 2?|two|drop 2|end|")
+}
+
+first_word[T]: function (value: T) String => match value {
+    1 => "first"
+} else "later"
+
+test "in a generic body, by what the argument has" {
+    print($"{first_word[Int](1)} {first_word[Int8](2)} {first_word[@bit32](1)}")
+    Transcript.expect_printed("first later first")
+}
+
+LEVEL: Int => 3
+NAME: String => match LEVEL { 1 => "low" 3 => "high" } else "?"
+WIDTH: Int = match LEVEL { 1 => 10 3 => 30 } else 0
+
+if LEVEL == 3 {
+    picked: function () Int => 1
+}
+
+test "a constant value picks its arm while compiling" {
+    match LEVEL {
+        3 => print("three")
+        4 => { @compile_error("never built") }
+    }
+    print($" {WIDTH} {NAME} {picked()}")
+    Transcript.expect_printed("three 30 high 1")
+}
+
+test "an arm after an expression on the line before" {
+    total: Int = 10
+    n: Int = -2
+    match n {
+        -1 => total += 1
+        -2 => total -= 4 + 1
+        -3 => total = 0
+    }
+    print($"{total}")
+    Transcript.expect_printed("5")
+}

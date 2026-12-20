@@ -645,6 +645,23 @@ pub enum HirPattern {
     /// An integer or character literal, compared with the scrutinee's
     /// bits (the value typeck read, at the scrutinee's width).
     Int(u64),
+    /// A literal the scrutinee is compared with by `==`.
+    Eql {
+        /// A hidden `ref` local holding the scrutinee's address, which
+        /// `test` reads through.
+        subject: LocalId,
+        /// `scrutinee == literal`, as a condition.
+        test: Box<HirExpr>,
+    },
+}
+
+impl HirPattern {
+    /// The condition an [`HirPattern::Eql`] tests.
+    fn walk(&self, f: &mut dyn FnMut(&HirExpr)) {
+        if let Self::Eql { test, .. } = self {
+            test.walk(f);
+        }
+    }
 }
 
 /// One checked expression.
@@ -905,6 +922,7 @@ impl HirExpr {
             } => {
                 scrutinee.walk(f);
                 for arm in arms {
+                    arm.pattern.walk(f);
                     arm.value.walk(f);
                 }
                 els.walk(f);
@@ -955,6 +973,7 @@ impl HirBlock {
                 } => {
                     scrutinee.walk(f);
                     for arm in arms {
+                        arm.pattern.walk(f);
                         arm.body.walk_exprs(f);
                     }
                     els.walk_exprs(f);

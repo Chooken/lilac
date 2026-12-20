@@ -23,7 +23,7 @@ chapter that explains each.
 | `unknown` | `ref unknown`, a reference whose type is forgotten | 16, 18 |
 | `if`, `else` | a branch | 3 |
 | `then` | an `if` value: `if c then a else b` | 3 |
-| `match` | picks an arm by an either's variant | 6 |
+| `match` | picks an arm by an either's variant, or by a literal | 6 |
 | `loop` | repeats; `loop if c` repeats while `c` holds | 3 |
 | `break`, `continue` | leave a loop, or start its next round | 3 |
 | `return` | leave the function; its outs are as last set | 3 |

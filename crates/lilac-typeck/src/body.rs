@@ -1036,7 +1036,7 @@ impl Checker<'_> {
                 (pattern, Some(local), by_ref)
             }
             MatchPattern::Literal { literal, span } => (
-                self.literal_pattern(arm, literal, *span, scrutinee),
+                self.literal_pattern(fcx, arm, literal, *span, scrutinee_expr),
                 None,
                 false,
             ),

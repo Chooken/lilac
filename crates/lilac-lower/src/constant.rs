@@ -339,6 +339,23 @@ pub(crate) struct Eval {
     partial: bool,
 }
 
+impl Eval {
+    /// The value a literal pattern's subject, the hidden `ref` local
+    /// `reference`, stands for. Any other `ref` is an address, or unknown.
+    fn subject(&self, reference: &HirExpr) -> Option<Value> {
+        let HirExprKind::Local(id) = reference.kind else {
+            return None;
+        };
+        let value = self.frames.last()?.get(&id)?;
+        (!value.is_address()).then(|| value.clone())
+    }
+}
+
+/// A condition's value.
+fn condition(holds: bool) -> Value {
+    Value::Int(u64::from(holds), 8)
+}
+
 /// Which arm a constant scrutinee selects: an arm index, or `None` for
 /// `else`.
 pub(crate) type Choice = Option<usize>;
@@ -524,16 +541,29 @@ impl<'a> Lower<'a> {
         patterns: impl Iterator<Item = &'p HirPattern>,
     ) -> Option<(Choice, Value)> {
         let value = self.constant(scrutinee)?;
-        let choice = Self::choose(&value, patterns)?;
+        let mut eval = Eval {
+            frames: vec![HashMap::new()],
+            ..Eval::default()
+        };
+        let choice = self.choose(&mut eval, &value, patterns)?;
         Some((choice, value))
     }
 
     /// The first pattern `value` matches (`None` when undecidable).
-    fn choose<'p>(value: &Value, patterns: impl Iterator<Item = &'p HirPattern>) -> Option<Choice> {
+    fn choose<'p>(
+        &mut self,
+        eval: &mut Eval,
+        value: &Value,
+        patterns: impl Iterator<Item = &'p HirPattern>,
+    ) -> Option<Choice> {
         for (index, pattern) in patterns.enumerate() {
             let hit = match (pattern, value) {
                 (HirPattern::Variant(want), Value::Variant(have, _)) => want == have,
                 (HirPattern::Int(want), Value::Int(bits, _)) => want == bits,
+                (HirPattern::Eql { subject, test }, _) => {
+                    eval.frames.last_mut()?.insert(*subject, value.clone());
+                    self.eval(eval, test)?.truthy()?
+                }
                 _ => return None,
             };
             if hit {
@@ -626,15 +656,14 @@ impl<'a> Lower<'a> {
             HirExprKind::Eq(lhs, rhs) => self.eval_eq(eval, lhs, rhs),
             HirExprKind::PartsEq(lhs, rhs) => {
                 let (left, right) = (self.eval(eval, lhs)?, self.eval(eval, rhs)?);
-                let equal = self.parts_equal(eval, lhs.ty, left, right)?;
-                Some(Value::Int(u64::from(equal), 8))
+                self.parts_equal(eval, lhs.ty, left, right).map(condition)
             }
             HirExprKind::Tag(_) | HirExprKind::IsTag { .. } | HirExprKind::FromTag(_) => {
                 self.eval_tag(eval, expr)
             }
             HirExprKind::Not(inner) => {
                 let truthy = self.eval(eval, inner)?.truthy()?;
-                Some(Value::Int(u64::from(!truthy), 8))
+                Some(condition(!truthy))
             }
             HirExprKind::If { cond, then, els } => {
                 if self.eval(eval, cond)?.truthy()? {
@@ -657,6 +686,7 @@ impl<'a> Lower<'a> {
                 els,
             } => self.eval_match(eval, scrutinee, arms, els),
             HirExprKind::Local(id) => eval.frames.last()?.get(id).cloned(),
+            HirExprKind::Deref(inner) => eval.subject(inner),
             HirExprKind::Call {
                 callee: HirCallee::Intrinsic(intrinsic),
                 args,
@@ -669,7 +699,6 @@ impl<'a> Lower<'a> {
             } => self.eval_inline_call(eval, key, args),
             HirExprKind::Call { .. }
             | HirExprKind::Global(_)
-            | HirExprKind::Deref(_)
             | HirExprKind::Str(_)
             | HirExprKind::Format(_)
             | HirExprKind::CompileError { .. }
@@ -811,7 +840,8 @@ impl<'a> Lower<'a> {
         els: &HirExpr,
     ) -> Option<Value> {
         let value = self.eval(eval, scrutinee)?;
-        let Some(index) = Self::choose(&value, arms.iter().map(|arm| &arm.pattern))? else {
+        let patterns = arms.iter().map(|arm| &arm.pattern);
+        let Some(index) = self.choose(eval, &value, patterns)? else {
             return self.eval(eval, els);
         };
         let arm = &arms[index];

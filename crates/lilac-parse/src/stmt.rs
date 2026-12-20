@@ -402,6 +402,18 @@ impl Parser {
                     start,
                 )
             }
+            TokenKind::Minus if self.peek_at(1).kind == TokenKind::Number => {
+                let minus = self.bump();
+                let number = self.bump();
+                let span = join_spans(minus.span, number.span);
+                (
+                    MatchPattern::Literal {
+                        literal: PatternLiteral::Negative(number.text),
+                        span,
+                    },
+                    span,
+                )
+            }
             TokenKind::Number | TokenKind::StringLit | TokenKind::CharLit => {
                 let lit = self.bump();
                 let literal = match lit.kind {

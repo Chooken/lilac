@@ -57,8 +57,8 @@ Done since the three plans were written:
   awkward part of command-line arguments (friction 6).
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
-waiting for a Mac, and stage 2 is done up to 2.5. CI has never run. **1.6
-and 1.7 come next**, before 2.6: both are wrong answers with no error.
+waiting for a Mac, and stage 2 is done up to 2.5. CI has never run. 1.6 to 1.8
+and 5.1 are done too. **2.6 comes next.**
 
 ## What merging changed
 
@@ -94,7 +94,7 @@ Made on 2026-12-20:
   `@eql` (1.7).
 - **Float `==` is IEEE equality** (1.8).
 - **`match` takes any literal the value has an `@eql` for**: numbers,
-  characters, text and floats (5.1). It comes forward, after 1.8.
+  characters, text and floats (5.1). It came forward, after 1.8.
 
 Made earlier:
 
@@ -819,11 +819,14 @@ tests for its errors, and its book chapters.
 
 ### 5.1 Any literal in `match` (M) [2]
 
+**Done** (2026-12-20).
+
 ```lilac
 match command {
     "quit" => running = false
     "help" => show_help()
-    else => print_line($"unknown command: {command}")
+} else {
+    print_line($"unknown command: {command}")
 }
 ```
 

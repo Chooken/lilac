@@ -1510,8 +1510,12 @@ Where things live:
   (`Checker::fold_binop`) runs at the type the expression takes and gives
   the bits the run-time operation would. The LLVM backend bitcasts an
   integer of the pattern's width. A literal match pattern is an integer or
-  a character that fits the scrutinee (`E060`); a float or string one is
-  `E010` (`Checker::literal_pattern`).
+  a character that fits a bit scrutinee (`E060`); a float or string one is
+  `E010` (`Checker::literal_pattern`). On any other type it is
+  `HirPattern::Eql`: the checked `scrutinee == literal`, which reads the
+  scrutinee through a hidden `ref` local (`equality_pattern`) that lowering
+  binds (`Lower::arm_test`) and the constant evaluator puts in its frame
+  (`choose`).
 - AST type syntax is a `lilac_ast::TypeShape` (`Named`, `Function`,
   `Array`, `SelfType`, `Error`): a type the parser could not read is
   `Error`, never a name. Builtin types are `lilac_ty::Builtin`, whose
@@ -1545,7 +1549,8 @@ Where things live:
   (`Checker::check_equality`; shape checked in `hook_shape_ok`, `E022`),
   and without one is `HirExprKind::Eq`, bit equality of one type
   (`bit_equality`, which `@mem_eql` always takes, so an `@eql` body can
-  compare bits), or `HirExprKind::PartsEq` when a part of the type has an
+  compare bits; a literal side takes the type the one fitting `@eql`
+  wants, `fit_literal`), or `HirExprKind::PartsEq` when a part of the type has an
   `@eql` (`lilac-typeck/src/equality.rs`: `compares_parts` records and uses
   each in `HirProgram::equality`). `PartsEq` lowers to a call of
   `.lilac.eql.<type>` (`lilac-lower/src/equality.rs`), glue like a copy's,
