@@ -68,7 +68,7 @@ Where the plans overlapped or disagreed, this one picks:
 |---|---|---|
 | Checking top-level arms that aren't built | Friction 5.1 re-ran the compiler from `conditional.rs`. Architecture phase 5 deletes that file | Only the second: guards (4.6), then the check on top (4.7) |
 | Walking a map or a range | Friction planned `MapView` and `RangeView`. The tree has a new `Iterator[T]` | `Iterator[T]` for both, made scoped (1.2, 2.5) |
-| Conditions as `Bool`, and numbers in `match` | Early, taught to each of the places that fold constants | After there is one evaluator (4.5), so each is taught once (5.1, 5.2) |
+| Conditions as `Bool` | Early, taught to each of the places that fold constants | After there is one evaluator (4.5), so it is taught once (5.2) |
 | Functions that never return | On its own | After the three "does this end the path" tests become one (4.3) |
 | Inferring generic arguments | On its own | After a type parameter knows its owner (4.3). Today the caller's `T` and the callee's `T` are one type |
 | New error messages | Added to `E010` | After `E010` and `E060` are split (4.4), where a step would add to them |
@@ -88,12 +88,13 @@ Made on 2026-12-16:
   it** (4.7). An arm for Linux is checked as the Linux program, so it
   sees what it would see there.
 
-Waiting for an answer:
+Made on 2026-12-20:
 
-- **Does `==` on a structure compare its fields?** (1.7). Recommended:
-  yes. It changes a rule in `SPEC.md`.
-- **Is float `==` IEEE equality?** (1.8). Recommended: yes. It reverses a
-  choice the math plan left open until the library had been used.
+- **`==` on a structure compares field by field** when a field has its own
+  `@eql` (1.7).
+- **Float `==` is IEEE equality** (1.8).
+- **`match` takes any literal the value has an `@eql` for**: numbers,
+  characters, text and floats (5.1). It comes forward, after 1.8.
 
 Made earlier:
 
@@ -352,7 +353,7 @@ Two wrong answers, both reproduced:
   for the hook by exact signature, and `(Key, readonly Key)` is none of the
   four it tries, so it hashes the bytes. This is what is left of 1.2.
 
-**Recommended: `==` compares the way a copy copies.** A type with no `@eql`
+**`==` compares the way a copy copies.** A type with no `@eql`
 and no field that has one compares its bytes, as now, so its code doesn't
 change. One that does have such a field compares field by field, each with
 its own `==`. An either compares its tag, then the live payload. Like the
@@ -808,13 +809,28 @@ A typo in a Windows-only top-level arm is found today only on Windows.
 In this order. Each is one commit, with a `tests/language` program, run
 tests for its errors, and its book chapters.
 
-### 5.1 Numbers in `match` (M) [2]
+### 5.1 Any literal in `match` (M) [2]
 
-`match guess { 3 => … }` on an `Int`. A literal pattern matches any type
-with an `@eql` for that literal (2.2 provides them), as
-`HirPattern::Eql`. It lowers to an `if` chain in arm order, and raw
-`@bitN` values keep their switch. It is never exhaustive, so a `match`
-value needs an `else`. `'a'` works on a `Scalar` the same way.
+```lilac
+match command {
+    "quit" => running = false
+    "help" => show_help()
+    else => print_line($"unknown command: {command}")
+}
+```
+
+A literal pattern matches a value of any type with an `@eql` for that
+literal: `3` and `-1` on an `Int`, `'a'` on a `Scalar` or `Character`,
+`"quit"` on a `String`, `0.5` on a `Float32`, and a type of your own. It is
+the hook `value == literal` calls, found the same way, so a literal that
+doesn't fit the type gives the same error.
+
+- It is `HirPattern::Eql`, and lowers to an `if` chain in arm order. A raw
+  `@bitN` value keeps its switch. The value is read once.
+- It is never exhaustive, so a `match` value needs an `else`.
+- Comes forward: done straight after 1.8, since 1.7 and 1.8 settle what
+  `==` means. It waited for one constant evaluator (4.5), so until then a
+  `match` on a constant has to fold in today's one too.
 
 ### 5.2 Conditions are `Bool` (M) [22]
 
