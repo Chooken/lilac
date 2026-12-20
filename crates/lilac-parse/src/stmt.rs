@@ -94,10 +94,17 @@ impl Parser {
             TokenKind::KwReturn => {
                 let keyword = self.bump();
                 if !self.peek().newline_before && starts_expression(self.peek().kind) {
-                    return Err(Self::err(
-                        diags,
-                        self.peek().span,
-                        "`return` takes no arguments; assign named return slots instead",
+                    return Err(diags.emit(
+                        Diagnostic::error(codes::E001, "`return` takes no value")
+                            .label(self.peek().span, true, String::new())
+                            .help(
+                                "name the function's out and set it: \
+                                 `double: function (n: Int) result: Int { result = n * 2 }`",
+                            )
+                            .help(
+                                "or make the value the whole body: \
+                                 `double: function (n: Int) Int => n * 2`",
+                            ),
                     ));
                 }
                 Ok(Stmt::Return { span: keyword.span })

@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac, and stage 2 is done up to 2.5. CI has never run. 1.6 to 1.8
-and 5.1 are done too. 2.6 is done. **2.7 comes next.**
+and 5.1 are done too. 2.6 and 2.7 are done. **2.8 comes next.**
 
 ## What merging changed
 
@@ -468,6 +468,8 @@ character literals (`Lexer::escape`). A surrogate, or a value past
 U+10FFFF, is `E000`.
 
 ### 2.7 Two better syntax errors (S) [14, 37]
+
+**Done** (2026-12-20).
 
 - `Point { x: 1 }` is a cascade of errors today. `parse_struct_lit`
   reports "a field's value is written `x = 1`" with a fix, then reads the
