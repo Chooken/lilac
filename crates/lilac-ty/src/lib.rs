@@ -545,7 +545,7 @@ impl Types {
             done.insert(ty.id, value);
             value
         };
-        // A generic argument is never a reference (`E010`,
+        // A generic argument is never a reference (`E087`,
         // `Checker::generic_argument`), so `value` is by value.
         debug_assert!(
             !value.is_ref || value.is_error(),

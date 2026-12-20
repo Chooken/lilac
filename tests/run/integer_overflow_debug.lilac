@@ -5,7 +5,7 @@
 // expect-stderr:   at main (integer_overflow_debug.lilac:17:17)
 // `Standard`'s integer `+`, `-`, `*` and negation panic on overflow in a
 // Debug build. The operand is a global nothing writes, so nothing folds it
-// (a constant overflow is `E060`).
+// (a constant overflow is `E085`).
 
 using Standard
 using Standard.Io

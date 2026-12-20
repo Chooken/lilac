@@ -1,5 +1,5 @@
-// expect-error: E010
-// expect-stderr: error[E010]: a generic argument cannot be a reference, found `ref Big`
+// expect-error: E087
+// expect-stderr: error[E087]: a generic argument cannot be a reference, found `ref Big`
 // A generic parameter is always a by-value type: a reference as a generic
 // argument is refused, so `@size_of(T)` slots and `@write` through a
 // `ref T` always agree. A structure holding the reference passes.

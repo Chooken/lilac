@@ -1,5 +1,5 @@
-// expect-error: E010
-// expect-stderr: error[E010]: cannot take `ref` of a reference
+// expect-error: E087
+// expect-stderr: error[E087]: cannot take `ref` of a reference
 // expect-stderr:    = help: `f` is already a function reference: use `f`
 // `ref` of a function reference was once a pointer to the slot, called as
 // if it were the function. A function reference is already a reference.

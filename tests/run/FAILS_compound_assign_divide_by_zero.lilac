@@ -1,4 +1,4 @@
-// expect-error: E060
+// expect-error: E085
 // `x /= 0x0` calls `Standard`'s `=>` `/` hook with a constant zero
 // divisor, which panics whatever `x` holds, like `x = x / 0x0`.
 

@@ -1,5 +1,5 @@
-// expect-error: E010
-// expect-stderr: error[E010]: a generic argument cannot be a reference, found `ref @bit8`
+// expect-error: E087
+// expect-stderr: error[E087]: a generic argument cannot be a reference, found `ref @bit8`
 // A generic function's arguments are refused the same way as a type's.
 
 using Standard

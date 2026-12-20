@@ -14,7 +14,7 @@ use crate::{BadPanic, FnState, Lower, Place};
 impl Lower<'_> {
     /// Adds every global to the module. An initializer that is not a
     /// constant expression is recorded in `bad_globals` (`E038`), or in
-    /// `bad_panics` (`E060`) when a division in it panics, and the
+    /// `bad_panics` (`E085`) when a division in it panics, and the
     /// global starts zeroed.
     pub(crate) fn lower_globals(&mut self) {
         let mut globals: Vec<(&DefId, &lilac_hir::HirGlobal)> = self.hir.globals.iter().collect();
@@ -26,7 +26,7 @@ impl Lower<'_> {
                 .as_ref()
                 .and_then(|value| match self.global_constant(value) {
                     Ok(constant) => Some(self.encode_value(&constant, global.ty)),
-                    // A division that panics is the reason: `E060`, not `E038`.
+                    // A division that panics is the reason: `E085`, not `E038`.
                     Err(Some(panic)) => {
                         self.bad_panics.push(BadPanic {
                             func: None,

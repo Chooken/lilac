@@ -1,6 +1,6 @@
-// expect-error: E010
-// expect-stderr: error[E010]: `Standard.Optional[Standard.Int]` is an either, so its patterns are its variants
-// expect-stderr: error[E010]: `@byte_buffer` cannot be matched against a literal
+// expect-error: E090
+// expect-stderr: error[E090]: `Standard.Optional[Standard.Int]` is an either, so its patterns are its variants
+// expect-stderr: error[E090]: `@byte_buffer` cannot be matched against a literal
 // expect-stderr: error[E060]: value needs 9 bits but @bit8 holds 8
 // expect-stderr: error[E010]: mismatched types: `==` needs identical types, found Standard.Int8 and @byte_buffer
 // expect-stderr: error[E043]: no @negate for Standard.Uint8

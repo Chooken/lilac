@@ -214,7 +214,7 @@ fn local_shadowing_alias_is_noted() {
         .expect("runs lilac");
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("error[E010]"), "stderr:\n{stderr}");
+    assert!(stderr.contains("error[E092]"), "stderr:\n{stderr}");
     assert!(
         stderr.contains("alias `B` declared here")
             && stderr.contains("the local `B` shadows the alias `B`"),

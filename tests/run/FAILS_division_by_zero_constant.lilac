@@ -1,4 +1,4 @@
-// expect-error: E060
+// expect-error: E085
 // Both operands of a division are constant in a live arm, and the divisor
 // is zero: the panic is known at compile time.
 

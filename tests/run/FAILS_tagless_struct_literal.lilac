@@ -1,5 +1,5 @@
-// expect-error: E010
-// expect-stderr: error[E010]: `Value` is a `tagless either`, not a structure
+// expect-error: E088
+// expect-stderr: error[E088]: `Value` is a `tagless either`, not a structure
 // A tagless either is built one payload at a time.
 
 Value: tagless either {

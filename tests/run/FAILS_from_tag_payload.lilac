@@ -1,5 +1,5 @@
-// expect-error: E010
-// expect-stderr: error[E010]: `@from_tag` builds a variant with no payload; `Kind` has payloads
+// expect-error: E091
+// expect-stderr: error[E091]: `@from_tag` builds a variant with no payload; `Kind` has payloads
 // `@from_tag` cannot make up a payload.
 
 Kind: either(@bit8) {

@@ -494,7 +494,7 @@ impl Checker<'_> {
         let owner = self.show(ty);
         let Some((def, type_args)) = self.type_parts(ty.id).filter(|_| !ty.is_ref) else {
             let mut diagnostic = Diagnostic::error(
-                codes::E010,
+                codes::E092,
                 format!("cannot call static member `{field}` on `{owner}`"),
             )
             .label(span, true, "static calls need a structure type");
@@ -604,7 +604,7 @@ impl Checker<'_> {
         let shadowed = self.shadowed_alias(fcx, &receiver);
         let Some((def, type_args)) = self.type_parts(base.id) else {
             let diagnostic = Diagnostic::error(
-                codes::E010,
+                codes::E092,
                 format!("cannot call method `{field}` on `{owner}`"),
             )
             .label(span, true, "methods need a structure");
@@ -1413,7 +1413,7 @@ impl Checker<'_> {
                 let Expr::Str(msg, msg_span) = &args[0] else {
                     return Err(self.diags.emit(
                         Diagnostic::error(
-                            codes::E010,
+                            codes::E022,
                             "`@compile_error` needs a string literal message",
                         )
                         .label(args[0].span(), true, "message goes here"),

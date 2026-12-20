@@ -1,5 +1,5 @@
-// expect-error: E010
-// expect-stderr: error[E010]: `Value` has no tag to match on
+// expect-error: E088
+// expect-stderr: error[E088]: `Value` has no tag to match on
 // A tagless either records no tag, so it is never matched.
 
 Value: tagless either {

@@ -116,7 +116,7 @@ impl Checker<'_> {
             let (whole_name, name) = (self.show(whole), self.show(part));
             self.emit_involving(
                 Diagnostic::error(
-                    codes::E010,
+                    codes::E064,
                     format!("`==` on `{whole_name}` cannot compare the `{name}` in it"),
                 )
                 .label(span, true, "compares it part by part")

@@ -353,7 +353,7 @@ impl Checker<'_> {
             let shown = self.show(scrutinee.ty);
             self.diags.emit(
                 Diagnostic::error(
-                    codes::E010,
+                    codes::E090,
                     format!("`{shown}` cannot be matched against a literal"),
                 )
                 .label(span, true, "a literal pattern")
@@ -367,7 +367,7 @@ impl Checker<'_> {
             let shown = self.show_id(id);
             self.diags.emit(
                 Diagnostic::error(
-                    codes::E010,
+                    codes::E090,
                     format!("`{shown}` is an either, so its patterns are its variants"),
                 )
                 .label(span, true, "a literal pattern")
@@ -416,7 +416,7 @@ impl Checker<'_> {
 
     /// The value of a literal pattern matched against bit type `scrutinee`:
     /// an integer or a character, `E060` when it needs more bits than the
-    /// scrutinee holds. A float or a string is `E010`: a match compares bits,
+    /// scrutinee holds. A float or a string is `E090`: a match compares bits,
     /// and neither is the bits of a bit container. `None` only after an
     /// error.
     fn pattern_value(
@@ -426,7 +426,7 @@ impl Checker<'_> {
         scrutinee: TypeId,
     ) -> Option<u64> {
         let not_a_pattern = |what: &str| {
-            Diagnostic::error(codes::E010, format!("a {what} is not a pattern"))
+            Diagnostic::error(codes::E090, format!("a {what} is not a pattern"))
                 .label(span, true, format!("a {what}"))
                 .help("match a bit container against integers and characters")
         };
@@ -755,11 +755,11 @@ impl Checker<'_> {
                     }
                 };
                 let (left, right) = (signed(ln, lm), signed(rn, rm));
-                // The same `E060` lowering reports for a constant zero
+                // The same `E085` lowering reports for a constant zero
                 // divisor (`lilac_lower::ConstantPanic`).
                 if matches!(op, BinOp::Div | BinOp::Mod) && right == 0 {
                     self.diags
-                        .emit(Diagnostic::error(codes::E060, "division by zero").label(
+                        .emit(Diagnostic::error(codes::E085, "division by zero").label(
                             span,
                             true,
                             "the divisor is zero",

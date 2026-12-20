@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac. CI has never run. 1.6 to 1.8
-and 5.1 are done too. Stage 2 is done, and stage 4 is under way. **4.4
+and 5.1 are done too. Stage 2 is done, and stage 4 is under way. **4.5
 comes next.**
 
 ## What merging changed
@@ -779,6 +779,15 @@ E010` explains none of them. `E060` covers both literal ranges and
 constant panics. Split each by what the user has to do, with a page for
 each new code. The next free code is `E085`.
 
+**Done** (2026-12-20). `E010` is now one type where another was expected,
+and `E060` a value its type cannot hold. The rest are `E085` (a constant
+expression panics), `E086` (not a place), `E087` (a reference where there
+can be none), `E088` (a tagless either has no tag), `E089` (hooks where
+only plain data goes), `E090` (a literal pattern that can never match),
+`E091` (an either's tag) and `E092` (the wrong kind of type). A few sites
+went to codes that already said it: `E022`, `E064` and `E077`. The next
+free code is `E093`.
+
 ### 4.5 One constant evaluator (L) [architecture 4]
 
 The evaluator belongs to lowering, so `literals.rs`, `indices.rs`,
@@ -792,11 +801,11 @@ lowering to answer.
    first, and nothing changes.
 2. **Typeck implements the trait**, and the literal folder calls the same
    kernels.
-3. **Report in typeck:** `E037`, `E038` and `E060` are found after each
+3. **Report in typeck:** `E037`, `E038` and `E085` are found after each
    body is checked. Each constant condition's answer is recorded on the
    HIR, and lowering reads it. `indices.rs` goes. The driver still adds
    the caller traces after lowering.
-4. **One meaning of "live":** `E037` and `E060` always report. `E031`,
+4. **One meaning of "live":** `E037` and `E085` always report. `E031`,
    `E035` and `E078` need a root, so a library checked alone reports
    none. Write it in `SPEC.md`.
 5. **Constant array lengths:** `@array(T, SIZE)`, with a cycle reported

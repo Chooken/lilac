@@ -18,7 +18,7 @@ use crate::Checker;
 
 impl Checker<'_> {
     /// Reports `E037` for each literal out-of-bounds index in `func` (array
-    /// lengths are at least 1, `E010`).
+    /// lengths are at least 1, `E060`).
     pub(crate) fn check_template_indices(&mut self, func: &HirFunc) {
         let Some(body) = &func.body else {
             return;

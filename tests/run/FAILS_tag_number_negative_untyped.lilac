@@ -1,5 +1,5 @@
-// expect-error: E060
-// expect-stderr: error[E060]: a negative tag number needs a tag type
+// expect-error: E091
+// expect-stderr: error[E091]: a negative tag number needs a tag type
 // With no tag type, the tag is unsigned.
 
 Kind: either {

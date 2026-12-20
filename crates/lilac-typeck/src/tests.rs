@@ -357,9 +357,9 @@ fn nested_literal_fold_overflow_is_e060() {
 }
 
 #[test]
-fn nested_literal_fold_divide_by_zero_is_e060() {
+fn nested_literal_fold_divide_by_zero_is_e085() {
     let diags = check_src("main: function () nothing {\n    2 * (3 / 0)\n}\n");
-    assert!(has_code(&diags, "E060"), "{diags:?}");
+    assert!(has_code(&diags, "E085"), "{diags:?}");
 }
 
 #[test]
@@ -406,11 +406,11 @@ fn literal_fold_overflow_is_e060() {
 }
 
 #[test]
-fn literal_fold_divide_by_zero_is_e060() {
+fn literal_fold_divide_by_zero_is_e085() {
     for src in ["0x5 / 0x0", "0x5 % 0x0"] {
         let source = format!("main: function () nothing {{\n    {src}\n}}\n");
         let diags = check_src(&source);
-        assert!(has_code(&diags, "E060"), "{src}: {diags:?}");
+        assert!(has_code(&diags, "E085"), "{src}: {diags:?}");
     }
 }
 
@@ -595,8 +595,8 @@ fn literal_patterns_check_against_the_scrutinee() {
         ("@bit8", "0x100", "E060"),
         ("@bit8", "'\u{100}'", "E060"),
         ("@bit16", "'\u{1F600}'", "E060"),
-        ("@bit32", "1.5", "E010"),
-        ("@bit32", "\"a\"", "E010"),
+        ("@bit32", "1.5", "E090"),
+        ("@bit32", "\"a\"", "E090"),
     ] {
         let diags = check_src(&body(scrutinee, pattern));
         assert!(has_code(&diags, code), "{scrutinee} {pattern}: {diags:?}");
@@ -970,7 +970,7 @@ fn generic_instance_errors() {
         // A type, a missing name, a bound method.
         ("ref Box[@bit8]", "E021"),
         ("ref Missing[@bit8]", "E021"),
-        ("ref Plain { count = 0x1 }.pick[@bit8]", "E010"),
+        ("ref Plain { count = 0x1 }.pick[@bit8]", "E086"),
     ];
     for (value, code) in cases {
         let diags = check_src(&format!(
@@ -1238,7 +1238,7 @@ fn reflection_tests_report_bad_operands_only() {
 }
 ",
     );
-    assert!(has_code(&diags, "E010"), "{diags:?}");
+    assert!(has_code(&diags, "E077"), "{diags:?}");
 }
 
 #[test]
@@ -1446,7 +1446,7 @@ main: function () nothing {{
 }}
 "
     ));
-    assert!(has_code(&diags, "E010"), "{diags:?}");
+    assert!(has_code(&diags, "E092"), "{diags:?}");
 }
 
 #[test]
@@ -2713,20 +2713,20 @@ fn arrays_check_elements_lengths_and_operands() {
     assert!(ok.diagnostics().is_empty(), "{ok:?}");
     let errors = [
         // An element with an RAII hook, itself or in a field.
-        "Noisy: structure {\n    v: @bit8\n\n    @on_drop: function (self) nothing {}\n}\n\nOuter: structure {\n    n: Noisy\n}\n\nmain: function () nothing {\n    a: @array(Outer, 2) {}\n}\n",
+        ("Noisy: structure {\n    v: @bit8\n\n    @on_drop: function (self) nothing {}\n}\n\nOuter: structure {\n    n: Noisy\n}\n\nmain: function () nothing {\n    a: @array(Outer, 2) {}\n}\n", "E089"),
         // A `ref` element, a zero length and a length past `u32`.
-        "main: function () nothing {\n    a: @array(ref @bit8, 2) {}\n}\n",
-        "main: function () nothing {\n    a: @array(@bit8, 0) {}\n}\n",
-        "main: function () nothing {\n    a: @array(@bit8, 0x100000000) {}\n}\n",
+        ("main: function () nothing {\n    a: @array(ref @bit8, 2) {}\n}\n", "E087"),
+        ("main: function () nothing {\n    a: @array(@bit8, 0) {}\n}\n", "E060"),
+        ("main: function () nothing {\n    a: @array(@bit8, 0x100000000) {}\n}\n", "E060"),
         // An array literal has no fields.
-        "main: function () nothing {\n    a: @array(@bit8, 2) { x = 0x1 }\n}\n",
+        ("main: function () nothing {\n    a: @array(@bit8, 2) { x = 0x1 }\n}\n", "E022"),
         // `@array_at` needs a `ref` array; `@array_len` an array.
-        "main: function () nothing {\n    a: @array(@bit8, 2) {}\n    b: ref @bit8 = ref @array_at(a, 0x0)\n}\n",
-        "main: function () nothing {\n    a: @bit8 = 0x1\n    n: @bit_native = @array_len(a)\n}\n",
+        ("main: function () nothing {\n    a: @array(@bit8, 2) {}\n    b: ref @bit8 = ref @array_at(a, 0x0)\n}\n", "E010"),
+        ("main: function () nothing {\n    a: @bit8 = 0x1\n    n: @bit_native = @array_len(a)\n}\n", "E010"),
     ];
-    for src in errors {
+    for (src, code) in errors {
         let diags = check_src(src);
-        assert!(has_code(&diags, "E010"), "{src}\n{diags:?}");
+        assert!(has_code(&diags, code), "{src}\n{diags:?}");
     }
 }
 
@@ -3794,13 +3794,13 @@ fn assigning_through_a_returned_ref_writes_through_it() {
 }
 
 #[test]
-fn assigning_to_a_call_without_a_ref_is_e010() {
+fn assigning_to_a_call_without_a_ref_is_e086() {
     for call in ["c.copy()", "c.raw()"] {
         let diags = check_src(&format!(
             "{CELL}main: function () nothing {{\n    c: Cell = Cell {{ p = Point {{ x = 0x1, y = 0x2 }} }}\n    \
              {call} = Point {{ x = 0x3, y = 0x4 }}\n}}\n"
         ));
-        assert_eq!(codes_of(&diags), ["E010"], "{call}: {diags:?}");
+        assert_eq!(codes_of(&diags), ["E086"], "{call}: {diags:?}");
         assert!(messages(&diags)
             .iter()
             .any(|m| m.contains("cannot assign to a call's result")));
@@ -3923,7 +3923,7 @@ fn function_addresses_by_path_and_member() {
         "{ADD_ONE}Box: structure {{\n    value: @bit32\n    get: function (self) value: @bit32 {{\n        value = self.value\n    }}\n}}\nmain: function () nothing {{\n    b: Box = Box {{ value = 0x1 }}\n    get: ref function (ref Box) @bit32 = ref b.get\n}}\n"
     );
     let diags = check_src(&src);
-    assert_eq!(codes_of(&diags), ["E010"], "{src}");
+    assert_eq!(codes_of(&diags), ["E086"], "{src}");
     assert!(
         diags.diagnostics()[0]
             .helps

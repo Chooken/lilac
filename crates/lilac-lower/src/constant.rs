@@ -11,7 +11,7 @@
 //! constant, so evaluation always terminates. `None` means "not constant",
 //! which is never an error by itself; when the reason is a division that
 //! panics, the evaluator says so ([`ConstantPanic`]), and lowering reports
-//! the live ones as `E060`.
+//! the live ones as `E085`.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;

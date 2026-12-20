@@ -1,5 +1,5 @@
 // A division by a constant zero, or a constant `MIN / -1`, inside an arm a
-// constant condition rules out is never compiled, so it is not `E060`; the
+// constant condition rules out is never compiled, so it is not `E085`; the
 // live arm runs. A constant divisor that cannot panic needs no check.
 
 

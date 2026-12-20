@@ -101,7 +101,7 @@ impl Corpus {
         match random.below(10) {
             0 | 1 if depth < deepest => Ty::Named(self.object(random, depth + 1, halves, small)),
             2 => {
-                // An array element is never a `ref` (`E010`).
+                // An array element is never a `ref` (`E087`).
                 let mut elem = Self::scalar(random, halves, small);
                 while matches!(elem, Ty::Scalar(lilac, _) if lilac.starts_with("ref")) {
                     elem = Self::scalar(random, halves, small);

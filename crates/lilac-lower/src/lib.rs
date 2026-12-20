@@ -94,7 +94,7 @@ pub enum ConstantPanic {
 }
 
 impl ConstantPanic {
-    /// The panic message, also the `E060` message.
+    /// The panic message, also the `E085` message.
     #[must_use]
     pub fn message(&self) -> &str {
         match self {
@@ -104,7 +104,7 @@ impl ConstantPanic {
         }
     }
 
-    /// The `E060` label at the operation.
+    /// The `E085` label at the operation.
     #[must_use]
     pub fn label(&self) -> &'static str {
         match self {
@@ -116,7 +116,7 @@ impl ConstantPanic {
 }
 
 /// A division or remainder, or a `=>` call, in a live arm whose constant
-/// operands make it panic: `E060`.
+/// operands make it panic: `E085`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BadPanic {
     /// LIR symbol of the function holding it (`None` in a global's
@@ -128,7 +128,7 @@ pub struct BadPanic {
     pub panic: ConstantPanic,
 }
 
-/// Reports every [`Lowered::bad_panics`] entry as `E060`, traced like
+/// Reports every [`Lowered::bad_panics`] entry as `E085`, traced like
 /// [`check_constant_indices`]: through every caller, live or not. Run it
 /// before DCE.
 pub fn check_constant_panics(lowered: &Lowered, diags: &mut Diags) {
@@ -137,7 +137,7 @@ pub fn check_constant_panics(lowered: &Lowered, diags: &mut Diags) {
     }
     let graph = lilac_ir::CallGraph::new(&lowered.module);
     for bad in &lowered.bad_panics {
-        let mut diagnostic = Diagnostic::error(codes::E060, bad.panic.message()).label(
+        let mut diagnostic = Diagnostic::error(codes::E085, bad.panic.message()).label(
             bad.span,
             true,
             bad.panic.label(),
@@ -358,7 +358,7 @@ struct Lower<'a> {
     names: HashMap<String, String>,
     /// Constant out-of-bounds `@array_at` indexes (`E037`).
     bad_indices: Vec<BadIndex>,
-    /// Divisions and remainders that panic on constant operands (`E060`).
+    /// Divisions and remainders that panic on constant operands (`E085`).
     bad_panics: Vec<BadPanic>,
     /// Global initializers that are not constant (`E038`).
     bad_globals: Vec<Span>,

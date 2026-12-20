@@ -1,5 +1,5 @@
-// expect-error: E010
-// expect-stderr: error[E010]: `Point` cannot be a tag type
+// expect-error: E091
+// expect-stderr: error[E091]: `Point` cannot be a tag type
 // A tag type is a bit type or a structure holding only one.
 
 Point: structure {

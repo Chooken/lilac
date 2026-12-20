@@ -309,7 +309,7 @@ impl Lower<'_> {
     /// panics with "division by zero", and for a signed `op`, `MIN` with
     /// `-1` panics with "division overflow". A test the constant operands
     /// rule out is not emitted, so the backend never divides by zero or
-    /// overflows. Constant operands that make it panic are `E060`
+    /// overflows. Constant operands that make it panic are `E085`
     /// ([`BadPanic`]). Returns the operands in the block that divides
     /// (registers do not cross blocks, so a tested pair is kept in places).
     fn check_division(

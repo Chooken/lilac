@@ -1,5 +1,5 @@
-// expect-error: E010
-// expect-stderr: error[E010]: payload `Noisy` of `Value.noisy` has RAII hooks
+// expect-error: E089
+// expect-stderr: error[E089]: payload `Noisy` of `Value.noisy` has RAII hooks
 // A tagless either copies and drops as bytes: nothing says which payload
 // to run a hook on.
 

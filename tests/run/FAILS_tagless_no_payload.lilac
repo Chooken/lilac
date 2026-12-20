@@ -1,5 +1,5 @@
-// expect-error: E010
-// expect-stderr: error[E010]: variant `NONE` of the `tagless either` `Value` has no payload
+// expect-error: E088
+// expect-stderr: error[E088]: variant `NONE` of the `tagless either` `Value` has no payload
 // Every member of a tagless either is some bytes.
 
 Value: tagless either {

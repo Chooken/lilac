@@ -164,7 +164,7 @@
   `AtomicRmw`/`CmpXchg`/`Fence` (the verifier checks types and orderings)
   and to LLVM atomics aligned to their width.
 - Arrays (`TypeKind::Array`, `LirTy::Array`, spelled `[N x #t]`): the
-  element is by value and hook-free (`E010`, checked after hooks bind,
+  element is by value and hook-free (`E087`, `E089`, checked after hooks bind,
   `Checker::check_array_hooks`), so arrays copy and drop as bytes and need
   no glue. `@array(T, N) {}` is a zeroed `Struct` with no fields.
   `@array_at` lowers to an unsigned bounds check that panics, then, in
@@ -202,7 +202,7 @@
   `HirExprKind::Unanswered` (`same_type` over `could_match`), which
   lowering never meets (`bug!`). The type operand may be a bare or
   failing function type: the parser reads `function (…) …` as an
-  operand (`Expr::TypeApp`; as a value it is `E010`, `check_type_app`).
+  operand (`Expr::TypeApp`; as a value it is `E077`, `check_type_app`).
   Layout leaves (`leaves.rs`, `docs/engine-plan.md` step 3):
   `@layout_count(T)` folds to the leaf count and `@layout_path`/
   `_offset`/`_size`/`_scalar(T, i)` to a `match` of `i` over every leaf,
@@ -657,11 +657,11 @@
   `lilac-typeck/src/tags.rs`): `Name: either(T) { … }` fixes the tag
   type (`ItemKind::Enum::tag_type`, `Def::tag_type`): a bit type, or a
   structure of one field (nested, no RAII hook) such as `Uint32`, else
-  `E010`. `QUIT = 0x100` (`EnumVariant::tag`, `Def::tag`, after any
+  `E091`. `QUIT = 0x100` (`EnumVariant::tag`, `Def::tag`, after any
   payload) is an integer or character literal, or a negated integer one
   (which needs a tag type); a variant with none takes the previous
   number plus one, from 0. A number fits the width signed or unsigned
-  (`E060`), and two variants with one are `E020`. `Layout::Enum` keeps
+  (`E091`), and two variants with one are `E020`. `Layout::Enum` keeps
   `tag` (the `@bitN` container: the declared type's scalar, a
   `@bit_native` one at its fixed width; else the smallest holding the
   largest number, which matches the old count rule), `tag_type` and
@@ -670,7 +670,7 @@
   `pattern_test`) and global encoding write `Layout::tag_number`.
   `@tag(x)` reads the number as the tag type (`HirExprKind::Tag`),
   `@is_tag(T, n)` tests it (`IsTag`) and `@from_tag(T, n)` builds a
-  payload-less variant (`FromTag`, `E010` on an either with payloads),
+  payload-less variant (`FromTag`, `E091` on an either with payloads),
   panicking with "no variant has this tag number": lowering
   (`lilac-lower/src/tags.rs`) tests one range per run of consecutive
   numbers. A zeroed either holds tag 0, which may be no variant's. `==` is a `memcmp` over every byte, so every either
@@ -686,8 +686,8 @@
   field in the ownership pass), and `variants_of` lists them as payload
   variants, so `T.name(v)` builds one (`variant_value` with no tag: the
   rest of the bytes zero). It is never matched (`check_scrutinee`), never
-  a structure literal and has no `@tag` (`E010`, `Checker::is_union`);
-  every variant has a payload, and a payload with an RAII hook is `E010`
+  a structure literal and has no `@tag` (`E088`, `Checker::is_union`);
+  every variant has a payload, and a payload with an RAII hook is `E089`
   once hooks bind (`Checker::unions`, beside `check_array_hooks`), so it
   copies, drops and compares as bytes.
 - Typeck lays out each concrete structure, either and array type when
@@ -1536,7 +1536,7 @@ Where things live:
   the bits the run-time operation would. The LLVM backend bitcasts an
   integer of the pattern's width. A literal match pattern is an integer or
   a character that fits a bit scrutinee (`E060`); a float or string one is
-  `E010` (`Checker::literal_pattern`). On any other type it is
+  `E090` (`Checker::literal_pattern`). On any other type it is
   `HirPattern::Eql`: the checked `scrutinee == literal`, which reads the
   scrutinee through a hidden `ref` local (`equality_pattern`) that lowering
   binds (`Lower::arm_test`) and the constant evaluator puts in its frame
@@ -1587,7 +1587,7 @@ Where things live:
   (`check_compound_assign`): the target is checked once and its place is
   the left operand of `operator_call`, then `assign_checked` stores the
   result, so the HIR is that of `x = x + e`. A call returning a non-opaque
-  `ref T` is a place too (`check_place`: `*call`, `E010` otherwise), so
+  `ref T` is a place too (`check_place`: `*call`, `E086` otherwise), so
   `list.get(i) = v` writes through it; `op=` first binds each such call's
   `ref` to a hidden local (`bind_call_refs`), so the call runs once.
   Ownership, liveness and lowering need nothing new: a non-path place
@@ -1651,7 +1651,7 @@ Where things live:
   the either stays full), lowering binds it with `Binding::Address`
   (`control.rs`, through `Lower::address_of`, which `ref_value` shares),
   and the constant evaluator refuses it. A scrutinee that is not a place
-  is `E010` through `emit_requirement` (`check_ref_capture`,
+  is `E086` through `emit_requirement` (`check_ref_capture`,
   `Requirement::Ownership`), so it is dependent in templates and `E042`
   in instances.
 - `ref` variables (SPEC "A `ref` variable stands for what it points
@@ -1674,7 +1674,7 @@ Where things live:
   `slot = ref list.get(i)`). Opaque references (`ref unknown`,
   function references) are the reference itself: never dereferenced,
   passed and assigned bare. A generic argument is never a reference
-  (`E010`, `Checker::generic_argument` and the arguments of
+  (`E087`, `Checker::generic_argument` and the arguments of
   `resolve_named`, for `ref`s of every kind, opaque ones too), so a
   generic parameter is always a by-value type and a `ref T` always one
   reference: `@size_of(T)` slots and `@write` through a `ref T` agree in
@@ -1836,7 +1836,7 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   precondition); `branches` counts a division as branching. The constant
   evaluator says why a division is not constant
   (`constant::division_panic`, `eval_arith`'s `Err(ConstantPanic)`), and
-  a live one that panics is `E060` like `E037`: `Lowered::bad_panics`,
+  a live one that panics is `E085` like `E037`: `Lowered::bad_panics`,
   reported by `lilac_lower::check_constant_panics` before DCE. It is
   found at the intrinsic (a constant zero divisor alone, or both
   operands for `MIN / -1`), at a `=>` call whose body reaches one with
@@ -1847,7 +1847,7 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   A `=>` body that reaches a `@panic` with a literal message (or a
   hole-free format) is the same report with that message
   (`ConstantPanic::Message`, set by `eval_intrinsic`): `Standard`'s
-  Debug overflow checks make `Int8.MAX + 1` `E060`.
+  Debug overflow checks make `Int8.MAX + 1` `E085`.
 - `@panic` and `@trap` are values of whatever type is expected
   (`Checker::call_value`; the ownership pass ends the path there, and
   lowering's `never_value` hands back a fresh place after the

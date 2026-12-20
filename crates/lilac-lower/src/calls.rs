@@ -50,7 +50,7 @@ impl Lower<'_> {
                 return;
             }
             // A `=>` body that divides by a constant argument (`a / 0` through
-            // an operator hook) panics at this call: `E060` here, since the
+            // an operator hook) panics at this call: `E085` here, since the
             // body itself sees only parameters.
             if let Some(panic) = self.inline_call_panic(key, args) {
                 self.bad_panics.push(BadPanic {

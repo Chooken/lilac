@@ -1,7 +1,7 @@
-// expect-error: E060
+// expect-error: E085
 // `/` on `Standard`'s integers calls a `=>` hook that divides; a constant
 // zero divisor reaches it whatever the dividend holds, so the operator is
-// `E060` too.
+// `E085` too.
 
 using Standard
 

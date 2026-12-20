@@ -49,9 +49,9 @@ Lilac operates on raw memory containers rather than semantic primitives. The com
 
 * **`@array(T, N)`**: `N` values of `T` in a row, laid out like a C array
   (size `N` times the size of `T`, aligned to `T`). `N` is a number literal
-  from 1 to `0xffffffff`. `T` is held by value: a `ref` element is `E010`
-  (wrap it in a structure), and so is an element with an RAII hook, itself or
-  in a field, because an array copies and drops as plain bytes.
+  from 1 to `0xffffffff`. `T` is held by value: a `ref` element is `E087`
+  (wrap it in a structure), and an element with an RAII hook, itself or
+  in a field, is `E089`, because an array copies and drops as plain bytes.
 * An array value is written `@array(T, N) {}` and starts zeroed, like all
   memory; `name: @array(T, N) {}` declares one. Elements are reached through
   `@array_at` and the length through `@array_len` (see §3); there is no
@@ -141,7 +141,7 @@ through the function:
   `ref T`: `list.get(i) = v` writes through the returned reference (the
   call runs after `value`, so it sees what `value` did). A call
   returning a value, or an opaque `ref` (`ref unknown`, a function
-  reference), is no place (`E010`).
+  reference), is no place (`E086`).
 * **Outs** are set on every path that returns (`E065`): success outs at
   each `return` and the end of the body, failure outs at each `fail`. An
   out of the other side that is full there is dropped. Paths ending in
@@ -196,8 +196,8 @@ once, and `%` is C's `fmod`. So `x: @fbit32 = 0.1 + 0.2` has the bits the
 same `@fbit32` addition would give. The result is a
 single literal typed by the rules above, so `2 * 3 + 4` is the literal `10` and
 nothing is evaluated at run time; an integer result that does not fit the
-consumed width is `E060`, and so is a division or modulo by zero (or any
-non-finite float result). When an integer literal value meets a float literal
+consumed width is `E060`, and so is any non-finite float result (`1.0 / 0.0`); an
+integer division or modulo by zero is `E085`. When an integer literal value meets a float literal
 value, the integer is rounded once to the float type and the pair folds as
 floats, since that loses the least: `5 + 2.5` is the float literal `7.5` (and
 `E010` in a bit slot, like any float). These
@@ -414,7 +414,7 @@ still called, once), then only the arm its outcome picks is compiled; an
 `and`/`or` whose left side's outcome decides compiles no right side.
 
 Not being constant is never an error: the condition is simply a runtime
-branch. The one exception is a division that would panic, which is `E060`
+branch. The one exception is a division that would panic, which is `E085`
 wherever it is compiled ([Integer division](#integer-division)).
 Optimizing constant arithmetic and calls elsewhere is the backend's job
 (LLVM folds them at `-O1` and above) and never changes which programs
@@ -628,7 +628,7 @@ constant for an unsigned division, any but `0` and `-1` for a signed one): it
 is not emitted.
 
 A division that panics whatever runs before it is a compile-time error,
-`E060`, wherever it is compiled (in every function, called or not, but never
+`E085`, wherever it is compiled (in every function, called or not, but never
 in an arm a constant condition rules out):
 
 - a constant zero divisor, whatever the dividend;
@@ -638,10 +638,10 @@ in an arm a constant condition rules out):
 - a global's initializer that divides that way.
 
 Literal arithmetic (`1 / 0`, §2) is folded before any type is known and is
-the same `E060`.
+the same `E085`.
 
 A call to a `=>` function whose constant arguments reach a `@panic` with a
-literal message (or a hole-free f-string) is `E060` the same way, with that
+literal message (or a hole-free f-string) is `E085` the same way, with that
 message. This is how `Standard`'s integer overflow checks report a constant
 overflow: `Int8.MAX + 1` is `attempt to add with overflow` in a Debug
 build (in Release the check is not compiled and the sum wraps).
@@ -826,7 +826,7 @@ A function value is a reference to a function's code, `ref function
 (`ref A.B.f`) or as a type's member (`ref Type.make`). A method's receiver
 becomes its first parameter: `ref Box.get` is a `ref function (ref Box)
 @bit32` for `get: function (self) value: @bit32`, and `ref Box.take` takes a
-`Box` for `self: Box`. There are no bound methods (`ref box.get` is `E010`).
+`Box` for `self: Box`. There are no bound methods (`ref box.get` is `E086`).
 A function named without `ref` is `E077`.
 
 ```lilac
@@ -850,7 +850,7 @@ the same way, or leave them bare (§4, "Function Signatures").
 Hooks and intrinsics are not values (`E021`), nor are a function that can
 fail (`E057`) or a variadic `extern` (`E028`). A local shadows a function:
 `ref f` of a local `f` is the local's address, so `ref` of a function
-reference is a double reference (`E010`).
+reference is a double reference (`E087`).
 
 **Generic instances.** A generic function's value is one instance, named
 with its arguments as at a call: `ref id[@bit32]`, `ref Box[@bit32].make`,
@@ -1013,7 +1013,7 @@ stores the new one, as an assignment to any `ref` does), and
 that is already a reference (a variant declared `Some: ref X`) `ref P` is
 `P` itself (there is no `ref ref`), so the capture is the stored
 reference, copied as before. The matched value must be in memory: a
-temporary (`match make() { .Some -> v: ref P … }`) is `E010`, since it is
+temporary (`match make() { .Some -> v: ref P … }`) is `E086`, since it is
 gone when the arm ends; in a generic body it is `E042` where an instance
 is made. A capture names the payload's own type
 (`ref` of another is `E010`). Like every `ref`, it is not valid after its
@@ -1035,7 +1035,7 @@ Arm patterns are tags (`.Some` or `Enum.Some`); a payload binds with
 bit container (`@bitN`) takes literal patterns instead: integers (`0x1`,
 `42`, `-1`) and characters (`'a'`, its Unicode scalar value), each compared with
 the scrutinee's bits. A literal that needs more bits than the scrutinee
-holds is `E060`, and a float or string literal is not a pattern of one (`E010`).
+holds is `E060`, and a float or string literal is not a pattern of one (`E090`).
 A value of any other type but an either's variants, a `@byte_buffer` or a
 reference takes any literal it can be compared with by `==` (number, negative
 number, character or string), and the arm is taken when `value == literal` is
@@ -1802,7 +1802,7 @@ that is instantiated is checked only through its instances.
 Type arguments are **explicit**: v1 has no type-argument inference, so every
 generic reference spells its arguments (`gen_function[@bit32]`,
 `GenObject[@bit32]`). A type argument is never a reference, of any kind
-(`List[ref X]` and `Optional[ref unknown]` are `E010`), so `T` is always a
+(`List[ref X]` and `Optional[ref unknown]` are `E087`), so `T` is always a
 by-value type and a `ref T` always one reference. To keep a reference in a
 generic, wrap it in a structure with a `ref` field, or own the value
 through `Shared`. Applying a generic with the wrong number of arguments —
@@ -1899,7 +1899,7 @@ without them only the explicit intrinsic form works:
 }
 ```
 
-**Equality (`==`) is `@eql(lhs, rhs)`, and goes part by part without one.** Like the other operators, `lhs == rhs` calls the `@eql` overload of exactly the operand types (two parameters and one out, else `E022`), but unlike them a miss is not `E043`: two values of one type are compared by what is in them, and values of different types are `E010`. A literal operand takes the other operand's type as any literal does (§2); when no `@eql` takes it so, and exactly one compares the other operand with a type the literal can be, it takes that type (`version == 2` with an `@eql` of a `Version` and an `Int`). A type with no `@eql` anywhere in it is compared bit for bit (`@mem_eql`). When a part of it has one, at any depth, each part is compared by its own `==`, as a copy copies part by part: a structure's fields in declaration order, an either's variant and then the payload it holds, an array's elements, stopping at the first that differs. So a structure holding a `String` compares the text, not where the text is kept. A `ref` field compares addresses, and a `tagless either`, which does not know what it holds, its bits. The parts are read in place, so a part whose `@eql` takes its operands by value must be copyable (`E010`). `@compares_bits(T)` says which of the two a type does. Because universal zero-initialization guarantees that unused memory and struct padding are always zeroed (and an either's payload area past its live payload, since a variant is built whole in a zeroed structure), bitwise comparison is 100% deterministic. An `@eql` body that means bit equality writes `@mem_eql(lhs, rhs)`, since `lhs == rhs` there calls itself. Bit-equality reads both sides in place; an `@eql` takes each by value or by `ref`, like any operator hook (below). `!=` is its negation, `not (lhs == rhs)`: an `@eql` out that is not a `@bit8` needs a `@conversion` to `@bit8`, as a condition does. On the raw `@fbitW` containers `==` compares the bit patterns directly: `0.0 == -0.0` is `0x0` (their sign bits differ) and two `NaN`s with identical bits are `0x1`. `Standard`'s float types have an `@eql` that is IEEE 754 equality: there `0.0 == -0.0` is true and a `NaN` equals nothing, itself included (`@mem_eql` compares their bits, `approximately_equals` takes a tolerance and `total_compare` is `totalOrder`, for sorting).
+**Equality (`==`) is `@eql(lhs, rhs)`, and goes part by part without one.** Like the other operators, `lhs == rhs` calls the `@eql` overload of exactly the operand types (two parameters and one out, else `E022`), but unlike them a miss is not `E043`: two values of one type are compared by what is in them, and values of different types are `E010`. A literal operand takes the other operand's type as any literal does (§2); when no `@eql` takes it so, and exactly one compares the other operand with a type the literal can be, it takes that type (`version == 2` with an `@eql` of a `Version` and an `Int`). A type with no `@eql` anywhere in it is compared bit for bit (`@mem_eql`). When a part of it has one, at any depth, each part is compared by its own `==`, as a copy copies part by part: a structure's fields in declaration order, an either's variant and then the payload it holds, an array's elements, stopping at the first that differs. So a structure holding a `String` compares the text, not where the text is kept. A `ref` field compares addresses, and a `tagless either`, which does not know what it holds, its bits. The parts are read in place, so a part whose `@eql` takes its operands by value must be copyable (`E064`). `@compares_bits(T)` says which of the two a type does. Because universal zero-initialization guarantees that unused memory and struct padding are always zeroed (and an either's payload area past its live payload, since a variant is built whole in a zeroed structure), bitwise comparison is 100% deterministic. An `@eql` body that means bit equality writes `@mem_eql(lhs, rhs)`, since `lhs == rhs` there calls itself. Bit-equality reads both sides in place; an `@eql` takes each by value or by `ref`, like any operator hook (below). `!=` is its negation, `not (lhs == rhs)`: an `@eql` out that is not a `@bit8` needs a `@conversion` to `@bit8`, as a condition does. On the raw `@fbitW` containers `==` compares the bit patterns directly: `0.0 == -0.0` is `0x0` (their sign bits differ) and two `NaN`s with identical bits are `0x1`. `Standard`'s float types have an `@eql` that is IEEE 754 equality: there `0.0 == -0.0` is true and a `NaN` equals nothing, itself included (`@mem_eql` compares their bits, `approximately_equals` takes a tolerance and `total_compare` is `totalOrder`, for sorting).
 
 **An operator hook takes each operand by value or by `ref`.** Each parameter of an operator's hook (every one in the table below that is not built in) says how it takes its operand: `lhs: T` reads it (a copy, or a move on a last use, §1), and `lhs: ref T` borrows it, as a method borrows its receiver, so `a == b` on a type whose copies run a hook (a `List`) copies nothing when its `@eql` takes `ref`s. A temporary operand is borrowed in place, and an operand that is already a `ref` is passed on. A `ref` operand's borrow lasts the rest of its scope, as a `self: ref T` receiver's does, so a later implicit move of it is `E079`; a `lent` or `readonly` one's ends with the call (§1). Overloads are told apart by their operand types alone: two of one name whose parameters differ only in `ref` (or whose outs differ) are `E020`. A `=>` hook that takes a `ref` does not fold as a constant (a constant has no address), so `Standard`'s numeric hooks take their operands by value. Only the operator borrows: a direct `@add(a, b)` call is an ordinary call, whose `ref` parameter takes a `ref` argument (`@add(ref a, ref b)`); `-x` is `@negate(x)`, the operator, either way.
 

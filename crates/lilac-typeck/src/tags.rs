@@ -41,7 +41,7 @@ impl Checker<'_> {
                     let shown = self.show(ty);
                     self.diags.emit(
                         Diagnostic::error(
-                            codes::E010,
+                            codes::E091,
                             format!("`{shown}` cannot be a tag type"),
                         )
                         .label(syntax.span, true, "not one integer")
@@ -87,7 +87,7 @@ impl Checker<'_> {
             };
             self.diags.emit(
                 Diagnostic::error(
-                    codes::E060,
+                    codes::E091,
                     format!("tag number {value} does not fit in {holds}"),
                 )
                 .label(span, true, "tag number out of range"),
@@ -154,7 +154,7 @@ impl Checker<'_> {
             }
             _ => {
                 self.diags.emit(
-                    Diagnostic::error(codes::E060, "a tag number is an integer literal")
+                    Diagnostic::error(codes::E091, "a tag number is an integer literal")
                         .label(expr.span(), true, "not an integer literal")
                         .help("write the number: `QUIT = 0x100`"),
                 );
@@ -166,7 +166,7 @@ impl Checker<'_> {
             .flatten();
         let Some(magnitude) = magnitude else {
             self.diags.emit(
-                Diagnostic::error(codes::E060, "a tag number is an integer literal").label(
+                Diagnostic::error(codes::E091, "a tag number is an integer literal").label(
                     span,
                     true,
                     "not an integer",
@@ -178,7 +178,7 @@ impl Checker<'_> {
         let magnitude = i128::try_from(magnitude.min(1 << 65)).unwrap_or(i128::MAX);
         if negative && !signed {
             self.diags.emit(
-                Diagnostic::error(codes::E060, "a negative tag number needs a tag type")
+                Diagnostic::error(codes::E091, "a negative tag number needs a tag type")
                     .label(span, true, "negative tag number")
                     .help("declare a signed tag type: `either(Int32) { … }`"),
             );
@@ -284,7 +284,7 @@ impl Checker<'_> {
             let shown = self.show(either);
             let error = self.diags.emit(
                 Diagnostic::error(
-                    codes::E010,
+                    codes::E091,
                     format!("`@from_tag` builds a variant with no payload; `{shown}` has payloads"),
                 )
                 .label(args[0].span(), true, "an either with payloads"),
@@ -321,7 +321,7 @@ impl Checker<'_> {
         .label(span, true, "not an either");
         let diagnostic = if self.is_union(ty.id) {
             Diagnostic::error(
-                codes::E010,
+                codes::E088,
                 format!("`{name}` needs a tag, and `{shown}` is a `tagless either`"),
             )
             .label(span, true, "no tag")

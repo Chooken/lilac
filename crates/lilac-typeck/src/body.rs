@@ -915,7 +915,7 @@ impl Checker<'_> {
     }
 
     /// A `match` scrutinee: references are matched through. A `tagless
-    /// either` is `E010`: it has no tag to say which payload it holds.
+    /// either` is `E088`: it has no tag to say which payload it holds.
     pub(crate) fn check_scrutinee(&mut self, fcx: &mut FnCx, scrutinee: &Expr) -> HirExpr {
         let bit8 = Builtin::Bit8.id();
         let expected = matches!(scrutinee, Expr::Number(..)).then_some(bit8);
@@ -924,7 +924,7 @@ impl Checker<'_> {
         if self.is_union(hir.ty.id) {
             let shown = self.show_id(hir.ty.id);
             self.diags.emit(
-                Diagnostic::error(codes::E010, format!("`{shown}` has no tag to match on"))
+                Diagnostic::error(codes::E088, format!("`{shown}` has no tag to match on"))
                     .label(hir.span, true, "a `tagless either`")
                     .note("a tagless either does not record which payload it holds")
                     .help("read the payload you know it holds as a field (`value.name`), or keep a tag beside it in a structure"),
@@ -1097,14 +1097,14 @@ impl Checker<'_> {
 
     /// A by-reference capture of a `payload` value needs the enum in
     /// memory: a place, or something behind a `ref`. A temporary is
-    /// `E010`, held as dependent on the payload's type, so a template
+    /// `E086`, held as dependent on the payload's type, so a template
     /// reports nothing and an instance folds it into `E042`.
     fn check_ref_capture(&mut self, scrutinee: &HirExpr, payload: TypeRef, capture: Span) {
         if scrutinee.is_place() || scrutinee.ty.is_error() {
             return;
         }
         let diagnostic = Diagnostic::error(
-            codes::E010,
+            codes::E086,
             format!(
                 "cannot take a reference into a temporary `{}`",
                 self.show_id(scrutinee.ty.id)
@@ -1137,7 +1137,7 @@ impl Checker<'_> {
         }
         let Some(variants) = self.variants_of(ty) else {
             return Err(self.diags.emit(
-                Diagnostic::error(codes::E010, format!("tag `.{name}` needs an either type"))
+                Diagnostic::error(codes::E092, format!("tag `.{name}` needs an either type"))
                     .label(span, true, "expected a tag here"),
             ));
         };

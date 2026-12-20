@@ -215,7 +215,7 @@ fn division_by_zero_is_not_constant() {
     assert_arm("", "@i_div_8(0x81, 0xff) == 0x7f", Some(true));
 }
 
-/// The function (by source name) and panic of each collected `E060`.
+/// The function (by source name) and panic of each collected `E085`.
 fn bad_panics(src: &str) -> Vec<(String, ConstantPanic)> {
     let (lowered, _) = lowered_on(src, lilac_target::Target::default());
     lowered

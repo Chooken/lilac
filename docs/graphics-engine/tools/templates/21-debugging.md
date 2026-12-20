@@ -124,7 +124,7 @@ Every one of these stopped a build of this engine at least once.
 | A call that can fail must be handled where it's made | `if f() -> value: T { … }`, or `value: T = f() else { … }` |
 | A guard works only on a declaration, and its block has to leave | Use the capture form otherwise |
 | A `match` used as a value needs an `else` | Add one, even when every variant is named |
-| `ref` of a call's by-value result is `E010` | A `readonly` parameter takes the value bare, or name it first |
+| `ref` of a call's by-value result is `E086` | A `readonly` parameter takes the value bare, or name it first |
 | `ref self.field` through a `readonly` self is `E082` | Read it, or make the method take bare `self` |
 | `ref self.field` through a bare `self` given to a `ref` parameter is `E084` | Declare the parameter `lent` if it keeps nothing, else the method `self: ref T` |
 | `readonly` isn't allowed on an ordinary structure field | Use a `ref` |

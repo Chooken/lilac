@@ -34,7 +34,7 @@ impl Checker<'_> {
     }
 
     /// `resolved`, the generic argument written at `ty`, unless it is a
-    /// reference: that is `E010`, for `ref`s of every kind, so a generic
+    /// reference: that is `E087`, for `ref`s of every kind, so a generic
     /// parameter is always a by-value type and a `ref T` always one
     /// reference. A structure wrapping the reference passes.
     fn refuse_reference_argument(&mut self, resolved: TypeRef, ty: &AstType) -> TypeRef {
@@ -44,7 +44,7 @@ impl Checker<'_> {
         let shown = self.show(resolved);
         self.diags.emit(
             Diagnostic::error(
-                codes::E010,
+                codes::E087,
                 format!("a generic argument cannot be a reference, found `{shown}`"),
             )
             .label(ty.span, true, "a reference")
@@ -234,7 +234,7 @@ impl Checker<'_> {
         if target.is_ref && ty.is_ref {
             self.diags.emit(
                 Diagnostic::error(
-                    codes::E010,
+                    codes::E087,
                     format!("`{name}` is already a reference; it cannot take `ref`"),
                 )
                 .label(ty.span, true, format!("write `{name}`"))
@@ -732,7 +732,7 @@ impl Checker<'_> {
     }
 
     /// The layout of the `tagless either` `def`: every variant's payload,
-    /// overlaid. A variant with no payload is `E010`: a union member is
+    /// overlaid. A variant with no payload is `E088`: a union member is
     /// some bytes.
     fn union_layout(
         &mut self,
@@ -753,7 +753,7 @@ impl Checker<'_> {
                 let either = self.res.def(def).name.clone();
                 self.diags.emit(
                     Diagnostic::error(
-                        codes::E010,
+                        codes::E088,
                         format!(
                             "variant `{name}` of the `tagless either` `{either}` has no payload"
                         ),

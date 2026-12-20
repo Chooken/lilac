@@ -2007,7 +2007,7 @@ main: function () nothing {
     }
 
     #[test]
-    fn division_by_zero_is_e060() {
+    fn division_by_zero_is_e085() {
         let mut s = Session::new();
         assert!(s
             .compile_lir(
@@ -2015,7 +2015,7 @@ main: function () nothing {
                 "main: function () nothing {\n    x: @byte_buffer = 1 / 0\n}\n"
             )
             .is_err());
-        assert!(s.render_diagnostics().contains("E060"));
+        assert!(s.render_diagnostics().contains("E085"));
     }
 
     /// Strict mode aborts a project compile at the first parse-failing file

@@ -6,7 +6,7 @@
 // `@panic` and `@trap` never return, so as a value they are whatever is
 // expected: `if c then @panic(m) else x`, the shape of `Standard`'s
 // overflow checks. The second call's operand is a global nothing writes,
-// so nothing folds it (a constant one would be `E060`).
+// so nothing folds it (a constant one would be `E085`).
 
 using Standard.Io
 

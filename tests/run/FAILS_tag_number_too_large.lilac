@@ -1,5 +1,5 @@
-// expect-error: E060
-// expect-stderr: error[E060]: tag number 256 does not fit in `@bit8`
+// expect-error: E091
+// expect-stderr: error[E091]: tag number 256 does not fit in `@bit8`
 // A tag number must fit the declared tag type.
 
 Kind: either(@bit8) {

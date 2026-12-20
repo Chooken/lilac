@@ -34,7 +34,7 @@ impl Checker<'_> {
         }
         if elem.is_ref {
             self.diags.emit(
-                Diagnostic::error(codes::E010, "an array element cannot be a `ref`")
+                Diagnostic::error(codes::E087, "an array element cannot be a `ref`")
                     .label(element.span, true, "a reference element")
                     .help("wrap the reference in a structure"),
             );
@@ -45,7 +45,7 @@ impl Checker<'_> {
             .filter(|len| *len > 0);
         let Some(len) = len else {
             self.diags.emit(
-                Diagnostic::error(codes::E010, "an array length must be from 1 to 0xffffffff")
+                Diagnostic::error(codes::E060, "an array length must be from 1 to 0xffffffff")
                     .label(len_span, true, "not a valid length"),
             );
             return TypeRef::ERROR;
@@ -67,7 +67,7 @@ impl Checker<'_> {
     ) -> HirExpr {
         if let Some(field) = fields.first() {
             self.diags.emit(
-                Diagnostic::error(codes::E010, "an array literal takes no fields")
+                Diagnostic::error(codes::E022, "an array literal takes no fields")
                     .label(field.span, true, "not a field of an array")
                     .help("write `@array(T, N) {}` and set elements with `@array_at`"),
             );
@@ -172,7 +172,7 @@ impl Checker<'_> {
         }
     }
 
-    /// `E010` for each array whose element, and each `tagless either`
+    /// `E089` for each array whose element, and each `tagless either`
     /// payload that, has an RAII hook, itself or inside: both copy and drop
     /// as plain bytes. Runs once hooks are bound.
     pub(crate) fn check_array_hooks(&mut self) {
@@ -185,7 +185,7 @@ impl Checker<'_> {
                 let elem = self.show_id(elem);
                 self.diags.emit(
                     Diagnostic::error(
-                        codes::E010,
+                        codes::E089,
                         format!("array element `{elem}` has RAII hooks"),
                     )
                     .label(span, true, "arrays hold plain data only")
@@ -207,7 +207,7 @@ impl Checker<'_> {
                 let either = self.show_id(id);
                 self.diags.emit(
                     Diagnostic::error(
-                        codes::E010,
+                        codes::E089,
                         format!("payload `{shown}` of `{either}.{name}` has RAII hooks"),
                     )
                     .label(self.res.def(slot).span, true, "a tagless either holds plain data only")

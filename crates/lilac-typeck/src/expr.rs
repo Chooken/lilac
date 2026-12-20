@@ -802,12 +802,12 @@ impl Checker<'_> {
                     "this call returns a value, not a `ref`"
                 };
                 Err(self.diags.emit(
-                    Diagnostic::error(codes::E010, "cannot assign to a call's result")
+                    Diagnostic::error(codes::E086, "cannot assign to a call's result")
                         .label(*span, true, label),
                 ))
             }
             _ => Err(self.diags.emit(
-                Diagnostic::error(codes::E010, "cannot assign to this expression").label(
+                Diagnostic::error(codes::E086, "cannot assign to this expression").label(
                     expr.span(),
                     true,
                     "only variables, fields and calls returning a `ref` are assignable",
@@ -823,7 +823,7 @@ impl Checker<'_> {
             // `check_ident` reported why the name is no value.
             HirExprKind::Poison => Err(self.diags.already_reported()),
             _ => Err(self.diags.emit(
-                Diagnostic::error(codes::E010, format!("cannot assign to `{name}`")).label(
+                Diagnostic::error(codes::E086, format!("cannot assign to `{name}`")).label(
                     item.span,
                     true,
                     "only variables, globals and fields are assignable",
@@ -1270,7 +1270,7 @@ impl Checker<'_> {
             };
         }
         if place.ty.is_ref {
-            let mut diagnostic = Diagnostic::error(codes::E010, "cannot take `ref` of a reference")
+            let mut diagnostic = Diagnostic::error(codes::E087, "cannot take `ref` of a reference")
                 .label(
                     span,
                     true,
@@ -1343,7 +1343,7 @@ impl Checker<'_> {
                     "this call returns a value, which has no address"
                 };
                 Err(self.diags.emit(
-                    Diagnostic::error(codes::E010, "cannot take `ref` of a call's result")
+                    Diagnostic::error(codes::E086, "cannot take `ref` of a call's result")
                         .label(*span, true, label),
                 ))
             }
@@ -1354,7 +1354,7 @@ impl Checker<'_> {
                 span,
             } => Ok(self.check_instance_value(fcx, callee, generic_args, *span, true)),
             _ => Err(self.diags.emit(
-                Diagnostic::error(codes::E010, "cannot take `ref` of this expression").label(
+                Diagnostic::error(codes::E086, "cannot take `ref` of this expression").label(
                     value.span(),
                     true,
                     "only variables, globals, fields and functions have addresses",
@@ -1370,7 +1370,7 @@ impl Checker<'_> {
             // A function type (the parser reads one as an operand, for the
             // reflection tests) is no value.
             self.diags.emit(
-                Diagnostic::error(codes::E010, "a function type is not a value")
+                Diagnostic::error(codes::E077, "a function type is not a value")
                     .label(ty.span, true, "a type here")
                     .help("name a function instead: `ref f`"),
             );
@@ -1455,7 +1455,7 @@ impl Checker<'_> {
             // `check_name` reported why the name is no value.
             HirExprKind::Poison => Err(self.diags.already_reported()),
             _ => Err(self.diags.emit(
-                Diagnostic::error(codes::E010, format!("cannot take `ref` of `{name}`")).label(
+                Diagnostic::error(codes::E086, format!("cannot take `ref` of `{name}`")).label(
                     item.span,
                     true,
                     "only variables, globals, fields and functions have addresses",
@@ -1464,7 +1464,7 @@ impl Checker<'_> {
         }
     }
 
-    /// `E010` for `ref value.method`: there are no bound methods, so a
+    /// `E086` for `ref value.method`: there are no bound methods, so a
     /// method's address is taken from its type, `ref Type.method`.
     fn no_bound_method(
         &mut self,
@@ -1492,7 +1492,7 @@ impl Checker<'_> {
         let shown = self.show_id(ty.id);
         Err(self.diags.emit(
             Diagnostic::error(
-                codes::E010,
+                codes::E086,
                 format!("cannot take `ref` of method `{field}` of a value"),
             )
             .label(span, true, "a function value holds no receiver")
@@ -2010,7 +2010,7 @@ impl Checker<'_> {
                         self.check_expr(fcx, value, expected.or(first.map(|t| t.id)))
                     } else {
                         self.diags.emit(
-                            Diagnostic::error(codes::E010, "match arm does not produce a value")
+                            Diagnostic::error(codes::E022, "match arm does not produce a value")
                                 .label(arm.span, true, "no value here"),
                         );
                         failed = true;
@@ -2019,7 +2019,7 @@ impl Checker<'_> {
                 }
                 MatchArmBody::Block(_) => {
                     self.diags.emit(
-                        Diagnostic::error(codes::E010, "match arm block cannot produce a value")
+                        Diagnostic::error(codes::E022, "match arm block cannot produce a value")
                             .label(arm.span, true, "no value here"),
                     );
                     failed = true;
@@ -2177,7 +2177,7 @@ impl Checker<'_> {
         if self.is_union(object.id) {
             self.diags.emit(
                 Diagnostic::error(
-                    codes::E010,
+                    codes::E088,
                     format!("`{display}` is a `tagless either`, not a structure"),
                 )
                 .label(span, true, "built with `{ ... }`")
@@ -2189,7 +2189,7 @@ impl Checker<'_> {
         }
         let Some(layout) = self.fields_of(object.id) else {
             self.diags.emit(
-                Diagnostic::error(codes::E010, format!("`{display}` is not a structure")).label(
+                Diagnostic::error(codes::E092, format!("`{display}` is not a structure")).label(
                     span,
                     true,
                     "only structures construct with `{ ... }`",

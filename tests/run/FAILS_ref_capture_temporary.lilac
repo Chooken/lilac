@@ -1,5 +1,5 @@
-// expect-error: E010
-// expect-stderr: error[E010]: cannot take a reference into a temporary `Standard.Optional[@bit32]`
+// expect-error: E086
+// expect-stderr: error[E086]: cannot take a reference into a temporary `Standard.Optional[@bit32]`
 // A reference capture of a value payload needs the either in memory; a
 // temporary is gone after its arm.
 

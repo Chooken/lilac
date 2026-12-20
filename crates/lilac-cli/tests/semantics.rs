@@ -439,7 +439,7 @@ fn constants_are_not_assignable() {
     assert!(!output.status.success(), "should fail");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("error[E010]: cannot assign to `LIMIT`"),
+        stderr.contains("error[E086]: cannot assign to `LIMIT`"),
         "stderr:\n{stderr}"
     );
 }

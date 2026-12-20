@@ -43,7 +43,7 @@ impl Checker<'_> {
         if resolved.is_ref {
             self.diags.emit(
                 Diagnostic::error(
-                    codes::E010,
+                    codes::E087,
                     "the writer of `@format_args` cannot be a `ref`",
                 )
                 .label(writer.span, true, "a reference type")
