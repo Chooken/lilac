@@ -279,8 +279,7 @@ linker with `--link-arg`:
 
 ```text
 $ clang -c maths.c -o maths.obj
-$ lilac build --link-arg=maths.obj
-$ build/debug/calling_c
+$ lilac run -q --link-arg=maths.obj
 C says 14 tripled is 42
 and the total score is 300
 ```

@@ -1135,6 +1135,9 @@
   variable, since native Windows passes no arguments), and prints the
   results in order, each failure's output and a summary
   (`--filter=TEXT`, repeatable, on the name or namespace).
+  `Testing.expect_panic` writes `PANIC_MARK`, the message and a NUL to
+  standard error; `test.rs`'s `judge` then passes the test only for exit
+  code 101 with `panic: <message>` after the mark.
   `Standard.Runtime`'s `@test_entry` calls `Standard.Testing.run`
   (`expect`, `expect_with`, `expect_equal[T]`, `expect_text`: a
   `Format` compared as it is written, allocating nothing), which reads

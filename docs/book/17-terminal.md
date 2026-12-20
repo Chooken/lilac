@@ -52,7 +52,7 @@ it. And it only becomes color where color makes sense. Send the program's
 output to a file:
 
 ```text
-$ build/debug/colors > out.txt
+$ lilac run -q > out.txt
 ```
 
 and `out.txt` holds plain text, with no color codes in it. Lilac checks

@@ -3,6 +3,9 @@
 //! then run it once per test, in parallel, naming the test by its index in
 //! the environment variable `LILAC_TEST`. A test passes when its process
 //! exits 0; a panic is an abort, so each test needs a process of its own.
+//! One that called `Standard.Testing.expect_panic` wrote `PANIC_MARK` and
+//! the message to standard error, and passes when it then panicked with
+//! that message.
 //! The tests of mounted libraries are not run.
 
 use std::path::Path;
@@ -16,6 +19,64 @@ use crate::build;
 
 /// The variable the test executable reads (`Standard.Testing.run`).
 const TEST_VAR: &str = "LILAC_TEST";
+
+/// What `Standard.Testing.expect_panic` writes to standard error, before
+/// the message it expects and another NUL.
+const PANIC_MARK: &str = "lilac-test expects panic\0";
+
+/// The exit code of a panic.
+const PANIC_CODE: i32 = 101;
+
+/// Splits a test's standard error into what it wrote itself and the last
+/// panic it said to expect, with the text after that.
+fn split_expectation(stderr: &str) -> (String, Option<(&str, &str)>) {
+    let mut own = String::new();
+    let mut expected = None;
+    let mut rest = stderr;
+    while let Some((before, after)) = rest.split_once(PANIC_MARK) {
+        let Some((message, after)) = after.split_once('\0') else {
+            break;
+        };
+        own.push_str(before);
+        expected = Some((message, after));
+        rest = after;
+    }
+    own.push_str(rest);
+    (own, expected)
+}
+
+/// Why a test that exited with `code` failed: `None` when it passed, and
+/// empty when its output says why.
+fn failure(code: Option<i32>, expected: Option<(&str, &str)>) -> Option<String> {
+    let Some((message, after)) = expected else {
+        return (code != Some(0)).then(String::new);
+    };
+    if code == Some(0) {
+        return Some(format!(
+            "expected the panic `{message}`, but nothing panicked\n"
+        ));
+    }
+    if code == Some(PANIC_CODE) && after.contains(&format!("panic: {message}\n")) {
+        return None;
+    }
+    Some(format!("expected the panic `{message}`\n"))
+}
+
+/// A test that failed: what it wrote, why, and how it ended.
+fn judge(outcome: Result<Output, String>) -> Result<(), String> {
+    let output = outcome.map_err(|err| format!("could not run the test: {err}\n"))?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let (own, expected) = split_expectation(&stderr);
+    let Some(why) = failure(output.status.code(), expected) else {
+        return Ok(());
+    };
+    let end = match output.status.code() {
+        Some(code) => format!("exit code {code}"),
+        None => output.status.to_string(),
+    };
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    Err(format!("{stdout}{own}{why}({end})\n"))
+}
 
 /// Splits `--filter=TEXT` (any number) off `args`.
 fn parse_test_flags(args: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
@@ -83,32 +144,22 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
     let mut passed = 0;
     run_each(&built.exe, &chosen, |slot, outcome| {
         let test = &tests[chosen[slot]];
-        match outcome {
-            Ok(output) if output.status.success() => {
+        match judge(outcome) {
+            Ok(()) => {
                 passed += 1;
                 println!("{} ... ok", title(test));
             }
-            outcome => {
+            Err(report) => {
                 println!("{} ... FAILED", title(test));
-                failures.push((test, outcome));
+                failures.push((test, report));
             }
         }
     });
     if !failures.is_empty() {
         println!("\nfailures:");
-        for (test, outcome) in &failures {
+        for (test, report) in &failures {
             println!("\n---- {} at {} ----", title(test), test.location);
-            match outcome {
-                Ok(output) => {
-                    print!("{}", String::from_utf8_lossy(&output.stdout));
-                    print!("{}", String::from_utf8_lossy(&output.stderr));
-                    match output.status.code() {
-                        Some(code) => println!("(exit code {code})"),
-                        None => println!("({})", output.status),
-                    }
-                }
-                Err(err) => println!("could not run the test: {err}"),
-            }
+            print!("{report}");
         }
     }
     let verdict = if failures.is_empty() { "ok" } else { "FAILED" };
@@ -174,6 +225,37 @@ mod tests {
             namespace: namespace.to_owned(),
             location: String::new(),
         }
+    }
+
+    #[test]
+    fn an_expected_panic_passes_only_with_its_message() {
+        let verdict = |code, stderr: &str| {
+            let (own, expected) = split_expectation(stderr);
+            (own, failure(Some(code), expected))
+        };
+        let said = format!("hi\n{PANIC_MARK}gone\0panic: gone\n  at f\n");
+        assert_eq!(
+            verdict(101, &said),
+            ("hi\npanic: gone\n  at f\n".to_owned(), None)
+        );
+        let other = format!("{PANIC_MARK}gone\0panic: gone away\n");
+        assert_eq!(
+            verdict(101, &other).1.as_deref(),
+            Some("expected the panic `gone`\n")
+        );
+        // The panic must come after the expectation, and end the program.
+        let early = format!("panic: gone\n{PANIC_MARK}gone\0");
+        assert!(verdict(101, &early).1.is_some());
+        assert!(verdict(1, &said).1.is_some());
+        assert_eq!(
+            verdict(0, &early).1.as_deref(),
+            Some("expected the panic `gone`, but nothing panicked\n")
+        );
+        // The last expectation counts.
+        let twice = format!("{PANIC_MARK}a\0{PANIC_MARK}b\0panic: b\n");
+        assert_eq!(verdict(101, &twice), ("panic: b\n".to_owned(), None));
+        assert_eq!(verdict(0, "note\n"), ("note\n".to_owned(), None));
+        assert_eq!(verdict(101, "panic: x\n").1.as_deref(), Some(""));
     }
 
     #[test]

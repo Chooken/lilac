@@ -243,20 +243,20 @@ doesn't know that `Process.exit` never comes back, so the guard still
 ends with a `return`.)
 
 ```text
-$ lilac build
-$ build/debug/seek frog poem.txt
+$ lilac run -q -- frog poem.txt
 How public, like a frog
 
-$ build/debug/seek frog nope.txt
+$ lilac run -q -- frog nope.txt
 couldn't read nope.txt: not found
 
-$ build/debug/seek
+$ lilac run -q
 usage: seek <text> <file> [--ignore-case]
 ```
 
 Arguments are split at spaces; quotes keep one together:
-`seek "How dreary" poem.txt`. `lilac run -- frog poem.txt` builds and runs
-in one step, and passes on what comes after `--`.
+`lilac run -- "How dreary" poem.txt`. What comes after `--` goes to the
+program, and `-q` leaves out the lines about the build. Someone with the
+built program, `build/debug/seek`, writes `seek frog poem.txt`.
 
 ## Ignoring case
 
@@ -320,8 +320,7 @@ Search test "case sensitive" ... ok
 Search test "case insensitive" ... ok
 
 test result: ok. 5 passed; 0 failed; 0 filtered out
-$ lilac build
-$ build/debug/seek to poem.txt --ignore-case
+$ lilac run -q -- to poem.txt --ignore-case
 Are you nobody, too?
 How dreary to be somebody!
 To tell your name the livelong day

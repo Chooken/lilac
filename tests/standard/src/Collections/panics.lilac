@@ -1,0 +1,18 @@
+// The collections' panics, one per test: a panic ends the test.
+
+using Standard
+using Standard.Collections
+using Standard.Testing
+
+test "A list's index past the end panics" {
+    list: List[Int] = List[Int].new()
+    list.add(1)
+    expect_panic("Tried to get index 1 when the list only has 1")
+    list.get(1) = 2
+}
+
+test "An empty global-style list's index panics too" {
+    list: List[Int] = List[Int].new()
+    expect_panic($"Tried to get index {0} when the list only has {0}")
+    list.get(0) = 2
+}

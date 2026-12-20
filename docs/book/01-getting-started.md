@@ -2,7 +2,7 @@
 
 In this chapter you will install Lilac, write the classic first program,
 and learn the two commands you will use every day: `lilac init` and
-`lilac build`.
+`lilac run`.
 
 ## Installing Lilac
 
@@ -61,24 +61,23 @@ main: function () nothing {
 }
 ```
 
-Build it:
+Run it:
 
 ```bash
-lilac build
+lilac run
 ```
 
-`lilac build` compiles the project and writes the program to
-`build/debug/hello` (`hello.exe` on Windows). Run it:
-
-```bash
-./build/debug/hello
-```
+After a few lines about the build, the program prints:
 
 ```text
 Hello, world!
 ```
 
 Congratulations, you have written a Lilac program!
+
+`lilac run` compiles the project, then starts it. The program itself is
+`build/debug/hello` (`hello.exe` on Windows), a file you can also run
+directly or give to someone. `lilac build` makes it without running it.
 
 ## What's in the program
 
@@ -135,10 +134,10 @@ Lilac. Chapter 7 covers the rest.
 
 ## Compiling a single file
 
-You don't always need a project. `lilac build` also takes a single file:
+You don't always need a project. `lilac run` also takes a single file:
 
 ```bash
-lilac build hello.lilac
+lilac run hello.lilac
 ```
 
 A lone file has no `lilac.toml`, so it has no `usings` and no
@@ -146,7 +145,7 @@ A lone file has no `lilac.toml`, so it has no `usings` and no
 you tell `lilac` where the standard library is with `--lib`:
 
 ```bash
-lilac build hello.lilac --lib=Standard=path/to/lilac/lib/Standard
+lilac run hello.lilac --lib=Standard=path/to/lilac/lib/Standard
 ```
 
 The rest of the book uses projects, because they need no extra flags. Its
@@ -156,7 +155,7 @@ its own. In your project you may leave out the three it already has.
 ## When things go wrong
 
 Let's make a mistake on purpose. Change `print_line` to `print_lime` and
-build again:
+run it again:
 
 ```lilac,fails
 // does not compile
@@ -182,8 +181,8 @@ has more on reading errors.
 
 ## Summary
 
-- `lilac init name` makes a project; `lilac build` compiles it into
-  `build/debug/`.
+- `lilac init name` makes a project; `lilac run` compiles it into
+  `build/debug/` and runs it, and `lilac build` only compiles.
 - Declarations look like `name: what-it-is`.
 - `main` is where the program starts.
 - `using Standard.Io` brings in `print_line` and friends.

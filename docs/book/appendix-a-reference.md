@@ -169,6 +169,7 @@ to: `@entry` (the program starts), `@exit` (it ends), `@compiler_print`
 | Command | Does |
 | --- | --- |
 | `lilac init [folder]` | starts a new project |
+| `lilac run` | builds the project and runs it (`lilac run -- arguments`) |
 | `lilac build` | builds the project (`--release`, `--target=...`) |
 | `lilac test` | builds and runs the tests (`--filter=TEXT`) |
 | `lilac check` | checks the project without building |

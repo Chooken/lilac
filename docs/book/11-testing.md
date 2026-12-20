@@ -45,6 +45,7 @@ Its body is ordinary code. The `expect` functions, from
 | `expect_with(condition, message)` | the same, with your message when it isn't |
 | `expect_equal[T](actual, expected)` | that the two are `==`; shows both if not |
 | `expect_text(format, "text")` | that a format string writes exactly `"text"` |
+| `expect_panic(message)` | that the test then panics with exactly that message |
 
 Run the tests with `lilac test`:
 
@@ -180,14 +181,32 @@ test "points print in brackets" {
 }
 ```
 
-There's no way yet to say "this test should panic". To test that a
-function panics, keep that check out of `lilac test` for now.
+Some functions should panic when they're called wrongly. `expect_panic`
+says which message must come, just before the call that should panic:
+
+```lilac
+half_of: function (n: Int) half: Int {
+    if n % 2 != 0 {
+        @panic($"{n} is odd")
+    }
+    half = n / 2
+}
+
+test "half of an odd number panics" {
+    expect_panic("7 is odd")
+    half_of(7)
+}
+```
+
+The test passes when it panics with that message. If it returns, or panics
+with another one, it fails. A panic ends the test, so nothing after it
+runs: write one test per panic.
 
 ## Summary
 
 - `test "name" { ... }` declares a test; `Standard.Testing`'s `expect`,
-  `expect_with`, `expect_equal[T]` and `expect_text` check results, and
-  `fail_with` fails a test outright.
+  `expect_with`, `expect_equal[T]` and `expect_text` check results,
+  `expect_panic` expects a panic, and `fail_with` fails a test outright.
 - `lilac test` builds and runs every test of your project, each on its
   own; `--filter` picks some.
 - Tests can use their namespace's private items, and never end up in the

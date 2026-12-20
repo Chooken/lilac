@@ -73,6 +73,21 @@ expect_text: function (actual: Format, expected: @byte_buffer) nothing {
     }
 }
 
+/// Says the test ends with a panic whose message is exactly `message`:
+/// `lilac test` passes it when that happens, and fails it when it returns
+/// or panics another way. Call it just before what should panic.
+///
+/// ```
+/// test "an empty list has no first page" {
+///     expect_panic("there are no pages")
+///     turn_to_first(List[Page].new())
+/// }
+/// ```
+expect_panic: function (message: Format) nothing {
+    // `lilac test` reads this back from standard error.
+    Io.print_error($"lilac-test expects panic\0{message}\0")
+}
+
 private {
     /// Compares written text with `expected`, from `at` on.
     TextMatcher: structure {

@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac, and stage 2 is done up to 2.5. CI has never run. 1.6 to 1.8
-and 5.1 are done too. 2.6 to 2.12 are done. **2.13 comes next.**
+and 5.1 are done too. 2.6 to 2.13 are done. **2.14 comes next.**
 
 ## What merging changed
 
@@ -530,6 +530,9 @@ allocation. `new` becomes `=>`, so `Sync.Mutex[List[T]].new(List[T].new())`
 is constant. `Mobile`'s event queue (3.2) is one of these.
 
 ### 2.13 Tests that expect a panic, and `lilac run` in the book (S) [26, 30]
+
+**Done** (2026-12-20). `lilac build` stays in the book where it is about the
+build itself (chapter 14).
 
 - `Testing.expect_panic(message)` writes a marker to standard error, and
   `lilac test` passes a test that wrote it and panicked with that

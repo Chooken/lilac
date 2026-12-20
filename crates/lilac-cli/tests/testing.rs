@@ -129,6 +129,20 @@ test "writes text" {
 test "panics" {
     @panic("on purpose")
 }
+
+test "panics as it should" {
+    expect_panic($"on {"purpose"}")
+    @panic("on purpose")
+}
+
+test "panics another way" {
+    expect_panic("by accident")
+    @panic("on purpose")
+}
+
+test "should have panicked" {
+    expect_panic("on purpose")
+}
 "#;
 
 #[test]
@@ -151,7 +165,11 @@ fn results_failures_and_filters_are_reported() {
         "panic: expected 4, found 3",
         "panic: on purpose",
         "(exit code 101)",
-        "test result: FAILED. 2 passed; 2 failed; 0 filtered out",
+        "test \"panics as it should\" ... ok",
+        "test \"panics another way\" ... FAILED",
+        "expected the panic `by accident`\n(exit code 101)",
+        "expected the panic `on purpose`, but nothing panicked\n(exit code 0)",
+        "test result: FAILED. 3 passed; 4 failed; 0 filtered out",
     ] {
         assert!(stdout.contains(line), "no `{line}` in:\n{stdout}");
     }
@@ -172,7 +190,7 @@ fn results_failures_and_filters_are_reported() {
     let stdout = text(&out.stdout);
     assert!(out.status.success(), "{stdout}{}", text(&out.stderr));
     assert!(
-        stdout.contains("test result: ok. 2 passed; 0 failed; 2 filtered out"),
+        stdout.contains("test result: ok. 2 passed; 0 failed; 5 filtered out"),
         "{stdout}"
     );
 

@@ -179,3 +179,12 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** Shared state needed an `Optional` set up on first use. `new` also
   allocated a header (and a map its 16 buckets) for a list never filled.
 - **Tests.** `tests/standard/src/Collections/empty_globals.lilac`.
+
+
+## Tests that expect a panic
+
+- **What.** `Testing.expect_panic(message)`: the test passes when it then
+  panics with exactly `message`.
+- **Why.** A panic could only be checked by a run test of the compiler's.
+- **Tests.** `crates/lilac-cli/tests/testing.rs`,
+  `tests/standard/src/Collections/panics.lilac`.
