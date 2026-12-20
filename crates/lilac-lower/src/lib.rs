@@ -23,6 +23,7 @@
 mod calls;
 mod constant;
 mod control;
+mod equality;
 mod expr;
 mod globals;
 mod intrinsics;
@@ -265,6 +266,8 @@ impl<'a> Lower<'a> {
             externs: HashSet::new(),
             drop_glue: HashMap::new(),
             copy_glue: HashMap::new(),
+            equality_glue: HashMap::new(),
+            needs_equality: HashMap::new(),
             needs_drop: HashMap::new(),
             needs_copy: HashMap::new(),
             type_names: HashMap::new(),
@@ -368,6 +371,9 @@ struct Lower<'a> {
     drop_glue: HashMap<TypeId, Symbol>,
     /// Copy routine per type (a hook or generated glue).
     copy_glue: HashMap<TypeId, Symbol>,
+    /// The routine comparing each type part by part.
+    equality_glue: HashMap<TypeId, Symbol>,
+    needs_equality: HashMap<TypeId, bool>,
     needs_drop: HashMap<TypeId, bool>,
     needs_copy: HashMap<TypeId, bool>,
     /// The LIR name of each laid-out object and enum type, encoded once

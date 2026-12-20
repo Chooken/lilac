@@ -2,8 +2,7 @@
 
 use lilac_hir::{HirCallee, HirExpr, HirExprKind, HirFormat, HirFunc, Layout};
 use lilac_ir::{
-    ArithOp, LirCallee, LirConst, LirData, LirFormat, LirInst, LirOperand, LirTy, PlaceName, Reg,
-    Symbol,
+    ArithOp, LirConst, LirData, LirFormat, LirInst, LirOperand, LirTy, PlaceName, Reg, Symbol,
 };
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeRef};
@@ -266,6 +265,7 @@ impl Lower<'_> {
                 });
                 LirOperand::Reg(reg)
             }
+            HirExprKind::PartsEq(lhs, rhs) => self.parts_eq(state, func, lhs, rhs, span),
             HirExprKind::Eq(lhs, rhs) if !self.lir_ty(lhs.ty).is_scalar() => {
                 self.aggregate_eq(state, func, lhs, rhs, span)
             }
@@ -346,7 +346,7 @@ impl Lower<'_> {
     }
 
     /// The size and alignment of `ty`, in bytes.
-    fn size_align(&self, ty: TypeRef) -> (u64, u64) {
+    pub(crate) fn size_align(&self, ty: TypeRef) -> (u64, u64) {
         let sized = self.lir_size_align(&self.lir_ty(ty));
         (sized.size, sized.align)
     }
@@ -396,39 +396,7 @@ impl Lower<'_> {
         let right = self.place_of(state, func, rhs);
         let left = self.ref_place(state, &left, lhs.ty, span);
         let right = self.ref_place(state, &right, rhs.ty, span);
-        let (size, _) = self.size_align(lhs.ty);
-        let size_value = state.constant(LirConst::Int(size), LirTy::BitNative, span);
-        let size = state.tmp_lir(LirTy::BitNative, span);
-        state.emit(LirInst::CopyPlace {
-            src: size_value,
-            dst: size.clone(),
-            span,
-        });
-        let order = state.tmp_lir(LirTy::Bit(32), span);
-        state.emit(LirInst::Call {
-            func: LirCallee::Builtin("@memcmp".to_owned()),
-            ins: vec![left, right, size],
-            outs: vec![order.clone()],
-            span,
-        });
-        let order = state.reg_of(LirOperand::Place(order), &LirTy::Bit(32), span);
-        let zero = state.reg();
-        state.emit(LirInst::Const {
-            dst: zero.clone(),
-            value: LirConst::Int(0),
-            ty: LirTy::Bit(32),
-            span,
-        });
-        let equal = state.reg();
-        state.emit(LirInst::Arith {
-            op: ArithOp::Eq,
-            lhs: order,
-            rhs: zero,
-            dst: equal.clone(),
-            ty: LirTy::Bit(8),
-            span,
-        });
-        LirOperand::Reg(equal)
+        LirOperand::Reg(self.bytes_equal(state, left, right, lhs.ty, span))
     }
 
     /// A call's result: an intrinsic's value, or a temporary the call

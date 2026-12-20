@@ -1,0 +1,23 @@
+// expect-error: E010
+// expect-stderr: error[E010]: `==` on `Outer` cannot compare the `Handle` in it
+// expect-stderr:    = help: take them as `readonly Handle` in that `@eql`
+// `==` compares a type part by part, in place, so it cannot hand a part
+// that only moves to an `@eql` that takes its operands by value.
+
+using Standard
+
+Handle: structure {
+    id: Int
+    @on_drop: function (self) nothing {}
+    @eql: function (lhs: Handle, rhs: Handle) Bool => lhs.id == rhs.id
+}
+
+Outer: structure {
+    handle: Handle
+}
+
+main: function () nothing {
+    a: Outer = Outer { handle = Handle { id = 1 } }
+    b: Outer = Outer { handle = Handle { id = 1 } }
+    if a == b {}
+}

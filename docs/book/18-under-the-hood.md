@@ -396,7 +396,8 @@ Inside the `then`, Lilac lets you call `thing.speak()`, trusting the
 stated type; for `Rock` that arm is left out of the program.
 
 The others are `@has_field`, `@has_function`, `@has_constant`,
-`@has_variant`, `@has_hook`, `@is_copyable(T)` and `@is_same(T, U)`.
+`@has_variant`, `@has_hook`, `@is_copyable(T)`,
+`@compares_bits(T)` and `@is_same(T, U)`.
 Use them sparingly: a generic function that does something different for
 every type is harder to understand than two functions.
 

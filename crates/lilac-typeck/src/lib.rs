@@ -16,6 +16,7 @@ mod aliases;
 mod arrays;
 mod body;
 mod calls;
+mod equality;
 mod expr;
 mod failure;
 mod formats;

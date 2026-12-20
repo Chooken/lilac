@@ -96,6 +96,26 @@ List[T]: structure {
         value = ref self.data.get(self.count - 1)
     }
 
+    /// Whether both lists hold equal elements (by `==`) in the same order.
+    @eql: function (lhs: readonly List[T], rhs: readonly List[T]) equal: Bool {
+        equal = lhs.count == rhs.count
+        index: Int = 0
+        loop if equal and index < lhs.count {
+            equal = lhs.data.read(index) == rhs.data.read(index)
+            index += 1
+        }
+    }
+
+    /// A hash of every element, for a list that is a `Map`'s key.
+    hash: function (self: readonly List[T]) result: @bit64 {
+        result = 0
+        index: Int = 0
+        loop if index < self.count {
+            result = Hash.mix(result, Hash.hash_of[T](self.data.read(index)))
+            index += 1
+        }
+    }
+
     /// Whether an element equals `item` (by `==`).
     contains: function (self: readonly List[T], item: readonly T) found: Bool {
         found = false

@@ -53,6 +53,8 @@ pub fn check_extern_signatures(
         externs: HashSet::new(),
         drop_glue: HashMap::new(),
         copy_glue: HashMap::new(),
+        equality_glue: HashMap::new(),
+        needs_equality: HashMap::new(),
         needs_drop: HashMap::new(),
         needs_copy: HashMap::new(),
         type_names: HashMap::new(),

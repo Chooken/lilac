@@ -624,6 +624,11 @@ impl<'a> Lower<'a> {
                 _ => None,
             },
             HirExprKind::Eq(lhs, rhs) => self.eval_eq(eval, lhs, rhs),
+            HirExprKind::PartsEq(lhs, rhs) => {
+                let (left, right) = (self.eval(eval, lhs)?, self.eval(eval, rhs)?);
+                let equal = self.parts_equal(eval, lhs.ty, left, right)?;
+                Some(Value::Int(u64::from(equal), 8))
+            }
             HirExprKind::Tag(_) | HirExprKind::IsTag { .. } | HirExprKind::FromTag(_) => {
                 self.eval_tag(eval, expr)
             }
@@ -689,6 +694,66 @@ impl<'a> Lower<'a> {
             return None;
         }
         Some(Value::Int(u64::from(left == right), 8))
+    }
+
+    /// Whether two `ty` values are equal part by part, as
+    /// [`Lower::places_equal`] compares them.
+    fn parts_equal(
+        &mut self,
+        eval: &mut Eval,
+        ty: TypeRef,
+        left: Value,
+        right: Value,
+    ) -> Option<bool> {
+        let hir = self.hir;
+        if !ty.is_ref {
+            if let Some(hook) = hir.equality.get(&ty.id) {
+                let equal = self.eval_hook(eval, &hook.key, vec![left, right])?;
+                let equal = match &hook.condition {
+                    Some(key) => self.eval_hook(eval, key, vec![equal])?,
+                    None => equal,
+                };
+                return equal.truthy();
+            }
+        }
+        if !self.needs_equality(ty) {
+            return (!left.has_address() && !right.has_address()).then(|| left == right);
+        }
+        let parts = self.slot_pairs(ty);
+        match (left, right) {
+            (Value::Aggregate(left), Value::Aggregate(right)) if left.len() == parts.len() => {
+                for ((left, right), (_, _, part, _)) in left.into_iter().zip(right).zip(parts) {
+                    if !self.parts_equal(eval, part, left, right)? {
+                        return Some(false);
+                    }
+                }
+                Some(true)
+            }
+            (Value::Variant(left, _), Value::Variant(right, _)) if left != right => Some(false),
+            (Value::Variant(index, Some(left)), Value::Variant(_, Some(right))) => {
+                let (_, _, part, _) = parts
+                    .into_iter()
+                    .find(|(_, _, _, variant)| *variant == Some(index))?;
+                self.parts_equal(eval, part, *left, *right)
+            }
+            (Value::Variant(_, None), Value::Variant(_, None)) => Some(true),
+            _ => None,
+        }
+    }
+
+    /// A call of the `=>` function `key` on values.
+    fn eval_hook(&mut self, eval: &mut Eval, key: &FuncKey, args: Vec<Value>) -> Option<Value> {
+        let callee = self.funcs.get(key).copied()?;
+        // A `ref` is an address, which a value has none of.
+        if callee
+            .params
+            .iter()
+            .any(|param| callee.local(*param).ty.is_ref)
+        {
+            return None;
+        }
+        let frame = callee.params.iter().copied().zip(args).collect();
+        self.expand(eval, key.def, frame, inline_body(callee)?)
     }
 
     /// A call to the `=>` function `key`: its body with the arguments bound.

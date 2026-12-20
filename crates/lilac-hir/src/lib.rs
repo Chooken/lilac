@@ -82,6 +82,9 @@ pub struct HirProgram {
     pub layouts: HashMap<TypeId, Layout>,
     /// RAII hooks per concrete type.
     pub hooks: HashMap<TypeId, TypeHooks>,
+    /// The `@eql` of each type a [`HirExprKind::PartsEq`] meets inside the
+    /// types it compares.
+    pub equality: HashMap<TypeId, EqualityHook>,
     /// Resolved item uses (editor hover / go-to-definition).
     pub uses: Vec<NameSite>,
     /// Non-item semantic-token sites.
@@ -228,6 +231,15 @@ pub struct TypeHooks {
     pub copy: Option<FuncKey>,
     /// `@on_override(ref T, ref T)`.
     pub override_: Option<FuncKey>,
+}
+
+/// The `@eql` of two values of one type.
+#[derive(Clone, Debug)]
+pub struct EqualityHook {
+    /// The hook.
+    pub key: FuncKey,
+    /// The `@conversion` of its out to a `@bit8`, when it is another type.
+    pub condition: Option<FuncKey>,
 }
 
 /// What a non-item semantic-token site names.
@@ -734,6 +746,9 @@ pub enum HirExprKind {
     },
     /// `lhs == rhs` (bit equality, `@bit8`).
     Eq(Box<HirExpr>, Box<HirExpr>),
+    /// `lhs == rhs` of a type with no `@eql`, a part of which has one: each
+    /// field, live payload or element by its own `==` (`@bit8`).
+    PartsEq(Box<HirExpr>, Box<HirExpr>),
     /// The `@bit8` negation of a condition: 1 when it is 0, else 0 (`not c`;
     /// `a != b` is `Not(Eq(a, b))`).
     Not(Box<HirExpr>),
@@ -872,7 +887,9 @@ impl HirExpr {
                     arg.walk(f);
                 }
             }
-            HirExprKind::Eq(lhs, rhs) | HirExprKind::Logic { lhs, rhs, .. } => {
+            HirExprKind::Eq(lhs, rhs)
+            | HirExprKind::PartsEq(lhs, rhs)
+            | HirExprKind::Logic { lhs, rhs, .. } => {
                 lhs.walk(f);
                 rhs.walk(f);
             }

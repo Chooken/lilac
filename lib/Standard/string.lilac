@@ -593,11 +593,11 @@ String: structure {
     /// Strings are equal when their text is canonically equivalent: the
     /// same once normalized (`é` as one scalar equals `e` and U+0301).
     /// Equal bytes, or two texts already NFC, decide it at once.
-    @eql: function (lhs: String, rhs: String) Bool => Unicode.canonically_equal(lhs.byte_slice(), rhs.byte_slice())
+    @eql: function (lhs: readonly String, rhs: readonly String) Bool => Unicode.canonically_equal(lhs.byte_slice(), rhs.byte_slice())
 
-    @eql: function (lhs: String, rhs: @byte_buffer) Bool => equal_literal(lhs.byte_slice(), rhs)
+    @eql: function (lhs: readonly String, rhs: @byte_buffer) Bool => equal_literal(lhs.byte_slice(), rhs)
 
-    @eql: function (lhs: @byte_buffer, rhs: String) Bool => equal_literal(rhs.byte_slice(), lhs)
+    @eql: function (lhs: @byte_buffer, rhs: readonly String) Bool => equal_literal(rhs.byte_slice(), lhs)
 
     @less_than: function (lhs: String, rhs: String) Bool => lhs.compare(ref rhs) == .Less
     @greater_than: function (lhs: String, rhs: String) Bool => lhs.compare(ref rhs) == .Greater

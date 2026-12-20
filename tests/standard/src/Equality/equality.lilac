@@ -1,0 +1,187 @@
+// `==` on a type with no `@eql` goes through the parts that have one, at any
+// depth. Text past 22 bytes is kept on the heap, where comparing bits would
+// compare addresses.
+
+using Standard
+using Standard.Collections
+using Standard.Testing as Testing
+using Standard.Hash as Hash
+
+Name: structure {
+    text: String
+    number: Int
+}
+
+Deep: structure {
+    first: Int8
+    name: Name
+    other: Optional[Name]
+    pairs: @array(Number, 3)
+}
+
+// Compares `value` only, taking its operands every way a hook can.
+Number: structure {
+    value: Int
+    note: Int
+    @eql: function (lhs: Number, rhs: readonly Number) Bool => lhs.value == rhs.value
+}
+
+// An `@eql` whose out is a `@bit8`.
+Raw: structure {
+    value: Int
+    note: Int
+    @eql: function (lhs: ref Raw, rhs: ref Raw) same: @bit8 => @mem_eql(lhs.value, rhs.value)
+}
+
+Choice: either {
+    Text: String
+    Count: Int
+    Pair: Raw
+    Nothing
+}
+
+// Copies of `text` in memory of their own.
+long: function (tail: String) text: String {
+    text = "a name of more than twenty-two bytes, "
+    text.add(tail)
+}
+
+name: function (tail: String, number: Int) Name => Name { text = long(tail) number = number }
+
+deep: function (tail: String, note: Int) value: Deep {
+    value = Deep {
+        first = 1
+        name = name(tail, 2)
+        other = .Some(name(tail, 3))
+        pairs = @array(Number, 3) {}
+    }
+    @array_at(ref value.pairs, 0) = Number { value = 4 note = note }
+    @array_at(ref value.pairs, 2) = Number { value = 5 note = note + 1 }
+}
+
+test "a structure with text in it compares the text" {
+    Testing.expect(name("x", 1) == name("x", 1))
+    Testing.expect(name("x", 1) != name("y", 1))
+    Testing.expect(name("x", 1) != name("x", 2))
+    // The same text in two Unicode forms.
+    Testing.expect(name("caf\xC3\xA9", 1) == name("cafe\xCC\x81", 1))
+}
+
+test "every depth counts: a field, a payload, an element" {
+    Testing.expect(deep("x", 0) == deep("x", 9))
+    Testing.expect(deep("x", 0) != deep("y", 0))
+    changed: Deep = deep("x", 0)
+    @array_at(ref changed.pairs, 2).value = 6
+    Testing.expect(changed != deep("x", 0))
+    emptied: Deep = deep("x", 0)
+    emptied.other = .None
+    Testing.expect(emptied != deep("x", 0))
+    Testing.expect(@array_at(ref changed.pairs, 0) == @array_at(ref emptied.pairs, 0))
+}
+
+test "an either compares its variant, then the payload it holds" {
+    a: Choice = .Text(long("x"))
+    b: Choice = .Text(long("x"))
+    Testing.expect(a == b)
+    b = .Text(long("y"))
+    Testing.expect(a != b)
+    b = .Count(1)
+    Testing.expect(a != b and b == .Count(1) and b != .Count(2))
+    Testing.expect(b != .Nothing)
+    none: Choice = .Nothing
+    Testing.expect(none == .Nothing)
+    Testing.expect((.Pair(Raw { value = 1 note = 2 }) as Choice) == .Pair(Raw { value = 1 note = 3 }))
+}
+
+test "an optional, a result and a list compare what they hold" {
+    a: Optional[String] = .Some(long("x"))
+    b: Optional[String] = .Some(long("x"))
+    Testing.expect(a == b and a != .None)
+
+    left: List[String] = List[String].new()
+    right: List[String] = List[String].new()
+    Testing.expect(left == right)
+    left.add(long("x"))
+    Testing.expect(left != right)
+    right.add(long("x"))
+    Testing.expect(left == right)
+    right.get(0) = long("y")
+    Testing.expect(left != right)
+
+    names: List[Name] = List[Name].new()
+    names.add(name("x", 1))
+    names.add(name("y", 2))
+    Testing.expect(names.contains(name("y", 2)) and not names.contains(name("y", 3)))
+}
+
+test "`@mem_eql` still compares the bits" {
+    a: Name = name("x", 1)
+    b: Name = name("x", 1)
+    Testing.expect(a == b and not @mem_eql(a, b))
+    Testing.expect(@mem_eql(a, a))
+}
+
+test "`@compares_bits` says which types hold no `@eql`" {
+    Testing.expect(@compares_bits(Int) and @compares_bits(Optional[Int]))
+    Testing.expect(not @compares_bits(String) and not @compares_bits(Name) and not @compares_bits(Deep))
+    Testing.expect(not @compares_bits(Number) and not @compares_bits(Choice))
+    numbers: @array(Number, 2) = @array(Number, 2) {}
+    Testing.expect(not @compares_bits(numbers))
+}
+
+Player: structure {
+    name: String
+    team: Int
+    hash: function (self: readonly Player) result: @bit64 {
+        result = Hash.mix(Hash.hash_of[String](self.name), Hash.hash_of[Int](self.team))
+    }
+}
+
+Tagged: structure {
+    id: Int
+    note: Int
+    @eql: function (lhs: Tagged, rhs: readonly Tagged) Bool => lhs.id == rhs.id
+    hash: function (self: Tagged) @bit64 => Hash.hash_of[Int](self.id)
+}
+
+test "a map finds a key by what `==` says" {
+    scores: Map[Player, Int] = Map[Player, Int].new()
+    scores.add(Player { name = long("x") team = 1 }, 10)
+    Testing.expect(scores.contains(Player { name = long("x") team = 1 }))
+    Testing.expect(not scores.contains(Player { name = long("x") team = 2 }))
+
+    tags: Map[Tagged, Int] = Map[Tagged, Int].new()
+    tags.add(Tagged { id = 1 note = 1 }, 10)
+    Testing.expect(tags.contains(Tagged { id = 1 note = 2 }))
+
+    key: List[String] = List[String].new()
+    key.add(long("x"))
+    again: List[String] = List[String].new()
+    again.add(long("x"))
+    lists: Map[List[String], Int] = Map[List[String], Int].new()
+    lists.add(key, 1)
+    Testing.expect(lists.contains(again))
+}
+
+test "maps and sets compare what they hold, in any order" {
+    a: Map[String, String] = Map[String, String].new()
+    b: Map[String, String] = Map[String, String].new()
+    b.reserve(64)
+    a.add("one", long("1"))
+    a.add("two", long("2"))
+    b.add("two", long("2"))
+    Testing.expect(a != b)
+    b.add("one", long("1"))
+    Testing.expect(a == b)
+    b.add("one", long("3"))
+    Testing.expect(a != b)
+
+    left: Set[Int] = Set[Int].new()
+    right: Set[Int] = Set[Int].new()
+    left.add(1)
+    left.add(2)
+    right.add(2)
+    Testing.expect(left != right)
+    right.add(1)
+    Testing.expect(left == right)
+}

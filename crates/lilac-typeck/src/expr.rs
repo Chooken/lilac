@@ -1788,7 +1788,8 @@ impl Checker<'_> {
     }
 
     /// `lhs == rhs` (or `!=`, named by `what`): the `@eql` hook of the
-    /// exact operand types, else bit equality of two values of one type.
+    /// exact operand types, else two values of one type part by part
+    /// ([`Self::equality_of_parts`]).
     fn check_equality(
         &mut self,
         fcx: &mut FnCx,
@@ -1804,11 +1805,11 @@ impl Checker<'_> {
         let (left, right) = (self.auto_deref(left), self.auto_deref(right));
         match self.operator_hook(EQL_HOOK, [left, right], span) {
             Ok(call) => call,
-            Err([left, right]) => self.bit_equality(left, right, span, what),
+            Err([left, right]) => self.equality_of_parts(left, right, span, what),
         }
     }
 
-    /// `left == right` as bits (`==` without an `@eql` hook, and
+    /// `left == right` as bits (`==` with no `@eql` hook in the type, and
     /// `@mem_eql`, named by `what`): both sides need one type.
     pub(crate) fn bit_equality(
         &mut self,

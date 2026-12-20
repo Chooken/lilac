@@ -1058,7 +1058,7 @@ impl Pass<'_, '_> {
             | HirExprKind::IsTag { number: inner, .. } => {
                 self.expr(inner, false);
             }
-            HirExprKind::Eq(lhs, rhs) => {
+            HirExprKind::Eq(lhs, rhs) | HirExprKind::PartsEq(lhs, rhs) => {
                 self.expr(lhs, false);
                 self.expr(rhs, false);
             }

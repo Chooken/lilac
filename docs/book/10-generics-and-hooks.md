@@ -217,8 +217,9 @@ A hook is found by the **exact** types of the operands. `@add` for
 operand to make an operator fit.
 
 `==` is special in one way: a type with no `@eql` still has `==`, which
-compares the two values' raw contents. That's right for simple types, but
-write an `@eql` whenever "the same" means something else.
+compares the two values field by field, each with its own `==`. Two
+`Player`s with the same name and score are equal without you writing
+anything. Write an `@eql` only when "the same" means something else.
 
 ### Making `largest` work for points
 

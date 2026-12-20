@@ -1,6 +1,6 @@
 // expect-error: E031
-// expect-stderr: error[E031]: a `Map` or `Set` key with its own `@eql` needs a `hash: function (self) @bit64` that is the same for equal keys
-// expect-stderr:                     at main (FAILS_map_key_without_hash.lilac:21:5)
+// expect-stderr: error[E031]: a `Map` or `Set` key that holds text, or anything else with its own `@eql`, needs a `hash: function (self) @bit64` that is the same for equal keys
+// expect-stderr:                      at main (FAILS_map_key_without_hash.lilac:21:5)
 // A `Map` key that says itself what is equal (`@eql`) has to say how it
 // hashes too: hashing its bytes would put equal keys in different places,
 // and lookups would miss them.

@@ -434,9 +434,39 @@ one of each costs 9
 map. The pairs come in no particular order, and the map must not gain or
 lose keys while you walk it.
 
-Any type can be a key. One of your own works as it is, unless you gave it
-an `@eql` hook (chapter 10): then it also needs a `hash` method that gives
-equal keys the same number, and the compiler tells you so.
+Numbers, strings, characters and structures of numbers work as keys. A
+structure with a `String` in it, or one you gave an `@eql` hook
+(chapter 10), also needs a `hash` method that gives equal keys the same
+number. The compiler tells you when one is missing. `Hash.hash_of` hashes
+a part, and `Hash.mix` joins two:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+using Standard.Hash as Hash
+
+Player: structure {
+    name: String
+    team: Int
+
+    hash: function (self: readonly Player) result: @bit64 {
+        result = Hash.mix(Hash.hash_of[String](self.name), Hash.hash_of[Int](self.team))
+    }
+}
+
+main: function () nothing {
+    scores: Map[Player, Int] = Map[Player, Int].new()
+    scores.add(Player { name = "Ada" team = 1 }, 12)
+    print_line($"{scores.contains(Player { name = "Ada" team = 1 })}")
+    print_line($"{scores.contains(Player { name = "Ada" team = 2 })}")
+}
+```
+
+```text
+true
+false
+```
 
 ## Sets
 

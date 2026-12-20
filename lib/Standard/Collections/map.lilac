@@ -1,8 +1,9 @@
 using Standard.Memory
 using Standard.Heap as Heap
 
-/// Values found by their keys. A key is of any type: its `hash`
-/// method is used when it has one, else its bytes.
+/// Values found by their keys. A key is of any type [`Hash.hash_of`]
+/// hashes: a number, text, a structure of numbers, or a type with a `hash`
+/// method.
 Map[K, V]: structure {
 
     private {
@@ -22,6 +23,22 @@ Map[K, V]: structure {
         result = Map[K,V] {
             data = empty_buckets(DEFAULT_INITIAL_CAPACITY, allocator)
             used = 0
+        }
+    }
+
+    /// Whether both maps hold the same keys, with equal values.
+    @eql: function (lhs: readonly Map[K, V], rhs: readonly Map[K, V]) equal: Bool {
+        equal = lhs.used == rhs.used
+        index: Int = 0
+        loop if equal and index < lhs.data.get_count() {
+            bucket: readonly MapBucket[K, V] = ref lhs.data.read(index)
+            if bucket.is_occupied {
+                equal = false
+                if rhs.read(bucket.key) -> value: readonly V {
+                    equal = value == bucket.value
+                }
+            }
+            index += 1
         }
     }
 
@@ -235,20 +252,7 @@ Map[K, V]: structure {
 
         get_ideal_index: function (key: ref K, capacity: Int) index: Int {
 
-            hash: @bit64 = 0
-
-            if @has_method(K, hash, function (key: lent K) @bit64) {
-                hash = key.hash()
-            } else {
-                // Equal keys must hash alike. With no `@eql`, `==` compares
-                // a key's bytes, so they can be hashed; a type that says
-                // itself what is equal has to say how it hashes too.
-                if @has_hook(@eql, function (K, K) Bool) or @has_hook(@eql, function (ref K, ref K) Bool)
-                    or @has_hook(@eql, function (K, K) @bit8) or @has_hook(@eql, function (ref K, ref K) @bit8) {
-                    @compile_error("a `Map` or `Set` key with its own `@eql` needs a `hash: function (self) @bit64` that is the same for equal keys")
-                }
-                hash = Hash.Wyhash.hash(0, UnsafeSlice[Byte].new(ref key as ref unknown as ref Byte, @size_of(K)))
-            }
+            hash: @bit64 = Hash.hash_of[K](key)
 
             index = @truncate(@bit_and_64(hash, @extend_zero((capacity - 1) as @bit_native))) as @bit_native
         }

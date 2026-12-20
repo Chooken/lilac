@@ -27,6 +27,9 @@ Set[K]: structure {
         self.map.remove(key)
     }
 
+    /// Whether both sets hold the same items.
+    @eql: function (lhs: readonly Set[K], rhs: readonly Set[K]) Bool => lhs.map == rhs.map
+
     /// How many items the set holds.
     get_count: function (self: readonly Set[K]) Int => self.map.get_count()
 

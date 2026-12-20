@@ -1,6 +1,6 @@
 //! The reflection tests: `@has_field`, `@has_method`, `@has_function`,
-//! `@has_constant`, `@has_variant`, `@has_hook`, `@is_copyable` and
-//! `@is_same`. Each
+//! `@has_constant`, `@has_variant`, `@has_hook`, `@is_copyable`,
+//! `@compares_bits` and `@is_same`. Each
 //! answers by the lookup a use would take and folds to a `@bit8` literal
 //! per instance (like `@needs_drop`); a template whose answer depends on
 //! its arguments holds `HirExprKind::Unanswered`. A false test is silent:
@@ -446,7 +446,7 @@ impl Checker<'_> {
         span: Span,
     ) -> Result<Called, ErrorGuaranteed> {
         let arity = match intrinsic {
-            Intrinsic::IsCopyable => 1,
+            Intrinsic::IsCopyable | Intrinsic::ComparesBits => 1,
             Intrinsic::IsSame | Intrinsic::HasHook => 2,
             Intrinsic::HasVariant if args.len() == 2 => 2,
             _ => 3,
@@ -465,6 +465,10 @@ impl Checker<'_> {
                     self.copyable_tests.insert(span, ty.id);
                 }
                 answer
+            }
+            Intrinsic::ComparesBits => {
+                let ty = self.test_type(fcx, &args[0])?;
+                self.compares_bits(ty)
             }
             Intrinsic::IsSame => {
                 let first = self.test_type(fcx, &args[0]);

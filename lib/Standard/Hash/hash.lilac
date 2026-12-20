@@ -1,0 +1,34 @@
+using Standard.Memory
+
+/// The hash of `value`, the same for values that `==` says are equal: what a
+/// `Map` or `Set` finds its keys by. It is the type's own `hash` method,
+/// else the hash of its bits when `==` compares those. A type compared any
+/// other way (it has an `@eql`, or holds something that does, such as a
+/// `String`) has to say how it hashes.
+hash_of[T]: function (value: readonly T) hash: @bit64 {
+    if @has_method(T, hash, function (value: lent T) @bit64) {
+        // A `hash` written with the bare `self` reads it too: the cast
+        // takes the `readonly` off.
+        hash = (ref value as ref unknown as ref T).hash()
+    } else if @has_method(T, hash, function (value: T) @bit64) {
+        hash = value.hash()
+    } else {
+        if not @compares_bits(T) {
+            @compile_error("a `Map` or `Set` key that holds text, or anything else with its own `@eql`, needs a `hash: function (self) @bit64` that is the same for equal keys")
+        }
+        hash = Wyhash.hash(0, UnsafeSlice[Byte].new(ref value as ref unknown as ref Byte, @size_of(T)))
+    }
+}
+
+/// `hash`, mixed with the hash of one more value: how a type with several
+/// parts hashes.
+///
+/// ```
+/// hash: function (self: readonly Player) result: @bit64 {
+///     result = Hash.hash_of[String](self.name)
+///     result = Hash.mix(result, Hash.hash_of[Int](self.number))
+/// }
+/// ```
+mix: function (hash: @bit64, next: @bit64) result: @bit64 {
+    result = Wyhash.hash(hash, UnsafeSlice[Byte].new(ref next as ref unknown as ref Byte, 8))
+}

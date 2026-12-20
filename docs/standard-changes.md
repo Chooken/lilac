@@ -107,3 +107,18 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** Each was a workaround in the book.
 - **Tests.** `tests/standard/src/Collections/list/list_searching.lilac`,
   `values.lilac`, `Numbers/parse.lilac`, `Collections/range.lilac`.
+
+
+## Equality and hashing through the parts
+
+- **What.**
+  - `List`, `Map` and `Set` have an `@eql` over what they hold, and `List` a
+    `hash`.
+  - `Hash.hash_of[T](value)` is how a `Map` finds a key: the type's `hash`,
+    else its bits when `==` compares bits, else a compile error.
+    `Hash.mix` joins the hashes of several parts.
+  - The `@eql`s of `String` and `Character` take `readonly` operands, so
+    comparing long text no longer copies it.
+- **Why.** `==` on a structure holding a `String` compared where the text
+  was kept, and a `Map` missed a key whose `@eql` mixed its operands.
+- **Tests.** `tests/standard/src/Equality/equality.lilac`.

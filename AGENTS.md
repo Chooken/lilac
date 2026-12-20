@@ -182,7 +182,8 @@
   (`T, name, type`), `@has_variant` (`T, Name`, then the payload type
   or nothing; `has_variant` reads `variants_of`), `@has_hook`
   (`@name, function (P…) O`: an exact, non-failing overload of a
-  top-level or member hook, `has_hook`), `@is_copyable(T)` and
+  top-level or member hook, `has_hook`), `@is_copyable(T)`,
+  `@compares_bits(T)` (no `@eql` in `T`, `equality.rs`) and
   `@is_same(T, U)`
   (`Intrinsic::is_reflection`) fold to a `@bit8` literal per instance,
   like `@needs_drop`. A member test answers by the lookup a use takes
@@ -400,9 +401,10 @@
 - `Standard.Collections.Iterator[T]` walks anything that is not a
   `List` (which has `view`): a scoped structure of an erased `ref`, a
   number and a step function (`from`), so `Map.iterator` gives
-  `KeyValue`s holding `ref`s into the map. A `Map` key with no `hash`
-  hashes by its bytes; one with its own `@eql` and no `hash` is a
-  `@compile_error` (`E031`). `Range.iterator` counts with one.
+  `KeyValue`s holding `ref`s into the map. A `Map` finds keys by
+  `Hash.hash_of[K]`: the key's `hash` method, else its bytes when
+  `@compares_bits(K)`, else a `@compile_error` (`E031`). `List`, `Map` and
+  `Set` have an `@eql` over what they hold, and `List` a `hash`. `Range.iterator` counts with one.
   `List.sort` (by `<`) and `sort_by` are a stable merge sort that moves
   the elements as bytes, so no `@on_copy` or `@on_drop` runs.
 - `Standard.Io` (`docs/io-implementation.md`): `Writer` and `Reader` are
@@ -1543,7 +1545,11 @@ Where things live:
   (`Checker::check_equality`; shape checked in `hook_shape_ok`, `E022`),
   and without one is `HirExprKind::Eq`, bit equality of one type
   (`bit_equality`, which `@mem_eql` always takes, so an `@eql` body can
-  compare bits). `!=` and `not` are built in (no hook): typeck emits
+  compare bits), or `HirExprKind::PartsEq` when a part of the type has an
+  `@eql` (`lilac-typeck/src/equality.rs`: `compares_parts` records and uses
+  each in `HirProgram::equality`). `PartsEq` lowers to a call of
+  `.lilac.eql.<type>` (`lilac-lower/src/equality.rs`), glue like a copy's,
+  and the constant evaluator does the same on values (`parts_equal`). `!=` and `not` are built in (no hook): typeck emits
   `HirExprKind::Not` (`a != b` is `Not(Eq(a, b))`, or `Not` of the hook's
   out as a condition), lowering `c == 0`, and the constant evaluator
   folds it. A compound assignment (`Stmt::CompoundAssign`,

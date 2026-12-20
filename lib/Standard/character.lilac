@@ -58,15 +58,15 @@ Character: structure {
     /// its NFC (`String.compare`).
     compare: function (self: readonly Character, other: readonly Character) Ordering => self.text.compare(ref other.text)
 
-    @eql: function (lhs: Character, rhs: Character) Bool => lhs.text == rhs.text
+    @eql: function (lhs: readonly Character, rhs: readonly Character) Bool => lhs.text == rhs.text
 
-    @eql: function (lhs: Character, rhs: @byte_buffer) Bool => lhs.text == rhs
+    @eql: function (lhs: readonly Character, rhs: @byte_buffer) Bool => lhs.text == rhs
 
-    @eql: function (lhs: @byte_buffer, rhs: Character) Bool => lhs == rhs.text
+    @eql: function (lhs: @byte_buffer, rhs: readonly Character) Bool => lhs == rhs.text
 
-    @eql: function (lhs: Character, rhs: @bit32) Bool => lhs == (rhs as Character)
+    @eql: function (lhs: readonly Character, rhs: @bit32) Bool => lhs == (rhs as Character)
 
-    @eql: function (lhs: @bit32, rhs: Character) Bool => (lhs as Character) == rhs
+    @eql: function (lhs: @bit32, rhs: readonly Character) Bool => (lhs as Character) == rhs
 
     @less_than: function (lhs: Character, rhs: Character) Bool => lhs.text < rhs.text
     @greater_than: function (lhs: Character, rhs: Character) Bool => lhs.text > rhs.text

@@ -343,6 +343,10 @@ yet, but Waffle's editor documents will.
 
 ### 1.7 Equality goes through the fields (M) [review 3.1, and new]
 
+**Done** (2026-12-20). `Map`'s hashing moved to `Hash.hash_of`, beside
+`Hash.mix` for a `hash` of several parts. A `hash` taking `self: Key` now
+works instead of being called missing.
+
 Two wrong answers, both reproduced:
 
 - **A structure that holds a `String` isn't equal to its twin.** With no

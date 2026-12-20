@@ -199,7 +199,7 @@ impl Walk {
                     }
                 }
             }
-            HirExprKind::Eq(lhs, rhs) => {
+            HirExprKind::Eq(lhs, rhs) | HirExprKind::PartsEq(lhs, rhs) => {
                 let live = self.expr(rhs, live);
                 self.expr(lhs, live)
             }

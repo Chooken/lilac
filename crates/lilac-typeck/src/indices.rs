@@ -146,7 +146,7 @@ impl Checker<'_> {
                 payload: Some(payload),
                 ..
             } => self.expr_indices(payload, guarded, bad),
-            HirExprKind::Eq(lhs, rhs) => {
+            HirExprKind::Eq(lhs, rhs) | HirExprKind::PartsEq(lhs, rhs) => {
                 self.expr_indices(lhs, guarded, bad);
                 self.expr_indices(rhs, guarded, bad);
             }
