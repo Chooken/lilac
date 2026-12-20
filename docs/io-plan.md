@@ -1,5 +1,7 @@
 # Io plan
 
+> Status: done (phases 1 to 5). Directories are still to be planned.
+
 A real `Standard.Io`: `Writer` and `Reader` handles any byte stream can
 stand behind, a `File` that owns an open file, buffered wrappers, and the
 standard streams as shared buffered writers. The beginner functions

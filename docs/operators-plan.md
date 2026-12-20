@@ -1,5 +1,7 @@
 # `!=`, `not`, and compound assignment
 
+> Status: done.
+
 Three additions, none of them a new hook:
 
 - `a != b` is the negation of `==`: bit inequality of two values of one

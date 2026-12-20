@@ -1,7 +1,8 @@
 # String Plan
 
-> Status: proposed, 2026-10-27. Every decision below is a proposal
-> until agreed.
+> Status: phases 0 to 5 done, and phase 6's case mapping (2026-12-20).
+> Open: the rest of phase 6 (character properties), 7 and 8. Planned
+> 2026-10-27.
 >
 > Goal: `String` is Unicode text the way Swift's is. It is always valid
 > UTF-8, it counts and walks what a reader sees as characters, and it

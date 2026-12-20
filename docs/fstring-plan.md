@@ -1,8 +1,7 @@
 # F-string Plan
 
-> Status: proposal. The direction (the formatter type belongs to the
-> library, not the compiler) was agreed on 2026-10-12; the details below
-> are not yet. This replaces the first draft, which had a builtin
+> Status: done (phases 0 to 7). The direction (the formatter type belongs
+> to the library, not the compiler) was agreed on 2026-10-12. This replaces the first draft, which had a builtin
 > `@byte_sink`.
 >
 > Goal: an f-string is **data, not text**. `$"Hello {name}"` evaluates to

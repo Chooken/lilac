@@ -1,7 +1,7 @@
 # Manifest Plan
 
-> Status: proposal, 2026-10-13. The decisions below are proposed and none
-> is agreed yet.
+> Status: done (phases 1 to 5); planned 2026-10-13. `AGENTS.md` says how
+> it works now.
 >
 > Goal: one file, `lilac.toml`, says how a project builds. `lilac build`,
 > `lilac check`, `lilac emit-*` and the language server all read it, so

@@ -1,6 +1,6 @@
 # Editor Plan
 
-> Status: proposal. The decisions below were agreed with the owner on
+> Status: done (phases 0 to 6). The decisions below were agreed with the owner on
 > 2026-10-13.
 >
 > Goal: what the editor says about code comes from the compiler's own

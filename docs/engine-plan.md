@@ -1,5 +1,7 @@
 # Engine plan: shaders, SDL wrappers and an engine without SDL
 
+> Status: done (steps 1 to 5). What comes next is in Waffle's roadmap.
+
 The engine is Waffle (`D:\Repositories\Waffle`, a repository of its own,
 which mounts `Standard`, `SDL` and `Slang` from this one). It has started
 again, with its own `Math` vectors and a `Gpu` folder over `SDL.C`. The

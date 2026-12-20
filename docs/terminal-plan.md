@@ -1,5 +1,7 @@
 # Terminal plan
 
+> Status: done (phases 1 to 5).
+
 A `Standard.Terminal` for programs that talk to a person at a terminal:
 colored and styled text, moving the cursor and redrawing the screen, the
 terminal's size, and reading keys one at a time. Beginners get one-call

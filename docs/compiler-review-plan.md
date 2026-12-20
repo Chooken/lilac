@@ -1,6 +1,6 @@
 # Compiler Review Fix Plan
 
-> Status: in progress (Phases 0–8 done). Source: the codebase review of
+> Status: done (Phases 0–9). Source: the codebase review of
 > 2026-10-09.
 > Goal: the compiler never crashes or silently hides an error, its internal
 > state is easy to follow, and the editor gets unobtrusive hints, without

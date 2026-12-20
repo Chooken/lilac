@@ -1,5 +1,8 @@
 # Math speed plan
 
+> Status: not started. `Float64`'s `exp` and `ln` have a fast tier from
+> before it.
+
 Make `Standard`'s elementary functions about as fast as the C library's
 while keeping them correctly rounded (`math-plan.md`, phase 5).
 

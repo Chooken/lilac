@@ -57,8 +57,8 @@ Done since the three plans were written:
   awkward part of command-line arguments (friction 6).
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
-waiting for a Mac, and stage 2 is done up to 2.5. CI has never run. 1.6 to 1.8
-and 5.1 are done too. 2.6 to 2.13 are done. **2.14 comes next.**
+waiting for a Mac. CI has never run. 1.6 to 1.8
+and 5.1 are done too. Stage 2 is done. **Stage 4 comes next.**
 
 ## What merging changed
 
@@ -541,6 +541,8 @@ build itself (chapter 14).
   program is then run.
 
 ### 2.14 An index of the plans (S) [review 2]
+
+**Done** (2026-12-20).
 
 `docs/` has over twenty plans, and several say "proposed" for work that has
 shipped (`c-interop-plan.md`, `manifest-plan.md`). `docs/README.md` lists

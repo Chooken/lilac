@@ -1,6 +1,6 @@
 # C interop: bindings from headers, unions, fixed tags, better docs
 
-> Status: proposed, 2026-11-08. The aim is that a C library the size of
+> Status: done (steps 1 to 5); planned 2026-11-08. The aim is that a C library the size of
 > SDL3 can be used from Lilac through generated bindings, with no glue
 > written by hand. The bindings are thin: C's names, C's shapes and
 > `Standard.C`'s types. A Lilac-flavoured layer on top is the library

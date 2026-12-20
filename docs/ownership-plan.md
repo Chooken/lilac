@@ -1,6 +1,6 @@
 # Ownership Plan
 
-> Status: Phases 0 to 4 done. Source: the arena allocator review and the
+> Status: done (Phases 0 to 5; `Rc` and `Arc` became `Shared`). Source: the arena allocator review and the
 > ownership design discussion of 2026-10-11.
 > Goal: `Rc`, `Arc`, `Box` and custom allocators can be written in
 > `Standard` and used like plain values. No value ever has two owners or
