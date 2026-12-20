@@ -175,9 +175,7 @@ main: function () nothing {
 can enter: true, is a child: false
 ```
 
-Store the result of `not`, `and`, `or` or `!=` in a `Bool` variable before
-printing it: written straight into a format string, today it prints as `1`
-or `0` instead of `true` or `false`.
+They work straight in a format string too: `$"{age != 20}"` is `false`.
 
 ### Text
 

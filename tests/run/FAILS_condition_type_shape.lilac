@@ -1,0 +1,13 @@
+// `@condition` names a structure over one `@bit8`.
+// no-standard
+// expect-error: E022
+// expect-stderr: error[E022]: `@condition` names a structure whose one field is a `@bit8`
+Pair: structure {
+    first: @bit8
+    second: @bit8
+}
+
+@condition: alias Pair
+
+main: function () nothing {
+}

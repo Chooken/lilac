@@ -1551,7 +1551,9 @@ impl Checker<'_> {
                 if value.ty.is_error() {
                     return None;
                 }
+                // A condition is its `@bit8` here (`@extend_zero(a and b)`).
                 let value = self.auto_deref(value);
+                let value = self.condition_bits(value);
                 let fits = if float {
                     self.is_float(value.ty.id)
                 } else {

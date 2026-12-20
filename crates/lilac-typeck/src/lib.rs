@@ -18,6 +18,7 @@ mod aliases;
 mod arrays;
 mod body;
 mod calls;
+mod condition_type;
 mod conditions;
 mod constants;
 mod equality;
@@ -381,6 +382,7 @@ impl Checker<'_> {
     fn run(&mut self) {
         self.collect_hooks();
         self.out.panic_message = self.panic_hook_message();
+        self.check_condition_type();
         self.check_types();
         self.check_consts();
         for id in self.checked_ids() {

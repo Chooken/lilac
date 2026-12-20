@@ -262,8 +262,9 @@ impl Parser {
     }
 
     /// The type after `name: alias`. An alias is not generic, is not a
-    /// hook, and names a type rather than a reference: `ref` goes where
-    /// the alias is used.
+    /// hook (but `@condition`, which names the type of conditions), and
+    /// names a type rather than a reference: `ref` goes where the alias is
+    /// used.
     fn parse_alias_rest(
         &mut self,
         diags: &mut lilac_error::Diags,
@@ -273,7 +274,7 @@ impl Parser {
     ) -> Result<ItemKind, ErrorGuaranteed> {
         // The type is read first, so the next item parses after an error.
         let ty = self.parse_type(diags);
-        if name.starts_with('@') {
+        if name.starts_with('@') && name != "@condition" {
             return Err(Self::err(
                 diags,
                 name_span,

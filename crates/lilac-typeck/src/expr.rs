@@ -105,7 +105,10 @@ impl Checker<'_> {
                 HirExprKind::Int(u64::from(u32::from(*scalar))),
             ),
             Expr::RefOf { value, span } => self.check_ref_of(fcx, value, *span),
-            Expr::Not { .. } => self.check_condition(fcx, expr, "not").0,
+            Expr::Not { .. } => {
+                let bits = self.check_condition(fcx, expr, "not").0;
+                self.condition_value(bits, expected)
+            }
             Expr::Cast(operand, target) => self.check_cast(fcx, operand, target),
             Expr::Member { obj, field, span } => {
                 if let Some((name, span)) = self.qualified_name(fcx, expr) {
@@ -1593,9 +1596,18 @@ impl Checker<'_> {
     ) -> HirExpr {
         match op {
             BinOp::And | BinOp::Or => {
-                return self.check_logic(fcx, lhs, op == BinOp::And, rhs, span).0;
+                let bits = self.check_logic(fcx, lhs, op == BinOp::And, rhs, span).0;
+                return self.condition_value(bits, expected);
             }
-            BinOp::EqEq => return self.check_equality(fcx, lhs, rhs, span, "=="),
+            BinOp::EqEq => {
+                let equal = self.check_equality(fcx, lhs, rhs, span, "==");
+                let built_in = matches!(equal.kind, HirExprKind::Eq(..) | HirExprKind::PartsEq(..));
+                return if built_in {
+                    self.condition_value(equal, expected)
+                } else {
+                    equal
+                };
+            }
             BinOp::NotEq => {
                 let eq = self.check_equality(fcx, lhs, rhs, span, "!=");
                 // An `@eql` hook's out (a `Bool`) is a condition here.
@@ -1603,7 +1615,9 @@ impl Checker<'_> {
                 if eq.ty.is_error() {
                     return eq;
                 }
-                return HirExpr::new(Builtin::Bit8.value(), span, HirExprKind::Not(Box::new(eq)));
+                let bits =
+                    HirExpr::new(Builtin::Bit8.value(), span, HirExprKind::Not(Box::new(eq)));
+                return self.condition_value(bits, expected);
             }
             _ => {}
         }
@@ -1927,7 +1941,13 @@ impl Checker<'_> {
         } else {
             self.check_expr(fcx, rhs, Some(left.ty.id))
         };
-        (left, right)
+        // A condition beside a `@bit8` is its own (`not x == 0x0`).
+        let bit8 = Builtin::Bit8.value();
+        match (left.ty == bit8, right.ty == bit8) {
+            (true, false) => (left, self.condition_bits(right)),
+            (false, true) => (self.condition_bits(left), right),
+            _ => (left, right),
+        }
     }
 
     // ---- value control flow -------------------------------------------------

@@ -151,6 +151,7 @@ types you don't own).
 And the platform hooks, which `Standard.Runtime` defines so you don't have
 to: `@entry` (the program starts), `@exit` (it ends), `@compiler_print`
 (a panic message is written) and `@test_entry` (a test build starts).
+`@condition: alias Bool` names the type `not`, `and`, `or`, `!=` and `==` give.
 
 ## Intrinsics you may meet
 

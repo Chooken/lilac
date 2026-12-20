@@ -188,3 +188,11 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** A panic could only be checked by a run test of the compiler's.
 - **Tests.** `crates/lilac-cli/tests/testing.rs`,
   `tests/standard/src/Collections/panics.lilac`.
+
+
+## Conditions are `Bool`
+
+- **What.** `@condition: alias Bool`, beside `Bool`: `not`, `and`, `or`, `!=`
+  and a built-in `==` give a `Bool` as a value.
+- **Why.** `$"{not x}"` printed `1`, where `$"{x}"` printed `true`.
+- **Tests.** `tests/language/src/condition_values`.

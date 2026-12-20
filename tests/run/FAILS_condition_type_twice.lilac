@@ -1,0 +1,11 @@
+// A program has one type of condition.
+// expect-error: E034
+// expect-stderr: error[E034]: `@condition` is defined more than once in the program
+Flag: structure {
+    bits: @bit8
+}
+
+@condition: alias Flag
+
+main: function () nothing {
+}

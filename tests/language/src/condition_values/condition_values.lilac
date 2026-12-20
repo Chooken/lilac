@@ -1,0 +1,47 @@
+// `not`, `and`, `or`, `!=` and a built-in `==` are `Bool`s as values
+// (`Standard`'s `@condition`), and a `@bit8` where one is wanted.
+
+using Standard
+using Standard.Testing
+
+Shape: either {
+    Dot
+    Line: Int
+}
+
+// A `Bool` method can be called on one.
+describe: function (value: Bool) text: String => if value then "yes" else "no"
+
+// Nothing converts them, so they are constants too.
+BOTH: Bool => true and not false
+DIFFERENT: Bool => 3 != 4
+kept: Bool = not BOTH
+
+test "conditions are printed as Bool" {
+    x: Bool = true
+    y: Bool = false
+    n: Int = 3
+    expect_text($"{not x} {x and y} {x or y} {x != y}", "false false true true")
+    expect_text($"{n != 3} {not (n == 3)}", "false false")
+    expect_text($"{Shape.Dot == Shape.Dot} {Shape.Dot != Shape.Line(1)}", "true true")
+    expect_text($"{BOTH} {DIFFERENT} {kept}", "true true false")
+    expect_text(describe(n != 4 and x), "yes")
+}
+
+test "a condition's Bool is true or false" {
+    raw: @bit8 = 0x2
+    both: Bool = raw and 0x4
+    expect(both == true)
+    expect((raw or 0x0) == true)
+    expect((not raw) == false)
+    expect(raw and 0x4)
+}
+
+test "a condition is a bit8 where one is wanted" {
+    n: Int = 3
+    flag: @bit8 = n != 4
+    expect(flag == 0x1)
+    expect(not flag == 0x0)
+    other: @bit8 = n != 3 or flag
+    expect(other == 0x1)
+}

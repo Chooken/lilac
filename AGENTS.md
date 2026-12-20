@@ -1615,6 +1615,14 @@ Where things live:
   keyed by operand types alone (`sigs::is_operator_hook`, `E020` in
   `add_hook`). `-x` is the call `@negate(x)`, routed to `negate_call`
   after `fold_negative`; a direct `@add(a, b)` is an ordinary hook call.
+- Conditions as values (`lilac-typeck/src/condition_type.rs`): `not`,
+  `and`, `or`, `!=` and a built-in `==` are `@bit8`s in the HIR, and
+  `Checker::condition_value` wraps one used as a value in a literal of the
+  type `@condition: alias Bool` names (`Resolved::condition_types`; one
+  `@bit8` field, `E022`, defined once, `E034`), unless another type is
+  expected. `Checker::condition_bits` takes the `@bit8` out again where it
+  is tested or meets a `@bit8`, so no conversion runs. With no `@condition`
+  they stay `@bit8`.
 - `==` calls the `@eql` overload of the operand types
   (`Checker::check_equality`; shape checked in `hook_shape_ok`, `E022`),
   and without one is `HirExprKind::Eq`, bit equality of one type

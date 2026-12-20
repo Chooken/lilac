@@ -19,3 +19,6 @@ Bool: structure {
 
 true: Bool => Bool { data = 0x1 }
 false: Bool => Bool { data = 0x0 }
+
+// What `not`, `and`, `or`, `!=` and `==` give.
+@condition: alias Bool

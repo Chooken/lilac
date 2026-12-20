@@ -889,6 +889,19 @@ type must have exactly one `@conversion` to `@bit8` (so a library `Bool`
 works); otherwise it is `E010`. Wider containers are never tested implicitly:
 compare explicitly (`@i_less_than_32(i, n)`, `x == 0x0`).
 
+As a value, what `not`, `and`, `or`, `!=` and a built-in `==` make is of the
+type the program's `@condition` names:
+
+```lilac
+@condition: alias Bool
+```
+
+It is a structure whose one field is a `@bit8`, with no RAII hook (`E022`),
+which then holds 1 or 0, and no conversion runs. `Standard` names its
+`Bool`, so `$"{not x}"` prints `true` or `false`. A program has one
+(`E034`). Where a `@bit8` is wanted the value is the `@bit8` itself, as it
+is everywhere in a program with no `@condition`.
+
 If expressions take a value to conditionally call code:
 
 ```lilac
@@ -1932,9 +1945,9 @@ List of operators:
 | **`lhs <= rhs`** | `@less_than_or_equal(lhs, rhs) output` |
 | **`lhs >= rhs`** | `@greater_than_or_equal(lhs, rhs) output` |
 | **`-value`** | `@negate(value) output` |
-| **`lhs == rhs`** | `@eql(lhs, rhs) output`, else bit-equality, `@bit8` |
+| **`lhs == rhs`** | `@eql(lhs, rhs) output`, else bit-equality, a condition |
 | **`lhs != rhs`** | built in: `not (lhs == rhs)` |
-| **`not value`** | built in: `@bit8` 1 when `value` is 0, else 0 |
+| **`not value`** | built in, a condition: 1 when `value` is 0, else 0 |
 | **`x op= rhs`** | `x = x op rhs` for `+=`, `-=`, `*=`, `/=`, `%=` |
 
 Short-circuit `and` / `or` are builtin control flow, not overloadable hooks:

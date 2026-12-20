@@ -23,6 +23,10 @@ pub(crate) struct Declarations {
     pub const_types: HashMap<DefId, TypeRef>,
     /// Each type alias met so far (`aliases::AliasState`).
     pub aliases: HashMap<DefId, aliases::AliasState>,
+    /// The type conditions have (`condition_type.rs`), once
+    /// `condition_known` is set.
+    pub condition: Option<TypeId>,
+    pub condition_known: bool,
     /// The aliases being resolved, innermost last (for `E074`'s chain).
     pub alias_stack: Vec<DefId>,
 }

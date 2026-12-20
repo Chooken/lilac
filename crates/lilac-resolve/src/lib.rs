@@ -319,6 +319,8 @@ pub struct Resolved {
     pub files: HashMap<FileId, FileScope>,
     /// Every hook definition (top-level and member), in declaration order.
     pub hooks: Vec<DefId>,
+    /// Every `@condition: alias Type`, which names the type of conditions.
+    pub condition_types: Vec<DefId>,
     /// Namespaces by dotted path.
     pub ns_by_path: HashMap<String, NsId>,
     /// Every name a `using` writes that is a namespace: each segment of
@@ -342,6 +344,7 @@ struct Declared {
     /// Top-level named items, in order.
     items: Vec<DefId>,
     hooks: Vec<DefId>,
+    condition_types: Vec<DefId>,
     tests: Vec<Test>,
     files: Vec<DeclaredFile>,
     /// The project's global `using`s.
@@ -644,9 +647,14 @@ impl Resolved {
         let declared = std::mem::take(&mut self.declared);
         let live = |id: &DefId| self.arm_is_live(self.def(*id).arm);
         let items: Vec<DefId> = declared.items.iter().copied().filter(live).collect();
-        self.hooks = declared.hooks.iter().copied().filter(live).collect();
+        let hooks = declared.hooks.iter().copied().filter(live).collect();
+        let condition_types = declared.condition_types.iter().copied();
+        let condition_types = condition_types.filter(live).collect();
         let live = |test: &&Test| self.arm_is_live(self.def(test.def).arm);
-        self.tests = declared.tests.iter().filter(live).cloned().collect();
+        let tests = declared.tests.iter().filter(live).cloned().collect();
+        self.hooks = hooks;
+        self.condition_types = condition_types;
+        self.tests = tests;
         for namespace in &mut self.namespaces {
             namespace.items.clear();
         }
@@ -866,8 +874,11 @@ impl Collector<'_> {
             let Some(id) = self.item(item, vis, None) else {
                 continue;
             };
+            let declared = &mut self.resolved.declared;
             if !is_hook {
-                self.resolved.declared.items.push(id);
+                declared.items.push(id);
+            } else if matches!(item.kind, ItemKind::Alias { .. }) {
+                declared.condition_types.push(id);
             }
         }
     }

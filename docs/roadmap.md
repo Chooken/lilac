@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac. CI has never run. 1.6 to 1.8
-and 5.1 are done too. Stages 2 and 4 are done. **5.2 comes
+and 5.1 are done too. Stages 2 and 4 are done. **5.3 comes
 next.**
 
 ## What merging changed
@@ -918,6 +918,10 @@ doesn't fit the type gives the same error.
 platform hook: one definition, over one `@bit8`. Then `not`, `and`, `or`
 and `!=` give that type. Without it they stay `@bit8`, so programs with
 no library lower exactly as now.
+
+**Done** (2026-12-20), for a built-in `==` too. No conversion runs: the
+value is a `Bool` literal over the test, and a test of it is the bits
+again. A `Bool` made so is always 1 or 0 (`raw and 0x4` was 4).
 
 ### 5.3 Functions that never return (M) [31]
 

@@ -900,6 +900,7 @@ impl Checker<'_> {
         }
         let hir = self.auto_deref(hir);
         let bit8 = Builtin::Bit8.id();
+        let hir = self.condition_bits(hir);
         if hir.ty.id == bit8 {
             return hir;
         }
