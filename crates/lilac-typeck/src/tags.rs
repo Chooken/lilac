@@ -265,11 +265,11 @@ impl Checker<'_> {
             let Some((tag_type, _, _)) = self.tag_of(value.ty.id) else {
                 return Err(self.not_an_either(name, value.ty, args[0].span()));
             };
-            return Ok(Called::Value(HirExpr {
-                ty: tag_type,
+            return Ok(Called::Value(HirExpr::new(
+                tag_type,
                 span,
-                kind: HirExprKind::Tag(Box::new(value)),
-            }));
+                HirExprKind::Tag(Box::new(value)),
+            )));
         }
         let arity = self.intrinsic_arity(name, 2, args.len(), span);
         self.callee(fcx, args, arity)?;
@@ -299,20 +299,16 @@ impl Checker<'_> {
         }
         let number = Box::new(number);
         Ok(Called::Value(if intrinsic == Intrinsic::FromTag {
-            HirExpr {
-                ty: either,
-                span,
-                kind: HirExprKind::FromTag(number),
-            }
+            HirExpr::new(either, span, HirExprKind::FromTag(number))
         } else {
-            HirExpr {
-                ty: Builtin::Bit8.value(),
+            HirExpr::new(
+                Builtin::Bit8.value(),
                 span,
-                kind: HirExprKind::IsTag {
+                HirExprKind::IsTag {
                     number,
                     either: either.id,
                 },
-            }
+            )
         }))
     }
 

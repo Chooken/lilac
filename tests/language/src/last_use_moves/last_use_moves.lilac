@@ -23,6 +23,12 @@ keep: function (leaf: Leaf) nothing {
     print("k")
 }
 
+// Takes both by value, so `x += by` reads `x` one last time.
+@add: function (leaf: Leaf, by: @bit32) out: Leaf {
+    out = leaf
+    out.c = @i_add_32(out.c, by)
+}
+
 pass: function (leaf: Leaf) out: Leaf {
     out = leaf
 }
@@ -79,9 +85,16 @@ program: function () nothing {
         print("|")
     }
     print("\n")
+    {
+        h: Leaf = Leaf { c = 'h' }
+        by: @bit32 = 0x1
+        h += by
+        print("|")
+    }
+    print("\n")
 }
 
 test "last_use_moves" {
     program()
-    Transcript.expect_printed("ka|\n+kbkb|\n+kcc|c\n+kd+kd|d\nke|\n|e\n|g\n")
+    Transcript.expect_printed("ka|\n+kbkb|\n+kcc|c\n+kd+kd|d\nke|\n|e\n|g\n|i\n")
 }

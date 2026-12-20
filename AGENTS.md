@@ -231,9 +231,9 @@
   `HirCallee::Assumed`.
   Lowering
   `bug!`s on a stand-in: `Lower::outcome` keeps it from ever lowering
-  one. An `@is_copyable(T)` test not known true is noted in
-  `Checker::copyable_tests` (by span, per instance body); the ownership
-  pass reads `not`/`and`/`or` over them (`Pass::copy_facts`) and pushes
+  one. An `@is_copyable(T)` test not known true keeps `T` on
+  its node (`HirExpr::copy_test`); the ownership
+  pass reads `not`/`and`/`or` over them (`places::copy_facts`) and pushes
   `T` on `Checker::assumed_copyable` over the guarded code
   (`Pass::assuming`), where `is_copyable` answers true and caches
   nothing.
@@ -1617,12 +1617,14 @@ Where things live:
   signature; an intrinsic's always borrows),
   and an implicit move of a borrowed local, a by-value read or a
   moving capture, is `E079` with a `@move` fix (`Pass::unborrowed`;
-  `docs/moves-plan.md`). The pass records each implicit move
-  (`Pass::implicit`), so `E063` says why one happened: the type that
+  `docs/moves-plan.md`). An emptied place's `Moved` says whether
+  the move was implicit, so `E063` says why one happened: the type that
   stopped the copy (`Checker::copy_blocker`, `Pass::moved_here`). A
   copyable local's last by-value use moves instead of copying when it is
   unborrowed and copying would run a hook (`Pass::last_use`, over
-  `liveness::last_uses`, a backward walk run before the pass). `E063`/`E064`/`E079` go through
+  `liveness::last_uses`, a backward walk run before the pass, which names
+  reads by `HirExpr::id`: `HirBlock::number` numbers the finished body
+  first, since a desugaring gives several nodes one span). `E063`/`E064`/`E079` go through
   `emit_requirement` (`Requirement::Ownership`), so a failing generic
   instance folds them into `E042`; `E065` is plain.
   `@panic`, `@trap` and `@compile_error` end a path, and a `match`

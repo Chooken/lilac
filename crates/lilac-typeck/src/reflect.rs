@@ -20,8 +20,8 @@
 //! [`Checker::assumed_hooks`], the rest on [`FnCx::assumed`]). Lowering compiles only
 //! the arm a known condition picks (`Lower::outcome`), so it never meets
 //! a stand-in. An `@is_copyable(T)` test not known true is noted in
-//! [`Checker::copyable_tests`], and the ownership pass assumes `T` copies
-//! where it holds (`Pass::copy_facts`).
+//! [`HirExpr::copy_test`], and the ownership pass assumes `T` copies
+//! where it holds (`places::copy_facts`).
 
 use lilac_ast::{BinOp, Expr, TypeShape};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
@@ -134,14 +134,14 @@ pub(crate) fn is_member_test(expr: &Expr) -> bool {
 /// The stand-in field `base.name` for `assumed`: a place of the stated
 /// type. `base` is the object, through any reference.
 pub(crate) fn stand_in_field(assumed: Assumption, base: HirExpr, span: Span) -> HirExpr {
-    HirExpr {
-        ty: assumed.stated(span),
+    HirExpr::new(
+        assumed.stated(span),
         span,
-        kind: HirExprKind::Assumed {
+        HirExprKind::Assumed {
             base: Some(Box::new(base)),
             name: assumed.name,
         },
-    }
+    )
 }
 
 /// Where some facts start to hold: what [`Checker::unassume`] restores.
@@ -172,14 +172,14 @@ impl FnCx {
         let assumed = self
             .assumption(ty.id, name, Intrinsic::HasConstant)
             .filter(|_| !ty.is_ref)?;
-        Some(HirExpr {
-            ty: assumed.stated(span),
+        Some(HirExpr::new(
+            assumed.stated(span),
             span,
-            kind: HirExprKind::Assumed {
+            HirExprKind::Assumed {
                 base: None,
                 name: assumed.name,
             },
-        })
+        ))
     }
 
     /// The innermost assumption of `name` on `owner` by `test`.
@@ -287,11 +287,11 @@ impl Checker<'_> {
                 let hir = if inner.ty.is_error() {
                     HirExpr::poison(*span)
                 } else {
-                    HirExpr {
-                        ty: Builtin::Bit8.value(),
-                        span: *span,
-                        kind: HirExprKind::Not(Box::new(inner)),
-                    }
+                    HirExpr::new(
+                        Builtin::Bit8.value(),
+                        *span,
+                        HirExprKind::Not(Box::new(inner)),
+                    )
                 };
                 (hir, facts.flipped())
             }
@@ -339,15 +339,15 @@ impl Checker<'_> {
         } else {
             left_facts.either(right_facts)
         };
-        let hir = HirExpr {
-            ty: Builtin::Bit8.value(),
+        let hir = HirExpr::new(
+            Builtin::Bit8.value(),
             span,
-            kind: HirExprKind::Logic {
+            HirExprKind::Logic {
                 and,
                 lhs: Box::new(left),
                 rhs: Box::new(right),
             },
-        };
+        );
         (hir, facts)
     }
 
@@ -452,6 +452,7 @@ impl Checker<'_> {
             _ => 3,
         };
         self.intrinsic_arity(name, arity, args.len(), span)?;
+        let mut copy_test = None;
         let answer = match intrinsic {
             Intrinsic::IsCopyable => {
                 let ty = self.test_type(fcx, &args[0])?;
@@ -461,9 +462,7 @@ impl Checker<'_> {
                     Some(self.is_copyable(ty))
                 };
                 // Known true, it copies anyway.
-                if answer != Some(true) {
-                    self.copyable_tests.insert(span, ty.id);
-                }
+                copy_test = (answer != Some(true)).then_some(ty.id);
                 answer
             }
             Intrinsic::ComparesBits => {
@@ -540,9 +539,8 @@ impl Checker<'_> {
             HirExprKind::Int(u64::from(yes))
         });
         Ok(Called::Value(HirExpr {
-            ty: Builtin::Bit8.value(),
-            span,
-            kind,
+            copy_test,
+            ..HirExpr::new(Builtin::Bit8.value(), span, kind)
         }))
     }
 

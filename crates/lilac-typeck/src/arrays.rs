@@ -73,11 +73,7 @@ impl Checker<'_> {
             );
             return HirExpr::poison(span);
         }
-        HirExpr {
-            ty,
-            span,
-            kind: HirExprKind::Struct(Vec::new()),
-        }
+        HirExpr::new(ty, span, HirExprKind::Struct(Vec::new()))
     }
 
     /// `@array_at(ref array, index)`: a `ref` to the element, bounds
@@ -162,11 +158,11 @@ impl Checker<'_> {
                 .label(args[0].span(), true, "not an array"),
             ));
         };
-        Ok(Called::Value(HirExpr {
-            ty: Builtin::BitNative.value(),
+        Ok(Called::Value(HirExpr::new(
+            Builtin::BitNative.value(),
             span,
-            kind: HirExprKind::Int(*len),
-        }))
+            HirExprKind::Int(*len),
+        )))
     }
 
     /// Remembers a concrete array type for [`Self::check_array_hooks`].

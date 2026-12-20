@@ -113,15 +113,15 @@ impl Checker<'_> {
         holes: Vec<HirHole>,
         span: Span,
     ) -> HirExpr {
-        HirExpr {
-            ty: TypeRef::value(self.types.intern_format_args(writer)),
+        HirExpr::new(
+            TypeRef::value(self.types.intern_format_args(writer)),
             span,
-            kind: HirExprKind::Format(HirFormat {
+            HirExprKind::Format(HirFormat {
                 writer,
                 pieces,
                 holes,
             }),
-        }
+        )
     }
 
     /// The `W` an f-string takes from its destination: an expected
@@ -527,11 +527,7 @@ impl Checker<'_> {
                 let ty = inner.ty;
                 let taken = std::mem::replace(
                     &mut **inner,
-                    HirExpr {
-                        ty,
-                        span,
-                        kind: HirExprKind::Local(local),
-                    },
+                    HirExpr::new(ty, span, HirExprKind::Local(local)),
                 );
                 out.push(HirStmt::Let {
                     local,
@@ -619,7 +615,7 @@ impl Checker<'_> {
                 let (ty, span) = (place.ty, place.span);
                 let local: LocalId = fcx.hidden(ty, span);
                 let kind = HirExprKind::Local(local);
-                let value = std::mem::replace(place, HirExpr { ty, span, kind });
+                let value = std::mem::replace(place, HirExpr::new(ty, span, kind));
                 out.push(HirStmt::Let { local, value });
             }
         }

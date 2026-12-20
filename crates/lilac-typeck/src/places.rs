@@ -43,7 +43,7 @@ use std::collections::{HashMap, HashSet};
 
 use lilac_error::{codes, Diagnostic};
 use lilac_hir::{
-    HirBlock, HirCallee, HirDrop, HirExpr, HirExprKind, HirFunc, HirLocal, HirOld, HirPath,
+    ExprId, HirBlock, HirCallee, HirDrop, HirExpr, HirExprKind, HirFunc, HirLocal, HirOld, HirPath,
     HirStmt, Intrinsic, LocalId,
 };
 use lilac_span::{BytePos, Span};
@@ -52,15 +52,25 @@ use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 use crate::reflect::{Assumption, Facts};
 use crate::{Checker, Requirement};
 
+/// Where a place's value moved out, and how.
+#[derive(Clone, Copy, Debug)]
+struct Moved {
+    /// The move: the read, the capture or the `@move`.
+    at: Span,
+    /// The type moved, when the move was implicit (a by-value use or a
+    /// capture of a type that does not copy): `E063` says why it happened.
+    implicit: Option<TypeRef>,
+}
+
 /// What one place holds.
 #[derive(Clone, Debug)]
 enum Own {
     /// A live value.
     Full,
     /// Nothing: never set, or moved out (where).
-    Empty(Option<Span>),
+    Empty(Option<Moved>),
     /// Full on some paths and empty on others (where it moved, if it did).
-    Maybe(Option<Span>),
+    Maybe(Option<Moved>),
     /// An object some of whose fields moved out: one entry per field.
     Parts(Vec<Own>),
     /// An object `@discard` ended (`at`): its `@on_drop` does not run and
@@ -103,13 +113,11 @@ impl Own {
         }
     }
 
-    /// The span a move left, if any.
-    fn moved_at(&self) -> Option<Span> {
+    /// The move that emptied it, if any.
+    fn moved(&self) -> Option<Moved> {
         match self {
-            Own::Empty(at) | Own::Maybe(at) => *at,
-            Own::Parts(parts) | Own::Discarded { parts, .. } => {
-                parts.iter().find_map(Own::moved_at)
-            }
+            Own::Empty(moved) | Own::Maybe(moved) => *moved,
+            Own::Parts(parts) | Own::Discarded { parts, .. } => parts.iter().find_map(Own::moved),
             Own::Full | Own::Cond { .. } => None,
         }
     }
@@ -126,9 +134,9 @@ impl Own {
                 if summaries.iter().all(|s| matches!(s, Summary::Full)) {
                     Summary::Full
                 } else if summaries.iter().all(|s| matches!(s, Summary::Empty(_))) {
-                    Summary::Empty(self.moved_at())
+                    Summary::Empty(self.moved())
                 } else {
-                    Summary::Partly(self.moved_at())
+                    Summary::Partly(self.moved())
                 }
             }
             Own::Discarded { at, parts, .. } => {
@@ -136,7 +144,7 @@ impl Own {
                     .iter()
                     .all(|part| matches!(part.summary(), Summary::Empty(_)))
                 {
-                    Summary::Empty(self.moved_at())
+                    Summary::Empty(self.moved())
                 } else {
                     Summary::Discarded(*at)
                 }
@@ -171,9 +179,9 @@ fn same_parts(a: &[Own], b: &[Own]) -> bool {
 /// [`Own::summary`].
 enum Summary {
     Full,
-    Empty(Option<Span>),
-    Maybe(Option<Span>),
-    Partly(Option<Span>),
+    Empty(Option<Moved>),
+    Maybe(Option<Moved>),
+    Partly(Option<Moved>),
     /// `@discard`ed (where) with fields left in it.
     Discarded(Span),
 }
@@ -256,6 +264,7 @@ impl Checker<'_> {
         for id in &func.returns {
             state.owns.insert(*id, Own::Empty(None));
         }
+        body.number();
         let last = crate::liveness::last_uses(&body, &func.returns);
         let mut pass = Pass {
             c: self,
@@ -270,7 +279,6 @@ impl Checker<'_> {
             torn: Vec::new(),
             heights: HashMap::new(),
             bound: None,
-            implicit: HashMap::new(),
             last,
         };
         let mut stmts = Vec::new();
@@ -449,14 +457,10 @@ struct Pass<'p, 'a> {
     heights: HashMap<TypeId, usize>,
     /// [`Pass::round_bound`], once worked out.
     bound: Option<usize>,
-    /// The implicit moves (a by-value use or a capture of a type that
-    /// does not copy), by span, with the type moved: `E063` says why
-    /// such a move happened.
-    implicit: HashMap<Span, TypeRef>,
     /// The reads of a whole local that are its last on every path from
     /// them ([`crate::liveness::last_uses`]): one that would copy moves
     /// instead ([`Pass::last_use`]).
-    last: HashSet<(LocalId, Span)>,
+    last: HashSet<ExprId>,
 }
 
 impl Pass<'_, '_> {
@@ -570,7 +574,7 @@ impl Pass<'_, '_> {
                     HirExprKind::Local(id) => Some(id),
                     _ => None,
                 };
-                let facts = self.copy_facts(&cond);
+                let facts = copy_facts(&cond);
                 let start = self.state.clone();
                 self.state = refine(start.clone(), flag, true);
                 self.assuming(&facts.when_true, |pass| pass.block(&mut then, Vec::new()));
@@ -663,34 +667,6 @@ impl Pass<'_, '_> {
     fn pattern(&mut self, pattern: &mut lilac_hir::HirPattern) {
         if let lilac_hir::HirPattern::Eql { test, .. } = pattern {
             self.expr(test, false);
-        }
-    }
-
-    /// What `cond` proves of copyability: the `@is_copyable(T)` tests in
-    /// it ([`Checker::copyable_tests`]) through `not`, `and` and `or`.
-    fn copy_facts(&self, cond: &HirExpr) -> Facts {
-        match &cond.kind {
-            HirExprKind::Int(_) | HirExprKind::Unanswered => {
-                let tested = self.c.copyable_tests.get(&cond.span);
-                Facts {
-                    when_true: tested
-                        .map(|ty| Assumption::copyable(*ty))
-                        .into_iter()
-                        .collect(),
-                    when_false: Vec::new(),
-                }
-            }
-            HirExprKind::Not(inner) => self.copy_facts(inner).flipped(),
-            HirExprKind::Retype(inner) => self.copy_facts(inner),
-            HirExprKind::Logic { and, lhs, rhs } => {
-                let (lhs, rhs) = (self.copy_facts(lhs), self.copy_facts(rhs));
-                if *and {
-                    lhs.both(rhs)
-                } else {
-                    lhs.either(rhs)
-                }
-            }
-            _ => Facts::default(),
         }
     }
 
@@ -871,8 +847,8 @@ impl Pass<'_, '_> {
                         format!("`{name}` is empty, so its fields cannot be set"),
                     )
                     .label(span, true, format!("sets a field of `{name}`"));
-                    if let Some(at) = empty.moved_at() {
-                        diagnostic = self.moved_here(diagnostic, at, "moved here", &name);
+                    if let Some(moved) = empty.moved() {
+                        diagnostic = self.moved_here(diagnostic, moved, "moved here", &name);
                     }
                     let shown = self.c.show_id(ty.id);
                     self.report(diagnostic.help(format!(
@@ -913,8 +889,8 @@ impl Pass<'_, '_> {
                 format!("{name} {what} when the function {how}"),
             )
             .label(span, true, format!("{how} here with {name} {label}"));
-            if let Some(at) = own.moved_at() {
-                diagnostic = diagnostic.label(at, false, "moved out here");
+            if let Some(moved) = own.moved() {
+                diagnostic = diagnostic.label(moved.at, false, "moved out here");
             }
             let side = if fails { "failure" } else { "success" };
             if !self.dry {
@@ -953,22 +929,13 @@ impl Pass<'_, '_> {
         if let Some(path) = HirPath::of(expr) {
             if consume && !self.c.is_copyable(expr.ty) {
                 self.unborrowed(&path, expr.span, expr.ty, None);
-                self.implicit.insert(expr.span, expr.ty);
-                self.move_path(&path, expr.span);
+                self.move_path(&path, expr.span, Some(expr.ty));
                 let inner = std::mem::replace(expr, HirExpr::poison(expr.span));
-                *expr = HirExpr {
-                    ty: inner.ty,
-                    span: inner.span,
-                    kind: HirExprKind::Move(Box::new(inner)),
-                };
-            } else if consume && self.last_use(&path, expr.span, expr.ty) {
-                self.move_path(&path, expr.span);
+                *expr = HirExpr::new(inner.ty, inner.span, HirExprKind::Move(Box::new(inner)));
+            } else if consume && self.last_use(&path, expr.id, expr.ty) {
+                self.move_path(&path, expr.span, None);
                 let inner = std::mem::replace(expr, HirExpr::poison(expr.span));
-                *expr = HirExpr {
-                    ty: inner.ty,
-                    span: inner.span,
-                    kind: HirExprKind::Move(Box::new(inner)),
-                };
+                *expr = HirExpr::new(inner.ty, inner.span, HirExprKind::Move(Box::new(inner)));
             } else {
                 self.require_full(&path, expr.span);
             }
@@ -987,7 +954,7 @@ impl Pass<'_, '_> {
         match &mut expr.kind {
             HirExprKind::Move(inner) => {
                 if let Some(path) = HirPath::of(inner) {
-                    self.move_path(&path, span);
+                    self.move_path(&path, span, None);
                 } else {
                     self.borrowed_place(inner);
                     self.cannot_move(inner, span);
@@ -1073,7 +1040,7 @@ impl Pass<'_, '_> {
             }
             HirExprKind::If { cond, then, els } => {
                 self.expr(cond, false);
-                let facts = self.copy_facts(cond);
+                let facts = copy_facts(cond);
                 let start = self.state.clone();
                 self.assuming(&facts.when_true, |pass| pass.expr(then, true));
                 let after_then = self.state.take();
@@ -1083,7 +1050,7 @@ impl Pass<'_, '_> {
             }
             HirExprKind::Logic { and, lhs, rhs } => {
                 self.expr(lhs, false);
-                let facts = self.copy_facts(lhs);
+                let facts = copy_facts(lhs);
                 let held = if *and {
                     facts.when_true
                 } else {
@@ -1147,13 +1114,13 @@ impl Pass<'_, '_> {
     }
 
     /// Whether the by-value read of `path` (a `ty`, which copies) at
-    /// `span` moves instead: it is a whole local, this read is its last on
+    /// `read` moves instead: it is a whole local, this read is its last on
     /// every path, no `ref` to it was taken, and copying would run a hook
     /// (a plain-data move and copy are the same bytes). A language rule,
     /// the same in every build: hooks run only where a copy is needed.
-    fn last_use(&mut self, path: &HirPath, span: Span, ty: TypeRef) -> bool {
+    fn last_use(&mut self, path: &HirPath, read: ExprId, ty: TypeRef) -> bool {
         path.fields.is_empty()
-            && self.last.contains(&(path.local, span))
+            && self.last.contains(&read)
             && !self
                 .state
                 .as_ref()
@@ -1727,8 +1694,11 @@ impl Pass<'_, '_> {
         match path {
             Some(path) => {
                 self.unborrowed(path, span, ty, Some(scrutinee.span));
-                self.implicit.insert(span, ty);
-                self.set(path, Own::Empty(Some(span)));
+                let moved = Moved {
+                    at: span,
+                    implicit: Some(ty),
+                };
+                self.set(path, Own::Empty(Some(moved)));
                 true
             }
             None if !scrutinee.is_place() => true,
@@ -1763,8 +1733,9 @@ impl Pass<'_, '_> {
         }
     }
 
-    /// Moves the owned place `path` out at `span`.
-    fn move_path(&mut self, path: &HirPath, span: Span) {
+    /// Moves the owned place `path` out at `span`; `implicit` is
+    /// [`Moved::implicit`].
+    fn move_path(&mut self, path: &HirPath, span: Span, implicit: Option<TypeRef>) {
         self.require_full(path, span);
         let mut ty = self.local_ty(path.local);
         let mut own = self
@@ -1801,7 +1772,7 @@ impl Pass<'_, '_> {
             }
             ty = self.c.field_types(ty)[*field as usize];
         }
-        self.set(path, Own::Empty(Some(span)));
+        self.set(path, Own::Empty(Some(Moved { at: span, implicit })));
         self.invalidate(path.local, span);
     }
 
@@ -1838,16 +1809,17 @@ impl Pass<'_, '_> {
         );
     }
 
-    /// Labels the move at `at` that emptied `name` (`label`), and, when it
+    /// Labels the move that emptied `name` (`label`), and, when it
     /// was implicit, says why it moved and how to keep the value.
     fn moved_here(
         &mut self,
         diagnostic: Diagnostic,
-        at: Span,
+        moved: Moved,
         label: &str,
         name: &str,
     ) -> Diagnostic {
-        let Some(ty) = self.implicit.get(&at).copied() else {
+        let at = moved.at;
+        let Some(ty) = moved.implicit else {
             return diagnostic.label(at, false, label);
         };
         let shown = self.c.show(ty);
@@ -1906,7 +1878,7 @@ impl Pass<'_, '_> {
             Summary::Discarded(at) => (
                 format!("`{name}` was discarded"),
                 "used here as a whole",
-                Some((at, "discarded here")),
+                Some((Moved { at, implicit: None }, "discarded here")),
             ),
         };
         let discarded = matches!(own.summary(), Summary::Discarded(_));
@@ -2147,6 +2119,32 @@ fn height(c: &impl FieldTypes, heights: &mut HashMap<TypeId, usize>, ty: TypeRef
     total
 }
 
+/// What `cond` proves of copyability: the `@is_copyable(T)` tests in
+/// it ([`HirExpr::copy_test`]) through `not`, `and` and `or`.
+fn copy_facts(cond: &HirExpr) -> Facts {
+    match &cond.kind {
+        HirExprKind::Int(_) | HirExprKind::Unanswered => Facts {
+            when_true: cond
+                .copy_test
+                .map(Assumption::copyable)
+                .into_iter()
+                .collect(),
+            when_false: Vec::new(),
+        },
+        HirExprKind::Not(inner) => copy_facts(inner).flipped(),
+        HirExprKind::Retype(inner) => copy_facts(inner),
+        HirExprKind::Logic { and, lhs, rhs } => {
+            let (lhs, rhs) = (copy_facts(lhs), copy_facts(rhs));
+            if *and {
+                lhs.both(rhs)
+            } else {
+                lhs.either(rhs)
+            }
+        }
+        _ => Facts::default(),
+    }
+}
+
 /// Where two paths join: per local, per field.
 ///
 /// This is the join of a lattice of finite height (a loop's walk relies
@@ -2192,7 +2190,7 @@ fn merge(c: &impl FieldTypes, ty: TypeRef, a: &Own, b: &Own) -> Own {
                 .collect();
             Own::Parts(parts).normalize()
         }
-        _ => Own::Maybe(a.moved_at().or(b.moved_at())),
+        _ => Own::Maybe(a.moved().or(b.moved())),
     }
 }
 
@@ -2412,8 +2410,12 @@ mod tests {
             },
         ];
         if spans {
-            leaves.push(Own::Empty(Some(Span::dummy())));
-            leaves.push(Own::Maybe(Some(Span::dummy())));
+            let moved = Some(Moved {
+                at: Span::dummy(),
+                implicit: None,
+            });
+            leaves.push(Own::Empty(moved));
+            leaves.push(Own::Maybe(moved));
         }
         leaves
     }

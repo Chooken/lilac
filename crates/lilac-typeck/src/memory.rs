@@ -34,11 +34,11 @@ impl Checker<'_> {
                 let ty = self.size_of_operand(fcx, &args[0])?;
                 self.ensure_type(ty, args[0].span())?;
                 let needs = self.needs_drop(ty);
-                Ok(Called::Value(HirExpr {
-                    ty: Builtin::Bit8.value(),
+                Ok(Called::Value(HirExpr::new(
+                    Builtin::Bit8.value(),
                     span,
-                    kind: HirExprKind::Int(u64::from(needs)),
-                }))
+                    HirExprKind::Int(u64::from(needs)),
+                )))
             }
             Intrinsic::Write => {
                 let pointer = self.memory_ref(fcx, name, &args[0]);
@@ -94,11 +94,7 @@ impl Checker<'_> {
             );
             return HirExpr::poison(span);
         }
-        HirExpr {
-            ty: place.ty,
-            span,
-            kind: HirExprKind::Move(Box::new(place)),
-        }
+        HirExpr::new(place.ty, span, HirExprKind::Move(Box::new(place)))
     }
 
     /// The address operand of `@write`, `@read` or `@drop`: a `ref` to a

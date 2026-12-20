@@ -234,11 +234,7 @@ impl Lower<'_> {
             }
             Intrinsic::Read => {
                 // The bits move out, with no copy glue.
-                let moved = HirExpr {
-                    ty,
-                    span,
-                    kind: HirExprKind::Move(Box::new(deref(&args[0]))),
-                };
+                let moved = HirExpr::new(ty, span, HirExprKind::Move(Box::new(deref(&args[0]))));
                 self.value(state, func, &moved)
             }
             Intrinsic::Drop => {
@@ -749,9 +745,9 @@ pub(crate) fn rmw_op(op: AtomicOp) -> RmwOp {
 
 /// The place a `ref` operand points at.
 fn deref(pointer: &HirExpr) -> HirExpr {
-    HirExpr {
-        ty: pointer.ty.deref(),
-        span: pointer.span,
-        kind: HirExprKind::Deref(Box::new(pointer.clone())),
-    }
+    HirExpr::new(
+        pointer.ty.deref(),
+        pointer.span,
+        HirExprKind::Deref(Box::new(pointer.clone())),
+    )
 }

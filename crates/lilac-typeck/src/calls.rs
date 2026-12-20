@@ -754,14 +754,14 @@ impl Checker<'_> {
             let error = self.diags.already_reported();
             return Err(self.callee_failed(fcx, args, error));
         };
-        let callee = HirExpr {
-            ty: fields[index].1,
-            span: member_span,
-            kind: HirExprKind::Field {
+        let callee = HirExpr::new(
+            fields[index].1,
+            member_span,
+            HirExprKind::Field {
                 base: Box::new(base),
                 index: u32::try_from(index).unwrap_or(u32::MAX),
             },
-        };
+        );
         self.value_call(fcx, callee, &format!("field `{field}`"), args, span)
     }
 
@@ -864,15 +864,15 @@ impl Checker<'_> {
         );
         match called {
             // It cannot fail here (`func_call`), so its one out is the value.
-            Ok(Called::Call { callee, args, outs }) => HirExpr {
-                ty: outs.first().copied().unwrap_or(TypeRef::ERROR),
+            Ok(Called::Call { callee, args, outs }) => HirExpr::new(
+                outs.first().copied().unwrap_or(TypeRef::ERROR),
                 span,
-                kind: HirExprKind::Call {
+                HirExprKind::Call {
                     callee,
                     args,
                     rest: outs.get(1..).unwrap_or_default().to_vec(),
                 },
-            },
+            ),
             Ok(Called::Value(value)) => value,
             Err(_) => HirExpr::poison(span),
         }
@@ -1367,11 +1367,11 @@ impl Checker<'_> {
                 } else {
                     HirExprKind::AlignOf(ty)
                 };
-                Ok(Called::Value(HirExpr {
-                    ty: Builtin::BitNative.value(),
+                Ok(Called::Value(HirExpr::new(
+                    Builtin::BitNative.value(),
                     span,
                     kind,
-                }))
+                )))
             }
             Intrinsic::ArrayAt => self.check_array_at(fcx, args, span),
             Intrinsic::ArrayLen => self.check_array_len(fcx, args, span),
@@ -1419,14 +1419,14 @@ impl Checker<'_> {
                         .label(args[0].span(), true, "message goes here"),
                     ));
                 };
-                Ok(Called::Value(HirExpr {
-                    ty: expected.map_or(TypeRef::ERROR, TypeRef::value),
+                Ok(Called::Value(HirExpr::new(
+                    expected.map_or(TypeRef::ERROR, TypeRef::value),
                     span,
-                    kind: HirExprKind::CompileError {
+                    HirExprKind::CompileError {
                         msg: String::from_utf8_lossy(msg).into_owned(),
                         msg_span: *msg_span,
                     },
-                }))
+                )))
             }
             _ => lilac_error::bug!(span, "`{name}` is not checked specially"),
         }

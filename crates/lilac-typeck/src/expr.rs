@@ -94,16 +94,16 @@ impl Checker<'_> {
             Expr::Ident(name, span) => self.check_ident(fcx, name, *span),
             Expr::Tag(name, span) => self.check_tag(fcx, name, *span, expected),
             Expr::Number(bytes, span) => self.check_number(bytes, *span, expected),
-            Expr::Str(bytes, span) => HirExpr {
-                ty: Builtin::ByteBuffer.value(),
-                span: *span,
-                kind: HirExprKind::Str(bytes.clone()),
-            },
-            Expr::Char(scalar, span) => HirExpr {
-                ty: Builtin::Bit32.value(),
-                span: *span,
-                kind: HirExprKind::Int(u64::from(u32::from(*scalar))),
-            },
+            Expr::Str(bytes, span) => HirExpr::new(
+                Builtin::ByteBuffer.value(),
+                *span,
+                HirExprKind::Str(bytes.clone()),
+            ),
+            Expr::Char(scalar, span) => HirExpr::new(
+                Builtin::Bit32.value(),
+                *span,
+                HirExprKind::Int(u64::from(u32::from(*scalar))),
+            ),
             Expr::RefOf { value, span } => self.check_ref_of(fcx, value, *span),
             Expr::Not { .. } => self.check_condition(fcx, expr, "not").0,
             Expr::Cast(operand, target) => self.check_cast(fcx, operand, target),
@@ -184,15 +184,15 @@ impl Checker<'_> {
         if let (HirCallee::Intrinsic(Intrinsic::Panic | Intrinsic::Trap), Some(want)) =
             (&callee, expected)
         {
-            return HirExpr {
-                ty: self.types.value_type(want),
+            return HirExpr::new(
+                self.types.value_type(want),
                 span,
-                kind: HirExprKind::Call {
+                HirExprKind::Call {
                     callee,
                     args,
                     rest: Vec::new(),
                 },
-            };
+            );
         }
         let Some((&first, rest)) = outs.split_first() else {
             self.diags.emit(
@@ -208,15 +208,15 @@ impl Checker<'_> {
         // `lent` or `readonly` (none goes to a plain `ref`): when that one
         // is lent, and holds what comes back, so is what comes back.
         let lent = args.iter().any(|arg| self.hands_back_lent(arg.ty, first));
-        HirExpr {
-            ty: first.with_lent(lent),
+        HirExpr::new(
+            first.with_lent(lent),
             span,
-            kind: HirExprKind::Call {
+            HirExprKind::Call {
                 callee,
                 args,
                 rest: rest.to_vec(),
             },
-        }
+        )
     }
 
     /// Fits `expr` into a `want` slot: deref, exact, or one conversion.
@@ -257,11 +257,7 @@ impl Checker<'_> {
             // A function that reads a parameter (`readonly T`) takes
             // whatever one of `ref T` does, the same pointer.
             if expr.ty.is_ref && !expr.ty.is_readonly && self.function_fits(expr.ty, want) {
-                return HirExpr {
-                    ty: want,
-                    span: expr.span,
-                    kind: HirExprKind::Retype(Box::new(expr)),
-                };
+                return HirExpr::new(want, expr.span, HirExprKind::Retype(Box::new(expr)));
             }
             self.ref_mismatch(want, &expr, want_span);
             return HirExpr::poison(expr.span);
@@ -416,15 +412,15 @@ impl Checker<'_> {
             })?;
             (callee, crate::readonly::borrow(expr))
         };
-        Some(HirExpr {
-            ty: to,
-            span: arg.span,
-            kind: HirExprKind::Call {
+        Some(HirExpr::new(
+            to,
+            arg.span,
+            HirExprKind::Call {
                 callee,
                 args: vec![arg],
                 rest: Vec::new(),
             },
-        })
+        ))
     }
 
     /// `*expr` when `expr` names a reference: a `ref` local, parameter,
@@ -453,11 +449,11 @@ impl Checker<'_> {
         if !expr.ty.is_ref || self.types.is_opaque_ref(expr.ty) {
             return expr;
         }
-        HirExpr {
-            ty: expr.ty.deref(),
-            span: expr.span,
-            kind: HirExprKind::Deref(Box::new(expr)),
-        }
+        HirExpr::new(
+            expr.ty.deref(),
+            expr.span,
+            HirExprKind::Deref(Box::new(expr)),
+        )
     }
 
     // ---- names -----------------------------------------------------------
@@ -543,11 +539,7 @@ impl Checker<'_> {
             // The type's own error was reported at the declaration.
             return HirExpr::poison(span);
         }
-        HirExpr {
-            ty,
-            span,
-            kind: HirExprKind::Global(def),
-        }
+        HirExpr::new(ty, span, HirExprKind::Global(def))
     }
 
     /// The function `def` (of a type instantiated at `type_args`, if a
@@ -642,11 +634,7 @@ impl Checker<'_> {
             return HirExpr::poison(span);
         };
         let id = self.types.intern_func_abi(sig.params, sig.returns, c_abi);
-        HirExpr {
-            ty: TypeRef::reference(id),
-            span,
-            kind: HirExprKind::FuncRef(key),
-        }
+        HirExpr::new(TypeRef::reference(id), span, HirExprKind::FuncRef(key))
     }
 
     /// `E044` for a call-level generic-argument count mismatch.
@@ -882,14 +870,14 @@ impl Checker<'_> {
                         self.record_use(tail_span(span, field), member);
                     }
                 }
-                return HirExpr {
-                    ty: fields[index].1.with_readonly(readonly),
+                return HirExpr::new(
+                    fields[index].1.with_readonly(readonly),
                     span,
-                    kind: HirExprKind::Field {
+                    HirExprKind::Field {
                         base: Box::new(base),
                         index: u32::try_from(index).unwrap_or(u32::MAX),
                     },
-                };
+                );
             }
         } else if self.is_field_member(ty, field) {
             // The type has no layout: laying it out failed, which reported
@@ -1258,11 +1246,7 @@ impl Checker<'_> {
                 payload: value,
             },
         };
-        HirExpr {
-            ty: TypeRef::value(ty),
-            span,
-            kind,
-        }
+        HirExpr::new(TypeRef::value(ty), span, kind)
     }
 
     // ---- references and casts ---------------------------------------------
@@ -1305,12 +1289,12 @@ impl Checker<'_> {
             self.diags.emit(diagnostic);
             return HirExpr::poison(span);
         }
-        HirExpr {
-            ty: TypeRef::reference_of(place.ty.id, is_readonly_place(&place))
+        HirExpr::new(
+            TypeRef::reference_of(place.ty.id, is_readonly_place(&place))
                 .with_lent(is_lent_place(&place)),
             span,
-            kind: HirExprKind::RefOf(Box::new(place)),
-        }
+            HirExprKind::RefOf(Box::new(place)),
+        )
     }
 
     /// What `ref value` takes the address of: a local, global or field
@@ -1551,11 +1535,7 @@ impl Checker<'_> {
                     self.lent_kept(Some(fcx), &value, target_ty.span, "a `ref`");
                     return HirExpr::poison(span);
                 }
-                return HirExpr {
-                    ty: target,
-                    span,
-                    kind: HirExprKind::Retype(Box::new(value)),
-                };
+                return HirExpr::new(target, span, HirExprKind::Retype(Box::new(value)));
             }
             if value.ty.is_ref && self.types.is_func(value.ty.id) && self.types.is_func(target.id) {
                 let (from, to) = (self.show(value.ty), self.show(target));
@@ -1626,11 +1606,7 @@ impl Checker<'_> {
                 if eq.ty.is_error() {
                     return eq;
                 }
-                return HirExpr {
-                    ty: Builtin::Bit8.value(),
-                    span,
-                    kind: HirExprKind::Not(Box::new(eq)),
-                };
+                return HirExpr::new(Builtin::Bit8.value(), span, HirExprKind::Not(Box::new(eq)));
             }
             _ => {}
         }
@@ -1712,15 +1688,15 @@ impl Checker<'_> {
             self.lent_operand(operand, hook, "operand", span);
             return Ok(HirExpr::poison(span));
         }
-        Ok(HirExpr {
-            ty: sig.returns[0],
+        Ok(HirExpr::new(
+            sig.returns[0],
             span,
-            kind: HirExprKind::Call {
+            HirExprKind::Call {
                 callee,
                 args,
                 rest: Vec::new(),
             },
-        })
+        ))
     }
 
     /// `E043` for `left op right` with no hook that takes them.
@@ -1914,11 +1890,11 @@ impl Checker<'_> {
             self.diags.emit(diagnostic);
             return HirExpr::poison(span);
         }
-        HirExpr {
-            ty: Builtin::Bit8.value(),
+        HirExpr::new(
+            Builtin::Bit8.value(),
             span,
-            kind: HirExprKind::Eq(Box::new(left), Box::new(right)),
-        }
+            HirExprKind::Eq(Box::new(left), Box::new(right)),
+        )
     }
 
     /// Checks both operands once: non-literal sides first, so a literal side
@@ -2003,15 +1979,15 @@ impl Checker<'_> {
         }
         let then = self.coerce(then, result, span);
         let els = self.coerce(els, result, span);
-        HirExpr {
-            ty: result,
+        HirExpr::new(
+            result,
             span,
-            kind: HirExprKind::If {
+            HirExprKind::If {
                 cond: Box::new(cond),
                 then: Box::new(then),
                 els: Box::new(els),
             },
-        }
+        )
     }
 
     fn check_match_value(
@@ -2094,15 +2070,15 @@ impl Checker<'_> {
             })
             .collect();
         let els = self.coerce(els, result, span);
-        HirExpr {
-            ty: result,
+        HirExpr::new(
+            result,
             span,
-            kind: HirExprKind::Match {
+            HirExprKind::Match {
                 scrutinee: Box::new(scrutinee),
                 arms,
                 els: Box::new(els),
             },
-        }
+        )
     }
 
     // ---- literals of composite types ---------------------------------------
@@ -2319,16 +2295,16 @@ impl Checker<'_> {
         if failed {
             return HirExpr::poison(span);
         }
-        HirExpr {
-            ty: object,
+        HirExpr::new(
+            object,
             span,
-            kind: HirExprKind::Struct(
+            HirExprKind::Struct(
                 values
                     .into_iter()
                     .map(|value| value.unwrap_or_else(|| HirExpr::poison(span)))
                     .collect(),
             ),
-        }
+        )
     }
 
     /// A structure literal whose type failed (reported): still checks each
@@ -2347,11 +2323,7 @@ impl Checker<'_> {
     pub(crate) fn const_value(&mut self, def: DefId, span: Span) -> HirExpr {
         self.use_builtin_const(def);
         let ty = self.const_type(def);
-        HirExpr {
-            ty,
-            span,
-            kind: HirExprKind::Const(def),
-        }
+        HirExpr::new(ty, span, HirExprKind::Const(def))
     }
 
     /// Where a constant or global is checked: its file, and for a member
@@ -2525,11 +2497,11 @@ fn operand_arg(param: TypeRef, operand: HirExpr) -> HirExpr {
     if operand.ty.is_ref {
         return operand;
     }
-    let HirExpr { ty, span, kind } = operand;
+    let HirExpr { ty, span, kind, .. } = operand;
     match kind {
         // `auto_deref` read it through a `ref`: pass that on.
         HirExprKind::Deref(inner) => *inner,
-        kind => crate::readonly::borrow(HirExpr { ty, span, kind }),
+        kind => crate::readonly::borrow(HirExpr::new(ty, span, kind)),
     }
 }
 

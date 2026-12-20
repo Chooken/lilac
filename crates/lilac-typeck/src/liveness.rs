@@ -9,20 +9,19 @@
 //! success outs (all outs, to keep it simple). A loop is walked until the
 //! set at its head stops changing; the sets only grow, so it ends.
 //!
-//! A read is named by its local and span. Typeck may give one span to
-//! reads at different points (a desugaring), so a read is a last use only
-//! when no read of that local with that span, in any round, has the local
-//! live after it. Counting too many reads only keeps a copy, so anything
-//! unsure counts as a read.
+//! A read is named by its expression's number ([`HirBlock::number`]),
+//! never its span: a desugaring gives one span to reads at different
+//! points. It is a last use when in no round its local is live after it.
+//! Counting too many reads only keeps a copy, so anything unsure counts
+//! as a read.
 
 use std::collections::HashSet;
 
-use lilac_hir::{HirBlock, HirCallee, HirExpr, HirExprKind, HirStmt, Intrinsic, LocalId};
-use lilac_span::Span;
+use lilac_hir::{ExprId, HirBlock, HirCallee, HirExpr, HirExprKind, HirStmt, Intrinsic, LocalId};
 
-/// The reads of a whole local (by local and span) that are its last on
-/// every path from them.
-pub(crate) fn last_uses(body: &HirBlock, outs: &[LocalId]) -> HashSet<(LocalId, Span)> {
+/// The reads of a whole local that are its last on every path from them.
+/// `body` is numbered.
+pub(crate) fn last_uses(body: &HirBlock, outs: &[LocalId]) -> HashSet<ExprId> {
     let mut walk = Walk {
         outs: outs.iter().copied().collect(),
         loops: Vec::new(),
@@ -47,9 +46,9 @@ struct Walk {
     outs: Live,
     loops: Vec<LoopLive>,
     /// Every read of a whole local met.
-    seen: HashSet<(LocalId, Span)>,
+    seen: HashSet<ExprId>,
     /// The reads met with their local live after them.
-    live_after: HashSet<(LocalId, Span)>,
+    live_after: HashSet<ExprId>,
 }
 
 impl Walk {
@@ -150,10 +149,9 @@ impl Walk {
     fn expr(&mut self, expr: &HirExpr, mut live: Live) -> Live {
         match &expr.kind {
             HirExprKind::Local(local) => {
-                let key = (*local, expr.span);
-                self.seen.insert(key);
+                self.seen.insert(expr.id);
                 if live.contains(local) {
-                    self.live_after.insert(key);
+                    self.live_after.insert(expr.id);
                 }
                 live.insert(*local);
                 live

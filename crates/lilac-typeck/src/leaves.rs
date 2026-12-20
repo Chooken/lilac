@@ -61,11 +61,11 @@ impl Checker<'_> {
                 Some(ty) => HirExprKind::Int(self.leaf_count(ty, &mut HashMap::new())),
                 None => HirExprKind::Unanswered,
             };
-            return Ok(Called::Value(HirExpr {
-                ty: Builtin::BitNative.value(),
+            return Ok(Called::Value(HirExpr::new(
+                Builtin::BitNative.value(),
                 span,
                 kind,
-            }));
+            )));
         }
         let arity = self.intrinsic_arity(name, 2, args.len(), span);
         self.callee(fcx, args, arity)?;
@@ -88,11 +88,11 @@ impl Checker<'_> {
             _ => Builtin::BitNative.value(),
         };
         let Some(ty) = ty else {
-            return Ok(Called::Value(HirExpr {
-                ty: result,
+            return Ok(Called::Value(HirExpr::new(
+                result,
                 span,
-                kind: HirExprKind::Unanswered,
-            }));
+                HirExprKind::Unanswered,
+            )));
         };
         let count = self.leaf_count(ty, &mut HashMap::new());
         if count > MAX_LAYOUT_LEAVES {
@@ -128,33 +128,29 @@ impl Checker<'_> {
                     capture: None,
                     moves: false,
                     by_ref: false,
-                    value: HirExpr {
-                        ty: result,
-                        span,
-                        kind,
-                    },
+                    value: HirExpr::new(result, span, kind),
                     drops: Vec::new(),
                 }
             })
             .collect();
-        let trap = HirExpr {
-            ty: result,
+        let trap = HirExpr::new(
+            result,
             span,
-            kind: HirExprKind::Call {
+            HirExprKind::Call {
                 callee: HirCallee::Intrinsic(Intrinsic::Trap),
                 args: Vec::new(),
                 rest: Vec::new(),
             },
-        };
-        Ok(Called::Value(HirExpr {
-            ty: result,
+        );
+        Ok(Called::Value(HirExpr::new(
+            result,
             span,
-            kind: HirExprKind::Match {
+            HirExprKind::Match {
                 scrutinee: Box::new(index),
                 arms,
                 els: Box::new(trap),
             },
-        }))
+        )))
     }
 
     /// A layout intrinsic's type operand, laid out: `None` when it holds a

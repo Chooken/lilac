@@ -35,11 +35,11 @@ impl Checker<'_> {
         if ty.id != right.ty.id || !self.compares_parts(ty.deref(), span, &mut HashSet::new()) {
             return self.bit_equality(left, right, span, what);
         }
-        HirExpr {
-            ty: Builtin::Bit8.value(),
+        HirExpr::new(
+            Builtin::Bit8.value(),
             span,
-            kind: HirExprKind::PartsEq(Box::new(left), Box::new(right)),
-        }
+            HirExprKind::PartsEq(Box::new(left), Box::new(right)),
+        )
     }
 
     /// Whether `==` on two `ty` values compares their bits: neither it nor

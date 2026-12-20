@@ -444,17 +444,17 @@ pub(crate) fn borrow(value: HirExpr) -> HirExpr {
     let readonly = is_readonly_place(&value);
     let lent = is_lent_place(&value);
     if let HirExprKind::Deref(inner) = value.kind {
-        return HirExpr {
-            ty: inner.ty.with_readonly(readonly).with_lent(lent),
-            span: value.span,
-            kind: inner.kind,
-        };
+        return HirExpr::new(
+            inner.ty.with_readonly(readonly).with_lent(lent),
+            value.span,
+            inner.kind,
+        );
     }
-    HirExpr {
-        ty: TypeRef::reference_of(value.ty.id, readonly).with_lent(lent),
-        span: value.span,
-        kind: HirExprKind::RefOf(Box::new(value)),
-    }
+    HirExpr::new(
+        TypeRef::reference_of(value.ty.id, readonly).with_lent(lent),
+        value.span,
+        HirExprKind::RefOf(Box::new(value)),
+    )
 }
 
 /// Whether a function's outs `found` are the `stated` ones, a `ref T`

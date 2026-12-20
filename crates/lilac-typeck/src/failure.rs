@@ -151,15 +151,15 @@ impl Checker<'_> {
             },
         };
         let success = self.success_outs(&callee);
-        let call = HirExpr {
-            ty: outs.first().copied().unwrap_or(TypeRef::ERROR),
+        let call = HirExpr::new(
+            outs.first().copied().unwrap_or(TypeRef::ERROR),
             span,
-            kind: HirExprKind::Call {
+            HirExprKind::Call {
                 callee,
                 args,
                 rest: outs.get(1..).unwrap_or_default().to_vec(),
             },
-        };
+        );
         Ok(match success {
             Some(success) => Subject::Fails(FailingCall {
                 call,

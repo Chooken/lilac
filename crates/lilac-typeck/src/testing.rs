@@ -36,11 +36,11 @@ impl Checker<'_> {
             .collect();
         if intrinsic == Intrinsic::TestCount {
             self.intrinsic_arity(name, 0, args.len(), span)?;
-            return Ok(Called::Value(HirExpr {
-                ty: Builtin::BitNative.value(),
+            return Ok(Called::Value(HirExpr::new(
+                Builtin::BitNative.value(),
                 span,
-                kind: HirExprKind::Int(run.len() as u64),
-            }));
+                HirExprKind::Int(run.len() as u64),
+            )));
         }
         let arity = self.intrinsic_arity(name, 1, args.len(), span);
         self.callee(fcx, args, arity)?;
@@ -58,11 +58,11 @@ impl Checker<'_> {
         let mut ty = None;
         for (position, (def, test)) in run.into_iter().enumerate() {
             let value = if intrinsic == Intrinsic::TestName {
-                HirExpr {
-                    ty: Builtin::ByteBuffer.value(),
+                HirExpr::new(
+                    Builtin::ByteBuffer.value(),
                     span,
-                    kind: HirExprKind::Str(test.into_bytes()),
-                }
+                    HirExprKind::Str(test.into_bytes()),
+                )
             } else {
                 let naming = Naming {
                     behind_ref: true,
@@ -92,23 +92,23 @@ impl Checker<'_> {
                 TypeRef::reference(id)
             }
         };
-        let trap = HirExpr {
+        let trap = HirExpr::new(
             ty,
             span,
-            kind: HirExprKind::Call {
+            HirExprKind::Call {
                 callee: HirCallee::Intrinsic(Intrinsic::Trap),
                 args: Vec::new(),
                 rest: Vec::new(),
             },
-        };
-        Ok(Called::Value(HirExpr {
+        );
+        Ok(Called::Value(HirExpr::new(
             ty,
             span,
-            kind: HirExprKind::Match {
+            HirExprKind::Match {
                 scrutinee: Box::new(index),
                 arms,
                 els: Box::new(trap),
             },
-        }))
+        )))
     }
 }

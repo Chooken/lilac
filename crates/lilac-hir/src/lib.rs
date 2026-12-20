@@ -655,24 +655,31 @@ pub enum HirPattern {
     },
 }
 
-impl HirPattern {
-    /// The condition an [`HirPattern::Eql`] tests.
-    fn walk(&self, f: &mut dyn FnMut(&HirExpr)) {
-        if let Self::Eql { test, .. } = self {
-            test.walk(f);
-        }
-    }
+/// An expression's number in its function's body ([`HirBlock::number`]).
+/// Two expressions may share a span (a desugaring builds several from one
+/// piece of source), never a number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ExprId(u32);
+
+impl ExprId {
+    /// Not numbered: made since the walk, or in no body.
+    pub const NONE: Self = Self(u32::MAX);
 }
 
 /// One checked expression.
 #[derive(Clone, Debug)]
 pub struct HirExpr {
+    /// Its number, once its body is finished; [`ExprId::NONE`] until then.
+    pub id: ExprId,
     /// Type (with its `ref` flag).
     pub ty: TypeRef,
     /// Source span.
     pub span: Span,
     /// Shape.
     pub kind: HirExprKind,
+    /// `T`, when this is the answer of an `@is_copyable(T)` that is not
+    /// known true: the ownership pass takes `T` to copy where it holds.
+    pub copy_test: Option<TypeId>,
 }
 
 /// A call target.
@@ -842,14 +849,22 @@ pub enum HirExprKind {
 }
 
 impl HirExpr {
+    /// An expression of type `ty`, not numbered yet.
+    #[must_use]
+    pub fn new(ty: TypeRef, span: Span, kind: HirExprKind) -> Self {
+        Self {
+            id: ExprId::NONE,
+            ty,
+            span,
+            kind,
+            copy_test: None,
+        }
+    }
+
     /// A poison expression (error recovery; never lowered).
     #[must_use]
     pub fn poison(span: Span) -> Self {
-        Self {
-            ty: TypeRef::ERROR,
-            span,
-            kind: HirExprKind::Poison,
-        }
+        Self::new(TypeRef::ERROR, span, HirExprKind::Poison)
     }
 
     /// Whether this expression denotes a place.
@@ -864,121 +879,153 @@ impl HirExpr {
                 | HirExprKind::Assumed { base: Some(_), .. }
         )
     }
-
-    /// Calls `f` on this expression and every sub-expression, depth-first.
-    pub fn walk(&self, f: &mut dyn FnMut(&HirExpr)) {
-        f(self);
-        match &self.kind {
-            HirExprKind::Field { base, .. }
-            | HirExprKind::Deref(base)
-            | HirExprKind::Move(base)
-            | HirExprKind::RefOf(base)
-            | HirExprKind::Not(base)
-            | HirExprKind::Retype(base)
-            | HirExprKind::Tag(base)
-            | HirExprKind::FromTag(base)
-            | HirExprKind::IsTag { number: base, .. }
-            | HirExprKind::Assumed {
-                base: Some(base), ..
-            } => base.walk(f),
-            HirExprKind::Format(format) => {
-                for hole in &format.holes {
-                    hole.value.walk(f);
-                }
-            }
-            HirExprKind::Struct(values) => {
-                for value in values {
-                    value.walk(f);
-                }
-            }
-            HirExprKind::Variant { payload, .. } | HirExprKind::AssumedVariant { payload, .. } => {
-                if let Some(payload) = payload {
-                    payload.walk(f);
-                }
-            }
-            HirExprKind::Call { callee, args, .. } => {
-                if let HirCallee::Value(callee) = callee {
-                    callee.walk(f);
-                }
-                for arg in args {
-                    arg.walk(f);
-                }
-            }
-            HirExprKind::Eq(lhs, rhs)
-            | HirExprKind::PartsEq(lhs, rhs)
-            | HirExprKind::Logic { lhs, rhs, .. } => {
-                lhs.walk(f);
-                rhs.walk(f);
-            }
-            HirExprKind::If { cond, then, els } => {
-                cond.walk(f);
-                then.walk(f);
-                els.walk(f);
-            }
-            HirExprKind::Match {
-                scrutinee,
-                arms,
-                els,
-            } => {
-                scrutinee.walk(f);
-                for arm in arms {
-                    arm.pattern.walk(f);
-                    arm.value.walk(f);
-                }
-                els.walk(f);
-            }
-            HirExprKind::Local(_)
-            | HirExprKind::Int(_)
-            | HirExprKind::Float(_)
-            | HirExprKind::Str(_)
-            | HirExprKind::FuncRef(_)
-            | HirExprKind::Const(_)
-            | HirExprKind::Global(_)
-            | HirExprKind::SizeOf(_)
-            | HirExprKind::AlignOf(_)
-            | HirExprKind::Unanswered
-            | HirExprKind::Assumed { base: None, .. }
-            | HirExprKind::CompileError { .. }
-            | HirExprKind::Poison => {}
-        }
-    }
 }
 
-impl HirBlock {
-    /// Calls `f` on every expression in this block, depth-first.
-    pub fn walk_exprs(&self, f: &mut dyn FnMut(&HirExpr)) {
-        for stmt in &self.stmts {
-            match stmt {
-                HirStmt::Let { value, .. } | HirStmt::Expr(value) => value.walk(f),
-                HirStmt::MultiLet { call, .. } => call.walk(f),
-                HirStmt::Assign { place, value, .. } => {
-                    place.walk(f);
-                    value.walk(f);
+/// The walks over every expression of a body, by `&` and by `&mut`: one
+/// list of each shape's parts.
+macro_rules! walkers {
+    ($walk:ident, $walk_exprs:ident $(, $mut:tt)?) => {
+        impl HirExpr {
+            /// Calls `f` on this expression, then on every sub-expression,
+            /// depth-first.
+            pub fn $walk(& $($mut)? self, f: &mut dyn FnMut(& $($mut)? HirExpr)) {
+            f(self);
+            match & $($mut)? self.kind {
+                HirExprKind::Field { base, .. }
+                | HirExprKind::Deref(base)
+                | HirExprKind::Move(base)
+                | HirExprKind::RefOf(base)
+                | HirExprKind::Not(base)
+                | HirExprKind::Retype(base)
+                | HirExprKind::Tag(base)
+                | HirExprKind::FromTag(base)
+                | HirExprKind::IsTag { number: base, .. }
+                | HirExprKind::Assumed {
+                    base: Some(base), ..
+                } => base.$walk(f),
+                HirExprKind::Format(format) => {
+                    for hole in & $($mut)? format.holes {
+                        hole.value.$walk(f);
+                    }
                 }
-                HirStmt::Return(_)
-                | HirStmt::Fail(_)
-                | HirStmt::Break(_)
-                | HirStmt::Continue(_)
-                | HirStmt::Drop { .. } => {}
-                HirStmt::If { cond, then, els } => {
-                    cond.walk(f);
-                    then.walk_exprs(f);
-                    els.walk_exprs(f);
+                HirExprKind::Struct(values) => {
+                    for value in values {
+                        value.$walk(f);
+                    }
                 }
-                HirStmt::Loop(body) | HirStmt::Block(body) => body.walk_exprs(f),
-                HirStmt::Match {
+                HirExprKind::Variant { payload, .. } | HirExprKind::AssumedVariant { payload, .. } => {
+                    if let Some(payload) = payload {
+                        payload.$walk(f);
+                    }
+                }
+                HirExprKind::Call { callee, args, .. } => {
+                    if let HirCallee::Value(callee) = callee {
+                        callee.$walk(f);
+                    }
+                    for arg in args {
+                        arg.$walk(f);
+                    }
+                }
+                HirExprKind::Eq(lhs, rhs)
+                | HirExprKind::PartsEq(lhs, rhs)
+                | HirExprKind::Logic { lhs, rhs, .. } => {
+                    lhs.$walk(f);
+                    rhs.$walk(f);
+                }
+                HirExprKind::If { cond, then, els } => {
+                    cond.$walk(f);
+                    then.$walk(f);
+                    els.$walk(f);
+                }
+                HirExprKind::Match {
                     scrutinee,
                     arms,
                     els,
                 } => {
-                    scrutinee.walk(f);
+                    scrutinee.$walk(f);
                     for arm in arms {
-                        arm.pattern.walk(f);
-                        arm.body.walk_exprs(f);
+                        arm.pattern.$walk(f);
+                        arm.value.$walk(f);
                     }
-                    els.walk_exprs(f);
+                    els.$walk(f);
+                }
+                HirExprKind::Local(_)
+                | HirExprKind::Int(_)
+                | HirExprKind::Float(_)
+                | HirExprKind::Str(_)
+                | HirExprKind::FuncRef(_)
+                | HirExprKind::Const(_)
+                | HirExprKind::Global(_)
+                | HirExprKind::SizeOf(_)
+                | HirExprKind::AlignOf(_)
+                | HirExprKind::Unanswered
+                | HirExprKind::Assumed { base: None, .. }
+                | HirExprKind::CompileError { .. }
+                | HirExprKind::Poison => {}
+            }
+            }
+        }
+
+        impl HirPattern {
+            /// The condition an [`HirPattern::Eql`] tests.
+            fn $walk(& $($mut)? self, f: &mut dyn FnMut(& $($mut)? HirExpr)) {
+                if let Self::Eql { test, .. } = self {
+                    test.$walk(f);
                 }
             }
         }
+
+        impl HirBlock {
+            /// Calls `f` on every expression in this block, depth-first.
+            pub fn $walk_exprs(& $($mut)? self, f: &mut dyn FnMut(& $($mut)? HirExpr)) {
+            for stmt in & $($mut)? self.stmts {
+                match stmt {
+                    HirStmt::Let { value, .. } | HirStmt::Expr(value) => value.$walk(f),
+                    HirStmt::MultiLet { call, .. } => call.$walk(f),
+                    HirStmt::Assign { place, value, .. } => {
+                        place.$walk(f);
+                        value.$walk(f);
+                    }
+                    HirStmt::Return(_)
+                    | HirStmt::Fail(_)
+                    | HirStmt::Break(_)
+                    | HirStmt::Continue(_)
+                    | HirStmt::Drop { .. } => {}
+                    HirStmt::If { cond, then, els } => {
+                        cond.$walk(f);
+                        then.$walk_exprs(f);
+                        els.$walk_exprs(f);
+                    }
+                    HirStmt::Loop(body) | HirStmt::Block(body) => body.$walk_exprs(f),
+                    HirStmt::Match {
+                        scrutinee,
+                        arms,
+                        els,
+                    } => {
+                        scrutinee.$walk(f);
+                        for arm in arms {
+                            arm.pattern.$walk(f);
+                            arm.body.$walk_exprs(f);
+                        }
+                        els.$walk_exprs(f);
+                    }
+                }
+            }
+            }
+        }
+    };
+}
+
+walkers!(walk, walk_exprs);
+walkers!(walk_mut, walk_exprs_mut, mut);
+
+impl HirBlock {
+    /// Numbers every expression of this finished body, from 0.
+    pub fn number(&mut self) {
+        let mut next = 0;
+        self.walk_exprs_mut(&mut |expr| {
+            expr.id = ExprId(next);
+            next += 1;
+        });
     }
 }

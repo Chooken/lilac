@@ -346,7 +346,8 @@ pub(crate) struct Checker<'a> {
     pub failures: Vec<generics::Failure>,
     /// Each checked template's errors about no parameter, by code and
     /// primary span: an instance failing one has an error of its own, not
-    /// of its arguments.
+    /// of its arguments. By span, not by [`lilac_hir::ExprId`]: the two
+    /// are separate checks of one source text, with trees of their own.
     pub template_errors: HashMap<DefId, HashMap<(&'static str, Span), Diagnostic>>,
     /// [`Options::require_entry`].
     pub require_entry: bool,
@@ -358,10 +359,6 @@ pub(crate) struct Checker<'a> {
     pub empty_names: usize,
     /// [`Checker::is_copyable`] per laid-out type.
     pub copyable: HashMap<TypeId, bool>,
-    /// The `@is_copyable(T)` tests of the body being checked whose answer
-    /// is not known true, by span, with `T`: the ownership pass assumes
-    /// `T` copies where one holds (`reflect.rs`).
-    pub copyable_tests: HashMap<Span, TypeId>,
     /// The types the ownership pass assumes copy over the code it walks
     /// ([`Checker::is_copyable`] answers true for them).
     pub assumed_copyable: Vec<TypeId>,
@@ -457,7 +454,6 @@ impl<'a> Checker<'a> {
             failures: Vec::new(),
             template_errors: HashMap::new(),
             copyable: HashMap::new(),
-            copyable_tests: HashMap::new(),
             assumed_copyable: Vec::new(),
             assumed_hooks: Vec::new(),
             droppable: HashMap::new(),

@@ -116,29 +116,29 @@ enum Folded {
 
 impl Checker<'_> {
     fn int(ty: TypeId, value: u64, span: Span) -> HirExpr {
-        HirExpr {
-            ty: TypeRef {
+        HirExpr::new(
+            TypeRef {
                 id: ty,
                 is_ref: false,
                 is_readonly: false,
                 is_lent: false,
             },
             span,
-            kind: HirExprKind::Int(value),
-        }
+            HirExprKind::Int(value),
+        )
     }
 
     fn float(ty: TypeId, bits: FloatBits, span: Span) -> HirExpr {
-        HirExpr {
-            ty: TypeRef {
+        HirExpr::new(
+            TypeRef {
                 id: ty,
                 is_ref: false,
                 is_readonly: false,
                 is_lent: false,
             },
             span,
-            kind: HirExprKind::Float(bits),
-        }
+            HirExprKind::Float(bits),
+        )
     }
 
     /// The single `@conversion(from: <bit|fbit>) -> expected` source width, so
@@ -378,15 +378,15 @@ impl Checker<'_> {
         let reference = TypeRef::reference_of(id, is_readonly_value(scrutinee))
             .with_lent(is_lent_value(scrutinee));
         let subject = fcx.hidden(reference, scrutinee.span);
-        let value = HirExpr {
-            ty: TypeRef::value(id),
-            span: scrutinee.span,
-            kind: HirExprKind::Deref(Box::new(HirExpr {
-                ty: reference,
-                span: scrutinee.span,
-                kind: HirExprKind::Local(subject),
-            })),
-        };
+        let value = HirExpr::new(
+            TypeRef::value(id),
+            scrutinee.span,
+            HirExprKind::Deref(Box::new(HirExpr::new(
+                reference,
+                scrutinee.span,
+                HirExprKind::Local(subject),
+            ))),
+        );
         let literal = match literal {
             PatternLiteral::Number(text) => Expr::Number(text.clone(), span),
             PatternLiteral::Negative(text) => Expr::Call {

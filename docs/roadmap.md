@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac. CI has never run. 1.6 to 1.8
-and 5.1 are done too. Stage 2 is done, and stage 4 is under way. **4.2
+and 5.1 are done too. Stage 2 is done, and stage 4 is under way. **4.3
 comes next.**
 
 ## What merging changed
@@ -731,6 +731,9 @@ add `@builtin`.
 - **Done when** a test counts one lexer run per file.
 
 ### 4.2 HIR nodes have ids (M) [architecture 3]
+
+**Done** (2026-12-20), but the implicit-move table went instead of taking
+ids: an emptied place now says itself how it was moved.
 
 Last-use analysis, the implicit-move table and `copyable_tests` are keyed
 by span, and desugarings already make nodes that share one. Stage 5 adds

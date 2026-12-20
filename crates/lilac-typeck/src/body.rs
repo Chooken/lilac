@@ -149,29 +149,21 @@ pub(crate) fn set_flag(flag: LocalId, set: bool, span: Span) -> HirStmt {
     let ty = Builtin::Bit8.value();
     HirStmt::Assign {
         place: local_expr(flag, ty, span),
-        value: HirExpr {
-            ty,
-            span,
-            kind: HirExprKind::Int(u64::from(set)),
-        },
+        value: HirExpr::new(ty, span, HirExprKind::Int(u64::from(set))),
         old: HirOld::Full,
     }
 }
 
 /// A local place expression.
 pub(crate) fn local_expr(id: LocalId, ty: TypeRef, span: Span) -> HirExpr {
-    HirExpr {
-        ty,
-        span,
-        kind: HirExprKind::Local(id),
-    }
+    HirExpr::new(ty, span, HirExprKind::Local(id))
 }
 
 /// `place` with each `ref` it is read through that a call returned bound
 /// to a hidden local first (a `Let` in `out`), so the place can be read
 /// and written without running the call twice.
 fn bind_call_refs(fcx: &mut FnCx, place: HirExpr, out: &mut Vec<HirStmt>) -> HirExpr {
-    let HirExpr { ty, span, kind } = place;
+    let HirExpr { ty, span, kind, .. } = place;
     let kind = match kind {
         HirExprKind::Field { base, index } => HirExprKind::Field {
             base: Box::new(bind_call_refs(fcx, *base, out)),
@@ -203,7 +195,7 @@ fn bind_call_refs(fcx: &mut FnCx, place: HirExpr, out: &mut Vec<HirStmt>) -> Hir
         },
         kind => kind,
     };
-    HirExpr { ty, span, kind }
+    HirExpr::new(ty, span, kind)
 }
 
 /// Whether `place` is a `ref` variable a `*` reads through: a local, a
@@ -220,11 +212,11 @@ fn is_variable(place: &HirExpr) -> bool {
 
 /// A hidden local moved out (it is never read again).
 pub(crate) fn moved_local(id: LocalId, ty: TypeRef, span: Span) -> HirExpr {
-    HirExpr {
+    HirExpr::new(
         ty,
         span,
-        kind: HirExprKind::Move(Box::new(local_expr(id, ty, span))),
-    }
+        HirExprKind::Move(Box::new(local_expr(id, ty, span))),
+    )
 }
 
 impl Checker<'_> {
@@ -246,14 +238,12 @@ impl Checker<'_> {
         let outer = self.diags.hold();
         self.entry_unresolved = false;
         let func = self.with_env(env, |c| {
-            let tests = std::mem::take(&mut c.copyable_tests);
             let mut func = c.check_func(key, &decl, &sig, span);
             // Ownership is decided on bodies that checked: an error left
             // poison and error types it would only repeat.
             if !c.diags.holds_error() {
                 c.check_places(&mut func);
             }
-            c.copyable_tests = tests;
             func
         });
         let held = self.diags.release(outer);
@@ -710,21 +700,13 @@ impl Checker<'_> {
     ) {
         let place = match place.kind {
             HirExprKind::Deref(inner) if is_variable(&inner) && value_hir.ty.is_ref => *inner,
-            kind => HirExpr {
-                ty: place.ty,
-                span: place.span,
-                kind,
-            },
+            kind => HirExpr::new(place.ty, place.span, kind),
         };
         let through = !value_hir.ty.is_ref && !self.types.is_opaque_ref(place.ty);
         let (place, want) = if place.ty.is_ref && through {
             let ty = place.ty.deref();
             (
-                HirExpr {
-                    ty,
-                    span: place.span,
-                    kind: HirExprKind::Deref(Box::new(place)),
-                },
+                HirExpr::new(ty, place.span, HirExprKind::Deref(Box::new(place))),
                 ty,
             )
         } else {
@@ -777,11 +759,11 @@ impl Checker<'_> {
                     Some((&first, rest)) => (first, rest.to_vec()),
                     None => (TypeRef::ERROR, Vec::new()),
                 };
-                out.push(HirStmt::Expr(HirExpr {
+                out.push(HirStmt::Expr(HirExpr::new(
                     ty,
-                    span: *span,
-                    kind: HirExprKind::Call { callee, args, rest },
-                }));
+                    *span,
+                    HirExprKind::Call { callee, args, rest },
+                )));
             }
             Ok(Called::Value(hir)) => {
                 self.note_no_effect(&hir);
@@ -851,15 +833,15 @@ impl Checker<'_> {
             );
             return;
         }
-        let mut call = HirExpr {
-            ty: outs[0],
-            span: *call_span,
-            kind: HirExprKind::Call {
+        let mut call = HirExpr::new(
+            outs[0],
+            *call_span,
+            HirExprKind::Call {
                 callee,
                 args,
                 rest: outs[1..].to_vec(),
             },
-        };
+        );
         self.extend_call(fcx, &mut call, &outs, out);
         let exact = outs
             .iter()

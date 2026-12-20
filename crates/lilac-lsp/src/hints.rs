@@ -3,6 +3,9 @@
 //! published beside the compiler's diagnostics as `Hint` + `Unnecessary`;
 //! the compiler never reports them, so the command line prints nothing for
 //! them. Discarded call results are never flagged.
+//!
+//! They are keyed by span, not by `ExprId`: a hint is about source text,
+//! which every instance of a generic shares, each with numbers of its own.
 
 use std::collections::{HashMap, HashSet};
 
