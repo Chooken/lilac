@@ -32,6 +32,8 @@
 //! - `// c-source: <file>` — a C file, relative to the program's folder,
 //!   compiled freestanding by the toolchain `clang` for the host and linked
 //!   in (`--link-arg=`) (repeatable).
+//! - `// arg: <text>` — passes `<text>` to the program as one argument
+//!   (repeatable, in order; with nothing after the colon, an empty one).
 //! - `// stdin: <text>` — adds `<text>` and a newline to the program's
 //!   standard input (repeatable, in order).
 //! - `// stdin-raw: <text>` — adds `<text>` with Rust escapes (`\n`, `\r`,
@@ -86,6 +88,8 @@ struct Expect {
     c_sources: Vec<String>,
     /// The program's standard input; `None` leaves it empty.
     stdin: Option<Vec<u8>>,
+    /// The program's arguments.
+    args: Vec<String>,
 }
 
 fn parse_header(text: &str) -> Expect {
@@ -112,6 +116,9 @@ fn parse_header(text: &str) -> Expect {
             let input = expect.stdin.get_or_insert_with(Vec::new);
             input.extend_from_slice(text.as_bytes());
             input.push(b'\n');
+        } else if let Some(rest) = comment.strip_prefix("arg:") {
+            let text = rest.strip_prefix(' ').unwrap_or(rest);
+            expect.args.push(text.to_owned());
         } else if let Some(rest) = comment.strip_prefix("build-arg:") {
             expect.build_args.push(rest.trim().to_owned());
         } else if let Some(rest) = comment.strip_prefix("c-source:") {
@@ -293,7 +300,7 @@ fn run_one(
         ));
     }
     // In the scratch folder, so a program's files land there.
-    let run = run_program(&exe, scratch, expect.stdin.as_deref());
+    let run = run_program(&exe, scratch, &expect.args, expect.stdin.as_deref());
 
     let stdout = String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n");
     let want = if expect.stdout.is_empty() {
@@ -331,16 +338,21 @@ fn run_one(
     Ok(())
 }
 
-/// Runs `exe` in `scratch`, with `stdin` as its standard input. Without
+/// Runs `exe` with `args` in `scratch`, with `stdin` as its standard input. Without
 /// one, `output()` gives the child an empty one. The input is written from
 /// a thread: a write larger than the pipe's buffer blocks until the child
 /// reads, while the child may wait for its output to be read.
-fn run_program(exe: &Path, scratch: &Path, stdin: Option<&[u8]>) -> std::process::Output {
+fn run_program(
+    exe: &Path,
+    scratch: &Path,
+    args: &[String],
+    stdin: Option<&[u8]>,
+) -> std::process::Output {
     use std::io::Write;
     use std::process::Stdio;
 
     let mut command = Command::new(exe);
-    command.current_dir(scratch);
+    command.current_dir(scratch).args(args);
     let Some(input) = stdin else {
         return command.output().expect("runs executable");
     };

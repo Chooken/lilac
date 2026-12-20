@@ -144,3 +144,15 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** The book's guessing game filled a `Uint` through `ref unknown`
   and took a remainder, which is also slightly uneven.
 - **Tests.** `tests/standard/src/Random/random.lilac`.
+
+
+## Command-line arguments
+
+- **What.** `Process.arguments()` is the program's arguments as a
+  `List[String]`, without its name, which is `Process.program_name()`.
+  `Process.split_command_line` splits a Windows command line as
+  `CommandLineToArgvW` does. `Os` has `command_line_length` and
+  `read_command_line` under it.
+- **Why.** The book's search tool had to ask its questions.
+- **Tests.** `tests/standard/src/Process/arguments.lilac` (a table made with
+  Windows' own function), `tests/run/process_arguments*.lilac`.

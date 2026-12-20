@@ -8,19 +8,14 @@ handle failures properly, and write the search itself test first.
 Here's how it will look when it's done:
 
 ```text
-$ seek
-search for: to
-in file: poem.txt
-ignore case? (y/n): y
+$ seek to poem.txt --ignore-case
 Are you nobody, too?
 How dreary to be somebody!
 To tell your name the livelong day
 To an admiring bog!
 ```
 
-Tools like this usually take their input as command-line arguments
-(`seek to poem.txt`). Lilac's `Standard` doesn't offer a portable way to
-read those yet, so `seek` asks its questions instead, with `ask`.
+The words after the program's name are its **command-line arguments**.
 
 ## Setting up
 
@@ -55,48 +50,85 @@ To an admiring bog!
 ## Planning the parts
 
 `main` should be short: it's the hardest function to test, since it talks
-to the user. We'll put everything else in a namespace, `Search`, in the
+to the world outside. We'll put everything else in a namespace, `Search`, in the
 folder `src/Search`:
 
 - `config.lilac`: a `Config` structure holding what the user asked for,
-  and the code that asks.
+  and the code that reads it from the arguments.
 - `search.lilac`: `run`, which reads the file and prints the matches, and
   `search`, which finds the matching lines. `search` doesn't print or read
   anything, so it's easy to test.
 
-## Asking for the settings
+## Reading the arguments
+
+`Process.arguments()` gives a program its arguments as a `List[String]`,
+without the program's own name. Instead of calling it from `Config`, we let
+`Config` take any list, so a test can pass one of its own.
 
 `src/Search/config.lilac`:
 
 ```lilac
+using Standard.Collections
+using Standard.Testing
+
 Config: structure {
     query: String
     path: String
     ignore_case: Bool
 
-    ask_user: function () config: Config else nothing {
-        query: String = ask("search for: ") else {
+    from_arguments: function (arguments: readonly List[String]) config: Config else nothing {
+        config = Config { query = "", path = "", ignore_case = false }
+        words: List[String] = List[String].new()
+        view: MemoryView[String] = arguments.view()
+        loop if view.next() -> argument: String {
+            if argument == "--ignore-case" {
+                config.ignore_case = true
+            } else {
+                words.add(argument)
+            }
+        }
+        if words.get_count() != 2 {
             fail
         }
-        path: String = ask("in file: ") else {
-            fail
-        }
-        answer: String = ask("ignore case? (y/n): ") else {
-            fail
-        }
-        config = Config { query = query, path = path, ignore_case = answer == "y" }
+        config.query = words.get(0)
+        config.path = words.get(1)
     }
 }
 ```
 
-`ask` prints a question and reads a line. It fails when there's no more
-input (the user pressed Ctrl+D, or Ctrl+Z on Windows, or the input was a
-file that ran out). There's nothing sensible to do then except stop, so
-`ask_user` fails too, with no failure outs: `else nothing`.
+`--ignore-case` may come anywhere, so each argument is either that or one
+of the words. There must be exactly two: what to look for and where. With
+any other number there's nothing sensible to do, so `from_arguments` fails,
+with no failure outs: `else nothing`.
 
 Grouping the three settings in one structure means the rest of the program
 passes around one `Config` instead of three loose values, and adding a
 fourth setting later changes one type, not every function.
+
+Two tests, in the same file:
+
+```lilac
+test "the words are the query and the path" {
+    arguments: List[String] = List[String].new()
+    arguments.add("frog")
+    arguments.add("--ignore-case")
+    arguments.add("poem.txt")
+    config: Config = Config.from_arguments(arguments) else {
+        @panic("two words are enough")
+    }
+    expect_text($"{config.query}", "frog")
+    expect_text($"{config.path}", "poem.txt")
+    expect(config.ignore_case)
+}
+
+test "a missing path fails" {
+    arguments: List[String] = List[String].new()
+    arguments.add("frog")
+    if Config.from_arguments(arguments) {
+        @panic("there is no path")
+    }
+}
+```
 
 ## Searching, test first
 
@@ -124,6 +156,8 @@ test "one result" {
 
 ```text
 $ lilac test
+Search test "the words are the query and the path" ... ok
+Search test "a missing path fails" ... ok
 Search test "one result" ... FAILED
 
 failures:
@@ -150,9 +184,11 @@ search: function (query: readonly String, contents: readonly String) results: Li
 
 ```text
 $ lilac test
+Search test "the words are the query and the path" ... ok
+Search test "a missing path fails" ... ok
 Search test "one result" ... ok
 
-test result: ok. 1 passed; 0 failed; 0 filtered out
+test result: ok. 3 passed; 0 failed; 0 filtered out
 ```
 
 `lines()` splits the text into lines, and we keep each line that
@@ -188,8 +224,8 @@ using Standard.Process as Process
 using Search
 
 main: function () nothing {
-    config: Config = Config.ask_user() else {
-        print_error_line("stopped: no more input")
+    config: Config = Config.from_arguments(Process.arguments()) else {
+        print_error_line("usage: seek <text> <file> [--ignore-case]")
         Process.exit(1)
         return
     }
@@ -208,22 +244,23 @@ ends with a `return`.)
 
 ```text
 $ lilac build
-$ build/debug/seek
-search for: frog
-in file: poem.txt
-ignore case? (y/n): n
+$ build/debug/seek frog poem.txt
 How public, like a frog
 
-$ build/debug/seek
-search for: frog
-in file: nope.txt
-ignore case? (y/n): n
+$ build/debug/seek frog nope.txt
 couldn't read nope.txt: not found
+
+$ build/debug/seek
+usage: seek <text> <file> [--ignore-case]
 ```
+
+Arguments are split at spaces; quotes keep one together:
+`seek "How dreary" poem.txt`. `lilac run -- frog poem.txt` builds and runs
+in one step, and passes on what comes after `--`.
 
 ## Ignoring case
 
-Last, the "ignore case" setting. First the tests: searching for `duct`
+Last, the `ignore_case` setting. First the tests: searching for `duct`
 shouldn't find `Duct`, and searching for `rUsT` while ignoring case should
 find both `Rust` and `Trust`.
 
@@ -294,16 +331,15 @@ Finally, `run` picks the search by the setting, with an `if` value:
 
 ```text
 $ lilac test
+Search test "the words are the query and the path" ... ok
+Search test "a missing path fails" ... ok
 Search test "one result" ... ok
 Search test "case sensitive" ... ok
 Search test "case insensitive" ... ok
 
-test result: ok. 3 passed; 0 failed; 0 filtered out
+test result: ok. 5 passed; 0 failed; 0 filtered out
 $ lilac build
-$ build/debug/seek
-search for: to
-in file: poem.txt
-ignore case? (y/n): y
+$ build/debug/seek to poem.txt --ignore-case
 Are you nobody, too?
 How dreary to be somebody!
 To tell your name the livelong day
@@ -312,12 +348,12 @@ To an admiring bog!
 
 ## What we did
 
-- `main` only talks to the user and decides the exit code.
+- `main` only talks to the world outside and decides the exit code.
 - The settings travel together as one `Config`.
 - `run` passes failures on; `main` reports them.
 - `search` is pure (it only computes), so its tests are short and run
   fast, and we wrote them before the code.
 
 Some ideas to try on your own: count the matches and print the count at
-the end; print each match with its line number; ask for several files and
+the end; print each match with its line number; take several files and
 search each one.

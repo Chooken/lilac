@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac, and stage 2 is done up to 2.5. CI has never run. 1.6 to 1.8
-and 5.1 are done too. 2.6 to 2.9 are done. **2.10 comes next.**
+and 5.1 are done too. 2.6 to 2.10 are done. **2.11 comes next.**
 
 ## What merging changed
 
@@ -497,6 +497,10 @@ A wyrand generator seeded from `Os.fill_random`: `new`, `seeded(seed)`,
 sequences, which Waffle's match-3 board needs for its tests.
 
 ### 2.10 Command-line arguments (M) [6]
+
+**Done** (2026-12-20). The list leaves out the program's name, which
+`Process.program_name()` gives. The run directive is `// arg:`, one
+argument a line.
 
 `Process.arguments() -> List[String]`. Windows splits `GetCommandLineW`
 by `CommandLineToArgvW`'s rules, in Lilac, as a pure function tested as a

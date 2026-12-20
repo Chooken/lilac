@@ -1,0 +1,88 @@
+using Standard
+using Standard.Collections
+using Standard.Process as Process
+using Standard.Testing as Testing
+
+// Each row's arguments, in brackets, are what Windows' own
+// `CommandLineToArgvW` gives for the line.
+test "a command line splits as Windows splits it" {
+    check("seek", "[seek]")
+    check("seek to poem.txt", "[seek][to][poem.txt]")
+    check("  seek  a ", "[][seek][a]")
+    check("\"C:\\Program Files\\seek.exe\" a", "[C:\\Program Files\\seek.exe][a]")
+    check("\"unclosed name", "[unclosed name]")
+    check("a\"b c\"d e", "[a\"b][cd e]")
+    check("seek \"two words\" x", "[seek][two words][x]")
+    check("seek \"\"", "[seek][]")
+    check("seek \"\" \"\"", "[seek][][]")
+    check("seek a\\b\\c", "[seek][a\\b\\c]")
+    check("seek \"C:\\my folder\\\\\" next", "[seek][C:\\my folder\\][next]")
+    check("seek \"C:\\my folder\\\" next", "[seek][C:\\my folder\" next]")
+    check("seek \\\"a\\\"", "[seek][\"a\"]")
+    check("seek a\\\\\\\"b", "[seek][a\\\"b]")
+    check("seek a\\\\\"b c\"", "[seek][a\\b c]")
+    check("seek a\\\\\\\\\"b c\" d", "[seek][a\\\\b c][d]")
+    check("seek \"a\"\"b\"", "[seek][a\"b]")
+    check("seek \"a\"\" b\"", "[seek][a\"][b]")
+    check("seek \"\"\"a b\"\"\" c", "[seek][\"a][b\"][c]")
+    check("seek a\"\"\"\" b", "[seek][a\" b]")
+    check("seek\ta\t\tb", "[seek][a][b]")
+    check("seek \"a\\\\", "[seek][a\\\\]")
+    check("seek café \"日本 語\"", "[seek][café][日本 語]")
+    check("p b\\b\"\"\"", "[p][b\\b\"]")
+    check("p \" b\"a\"\"a\"\\ b\\a", "[p][ baa\\ b\\a]")
+    check("p a\ta\"", "[p][a][a]")
+    check("p  \"a\t \"\"\t \\  \"\\", "[p][a\t \"][\\][\\]")
+    check("p \"\tb ", "[p][\tb ]")
+    check("p \\b\\\t\"\t \\\\\"\t\"a\"", "[p][\\b\\][\t \\][a]")
+    check("p \"\" \\\t\\b", "[p][][\\][\\b]")
+    check("p \tb \t\"\\\"a\"a\\", "[p][b][\"aa\\]")
+    check("p \"  \t a \t\t \"\t\\", "[p][  \t a \t\t ][\\]")
+    check("p \\\"\\\ta\"\t \t\t \"a", "[p][\"\\][a\t \t\t a]")
+    check("p \\\t \t\"\"\\\"\\a\t", "[p][\\][\"\\a]")
+    check("p \\\"a  \t b\t\\ab", "[p][\"a][b][\\ab]")
+    check("p a\"a\\ ", "[p][aa\\ ]")
+    check("p b \\\\b  \\", "[p][b][\\\\b][\\]")
+    check("p  \\\\\"\\\"\"ba\\\"\\", "[p][\\\"ba\"\\]")
+    check("p  \\b\\\t \"a a", "[p][\\b\\][a a]")
+    check("p  a \"\t\"\t \t\"", "[p][a][\t][]")
+    check("p \ta\"\\\"a\\", "[p][a\"a\\]")
+    check("p  a\\bb\\", "[p][a\\bb\\]")
+    check("p  \"\\ a\ta ", "[p][\\ a\ta ]")
+    check("p \" \ta\" \\b \" \"b", "[p][ \ta][\\b][ b]")
+    check("p \"\\\t\"a\\\"\\a  \\ \\", "[p][\\\ta\"\\a][\\][\\]")
+    check("p  \\b\"\t\\\t\"\t ", "[p][\\b\t\\\t]")
+    check("p ab   ", "[p][ab]")
+    check("p  \\\\\t\\\\\\\\b\\ \"", "[p][\\\\][\\\\\\\\b\\][]")
+    check("p \tb\\a\"b", "[p][b\\ab]")
+    check("p   \\b\"b\t b\\", "[p][\\bb\t b\\]")
+    check("p \\\tb\"\\ba\\a", "[p][\\][b\\ba\\a]")
+    check("p ab\"ba  \" b\"  ", "[p][abba  ][b  ]")
+    check("p b\"\"\t\\\t", "[p][b][\\]")
+    check("p \"\\b \\aaa", "[p][\\b \\aaa]")
+    check("p \\\"\"\\\"bb\\", "[p][\"\"bb\\]")
+    check("p \"b\\ \t\"\\\\ \t \\ ", "[p][b\\ \t\\\\][\\]")
+    check("p \\b\\b\"b\\", "[p][\\b\\bb\\]")
+    check("p \"\\a\\ \\\\", "[p][\\a\\ \\\\]")
+    check("p \\b\tb  a", "[p][\\b][b][a]")
+    check("p \"b\\\tbba", "[p][b\\\tbba]")
+    check("", "[]")
+}
+
+test "the test program's own arguments" {
+    // `lilac test` passes none.
+    Testing.expect_equal[Int](Process.arguments().get_count(), 0)
+    Testing.expect(Process.program_name().contains("standard-test"))
+}
+
+private {
+    check: function (line: String, expected: @byte_buffer) nothing {
+        written: String = ""
+        arguments: List[String] = Process.split_command_line(line)
+        view: MemoryView[String] = arguments.view()
+        loop if view.next() -> argument: String {
+            written.add($"[{argument}]")
+        }
+        Testing.expect_text($"{written}", expected)
+    }
+}

@@ -1,0 +1,32 @@
+// arg: plain
+// arg: two words
+// arg:
+// arg: say "hi"
+// arg: C:\some folder\
+// arg: back\\"slash
+// arg: café 日本
+// arg: *.txt
+// expect-stdout: [plain]
+// expect-stdout: [two words]
+// expect-stdout: []
+// expect-stdout: [say "hi"]
+// expect-stdout: [C:\some folder\]
+// expect-stdout: [back\\"slash]
+// expect-stdout: [café 日本]
+// expect-stdout: [*.txt]
+// expect-stdout: 8 for a program: true
+// The arguments come through the system's quoting unchanged.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Process as Process
+
+main: function () nothing {
+    arguments: List[String] = Process.arguments()
+    view: MemoryView[String] = arguments.view()
+    loop if view.next() -> argument: String {
+        print_line($"[{argument}]")
+    }
+    print_line($"{arguments.get_count()} for a program: {Process.program_name().contains("process_arguments")}")
+}

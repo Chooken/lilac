@@ -1187,7 +1187,10 @@
   Linux an assembly entry reading `argc`/`argv`/`envp` off the stack that
   calls the C-ABI `.lilac.native_main`. Standard's `@entry` stores them in
   `Standard.Os` (`argument_count`, `argument_vector`,
-  `environment_vector`); `main` takes nothing. The backend also defines
+  `environment_vector`); `main` takes nothing, and
+  `Process.arguments()` reads them (on Windows it splits
+  `GetCommandLineW` by `split_command_line`; a run test passes some with
+  `// arg:`). The backend also defines
   `memcpy`/`memmove`/`memset`/`memcmp` (IR text marked `no-builtins`),
   plus `_fltused` and
   `__chkstk` on Windows (`lilac-codegen-llvm`'s `native.rs`), all weak, so

@@ -1,0 +1,149 @@
+// What the program was started with.
+
+using Standard
+using Standard.Collections
+using Standard.Heap as Heap
+using Standard.Os as Os
+
+/// The arguments the program was started with, in order, without the
+/// program's own name: `seek to poem.txt` gives `to` and `poem.txt`. Bytes
+/// that are not valid UTF-8 become `U+FFFD`.
+arguments: function () result: List[String] {
+    result = all_arguments()
+    if result.get_count() > 0 {
+        result.remove(0)
+    }
+}
+
+/// What the program was started as: a name or a path, as it was typed.
+/// Empty when the system does not say.
+program_name: function () name: String {
+    name = ""
+    all: List[String] = all_arguments()
+    if all.first() -> first: ref String {
+        name = first
+    }
+}
+
+/// Splits a Windows command line into its arguments, the program's name
+/// first, by the rules of Windows' own `CommandLineToArgvW`: spaces and
+/// tabs separate arguments, `"` keeps them together, and `\"` is a quote.
+/// Backslashes before anything but a quote are themselves, so paths need
+/// nothing done to them.
+split_command_line: function (line: readonly String) arguments: List[String] {
+    arguments = List[String].new()
+    bytes: UnsafeSlice[Byte] = line.byte_slice()
+    count: Int = bytes.get_count()
+    at: Int = 0
+
+    // The program's name, where a backslash is never special.
+    quoted: Bool = count > 0 and bytes.get(0) == QUOTE
+    if quoted {
+        at = 1
+    }
+    start: Int = at
+    loop if at < count and (bytes.get(at) > SPACE or quoted) and not (quoted and bytes.get(at) == QUOTE) {
+        at += 1
+    }
+    arguments.add(String.from_bytes_lossy(bytes.slice(Range.of(start, at))))
+    if quoted and at < count {
+        at += 1
+    }
+
+    loop {
+        loop if at < count and is_blank(bytes.get(at)) {
+            at += 1
+        }
+        if at >= count {
+            return
+        }
+        argument: List[Byte] = List[Byte].new()
+        // Odd inside quotes. A third quote in a row is a quote itself.
+        quotes: Int = 0
+        loop if at < count and (quotes != 0 or not is_blank(bytes.get(at))) {
+            backslashes: Int = 0
+            loop if at < count and bytes.get(at) == BACKSLASH {
+                backslashes += 1
+                at += 1
+            }
+            if at >= count or bytes.get(at) != QUOTE {
+                add_backslashes(ref argument, backslashes)
+                if at < count and (backslashes == 0 or not is_blank(bytes.get(at))) {
+                    argument.add(bytes.get(at))
+                    at += 1
+                }
+                continue
+            }
+            // Two backslashes before a quote are one; an odd one left over
+            // makes it an ordinary quote.
+            add_backslashes(ref argument, backslashes / 2)
+            if backslashes % 2 == 1 {
+                argument.add(QUOTE)
+            } else {
+                quotes += 1
+            }
+            at += 1
+            loop if at < count and bytes.get(at) == QUOTE {
+                quotes += 1
+                if quotes == 3 {
+                    argument.add(QUOTE)
+                    quotes = 0
+                }
+                at += 1
+            }
+            if quotes == 2 {
+                quotes = 0
+            }
+        }
+        arguments.add(String.from_bytes_lossy(argument.get_unsafe_slice()))
+    }
+}
+
+private {
+    QUOTE: Byte => 0x22
+    BACKSLASH: Byte => 0x5C
+    SPACE: Byte => 0x20
+    TAB: Byte => 0x09
+
+    is_blank: function (byte: Byte) Bool => byte == SPACE or byte == TAB
+
+    add_backslashes: function (argument: ref List[Byte], count: Int) nothing {
+        left: Int = count
+        loop if left > 0 {
+            argument.add(BACKSLASH)
+            left -= 1
+        }
+    }
+
+    /// Every argument, the program's name first.
+    all_arguments: function () result: List[String] {
+        if Os.command_line_length() -> length: @bit_native {
+            result = split_command_line(read_command_line(length as Int))
+            return
+        }
+        result = List[String].new()
+        index: @bit_native = 0x0
+        loop if @i_less_than_u_native(index, Os.argument_count) {
+            slot: ref @bit_native = @ptr_add(Os.argument_vector, @i_mul_native(index, @size_of(@bit_native))) as ref @bit_native
+            text: ref @bit8 = @address_to_ptr(slot) as ref @bit8
+            length: @bit_native = 0x0
+            loop if @load_u8(ref text, length) != 0x0 {
+                length = @i_add_native(length, 0x1)
+            }
+            result.add(String.from_bytes_lossy(UnsafeSlice[Byte].new(ref text as ref unknown as ref Byte, length as Int)))
+            index = @i_add_native(index, 0x1)
+        }
+    }
+
+    read_command_line: function (length: Int) line: String {
+        line = ""
+        if length == 0 {
+            return
+        }
+        allocator: Heap.Allocator = Heap.get_default_allocator()
+        memory: UnsafeSlice[Byte] = allocator.allocate[Byte](length)
+        Os.read_command_line(ref memory.base() as ref unknown as ref @bit8, length as @bit_native)
+        line.add_bytes_lossy(memory)
+        allocator.deallocate[Byte](memory)
+    }
+}

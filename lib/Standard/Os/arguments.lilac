@@ -3,6 +3,46 @@
 // `main` runs. Native Windows passes none (count 0, null vectors); its
 // command line comes from `GetCommandLineW`.
 
+using Standard.Os.Windows as Windows
+
 argument_count: @bit_native
 argument_vector: ref unknown
 environment_vector: ref unknown
+
+/// How long the command line the process was started with is, in bytes of
+/// UTF-8. Fails where the system passes arguments one by one
+/// (`argument_vector`), which is everywhere but Windows.
+command_line_length: function () length: @bit_native else nothing {
+    match PLATFORM {
+        .Windows => {
+            length = convert_command_line(null() as ref @bit8, 0x0)
+        }
+    } else {
+        fail
+    }
+}
+
+/// Writes the command line to `buffer` as UTF-8, which holds the `length`
+/// bytes `command_line_length` gave. Half a UTF-16 pair becomes `U+FFFD`.
+read_command_line: function (buffer: ref @bit8, length: @bit_native) nothing {
+    match PLATFORM {
+        .Windows => {
+            convert_command_line(ref buffer, length)
+        }
+    } else {}
+}
+
+private {
+    /// The bytes written, or with a `capacity` of 0 the bytes needed.
+    convert_command_line: function (buffer: ref @bit8, capacity: @bit_native) length: @bit_native {
+        line: ref @bit16 = ref Windows.GetCommandLineW()
+        units: @bit_native = 0x0
+        loop if (@ptr_add(ref line as ref unknown, @i_mul_native(units, 0x2)) as ref @bit16) != 0x0 {
+            units = @i_add_native(units, 0x1)
+        }
+        length = 0x0
+        if units != 0x0 {
+            length = @extend_zero(Windows.WideCharToMultiByte(Windows.CP_UTF8, 0x0, ref line, @truncate(units), ref buffer, @truncate(capacity), null(), null()))
+        }
+    }
+}
