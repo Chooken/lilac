@@ -828,6 +828,19 @@ pub enum HirExprKind {
         /// Value when false.
         els: Box<HirExpr>,
     },
+    /// `body`, with `locals` bound first: to the outs of the call `value`,
+    /// or one to `value` itself. They are in scope in `body` only
+    /// (`if f() -> v: T then v else w`).
+    Bind {
+        /// What is bound.
+        locals: Vec<LocalId>,
+        /// What they are bound to.
+        value: Box<HirExpr>,
+        /// The whole expression's value.
+        body: Box<HirExpr>,
+        /// What drops once the value is taken.
+        drops: Vec<HirDrop>,
+    },
     /// `match` used as a value.
     Match {
         /// Inspected value.
@@ -997,6 +1010,10 @@ macro_rules! walkers {
                 | HirExprKind::Logic { lhs, rhs, .. } => {
                     f(lhs);
                     f(rhs);
+                }
+                HirExprKind::Bind { value, body, .. } => {
+                    f(value);
+                    f(body);
                 }
                 HirExprKind::If { cond, then, els } => {
                     f(cond);

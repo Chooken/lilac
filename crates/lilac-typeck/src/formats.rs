@@ -627,7 +627,7 @@ impl Checker<'_> {
     fn temporary_in_arm(&mut self, value: &HirExpr) {
         if matches!(
             value.kind,
-            HirExprKind::If { .. } | HirExprKind::Match { .. }
+            HirExprKind::Bind { .. } | HirExprKind::If { .. } | HirExprKind::Match { .. }
         ) && !value.ty.is_ref
             && self.is_scoped(value.ty.id)
             && self.has_temporary_hole(value)
@@ -670,6 +670,7 @@ impl Checker<'_> {
             HirExprKind::Call { args, .. } => args.iter().any(part),
             HirExprKind::Struct(values) => values.iter().any(part),
             HirExprKind::Move(inner) | HirExprKind::Retype(inner) => self.has_temporary_hole(inner),
+            HirExprKind::Bind { body, .. } => self.has_temporary_hole(body),
             HirExprKind::If { then, els, .. } => {
                 self.has_temporary_hole(then) || self.has_temporary_hole(els)
             }

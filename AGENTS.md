@@ -1602,6 +1602,11 @@ Where things live:
   body entry and cleared before `HirStmt::Fail`, which lowers like
   `return`. A call that can fail is allowed only where `FnCx::handled`
   names it (a capture `if`, a guard, a `loop if`); elsewhere it is `E057`.
+  A guard may assign a place (`Stmt::Guard::target`) instead of binding. An
+  `if` value over such a call (`check_if_value`, `check_head`) is built
+  from `HirExprKind::Bind`s (`failure::bound`: locals bound in scope of one
+  value), whose locals the ownership pass drops after the value is taken;
+  `Pass::check_escape` keeps an arm's scoped value from borrowing them.
   Callers bind every out to hidden locals and branch on the flag, so
   lowering and LIR need nothing new. Each side moves every hidden out it
   owns into a capture or a hidden local (`bind_captures`, `bind_rest`):

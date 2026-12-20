@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac. CI has never run. 1.6 to 1.8
-and 5.1 are done too. Stages 2 and 4 are done. **5.4 comes
+and 5.1 are done too. Stages 2 and 4 are done. **5.5 comes
 next.**
 
 ## What merging changed
@@ -937,6 +937,10 @@ error, and the platforms' own `exit`s have it too.
 
 `x = f() else { … }` with the same must-leave rule as a declaration, and
 `n: Int = if Int.parse(text) -> v: Int then v else 0`.
+
+**Done** (2026-12-20). The failure outs are captured with `else -> e: E =>
+value`. A `match` value's arm could hand on a view of its own capture,
+which is `E080` now.
 
 ### 5.5 `else fail` (S) [19]
 

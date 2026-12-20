@@ -1,6 +1,6 @@
 //! Functions that can fail (`value: T else error: E`): `fail`, and the
 //! three places a call of one is handled: a guard
-//! (`a: A = f() else -> e: E { … }`), a capture `if`
+//! (`a: A = f() else -> e: E { … }`, or `a = f() else …`), a capture `if`
 //! (`if f() -> a: A { … } else -> e: E { … }`) and so a `loop if`. A call
 //! anywhere else is `E057` ([`Checker::func_call`]).
 //!
@@ -37,6 +37,38 @@ pub(crate) enum Subject {
     },
     /// Not a call.
     Value(HirExpr),
+}
+
+/// What an `if` decides by ([`Checker::check_head`]).
+pub(crate) enum Head {
+    /// A call of a function that can fail.
+    Fails(FailingCall),
+    /// A `@bit8` condition, and what it proves.
+    Cond(HirExpr, Facts),
+}
+
+/// A hidden local holding an out of a call that can fail, with its type.
+pub(crate) type Bound = (LocalId, TypeRef);
+
+/// `body` with what the `Let`s and `MultiLet`s of `stmts` bind in scope.
+pub(crate) fn bound(stmts: Vec<HirStmt>, body: HirExpr) -> HirExpr {
+    stmts.into_iter().rev().fold(body, |body, stmt| {
+        let (locals, value) = match stmt {
+            HirStmt::Let { local, value } => (vec![local], value),
+            HirStmt::MultiLet { locals, call } => (locals, call),
+            _ => lilac_error::bug!(body.span, "not a binding"),
+        };
+        HirExpr::new(
+            body.ty,
+            body.span,
+            HirExprKind::Bind {
+                locals,
+                value: Box::new(value),
+                body: Box::new(body),
+                drops: Vec::new(),
+            },
+        )
+    })
 }
 
 /// A call of a function that can fail, with every out.
@@ -194,23 +226,44 @@ impl Checker<'_> {
         let implicit =
             (implicit && matches!(els, None | Some(Stmt::If { .. }))).then(|| cond.span());
         let first_capture = captures.first().or(else_captures.first());
+        let (cond, facts) = match self.check_head(fcx, cond, first_capture) {
+            Head::Cond(cond, facts) => (cond, facts),
+            Head::Fails(call) => {
+                self.check_capture_if(
+                    fcx,
+                    &call,
+                    captures,
+                    then,
+                    else_captures,
+                    els,
+                    implicit,
+                    span,
+                    out,
+                );
+                return;
+            }
+        };
+        let mark = self.assume(fcx, &facts.when_true);
+        let then = self.captured_block(fcx, then, captures, &[]);
+        self.unassume(fcx, mark);
+        let mark = self.assume(fcx, &facts.when_false);
+        let els = self.else_block(fcx, els, else_captures, &[], implicit, span);
+        self.unassume(fcx, mark);
+        out.push(HirStmt::If { cond, then, els });
+    }
+
+    /// What an `if` decides by: a call that can fail, or a condition, on
+    /// which `first_capture` is `E062`.
+    pub(crate) fn check_head(
+        &mut self,
+        fcx: &mut FnCx,
+        cond: &Expr,
+        first_capture: Option<&Param>,
+    ) -> Head {
         let mut facts = Facts::default();
         let cond = if matches!(cond, Expr::Call { .. }) && !is_member_test(cond) {
             match self.check_subject(fcx, cond, None) {
-                Ok(Subject::Fails(call)) => {
-                    self.check_capture_if(
-                        fcx,
-                        &call,
-                        captures,
-                        then,
-                        else_captures,
-                        els,
-                        implicit,
-                        span,
-                        out,
-                    );
-                    return;
-                }
+                Ok(Subject::Fails(call)) => return Head::Fails(call),
                 Ok(Subject::Call { call, name, .. }) if first_capture.is_some() => {
                     self.no_captures(first_capture, &call, &name);
                     HirExpr::poison(call.span)
@@ -236,13 +289,7 @@ impl Checker<'_> {
         if !cond.ty.is_error() {
             self.no_captures(first_capture, &cond, "the condition");
         }
-        let mark = self.assume(fcx, &facts.when_true);
-        let then = self.captured_block(fcx, then, captures, &[], &[]);
-        self.unassume(fcx, mark);
-        let mark = self.assume(fcx, &facts.when_false);
-        let els = self.else_block(fcx, els, else_captures, &[], &[], implicit, span);
-        self.unassume(fcx, mark);
-        out.push(HirStmt::If { cond, then, els });
+        Head::Cond(cond, facts)
     }
 
     /// Captures on `cond`, which cannot fail, are `E062`.
@@ -279,14 +326,11 @@ impl Checker<'_> {
         span: Span,
         out: &mut Vec<HirStmt>,
     ) {
-        self.capture_count(captures, call.success, "success", call);
-        self.capture_count(else_captures, call.failure(), "failure", call);
         let mut stmts = Vec::new();
-        let (hidden, flag) = self.bind_outs(fcx, call, &mut stmts);
-        let (success, failure) = call.outs.split_at(call.success);
-        let (successes, failures) = hidden.split_at(call.success);
-        let then = self.captured_block(fcx, then, captures, successes, success);
-        let els = self.else_block(fcx, els, else_captures, failures, failure, implicit, span);
+        let (flag, successes, failures) =
+            self.split_outs(fcx, call, captures, else_captures, &mut stmts);
+        let then = self.captured_block(fcx, then, captures, &successes);
+        let els = self.else_block(fcx, els, else_captures, &failures, implicit, span);
         stmts.push(HirStmt::If {
             cond: flag,
             then,
@@ -295,14 +339,32 @@ impl Checker<'_> {
         out.push(HirStmt::Block(HirBlock { stmts, span }));
     }
 
+    /// Binds every out of `call`, an `if`'s, to a hidden local, in `out`: the
+    /// flag as a condition, then the success and the failure outs.
+    pub(crate) fn split_outs(
+        &mut self,
+        fcx: &mut FnCx,
+        call: &FailingCall,
+        captures: &[Param],
+        else_captures: &[Param],
+        out: &mut Vec<HirStmt>,
+    ) -> (HirExpr, Vec<Bound>, Vec<Bound>) {
+        self.capture_count(captures, call.success, "success", call);
+        self.capture_count(else_captures, call.failure(), "failure", call);
+        let (mut successes, flag) = self.bind_outs(fcx, call, out);
+        let failures = successes.split_off(call.success);
+        (flag, successes, failures)
+    }
+
     /// `bindings = value else [-> captures] { … }`: the bindings take the
-    /// success outs in the current scope, and `els`, which must leave,
-    /// runs on failure.
+    /// success outs in the current scope (or the place `target` the first),
+    /// and `els`, which must leave, runs on failure.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn check_guard(
         &mut self,
         fcx: &mut FnCx,
         bindings: &[LetBinding],
+        target: Option<&Expr>,
         value: &Expr,
         captures: &[Param],
         els: &Block,
@@ -318,7 +380,12 @@ impl Checker<'_> {
                 .map(|b| self.resolve_slot_type(&b.ty))
                 .collect(),
         };
+        let place = target.map(|target| {
+            let place = self.check_place(fcx, target);
+            place.unwrap_or_else(|_| HirExpr::poison(target.span()))
+        });
         let expected = match declared.as_slice() {
+            [] => place.as_ref().map(|place| place.ty.id),
             [only] if !only.is_error() => Some(only.id),
             _ => None,
         };
@@ -345,25 +412,27 @@ impl Checker<'_> {
             Err(_) => None,
         };
         let errors = self.diags.errors();
-        let (els_finishes, successes, success) = if let Some(call) = &call {
+        let (els_finishes, successes) = if let Some(call) = &call {
             self.capture_count_bindings(bindings, call);
             self.capture_count(captures, call.failure(), "failure", call);
-            let (hidden, flag) = self.bind_outs(fcx, call, out);
-            let (success, failure) = call.outs.split_at(call.success);
-            let (successes, failures) = hidden.split_at(call.success);
-            let els = self.captured_block(fcx, els, captures, failures, failure);
+            if let Some(target) = target.filter(|_| call.success == 0) {
+                self.too_many(target.span(), 1, 0, "success", call);
+            }
+            let (mut successes, flag) = self.bind_outs(fcx, call, out);
+            let failures = successes.split_off(call.success);
+            let els = self.captured_block(fcx, els, captures, &failures);
             let finishes = !els.never_finishes();
             out.push(HirStmt::If {
                 cond: flag,
                 then: empty_block(span),
                 els,
             });
-            (finishes, successes.to_vec(), success.to_vec())
+            (finishes, successes)
         } else {
-            let els = self.captured_block(fcx, els, captures, &[], &[]);
+            let els = self.captured_block(fcx, els, captures, &[]);
             let finishes = !els.never_finishes();
             out.push(HirStmt::Block(els));
-            (finishes, Vec::new(), Vec::new())
+            (finishes, Vec::new())
         };
         // A statement that failed to check may be the one that leaves.
         if els_finishes && self.diags.errors() == errors {
@@ -378,31 +447,38 @@ impl Checker<'_> {
             );
         }
         for (index, (binding, want)) in bindings.iter().zip(&declared).enumerate() {
-            let value = match (successes.get(index), success.get(index)) {
-                (Some(local), Some(got)) => self.hold(
+            let value = match successes.get(index) {
+                Some((local, got)) => self.hold(
                     moved_local(*local, *got, binding.span),
                     *want,
                     binding.ty.span,
                     Slot::Variable,
                 ),
-                _ => HirExpr::poison(binding.span),
+                None => HirExpr::poison(binding.span),
             };
             let local = self.declare(fcx, &binding.name, *want, binding.span);
             out.push(HirStmt::Let { local, value });
         }
-        // The success outs no binding takes drop with the current scope.
-        out.extend(Self::bind_rest(fcx, &successes, &success, bindings.len()));
+        if let (Some(target), Some(place), Some((local, ty))) = (target, place, successes.first()) {
+            if !place.ty.is_error() {
+                let value = moved_local(*local, *ty, value.span());
+                self.assign_checked(fcx, place, value, target.span(), span, out);
+            }
+        }
+        // The success outs nothing takes drop with the current scope.
+        let taken = bindings.len() + usize::from(target.is_some());
+        out.extend(Self::bind_rest(fcx, &successes, taken));
     }
 
-    /// Binds every out of `call` to a hidden local, in `out`: the locals,
-    /// and the flag as a condition. What a scoped out borrows from a
+    /// Binds every out of `call` to a hidden local, in `out`: the locals (but
+    /// the flag's), and the flag as a condition. What a scoped out borrows from a
     /// temporary lives as long as they do.
     fn bind_outs(
         &mut self,
         fcx: &mut FnCx,
         call: &FailingCall,
         out: &mut Vec<HirStmt>,
-    ) -> (Vec<LocalId>, HirExpr) {
+    ) -> (Vec<Bound>, HirExpr) {
         let span = call.call.span;
         let mut bound = call.call.clone();
         self.extend_call(fcx, &mut bound, &call.outs, out);
@@ -413,14 +489,12 @@ impl Checker<'_> {
             call: bound,
         });
         let cond = local_expr(flag, Builtin::Bit8.value(), span);
-        let count = call.outs.len() - 1;
-        let mut hidden = hidden;
-        hidden.truncate(count);
-        (hidden, cond)
+        let outs = call.outs[..call.outs.len() - 1].iter().copied();
+        (hidden.into_iter().zip(outs).collect(), cond)
     }
 
-    /// `block` as a scope that first binds `captures` from `locals` (of
-    /// types `tys`) by position; a capture with no local is poison (its
+    /// `block` as a scope that first binds `captures` from `locals`
+    /// by position; a capture with no local is poison (its
     /// error reported). Every local moves out here: the ones no capture
     /// takes move into hidden locals that drop with this scope.
     fn captured_block(
@@ -428,14 +502,13 @@ impl Checker<'_> {
         fcx: &mut FnCx,
         block: &Block,
         captures: &[Param],
-        locals: &[LocalId],
-        tys: &[TypeRef],
+        locals: &[Bound],
     ) -> HirBlock {
         if captures.is_empty() && locals.is_empty() {
             return self.check_block(fcx, block);
         }
         fcx.open(block.span);
-        let mut stmts = self.bind_captures(fcx, captures, locals, tys);
+        let mut stmts = self.bind_captures(fcx, captures, locals);
         let inner = self.check_block(fcx, block);
         fcx.close();
         stmts.push(HirStmt::Block(inner));
@@ -445,40 +518,38 @@ impl Checker<'_> {
         }
     }
 
-    /// Binds `captures` from `locals` (of types `tys`) by position in the
+    /// Binds `captures` from `locals` by position in the
     /// current scope, then moves the rest of `locals` into hidden locals.
-    fn bind_captures(
+    pub(crate) fn bind_captures(
         &mut self,
         fcx: &mut FnCx,
         captures: &[Param],
-        locals: &[LocalId],
-        tys: &[TypeRef],
+        locals: &[Bound],
     ) -> Vec<HirStmt> {
         let mut stmts = Vec::new();
         for (index, capture) in captures.iter().enumerate() {
             let declared = self.resolve_slot_type(&capture.ty);
-            let value = match (locals.get(index), tys.get(index)) {
-                (Some(local), Some(ty)) => self.hold(
+            let value = match locals.get(index) {
+                Some((local, ty)) => self.hold(
                     moved_local(*local, *ty, capture.span),
                     declared,
                     capture.ty.span,
                     Slot::Variable,
                 ),
-                _ => HirExpr::poison(capture.span),
+                None => HirExpr::poison(capture.span),
             };
             let local = self.declare(fcx, &capture.name, declared, capture.span);
             stmts.push(HirStmt::Let { local, value });
         }
-        stmts.extend(Self::bind_rest(fcx, locals, tys, captures.len()));
+        stmts.extend(Self::bind_rest(fcx, locals, captures.len()));
         stmts
     }
 
     /// Moves `locals` from index `from` on into hidden locals of the current
     /// scope, so each drops with it.
-    fn bind_rest(fcx: &mut FnCx, locals: &[LocalId], tys: &[TypeRef], from: usize) -> Vec<HirStmt> {
+    fn bind_rest(fcx: &mut FnCx, locals: &[Bound], from: usize) -> Vec<HirStmt> {
         locals
             .iter()
-            .zip(tys)
             .skip(from)
             .map(|(local, ty)| {
                 let span = fcx.locals[local.0 as usize].span;
@@ -500,14 +571,13 @@ impl Checker<'_> {
         fcx: &mut FnCx,
         els: Option<&Stmt>,
         captures: &[Param],
-        locals: &[LocalId],
-        tys: &[TypeRef],
+        locals: &[Bound],
         implicit: Option<Span>,
         span: Span,
     ) -> HirBlock {
         fcx.implicit_break = implicit.is_some();
         let block = match (els, implicit) {
-            (Some(Stmt::Block(block)), _) => self.captured_block(fcx, block, captures, locals, tys),
+            (Some(Stmt::Block(block)), _) => self.captured_block(fcx, block, captures, locals),
             (Some(els), _) if locals.is_empty() => self.check_stmt_block(fcx, els),
             (None, Some(at)) if locals.is_empty() => HirBlock {
                 stmts: vec![HirStmt::Break(at)],
@@ -517,7 +587,7 @@ impl Checker<'_> {
             _ => {
                 let span = els.map_or(implicit.unwrap_or(span), Stmt::span);
                 fcx.open(span);
-                let mut stmts = self.bind_captures(fcx, captures, locals, tys);
+                let mut stmts = self.bind_captures(fcx, captures, locals);
                 match (els, implicit) {
                     (Some(els), _) => {
                         stmts.push(HirStmt::Block(self.check_stmt_block(fcx, els)));

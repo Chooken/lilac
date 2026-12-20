@@ -491,19 +491,7 @@ impl Pass<'_, '_> {
                 out.push(HirStmt::Let { local, value });
             }
             HirStmt::MultiLet { locals, mut call } => {
-                self.expr(&mut call, true);
-                let conds = self.failing_outs(&call, &locals);
-                for (index, local) in locals.iter().enumerate() {
-                    let own = match conds {
-                        Some((flag, success)) if index + 1 < locals.len() => Own::Cond {
-                            flag,
-                            full_when: index < success,
-                        },
-                        _ => Own::Full,
-                    };
-                    self.init(*local, own);
-                    self.bind_sources(*local, &call);
-                }
+                self.bind(&locals, &mut call);
                 out.push(HirStmt::MultiLet { locals, call });
             }
             HirStmt::Assign {
@@ -569,10 +557,7 @@ impl Pass<'_, '_> {
                 mut els,
             } => {
                 self.expr(&mut cond, false);
-                let flag = match cond.kind {
-                    HirExprKind::Local(id) => Some(id),
-                    _ => None,
-                };
+                let flag = flag_of(&cond);
                 let facts = copy_facts(&cond);
                 let start = self.state.clone();
                 self.state = refine(start.clone(), flag, true);
@@ -643,10 +628,60 @@ impl Pass<'_, '_> {
             push_drops(&mut stmts, drops, end);
         }
         block.stmts = stmts;
+        self.close_frame();
+    }
+
+    /// Leaves the innermost scope: its locals are forgotten.
+    fn close_frame(&mut self) {
         if let (Some(state), Some(frame)) = (&mut self.state, self.frames.pop()) {
             for local in frame {
                 state.forget(local);
             }
+        }
+    }
+
+    /// Binds `locals` to the outs of the call `value`, or one to `value`
+    /// itself.
+    fn bind(&mut self, locals: &[LocalId], value: &mut HirExpr) {
+        self.expr(value, true);
+        let conds = self.failing_outs(value, locals);
+        for (index, local) in locals.iter().enumerate() {
+            let own = match conds {
+                Some((flag, success)) if index + 1 < locals.len() => Own::Cond {
+                    flag,
+                    full_when: index < success,
+                },
+                _ => Own::Full,
+            };
+            self.init(*local, own);
+            self.bind_sources(*local, value);
+        }
+    }
+
+    /// `E080` when `value`, what an arm of an `if` or `match` value hands
+    /// on, borrows one of `scope`, the arm's own locals.
+    fn check_escape(&mut self, value: &HirExpr, scope: &[LocalId]) {
+        if value.ty.is_ref || !self.c.is_scoped(value.ty.id) {
+            return;
+        }
+        let mut found = self.sources(value);
+        found.retain(|source, _| scope.contains(source));
+        if let Some((source, at)) = first_source(&found) {
+            let name = self.source_name(source);
+            self.report(
+                borrow_labels(
+                    Diagnostic::error(
+                        codes::E080,
+                        format!("this value borrows `{name}`, which drops with this arm"),
+                    ),
+                    value.span,
+                    at,
+                    &name,
+                )
+                .help(format!(
+                    "use the value in an `if` or `match` statement, where `{name}` is still in scope"
+                )),
+            );
         }
     }
 
@@ -1032,13 +1067,31 @@ impl Pass<'_, '_> {
             }
             HirExprKind::If { cond, then, els } => {
                 self.expr(cond, false);
+                let flag = flag_of(cond);
                 let facts = copy_facts(cond);
                 let start = self.state.clone();
+                self.state = refine(start.clone(), flag, true);
                 self.assuming(&facts.when_true, |pass| pass.expr(then, true));
                 let after_then = self.state.take();
-                self.state = start;
+                self.state = refine(start, flag, false);
                 self.assuming(&facts.when_false, |pass| pass.expr(els, true));
                 self.state = merge_states(self.c, self.locals, after_then, self.state.take());
+            }
+            HirExprKind::Bind {
+                locals,
+                value,
+                body,
+                drops,
+            } => {
+                self.frames.push(Vec::new());
+                self.bind(locals, value);
+                self.expr(body, true);
+                let scope = self.frames.last().cloned().unwrap_or_default();
+                self.check_escape(body, &scope);
+                if self.state.is_some() {
+                    *drops = self.frame_drops(self.frames.len() - 1, body.span);
+                }
+                self.close_frame();
             }
             HirExprKind::Logic { and, lhs, rhs } => {
                 self.expr(lhs, false);
@@ -1070,6 +1123,7 @@ impl Pass<'_, '_> {
                     }
                     self.expr(&mut arm.value, true);
                     if let Some(capture) = arm.capture {
+                        self.check_escape(&arm.value, &[capture]);
                         let own = self.own_at(&HirPath::local(capture));
                         let mut drops = Vec::new();
                         if let Some(own) = own {
@@ -1232,6 +1286,7 @@ impl Pass<'_, '_> {
                     self.collect_sources(arg, found);
                 }
             }
+            HirExprKind::Bind { body, .. } => self.collect_sources(body, found),
             HirExprKind::If { then, els, .. } => {
                 self.collect_sources(then, found);
                 self.collect_sources(els, found);
@@ -2309,6 +2364,14 @@ fn borrow_labels(diagnostic: Diagnostic, span: Span, at: Span, name: &str) -> Di
         return diagnostic;
     }
     diagnostic.label(at, false, format!("`{name}` is borrowed here"))
+}
+
+/// The flag a condition tests, when it is one.
+fn flag_of(cond: &HirExpr) -> Option<LocalId> {
+    match cond.kind {
+        HirExprKind::Local(id) => Some(id),
+        _ => None,
+    }
 }
 
 /// The source borrowed first (by where), so a report names the same one

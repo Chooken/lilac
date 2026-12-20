@@ -233,12 +233,13 @@ impl Parser {
         self.parse_block(diags)
     }
 
-    /// The `else [-> captures] { ... }` of a guard, after `bindings` and
-    /// the call `value`.
+    /// The `else [-> captures] { ... }` of a guard, after `bindings` (or
+    /// the `target` it assigns) and the call `value`.
     fn parse_guard(
         &mut self,
         diags: &mut lilac_error::Diags,
         bindings: Vec<LetBinding>,
+        target: Option<Expr>,
         value: Expr,
         start: Span,
     ) -> Result<Stmt, ErrorGuaranteed> {
@@ -248,6 +249,7 @@ impl Parser {
         let span = join_spans(start, els.span);
         Ok(Stmt::Guard {
             bindings,
+            target,
             value,
             captures,
             els,
@@ -535,7 +537,11 @@ impl Parser {
         if self.peek().kind == TokenKind::Eq {
             self.bump();
             let value = self.parse_expr_recover(diags)?;
-            let span = join_spans(target.span(), value.span());
+            let start = target.span();
+            if self.peek().kind == TokenKind::KwElse {
+                return self.parse_guard(diags, Vec::new(), Some(target), value, start);
+            }
+            let span = join_spans(start, value.span());
             return Ok(Stmt::Assign {
                 target,
                 value,
@@ -556,7 +562,7 @@ impl Parser {
         }
         if self.peek().kind == TokenKind::KwElse {
             let start = target.span();
-            return self.parse_guard(diags, Vec::new(), target, start);
+            return self.parse_guard(diags, Vec::new(), None, target, start);
         }
         Ok(Stmt::ExprStmt(target))
     }
@@ -571,7 +577,7 @@ impl Parser {
     ) -> Result<Stmt, ErrorGuaranteed> {
         let start = bindings[0].span;
         if self.peek().kind == TokenKind::KwElse {
-            return self.parse_guard(diags, bindings, value, start);
+            return self.parse_guard(diags, bindings, None, value, start);
         }
         let span = join_spans(start, value.span());
         if bindings.len() == 1 {

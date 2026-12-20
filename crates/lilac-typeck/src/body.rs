@@ -539,11 +539,15 @@ impl Checker<'_> {
             Stmt::Fail { span } => self.check_fail(fcx, *span, out),
             Stmt::Guard {
                 bindings,
+                target,
                 value,
                 captures,
                 els,
                 span,
-            } => self.check_guard(fcx, bindings, value, captures, els, *span, out),
+            } => {
+                let target = target.as_ref();
+                self.check_guard(fcx, bindings, target, value, captures, els, *span, out);
+            }
             Stmt::Break { span } => {
                 if fcx.loops == 0 {
                     self.diags.emit(
@@ -705,7 +709,7 @@ impl Checker<'_> {
     ///
     /// A place reached through a readonly reference is `E082`; a `ref`
     /// local or out is never rebound to one (`readonly.rs`).
-    fn assign_checked(
+    pub(crate) fn assign_checked(
         &mut self,
         fcx: &FnCx,
         place: HirExpr,

@@ -3,7 +3,7 @@
 
 use lilac_hir::intrinsics::Intrinsic;
 use lilac_hir::{
-    HirArm, HirBlock, HirCallee, HirExpr, HirExprKind, HirFunc, HirLocal, HirOld, HirPath,
+    HirArm, HirBlock, HirCallee, HirDrop, HirExpr, HirExprKind, HirFunc, HirLocal, HirOld, HirPath,
     HirPattern, HirStmt, HirValueArm, Known, Layout, LocalId,
 };
 use lilac_ir::{ArithOp, LirCallee, LirConst, LirInst, LirOperand, LirTerm, LirTy, PlaceName, Reg};
@@ -25,56 +25,100 @@ impl Lower<'_> {
         state.scopes.pop();
     }
 
+    /// Binds `local` to `value`.
+    fn bind_local(&mut self, state: &mut FnState, func: &HirFunc, local: LocalId, value: &HirExpr) {
+        let place = self.declare(state, func, local);
+        let operand = self.read(state, func, value);
+        state.emit(LirInst::CopyPlace {
+            src: operand,
+            dst: place,
+            span: value.span,
+        });
+        if !func.flags.is_empty() {
+            Self::mark(state, func, &HirPath::local(local), true, value.span);
+        }
+    }
+
+    /// Binds `locals` to the first outs of `call`.
+    fn bind_outs(
+        &mut self,
+        state: &mut FnState,
+        func: &HirFunc,
+        locals: &[LocalId],
+        call: &HirExpr,
+    ) {
+        let places: Vec<PlaceName> = locals
+            .iter()
+            .map(|id| self.declare(state, func, *id))
+            .collect();
+        if let HirExprKind::Call {
+            callee: callee @ (HirCallee::Func(_) | HirCallee::Value(_)),
+            args,
+            rest,
+        } = &call.kind
+        {
+            // `rest` holds every out after the first; the locals
+            // bind a prefix, and the outs past them drop.
+            let unbound = &rest[places.len().saturating_sub(1).min(rest.len())..];
+            let extra: Vec<PlaceName> = unbound
+                .iter()
+                .map(|ty| self.tmp(state, *ty, call.span))
+                .collect();
+            let outs: Vec<PlaceName> = places.iter().chain(&extra).cloned().collect();
+            self.emit_call(state, func, callee, args, &outs, call.span);
+            self.own_rest(state, &extra, unbound);
+        } else {
+            let operand = self.read(state, func, call);
+            state.emit(LirInst::CopyPlace {
+                src: operand,
+                dst: places[0].clone(),
+                span: call.span,
+            });
+        }
+        for id in locals {
+            Self::mark(state, func, &HirPath::local(*id), true, call.span);
+        }
+    }
+
+    /// `body` with `locals` bound to `value` first, in a scope of its own:
+    /// what it still owns drops once the value is taken.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn bind_value(
+        &mut self,
+        state: &mut FnState,
+        func: &HirFunc,
+        locals: &[LocalId],
+        value: &HirExpr,
+        body: &HirExpr,
+        drops: &[HirDrop],
+    ) -> LirOperand {
+        let result = self.tmp(state, body.ty, body.span);
+        state.scopes.push(Scope::default());
+        match locals {
+            [local] => self.bind_local(state, func, *local, value),
+            locals => self.bind_outs(state, func, locals, value),
+        }
+        let operand = self.read(state, func, body);
+        state.emit(LirInst::CopyPlace {
+            src: operand,
+            dst: result.clone(),
+            span: body.span,
+        });
+        self.lower_drops(state, func, drops, body.span);
+        let scope = state.scopes.len() - 1;
+        self.drop_scope(state, scope, body.span);
+        state.scopes.pop();
+        self.own_temp(state, &result, body.ty);
+        LirOperand::Place(result)
+    }
+
     #[allow(clippy::too_many_lines)]
     pub(crate) fn lower_stmt(&mut self, state: &mut FnState, func: &HirFunc, stmt: &HirStmt) {
         let scope = state.scopes.len() - 1;
         let mark = state.scopes[scope].temps.len();
         match stmt {
-            HirStmt::Let { local, value } => {
-                let place = self.declare(state, func, *local);
-                let operand = self.read(state, func, value);
-                state.emit(LirInst::CopyPlace {
-                    src: operand,
-                    dst: place,
-                    span: value.span,
-                });
-                if !func.flags.is_empty() {
-                    Self::mark(state, func, &HirPath::local(*local), true, value.span);
-                }
-            }
-            HirStmt::MultiLet { locals, call } => {
-                let places: Vec<PlaceName> = locals
-                    .iter()
-                    .map(|id| self.declare(state, func, *id))
-                    .collect();
-                if let HirExprKind::Call {
-                    callee: callee @ (HirCallee::Func(_) | HirCallee::Value(_)),
-                    args,
-                    rest,
-                } = &call.kind
-                {
-                    // `rest` holds every out after the first; the locals
-                    // bind a prefix, and the outs past them drop.
-                    let unbound = &rest[places.len().saturating_sub(1).min(rest.len())..];
-                    let extra: Vec<PlaceName> = unbound
-                        .iter()
-                        .map(|ty| self.tmp(state, *ty, call.span))
-                        .collect();
-                    let outs: Vec<PlaceName> = places.iter().chain(&extra).cloned().collect();
-                    self.emit_call(state, func, callee, args, &outs, call.span);
-                    self.own_rest(state, &extra, unbound);
-                } else {
-                    let operand = self.read(state, func, call);
-                    state.emit(LirInst::CopyPlace {
-                        src: operand,
-                        dst: places[0].clone(),
-                        span: call.span,
-                    });
-                }
-                for id in locals {
-                    Self::mark(state, func, &HirPath::local(*id), true, call.span);
-                }
-            }
+            HirStmt::Let { local, value } => self.bind_local(state, func, *local, value),
+            HirStmt::MultiLet { locals, call } => self.bind_outs(state, func, locals, call),
             HirStmt::Assign { place, value, old } => {
                 self.lower_assign(state, func, place, value, old);
             }

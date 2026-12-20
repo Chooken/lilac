@@ -1,0 +1,128 @@
+// A guard that assigns (`x = f() else { … }`), and an `if` value over a
+// call that can fail (`if f() -> v: T then v else w`).
+
+using Standard
+using Standard.Collections
+using Standard.Testing
+
+halve: function (value: Int) half: Int, rest: String else odd: Int, why: String {
+    if value % 2 != 0 {
+        odd = value
+        why = $"{value} is odd"
+        fail
+    }
+    half = value / 2
+    rest = $"half of {value}"
+}
+
+ready: function (value: Int) nothing else nothing {
+    if value > 9 {
+        fail
+    }
+}
+
+// Counts the drops and the copies of the values below.
+dropped: Int = 0
+copied: Int = 0
+
+Token: structure {
+    name: String
+
+    @on_drop: function (self) nothing {
+        dropped += 1
+    }
+
+    @on_copy: function (self) copy: Token {
+        copied += 1
+        copy = Token { name = self.name }
+    }
+}
+
+token: function (good: Bool) made: Token, spare: Token else old: Token {
+    if not good {
+        old = Token { name = "old" }
+        fail
+    }
+    made = Token { name = "made" }
+    spare = Token { name = "spare" }
+}
+
+Pair: structure {
+    left: Int
+    right: Int
+}
+
+quarter: function (value: Int) quarter: Int else nothing {
+    quarter = value
+    quarter = halve(quarter) else { fail }
+    quarter = halve(quarter) else -> odd: Int { fail }
+}
+
+test "a guard assigns a variable, a field and an element" {
+    expect(if quarter(12) -> q: Int then q == 3 else false)
+    expect(if quarter(6) -> q: Int then false else true)
+
+    pair: Pair = Pair { left = 0, right = 0 }
+    pair.right = halve(8) else { return }
+    expect(pair.right == 4 and pair.left == 0)
+
+    numbers: List[Int] = List[Int].new()
+    numbers.add(1)
+    numbers.get(0) = halve(20) else { return }
+    expect(numbers.get(0) == 10)
+}
+
+test "a guard that fails leaves the old value" {
+    value: Int = 7
+    loop {
+        value = halve(9) else -> odd: Int, why: String {
+            expect_text(why, "9 is odd")
+            break
+        }
+        fail_with("not reached")
+    }
+    expect(value == 7)
+}
+
+test "an if value takes either side's outs" {
+    describe: String = if halve(6) -> half: Int, rest: String then $"{half}, {rest}" as String else -> odd: Int, why: String => why
+    expect_text(describe, "3, half of 6")
+    describe = if halve(7) -> half: Int then "even" else -> odd: Int, why: String => why
+    expect_text(describe, "7 is odd")
+    expect((if halve(7) -> half: Int then half else -> odd: Int => odd * 10) == 70)
+}
+
+test "it nests and chains" {
+    number: Int = if Int.parse("x") -> v: Int then v else if Int.parse("12") -> w: Int then w + 1 else 0
+    expect(number == 13)
+    low: Int = if ready(3) then 1 else 2
+    high: Int = if ready(10) then 10 else 20
+    expect(low + high == 21)
+    inner: Int = if halve(8) -> h: Int then (if halve(h) -> q: Int then q else h) else 0
+    expect(inner == 2)
+}
+
+test "what an arm does not hand on drops once" {
+    dropped = 0
+    copied = 0
+    name: String = if token(true) -> made: Token then made.name else -> old: Token => old.name
+    expect_text(name, "made")
+    expect(dropped == 2)
+    name = if token(false) -> made: Token then made.name else -> old: Token => old.name
+    expect_text(name, "old")
+    expect(dropped == 3)
+    {
+        kept: Token = if token(true) -> made: Token then made else -> old: Token => old
+        expect(dropped == 4)
+        kept = token(true) else { return }
+        // The old one, and the spare.
+        expect(dropped == 5)
+    }
+    expect(dropped == 7)
+    expect(copied == 0)
+}
+
+test "an arm may stop" {
+    expect_panic("7 is odd")
+    half: Int = if halve(7) -> half: Int then half else -> odd: Int, why: String => @panic($"{why}")
+}

@@ -161,6 +161,8 @@ pub(crate) fn selector(conditional: &Conditional, span: Span) -> Expr {
                 };
                 Expr::IfValue {
                     cond: Box::new(cond.clone()),
+                    captures: Vec::new(),
+                    else_captures: Vec::new(),
                     then: Box::new(index(at, cond.span())),
                     els: Box::new(els),
                     span,

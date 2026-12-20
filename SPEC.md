@@ -804,6 +804,7 @@ under any names; binding fewer than there are drops the rest, and more is
 half: @bit32 = halve(n) else -> odd: @bit32 {
     return
 }
+half = halve(n) else { return }         // an assignment takes the first out
 halve(n) else { return }                // the statement form binds nothing
 
 // If: success outs in the `then` block, failure outs in the `else` block.
@@ -812,12 +813,19 @@ if halve(n) -> half: @bit32 {
 } else -> odd: @bit32 {
     ...
 }
+half = if halve(n) -> half: @bit32 then half else 0x0
+half = if halve(n) -> half: @bit32 then half else -> odd: @bit32 => odd
 
 // Loop: repeat until the call fails.
 loop if lines.next() -> line: Text {
     ...
 }
 ```
+
+An assigning guard assigns after the call, so a place is left as it was when
+the call fails. In an `if` value each side's captures are in scope in that
+side only and drop once its value is taken, so a scoped value cannot borrow
+one (`E080`, for a `match` value's captures too).
 
 Captures on a condition that cannot fail, and a guard on a call that
 cannot fail, are `E062`. The declaration shorthand may fail too:

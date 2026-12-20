@@ -20,11 +20,12 @@ use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
 use crate::body::{local_expr, FnCx};
 use crate::calls::Called;
+use crate::failure::{bound, Head};
 use crate::lent::{is_lent_place, is_lent_value};
 use crate::literals::is_foldable_literal;
 use crate::paths::{path_expr, path_tail, shadowed_alias_note};
 use crate::readonly::{is_readonly_place, Slot};
-use crate::reflect::{stand_in_field, Assumption};
+use crate::reflect::{stand_in_field, Assumption, Facts};
 use crate::sigs::{BINARY_HOOKS, EQL_HOOK, NEGATE_HOOK};
 use crate::{Checker, Env, Requirement};
 
@@ -147,12 +148,7 @@ impl Checker<'_> {
             Expr::BinOp { lhs, op, rhs, span } => {
                 self.check_binop(fcx, lhs, *op, rhs, *span, expected)
             }
-            Expr::IfValue {
-                cond,
-                then,
-                els,
-                span,
-            } => self.check_if_value(fcx, cond, then, els, *span, expected),
+            Expr::IfValue { .. } => self.check_if_value(fcx, expr, expected),
             Expr::MatchValue {
                 scrutinee,
                 arms,
@@ -1967,23 +1963,50 @@ impl Checker<'_> {
 
     // ---- value control flow -------------------------------------------------
 
+    /// `if cond [-> captures] then x else [-> captures =>] y`: each side in
+    /// a scope that first binds its captures, when `cond` is a call that
+    /// can fail.
     fn check_if_value(
         &mut self,
         fcx: &mut FnCx,
-        cond: &Expr,
-        then: &Expr,
-        els: &Expr,
-        span: Span,
+        value: &Expr,
         expected: Option<TypeId>,
     ) -> HirExpr {
-        let (cond, facts) = self.check_condition(fcx, cond, "if");
+        let Expr::IfValue {
+            cond,
+            captures,
+            then,
+            else_captures,
+            els,
+            span,
+        } = value
+        else {
+            lilac_error::bug!(value.span(), "not an `if` value");
+        };
+        let span = *span;
+        let first_capture = captures.first().or(else_captures.first());
+        let mut head = Vec::new();
+        let (cond, facts, successes, failures) = match self.check_head(fcx, cond, first_capture) {
+            Head::Cond(cond, facts) => (cond, facts, Vec::new(), Vec::new()),
+            Head::Fails(call) => {
+                let (flag, successes, failures) =
+                    self.split_outs(fcx, &call, captures, else_captures, &mut head);
+                (flag, Facts::default(), successes, failures)
+            }
+        };
         let mark = self.assume(fcx, &facts.when_true);
+        fcx.open(then.span());
+        let then_binds = self.bind_captures(fcx, captures, &successes);
         let then = self.check_expr(fcx, then, expected);
+        fcx.close();
         self.unassume(fcx, mark);
         // A `then` that failed leaves the error type: the `else` stays silent.
         let els_expected = expected.or(Some(self.types.read_type(then.ty).id));
         let mark = self.assume(fcx, &facts.when_false);
+        fcx.open(els.span());
+        let els_binds = self.bind_captures(fcx, else_captures, &failures);
         let els = self.check_expr(fcx, els, els_expected);
+        fcx.close();
         self.unassume(fcx, mark);
         let result = match expected {
             Some(want) => self.types.value_type(want),
@@ -2009,9 +2032,9 @@ impl Checker<'_> {
             );
             return HirExpr::poison(span);
         }
-        let then = self.coerce(then, result, span);
-        let els = self.coerce(els, result, span);
-        HirExpr::new(
+        let then = bound(then_binds, self.coerce(then, result, span));
+        let els = bound(els_binds, self.coerce(els, result, span));
+        let choice = HirExpr::new(
             result,
             span,
             HirExprKind::If {
@@ -2019,7 +2042,8 @@ impl Checker<'_> {
                 then: Box::new(then),
                 els: Box::new(els),
             },
-        )
+        );
+        bound(head, choice)
     }
 
     fn check_match_value(

@@ -307,6 +307,12 @@ impl Lower<'_> {
                 });
                 LirOperand::Reg(reg)
             }
+            HirExprKind::Bind {
+                locals,
+                value,
+                body,
+                drops,
+            } => self.bind_value(state, func, locals, value, body, drops),
             HirExprKind::If { cond, then, els } => {
                 self.if_value(state, func, expr, cond, then, els)
             }

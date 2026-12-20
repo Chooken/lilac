@@ -139,6 +139,7 @@ impl Walk {
 
     /// The live set before `expr`, given `live` after it. Operands are
     /// walked in reverse of the order the ownership pass reads them.
+    #[allow(clippy::too_many_lines)] // One arm per expression kind.
     fn expr(&mut self, expr: &HirExpr, mut live: Live) -> Live {
         match &expr.kind {
             HirExprKind::Local(local) => {
@@ -194,6 +195,18 @@ impl Walk {
             HirExprKind::Eq(lhs, rhs) | HirExprKind::PartsEq(lhs, rhs) => {
                 let live = self.expr(rhs, live);
                 self.expr(lhs, live)
+            }
+            HirExprKind::Bind {
+                locals,
+                value,
+                body,
+                ..
+            } => {
+                let mut start = self.expr(body, live);
+                for local in locals {
+                    start.remove(local);
+                }
+                self.expr(value, start)
             }
             HirExprKind::If { cond, then, els } => {
                 let mut start = self.expr(then, live.clone());

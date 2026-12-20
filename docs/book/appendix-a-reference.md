@@ -67,6 +67,7 @@ r = value                           // writes through r
 r = ref y                           // points r at y instead
 x += 1                              // also -=, *=, /=, %=
 x: Type = f() else { ... }          // a guard: handle a failure, then leave
+x = f() else { ... }                // a guard that assigns
 if f() -> v: T { ... } else { ... } // a capture: use the value if f works
 loop if view.next() -> item: T { }  // loop while something is found
 ```

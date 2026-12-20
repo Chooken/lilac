@@ -161,11 +161,10 @@ read_width: function (path: String) width: Int else error: SettingError {
         fail
     }
     first: String = lines.get(0)
-    parsed: Int = Int.parse(first) else {
+    width = Int.parse(first) else {
         error = .NotANumber(first)
         fail
     }
-    width = parsed
 }
 
 main: function () nothing {
@@ -213,13 +212,14 @@ Notice how each failure of a call inside `read_width` is turned into a
 "pass this failure on to my caller", so you write those lines out. That
 also means every way a function can fail is visible in its body.
 
-Also notice `parsed`: a guard only works on a declaration, so to fill the
-out `width` from a failing call, we declare a variable and then assign it.
+Also notice the last guard: it fills the out `width`, which already exists,
+so there is no type. A guard can assign any variable or field this way,
+and when the call fails, what was there stays as it was.
 
 ### A default instead of failing
 
-Sometimes a failure just means "use a default". Declare the variable with
-the default, and replace it when the call works:
+Sometimes a failure just means "use a default". An `if` value can take
+what the call gives, with the default after `else`:
 
 ```lilac
 using Standard
@@ -227,10 +227,7 @@ using Standard.Io
 
 main: function () nothing {
     line: String = "not a number"
-    count: Int = 10
-    if Int.parse(line) -> parsed: Int {
-        count = parsed
-    }
+    count: Int = if Int.parse(line) -> parsed: Int then parsed else 10
     print_line($"count is {count}")
 }
 ```
@@ -238,6 +235,9 @@ main: function () nothing {
 ```text
 count is 10
 ```
+
+The failure has a name after `else` when you need it, followed by `=>`:
+`if read_file(path) -> text: String then text else -> why: Error => $"{why}"`.
 
 ## `Result`: a failure you can keep
 

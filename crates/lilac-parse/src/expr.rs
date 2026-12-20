@@ -422,6 +422,7 @@ impl Parser {
     ) -> Result<Expr, ErrorGuaranteed> {
         let recoveries = self.recoveries;
         let cond = self.with_struct_lit(false, |p| p.parse_expr(diags))?;
+        let captures = self.parse_captures(diags)?;
         if self.peek().kind == TokenKind::LBrace {
             return Err(Self::err(
                 diags,
@@ -442,11 +443,16 @@ impl Parser {
                 span: p.prev_span(),
             }
         };
+        let mut else_captures = Vec::new();
         let (then, els) = if self.peek().kind == TokenKind::KwThen {
             self.bump();
             let then = self.parse_expr(diags)?;
             let els = if self.peek().kind == TokenKind::KwElse {
                 self.bump();
+                else_captures = self.parse_captures(diags)?;
+                if !else_captures.is_empty() {
+                    self.expect(diags, TokenKind::FatArrow, "`=>` after `else` captures")?;
+                }
                 self.parse_expr(diags)?
             } else {
                 missing(self, diags, "`else` in `if` value")
@@ -460,7 +466,9 @@ impl Parser {
         let span = join_spans(keyword_span, els.span());
         Ok(Expr::IfValue {
             cond: Box::new(cond),
+            captures,
             then: Box::new(then),
+            else_captures,
             els: Box::new(els),
             span,
         })

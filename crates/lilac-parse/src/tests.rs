@@ -2495,3 +2495,28 @@ fn lent_of_a_reference_or_function_is_e001() {
         );
     }
 }
+
+#[test]
+fn guards_assign_and_if_values_capture() {
+    let stmts = main_stmts(
+        "main: function () nothing {\n    x.y = f() else -> why: E {\n        return\n    }\n    z = if f() -> a: A, b: B then a else -> why: E => why\n}\n",
+    );
+    assert!(matches!(
+        &stmts[0],
+        Stmt::Guard { bindings, target: Some(Expr::Member { .. }), captures, .. }
+            if bindings.is_empty() && captures.len() == 1
+    ));
+    let Stmt::Assign {
+        value:
+            Expr::IfValue {
+                captures,
+                else_captures,
+                ..
+            },
+        ..
+    } = &stmts[1]
+    else {
+        panic!("{:?}", stmts[1]);
+    };
+    assert_eq!((captures.len(), else_captures.len()), (2, 1));
+}

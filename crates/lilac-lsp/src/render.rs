@@ -596,6 +596,7 @@ fn generic_args_text(generic_args: &[Type], out: &mut Value) {
 
 /// Prints an expression as source writes it; a block-shaped one (a struct
 /// literal, a `match`, an f-string) is elided to `…`.
+#[allow(clippy::too_many_lines)] // One arm per expression kind.
 fn expr_text(expr: &Expr, depth: usize, out: &mut Value) {
     if out.cut || depth > MAX_VALUE_DEPTH || out.text.len() > MAX_VALUE {
         out.cut = true;
@@ -650,13 +651,24 @@ fn expr_text(expr: &Expr, depth: usize, out: &mut Value) {
             operand(rhs, power, depth, out);
         }
         Expr::IfValue {
-            cond, then, els, ..
+            cond,
+            captures,
+            then,
+            else_captures,
+            els,
+            ..
         } => {
             out.push_str("if ");
             expr_text(cond, depth, out);
+            if !captures.is_empty() {
+                let _ = write!(out, " -> {}", outs_text(captures));
+            }
             out.push_str(" then ");
             expr_text(then, depth, out);
             out.push_str(" else ");
+            if !else_captures.is_empty() {
+                let _ = write!(out, "-> {} => ", outs_text(else_captures));
+            }
             expr_text(els, depth, out);
         }
         Expr::RefOf { value, .. } => {

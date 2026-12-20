@@ -1,0 +1,25 @@
+// An arm of an `if` or `match` value cannot hand on a view of what the
+// arm itself owns.
+// expect-error: E080
+// expect-stderr: error[E080]: this value borrows `made`, which drops with this arm
+// expect-stderr: error[E080]: this value borrows `held`, which drops with this arm
+using Standard
+
+make: function (ok: Bool) text: String else nothing {
+    if not ok {
+        fail
+    }
+    text = "abc"
+}
+
+main: function () nothing {
+    outer: String = "x"
+    view: StringByteView = if make(true) -> made: String then made.bytes() else outer.bytes()
+    some: Optional[String] = .Some("abc")
+    other: StringByteView = match some {
+        .Some -> held: String => held.bytes()
+    } else outer.bytes()
+    fine: StringByteView = match some {
+        .Some -> text: ref String => text.bytes()
+    } else outer.bytes()
+}

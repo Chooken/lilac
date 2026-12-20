@@ -489,10 +489,13 @@ pub enum Stmt {
     /// `a: A, b: B = f() else -> e: E { ... }`: a call that can fail whose
     /// success outs are bound (by position) in the current scope; the
     /// `else` block, which must leave, sees the failure outs. With no
-    /// bindings it is the statement `f() else { ... }`.
+    /// bindings it is the statement `f() else { ... }`, or sets `target`
+    /// (`x = f() else { ... }`).
     Guard {
-        /// Success-out bindings (none for the statement form).
+        /// Success-out bindings (none for the other forms).
         bindings: Vec<LetBinding>,
+        /// The place an assignment sets to the first success out.
+        target: Option<Expr>,
         /// The call.
         value: Expr,
         /// `-> e: E` failure-out bindings.
@@ -641,8 +644,13 @@ pub enum Expr {
     IfValue {
         /// Condition.
         cond: Box<Expr>,
+        /// `-> a: A, b: B`: the success outs of a call that can fail, by
+        /// position.
+        captures: Vec<Param>,
         /// Then value.
         then: Box<Expr>,
+        /// `else -> e: E =>`: the failure outs, by position.
+        else_captures: Vec<Param>,
         /// Else value.
         els: Box<Expr>,
         /// Whole-expression span.
