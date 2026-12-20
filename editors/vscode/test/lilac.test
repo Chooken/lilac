@@ -93,8 +93,13 @@ s: "hi\n"
 //    ^^ constant.character.escape.lilac
 u: "http://x"
 // ^^^^^^^^^^ string.quoted.double.lilac
+v: "\t\u{1F600}"
+//  ^^ constant.character.escape.lilac
+//    ^^^^^^^^^ constant.character.escape.lilac
 c: 'A'
 // ^^^ string.quoted.single.lilac
+d: '\u{e9}'
+// ^^^^^^^^ string.quoted.single.lilac
 
 // SYNTAX TEST "source.lilac" "f-string holes"
 
@@ -143,6 +148,9 @@ p -> q
 m: $"{{ }}"
 //   ^^ constant.character.escape.lilac
 //      ^^ constant.character.escape.lilac
+o: $"\t\u{e9}z"
+//   ^^^^^^^^ constant.character.escape.lilac
+//           ^ string.interpolated.lilac
 n: $"a {f("x")} b"
 // ^^ string.interpolated.lilac
 //     ^ punctuation.section.interpolation.begin.lilac

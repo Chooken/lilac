@@ -80,7 +80,7 @@
       "name": "meta.fstring.lilac",
       "patterns": [
         { "match": "\\{\\{|\\}\\}", "name": "string.interpolated.lilac constant.character.escape.lilac" },
-        { "match": "\\\\[\\\\\"]", "name": "string.interpolated.lilac constant.character.escape.lilac" },
+        { "match": "\\\\(?:[\"'\\\\ntr0]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]{1,6}\\})", "name": "string.interpolated.lilac constant.character.escape.lilac" },
         { "match": "[^{}\"\\\\\\n]+|[\\\\}]", "name": "string.interpolated.lilac" },
         {
           "begin": "\\{",
@@ -108,11 +108,11 @@
       "end": "[\"\\n]",
       "name": "string.quoted.double.lilac",
       "patterns": [
-        { "match": "\\\\(?:[\"\\\\n]|x[0-9A-Fa-f]{2})", "name": "constant.character.escape.lilac" }
+        { "match": "\\\\(?:[\"'\\\\ntr0]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]{1,6}\\})", "name": "constant.character.escape.lilac" }
       ]
     },
     "chars": {
-      "match": "'(\\\\.|[^'\\\\])'",
+      "match": "'(\\\\(?:x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f]{1,6}\\}|.)|[^'\\\\])'",
       "name": "string.quoted.single.lilac"
     },
     "brackets": {

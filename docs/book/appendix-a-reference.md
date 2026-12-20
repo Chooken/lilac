@@ -118,9 +118,19 @@ methods instead of operators (chapter 18):
 | --- | --- |
 | integer | `42`, `1_000_000`, `0xFF` (hexadecimal), `0b1010` (binary) |
 | float | `3.14`, `1.5e10` |
-| string | `"hello"`, with `\n`, `\"`, `\\` and `\xHH` escapes |
+| string | `"hello"`, with the escapes below |
 | format string | `$"x is {x}"`; `{{` and `}}` for literal braces |
 | scalar | `'a'`, a single Unicode scalar |
+
+An escape stands for a character that is hard to type. They work in
+strings, format strings and scalars:
+
+| Escape | Means |
+| --- | --- |
+| `\n`, `\t`, `\r`, `\0` | new line, tab, carriage return, zero |
+| `\\`, `\"`, `\'` | a backslash, a double quote, a single quote |
+| `\u{1F600}` | the character with that Unicode number, in hexadecimal |
+| `\xFF` | one byte, as two hexadecimal digits |
 
 ## Hooks
 

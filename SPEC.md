@@ -227,10 +227,14 @@ values of length greater than one.
 * Numbers: `0x…` hex, `0b…` binary, otherwise decimal int or float (`10.5`).
   `_` separators allowed between digits (`0xFF_FF`). No sign is part of the
   literal: unary `-` is always an operator (`@negate` / `@i_sub_W`-family folding).
-* Strings: `"…"` with escapes `\"`, `\\`, `\n`, and `\xHH` only. Anything else
-  after `\` is a lex error. A string is a byte sequence: `\xHH` is exactly one
-  raw byte (`"\xFF"` has length 1), and other characters contribute their
-  UTF-8 bytes.
+* Escapes, in strings, f-strings and chars: `\n` (line feed), `\t` (tab),
+  `\r` (carriage return), `\0` (zero), `\\`, `\"`, `\'`, `\xHH` (exactly two
+  hex digits) and `\u{…}` (one to six hex digits: a Unicode scalar value). Anything
+  else after `\` is a lex error, and so is a surrogate (`\u{D800}` to
+  `\u{DFFF}`) or a value past `\u{10FFFF}`.
+* Strings: `"…"`. A string is a byte sequence: `\xHH` is exactly one
+  raw byte (`"\xFF"` has length 1), and other characters, `\u{…}` too,
+  contribute their UTF-8 bytes.
 * Chars: `'…'` holds exactly one scalar. Empty or multi-scalar char literals are
   lex errors; use a `String` for those.
 * A string, char or f-string literal ends on its line: one its line ends

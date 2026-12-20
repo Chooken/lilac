@@ -1,0 +1,27 @@
+// Every escape, in a string, a format string and a character literal.
+
+using Standard
+using Standard.Testing as Testing
+using Transcript
+
+test "escapes in a string" {
+    Testing.expect("\t\r\0\'" == "\x09\x0D\x00'")
+    Testing.expect("\u{41}\u{e9}\u{1F600}" == "A\xC3\xA9\xF0\x9F\x98\x80")
+}
+
+test "a character literal is a scalar, not a byte" {
+    tab: Scalar = '\t'
+    quote: Scalar = '\''
+    face: Scalar = '\u{1F600}'
+    print($"[{tab}|{quote}|{face}]\t\u{7B}\u{7D}")
+    Transcript.expect_printed("[\x09|'|\xF0\x9F\x98\x80]\x09{}")
+}
+
+test "escapes in a pattern" {
+    key: Scalar = '\r'
+    match key {
+        '\n' => print("line feed")
+        '\r' => print("return")
+    }
+    Transcript.expect_printed("return")
+}

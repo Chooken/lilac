@@ -1,7 +1,7 @@
 //! Lexer: `Iterator<Item = Result<Token, Diagnostic>>` over Lilac source.
 //!
 //! Implements `SPEC.md` §2: `0x`/`0b`/decimal/float numbers with `_`
-//! separators, strings with `\"` `\\` `\n` `\xHH` escapes only, single-scalar
+//! separators, strings with escapes ([`Escaped`]), single-scalar
 //! chars, and `$"..."` f-strings whose `{hole}` expressions are lexed with the
 //! ordinary expression lexer (brace-depth tracked, so errors point inside the
 //! braces). A string's or f-string's text ends at its line. A UTF-8
@@ -723,7 +723,7 @@ impl<'a> Lexer<'a> {
                     self.pos += 1;
                     break;
                 }
-                b'\\' => value.extend(self.escape()),
+                b'\\' => push_escaped(&mut value, self.escape()),
                 byte => {
                     value.push(byte);
                     self.pos += 1;
@@ -753,7 +753,7 @@ impl<'a> Lexer<'a> {
                 break true;
             }
             let scalar = if self.peek() == b'\\' {
-                self.escape().map(char::from)
+                self.escape().map(Escaped::scalar)
             } else {
                 let ch = self.peek_char().unwrap_or(char::REPLACEMENT_CHARACTER);
                 self.pos += ch.len_utf8();
@@ -795,22 +795,26 @@ impl<'a> Lexer<'a> {
         token
     }
 
-    /// Consumes the escape at the current position (a `\`) and returns the
-    /// byte it denotes; `\xHH` is one raw byte, never a UTF-8 encoding. A
-    /// bad escape is reported and denotes nothing: it consumes the `\` and
-    /// the character after it (unless the line ends there), or `\x` and
-    /// the hex digits present.
-    fn escape(&mut self) -> Option<u8> {
+    /// Consumes the escape at the current position (a `\`) and returns what
+    /// it denotes. A bad escape is reported and denotes nothing: it consumes
+    /// the `\` and the character after it (unless the line ends there), `\x`
+    /// and the hex digits present, or what [`Self::unicode_escape`] says.
+    fn escape(&mut self) -> Option<Escaped> {
         let start = self.pos;
         let simple = match self.peek_at(1) {
-            b'"' => Some(b'"'),
-            b'\\' => Some(b'\\'),
+            quote @ (b'"' | b'\'' | b'\\') => Some(quote),
             b'n' => Some(b'\n'),
+            b't' => Some(b'\t'),
+            b'r' => Some(b'\r'),
+            b'0' => Some(b'\0'),
             _ => None,
         };
         if let Some(byte) = simple {
             self.pos += 2;
-            return Some(byte);
+            return Some(Escaped::Byte(byte));
+        }
+        if self.peek_at(1) == b'u' {
+            return self.unicode_escape();
         }
         if self.peek_at(1) == b'x' {
             let digits = (2..4)
@@ -818,7 +822,8 @@ impl<'a> Lexer<'a> {
                 .count();
             self.pos += 2 + digits;
             if digits == 2 {
-                return u8::from_str_radix(&self.src[start + 2..self.pos], 16).ok();
+                let byte = u8::from_str_radix(&self.src[start + 2..self.pos], 16).ok();
+                return byte.map(Escaped::Byte);
             }
             self.report(
                 start,
@@ -834,7 +839,50 @@ impl<'a> Lexer<'a> {
         self.report(
             start,
             self.pos,
-            "invalid escape; strings allow `\\\"`, `\\\\`, `\\n`, and `\\xHH` only",
+            "invalid escape; the escapes are `\\n`, `\\t`, `\\r`, `\\0`, `\\\\`, `\\\"`, `\\'`, \
+             `\\xHH` and `\\u{...}`",
+        );
+        None
+    }
+
+    /// The escape `\u{…}` at the current position: one to six hex digits
+    /// naming a Unicode scalar value. A bad one consumes all of `\u{…}` when
+    /// its `}` is in the literal, else `\u`, a `{` and the hex digits there.
+    fn unicode_escape(&mut self) -> Option<Escaped> {
+        let start = self.pos;
+        self.pos += 2;
+        let braced = self.peek() == b'{';
+        self.pos += usize::from(braced);
+        let first = self.pos;
+        while self.peek().is_ascii_hexdigit() {
+            self.pos += 1;
+        }
+        let digits = &self.src[first..self.pos];
+        if braced && self.peek() == b'}' && (1..=6).contains(&digits.len()) {
+            let value = u32::from_str_radix(digits, 16).unwrap_or(u32::MAX);
+            self.pos += 1;
+            let scalar = char::from_u32(value);
+            if scalar.is_none() {
+                let message = if value > u32::from(char::MAX) {
+                    "no such character; the last one is `\\u{10FFFF}`"
+                } else {
+                    "`\\u{D800}` to `\\u{DFFF}` are surrogates, not characters"
+                };
+                self.report(start, self.pos, message);
+            }
+            return scalar.map(Escaped::Scalar);
+        }
+        if braced {
+            let rest = &self.src[self.pos..];
+            let end = rest.find(['}', '"', '\'', '\\', '\n']);
+            if let Some(end) = end.filter(|&end| rest[end..].starts_with('}')) {
+                self.pos += end + 1;
+            }
+        }
+        self.report(
+            start,
+            self.pos,
+            "bad `\\u` escape; write one to six hex digits in braces like `\\u{1F600}`",
         );
         None
     }
@@ -929,7 +977,7 @@ impl<'a> Lexer<'a> {
                         self.pos += 1;
                     }
                 }
-                b'\\' => text.extend(self.escape()),
+                b'\\' => push_escaped(&mut text, self.escape()),
                 byte => {
                     text.push(byte);
                     self.pos += 1;
@@ -1165,6 +1213,36 @@ impl Iterator for Lexer<'_> {
     }
 }
 
+/// What an escape in a literal denotes.
+#[derive(Clone, Copy)]
+enum Escaped {
+    /// One raw byte (`\n`, `\xHH`), never a UTF-8 encoding.
+    Byte(u8),
+    /// A character, its UTF-8 bytes in a string (`\u{…}`).
+    Scalar(char),
+}
+
+impl Escaped {
+    /// The scalar it is in a char literal.
+    fn scalar(self) -> char {
+        match self {
+            Self::Byte(byte) => char::from(byte),
+            Self::Scalar(scalar) => scalar,
+        }
+    }
+}
+
+/// Adds what an escape denotes to a string's bytes.
+fn push_escaped(bytes: &mut Vec<u8>, escaped: Option<Escaped>) {
+    match escaped {
+        Some(Escaped::Byte(byte)) => bytes.push(byte),
+        Some(Escaped::Scalar(scalar)) => {
+            bytes.extend(scalar.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+        None => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1285,6 +1363,44 @@ mod tests {
         let (tokens, errors) = lex(r#""\x41\xff""#);
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(tokens[0].bytes, [0x41, 0xFF]);
+    }
+
+    #[test]
+    fn escapes_denote_bytes_and_characters() {
+        let (tokens, errors) = lex(r#""\t\r\0\'\"\\\u{41}\u{e9}\u{01F600}\xE9" $"\u{e9}\t{x}""#);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(tokens[0].bytes, b"\t\r\0'\"\\A\xC3\xA9\xF0\x9F\x98\x80\xE9");
+        assert_eq!(tokens[2].bytes, b"\xC3\xA9\t");
+        let (tokens, errors) = lex(r"'\t' '\r' '\0' '\'' '\u{1F600}' '\u{10FFFF}'");
+        assert!(errors.is_empty(), "{errors:?}");
+        let texts: Vec<&str> = tokens.iter().map(|token| token.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            ["\t", "\r", "\0", "'", "\u{1F600}", "\u{10FFFF}", ""]
+        );
+    }
+
+    #[test]
+    fn bad_unicode_escape_is_one_error() {
+        for (text, message, lo, hi, bytes) in [
+            (r#""\u{D800}z""#, "surrogates", 1, 9, "z"),
+            (r#""\u{DFFF}z""#, "surrogates", 1, 9, "z"),
+            (r#""\u{110000}z""#, "no such character", 1, 11, "z"),
+            (r#""\u{}z""#, "bad `\\u` escape", 1, 5, "z"),
+            (r#""\u{1234567}z""#, "bad `\\u` escape", 1, 12, "z"),
+            (r#""\u{xé}z""#, "bad `\\u` escape", 1, 8, "z"),
+            (r#""\u{41""#, "bad `\\u` escape", 1, 6, ""),
+            (r#""\u{41" "}""#, "bad `\\u` escape", 1, 6, ""),
+            (r#""\u00e9""#, "bad `\\u` escape", 1, 7, ""),
+            (r#""\u""#, "bad `\\u` escape", 1, 3, ""),
+        ] {
+            let tokens = one_error(text, message, lo, hi);
+            assert_eq!(tokens[0].bytes, bytes.as_bytes(), "{text}");
+        }
+        // Its `}` is not a lone one in an f-string.
+        let tokens = one_error(r#"$"\u{g}z""#, "bad `\\u` escape", 2, 7);
+        assert_eq!(tokens[1].bytes, b"z");
+        one_error(r"'\u{D800}'", "surrogates", 1, 9);
     }
 
     #[test]

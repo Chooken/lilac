@@ -559,9 +559,17 @@ fn expr_list(exprs: &[Expr], depth: usize, out: &mut Value) {
 /// A character literal as source writes it.
 fn char_text(ch: char) -> String {
     match ch {
-        '\n' => "'\\n'".to_owned(),
-        '\\' => "'\\\\'".to_owned(),
-        ch => format!("'{ch}'"),
+        '\'' => r"'\''".to_owned(),
+        ch => named_escape(ch).map_or_else(
+            || {
+                if ch.is_control() {
+                    format!("'\\u{{{:X}}}'", u32::from(ch))
+                } else {
+                    format!("'{ch}'")
+                }
+            },
+            |escape| format!("'{escape}'"),
+        ),
     }
 }
 
@@ -675,7 +683,19 @@ fn expr_text(expr: &Expr, depth: usize, out: &mut Value) {
     }
 }
 
-/// A string literal of `bytes`: `"`, `\` and a newline escaped, a byte
+/// The escape with a name that denotes `ch` in any literal.
+fn named_escape(ch: char) -> Option<&'static str> {
+    Some(match ch {
+        '\n' => r"\n",
+        '\t' => r"\t",
+        '\r' => r"\r",
+        '\0' => r"\0",
+        '\\' => r"\\",
+        _ => return None,
+    })
+}
+
+/// A string literal of `bytes`: `"`, `\` and controls escaped, a byte
 /// that is not printable or not UTF-8 as `\xHH`.
 fn string_text(bytes: &[u8]) -> String {
     let mut out = String::from("\"");
@@ -683,8 +703,9 @@ fn string_text(bytes: &[u8]) -> String {
         for ch in chunk.valid().chars() {
             match ch {
                 '"' => out.push_str("\\\""),
-                '\\' => out.push_str("\\\\"),
-                '\n' => out.push_str("\\n"),
+                ch if named_escape(ch).is_some() => {
+                    out.push_str(named_escape(ch).unwrap_or_default());
+                }
                 ch if ch.is_ascii_control() => {
                     let _ = write!(out, "\\x{:02X}", u32::from(ch));
                 }
@@ -759,5 +780,9 @@ mod tests {
     fn strings_escape_what_the_lexer_reads_back() {
         assert_eq!(string_text(b"a\"b\\c\nd"), r#""a\"b\\c\nd""#);
         assert_eq!(string_text(b"\x01\xFF\xC3\xA9"), "\"\\x01\\xFFé\"");
+        assert_eq!(string_text(b"\t\r\0"), r#""\t\r\0""#);
+        for text in [r"'\t'", r"'\''", r"'\\'", r"'\u{7F}'", "'é'"] {
+            assert_eq!(printed(&format!("k: T => {text}\n")), text);
+        }
     }
 }

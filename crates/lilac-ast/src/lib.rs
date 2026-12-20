@@ -599,7 +599,7 @@ pub enum Expr {
     Tag(String, Span),
     /// `5`, `0xFF` (source bytes; meaning comes from use).
     Number(String, Span),
-    /// `"hi"` (decoded bytes; `\xHH` is one raw byte).
+    /// `"hi"` (decoded bytes; `\xHH` is one raw byte, `\u{…}` UTF-8).
     Str(Vec<u8>, Span),
     /// `'A'` (Unicode scalar).
     Char(char, Span),

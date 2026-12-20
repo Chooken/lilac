@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac, and stage 2 is done up to 2.5. CI has never run. 1.6 to 1.8
-and 5.1 are done too. **2.6 comes next.**
+and 5.1 are done too. 2.6 is done. **2.7 comes next.**
 
 ## What merging changed
 
@@ -460,6 +460,8 @@ with none, and ch. 7 explains the line.
   walk a list.
 
 ### 2.6 String escapes (S) [35]
+
+**Done** (2026-12-20).
 
 `\t`, `\r`, `\0`, `\'` and `\u{…}` (one to six hex digits) in strings and
 character literals (`Lexer::escape`). A surrogate, or a value past
