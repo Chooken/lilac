@@ -1,0 +1,34 @@
+// A fixed local is not assigned, nor lent where it could be changed.
+// expect-error: E082
+// expect-stderr: error[E082]: cannot change a fixed value
+// expect-stderr: error[E082]: a readonly value cannot be passed as `ref`
+// expect-stderr: error[E082]: `add` may change its receiver, which is readonly here
+// expect-stderr: error: aborting due to 7 previous errors
+using Standard
+using Standard.Collections
+
+Point: structure {
+    x: Int
+}
+
+bump: function (value: ref Int) nothing {
+    value += 1
+}
+
+main: function () nothing {
+    limit: Int => 4
+    limit = 5
+    limit += 1
+    bump(ref limit)
+
+    point: Point => Point { x = 1 }
+    point.x = 2
+    held: ref Int = ref point.x
+
+    names: List[String] => List[String].new()
+    names.add("one")
+
+    other: Point = Point { x = 3 }
+    place: ref Point => ref other
+    place = ref other
+}

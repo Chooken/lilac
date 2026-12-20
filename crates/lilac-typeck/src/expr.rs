@@ -18,13 +18,13 @@ use lilac_resolve::{DefId, DefKind, Visibility};
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
-use crate::body::{local_expr, FnCx};
+use crate::body::FnCx;
 use crate::calls::Called;
 use crate::failure::{bound, Head};
 use crate::lent::{is_lent_place, is_lent_value};
 use crate::literals::is_foldable_literal;
 use crate::paths::{path_expr, path_tail, shadowed_alias_note};
-use crate::readonly::{is_readonly_place, Slot};
+use crate::readonly::{is_readonly_place, is_through_readonly, Slot};
 use crate::reflect::{stand_in_field, Assumption, Facts};
 use crate::sigs::{BINARY_HOOKS, EQL_HOOK, NEGATE_HOOK};
 use crate::{Checker, Env, Requirement};
@@ -481,7 +481,7 @@ impl Checker<'_> {
     fn check_name(&mut self, fcx: &mut FnCx, name: &str, span: Span, naming: Naming) -> HirExpr {
         if let Some(local) = fcx.lookup(name) {
             self.record_local_use(fcx, local, span);
-            return local_expr(local, fcx.ty(local), span);
+            return fcx.named(local, span);
         }
         if self.env.param(name).is_some() {
             self.diags.emit(
@@ -766,7 +766,7 @@ impl Checker<'_> {
             Expr::Ident(name, span) => {
                 if let Some(local) = fcx.lookup(name) {
                     self.record_local_use(fcx, local, *span);
-                    let local = local_expr(local, fcx.ty(local), *span);
+                    let local = fcx.named(local, *span);
                     return Ok(self.implicit_deref(local));
                 }
                 let item = self.check_name(fcx, name, *span, Naming::PLACE);
@@ -860,7 +860,7 @@ impl Checker<'_> {
     ) -> HirExpr {
         let base = self.auto_deref(base);
         // A `ref` read from a field of a readonly value is readonly too.
-        let readonly = is_readonly_place(&base);
+        let readonly = is_through_readonly(&base);
         if let Some(assumed) = fcx.assumed_field(&base, field) {
             let mut value = stand_in_field(assumed, base, span);
             value.ty = value.ty.with_readonly(readonly);

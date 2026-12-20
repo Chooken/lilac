@@ -454,7 +454,7 @@ impl Checker<'_> {
                 ),
                 None => HirExpr::poison(binding.span),
             };
-            let local = self.declare(fcx, &binding.name, *want, binding.span);
+            let local = self.declare_binding(fcx, binding, *want);
             out.push(HirStmt::Let { local, value });
         }
         if let (Some(target), Some(place), Some((local, ty))) = (target, place, successes.first()) {

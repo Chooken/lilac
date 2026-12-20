@@ -45,6 +45,31 @@ Every variable needs its type written out. Lilac doesn't guess the type of
 a variable from its value; the upside is that you can always see what a
 variable is by looking at its declaration.
 
+### Variables that never change
+
+Declare a variable with `=>` instead of `=`, and it keeps its first value:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    price: Int => 3
+    apples: Int = 5
+    apples += 1
+    total: Int => price * apples
+    print_line($"{apples} apples cost {total}")
+}
+```
+
+```text
+6 apples cost 18
+```
+
+`price = 4` would be an error (`E082`), and so would passing `price` to a
+function that could change it. Use `=>` when a value shouldn't change:
+whoever reads the code knows it at once, and Lilac checks it.
+
 ### Scopes and shadowing
 
 A block `{ ... }` starts a new scope. A variable lives until the end of the
@@ -76,8 +101,8 @@ suggests using a nested block or another name.
 
 ### Constants and globals
 
-A **constant** is declared at the top level with `=>` instead of `=`. Its
-value is worked out when the program is compiled, and it never changes:
+A **constant** is declared at the top level with `=>`, too. Its value is
+worked out when the program is compiled, and every function can see it:
 
 ```lilac
 SECONDS_PER_HOUR: Int => 60 * 60

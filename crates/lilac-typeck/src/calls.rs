@@ -13,7 +13,7 @@ use lilac_resolve::{DefId, DefKind};
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
-use crate::body::{local_expr, FnCx};
+use crate::body::FnCx;
 use crate::expr::{tail_span, Receiver};
 use crate::lent::is_lent_value;
 use crate::literals::is_foldable_literal;
@@ -205,7 +205,7 @@ impl Checker<'_> {
                 let error = self.generic_arity(span, name, 0, generic_args.len());
                 return Err(self.callee_failed(fcx, args, error));
             }
-            let callee = local_expr(local, fcx.ty(local), name_span);
+            let callee = fcx.named(local, name_span);
             return self.value_call(fcx, callee, &format!("`{name}`"), args, span);
         }
         if name.starts_with('@') && !name.contains('.') {

@@ -1809,6 +1809,13 @@ Where things live:
   is (function-value coercion, reflection's stated types). The
   ownership pass treats a readonly like a `ref` (no sources, never
   moved out of).
+- Fixed locals (`name: T => value` in a body; `Stmt::Let::fixed`,
+  `LetBinding::fixed`): `FnCx::fixed` holds them, `FnCx::named` marks each
+  name of one (`HirExpr::fixed`), and `is_readonly_place` takes a place
+  inside one as readonly (`is_in_fixed`), so every `E082` sink refuses it
+  (`readonly_origin` names the declaration). It stops at a `ref`: what one
+  in a fixed value points at may change (`is_through_readonly`). Moves are
+  not stopped. An expression rebuilt around a local must keep the mark.
 - Lent references (`lilac-typeck/src/lent.rs`, SPEC §5 "Lent
   parameters", `E084`): `lent T` (a contextual word beside `readonly`,
   `Parser::parse_reference_type`; `AstType::is_lent`) is

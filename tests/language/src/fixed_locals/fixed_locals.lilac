@@ -1,0 +1,85 @@
+// `name: T => value` in a body is set once: read, copied, moved and lent
+// to be read, never changed.
+
+using Standard
+using Standard.Collections
+using Standard.Testing
+
+Point: structure {
+    x: Int
+    y: Int
+
+    sum: function (self: readonly Point) Int => self.x + self.y
+}
+
+Holder: structure {
+    target: ref Point
+}
+
+total: function (numbers: readonly List[Int]) total: Int {
+    total = 0
+    view: MemoryView[Int] = numbers.view()
+    loop if view.next() -> number: Int {
+        total += number
+    }
+}
+
+take: function (text: String) Int => text.get_count()
+
+split: function (value: Int) tens: Int, ones: Int else nothing {
+    if value < 0 {
+        fail
+    }
+    tens = value / 10
+    ones = value % 10
+}
+
+test "a fixed local is read like any other" {
+    limit: Int => 4
+    point: Point => Point { x = limit, y = limit + 1 }
+    expect(point.sum() == 9 and point.y == 5)
+    copy: Point = point
+    copy.x = 10
+    expect(point.x == 4 and copy.x == 10)
+    expect_text($"{limit}", "4")
+}
+
+test "it is set each time it is reached" {
+    index: Int = 0
+    sum: Int = 0
+    loop if index < 4 {
+        square: Int => index * index
+        sum += square
+        index += 1
+    }
+    expect(sum == 14)
+}
+
+test "it is lent to be read, and moves" {
+    numbers: List[Int] = List[Int].new()
+    numbers.add(3)
+    numbers.add(4)
+    kept: List[Int] => @move(numbers)
+    expect(total(kept) == 7)
+    expect(kept.read(1) == 4)
+    text: String => "a text longer than one kept inline"
+    expect(take(@move(text)) == 34)
+}
+
+test "what its ref points at may change" {
+    point: Point = Point { x = 1, y = 2 }
+    other: Point = Point { x = 5, y = 6 }
+    place: ref Point => ref point
+    place.x = 7
+    expect(point.x == 7)
+    holder: Holder => Holder { target = ref other }
+    holder.target.y = 8
+    expect(other.y == 8)
+}
+
+test "several, and a guard's" {
+    tens: Int, ones: Int => split(42) else { return }
+    expect(tens == 4 and ones == 2)
+    only: Int => split(70) else { return }
+    expect(only == 7)
+}

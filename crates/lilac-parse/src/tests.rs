@@ -2517,3 +2517,16 @@ fn guards_assign_and_if_values_capture() {
     };
     assert_eq!((captures.len(), else_captures.len()), (2, 1));
 }
+
+#[test]
+fn fixed_locals() {
+    let stmts = main_stmts(
+        "main: function () nothing {\n    a: A => 1\n    b: A = 1\n    c: A, d: B => f()\n    e: A => f() else {\n        return\n    }\n}\n",
+    );
+    assert!(matches!(&stmts[0], Stmt::Let { fixed: true, .. }));
+    assert!(matches!(&stmts[1], Stmt::Let { fixed: false, .. }));
+    assert!(
+        matches!(&stmts[2], Stmt::MultiLet { bindings, .. } if bindings.iter().all(|b| b.fixed))
+    );
+    assert!(matches!(&stmts[3], Stmt::Guard { bindings, .. } if bindings[0].fixed));
+}

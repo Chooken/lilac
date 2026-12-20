@@ -1142,7 +1142,14 @@ custom_user: Object.new(0x1, "Lilac") // `Object = Object.new(0x1, "Lilac")`
 Redeclaring a name in the same block is `E020`; a nested block may shadow
 an outer local (or a global) until it ends.
 
-The base language enforces no concept of mutability. Read-only variables and immutability guards are implemented in user-land using the `@on_override` compiler hook.
+A local declared with `=>` in place of `=` is **fixed**: set once, where it
+is declared (`limit: Int => 4`, `a: A, b: B => f()`, `n: Int => f() else {
+… }`). Its value, its fields included, is readonly: it is read, copied and
+given to a `readonly` parameter, but assigning it, or lending it where it
+could be changed (a `ref` parameter, a bare `self`), is `E082`. It moves
+like any other local. What a `ref` it holds points at is not its value, so
+that may still change, though a fixed `ref` is never rebound. The value is
+computed when the declaration runs, so it need not be constant.
 
 ### Global variables
 

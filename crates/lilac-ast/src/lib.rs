@@ -401,6 +401,8 @@ pub enum Stmt {
         name: String,
         /// Declared type.
         ty: Box<Type>,
+        /// Whether it is `name: T => value`, which is never set again.
+        fixed: bool,
         /// Initializer.
         value: Expr,
         /// Whole-statement span.
@@ -536,6 +538,8 @@ pub struct LetBinding {
     pub name: String,
     /// Declared type.
     pub ty: Type,
+    /// Whether `=>` sets it, so it is never set again.
+    pub fixed: bool,
     /// Whole-slot span.
     pub span: Span,
 }

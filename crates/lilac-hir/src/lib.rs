@@ -731,6 +731,9 @@ pub struct HirExpr {
     /// `T`, when this is the answer of an `@is_copyable(T)` that is not
     /// known true: the ownership pass takes `T` to copy where it holds.
     pub copy_test: Option<TypeId>,
+    /// Whether it names a fixed local (`limit: T => value`), which nothing
+    /// changes.
+    pub fixed: bool,
     /// What the constant walk found out about it, where lowering asks:
     /// conditions, scrutinees, array indexes and division operands.
     pub known: Option<Known>,
@@ -928,6 +931,7 @@ impl HirExpr {
             span,
             kind,
             copy_test: None,
+            fixed: false,
             known: None,
         }
     }

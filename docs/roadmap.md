@@ -58,7 +58,7 @@ Done since the three plans were written:
 
 As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
 waiting for a Mac. CI has never run. 1.6 to 1.8
-and 5.1 are done too. Stages 2 and 4 are done. **5.7 comes
+and 5.1 are done too. Stages 2 and 4 are done. **5.8 comes
 next.**
 
 ## What merging changed
@@ -962,6 +962,9 @@ warning.
 `limit: Int => 4` inside a body. Assigning to it, or lending it where it
 could be written, is an error. Lending it to a `readonly` parameter is
 fine.
+
+**Done** (2026-12-20), as `E082`. Moving one out is allowed, and so is
+writing through a `ref` it holds.
 
 ### 5.8 Generic arguments are inferred (L) [11]
 

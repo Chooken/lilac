@@ -60,6 +60,7 @@ Inside a function:
 
 ```lilac
 x: Type = value                     // a local variable
+x: Type => value                    // a local that never changes
 x: Type { field = value }           // the same, for a structure literal
 x = value                           // assignment
 r: ref Type = ref x                 // a reference to x

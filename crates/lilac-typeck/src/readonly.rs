@@ -25,14 +25,32 @@ use crate::Checker;
 /// Whether `place` is reached through a readonly reference: it is read
 /// through one, or is a field of a place that is. A readonly local itself
 /// is not: rebinding it to another reference changes nothing it reaches.
+/// So is a place in a fixed local.
 pub(crate) fn is_readonly_place(place: &HirExpr) -> bool {
+    is_in_fixed(place) || is_through_readonly(place)
+}
+
+/// Whether `place` is reached through a readonly reference.
+pub(crate) fn is_through_readonly(place: &HirExpr) -> bool {
     match &place.kind {
         HirExprKind::Field { base, .. }
         | HirExprKind::Assumed {
             base: Some(base), ..
-        } => is_readonly_place(base),
-        HirExprKind::Deref(inner) => inner.ty.is_readonly || is_readonly_place(inner),
+        } => is_through_readonly(base),
+        HirExprKind::Deref(inner) => inner.ty.is_readonly || is_through_readonly(inner),
         _ => false,
+    }
+}
+
+/// Whether `place` is a fixed local or a field inside one: part of its
+/// value. What a `ref` it holds points at is not.
+fn is_in_fixed(place: &HirExpr) -> bool {
+    match &place.kind {
+        HirExprKind::Field { base, .. }
+        | HirExprKind::Assumed {
+            base: Some(base), ..
+        } => is_in_fixed(base),
+        _ => place.fixed,
     }
 }
 
@@ -344,11 +362,18 @@ impl Checker<'_> {
     /// `E082` for an assignment to `place`, reached through a readonly
     /// reference.
     pub(crate) fn readonly_assign(&mut self, fcx: &FnCx, place: &HirExpr) -> ErrorGuaranteed {
-        let diagnostic = Diagnostic::error(codes::E082, "cannot change a readonly value").label(
-            place.span,
-            true,
-            "reached through a readonly reference",
-        );
+        let (message, label) = if is_through_readonly(place) {
+            (
+                "cannot change a readonly value",
+                "reached through a readonly reference",
+            )
+        } else {
+            (
+                "cannot change a fixed value",
+                "set once, by its declaration",
+            )
+        };
+        let diagnostic = Diagnostic::error(codes::E082, message).label(place.span, true, label);
         let diagnostic = self.readonly_origin(Some(fcx), place, diagnostic);
         self.diags.emit(diagnostic)
     }
@@ -382,6 +407,16 @@ impl Checker<'_> {
             return diagnostic;
         };
         let local_info = &fcx.locals[local.0 as usize];
+        if fcx.fixed.contains(&local) {
+            let name = &local_info.name;
+            return diagnostic
+                .label(
+                    fcx.decl_span(local),
+                    false,
+                    format!("`{name}` is fixed: `=>` sets it once"),
+                )
+                .help(format!("to change it, declare `{name}` with `=`"));
+        }
         if !local_info.ty.is_readonly || local_info.name.is_empty() {
             return diagnostic;
         }

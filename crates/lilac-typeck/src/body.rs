@@ -43,6 +43,8 @@ pub(crate) struct FnCx {
     /// Named results, and parameters of a function without a body: names
     /// only its signature has ([`LocalKind::Signature`]).
     pub signature_only: HashSet<LocalId>,
+    /// The locals set once, by `=>`.
+    pub fixed: HashSet<LocalId>,
     /// `loop` nesting depth.
     pub loops: u32,
     /// The span of the call a guard or capture `if` is checking: the one
@@ -74,6 +76,7 @@ impl FnCx {
             local_scopes: Vec::new(),
             params: HashSet::new(),
             signature_only: HashSet::new(),
+            fixed: HashSet::new(),
             loops: 0,
             handled: None,
             fail_flag: None,
@@ -81,6 +84,14 @@ impl FnCx {
             implicit_break: false,
             assumed: Vec::new(),
             tested: None,
+        }
+    }
+
+    /// The local `id`, named at `span`.
+    pub(crate) fn named(&self, id: LocalId, span: Span) -> HirExpr {
+        HirExpr {
+            fixed: self.fixed.contains(&id),
+            ..local_expr(id, self.ty(id), span)
         }
     }
 
@@ -167,7 +178,13 @@ pub(crate) fn local_expr(id: LocalId, ty: TypeRef, span: Span) -> HirExpr {
 /// to a hidden local first (a `Let` in `out`), so the place can be read
 /// and written without running the call twice.
 fn bind_call_refs(fcx: &mut FnCx, place: HirExpr, out: &mut Vec<HirStmt>) -> HirExpr {
-    let HirExpr { ty, span, kind, .. } = place;
+    let HirExpr {
+        ty,
+        span,
+        kind,
+        fixed,
+        ..
+    } = place;
     let kind = match kind {
         HirExprKind::Field { base, index } => HirExprKind::Field {
             base: Box::new(bind_call_refs(fcx, *base, out)),
@@ -199,7 +216,10 @@ fn bind_call_refs(fcx: &mut FnCx, place: HirExpr, out: &mut Vec<HirStmt>) -> Hir
         },
         kind => kind,
     };
-    HirExpr::new(ty, span, kind)
+    HirExpr {
+        fixed,
+        ..HirExpr::new(ty, span, kind)
+    }
 }
 
 /// Whether `place` is a `ref` variable a `*` reads through: a local, a
@@ -486,12 +506,27 @@ impl Checker<'_> {
         id
     }
 
+    /// [`Checker::declare`] for a declaration's `binding`.
+    pub(crate) fn declare_binding(
+        &mut self,
+        fcx: &mut FnCx,
+        binding: &lilac_ast::LetBinding,
+        ty: TypeRef,
+    ) -> LocalId {
+        let local = self.declare(fcx, &binding.name, ty, binding.span);
+        if binding.fixed {
+            fcx.fixed.insert(local);
+        }
+        local
+    }
+
     #[allow(clippy::too_many_lines)]
     fn check_stmt(&mut self, fcx: &mut FnCx, stmt: &Stmt, out: &mut Vec<HirStmt>) {
         match stmt {
             Stmt::Let {
                 name,
                 ty,
+                fixed,
                 value,
                 span,
             } => {
@@ -517,6 +552,9 @@ impl Checker<'_> {
                 let mut value_hir = self.hold(value_hir, declared, ty.span, Slot::Variable);
                 self.extend_holes(fcx, &mut value_hir, out);
                 let local = self.declare(fcx, name, declared, *span);
+                if *fixed {
+                    fcx.fixed.insert(local);
+                }
                 out.push(HirStmt::Let {
                     local,
                     value: value_hir,
@@ -738,7 +776,7 @@ impl Checker<'_> {
     ) {
         let place = match place.kind {
             HirExprKind::Deref(inner) if is_variable(&inner) && value_hir.ty.is_ref => *inner,
-            kind => HirExpr::new(place.ty, place.span, kind),
+            kind => HirExpr { kind, ..place },
         };
         let through = !value_hir.ty.is_ref && !self.types.is_opaque_ref(place.ty);
         let (place, want) = if place.ty.is_ref && through {
@@ -890,7 +928,7 @@ impl Checker<'_> {
             let locals = bindings
                 .iter()
                 .zip(&declared)
-                .map(|(binding, ty)| self.declare(fcx, &binding.name, *ty, binding.span))
+                .map(|(binding, ty)| self.declare_binding(fcx, binding, *ty))
                 .collect();
             out.push(HirStmt::MultiLet { locals, call });
             return;
@@ -912,7 +950,7 @@ impl Checker<'_> {
                 binding.ty.span,
                 Slot::Variable,
             );
-            let local = self.declare(fcx, &binding.name, *want, binding.span);
+            let local = self.declare_binding(fcx, binding, *want);
             out.push(HirStmt::Let { local, value });
         }
     }

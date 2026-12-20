@@ -499,6 +499,7 @@ impl Parser {
                 name: name.text,
                 span: join_spans(name.span, ty.span),
                 ty,
+                fixed: false,
             }];
             while self.peek().kind == TokenKind::Comma {
                 if poisoned {
@@ -513,6 +514,7 @@ impl Parser {
                     name: next.text,
                     span: join_spans(next.span, next_ty.span),
                     ty: next_ty,
+                    fixed: false,
                 });
             }
             if poisoned {
@@ -527,6 +529,15 @@ impl Parser {
                     return self.finish_let(diags, bindings, value);
                 }
                 return Err(diags.already_reported());
+            }
+            if self.peek().kind == TokenKind::FatArrow {
+                // `name: Type => value`: set once.
+                self.bump();
+                let value = self.parse_expr_recover(diags)?;
+                for binding in &mut bindings {
+                    binding.fixed = true;
+                }
+                return self.finish_let(diags, bindings, value);
             }
             let value = if bindings.len() == 1 && self.at_decl_shorthand() {
                 self.parse_decl_shorthand(diags, &mut bindings[0].ty)?
@@ -597,6 +608,7 @@ impl Parser {
             return Ok(Stmt::Let {
                 name: only.name,
                 ty: Box::new(only.ty),
+                fixed: only.fixed,
                 value,
                 span,
             });
