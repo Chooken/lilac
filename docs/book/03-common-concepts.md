@@ -450,7 +450,8 @@ Chapter 8 shows how to walk through a list, and a shorter way to count.
 
 ## Summary
 
-- Variables: `name: Type = value`. Constants: `NAME: Type => value`.
+- Variables: `name: Type = value`, or `=>` for one that never changes.
+  Constants: `NAME: Type => value` at the top level.
 - Numbers are `Int` (and friends) or `Float64` (and friends); convert
   safely with `as` and otherwise with `to_...` methods.
 - Functions declare their parameters and named outs; `=>` for one-liners.

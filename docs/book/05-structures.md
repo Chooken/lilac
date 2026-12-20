@@ -261,7 +261,7 @@ Counter: structure {
         self.count += 1
     }
 
-    get_count: function (self) Int => self.count
+    get_count: function (self: readonly Counter) Int => self.count
 }
 
 main: function () nothing {

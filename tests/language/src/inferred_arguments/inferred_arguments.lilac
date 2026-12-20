@@ -1,0 +1,111 @@
+// A generic call with no brackets takes its generic arguments from what it
+// is given.
+
+using Standard
+using Standard.Collections
+using Standard.Testing
+
+Pair[A, B]: structure {
+    first: A
+    second: B
+
+    with[C]: function (self: readonly Pair[A, B], value: C) Pair[A, C] => Pair[A, C] { first = self.first, second = value }
+
+    make[C]: function (first: A, second: B, value: C) C => value
+}
+
+Slot: either {
+    Empty
+    Full
+}
+
+calls: Int = 0
+
+counted: function () result: Int {
+    calls += 1
+    result = calls
+}
+
+same[T]: function (value: T) T => value
+
+larger[T]: function (a: T, b: T) T => if a > b then a else b
+
+pair_of[A, B]: function (first: A, second: B) Pair[A, B] => Pair[A, B] { first = first, second = second }
+
+count_of[T]: function (items: readonly List[T]) Int => items.get_count()
+
+double_in[T]: function (place: ref T) nothing {
+    place = place + place
+}
+
+map[T, U]: function (value: T, change: ref function (T) U) U => change(value)
+
+to_text: function (value: Int) String => $"<{value}>"
+
+sum_elements[T]: function (items: readonly @array(T, 3), zero: T) T => zero + @array_at(ref items, 0) + @array_at(ref items, 1) + @array_at(ref items, 2)
+
+// Inside a generic, `T` is what it is given.
+twice[T]: function (value: T) T => same(same(value))
+
+first_or[T]: function (items: readonly List[T], other: T) result: T {
+    result = other
+    if items.get_count() > 0 {
+        result = items.read(0)
+    }
+}
+
+fails_below[T]: function (value: T, least: T) result: T else nothing {
+    if value < least {
+        fail
+    }
+    result = value
+}
+
+test "each shape of parameter says its type" {
+    expect(same(counted()) == 1)
+    expect(calls == 1)
+    numbers: List[Int] = List[Int].new()
+    numbers.add(4)
+    expect(count_of(numbers) == 1)
+    number: Int = 21
+    double_in(ref number)
+    expect(number == 42)
+    expect(map(number, ref to_text) == "<42>")
+    three: @array(Int, 3) = @array(Int, 3) {}
+    @array_at(ref three, 1) = 5
+    expect(sum_elements(three, 2) == 7)
+    expect(twice(number) == 42)
+    made: Pair[Int, String] = pair_of(number, to_text(1))
+    expect(made.first == 42 and made.second == "<1>")
+}
+
+test "a literal takes its type from the others" {
+    small: Int8 = 3
+    expect(larger(small, 5) == 5)
+    expect(larger(5, small) == 5)
+    expect(larger(-5, small) == small)
+    name: String = "ann"
+    expect(larger("bob", name) == "bob")
+    expect(larger(name, $"{small}") == "ann")
+    expect(larger(small, if name == "ann" then 9 else 1) == 9)
+    slot: Slot = .Full
+    expect(same[Slot](.Full) == slot)
+    expect(first_or(List[Slot].new(), .Full) == slot)
+}
+
+test "a method's own arguments" {
+    both: Pair[Int, Int] = Pair[Int, Int] { first = 1, second = 2 }
+    changed: Pair[Int, String] = both.with(to_text(2))
+    expect(changed.second == "<2>")
+    // The type's own are its brackets'; a literal may go to them.
+    expect(Pair[Int, Int].make(1, 2, changed.second) == "<2>")
+}
+
+test "a call that can fail" {
+    least: Int = 3
+    result: Int = fails_below(5, least) else { fail_with("not below") }
+    expect(result == 5)
+    if fails_below(least, 4) -> value: Int {
+        fail_with($"{value} is below")
+    }
+}

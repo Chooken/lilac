@@ -347,6 +347,7 @@ Lilac checks that no path through one comes back.
 - A panic stops the program; use it for bugs.
 - A failing function declares `outs else outs` and leaves with `fail`.
 - Handle a failure with a guard (`x: T = f() else { ... }`), a capture
-  `if` (`if f() -> x: T { ... } else -> e: E { ... }`) or a `loop if`.
+  `if` (`if f() -> x: T { ... } else -> e: E { ... }`) or a `loop if`;
+  `else fail` passes it on.
 - `Result[T, E]` stores an outcome; `get()` turns it back into a failing
   call.

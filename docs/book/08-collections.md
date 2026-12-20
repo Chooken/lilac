@@ -451,7 +451,7 @@ Player: structure {
     team: Int
 
     hash: function (self: readonly Player) result: @bit64 {
-        result = Hash.mix(Hash.hash_of[String](self.name), Hash.hash_of[Int](self.team))
+        result = Hash.mix(Hash.hash_of(self.name), Hash.hash_of(self.team))
     }
 }
 

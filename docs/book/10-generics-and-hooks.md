@@ -45,13 +45,13 @@ main: function () nothing {
     numbers.add(34)
     numbers.add(50)
     numbers.add(25)
-    print_line($"the largest number is {largest[Int](numbers)}")
+    print_line($"the largest number is {largest(numbers)}")
 
     words: List[String] = List[String].new()
     words.add("pear")
     words.add("apple")
     words.add("zucchini")
-    print_line($"the last word is {largest[String](words)}")
+    print_line($"the last word is {largest(words)}")
 }
 ```
 
@@ -61,9 +61,14 @@ the last word is zucchini
 ```
 
 `largest[T]` declares a type parameter named `T`. Inside the function, `T`
-stands for whatever type it's used with. When you call it, you say which
-type in brackets: `largest[Int](...)`. Lilac doesn't work out `T` from the
-arguments; you always write it.
+stands for whatever type it's used with. Lilac works that out from what you
+give it: `numbers` is a `List[Int]` where `largest` takes a `List[T]`, so
+`T` is `Int`.
+
+You can also say it yourself, in brackets: `largest[Int](numbers)`. You
+have to when the arguments don't say. A literal doesn't: in `show(5)`, the
+`5` could be any kind of number, so Lilac asks (`E044`) and you write
+`show[Int](5)`. A literal beside an argument that does say is fine.
 
 ### What `T` must be able to do
 
@@ -94,7 +99,7 @@ Point: structure {
 main: function () nothing {
     points: List[Point] = List[Point].new()
     points.add(Point { x = 1, y = 2 })
-    biggest: Point = largest[Point](points)
+    biggest: Point = largest(points)
 }
 ```
 
@@ -108,8 +113,8 @@ error[E042]: type `Point` does not satisfy `largest[T]` requirements
 10 | |         if item > result {
    | |            ------------- no exact operator overload
 ...  |
-24 |       biggest: Point = largest[Point](points)
-   |                        ^^^^^^^^^^^^^^^^^^^^^^ instantiated here
+24 |       biggest: Point = largest(points)
+   |                        ^^^^^^^^^^^^^^^ instantiated here
 ```
 
 You don't write down what `T` needs. Lilac checks the function with each
@@ -152,6 +157,13 @@ Inside the structure, `T` is the type parameter; its methods use it like
 any type. Each use (`Pair[String]`, `Pair[Int]`) gets its own copy of the
 code, made for that type, so generic code is as fast as code written for
 one type.
+
+A long type can be given a short name with `alias`. Both names are the
+same type:
+
+```lilac
+Scores: alias Map[String, List[Int]]
+```
 
 ## Hooks
 
@@ -223,7 +235,7 @@ anything. Write an `@eql` only when "the same" means something else.
 
 ### Making `largest` work for points
 
-Now we can fix the `largest[Point]` error from earlier. "Largest" needs a
+Now we can fix the `largest(points)` error from earlier. "Largest" needs a
 meaning; say, furthest to the right:
 
 ```lilac
@@ -253,7 +265,7 @@ main: function () nothing {
     points.add(Point { x = 1, y = 2 })
     points.add(Point { x = 7, y = 0 })
     points.add(Point { x = 3, y = 9 })
-    rightmost: Point = largest[Point](points)
+    rightmost: Point = largest(points)
     print_line($"the rightmost point is at x = {rightmost.x}")
 }
 ```
@@ -356,8 +368,9 @@ type copies or moves.
 
 ## Summary
 
-- `name[T]` makes a function or type generic; uses always spell out the
-  type: `largest[Int](...)`, `Pair[String]`.
+- `name[T]` makes a function or type generic. A type always spells out its
+  argument (`Pair[String]`); a call works it out from what it's given, or
+  takes it in brackets (`largest[Int](numbers)`).
 - What a generic needs from `T` is checked for each type it's used with.
 - Operators call hooks (`@add`, `@less_than`, `@eql`, ...), found by the
   exact operand types.

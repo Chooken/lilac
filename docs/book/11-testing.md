@@ -24,7 +24,7 @@ Rectangle: structure {
 
 test "area multiplies the sides" {
     box: Rectangle { width = 3, height = 4 }
-    expect_equal[Int](box.area(), 12)
+    expect_equal(box.area(), 12)
 }
 
 test "a larger rectangle holds a smaller one" {
@@ -71,7 +71,7 @@ Let's add a test that's wrong:
 ```lilac
 test "a wrong expectation" {
     box: Rectangle { width = 3, height = 4 }
-    expect_equal[Int](box.area(), 13)
+    expect_equal(box.area(), 13)
 }
 ```
 
@@ -128,7 +128,7 @@ private {
 }
 
 test "private helpers can be tested" {
-    expect_equal[Int](double(21), 42)
+    expect_equal(double(21), 42)
 }
 ```
 
@@ -155,9 +155,8 @@ other code. When the failure means the test failed, say so:
 test "the width setting parses" {
     width: Int = Int.parse("80") else {
         fail_with("80 should parse")
-        return
     }
-    expect_equal[Int](width, 80)
+    expect_equal(width, 80)
 }
 ```
 

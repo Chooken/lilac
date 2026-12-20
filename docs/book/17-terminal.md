@@ -225,10 +225,7 @@ Ball: structure {
 }
 
 play: function () score: Int else error: Error {
-    canvas: Terminal.Canvas = Terminal.Canvas.open() else -> why: Error {
-        error = why
-        fail
-    }
+    canvas: Terminal.Canvas = Terminal.Canvas.open() else fail
     ball: Ball { x = 5, y = 2, dx = 1, dy = 1 }
     paddle: Int = 10
     score = 0

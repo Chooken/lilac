@@ -35,8 +35,8 @@ main: function () nothing {
     numbers.add(3)
     numbers.add(204)
 
-    evens: List[Int] = keep[Int](numbers, ref is_even)
-    big: List[Int] = keep[Int](numbers, ref is_big)
+    evens: List[Int] = keep(numbers, ref is_even)
+    big: List[Int] = keep(numbers, ref is_big)
     print_line($"{evens.get_count()} even numbers, {big.get_count()} big ones")
 }
 ```
@@ -55,10 +55,10 @@ Leave it out and Lilac tells you:
 
 ```text
 error[E077]: `is_even` is a function, a value only behind `ref`
-  --> main.lilac:27:43
+  --> main.lilac:27:38
    |
-27 |     evens: List[Int] = keep[Int](numbers, is_even)
-   |                                           ^^^^^^^ write `ref` before it
+27 |     evens: List[Int] = keep(numbers, is_even)
+   |                                      ^^^^^^^ write `ref` before it
    |
    = help: a function value is a reference to its code: add `ref`
 ```
@@ -68,8 +68,9 @@ outs: `ref function (Int, Int) Int`, `ref function () nothing`.
 
 ## Sorting with a comparison
 
-`List` has no `sort` yet, so let's write one that takes the meaning of
-"comes before" as a function. This is insertion sort: each item moves left
+`List` has a `sort_by` (chapter 8). To see how such a function works, let's
+write one, which takes the meaning of "comes before" as a function. This is
+insertion sort: each item moves left
 until the item before it doesn't come after it.
 
 ```lilac
@@ -98,10 +99,10 @@ main: function () nothing {
     sentence: String = "the quick brown fox jumps over a lazy dog"
     words: List[String] = sentence.words()
 
-    sort_by[String](ref words, ref shorter)
+    sort_by(ref words, ref shorter)
     print_line(String.join(words, " "))
 
-    sort_by[String](ref words, ref alphabetical)
+    sort_by(ref words, ref alphabetical)
     print_line(String.join(words, " "))
 }
 ```
@@ -199,7 +200,7 @@ main: function () nothing {
     sentence: String = "the quick brown fox jumps over a lazy dog"
     words: List[String] = sentence.words()
     limit: Int = 4
-    long: List[String] = keep_with[String, Int](words, limit, ref longer_than)
+    long: List[String] = keep_with(words, limit, ref longer_than)
     print_line(String.join(long, ", "))
 }
 ```

@@ -2676,6 +2676,11 @@ fn needs_context(expr: &Expr) -> bool {
     }
 }
 
+/// Whether `expr` takes its type from where it is used.
+pub(crate) fn takes_expected_type(expr: &Expr) -> bool {
+    needs_context(expr) || is_literal(expr)
+}
+
 /// Whether `expr` is one literal: a number (negative too), a character or
 /// a string.
 fn is_literal(expr: &Expr) -> bool {

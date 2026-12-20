@@ -359,8 +359,10 @@ impl Checker<'_> {
     }
 
     /// Calls function `def` (of a type instantiated at `type_args`, if a
-    /// member), with an optional `ref` receiver as the first argument.
-    #[allow(clippy::too_many_arguments)]
+    /// member), with an optional `ref` receiver as the first argument. A
+    /// generic one called with no `generic_args` takes them from its
+    /// arguments ([`Checker::infer_arguments`]).
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     pub(crate) fn func_call(
         &mut self,
         fcx: &mut FnCx,
@@ -372,7 +374,8 @@ impl Checker<'_> {
         receiver: Option<HirExpr>,
     ) -> Result<Called, ErrorGuaranteed> {
         let own = self.res.def(def).generic_params.len();
-        if generic_args.len() != own {
+        let infers = generic_args.is_empty() && own > 0;
+        if generic_args.len() != own && !infers {
             let name = self.function_name(def);
             let error = self.generic_arity(span, &name, own, generic_args.len());
             return Err(self.callee_failed(fcx, args, error));
@@ -386,13 +389,22 @@ impl Checker<'_> {
             }
             key_args.push(arg);
         }
+        let skip = usize::from(receiver.is_some());
+        // The arguments are checked once: here, when they say the generic
+        // arguments.
+        let mut inferred = None;
+        if infers {
+            let (known, values) = self.infer_arguments(fcx, def, &key_args, args, span, skip)?;
+            key_args = known;
+            inferred = Some(values);
+        }
+        let args = if infers { &[][..] } else { args };
         let key = FuncKey {
             def,
             args: key_args,
         };
         let sig = self.request(key.clone(), span);
         let sig = self.callee(fcx, args, sig)?;
-        let skip = usize::from(receiver.is_some());
         if receiver.is_some() && sig.params.is_empty() {
             // `method_call` checked the method takes `self`: only an error
             // type in its signature (reported) gets here.
@@ -406,7 +418,10 @@ impl Checker<'_> {
         } else {
             (args, &[][..])
         };
-        hir_args.extend(self.check_args(fcx, fixed, args, span)?);
+        hir_args.extend(match inferred {
+            Some(values) => self.fit_args(fcx, fixed, values, span)?,
+            None => self.check_args(fcx, fixed, args, span)?,
+        });
         let mut failed = false;
         for arg in extra {
             match self.check_variadic_arg(fcx, arg) {
@@ -1117,10 +1132,26 @@ impl Checker<'_> {
         if let Err(error) = self.arity(params.len(), args.len(), span) {
             return Err(self.callee_failed(fcx, args, error));
         }
-        let mut checked = Vec::with_capacity(args.len());
+        let values = args
+            .iter()
+            .zip(params)
+            .map(|(arg, param)| self.check_expr(fcx, arg, Some(param.id)))
+            .collect();
+        self.fit_args(fcx, params, values, span)
+    }
+
+    /// Checked arguments, as many as `params`, each converted to its
+    /// parameter's type.
+    fn fit_args(
+        &mut self,
+        fcx: &FnCx,
+        params: &[TypeRef],
+        values: Vec<HirExpr>,
+        span: Span,
+    ) -> Result<Vec<HirExpr>, ErrorGuaranteed> {
+        let mut checked = Vec::with_capacity(values.len());
         let mut failed = false;
-        for (arg, param) in args.iter().zip(params) {
-            let value = self.check_expr(fcx, arg, Some(param.id));
+        for (value, param) in values.into_iter().zip(params) {
             if value.ty.is_error() {
                 failed = true;
                 continue;
@@ -1250,7 +1281,12 @@ impl Checker<'_> {
         ))
     }
 
-    fn arity(&mut self, expected: usize, found: usize, span: Span) -> Result<(), ErrorGuaranteed> {
+    pub(crate) fn arity(
+        &mut self,
+        expected: usize,
+        found: usize,
+        span: Span,
+    ) -> Result<(), ErrorGuaranteed> {
         if expected == found {
             return Ok(());
         }

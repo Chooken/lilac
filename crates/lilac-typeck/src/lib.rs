@@ -26,6 +26,7 @@ mod expr;
 mod failure;
 mod formats;
 mod generics;
+mod infer;
 mod layout;
 mod leaves;
 mod lengths;

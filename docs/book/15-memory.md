@@ -255,7 +255,7 @@ using Standard.Collections
 
 main: function () nothing {
     arena: Heap.ArenaAllocator = Heap.ArenaAllocator.new()
-    allocator: Heap.Allocator = Heap.Allocator.from[Heap.ArenaAllocator](ref arena)
+    allocator: Heap.Allocator = Heap.Allocator.from(ref arena)
     numbers: List[Int] = List[Int].new_using(allocator)
     numbers.add(1)
     numbers.add(2)

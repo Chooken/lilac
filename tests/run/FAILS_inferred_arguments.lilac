@@ -1,0 +1,40 @@
+// What a generic call's arguments do not say, or say twice.
+// expect-error: E044
+// expect-stderr: error[E044]: cannot tell what `T` is in this call of `same`
+// expect-stderr: error[E044]: cannot tell what `T` is in this call of `make`
+// expect-stderr: error[E044]: cannot tell what `T` is in this call of `count_of`
+// expect-stderr: error[E044]: cannot tell what `B` is in this call of `second`
+// expect-stderr:    = help: write the generic arguments, with a type for `B`: `second[Standard.Int, B](…)`
+// expect-stderr:    |          ^^^^^^^ a `ref unknown`: a generic argument cannot be a reference
+// expect-stderr: error[E010]: this call makes `T` both `Standard.Int` and `Standard.Int8`
+// expect-stderr: error[E021]: unresolved name `missing`
+// expect-stderr: error: aborting due to 9 previous errors
+using Standard
+using Standard.Collections
+
+same[T]: function (value: T) T => value
+
+make[T]: function () Int => 0
+
+count_of[T]: function (items: readonly List[T]) Int => items.get_count()
+
+second[A, B]: function (first: A, value: B) B => value
+
+larger[T]: function (a: T, b: T) T => if a > b then a else b
+
+main: function () nothing {
+    number: Int = 1
+    small: Int8 = 2
+    address: ref unknown = ref number as ref unknown
+    a: Int = same(1)
+    b: Int = make()
+    c: Int = count_of(number)
+    d: Int = second(number, 2)
+    same(address)
+    e: Int = larger(number, small)
+    // The argument's own error is the only one.
+    f: Int = same(missing)
+    // Once found, the arguments are checked as ever.
+    g: String = same(number)
+    h: Int = larger(number, "text")
+}

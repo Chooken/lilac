@@ -147,7 +147,7 @@ test "one result" {
     query: String = "duct"
     contents: String = "Rust:\nsafe, fast, productive.\nPick three."
     found: List[String] = search(query, contents)
-    expect_equal[Int](found.get_count(), 1)
+    expect_equal(found.get_count(), 1)
     expect_text($"{found.get(0)}", "safe, fast, productive.")
 }
 ```
@@ -263,14 +263,14 @@ test "case sensitive" {
     query: String = "duct"
     contents: String = "Rust:\nsafe, fast, productive.\nPick three.\nDuct tape."
     found: List[String] = search(query, contents)
-    expect_equal[Int](found.get_count(), 1)
+    expect_equal(found.get_count(), 1)
 }
 
 test "case insensitive" {
     query: String = "rUsT"
     contents: String = "Rust:\nsafe, fast, productive.\nPick three.\nTrust me."
     found: List[String] = search_case_insensitive(query, contents)
-    expect_equal[Int](found.get_count(), 2)
+    expect_equal(found.get_count(), 2)
     expect_text($"{found.get(1)}", "Trust me.")
 }
 ```

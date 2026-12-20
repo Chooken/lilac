@@ -1872,14 +1872,26 @@ usual. An `@array_at` under a condition that reads no local is not checked
 there, since such a condition may be constant once `T` is known. A generic
 that is instantiated is checked only through its instances.
 
-Type arguments are **explicit**: v1 has no type-argument inference, so every
-generic reference spells its arguments (`gen_function[@bit32]`,
-`GenObject[@bit32]`). A type argument is never a reference, of any kind
+A generic type spells its arguments (`GenObject[@bit32]`), and so does a
+generic function's value. A **call** of a generic function or method may
+leave the function's own out (`largest(numbers)` for
+`largest[Int](numbers)`): each parameter's declared type is then matched
+with its argument's, left to right, and a generic parameter is the type
+found in its place. Nothing is converted to make them match, and the
+expected result says nothing. An argument that takes its type from where it
+is used (a literal, a `.Tag`, an f-string, an `if` or `match` value of
+only those) is checked last, against what the others said. A generic
+parameter that no argument gives a type is `E044`, and an argument that
+gives one another type than an earlier one did is `E010`; the arguments are
+then checked as if the brackets had been written. They are written all or
+not at all, and a static function's type keeps its own
+(`Pair[Int].make(x)`). A type argument is never a reference, of any kind
 (`List[ref X]` and `Optional[ref unknown]` are `E087`), so `T` is always a
 by-value type and a `ref T` always one reference. To keep a reference in a
 generic, wrap it in a structure with a `ref` field, or own the value
 through `Shared`. Applying a generic with the wrong number of arguments —
-too few, too many, or any argument on a non-generic declaration — is `E044`;
+too few, too many, or any argument on a non-generic declaration — is `E044`
+(a call with none infers them);
 the bogus application is never built. In expression position `Name[args]`
 may be followed by `(` (a generic call), `.` (a static member,
 `GenObject[@bit32].make()`), or `{` (a structure literal,

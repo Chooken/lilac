@@ -53,7 +53,7 @@ that type: read from the bottom to find your own call.
 | `E026` | private member | using something inside another type's `private` block | 7 |
 | `E042` | unsatisfied generic requirements | a generic used with a type that lacks something it needs, like `>` or `@format` | 10 |
 | `E043` | missing conversion | `as` between types with no `@conversion`; the help lists methods like `to_int()` | 10 |
-| `E044` | wrong number of generic arguments | `List` without `[T]`, or a generic function called without its types | 10 |
+| `E044` | wrong number of generic arguments | `List` without `[T]`, or a generic call whose arguments don't say its type, like `show(5)` | 10 |
 | `E057` | unhandled failure | calling a function that can fail without a guard or a capture | 9 |
 | `E059` | a guard's `else` block must leave | the `else { }` of a guard has to `return`, `fail`, `break`, `continue` or panic | 9 |
 | `E063` | use of an empty place | using a value after it moved | 4, 15 |

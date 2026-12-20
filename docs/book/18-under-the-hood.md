@@ -31,7 +31,7 @@ An `Int` holds one field of type `@bit_native`, and `+` is an `@add` hook,
 just like the hooks you wrote in chapter 10. Names that start with `@` are
 the compiler's own:
 
-- **Bit types**: `@bit8`, `@bit16`, `@bit32`, `@bit64`, `@bit128` and
+- **Bit types**: `@bit8`, `@bit16`, `@bit32`, `@bit64` and
   `@bit_native` (the size of an address: 64 bits on a 64-bit computer) are
   just that many bits. They have no sign, no operators and no methods.
   `Int32` gives a `@bit32` its meaning as a signed number; `Uint32` gives
@@ -383,8 +383,8 @@ describe[T]: function (thing: readonly T) String =>
 main: function () nothing {
     dog: Dog { name = "Rex" }
     rock: Rock { weight = 3 }
-    print_line($"the dog says {describe[Dog](dog)}")
-    print_line($"the rock says {describe[Rock](rock)}")
+    print_line($"the dog says {describe(dog)}")
+    print_line($"the rock says {describe(rock)}")
 }
 ```
 

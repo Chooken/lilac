@@ -561,8 +561,8 @@
   `MutexGuard[T]` (a `ref` to the mutex) whose `@on_drop` unlocks; both
   are move-only, and a Debug `Mutex` dropped while locked panics. The
   guard's `wait`/`wait_timeout` take a `Condvar` (a sequence counter)
-  and carry the guard over the wait with `@discard`, since a generic
-  method's arguments are never inferred; `Condvar.wait_raw` is the same
+  and carry the guard over the wait with `@discard`, on the guard so no
+  call names its `T`; `Condvar.wait_raw` is the same
   for a `RawMutex`. `Mutex[T].new(v)` is a constant global: a `=>` body
   builds in place in a global initializer (`eval_built`), like a
   constant's. Tests: `tests/standard/src/Sync` (`mutex_*`,
@@ -1816,6 +1816,13 @@ Where things live:
   (`readonly_origin` names the declaration). It stops at a `ref`: what one
   in a fixed value points at may change (`is_through_readonly`). Moves are
   not stopped. An expression rebuilt around a local must keep the mark.
+- Inferred generic arguments (`lilac-typeck/src/infer.rs`): a call with no
+  brackets (`func_call`) checks its arguments once, in `infer_arguments`,
+  and `Types::unify` matches each declared type with the argument's; one
+  that `waits` (a literal, a tag, an f-string) is checked last, against
+  its parameter's type. `fit_args` then converts them as for a written
+  call. `E044` for one no argument says, `E010` for two answers. Function
+  values and a type's own arguments are never inferred.
 - Lent references (`lilac-typeck/src/lent.rs`, SPEC §5 "Lent
   parameters", `E084`): `lent T` (a contextual word beside `readonly`,
   `Parser::parse_reference_type`; `AstType::is_lent`) is
