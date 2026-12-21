@@ -25,6 +25,6 @@ private {
     }
 
     LinkTarget[T]: structure {
-        target: ref T
+        target: unsafe ref T
     }
 }

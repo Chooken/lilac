@@ -25,7 +25,7 @@ Guarded[T]: structure {
 }
 
 Next[T]: structure {
-    to: ref Guarded[T]
+    to: unsafe ref Guarded[T]
 }
 
 Pair: structure {

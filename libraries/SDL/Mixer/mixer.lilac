@@ -5,7 +5,7 @@ private {
     /// The one owner of a `MIX_Mixer`, destroyed with the last `Mixer`
     /// copy, which every sound, track and group holds.
     MixerContainer: structure {
-        handle: ref C.MIX_Mixer
+        handle: unsafe ref C.MIX_Mixer
         audio: AudioSystem
 
         @on_drop: function (self) nothing {

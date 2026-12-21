@@ -5,7 +5,7 @@ private {
     /// The one owner of an `SDL_Surface`, destroyed with the last
     /// `Surface` copy.
     SurfaceContainer: structure {
-        handle: ref C.SDL_Surface
+        handle: unsafe ref C.SDL_Surface
 
         @on_drop: function (self) nothing {
             C.SDL_DestroySurface(ref self.handle)

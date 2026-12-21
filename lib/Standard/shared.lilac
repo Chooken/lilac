@@ -13,7 +13,7 @@ using Standard.Heap as Heap
 Shared[T]: structure {
 
     private {
-        ptr: ref SharedData[T]
+        ptr: unsafe ref SharedData[T]
     }
 
     /// A first owner of `value`, moved onto the heap from
@@ -78,7 +78,7 @@ Shared[T]: structure {
 Weak[T]: structure {
 
     private {
-        ptr: ref SharedData[T]
+        ptr: unsafe ref SharedData[T]
     }
 
     /// A new owner of the value, if it is still alive; fails once the last

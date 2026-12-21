@@ -601,7 +601,7 @@ SDL_HapticCustom: structure {
     /// Amount of samples.
     samples: Standard.Uint16
     /// Should contain channels*samples items.
-    data: ref Standard.Uint16
+    data: unsafe ref Standard.Uint16
     /// Duration of the attack.
     attack_length: Standard.Uint16
     /// Level at the start of the attack.

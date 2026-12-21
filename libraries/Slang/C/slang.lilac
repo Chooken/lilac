@@ -761,7 +761,7 @@ SlangReflectionFunction: structure {}
 SlangReflectionGeneric: structure {}
 
 SlangReflectionGenericArg: tagless either {
-    typeVal: ref SlangReflectionType
+    typeVal: unsafe ref SlangReflectionType
     intVal: Standard.Int64
     boolVal: CBool
 }

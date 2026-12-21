@@ -4,7 +4,7 @@ using Standard.C
 private {
     /// The one owner of an `SDL_GPUFence`.
     FenceContainer: structure {
-        handle: ref C.SDL_GPUFence
+        handle: unsafe ref C.SDL_GPUFence
         device: Device
 
         @on_drop: function (self) nothing {

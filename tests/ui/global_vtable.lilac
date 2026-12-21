@@ -10,7 +10,7 @@ Table: structure {
 
 Sink: structure {
     context: ref unknown
-    table: ref Table
+    table: unsafe ref Table
 }
 
 add: function (context: ref unknown, amount: @bit32) nothing {

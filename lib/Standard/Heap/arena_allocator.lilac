@@ -22,7 +22,7 @@ using Standard.Sync as Sync
 ArenaAllocator: structure {
 
     private {
-        state: ref ArenaState
+        state: unsafe ref ArenaState
     }
 
     /// `ArenaAllocator.new`'s block size: 512 KiB.

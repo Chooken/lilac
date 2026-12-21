@@ -55,7 +55,7 @@ worker_main: function (argument: ref unknown) nothing {
 /// thread; only the two queues are shared.
 Streamer: structure {
     private {
-        state: ref StreamState
+        state: unsafe ref StreamState
         workers: List[Os.Thread]
     }
 

@@ -27,7 +27,7 @@ Engine: structure {
         /// Refilled each frame with what changes per frame.
         uploader: Uploader
         /// On the heap, so `Tools` and the passes can point at it.
-        library: ref ShaderLibrary
+        library: unsafe ref ShaderLibrary
         presenter: Optional[Presenter]
         events: SDL.Events.EventPump
         clock_start: Uint64

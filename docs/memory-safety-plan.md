@@ -612,7 +612,8 @@ phases.
    `Allocator`'s typed calls; the unlocked arena. Before the threads
    work, whose proof program uses an arena per worker.
 
-1. **`unsafe ref`, and no `ref` in ordinary structures** (rule 1). Add
+1. **`unsafe ref`, and no `ref` in ordinary structures** (rule 1; done
+   2026-12-22, `docs/roadmap.md` 9.3). Add
    the type modifier (parser, `TypeRef`, symbols, editor). Move
    `Standard`'s stored references by the table above, make
    `lilac-bindgen` emit `unsafe ref` for pointer fields (regenerate

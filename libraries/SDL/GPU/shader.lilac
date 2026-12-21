@@ -4,7 +4,7 @@ using Standard.C
 private {
     /// The one owner of an `SDL_GPUShader`.
     ShaderContainer: structure {
-        handle: ref C.SDL_GPUShader
+        handle: unsafe ref C.SDL_GPUShader
         device: Device
 
         @on_drop: function (self) nothing {

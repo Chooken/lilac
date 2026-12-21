@@ -2763,19 +2763,19 @@ SDL_GetDefaultTextureScaleMode: extern function (renderer: ref SDL_Renderer, sca
 /// See also [SDL_CreateGPURenderState].
 SDL_GPURenderStateCreateInfo: structure {
     /// The fragment shader to use when this render state is active
-    fragment_shader: ref SDL_GPUShader
+    fragment_shader: unsafe ref SDL_GPUShader
     /// The number of additional fragment samplers to bind when this render state is active
     num_sampler_bindings: Standard.Int32
     /// Additional fragment samplers to bind when this render state is active
-    sampler_bindings: ref SDL_GPUTextureSamplerBinding
+    sampler_bindings: unsafe ref SDL_GPUTextureSamplerBinding
     /// The number of storage textures to bind when this render state is active
     num_storage_textures: Standard.Int32
     /// Storage textures to bind when this render state is active
-    storage_textures: ref CPointer[SDL_GPUTexture]
+    storage_textures: unsafe ref CPointer[SDL_GPUTexture]
     /// The number of storage buffers to bind when this render state is active
     num_storage_buffers: Standard.Int32
     /// Storage buffers to bind when this render state is active
-    storage_buffers: ref CPointer[SDL_GPUBuffer]
+    storage_buffers: unsafe ref CPointer[SDL_GPUBuffer]
     /// A properties ID for extensions. Should be 0 if no extensions are needed.
     props: SDL_PropertiesID
 }

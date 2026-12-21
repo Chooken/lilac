@@ -2,7 +2,7 @@
 /// (`@array(CPointer[T], n)`), or behind another pointer (C's `T **` is
 /// `ref CPointer[T]`). It owns nothing.
 CPointer[T]: structure {
-    address: ref T
+    address: unsafe ref T
 
     new: function (address: ref T) CPointer[T] => CPointer[T] {
         address = ref address

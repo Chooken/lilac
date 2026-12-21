@@ -5,7 +5,7 @@ private {
     /// The one owner of an `SDL_GPUBuffer`, released with the last
     /// `Buffer` copy through the device that made it.
     BufferContainer: structure {
-        handle: ref C.SDL_GPUBuffer
+        handle: unsafe ref C.SDL_GPUBuffer
         device: Device
 
         @on_drop: function (self) nothing {

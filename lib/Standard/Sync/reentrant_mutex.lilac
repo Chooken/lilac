@@ -194,7 +194,7 @@ ReentrantMutex[T]: structure {
 /// and it must drop on the thread that locked it.
 ///
 /// A `ref` taken from `value` must not be used once the guard is gone.
-ReentrantMutexGuard[T]: structure {
+ReentrantMutexGuard[T]: scoped structure {
 
     private {
         mutex: ref ReentrantMutex[T]

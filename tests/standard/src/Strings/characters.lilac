@@ -150,7 +150,7 @@ test "Padded counts characters" {
 
 /// A format written as each scalar's bytes in their own `write_bytes`,
 /// so `Padded` sees scalars split between chunks.
-Chunks: structure {
+Chunks: scoped structure {
     text: ref String
 
     @format: function (self, out: ref Formatter) nothing {

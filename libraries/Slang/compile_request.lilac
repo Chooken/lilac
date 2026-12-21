@@ -18,7 +18,7 @@ using Standard.Collections
 CompileRequest: structure {
 
     private {
-        handle: ref C.SlangCompileRequest
+        handle: unsafe ref C.SlangCompileRequest
         session: GlobalSession
     }
 

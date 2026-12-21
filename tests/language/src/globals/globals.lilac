@@ -18,7 +18,7 @@ count: @bit32 = 0x2A
 origin: Point = Point { x = 0x3, y = 0x4 }
 shape: Shape = .Square(0x7)
 zeroed: @bit64
-pointer: ref @bit32
+pointer: unsafe ref @bit32
 total: Int32 = 0x5
 
 bump: function () nothing {

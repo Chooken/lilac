@@ -1055,11 +1055,11 @@ NET_DatagramSocket: structure {}
 /// See also [NET_ReceiveDatagram] and [NET_DestroyDatagram].
 NET_Datagram: structure {
     /// Sender's address. This is unref'd by NET_DestroyDatagram. You only need to ref it if you want to keep it.
-    addr: ref NET_Address
+    addr: unsafe ref NET_Address
     /// Sender's port. These do not have to come from the same port the receiver is bound to. These are in host byte order, don't byteswap them!
     port: Standard.Uint16
     /// the payload of this datagram.
-    buf: ref Standard.Uint8
+    buf: unsafe ref Standard.Uint8
     /// the number of bytes available at `buf`.
     buflen: CInt
 }

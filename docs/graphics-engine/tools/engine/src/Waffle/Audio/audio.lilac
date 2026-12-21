@@ -202,7 +202,7 @@ AudioEngine: structure {
         voices: List[Voice]
         bank: List[BankEntry]
         beds: List[Bed]
-        echo: ref Echo
+        echo: unsafe ref Echo
         rate: Float32
         next_voice: Int
         listener: Vector2

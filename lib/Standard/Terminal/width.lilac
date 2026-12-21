@@ -268,7 +268,7 @@ private {
     /// What `TruncatedText` writes through: text bytes before `cut` and
     /// every escape sequence go on to `out`, with `…` where the text is
     /// cut.
-    Cutter: structure {
+    Cutter: scoped structure {
         out: ref Formatter
         escape: EscapeScanner
         /// The text bytes so far.

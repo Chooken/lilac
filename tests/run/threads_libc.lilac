@@ -12,7 +12,7 @@ using Standard.Process
 using Standard.Os as Os
 
 Work: structure {
-    counter: ref @bit32
+    counter: unsafe ref @bit32
     slot: @bit32
 }
 

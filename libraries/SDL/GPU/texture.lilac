@@ -5,7 +5,7 @@ private {
     /// The one owner of an `SDL_GPUTexture`, released with the last
     /// `Texture` copy through the device that made it.
     TextureContainer: structure {
-        handle: ref C.SDL_GPUTexture
+        handle: unsafe ref C.SDL_GPUTexture
         device: Device
 
         @on_drop: function (self) nothing {

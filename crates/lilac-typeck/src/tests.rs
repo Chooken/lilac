@@ -2649,8 +2649,9 @@ fn self_containing_type_is_e053() {
     );
     assert!(has_code(&diags, "E053"), "{diags:?}");
     // Through a reference is fine.
-    let diags =
-        check_src("Node: structure {\n    next: ref Node\n}\nmain: function () nothing {\n}\n");
+    let diags = check_src(
+        "Node: structure {\n    next: unsafe ref Node\n}\nmain: function () nothing {\n}\n",
+    );
     assert!(!diags.has_errors(), "{diags:?}");
 }
 
@@ -2663,13 +2664,13 @@ fn self_containing_type_is_e053() {
 fn ref_referents_are_laid_out_after_their_holder() {
     let opt = "Opt[T]: either {\n    Some: T\n    None\n}\n";
     let src = format!(
-        "{opt}To: structure {{\n    node: ref Node\n}}\nHolder: structure {{\n    free: Opt[To]\n}}\nNode: structure {{\n    next: Opt[To]\n}}\nmain: function () nothing {{\n}}\n"
+        "{opt}To: structure {{\n    node: unsafe ref Node\n}}\nHolder: structure {{\n    free: Opt[To]\n}}\nNode: structure {{\n    next: Opt[To]\n}}\nmain: function () nothing {{\n}}\n"
     );
     assert!(!check_src(&src).has_errors(), "{src}");
     let growing =
-        "W[T]: structure {\n    w: ref W[W[T]]\n    v: T\n}\nf: function (x: W[@bit8]) nothing {\n}\n";
+        "W[T]: structure {\n    w: unsafe ref W[W[T]]\n    v: T\n}\nf: function (x: W[@bit8]) nothing {\n}\n";
     assert_eq!(codes_of(&check_src(growing)), ["E051"]);
-    let broken = "G[T]: structure {\n    a: G[T]\n}\nH: structure {\n    r: ref G[@bit8]\n}\nf: function (h: H) nothing {\n}\n";
+    let broken = "G[T]: structure {\n    a: G[T]\n}\nH: structure {\n    r: unsafe ref G[@bit8]\n}\nf: function (h: H) nothing {\n}\n";
     assert_eq!(codes_of(&check_src(broken)), ["E053"]);
 }
 
@@ -3894,7 +3895,7 @@ fn bare_function_type_reports_once() {
 fn template_tags_of_enums_over_parameters() {
     let opt = "Opt[T]: either {\n    None\n    Some: T\n}\n";
     let src = format!(
-        "{opt}To[T]: structure {{\n    target: ref T\n}}\nHolder[T]: structure {{\n    data: Opt[To[T]]\n    make: function () h: Holder[T] {{\n        h = Holder[T] {{ data = .None }}\n    }}\n}}\nf[T]: function () nothing {{\n    a: Opt[T] = .None\n    b: Opt[To[T]] = .None\n    match b {{\n        .None => {{}}\n    }} else {{}}\n}}\nmain: function () nothing {{}}\n"
+        "{opt}To[T]: structure {{\n    target: unsafe ref T\n}}\nHolder[T]: structure {{\n    data: Opt[To[T]]\n    make: function () h: Holder[T] {{\n        h = Holder[T] {{ data = .None }}\n    }}\n}}\nf[T]: function () nothing {{\n    a: Opt[T] = .None\n    b: Opt[To[T]] = .None\n    match b {{\n        .None => {{}}\n    }} else {{}}\n}}\nmain: function () nothing {{}}\n"
     );
     assert!(!check_src(&src).has_errors(), "{src}");
     let src = format!("{opt}f[T]: function () nothing {{\n    a: Opt[T] = .Nnoe\n}}\nmain: function () nothing {{}}\n");
@@ -3974,7 +3975,7 @@ Table[T]: structure {{
     run: ref function () nothing
 }}
 Holder: structure {{
-    table: ref Table[@bit8]
+    table: unsafe ref Table[@bit8]
 }}
 go: function (holder: ref Holder) nothing {{
     {body}
@@ -4013,7 +4014,7 @@ fn a_scoped_value_where_it_cannot_live_is_e072() {
 fn a_scoped_value_lives_in_locals_parameters_outs_and_scoped_fields() {
     let diags = check_scoped(
         "Pair: scoped structure {\n    first: View\n    second: View\n\n    set: function (self, view: View) nothing {\n        self.first = view\n    }\n}\n\n\
-         Keeper: structure {\n    view: ref View\n}\n\n\
+         Keeper: structure {\n    view: unsafe ref View\n}\n\n\
          read: function (view: View) value: @bit32 {\n    value = view.data.value\n}\n\n\
          main: function () nothing {\n    scoped: Data = Data { value = 0x1 }\n    view: View = make(ref scoped)\n    pair: Pair = Pair { first = view, second = make(ref scoped) }\n    pair.set(view)\n    n: @bit32 = read(pair.second)\n}\n",
     );

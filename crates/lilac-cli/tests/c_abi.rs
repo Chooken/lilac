@@ -55,7 +55,7 @@ const SCALARS: [(&str, &str); 8] = [
     ("@bit64", "uint64_t"),
     ("@fbit32", "float"),
     ("@fbit64", "double"),
-    ("ref @bit8", "uint8_t *"),
+    ("unsafe ref @bit8", "uint8_t *"),
     ("@bit_native", "uintptr_t"),
 ];
 
@@ -101,9 +101,10 @@ impl Corpus {
         match random.below(10) {
             0 | 1 if depth < deepest => Ty::Named(self.object(random, depth + 1, halves, small)),
             2 => {
-                // An array element is never a `ref` (`E087`).
+                // No pointer elements, which keeps the corpus as it was
+                // when a `ref` element was `E087`.
                 let mut elem = Self::scalar(random, halves, small);
-                while matches!(elem, Ty::Scalar(lilac, _) if lilac.starts_with("ref")) {
+                while matches!(elem, Ty::Scalar(lilac, _) if lilac.starts_with("unsafe ref")) {
                     elem = Self::scalar(random, halves, small);
                 }
                 Ty::Array(Box::new(elem), 1 + random.below(if small { 2 } else { 4 }))

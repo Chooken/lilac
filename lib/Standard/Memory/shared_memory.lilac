@@ -4,7 +4,7 @@ using Standard.Heap as Heap
 SharedMemory[T]: structure {
 
     private {
-        ptr: ref SharedHeader[T]
+        ptr: unsafe ref SharedHeader[T]
     }
 
     new: function (count: Int) result: SharedMemory[T] {
@@ -82,7 +82,7 @@ SharedMemory[T]: structure {
 WeakMemory[T]: structure {
 
     private {
-        ptr: ref SharedHeader[T]
+        ptr: unsafe ref SharedHeader[T]
     }
 
     to_shared: function (self) shared: SharedMemory[T] else nothing {

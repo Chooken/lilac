@@ -761,7 +761,7 @@ add the result. The main thread can never be held up by disk I/O.
 /// thread; only the two queues are shared.
 Streamer: structure {
     private {
-        state: ref StreamState
+        state: unsafe ref StreamState
         workers: List[Os.Thread]
     }
 

@@ -384,9 +384,9 @@ SDL_VirtualJoystickDesc: structure {
     /// the name of the joystick
     name: CString
     /// A pointer to an array of touchpad descriptions, required if `ntouchpads` is > 0
-    touchpads: ref SDL_VirtualJoystickTouchpadDesc
+    touchpads: unsafe ref SDL_VirtualJoystickTouchpadDesc
     /// A pointer to an array of sensor descriptions, required if `nsensors` is > 0
-    sensors: ref SDL_VirtualJoystickSensorDesc
+    sensors: unsafe ref SDL_VirtualJoystickSensorDesc
     /// User data pointer passed to callbacks
     userdata: ref unknown
     /// Called when the joystick state should be updated

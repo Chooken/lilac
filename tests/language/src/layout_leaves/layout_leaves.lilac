@@ -35,7 +35,7 @@ Bits: tagless either {
 Mixed: structure {
     shape: Shape
     bits: Bits
-    next: ref Instance
+    next: unsafe ref Instance
 }
 
 Pair[T]: structure {

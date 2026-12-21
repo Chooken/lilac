@@ -17,7 +17,7 @@ Vector2: structure {
 Player: structure {
     lives: Int
     position: Vector2
-    goal: ref Int
+    goal: unsafe ref Int
 }
 
 /// Writes `name=value` for each field, nested ones in braces.

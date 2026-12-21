@@ -19,7 +19,7 @@ using Standard.C
 ComputePass: structure {
 
     private {
-        handle: ref C.SDL_GPUComputePass
+        handle: unsafe ref C.SDL_GPUComputePass
 
         over: function (handle: ref C.SDL_GPUComputePass) ComputePass => ComputePass { handle = ref handle }
 

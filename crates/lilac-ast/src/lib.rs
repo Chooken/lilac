@@ -280,6 +280,9 @@ impl Param {
 }
 
 /// A type reference, with an optional `ref` flag.
+// The reference words are independent facts of the syntax, which the
+// parser keeps mutually exclusive.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Clone, Debug)]
 pub struct Type {
     /// What the type is.
@@ -296,6 +299,9 @@ pub struct Type {
     /// `lent T`: a reference the function may change through but never
     /// keeps (only a parameter's type may be one; the bare `self` is one).
     pub is_lent: bool,
+    /// `unsafe ref T`: a reference the compiler does not track, which may
+    /// be stored anywhere a type goes (`is_ref` is set too).
+    pub is_unsafe: bool,
     /// Whole-type span.
     pub span: Span,
 }

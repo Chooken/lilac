@@ -1011,7 +1011,7 @@ SDL_GPUViewport: structure {
 /// [SDL_GPUTransferBuffer].
 SDL_GPUTextureTransferInfo: structure {
     /// The transfer buffer used in the transfer operation.
-    transfer_buffer: ref SDL_GPUTransferBuffer
+    transfer_buffer: unsafe ref SDL_GPUTransferBuffer
     /// The starting byte of the image data in the transfer buffer.
     offset: Standard.Uint32
     /// The number of pixels from one row to the next.
@@ -1030,7 +1030,7 @@ SDL_GPUTextureTransferInfo: structure {
 /// [SDL_GPUTransferBuffer].
 SDL_GPUTransferBufferLocation: structure {
     /// The transfer buffer used in the transfer operation.
-    transfer_buffer: ref SDL_GPUTransferBuffer
+    transfer_buffer: unsafe ref SDL_GPUTransferBuffer
     /// The starting byte of the buffer data in the transfer buffer.
     offset: Standard.Uint32
 }
@@ -1044,7 +1044,7 @@ SDL_GPUTransferBufferLocation: structure {
 /// See also [SDL_CopyGPUTextureToTexture] and [SDL_GPUTexture].
 SDL_GPUTextureLocation: structure {
     /// The texture used in the copy operation.
-    texture: ref SDL_GPUTexture
+    texture: unsafe ref SDL_GPUTexture
     /// The mip level index of the location.
     mip_level: Standard.Uint32
     /// The layer index of the location.
@@ -1067,7 +1067,7 @@ SDL_GPUTextureLocation: structure {
 /// [SDL_CreateGPUTexture] and [SDL_GPUTexture].
 SDL_GPUTextureRegion: structure {
     /// The texture used in the copy operation.
-    texture: ref SDL_GPUTexture
+    texture: unsafe ref SDL_GPUTexture
     /// The mip level index to transfer.
     mip_level: Standard.Uint32
     /// The layer index to transfer.
@@ -1093,7 +1093,7 @@ SDL_GPUTextureRegion: structure {
 /// See also [SDL_BlitGPUTexture] and [SDL_GPUTexture].
 SDL_GPUBlitRegion: structure {
     /// The texture.
-    texture: ref SDL_GPUTexture
+    texture: unsafe ref SDL_GPUTexture
     /// The mip level index of the region.
     mip_level: Standard.Uint32
     /// The layer index or depth plane of the region. This value is treated as a layer index on 2D array and cube textures, and as a depth plane on 3D textures.
@@ -1117,7 +1117,7 @@ SDL_GPUBlitRegion: structure {
 /// See also [SDL_CopyGPUBufferToBuffer].
 SDL_GPUBufferLocation: structure {
     /// The buffer.
-    buffer: ref SDL_GPUBuffer
+    buffer: unsafe ref SDL_GPUBuffer
     /// The starting byte within the buffer.
     offset: Standard.Uint32
 }
@@ -1131,7 +1131,7 @@ SDL_GPUBufferLocation: structure {
 /// See also [SDL_UploadToGPUBuffer] and [SDL_DownloadFromGPUBuffer].
 SDL_GPUBufferRegion: structure {
     /// The buffer.
-    buffer: ref SDL_GPUBuffer
+    buffer: unsafe ref SDL_GPUBuffer
     /// The starting byte within the buffer.
     offset: Standard.Uint32
     /// The size in bytes of the region.
@@ -1298,11 +1298,11 @@ SDL_GPUVertexAttribute: structure {
 /// [SDL_GPUVertexBufferDescription] and [SDL_GPUVertexAttribute].
 SDL_GPUVertexInputState: structure {
     /// A pointer to an array of vertex buffer descriptions.
-    vertex_buffer_descriptions: ref SDL_GPUVertexBufferDescription
+    vertex_buffer_descriptions: unsafe ref SDL_GPUVertexBufferDescription
     /// The number of vertex buffer descriptions in the above array.
     num_vertex_buffers: Standard.Uint32
     /// A pointer to an array of vertex attribute descriptions.
-    vertex_attributes: ref SDL_GPUVertexAttribute
+    vertex_attributes: unsafe ref SDL_GPUVertexAttribute
     /// The number of vertex attribute descriptions in the above array.
     num_vertex_attributes: Standard.Uint32
 }
@@ -1362,7 +1362,7 @@ SDL_GPUShaderCreateInfo: structure {
     /// The size in bytes of the code pointed to.
     code_size: Standard.Uint
     /// A pointer to shader code.
-    code: ref Standard.Uint8
+    code: unsafe ref Standard.Uint8
     /// A pointer to a null-terminated UTF-8 string specifying the entry point function name for the shader.
     entrypoint: CString
     /// The format of the shader code.
@@ -1547,7 +1547,7 @@ SDL_GPUColorTargetDescription: structure {
 /// [SDL_GPUColorTargetDescription] and [SDL_GPUTextureFormat].
 SDL_GPUGraphicsPipelineTargetInfo: structure {
     /// A pointer to an array of color target descriptions.
-    color_target_descriptions: ref SDL_GPUColorTargetDescription
+    color_target_descriptions: unsafe ref SDL_GPUColorTargetDescription
     /// The number of color target descriptions in the above array.
     num_color_targets: Standard.Uint32
     /// The pixel format of the depth-stencil target. Ignored if has_depth_stencil_target is false.
@@ -1569,9 +1569,9 @@ SDL_GPUGraphicsPipelineTargetInfo: structure {
 /// [SDL_GPUGraphicsPipelineTargetInfo].
 SDL_GPUGraphicsPipelineCreateInfo: structure {
     /// The vertex shader used by the graphics pipeline.
-    vertex_shader: ref SDL_GPUShader
+    vertex_shader: unsafe ref SDL_GPUShader
     /// The fragment shader used by the graphics pipeline.
-    fragment_shader: ref SDL_GPUShader
+    fragment_shader: unsafe ref SDL_GPUShader
     /// The vertex layout of the graphics pipeline.
     vertex_input_state: SDL_GPUVertexInputState
     /// The primitive topology of the graphics pipeline.
@@ -1597,7 +1597,7 @@ SDL_GPUComputePipelineCreateInfo: structure {
     /// The size in bytes of the compute shader code pointed to.
     code_size: Standard.Uint
     /// A pointer to compute shader code.
-    code: ref Standard.Uint8
+    code: unsafe ref Standard.Uint8
     /// A pointer to a null-terminated UTF-8 string specifying the entry point function name for the shader.
     entrypoint: CString
     /// The format of the compute shader code.
@@ -1659,7 +1659,7 @@ SDL_GPUComputePipelineCreateInfo: structure {
 /// See also [SDL_BeginGPURenderPass] and [SDL_FColor].
 SDL_GPUColorTargetInfo: structure {
     /// The texture that will be used as a color target by a render pass.
-    texture: ref SDL_GPUTexture
+    texture: unsafe ref SDL_GPUTexture
     /// The mip level to use as a color target.
     mip_level: Standard.Uint32
     /// The layer index or depth plane to use as a color target. This value is treated as a layer index on 2D array and cube textures, and as a depth plane on 3D textures.
@@ -1671,7 +1671,7 @@ SDL_GPUColorTargetInfo: structure {
     /// What is done with the results of the render pass.
     store_op: SDL_GPUStoreOp
     /// The texture that will receive the results of a multisample resolve operation. Ignored if a RESOLVE* store_op is not used.
-    resolve_texture: ref SDL_GPUTexture
+    resolve_texture: unsafe ref SDL_GPUTexture
     /// The mip level of the resolve texture to use for the resolve operation. Ignored if a RESOLVE* store_op is not used.
     resolve_mip_level: Standard.Uint32
     /// The layer index of the resolve texture to use for the resolve operation. Ignored if a RESOLVE* store_op is not used.
@@ -1731,7 +1731,7 @@ SDL_GPUColorTargetInfo: structure {
 /// See also [SDL_BeginGPURenderPass].
 SDL_GPUDepthStencilTargetInfo: structure {
     /// The texture that will be used as the depth stencil target by the render pass.
-    texture: ref SDL_GPUTexture
+    texture: unsafe ref SDL_GPUTexture
     /// The value to clear the depth component to at the beginning of the render pass. Ignored if SDL_GPU_LOADOP_CLEAR is not used.
     clear_depth: CFloat
     /// What is done with the depth contents at the beginning of the render pass.
@@ -1785,7 +1785,7 @@ SDL_GPUBlitInfo: structure {
 /// See also [SDL_BindGPUVertexBuffers] and [SDL_BindGPUIndexBuffer].
 SDL_GPUBufferBinding: structure {
     /// The buffer to bind. Must have been created with SDL_GPU_BUFFERUSAGE_VERTEX for SDL_BindGPUVertexBuffers, or SDL_GPU_BUFFERUSAGE_INDEX for SDL_BindGPUIndexBuffer.
-    buffer: ref SDL_GPUBuffer
+    buffer: unsafe ref SDL_GPUBuffer
     /// The starting byte of the data to bind in the buffer.
     offset: Standard.Uint32
 }
@@ -1798,9 +1798,9 @@ SDL_GPUBufferBinding: structure {
 /// [SDL_GPUTexture] and [SDL_GPUSampler].
 SDL_GPUTextureSamplerBinding: structure {
     /// The texture to bind. Must have been created with SDL_GPU_TEXTUREUSAGE_SAMPLER.
-    texture: ref SDL_GPUTexture
+    texture: unsafe ref SDL_GPUTexture
     /// The sampler to bind.
-    sampler: ref SDL_GPUSampler
+    sampler: unsafe ref SDL_GPUSampler
 }
 
 /// A structure specifying parameters related to binding buffers in a compute
@@ -1811,7 +1811,7 @@ SDL_GPUTextureSamplerBinding: structure {
 /// See also [SDL_BeginGPUComputePass].
 SDL_GPUStorageBufferReadWriteBinding: structure {
     /// The buffer to bind. Must have been created with SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE.
-    buffer: ref SDL_GPUBuffer
+    buffer: unsafe ref SDL_GPUBuffer
     /// true cycles the buffer if it is already bound.
     cycle: CBool
     padding1: Standard.Uint8
@@ -1827,7 +1827,7 @@ SDL_GPUStorageBufferReadWriteBinding: structure {
 /// See also [SDL_BeginGPUComputePass].
 SDL_GPUStorageTextureReadWriteBinding: structure {
     /// The texture to bind. Must have been created with SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE or SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE.
-    texture: ref SDL_GPUTexture
+    texture: unsafe ref SDL_GPUTexture
     /// The mip level index to bind.
     mip_level: Standard.Uint32
     /// The layer index to bind.
@@ -2050,11 +2050,11 @@ SDL_GPUVulkanOptions: structure {
     /// Number of additional device extensions to require.
     device_extension_count: Standard.Uint32
     /// Pointer to a list of additional device extensions to require.
-    device_extension_names: ref CString
+    device_extension_names: unsafe ref CString
     /// Number of additional instance extensions to require.
     instance_extension_count: Standard.Uint32
     /// Pointer to a list of additional instance extensions to require.
-    instance_extension_names: ref CString
+    instance_extension_names: unsafe ref CString
 }
 
 /// Destroys a GPU context previously returned by SDL_CreateGPUDevice.

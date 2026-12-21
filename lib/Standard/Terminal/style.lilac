@@ -324,7 +324,7 @@ private {
     } else 0
 
     /// Writes an SGR sequence's parameters, a `;` between each two.
-    SgrParameters: structure {
+    SgrParameters: scoped structure {
         out: ref Formatter
         count: Int
 

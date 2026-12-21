@@ -48,14 +48,14 @@ SDL_hid_device_info: structure {
     /// Device Product ID
     product_id: CUshort
     /// Serial Number
-    serial_number: ref CWchar
+    serial_number: unsafe ref CWchar
     /// Device Release Number in binary-coded decimal,
     /// also known as Device Version Number
     release_number: CUshort
     /// Manufacturer String
-    manufacturer_string: ref CWchar
+    manufacturer_string: unsafe ref CWchar
     /// Product string
-    product_string: ref CWchar
+    product_string: unsafe ref CWchar
     /// Usage Page for this Device/Interface
     /// (Windows/Mac/hidraw only)
     usage_page: CUshort
@@ -76,7 +76,7 @@ SDL_hid_device_info: structure {
     /// Underlying bus type
     bus_type: SDL_hid_bus_type
     /// Pointer to the next device
-    next: ref SDL_hid_device_info
+    next: unsafe ref SDL_hid_device_info
 }
 
 /// Initialize the HIDAPI library.

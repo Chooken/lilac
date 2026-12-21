@@ -165,7 +165,7 @@ Binary: structure {
 /// The count is the text's characters, not its width on a terminal: a
 /// wide character (an emoji, a CJK ideograph) counts as one.
 /// `Terminal.pad` pads to a width in columns.
-Padded: structure {
+Padded: scoped structure {
     text: ref Format
     width: @bit_native
     /// How much of the padding goes before the text: 0x0 none, 0x1 half

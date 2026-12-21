@@ -565,7 +565,7 @@ creates its own output.
 /// A `ChunkSource` that makes the world up: the same function of the key
 /// every time. A shipped game cooks these to files with `ChunkFiles`.
 TestWorld: structure {
-    props: ref Props
+    props: unsafe ref Props
     clutter: Clutter
 
     /// Terrain sample spacing: multiples of it are shared by every chunk,

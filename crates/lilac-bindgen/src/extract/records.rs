@@ -462,7 +462,7 @@ impl Extractor<'_> {
                 body.pieces
                     .push(Piece::Member(Doc::new(field.get_comment(), renamed)));
                 body.pieces
-                    .push(Piece::Text(format!("    {lilac}: {}\n", mapped.slot())));
+                    .push(Piece::Text(format!("    {lilac}: {}\n", mapped.stored())));
                 body.fields.push(Field {
                     c_name: Some(c_name),
                     size,

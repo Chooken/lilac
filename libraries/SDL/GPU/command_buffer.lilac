@@ -22,7 +22,7 @@ using Standard.C
 CommandBuffer: structure {
 
     private {
-        handle: ref C.SDL_GPUCommandBuffer
+        handle: unsafe ref C.SDL_GPUCommandBuffer
         device: Device
         /// The address of the open pass's handle, 0 when none is open.
         open: @bit_native

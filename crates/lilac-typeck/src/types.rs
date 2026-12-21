@@ -16,6 +16,7 @@ use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
 use crate::generics::Failure;
 use crate::paths::path_tail;
+use crate::stored::Holder;
 use crate::{Checker, TypeState, MAX_RECURSION, MAX_TYPE_NESTING};
 
 impl Checker<'_> {
@@ -686,6 +687,7 @@ impl Checker<'_> {
                         let ty = ty.clone();
                         let resolved = self.slot_type(&ty, failed);
                         failed |= resolved.is_error();
+                        self.stored_ref(resolved, &ty, Holder::Payload { name: &name });
                         spans.push(span);
                         Some(resolved)
                     }
@@ -727,6 +729,16 @@ impl Checker<'_> {
                 self.slot_type(&ty, failed)
             };
             failed |= resolved.is_error();
+            if !scoped {
+                self.stored_ref(
+                    resolved,
+                    &ty,
+                    Holder::Field {
+                        owner: def,
+                        name: &name,
+                    },
+                );
+            }
             fields.push((name, resolved));
             spans.push(span);
         }
@@ -774,6 +786,7 @@ impl Checker<'_> {
             };
             let resolved = self.slot_type(&ty, failed);
             failed |= resolved.is_error();
+            self.stored_ref(resolved, &ty, Holder::Payload { name: &name });
             variants.push((name, resolved));
             spans.push(span);
         }
@@ -880,12 +893,23 @@ impl Checker<'_> {
                                     let ty = ty.clone();
                                     let _ = c.resolve_slot_syntax(&ty);
                                 }
-                                DefKind::Field(ty)
-                                | DefKind::Variant {
+                                DefKind::Field(ty) => {
+                                    let ty = ty.clone();
+                                    let name = c.res.def(slot).name.clone();
+                                    let resolved = c.resolve_syntax(&ty);
+                                    let holder = Holder::Field {
+                                        owner: id,
+                                        name: &name,
+                                    };
+                                    c.stored_ref(resolved, &ty, holder);
+                                }
+                                DefKind::Variant {
                                     payload: Some(ty), ..
                                 } => {
                                     let ty = ty.clone();
-                                    let _ = c.resolve_syntax(&ty);
+                                    let name = c.res.def(slot).name.clone();
+                                    let resolved = c.resolve_syntax(&ty);
+                                    c.stored_ref(resolved, &ty, Holder::Payload { name: &name });
                                 }
                                 _ => {}
                             }

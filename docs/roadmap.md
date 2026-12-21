@@ -76,7 +76,7 @@ Done since the three plans were written:
 As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
 a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
 commits have been pushed since; 0.3 is done once a run on GitHub
-passes. **Stage 9 is under way**: 9.1 and 9.2 are done, and 9.3 is
+passes. **Stage 9 is under way**: 9.1 to 9.3 are done, and 9.4 is
 next.
 
 ## What merging changed
@@ -1551,6 +1551,28 @@ none of the plan's rules, so it doesn't wait for 9.1.
 ### 9.3 `unsafe ref`, and no `ref` in ordinary structures (L) [memory safety 1]
 
 Rule 1. It breaks code that stores a `ref`, so the sooner the better.
+
+**Done** (2026-12-22), with these choices:
+
+- `unsafe ref T` is a permission written at the declaration, not a new
+  type: it resolves to the same type as `ref T`, so it reads, passes and
+  compares as one, and symbols and diagnostics say `ref`. A flag on the
+  type was tried first and broke every place that compares field and
+  payload types. Rule 2 (9.9) can read the declaration when it needs to
+  know a reference came from an `unsafe ref`.
+- Reflection's type operands are expressions, which cannot spell
+  `unsafe`; `@has_field(T, data, ref X)` finds an `unsafe ref X` field.
+- An array element was already `E087` for a `ref`; an `unsafe ref`
+  element is now allowed.
+- `Standard`: the owners, the static tables and the C data hold `unsafe
+  ref`. Of the plan's borrowing helpers, `MutexGuard`,
+  `ReentrantMutexGuard`, `ByteListWriter`, `StringWriter` and `Padded`
+  (and two private ones in `Terminal`) are scoped structures; `KeyValue`
+  holds `unsafe ref`s, since a scoped type cannot be `Iterator`'s
+  argument. The `Formatter`'s sink was already a `ref unknown`.
+- The SDL and Slang wrappers' handles, the tests, Waffle (its
+  `frame.lilac`, `tools.lilac`, `engine.lilac`, `Audio`, `World` and the
+  open-world demo) and the guide's engine copy hold `unsafe ref`.
 
 - The stored pointer, spelled as 9.1 decides, through the parser,
   `TypeRef`, symbols and the editor.

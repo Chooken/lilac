@@ -82,7 +82,7 @@ SDL_DisplayMode: structure {
     /// precise refresh rate denominator
     refresh_rate_denominator: CInt
     /// Private
-    internal: ref SDL_DisplayModeData
+    internal: unsafe ref SDL_DisplayModeData
 }
 
 /// Display orientation values; the way a display is rotated.

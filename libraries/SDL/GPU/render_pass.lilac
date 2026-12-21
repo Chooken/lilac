@@ -20,7 +20,7 @@ using Standard.C
 RenderPass: structure {
 
     private {
-        handle: ref C.SDL_GPURenderPass
+        handle: unsafe ref C.SDL_GPURenderPass
 
         over: function (handle: ref C.SDL_GPURenderPass) RenderPass => RenderPass { handle = ref handle }
 

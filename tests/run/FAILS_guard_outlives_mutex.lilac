@@ -1,0 +1,13 @@
+// expect-error: E080
+// expect-stderr: error[E080]: `local` is moved before `guard`, which borrows it, drops
+// A `Sync.MutexGuard` is a scoped structure: moving its mutex away while
+// the guard is alive would leave it unlocking moved memory.
+
+using Standard
+using Standard.Sync as Sync
+
+main: function () nothing {
+    local: Sync.Mutex[Int] = Sync.Mutex[Int].new(1)
+    guard: Sync.MutexGuard[Int] = local.lock()
+    moved: Sync.Mutex[Int] = @move(local)
+}

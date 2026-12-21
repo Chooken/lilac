@@ -12,7 +12,7 @@ Counter: structure {
 }
 
 Holder: structure {
-    counter: ref Counter
+    counter: unsafe ref Counter
 }
 
 main: function () nothing {

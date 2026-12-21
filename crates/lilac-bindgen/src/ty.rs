@@ -36,6 +36,17 @@ impl Ty {
         }
     }
 
+    /// The type in a field or a union member: [`Ty::slot`], but a pointer
+    /// to a type is `unsafe ref T`, since the compiler checks no
+    /// reference a structure keeps (`docs/memory-safety-plan.md`, rule 1).
+    /// `ref unknown` and function pointers are never checked anyway.
+    pub fn stored(&self) -> String {
+        match self {
+            Self::Ref(_) => format!("unsafe {}", self.slot()),
+            _ => self.slot(),
+        }
+    }
+
     /// The type as a value a generic or an array holds: pointers are
     /// `CPointer[T]` and `CVoidPointer`, which hold their address.
     pub fn held(&self) -> String {
@@ -102,6 +113,11 @@ mod tests {
         assert_eq!(deep.slot(), "ref CPointer[CPointer[CInt]]");
         assert_eq!(Ty::Ref(Box::new(Ty::RefUnknown)).slot(), "ref CVoidPointer");
         assert_eq!(
+            Ty::Ref(Box::new(Ty::RefUnknown)).stored(),
+            "unsafe ref CVoidPointer"
+        );
+        assert_eq!(Ty::RefUnknown.stored(), "ref unknown");
+        assert_eq!(
             Ty::Ref(Box::new(named("SDL_Window"))).slot(),
             "ref SDL_Window"
         );
@@ -126,6 +142,7 @@ mod tests {
             variadic: false,
         }));
         assert_eq!(pointer.slot(), "ref export function () nothing");
+        assert_eq!(pointer.stored(), "ref export function () nothing");
         assert_eq!(pointer.held(), "CVoidPointer");
     }
 }

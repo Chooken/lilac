@@ -5,7 +5,7 @@ private {
     /// The one owner of a `MIX_Track`, destroyed with the last `Track`
     /// copy. It keeps its sound and group alive while it plays them.
     TrackContainer: structure {
-        handle: ref C.MIX_Track
+        handle: unsafe ref C.MIX_Track
         mixer: Mixer
         sound: Optional[Sound]
         group: Optional[Group]

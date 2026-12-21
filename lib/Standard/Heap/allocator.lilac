@@ -69,7 +69,7 @@ Allocator: structure {
 
     private {
         target: ref unknown
-        functions: ref AllocatorFunctions
+        functions: unsafe ref AllocatorFunctions
     }
 
     from_raw: function (target: ref unknown, functions: ref AllocatorFunctions) Allocator => Allocator {

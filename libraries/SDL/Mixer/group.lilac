@@ -5,7 +5,7 @@ private {
     /// The one owner of a `MIX_Group`, destroyed with the last `Group`
     /// copy. Its filter binding stays here, in place, for SDL_mixer.
     GroupContainer: structure {
-        handle: ref C.MIX_Group
+        handle: unsafe ref C.MIX_Group
         mixer: Mixer
         binding: FilterBinding
 

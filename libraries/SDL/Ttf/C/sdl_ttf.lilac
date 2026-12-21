@@ -1674,7 +1674,7 @@ TTF_Text: structure {
     /// Application reference count, used when freeing surface
     refcount: CInt
     /// Private
-    internal: ref TTF_TextData
+    internal: unsafe ref TTF_TextData
 }
 
 /// Create a text engine for drawing text on SDL surfaces.
@@ -1870,21 +1870,21 @@ TTF_PROP_GPU_TEXT_ENGINE_ATLAS_TEXTURE_SIZE: CString => CString.literal("SDL_ttf
 /// See also [TTF_GetGPUTextDrawData].
 TTF_GPUAtlasDrawSequence: structure {
     /// Texture atlas that stores the glyphs
-    atlas_texture: ref SDL_GPUTexture
+    atlas_texture: unsafe ref SDL_GPUTexture
     /// An array of vertex positions
-    xy: ref SDL_FPoint
+    xy: unsafe ref SDL_FPoint
     /// An array of normalized texture coordinates for each vertex
-    uv: ref SDL_FPoint
+    uv: unsafe ref SDL_FPoint
     /// Number of vertices
     num_vertices: CInt
     /// An array of indices into the 'vertices' arrays
-    indices: ref CInt
+    indices: unsafe ref CInt
     /// Number of indices
     num_indices: CInt
     /// The image type of this draw sequence
     image_type: TTF_ImageType
     /// The next sequence (will be NULL in case of the last sequence)
-    next: ref TTF_GPUAtlasDrawSequence
+    next: unsafe ref TTF_GPUAtlasDrawSequence
 }
 
 /// Get the geometry data needed for drawing the text.

@@ -2570,3 +2570,41 @@ fn assembly_functions() {
         assert!(text.contains(message), "{src}: {text}");
     }
 }
+
+#[test]
+fn unsafe_references_parse() {
+    let src = "Box: structure {\n    data: unsafe ref T\n    unsafe: @bit32\n}\n";
+    let (program, diags, _) = parse(src);
+    assert!(!diags.has_errors(), "{diags:?}");
+    let ItemKind::Object { members, .. } = &program.items[0].kind else {
+        panic!("expected a structure");
+    };
+    let ItemKind::Field { ty } = &members[0].kind else {
+        panic!("expected a field");
+    };
+    assert!(ty.is_unsafe && ty.is_ref && !ty.is_readonly, "{ty:?}");
+    assert_eq!(ty.name(), Some("T"));
+}
+
+#[test]
+fn unsafe_of_unknown_or_a_function_is_e001() {
+    for (src, message) in [
+        (
+            "f: function (x: unsafe ref unknown) nothing {\n}\n",
+            "never checked",
+        ),
+        (
+            "f: function (x: unsafe ref function () nothing) nothing {\n}\n",
+            "never checked",
+        ),
+    ] {
+        let (_, diags, _) = parse(src);
+        assert!(
+            diags
+                .diagnostics()
+                .iter()
+                .any(|d| d.code == "E001" && d.msg.contains(message)),
+            "{src}: {diags:?}"
+        );
+    }
+}

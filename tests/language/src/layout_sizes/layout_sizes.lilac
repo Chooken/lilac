@@ -40,7 +40,7 @@ Grid: structure {
 
 Pointers: structure {
     a: @bit16
-    p: ref Padded
+    p: unsafe ref Padded
     n: @bit_native
     h: @fbit16
 }

@@ -367,8 +367,8 @@ Map[K, V]: structure {
 /// map. They last until the map next changes its keys.
 KeyValue[K, V]: structure {
     /// The key. Changing it would lose the pair: remove it and add another.
-    key: ref K
-    value: ref V
+    key: unsafe ref K
+    value: unsafe ref V
 }
 
 private {

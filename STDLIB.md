@@ -558,6 +558,8 @@ appends raw bytes; `StringWriter.over(ref String)` appends text and
 keeps the string valid UTF-8 (a scalar split between writes is joined,
 bad bytes become U+FFFD); `ByteReader.over(UnsafeSlice[Byte])` reads from bytes. Each points
 at what it was made over, so keep it in place while its handle is used.
+The two writers are scoped structures, so they live in locals and
+parameters and cannot outlive the list or string they write to.
 
 **Standard streams** (`standard.lilac`, `input.lilac`):
 
@@ -739,7 +741,7 @@ raw addresses require explicit conversion to `@bit_native`).
 | Type | Purpose | Key methods |
 |---|---|---|
 | `Thread` | OS thread (over `Standard.Os`'s `spawn`/`join`, today's raw form) | `spawn(entry, arg) Result[Thread, ThreadError]`, `join() Result[T, ..]`, `yield_now`, `sleep(Duration)` |
-| `Mutex[T]` | mutual exclusion | `new(value)`, `lock() MutexGuard[T]`, `try_lock() Option[MutexGuard[T]]`; guard `@on_drop` unlocks |
+| `Mutex[T]` | mutual exclusion | `new(value)`, `lock() MutexGuard[T]`, `try_lock() MutexGuard[T] else nothing`; the guard is a scoped structure (it lives in locals and parameters, never outliving its mutex) whose `@on_drop` unlocks |
 | `RwLock[T]` | reader/writer lock | `read()`, `write()`, `try_read`, `try_write` |
 | `Condvar` | condition variable | `wait(guard)`, `notify_one`, `notify_all` |
 | `Channel[T]` | MPMC/SPSC queue | `new(capacity)`, `send(v)`, `recv() Option[T]`, `try_send`, `try_recv`, `close` |

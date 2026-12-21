@@ -4,7 +4,7 @@ using Standard.C
 private {
     /// The one owner of an `SDL_GPUTransferBuffer`.
     TransferBufferContainer: structure {
-        handle: ref C.SDL_GPUTransferBuffer
+        handle: unsafe ref C.SDL_GPUTransferBuffer
         device: Device
 
         @on_drop: function (self) nothing {

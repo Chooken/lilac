@@ -3,7 +3,7 @@
 
 
 Maybe: either {
-    Some: ref @bit32
+    Some: unsafe ref @bit32
     None
 }
 

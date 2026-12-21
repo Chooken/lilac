@@ -1,0 +1,36 @@
+// `unsafe ref T` stores a pointer anywhere a type goes (a field, an array
+// element, a global, a local), reads through and is set like a `ref`, and
+// passes where a `ref` is wanted.
+
+Counter: structure {
+    count: @bit32
+}
+
+Holder: structure {
+    counter: unsafe ref Counter
+}
+
+last: unsafe ref Counter
+
+bump: function (counter: ref Counter) nothing {
+    counter.count = @i_add_32(counter.count, 0x1)
+}
+
+program: function () code: @bit32 {
+    a: Counter = Counter { count = 0x1 }
+    b: Counter = Counter { count = 0x10 }
+    holder: Holder = Holder { counter = ref a }
+    bump(ref holder.counter)
+    holder.counter = ref b
+    holder.counter.count = @i_add_32(holder.counter.count, 0x1)
+
+    pair: @array(unsafe ref Counter, 2) = @array(unsafe ref Counter, 2) {}
+    code = 0x0
+    last = ref a
+    local: unsafe ref Counter = ref b
+    code = @i_add_32(last.count, local.count)
+}
+
+test "unsafe_refs" {
+    Transcript.expect_code(program(), 0x13)
+}

@@ -13,7 +13,7 @@ using Standard.Collections
 ///     bytes: List[Byte] = List[Byte].new()
 ///     out: ByteListWriter = ByteListWriter.over(ref bytes)
 ///     out.writer().write($"{count} items") else -> e: Error { ... }
-ByteListWriter: structure {
+ByteListWriter: scoped structure {
 
     private {
         /// The list written to; borrowed, never owned.
@@ -62,7 +62,7 @@ private {
 ///
 ///     out: StringWriter = StringWriter.over(ref text)
 ///     render(out.writer()) else -> e: Error { ... }
-StringWriter: structure {
+StringWriter: scoped structure {
 
     private {
         string: ref String

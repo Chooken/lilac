@@ -12,8 +12,8 @@ private {
     ArenaBlocks: structure {
         // Every block after `current_block` is empty; `reset` keeps them
         // all for reuse.
-        first_block: ref ArenaBlock
-        current_block: ref ArenaBlock
+        first_block: unsafe ref ArenaBlock
+        current_block: unsafe ref ArenaBlock
 
         // One allocation each; `reset` unmaps them.
         first_custom_block: Link[ArenaBlock]

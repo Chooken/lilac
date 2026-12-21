@@ -45,7 +45,7 @@ Writer: structure {
         /// What is written to, with its type erased.
         target: ref unknown
         /// The target type's `WriterTable`, erased the same way.
-        functions: ref WriterFunctions
+        functions: unsafe ref WriterFunctions
     }
 
     /// A writer over `target`, through its type's `WRITER_TABLE`.

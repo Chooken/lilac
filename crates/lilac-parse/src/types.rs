@@ -109,16 +109,11 @@ impl Parser {
             self.bump();
             let writer = self.parse_type_inner(diags)?;
             let close = self.expect(diags, TokenKind::RParen, "`)` to close `@format_args`")?;
-            return Ok(Type {
-                shape: TypeShape::FormatArgs {
-                    writer: Box::new(writer),
-                },
-                name_span: name_token.span,
-                is_ref,
-                is_readonly: false,
-                is_lent: false,
-                span: join_spans(start, close.span),
-            });
+            let shape = TypeShape::FormatArgs {
+                writer: Box::new(writer),
+            };
+            let span = join_spans(start, close.span);
+            return Ok(plain_type(shape, name_token.span, is_ref, span));
         }
         let mut end = name_token.span;
         let mut generic_args = Vec::new();
@@ -141,14 +136,12 @@ impl Parser {
                 args: generic_args,
             }
         };
-        Ok(Type {
+        Ok(plain_type(
             shape,
-            name_span: name_token.span,
+            name_token.span,
             is_ref,
-            is_readonly: false,
-            is_lent: false,
-            span: join_spans(start, end),
-        })
+            join_spans(start, end),
+        ))
     }
 
     /// `readonly T` or `lent T` after the contextual word `word` (at
@@ -161,6 +154,9 @@ impl Parser {
         start: Span,
         word: &str,
     ) -> Result<Type, ErrorGuaranteed> {
+        if word == "unsafe" {
+            return self.parse_unsafe_type(diags, start);
+        }
         let next = self.bump();
         let mut ty = self.parse_type_starting(diags, next)?;
         let problem = if ty.is_readonly || ty.is_lent {
@@ -187,6 +183,33 @@ impl Parser {
         } else {
             ty.is_readonly = true;
         }
+        ty.span = join_spans(start, ty.span);
+        Ok(ty)
+    }
+
+    /// `unsafe ref T` after the contextual word `unsafe` (at `start`): a
+    /// stored pointer the compiler does not track. `T` is a value type, not
+    /// a function type or `unknown`, which are never tracked anyway.
+    fn parse_unsafe_type(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+        start: Span,
+    ) -> Result<Type, ErrorGuaranteed> {
+        let next = self.bump();
+        let mut ty = self.parse_type_starting(diags, next)?;
+        let problem = if ty.is_readonly || ty.is_lent || ty.is_unsafe {
+            Some("a reference is written once: `unsafe ref` takes a value type")
+        } else if matches!(ty.shape, TypeShape::Function(_)) {
+            Some("a function reference is never checked: write `ref function (…)`")
+        } else if matches!(&ty.shape, TypeShape::Named { name, .. } if name == "unknown") {
+            Some("`ref unknown` is never checked: write `ref unknown`")
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
+            return Err(Self::err(diags, join_spans(start, ty.span), problem));
+        }
+        ty.is_unsafe = true;
         ty.span = join_spans(start, ty.span);
         Ok(ty)
     }
@@ -240,6 +263,7 @@ impl Parser {
             is_ref: false,
             is_readonly: false,
             is_lent: false,
+            is_unsafe: false,
             span: join_spans(name.span, close.span),
         })
     }
@@ -386,6 +410,7 @@ impl Parser {
             is_ref,
             is_readonly: false,
             is_lent: false,
+            is_unsafe: false,
             span: join_spans(start, end),
         })
     }
@@ -441,6 +466,19 @@ impl Parser {
     }
 }
 
+/// A type with no reference word but, when `is_ref`, `ref`.
+fn plain_type(shape: TypeShape, name_span: Span, is_ref: bool, span: Span) -> Type {
+    Type {
+        shape,
+        name_span,
+        is_ref,
+        is_readonly: false,
+        is_lent: false,
+        is_unsafe: false,
+        span,
+    }
+}
+
 /// The [`TypeShape::Error`] stand-in (see [`Parser::poison_type`]).
 pub(crate) fn error_type(span: Span) -> Type {
     Type {
@@ -449,6 +487,7 @@ pub(crate) fn error_type(span: Span) -> Type {
         is_ref: false,
         is_readonly: false,
         is_lent: false,
+        is_unsafe: false,
         span,
     }
 }
@@ -461,22 +500,25 @@ pub(crate) fn named_type(name: String, name_span: Span, args: Vec<Type>) -> Type
         is_ref: false,
         is_readonly: false,
         is_lent: false,
+        is_unsafe: false,
         span: name_span,
     }
 }
 
-/// The contextual word `readonly` or `lent` that `first` is, when it
-/// starts a type: a type follows it on the same line (a type named
-/// `readonly` or `lent` is still a name).
+/// The contextual word `readonly`, `lent` or `unsafe` that `first` is,
+/// when it starts a type: a type follows it on the same line (`ref` after
+/// `unsafe`), and a type named so is still a name.
 fn reference_word(first: &Token, next: &Token) -> Option<&'static str> {
     let word = match first.text.as_str() {
         "readonly" => "readonly",
         "lent" => "lent",
+        "unsafe" => "unsafe",
         _ => return None,
     };
-    (first.kind == TokenKind::Ident
-        && !next.newline_before
-        && matches!(
+    let fits = if word == "unsafe" {
+        next.kind == TokenKind::KwRef
+    } else {
+        matches!(
             next.kind,
             TokenKind::Ident
                 | TokenKind::At
@@ -485,8 +527,9 @@ fn reference_word(first: &Token, next: &Token) -> Option<&'static str> {
                 | TokenKind::KwRef
                 | TokenKind::KwFunction
                 | TokenKind::KwExport
-        ))
-    .then_some(word)
+        )
+    };
+    (first.kind == TokenKind::Ident && !next.newline_before && fits).then_some(word)
 }
 
 /// Whether a token can start a type (mirrors [`Parser::parse_type_starting`]'s

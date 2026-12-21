@@ -287,3 +287,21 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   and `_release`. `bench/arena` measures it: an allocation and its free
   through an `Allocator` take 11.0 ns, 7.8 before the lock and count,
   against `GeneralAllocator`'s 17.2.
+
+
+## Stored references are `unsafe ref`; guards are scoped
+
+- **What.** Every reference a `Standard` structure keeps is `unsafe
+  ref`: `Box`, `Shared`, `Weak`, `Memory`'s block, `SharedMemory`,
+  `WeakMemory`, `UnsafeSlice`, `KeyValue`, `CPointer`, `CString`, the
+  arenas' and `GeneralAllocator`'s blocks, `Heap`'s private `Link`, the
+  `Allocator`, `Writer` and `Reader` tables, and `Os.Windows`'
+  `STARTUPINFOW` pointers. `MutexGuard`, `ReentrantMutexGuard`,
+  `ByteListWriter`, `StringWriter` and `Padded` are scoped structures: a
+  guard or writer lives in locals and parameters, never in a field.
+- **Why.** Rule 1 of `docs/memory-safety-plan.md`: an ordinary
+  structure's `ref` field is `E072` (`docs/roadmap.md` 9.3). A guard
+  kept in a structure could outlive its mutex.
+- **Tests.** The whole `tests/standard` project; `tests/run/FAILS_stored_ref`
+  and `tests/language`'s `unsafe_refs` for the rule.
+

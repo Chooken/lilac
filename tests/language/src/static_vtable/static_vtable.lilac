@@ -13,7 +13,7 @@ Table: structure {
 
 Sink: structure {
     context: ref unknown
-    table: ref Table
+    table: unsafe ref Table
 
     feed: function (self, amount: @bit32) nothing {
         self.table.add(self.context, amount)

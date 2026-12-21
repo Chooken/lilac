@@ -1,7 +1,7 @@
 /// A C string: the address of its first `char`, ending at a zero byte.
 /// It owns nothing.
 CString: structure {
-    data: ref CChar
+    data: unsafe ref CChar
 
     /// A C string over `text`'s bytes, which must have a zero byte after
     /// them, as a string literal's do (`CString.literal("name")`).

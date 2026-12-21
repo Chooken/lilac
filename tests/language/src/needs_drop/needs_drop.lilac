@@ -17,7 +17,7 @@ Holder: structure {
 
 Plain: structure {
     id: @bit32
-    next: ref Plain
+    next: unsafe ref Plain
 }
 
 refuses_drops[T]: function () nothing {

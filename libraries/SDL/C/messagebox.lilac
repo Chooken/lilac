@@ -81,15 +81,15 @@ SDL_MessageBoxColorScheme: structure {
 SDL_MessageBoxData: structure {
     flags: SDL_MessageBoxFlags
     /// Parent window, can be NULL
-    window: ref SDL_Window
+    window: unsafe ref SDL_Window
     /// UTF-8 title
     title: CString
     /// UTF-8 message text
     message: CString
     numbuttons: CInt
-    buttons: ref SDL_MessageBoxButtonData
+    buttons: unsafe ref SDL_MessageBoxButtonData
     /// SDL_MessageBoxColorScheme, can be NULL to use system settings
-    colorScheme: ref SDL_MessageBoxColorScheme
+    colorScheme: unsafe ref SDL_MessageBoxColorScheme
 }
 
 /// Create a modal message box.

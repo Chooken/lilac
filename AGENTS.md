@@ -1995,6 +1995,22 @@ Where things live:
   CString` points into the string. A `@conversion` may take a `readonly`
   source (`signature_shape_problem`); `try_convert` prefers a by-value
   overload, else borrows the source (`readonly::borrow`).
+- Stored references (`lilac-typeck/src/stored.rs`, SPEC §5 "Where a
+  reference may live", `docs/memory-safety-plan.md` rule 1): a `ref`
+  field of an ordinary structure, a `ref` payload and a `ref` global are
+  `E072` (`Checker::stored_ref`, called where `compute_layout` and
+  `union_layout` resolve fields and payloads, by `check_types` for a
+  generic type's template, and by `const_type` for a global; reported at
+  once, `Sink::report_now`, deduplicated by the type's span in
+  `TypeLayouts::stored_refs`), with a fix inserting `unsafe `. `unsafe
+  ref T` (`AstType::is_unsafe`, `Parser::parse_unsafe_type`; `unsafe` is
+  contextual, only before `ref` on its line) is only a permission written
+  at the declaration: it resolves to the same `TypeRef` as `ref T`, so it
+  reads, passes and compares as one (symbols and diagnostics say `ref`;
+  the editor's hover renders the syntax). An `unsafe ref` array element
+  is allowed (`resolve_array`; a plain one stays `E087`). Opaque
+  references (`ref unknown`, function references) may be stored anywhere.
+  `lilac-bindgen` writes pointer fields as `unsafe ref` (`Ty::stored`).
 - Readonly references (`lilac-typeck/src/readonly.rs`, SPEC §5
   "Readonly parameters"): `readonly T` (a contextual word, parsed by
   `parse_readonly_type`: `AstType::is_readonly`, which sets `is_ref`

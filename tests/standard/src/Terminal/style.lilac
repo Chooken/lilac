@@ -4,7 +4,7 @@ using Standard.Io
 using Standard.Terminal
 
 // A writer into a string that says it shows `support`.
-Sink: structure {
+Sink: scoped structure {
     out: StringWriter
     support: TerminalSupport
 }

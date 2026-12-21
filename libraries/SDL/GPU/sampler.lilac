@@ -4,7 +4,7 @@ using Standard.C
 private {
     /// The one owner of an `SDL_GPUSampler`.
     SamplerContainer: structure {
-        handle: ref C.SDL_GPUSampler
+        handle: unsafe ref C.SDL_GPUSampler
         device: Device
 
         @on_drop: function (self) nothing {

@@ -54,7 +54,7 @@ pin: function (size: @bit_native, align: @bit_native, want_size: @bit_native, wa
 
 OptionalPoint: either {
     None
-    Some: ref Point
+    Some: unsafe ref Point
 }
 
 program: function () nothing {

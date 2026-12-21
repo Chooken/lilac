@@ -69,7 +69,7 @@ SDL_AssertData: structure {
     /// Named `function` in C.
     function_: CString
     /// next item in the linked list.
-    next: ref SDL_AssertData
+    next: unsafe ref SDL_AssertData
 }
 
 /// Never call this directly.

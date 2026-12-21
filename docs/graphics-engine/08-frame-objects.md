@@ -82,8 +82,7 @@ Tools: structure {
 
     private {
         device: SDL.GPU.Device
-        library: ref ShaderLibrary
-
+        library: unsafe ref ShaderLibrary
         new: function (device: SDL.GPU.Device, library: ref ShaderLibrary, scale: Int) Tools => Tools {
             device = device
             library = ref library
@@ -695,13 +694,12 @@ Frame: structure {
     view: View
     lighting: Lighting
     water: WaterBody
-    scene: ref SceneBuffers
-    board: ref Board
-
+    scene: unsafe ref SceneBuffers
+    board: unsafe ref Board
     private {
         recorder: Recorder
         /// The engine's per-frame staging memory.
-        uploader: ref Uploader
+        uploader: unsafe ref Uploader
         /// Whether `uploader` was mapped this frame yet.
         staged: Bool
         readbacks: List[Shared[ReadbackSlot]]

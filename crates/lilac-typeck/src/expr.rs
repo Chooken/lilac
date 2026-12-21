@@ -27,6 +27,7 @@ use crate::paths::{path_expr, path_tail, shadowed_alias_note};
 use crate::readonly::{is_readonly_place, is_through_readonly, Slot};
 use crate::reflect::{stand_in_field, Assumption, Facts};
 use crate::sigs::{BINARY_HOOKS, EQL_HOOK, NEGATE_HOOK};
+use crate::stored::Holder;
 use crate::{Checker, Env, Requirement};
 
 /// The trailing `name` token inside a member-access span.
@@ -2471,6 +2472,10 @@ impl Checker<'_> {
         let ty = ty.clone();
         let env = self.const_env(def);
         let mut resolved = self.with_env(env, |c| c.resolve_type(&ty));
+        if matches!(self.res.def(def).kind, DefKind::Global { .. }) {
+            let name = self.res.def(def).name.clone();
+            self.stored_ref(resolved, &ty, Holder::Global { name: &name });
+        }
         let what = if matches!(self.res.def(def).kind, DefKind::Global { .. }) {
             "a global"
         } else {

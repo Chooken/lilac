@@ -43,6 +43,7 @@ mod reflect;
 mod sigs;
 mod sink;
 mod state;
+mod stored;
 mod suggest;
 mod tags;
 mod testing;

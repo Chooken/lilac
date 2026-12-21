@@ -201,10 +201,9 @@ Decisions (implemented):
 
 ## Later
 
-- **`MutexGuard` as a scoped structure.** It holds `ref Mutex[T]`, and a
-  function that returns `m.lock()` of its own local mutex leaves it
-  dangling with nothing spelled. Phase 2's rules close that; check
-  `Standard` for guards kept in fields first.
+- **`MutexGuard` as a scoped structure.** Done (2026-12-22,
+  `docs/roadmap.md` 9.3): `MutexGuard` and `ReentrantMutexGuard` are
+  scoped structures.
 - **Exclusivity.** `f(ref list, list.get(0))`, where `f` grows `list`
   and then reads the element, needs a law of exclusivity (Swift, Hylo).
   Until then `Standard`'s mutating methods take elements by value.

@@ -3,15 +3,16 @@
 // expect-stderr: panic: dropped a mutex while it is locked
 // expect-stderr:   at Standard.Sync.Mutex[Standard.Int].@on_drop (Standard/Sync/mutex.lilac:78:17)
 // expect-stderr:   (stack trace disabled; build with --stack-traces=on)
-// A Debug `Sync.Mutex` panics when it is dropped while a guard still
-// holds it: here the guard is kept in a global, which never drops.
+// A Debug `Sync.Mutex` panics when it is dropped while it is locked. A
+// guard cannot outlive its mutex (`FAILS_guard_outlives_mutex`), so only
+// unchecked code gets here: `copy` takes the locked mutex's bytes.
 
 using Standard
 using Standard.Sync as Sync
 
-kept: Optional[Sync.MutexGuard[Int]]
-
 main: function () nothing {
     local: Sync.Mutex[Int] = Sync.Mutex[Int].new(1)
-    kept = .Some(local.lock())
+    copy: Sync.Mutex[Int] = Sync.Mutex[Int].new(2)
+    guard: Sync.MutexGuard[Int] = local.lock()
+    @memcpy(ref copy as ref unknown, ref local as ref unknown, @size_of(Sync.Mutex[Int]) as @bit_native)
 }

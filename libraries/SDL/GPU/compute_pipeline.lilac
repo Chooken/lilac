@@ -4,7 +4,7 @@ using Standard.C
 private {
     /// The one owner of an `SDL_GPUComputePipeline`.
     ComputePipelineContainer: structure {
-        handle: ref C.SDL_GPUComputePipeline
+        handle: unsafe ref C.SDL_GPUComputePipeline
         device: Device
 
         @on_drop: function (self) nothing {

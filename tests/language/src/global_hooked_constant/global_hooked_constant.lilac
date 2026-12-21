@@ -27,7 +27,7 @@ Guarded: structure {
 }
 
 Next: structure {
-    to: ref Guarded
+    to: unsafe ref Guarded
 }
 
 global: Guarded = Guarded.EMPTY

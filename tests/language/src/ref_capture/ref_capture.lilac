@@ -10,7 +10,7 @@ using Transcript
 
 Pointer: either {
     None
-    Some: ref @bit32
+    Some: unsafe ref @bit32
 }
 
 Leaf: structure {

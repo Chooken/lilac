@@ -88,7 +88,7 @@ Mutex[T]: structure {
 /// exactly once; it must drop on the thread that locked it.
 ///
 /// A `ref` taken from `value` must not be used once the guard is gone.
-MutexGuard[T]: structure {
+MutexGuard[T]: scoped structure {
 
     private {
         mutex: ref Mutex[T]

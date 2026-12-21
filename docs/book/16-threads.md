@@ -124,7 +124,7 @@ using Standard.Sync as Sync
 
 Visitor: structure {
     name: String
-    log: ref Sync.Mutex[List[String]]
+    log: unsafe ref Sync.Mutex[List[String]]
 }
 
 visit: function (argument: ref unknown) nothing {
@@ -167,9 +167,13 @@ main: function () nothing {
 lock is released when the guard drops, at the end of its block, so you
 can't forget to unlock.
 
-Each thread's argument is a `Visitor` that carries a `ref` to the shared
-`log`, along with its own name. To give a thread several things, put them
-in a structure like this.
+Each thread's argument is a `Visitor` that carries a reference to the
+shared `log`, along with its own name. To give a thread several things,
+put them in a structure like this. An ordinary structure can't hold a
+plain `ref` (it could outlive what it points at), so the field is an
+`unsafe ref`: a pointer Lilac doesn't check, and here it's on you that
+`log` outlives the threads, which it does since `main` joins them all
+first.
 
 Without the mutex, two threads adding to the list at once could both
 write into the same slot, or one could move the list's items while the

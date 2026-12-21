@@ -1908,9 +1908,9 @@ IMG_Animation: structure {
     /// The number of frames
     count: CInt
     /// An array of frames
-    frames: ref CPointer[SDL_Surface]
+    frames: unsafe ref CPointer[SDL_Surface]
     /// An array of frame delays, in milliseconds
-    delays: ref CInt
+    delays: unsafe ref CInt
 }
 
 /// Load an animation from a file.

@@ -505,7 +505,7 @@ SDL_TextEditingCandidatesEvent: structure {
     /// The window with keyboard focus, if any
     windowID: SDL_WindowID
     /// The list of candidates, or NULL if there are no candidates available
-    candidates: ref CString
+    candidates: unsafe ref CString
     /// The number of strings in `candidates`
     num_candidates: Standard.Int32
     /// The index of the selected candidate, or -1 if no candidate is selected
@@ -1145,7 +1145,7 @@ SDL_ClipboardEvent: structure {
     /// number of mime types
     num_mime_types: Standard.Int32
     /// current mime types
-    mime_types: ref CString
+    mime_types: unsafe ref CString
 }
 
 /// Sensor event structure (event.sensor.*)

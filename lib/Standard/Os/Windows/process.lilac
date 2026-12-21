@@ -32,9 +32,9 @@ WaitForMultipleObjects: extern function (nCount: @bit32, lpHandles: ref unknown,
 
 STARTUPINFOW: structure {
     cb: @bit32
-    lpReserved: ref @bit16
-    lpDesktop: ref @bit16
-    lpTitle: ref @bit16
+    lpReserved: unsafe ref @bit16
+    lpDesktop: unsafe ref @bit16
+    lpTitle: unsafe ref @bit16
     dwX: @bit32
     dwY: @bit32
     dwXSize: @bit32
@@ -45,7 +45,7 @@ STARTUPINFOW: structure {
     dwFlags: @bit32
     wShowWindow: @bit16
     cbReserved2: @bit16
-    lpReserved2: ref @bit8
+    lpReserved2: unsafe ref @bit8
     hStdInput: ref unknown
     hStdOutput: ref unknown
     hStdError: ref unknown

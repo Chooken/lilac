@@ -1265,8 +1265,8 @@ cast to its own `ref` type); and `@write`, `@read`, `@drop` or a
 non-load atomic through it.
 Hooks opt in: `@eql: function (a: readonly T, b: readonly T) Bool`,
 `@format: function (self: readonly T, out: ref W) nothing`. A cast
-through `ref unknown` forgets readonly: references are sharp, and that
-cast is the explicit way out. A view (`MemoryView[T]`, `String`'s
+through `ref unknown` forgets readonly: that cast is the explicit way
+out, and the compiler does not check it. A view (`MemoryView[T]`, `String`'s
 views) holds readonly references and only reads.
 
 A function value whose parameter is `readonly T` fits a stated `ref T`
@@ -1414,6 +1414,32 @@ a `ref unknown` slot always do, so a `ref function (self: ref Arena, size:
 @bit_native) …` may be called as a `ref function (context: ref unknown,
 size: @bit_native) …`. Changing a slot's width, or the calling convention
 (Lilac and C), is undefined behavior.
+
+### Where a reference may live; `unsafe ref`
+
+A `ref T` (and a `readonly T` or `lent T`) is a local, a parameter, an
+out, or a field of a scoped structure. An ordinary structure's field, an
+either's payload and a global holding one is `E072`: it could outlive
+what it points at. A `ref` array element is `E087`, and so is a `ref`
+generic argument.
+
+**`unsafe ref T`** is the pointer the compiler does not check, for code
+that manages memory itself (`Box`, `List`, `Shared`, allocators, C
+bindings). It may be written anywhere a type goes, an array element too,
+but never as a generic argument. It is the same type as `ref T`: it reads
+through, is set with `ref` and passes to a `ref T` slot unchanged, so
+`unsafe` is written only where it is declared. `unsafe` is a contextual
+word, only before `ref` on the same line, and `unsafe ref unknown` and
+`unsafe ref function (…)` are parse errors (`E001`): those are never
+checked anyway.
+
+```lilac
+Box[T]: structure {
+    private {
+        data: unsafe ref T
+    }
+}
+```
 
 ## 6. Composite Types & Namespaces
 

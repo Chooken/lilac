@@ -28,7 +28,7 @@ GeneralAllocator: structure {
 
     private {
         // Every size class's freed slots and slabs; mapped by `new`.
-        classes: ref ClassTable
+        classes: unsafe ref ClassTable
         // The live large allocations' headers, newest first.
         large: Link[LargeHeader]
         // Bytes of live allocations, as requested, and bytes mapped.

@@ -1,0 +1,29 @@
+// expect-error: E072
+// expect-stderr: error[E072]: an ordinary structure cannot hold a `ref`
+// expect-stderr: error[E072]: an either's payload cannot be a `ref`
+// expect-stderr: error[E072]: a global cannot hold a `ref`
+// An ordinary structure's field, an either's payload and a global hold no
+// `ref` (rule 1 of docs/memory-safety-plan.md): it could outlive what it
+// points at. `unsafe ref` stores a pointer the compiler does not check,
+// and `ref unknown` and function references are never checked.
+
+Logger: structure {
+    lines: @bit32
+}
+
+Game: structure {
+    log: ref Logger
+    kept: unsafe ref Logger
+    any: ref unknown
+    call: ref function () nothing
+}
+
+Found: either {
+    None
+    Some: ref Logger
+}
+
+current: ref Logger
+
+main: function () nothing {
+}

@@ -10,7 +10,7 @@ using hidden
 
 Counter: structure {
     count: @bit32
-    label: ref Counter
+    label: unsafe ref Counter
     LIMIT: @bit32 => 0x10
 
     get: function (self) @bit32 => self.count
@@ -71,7 +71,7 @@ unused[T]: function () nothing {
 }
 
 main: function () nothing {
-    // Fields: `Counter` has `count: @bit32` and `label: ref Counter`;
+    // Fields: `Counter` has `count: @bit32` and `label: unsafe ref Counter`;
     // `Other`'s `count` is an `@bit64`.
     fields[Counter]()
     fields[Other]()

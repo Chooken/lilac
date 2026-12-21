@@ -4,7 +4,7 @@ using Standard.C
 private {
     /// The one owner of a `MIX_Audio`, destroyed with the last `Sound` copy.
     SoundContainer: structure {
-        handle: ref C.MIX_Audio
+        handle: unsafe ref C.MIX_Audio
         mixer: Mixer
 
         @on_drop: function (self) nothing {

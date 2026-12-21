@@ -14,7 +14,7 @@ Counter: structure {
 }
 
 Visitor: structure {
-    total: ref Int
+    total: unsafe ref Int
 }
 
 twice: function (value: Int) Int => value * 2

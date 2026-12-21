@@ -104,6 +104,9 @@ pub(crate) struct TypeLayouts {
     pub droppable: HashMap<TypeId, bool>,
     /// `Checker::needs_copy` per laid-out type.
     pub copy_hooked: HashMap<TypeId, bool>,
+    /// The declarations already reported for storing a `ref` (`E072`,
+    /// `stored.rs`), by the type's span.
+    pub stored_refs: HashSet<lilac_span::Span>,
 }
 
 /// What computed array lengths need (`lengths.rs`).

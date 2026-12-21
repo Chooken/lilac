@@ -158,7 +158,7 @@ private {
     /// the header it holds once there is one.
     MemoryBlock: tagless either {
         address: @bit_native
-        header: ref MemoryHeader
+        header: unsafe ref MemoryHeader
     }
 
     MemoryHeader: structure {

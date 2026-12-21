@@ -25,11 +25,13 @@ impl Checker<'_> {
         if elem.is_error() {
             return TypeRef::ERROR;
         }
-        if elem.is_ref {
+        // An `unsafe ref` element is a pointer the compiler does not check.
+        let pointer = element.is_unsafe && !self.types.is_opaque_ref(elem);
+        if elem.is_ref && !pointer {
             self.diags.emit(
                 Diagnostic::error(codes::E087, "an array element cannot be a `ref`")
                     .label(element.span, true, "a reference element")
-                    .help("wrap the reference in a structure"),
+                    .help("wrap the reference in a structure, or store a pointer as `unsafe ref`"),
             );
             return TypeRef::ERROR;
         }

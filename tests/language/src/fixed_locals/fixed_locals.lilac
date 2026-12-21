@@ -13,7 +13,7 @@ Point: structure {
 }
 
 Holder: structure {
-    target: ref Point
+    target: unsafe ref Point
 }
 
 total: function (numbers: readonly List[Int]) total: Int {

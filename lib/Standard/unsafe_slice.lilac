@@ -5,7 +5,7 @@
 UnsafeSlice[T]: structure {
 
     private {
-        ptr: ref T
+        ptr: unsafe ref T
         count: Int
 
         /// The address of element `index`; panics unless

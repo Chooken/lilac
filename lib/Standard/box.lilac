@@ -5,7 +5,7 @@ using Standard.Heap as Heap
 Box[T]: structure {
 
     private {
-        data: ref T
+        data: unsafe ref T
         allocator: Heap.Allocator
     }
 

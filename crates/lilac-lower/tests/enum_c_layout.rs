@@ -64,7 +64,7 @@ fn source() -> String {
          Plain: either {\n    A\n    B\n    C\n}\n\
          Lone: either {\n    Only: @bit16\n}\n\
          Mixed: either {\n    Nothing\n    Byte: @bit8\n    Half: @bit16\n    Word: @bit64\n    \
-         Pointer: ref Point\n    Native: @bit_native\n    Real: @fbit64\n    Short: @fbit32\n}\n\
+         Pointer: unsafe ref Point\n    Native: @bit_native\n    Real: @fbit64\n    Short: @fbit32\n}\n\
          Aligned: either {\n    Small: @bit8\n    Struct: Padded\n    Pair: Point\n}\n\
          Nested: either {\n    Inner: Mixed\n    Flag: @bit8\n    Again: Aligned\n}\n\
          Deep: either {\n    Wrap: Nested\n    Empty\n}\n\
@@ -89,7 +89,7 @@ fn source() -> String {
         let _ = writeln!(src, "    V{index}");
     }
     src.push_str("}\n");
-    src.push_str("PointRef: structure {\n    to: ref Point\n}\n");
+    src.push_str("PointRef: structure {\n    to: unsafe ref Point\n}\n");
     src.push_str(
         "uses: function (a: Maybe[@bit64], b: Maybe[PointRef], c: Maybe[Maybe[@bit8]], \
          d: Maybe[Holder], e: Maybe[Plain], f: Maybe[Wide], g: @array(Maybe[@bit16], 0x3)) nothing {\n}\n",

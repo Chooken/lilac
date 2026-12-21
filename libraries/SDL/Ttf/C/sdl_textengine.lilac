@@ -40,7 +40,7 @@ TTF_CopyOperation: structure {
     /// rectangles for the corresponding glyphs.
     text_offset: CInt
     /// The font containing the glyph to be drawn, can be passed to TTF_GetGlyphImageForIndex()
-    glyph_font: ref TTF_Font
+    glyph_font: unsafe ref TTF_Font
     /// The glyph index of the glyph to be drawn, can be passed to TTF_GetGlyphImageForIndex()
     glyph_index: Standard.Uint32
     /// The area within the glyph to be drawn
@@ -66,13 +66,13 @@ TTF_TextLayout: structure {}
 /// Since: SDL_ttf 3.0.0.
 TTF_TextData: structure {
     /// The font used by this text, read-only.
-    font: ref TTF_Font
+    font: unsafe ref TTF_Font
     /// The color of the text, read-only.
     color: SDL_FColor
     /// True if the layout needs to be updated
     needs_layout_update: CBool
     /// Cached layout information, read-only.
-    layout: ref TTF_TextLayout
+    layout: unsafe ref TTF_TextLayout
     /// The x offset of the upper left corner of this text, in pixels, read-only.
     x: CInt
     /// The y offset of the upper left corner of this text, in pixels, read-only.
@@ -84,17 +84,17 @@ TTF_TextData: structure {
     /// The number of drawing operations to render this text, read-only.
     num_ops: CInt
     /// The drawing operations used to render this text, read-only.
-    ops: ref TTF_DrawOperation
+    ops: unsafe ref TTF_DrawOperation
     /// The number of substrings representing clusters of glyphs in the string, read-only
     num_clusters: CInt
     /// Substrings representing clusters of glyphs in the string, read-only
-    clusters: ref TTF_SubString
+    clusters: unsafe ref TTF_SubString
     /// Custom properties associated with this text, read-only. This field is created as-needed using TTF_GetTextProperties() and the properties may be then set and read normally
     props: SDL_PropertiesID
     /// True if the engine text needs to be updated
     needs_engine_update: CBool
     /// The engine used to render this text, read-only.
-    engine: ref TTF_TextEngine
+    engine: unsafe ref TTF_TextEngine
     /// The implementation-specific representation of this text
     engine_text: ref unknown
 }

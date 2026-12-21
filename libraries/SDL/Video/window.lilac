@@ -5,7 +5,7 @@ private {
     /// The one owner of an `SDL_Window`, destroyed with the last `Window`
     /// copy. It keeps the video subsystem alive.
     WindowContainer: structure {
-        handle: ref C.SDL_Window
+        handle: unsafe ref C.SDL_Window
         video: VideoSystem
 
         @on_drop: function (self) nothing {

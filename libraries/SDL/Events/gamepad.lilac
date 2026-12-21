@@ -5,7 +5,7 @@ private {
     /// The one owner of an open `SDL_Gamepad`, closed with the last
     /// `Gamepad` copy.
     GamepadContainer: structure {
-        handle: ref C.SDL_Gamepad
+        handle: unsafe ref C.SDL_Gamepad
         id: Uint32
         system: GamepadSystem
 

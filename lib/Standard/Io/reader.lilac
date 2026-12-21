@@ -30,7 +30,7 @@ Reader: structure {
         /// What is read from, with its type erased.
         target: ref unknown
         /// The source type's `ReaderTable`, erased the same way.
-        functions: ref ReaderFunctions
+        functions: unsafe ref ReaderFunctions
     }
 
     /// A reader over `target`, through its type's `READER_TABLE`.

@@ -15,7 +15,7 @@ using Standard
 CopyPass: structure {
 
     private {
-        handle: ref C.SDL_GPUCopyPass
+        handle: unsafe ref C.SDL_GPUCopyPass
 
         over: function (handle: ref C.SDL_GPUCopyPass) CopyPass => CopyPass { handle = ref handle }
 

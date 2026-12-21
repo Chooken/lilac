@@ -21,8 +21,7 @@ Tools: structure {
 
     private {
         device: SDL.GPU.Device
-        library: ref ShaderLibrary
-
+        library: unsafe ref ShaderLibrary
         new: function (device: SDL.GPU.Device, library: ref ShaderLibrary, scale: Int) Tools => Tools {
             device = device
             library = ref library

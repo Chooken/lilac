@@ -4,7 +4,7 @@ using Standard.C
 private {
     /// The one owner of a `SlangSession`.
     GlobalSessionContainer: structure {
-        handle: ref C.SlangSession
+        handle: unsafe ref C.SlangSession
 
         @on_drop: function (self) nothing {
             C.spDestroySession(ref self.handle)

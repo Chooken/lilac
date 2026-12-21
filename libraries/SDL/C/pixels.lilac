@@ -504,7 +504,7 @@ SDL_Palette: structure {
     /// number of elements in `colors`.
     ncolors: CInt
     /// an array of colors, `ncolors` long.
-    colors: ref SDL_Color
+    colors: unsafe ref SDL_Color
     /// internal use only, do not touch.
     version: Standard.Uint32
     /// internal use only, do not touch.
