@@ -889,7 +889,7 @@ impl Session {
                         format!("the program defines no `{hook}`; an executable needs one"),
                     )
                     .note("a runtime library supplies `@entry`, `@test_entry`, `@exit` and `@compiler_print`")
-                    .help("mount `Standard` (`--lib=Standard=<dir>`), or define the hook yourself"),
+                    .help("mount a runtime library, such as `Standard` (`--lib=Standard=<dir>`), or define the hook yourself"),
                 );
             }
         }

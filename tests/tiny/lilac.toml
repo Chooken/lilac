@@ -1,0 +1,10 @@
+# A project on `tests/libs/TinyRuntime`, which shares nothing with
+# `Standard`: `lilac test tests/tiny` (and cargo:
+# `crates/lilac-cli/tests/testing.rs`) keeps a second runtime working.
+
+[project]
+name = "tiny"
+root = "src"
+
+[libraries]
+TinyRuntime = "../libs/TinyRuntime"

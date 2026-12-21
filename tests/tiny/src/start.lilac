@@ -1,0 +1,21 @@
+// The program TinyRuntime's `@entry` runs: `start`, not `main`.
+
+start: function () nothing {
+    @exit(twice(0x3))
+}
+
+twice: function (value: @bit32) doubled: @bit32 {
+    doubled = @i_add_32(value, value)
+}
+
+test "doubles" {
+    if twice(0x4) != 0x8 {
+        @exit(0x1)
+    }
+}
+
+test "doubles zero" {
+    if twice(0x0) != 0x0 {
+        @exit(0x1)
+    }
+}

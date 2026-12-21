@@ -2252,6 +2252,14 @@ test "adding two numbers" {
   libraries. `Standard.Runtime`'s calls `Standard.Testing.run`, which
   runs the test the environment variable `LILAC_TEST` gives by index, or
   every test when it is unset.
+- **What `lilac test` agrees with a runtime** is only this: it runs the
+  test executable once per test with `LILAC_TEST` set to the test's index
+  in decimal (an environment variable, since native Windows passes no
+  arguments), and the test passes when the process exits 0. A test that
+  writes `lilac-test expects panic`, a NUL, the message and a NUL to
+  standard error (as `Standard.Testing.expect_panic` does) passes only by
+  exiting 101 with `panic: <message>` after them; anything else fails. Any runtime library may run
+  tests so (`tests/libs/TinyRuntime` does, with nothing of `Standard`).
 
 ## 9. Foreign functions and async
 

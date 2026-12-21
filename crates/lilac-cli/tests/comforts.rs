@@ -51,19 +51,40 @@ fn unclosed_block_points_at_its_brace() {
     assert!(text.contains("the file ends here"), "{text}");
 }
 
+/// An operator on raw bits names the intrinsic, and the types that wrap
+/// the raw type with that operator, found by shape in whatever is mounted.
 #[test]
-fn operator_on_raw_bits_names_standard_and_the_intrinsic() {
+fn operator_on_raw_bits_names_wrappers_and_the_intrinsic() {
     let output = lilac(&["check", &ui("FAILS_raw_operator.lilac")]);
     assert!(!output.status.success());
     let text = stderr(&output);
     assert!(
-        text.contains(
-            "help: `@bit32` has no operators; use `Standard`'s `Int32`, or call `@i_add_32`"
-        ),
+        text.contains("help: `@bit32` has no operators; call `@i_add_32`"),
         "{text}"
     );
     assert!(
         text.contains("help: `@fbit16` has no operators; call `@f_mul_16`"),
+        "{text}"
+    );
+
+    let output = lilac(&[
+        "check",
+        "--lib=Standard=../../lib/Standard",
+        &ui("FAILS_raw_operator.lilac"),
+    ]);
+    let text = stderr(&output);
+    assert!(
+        text.contains(
+            "help: `@bit32` has no operators; use a type that wraps it, such as \
+             `Standard.Int32` or `Standard.Uint32`, or call `@i_add_32`"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "help: `@fbit16` has no operators; use `Standard.Float16`, which wraps it, \
+             or call `@f_mul_16`"
+        ),
         "{text}"
     );
 }

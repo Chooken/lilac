@@ -104,6 +104,14 @@ fn language_tests_pass() {
     project_tests_pass("language");
 }
 
+/// A project on `tests/libs/TinyRuntime`, a runtime sharing nothing with
+/// `Standard`: its own hooks, its own `@test_entry` reading `LILAC_TEST`,
+/// and an entry not called `main`.
+#[test]
+fn a_second_runtime_runs_tests() {
+    project_tests_pass("tiny");
+}
+
 const PROGRAM: &str = r#"using Standard
 using Standard.Testing
 

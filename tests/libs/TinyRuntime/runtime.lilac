@@ -1,9 +1,36 @@
-// A minimal runtime library for the run tests: the three platform hooks
-// without Standard. `@entry` runs the program's `start` rather than `main`,
-// and panics print nothing.
+// A minimal runtime library that shares nothing with Standard: the platform
+// hooks on their own. `@entry` runs the program's `start` rather than
+// `main`, panics print nothing, and `@test_entry` runs the test that
+// `LILAC_TEST` names, the one agreement between `lilac test` and a runtime.
 
 @entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {
     @root.start()
+}
+
+/// Runs the test whose index `LILAC_TEST` holds, in decimal. A test that
+/// returns passes; one that cannot be found exits 2.
+@test_entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {
+    storage: @array(@bit8, 20) = @array(@bit8, 20) {}
+    text: ref @bit8 = (ref storage) as ref unknown as ref @bit8
+    length: @bit_native = test_variable(environment, ref text, @array_len(storage))
+    if length == 0x0 {
+        @exit(0x2)
+    }
+    index: @bit_native = 0x0
+    at: @bit_native = 0x0
+    loop if @i_less_than_u_native(at, length) {
+        digit: @bit8 = @i_sub_8(@load_u8(ref text, at), 0x30)
+        if @i_greater_than_u_8(digit, 0x9) {
+            @exit(0x2)
+        }
+        index = @i_add_native(@i_mul_native(index, 0xA), @extend_zero(digit))
+        at = @i_add_native(at, 0x1)
+    }
+    if not @i_less_than_u_native(index, @test_count()) {
+        @exit(0x2)
+    }
+    test: ref function () nothing = @test_function(index)
+    test()
 }
 
 @exit: function (code: @bit32) nothing {
@@ -28,6 +55,69 @@
 }
 
 private {
+    /// Copies `LILAC_TEST`'s value into `buffer`: its length, or 0 when it
+    /// is not set or does not fit.
+    test_variable: function (environment: ref unknown, buffer: ref @bit8, capacity: @bit_native) length: @bit_native {
+        length = 0x0
+        name: @byte_buffer = "LILAC_TEST"
+        name_length: @bit_native = @byte_buffer_len(name)
+        name_text: ref @bit8 = ref @byte_buffer_ptr(name)
+        if @builtin.Target.os == .Windows {
+            // The name and value in UTF-16, which ASCII widens to and
+            // narrows from unit by unit.
+            wide_name: @array(@bit16, 11) = @array(@bit16, 11) {}
+            at: @bit_native = 0x0
+            loop if @i_less_than_u_native(at, name_length) {
+                @array_at(ref wide_name, at) = @extend_zero(@load_u8(ref name_text, at))
+                at = @i_add_native(at, 0x1)
+            }
+            wide_value: @array(@bit16, 20) = @array(@bit16, 20) {}
+            found: @bit32 = GetEnvironmentVariableW(ref @array_at(ref wide_name, 0x0), ref @array_at(ref wide_value, 0x0), 0x14)
+            size: @bit_native = @extend_zero(found)
+            if @i_greater_than_u_native(size, capacity) or not @i_less_than_u_native(size, 0x14) {
+                return
+            }
+            at = 0x0
+            loop if @i_less_than_u_native(at, size) {
+                @store_u8(ref buffer, at, @truncate(@array_at(ref wide_value, at)))
+                at = @i_add_native(at, 0x1)
+            }
+            length = size
+            return
+        }
+        if @ptr_to_address(environment) == 0x0 {
+            return
+        }
+        index: @bit_native = 0x0
+        loop {
+            slot: ref @bit_native = @ptr_add(environment, @i_mul_native(index, @size_of(@bit_native))) as ref @bit_native
+            address: @bit_native = slot
+            if address == 0x0 {
+                return
+            }
+            entry: ref @bit8 = @address_to_ptr(address) as ref @bit8
+            at: @bit_native = 0x0
+            loop if @i_less_than_u_native(at, name_length) and @load_u8(ref entry, at) == @load_u8(ref name_text, at) {
+                at = @i_add_native(at, 0x1)
+            }
+            if at == name_length and @load_u8(ref entry, at) == 0x3D {
+                size: @bit_native = 0x0
+                loop if @load_u8(ref entry, @i_add_native(at, @i_add_native(size, 0x1))) != 0x0 {
+                    size = @i_add_native(size, 0x1)
+                }
+                if @i_greater_than_u_native(size, capacity) {
+                    return
+                }
+                value: ref unknown = @ptr_add(ref entry as ref unknown, @i_add_native(at, 0x1))
+                @memcpy(ref buffer as ref unknown, value, size)
+                length = size
+                return
+            }
+            index = @i_add_native(index, 0x1)
+        }
+    }
+
+    GetEnvironmentVariableW: extern function (name: ref @bit16, buffer: ref @bit16, size: @bit32) count: @bit32
     ExitProcess: extern function (code: @bit32) nothing
     exit: extern function (code: @bit32) nothing
 }

@@ -1032,6 +1032,10 @@ printed, so the LIR text is unchanged.
 
 ### 6.3 Keep it true (S) [architecture 10.1, 10.2]
 
+**Done** (2026-12-21). The fixture is `tests/libs/TinyRuntime`, which
+the run test `custom_runtime` already used; `tests/tiny` is its `lilac
+test` project.
+
 - A fixture library that shares nothing with `Standard`: its own hooks,
   an entry not called `main`, its own `@test_entry`. One run test and one
   `lilac test` use it on every host. `LILAC_TEST` is documented as the

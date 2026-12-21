@@ -1661,6 +1661,34 @@ impl Checker<'_> {
         }
     }
 
+    /// The types, by their names, of one field holding a `ty` by value that
+    /// have a `hook` taking two of them: what to use for an operator a raw
+    /// type lacks. Found by shape, so any library's numbers count; at most
+    /// three, in name order.
+    fn wrappers_with(&self, hook: &str, ty: TypeId) -> Vec<String> {
+        let mut found: Vec<String> = self
+            .overloads(hook)
+            .iter()
+            .filter_map(|overload| {
+                let [left, right] = overload.sig.params.as_slice() else {
+                    return None;
+                };
+                if left.id != right.id {
+                    return None;
+                }
+                let fields = self.fields_of(left.id)?;
+                let [(_, field)] = fields.as_slice() else {
+                    return None;
+                };
+                (field.id == ty && !field.is_ref).then(|| self.show_id(left.id))
+            })
+            .collect();
+        found.sort();
+        found.dedup();
+        found.truncate(3);
+        found
+    }
+
     /// The call of the operator hook `hook` on `operands`, found by their
     /// exact types: each parameter takes its operand by value, or by `ref`,
     /// which borrows it as a method borrows its receiver. The operands come
@@ -1745,7 +1773,8 @@ impl Checker<'_> {
             diagnostic = diagnostic.note(format!("`x {symbol}= e` is `x = x {symbol} e`"));
         }
         if left.ty == right.ty && !left.ty.is_ref {
-            if let Some(help) = raw_operator_help(hook, left.ty.id) {
+            let wrappers = self.wrappers_with(hook, left.ty.id);
+            if let Some(help) = raw_operator_help(hook, left.ty.id, &wrappers) {
                 diagnostic = diagnostic.help(help);
             }
         }
@@ -2636,32 +2665,38 @@ fn hook_name(op: BinOp) -> &'static str {
 }
 
 /// The help for an operator on two raw numbers of one builtin type, which
-/// have no operator hooks: the `Standard` type that has them, and the
-/// intrinsic that does the operation (`@i_add_32`).
-fn raw_operator_help(hook: &str, ty: TypeId) -> Option<String> {
+/// have no operator hooks: the types that wrap it and have them
+/// (`wrappers`), and the intrinsic that does the operation (`@i_add_32`).
+fn raw_operator_help(hook: &str, ty: TypeId, wrappers: &[String]) -> Option<String> {
     let builtin = Builtin::ALL
         .into_iter()
         .find(|builtin| builtin.id() == ty)?;
-    let (family, width, standard) = match builtin {
-        Builtin::Bit8 => ("i", "8", Some("Int8")),
-        Builtin::Bit16 => ("i", "16", Some("Int16")),
-        Builtin::Bit32 => ("i", "32", Some("Int32")),
-        Builtin::Bit64 => ("i", "64", Some("Int64")),
-        Builtin::BitNative => ("i", "native", Some("Int")),
-        Builtin::FBit16 => ("f", "16", None),
-        Builtin::FBit32 => ("f", "32", Some("Float32")),
-        Builtin::FBit64 => ("f", "64", Some("Float64")),
-        Builtin::FBit128 => ("f", "128", None),
+    let (family, width) = match builtin {
+        Builtin::Bit8 => ("i", "8"),
+        Builtin::Bit16 => ("i", "16"),
+        Builtin::Bit32 => ("i", "32"),
+        Builtin::Bit64 => ("i", "64"),
+        Builtin::BitNative => ("i", "native"),
+        Builtin::FBit16 => ("f", "16"),
+        Builtin::FBit32 => ("f", "32"),
+        Builtin::FBit64 => ("f", "64"),
+        Builtin::FBit128 => ("f", "128"),
         _ => return None,
     };
     let intrinsic = format!("@{family}_{}_{width}", hook.strip_prefix('@')?);
     Intrinsic::lookup(&intrinsic)?;
     let name = builtin.name();
-    Some(match standard {
-        Some(standard) => format!(
-            "`{name}` has no operators; use `Standard`'s `{standard}`, or call `{intrinsic}`"
+    let quoted: Vec<String> = wrappers
+        .iter()
+        .map(|wrapper| format!("`{wrapper}`"))
+        .collect();
+    Some(match quoted.as_slice() {
+        [] => format!("`{name}` has no operators; call `{intrinsic}`"),
+        [one] => format!("`{name}` has no operators; use {one}, which wraps it, or call `{intrinsic}`"),
+        [rest @ .., last] => format!(
+            "`{name}` has no operators; use a type that wraps it, such as {} or {last}, or call `{intrinsic}`",
+            rest.join(", ")
         ),
-        None => format!("`{name}` has no operators; call `{intrinsic}`"),
     })
 }
 

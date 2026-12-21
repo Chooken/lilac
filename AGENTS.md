@@ -1184,6 +1184,12 @@
   variable, since native Windows passes no arguments), and prints the
   results in order, each failure's output and a summary
   (`--filter=TEXT`, repeatable, on the name or namespace).
+  `LILAC_TEST` and the exit code (and the panic mark below) are the only
+  agreement between `lilac test` and a runtime: `tests/tiny` runs its
+  tests on `tests/libs/TinyRuntime`, which shares nothing with `Standard`
+  (`testing.rs`'s `a_second_runtime_runs_tests`; `tests/run/custom_runtime`
+  builds it). An operator on raw bits names the types wrapping the raw
+  type that have it, found by shape (`Checker::wrappers_with`).
   `Testing.expect_panic` writes `PANIC_MARK`, the message and a NUL to
   standard error; `test.rs`'s `judge` then passes the test only for exit
   code 101 with `panic: <message>` after the mark.
