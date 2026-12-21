@@ -152,7 +152,7 @@ pub fn link_args(
     target: Target,
     sdk: &Sdk,
     ios: &Ios,
-    obj: &Path,
+    objects: &[PathBuf],
     exe: &Path,
     link_args: &[String],
 ) -> Vec<OsString> {
@@ -167,7 +167,7 @@ pub fn link_args(
         "ios"
     };
     let mut args: Vec<OsString> = vec!["-flavor".into(), info.flavor.lld_flavor().into()];
-    args.push(obj.into());
+    args.extend(objects.iter().map(OsString::from));
     args.extend(["-arch".into(), arch.into()]);
     args.extend([
         "-platform_version".into(),
@@ -1075,7 +1075,7 @@ mod tests {
             device,
             &sdk(),
             &ios,
-            Path::new("game.o"),
+            &[PathBuf::from("game.o")],
             Path::new("Game.app/game"),
             &["-ObjC".to_owned()],
         );
@@ -1093,7 +1093,7 @@ mod tests {
             simulator,
             &sdk(),
             &Ios::default(),
-            Path::new("o"),
+            &[PathBuf::from("o")],
             Path::new("e"),
             &[],
         ))

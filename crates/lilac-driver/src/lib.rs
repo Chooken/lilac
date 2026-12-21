@@ -250,6 +250,11 @@ pub struct Config {
     /// (`lilac_ir::trace`); the CLI sets it from the mode and
     /// `--stack-traces`.
     pub stack_traces: bool,
+    /// Whether to check the LIR the compiler made (`lilac_ir::verify`), and
+    /// the backend its own output: both find the compiler's mistakes, never
+    /// the program's. On in a compiler built with debug assertions (its own
+    /// tests), else only with `--verify-ir`.
+    pub verify_ir: bool,
     /// Mounted libraries (`--lib Name=dir`): `using Name.X` loads `dir/X`.
     pub libraries: Vec<(String, PathBuf)>,
     /// The project's own `[imports]` (`lilac.toml`), its namespaces
@@ -307,6 +312,7 @@ impl Default for Config {
             optimize: OptimizeMode::default(),
             entry: Entry::CMain,
             stack_traces: false,
+            verify_ir: cfg!(debug_assertions),
             libraries: Vec::new(),
             imports: Vec::new(),
             build_dir: None,
@@ -710,7 +716,9 @@ impl Session {
         if self.config.stack_traces {
             lilac_ir::trace::instrument(&mut lir, &self.source_map, &lowered.names);
         }
-        lilac_ir::verify(&lir, &mut self.diags)?;
+        if self.config.verify_ir {
+            lilac_ir::verify(&lir, &mut self.diags)?;
+        }
         if self.diags.has_errors() {
             return Err(self.diags.already_reported());
         }

@@ -546,14 +546,26 @@ fn emit_and_link(
     let opt = crate::opt_level(session.config.optimize);
     let object_name = file_name(&paths.obj);
     let mut backend = lilac_codegen_llvm::LlvmBackend::new(session.config.target, opt)
-        .with_code_model(link.settings.code_model);
+        .with_code_model(link.settings.code_model)
+        .with_verify(session.config.verify_ir)
+        .with_parts(if link.emit == Emit::Object {
+            // One object file is what was asked for.
+            Some(1)
+        } else {
+            codegen_parts()
+        });
     if link.emit == Emit::Library {
         backend = backend.as_library(session.exports().to_vec());
     }
-    let bytes = backend.emit_object(module, session.config.entry, &mut |step| {
+    let objects = backend.emit_objects(module, session.config.entry, &mut |step| {
         reporter.codegen(step, session.config.optimize.title(), &object_name);
     })?;
-    write_file(&paths.obj, &bytes)?;
+    let mut object_paths = Vec::new();
+    for (index, bytes) in objects.iter().enumerate() {
+        let path = part_path(&paths.obj, index);
+        write_file(&path, bytes)?;
+        object_paths.push(path);
+    }
     if link.emit == Emit::Object {
         return Ok(());
     }
@@ -568,7 +580,7 @@ fn emit_and_link(
         let _ = std::fs::remove_dir_all(&dir);
         crate::stubs::write(session.imports(), link.info, session.config.target, &dir)?
     };
-    let (program, link_args, linker_name) = link_command(link, session, &stubs)?;
+    let (program, link_args, linker_name) = link_command(link, session, &object_paths, &stubs)?;
     reporter.linking(
         &file_name(&paths.exe),
         &linker_name,
@@ -582,6 +594,7 @@ fn emit_and_link(
 fn link_command(
     link: &Link<'_>,
     session: &Session,
+    objects: &[PathBuf],
     stubs: &[PathBuf],
 ) -> Result<(PathBuf, Vec<OsString>, String), String> {
     let exists = |path: &Path| path.is_file() || path.is_dir();
@@ -609,7 +622,7 @@ fn link_command(
             .target
             .link_info()
             .map_or(&[][..], |info| info.libc_libs);
-        let args = link::libc_args(&paths.obj, &paths.exe, cross, libs, &settings.link_args);
+        let args = link::libc_args(objects, &paths.exe, cross, libs, &settings.link_args);
         let name = program
             .file_stem()
             .map_or_else(|| "cc".to_owned(), |n| n.to_string_lossy().into_owned());
@@ -642,7 +655,7 @@ fn link_command(
                 session.config.target,
                 sdk,
                 &ios,
-                &paths.obj,
+                objects,
                 &paths.exe,
                 &settings.link_args,
             )
@@ -656,12 +669,38 @@ fn link_command(
                 entry: settings.link_entry.as_deref(),
                 library: link.emit == Emit::Library,
             },
-            &paths.obj,
+            objects,
             &paths.exe,
             &settings.link_args,
         ),
     };
     Ok((program, args, "lld".to_owned()))
+}
+
+/// The object file of part `index` of a program written in parts: the
+/// object path itself for the first, `name.1.obj` and so on after it.
+fn part_path(object: &Path, index: usize) -> PathBuf {
+    if index == 0 {
+        return object.to_path_buf();
+    }
+    let stem = object
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let extension = object
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    object.with_file_name(format!("{stem}.{index}{extension}"))
+}
+
+/// The number of parts `LILAC_CODEGEN_PARTS` asks the backend to write a
+/// program in, for testing the split on small programs; `None` lets the
+/// backend decide.
+fn codegen_parts() -> Option<usize> {
+    std::env::var("LILAC_CODEGEN_PARTS")
+        .ok()
+        .and_then(|value| value.parse().ok())
 }
 
 /// Writes `bytes` to `path`, creating its folder.
@@ -683,6 +722,19 @@ pub fn display_path(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first part's object keeps the object's name; the others number
+    /// theirs before the extension.
+    #[test]
+    fn parts_name_their_objects() {
+        let object = Path::new("b").join("debug").join("obj").join("app.obj");
+        assert_eq!(part_path(&object, 0), object);
+        assert_eq!(
+            part_path(&object, 2),
+            Path::new("b").join("debug").join("obj").join("app.2.obj")
+        );
+        assert_eq!(part_path(Path::new("app.o"), 1), Path::new("app.1.o"));
+    }
     use lilac_driver::Target;
 
     fn args(parts: &[&str]) -> Vec<String> {

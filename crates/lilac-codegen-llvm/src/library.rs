@@ -17,8 +17,15 @@ use lilac_target::{Os, Target};
 use crate::threads::append_assembly;
 
 /// Makes `exports` (C symbols) the only names `module` shows, and hides
-/// `lir`'s assembly functions.
-pub(crate) fn hide(module: &Module<'_>, target: Target, lir: &LirModule, exports: &[String]) {
+/// `lir`'s assembly functions when it holds them (`assembly`: the whole
+/// module, or a split one's first part).
+pub(crate) fn hide(
+    module: &Module<'_>,
+    target: Target,
+    lir: &LirModule,
+    exports: &[String],
+    assembly: bool,
+) {
     let exports: HashSet<&str> = exports.iter().map(String::as_str).collect();
     let windows = target.os == Os::Windows;
     let elf = !(windows || target.os.is_apple());
@@ -45,7 +52,7 @@ pub(crate) fn hide(module: &Module<'_>, target: Target, lir: &LirModule, exports
     for global in module.get_globals() {
         show(global);
     }
-    if windows {
+    if windows || !assembly {
         return;
     }
     for assembly in &lir.assembly {

@@ -63,6 +63,18 @@ pub trait Backend {
         ))
     }
 
+    /// Compiles a verified module to one or more object files the linker
+    /// takes together, so a backend may write parts of a large module on
+    /// several threads. The default is [`Backend::emit_object`]'s one.
+    fn emit_objects(
+        &self,
+        module: &LirModule,
+        entry: Entry,
+        on_step: &mut dyn FnMut(CodegenStep),
+    ) -> Result<Vec<Vec<u8>>, String> {
+        Ok(vec![self.emit_object(module, entry, on_step)?])
+    }
+
     /// Emits textual LLVM IR for a verified module.
     ///
     /// Backends that do not produce LLVM IR keep the default error, which names

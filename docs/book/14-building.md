@@ -15,7 +15,8 @@ programs for other computers.
 | `release` | `--release` or `--mode=release` | the finished program, as fast as possible |
 | `release-small` | `--mode=release-small` | the finished program, as small as possible |
 
-A debug build compiles quickly and checks more while the program runs. A
+A debug build compiles quickly (a large program is written on several
+threads at once) and checks more while the program runs. A
 release build takes longer to compile and makes a much faster program. To
 see the difference in size, here's one small program built all three
 ways:

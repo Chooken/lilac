@@ -5,7 +5,10 @@
 //! development sysroot holding the LLVM tree's `lld` (see
 //! `support::sysroot`). Elsewhere, and for `// libc` programs, they
 //! build with `--libc`, linking through the toolchain `clang` (as
-//! `LILAC_LINKER`).
+//! `LILAC_LINKER`). Every program is written in three parts
+//! (`LILAC_CODEGEN_PARTS`, `docs/roadmap.md` 7.4), so the split the
+//! backend makes of a large program is tested on small ones; the book and
+//! the test projects keep the one-part path.
 //!
 //! Header comments (any order, before or between items):
 //!
@@ -299,7 +302,8 @@ fn run_one(
         .args(&expect.build_args)
         .args(&link_args)
         .arg(file)
-        .env("LILAC_LINKER", &toolchain.clang);
+        .env("LILAC_LINKER", &toolchain.clang)
+        .env("LILAC_CODEGEN_PARTS", "3");
     match &toolchain.sysroot {
         Some(sysroot) if !expect.libc => build.env("LILAC_SYSROOT", sysroot),
         _ => build.arg("--libc"),

@@ -93,16 +93,16 @@ pub struct Native<'a> {
 }
 
 /// The arguments for a native link with the sysroot's `lld`: the object
-/// file, then the import stubs written for it (`stubs::write`).
+/// files, then the import stubs written for them (`stubs::write`).
 pub fn native_args(
     info: &LinkInfo,
     native: &Native<'_>,
-    obj: &Path,
+    objects: &[PathBuf],
     exe: &Path,
     link_args: &[String],
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec!["-flavor".into(), info.flavor.lld_flavor().into()];
-    args.push(obj.into());
+    args.extend(objects.iter().map(OsString::from));
     args.extend(native.stubs.iter().map(OsString::from));
     let entry = native.entry.unwrap_or(info.entry_symbol);
     let file_name = exe
@@ -185,13 +185,14 @@ fn is_shared_library(arg: &str) -> bool {
 /// the target triple when it differs from the host; `libs` are the
 /// target's `LinkInfo::libc_libs`, passed as `-l`.
 pub fn libc_args(
-    obj: &Path,
+    objects: &[PathBuf],
     exe: &Path,
     cross: Option<&str>,
     libs: &[&str],
     link_args: &[String],
 ) -> Vec<OsString> {
-    let mut args: Vec<OsString> = vec![obj.into(), "-o".into(), exe.into()];
+    let mut args: Vec<OsString> = objects.iter().map(OsString::from).collect();
+    args.extend(["-o".into(), exe.into()]);
     if let Some(triple) = cross {
         args.push(format!("--target={triple}").into());
     }
@@ -317,7 +318,7 @@ mod tests {
                 entry: None,
                 library: false,
             },
-            Path::new("o.obj"),
+            &[PathBuf::from("o.obj")],
             Path::new("o.exe"),
             &["extra.lib".to_owned()],
         );
@@ -348,7 +349,7 @@ mod tests {
                 entry: None,
                 library: false,
             },
-            Path::new("o.o"),
+            &[PathBuf::from("o.o")],
             Path::new("o"),
             &[],
         );
@@ -380,7 +381,7 @@ mod tests {
                 entry: Some("boot"),
                 library: false,
             },
-            Path::new("o.o"),
+            &[PathBuf::from("o.o")],
             Path::new("o"),
             &[],
         );
@@ -404,7 +405,7 @@ mod tests {
                     entry: None,
                     library: true,
                 },
-                Path::new("o.o"),
+                &[PathBuf::from("o.o")],
                 Path::new(out),
                 &[],
             );
@@ -471,7 +472,7 @@ mod tests {
                     entry: None,
                     library: false,
                 },
-                Path::new("o.o"),
+                &[PathBuf::from("o.o")],
                 Path::new("o"),
                 &extra,
             );
@@ -503,7 +504,7 @@ mod tests {
                 entry: None,
                 library: false,
             },
-            Path::new("o.o"),
+            &[PathBuf::from("o.o")],
             Path::new("o"),
             &[],
         );
@@ -530,10 +531,16 @@ mod tests {
 
     #[test]
     fn libc_command_host_and_cross() {
-        let host = libc_args(Path::new("o.obj"), Path::new("o.exe"), None, &[], &[]);
+        let host = libc_args(
+            &[PathBuf::from("o.obj")],
+            Path::new("o.exe"),
+            None,
+            &[],
+            &[],
+        );
         assert_eq!(strings(&host), ["o.obj", "-o", "o.exe"]);
         let windows = libc_args(
-            Path::new("o.obj"),
+            &[PathBuf::from("o.obj")],
             Path::new("o.exe"),
             None,
             &["synchronization"],
@@ -544,7 +551,7 @@ mod tests {
             ["o.obj", "-o", "o.exe", "-lsynchronization"]
         );
         let cross = libc_args(
-            Path::new("o.o"),
+            &[PathBuf::from("o.o")],
             Path::new("o"),
             Some("x86_64-unknown-linux-gnu"),
             &[],

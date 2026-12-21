@@ -105,6 +105,7 @@ Common flags:
 | `--libc[=on\|off]` | Link through a C compiler and the C library (see below). |
 | `--stack-traces=on\|off` | Print a stack trace when the program panics; on by default in debug builds. |
 | `-q`, `--timings` | Print nothing, or print how long each stage took. |
+| `--verify-ir` | Check the code the compiler makes before writing it: finds compiler bugs, never the program's. On in a compiler built for debugging. |
 
 A project folder records its settings, and the libraries it uses, in a
 `lilac.toml` (see [Projects](#projects-lilactoml)), so none of this needs

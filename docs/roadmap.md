@@ -1322,6 +1322,22 @@ until this stage has shown it isn't enough. In the order to try:
   parts, and link them.
 - **Building less** (L). Only if those two don't reach the goal.
 
+**Done** (2026-12-21). The demo's Debug build went from 4.7 s to 1.8 s
+(release compiler, Windows, 8 cores). Timed apart, the LIR check took
+0.35 s and LLVM's check 0.08 s, but the inlining pass, not LLVM's check,
+was the other 0.75 s. Both checks now run only in a compiler built with
+debug assertions (every test) or with `--verify-ir`: 4.3 s. Then a Debug
+module of more than 40,000 LIR instructions is written in up to 8 parts on
+as many threads, each with copies of the `=>` functions it calls so they
+still inline; part 0 keeps the globals, the thread-local slots and the
+entry. The demo goes in 8 parts: lowering 0.43 → 0.14 s, inlining
+0.75 → 0.21 s, writing 2.1 → 0.4 s, and the program is 3% bigger, from
+literals each part keeps. Waffle's tests (6 parts) pass, and every run
+test is built in 3 parts (on Linux and macOS first in CI). Release keeps one module, where splitting would
+stop inlining across parts, and so does a shared library on ELF, whose
+functions are local. Building less was not needed: what is left is
+loading, checking and lowering, about 1.0 s, on one thread.
+
 ### 7.5 Proof: `examples/reload` (S)
 
 A host and a small game in a terminal, with no Waffle. You change a line in

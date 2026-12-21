@@ -88,6 +88,9 @@ pub(crate) struct Lower<'ctx, 'a> {
     /// Whether the module is a shared library, whose thread-local slots
     /// cannot use Linux's local-exec model ([`Self::is_library`]).
     library: bool,
+    /// The part of a split module this is (`crate::parts`), or `None` for
+    /// the whole module.
+    part: Option<crate::parts::Part<'a>>,
 }
 
 /// The largest `zero` a debug build writes as stores, in bytes.
@@ -123,6 +126,37 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
                 .collect(),
             zero_with_stores: false,
             library: false,
+            part: None,
+        }
+    }
+
+    /// Lowers only `part` of a split module.
+    pub(crate) fn for_part(mut self, part: crate::parts::Part<'a>) -> Self {
+        self.part = Some(part);
+        self
+    }
+
+    /// Whether this module defines what a program has one of: the global
+    /// variables, the thread-local slots, the entry, the exports' C entries
+    /// and the assembly. The whole module does, and the first part.
+    pub(crate) fn defines_shared(&self) -> bool {
+        self.part.as_ref().is_none_or(crate::parts::Part::is_first)
+    }
+
+    /// Whether `func`'s body is lowered here, and whether as a copy of a
+    /// `=>` function another part defines.
+    fn lowers(&self, func: &LirFunc) -> (bool, bool) {
+        match &self.part {
+            None => (true, false),
+            Some(part) => {
+                let name = func.name.as_str();
+                if part.owned.contains(name) {
+                    (true, false)
+                } else {
+                    let copy = part.copies.contains(name);
+                    (copy, copy)
+                }
+            }
         }
     }
 
@@ -199,6 +233,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// An `extern` signature outside the supported C scalar/pointer set (or
     /// with more than one out) is `E028`.
     pub(crate) fn run(&mut self, entry: Entry) -> Result<(), Diagnostic> {
+        let shared = self.defines_shared();
         self.define_data();
         self.define_globals();
         self.emit_runtime();
@@ -206,18 +241,56 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             self.declare_func(func)?;
         }
         self.define_formats();
-        self.fill_global_addresses();
-        for assembly in &self.lir.assembly {
-            super::assembly::define(self.module(), self.target, assembly);
-        }
-        for func in &self.lir.funcs {
-            self.lower_func(func);
-            if let Some(export) = &func.export {
-                self.emit_export(func, export);
+        if shared {
+            self.fill_global_addresses();
+            for assembly in &self.lir.assembly {
+                super::assembly::define(self.module(), self.target, assembly);
             }
         }
-        self.emit_entry_wrapper(entry);
+        for func in &self.lir.funcs {
+            let (lowered, copy) = self.lowers(func);
+            if lowered {
+                self.lower_func(func);
+                if copy {
+                    if let Some(function) = self.module.get_function(func.name.as_str()) {
+                        function.set_linkage(Linkage::AvailableExternally);
+                    }
+                }
+            }
+            if shared {
+                if let Some(export) = &func.export {
+                    self.emit_export(func, export);
+                }
+            }
+        }
+        if shared {
+            self.emit_entry_wrapper(entry);
+        } else {
+            self.keep_own_routines();
+        }
         Ok(())
+    }
+
+    /// In a part other than the first, makes each function the backend
+    /// wrote itself private to the part: the first part defines the ones
+    /// other objects link to, and these hold no state (the thread-local
+    /// slots' functions are only declared here).
+    fn keep_own_routines(&self) {
+        let lir: HashSet<&str> = self
+            .lir
+            .funcs
+            .iter()
+            .map(|func| func.name.as_str())
+            .collect();
+        for function in self.module.get_functions() {
+            let name = function.get_name().to_string_lossy();
+            if function.count_basic_blocks() > 0
+                && function.get_linkage() == Linkage::External
+                && !lir.contains(name.as_ref())
+            {
+                function.set_linkage(Linkage::Internal);
+            }
+        }
     }
 
     /// Appends the process entry when the LIR has the entry stub
@@ -318,6 +391,22 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             }
         }
         used
+    }
+
+    /// Declares the routine `leaf` calls, which another part of a split
+    /// module defines.
+    pub(crate) fn declare_leaf(&self, leaf: Leaf) {
+        let sig = leaf.sig();
+        let params: Vec<BasicMetadataTypeEnum<'ctx>> = sig
+            .ins
+            .iter()
+            .map(|slot| BasicMetadataTypeEnum::from(self.lir_type(slot)))
+            .collect();
+        let fn_type = match sig.outs.first() {
+            None => self.context.void_type().fn_type(&params, false),
+            Some(result) => self.lir_type(result).fn_type(&params, false),
+        };
+        self.runtime_fn(builtin_symbol(leaf), fn_type);
     }
 
     /// Emits the fixed in-module builtin runtime.
@@ -557,10 +646,23 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         }
     }
 
-    /// Defines each global variable: internal, aligned to its type, and
-    /// zeroed or holding its initializer ([`Self::global_bytes`]), with a
+    /// Defines each global variable: internal (in a split module, external
+    /// in the first part and declared in the others), aligned to its type,
+    /// and zeroed or holding its initializer ([`Self::global_bytes`]), with a
     /// null in each address slot until [`Self::fill_global_addresses`].
     fn define_globals(&self) {
+        // A split module's globals are the first part's, which the others
+        // link to (an object's symbols have no types, so a declaration's
+        // need not match the definition's).
+        if !self.defines_shared() {
+            for global in &self.lir.globals {
+                let value =
+                    self.module
+                        .add_global(self.lir_type(&global.ty), None, global.name.as_str());
+                value.set_alignment(self.align_of(&global.ty));
+            }
+            return;
+        }
         for global in &self.lir.globals {
             let initializer = if global.init.is_empty() && global.addresses.is_empty() {
                 self.lir_type(&global.ty).const_zero()
@@ -571,7 +673,9 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
                 .module
                 .add_global(initializer.get_type(), None, global.name.as_str());
             value.set_initializer(&initializer);
-            value.set_linkage(Linkage::Internal);
+            if self.part.is_none() {
+                value.set_linkage(Linkage::Internal);
+            }
             value.set_alignment(self.align_of(&global.ty));
         }
     }

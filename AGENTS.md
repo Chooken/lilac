@@ -667,6 +667,32 @@
   `=>` function is no call, and zero a place of up to 64
   bytes with stores (`Lower::zero_with_stores`): without optimizations LLVM
   calls the `memset` function for every `llvm.memset`, even of one byte.
+- Checking the compiler's own output (`docs/roadmap.md` 7.4):
+  `lilac_ir::verify` and LLVM's `Module::verify` run only under
+  `Config::verify_ir` (`LlvmBackend::with_verify`): on in a compiler built
+  with debug assertions, so in every test, else with `--verify-ir`. They
+  find the compiler's mistakes, never the program's; the live checks
+  (`E031`, `E035`, `E078`) always run.
+- Writing in parts (`crates/lilac-codegen-llvm/src/parts.rs`, 7.4):
+  `Backend::emit_objects` writes a module as several objects. At `O0` a
+  module of more than `INSTRUCTIONS_PER_PART` LIR instructions is split
+  into up to `MOST_PARTS` (`automatic_count`; `LlvmBackend::with_parts`
+  forces a count, `LILAC_CODEGEN_PARTS` in `lilac build`, which the run
+  tests set to 3), never a shared library on ELF (`library::hide` makes
+  its functions local) or `build.emit = "object"`. `parts::plan` gives
+  each part its share of the function bodies, balanced by instruction
+  count in module order (the same for any machine), and the `=>`
+  functions they call as `available_externally` copies, so they still
+  inline. Each part is lowered (`Lower::for_part`), checked, inlined
+  (`always-inline,globaldce`, which drops the private literals and
+  routines it does not use) and written on its own thread in its own
+  `Context`, meeting at a `Barrier` after each step so `--timings` times
+  the steps. Part 0 defines what there is one of (`Lower::defines_shared`):
+  the globals (external there, declared elsewhere), the thread-slot and
+  thread-clone leaves (`declare_leaf` elsewhere), `native::define`, the
+  entry, exports' C entries and assembly; another part makes the
+  backend's other routines internal (`keep_own_routines`). The objects are
+  `name.obj`, `name.1.obj`, ... (`build::part_path`), linked together.
 
 ## Layouts (`lilac-layout`)
 

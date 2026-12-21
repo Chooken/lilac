@@ -6,6 +6,8 @@
 //! in-module builtin runtime is emitted by the `runtime` module. This crate is
 //! the ONLY one allowed to link LLVM (enforced by CI grep gate).
 
+use std::sync::{Barrier, Once};
+
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::passes::PassBuilderOptions;
@@ -26,6 +28,7 @@ mod float;
 mod library;
 mod lower;
 mod native;
+mod parts;
 mod runtime;
 mod threads;
 
@@ -38,7 +41,15 @@ pub struct LlvmBackend {
     /// A shared library's visible names (`build.emit = "library"`), its
     /// own `export`s' C symbols; `None` for a program.
     library: Option<Vec<String>>,
+    /// Whether to check the LLVM module before passes run (`with_verify`).
+    verify: bool,
+    /// How many parts to write a module in (`with_parts`); `None` decides
+    /// by the module's size.
+    parts: Option<usize>,
 }
+
+/// Registers LLVM's targets once, before any thread builds a module.
+static TARGETS: Once = Once::new();
 
 impl LlvmBackend {
     /// Creates the backend for `target` at `optimize`.
@@ -49,7 +60,42 @@ impl LlvmBackend {
             optimize,
             code_model: None,
             library: None,
+            verify: true,
+            parts: None,
         }
+    }
+
+    /// The backend writing an object in `parts` parts (`crate::parts`), or
+    /// as many as the module's size asks for at `O0` when `None` (one
+    /// above it, where a part could not inline another's functions).
+    #[must_use]
+    pub fn with_parts(mut self, parts: Option<usize>) -> Self {
+        self.parts = parts;
+        self
+    }
+
+    /// How many parts [`Backend::emit_objects`] writes `lir` in. A shared
+    /// library on ELF is one: its parts could not name each other's
+    /// functions (`library::hide`).
+    fn part_count(&self, lir: &LirModule) -> usize {
+        let elf = !(self.target.os == Os::Windows || self.target.os.is_apple());
+        if self.library.is_some() && elf {
+            return 1;
+        }
+        match self.parts {
+            Some(count) => count.max(1),
+            None if self.optimize == OptLevel::O0 => parts::automatic_count(lir),
+            None => 1,
+        }
+    }
+
+    /// The backend checking its LLVM module (`Module::verify`) only when
+    /// `verify` is set. The check finds the compiler's mistakes, so a
+    /// release compiler skips it unless asked (`Config::verify_ir`).
+    #[must_use]
+    pub fn with_verify(mut self, verify: bool) -> Self {
+        self.verify = verify;
+        self
     }
 
     /// The backend for a shared library whose only visible names are
@@ -96,7 +142,9 @@ impl LlvmBackend {
         let triple = TargetTriple::create(&self.target.to_triple());
         module.set_triple(&triple);
 
-        inkwell::targets::Target::initialize_all(&InitializationConfig::default());
+        TARGETS.call_once(|| {
+            inkwell::targets::Target::initialize_all(&InitializationConfig::default());
+        });
         let llvm = inkwell::targets::Target::from_triple(&triple)
             .map_err(|e| format!("unknown target triple `{}`: {e}", self.target.to_triple()))?;
         let (optimize, _) = self.optimize_settings();
@@ -121,7 +169,7 @@ impl LlvmBackend {
     }
 
     /// Lowers, verifies and optimizes `lir` into a fresh LLVM module, calling
-    /// `on_step` before each step (no `Optimize` at `O0`, which only
+    /// `on_step` before each step (`Optimize` at `O0` too, which only
     /// inlines). Shared by [`Backend::emit_llvm`] and
     /// [`Backend::emit_object`].
     fn build_module<'ctx>(
@@ -134,9 +182,7 @@ impl LlvmBackend {
     ) -> Result<(Module<'ctx>, TargetMachine), String> {
         let (module, machine) = self.lower_module(context, lir, reloc, entry, on_step)?;
         let pipeline = self.optimize_settings().1;
-        if self.optimize != OptLevel::O0 {
-            on_step(CodegenStep::Optimize);
-        }
+        on_step(CodegenStep::Optimize);
         module
             .run_passes(pipeline, &machine, PassBuilderOptions::create())
             .map_err(|e| format!("optimization pipeline `{pipeline}` failed: {e}"))?;
@@ -152,8 +198,26 @@ impl LlvmBackend {
         entry: Entry,
         on_step: &mut dyn FnMut(CodegenStep),
     ) -> Result<(Module<'ctx>, TargetMachine), String> {
-        let (module, machine) = self.prepare_module(context, reloc)?;
         on_step(CodegenStep::Lower);
+        let (module, machine) = self.lowered(context, lir, reloc, entry, None)?;
+        if self.verify {
+            on_step(CodegenStep::Verify);
+            verified(&module)?;
+        }
+        Ok((module, machine))
+    }
+
+    /// `lir` lowered into a fresh module, all of it or one `part`.
+    fn lowered<'ctx, 'a>(
+        &self,
+        context: &'ctx Context,
+        lir: &'a LirModule,
+        reloc: RelocMode,
+        entry: Entry,
+        part: Option<parts::Part<'a>>,
+    ) -> Result<(Module<'ctx>, TargetMachine), String> {
+        let (module, machine) = self.prepare_module(context, reloc)?;
+        let first = part.as_ref().is_none_or(parts::Part::is_first);
         let mut lower = lower::Lower::new(context, module, lir, self.target);
         if self.optimize == OptLevel::O0 {
             lower = lower.zero_with_stores();
@@ -161,26 +225,97 @@ impl LlvmBackend {
         if self.library.is_some() {
             lower = lower.for_library();
         }
+        if let Some(part) = part {
+            lower = lower.for_part(part);
+        }
         if let Err(diagnostic) = lower.run(entry) {
             return Err(lilac_error::EmitterHuman::new()
                 .render(&diagnostic, &lilac_span::SourceMap::default()));
         }
         let native = lower.native_int();
         let module = lower.into_module();
-        if entry == Entry::Native {
+        if first && entry == Entry::Native {
             native::define(context, &module, self.target, native);
         }
         if self.target.os == Os::None && self.target.arch == lilac_target::Arch::X86_64 {
             native::no_red_zone(context, &module);
         }
         if let Some(exports) = &self.library {
-            library::hide(&module, self.target, lir, exports);
+            library::hide(&module, self.target, lir, exports, first);
         }
-        on_step(CodegenStep::Verify);
-        module
-            .verify()
-            .map_err(|e| format!("module verification failed: {e}"))?;
         Ok((module, machine))
+    }
+
+    /// Writes `lir` in `count` parts, each on a thread of its own
+    /// (`crate::parts`). The threads meet between the steps, so `on_step`
+    /// (called here, on this thread) times each step across all of them.
+    fn emit_parts(
+        &self,
+        lir: &LirModule,
+        entry: Entry,
+        count: usize,
+        on_step: &mut dyn FnMut(CodegenStep),
+    ) -> Result<Vec<Vec<u8>>, String> {
+        let barrier = Barrier::new(count + 1);
+        std::thread::scope(|scope| {
+            on_step(CodegenStep::Lower);
+            let threads: Vec<_> = parts::plan(lir, count)
+                .into_iter()
+                .map(|part| scope.spawn(|| self.emit_part(lir, entry, part, &barrier)))
+                .collect();
+            barrier.wait();
+            if self.verify {
+                on_step(CodegenStep::Verify);
+            }
+            barrier.wait();
+            on_step(CodegenStep::Optimize);
+            barrier.wait();
+            on_step(CodegenStep::Emit);
+            threads
+                .into_iter()
+                .map(|thread| {
+                    thread
+                        .join()
+                        .unwrap_or_else(|_| Err("a codegen thread panicked".to_owned()))
+                })
+                .collect()
+        })
+    }
+
+    /// One part's object, meeting the other threads at `barrier` after
+    /// lowering, checking and the passes, even after an error.
+    fn emit_part(
+        &self,
+        lir: &LirModule,
+        entry: Entry,
+        part: parts::Part<'_>,
+        barrier: &Barrier,
+    ) -> Result<Vec<u8>, String> {
+        let context = Context::create();
+        let built = self.lowered(&context, lir, self.object_reloc(), entry, Some(part));
+        barrier.wait();
+        let built = built.and_then(|(module, machine)| {
+            if self.verify {
+                verified(&module)?;
+            }
+            Ok((module, machine))
+        });
+        barrier.wait();
+        let built = built.and_then(|(module, machine)| {
+            // Each part keeps copies of the literals and routines it may
+            // use; `globaldce` drops the ones it does not.
+            let pipeline = format!("{},globaldce", self.optimize_settings().1);
+            module
+                .run_passes(&pipeline, &machine, PassBuilderOptions::create())
+                .map_err(|e| format!("optimization pipeline `{pipeline}` failed: {e}"))?;
+            Ok((module, machine))
+        });
+        barrier.wait();
+        let (module, machine) = built?;
+        machine
+            .write_to_memory_buffer(&module, FileType::Object)
+            .map(|buffer| buffer.as_slice().to_vec())
+            .map_err(|e| format!("object emission failed: {e}"))
     }
 
     /// The module assembly `lir`'s `assembly` functions make, and the
@@ -258,12 +393,31 @@ impl Backend for LlvmBackend {
         Ok(buffer.as_slice().to_vec())
     }
 
+    fn emit_objects(
+        &self,
+        lir: &LirModule,
+        entry: Entry,
+        on_step: &mut dyn FnMut(CodegenStep),
+    ) -> Result<Vec<Vec<u8>>, String> {
+        match self.part_count(lir) {
+            1 => Ok(vec![self.emit_object(lir, entry, on_step)?]),
+            count => self.emit_parts(lir, entry, count, on_step),
+        }
+    }
+
     fn emit_llvm(&self, lir: &LirModule) -> Result<String, String> {
         let context = Context::create();
         let (module, _) =
             self.build_module(&context, lir, RelocMode::Default, Entry::CMain, &mut |_| {})?;
         Ok(module.print_to_string().to_string())
     }
+}
+
+/// Checks `module` (`Module::verify`).
+fn verified(module: &Module<'_>) -> Result<(), String> {
+    module
+        .verify()
+        .map_err(|e| format!("module verification failed: {e}"))
 }
 
 #[cfg(test)]
@@ -2061,7 +2215,7 @@ mod tests {
     }
 
     /// A COFF x86-64 object starts with the AMD64 machine field, and the
-    /// steps fire in order (no `Optimize` at O0).
+    /// steps fire in order (`Optimize` at O0 too: the inlining).
     #[test]
     fn emits_coff_object_with_steps() {
         let mut steps = Vec::new();
@@ -2075,7 +2229,86 @@ mod tests {
         assert_eq!(&bytes[..2], &[0x64, 0x86]);
         assert_eq!(
             steps,
-            [CodegenStep::Lower, CodegenStep::Verify, CodegenStep::Emit]
+            [
+                CodegenStep::Lower,
+                CodegenStep::Verify,
+                CodegenStep::Optimize,
+                CodegenStep::Emit
+            ]
+        );
+    }
+
+    /// A module of callers of one `=>` function: each part owns its share
+    /// once, and every part that calls it and does not own it copies it.
+    #[test]
+    fn parts_split_functions_and_copy_what_inlines() {
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
+        let mut inlined = func(
+            ".root.small",
+            &[],
+            &[],
+            vec![ret_block("entry", Vec::new())],
+        );
+        inlined.inline = true;
+        module.funcs.push(inlined);
+        for name in ["a", "b", "c", "d", "e"] {
+            let mut insts = Vec::new();
+            call(&mut insts, LirCallee::Func(".root.small".into()), &[], &[]);
+            module.funcs.push(func(
+                &format!(".root.{name}"),
+                &[],
+                &[],
+                vec![ret_block("entry", insts)],
+            ));
+        }
+        let plan = crate::parts::plan(&module, 3);
+        assert_eq!(plan.len(), 3);
+        for func in &module.funcs {
+            let owners = plan
+                .iter()
+                .filter(|part| part.owned.contains(func.name.as_str()))
+                .count();
+            assert_eq!(owners, 1, "{}", func.name);
+        }
+        for part in &plan {
+            let copies = part.copies.contains(".root.small");
+            let owns = part.owned.contains(".root.small");
+            assert!(owns != copies, "part {}: {part:?}", part.index);
+        }
+        let again = crate::parts::plan(&module, 3);
+        for (first, second) in plan.iter().zip(&again) {
+            assert_eq!(first.owned, second.owned);
+        }
+    }
+
+    /// Asked for three parts, an executable is written as three objects.
+    #[test]
+    fn a_program_is_written_in_parts() {
+        let triple = "x86_64-pc-windows-msvc";
+        let backend =
+            lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O0).with_parts(Some(3));
+        let mut steps = Vec::new();
+        let objects = backend
+            .emit_objects(
+                &executable_module(triple, Vec::new()),
+                Entry::Native,
+                &mut |step| {
+                    steps.push(step);
+                },
+            )
+            .expect("objects");
+        assert_eq!(objects.len(), 3);
+        for object in &objects {
+            assert_eq!(&object[..2], &[0x64, 0x86]);
+        }
+        assert_eq!(
+            steps,
+            [
+                CodegenStep::Lower,
+                CodegenStep::Verify,
+                CodegenStep::Optimize,
+                CodegenStep::Emit
+            ]
         );
     }
 

@@ -55,14 +55,21 @@ pub(crate) fn emit_runtime(lower: &Lower<'_, '_>) {
     if used.contains(&Leaf::SpinHint) {
         spin_hint(lower);
     }
-    if used.contains(&Leaf::TraceHead) {
-        trace_head(lower);
-    }
-    if used.contains(&Leaf::PanicDepth) {
-        panic_depth(lower);
-    }
-    if used.contains(&Leaf::LinuxThreadClone) {
-        crate::threads::thread_clone(lower);
+    // What there is one of: in a split module, the first part's
+    // (`crate::parts`), which the others call.
+    let shared = lower.defines_shared();
+    for (leaf, define) in [
+        (Leaf::TraceHead, trace_head as fn(&Lower<'_, '_>)),
+        (Leaf::PanicDepth, panic_depth),
+        (Leaf::LinuxThreadClone, crate::threads::thread_clone),
+    ] {
+        if used.contains(&leaf) {
+            if shared {
+                define(lower);
+            } else {
+                lower.declare_leaf(leaf);
+            }
+        }
     }
 }
 
