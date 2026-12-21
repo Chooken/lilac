@@ -1,0 +1,21 @@
+# A program for a computer with no operating system: QEMU's `virt`
+# machine with a 64-bit Arm processor. It brings its own small library,
+# `Machine`, in place of `Standard` (see README.md).
+
+[project]
+name = "bare"
+root = "src"
+
+[build]
+target = "aarch64-unknown-none"
+# One core and no threads, so stack traces work as anywhere else.
+stack-traces = true
+
+[libraries]
+Machine = "Machine"
+
+[link]
+# Where the program sits in the machine's memory, and its stack.
+script = "virt.ld"
+# The library's own boot code runs first and calls Lilac's entry.
+entry = "boot"

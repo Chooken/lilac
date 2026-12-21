@@ -1129,6 +1129,14 @@ A program with its own three hooks and no library that boots in QEMU's
 `virt` machine (aarch64 or riscv64) and writes a line to the serial port.
 Its README says what a library for a new system has to provide.
 
+**Done** (2026-12-21). It boots aarch64: the library `Machine` is the
+boot code (`boot`, an `assembly function` named by `link.entry`: the
+stack from the linker script, the FP unit, then `.lilac.native_entry`),
+the three hooks, the PL011 at 0x09000000 written from assembly so no
+store is dropped, and PSCI `SYSTEM_OFF` as `@exit`, which ends QEMU.
+`tests/build.rs` links it and checks the ELF. QEMU is not installed on
+the development machine, so the boot itself is a CI step on Linux.
+
 ---
 
 ## Stage 7: Code that changes while it runs

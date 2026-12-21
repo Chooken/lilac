@@ -469,6 +469,47 @@ fn no_os_links_a_static_elf() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `examples/bare` links for QEMU's `virt` machine: entered at its own
+/// `boot`, where its linker script puts it. CI boots it in QEMU.
+#[test]
+fn the_bare_example_links() {
+    let Some(sysroot) = support::sysroot() else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    let dir = scratch("bare-example");
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/bare");
+    for file in [
+        "lilac.toml",
+        "virt.ld",
+        "src/main.lilac",
+        "Machine/boot.lilac",
+        "Machine/serial.lilac",
+    ] {
+        let to = dir.join(file);
+        std::fs::create_dir_all(to.parent().expect("a folder")).expect("creates the folder");
+        std::fs::copy(example.join(file), &to).expect("copies the example");
+    }
+    let out = Command::new(env!("CARGO_BIN_EXE_lilac"))
+        .args(["build", "-q"])
+        .current_dir(&dir)
+        .env("LILAC_SYSROOT", &sysroot)
+        .output()
+        .expect("runs lilac");
+    assert!(out.status.success(), "{}", stderr(&out));
+    let program = dir
+        .join("build")
+        .join("aarch64-unknown-none")
+        .join("debug")
+        .join("bare");
+    let bytes = std::fs::read(&program).expect("reads the program");
+    let (kind, machine, entry, first, interp) = elf_facts(&bytes);
+    assert_eq!((kind, machine, interp), (2, 0xB7, false));
+    assert_eq!(first, Some(0x4008_0000));
+    assert_eq!(entry, 0x4008_0000, "`boot` comes first");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A native Linux program that links a shared library is dynamically
 /// linked: it names the loader, which brings in the library (and, for a
 /// real library, the C library it needs). It runs on a Linux host.

@@ -104,6 +104,20 @@ jobs:
             exit 1
           fi
 
+      # A program with no operating system boots on QEMU's `virt` machine,
+      # writes to the serial port and powers the machine off.
+      - name: Boot examples/bare (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y qemu-system-arm
+          mkdir -p "$RUNNER_TEMP/sysroot/bin"
+          ln -sf "$LLVM_SYS_181_PREFIX/bin/lld" "$RUNNER_TEMP/sysroot/bin/lld"
+          LILAC_SYSROOT="$RUNNER_TEMP/sysroot" cargo run -q -p lilac-cli --bin lilac -- build -q examples/bare
+          timeout 60 qemu-system-aarch64 -machine virt -cpu cortex-a53 -nographic \
+            -kernel examples/bare/build/aarch64-unknown-none/debug/bare | tee "$RUNNER_TEMP/bare.log"
+          grep -q "Hello from Lilac, on a machine with no operating system." "$RUNNER_TEMP/bare.log"
+          grep -q "^123" "$RUNNER_TEMP/bare.log"
+
   ios:
     runs-on: macos-15
     timeout-minutes: 90

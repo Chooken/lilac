@@ -1323,7 +1323,10 @@
   object suffix), `link.script` (`-T`, ELF only) and `link.entry`
   (`link::Native`), each with a flag (`parse_build_flags`). The SSE/FP
   unit and one thread are the library's duties (SPEC, "A machine with
-  no OS").
+  no OS"). `examples/bare` is the proof: its own library `Machine` (boot
+  code as an `assembly function`, the three hooks, a PL011 serial port,
+  PSCI power-off) on QEMU's `virt` machine; `tests/build.rs` links it,
+  and CI boots it in QEMU on Linux.
 - `--libc` links through a C compiler driver (`--linker`, `LILAC_LINKER`,
   else `cc`/`clang` on `PATH`) with a C `main(argc, argv, envp)`
   (`Entry::CMain`) that calls `.lilac.start`; `@builtin.Target.libc` is then set, so `Standard.Os`

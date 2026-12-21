@@ -1,0 +1,35 @@
+// The serial port: the `virt` machine's PL011 UART, whose data register
+// is at 0x09000000. QEMU's needs no setup, and sends a byte the moment
+// it is written.
+
+/// Writes `text`, then a line break.
+print_line: function (text: @byte_buffer) nothing {
+    write(text)
+    write_byte(0xA)
+}
+
+/// Writes `text`'s bytes.
+write: function (text: @byte_buffer) nothing {
+    at: @bit_native = 0x0
+    loop if @i_less_than_u_native(at, @byte_buffer_len(text)) {
+        write_byte(@load_u8(ref @byte_buffer_ptr(text), at))
+        at = @i_add_native(at, 0x1)
+    }
+}
+
+/// Writes one byte to the UART's data register. A store from assembly,
+/// so the compiler can neither drop nor merge it.
+write_byte: assembly function (byte: @bit8) nothing {
+    "mov x1, #0x09000000"
+    "strb w0, [x1]"
+    "ret"
+}
+
+/// PSCI `SYSTEM_OFF` through the hypervisor call QEMU answers.
+power_off: assembly function () nothing {
+    "movz w0, #0x0008"
+    "movk w0, #0x8400, lsl #16"
+    "hvc #0"
+    "1: wfe"
+    "b 1b"
+}

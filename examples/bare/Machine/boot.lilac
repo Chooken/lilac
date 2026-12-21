@@ -1,0 +1,34 @@
+// What a library for a new system provides, here for QEMU's `virt`
+// machine with a 64-bit Arm processor: the boot code (a stack, the
+// floating-point unit), and the three hooks a program needs.
+
+/// The first code to run: QEMU enters here (`link.entry`) at EL1 with
+/// nothing set up. It points the stack pointer at the stack the linker
+/// script reserves, lets code use the floating-point and SIMD registers
+/// (`CPACR_EL1.FPEN`), then enters the program; Lilac's entry never
+/// returns.
+boot: assembly function () nothing {
+    "ldr x0, =stack_top"
+    "mov sp, x0"
+    "mov x0, #(3 << 20)"
+    "msr cpacr_el1, x0"
+    "isb"
+    "bl \".lilac.native_entry\""
+    "1: wfe"
+    "b 1b"
+}
+
+@entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {
+    @root.main()
+}
+
+/// Turns the machine off through PSCI's `SYSTEM_OFF`, which ends QEMU.
+/// The code has nowhere to go, so it is not passed on.
+@exit: function (code: @bit32) nothing {
+    power_off()
+}
+
+/// A panic's message and stack trace, on the serial port.
+@compiler_print: function (text: @byte_buffer) nothing {
+    write(text)
+}

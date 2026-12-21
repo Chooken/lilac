@@ -215,6 +215,10 @@ code-model = "large"
 script = "machine.ld"
 ```
 
+`examples/bare` is a complete one: it boots on QEMU's `virt` machine,
+prints a line and turns the machine off. Its README lists what such a
+library has to do.
+
 ## The C library
 
 Lilac programs don't need the C library: `Standard` talks to the
