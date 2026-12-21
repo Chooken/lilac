@@ -1,10 +1,11 @@
 # Threads Plan
 
-> Status: proposed, 2026-10-27. Every decision below is a proposal
-> until agreed. Phase 1 is done (guard pages, the default stack size,
-> `spawn_with`, `available_parallelism`); the native Linux thread changes
-> are cross-linked but have not yet run on Linux. `docs/roadmap.md`'s
-> stage 9 has the rest, after a refresh (its 9.4).
+> Status: proposed 2026-10-27, refreshed 2026-12-22 (`docs/roadmap.md`
+> 9.4) for `readonly`, scoped structures, `unsafe ref` and the
+> memory-safety plan. Phase 1 is done (guard pages, the default stack
+> size, `spawn_with`, `available_parallelism`); the native Linux thread
+> changes are cross-linked but have not yet run on Linux. Phases 2 to 6
+> are the roadmap's 9.5, 9.6, 9.7, 9.14 and 9.15.
 >
 > Goal: starting a thread, handing it work, and getting the result back
 > are each one obvious call, a program that shares data between threads
@@ -41,12 +42,11 @@
 >
 > And the mistake every beginner makes is a compile error:
 >
->     error[E080]: `CountJob` cannot be sent to another thread
+>     error[E100]: `CountJob` cannot be sent to another thread
 >       --> main.lilac:14:23
->        = note: field `counter` is `ref Int`: two threads could change
->                one `Int` at the same time
->        = help: make it a `Sync.AtomicInt`, or share it as
->                `Shared[Sync.Mutex[Int]]`
+>        = note: field `counts` is `Shared[List[Int]]`: two threads
+>                could change one `List[Int]` at the same time
+>        = help: share it as `Shared[Sync.Mutex[List[Int]]]`
 >
 > (The examples show the proposed API. Spellings follow the language as
 > it is today: type arguments are explicit, and there are no closures.)
@@ -76,10 +76,21 @@
   thread's own stack trace (the trace head is thread-local).
 - **Tests**: `tests/standard/src/Sync/threads` and the mutex and
   condvar tests, `tests/run/threads_libc`, `tests/sync_link.rs`.
+- **References** (since this plan was first written): `readonly T`
+  (read only through this reference), `lent T` (a parameter not kept),
+  scoped structures (live in locals, parameters and outs, never longer
+  than what they borrow, `E080`), and `docs/memory-safety-plan.md`'s
+  rule 1 (`docs/roadmap.md` 9.3): an ordinary structure, either or
+  global holds no `ref`, only an `unsafe ref`, which the compiler does
+  not check.
+- **Free error numbers**: this plan's first draft used `E080` and
+  `E081`, which went to scoped values and `lilac-bindgen`'s settings,
+  and the memory-safety plan has `E099`. Thread safety takes `E100`;
+  phase 6 takes the next free one when it is designed.
 
 ### Problems found while reading the code
 
-These are problems now, before anything new is built.
+Phase 1 fixed 1 to 3 and 5; 4 is phases 2 and 3.
 
 1. **Native Linux threads have no guard page.** The `clone` mapping is
    laid out as the id word at 0, the start block at 0x10, the TLS block
@@ -98,8 +109,8 @@ These are problems now, before anything new is built.
    but phase 5 must size it from `PT_TLS`.
 4. **No thread safety at all.** Any `ref` can go to another thread
    through `ref unknown`, and so can a value holding one. Nothing stops
-   two threads writing one `Int`, or two threads using one
-   `ArenaAllocator`.
+   two threads writing one `Int`. (Two threads using one
+   `ArenaAllocator` is now safe: it takes a lock.)
 5. **A stale comment**: `Heap/allocator.lilac` says `Standard.Runtime`
    sets an arena as the default allocator. It sets a general allocator.
 
@@ -146,28 +157,56 @@ These are problems now, before anything new is built.
    structurally like copyability, and types declare exceptions with
    hooks. *Recommended.* The alternative is documentation only, which
    is not production quality for a beginner language.
-4. **No read-only references in v1.** Every `ref` in Lilac can write,
-   so a `ref` to plain data can never safely go to two threads. To share
-   data, a program moves it (each thread gets its own chunk and `join`
-   returns it), copies it (`List` copies deeply), or locks it
-   (`Shared[Mutex[T]]`). *Recommended for now.* Zero-copy shared reads
-   need a read-only reference kind, which is its own language plan (see
-   "Later").
-5. **A panic in any thread still stops the program**, now printing which
+4. **An ordinary thread's job holds values, not references.** Rule 1
+   already says so: a job is an ordinary structure, so it can hold no
+   `ref`, and an `unsafe ref` makes it unsendable unless its type says
+   otherwise (phase 2). The first draft let a job hold a `ref` to an
+   `AtomicInt`, since an atomic is safe to share, but it is not safe to
+   outlive: a function can return the `Thread` or `detach` it, and the
+   atomic is gone. To share, a job holds a `Shared` handle (of a
+   `Mutex`, an atomic, or data only read); to hand data over, it moves
+   it in and `join` hands it back. *Recommended.*
+5. **Scoped threads borrow** (phase 3, brought forward from "Later").
+   A `ScopedThread[T]` is a scoped structure, so it cannot outlive what
+   its job borrows (`E080`), and its `@on_drop` joins, so the thread
+   ends before its handle does, on every way out. A scoped value cannot
+   be leaked: it never goes in a field, a payload, a global or a `Box`,
+   and `@discard` works only inside its own type. Its job may be a
+   scoped structure holding `ref` and `readonly` fields. *Recommended.*
+6. **While a scoped thread runs, what its job borrows belongs to it.**
+   One thread changing a value while another reads it is a race, even
+   for a plain `Int` (rule 3 allows that write on one thread). So while
+   a `ScopedThread[T]` lives, the starting thread may not use anything
+   its job borrows by `ref`, and may only read what it borrows by
+   `readonly`; `join` (or the handle's drop) gives it back. Two jobs may
+   borrow one value only both by `readonly`. This is Rust's rule for
+   `&mut T` and `&T` across threads. The ownership pass already knows
+   each scoped local's sources (`Flow::sources`); a type asks for the
+   rule with a member hook, `@exclusive: function () yes: @bit8 => true`,
+   so the compiler names no thread type, and the error says which
+   running thread holds the value and where it was started.
+   *Recommended*, over the roadmap's other answer (starting a scoped
+   job counts as a call that may change what it refers to), which stops
+   references taken before the start but not plain reads and writes
+   after it. That answer still holds once rule 3 is built (9.10): a
+   reference into a borrowed value, taken before `start`, may dangle if
+   the job resizes the value, so `start` is such a call too.
+7. **A panic in any thread still stops the program**, now printing which
    thread panicked (phase 5). *Recommended.* Panics are aborts with no
    unwinding, and a half-dead program is harder for a beginner to debug
    than a stopped one. That is also what Go does with an unrecovered
    panic.
-6. **Default stack: 8 MiB reserved on 64-bit targets, 2 MiB on 32-bit,
+8. **Default stack: 8 MiB reserved on 64-bit targets, 2 MiB on 32-bit,
    with a guard page**, settable per thread. *Recommended.* Matching the
    Linux and macOS main thread means a function behaves the same when it
    moves into a thread. Reserved memory costs only address space until
    it is touched.
-7. **Names.** The beginner layer is a new namespace `Standard.Threads`
-   (`Thread[T]`, `sleep`, `available_parallelism`, `current`), and the
+9. **Names.** The beginner layer is a new namespace `Standard.Threads`
+   (`Thread[T]`, `ScopedThread[T]`, `sleep`, `available_parallelism`,
+   `current_id`), and the
    tools threads share go in `Standard.Sync` (`Mutex`, `Channel`,
    `Once`, ...). `Os.Thread` stays the raw handle.
-8. **Targets with no threads** (`none`, wasm): a reachable
+10. **Targets with no threads** (`none`, wasm): a reachable
    `Thread[T].start` is a compile-time `@compile_error` traced to the
    call, like `E035`, not a run-time `Unsupported`.
 
@@ -180,7 +219,7 @@ These are problems now, before anything new is built.
   already get a guard. On Windows, `CreateThread` with
   `STACK_SIZE_PARAM_IS_A_RESERVATION` keeps the OS guard.
 - **Stack size.** `Os.spawn_with(entry, argument, stack_size)`, where
-  `spawn` passes the default (decision 6): the Linux mapping size,
+  `spawn` passes the default (decision 8): the Linux mapping size,
   `pthread_attr_setstacksize` on macOS and `--libc`, and `dwStackSize` on
   Windows. Add any new externs to the `toolchain/` stubs
   (`tests/toolchain.rs` checks).
@@ -196,20 +235,34 @@ These are problems now, before anything new is built.
 
 ## Phase 2: thread safety in the type system (compiler)
 
-Two properties, decided per type like `Checker::is_copyable`:
+Two properties, decided per type like `Checker::is_copyable`, after
+Rust's `Send` and `Sync`:
 
 - **Sendable**: a value of the type can be *moved* to another thread.
-- **Shareable**: a `ref` to it can be used by *several* threads at once.
+- **Shareable**: several threads may use a `readonly` reference to one
+  value of it at once.
+
+Plain data is shareable: nothing changes it through a `readonly`. What
+makes a type unshareable is a change through a `readonly` that is not
+synchronized, and in Lilac only an `unsafe ref` (or a cast through
+`ref unknown`) can do that.
 
 Structural rules, which hold unless the type declares otherwise:
 
 | Type | Sendable | Shareable |
 | --- | --- | --- |
-| scalar (`@bitN`, floats, `Int`, ...) | yes | no (a `ref` to it writes) |
-| `ref X` | when `X` is shareable | when `X` is shareable |
+| scalar (`@bitN`, floats, `Int`, ...) | yes | yes |
+| `ref X` (a scoped structure's field) | when `X` is sendable | when `X` is shareable |
+| `readonly X` (likewise) | when `X` is shareable | when `X` is shareable |
+| `unsafe ref X` | no | no |
 | `ref unknown` | no | no |
 | function reference | yes | yes (code does not change) |
 | structure, either, array | every field, payload or element | every field, payload or element |
+
+A `ref X` is sendable when `X` is because, while a scoped thread runs,
+its job's `ref` is the only way to the value (decision 6): the access
+moves with it. An `unsafe ref` is not checked, so a type holding one
+says what it is with a hook, and the type's author answers for it.
 
 Exceptions are hooks, so `Standard` is not special
 (`standard-not-blessed`): a type declares either property with a
@@ -224,53 +277,66 @@ Mutex[T]: structure {
 ```
 
 The condition is `T` *sendable*, not shareable: making a type that is
-unsafe to share safe to share is the mutex's job, so `Mutex[Int]` and
-`Mutex[List[Int]]` are shareable. Sendable is still needed because the
-lock guards only what the mutex owns. A `Mutex[ref Int]` would guard
-the `ref` but not the `Int`, which other code can still write without
-the lock, so it is not shareable (`ref Int` is not sendable). Rust's
-rule is the same: `Mutex<T>: Sync` when `T: Send`.
+unsafe to share safe to share is the mutex's job. Sendable is still
+needed because the lock hands the value to whichever thread holds it,
+one after another.
 
 - **Hook shape** (`sigs::hook_shape_ok`, `E022`): no parameters, one
   `@bit8` out, and a `=>` body made only of `@bit8` literals,
   `@is_sendable(X)`, `@is_shareable(X)`, `not`, `and` and `or`. Typeck
   decides it with no constant evaluator. It is a member hook, so a
-  generic instance answers for its own arguments.
+  generic instance answers for its own arguments. `@exclusive`
+  (decision 6) has the same shape.
 - **Reflection tests** `@is_sendable(T)` and `@is_shareable(T)`
   (`Intrinsic::is_reflection`, `reflect.rs`) fold to `@bit8` per
   instance, like `@is_copyable`. In a template the answer is
   `Unanswered`. They are memoized by `TypeId`. A cycle (a type that
-  reaches itself through `ref`) answers *yes* for the type being
+  reaches itself through `unsafe ref`) answers *yes* for the type being
   decided, as Rust's auto traits do, since its other fields still decide.
+  A third, `@is_scoped(T)`, is true for a scoped structure or a format,
+  for `Thread[T]` to refuse one (phase 3).
 - **Requirements** `@require_sendable(T)` and `@require_shareable(T)`:
-  a statement that is `E080` when the answer is no, emitted through
+  a statement that is `E100` when the answer is no, emitted through
   `emit_requirement`. A failed instance folds into `E042` traced to the
   user's `start` call, and the template case is `dependent`. The
   diagnostic walks to the first field that blocks it
-  (`Checker::send_blocker`, like `copy_blocker`) and suggests by kind: a
-  `ref` to a scalar gets `AtomicInt`/`AtomicBool`, a `ref` to anything
-  else gets `Shared[Sync.Mutex[…]]`, and `ref unknown` says it is never
-  sendable. The `E080` page has a worked example of each.
+  (`Checker::send_blocker`, like `copy_blocker`) and suggests by kind:
+  a `Shared` of data that changes gets `Shared[Sync.Mutex[…]]`, a
+  counter gets `Sync.AtomicInt`, and `ref unknown` or an `unsafe ref`
+  says the type has to declare it. The `E100` page has a worked example
+  of each, and of writing a hook.
 - **`Standard` annotations**:
-  - shareable: `AtomicBool`, `AtomicInt`, `RawMutex`, `Condvar`;
+  - both: `AtomicBool`, `AtomicInt`, `RawMutex`, `Condvar`; their
+    changing methods take `self: readonly` (`lock`, `increment`,
+    `notify_one`, ...), since they synchronize, so a scoped job that
+    holds a `readonly` of one can use it;
   - `Mutex[T]`: both when `T` is sendable;
-  - `Shared[T]`/`Weak[T]`: both when `T` is sendable and shareable;
-  - sendable when `T` is (they own their memory): `Box`, `List`, `Map`,
-    `Set`, `String`;
-  - `Allocator`: both, since every allocator a table is made for must be
-    safe to call from any thread (`ArenaAllocator` takes a lock; the
-    unlocked arena has no table, so it never becomes an `Allocator`);
-  - `UnsafeSlice`, `Format`/`Formatter` stay structurally unsendable (they
-    borrow), which is right.
+  - `Shared[T]`/`Weak[T]`: both when `T` is sendable and shareable,
+    once 9.11 makes a change through one handle that overlaps an
+    access through another panic, atomically. Until then two threads
+    could change one value through two handles, so in 9.5 the hook
+    asks `T` to synchronize itself (`T`'s own `@shareable` hook, not
+    the structural rule): `Shared[Sync.Mutex[List[Int]]]` and
+    `Shared[Sync.AtomicInt]` are sendable, `Shared[List[Int]]` is not.
+    9.11 widens it;
+  - sendable when `T` is, shareable when `T` is (they own their
+    memory through an `unsafe ref`): `Box`, `List`, `Map`, `Set`,
+    `Memory`, `String`;
+  - `Allocator`, `Writer`, `Reader`: both, since every table made for
+    one must be safe to call from any thread (`ArenaAllocator` takes a
+    lock; `LocalArena` has no table);
+  - `UnsafeSlice` stays structurally unsendable (its `unsafe ref`
+    borrows), and so does `KeyValue`: right, since both point into
+    something else.
 - **What it does not cover**: casts through `ref unknown` (the
   deliberate escape hatch; library code that casts must check itself),
-  and globals, which no `ref` reaches. Globals are phase 6.
+  and globals, which no reference reaches. Globals are phase 6.
 - **Docs**: SPEC section "Threads and sharing", the AGENTS.md entry, the
-  `E080` page, and `///` on each hook.
+  `E100` page, and `///` on each hook.
 - **Tests**: `tests/language` programs for each table row and each
-  `Standard` annotation (an `@is_sendable` answer printed per type);
-  `FAILS_` run tests for a job with `ref Int`, `Shared[List[Int]]`, a
-  `ref unknown` field, and a generic job whose argument fails (`E042`
+  `Standard` annotation (an `@is_sendable` answer per type);
+  `FAILS_` run tests for a job with a `Shared[List[Int]]`, a `ref
+  unknown` field, and a generic job whose argument fails (`E042`
   traced to the user's line); hook shape errors (`E022`).
 
 ## Phase 3: `Standard.Threads` (library)
@@ -284,12 +350,19 @@ Thread[T]: structure {
     try_start: function (job: T, options: ThreadOptions) thread: Thread[T] else why: Os.Error
     /// Waits for the thread to finish and hands back its job.
     join: function (self: Thread[T]) job: T
-    is_finished: function (self) finished: Bool
+    is_finished: function (self: readonly Thread[T]) finished: Bool
     /// Lets the thread run on alone; its job is dropped when it ends.
     detach: function (self: Thread[T]) nothing
 }
 
-sleep: function (duration: Duration) nothing
+/// A thread whose job may borrow: it ends before its handle does.
+ScopedThread[T]: scoped structure {
+    @exclusive: function () yes: @bit8 => true
+    start: function (job: T) thread: ScopedThread[T]
+    join: function (self: ScopedThread[T]) job: T
+}
+
+sleep: function (nanoseconds: @bit64) nothing
 available_parallelism: function () count: Int
 current_id: function () id: ThreadId
 ```
@@ -303,19 +376,37 @@ current_id: function () id: ThreadId
   as a value (function values phase 4). `join` waits, `@read`s the job
   out and frees the block. `@on_drop` joins and drops the job.
   `Thread[T]` is move-only, and sendable when `T` is.
+- **`Thread[T]` refuses a scoped `T`** (`@is_scoped`), with a
+  `@compile_error` that points to `ScopedThread`: its handle may be
+  returned or detached, so its job must borrow nothing.
+- **`ScopedThread[T]`** takes a scoped or ordinary job. Its block is
+  allocated the same way, but a scoped value is never written through a
+  reference, so `Standard` copies the job's bytes in (the unsafe tier,
+  through `ref unknown`) and treats the handle as the job's owner until
+  `join` hands it back. It has no `detach`. Its `@on_drop` joins and
+  drops the job. While it lives, decision 6 holds: the ownership pass
+  refuses a use of a `ref` source of an `@exclusive` scoped local, and
+  any write to a `readonly` one, with an error that names the thread
+  (the next free number after `E100`, or `E099` once rule 3 has it,
+  whichever reads better to a beginner: decided when it is built).
 - **`detach`** sets a state bit so whichever side finishes last frees
   the block: the thread when it ends, or the handle when it drops. That
   needs one atomic swap on each side.
 - **`Duration`**: if `Standard` has no duration type by then, `sleep`
   takes nanoseconds as `Os.sleep` does, and a `Duration` comes with the
   time plan.
-- **Unsupported targets**: decision 8, through `match
+- **Unsupported targets**: decision 10, through `match
   @builtin.Target.os` with a `@compile_error` arm.
 - **Tests** (`tests/standard/src/Threads`): start/join returning
   results; 64 threads at once; drop joins (a job's `@on_drop` counts);
   detach with a handshake; `try_start` with a huge stack fails cleanly;
-  the job moves (a move-only job compiles). `sync_link.rs` covers
-  `Standard.Threads` on all six native targets, Debug and Release.
+  the job moves (a move-only job compiles); scoped jobs summing chunks
+  of one `List` each through `ref`, and reading one table through
+  `readonly`. `FAILS_` run tests: a scoped job given to `Thread`, the
+  starting thread changing what a running job borrows, two jobs given
+  `ref` of one value, and a `ScopedThread` returned past its data
+  (`E080`). `sync_link.rs` covers `Standard.Threads` on all six native
+  targets, Debug and Release.
 
 ## Phase 4: talking between threads (`Standard.Sync`, library)
 
@@ -366,7 +457,8 @@ A global of a non-shareable type that both a thread's job and other
 code touch is a race no `ref` shows. Proposed rule: after DCE, from each
 live `Thread[T]`'s `run_block[T]` instance, find the globals its call
 graph reaches (`CallGraph`, as `E031` does); one also reached from
-outside that thread, whose type is not shareable, is `E081` with the
+outside that thread, whose type is not shareable, is an error (the next
+free number) with the
 `reached from:` trace, suggesting `Sync.Mutex`, an atomic or
 `Sync.Lazy`. Globals written only before the first `start` (such as
 `Heap.default_allocator`, which `@entry` sets) would be false
@@ -376,12 +468,6 @@ is built.
 
 ## Later (separate plans)
 
-- **Read-only references** (`view T`, or `ref const T`): the one
-  language change that makes zero-copy sharing safe (`Shared[List[Int]]`
-  read by many threads) and lets scoped threads borrow locals.
-- **Scoped threads**: `Threads.scope` that joins every thread it started
-  before returning, so jobs may hold borrows. It only pays off with
-  read-only references.
 - **A thread pool and `parallel_for`** over chunks of a `List`, moving
   each chunk to a worker and back.
 - **`RwLock`**, closures (as sugar over job structures).
@@ -438,7 +524,7 @@ does not change. `docs/io-plan.md` keeps the same rule.
 | --- | --- | --- | --- |
 | 1. Foundation | — | small | Fixes real bugs today; land first |
 | 2. Sendable/shareable | — | large | The compiler work; before phase 3 goes public, so adding it breaks nothing |
-| 3. `Standard.Threads` | 1, 2 | medium | The beginner API |
+| 3. `Standard.Threads` | 1, 2 | medium | The beginner API, and scoped threads |
 | 4. Channels, `Once`, atomics | 2 (3 for tests) | medium | |
 | 5. Thread-locals, named panics | 3 | medium | |
 | 6. Globals across threads | 2, 5 | medium | Needs its own design pass |
@@ -446,18 +532,18 @@ does not change. `docs/io-plan.md` keeps the same rule.
 Phases 1 and 2 are independent and can run in parallel. Each phase lands
 alone with the gates, its tests, SPEC/AGENTS.md/STDLIB.md updates and
 error pages. STDLIB.md gets a "Threads" chapter written as a tutorial:
-start and join, then a channel, then a `Mutex`, then the `E080` errors
+start and join, then a channel, then a `Mutex`, then the `E100` errors
 and how each is fixed.
 
 ## Risks
 
 - **The sendable rule may refuse correct code** that hides a `ref`
   inside a type the author knows is safe. The answer is the hook, and
-  the `E080` page has to show how to write one, including that the
+  the `E100` page has to show how to write one, including that the
   author takes responsibility.
 - **Job structures may feel heavy** for one-line work. If they do, that
   is the case for closures, not for weakening the check.
 - **Thread tests can be flaky.** Exact counts and handshakes only, and
   time-based tests assert "at least", never "at most".
 - **Bigger default stacks** use more address space on 32-bit targets,
-  which is why decision 6 gives those 2 MiB.
+  which is why decision 8 gives those 2 MiB.

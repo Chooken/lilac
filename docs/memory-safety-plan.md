@@ -646,7 +646,9 @@ phases.
    type with the uses in `Standard` and Waffle in hand. `ArenaAllocator`
    is settled by phase 0: its handle points at the arena's own pages.
 7. **Threads.** A thread's start data can hold no reference (rule 1),
-   and `Shared`'s atomic access state stops races on shared values.
+   and `Shared`'s atomic access state stops races on shared values. A
+   scoped thread's job may borrow, and while it runs what it borrows is
+   its own (`docs/threads-plan.md`, decisions 5 and 6).
    What remains is globals: a global that code reached from two thread
    roots replaces must sit inside a `Mutex` or be atomic, decided by
    reachability from `spawn`, `Os.spawn` and `export` entries.
