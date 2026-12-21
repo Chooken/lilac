@@ -1134,8 +1134,9 @@ boot code (`boot`, an `assembly function` named by `link.entry`: the
 stack from the linker script, the FP unit, then `.lilac.native_entry`),
 the three hooks, the PL011 at 0x09000000 written from assembly so no
 store is dropped, and PSCI `SYSTEM_OFF` as `@exit`, which ends QEMU.
-`tests/build.rs` links it and checks the ELF. QEMU is not installed on
-the development machine, so the boot itself is a CI step on Linux.
+`tests/build.rs` links it and checks the ELF, and CI boots it in QEMU
+on Linux. Booted by hand in QEMU 11.2 on Windows, Debug and Release:
+both print the line and power off.
 
 ---
 
