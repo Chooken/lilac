@@ -1418,12 +1418,24 @@ README lists what a library may leave behind and what it may not.
 - **Scoped threads come forward** from "later", into phase 3. Their jobs
   may hold a `ref`, because the scope joins them before it ends, on every
   way out. The plan held them back for readonly references.
-- **Arenas need a better answer.** A `List` made in an `ArenaAllocator`
-  can be sent to a thread, and a Debug-only check leaves Release racing.
-  First measure what the owner check costs in Release. If that is too much,
-  decide between a second handle type and a mark in `AllocatorTable` that
-  starting a thread can check. The last `Shared` or `Weak` can also be let
-  go on another thread, so freeing counts as much as allocating.
+- **Every allocator is safe on any thread; fast is opt-in.** Decided
+  2026-12-21. A `List` made in an `ArenaAllocator` can be sent to a
+  thread, and the last `Shared` or `Weak` can be let go on another, so
+  freeing counts as much as allocating. A Debug-only owner check would
+  leave Release racing, so instead `ArenaAllocator` takes a `RawMutex`
+  around each call, as `GeneralAllocator` does (`PageAllocator` keeps no
+  state, `CAllocator` is C's). An uncontended lock is a compare-and-swap
+  and a swap, and an arena still bumps where the general allocator
+  searches size classes, so it stays the faster one; measure both. The
+  rule for `Allocator` becomes "safe to call from any thread", stated on
+  `AllocatorTable` for allocators people write. For those who know the
+  risk, an unlocked arena (a separate type, say `LocalArena`) offers no
+  `ALLOCATOR_TABLE`, so it never becomes an `Allocator`, never backs a
+  `List` or `Shared`, and cannot reach another thread. Not covered: a
+  `reset` while another thread still holds memory from the arena, which
+  is a lifetime question for `docs/memory-safety-plan.md`, not a race.
+  If the proof below shows workers waiting on `GeneralAllocator`'s one
+  lock, per-thread caches of its size classes come next.
 - **The proof** is one Waffle-shaped program: workers load assets, with
   an arena each, share them, the main thread looks them up by `String`, and
   a render pass is left early.

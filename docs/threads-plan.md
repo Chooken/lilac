@@ -68,7 +68,9 @@
   `Shared[Sync.Mutex[T]]` is the shared, locked form.
 - **Allocation**: `Heap.default_allocator` is a `GeneralAllocator`,
   which is locked, so allocating from any thread is safe.
-  `ArenaAllocator` has no lock.
+  `ArenaAllocator` has no lock yet; `docs/roadmap.md`'s Threads item
+  gives it one (every allocator safe on any thread, an unlocked arena
+  opt-in and never an `Allocator`).
 - **Panics** abort the process from any thread (exit 101), with that
   thread's own stack trace (the trace head is thread-local).
 - **Tests**: `tests/standard/src/Sync/threads` and the mutex and
@@ -254,10 +256,9 @@ rule is the same: `Mutex<T>: Sync` when `T: Send`.
   - `Shared[T]`/`Weak[T]`: both when `T` is sendable and shareable;
   - sendable when `T` is (they own their memory): `Box`, `List`, `Map`,
     `Set`, `String`;
-  - `Allocator`: both, trusting each allocator to be safe to call from
-    any thread. `ArenaAllocator` is not, so it gets a Debug owner-thread
-    check (phase 5) rather than a compile-time one, since the handle
-    erases the allocator's type;
+  - `Allocator`: both, since every allocator a table is made for must be
+    safe to call from any thread (`ArenaAllocator` takes a lock; the
+    unlocked arena has no table, so it never becomes an `Allocator`);
   - `UnsafeSlice`, `Format`/`Formatter` stay structurally unsendable (they
     borrow), which is right.
 - **What it does not cover**: casts through `ref unknown` (the
@@ -350,9 +351,9 @@ current_id: function () id: ThreadId
 - **Named panics**: `ThreadOptions.name`, kept in a thread-local; the
   panic handler prints `panic in thread "worker 3": …` (the main thread
   prints as today, so existing `expect-stderr` tests stay put).
-- **Debug checks**: `ArenaAllocator` records its owner thread and
-  panics when used from another; `RawMutex` caches the Debug thread id
-  in a thread-local (the mutex plan's open item).
+- **Debug checks**: `RawMutex` caches the Debug thread id in a
+  thread-local (the mutex plan's open item). (`ArenaAllocator` no longer
+  needs an owner check: it is locked.)
 - **Stack overflow message** (optional): a signal or vectored handler on
   an alternate stack that prints `stack overflow in thread …` before
   exiting. It is per-OS work, so it lands only if phase 1's plain crash
