@@ -358,6 +358,39 @@ each as a build that would use it, and the error says which:
 way. If `main` itself calls something that exists only on Windows, you find
 out with `lilac check --target=x86_64-unknown-linux-gnu`.
 
+
+## Assembly
+
+Once in a while a program needs one instruction that no intrinsic gives,
+like reading a processor's cycle counter. An `assembly function` is
+written in the target's own assembly, one string per line:
+
+```lilac,ignore
+if @builtin.Target.arch == .X86_64 and @builtin.Target.os == .Windows {
+    add_one: assembly function (value: @bit32) result: @bit32 {
+        "leal 1(%rcx), %eax"
+        "ret"
+    }
+} else if @builtin.Target.arch == .X86_64 {
+    add_one: assembly function (value: @bit32) result: @bit32 {
+        "leal 1(%rdi), %eax"
+        "ret"
+    }
+} else if @builtin.Target.arch == .Aarch64 {
+    add_one: assembly function (value: @bit32) result: @bit32 {
+        "add w0, w0, #1"
+        "ret"
+    }
+}
+```
+
+It's called like an `extern`, with the C calling convention, so the
+argument arrives where C puts it: in `ecx` on 64-bit Windows, `edi` on
+Linux and macOS, `w0` on Arm. That's why each target gets its own copy.
+Lilac checks the signature and nothing inside; `lilac build` hands the
+lines to the assembler and shows you any it rejects (`E096`). Keep these
+functions few and small: everything else stays in Lilac.
+
 ## Asking about types: reflection
 
 A generic function sometimes wants to do one thing for types that have
@@ -433,6 +466,8 @@ Happy hacking!
   checks; keep it in small functions.
 - `extern function` declares C code, `export function` offers Lilac code
   to C, and `--link-arg` links the compiled C in.
+- `assembly function` writes a function in the target's assembly, for the
+  rare instruction nothing else reaches.
 - `@builtin.Target` and `@builtin.Build` choose code per target and mode,
   even whole declarations.
 - `@has_method` and the other reflection tests ask about a type while

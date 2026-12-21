@@ -191,6 +191,9 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         }
         self.define_formats();
         self.fill_global_addresses();
+        for assembly in &self.lir.assembly {
+            super::assembly::define(self.module(), self.target, assembly);
+        }
         for func in &self.lir.funcs {
             self.lower_func(func);
             if let Some(export) = &func.export {

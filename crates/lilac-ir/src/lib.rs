@@ -59,6 +59,9 @@ pub struct LirModule {
     /// `@entry` calls through `@root`, the `export`s; in a library, every
     /// function it defines. DCE keeps what they reach. Not printed.
     pub roots: Vec<Symbol>,
+    /// The `assembly` functions' definitions, kept whole by DCE: each
+    /// defines its C symbol whether or not this module calls it.
+    pub assembly: Vec<LirAssembly>,
     /// Layout name (without `#`) → its layout on `target`.
     pub layouts: HashMap<String, LirLayout>,
 }
@@ -366,6 +369,21 @@ pub enum LirOrigin {
     /// The compiler: the runtime, copy/drop/equality glue, the entry stub
     /// and the platform hooks' declarations.
     Compiler,
+}
+
+/// An `assembly` function's definition: its C symbol and its lines, which
+/// the backend writes as module assembly under the platform's symbol rules
+/// (a label, made global). Calls reach it through the `extern` of the same
+/// symbol, with the C ABI. Printed `assembly "symbol"`, then one quoted line
+/// each.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LirAssembly {
+    /// The C symbol it defines, as written (no platform prefix).
+    pub symbol: String,
+    /// Each line and the string literal it came from.
+    pub lines: Vec<(String, Span)>,
+    /// The declaration's name.
+    pub span: Span,
 }
 
 /// The C entry of an `export`: the backend defines `symbol` with the C
@@ -1239,6 +1257,7 @@ impl LirModule {
             globals: Vec::new(),
             funcs: Vec::new(),
             roots: Vec::new(),
+            assembly: Vec::new(),
             layouts: HashMap::new(),
         }
     }

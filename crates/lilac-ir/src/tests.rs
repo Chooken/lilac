@@ -18,6 +18,7 @@ pub(crate) fn canonical_module() -> LirModule {
         data: Vec::new(),
         formats: Vec::new(),
         roots: Vec::new(),
+        assembly: Vec::new(),
         funcs: vec![LirFunc {
             name: "gen_function__bit32".into(),
             ins: vec![("in".into(), t("#bit32"))],
@@ -904,6 +905,7 @@ fn printer_emits_bodyless_extern() {
         data: Vec::new(),
         formats: Vec::new(),
         roots: Vec::new(),
+        assembly: Vec::new(),
         funcs: vec![LirFunc {
             name: "puts".into(),
             ins: vec![("s".into(), t("#byte_buffer"))],
@@ -946,6 +948,7 @@ fn extern_module() -> LirModule {
         data: Vec::new(),
         formats: Vec::new(),
         roots: Vec::new(),
+        assembly: Vec::new(),
         funcs: vec![LirFunc {
             name: "puts".into(),
             ins: vec![("s".into(), t("#byte_buffer"))],

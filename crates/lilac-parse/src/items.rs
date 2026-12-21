@@ -2,8 +2,8 @@
 //! blocks, and function signatures.
 
 use lilac_ast::{
-    ArmTest, Conditional, EnumVariant, Expr, FuncBody, FuncDecl, Item, ItemArm, ItemKind,
-    MatchPattern, Param, Type,
+    ArmTest, AssemblyLine, Conditional, EnumVariant, Expr, FuncBody, FuncDecl, Item, ItemArm,
+    ItemKind, MatchPattern, Param, Type,
 };
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_lex::{Token, TokenKind};
@@ -182,35 +182,18 @@ impl Parser {
             kind_token.kind = kind;
         }
         let kind = match kind_token.kind {
+            // `assembly function`: `assembly` is a word only before `function`.
+            TokenKind::Ident
+                if kind_token.text == "assembly" && self.peek().kind == TokenKind::KwFunction =>
+            {
+                self.bump();
+                ItemKind::Func(self.parse_func_rest(diags, Form::Assembly, generic_params)?)
+            }
             TokenKind::KwFunction => {
-                ItemKind::Func(self.parse_func_rest(diags, false, generic_params)?)
+                ItemKind::Func(self.parse_func_rest(diags, Form::Code, generic_params)?)
             }
             TokenKind::KwExtern | TokenKind::KwExport => {
-                let is_export = kind_token.kind == TokenKind::KwExport;
-                let keyword = if is_export { "export" } else { "extern" };
-                let link_name = if self.peek().kind == TokenKind::StringLit {
-                    let token = self.bump();
-                    match String::from_utf8(token.bytes) {
-                        Ok(name) if !name.is_empty() && !name.contains('\0') => Some(name),
-                        _ => {
-                            return Err(Self::err(
-                                diags,
-                                token.span,
-                                &format!(
-                                    "an `{keyword}` link name must be non-empty UTF-8 with no NUL"
-                                ),
-                            ))
-                        }
-                    }
-                } else {
-                    None
-                };
-                let after = format!("`function` after `{keyword}`");
-                self.expect(diags, TokenKind::KwFunction, &after)?;
-                let mut decl = self.parse_func_rest(diags, !is_export, generic_params)?;
-                decl.is_export = is_export;
-                decl.link_name = link_name;
-                ItemKind::Func(decl)
+                self.parse_extern_rest(diags, &kind_token, generic_params)?
             }
             TokenKind::KwAlias => {
                 self.parse_alias_rest(diags, &name, name_span, &generic_params)?
@@ -246,6 +229,40 @@ impl Parser {
             name,
             kind,
         })
+    }
+
+    /// The rest of an `extern` or `export` declaration, after its keyword
+    /// (`kind_token`): an optional link name, then `function` and the rest.
+    fn parse_extern_rest(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+        kind_token: &Token,
+        generic_params: Vec<String>,
+    ) -> Result<ItemKind, ErrorGuaranteed> {
+        let is_export = kind_token.kind == TokenKind::KwExport;
+        let keyword = if is_export { "export" } else { "extern" };
+        let link_name = if self.peek().kind == TokenKind::StringLit {
+            let token = self.bump();
+            match String::from_utf8(token.bytes) {
+                Ok(name) if !name.is_empty() && !name.contains('\0') => Some(name),
+                _ => {
+                    return Err(Self::err(
+                        diags,
+                        token.span,
+                        &format!("an `{keyword}` link name must be non-empty UTF-8 with no NUL"),
+                    ))
+                }
+            }
+        } else {
+            None
+        };
+        let after = format!("`function` after `{keyword}`");
+        self.expect(diags, TokenKind::KwFunction, &after)?;
+        let form = if is_export { Form::Code } else { Form::Extern };
+        let mut decl = self.parse_func_rest(diags, form, generic_params)?;
+        decl.is_export = is_export;
+        decl.link_name = link_name;
+        Ok(ItemKind::Func(decl))
     }
 
     /// The keyword `token` meant if it is `object` or `enum` (the keywords
@@ -800,7 +817,7 @@ impl Parser {
             {
                 self.bump();
                 self.bump();
-                let decl = self.parse_func_rest(diags, false, Vec::new())?;
+                let decl = self.parse_func_rest(diags, Form::Code, Vec::new())?;
                 members.push(Item {
                     doc,
                     name: ident.text,
@@ -858,16 +875,17 @@ impl Parser {
     pub(crate) fn parse_func_rest(
         &mut self,
         diags: &mut lilac_error::Diags,
-        is_extern: bool,
+        form: Form,
         generic_params: Vec<String>,
     ) -> Result<FuncDecl, ErrorGuaranteed> {
+        let is_extern = form != Form::Code;
         let open = self.expect(diags, TokenKind::LParen, "`(` to open parameter list")?;
         let mut params = Vec::new();
         let mut variadic = false;
         while self.peek().kind != TokenKind::RParen {
             if self.peek().kind == TokenKind::Ellipsis {
                 let dots = self.bump();
-                if !is_extern {
+                if form != Form::Extern {
                     return Err(Self::err(
                         diags,
                         dots.span,
@@ -902,7 +920,11 @@ impl Parser {
         } else {
             self.parse_returns(diags)?
         };
-        let body = self.parse_func_body(diags, is_extern)?;
+        let (body, assembly) = if form == Form::Assembly {
+            (None, Some(self.parse_assembly_lines(diags)?))
+        } else {
+            (self.parse_func_body(diags, is_extern)?, None)
+        };
         Ok(FuncDecl {
             generic_params,
             generic_spans: Vec::new(),
@@ -915,7 +937,55 @@ impl Parser {
             is_export: false,
             link_name: None,
             variadic,
+            assembly,
         })
+    }
+
+    /// An `assembly` function's body: `{`, one string literal per line,
+    /// `}`.
+    fn parse_assembly_lines(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+    ) -> Result<Vec<AssemblyLine>, ErrorGuaranteed> {
+        let open = self.expect(diags, TokenKind::LBrace, "`{` to open the assembly")?;
+        let mut lines = Vec::new();
+        while self.peek().kind == TokenKind::StringLit {
+            let token = self.bump();
+            match String::from_utf8(token.bytes) {
+                Ok(text) if !text.contains(['\0', '\n', '\r']) => lines.push(AssemblyLine {
+                    text,
+                    span: token.span,
+                }),
+                _ => {
+                    return Err(Self::err(
+                        diags,
+                        token.span,
+                        "an assembly line is UTF-8 with no NUL or line break",
+                    ))
+                }
+            }
+        }
+        match self.peek().kind {
+            TokenKind::RBrace => {
+                self.bump();
+            }
+            TokenKind::Eof => return Err(Self::unclosed(diags, &open, "assembly", self.peek())),
+            _ => {
+                return Err(Self::expected(
+                    diags,
+                    self.peek(),
+                    "a string (one line of assembly) or `}`",
+                ))
+            }
+        }
+        if lines.is_empty() {
+            return Err(Self::err(
+                diags,
+                open.span,
+                "an `assembly` function needs at least one line",
+            ));
+        }
+        Ok(lines)
     }
 
     /// Parses a function body (`{ ... }` or `=> expr`); `extern` declarations
@@ -1084,4 +1154,15 @@ impl Parser {
         }
         Ok(slots)
     }
+}
+
+/// What follows a function's signature.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Form {
+    /// A body (`{ … }` or `=> …`).
+    Code,
+    /// Nothing: an `extern`.
+    Extern,
+    /// Lines of assembly: an `assembly` function.
+    Assembly,
 }

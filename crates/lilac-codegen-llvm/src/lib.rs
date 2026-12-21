@@ -21,6 +21,7 @@ use lilac_target::{Os, Target};
 
 mod abi;
 mod address;
+mod assembly;
 mod float;
 mod lower;
 mod native;
@@ -136,6 +137,48 @@ impl LlvmBackend {
             .verify()
             .map_err(|e| format!("module verification failed: {e}"))?;
         Ok((module, machine))
+    }
+
+    /// The module assembly `lir`'s `assembly` functions make, and the
+    /// source string of each of its lines (`None` for the directives
+    /// around them): what [`Self::assemble`] checks.
+    #[must_use]
+    pub fn assembly_text(&self, lir: &LirModule) -> (String, Vec<Option<lilac_span::Span>>) {
+        let mut text = String::new();
+        let mut lines = Vec::new();
+        for assembly in &lir.assembly {
+            let own = assembly::text(self.target, assembly);
+            let count = own.lines().count();
+            lines.extend(std::iter::repeat_n(None, assembly::HEADER_LINES));
+            lines.extend(assembly.lines.iter().map(|(_, span)| Some(*span)));
+            lines.resize(
+                lines.len() + count - assembly::HEADER_LINES - assembly.lines.len(),
+                None,
+            );
+            text.push_str(&own);
+        }
+        (text, lines)
+    }
+
+    /// Assembles `text` on its own, in a fresh context. LLVM reports an
+    /// assembler error through the context's handler, which here is its
+    /// own: it prints `error: <inline asm>:LINE:COLUMN: …` and ends the
+    /// process with 1, so run this in a process of its own
+    /// (`lilac assemble-check`). In a context that has linked a module
+    /// (`append_ir`) the error would not end it: inkwell's linking leaves
+    /// its own handler installed.
+    ///
+    /// # Errors
+    ///
+    /// When no target machine or object can be made.
+    pub fn assemble(&self, text: &str) -> Result<(), String> {
+        let context = Context::create();
+        let (module, machine) = self.prepare_module(&context, RelocMode::Default)?;
+        module.set_inline_assembly(text);
+        machine
+            .write_to_memory_buffer(&module, FileType::Object)
+            .map(|_| ())
+            .map_err(|e| format!("object emission failed: {e}"))
     }
 
     /// The relocation model for object files: position-independent on ELF

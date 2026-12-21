@@ -19,6 +19,10 @@
 //! - `// expect-error: <code>` — the program must fail `lilac check` with this
 //!   diagnostic code; nothing is linked or run. Each `expect-stderr` line
 //!   must then be a line of `check`'s output (in any order, among others).
+//! - `// expect-build-error: <code>` — the program checks but must fail
+//!   `lilac build` with this diagnostic code (what only a build finds, such
+//!   as an assembler's `E096`); nothing is run. `expect-stderr` lines are
+//!   lines of the build's output, as for `expect-error`.
 //! - `// pending: <reason>` — a known bug: skipped by `run_programs` and
 //!   exercised by the ignored `run_pending_programs` instead. Remove the line
 //!   when the fix lands.
@@ -56,7 +60,7 @@
 mod support;
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 fn lilac() -> Command {
     Command::new(env!("CARGO_BIN_EXE_lilac"))
@@ -81,6 +85,7 @@ struct Expect {
     exit: i32,
     trap: bool,
     error: Option<String>,
+    build_error: Option<String>,
     pending: Option<String>,
     libs: Vec<String>,
     libc: bool,
@@ -131,6 +136,8 @@ fn parse_header(text: &str) -> Expect {
             }
         } else if let Some(rest) = comment.strip_prefix("expect-error:") {
             expect.error = Some(rest.trim().to_owned());
+        } else if let Some(rest) = comment.strip_prefix("expect-build-error:") {
+            expect.build_error = Some(rest.trim().to_owned());
         } else if comment.trim_end() == "libc" {
             expect.libc = true;
         } else if comment.trim_end() == "no-standard" {
@@ -228,6 +235,24 @@ fn compile_c(file: &Path, toolchain: &Toolchain, scratch: &Path) -> Result<PathB
     Ok(object)
 }
 
+/// That `out` (of `what`) failed with diagnostic `code`, each of `lines` a
+/// line of its output.
+fn failed_with(out: &Output, code: &str, lines: &[String], what: &str) -> Result<(), String> {
+    let stderr = String::from_utf8_lossy(&out.stderr).replace("\r\n", "\n");
+    if out.status.success() {
+        return Err(format!("expected {code}, but {what} succeeded"));
+    }
+    if !stderr.contains(&format!("[{code}]")) {
+        return Err(format!("expected {code}, got:\n{stderr}"));
+    }
+    for line in lines {
+        if !stderr.lines().any(|got| got == line) {
+            return Err(format!("expected the line {line:?} in:\n{stderr}"));
+        }
+    }
+    Ok(())
+}
+
 /// Compiles, links and runs one program in its own folder of `scratch`;
 /// `Err` describes the first mismatch.
 fn run_one(
@@ -248,20 +273,7 @@ fn run_one(
             .arg(file)
             .output()
             .expect("runs lilac");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        if out.status.success() {
-            return Err(format!("expected {code}, but `check` succeeded"));
-        }
-        if !stderr.contains(&format!("[{code}]")) {
-            return Err(format!("expected {code}, got:\n{stderr}"));
-        }
-        let stderr = stderr.replace("\r\n", "\n");
-        for line in &expect.stderr {
-            if !stderr.lines().any(|got| got == line) {
-                return Err(format!("expected the line {line:?} in:\n{stderr}"));
-            }
-        }
-        return Ok(());
+        return failed_with(&out, code, &expect.stderr, "`check`");
     }
 
     let mut link_args = Vec::new();
@@ -293,6 +305,9 @@ fn run_one(
         _ => build.arg("--libc"),
     };
     let out = build.output().expect("runs lilac");
+    if let Some(code) = &expect.build_error {
+        return failed_with(&out, code, &expect.stderr, "the build");
+    }
     if !out.status.success() {
         return Err(format!(
             "build failed:\n{}",

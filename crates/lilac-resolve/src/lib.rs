@@ -731,8 +731,9 @@ fn check_tests(resolved: &Resolved, diags: &mut Diags) {
     }
 }
 
-/// `E055`: an `export` is a top-level, non-generic function whose C
-/// symbol no other `export` or `extern` takes, and never `main`.
+/// `E055`: an `export` or `assembly` function is a top-level, non-generic
+/// function whose C symbol no other `export` or `extern` takes (an
+/// `assembly` function defines its symbol, like an `export`).
 fn check_exports(resolved: &Resolved, diags: &mut Diags) {
     // C symbol -> (whether an export takes it, the first declaration).
     let mut symbols: HashMap<&str, (bool, Span)> = HashMap::new();
@@ -746,33 +747,42 @@ fn check_exports(resolved: &Resolved, diags: &mut Diags) {
         }
         let symbol = decl.link_name.as_deref().unwrap_or(&def.name);
         let name_span = def.name_span;
-        if decl.is_export {
+        let defines = decl.is_export || decl.assembly.is_some();
+        if defines {
+            let kind = if decl.is_export {
+                "an `export`"
+            } else {
+                "an `assembly` function"
+            };
             let wrong = if def.parent.is_some() || matches!(def.kind, DefKind::Hook(_)) {
                 Some((
-                    "an `export` must be a top-level function",
+                    format!("{kind} must be a top-level function"),
                     "not a top-level function",
                 ))
             } else if !def.generic_params.is_empty() {
                 Some((
-                    "an `export` cannot be generic",
+                    format!("{kind} cannot be generic"),
                     "C has one symbol per function",
                 ))
             } else {
                 None
             };
             if let Some((message, label)) = wrong {
+                let help = if decl.is_export {
+                    "export a top-level function that calls this one, under another name"
+                } else {
+                    "declare it at the top level, once per type it would take"
+                };
                 diags.emit(
                     Diagnostic::error(codes::E055, message)
                         .label(name_span, true, label)
-                        .help(
-                            "export a top-level function that calls this one, under another name",
-                        ),
+                        .help(help),
                 );
                 continue;
             }
         }
         match symbols.get(symbol) {
-            Some((first_export, first)) if decl.is_export || *first_export => {
+            Some((first_export, first)) if defines || *first_export => {
                 diags.emit(
                     Diagnostic::error(
                         codes::E055,
@@ -781,13 +791,14 @@ fn check_exports(resolved: &Resolved, diags: &mut Diags) {
                     .label(name_span, true, "declared here")
                     .label(*first, false, "first declared here")
                     .help(
-                        "an `export` defines its symbol: no other `export` or `extern` may name it",
+                        "an `export` or `assembly` function defines its symbol: no other \
+                         `export` or `extern` may name it",
                     ),
                 );
             }
             Some(_) => {}
             None => {
-                symbols.insert(symbol, (decl.is_export, name_span));
+                symbols.insert(symbol, (defines, name_span));
             }
         }
     }
@@ -929,6 +940,7 @@ impl Collector<'_> {
             is_export: false,
             link_name: None,
             variadic: false,
+            assembly: None,
         };
         let name = format!("test \"{}\"", item.name);
         let mut def = self.new_def(

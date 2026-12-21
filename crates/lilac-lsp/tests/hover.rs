@@ -462,3 +462,26 @@ main: function () nothing {
     shutdown(&client);
     handle.join().expect("server thread");
 }
+
+/// An `assembly` function hovers as it is declared.
+#[test]
+fn hover_shows_an_assembly_function() {
+    let (client, handle) = start_server();
+    initialize(&client);
+    let uri = Url::parse("file:///c:/main.lilac").expect("uri");
+    let text = "add_one: assembly function (value: @bit32) result: @bit32 {\n    \"leal 1(%rcx), %eax\"\n    \"ret\"\n}\n\nmain: function () nothing {\n    x: @bit32 = add_one(0x1)\n}\n";
+    did_open(&client, &uri, text);
+    let _ = publish_for(&client, &uri);
+    // `add_one` in `    x: @bit32 = add_one(0x1)`, line 6.
+    let hover = hover_at(&client, &uri, 6, 16).expect("hover");
+    let HoverContents::Markup(markup) = hover.contents else {
+        panic!("markup: {hover:?}");
+    };
+    let hover = markup.value;
+    assert!(
+        hover.contains("add_one: assembly function (value: @bit32) result: @bit32"),
+        "{hover}"
+    );
+    shutdown(&client);
+    handle.join().expect("server thread");
+}

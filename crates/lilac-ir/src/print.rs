@@ -39,6 +39,18 @@ impl LirModule {
         for global in &self.globals {
             lines.push(print_global(global));
         }
+        for assembly in &self.assembly {
+            lines.push((
+                format!("assembly \"{}\"", escape_data(assembly.symbol.as_bytes())),
+                Some(assembly.span),
+            ));
+            for (line, span) in &assembly.lines {
+                lines.push((
+                    format!("  \"{}\"", escape_data(line.as_bytes())),
+                    Some(*span),
+                ));
+            }
+        }
         let mut names: Vec<&str> = self.layouts.keys().map(String::as_str).collect();
         names.sort_unstable();
         for name in names {

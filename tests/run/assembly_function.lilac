@@ -1,0 +1,26 @@
+// expect-exit: 42
+// An `assembly` function is an `extern` whose definition is its lines: the
+// C ABI, an unmangled symbol. One per calling convention the run tests
+// build for.
+using Standard.Process
+
+if @builtin.Target.arch == .X86_64 and @builtin.Target.os == .Windows {
+    add_one: assembly function (value: @bit32) result: @bit32 {
+        "leal 1(%rcx), %eax"
+        "ret"
+    }
+} else if @builtin.Target.arch == .X86_64 {
+    add_one: assembly function (value: @bit32) result: @bit32 {
+        "leal 1(%rdi), %eax"
+        "ret"
+    }
+} else if @builtin.Target.arch == .Aarch64 {
+    add_one: assembly function (value: @bit32) result: @bit32 {
+        "add w0, w0, #1"
+        "ret"
+    }
+}
+
+main: function () nothing {
+    exit(add_one(0x29))
+}

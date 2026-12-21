@@ -41,8 +41,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use lilac_hir::{FuncKey, HirFunc, HirPath, HirProgram, HirStmt, Layout, LocalId};
 use lilac_ir::{
-    ConvertOp, Label, LirAbi, LirBlock, LirConst, LirExport, LirFunc, LirInst, LirLayout,
-    LirLayoutKind, LirModule, LirOperand, LirOrigin, LirTerm, LirTy, PlaceName, Reg, Symbol,
+    ConvertOp, Label, LirAbi, LirAssembly, LirBlock, LirConst, LirExport, LirFunc, LirInst,
+    LirLayout, LirLayoutKind, LirModule, LirOperand, LirOrigin, LirTerm, LirTy, PlaceName, Reg,
+    Symbol,
 };
 use lilac_resolve::Resolved;
 use lilac_span::{BytePos, SourceMap, Span};
@@ -83,6 +84,17 @@ pub fn lower(
             break;
         }
         let lowered = lower.lower_func(func);
+        let def = res.def(func.key.def);
+        if let Some(lines) = def.func().and_then(|decl| decl.assembly.as_ref()) {
+            lower.module.assembly.push(LirAssembly {
+                symbol: lowered.name.as_str().to_owned(),
+                lines: lines
+                    .iter()
+                    .map(|line| (line.text.clone(), line.span))
+                    .collect(),
+                span: def.name_span,
+            });
+        }
         // Externs sharing a link name are one declaration (their signatures
         // match: `check_extern_signatures` rejected any that differ).
         if lowered.is_extern && !externs.insert(lowered.name.clone()) {

@@ -2530,3 +2530,43 @@ fn fixed_locals() {
     );
     assert!(matches!(&stmts[3], Stmt::Guard { bindings, .. } if bindings[0].fixed));
 }
+
+#[test]
+fn assembly_functions() {
+    let (program, diags, _) = parse(
+        "port_write: assembly function (port: @bit16, value: @bit8) nothing {\n    \"movw %di, %dx\"\n    \"outb %al, %dx\"\n    \"ret\"\n}\nassembly: function () nothing {}\n",
+    );
+    assert!(!diags.has_errors(), "{:?}", diags.diagnostics());
+    let ItemKind::Func(decl) = &program.items[0].kind else {
+        panic!("expected a function");
+    };
+    assert!(decl.is_extern && decl.body.is_none());
+    let lines: Vec<&str> = decl
+        .assembly
+        .iter()
+        .flatten()
+        .map(|line| line.text.as_str())
+        .collect();
+    assert_eq!(lines, ["movw %di, %dx", "outb %al, %dx", "ret"]);
+    // `assembly` is a word only before `function`.
+    assert_eq!(program.items[1].name, "assembly");
+
+    for (src, message) in [
+        (
+            "f: assembly function () nothing {\n}\n",
+            "needs at least one line",
+        ),
+        (
+            "f: assembly function () nothing {\n    ret\n}\n",
+            "a string (one line of assembly)",
+        ),
+        (
+            "f: assembly function (x: @bit8, ...) nothing {\n    \"ret\"\n}\n",
+            "only `extern` functions can take `...`",
+        ),
+    ] {
+        let (_, diags, _) = parse(src);
+        let text = format!("{:?}", diags.diagnostics());
+        assert!(text.contains(message), "{src}: {text}");
+    }
+}

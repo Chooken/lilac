@@ -1,0 +1,20 @@
+// expect-error: E055
+// expect-stderr: error[E055]: an `assembly` function cannot be generic
+// expect-stderr: error[E055]: an `assembly` function must be a top-level function
+// An `assembly` function is one C symbol: top-level and not generic.
+using Standard
+
+copy[T]: assembly function (value: @bit32) result: @bit32 {
+    "ret"
+}
+
+Counter: structure {
+    count: @bit32
+
+    step: assembly function (value: @bit32) result: @bit32 {
+        "ret"
+    }
+}
+
+main: function () nothing {
+}

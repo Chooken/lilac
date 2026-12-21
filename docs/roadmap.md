@@ -1046,6 +1046,12 @@ test` project.
 
 ### 6.4 Assembly functions (M) [architecture 10.5]
 
+**Done** (2026-12-21). inkwell has no safe way to catch an assembler
+error (its handler setter is private, and `link_in_module` leaves a
+handler installed that writes through a dead stack slot), so `lilac
+build` assembles the lines first in a child process, where LLVM reports
+an error and exits; the build maps its line back to the string (`E096`).
+
 An operating system needs instructions the language has no words for.
 
 ```lilac

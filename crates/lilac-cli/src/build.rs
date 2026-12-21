@@ -218,6 +218,10 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
         eprintln!("{err}");
         return Err(ExitCode::from(1));
     }
+    if crate::assembly::check(&module, &mut session).is_err() {
+        could_not_compile(&session, &reporter, &name);
+        return Err(ExitCode::from(1));
+    }
 
     let link = Link {
         settings: &settings,

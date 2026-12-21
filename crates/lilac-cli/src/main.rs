@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod assembly;
 mod build;
 mod init;
 mod ios;
@@ -142,6 +143,8 @@ fn run() -> ExitCode {
         "init" => init::cmd_init(&args[1..]),
         "explain" => cmd_explain(&args[1..]),
         "demangle" => cmd_demangle(&args[1..]),
+        // The build's own child process: not listed in the usage.
+        "assemble-check" => assembly::cmd_assemble_check(&args[1..]),
         "-h" | "--help" | "help" => {
             println!("{}", usage());
             ExitCode::SUCCESS

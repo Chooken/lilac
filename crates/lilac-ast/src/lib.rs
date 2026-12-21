@@ -230,6 +230,18 @@ pub struct FuncDecl {
     pub link_name: Option<String>,
     /// Whether an `extern` ends its parameters with `...` (C varargs).
     pub variadic: bool,
+    /// An `assembly` function's lines (`{ "ret" }`): the function is an
+    /// `extern` (`is_extern`) whose definition is this text.
+    pub assembly: Option<Vec<AssemblyLine>>,
+}
+
+/// One line of an `assembly` function: a string literal's text.
+#[derive(Clone, Debug)]
+pub struct AssemblyLine {
+    /// The line, with escapes applied.
+    pub text: String,
+    /// The string literal.
+    pub span: Span,
 }
 
 /// Function body: block or single-expression inline (`=>`).

@@ -2392,6 +2392,37 @@ sort: function (values: ref unknown, count: @bit_native) nothing {
 }
 ```
 
+### assembly functions
+
+An operating system needs instructions the language has no words for.
+`assembly function` is an `extern` whose definition is lines of the
+target's assembly, one string literal each (`assembly` is a word only
+before `function`):
+
+```lilac
+if @builtin.Target.arch == .X86_64 {
+    port_write: assembly function (port: @bit16, value: @bit8) nothing {
+        "movw %di, %dx"
+        "movb %sil, %al"
+        "outb %al, %dx"
+        "ret"
+    }
+}
+```
+
+- It is called like an `extern`: the platform C ABI (its arguments arrive
+  where C passes them, small ones zero-filled), an unmangled symbol (its
+  name), and the `extern` rules for its slots (`E028`).
+- It is a top-level function, not generic (`E055`), and it defines its
+  symbol as an `export` does: no other `export` or `extern` may name it.
+- The compiler checks the signature and nothing inside. The lines are
+  written as they are, after a global label of the symbol (with the
+  platform's prefix, `_` on Apple and 32-bit Windows), so they must
+  return themselves. `lilac build` assembles them first, and a line the
+  assembler rejects is `E096` at its string; `check` does not assemble.
+- Code for one target goes in a top-level `if` or `match` on
+  `@builtin.Target`, since each architecture reads its own syntax.
+
 ### Async lives in the standard library
 
 Async needs no compiler support beyond what exists: futures are structures driven

@@ -34,6 +34,7 @@ chapter that explains each.
 | `as` | converts a value with a `@conversion` hook | 10 |
 | `extern` | a function written in C: `extern function` | 18 |
 | `export` | a Lilac function C can call: `export function` | 18 |
+| `assembly` | a function in the target's assembly: `assembly function` (a word only there) | 18 |
 
 `true` and `false` aren't keywords: they're constants in `Standard`.
 

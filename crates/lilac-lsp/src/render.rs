@@ -306,7 +306,9 @@ fn function(resolved: &Resolved, def: DefId, decl: &FuncDecl, skip_receiver: boo
     }
     out.push(&generic_name(&data.name, &data.generic_params));
     out.push(": ");
-    if decl.is_extern || decl.is_export {
+    if decl.assembly.is_some() {
+        out.push("assembly ");
+    } else if decl.is_extern || decl.is_export {
         out.push(if decl.is_extern { "extern " } else { "export " });
         if let Some(link) = &decl.link_name {
             out.push(&string_text(link.as_bytes()));

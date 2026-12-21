@@ -995,6 +995,24 @@
   `E010`). `lir_ty` makes a bare function type an ICE. Addresses are
   identities: the backend never sets `unnamed_addr` on a function
   (`codegen.rs`'s `functions_keep_their_addresses`).
+- Assembly functions (`name: assembly function (…) … { "line" … }`;
+  `assembly` is contextual, only before `function`; `FuncDecl::assembly`,
+  `parse_assembly_lines`, `Form::Assembly`): an `extern` (`is_extern`, so
+  typeck, calls, `E028` and lowering's `extern` are unchanged) whose
+  lines lowering puts in `LirModule::assembly` (`LirAssembly`, printed
+  `assembly "symbol"`). The resolver checks it like an `export`
+  (`check_exports`, `E055`: top-level, not generic, defines its symbol).
+  The backend appends each as module assembly (`assembly.rs`: `.globl`,
+  ELF `.type`/`.size`, COFF `.def`, `_` on Apple and 32-bit Windows).
+  `lilac build` first assembles them in a child `lilac assemble-check
+  <triple>` (`build::check_assembly`, `LlvmBackend::assembly_text`,
+  `assemble`): an assembler error ends the process LLVM reports it in,
+  and in the build's own context it would not be reported at all
+  (`link_in_module` leaves inkwell's handler installed, pointing at a
+  dead stack slot), so it must never reach codegen. Each `error: <inline
+  asm>:LINE:…` is `E096` at the line's string
+  (`assembler_error`). Tests: `tests/run/assembly_function`,
+  `FAILS_assembly_line`, `FAILS_assembly_place`.
 - C function values: `ref export function (…)` (`FuncType::is_export`,
   `TypeKind::Func::c_abi`). `ref` of an `export` or non-variadic `extern`
   has that type, and `addr.func` of an export is its C entry. A call
