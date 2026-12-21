@@ -2285,8 +2285,28 @@ validated before codegen so it reports as an ordinary diagnostic. With
 `--libc` the C library enters the program through a C `main` the compiler
 writes, so there an `extern` of the C symbol `main` is also `E028`. Calls typecheck only against the declared signature (a wrong
 declaration is user error and is diagnosed nowhere — declare carefully);
-libraries to link (`link = ["c"]`) are declared in the package manifest,
-never in code. No overloads, no calling-convention annotations in v1.
+what to link is said in `lilac.toml`, never in code. No overloads, no
+calling-convention annotations in v1.
+
+**System libraries.** In a native link a system library's functions need
+no file: `[imports]` in the `lilac.toml` of the folder that declares
+them (a mounted library's, or the project's) names, for each system
+library, the namespaces whose `extern`s it gives, relative to that
+folder (`"."` is the folder's own namespace):
+
+```toml
+[imports]
+"kernel32.dll" = ["Os.Windows"]
+"/usr/lib/libSystem.B.dylib" = ["Os", "Os.MacOs"]
+```
+
+A key is a Windows DLL's file name or an Apple dylib's install name; a
+build for Windows reads the DLLs and one for macOS the dylibs, so one
+namespace may be in one of each. Only `extern`s declared directly in a
+listed namespace count. The build writes a stub for each system library
+listing exactly the live `extern`s it gives (an import library, or a
+`.tbd`). A library's `lilac.toml` that says more than `[imports]` and
+`[ios] frameworks` is a project's, and mounting it reads none of it.
 
 **Aggregates cross as their C layout.** C sees exactly the C layout of the
 Lilac type: an `structure` is the C struct of its fields in order, and an

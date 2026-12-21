@@ -1,0 +1,5 @@
+// `bcryptprimitives.dll`.
+
+/// Random bytes from the system generator (`bcryptprimitives.dll`, Windows
+/// 10 and later); it cannot fail.
+ProcessPrng: extern function (pbData: ref unknown, cbData: @bit_native) ok: @bit32

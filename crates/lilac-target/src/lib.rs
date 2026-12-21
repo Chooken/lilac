@@ -525,11 +525,7 @@ impl Target {
                 exe_suffix: ".exe",
                 obj_suffix: ".obj",
                 entry_symbol: ".lilac.native_entry",
-                system_libs: &[
-                    "kernel32.lib",
-                    "bcryptprimitives.lib",
-                    "synchronization.lib",
-                ],
+                runtime_imports: &[],
                 libc_libs: &["synchronization"],
                 dynamic_linker: None,
             },
@@ -538,7 +534,7 @@ impl Target {
                 exe_suffix: "",
                 obj_suffix: ".o",
                 entry_symbol: ".lilac.native_entry",
-                system_libs: &[],
+                runtime_imports: &[],
                 libc_libs: &[],
                 dynamic_linker: Some(if self.arch == Arch::X86_64 {
                     "/lib64/ld-linux-x86-64.so.2"
@@ -551,7 +547,7 @@ impl Target {
                 exe_suffix: "",
                 obj_suffix: ".o",
                 entry_symbol: ".lilac.native_entry",
-                system_libs: &["libSystem.tbd"],
+                runtime_imports: &[(LIB_SYSTEM, DARWIN_RUNTIME)],
                 libc_libs: &[],
                 dynamic_linker: None,
             },
@@ -562,7 +558,7 @@ impl Target {
                 exe_suffix: "",
                 obj_suffix: ".o",
                 entry_symbol: ".lilac.native_entry",
-                system_libs: &[],
+                runtime_imports: &[],
                 libc_libs: &[],
                 dynamic_linker: None,
             },
@@ -782,9 +778,11 @@ pub struct LinkInfo {
     pub obj_suffix: &'static str,
     /// The native entry symbol (Mach-O adds its own `_` prefix).
     pub entry_symbol: &'static str,
-    /// The system stubs a native link adds, found in the sysroot's
-    /// `<triple>/` folder.
-    pub system_libs: &'static [&'static str],
+    /// What the backend's own code imports in a native link, beside the
+    /// program's `extern`s: each system library with its symbols, as the
+    /// object file spells them (Mach-O's leading `_` included). The link
+    /// writes them into that library's stub.
+    pub runtime_imports: &'static [(&'static str, &'static [&'static str])],
     /// The libraries a `--libc` link adds (`-l` to the C compiler
     /// driver) that its C library does not bring: on Windows,
     /// `synchronization` (`WaitOnAddress`).
@@ -793,6 +791,24 @@ pub struct LinkInfo {
     /// library (a static executable needs none). glibc's path.
     pub dynamic_linker: Option<&'static str>,
 }
+
+/// macOS's system library, by its install name.
+pub const LIB_SYSTEM: &str = "/usr/lib/libSystem.B.dylib";
+
+/// What the backend calls in `libSystem` on macOS: the C memory functions
+/// (aggregate `==` is `memcmp`; LLVM lowers copies and zeroing to the
+/// rest), the stack probe, thread-local storage's bootstrap and the lazy
+/// binder.
+const DARWIN_RUNTIME: &[&str] = &[
+    "___chkstk_darwin",
+    "__tlv_bootstrap",
+    "_bzero",
+    "_memcmp",
+    "_memcpy",
+    "_memmove",
+    "_memset",
+    "dyld_stub_binder",
+];
 
 /// Failure modes of [`Target::parse`].
 #[non_exhaustive]
@@ -984,29 +1000,22 @@ mod tests {
         let windows = info("x86_64-pc-windows-msvc").expect("windows links");
         assert_eq!(windows.flavor, LinkFlavor::Coff);
         assert_eq!((windows.exe_suffix, windows.obj_suffix), (".exe", ".obj"));
-        assert_eq!(
-            windows.system_libs,
-            [
-                "kernel32.lib",
-                "bcryptprimitives.lib",
-                "synchronization.lib"
-            ]
-        );
+        assert!(windows.runtime_imports.is_empty());
 
         let linux = info("x86_64-unknown-linux-gnu").expect("linux links");
         assert_eq!(linux.flavor, LinkFlavor::Elf);
         assert_eq!((linux.exe_suffix, linux.obj_suffix), ("", ".o"));
-        assert!(linux.system_libs.is_empty());
+        assert!(linux.runtime_imports.is_empty());
         assert_eq!(
             info("aarch64-unknown-linux-gnu").map(|i| i.flavor),
             Some(LinkFlavor::Elf)
         );
         let macos = info("aarch64-apple-darwin").expect("macos links");
         assert_eq!(macos.flavor, LinkFlavor::MachO);
-        assert_eq!(macos.system_libs, ["libSystem.tbd"]);
+        assert_eq!(macos.runtime_imports, [(LIB_SYSTEM, DARWIN_RUNTIME)]);
         let ios = info("aarch64-apple-ios").expect("ios links");
         assert_eq!(ios.flavor, LinkFlavor::MachO);
-        assert!(ios.system_libs.is_empty());
+        assert!(ios.runtime_imports.is_empty());
         assert_eq!(
             info("x86_64-apple-ios-simulator").map(|i| i.flavor),
             Some(LinkFlavor::MachO)

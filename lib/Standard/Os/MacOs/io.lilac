@@ -5,9 +5,7 @@
 // `0x1000`). C `int` is `@bit32`; `size_t`, `ssize_t`, `off_t` and `long`
 // are `@bit_native`; `void *` is `ref unknown`; a path is a NUL-terminated
 // byte string. A failed call returns `-1` (or null) and sets `errno()`.
-//
-// Every function here is listed in `toolchain/*-apple-darwin/libSystem.tbd`,
-// the stub a native build links.
+// Standard's `lilac.toml` imports them from `libSystem`.
 
 // Files and descriptors. `open` and `fcntl` are variadic in C: pass
 // `open`'s mode (`@bit32`) only with `O_CREAT`.

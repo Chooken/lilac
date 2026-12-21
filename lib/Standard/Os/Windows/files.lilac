@@ -1,13 +1,12 @@
-// The Win32 API (kernel32 and bcryptprimitives), by its own names, so the
+// The Win32 API (kernel32), by its own names, so the
 // Microsoft documentation describes every declaration. Types follow
 // `windows.h`: `HANDLE` and other pointers are `ref unknown` (or `ref` of
 // the pointee), `BOOL`, `DWORD`, `UINT` and `int` are `@bit32`, `SIZE_T`
 // and `ULONG_PTR` are `@bit_native`, `LARGE_INTEGER` is `@bit64`, and a
 // string is UTF-16 (`ref @bit16`, NUL-terminated). A failed call's reason
-// is `GetLastError()` (the `ERROR_*` constants).
-//
-// Every function here is listed in `toolchain/windows/*.def`, which builds
-// the import libraries a native build links.
+// is `GetLastError()` (the `ERROR_*` constants). Each other DLL's
+// functions are a namespace of their own (`Synchronization`,
+// `BcryptPrimitives`), which Standard's `lilac.toml` imports from it.
 
 // Files, pipes and consoles.
 

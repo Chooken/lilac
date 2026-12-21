@@ -57,10 +57,9 @@ pub fn clang() -> Option<PathBuf> {
         .map(|_| path)
 }
 
-/// A development sysroot for native builds (`LILAC_SYSROOT`): the repository's
-/// `toolchain/<triple>/` stubs plus the LLVM tree's `lld` as `bin/lld`,
-/// assembled under cargo's test scratch folder. `None` when the LLVM tree has
-/// no `lld`.
+/// A development sysroot for native builds (`LILAC_SYSROOT`): the LLVM
+/// tree's `lld` as `bin/lld`, under cargo's test scratch folder (a build
+/// writes its own import stubs). `None` when the LLVM tree has no `lld`.
 pub fn sysroot() -> Option<PathBuf> {
     let prefix = std::env::var_os("LLVM_SYS_181_PREFIX")?;
     let lld_name = format!("lld{}", std::env::consts::EXE_SUFFIX);
@@ -69,16 +68,6 @@ pub fn sysroot() -> Option<PathBuf> {
         return None;
     }
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("sysroot");
-    let toolchain = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../toolchain");
-    for entry in std::fs::read_dir(&toolchain).ok()?.filter_map(Result::ok) {
-        let triple = entry.file_name();
-        if !triple.to_string_lossy().contains('-') {
-            continue;
-        }
-        for stub in std::fs::read_dir(entry.path()).ok()?.filter_map(Result::ok) {
-            place(&stub.path(), &root.join(&triple).join(stub.file_name()))?;
-        }
-    }
     place_lld(&lld, &root.join("bin").join(lld_name))?;
     Some(root)
 }

@@ -25,12 +25,19 @@ pub struct ManifestFile {
     pub diagnostics: Vec<LspDiagnostic>,
 }
 
-/// The nearest folder above `file` with a `lilac.toml`.
+/// The nearest folder above `file` with a project's `lilac.toml`: a
+/// library's (`Manifest::is_library`, such as `Standard`'s `[imports]`)
+/// is passed over, since its files are compiled with what mounts it.
 #[must_use]
 pub fn enclosing(file: &Path) -> Option<PathBuf> {
     file.ancestors()
         .skip(1)
-        .find(|dir| dir.join(MANIFEST_FILE).is_file())
+        .filter(|dir| dir.join(MANIFEST_FILE).is_file())
+        .find(|dir| {
+            !read(dir)
+                .and_then(|file| file.manifest)
+                .is_some_and(|manifest| manifest.is_library())
+        })
         .map(Path::to_path_buf)
 }
 
@@ -68,4 +75,29 @@ pub fn read(workspace: &Path) -> Option<ManifestFile> {
         uri,
         diagnostics,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::enclosing;
+
+    /// A library's manifest inside a project is passed over: its files
+    /// belong to the project that mounts it.
+    #[test]
+    fn a_library_manifest_is_not_a_project() {
+        let dir = std::env::temp_dir().join(format!("lilac-enclosing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let library = dir.join("Lib");
+        std::fs::create_dir_all(&library).expect("creates the folders");
+        std::fs::write(dir.join("lilac.toml"), "[libraries]\nLib = \"Lib\"\n").expect("writes");
+        std::fs::write(
+            library.join("lilac.toml"),
+            "[imports]\n\"kernel32.dll\" = [\".\"]\n",
+        )
+        .expect("writes");
+        assert_eq!(enclosing(&library.join("lib.lilac")), Some(dir.clone()));
+        std::fs::write(library.join("lilac.toml"), "[project]\nname = \"lib\"\n").expect("writes");
+        assert_eq!(enclosing(&library.join("lib.lilac")), Some(library.clone()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

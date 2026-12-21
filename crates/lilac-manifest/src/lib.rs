@@ -9,9 +9,9 @@ pub mod template;
 
 pub use lilac_module::MANIFEST_FILE;
 pub use settings::{
-    bundled_dir, bundled_libraries, default_name, is_program_name, Devices, GlobalUsings,
-    InfoValue, Ios, IosManifest, Kind, Library, Manifest, Orientation, Overrides, Setting,
-    Settings, Spanned, TargetChoice, LIB_DIR_VAR, SECTIONS, SETTINGS, WRITTEN_INFO,
+    bundled_dir, bundled_libraries, default_name, is_program_name, Devices, GlobalUsings, Import,
+    ImportKind, InfoValue, Ios, IosManifest, Kind, Library, Manifest, Orientation, Overrides,
+    Setting, Settings, Spanned, TargetChoice, LIB_DIR_VAR, SECTIONS, SETTINGS, WRITTEN_INFO,
 };
 pub use template::{fill, read_template, template_dir, Fill, PROJECT_TEMPLATE, TEMPLATE_DIR_VAR};
 

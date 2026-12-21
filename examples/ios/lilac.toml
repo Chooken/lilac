@@ -17,13 +17,7 @@ SDL = "../../libraries/SDL"
 bundle-id = "com.example.lilac-ios"
 display-name = "Lilac"
 orientations = ["landscape", "portrait"]
-# What a static SDL3 calls on iOS.
-frameworks = [
-    "AVFoundation", "AudioToolbox", "CoreAudio", "CoreBluetooth",
-    "CoreFoundation", "CoreGraphics", "CoreHaptics", "CoreMotion",
-    "CoreVideo", "Foundation", "GameController", "Metal", "OpenGLES",
-    "QuartzCore", "UIKit", "UniformTypeIdentifiers",
-]
+# SDL's manifest names the frameworks a static SDL3 calls.
 # scripts/build-sdl-ios.sh puts SDL3 here, one library per SDK. `-ObjC`
 # keeps SDL's Objective-C classes, which UIKit finds by name.
 link-args = ["sdl/{sdk}/libSDL3.a", "-ObjC", "-liconv"]

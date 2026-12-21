@@ -1088,6 +1088,19 @@ so another library calling one more `kernel32` function doesn't link.
   LLVM's writer. If it doesn't, the library ships `.def` and `.tbd` text,
   and packaging builds the stub.
 
+**Done** (2026-12-21). `lld-link` takes an import library of short
+import objects written by hand (`lilac-cli/src/stubs.rs`, a few hundred
+bytes per DLL), so no LLVM writer or shipped text is needed. Namespaces
+are relative to the manifest's folder, and `"."` names the folder's own
+namespace (TinyRuntime declares its `extern`s at its root). The kind
+of a key is its extension, so a namespace may be in a DLL and a dylib,
+each target reading its own. A mounted library's `lilac.toml` that says
+more than a library does is a project's and is not read, and the editor passes over a library's when it looks for a file's
+project. The `Os` namespace imports from `libSystem` too, for the
+POSIX thread functions macOS shares with a Linux C library.
+`tests/run/library_imports` links a library calling functions Standard
+does not declare.
+
 ### 6.6 Build for a machine with no OS (M) [architecture 10.4, 10.6]
 
 - `lilac build --target=x86_64-unknown-none` links a static ELF with the

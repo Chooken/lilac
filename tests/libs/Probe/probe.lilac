@@ -1,0 +1,22 @@
+// A library that imports system functions Standard does not declare: its
+// `lilac.toml` names the DLL and the dylib, and a native build writes their
+// stubs (`tests/run/library_imports`).
+
+/// 1 when the system answered a question only it can.
+probe: function () answered: @bit8 {
+    answered = 0x0
+    match @builtin.Target.os {
+        .Windows => {
+            if Windows.IsDebuggerPresent() == 0x0 or Windows.IsDebuggerPresent() == 0x1 {
+                answered = 0x1
+            }
+        }
+        .MacOs => {
+            if Darwin.getppid() != 0x0 {
+                answered = 0x1
+            }
+        }
+    } else {
+        answered = 0x1
+    }
+}

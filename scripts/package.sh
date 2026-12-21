@@ -7,7 +7,6 @@
 #   package/lib/lilac/bin/lld[.exe]    the linker, from the LLVM tree (on
 #                                      macOS built from its static libraries,
 #                                      scripts/build-lld.sh)
-#   package/lib/lilac/<triple>/...     system import stubs (toolchain/)
 #   package/lib/Standard/...           the standard library
 #   package/templates/project/...      what `lilac init` copies (templates/)
 #
@@ -50,7 +49,6 @@ if [ "$os" = Darwin ]; then
 else
     cp "$llvm/bin/lld$exe" "$out/lib/lilac/bin/"
 fi
-cp -R "$repo"/toolchain/*-* "$out/lib/lilac/"
 if [ "$os" = Darwin ]; then
     for binary in "$out/bin/lilac" "$out/bin/lilac-lsp"; do
         if otool -L "$binary" | tail -n +2 | grep -v '^[[:space:]]*/usr/lib/' >&2; then

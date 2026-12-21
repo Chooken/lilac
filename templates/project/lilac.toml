@@ -39,6 +39,12 @@ libc = false
 # this file.
 args = []
 
+[imports]
+# The system library a namespace's `extern`s come from, for a native
+# link: a Windows DLL, or an Apple dylib by its install name. The
+# build writes the import stubs. Libraries name their own.
+# "kernel32.dll" = ["Os.Windows"]
+
 [ios]
 # Used when the target is iOS: aarch64-apple-ios, or
 # aarch64-apple-ios-simulator.

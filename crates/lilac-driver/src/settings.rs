@@ -18,6 +18,7 @@ impl Session {
     /// says, as it always has.
     pub fn configure(&mut self, settings: &Settings) {
         self.config.libraries.clone_from(&settings.libraries);
+        self.config.imports.clone_from(&settings.imports);
         self.config.usings = settings.usings.as_ref().map_or_else(Vec::new, |globals| {
             let file = self.source_map.add_file(MANIFEST_FILE, &globals.source);
             let moved = |span: Span| Span::new(span.lo.0, span.hi.0, file);

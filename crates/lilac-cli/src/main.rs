@@ -11,6 +11,7 @@ mod link;
 mod progress;
 mod run;
 mod std_fs;
+mod stubs;
 mod test;
 
 use lilac_codegen::Backend as _;

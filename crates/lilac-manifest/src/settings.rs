@@ -16,8 +16,10 @@ use lilac_span::{SourceMap, Span};
 use lilac_target::{OptimizeMode, Target};
 use lilac_toml::{Entry as TomlEntry, Table, Value, ValueKind};
 
+mod imports;
 mod ios;
 
+pub use imports::{Import, ImportKind};
 pub use ios::{Devices, InfoValue, Ios, IosManifest, Orientation, WRITTEN_INFO};
 
 /// The environment variable naming the folder of bundled libraries.
@@ -58,6 +60,8 @@ pub enum Kind {
     File,
     /// An array of files and folders, relative to the manifest.
     Paths,
+    /// An `[imports]` entry: an array of namespaces.
+    Namespaces,
     /// A table of `Info.plist` keys, each a string, a boolean or an array
     /// of strings.
     Info,
@@ -86,10 +90,17 @@ impl Setting {
     pub fn is_library(&self) -> bool {
         self.kind == Kind::Library
     }
+
+    /// Whether its key stands for any name: a `[libraries]` or
+    /// `[imports]` entry.
+    #[must_use]
+    pub fn takes_any_key(&self) -> bool {
+        matches!(self.kind, Kind::Library | Kind::Namespaces)
+    }
 }
 
 /// The sections of a manifest, in the order a template writes them.
-pub const SECTIONS: &[&str] = &["project", "build", "libraries", "link", "ios"];
+pub const SECTIONS: &[&str] = &["project", "build", "libraries", "link", "imports", "ios"];
 
 /// Every setting a manifest takes: what `Manifest::read` checks keys
 /// against, and what `lilac init`'s template (`templates/project/`) and
@@ -184,6 +195,14 @@ pub const SETTINGS: &[Setting] = &[
         default: Some("[]"),
         flag: Some("--link-arg="),
         about: "More linker arguments. Relative paths are relative to this file.",
+    },
+    Setting {
+        section: "imports",
+        key: "<Library>",
+        kind: Kind::Namespaces,
+        default: None,
+        flag: None,
+        about: "\"system.dll\" = [\"Namespace\"]: the system library a namespace's `extern`s come from in a native link.",
     },
     Setting {
         section: "ios",
@@ -409,6 +428,8 @@ pub struct Manifest {
     pub linker: Option<Spanned<PathBuf>>,
     /// `link.args`.
     pub link_args: Option<Spanned<Vec<String>>>,
+    /// `[imports]`, in the file's order.
+    pub imports: Vec<Import>,
     /// `[ios]`.
     pub ios: IosManifest,
 }
@@ -431,8 +452,29 @@ impl Manifest {
             libc: None,
             linker: None,
             link_args: None,
+            imports: Vec::new(),
             ios: IosManifest::default(),
         }
+    }
+
+    /// Whether this is a library's manifest: it says only what a library
+    /// says (`[imports]`, `ios.frameworks`), and says something. The
+    /// editor takes no such manifest as a project's.
+    #[must_use]
+    pub fn is_library(&self) -> bool {
+        self.says_only_library() && (!self.imports.is_empty() || self.ios.frameworks.is_some())
+    }
+
+    /// Whether it says nothing a library does not say: no setting but
+    /// `[imports]` and `ios.frameworks`. A mounted library's manifest that
+    /// says more is a project's, and the build reads none of it.
+    #[must_use]
+    pub fn says_only_library(&self) -> bool {
+        let mut rest = self.clone();
+        rest.imports.clear();
+        rest.ios.frameworks = None;
+        rest.path = self.dir.join(MANIFEST_FILE);
+        rest == Self::empty(&self.dir)
     }
 
     /// Reads `dir/lilac.toml` through `fs`. `None` when `dir` has none;
@@ -442,6 +484,19 @@ impl Manifest {
     /// as `lilac.toml`, so its diagnostics render with snippets.
     /// `bundled` is the folder of bundled libraries ([`bundled_dir`]).
     pub fn read(
+        dir: &Path,
+        bundled: Option<&Path>,
+        fs: &mut dyn Fs,
+        sources: &mut SourceMap,
+        diags: &mut Diags,
+    ) -> Option<Result<Self, ErrorGuaranteed>> {
+        Self::read_as(MANIFEST_FILE, dir, bundled, fs, sources, diags)
+    }
+
+    /// [`Manifest::read`], adding the file to `sources` as `name` (a
+    /// mounted library's is `<Name>/lilac.toml`).
+    pub fn read_as(
+        name: &str,
         dir: &Path,
         bundled: Option<&Path>,
         fs: &mut dyn Fs,
@@ -465,7 +520,7 @@ impl Manifest {
                 ))));
             }
         };
-        let file = sources.add_file(MANIFEST_FILE, &text);
+        let file = sources.add_file(name, &text);
         let Some(table) = lilac_toml::read(file, &text, diags) else {
             return Some(Err(diags.already_reported()));
         };
@@ -503,6 +558,10 @@ impl Reader<'_> {
                     for library in &section.entries {
                         self.library(library);
                     }
+                } else if entry.key == "imports" {
+                    for import in &section.entries {
+                        self.import(import);
+                    }
                 } else {
                     for setting in &section.entries {
                         self.setting(&entry.key, setting);
@@ -520,7 +579,7 @@ impl Reader<'_> {
         let is_table = matches!(entry.value.kind, ValueKind::Table(_));
         let home = SETTINGS
             .iter()
-            .find(|setting| !setting.is_library() && setting.key == key);
+            .find(|setting| !setting.takes_any_key() && setting.key == key);
         let diagnostic = match home {
             Some(setting) if !is_table => Diagnostic::error(
                 codes::E076,
@@ -614,7 +673,7 @@ impl Reader<'_> {
             diagnostic = diagnostic.suggest(entry.key_span, name);
         } else if let Some(home) = SETTINGS
             .iter()
-            .find(|setting| !setting.is_library() && setting.key == key)
+            .find(|setting| !setting.takes_any_key() && setting.key == key)
         {
             diagnostic = diagnostic.help(format!("`{key}` goes under `[{}]`", home.section));
         }
@@ -1158,6 +1217,8 @@ pub struct Settings {
     pub linker: Option<PathBuf>,
     /// The linker arguments: the manifest's, then the flags'.
     pub link_args: Vec<String>,
+    /// The project's own `[imports]`.
+    pub imports: Vec<Import>,
     /// `[ios]`, its paths joined to the manifest's folder.
     pub ios: Ios,
 }
@@ -1233,6 +1294,7 @@ impl Settings {
                 });
             }
             settings.link_args = spanned_value(manifest.link_args.as_ref()).unwrap_or_default();
+            settings.imports.clone_from(&manifest.imports);
             settings.ios = Ios::resolve(&manifest.ios, dir);
         }
         if let Some(device) = &overrides.device {

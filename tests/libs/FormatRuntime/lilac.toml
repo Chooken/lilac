@@ -1,0 +1,6 @@
+# The functions FormatRuntime calls, by system: each target links the
+# one its system has.
+
+[imports]
+"kernel32.dll" = ["."]
+"/usr/lib/libSystem.B.dylib" = ["."]

@@ -205,3 +205,15 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   `Testing.fail_with` have the out `never`.
 - **Why.** A guard that exits needed a `return` after it.
 - **Tests.** `tests/language/src/never_returns`.
+
+
+## Standard says what it links
+
+- **What.** `lib/Standard/lilac.toml` names the system library of each
+  namespace's `extern`s (`[imports]`). `WaitOnAddress` and the wakes moved
+  to `Os.Windows.Synchronization`, and `ProcessPrng` to
+  `Os.Windows.BcryptPrimitives`, one namespace per DLL.
+- **Why.** The link stubs in `toolchain/` listed Standard's functions by
+  hand, so another library calling one more system function did not link.
+- **Tests.** `crates/lilac-cli/tests/{sync_link,terminal_link,numeric_link}.rs`,
+  `tests/run/library_imports.lilac`.

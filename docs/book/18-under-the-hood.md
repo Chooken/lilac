@@ -306,6 +306,21 @@ A few things to know:
 
 `Standard.Os` is built on exactly this: on Windows and macOS its lowest
 layer is `extern` declarations of the operating system's own functions.
+The system library each comes from is named once, in the `lilac.toml`
+of the folder that declares them:
+
+```toml
+[imports]
+"kernel32.dll" = ["Os.Windows"]
+"/usr/lib/libSystem.B.dylib" = ["Os.MacOs"]
+```
+
+Each line names a Windows DLL, or a macOS library by where it is
+installed, and the namespaces (relative to that folder) whose `extern`s
+come from it. A build writes the small "import" files the linker needs
+for exactly the functions the program uses, so a library of yours can
+call any system function the same way: declare it, and list its
+namespace.
 
 ## Code that depends on the target
 
@@ -465,7 +480,8 @@ Happy hacking!
 - `ref unknown` and byte sizes are how code works with raw memory, with no
   checks; keep it in small functions.
 - `extern function` declares C code, `export function` offers Lilac code
-  to C, and `--link-arg` links the compiled C in.
+  to C, and `--link-arg` links the compiled C in. `[imports]` names the
+  system library a namespace's `extern`s come from.
 - `assembly function` writes a function in the target's assembly, for the
   rare instruction nothing else reaches.
 - `@builtin.Target` and `@builtin.Build` choose code per target and mode,

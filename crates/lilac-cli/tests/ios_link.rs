@@ -1,9 +1,10 @@
 //! An iOS app builds for each iOS triple (`docs/ios-plan.md`): a program
 //! using `Standard.Os` and `Standard.Io` compiles, links against an SDK
 //! with the development sysroot's `lld`, and lands in `<name>.app` with
-//! its `Info.plist`. The SDK is a stand-in: the repository's macOS
-//! `libSystem.tbd` retargeted to iOS (the two systems export the same
-//! functions Standard calls), plus a `libobjc.tbd`, passed as `SDKROOT`.
+//! its `Info.plist`. The SDK is a stand-in, passed as `SDKROOT`: a
+//! `libSystem.tbd` exporting what Standard imports from `libSystem` on
+//! macOS (the two systems export the same functions) and what the backend
+//! calls, plus a `libobjc.tbd`.
 //!
 //! Signing needs Apple's `codesign` and, for a device, a provisioning
 //! profile, so away from a Mac (or without a profile) the build stops
@@ -43,19 +44,60 @@ main: function () nothing {
 }
 ";
 
+/// The link names of the `extern`s declared in the `*.lilac` files of
+/// `folder` (not its subfolders): `name: extern function`, or `name:
+/// extern "symbol" function`.
+fn externs(folder: &str) -> Vec<String> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(folder);
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(&dir).expect("reads the namespace folder") {
+        let path = entry.expect("reads an entry").path();
+        if path.extension().is_none_or(|ext| ext != "lilac") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("reads a source file");
+        for line in text.lines() {
+            let Some((name, rest)) = line.split_once(": extern ") else {
+                continue;
+            };
+            let symbol = rest
+                .strip_prefix('"')
+                .and_then(|quoted| quoted.split_once('"'))
+                .map_or(name, |(symbol, _)| symbol);
+            names.push(symbol.trim().to_owned());
+        }
+    }
+    names
+}
+
 /// A stand-in SDK at `dir/<sdk>` whose libraries export to `tbd_target`.
 fn stub_sdk(dir: &Path, sdk: &str, tbd_target: &str) -> PathBuf {
     let root = dir.join(sdk);
     let lib = root.join("usr").join("lib");
     std::fs::create_dir_all(&lib).expect("creates the SDK");
-    let toolchain = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../toolchain");
-    let system = std::fs::read_to_string(toolchain.join("aarch64-apple-darwin/libSystem.tbd"))
-        .expect("reads the macOS stub");
-    std::fs::write(
-        lib.join("libSystem.tbd"),
-        system.replace("arm64-macos", tbd_target),
-    )
-    .expect("writes libSystem.tbd");
+    let mut symbols: Vec<String> = ["lib/Standard/Os", "lib/Standard/Os/MacOs"]
+        .iter()
+        .flat_map(|folder| externs(folder))
+        .map(|name| format!("_{name}"))
+        .collect();
+    let darwin = lilac_driver::Target::parse("aarch64-apple-darwin")
+        .expect("a target")
+        .link_info()
+        .expect("links");
+    for (_, runtime) in darwin.runtime_imports {
+        symbols.extend(runtime.iter().map(|symbol| (*symbol).to_owned()));
+    }
+    symbols.sort();
+    symbols.dedup();
+    let system = format!(
+        "--- !tapi-tbd\ntbd-version:     4\ntargets:         [ {tbd_target} ]\n\
+         install-name:    '/usr/lib/libSystem.B.dylib'\ncurrent-version: 1345\nexports:\n  \
+         - targets:         [ {tbd_target} ]\n    symbols:         [ {} ]\n...\n",
+        symbols.join(", ")
+    );
+    std::fs::write(lib.join("libSystem.tbd"), system).expect("writes libSystem.tbd");
     let objc = format!(
         "--- !tapi-tbd\ntbd-version:     4\ntargets:         [ {tbd_target} ]\n\
          install-name:    '/usr/lib/libobjc.A.dylib'\ncurrent-version: 228\nexports:\n  \

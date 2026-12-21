@@ -26,7 +26,7 @@ fill_random: function (buffer: ref unknown, length: @bit_native) nothing {
                     done = @i_add_native(done, count)
                 }
             } else {
-                ok: @bit32 = Windows.ProcessPrng(buffer, length)
+                ok: @bit32 = Windows.BcryptPrimitives.ProcessPrng(buffer, length)
             }
         }
         .Linux => {

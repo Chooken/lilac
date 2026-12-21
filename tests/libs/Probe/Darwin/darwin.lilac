@@ -1,0 +1,3 @@
+// libSystem.
+
+getppid: extern function () id: @bit32

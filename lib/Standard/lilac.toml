@@ -1,0 +1,10 @@
+# What Standard imports in a native link (`lilac build` without
+# `--libc`): each system library, and the namespaces whose `extern`s
+# come from it. The build writes the import stubs for the ones a
+# program uses, so a new `extern` here needs nothing else.
+
+[imports]
+"kernel32.dll" = ["Os.Windows"]
+"bcryptprimitives.dll" = ["Os.Windows.BcryptPrimitives"]
+"api-ms-win-core-synch-l1-2-0.dll" = ["Os.Windows.Synchronization"]
+"/usr/lib/libSystem.B.dylib" = ["Os", "Os.MacOs", "C"]

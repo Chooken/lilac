@@ -330,8 +330,11 @@
   another's interface is one line there); `--libc` only moves
   the exit to C. `Os` has no heap (a heap is policy): its own scratch
   memory (paths, thread start blocks) is pages. The rest of `Standard` uses only `Os`, and
-  `Standard.C` is ISO C only. Every `Os.Windows`/`Os.MacOs` function must
-  be in the `toolchain/` stubs (`tests/toolchain.rs` checks).
+  `Standard.C` is ISO C only. Each Windows DLL is a namespace of its own
+  (`Os.Windows` is kernel32, `Os.Windows.Synchronization` the
+  `WaitOnAddress` API set, `Os.Windows.BcryptPrimitives`), which
+  `lib/Standard/lilac.toml`'s `[imports]` names, with `libSystem` for
+  `Os`, `Os.MacOs` and `C`; nothing else lists them.
 - `Standard.Heap`: `Allocator` is any allocator as a handle (its address
   and a `ref` to a static table of its functions, `AllocatorTable[T]`,
   erased), built by `Allocator.from[T]` from the type's
@@ -1260,12 +1263,30 @@
   host program, or installs and launches the app (`simctl`/`devicectl`).
   The pure steps are unit-tested; the tools need a Mac.
 - **Native mode is the default** (`Entry::Native`, on Windows, Linux and
-  macOS). It links with the sysroot's `lld` and `toolchain/` stubs
-  (`kernel32.lib`, `bcryptprimitives.lib` and `synchronization.lib`
-  (`WaitOnAddress`), a hand-written
-  `libSystem.tbd`, listing what `Standard.Os.Windows`/`Os.MacOs` declare),
-  no C library: the sysroot is `LILAC_SYSROOT`, else
-  `<exe dir>/../lib/lilac` (`scripts/package.sh` builds that layout). The
+  macOS). It links with the sysroot's `lld` (the sysroot is
+  `LILAC_SYSROOT`, else `<exe dir>/../lib/lilac`; `scripts/package.sh`
+  builds that layout, `bin/lld` and nothing else) and import stubs the
+  build writes, no C library. Stubs (`docs/roadmap.md` 6.5): a
+  `lilac.toml` (a mounted library's, read by the driver as
+  `<Name>/lilac.toml`, `imports.rs`; or the project's, `Config::imports`)
+  has `[imports]` (`lilac-manifest/src/settings/imports.rs`): a system
+  library (`.dll`, or a dylib's install name; `ImportKind`) to the
+  namespaces, relative to it (`"."` its own), whose `extern`s it gives.
+  Only `extern`s declared directly in one count; a DLL and a dylib may
+  share a namespace, since a target links one kind. A mounted library's
+  manifest that says more than `[imports]` and `ios.frameworks`
+  (`Manifest::says_only_library`) is a project's and is not read, and
+  the editor passes over a library's (`Manifest::is_library`) when it
+  looks for a file's project. After DCE the driver maps each live
+  `extern` to its library (`Session::imports`, a `SystemImport` each, for
+  the target's `import_kind`: DLLs on Windows, dylibs on macOS), and
+  `lilac build` writes them (`lilac-cli/src/stubs.rs`) into
+  `obj/imports/`: a COFF import library of short import objects per DLL
+  and a TAPI v4 `.tbd` per dylib, adding `LinkInfo::runtime_imports`
+  (what the backend calls in `libSystem` on macOS). `ios.frameworks` in
+  a library's manifest joins the project's (`library_frameworks`), so
+  `libraries/SDL/lilac.toml` names SDL's. A library's subfolders take no
+  `lilac.toml` (the loader skips such a folder as another project). The
   program is entered at `.lilac.native_entry` (`LinkInfo::entry_symbol`),
   the backend's wrapper of the stub `.lilac.start(count, arguments,
   environment)` (`lilac_ir::entry_point`, added and rooted only under
@@ -1287,8 +1308,7 @@
   when a `--link-arg` names a shared library (`.so`, `-l`). macOS links
   `libSystem` (Apple's only stable system interface; lld ad-hoc signs arm64
   executables) and takes `memcpy`/`memset`/`bzero`/`memcmp` from it, so the backend
-  defines none of the C-runtime replacements there; a `libSystem` function
-  the stub does not list needs adding to `toolchain/*-apple-darwin/`.
+  defines none of the C-runtime replacements there.
 - `--libc` links through a C compiler driver (`--linker`, `LILAC_LINKER`,
   else `cc`/`clang` on `PATH`) with a C `main(argc, argv, envp)`
   (`Entry::CMain`) that calls `.lilac.start`; `@builtin.Target.libc` is then set, so `Standard.Os`
@@ -1309,7 +1329,7 @@
   (`lilac_module::load_file`): the file is the root namespace's only file,
   and its `using`s load mounted libraries (and folders next to it).
 - Run tests build natively on Windows, Linux and macOS, with a development
-  sysroot assembled under cargo's test scratch folder from `toolchain/` and
+  sysroot under cargo's test scratch folder holding
   `$LLVM_SYS_181_PREFIX/bin/lld` (`tests/support`); `// libc` programs and
   other hosts use `--libc` with `LILAC_LINKER` set to the toolchain `clang`.
   The harness mounts `Standard` for every program (`// no-standard` opts

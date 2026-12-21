@@ -19,10 +19,13 @@ use lilac_span::{FileId, SourceMap};
 
 mod builds;
 pub mod builtin;
+mod imports;
 mod settings;
 
+pub use imports::{import_kind, SystemImport};
+
 pub use lilac_ir::Entry;
-pub use lilac_target::{Arch, LinkFlavor, LinkInfo, OptimizeMode, Os, Target};
+pub use lilac_target::{Arch, LinkFlavor, LinkInfo, OptimizeMode, Os, Target, LIB_SYSTEM};
 
 /// The stack a compile needs: run [`Session`]s on a thread this big.
 ///
@@ -247,6 +250,10 @@ pub struct Config {
     pub stack_traces: bool,
     /// Mounted libraries (`--lib Name=dir`): `using Name.X` loads `dir/X`.
     pub libraries: Vec<(String, PathBuf)>,
+    /// The project's own `[imports]` (`lilac.toml`), its namespaces
+    /// relative to the root namespace. Each mounted library's are read
+    /// from its own manifest when it loads.
+    pub imports: Vec<lilac_manifest::Import>,
     /// The build folder, which a folder compile does not load as a
     /// namespace; `None` means `<root>/build`. A manifest names it
     /// ([`Session::configure`]).
@@ -293,6 +300,7 @@ impl Default for Config {
             entry: Entry::CMain,
             stack_traces: false,
             libraries: Vec::new(),
+            imports: Vec::new(),
             build_dir: None,
             usings: Vec::new(),
             require_entry: false,
@@ -320,6 +328,11 @@ pub struct Output {
     /// The namespace [`Session::compile_namespace_with_stages`] compiles:
     /// its code is the user's own, though a library's.
     own_namespace: Option<String>,
+    /// What the mounted libraries' manifests say.
+    libraries: imports::LibraryManifests,
+    /// The system libraries the live `extern`s import from
+    /// ([`Session::imports`]).
+    imports: Vec<SystemImport>,
 }
 
 /// Compilation session, threaded explicitly through every pass (no
@@ -412,6 +425,7 @@ impl Session {
         on_stage: &mut dyn FnMut(LirStage, &LirModule),
     ) -> Result<LirModule, ErrorGuaranteed> {
         self.begin_load();
+        let manifests_failed = self.read_library_manifests(fs);
         let (project, failed) = lilac_module::load_with_status(
             root,
             &self.config.libraries,
@@ -421,7 +435,7 @@ impl Session {
             &mut self.source_map,
             &mut self.diags,
         );
-        self.run_loaded(project, failed, on_stage)
+        self.run_loaded(project, failed || manifests_failed, on_stage)
     }
 
     /// Compiles one source file (`name`, already read as `src`) as the root
@@ -436,6 +450,7 @@ impl Session {
         on_stage: &mut dyn FnMut(LirStage, &LirModule),
     ) -> Result<LirModule, ErrorGuaranteed> {
         self.begin_load();
+        let manifests_failed = self.read_library_manifests(fs);
         let (project, failed) = lilac_module::load_file(
             name,
             src,
@@ -444,7 +459,7 @@ impl Session {
             &mut self.source_map,
             &mut self.diags,
         );
-        self.run_loaded(project, failed, on_stage)
+        self.run_loaded(project, failed || manifests_failed, on_stage)
     }
 
     /// Starts a compile: the last one's files and analysis go, and the Load
@@ -492,6 +507,7 @@ impl Session {
     ) -> Result<LirModule, ErrorGuaranteed> {
         self.begin_load();
         self.output.own_namespace = Some(namespace.to_owned());
+        let manifests_failed = self.read_library_manifests(fs);
         let (project, failed) = lilac_module::load_namespace(
             root,
             namespace,
@@ -500,7 +516,7 @@ impl Session {
             &mut self.source_map,
             &mut self.diags,
         );
-        self.run_loaded(project, failed, on_stage)
+        self.run_loaded(project, failed || manifests_failed, on_stage)
     }
 
     /// The last compile's loaded files, identities and paths; maps
@@ -712,6 +728,7 @@ impl Session {
             return Err(self.diags.already_reported());
         }
         self.report(Stage::Verify, DONE);
+        self.collect_imports(&lir, &lowered.symbols, resolved);
         on_stage(LirStage::Final, &lir);
         Ok(lir)
     }
@@ -2254,5 +2271,81 @@ main: function () nothing {
             "{events:?}"
         );
         assert_eq!(session.project_files(), [(FileId(0), file)]);
+    }
+    /// A mounted library's `[imports]` name the system library of each
+    /// `extern` still in use, for the target's kind of system library
+    /// only; an unused one, another system's, or an `extern` outside the
+    /// namespaces imports nothing.
+    #[test]
+    fn imports_follow_the_live_externs() {
+        let root = PathBuf::from("proj");
+        let main = root.join("main.lilac");
+        let lib = PathBuf::from("lib");
+        let manifest = lib.join("lilac.toml");
+        let windows = lib.join("Win");
+        let calls = windows.join("calls.lilac");
+        let own = lib.join("own.lilac");
+        let mut fs = TestFs {
+            files: [
+                (
+                    main.clone(),
+                    "using Sys\nmain: function () nothing {\n    Sys.run()\n}\n\
+                     @entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {\n    @root.main()\n}\n"
+                        .to_owned(),
+                ),
+                (
+                    manifest.clone(),
+                    "[imports]\n\"kernel32.dll\" = [\"Win\"]\n\
+                     \"/usr/lib/libSystem.B.dylib\" = [\".\"]\n"
+                        .to_owned(),
+                ),
+                (
+                    calls.clone(),
+                    "Beep: extern function (f: @bit32, d: @bit32) ok: @bit32\n\
+                     Sleep: extern function (ms: @bit32) nothing\n"
+                        .to_owned(),
+                ),
+                (
+                    own.clone(),
+                    "write: extern function (fd: @bit32) n: @bit32\n\
+                     other: extern function () nothing\n\
+                     run: function () nothing {\n    \
+                     ok: @bit32 = Win.Beep(0x1, 0x2)\n    n: @bit32 = write(0x1)\n}\n"
+                        .to_owned(),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+            dirs: [
+                (root.clone(), vec![main]),
+                (lib.clone(), vec![manifest, windows.clone(), own]),
+                (windows, vec![calls]),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        let imports = |triple: &str, fs: &mut TestFs| {
+            let mut session = Session::new();
+            session.config.target = Target::parse(triple).expect("a target");
+            session.config.libraries = vec![("Sys".to_owned(), lib.clone())];
+            session
+                .compile_project(&root, fs)
+                .unwrap_or_else(|_| panic!("{}", session.render_diagnostics()));
+            session.imports().to_vec()
+        };
+        let found = imports("x86_64-pc-windows-msvc", &mut fs);
+        assert_eq!(
+            found,
+            [SystemImport {
+                library: "kernel32.dll".to_owned(),
+                kind: lilac_manifest::ImportKind::Dll,
+                symbols: vec!["Beep".to_owned()],
+            }]
+        );
+        let found = imports("aarch64-apple-darwin", &mut fs);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].library, "/usr/lib/libSystem.B.dylib");
+        assert_eq!(found[0].symbols, ["write"]);
+        assert!(imports("x86_64-unknown-linux-gnu", &mut fs).is_empty());
     }
 }

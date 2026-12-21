@@ -589,12 +589,13 @@ namespace; unused declarations cost nothing (DCE).
 
 | Namespace | Interface | Failure |
 |---|---|---|
-| `Os.Windows` | kernel32 (`CreateFileW`, `VirtualAlloc`, `SRWLOCK`s, ...), `ProcessPrng`; `windows.h` constants (`STD_OUTPUT_HANDLE`, `MEM_COMMIT`, `ERROR_*`) and structs (`SYSTEM_INFO`, `WIN32_FIND_DATAW`) | `BOOL`/`HANDLE`, then `GetLastError()` |
+| `Os.Windows` | kernel32 (`CreateFileW`, `VirtualAlloc`, `SRWLOCK`s, ...), with a namespace per other DLL (`Synchronization`: `WaitOnAddress`; `BcryptPrimitives`: `ProcessPrng`); `windows.h` constants (`STD_OUTPUT_HANDLE`, `MEM_COMMIT`, `ERROR_*`) and structs (`SYSTEM_INFO`, `WIN32_FIND_DATAW`) | `BOOL`/`HANDLE`, then `GetLastError()` |
 | `Os.Linux` | system calls through `@linux_syscall`, the ones x86-64 and 64-bit Arm share (`openat`, `mmap`, `clone`, `futex`, `getrandom`, ...); kernel constants, per architecture where they differ (`O_DIRECTORY`) | the raw `-errno`: `is_error(r)`, `errno_of(r)` |
 | `Os.MacOs` | libSystem (`open`, `mmap`, `clock_gettime_nsec_np`, `getentropy`, `pthread_*`, `os_unfair_lock_*`, ...); Darwin constant values | `-1`/null, then `errno()` |
 
-Every `Os.Windows` function is in `toolchain/windows/*.def` and every
-`Os.MacOs` one in both `libSystem.tbd` stubs; `tests/toolchain.rs` checks.
+`lib/Standard/lilac.toml`'s `[imports]` says which system library each
+namespace's `extern`s come from, and a native build writes the import
+stubs for the ones it uses.
 
 The portable surface, each function one `match @builtin.Target.os` over
 the raw namespaces (a bare target, `.None`, gets the C library where one

@@ -76,21 +76,19 @@ pub fn find_driver(
     ))
 }
 
-/// The arguments for a native link with the sysroot's `lld`.
+/// The arguments for a native link with the sysroot's `lld`: the object
+/// file, then the import stubs written for it (`stubs::write`).
 pub fn native_args(
     info: &LinkInfo,
-    triple: &str,
     arch: &str,
-    sysroot: &Path,
+    stubs: &[PathBuf],
     obj: &Path,
     exe: &Path,
     link_args: &[String],
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec!["-flavor".into(), info.flavor.lld_flavor().into()];
     args.push(obj.into());
-    for lib in info.system_libs {
-        args.push(sysroot.join(triple).join(lib).into());
-    }
+    args.extend(stubs.iter().map(OsString::from));
     match info.flavor {
         LinkFlavor::Coff => {
             args.push(format!("/entry:{}", info.entry_symbol).into());
@@ -202,6 +200,10 @@ mod tests {
     use super::*;
     use lilac_driver::Target;
 
+    fn paths(names: &[&str]) -> Vec<PathBuf> {
+        names.iter().map(PathBuf::from).collect()
+    }
+
     fn strings(args: &[OsString]) -> Vec<String> {
         args.iter()
             .map(|a| a.to_string_lossy().into_owned())
@@ -262,26 +264,19 @@ mod tests {
     fn coff_native_command() {
         let args = native_args(
             &info("x86_64-pc-windows-msvc"),
-            "x86_64-pc-windows-msvc",
             "x86_64",
-            Path::new("sys"),
+            &paths(&["kernel32.lib"]),
             Path::new("o.obj"),
             Path::new("o.exe"),
             &["extra.lib".to_owned()],
         );
-        let stubs = Path::new("sys").join("x86_64-pc-windows-msvc");
-        let kernel32 = stubs.join("kernel32.lib");
-        let bcrypt = stubs.join("bcryptprimitives.lib");
-        let synchronization = stubs.join("synchronization.lib");
         assert_eq!(
             strings(&args),
             [
                 "-flavor",
                 "link",
                 "o.obj",
-                &kernel32.display().to_string(),
-                &bcrypt.display().to_string(),
-                &synchronization.display().to_string(),
+                "kernel32.lib",
                 "/entry:.lilac.native_entry",
                 "/subsystem:console",
                 "/nodefaultlib",
@@ -295,9 +290,8 @@ mod tests {
     fn elf_native_command() {
         let args = native_args(
             &info("x86_64-unknown-linux-gnu"),
-            "x86_64-unknown-linux-gnu",
             "x86_64",
-            Path::new("sys"),
+            &[],
             Path::new("o.o"),
             Path::new("o"),
             &[],
@@ -325,9 +319,8 @@ mod tests {
             let extra: Vec<String> = extra.iter().map(|arg| (*arg).to_owned()).collect();
             let args = native_args(
                 &info("aarch64-unknown-linux-gnu"),
-                "aarch64-unknown-linux-gnu",
                 "aarch64",
-                Path::new("sys"),
+                &[],
                 Path::new("o.o"),
                 Path::new("o"),
                 &extra,
@@ -353,23 +346,19 @@ mod tests {
     fn macho_native_command() {
         let args = native_args(
             &info("aarch64-apple-darwin"),
-            "aarch64-apple-darwin",
             "aarch64",
-            Path::new("sys"),
+            &paths(&["libSystem.B.tbd"]),
             Path::new("o.o"),
             Path::new("o"),
             &[],
         );
-        let tbd = Path::new("sys")
-            .join("aarch64-apple-darwin")
-            .join("libSystem.tbd");
         assert_eq!(
             strings(&args),
             [
                 "-flavor",
                 "darwin",
                 "o.o",
-                &tbd.display().to_string(),
+                "libSystem.B.tbd",
                 "-arch",
                 "arm64",
                 "-platform_version",

@@ -2,8 +2,8 @@
 //! executed, and compared against its header.
 //!
 //! Programs build natively (no C library) on Windows, Linux and macOS, with a
-//! development sysroot assembled from `toolchain/` and the LLVM tree's `lld`
-//! (see `support::sysroot`). Elsewhere, and for `// libc` programs, they
+//! development sysroot holding the LLVM tree's `lld` (see
+//! `support::sysroot`). Elsewhere, and for `// libc` programs, they
 //! build with `--libc`, linking through the toolchain `clang` (as
 //! `LILAC_LINKER`).
 //!

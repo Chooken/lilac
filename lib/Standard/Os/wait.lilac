@@ -26,7 +26,7 @@ wait_on_address_timeout: function (word: lent @bit32, expected: @bit32, nanos: @
 wake_one: function (word: lent @bit32) nothing {
     match PLATFORM {
         .Windows => {
-            Windows.WakeByAddressSingle(ref word as ref unknown)
+            Windows.Synchronization.WakeByAddressSingle(ref word as ref unknown)
         }
         .Linux => {
             Linux.futex(ref word as ref unknown, Linux.FUTEX_WAKE_PRIVATE, 0x1, null(), null(), 0x0)
@@ -41,7 +41,7 @@ wake_one: function (word: lent @bit32) nothing {
 wake_all: function (word: lent @bit32) nothing {
     match PLATFORM {
         .Windows => {
-            Windows.WakeByAddressAll(ref word as ref unknown)
+            Windows.Synchronization.WakeByAddressAll(ref word as ref unknown)
         }
         .Linux => {
             Linux.futex(ref word as ref unknown, Linux.FUTEX_WAKE_PRIVATE, 0x7FFFFFFF, null(), null(), 0x0)
@@ -82,7 +82,7 @@ private {
                 if timed {
                     millis = windows_millis(nanos)
                 }
-                Windows.WaitOnAddress(ref word as ref unknown, ref expected as ref unknown, 0x4, millis)
+                Windows.Synchronization.WaitOnAddress(ref word as ref unknown, ref expected as ref unknown, 0x4, millis)
             }
             .Linux => {
                 if timed {

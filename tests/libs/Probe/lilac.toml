@@ -1,0 +1,5 @@
+# The system functions Probe calls.
+
+[imports]
+"kernel32.dll" = ["Windows"]
+"/usr/lib/libSystem.B.dylib" = ["Darwin"]

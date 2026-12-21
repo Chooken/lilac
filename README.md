@@ -137,7 +137,10 @@ location. `--stack-traces=on|off` overrides either default.
 By default a program talks to the operating system directly
 (`kernel32` on Windows, system calls on Linux, `libSystem` on macOS), so it
 does not link a C library. Shared C libraries still work: declare their
-functions with `extern` and pass the library with `--link-arg=`.
+functions with `extern` and pass the library with `--link-arg=`. A
+system library's functions need no file at all: list the namespace that
+declares them under `[imports]` in `lilac.toml`, and the build writes
+the import stub.
 
 `--libc` links through a C compiler (`cc` or `clang` on `PATH`, or
 `--linker=<path>`) with the C library instead. Use it to link static C

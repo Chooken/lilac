@@ -389,7 +389,14 @@ fn emit_and_link(
         std::fs::create_dir_all(parent)
             .map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
     }
-    let (program, link_args, linker_name) = link_command(link, session)?;
+    let stubs = if session.config.entry == Entry::CMain || link.sdk.is_some() {
+        Vec::new()
+    } else {
+        let dir = paths.obj.parent().unwrap_or(Path::new(".")).join("imports");
+        let _ = std::fs::remove_dir_all(&dir);
+        crate::stubs::write(session.imports(), link.info, session.config.target, &dir)?
+    };
+    let (program, link_args, linker_name) = link_command(link, session, &stubs)?;
     reporter.linking(
         &file_name(&paths.exe),
         &linker_name,
@@ -403,6 +410,7 @@ fn emit_and_link(
 fn link_command(
     link: &Link<'_>,
     session: &Session,
+    stubs: &[PathBuf],
 ) -> Result<(PathBuf, Vec<OsString>, String), String> {
     let exists = |path: &Path| path.is_file() || path.is_dir();
     // In another folder, a path the run was given is made absolute.
@@ -449,20 +457,28 @@ fn link_command(
         .join("bin")
         .join(format!("lld{}", std::env::consts::EXE_SUFFIX));
     let args = match link.sdk {
-        Some(sdk) => ios::link_args(
-            link.info,
-            session.config.target,
-            sdk,
-            &settings.ios,
-            &paths.obj,
-            &paths.exe,
-            &settings.link_args,
-        ),
+        Some(sdk) => {
+            // The mounted libraries' frameworks join the project's.
+            let mut ios = settings.ios.clone();
+            for framework in session.library_frameworks() {
+                if !ios.frameworks.contains(framework) {
+                    ios.frameworks.push(framework.clone());
+                }
+            }
+            ios::link_args(
+                link.info,
+                session.config.target,
+                sdk,
+                &ios,
+                &paths.obj,
+                &paths.exe,
+                &settings.link_args,
+            )
+        }
         None => link::native_args(
             link.info,
-            &triple,
             session.config.target.arch.as_str(),
-            &sysroot,
+            stubs,
             &paths.obj,
             &paths.exe,
             &settings.link_args,

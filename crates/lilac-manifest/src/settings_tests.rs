@@ -12,8 +12,8 @@ use lilac_span::SourceMap;
 use lilac_target::{OptimizeMode, Target};
 
 use crate::settings::{
-    bundled_dir, bundled_libraries, default_name, is_program_name, Devices, InfoValue, Ios,
-    Manifest, Orientation, Overrides, Settings, TargetChoice, SECTIONS, SETTINGS,
+    bundled_dir, bundled_libraries, default_name, is_program_name, Devices, ImportKind, InfoValue,
+    Ios, Kind, Manifest, Orientation, Overrides, Settings, TargetChoice, SECTIONS, SETTINGS,
 };
 
 /// An in-memory file system: files, and every folder above them.
@@ -751,6 +751,7 @@ fn an_empty_manifest_is_the_defaults() {
             libc: Some(false),
             linker: None,
             link_args: Vec::new(),
+            imports: Vec::new(),
             ios: Ios::default(),
         }
     );
@@ -1038,10 +1039,10 @@ fn the_template_has_every_setting() {
     let libraries = ["Json".to_owned(), "Standard".to_owned()];
     let text = filled(&libraries);
     for setting in SETTINGS {
-        let key = if setting.is_library() {
-            "Standard"
-        } else {
-            setting.key
+        let key = match setting.kind {
+            Kind::Library => "Standard",
+            Kind::Namespaces => "\"kernel32.dll\"",
+            _ => setting.key,
         };
         let section = text
             .find(&format!("\n[{}]\n", setting.section))
@@ -1133,5 +1134,84 @@ fn reading_a_template() {
     assert_eq!(
         crate::template_dir(Some(PathBuf::from("t")), Some(Path::new("bin"))),
         Some(PathBuf::from("t"))
+    );
+}
+
+/// `[imports]` maps each system library to its namespaces, its kind read
+/// from its extension, and a manifest saying only that is a library's.
+#[test]
+fn imports_name_system_libraries() {
+    let read = manifest(
+        "[imports]\n\"kernel32.dll\" = [\"Os.Windows\"]\n\
+         \"/usr/lib/libSystem.B.dylib\" = [\"Os.MacOs\", \"C\"]\n",
+        &[],
+    );
+    let found: Vec<(&str, ImportKind, Vec<&str>)> = read
+        .imports
+        .iter()
+        .map(|import| {
+            (
+                import.library.as_str(),
+                import.kind,
+                import
+                    .namespaces
+                    .iter()
+                    .map(|namespace| namespace.value.as_str())
+                    .collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("kernel32.dll", ImportKind::Dll, vec!["Os.Windows"]),
+            (
+                "/usr/lib/libSystem.B.dylib",
+                ImportKind::Dylib,
+                vec!["Os.MacOs", "C"]
+            ),
+        ]
+    );
+    assert!(read.is_library());
+    let frameworks = manifest("[ios]\nframeworks = [\"UIKit\"]\n", &[]);
+    assert!(frameworks.is_library());
+    let project = manifest(
+        "[project]\nname = \"game\"\n[imports]\n\"user32.dll\" = [\"Ui\"]\n",
+        &[],
+    );
+    assert!(!project.is_library());
+    assert!(!manifest("", &[]).is_library());
+    let settings = Settings::resolve(Some(&project), &Overrides::default(), host());
+    assert_eq!(settings.imports.len(), 1);
+}
+
+#[test]
+fn imports_refuse_what_no_link_takes() {
+    let (message, at) = error("[imports]\n\"libfoo.so\" = [\"Foo\"]\n");
+    assert_eq!(message, "`libfoo.so` is not a system library Lilac links");
+    assert_eq!(at, "\"libfoo.so\"");
+    let (message, at) = error("[imports]\n\"kernel32.dll\" = [\"Os.\"]\n");
+    assert_eq!(message, "`Os.` is not a namespace");
+    assert_eq!(at, "\"Os.\"");
+    let (message, _) = error("[imports]\n\"kernel32.dll\" = \"Os\"\n");
+    assert!(message.contains("an array of namespaces"), "{message}");
+    let (message, at) =
+        error("[imports]\n\"kernel32.dll\" = [\"Os\"]\n\"user32.dll\" = [\"Os\"]\n");
+    assert_eq!(
+        message,
+        "namespace `Os` is in `kernel32.dll` and `user32.dll`"
+    );
+    assert_eq!(at, "\"Os\"");
+    let (message, _) = error("[imports]\n\"kernel32.dll\" = [\"Os\", \"Os\"]\n");
+    assert_eq!(message, "namespace `Os` is listed twice");
+    // `"."` is the code's own namespace.
+    let own = manifest("[imports]\n\"kernel32.dll\" = [\".\"]\n", &[]);
+    assert_eq!(own.imports[0].namespaces[0].value, ".");
+    let (message, _) = error("[imports]\n\"kernel32.dll\" = [\"\"]\n");
+    assert_eq!(message, "`` is not a namespace");
+    // A DLL and a dylib may share a namespace: each target links one.
+    manifest(
+        "[imports]\n\"kernel32.dll\" = [\"Rt\"]\n\"/usr/lib/libSystem.B.dylib\" = [\"Rt\"]\n",
+        &[],
     );
 }

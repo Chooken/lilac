@@ -1,0 +1,12 @@
+// lib: Probe=tests/libs/Probe
+// expect-stdout: probed
+// A mounted library imports a system function no other code declares: its
+// own `lilac.toml` names the system library, and the build writes the stub.
+
+using Standard.Io
+
+main: function () nothing {
+    if Probe.probe() == 0x1 {
+        print_line("probed")
+    }
+}

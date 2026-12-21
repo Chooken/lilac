@@ -1,0 +1,10 @@
+# What SDL links besides its own library. A static SDL3 on iOS calls
+# these frameworks, so a game that mounts SDL lists none of them.
+
+[ios]
+frameworks = [
+    "AVFoundation", "AudioToolbox", "CoreAudio", "CoreBluetooth",
+    "CoreFoundation", "CoreGraphics", "CoreHaptics", "CoreMotion",
+    "CoreVideo", "Foundation", "GameController", "Metal", "OpenGLES",
+    "QuartzCore", "UIKit", "UniformTypeIdentifiers",
+]
