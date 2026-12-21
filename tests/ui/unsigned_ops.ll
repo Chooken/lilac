@@ -19,23 +19,27 @@ target triple = "x86_64-unknown-none"
 ; Function Attrs: cold noreturn nounwind memory(inaccessiblemem: write)
 declare void @llvm.trap() #0
 
-define void @.lilac.abort() {
+; Function Attrs: noredzone
+define void @.lilac.abort() #1 {
 entry:
   call void @llvm.trap()
   unreachable
 }
 
-define ptr @.lilac.trace_head() {
+; Function Attrs: noredzone
+define ptr @.lilac.trace_head() #1 {
 entry:
   ret ptr @.lilac.trace_head.slot
 }
 
-define ptr @.lilac.panic_depth() {
+; Function Attrs: noredzone
+define ptr @.lilac.panic_depth() #1 {
 entry:
   ret ptr @.lilac.panic_depth.slot
 }
 
-define void @.root.run(ptr %in0, ptr %in1, ptr %in2) {
+; Function Attrs: noredzone
+define void @.root.run(ptr %in0, ptr %in1, ptr %in2) #1 {
 entry:
   %one = alloca i32, align 4
   store i32 0, ptr %one, align 4
@@ -240,7 +244,8 @@ l.14:                                             ; preds = %l.12
   ret void
 }
 
-define void @.root.main() {
+; Function Attrs: noredzone
+define void @.root.main() #1 {
 entry:
   %tmp.1 = alloca i32, align 4
   store i32 0, ptr %tmp.1, align 4
@@ -259,7 +264,8 @@ declare void @.lilac.exit(ptr)
 
 declare void @.lilac.compiler_print(ptr)
 
-define void @.lilac.panic(ptr %in0, ptr %in1) {
+; Function Attrs: noredzone
+define void @.lilac.panic(ptr %in0, ptr %in1) #1 {
 entry:
   %text = alloca [16 x i8], align 8
   store i64 0, ptr %text, align 8
@@ -382,7 +388,8 @@ exit:                                             ; preds = %elided, %walk, %unt
 }
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg) #1
+declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg) #2
 
 attributes #0 = { cold noreturn nounwind memory(inaccessiblemem: write) }
-attributes #1 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
+attributes #1 = { noredzone }
+attributes #2 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }

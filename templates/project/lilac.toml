@@ -23,6 +23,11 @@ target = "host"
 # stack-traces = true
 # Where builds go, relative to this file (--build-dir=).
 dir = "build"
+# "executable", or "object" to stop at the object file (--emit=).
+emit = "executable"
+# Where code and data may sit: "small", "kernel", "medium" or
+# "large" (--code-model=). By default, the target's.
+# code-model = "kernel"
 
 [libraries]
 # Name = "folder", or Name = { bundled = true } for a library installed
@@ -38,6 +43,12 @@ libc = false
 # More linker arguments (--link-arg=). Relative paths are relative to
 # this file.
 args = []
+# A linker script: where a program for a machine with no OS loads
+# (--link-script=).
+# script = "machine.ld"
+# The symbol the program starts at (--link-entry=). By default,
+# Lilac's own entry.
+# entry = "start"
 
 [imports]
 # The system library a namespace's `extern`s come from, for a native

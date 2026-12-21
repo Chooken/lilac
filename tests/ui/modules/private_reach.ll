@@ -3,7 +3,8 @@ source_filename = "lilac"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-none"
 
-define void @.root.root_bump(ptr %in0) {
+; Function Attrs: noredzone
+define void @.root.root_bump(ptr %in0) #0 {
 entry:
   %tmp.1 = alloca ptr, align 8
   store ptr null, ptr %tmp.1, align 8
@@ -19,7 +20,8 @@ entry:
   ret void
 }
 
-define void @.root.main() {
+; Function Attrs: noredzone
+define void @.root.main() #0 {
 entry:
   %cell = alloca i8, align 1
   store i8 0, ptr %cell, align 1
@@ -35,7 +37,8 @@ entry:
   ret void
 }
 
-define void @util.secret(ptr %in0) {
+; Function Attrs: noredzone
+define void @util.secret(ptr %in0) #0 {
 entry:
   %tmp.1 = alloca ptr, align 8
   store ptr null, ptr %tmp.1, align 8
@@ -51,7 +54,8 @@ entry:
   ret void
 }
 
-define void @util.write_byte(ptr %in0) {
+; Function Attrs: noredzone
+define void @util.write_byte(ptr %in0) #0 {
 entry:
   %tmp.1 = alloca ptr, align 8
   store ptr null, ptr %tmp.1, align 8
@@ -66,7 +70,8 @@ entry:
   ret void
 }
 
-define void @.lilac.store_u8(ptr %in0, ptr %in1, ptr %in2) {
+; Function Attrs: noredzone
+define void @.lilac.store_u8(ptr %in0, ptr %in1, ptr %in2) #0 {
 entry:
   %slot = alloca ptr, align 8
   store ptr null, ptr %slot, align 8
@@ -79,3 +84,5 @@ entry:
   store i8 %4, ptr %3, align 1
   ret void
 }
+
+attributes #0 = { noredzone }

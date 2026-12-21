@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use lilac_error::{closest, codes, Diagnostic, Diags, ErrorGuaranteed};
 use lilac_module::{is_identifier, Fs, Using, MANIFEST_FILE};
 use lilac_span::{SourceMap, Span};
-use lilac_target::{OptimizeMode, Target};
+use lilac_target::{CodeModel, OptimizeMode, Target};
 use lilac_toml::{Entry as TomlEntry, Table, Value, ValueKind};
 
 mod imports;
@@ -99,6 +99,31 @@ impl Setting {
     }
 }
 
+/// What `lilac build` makes (`build.emit`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Emit {
+    /// A linked executable.
+    #[default]
+    Executable,
+    /// The object file, unlinked.
+    Object,
+}
+
+impl Emit {
+    /// Every kind's name, as `build.emit` and `--emit=` take them.
+    pub const NAMES: &'static [&'static str] = &["executable", "object"];
+
+    /// Parses a kind's name; `None` otherwise.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "executable" => Some(Self::Executable),
+            "object" => Some(Self::Object),
+            _ => None,
+        }
+    }
+}
+
 /// The sections of a manifest, in the order a template writes them.
 pub const SECTIONS: &[&str] = &["project", "build", "libraries", "link", "imports", "ios"];
 
@@ -163,6 +188,22 @@ pub const SETTINGS: &[Setting] = &[
         about: "Where builds go, relative to this file.",
     },
     Setting {
+        section: "build",
+        key: "emit",
+        kind: Kind::Choice(Emit::NAMES),
+        default: Some("\"executable\""),
+        flag: Some("--emit="),
+        about: "\"executable\", or \"object\" to stop at the object file.",
+    },
+    Setting {
+        section: "build",
+        key: "code-model",
+        kind: Kind::Choice(CodeModel::NAMES),
+        default: None,
+        flag: Some("--code-model="),
+        about: "Where code and data may sit: \"small\", \"kernel\", \"medium\" or \"large\". By default, the target's.",
+    },
+    Setting {
         section: "libraries",
         key: "<Name>",
         kind: Kind::Library,
@@ -195,6 +236,22 @@ pub const SETTINGS: &[Setting] = &[
         default: Some("[]"),
         flag: Some("--link-arg="),
         about: "More linker arguments. Relative paths are relative to this file.",
+    },
+    Setting {
+        section: "link",
+        key: "script",
+        kind: Kind::File,
+        default: None,
+        flag: Some("--link-script="),
+        about: "A linker script: where a program for a machine with no OS loads.",
+    },
+    Setting {
+        section: "link",
+        key: "entry",
+        kind: Kind::Text,
+        default: None,
+        flag: Some("--link-entry="),
+        about: "The symbol the program starts at. By default, Lilac's own entry.",
     },
     Setting {
         section: "imports",
@@ -420,6 +477,10 @@ pub struct Manifest {
     pub stack_traces: Option<Spanned<bool>>,
     /// `build.dir`, as written.
     pub build_dir: Option<Spanned<PathBuf>>,
+    /// `build.emit`.
+    pub emit: Option<Spanned<Emit>>,
+    /// `build.code-model`.
+    pub code_model: Option<Spanned<CodeModel>>,
     /// `[libraries]`, in the file's order.
     pub libraries: Vec<Library>,
     /// `link.libc`.
@@ -428,6 +489,10 @@ pub struct Manifest {
     pub linker: Option<Spanned<PathBuf>>,
     /// `link.args`.
     pub link_args: Option<Spanned<Vec<String>>>,
+    /// `link.script`, as written.
+    pub link_script: Option<Spanned<PathBuf>>,
+    /// `link.entry`.
+    pub link_entry: Option<Spanned<String>>,
     /// `[imports]`, in the file's order.
     pub imports: Vec<Import>,
     /// `[ios]`.
@@ -448,10 +513,14 @@ impl Manifest {
             target: None,
             stack_traces: None,
             build_dir: None,
+            emit: None,
+            code_model: None,
             libraries: Vec::new(),
             libc: None,
             linker: None,
             link_args: None,
+            link_script: None,
+            link_entry: None,
             imports: Vec::new(),
             ios: IosManifest::default(),
         }
@@ -652,6 +721,26 @@ impl Reader<'_> {
             "args" => {
                 let read = self.strings(&name, value);
                 self.manifest.link_args = read.map(|value| Spanned { value, span });
+            }
+            "emit" => {
+                let read = self.choice(&name, value, Emit::NAMES);
+                self.manifest.emit = read
+                    .and_then(|word| Emit::parse(&word))
+                    .map(|value| Spanned { value, span });
+            }
+            "code-model" => {
+                let read = self.choice(&name, value, CodeModel::NAMES);
+                self.manifest.code_model = read
+                    .and_then(|word| CodeModel::parse(&word))
+                    .map(|value| Spanned { value, span });
+            }
+            "script" => {
+                let read = self.file(&name, value);
+                self.manifest.link_script = read.map(|value| Spanned { value, span });
+            }
+            "entry" => {
+                let read = self.text(&name, value);
+                self.manifest.link_entry = read.map(|value| Spanned { value, span });
             }
             _ => unreachable!("every setting is read: {name}"),
         }
@@ -1184,6 +1273,14 @@ pub struct Overrides {
     pub env_linker: Option<PathBuf>,
     /// `--device=`.
     pub device: Option<String>,
+    /// `--emit=`.
+    pub emit: Option<Emit>,
+    /// `--code-model=`.
+    pub code_model: Option<CodeModel>,
+    /// `--link-script=`.
+    pub link_script: Option<PathBuf>,
+    /// `--link-entry=`.
+    pub link_entry: Option<String>,
 }
 
 /// The settings of one run: the flags over the manifest, the manifest
@@ -1217,6 +1314,14 @@ pub struct Settings {
     pub linker: Option<PathBuf>,
     /// The linker arguments: the manifest's, then the flags'.
     pub link_args: Vec<String>,
+    /// What to make.
+    pub emit: Emit,
+    /// The code model; `None` is the target's default.
+    pub code_model: Option<CodeModel>,
+    /// The linker script.
+    pub link_script: Option<PathBuf>,
+    /// The entry symbol; `None` is Lilac's own (`LinkInfo::entry_symbol`).
+    pub link_entry: Option<String>,
     /// The project's own `[imports]`.
     pub imports: Vec<Import>,
     /// `[ios]`, its paths joined to the manifest's folder.
@@ -1238,6 +1343,10 @@ impl Settings {
             target: overrides.target.map(choose),
             stack_traces: overrides.stack_traces,
             build_dir: overrides.build_dir.clone(),
+            emit: overrides.emit.unwrap_or_default(),
+            code_model: overrides.code_model,
+            link_script: overrides.link_script.clone(),
+            link_entry: overrides.link_entry.clone(),
             libc: overrides.libc,
             linker: overrides
                 .linker
@@ -1294,6 +1403,7 @@ impl Settings {
                 });
             }
             settings.link_args = spanned_value(manifest.link_args.as_ref()).unwrap_or_default();
+            settings.resolve_output(manifest, overrides);
             settings.imports.clone_from(&manifest.imports);
             settings.ios = Ios::resolve(&manifest.ios, dir);
         }
@@ -1314,6 +1424,28 @@ impl Settings {
             .link_args
             .extend(overrides.link_args.iter().cloned());
         settings
+    }
+}
+
+impl Settings {
+    /// What to make and how to link it: `build.emit`, `build.code-model`,
+    /// `link.script` and `link.entry`, each under its flag.
+    fn resolve_output(&mut self, manifest: &Manifest, overrides: &Overrides) {
+        if overrides.emit.is_none() {
+            self.emit = spanned_value(manifest.emit.as_ref()).unwrap_or_default();
+        }
+        self.code_model = self
+            .code_model
+            .or_else(|| spanned_value(manifest.code_model.as_ref()));
+        if self.link_script.is_none() {
+            self.link_script = manifest
+                .link_script
+                .as_ref()
+                .map(|script| manifest.dir.join(&script.value));
+        }
+        if self.link_entry.is_none() {
+            self.link_entry = spanned_value(manifest.link_entry.as_ref());
+        }
     }
 }
 

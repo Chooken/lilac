@@ -11,7 +11,7 @@
 
 mod mode;
 
-pub use mode::OptimizeMode;
+pub use mode::{CodeModel, OptimizeMode};
 
 /// Instruction-set architecture component of a target triple.
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
@@ -513,7 +513,7 @@ impl Target {
     }
 
     /// The linking facts for this target, or `None` when `lilac build` cannot
-    /// link for it (bare metal, WebAssembly, 32-bit targets).
+    /// link for it (WebAssembly, 32-bit and RISC-V targets).
     #[must_use]
     pub fn link_info(&self) -> Option<LinkInfo> {
         if !matches!(self.arch, Arch::X86_64 | Arch::Aarch64) {
@@ -562,7 +562,20 @@ impl Target {
                 libc_libs: &[],
                 dynamic_linker: None,
             },
-            Os::None | Os::Unknown => return None,
+            // A machine with no OS: a static ELF entered at
+            // `.lilac.native_entry` with nothing, on whatever stack the
+            // boot code set up; a linker script (`link.script`) says
+            // where it loads.
+            Os::None => LinkInfo {
+                flavor: LinkFlavor::Elf,
+                exe_suffix: "",
+                obj_suffix: ".o",
+                entry_symbol: ".lilac.native_entry",
+                runtime_imports: &[],
+                libc_libs: &[],
+                dynamic_linker: None,
+            },
+            Os::Unknown => return None,
         };
         Some(info)
     }
@@ -1020,11 +1033,14 @@ mod tests {
             info("x86_64-apple-ios-simulator").map(|i| i.flavor),
             Some(LinkFlavor::MachO)
         );
-        for info in [windows, linux, macos, ios] {
+        let bare = info("aarch64-unknown-none").expect("a machine with no OS links");
+        assert_eq!(bare.flavor, LinkFlavor::Elf);
+        assert_eq!(bare.dynamic_linker, None);
+        for info in [windows, linux, macos, ios, bare] {
             assert_eq!(info.entry_symbol, ".lilac.native_entry");
         }
         for unsupported in [
-            "x86_64-unknown-none",
+            "riscv64-unknown-none",
             "wasm32-unknown-unknown",
             "x86-unknown-linux-gnu",
         ] {

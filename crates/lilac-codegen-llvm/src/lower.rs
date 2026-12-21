@@ -213,6 +213,8 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     ///   (`LC_MAIN`);
     /// - native Windows: `void .lilac.native_entry()`, passing zero and
     ///   nulls (the command line is read through `kernel32`);
+    /// - no OS: `void .lilac.native_entry()` the same way, entered on
+    ///   whatever stack the boot code set up;
     /// - native Linux: `void .lilac.native_main(iN count, ptr, ptr)`, which
     ///   the assembly entry `.lilac.native_entry` calls with what the kernel
     ///   left on the stack ([`crate::native`]).
@@ -232,7 +234,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         let (name, ty) = match entry {
             Entry::CMain => ("main", c_main),
             Entry::Native if self.target.os.is_apple() => (".lilac.native_entry", c_main),
-            Entry::Native if self.target.os == Os::Windows => (
+            Entry::Native if matches!(self.target.os, Os::Windows | Os::None) => (
                 ".lilac.native_entry",
                 self.context.void_type().fn_type(&[], false),
             ),

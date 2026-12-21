@@ -25,7 +25,9 @@ mod settings;
 pub use imports::{import_kind, SystemImport};
 
 pub use lilac_ir::Entry;
-pub use lilac_target::{Arch, LinkFlavor, LinkInfo, OptimizeMode, Os, Target, LIB_SYSTEM};
+pub use lilac_target::{
+    Arch, CodeModel, LinkFlavor, LinkInfo, OptimizeMode, Os, Target, LIB_SYSTEM,
+};
 
 /// The stack a compile needs: run [`Session`]s on a thread this big.
 ///

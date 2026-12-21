@@ -3,34 +3,38 @@ source_filename = "lilac"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-none"
 
-define void @.lilac.memmove(ptr %0, ptr %1, i64 %2) {
+; Function Attrs: noredzone
+define void @.lilac.memmove(ptr %0, ptr %1, i64 %2) #0 {
 entry:
   call void @llvm.memmove.p0.p0.i64(ptr align 1 %0, ptr align 1 %1, i64 %2, i1 false)
   ret void
 }
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.memmove.p0.p0.i64(ptr nocapture writeonly, ptr nocapture readonly, i64, i1 immarg) #0
+declare void @llvm.memmove.p0.p0.i64(ptr nocapture writeonly, ptr nocapture readonly, i64, i1 immarg) #1
 
-define void @.lilac.memset(ptr %0, i8 %1, i64 %2) {
+; Function Attrs: noredzone
+define void @.lilac.memset(ptr %0, i8 %1, i64 %2) #0 {
 entry:
   call void @llvm.memset.p0.i64(ptr align 1 %0, i8 %1, i64 %2, i1 false)
   ret void
 }
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: write)
-declare void @llvm.memset.p0.i64(ptr nocapture writeonly, i8, i64, i1 immarg) #1
+declare void @llvm.memset.p0.i64(ptr nocapture writeonly, i8, i64, i1 immarg) #2
 
 ; Function Attrs: cold noreturn nounwind memory(inaccessiblemem: write)
-declare void @llvm.trap() #2
+declare void @llvm.trap() #3
 
-define void @.lilac.abort() {
+; Function Attrs: noredzone
+define void @.lilac.abort() #0 {
 entry:
   call void @llvm.trap()
   unreachable
 }
 
-define void @.root.main() {
+; Function Attrs: noredzone
+define void @.root.main() #0 {
 entry:
   %pair = alloca [16 x i8], align 8
   store i64 0, ptr %pair, align 8
@@ -118,8 +122,9 @@ l.3:                                              ; preds = %l.2
 }
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg) #0
+declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg) #1
 
-attributes #0 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
-attributes #1 = { nocallback nofree nounwind willreturn memory(argmem: write) }
-attributes #2 = { cold noreturn nounwind memory(inaccessiblemem: write) }
+attributes #0 = { noredzone }
+attributes #1 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
+attributes #2 = { nocallback nofree nounwind willreturn memory(argmem: write) }
+attributes #3 = { cold noreturn nounwind memory(inaccessiblemem: write) }

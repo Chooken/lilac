@@ -7,7 +7,8 @@ declare ptr @malloc(i64)
 
 declare void @free(ptr)
 
-define void @.root.main() {
+; Function Attrs: noredzone
+define void @.root.main() #0 {
 entry:
   %p = alloca ptr, align 8
   store ptr null, ptr %p, align 8
@@ -37,3 +38,5 @@ entry:
   call void @free(ptr %6)
   ret void
 }
+
+attributes #0 = { noredzone }

@@ -3,7 +3,7 @@ source_filename = "lilac"
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-none"
 
-; Function Attrs: alwaysinline
+; Function Attrs: alwaysinline noredzone
 define void @.root.f(ptr %in0, ptr %in1, ptr %out0) #0 {
 entry:
   store i8 0, ptr %out0, align 1
@@ -17,7 +17,8 @@ entry:
   ret void
 }
 
-define void @.root.main() {
+; Function Attrs: noredzone
+define void @.root.main() #1 {
 entry:
   %a = alloca float, align 4
   store float 0.000000e+00, ptr %a, align 4
@@ -50,4 +51,5 @@ entry:
   ret void
 }
 
-attributes #0 = { alwaysinline }
+attributes #0 = { alwaysinline noredzone }
+attributes #1 = { noredzone }

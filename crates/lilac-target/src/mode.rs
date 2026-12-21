@@ -47,3 +47,46 @@ impl OptimizeMode {
         }
     }
 }
+
+/// Where code and data may sit in memory, which bounds how the compiler
+/// addresses them (`build.code-model`). Without one the target's default
+/// applies: `Small` almost everywhere.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CodeModel {
+    /// Everything within the low 2 GiB (on 64-bit targets).
+    Small,
+    /// Everything within the top 2 GiB: an x86-64 kernel.
+    Kernel,
+    /// Code small, data anywhere.
+    Medium,
+    /// Anything anywhere.
+    Large,
+}
+
+impl CodeModel {
+    /// Every model's name, as `build.code-model` takes them.
+    pub const NAMES: &'static [&'static str] = &["small", "kernel", "medium", "large"];
+
+    /// Parses a model's name; `None` otherwise.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "small" => Some(Self::Small),
+            "kernel" => Some(Self::Kernel),
+            "medium" => Some(Self::Medium),
+            "large" => Some(Self::Large),
+            _ => None,
+        }
+    }
+
+    /// Its name, as [`CodeModel::parse`] reads it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Small => "small",
+            Self::Kernel => "kernel",
+            Self::Medium => "medium",
+            Self::Large => "large",
+        }
+    }
+}

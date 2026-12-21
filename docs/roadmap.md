@@ -1115,6 +1115,14 @@ does not declare.
   interrupts. Stack traces are one per program there, so a library that
   starts threads or cores turns them off.
 
+**Done** (2026-12-21). x86-64 and AArch64 link; RISC-V waits for a
+choice of float ABI (its baseline has no float unit, and the soft-float
+routines are not linked), so it stops at `--emit=object` for now. The
+flags are `--code-model=`, `--emit=`, `--link-script=` and
+`--link-entry=`. A linker script is refused on a target that is not
+ELF. `lilac test` always links an executable. The duties are in SPEC,
+"A machine with no OS".
+
 ### 6.7 Proof: `examples/bare` (S–M) [architecture 10.7]
 
 A program with its own three hooks and no library that boots in QEMU's

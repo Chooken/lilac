@@ -19,8 +19,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use lilac_codegen::Backend as _;
-use lilac_driver::{Entry, ErrorFormat, LinkInfo, OptimizeMode, Progress, Session};
-use lilac_manifest::{Overrides, Settings};
+use lilac_driver::{
+    CodeModel, Entry, ErrorFormat, LinkFlavor, LinkInfo, OptimizeMode, Os, Progress, Session,
+};
+use lilac_manifest::{Emit, Overrides, Settings};
 
 use crate::ios;
 use crate::link;
@@ -56,11 +58,102 @@ pub fn parse_build_flags(
             overrides.link_args.push(nonempty(value, "--link-arg=")?);
         } else if let Some(value) = arg.strip_prefix("--device=") {
             overrides.device = Some(nonempty(value, "--device=")?);
+        } else if let Some(value) = arg.strip_prefix("--emit=") {
+            overrides.emit =
+                Some(Emit::parse(value).ok_or_else(|| {
+                    format!("--emit= takes {}, not `{value}`", words(Emit::NAMES))
+                })?);
+        } else if let Some(value) = arg.strip_prefix("--code-model=") {
+            overrides.code_model = Some(CodeModel::parse(value).ok_or_else(|| {
+                format!(
+                    "--code-model= takes {}, not `{value}`",
+                    words(CodeModel::NAMES)
+                )
+            })?);
+        } else if let Some(path) = arg.strip_prefix("--link-script=") {
+            overrides.link_script = Some(PathBuf::from(nonempty(path, "--link-script=")?));
+        } else if let Some(value) = arg.strip_prefix("--link-entry=") {
+            overrides.link_entry = Some(nonempty(value, "--link-entry=")?);
         } else {
             rest.push(arg.clone());
         }
     }
     Ok((output, rest))
+}
+
+/// Where an object-only build writes: `-o`, else beside where the
+/// executable would go.
+fn object_layout(paths: &Layout, output: Option<&Path>, name: &str, info: &LinkInfo) -> Layout {
+    let object = output.map_or_else(
+        || {
+            paths
+                .exe
+                .with_file_name(format!("{name}{}", info.obj_suffix))
+        },
+        Path::to_path_buf,
+    );
+    Layout {
+        obj: object.clone(),
+        exe: object,
+    }
+}
+
+/// What the build makes (a test build always an executable) and the
+/// target's link facts; an error when it cannot make it there.
+fn product(
+    settings: &Settings,
+    target: lilac_driver::Target,
+    testing: bool,
+) -> Result<(Emit, LinkInfo), ExitCode> {
+    let emit = if testing {
+        Emit::Executable
+    } else {
+        settings.emit
+    };
+    let command = if testing { "test" } else { "build" };
+    let Some(info) = link_info(target, emit) else {
+        eprintln!(
+            "error: `lilac {command}` cannot link executables for `{target}`; `--emit=object` stops at the object file"
+        );
+        return Err(ExitCode::from(2));
+    };
+    if settings.link_script.is_some() && info.flavor != LinkFlavor::Elf {
+        eprintln!(
+            "error: a linker script (`link.script`) is for an ELF target: Linux, or a machine with no OS"
+        );
+        return Err(ExitCode::from(2));
+    }
+    Ok((emit, info))
+}
+
+/// The target's link facts; for an object only, a target `lilac build`
+/// cannot link has the object suffix and entry of one it can.
+fn link_info(target: lilac_driver::Target, emit: Emit) -> Option<LinkInfo> {
+    target.link_info().or_else(|| {
+        (emit == Emit::Object).then_some(LinkInfo {
+            flavor: LinkFlavor::Elf,
+            exe_suffix: "",
+            obj_suffix: if target.os == Os::Windows {
+                ".obj"
+            } else {
+                ".o"
+            },
+            entry_symbol: ".lilac.native_entry",
+            runtime_imports: &[],
+            libc_libs: &[],
+            dynamic_linker: None,
+        })
+    })
+}
+
+/// `words` as `"a"`, `"b"` or `"c"`.
+fn words(words: &[&str]) -> String {
+    let quoted: Vec<String> = words.iter().map(|word| format!("`{word}`")).collect();
+    match quoted.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
+        None => String::new(),
+    }
 }
 
 /// Where a build's files go.
@@ -70,6 +163,16 @@ pub struct Layout {
     pub obj: PathBuf,
     /// The executable.
     pub exe: PathBuf,
+}
+
+impl Layout {
+    /// The layout with both paths absolute.
+    fn absolute(self) -> Self {
+        Self {
+            obj: absolute(&self.obj),
+            exe: absolute(&self.exe),
+        }
+    }
 }
 
 /// Computes the build layout in the build folder `build_dir`. `output` is
@@ -158,11 +261,7 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
         session.config.target = session.config.host;
     }
     let triple = session.config.target.to_triple();
-    let command = if testing { "test" } else { "build" };
-    let Some(info) = session.config.target.link_info() else {
-        eprintln!("error: `lilac {command}` cannot link executables for `{triple}`");
-        return Err(ExitCode::from(2));
-    };
+    let (emit, info) = product(&settings, session.config.target, testing)?;
     let reporter = Reporter::new(verbosity, session.config.opts.color);
 
     let is_dir = crate::is_dir(&input);
@@ -183,15 +282,17 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
         }
     });
     let mut paths = layout(&name, &build_dir, output.as_deref(), mode, cross, &info);
-    let app = App::prepare(&settings, session.config.target, testing, &name, &mut paths)?;
+    let app = if emit == Emit::Object {
+        paths = object_layout(&paths, output.as_deref(), &name, &info);
+        None
+    } else {
+        App::prepare(&settings, session.config.target, testing, &name, &mut paths)?
+    };
     // The linker runs in the manifest's folder, so Lilac's own paths are
     // absolute.
     let link_dir = settings.manifest_dir.clone();
     if link_dir.is_some() {
-        paths = Layout {
-            obj: absolute(&paths.obj),
-            exe: absolute(&paths.exe),
-        };
+        paths = paths.absolute();
     }
 
     reporter.status(
@@ -224,6 +325,7 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
     }
 
     let link = Link {
+        emit,
         settings: &settings,
         info: &info,
         paths: &paths,
@@ -264,6 +366,10 @@ fn parse_args(args: &[String]) -> Result<(Option<PathBuf>, crate::Common), ExitC
     common.overrides.linker = overrides.linker;
     common.overrides.link_args = overrides.link_args;
     common.overrides.device = overrides.device;
+    common.overrides.emit = overrides.emit;
+    common.overrides.code_model = overrides.code_model;
+    common.overrides.link_script = overrides.link_script;
+    common.overrides.link_entry = overrides.link_entry;
     Ok((output, common))
 }
 
@@ -355,6 +461,8 @@ fn could_not_compile(session: &Session, reporter: &Reporter, name: &str) {
 
 /// What linking needs.
 struct Link<'a> {
+    /// What to make: with [`Emit::Object`] nothing is linked.
+    emit: Emit,
     settings: &'a Settings,
     info: &'a LinkInfo,
     paths: &'a Layout,
@@ -380,11 +488,15 @@ fn emit_and_link(
     };
     let opt = crate::opt_level(session.config.optimize);
     let object_name = file_name(&paths.obj);
-    let backend = lilac_codegen_llvm::LlvmBackend::new(session.config.target, opt);
+    let backend = lilac_codegen_llvm::LlvmBackend::new(session.config.target, opt)
+        .with_code_model(link.settings.code_model);
     let bytes = backend.emit_object(module, session.config.entry, &mut |step| {
         reporter.codegen(step, session.config.optimize.title(), &object_name);
     })?;
     write_file(&paths.obj, &bytes)?;
+    if link.emit == Emit::Object {
+        return Ok(());
+    }
     if let Some(parent) = paths.exe.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)
             .map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
@@ -477,8 +589,12 @@ fn link_command(
         }
         None => link::native_args(
             link.info,
-            session.config.target.arch.as_str(),
-            stubs,
+            &link::Native {
+                arch: session.config.target.arch.as_str(),
+                stubs,
+                script: settings.link_script.as_deref(),
+                entry: settings.link_entry.as_deref(),
+            },
             &paths.obj,
             &paths.exe,
             &settings.link_args,

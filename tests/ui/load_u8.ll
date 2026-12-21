@@ -5,7 +5,8 @@ target triple = "x86_64-unknown-none"
 
 @c0 = private unnamed_addr constant [6 x i8] c"hello\00"
 
-define void @.root.main() {
+; Function Attrs: noredzone
+define void @.root.main() #0 {
 entry:
   %s = alloca [16 x i8], align 8
   store i64 0, ptr %s, align 8
@@ -80,7 +81,8 @@ entry:
   ret void
 }
 
-define void @.lilac.byte_buffer_ptr(ptr %in0, ptr %out0) {
+; Function Attrs: noredzone
+define void @.lilac.byte_buffer_ptr(ptr %in0, ptr %out0) #0 {
 entry:
   %0 = getelementptr inbounds i8, ptr %in0, i64 8
   %1 = load ptr, ptr %0, align 8
@@ -88,7 +90,8 @@ entry:
   ret void
 }
 
-define void @.lilac.load_u8(ptr %in0, ptr %in1, ptr %out0) {
+; Function Attrs: noredzone
+define void @.lilac.load_u8(ptr %in0, ptr %in1, ptr %out0) #0 {
 entry:
   %slot = alloca ptr, align 8
   store ptr null, ptr %slot, align 8
@@ -102,7 +105,8 @@ entry:
   ret void
 }
 
-define void @.lilac.store_u8(ptr %in0, ptr %in1, ptr %in2) {
+; Function Attrs: noredzone
+define void @.lilac.store_u8(ptr %in0, ptr %in1, ptr %in2) #0 {
 entry:
   %slot = alloca ptr, align 8
   store ptr null, ptr %slot, align 8
@@ -117,6 +121,7 @@ entry:
 }
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg) #0
+declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg) #1
 
-attributes #0 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
+attributes #0 = { noredzone }
+attributes #1 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }

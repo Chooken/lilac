@@ -8,12 +8,14 @@ target triple = "x86_64-unknown-none"
 @1 = private unnamed_addr constant [1 x i8] c"b"
 @fmt0 = private unnamed_addr constant <{ i64, i64, ptr, ptr, i64, ptr, ptr }> <{ i64 1, i64 1, ptr @0, ptr @"@format(ReR3OutE)", i64 1, ptr @1, ptr null }>, align 8
 
-define void @"@format(ReR3OutE)"(ptr %in0, ptr %in1) {
+; Function Attrs: noredzone
+define void @"@format(ReR3OutE)"(ptr %in0, ptr %in1) #0 {
 entry:
   ret void
 }
 
-define void @.root.main() {
+; Function Attrs: noredzone
+define void @.root.main() #0 {
 entry:
   %0 = alloca [8 x i8], align 8
   %part = alloca [16 x i8], align 8
@@ -45,6 +47,7 @@ entry:
 }
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg) #0
+declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg) #1
 
-attributes #0 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
+attributes #0 = { noredzone }
+attributes #1 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }

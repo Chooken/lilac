@@ -2223,6 +2223,35 @@ defines them:
   an external symbol under its fixed name, so the panics of code linked into
   another program resolve against that program's hooks.
 
+### A machine with no OS
+
+`lilac build --target=x86_64-unknown-none` (or `aarch64-unknown-none`)
+links a static ELF with the sysroot's `lld`. The program is entered at
+`.lilac.native_entry`, which takes nothing (`@entry` gets zero and nulls)
+and runs on whatever stack the code that jumped there set up. A linker
+script (`link.script`, `--link-script=`) says where it loads, and
+`link.entry` (`--link-entry=`) enters at another symbol, such as the
+library's own boot code. `build.code-model` (`--code-model=`: `small`,
+`kernel`, `medium`, `large`) says where code and data may sit, and
+`build.emit = "object"` (`--emit=object`) stops at the object file, for
+any target, for a build that links elsewhere. On x86-64 no function uses
+the red zone, the 128 bytes below the stack pointer, which an interrupt
+would overwrite.
+
+What the compiler leaves to the library that runs there:
+
+- **Its three hooks**: `@entry`, `@exit` (which must not return: on a bare
+  machine it halts or loops) and `@compiler_print` (a serial port, a
+  screen, or nothing).
+- **The floating-point unit.** Code uses SSE on x86-64 and the FP/SIMD
+  registers on AArch64 as it does anywhere, so the boot code turns them
+  on before the first function runs, and an interrupt handler saves and
+  restores them.
+- **One thread.** The stack-trace head and the panic depth are single
+  globals, one per program, so a library that starts threads or other
+  cores builds with stack traces off (`build.stack-traces = false`) and
+  keeps panics to one core at a time.
+
 ### Tests
 
 A `test` item is a named block of code that `lilac test` runs:

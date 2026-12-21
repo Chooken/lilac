@@ -430,7 +430,7 @@ impl Reader<'_> {
     }
 
     /// A string that is not empty.
-    fn text(&mut self, setting: &str, value: &Value) -> Option<String> {
+    pub(super) fn text(&mut self, setting: &str, value: &Value) -> Option<String> {
         let text = self.string(setting, value)?;
         if text.is_empty() {
             self.empty(setting, "text", value);
@@ -468,7 +468,12 @@ impl Reader<'_> {
     }
 
     /// One of `words`.
-    fn choice(&mut self, setting: &str, value: &Value, words: &[&str]) -> Option<String> {
+    pub(super) fn choice(
+        &mut self,
+        setting: &str,
+        value: &Value,
+        words: &[&str],
+    ) -> Option<String> {
         let word = self.string(setting, value)?;
         if words.contains(&word.as_str()) {
             return Some(word);
@@ -532,7 +537,7 @@ impl Reader<'_> {
     }
 
     /// A file the manifest's folder holds.
-    fn file(&mut self, setting: &str, value: &Value) -> Option<PathBuf> {
+    pub(super) fn file(&mut self, setting: &str, value: &Value) -> Option<PathBuf> {
         let file = self.string(setting, value)?;
         if file.is_empty() {
             self.empty(setting, "a file", value);

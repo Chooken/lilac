@@ -22,23 +22,27 @@ target triple = "x86_64-unknown-none"
 ; Function Attrs: cold noreturn nounwind memory(inaccessiblemem: write)
 declare void @llvm.trap() #0
 
-define void @.lilac.abort() {
+; Function Attrs: noredzone
+define void @.lilac.abort() #1 {
 entry:
   call void @llvm.trap()
   unreachable
 }
 
-define ptr @.lilac.trace_head() {
+; Function Attrs: noredzone
+define ptr @.lilac.trace_head() #1 {
 entry:
   ret ptr @.lilac.trace_head.slot
 }
 
-define ptr @.lilac.panic_depth() {
+; Function Attrs: noredzone
+define ptr @.lilac.panic_depth() #1 {
 entry:
   ret ptr @.lilac.panic_depth.slot
 }
 
-define void @"@format(ReR3OutE)"(ptr %in0, ptr %in1) {
+; Function Attrs: noredzone
+define void @"@format(ReR3OutE)"(ptr %in0, ptr %in1) #1 {
 entry:
   %tmp.1 = alloca [16 x i8], align 8
   store i64 0, ptr %tmp.1, align 8
@@ -62,7 +66,8 @@ entry:
   ret void
 }
 
-define void @.root.main() {
+; Function Attrs: noredzone
+define void @.root.main() #1 {
 entry:
   %part.base.i3 = alloca ptr, align 8
   %part.at.i4 = alloca i64, align 8
@@ -306,15 +311,16 @@ l.3:                                              ; preds = %l.1
   ret void
 }
 
-define void @.lilac.byte_buffer_len(ptr %in0, ptr %out0) {
+; Function Attrs: noredzone
+define void @.lilac.byte_buffer_len(ptr %in0, ptr %out0) #1 {
 entry:
   %0 = load i64, ptr %in0, align 8
   store i64 %0, ptr %out0, align 8
   ret void
 }
 
-; Function Attrs: alwaysinline
-define void @.lilac.format_args_holes(ptr %in0, ptr %out0) #1 {
+; Function Attrs: alwaysinline noredzone
+define void @.lilac.format_args_holes(ptr %in0, ptr %out0) #2 {
 entry:
   %template = alloca ptr, align 8
   store ptr null, ptr %template, align 8
@@ -326,8 +332,8 @@ entry:
   ret void
 }
 
-; Function Attrs: alwaysinline
-define void @.lilac.format_args_piece(ptr %in0, ptr %in1, ptr %out0) #1 {
+; Function Attrs: alwaysinline noredzone
+define void @.lilac.format_args_piece(ptr %in0, ptr %in1, ptr %out0) #2 {
 entry:
   %part.base = alloca ptr, align 8
   store ptr null, ptr %part.base, align 8
@@ -350,8 +356,8 @@ entry:
   ret void
 }
 
-; Function Attrs: alwaysinline
-define void @.lilac.format_args_hole(ptr %in0, ptr %in1, ptr %in2) #1 {
+; Function Attrs: alwaysinline noredzone
+define void @.lilac.format_args_hole(ptr %in0, ptr %in1, ptr %in2) #2 {
 entry:
   %part.base = alloca ptr, align 8
   store ptr null, ptr %part.base, align 8
@@ -405,7 +411,8 @@ declare void @.lilac.exit(ptr)
 
 declare void @.lilac.compiler_print(ptr)
 
-define void @.lilac.panic(ptr %in0, ptr %in1) {
+; Function Attrs: noredzone
+define void @.lilac.panic(ptr %in0, ptr %in1) #1 {
 entry:
   %text = alloca [16 x i8], align 8
   store i64 0, ptr %text, align 8
@@ -528,15 +535,16 @@ exit:                                             ; preds = %elided, %walk, %unt
 }
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg) #2
+declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg) #3
 
 ; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture) #3
+declare void @llvm.lifetime.start.p0(i64 immarg, ptr nocapture) #4
 
 ; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture) #3
+declare void @llvm.lifetime.end.p0(i64 immarg, ptr nocapture) #4
 
 attributes #0 = { cold noreturn nounwind memory(inaccessiblemem: write) }
-attributes #1 = { alwaysinline }
-attributes #2 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
-attributes #3 = { nocallback nofree nosync nounwind willreturn memory(argmem: readwrite) }
+attributes #1 = { noredzone }
+attributes #2 = { alwaysinline noredzone }
+attributes #3 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
+attributes #4 = { nocallback nofree nosync nounwind willreturn memory(argmem: readwrite) }

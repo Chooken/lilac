@@ -33,13 +33,26 @@ mod threads;
 pub struct LlvmBackend {
     target: Target,
     optimize: OptLevel,
+    code_model: Option<lilac_target::CodeModel>,
 }
 
 impl LlvmBackend {
     /// Creates the backend for `target` at `optimize`.
     #[must_use]
     pub fn new(target: Target, optimize: OptLevel) -> Self {
-        Self { target, optimize }
+        Self {
+            target,
+            optimize,
+            code_model: None,
+        }
+    }
+
+    /// The backend with `model` as its code model (`build.code-model`);
+    /// `None` is the target's default.
+    #[must_use]
+    pub fn with_code_model(mut self, model: Option<lilac_target::CodeModel>) -> Self {
+        self.code_model = model;
+        self
     }
 
     /// The codegen [`OptLevel`]'s optimization level and new-pass-manager
@@ -74,8 +87,15 @@ impl LlvmBackend {
         let (optimize, _) = self.optimize_settings();
         let cpu = self.target.arch.baseline_cpu();
         let features = self.target.baseline_features();
+        let model = match self.code_model {
+            None => CodeModel::Default,
+            Some(lilac_target::CodeModel::Small) => CodeModel::Small,
+            Some(lilac_target::CodeModel::Kernel) => CodeModel::Kernel,
+            Some(lilac_target::CodeModel::Medium) => CodeModel::Medium,
+            Some(lilac_target::CodeModel::Large) => CodeModel::Large,
+        };
         let machine: TargetMachine = llvm
-            .create_target_machine(&triple, cpu, features, optimize, reloc, CodeModel::Default)
+            .create_target_machine(&triple, cpu, features, optimize, reloc, model)
             .ok_or_else(|| {
                 let triple = self.target.to_triple();
                 format!("failed to create target machine for `{triple}`")
@@ -131,6 +151,9 @@ impl LlvmBackend {
         let module = lower.into_module();
         if entry == Entry::Native {
             native::define(context, &module, self.target, native);
+        }
+        if self.target.os == Os::None && self.target.arch == lilac_target::Arch::X86_64 {
+            native::no_red_zone(context, &module);
         }
         on_step(CodegenStep::Verify);
         module
@@ -2245,6 +2268,56 @@ mod tests {
         ] {
             assert!(text.contains(want), "{want}: {text}");
         }
+    }
+
+    /// With no OS the program is entered at `.lilac.native_entry` with
+    /// nothing, the trace head is one global (no thread-locals), the memory
+    /// functions are the object's own, and on x86-64 nothing uses the red
+    /// zone, which an interrupt would overwrite.
+    #[test]
+    fn no_os_enters_with_nothing() {
+        let text = native_text("x86_64-unknown-none", thread_insts(false));
+        for want in [
+            "define void @.lilac.native_entry()",
+            "@.lilac.trace_head.slot = internal global ptr null",
+            "define weak ptr @memcpy(",
+        ] {
+            assert!(text.contains(want), "{want}: {text}");
+        }
+        let groups: Vec<&str> = text
+            .lines()
+            .filter(|line| line.starts_with("attributes #"))
+            .collect();
+        let defined = text
+            .lines()
+            .filter(|line| line.starts_with("define "))
+            .count();
+        assert!(defined > 0);
+        for line in text.lines().filter(|line| line.starts_with("define ")) {
+            let group = line
+                .rsplit_once('#')
+                .map_or("", |(_, rest)| rest.split_whitespace().next().unwrap_or(""));
+            let attributes = groups
+                .iter()
+                .find(|g| g.starts_with(&format!("attributes #{group} ")))
+                .unwrap_or_else(|| panic!("no attributes: {line}"));
+            assert!(attributes.contains("noredzone"), "{line}: {attributes}");
+        }
+        let arm = native_text("aarch64-unknown-none", thread_insts(false));
+        assert!(arm.contains("define void @.lilac.native_entry()"), "{arm}");
+        assert!(!arm.contains("noredzone"), "{arm}");
+    }
+
+    /// A code model reaches the target machine, which emits the object.
+    #[test]
+    fn a_code_model_reaches_the_machine() {
+        let triple = "x86_64-unknown-none";
+        let backend = lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O0)
+            .with_code_model(Some(lilac_target::CodeModel::Kernel));
+        let module = executable_module(triple, thread_insts(false));
+        backend
+            .emit_object(&module, Entry::Native, &mut |_| {})
+            .expect("a kernel-model object");
     }
 
     /// A native macOS module defines none of the C-runtime replacements: it

@@ -9,11 +9,12 @@ use std::path::{Path, PathBuf};
 use lilac_error::{Diags, Emitter as _, EmitterHuman};
 use lilac_module::Fs;
 use lilac_span::SourceMap;
-use lilac_target::{OptimizeMode, Target};
+use lilac_target::{CodeModel, OptimizeMode, Target};
 
 use crate::settings::{
-    bundled_dir, bundled_libraries, default_name, is_program_name, Devices, ImportKind, InfoValue,
-    Ios, Kind, Manifest, Orientation, Overrides, Settings, TargetChoice, SECTIONS, SETTINGS,
+    bundled_dir, bundled_libraries, default_name, is_program_name, Devices, Emit, ImportKind,
+    InfoValue, Ios, Kind, Manifest, Orientation, Overrides, Settings, TargetChoice, SECTIONS,
+    SETTINGS,
 };
 
 /// An in-memory file system: files, and every folder above them.
@@ -751,6 +752,10 @@ fn an_empty_manifest_is_the_defaults() {
             libc: Some(false),
             linker: None,
             link_args: Vec::new(),
+            emit: Emit::Executable,
+            code_model: None,
+            link_script: None,
+            link_entry: None,
             imports: Vec::new(),
             ios: Ios::default(),
         }
@@ -773,6 +778,8 @@ mode = \"release\"
 target = \"x86_64-unknown-linux-gnu\"
 stack-traces = false
 dir = \"out\"
+emit = \"object\"
+code-model = \"kernel\"
 [libraries]
 Util = \"util\"
 Json = \"json\"
@@ -780,10 +787,15 @@ Json = \"json\"
 libc = true
 linker = \"tools/cc\"
 args = [\"-lm\"]
+script = \"machine.ld\"
+entry = \"boot\"
 ";
 
 fn full() -> Manifest {
-    manifest(FULL, &["proj/src", "proj/util", "proj/json"])
+    manifest(
+        FULL,
+        &["proj/src", "proj/util", "proj/json", "proj/machine.ld"],
+    )
 }
 
 #[test]
@@ -809,6 +821,10 @@ fn the_manifest_over_the_defaults() {
     assert_eq!(settings.libc, Some(true));
     assert_eq!(settings.linker, Some(dir.join("tools/cc")));
     assert_eq!(settings.link_args, ["-lm"]);
+    assert_eq!(settings.emit, Emit::Object);
+    assert_eq!(settings.code_model, Some(CodeModel::Kernel));
+    assert_eq!(settings.link_script, Some(dir.join("machine.ld")));
+    assert_eq!(settings.link_entry.as_deref(), Some("boot"));
 }
 
 #[test]
@@ -827,6 +843,10 @@ fn every_flag_overrides_its_key() {
         link_args: vec!["-lz".to_owned(), "-lm".to_owned()],
         env_linker: None,
         device: Some("phone".to_owned()),
+        emit: Some(Emit::Executable),
+        code_model: Some(CodeModel::Large),
+        link_script: Some(PathBuf::from("other.ld")),
+        link_entry: Some("start".to_owned()),
     };
     let settings = Settings::resolve(Some(&full()), &overrides, host());
     let dir = PathBuf::from(DIR);
@@ -849,6 +869,10 @@ fn every_flag_overrides_its_key() {
     assert_eq!(settings.linker, Some(PathBuf::from("gcc")));
     // `--link-arg`s come after `link.args`, in order.
     assert_eq!(settings.link_args, ["-lm", "-lz", "-lm"]);
+    assert_eq!(settings.emit, Emit::Executable);
+    assert_eq!(settings.code_model, Some(CodeModel::Large));
+    assert_eq!(settings.link_script, Some(PathBuf::from("other.ld")));
+    assert_eq!(settings.link_entry.as_deref(), Some("start"));
 
     let triple = Target::parse("aarch64-apple-darwin").expect("a target");
     let overrides = Overrides {
@@ -1214,4 +1238,16 @@ fn imports_refuse_what_no_link_takes() {
         "[imports]\n\"kernel32.dll\" = [\"Rt\"]\n\"/usr/lib/libSystem.B.dylib\" = [\"Rt\"]\n",
         &[],
     );
+}
+
+#[test]
+fn emit_and_code_model_take_their_words() {
+    let (message, _) = error("[build]\nemit = \"library\"\n");
+    assert!(message.contains("library"), "{message}");
+    let (message, _) = error("[build]\ncode-model = \"tiny\"\n");
+    assert!(message.contains("tiny"), "{message}");
+    let (message, _) = error("[link]\nscript = \"missing.ld\"\n");
+    assert!(message.contains("missing.ld"), "{message}");
+    let (message, at) = error("[link]\nentry = \"\"\n");
+    assert_eq!(at, "\"\"", "{message}");
 }

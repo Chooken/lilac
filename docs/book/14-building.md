@@ -194,6 +194,27 @@ Your code can check the target the same way it checks the mode, with
 `@builtin.Target.os` and `@builtin.Target.arch`. Chapter 18 shows how to
 include code only for some targets.
 
+### Computers with no operating system
+
+`x86_64-unknown-none` and `aarch64-unknown-none` are computers with no
+operating system at all: a kernel, a boot loader, a board. `Standard`
+needs an operating system, so a program for one brings its own small
+library with the three hooks (`@entry`, `@exit`, `@compiler_print`).
+Lilac links it into a plain ELF file, and a few settings say how:
+
+```toml
+[build]
+target = "aarch64-unknown-none"
+# Stop at the object file: "object" (--emit=object).
+# emit = "object"
+# Where code and data may sit (--code-model=).
+code-model = "large"
+
+[link]
+# Where the program goes in memory (--link-script=).
+script = "machine.ld"
+```
+
 ## The C library
 
 Lilac programs don't need the C library: `Standard` talks to the
@@ -214,4 +235,4 @@ library. Chapter 18 covers using C code.
 - Builds go in `build/<mode>/`, and `build/<target>/<mode>/` for other
   targets.
 - `--target=<triple>` builds for another computer, with nothing else to
-  install.
+  install, even one with no operating system (`*-unknown-none`).

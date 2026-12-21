@@ -76,22 +76,35 @@ pub fn find_driver(
     ))
 }
 
+/// What a native link adds to the target's facts.
+pub struct Native<'a> {
+    /// The architecture's name (`Arch::as_str`).
+    pub arch: &'a str,
+    /// The import stubs written for the program (`stubs::write`).
+    pub stubs: &'a [PathBuf],
+    /// The linker script (`link.script`), for an ELF link.
+    pub script: Option<&'a Path>,
+    /// The entry symbol (`link.entry`), in place of
+    /// `LinkInfo::entry_symbol`.
+    pub entry: Option<&'a str>,
+}
+
 /// The arguments for a native link with the sysroot's `lld`: the object
 /// file, then the import stubs written for it (`stubs::write`).
 pub fn native_args(
     info: &LinkInfo,
-    arch: &str,
-    stubs: &[PathBuf],
+    native: &Native<'_>,
     obj: &Path,
     exe: &Path,
     link_args: &[String],
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec!["-flavor".into(), info.flavor.lld_flavor().into()];
     args.push(obj.into());
-    args.extend(stubs.iter().map(OsString::from));
+    args.extend(native.stubs.iter().map(OsString::from));
+    let entry = native.entry.unwrap_or(info.entry_symbol);
     match info.flavor {
         LinkFlavor::Coff => {
-            args.push(format!("/entry:{}", info.entry_symbol).into());
+            args.push(format!("/entry:{entry}").into());
             args.push("/subsystem:console".into());
             args.push("/nodefaultlib".into());
             let mut out = OsString::from("/out:");
@@ -105,11 +118,18 @@ pub fn native_args(
                 }
                 _ => args.push("-static".into()),
             }
-            args.extend(["-e".into(), info.entry_symbol.into()]);
+            if let Some(script) = native.script {
+                args.extend(["-T".into(), script.into()]);
+            }
+            args.extend(["-e".into(), entry.into()]);
             args.extend(["-o".into(), exe.into()]);
         }
         LinkFlavor::MachO => {
-            let arch = if arch == "aarch64" { "arm64" } else { arch };
+            let arch = if native.arch == "aarch64" {
+                "arm64"
+            } else {
+                native.arch
+            };
             args.extend(["-arch".into(), arch.into()]);
             args.extend([
                 "-platform_version".into(),
@@ -117,7 +137,7 @@ pub fn native_args(
                 "11.0".into(),
                 "11.0".into(),
             ]);
-            args.extend(["-e".into(), format!("_{}", info.entry_symbol).into()]);
+            args.extend(["-e".into(), format!("_{entry}").into()]);
             args.extend(["-o".into(), exe.into()]);
         }
     }
@@ -264,8 +284,12 @@ mod tests {
     fn coff_native_command() {
         let args = native_args(
             &info("x86_64-pc-windows-msvc"),
-            "x86_64",
-            &paths(&["kernel32.lib"]),
+            &Native {
+                arch: "x86_64",
+                stubs: &paths(&["kernel32.lib"]),
+                script: None,
+                entry: None,
+            },
             Path::new("o.obj"),
             Path::new("o.exe"),
             &["extra.lib".to_owned()],
@@ -290,8 +314,12 @@ mod tests {
     fn elf_native_command() {
         let args = native_args(
             &info("x86_64-unknown-linux-gnu"),
-            "x86_64",
-            &[],
+            &Native {
+                arch: "x86_64",
+                stubs: &[],
+                script: None,
+                entry: None,
+            },
             Path::new("o.o"),
             Path::new("o"),
             &[],
@@ -311,6 +339,28 @@ mod tests {
         );
     }
 
+    /// A machine with no OS links a static ELF; a linker script and
+    /// another entry symbol are passed on.
+    #[test]
+    fn no_os_native_command() {
+        let args = native_args(
+            &info("aarch64-unknown-none"),
+            &Native {
+                arch: "aarch64",
+                stubs: &[],
+                script: Some(Path::new("virt.ld")),
+                entry: Some("boot"),
+            },
+            Path::new("o.o"),
+            Path::new("o"),
+            &[],
+        );
+        assert_eq!(
+            strings(&args),
+            ["-flavor", "gnu", "o.o", "-static", "-T", "virt.ld", "-e", "boot", "-o", "o"]
+        );
+    }
+
     /// A shared library makes the executable dynamically linked, naming the
     /// loader; static archives and other flags do not.
     #[test]
@@ -319,8 +369,12 @@ mod tests {
             let extra: Vec<String> = extra.iter().map(|arg| (*arg).to_owned()).collect();
             let args = native_args(
                 &info("aarch64-unknown-linux-gnu"),
-                "aarch64",
-                &[],
+                &Native {
+                    arch: "aarch64",
+                    stubs: &[],
+                    script: None,
+                    entry: None,
+                },
                 Path::new("o.o"),
                 Path::new("o"),
                 &extra,
@@ -346,8 +400,12 @@ mod tests {
     fn macho_native_command() {
         let args = native_args(
             &info("aarch64-apple-darwin"),
-            "aarch64",
-            &paths(&["libSystem.B.tbd"]),
+            &Native {
+                arch: "aarch64",
+                stubs: &paths(&["libSystem.B.tbd"]),
+                script: None,
+                entry: None,
+            },
             Path::new("o.o"),
             Path::new("o"),
             &[],

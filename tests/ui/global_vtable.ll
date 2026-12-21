@@ -10,13 +10,15 @@ target triple = "x86_64-unknown-none"
 ; Function Attrs: cold noreturn nounwind memory(inaccessiblemem: write)
 declare void @llvm.trap() #0
 
-define void @.lilac.abort() {
+; Function Attrs: noredzone
+define void @.lilac.abort() #1 {
 entry:
   call void @llvm.trap()
   unreachable
 }
 
-define void @.root.add(ptr %in0, ptr %in1) {
+; Function Attrs: noredzone
+define void @.root.add(ptr %in0, ptr %in1) #1 {
 entry:
   %count = alloca ptr, align 8
   store ptr null, ptr %count, align 8
@@ -31,7 +33,8 @@ entry:
   ret void
 }
 
-define void @.root.total(ptr %in0, ptr %out0) {
+; Function Attrs: noredzone
+define void @.root.total(ptr %in0, ptr %out0) #1 {
 entry:
   %count = alloca ptr, align 8
   store ptr null, ptr %count, align 8
@@ -44,7 +47,8 @@ entry:
   ret void
 }
 
-define void @.root.main() {
+; Function Attrs: noredzone
+define void @.root.main() #1 {
 entry:
   %tmp.1 = alloca ptr, align 8
   store ptr null, ptr %tmp.1, align 8
@@ -120,3 +124,4 @@ l.3:                                              ; preds = %l.2
 }
 
 attributes #0 = { cold noreturn nounwind memory(inaccessiblemem: write) }
+attributes #1 = { noredzone }

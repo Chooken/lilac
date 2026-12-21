@@ -7,7 +7,8 @@ declare ptr @malloc(i64)
 
 declare void @free(ptr)
 
-define void @.root.put(ptr %in0, ptr %in1) {
+; Function Attrs: noredzone
+define void @.root.put(ptr %in0, ptr %in1) #0 {
 entry:
   %p = alloca ptr, align 8
   store ptr null, ptr %p, align 8
@@ -28,7 +29,8 @@ entry:
   ret void
 }
 
-define void @.root.main() {
+; Function Attrs: noredzone
+define void @.root.main() #0 {
 entry:
   %raw = alloca ptr, align 8
   store ptr null, ptr %raw, align 8
@@ -67,7 +69,8 @@ entry:
   ret void
 }
 
-define void @.lilac.store_u8(ptr %in0, ptr %in1, ptr %in2) {
+; Function Attrs: noredzone
+define void @.lilac.store_u8(ptr %in0, ptr %in1, ptr %in2) #0 {
 entry:
   %slot = alloca ptr, align 8
   store ptr null, ptr %slot, align 8
@@ -82,6 +85,7 @@ entry:
 }
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg) #0
+declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg) #1
 
-attributes #0 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }
+attributes #0 = { noredzone }
+attributes #1 = { nocallback nofree nounwind willreturn memory(argmem: readwrite) }

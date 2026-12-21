@@ -114,6 +114,21 @@ const ENTRY_AARCH64: &str = r#"
     brk #0
 "#;
 
+/// Marks every function `module` defines `noredzone`: with no OS, an
+/// interrupt runs on the stack it lands on and would overwrite the 128
+/// bytes below the stack pointer that x86-64 code may otherwise use.
+pub(crate) fn no_red_zone<'ctx>(context: &'ctx Context, module: &Module<'ctx>) {
+    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id("noredzone");
+    let attribute = context.create_enum_attribute(kind, 0);
+    let mut function = module.get_first_function();
+    while let Some(current) = function {
+        if current.count_basic_blocks() > 0 {
+            current.add_attribute(inkwell::attributes::AttributeLoc::Function, attribute);
+        }
+        function = current.get_next_function();
+    }
+}
+
 /// Defines the native support symbols in `module` for `target`.
 pub(crate) fn define<'ctx>(
     context: &'ctx Context,

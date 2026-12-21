@@ -377,6 +377,98 @@ fn native_linux_cross_links() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A program for a machine with no OS: its own hooks, no library.
+const BARE: &str = "counter: @bit64 = 0x0\n\n\
+@entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {\n    @root.main()\n}\n\n\
+@exit: function (code: @bit32) never {\n    loop {\n        @spin_hint()\n    }\n}\n\n\
+@compiler_print: function (message: @byte_buffer) nothing {\n}\n\n\
+main: function () nothing {\n    counter = @i_add_64(counter, 0x1)\n}\n";
+
+/// An ELF file's type, machine, entry address, the address of its first
+/// loaded segment, and whether it names a program loader.
+fn elf_facts(bytes: &[u8]) -> (u16, u16, u64, Option<u64>, bool) {
+    assert!(
+        bytes.starts_with(b"\x7fELF") && bytes[4] == 2,
+        "not a 64-bit ELF"
+    );
+    let u16_at = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+    let u32_at = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    let u64_at = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+    let phoff = usize::try_from(u64_at(32)).expect("an offset");
+    let (phentsize, phnum) = (usize::from(u16_at(54)), u16_at(56));
+    let mut first_load = None;
+    let mut interp = false;
+    for index in 0..usize::from(phnum) {
+        let header = phoff + index * phentsize;
+        match u32_at(header) {
+            1 if first_load.is_none() => first_load = Some(u64_at(header + 16)),
+            3 => interp = true,
+            _ => {}
+        }
+    }
+    (u16_at(16), u16_at(18), u64_at(24), first_load, interp)
+}
+
+/// With no OS, `lilac build` links a static ELF entered at
+/// `.lilac.native_entry`, where a linker script puts it; `--emit=object`
+/// stops at the object file, for any target.
+#[test]
+fn no_os_links_a_static_elf() {
+    let Some(sysroot) = support::sysroot() else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    let dir = scratch("no-os");
+    std::fs::write(dir.join("bare.lilac"), BARE).expect("writes source");
+    std::fs::write(
+        dir.join("virt.ld"),
+        "SECTIONS {\n    . = 0x40080000;\n    .text : { *(.text*) }\n    .rodata : { *(.rodata*) }\n    .data : { *(.data*) }\n    .bss : { *(.bss*) }\n}\n",
+    )
+    .expect("writes the script");
+    let lilac = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_lilac"))
+            .arg("build")
+            .args(["-q", "bare.lilac"])
+            .args(args)
+            .current_dir(&dir)
+            .env("LILAC_SYSROOT", &sysroot)
+            .output()
+            .expect("runs lilac");
+        assert!(out.status.success(), "{args:?}: {}", stderr(&out));
+    };
+    for (triple, machine) in [
+        ("x86_64-unknown-none", 0x3E),
+        ("aarch64-unknown-none", 0xB7),
+    ] {
+        let out = format!("{triple}.elf");
+        lilac(&[&format!("--target={triple}"), "-o", &out]);
+        let bytes = std::fs::read(dir.join(&out)).expect("reads the executable");
+        let (kind, found, _, _, interp) = elf_facts(&bytes);
+        assert_eq!((kind, found, interp), (2, machine, false), "{triple}");
+    }
+    lilac(&[
+        "--target=aarch64-unknown-none",
+        "--link-script=virt.ld",
+        "--code-model=large",
+        "-o",
+        "placed.elf",
+    ]);
+    let bytes = std::fs::read(dir.join("placed.elf")).expect("reads the executable");
+    let (_, _, entry, first, _) = elf_facts(&bytes);
+    assert_eq!(first, Some(0x4008_0000));
+    assert!(entry > 0x4008_0000, "{entry:#x}");
+    lilac(&["--target=riscv64-unknown-none", "--emit=object"]);
+    let object = dir
+        .join("build")
+        .join("riscv64-unknown-none")
+        .join("debug")
+        .join("bare.o");
+    let bytes = std::fs::read(&object).expect("reads the object");
+    let (kind, machine, _, _, _) = elf_facts(&bytes);
+    assert_eq!((kind, machine), (1, 0xF3));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A native Linux program that links a shared library is dynamically
 /// linked: it names the loader, which brings in the library (and, for a
 /// real library, the C library it needs). It runs on a Linux host.

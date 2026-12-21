@@ -1309,6 +1309,21 @@
   `libSystem` (Apple's only stable system interface; lld ad-hoc signs arm64
   executables) and takes `memcpy`/`memset`/`bzero`/`memcmp` from it, so the backend
   defines none of the C-runtime replacements there.
+- A machine with no OS (`*-unknown-none`, x86-64 and AArch64;
+  `docs/roadmap.md` 6.6) links like Linux without a loader:
+  `LinkInfo` for `Os::None` is a static ELF entered at
+  `.lilac.native_entry`, which the backend writes taking nothing, like
+  Windows' (`emit_entry_wrapper`); its trace head is a plain global. On
+  x86-64 every defined function is `noredzone` (`native::no_red_zone`,
+  after `native::define`). Settings: `build.code-model`
+  (`lilac_target::CodeModel`, `LlvmBackend::with_code_model`),
+  `build.emit` (`Emit`: `object` writes the object to `-o`, else
+  `<mode dir>/<name><obj suffix>`, and links nothing, for any target:
+  `build.rs`'s `link_info` gives one `lilac build` cannot link an
+  object suffix), `link.script` (`-T`, ELF only) and `link.entry`
+  (`link::Native`), each with a flag (`parse_build_flags`). The SSE/FP
+  unit and one thread are the library's duties (SPEC, "A machine with
+  no OS").
 - `--libc` links through a C compiler driver (`--linker`, `LILAC_LINKER`,
   else `cc`/`clang` on `PATH`) with a C `main(argc, argv, envp)`
   (`Entry::CMain`) that calls `.lilac.start`; `@builtin.Target.libc` is then set, so `Standard.Os`
