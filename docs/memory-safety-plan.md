@@ -371,8 +371,8 @@ This is the one place to check at run time, and it is library code:
 
 ## Allocators and arenas
 
-> Decided 2026-12-21. It needs none of rules 1-3, so it can land first,
-> with `docs/roadmap.md`'s Threads item.
+> Decided 2026-12-21. It needs none of rules 1-3, so it can land first:
+> `docs/roadmap.md`'s 9.2.
 
 ### Every allocator is safe on any thread
 
@@ -599,15 +599,16 @@ corruption while testing.
 ## Phases
 
 Each phase can ship on its own, and each removes one of the examples
-above.
+above. `docs/roadmap.md`'s stage 9 orders them with the threads plan's
+phases.
 
 0. **Allocators and arenas** (decided; "Allocators and arenas"). The
    arena's lock, its state on its own pages and its live count with the
    `reset`/drop panic (Debug allocation sites, `unsafe_reset`), with
    tests in `tests/standard/src/Heap` and a run test for the panic;
    `Memory[T]` move-only, freeing on drop; the `unsafe_` names for
-   `Allocator`'s typed calls; the unlocked arena. With the Threads
-   item, whose proof program uses an arena per worker.
+   `Allocator`'s typed calls; the unlocked arena. Before the threads
+   work, whose proof program uses an arena per worker.
 
 1. **`unsafe ref`, and no `ref` in ordinary structures** (rule 1). Add
    the type modifier (parser, `TypeRef`, symbols, editor). Move

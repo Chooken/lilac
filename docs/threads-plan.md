@@ -3,7 +3,8 @@
 > Status: proposed, 2026-10-27. Every decision below is a proposal
 > until agreed. Phase 1 is done (guard pages, the default stack size,
 > `spawn_with`, `available_parallelism`); the native Linux thread changes
-> are cross-linked but have not yet run on Linux.
+> are cross-linked but have not yet run on Linux. `docs/roadmap.md`'s
+> stage 9 has the rest, after a refresh (its 9.4).
 >
 > Goal: starting a thread, handing it work, and getting the result back
 > are each one obvious call, a program that shares data between threads
@@ -68,7 +69,7 @@
   `Shared[Sync.Mutex[T]]` is the shared, locked form.
 - **Allocation**: `Heap.default_allocator` is a `GeneralAllocator`,
   which is locked, so allocating from any thread is safe.
-  `ArenaAllocator` has no lock yet; `docs/roadmap.md`'s Threads item
+  `ArenaAllocator` has no lock yet; `docs/roadmap.md`'s 9.2
   gives it one (every allocator safe on any thread, an unlocked arena
   opt-in and never an `Allocator`).
 - **Panics** abort the process from any thread (exit 101), with that

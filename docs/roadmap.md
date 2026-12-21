@@ -13,6 +13,11 @@
 >
 > Stage 7 was added on 2026-12-21, for Waffle. What was stage 7 is now
 > stage 8.
+>
+> Stages 9 and 10 were added on 2026-12-22: everything left that can be
+> built on Windows, in order. Stage 8 is now the three steps done for
+> Waffle's editor. The rest of what it held is in "Later", at the end,
+> with what waits for a Mac or a phone.
 
 The goals behind them:
 
@@ -38,7 +43,10 @@ The goals behind them:
 | 5 | Language features | 4 | L |
 | 6 | A second standard library can be written | 0, and 1.1 for 6.4 | XL |
 | 7 | Code that changes while it runs | 6.1 | L |
-| 8 | Later | varies | |
+| 8 | For Waffle's editor: debug information, walking fields | nothing | M |
+| 9 | Memory safety and threads | nothing | XL |
+| 10 | Small steps, fitted in between stage 9's | nothing | S each |
+| Later | A Mac or a phone, compile time, checked builds, other plans | varies | |
 
 Sizes (S, M, L, XL) compare steps with each other.
 
@@ -49,22 +57,27 @@ game is close to needing it (Waffle's roadmap puts phones last, at its
 M7). Stage 7 has to be done before Waffle's M5 (its phase 6). Of stage 6 it
 needs only 6.1, so it can come forward if Waffle gets there first.
 
+Then 8 and 9, in order. Stage 10's steps go in between stage 9's when
+something asks for one. "Later" waits for a Mac, a phone, or a program
+that needs it.
+
 ## Where things stand
 
 Done since the three plans were written:
 
 - Bits types, `ref` variables that always read through, and readonly
-  parameters (friction 36, 38 and 23). Only 23's rename is left.
+  parameters (friction 36, 38 and 23). 23's rename came in 2.1.
 - `lilac run` (friction 26), built with the iOS work.
 - The iOS target, `[ios]`, bundling, signing and `SDL.run_app`
   (`docs/ios-plan.md`). It has never run on a Mac.
 - `GetCommandLineW` is bound and in the `kernel32` stub, which was the
   awkward part of command-line arguments (friction 6).
 
-As of 2026-12-20, stages 0 and 1 are done up to 1.4, with the rest of 1.5
-waiting for a Mac. CI has never run. 1.6 to 1.8
-and 5.1 are done too. Stages 2, 4 and 5 are done. **Stage 6
-comes next.**
+As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
+a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
+commits have been pushed since; 0.3 is done once a run on GitHub
+passes. **Stage 9 comes next.** Its first step, 9.1, is deciding the
+memory-safety plan's open questions, not code.
 
 ## What merging changed
 
@@ -1363,7 +1376,342 @@ README lists what a library may leave behind and what it may not.
 
 ---
 
-## Stage 8: Later
+## Stage 8: For Waffle's editor
+
+Waffle's roadmap has the reasons. Live reloading needs none of these.
+Decided on 2026-12-21: these came first after stage 7, in this order.
+
+### 8.1 Debug lines (M) [Waffle 3]
+
+A debugger steps through Lilac code: every function of the program gets
+its name as written and every instruction its line, CodeView on Windows
+(a PDB beside the program), DWARF elsewhere. On in Debug builds, like
+stack traces; `build.debug-info` and `--debug-info=on|off` say otherwise.
+
+**Done** (2026-12-21). The driver keeps `lilac_ir::debug::DebugSources`
+(each file's path and lines, each function's source name) when
+`Config::debug_info` is on, and the backend's `debug.rs` gives each
+function of the program a `DISubprogram` and each instruction its span's
+line and column; one from another file sits in a block of that file, and
+the compiler's own code is line 0. Windows links with `/debug` (`-g`
+through a C driver). The demo's Debug build went from 1.94 s to 2.27 s,
+and its PDB is 5.8 MB. `tests/build.rs` reads it back with
+`llvm-pdbutil`, or `llvm-dwarfdump` elsewhere (Linux and macOS first in
+CI). lldb on the development machine needs a Python it lacks, so no
+debugger has stepped through one yet.
+
+### 8.2 Debug locals and types (M) [Waffle 3]
+
+A debugger shows each local and parameter with its value: structures as
+their fields, eithers as their tag and payload, `ref`s as pointers,
+`String` and `List` as Standard's fields (no pretty printers yet).
+
+**Done** (2026-12-21). Lowering lists each function's named variables
+(`Lowered::variables`: its parameters with their positions, its outs, its
+locals; hidden ones have no name) and each layout's type as written
+(`Lowered::type_names`, `Types::display`), and the backend declares each
+after the entry block's allocations with its type: a scalar as LIR spells
+it, a `ref` as a pointer, a layout from `LirModule::layouts` (an either as
+its tag and a union of its payloads, a tagless either as a union, an array
+as one), and a structure reached again through a `ref` as a forward
+declaration. A parameter or out sits behind its incoming pointer
+(`DW_OP_deref`; CodeView makes it a reference). The demo's PDB grew to
+7.8 MB and writing to 0.9 s from 0.5 s, about 2.95 s in all. What it
+left is in stage 10 (10.1 to 10.3).
+
+### 8.3 Walking a structure's fields (M) [Waffle 4]
+
+Decided on 2026-12-21: an overloaded hook, like `@format`.
+`@fields(ref value, ref visitor)` calls `@field(visitor, name, ref field)`
+once per field, picking the overload by the field's exact type, so a
+visitor writes one overload per kind of leaf it handles (`Float32`,
+`Int`, `Vector2`, ...), and a field with none is a compile error naming
+it. With it comes `@type_name(T)`. `docs/reflection-plan.md` lists
+`@fields(T)` as not planned, so this needs a short design first: private
+fields, eithers, arrays, `ref` fields, and what an editor needs beyond
+the name (range, step, hidden), which can stay the visitor's.
+
+**Done** (2026-12-21). The design is `docs/fields-plan.md`: structures
+only, the fields the call can see, a `ref` field passed as the reference,
+no fallback (a field with no overload is `E098`). Typeck expands
+`@fields` into one hook call per field, so lowering and the ownership
+pass see ordinary calls, and the value is borrowed only per call. Tests:
+`tests/language/src/walk_fields` (nesting, a `ref` field, a generic
+walker, a private field out of reach, `@type_name`), `FAILS_fields` and
+`FAILS_fields_generic`, and the book's listing in chapter 18. Waffle's
+hand-written `describe` methods can become `@field` overloads.
+
+### Not now
+
+- **Going on after a panic in a library** [Waffle 6]. Decided on
+  2026-12-21: a panic stays an abort. Waffle relaunches itself into the
+  same session after a panic in Play, as its plan's first answer says.
+- **Interfaces** [Waffle 7], such as the reflection plan's
+  `@satisfies`, in place of tables of functions written by hand. Nothing
+  waits for them.
+
+---
+
+## Stage 9: Memory safety and threads
+
+Two plans in one order, because each changes the other:
+
+- **`docs/memory-safety-plan.md`**: a program that never writes `unsafe`
+  cannot reach freed memory. It is proposed, apart from its allocators
+  and arenas, which are decided.
+- **`docs/threads-plan.md`**, phases 2 to 6: thread safety in the type
+  system, `Standard.Threads`, and what comes after. Waffle loads its
+  assets on worker threads (its phase 5).
+
+The memory-safety plan's first phases come before threads. Its phase 1
+means no ordinary structure holds a `ref`, so neither does a thread's
+job, and the thread-safety rule (9.5) has much less to check. Built the
+other way round, that rule would be designed around references that are
+about to be forbidden, and every line that stores a `ref` in the
+meantime is one more to move. The two plans' last phases, globals
+across threads, are one design (9.15).
+
+All of it is built and tested on Windows, and Linux and macOS run it in
+CI. Waffle needs 9.6 to 9.8 by its phase 5 and will use `Pool` (9.11).
+Its phases 1 to 4 need nothing more from Lilac.
+
+### 9.1 Settle the memory-safety plan (S) [decision]
+
+The plan is proposed. Every step after 9.2 builds on the answers to its
+open questions:
+
+1. How a stored pointer is spelled: `unsafe ref T` (recommended), a
+   builtin `@pointer(T)`, or `ref unknown` behind a library type. And
+   whether turning a reference into one is written out.
+2. How `Shared` checks its accesses: access hooks (recommended), guards,
+   or one static region per type.
+3. Whether call summaries are inferred or declared.
+4. Whether views keep their per-access check (recommended: keep it).
+5. Whether it replaces "references are sharp" (2026-11-02) and the moves
+   plan's "`@move` is a promise".
+
+The answers go into the plan, which then says it is agreed.
+
+### 9.2 Allocators and arenas (M) [memory safety 0]
+
+Decided on 2026-12-21 (the plan's "Allocators and arenas"). It needs
+none of the plan's rules, so it doesn't wait for 9.1.
+
+- **`ArenaAllocator` takes a `RawMutex`** around each call, as
+  `GeneralAllocator` does. Its lock, count and block lists live on pages
+  it maps, and an `ArenaAllocator` is a handle to them, so moving one
+  moves nothing an `Allocator` points at.
+- **It counts its live allocations**: one more for each allocation,
+  under the lock; one less for each free, atomically; none for a
+  reallocation or a zero-size one. `reset`, and dropping the arena,
+  panic while the count isn't 0. Debug names where each live one was
+  made, from the stack trace it keeps anyway, and Release says how
+  many. `unsafe_reset` skips the check.
+- **`Memory[T]` is move-only and frees its block on drop.** It drops no
+  elements: `List`'s drop drops the ones it holds.
+- **`Allocator`'s typed calls say what they are**: `unsafe_create`,
+  `unsafe_destroy`, `unsafe_allocate`, `unsafe_reallocate` and
+  `unsafe_deallocate`. `AllocatorTable` says that whatever is made into
+  an `Allocator` must be safe to call from any thread.
+- **`LocalArena`**, the unlocked arena, has no `ALLOCATOR_TABLE`, so it
+  never becomes an `Allocator`.
+- **Measure** the arena with its lock and count, against itself before
+  and against `GeneralAllocator`. It has to stay the faster of the two.
+- The book's arena section (chapter 15) shows `reset`, and the shape
+  that works with it: a frame's work in a function of its own.
+- **Tests**: `tests/standard/src/Heap` (the count, `reset`, a moved
+  arena, a free from another thread), and run tests for the panic in
+  Debug and Release.
+
+### 9.3 `unsafe ref`, and no `ref` in ordinary structures (L) [memory safety 1]
+
+Rule 1. It breaks code that stores a `ref`, so the sooner the better.
+
+- The stored pointer, spelled as 9.1 decides, through the parser,
+  `TypeRef`, symbols and the editor.
+- `Standard`'s stored references move to it (the plan's table). So do
+  the hand-written wrappers in `libraries/`, the tests, Waffle and the
+  guide's engine, in the same sitting.
+- `lilac-bindgen` writes it for pointer fields. SDL and its add-ons,
+  Slang and the fixture are generated again.
+- Then a `ref` field, payload, array element or global is `E072`, with
+  fixes.
+
+### 9.4 The threads plan, refreshed (S) [review 3.2, 3.3]
+
+Before its phases 2 and 3 are built:
+
+- **Its error numbers are taken**, and it says Lilac has no readonly
+  references, which it has had since.
+- **A job may not hold a `ref`.** The plan lets a job hold a `ref` to an
+  `AtomicInt`, since an atomic is safe to share. It isn't safe to
+  outlive: a function can return the `Thread`, or `detach` it, and the
+  atomic is gone. An ordinary thread takes values and `Shared` handles
+  only. After 9.3 that is rule 1 anyway.
+- **Scoped threads come forward** from "later", into phase 3. Their
+  jobs are scoped structures, which may hold a `ref`, because the scope
+  joins them before it ends, on every way out. The plan held them back
+  for readonly references.
+- **What the starting thread may do while a scoped job runs.** Rule 3
+  allows writing a plain value under a live reference, which between
+  two threads is a race. One answer is that starting a scoped job
+  counts as a call that may change everything the job refers to.
+- **Allocators are 9.2's.** The plan already says every allocator is
+  safe on any thread.
+
+### 9.5 Thread safety in the type system (L) [threads phase 2]
+
+Sendable and shareable, decided per type like `is_copyable`, with
+member hooks (`@sendable`, `@shareable`) for the exceptions, so
+`Standard` isn't special. The reflection tests `@is_sendable` and
+`@is_shareable`, and an error (the next free number) that names the
+field in the way, with a fix by kind. `Standard`'s types say what they
+are.
+
+### 9.6 `Standard.Threads` (M) [threads phase 3, friction 25]
+
+- `Thread[T].start(job)`, `join`, `detach` and `try_start` with options;
+  dropping an unjoined `Thread` joins it. `sleep`,
+  `available_parallelism` and `current_id`.
+- Scoped threads (9.4).
+- The book's chapter 16 is written again over `Thread[Job].start`.
+  Today it teaches `Os.spawn`, a `ref unknown` and its warnings.
+
+### 9.7 Talking between threads (M) [threads phase 4]
+
+`Channel[T]`, the beginner's main tool; `WaitGroup` and `Barrier`;
+`Once` and `Lazy[T]`; and atomics for every integer width. Chapter 16
+gets a channel.
+
+### 9.8 Proof: a Waffle-shaped program (S)
+
+Workers load assets, with an arena each, and share them. The main
+thread looks them up by `String`, and a render pass is left early. If
+it shows workers waiting on `GeneralAllocator`'s one lock, per-thread
+caches of its size classes come next.
+
+### 9.9 Every reference is tracked (L) [memory safety 2]
+
+Rule 2. `ref` and `readonly` locals and outs get sources, like scoped
+locals: a method's reference points into its receiver, and a function's
+into its reference parameters. `lent` and `E084` retire (`lent` stays a
+while, as an alias with a fix), and a borrow ends at its last use
+instead of at the end of its scope.
+
+### 9.10 A reference keeps its place (XL) [memory safety 3]
+
+Rule 3. While a reference will still be used, moving or replacing what
+it points into is `E099`, except through it. Call summaries (inferred
+or declared, as 9.1 decides), the arguments of one call checked against
+each other, and the summaries shown on hover. `E079` becomes the move
+case, and the book's "A word of warning" becomes "References keep their
+place".
+
+### 9.11 `Shared` checks its accesses, and `Pool` (M) [memory safety 4]
+
+- `Shared` counts its accesses atomically, through access hooks or
+  guards as 9.1 decides, and `Weak` goes the same way. A change that
+  overlaps another access panics and names the conflict.
+- `Pool[T]` and `Handle[T]` (`Standard.Collections`) hand out handles
+  with generation numbers. `Pool` needs nothing from the steps before
+  it, so it comes forward if Waffle wants it first.
+
+### 9.12 Globals (M) [memory safety 5]
+
+A reference into a global is tracked like one into a local, and the
+summaries say which globals a function may replace.
+
+### 9.13 Handles over local state (M) [memory safety 6]
+
+`Allocator.from`, `Writer.from` and `Reader.from` over a local hide a
+stored pointer behind a safe-looking call. Decide per type, with the
+uses in `Standard` and Waffle in hand: a safe constructor takes a
+global, a stateless type or a `Shared`, and over a local it is
+`unsafe_from`, or the handle is scoped. `ArenaAllocator` is settled by
+9.2.
+
+### 9.14 Thread-locals and named panics (M) [threads phase 5]
+
+`name: thread_local T = constant`, a thread's name in its panic
+message, and `RawMutex`'s Debug thread id kept in a thread-local.
+
+### 9.15 Globals across threads (M–L) [memory safety 7, threads phase 6]
+
+A global that code reached from two threads replaces has to be a
+`Mutex`, an atomic or a `Lazy`. What each thread's start reaches comes
+from the call graph, as for `E031`. Both plans leave it for a design of
+its own, and that design also decides what `@entry` may write before
+the first thread starts, such as `Heap.default_allocator`.
+
+---
+
+## Stage 10: Small steps, fitted in
+
+None of these needs another, and none waits for stage 9. Each goes in
+between two of stage 9's steps once Waffle or someone's program asks
+for it.
+
+### 10.1 Debug scopes (S) [8.2]
+
+Every variable is in its function's scope, so two locals of one name in
+different blocks both show. Each block gets a scope of its own.
+
+### 10.2 Pretty printers (S) [8.2]
+
+`Int` shows as `{data = 9}`. A `.natvis` file (and lldb formatters)
+belongs to `Standard`, not the compiler, which knows no library type: a
+library's `lilac.toml` names it, and linking puts it in the PDB
+(`lld-link /natvis:`).
+
+### 10.3 A reloaded library's debug file (S) [8.2]
+
+A DLL names its PDB by its whole path, so a debugger attached to the
+host locks the game's own `.pdb`, and the game's next build cannot
+write it. Copying the PDB with the copy does not change the name the
+DLL holds; a library build may need a PDB named per build. Without a
+debugger attached, nothing locks it.
+
+### 10.4 `@embed_file(path)` (S) [review 5]
+
+A file's bytes as a constant, for shaders and fonts in small programs.
+Nothing is cached between builds, so there is nothing to go stale.
+
+### 10.5 What calls this? (S–M) [review 5]
+
+A command that prints every path from one function to another, such as
+from a game's `draw` to an allocation. The call graph and its
+`reached from:` printer exist. It takes the target by name, so the
+compiler knows no allocator, and it lists calls through function values
+as unknown. A report only, never a promise that a path doesn't allocate.
+
+### 10.6 `--timings` says what was slow (S) [review 5]
+
+Instances per generic and code size per function. Worth it when compile
+time starts to hurt.
+
+### 10.7 Zeroing in Release (S) [review 4]
+
+Measure big buffers that are written straight after. Do something only
+if LLVM leaves the zeroing in.
+
+### 10.8 Tables for `@test_*` and `@layout_*` (S) [architecture 4.6]
+
+The test and layout intrinsics fold to a table each, in place of a
+generated `match`.
+
+---
+
+## Later
+
+Nothing here is in order. Each part waits for a Mac or a phone, or for
+a program that needs it.
+
+### Waiting for a Mac or a phone
+
+- **The rest of 1.5**: `examples/ios` in the Simulator and on a phone,
+  and `__ulock_wait2`.
+- **Stage 3.** 3.2's desktop backend could be written on Windows, but
+  nothing needs it before the phone work does.
 
 ### Phone services after the first cut [mobile phases 5–7]
 
@@ -1404,67 +1752,11 @@ README lists what a library may leave behind and what it may not.
 | `SecureStorage` | Keychain | Android Keystore |
 | push | APNs | needs Firebase, so deferred |
 
-### Threads (L) [friction 25]
-
-`docs/threads-plan.md`, phases 2 and 3, then book ch. 16 over
-`Thread[Job].start`. That plan needs a refresh first [review 3.2, 3.3]:
-
-- **Its error numbers are taken**, and it says Lilac has no readonly
-  references, which it has had since.
-- **A job may not hold a `ref`.** The plan lets a job hold a `ref` to an
-  `AtomicInt`, since an atomic is safe to share. It isn't safe to outlive:
-  a function can return the `Thread`, or `detach` it, and the atomic is
-  gone. An ordinary thread takes values and `Shared` handles only.
-- **Scoped threads come forward** from "later", into phase 3. Their jobs
-  may hold a `ref`, because the scope joins them before it ends, on every
-  way out. The plan held them back for readonly references.
-- **Every allocator is safe on any thread; fast is opt-in.** Decided
-  2026-12-21. A `List` made in an `ArenaAllocator` can be sent to a
-  thread, and the last `Shared` or `Weak` can be let go on another, so
-  freeing counts as much as allocating. A Debug-only owner check would
-  leave Release racing, so instead `ArenaAllocator` takes a `RawMutex`
-  around each call, as `GeneralAllocator` does (`PageAllocator` keeps no
-  state, `CAllocator` is C's). An uncontended lock is a compare-and-swap
-  and a swap, and an arena still bumps where the general allocator
-  searches size classes, so it stays the faster one; measure both. The
-  rule for `Allocator` becomes "safe to call from any thread", stated on
-  `AllocatorTable` for allocators people write. For those who know the
-  risk, an unlocked arena (a separate type, say `LocalArena`) offers no
-  `ALLOCATOR_TABLE`, so it never becomes an `Allocator`, never backs a
-  `List` or `Shared`, and cannot reach another thread. A `reset` (or
-  dropping the arena) while anything from it is still alive panics:
-  the arena counts its live allocations, in Release too, and keeps its
-  state on its own pages (`docs/memory-safety-plan.md`, "Allocators and
-  arenas", its phase 0).
-  If the proof below shows workers waiting on `GeneralAllocator`'s one
-  lock, per-thread caches of its size classes come next.
-- **The proof** is one Waffle-shaped program: workers load assets, with
-  an arena each, share them, the main thread looks them up by `String`, and
-  a render pass is left early.
-
-### Seeing what a program does [review 5]
-
-- **What calls this?** (S–M): a command that prints every path from one
-  function to another, such as from a game's `draw` to an allocation. The
-  call graph and its `reached from:` printer exist. It takes the target by
-  name, so the compiler knows no allocator, and it lists calls through
-  function values as unknown. A report only, never a promise that a path
-  doesn't allocate.
-- **`@embed_file(path)`** (S): a file's bytes as a constant, for shaders
-  and fonts in small programs. Nothing is cached between builds, so there
-  is nothing to go stale.
-- **`--timings` says what was slow** (S): instances per generic and code
-  size per function. Worth it when compile time starts to hurt.
-- **Zeroing in Release** (S): measure big buffers that are written straight
-  after. Do something only if LLVM leaves the zeroing in.
-
-### Compiler
+### When compile time or a second backend asks
 
 - **LIR by index** (L) [architecture 7.3]: registers, places, labels,
   symbols and layouts become indices into tables that keep the names for
   printing. Snapshots prove it. Worth doing when compile time matters.
-- **Tables for `@test_*` and `@layout_*`** (S) [architecture 4.6], in
-  place of a generated `match`.
 - **Linux's leaves move to `Standard`** (M) [architecture 10.8]:
   `@linux_syscall`, `@linux_thread_clone` and `@spin_hint` as assembly
   functions, once 6.4 has been used in anger. `E035` goes with them.
@@ -1472,100 +1764,30 @@ README lists what a library may leave behind and what it may not.
   [architecture 8.2]. This is a second backend's first step, not work to
   do ahead of it.
 
+### Checked builds [memory safety 8]
+
+A quarantine and a shadow table of freed memory, checked at each access
+through an `unsafe ref`, so the unsafe tier panics instead of
+corrupting memory while testing (the plan's "Checked builds").
+
+### Open in other plans
+
+Each can be built on Windows, and waits until something needs it.
+
+- **Strings** (`docs/string-plan.md`): character properties (the rest
+  of phase 6), UTF-16 and C (phase 7), and speed (phase 8).
+- **Math** (`docs/math-plan.md`): choosing the CPU (phase 8), linear
+  algebra (phase 9) and SIMD (phase 10).
+- **Math speed** (`docs/math-speed-plan.md`): all of it.
+- **Moves** (`docs/moves-plan.md`), phase 5: only if beginners still
+  trip over moves.
+- **Loop if** (`docs/loop-if-plan.md`), phase 3: an editor hint.
+
 ### Not planned
 
 A control-flow graph between HIR and LIR. Three passes encode loops and
 early exits, and nothing is broken. Revisit it if a fourth is needed or
 the ownership rules grow.
-
-### For Waffle's editor
-
-Waffle's roadmap has the reasons. Live reloading needs none of these.
-Decided on 2026-12-21: these come first in stage 8, in this order.
-
-#### 8.1 Debug lines (M) [Waffle 3]
-
-A debugger steps through Lilac code: every function of the program gets
-its name as written and every instruction its line, CodeView on Windows
-(a PDB beside the program), DWARF elsewhere. On in Debug builds, like
-stack traces; `build.debug-info` and `--debug-info=on|off` say otherwise.
-
-**Done** (2026-12-21). The driver keeps `lilac_ir::debug::DebugSources`
-(each file's path and lines, each function's source name) when
-`Config::debug_info` is on, and the backend's `debug.rs` gives each
-function of the program a `DISubprogram` and each instruction its span's
-line and column; one from another file sits in a block of that file, and
-the compiler's own code is line 0. Windows links with `/debug` (`-g`
-through a C driver). The demo's Debug build went from 1.94 s to 2.27 s,
-and its PDB is 5.8 MB. `tests/build.rs` reads it back with
-`llvm-pdbutil`, or `llvm-dwarfdump` elsewhere (Linux and macOS first in
-CI). lldb on the development machine needs a Python it lacks, so no
-debugger has stepped through one yet.
-
-#### 8.2 Debug locals and types (M) [Waffle 3]
-
-A debugger shows each local and parameter with its value: structures as
-their fields, eithers as their tag and payload, `ref`s as pointers,
-`String` and `List` as Standard's fields (no pretty printers yet).
-
-**Done** (2026-12-21). Lowering lists each function's named variables
-(`Lowered::variables`: its parameters with their positions, its outs, its
-locals; hidden ones have no name) and each layout's type as written
-(`Lowered::type_names`, `Types::display`), and the backend declares each
-after the entry block's allocations with its type: a scalar as LIR spells
-it, a `ref` as a pointer, a layout from `LirModule::layouts` (an either as
-its tag and a union of its payloads, a tagless either as a union, an array
-as one), and a structure reached again through a `ref` as a forward
-declaration. A parameter or out sits behind its incoming pointer
-(`DW_OP_deref`; CodeView makes it a reference). The demo's PDB grew to
-7.8 MB and writing to 0.9 s from 0.5 s, about 2.95 s in all. Left for
-later:
-
-- **Scopes.** Every variable is in its function's scope, so two locals of
-  one name in different blocks both show.
-- **Pretty printers.** `Int` shows as `{data = 9}`. A `.natvis` file (and
-  lldb formatters) belongs to `Standard`, not the compiler, which knows no
-  library type.
-- **A reloaded library's debug file.** A DLL names its PDB by its whole
-  path, so a debugger attached to the host locks the game's own `.pdb`,
-  and the game's next build cannot write it. Copying the PDB with the copy
-  does not change the name the DLL holds; a library build may need a PDB
-  named per build. Without a debugger attached, nothing locks it.
-
-#### 8.3 Walking a structure's fields (M) [Waffle 4]
-
-Decided on 2026-12-21: an overloaded hook, like `@format`.
-`@fields(ref value, ref visitor)` calls `@field(visitor, name, ref field)`
-once per field, picking the overload by the field's exact type, so a
-visitor writes one overload per kind of leaf it handles (`Float32`,
-`Int`, `Vector2`, ...), and a field with none is a compile error naming
-it. With it comes `@type_name(T)`. `docs/reflection-plan.md` lists
-`@fields(T)` as not planned, so this needs a short design first: private
-fields, eithers, arrays, `ref` fields, and what an editor needs beyond
-the name (range, step, hidden), which can stay the visitor's.
-
-**Done** (2026-12-21). The design is `docs/fields-plan.md`: structures
-only, the fields the call can see, a `ref` field passed as the reference,
-no fallback (a field with no overload is `E098`). Typeck expands
-`@fields` into one hook call per field, so lowering and the ownership
-pass see ordinary calls, and the value is borrowed only per call. Tests:
-`tests/language/src/walk_fields` (nesting, a `ref` field, a generic
-walker, a private field out of reach, `@type_name`), `FAILS_fields` and
-`FAILS_fields_generic`, and the book's listing in chapter 18. Waffle's
-hand-written `describe` methods can become `@field` overloads.
-
-#### Not now
-
-- **Going on after a panic in a library** [Waffle 6]. Decided on
-  2026-12-21: a panic stays an abort. Waffle relaunches itself into the
-  same session after a panic in Play, as its plan's first answer says.
-- **Interfaces** [Waffle 7], such as the reflection plan's
-  `@satisfies`, in place of tables of functions written by hand. Nothing
-  waits for them.
-
-### Planned elsewhere
-
-SIMD is phase 10 of `docs/math-plan.md`.
 
 ---
 
@@ -1590,6 +1812,16 @@ SIMD is phase 10 of `docs/math-plan.md`.
   both.
 - **A pointer into unloaded code may work by luck**, when the new library
   lands where the old one was. 7.2's test forces it elsewhere.
+- **The arena's count costs every program that uses an arena**, in
+  Release too. 9.2 measures it, and the arena has to stay faster than
+  the general allocator.
+- **9.3 changes every stored reference**: in `Standard`, the bindings,
+  the wrappers, Waffle and the guide's engine. `lilac-bindgen`
+  regenerates its part and the compiler finds the rest, but it is one
+  sitting.
+- **9.10 will refuse some programs that work.** The memory-safety plan's
+  "Costs" says which. Each error has to name the call and the reference,
+  and say how to fix it, copying first.
 
 ## Appendix: where each old item went
 
@@ -1601,14 +1833,14 @@ SIMD is phase 10 of `docs/math-plan.md`.
 | 1.1; 1.2 | 1.4; 4.3 |
 | 2 | 4.1 |
 | 3 | 4.2 |
-| 4.1–4.5; 4.6 | 4.5; stage 8 |
+| 4.1–4.5; 4.6 | 4.5; 10.8 |
 | 5.1–5.3; 5.4 | 4.6; 4.7 |
 | 6 | 6.1 |
-| 7.1, 7.2; 7.3 | 6.2; stage 8 |
-| 8.1, 8.3, 8.4, 8.5; 8.2 | 4.3; stage 8 |
+| 7.1, 7.2; 7.3 | 6.2; Later |
+| 8.1, 8.3, 8.4, 8.5; 8.2 | 4.3; Later |
 | 9.1–9.4; 9.5, 9.6; 9.7 | 4.8; 4.3; 4.4 |
 | 10.1, 10.2; 10.3; 10.4, 10.6 | 6.3; 6.5; 6.6 |
-| 10.5; 10.7; 10.8 | 6.4; 6.7; stage 8 |
+| 10.5; 10.7; 10.8 | 6.4; 6.7; Later |
 
 **Book friction**
 
@@ -1618,7 +1850,7 @@ SIMD is phase 10 of `docs/math-plan.md`.
 | 1 | 2.2 | 21 | 5.6 |
 | 2 | 5.1 | 22 | 5.2 |
 | 3, 5, 17, 24, 29 | 2.4 | 23 | done; rename in 2.1 |
-| 4 | 2.9 | 25 | stage 8 |
+| 4 | 2.9 | 25 | 9.4 to 9.8 |
 | 6 | 2.10 | 26 | done; book in 2.13 |
 | 7 | 1.2 | 28 | 2.11 |
 | 8 | 2.5; `for` declined | 30 | 2.4, 2.13 |
@@ -1636,8 +1868,8 @@ SIMD is phase 10 of `docs/math-plan.md`.
 |---|---|
 | 0 | 1.1 (C calls), 1.5 (a Mac, `[ios] info`) |
 | 1; 2; 3; 4 | 3.1; 3.2; 3.3; 3.4 |
-| 5, 6, 7 | stage 8 |
-| Android | stage 8 |
+| 5, 6, 7 | Later |
+| Android | Later |
 
 **The review of 2026-12-20**
 
@@ -1645,25 +1877,45 @@ SIMD is phase 10 of `docs/math-plan.md`.
 |---|---|
 | 2 an index of the plans | 2.14 |
 | 3.1 hashing and equality | 1.7. The rest of it was fixed in 1.2 |
-| 3.2 thread lifetimes; 3.3 allocators | stage 8, Threads |
+| 3.2 thread lifetimes; 3.3 allocators | 9.4; 9.2 |
 | 3.4 destruction is a use | 1.6 |
 | 3.5 error numbers | a ground rule. The registry it asks for exists |
 | 4 float equality | 1.8 |
 | 4 uncovered variants as an editor action | already in 5.6 |
-| 4 zeroing cost; 5 allocations, embedding, build reports | stage 8 |
+| 4 zeroing cost; 5 allocations, embedding, build reports | 10.7; 10.5, 10.4, 10.6 |
 | 6 compiler order | already stage 4; its test is now in 4.5 |
 | 1 a hint for an out never set | not needed: it is `E065` |
 | 4 document zeroed against constructed | already in `SPEC.md`, and reading an empty place is an error |
 | 5 layout checks | exists: `@layout_*`, and the C layout tests |
 | 5 the same maths on every target | exists: exact results checked bit for bit, and CI runs it on x86-64 and Arm |
-| 5 SIMD | `docs/math-plan.md`, phase 10 |
+| 5 SIMD | `docs/math-plan.md`, phase 10: Later |
 
 **Waffle's list** (`../Waffle/docs/roadmap.md`, "What Lilac needs")
 
 | Item | Here |
 |---|---|
 | 1 shared libraries; 2 a hosted runtime | 7.1; 7.3 |
-| 3 debug information; 4 walking fields | stage 8, For Waffle's editor |
+| 3 debug information; 4 walking fields | 8.1, 8.2 and 10.1 to 10.3; 8.3 |
 | 5 compile time | 4.1 is done; 7.4 |
-| 6 recovering from a panic; 7 interfaces | stage 8, For Waffle's editor |
+| 6 recovering from a panic; 7 interfaces | stage 8, Not now |
 | 8 the scoped-local drop bug | 1.6 |
+
+**The memory-safety plan** (`docs/memory-safety-plan.md`, "Phases")
+
+| Phase | Here |
+|---|---|
+| 0 allocators and arenas | 9.2 |
+| 1 `unsafe ref`; 2 every reference tracked; 3 a reference keeps its place | 9.3; 9.9; 9.10 |
+| 4 `Shared` and `Pool`; 5 globals; 6 handles over local state | 9.11; 9.12; 9.13 |
+| 7 threads | 9.15 |
+| 8 checked builds | Later |
+| open questions | 9.1 |
+
+**The threads plan** (`docs/threads-plan.md`)
+
+| Phase | Here |
+|---|---|
+| 1 the foundation | done |
+| a refresh first | 9.4 |
+| 2 thread safety in types; 3 `Standard.Threads`; 4 channels | 9.5; 9.6; 9.7 |
+| 5 thread-locals; 6 globals across threads | 9.14; 9.15 |
