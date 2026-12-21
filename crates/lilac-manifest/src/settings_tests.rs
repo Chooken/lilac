@@ -752,7 +752,7 @@ fn an_empty_manifest_is_the_defaults() {
             libc: Some(false),
             linker: None,
             link_args: Vec::new(),
-            emit: Emit::Executable,
+            emit: Emit::Program,
             code_model: None,
             link_script: None,
             link_entry: None,
@@ -843,7 +843,7 @@ fn every_flag_overrides_its_key() {
         link_args: vec!["-lz".to_owned(), "-lm".to_owned()],
         env_linker: None,
         device: Some("phone".to_owned()),
-        emit: Some(Emit::Executable),
+        emit: Some(Emit::Program),
         code_model: Some(CodeModel::Large),
         link_script: Some(PathBuf::from("other.ld")),
         link_entry: Some("start".to_owned()),
@@ -869,7 +869,7 @@ fn every_flag_overrides_its_key() {
     assert_eq!(settings.linker, Some(PathBuf::from("gcc")));
     // `--link-arg`s come after `link.args`, in order.
     assert_eq!(settings.link_args, ["-lm", "-lz", "-lm"]);
-    assert_eq!(settings.emit, Emit::Executable);
+    assert_eq!(settings.emit, Emit::Program);
     assert_eq!(settings.code_model, Some(CodeModel::Large));
     assert_eq!(settings.link_script, Some(PathBuf::from("other.ld")));
     assert_eq!(settings.link_entry.as_deref(), Some("start"));
@@ -1242,8 +1242,8 @@ fn imports_refuse_what_no_link_takes() {
 
 #[test]
 fn emit_and_code_model_take_their_words() {
-    let (message, _) = error("[build]\nemit = \"library\"\n");
-    assert!(message.contains("library"), "{message}");
+    let (message, _) = error("[build]\nemit = \"static\"\n");
+    assert!(message.contains("static"), "{message}");
     let (message, _) = error("[build]\ncode-model = \"tiny\"\n");
     assert!(message.contains("tiny"), "{message}");
     let (message, _) = error("[link]\nscript = \"missing.ld\"\n");

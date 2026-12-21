@@ -23,6 +23,7 @@ mod abi;
 mod address;
 mod assembly;
 mod float;
+mod library;
 mod lower;
 mod native;
 mod runtime;
@@ -34,6 +35,9 @@ pub struct LlvmBackend {
     target: Target,
     optimize: OptLevel,
     code_model: Option<lilac_target::CodeModel>,
+    /// A shared library's visible names (`build.emit = "library"`), its
+    /// own `export`s' C symbols; `None` for a program.
+    library: Option<Vec<String>>,
 }
 
 impl LlvmBackend {
@@ -44,7 +48,18 @@ impl LlvmBackend {
             target,
             optimize,
             code_model: None,
+            library: None,
         }
+    }
+
+    /// The backend for a shared library whose only visible names are
+    /// `exports` (C symbols; `Session::exports`): every other definition
+    /// is hidden, and thread-local slots take the model a library loaded
+    /// at run time may use.
+    #[must_use]
+    pub fn as_library(mut self, exports: Vec<String>) -> Self {
+        self.library = Some(exports);
+        self
     }
 
     /// The backend with `model` as its code model (`build.code-model`);
@@ -143,6 +158,9 @@ impl LlvmBackend {
         if self.optimize == OptLevel::O0 {
             lower = lower.zero_with_stores();
         }
+        if self.library.is_some() {
+            lower = lower.for_library();
+        }
         if let Err(diagnostic) = lower.run(entry) {
             return Err(lilac_error::EmitterHuman::new()
                 .render(&diagnostic, &lilac_span::SourceMap::default()));
@@ -154,6 +172,9 @@ impl LlvmBackend {
         }
         if self.target.os == Os::None && self.target.arch == lilac_target::Arch::X86_64 {
             native::no_red_zone(context, &module);
+        }
+        if let Some(exports) = &self.library {
+            library::hide(&module, self.target, lir, exports);
         }
         on_step(CodegenStep::Verify);
         module

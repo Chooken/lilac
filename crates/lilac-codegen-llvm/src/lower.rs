@@ -85,6 +85,9 @@ pub(crate) struct Lower<'ctx, 'a> {
     exports: HashMap<&'a str, &'a str>,
     /// Whether a small `zero` is written as stores ([`Self::zero_bytes`]).
     zero_with_stores: bool,
+    /// Whether the module is a shared library, whose thread-local slots
+    /// cannot use Linux's local-exec model ([`Self::is_library`]).
+    library: bool,
 }
 
 /// The largest `zero` a debug build writes as stores, in bytes.
@@ -119,7 +122,20 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
                 })
                 .collect(),
             zero_with_stores: false,
+            library: false,
         }
+    }
+
+    /// Lowers a shared library (`build.emit = "library"`).
+    pub(crate) fn for_library(mut self) -> Self {
+        self.library = true;
+        self
+    }
+
+    /// Whether this is a shared library: its thread-local slots take the
+    /// general model, since only a program may use local-exec.
+    pub(crate) fn is_library(&self) -> bool {
+        self.library
     }
 
     /// Writes small zeroes as integer stores, for a build with no

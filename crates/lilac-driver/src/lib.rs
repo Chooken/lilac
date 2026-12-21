@@ -268,6 +268,12 @@ pub struct Config {
     /// platform hooks (`E033`), its `@entry` must find what it calls
     /// (`E032`), and the entry stub `.lilac.start` is added as the root.
     pub require_entry: bool,
+    /// Whether the unit is a shared library (`build.emit = "library"`):
+    /// its roots are the project's own `export`s (`E097` with none), it
+    /// has no entry stub and needs no `@entry`, and it needs `@exit` and
+    /// `@compiler_print` (`E033`), since it can panic. The backend makes
+    /// only those exports visible ([`Session::exports`]).
+    pub library: bool,
     /// Whether this is a test build (`lilac test`): the entry stub calls
     /// `@test_entry`, which runs the tests, in place of `@entry`, so an
     /// executable needs `@test_entry`, `@exit` and `@compiler_print`, and
@@ -306,6 +312,7 @@ impl Default for Config {
             build_dir: None,
             usings: Vec::new(),
             require_entry: false,
+            library: false,
             testing: false,
             check_arms: false,
             keep_analysis: Keep::Nothing,
@@ -335,6 +342,8 @@ pub struct Output {
     /// The system libraries the live `extern`s import from
     /// ([`Session::imports`]).
     imports: Vec<SystemImport>,
+    /// A shared library's visible names ([`Session::exports`]).
+    exports: Vec<String>,
 }
 
 /// Compilation session, threaded explicitly through every pass (no
@@ -635,7 +644,7 @@ impl Session {
         }
         let target = self.config.target;
         lilac_lower::check_extern_signatures(hir, resolved, types, &target, &mut self.diags);
-        if self.config.require_entry {
+        if self.config.require_entry || self.config.library {
             self.check_platform_hooks(resolved);
         }
         if self.diags.has_errors() {
@@ -672,38 +681,7 @@ impl Session {
         on_stage(LirStage::Runtime, &lir);
         self.report(Stage::Runtime, DONE);
         self.report(Stage::Prune, StageEvent::Begin);
-        let exports: HashSet<String> = lir
-            .funcs
-            .iter()
-            .filter(|func| func.export.is_some())
-            .map(|func| func.name.as_str().to_owned())
-            .collect();
-        // The roots: the entry stub in an executable, else what `@entry`
-        // calls through `@root`, and every `export` beside them. With
-        // neither (a library checked alone) nothing is pruned but what
-        // cannot be compiled and nothing runs.
-        if self.config.require_entry || !lowered.roots.is_empty() {
-            let mut roots = exports;
-            roots.extend(lowered.roots.iter().map(|root| root.as_str().to_owned()));
-            if self.config.require_entry {
-                roots.insert(".lilac.start".to_owned());
-            }
-            let mut roots: Vec<String> = roots.into_iter().collect();
-            roots.sort();
-            lir.roots = roots.iter().map(|root| root.as_str().into()).collect();
-            lilac_ir::prune_unreachable(&mut lir);
-        } else {
-            // A library: everything it defines is kept, and of the runtime
-            // only what that uses.
-            lilac_ir::drop_unused_failures(&mut lir, &exports, self.config.target.has_syscall());
-            lir.roots = lir
-                .funcs
-                .iter()
-                .filter(|func| !func.is_hidden())
-                .map(|func| func.name.clone())
-                .collect();
-            lilac_ir::prune_unreachable(&mut lir);
-        }
+        self.prune(&mut lir, &lowered.roots, &lowered.symbols, resolved)?;
         if self.cancelled() {
             return Err(stopped());
         }
@@ -883,18 +861,124 @@ impl Session {
         ))
     }
 
+    /// Sets `lir`'s roots and prunes what they do not reach.
+    fn prune(
+        &mut self,
+        lir: &mut LirModule,
+        entry_roots: &[lilac_ir::Symbol],
+        symbols: &std::collections::HashMap<lilac_hir::FuncKey, lilac_ir::Symbol>,
+        resolved: &lilac_resolve::Resolved,
+    ) -> Result<(), ErrorGuaranteed> {
+        let exports: HashSet<String> = lir
+            .funcs
+            .iter()
+            .filter(|func| func.export.is_some())
+            .map(|func| func.name.as_str().to_owned())
+            .collect();
+        // The roots: a shared library's own `export`s; the entry stub in an
+        // executable, else what `@entry` calls through `@root`, and every
+        // `export` beside them. With neither (a library checked alone)
+        // nothing is pruned but what cannot be compiled and nothing runs.
+        if self.config.library {
+            let exports = self.library_exports(lir, symbols, resolved)?;
+            lir.roots = exports
+                .iter()
+                .map(|(name, _)| name.as_str().into())
+                .collect();
+            self.output.exports = exports.into_iter().map(|(_, symbol)| symbol).collect();
+            lilac_ir::prune_unreachable(lir);
+        } else if self.config.require_entry || !entry_roots.is_empty() {
+            let mut roots = exports;
+            roots.extend(entry_roots.iter().map(|root| root.as_str().to_owned()));
+            if self.config.require_entry {
+                roots.insert(".lilac.start".to_owned());
+            }
+            let mut roots: Vec<String> = roots.into_iter().collect();
+            roots.sort();
+            lir.roots = roots.iter().map(|root| root.as_str().into()).collect();
+            lilac_ir::prune_unreachable(lir);
+        } else {
+            // A library: everything it defines is kept, and of the runtime
+            // only what that uses.
+            lilac_ir::drop_unused_failures(lir, &exports, self.config.target.has_syscall());
+            lir.roots = lir
+                .funcs
+                .iter()
+                .filter(|func| !func.is_hidden())
+                .map(|func| func.name.clone())
+                .collect();
+            lilac_ir::prune_unreachable(lir);
+        }
+        Ok(())
+    }
+
+    /// A shared library's roots: each `export` the project declares
+    /// itself (not a mounted library's), as its LIR name and its C symbol,
+    /// sorted. `E097` when there is none.
+    fn library_exports(
+        &mut self,
+        lir: &LirModule,
+        symbols: &std::collections::HashMap<lilac_hir::FuncKey, lilac_ir::Symbol>,
+        resolved: &lilac_resolve::Resolved,
+    ) -> Result<Vec<(String, String)>, ErrorGuaranteed> {
+        let own: HashSet<&str> = symbols
+            .iter()
+            .filter(|(key, _)| {
+                resolved.origin(resolved.def(key.def).ns) == lilac_module::Origin::Project
+            })
+            .map(|(_, symbol)| symbol.as_str())
+            .collect();
+        let mut exports: Vec<(String, String)> = lir
+            .funcs
+            .iter()
+            .filter(|func| own.contains(func.name.as_str()))
+            .filter_map(|func| {
+                let export = func.export.as_ref()?;
+                Some((
+                    func.name.as_str().to_owned(),
+                    export.symbol.as_str().to_owned(),
+                ))
+            })
+            .collect();
+        exports.sort();
+        if exports.is_empty() {
+            return Err(self.diags.emit(
+                Diagnostic::error(codes::E097, "the library exports nothing")
+                    .note("a shared library's only visible names are the project's own `export`s, and nothing else is kept")
+                    .help("declare what the program loading it calls as `name: export function (…) …`"),
+            ));
+        }
+        Ok(exports)
+    }
+
+    /// A shared library's visible names after the last compile
+    /// ([`Config::library`]): the C symbols of the project's own
+    /// `export`s, sorted. Empty for anything else.
+    #[must_use]
+    pub fn exports(&self) -> &[String] {
+        &self.output.exports
+    }
+
     /// `E033` for each platform hook (`lilac_hir::PLATFORM_HOOKS`) the
     /// program does not define. An executable needs `@exit`,
-    /// `@compiler_print` and `@entry`, or a test build `@test_entry`;
-    /// duplicates are `E034` in the checker.
+    /// `@compiler_print` and `@entry`, or a test build `@test_entry`; a
+    /// shared library needs neither entry; duplicates are `E034` in the
+    /// checker.
     fn check_platform_hooks(&mut self, resolved: &lilac_resolve::Resolved) {
-        let skipped = if self.config.testing {
-            "@entry"
+        let skipped: &[&str] = if self.config.library {
+            &["@entry", "@test_entry"]
+        } else if self.config.testing {
+            &["@entry"]
         } else {
-            "@test_entry"
+            &["@test_entry"]
+        };
+        let product = if self.config.library {
+            "a library"
+        } else {
+            "an executable"
         };
         for (hook, _) in lilac_hir::PLATFORM_HOOKS {
-            if hook == skipped {
+            if skipped.contains(&hook) {
                 continue;
             }
             let defined = resolved.hooks.iter().any(|&id| {
@@ -905,7 +989,7 @@ impl Session {
                 self.diags.emit(
                     Diagnostic::error(
                         codes::E033,
-                        format!("the program defines no `{hook}`; an executable needs one"),
+                        format!("the program defines no `{hook}`; {product} needs one"),
                     )
                     .note("a runtime library supplies `@entry`, `@test_entry`, `@exit` and `@compiler_print`")
                     .help("mount a runtime library, such as `Standard` (`--lib=Standard=<dir>`), or define the hook yourself"),

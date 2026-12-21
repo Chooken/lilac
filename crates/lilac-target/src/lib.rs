@@ -527,6 +527,7 @@ impl Target {
                 entry_symbol: ".lilac.native_entry",
                 runtime_imports: &[],
                 libc_libs: &["synchronization"],
+                library: Some(("", ".dll")),
                 dynamic_linker: None,
             },
             Os::Linux => LinkInfo {
@@ -536,6 +537,7 @@ impl Target {
                 entry_symbol: ".lilac.native_entry",
                 runtime_imports: &[],
                 libc_libs: &[],
+                library: Some(("lib", ".so")),
                 dynamic_linker: Some(if self.arch == Arch::X86_64 {
                     "/lib64/ld-linux-x86-64.so.2"
                 } else {
@@ -549,6 +551,7 @@ impl Target {
                 entry_symbol: ".lilac.native_entry",
                 runtime_imports: &[(LIB_SYSTEM, DARWIN_RUNTIME)],
                 libc_libs: &[],
+                library: Some(("lib", ".dylib")),
                 dynamic_linker: None,
             },
             // iOS links against the SDK (`-syslibroot`), which has the
@@ -560,6 +563,7 @@ impl Target {
                 entry_symbol: ".lilac.native_entry",
                 runtime_imports: &[],
                 libc_libs: &[],
+                library: None,
                 dynamic_linker: None,
             },
             // A machine with no OS: a static ELF entered at
@@ -573,6 +577,7 @@ impl Target {
                 entry_symbol: ".lilac.native_entry",
                 runtime_imports: &[],
                 libc_libs: &[],
+                library: None,
                 dynamic_linker: None,
             },
             Os::Unknown => return None,
@@ -803,6 +808,11 @@ pub struct LinkInfo {
     /// The program loader an ELF executable names when it links a shared
     /// library (a static executable needs none). glibc's path.
     pub dynamic_linker: Option<&'static str>,
+    /// A shared library's file name around the project's name (`build.emit
+    /// = "library"`): `("", ".dll")`, `("lib", ".so")`,
+    /// `("lib", ".dylib")`. `None` where `lilac build` makes none: iOS,
+    /// and a machine with no OS, which has no loader.
+    pub library: Option<(&'static str, &'static str)>,
 }
 
 /// macOS's system library, by its install name.

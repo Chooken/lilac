@@ -87,6 +87,9 @@ pub struct Native<'a> {
     /// The entry symbol (`link.entry`), in place of
     /// `LinkInfo::entry_symbol`.
     pub entry: Option<&'a str>,
+    /// Whether to link a shared library (`build.emit = "library"`), which
+    /// has no entry.
+    pub library: bool,
 }
 
 /// The arguments for a native link with the sysroot's `lld`: the object
@@ -102,26 +105,43 @@ pub fn native_args(
     args.push(obj.into());
     args.extend(native.stubs.iter().map(OsString::from));
     let entry = native.entry.unwrap_or(info.entry_symbol);
+    let file_name = exe
+        .file_name()
+        .map_or_else(OsString::new, OsStr::to_os_string);
     match info.flavor {
         LinkFlavor::Coff => {
-            args.push(format!("/entry:{entry}").into());
-            args.push("/subsystem:console".into());
+            if native.library {
+                // lld writes the import library beside it (`name.lib`).
+                args.push("/dll".into());
+                args.push("/noentry".into());
+            } else {
+                args.push(format!("/entry:{entry}").into());
+                args.push("/subsystem:console".into());
+            }
             args.push("/nodefaultlib".into());
             let mut out = OsString::from("/out:");
             out.push(exe);
             args.push(out);
         }
         LinkFlavor::Elf => {
-            match info.dynamic_linker {
-                Some(loader) if link_args.iter().any(|arg| is_shared_library(arg)) => {
-                    args.extend(["-dynamic-linker".into(), loader.into()]);
+            if native.library {
+                // What it calls in the C library binds to the loading
+                // program's.
+                args.extend(["-shared".into(), "-soname".into(), file_name]);
+            } else {
+                match info.dynamic_linker {
+                    Some(loader) if link_args.iter().any(|arg| is_shared_library(arg)) => {
+                        args.extend(["-dynamic-linker".into(), loader.into()]);
+                    }
+                    _ => args.push("-static".into()),
                 }
-                _ => args.push("-static".into()),
             }
             if let Some(script) = native.script {
                 args.extend(["-T".into(), script.into()]);
             }
-            args.extend(["-e".into(), entry.into()]);
+            if !native.library {
+                args.extend(["-e".into(), entry.into()]);
+            }
             args.extend(["-o".into(), exe.into()]);
         }
         LinkFlavor::MachO => {
@@ -137,7 +157,13 @@ pub fn native_args(
                 "11.0".into(),
                 "11.0".into(),
             ]);
-            args.extend(["-e".into(), format!("_{entry}").into()]);
+            if native.library {
+                let mut name = OsString::from("@rpath/");
+                name.push(file_name);
+                args.extend(["-dylib".into(), "-install_name".into(), name]);
+            } else {
+                args.extend(["-e".into(), format!("_{entry}").into()]);
+            }
             args.extend(["-o".into(), exe.into()]);
         }
     }
@@ -289,6 +315,7 @@ mod tests {
                 stubs: &paths(&["kernel32.lib"]),
                 script: None,
                 entry: None,
+                library: false,
             },
             Path::new("o.obj"),
             Path::new("o.exe"),
@@ -319,6 +346,7 @@ mod tests {
                 stubs: &[],
                 script: None,
                 entry: None,
+                library: false,
             },
             Path::new("o.o"),
             Path::new("o"),
@@ -350,6 +378,7 @@ mod tests {
                 stubs: &[],
                 script: Some(Path::new("virt.ld")),
                 entry: Some("boot"),
+                library: false,
             },
             Path::new("o.o"),
             Path::new("o"),
@@ -358,6 +387,72 @@ mod tests {
         assert_eq!(
             strings(&args),
             ["-flavor", "gnu", "o.o", "-static", "-T", "virt.ld", "-e", "boot", "-o", "o"]
+        );
+    }
+
+    /// A shared library has no entry: a DLL with lld's import library, a
+    /// `.so` named for its loader, a dylib found through `@rpath`.
+    #[test]
+    fn library_native_commands() {
+        let link = |triple: &str, arch: &str, out: &str| {
+            let args = native_args(
+                &info(triple),
+                &Native {
+                    arch,
+                    stubs: &[],
+                    script: None,
+                    entry: None,
+                    library: true,
+                },
+                Path::new("o.o"),
+                Path::new(out),
+                &[],
+            );
+            strings(&args)
+        };
+        assert_eq!(
+            link("x86_64-pc-windows-msvc", "x86_64", "p.dll"),
+            [
+                "-flavor",
+                "link",
+                "o.o",
+                "/dll",
+                "/noentry",
+                "/nodefaultlib",
+                "/out:p.dll"
+            ]
+        );
+        assert_eq!(
+            link("x86_64-unknown-linux-gnu", "x86_64", "out/libp.so"),
+            [
+                "-flavor",
+                "gnu",
+                "o.o",
+                "-shared",
+                "-soname",
+                "libp.so",
+                "-o",
+                "out/libp.so"
+            ]
+        );
+        assert_eq!(
+            link("aarch64-apple-darwin", "aarch64", "libp.dylib"),
+            [
+                "-flavor",
+                "darwin",
+                "o.o",
+                "-arch",
+                "arm64",
+                "-platform_version",
+                "macos",
+                "11.0",
+                "11.0",
+                "-dylib",
+                "-install_name",
+                "@rpath/libp.dylib",
+                "-o",
+                "libp.dylib"
+            ]
         );
     }
 
@@ -374,6 +469,7 @@ mod tests {
                     stubs: &[],
                     script: None,
                     entry: None,
+                    library: false,
                 },
                 Path::new("o.o"),
                 Path::new("o"),
@@ -405,6 +501,7 @@ mod tests {
                 stubs: &paths(&["libSystem.B.tbd"]),
                 script: None,
                 entry: None,
+                library: false,
             },
             Path::new("o.o"),
             Path::new("o"),

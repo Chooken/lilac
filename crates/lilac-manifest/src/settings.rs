@@ -102,22 +102,26 @@ impl Setting {
 /// What `lilac build` makes (`build.emit`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Emit {
-    /// A linked executable.
+    /// A program: a linked executable.
     #[default]
-    Executable,
+    Program,
+    /// A shared library (`name.dll`, `libname.so`, `libname.dylib`) whose
+    /// only visible names are the project's own `export`s.
+    Library,
     /// The object file, unlinked.
     Object,
 }
 
 impl Emit {
     /// Every kind's name, as `build.emit` and `--emit=` take them.
-    pub const NAMES: &'static [&'static str] = &["executable", "object"];
+    pub const NAMES: &'static [&'static str] = &["program", "library", "object"];
 
     /// Parses a kind's name; `None` otherwise.
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
         match name {
-            "executable" => Some(Self::Executable),
+            "program" => Some(Self::Program),
+            "library" => Some(Self::Library),
             "object" => Some(Self::Object),
             _ => None,
         }
@@ -191,9 +195,9 @@ pub const SETTINGS: &[Setting] = &[
         section: "build",
         key: "emit",
         kind: Kind::Choice(Emit::NAMES),
-        default: Some("\"executable\""),
+        default: Some("\"program\""),
         flag: Some("--emit="),
-        about: "\"executable\", or \"object\" to stop at the object file.",
+        about: "\"program\", \"library\" for a shared library, or \"object\" to stop at the object file.",
     },
     Setting {
         section: "build",

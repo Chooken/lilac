@@ -1193,6 +1193,21 @@ showed:
 - **Test**, on all three systems: a program loads a library, calls it,
   unloads it and loads a changed one.
 
+**Done** (2026-12-21). `build.emit` takes `"program"` (once
+`"executable"`), `"library"` and `"object"`. The roots are the project's
+own exports (`E097` with none), and `library::hide` in the backend leaves
+only them visible. Hiding alone does not fix Linux: `lld` reads the `@`
+in a hidden name as a version too, so on ELF every other definition is
+made local instead. A Linux library always takes the C library's side of
+`Standard` (`libc` on, whatever the setting says) but still links with
+`lld`, leaving its C calls to the loading program; that needs no Linux C
+library on the building machine, so every system's library links from
+any machine. The import library on Windows is lld's own `name.lib`.
+`tests/shared_library.rs` swaps two libraries in Debug and Release; it
+passes on Windows here, and Linux and macOS run it in CI only. A library
+cannot allocate yet: its `Standard`'s default allocator is unset, since no
+`@entry` runs (7.3).
+
 ### 7.2 An empty list points at nothing (S) [new]
 
 A `Memory` that has allocated nothing points at `empty_block`, a global in

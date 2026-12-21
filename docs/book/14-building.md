@@ -219,6 +219,35 @@ script = "machine.ld"
 prints a line and turns the machine off. Its README lists what such a
 library has to do.
 
+## Shared libraries
+
+A program can load code while it runs, from a *shared library*: a `.dll`
+on Windows, a `.so` on Linux, a `.dylib` on macOS. To build your project
+as one, say so in `lilac.toml`, or pass `--emit=library` for one build:
+
+```toml
+[build]
+emit = "library"
+```
+
+The program that loads it can only see the functions you mark `export`;
+everything else stays inside. A project with no `export` is an error.
+
+```lilac,ignore
+answer: export function (x: @bit32) value: @bit32 {
+    value = @i_add_32(x, 0x2a)
+}
+```
+
+`lilac build` writes `build/debug/answer.dll` (or `libanswer.so`, or
+`libanswer.dylib`). The program loads it with the system's own functions
+(`LoadLibraryA` on Windows, `dlopen` elsewhere) and finds `answer` by
+name. On Linux both of them use the C library: that is how Linux loads
+libraries.
+
+The library carries its own copy of `Standard`, and since nothing runs
+its `@entry`, it has no allocator of its own yet.
+
 ## The C library
 
 Lilac programs don't need the C library: `Standard` talks to the
@@ -238,5 +267,7 @@ library. Chapter 18 covers using C code.
   `overflowing_` methods to say what overflow should do.
 - Builds go in `build/<mode>/`, and `build/<target>/<mode>/` for other
   targets.
+- `emit = "library"` builds a shared library that shows only its
+  `export`s.
 - `--target=<triple>` builds for another computer, with nothing else to
   install, even one with no operating system (`*-unknown-none`).

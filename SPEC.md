@@ -2216,6 +2216,8 @@ defines them:
   in place of `@entry`: a missing one is
   `E033`, and an `@entry` that names a missing `@root` item is `E032`. The stub
   roots reachability.
+- **A shared library** (`build.emit = "library"`) needs `@exit` and
+  `@compiler_print`, since it can panic, and no `@entry` (below).
 - **Anything else** (`check`, `emit-*`, and static libraries later) needs
   none. An `@entry` that names a missing `@root` item is left out
   silently, and with no `@entry` the compile is a library: every function
@@ -2251,6 +2253,32 @@ What the compiler leaves to the library that runs there:
   globals, one per program, so a library that starts threads or other
   cores builds with stack traces off (`build.stack-traces = false`) and
   keeps panics to one core at a time.
+
+### Shared libraries
+
+`build.emit = "library"` (`--emit=library`) builds the project as a
+shared library another program loads at run time: `name.dll` on Windows,
+`libname.so` on Linux, `libname.dylib` on macOS (`-o` names it
+elsewhere). The same project builds as a program too, so a game can ship
+as one and be developed as the other.
+
+- **Its roots are the project's own `export`s**: it has no entry stub, no
+  `@entry` runs and no `main` is needed, and it keeps only what an export
+  reaches. A project with no `export` of its own is `E097`.
+- **Only those exports can be seen from outside.** Every other name is
+  hidden (local on Linux), a mounted library's `export` too, so a library's
+  copy of `Standard` never binds to the loading program's.
+- **Windows** writes the import library (`name.lib`) beside the DLL, so a
+  program can also link to it. **macOS** names it `@rpath/libname.dylib`.
+- **A Linux library goes through the C library**, whatever `link.libc`
+  says: only the C library's loader loads one, so the program loading it
+  is built with `libc` on too, and the library's calls into the C library
+  bind to that program's. Its thread-local slots use the general model.
+  Elsewhere a library links natively (`libc` on is refused).
+- **iOS and a machine with no OS** have no shared libraries.
+- **The library has its own copy of every library it mounts**, `Standard`
+  included, with its own globals: its default allocator is unset until it
+  is given one, since no `@entry` runs.
 
 ### Tests
 

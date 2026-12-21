@@ -106,7 +106,7 @@ fn product(
     testing: bool,
 ) -> Result<(Emit, LinkInfo), ExitCode> {
     let emit = if testing {
-        Emit::Executable
+        Emit::Program
     } else {
         settings.emit
     };
@@ -117,6 +117,9 @@ fn product(
         );
         return Err(ExitCode::from(2));
     };
+    if emit == Emit::Library {
+        library_problem(settings, target, &info)?;
+    }
     if settings.link_script.is_some() && info.flavor != LinkFlavor::Elf {
         eprintln!(
             "error: a linker script (`link.script`) is for an ELF target: Linux, or a machine with no OS"
@@ -124,6 +127,45 @@ fn product(
         return Err(ExitCode::from(2));
     }
     Ok((emit, info))
+}
+
+/// Refuses a shared library `target` has none of, or one built with
+/// `link.libc` on where a library links natively. A Linux library always
+/// goes through the C library, whatever `link.libc` says, as the program
+/// loading it must: only the C library's loader loads one.
+fn library_problem(
+    settings: &Settings,
+    target: lilac_driver::Target,
+    info: &LinkInfo,
+) -> Result<(), ExitCode> {
+    let problem = if info.library.is_none() {
+        Some(format!(
+            "`lilac build` makes no shared library for `{target}`"
+        ))
+    } else if target.os != Os::Linux && settings.libc == Some(true) {
+        Some(format!(
+            "a shared library for `{target}` links natively: turn `libc` off"
+        ))
+    } else {
+        None
+    };
+    match problem {
+        Some(message) => {
+            eprintln!("error: {message}");
+            Err(ExitCode::from(2))
+        }
+        None => Ok(()),
+    }
+}
+
+/// Where a shared library goes: `-o`, else the mode folder, named the
+/// target's way (`name.dll`, `libname.so`, `libname.dylib`).
+fn library_path(paths: &Layout, output: Option<&Path>, name: &str, info: &LinkInfo) -> PathBuf {
+    let (prefix, suffix) = info.library.unwrap_or(("", ""));
+    output.map_or_else(
+        || paths.exe.with_file_name(format!("{prefix}{name}{suffix}")),
+        Path::to_path_buf,
+    )
 }
 
 /// The target's link facts; for an object only, a target `lilac build`
@@ -142,6 +184,7 @@ fn link_info(target: lilac_driver::Target, emit: Emit) -> Option<LinkInfo> {
             runtime_imports: &[],
             libc_libs: &[],
             dynamic_linker: None,
+            library: None,
         })
     })
 }
@@ -282,8 +325,12 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
         }
     });
     let mut paths = layout(&name, &build_dir, output.as_deref(), mode, cross, &info);
+    let library = emit == Emit::Library;
     let app = if emit == Emit::Object {
         paths = object_layout(&paths, output.as_deref(), &name, &info);
+        None
+    } else if library {
+        paths.exe = library_path(&paths, output.as_deref(), &name, &info);
         None
     } else {
         App::prepare(&settings, session.config.target, testing, &name, &mut paths)?
@@ -299,12 +346,7 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
         "Compiling",
         &format!("{name} ({}) [{mode}, {triple}]", common.file),
     );
-    session.config.require_entry = true;
-    session.config.testing = testing;
-    session.config.check_arms = testing;
-    if settings.libc.is_none() {
-        session.config.entry = Entry::Native;
-    }
+    set_product(&mut session, &settings, library, testing);
     let hook = reporter.clone();
     session.config.progress = Some(Progress::new(move |stage, event| hook.stage(stage, event)));
     let (result, dump_err) =
@@ -351,6 +393,21 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
         session,
         reporter,
     })
+}
+
+/// Sets what `session` compiles: a program, its tests, or a shared
+/// library, and how it enters.
+fn set_product(session: &mut Session, settings: &Settings, library: bool, testing: bool) {
+    session.config.require_entry = !library;
+    session.config.library = library;
+    session.config.testing = testing;
+    session.config.check_arms = testing;
+    if library && session.config.target.os == Os::Linux {
+        // A Linux library goes through the C library (`library_problem`).
+        session.config.entry = Entry::CMain;
+    } else if settings.libc.is_none() {
+        session.config.entry = Entry::Native;
+    }
 }
 
 /// `-o` and the common flags, with the build-only ones among their
@@ -488,8 +545,11 @@ fn emit_and_link(
     };
     let opt = crate::opt_level(session.config.optimize);
     let object_name = file_name(&paths.obj);
-    let backend = lilac_codegen_llvm::LlvmBackend::new(session.config.target, opt)
+    let mut backend = lilac_codegen_llvm::LlvmBackend::new(session.config.target, opt)
         .with_code_model(link.settings.code_model);
+    if link.emit == Emit::Library {
+        backend = backend.as_library(session.exports().to_vec());
+    }
     let bytes = backend.emit_object(module, session.config.entry, &mut |step| {
         reporter.codegen(step, session.config.optimize.title(), &object_name);
     })?;
@@ -535,7 +595,7 @@ fn link_command(
     };
     let triple = session.config.target.to_triple();
     let (settings, paths) = (link.settings, link.paths);
-    if session.config.entry == Entry::CMain {
+    if session.config.entry == Entry::CMain && link.emit != Emit::Library {
         let program = link::find_driver(
             settings.linker.as_deref(),
             None,
@@ -594,6 +654,7 @@ fn link_command(
                 stubs,
                 script: settings.link_script.as_deref(),
                 entry: settings.link_entry.as_deref(),
+                library: link.emit == Emit::Library,
             },
             &paths.obj,
             &paths.exe,

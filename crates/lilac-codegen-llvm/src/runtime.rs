@@ -68,9 +68,10 @@ pub(crate) fn emit_runtime(lower: &Lower<'_, '_>) {
 
 /// `@trace_head() -> ref ref #.lilac.frame`: the address of the shadow-stack
 /// head (`lilac_ir::trace`), a zeroed pointer-sized internal global. Each
-/// thread has its own on an operating system (`thread_local`); Linux uses
-/// the local-exec model, which a static executable with no C library
-/// supports ([`crate::threads::main_tls`]).
+/// thread has its own on an operating system (`thread_local`); a Linux
+/// program uses the local-exec model, which a static executable with no C
+/// library supports ([`crate::threads::main_tls`]), and a shared library
+/// the general one, which the C library's loader sets up.
 fn trace_head(lower: &Lower<'_, '_>) {
     let ptr = lower.ptr_type();
     thread_slot(lower, ".lilac.trace_head", ptr.into());
@@ -91,10 +92,10 @@ fn thread_slot<'ctx>(lower: &Lower<'ctx, '_>, name: &str, ty: BasicTypeEnum<'ctx
     slot.set_linkage(Linkage::Internal);
     slot.set_initializer(&ty.const_zero());
     match lower.os() {
-        Os::Linux => {
+        Os::Linux if !lower.is_library() => {
             slot.set_thread_local_mode(Some(ThreadLocalMode::LocalExecTLSModel));
         }
-        Os::Windows | Os::Macos | Os::Ios => slot.set_thread_local(true),
+        Os::Linux | Os::Windows | Os::Macos | Os::Ios => slot.set_thread_local(true),
         _ => {}
     }
 

@@ -184,10 +184,14 @@ args = ["-lm", "vendor/libgreet.a"]
 | `build.target` | a triple, or `"host"` | `"host"` | `--target=` |
 | `build.stack-traces` | `true` or `false` | on in debug builds only | `--stack-traces=` |
 | `build.dir` | where builds go | `"build"` | `--build-dir=` |
+| `build.emit` | `"program"`, `"library"` (a shared library showing only its `export`s), `"object"` | `"program"` | `--emit=` |
+| `build.code-model` | `"small"`, `"kernel"`, `"medium"`, `"large"` | the target's | `--code-model=` |
 | `libraries.<Name>` | `"folder"`, `{ path = "folder" }` or `{ bundled = true }` | none | `--lib=Name=dir` |
 | `link.libc` | `true` or `false` | `false` | `--libc[=on\|off]` |
 | `link.linker` | a program on `PATH`, or a path | `LILAC_LINKER`, else `cc` or `clang` | `--linker=` |
 | `link.args` | an array of strings | `[]` | `--link-arg=` |
+| `link.script` | a linker script, for ELF targets | none | `--link-script=` |
+| `link.entry` | the symbol the program starts at | `.lilac.native_entry` | `--link-entry=` |
 
 - **Flags win, for one run.** A flag beats the manifest, and the manifest
   beats the default. `--lib=Name=dir` replaces the manifest's `Name`,

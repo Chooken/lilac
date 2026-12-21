@@ -1327,6 +1327,27 @@
   code as an `assembly function`, the three hooks, a PL011 serial port,
   PSCI power-off) on QEMU's `virt` machine; `tests/build.rs` links it,
   and CI boots it in QEMU on Linux.
+- Shared libraries (`build.emit = "library"`, `Emit::Library`;
+  `docs/roadmap.md` 7.1): `Config::library` makes the roots the
+  project's own `export`s (`Session::library_exports`: an export whose
+  def's namespace is `Origin::Project`; none is `E097`), adds no entry
+  stub and needs `@exit` and `@compiler_print` but no `@entry`
+  (`check_platform_hooks`). `Session::exports` gives their C symbols to
+  `LlvmBackend::as_library`, whose `library::hide` leaves only them
+  visible: `dllexport` on COFF; every other definition hidden on Mach-O
+  and local on ELF, where `lld` reads the `@` of a hidden
+  `Standard.Int.@add` as a version (weak ones stay global, hidden);
+  assembly functions get `.hidden`/`.private_extern`. Thread slots take
+  the general model there (`Lower::is_library`). The file is
+  `LinkInfo::library` around the name (`library_path`; `None` on iOS and
+  with no OS, refused by `library_problem`), linked by `native_args`
+  (`link::Native::library`): `/dll /noentry` (lld writes `name.lib`),
+  `-shared -soname`, `-dylib -install_name @rpath/…`. A Linux library is
+  always `Entry::CMain` (the C library's semantics: `pthread_create`,
+  its `exit`) but links with `lld`, not a C driver, its C calls left to
+  bind to the loading program's C library; elsewhere `libc` on is
+  refused. `crates/lilac-cli/tests/shared_library.rs` swaps two
+  libraries under a host on each system and cross-links all six.
 - `--libc` links through a C compiler driver (`--linker`, `LILAC_LINKER`,
   else `cc`/`clang` on `PATH`) with a C `main(argc, argv, envp)`
   (`Entry::CMain`) that calls `.lilac.start`; `@builtin.Target.libc` is then set, so `Standard.Os`

@@ -23,8 +23,9 @@ target = "host"
 # stack-traces = true
 # Where builds go, relative to this file (--build-dir=).
 dir = "build"
-# "executable", or "object" to stop at the object file (--emit=).
-emit = "executable"
+# "program", "library" for a shared library, or "object" to stop at the
+# object file (--emit=).
+emit = "program"
 # Where code and data may sit: "small", "kernel", "medium" or
 # "large" (--code-model=). By default, the target's.
 # code-model = "kernel"
