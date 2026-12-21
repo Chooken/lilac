@@ -580,6 +580,13 @@ impl Session {
             target: self.config.target,
             entry: self.config.entry,
             mode: self.config.optimize,
+            fingerprint: builtin::fingerprint(
+                self.config.target,
+                self.config.entry,
+                self.config.optimize,
+                &project,
+                &self.source_map,
+            ),
         };
         builtin::add_builtin(&mut project, facts, &mut self.source_map);
         self.report(Stage::Resolve, StageEvent::Begin);
@@ -1032,6 +1039,7 @@ mod tests {
             target: Target::parse(triple).expect("triple"),
             entry,
             mode,
+            fingerprint: 0x1234,
         };
         let [(_, types), (_, target), (_, build)] = builtin::sources(facts(
             "x86_64-pc-windows-msvc",
@@ -1052,6 +1060,7 @@ mod tests {
         );
         assert!(target.contains("libc: @bit8 => 0x0\n"), "{target}");
         assert!(build.contains("mode: Mode => .Release\n"), "{build}");
+        assert!(build.contains("fingerprint: @bit64 => 0x1234\n"), "{build}");
 
         let [_, (_, target), (_, build)] = builtin::sources(facts(
             "aarch64-apple-darwin",
@@ -2302,6 +2311,7 @@ main: function () nothing {
             target: session.config.target,
             entry: session.config.entry,
             mode: session.config.optimize,
+            fingerprint: 0,
         };
         assert_eq!(
             lilac_lex::runs() - before,

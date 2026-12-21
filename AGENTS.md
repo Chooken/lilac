@@ -1357,6 +1357,21 @@
   bind to the loading program's C library; elsewhere `libc` on is
   refused. `crates/lilac-cli/tests/shared_library.rs` swaps two
   libraries under a host on each system and cross-links all six.
+  A library uses the program's runtime through `Standard` alone (7.3):
+  `Runtime.host()` is a `Host` (`@builtin.Build.fingerprint`, the default
+  allocator, `Io.SharedStreams`: function references to the program's
+  print, writer, flush and exit-hook functions), `Runtime.connect` checks
+  the fingerprint and sets `Heap.default_allocator` and
+  `Io.use_streams` (`Io/host.lilac`: `borrowed_streams`, which
+  `print_standard`, `standard_output`, `flush_standard`, `at_exit`,
+  `remove_exit_hook` and `run_exit_hooks` forward to; the library's own
+  exit list then only remembers what it added), and `Runtime.disconnect`
+  panics while `Os.thread_count` (spawned, not joined) is not 0, then
+  `stop_using_streams` takes those hooks back and flushes. The library's
+  own `@exit` and `@compiler_print` need nothing more. The fingerprint
+  (`builtin::fingerprint`) is FNV-1a over the compiler's version, the
+  triple, libc, the mode and every `Origin::Library` namespace's files,
+  never the project's.
 - `--libc` links through a C compiler driver (`--linker`, `LILAC_LINKER`,
   else `cc`/`clang` on `PATH`) with a C `main(argc, argv, envp)`
   (`Entry::CMain`) that calls `.lilac.start`; `@builtin.Target.libc` is then set, so `Standard.Os`
@@ -1651,6 +1666,8 @@ the parser takes dotted type names after `@builtin`, typeck flattens a
 `@builtin.…` member chain into a name, and `Resolved::lookup_path` finds it.
 Its types and constants are checked on first use (not eagerly like user
 items), so a program that never names `@builtin` lowers byte-identically.
+`@builtin.Build.fingerprint` (`builtin::fingerprint`, a `Facts` field) is
+hashed from the loaded project before it is added.
 `lilac-target` owns the variant names (`Arch::builtin_name`,
 `Os::builtin_name`), `Target::page_size` and the C ABI scalar table
 (`Target::scalar_layout`).

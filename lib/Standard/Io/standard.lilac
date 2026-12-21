@@ -14,7 +14,13 @@ using Standard.Os as Os
 ///
 ///     out: Writer = standard_output()
 ///     out.write_line($"{count} items") else -> e: Error { ... }
-standard_output: function () Writer => Writer.over[Sync.ReentrantMutex[Optional[StandardOutput]]](ref standard_out, ref output_table)
+standard_output: function () writer: Writer {
+    if borrowed_streams.get() -> streams: SharedStreams {
+        writer = streams.output
+        return
+    }
+    writer = Writer.over[Sync.ReentrantMutex[Optional[StandardOutput]]](ref standard_out, ref output_table)
+}
 
 /// A writer over standard error. It is unbuffered, so each write is a
 /// system call and a message is out before a crash.
@@ -25,6 +31,10 @@ standard_error: function () Writer => Writer.over[StandardError](ref standard_er
 /// output, it skips the flush and the text is lost, as in C: waiting
 /// could hang an exit.
 flush_standard: function () nothing {
+    if borrowed_streams.get() -> streams: SharedStreams {
+        streams.flush()
+        return
+    }
     guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = standard_out.try_lock() else {
         return
     }
@@ -76,6 +86,10 @@ private {
     /// error is dropped, as C's `printf` does: a closed pipe ends the
     /// output, not the program.
     print_standard: function (text: Format, line: Bool) nothing {
+        if borrowed_streams.get() -> streams: SharedStreams {
+            streams.print(text, line)
+            return
+        }
 
         guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = standard_out.lock()
         writer: Writer = Writer.over[StandardOutput](ref set_up(ref guard.value()), ref locked_table)

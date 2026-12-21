@@ -1,6 +1,7 @@
 //! `build.emit = "library"`: a program loads a shared library, calls it,
-//! unloads it and loads a changed one (`docs/roadmap.md` 7.1), and a value
-//! the old one made outlives it (7.2).
+//! unloads it and loads a changed one (`docs/roadmap.md` 7.1), a value
+//! the old one made outlives it (7.2), and a library uses the program's
+//! runtime (7.3).
 //!
 //! Each case runs in its own temporary folder, with `Standard` mounted. The
 //! libraries and the Windows and macOS hosts link natively with the
@@ -245,6 +246,199 @@ main: function () nothing {
 }
 "#;
 
+/// A library that connects to the program's runtime: `speak` adds to a
+/// list with the default allocator (the program's), prints and adds an
+/// exit hook; `disconnect` gives the hook back.
+const SPEAKS: &str = r#"using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Runtime as Runtime
+
+connect: export function (host: ref Runtime.Host) connected: Bool {
+    connected = true
+    Runtime.connect(host) else -> error: Runtime.ConnectError {
+        print_error_line($"cannot connect: {error}")
+        connected = false
+        return
+    }
+}
+
+disconnect: export function () nothing {
+    Runtime.disconnect()
+}
+
+speak: export function (items: ref List[Int]) nothing {
+    items.add(7)
+    print_line($"library: {items.get_count()}")
+    at_exit(ref goodbye)
+}
+
+goodbye: function () nothing {
+    print_line("the library's exit hook")
+}
+"#;
+
+/// The host of `a_library_uses_the_program_runtime`. Text it leaves in
+/// its buffer comes out before the library's line, so they share one; the
+/// first library's exit hook is taken back before its addresses are
+/// kept, so running it would fault; the second's and the program's run.
+const CONNECTS: &str = r#"
+using Standard.Collections
+using Standard.Runtime as Runtime
+
+Connect: alias export function (host: ref Runtime.Host) connected: Bool
+Speak: alias export function (items: ref List[Int]) nothing
+Disconnect: alias export function () nothing
+
+main: function () nothing {
+    at_exit(ref goodbye)
+    items: List[Int] = List[Int].new()
+    host: Runtime.Host = Runtime.host()
+    standard_output().write("program, ") else {
+        exit(0x6)
+    }
+
+    first: ref unknown = open(FIRST)
+    connect: ref Connect = need(first, "connect") as ref Connect
+    speak: ref Speak = need(first, "speak") as ref Speak
+    disconnect: ref Disconnect = need(first, "disconnect") as ref Disconnect
+    if not connect(ref host) {
+        exit(0x5)
+    }
+    speak(ref items)
+    disconnect()
+    start: @bit_native, size: @bit_native = extent(first, "speak")
+    close(first)
+    reserve(start, size)
+
+    second: ref unknown = open(SECOND)
+    connect = need(second, "connect") as ref Connect
+    speak = need(second, "speak") as ref Speak
+    if not connect(ref host) {
+        exit(0x5)
+    }
+    speak(ref items)
+    print_line("done")
+}
+
+goodbye: function () nothing {
+    print_line("the program's exit hook")
+}
+"#;
+
+/// A library that connects, then panics in `give_up`.
+const PANICS: &str = r#"using Standard
+using Standard.Runtime as Runtime
+
+connect: export function (host: ref Runtime.Host) connected: Bool {
+    connected = true
+    Runtime.connect(host) else {
+        connected = false
+        return
+    }
+}
+
+give_up: export function () nothing {
+    @panic("the library gave up")
+}
+"#;
+
+/// The host of `a_panic_in_a_library_ends_the_program_cleanly`: the
+/// program's exit hook runs and its unflushed text comes out.
+const CALLS_A_PANIC: &str = r#"
+using Standard.Runtime as Runtime
+
+Connect: alias export function (host: ref Runtime.Host) connected: Bool
+Fail: alias export function () nothing
+
+main: function () nothing {
+    at_exit(ref goodbye)
+    host: Runtime.Host = Runtime.host()
+    standard_output().write("unflushed, ") else {
+        exit(0x6)
+    }
+    library: ref unknown = open(FIRST)
+    connect: ref Connect = need(library, "connect") as ref Connect
+    if not connect(ref host) {
+        exit(0x5)
+    }
+    give_up: ref Fail = need(library, "give_up") as ref Fail
+    give_up()
+}
+
+goodbye: function () nothing {
+    print_line("the program's exit hook")
+}
+"#;
+
+/// The host of `a_library_built_differently_is_refused`.
+const REFUSED: &str = r#"
+using Standard.Runtime as Runtime
+
+Connect: alias export function (host: ref Runtime.Host) connected: Bool
+
+main: function () nothing {
+    host: Runtime.Host = Runtime.host()
+    library: ref unknown = open(FIRST)
+    connect: ref Connect = need(library, "connect") as ref Connect
+    if connect(ref host) {
+        print_line("connected")
+    } else {
+        print_line("refused")
+    }
+    close(library)
+}
+"#;
+
+/// A library that starts a thread and never joins it.
+const LEAVES_A_THREAD: &str = r#"using Standard
+using Standard.Os as Os
+using Standard.Runtime as Runtime
+
+connect: export function (host: ref Runtime.Host) connected: Bool {
+    connected = true
+    Runtime.connect(host) else {
+        connected = false
+        return
+    }
+}
+
+disconnect: export function () nothing {
+    Runtime.disconnect()
+}
+
+start: export function () nothing {
+    thread: Os.Thread = Os.spawn(ref work, @address_to_ptr(0x0)).get() else {
+        @panic("no thread")
+    }
+}
+
+work: function (argument: ref unknown) nothing {
+}
+"#;
+
+/// The host of `disconnecting_with_a_thread_running_panics`.
+const DISCONNECTS_EARLY: &str = r#"
+using Standard.Runtime as Runtime
+
+Connect: alias export function (host: ref Runtime.Host) connected: Bool
+Start: alias export function () nothing
+
+main: function () nothing {
+    host: Runtime.Host = Runtime.host()
+    library: ref unknown = open(FIRST)
+    connect: ref Connect = need(library, "connect") as ref Connect
+    if not connect(ref host) {
+        exit(0x5)
+    }
+    start: ref Start = need(library, "start") as ref Start
+    start()
+    disconnect: ref Start = need(library, "disconnect") as ref Start
+    disconnect()
+    print_line("disconnected")
+}
+"#;
+
 const WINDOWS: &str = "using Standard.C\n\n\
     LoadLibraryA: extern function (name: CString) library: ref unknown\n\
     GetProcAddress: extern function (library: ref unknown, name: CString) address: ref unknown\n\
@@ -327,10 +521,29 @@ fn library_file(name: &str) -> String {
     }
 }
 
+/// What a host should give: its exit code, all of its standard output,
+/// and text its standard error holds.
+struct Expect<'a> {
+    code: i32,
+    stdout: &'a str,
+    stderr: &'a str,
+}
+
 /// Builds the libraries `first` and `second` from their sources and a host
 /// of `LOADER` and `main`, in Debug and Release, runs the host beside
 /// them, and wants it to print `done`. Skipped where no host can.
 fn swap(case: &str, first: &str, second: &str, main: &str) {
+    let done = Expect {
+        code: 0,
+        stdout: "done\n",
+        stderr: "",
+    };
+    run(case, [first, second], main, false, &done);
+}
+
+/// `swap`, wanting `expect`; with `other_mode`, the libraries are built
+/// in Release under a Debug host and the other way round.
+fn run(case: &str, [first, second]: [&str; 2], main: &str, other_mode: bool, expect: &Expect) {
     if !cfg!(any(windows, target_os = "linux", target_os = "macos")) {
         return;
     }
@@ -352,6 +565,11 @@ fn swap(case: &str, first: &str, second: &str, main: &str) {
         let dir = scratch(&format!("{case}-{mode}"));
         let out = dir.join("out");
         let mode_flag = format!("--mode={mode}");
+        let library_mode = match (other_mode, mode) {
+            (true, "debug") => "--mode=release".to_owned(),
+            (true, _) => "--mode=debug".to_owned(),
+            (false, _) => mode_flag.clone(),
+        };
         for (name, source) in [("first", first), ("second", second)] {
             let project = dir.join(name);
             library_project(&project, name, source);
@@ -360,7 +578,7 @@ fn swap(case: &str, first: &str, second: &str, main: &str) {
                 &project,
                 &sysroot,
                 None,
-                &[&mode_flag, "-o", file.to_str().expect("a path")],
+                &[&library_mode, "-o", file.to_str().expect("a path")],
             );
             assert!(built.status.success(), "{}", stderr(&built));
         }
@@ -406,11 +624,13 @@ fn swap(case: &str, first: &str, second: &str, main: &str) {
             .output()
             .expect("runs the host");
         let stdout = String::from_utf8_lossy(&ran.stdout);
+        let errors = stderr(&ran);
         assert!(
-            ran.status.success() && stdout == "done\n",
-            "{case}, {mode}: {:?}\n{stdout}{}",
+            ran.status.code() == Some(expect.code)
+                && stdout == expect.stdout
+                && errors.contains(expect.stderr),
+            "{case}, {mode}: {:?}\n{stdout}{errors}",
             ran.status,
-            stderr(&ran)
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -429,6 +649,59 @@ fn a_program_swaps_a_library() {
 #[test]
 fn an_empty_list_outlives_its_library() {
     swap("outlives", MAKES_A_LIST, GROWS_A_LIST, OUTLIVES);
+}
+
+/// A library uses the program's allocator, standard output and exit hooks,
+/// and gives its exit hook back when it disconnects.
+#[test]
+fn a_library_uses_the_program_runtime() {
+    let expect = Expect {
+        code: 0,
+        stdout: "program, library: 1\nlibrary: 2\ndone\n\
+                 the library's exit hook\nthe program's exit hook\n",
+        stderr: "",
+    };
+    run("runtime", [SPEAKS, SPEAKS], CONNECTS, false, &expect);
+}
+
+/// A panic in a connected library runs the program's exit hooks and writes
+/// out the program's output before it ends the program with 101.
+#[test]
+fn a_panic_in_a_library_ends_the_program_cleanly() {
+    let expect = Expect {
+        code: 101,
+        stdout: "unflushed, the program's exit hook\n",
+        stderr: "panic: the library gave up",
+    };
+    run("panic", [PANICS, PANICS], CALLS_A_PANIC, false, &expect);
+}
+
+/// A library built in another mode than the program will not connect.
+#[test]
+fn a_library_built_differently_is_refused() {
+    let expect = Expect {
+        code: 0,
+        stdout: "refused\n",
+        stderr: "cannot connect: the library and the program were built differently",
+    };
+    run("refused", [SPEAKS, SPEAKS], REFUSED, true, &expect);
+}
+
+/// Disconnecting while a thread the library started is unjoined panics.
+#[test]
+fn disconnecting_with_a_thread_running_panics() {
+    let expect = Expect {
+        code: 101,
+        stdout: "",
+        stderr: "panic: disconnect: a thread this library started has not been joined",
+    };
+    run(
+        "thread",
+        [LEAVES_A_THREAD, LEAVES_A_THREAD],
+        DISCONNECTS_EARLY,
+        false,
+        &expect,
+    );
 }
 
 /// A library links for each system from any machine, named that system's

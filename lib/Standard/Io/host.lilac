@@ -1,0 +1,77 @@
+// Sharing standard output and the exit hooks with a shared library the
+// program loads. The program hands over its own (`shared_streams`), and
+// the library uses them in place of its own (`use_streams`) until it is
+// about to be unloaded (`stop_using_streams`). So both print through one
+// lock and one buffer, and a panic in the library runs the program's exit
+// hooks and writes out its output. `Standard.Runtime.connect` does this
+// along with the allocator.
+
+/// A program's standard output and exit hooks as function references, for
+/// a shared library it loads to use in place of its own. The functions are
+/// the program's, so they stay while libraries come and go.
+SharedStreams: structure {
+    /// Writes `text` to standard output, then a newline when `line`, and
+    /// flushes, all under one lock: `print` and `print_line`.
+    print: ref function (text: Format, line: Bool) nothing
+    /// `standard_output()`.
+    output: Writer
+    /// `flush_standard`.
+    flush: ref function () nothing
+    /// `at_exit`.
+    add_exit_hook: ref function (hook: ref function () nothing) nothing
+    /// `remove_exit_hook`.
+    remove_exit_hook: ref function (hook: ref function () nothing) nothing
+    /// `run_exit_hooks`.
+    run_exit_hooks: ref function () nothing
+}
+
+/// This program's standard output and exit hooks, to hand to a shared
+/// library it loads. (In a library using another program's, these pass
+/// on to that program's.)
+shared_streams: function () SharedStreams => SharedStreams {
+    print = ref print_standard
+    output = standard_output()
+    flush = ref flush_standard
+    add_exit_hook = ref at_exit
+    remove_exit_hook = ref remove_exit_hook
+    run_exit_hooks = ref run_exit_hooks
+}
+
+/// Uses `streams` in place of this program's own standard output and exit
+/// hooks: from now on printing and `standard_output()` write into the
+/// other program's buffer, `at_exit` adds the hook there too, and
+/// `run_exit_hooks` and `flush_standard` run the other program's. Panics
+/// when it uses some already.
+use_streams: function (streams: SharedStreams) nothing {
+    if borrowed_streams.is_some() {
+        @panic("use_streams: already using another program's streams")
+    }
+    borrowed_streams = .Some(streams)
+}
+
+/// Whether `use_streams` is in effect.
+uses_streams: function () Bool => borrowed_streams.is_some()
+
+/// Goes back to this program's own standard output and exit hooks: takes
+/// back from the other program every hook `at_exit` added since
+/// `use_streams`, newest first, and writes out its standard output.
+/// Nothing happens when `use_streams` is not in effect.
+stop_using_streams: function () nothing {
+    streams: SharedStreams = borrowed_streams.get() else {
+        return
+    }
+    exit_hooks_lock.lock()
+    loop if exit_hook_count > 0 as Int {
+        exit_hook_count -= 1
+        hook: ExitHook = @array_at(ref exit_hooks, exit_hook_count as @bit_native)
+        streams.remove_exit_hook(hook.run)
+    }
+    exit_hooks_lock.unlock()
+    streams.flush()
+    borrowed_streams = .None
+}
+
+private {
+    /// What `use_streams` was given.
+    borrowed_streams: Optional[SharedStreams] = .None
+}

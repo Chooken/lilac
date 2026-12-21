@@ -8,6 +8,10 @@
 // Every thread gets the same stack on every OS (`default_stack_size`,
 // unless `spawn_with` says otherwise) with a guard below it, so deep
 // recursion behaves alike everywhere and an overflow crashes at once.
+//
+// `thread_count` counts the threads started and not yet joined, so a
+// shared library knows before it is unloaded that none of its threads
+// can still be running its code (`Standard.Runtime.disconnect`).
 
 using Standard.Os.Windows as Windows
 using Standard.Os.Linux as Linux
@@ -44,41 +48,59 @@ spawn: function (entry: ref ThreadEntry, argument: ref unknown) result: Result[T
 /// `stack_size` bytes (rounded up to a multiple of 64 KiB, and at least
 /// 128 KiB). `.InvalidInput` when that size does not fit in an address.
 spawn_with: function (entry: ref ThreadEntry, argument: ref unknown, stack_size: @bit_native) result: Result[Thread, Error] {
-    size: @bit_native = stack_bytes(stack_size) else {
-        result = .Error(.InvalidInput)
-        return
+    result = start_thread(entry, argument, stack_size)
+    if result.is_ok() {
+        @atomic_add_native(ref unjoined_threads, 0x1)
     }
-    match PLATFORM {
-        .Windows => {
-            start: ref unknown = map_pages(start_size) else -> why: Error {
-                result = .Error(why)
-                return
-            }
-            start_block(start, entry, argument)
-            id: @bit32 = 0x0
-            // A reservation keeps the OS's guard page below the stack.
-            handle: ref unknown = Windows.CreateThread(null(), size, ref thread_start as ref unknown, start, Windows.STACK_SIZE_PARAM_IS_A_RESERVATION, ref id)
-            if @ptr_to_address(handle) == 0x0 {
-                why: Error = error_of_windows(Windows.GetLastError())
-                unmap_pages(start, start_size)
-                result = .Error(why)
-            } else {
-                thread: Thread { value = @ptr_to_address(handle), memory = start, size = start_size }
-                result = .Ok(thread)
-            }
+}
+
+/// How many threads `spawn` has started that nobody has joined yet. A
+/// thread that has finished counts until it is joined: only `join` knows
+/// that it has left its code.
+thread_count: function () @bit_native => @atomic_load_native(ref unjoined_threads)
+
+private {
+    /// `thread_count`.
+    unjoined_threads: @bit_native = 0x0
+
+    /// `spawn_with`, without counting the thread.
+    start_thread: function (entry: ref ThreadEntry, argument: ref unknown, stack_size: @bit_native) result: Result[Thread, Error] {
+        size: @bit_native = stack_bytes(stack_size) else {
+            result = .Error(.InvalidInput)
+            return
         }
-        .Linux => {
-            if @builtin.Target.libc {
+        match PLATFORM {
+            .Windows => {
+                start: ref unknown = map_pages(start_size) else -> why: Error {
+                    result = .Error(why)
+                    return
+                }
+                start_block(start, entry, argument)
+                id: @bit32 = 0x0
+                // A reservation keeps the OS's guard page below the stack.
+                handle: ref unknown = Windows.CreateThread(null(), size, ref thread_start as ref unknown, start, Windows.STACK_SIZE_PARAM_IS_A_RESERVATION, ref id)
+                if @ptr_to_address(handle) == 0x0 {
+                    why: Error = error_of_windows(Windows.GetLastError())
+                    unmap_pages(start, start_size)
+                    result = .Error(why)
+                } else {
+                    thread: Thread { value = @ptr_to_address(handle), memory = start, size = start_size }
+                    result = .Ok(thread)
+                }
+            }
+            .Linux => {
+                if @builtin.Target.libc {
+                    result = posix_spawn_thread(entry, argument, size)
+                } else {
+                    result = clone_thread(entry, argument, size)
+                }
+            }
+            .Darwin => {
                 result = posix_spawn_thread(entry, argument, size)
-            } else {
-                result = clone_thread(entry, argument, size)
             }
+        } else {
+            result = .Error(.Unsupported)
         }
-        .Darwin => {
-            result = posix_spawn_thread(entry, argument, size)
-        }
-    } else {
-        result = .Error(.Unsupported)
     }
 }
 
@@ -117,6 +139,9 @@ join: function (thread: Thread) error: Optional[Error] {
         }
     } else {
         error = .Some(.Unsupported)
+    }
+    if error.is_none() {
+        @atomic_sub_native(ref unjoined_threads, 0x1)
     }
 }
 

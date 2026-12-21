@@ -232,3 +232,22 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Tests.** `crates/lilac-cli/tests/shared_library.rs`
   (`an_empty_list_outlives_its_library`); `bench/list` measures `add`,
   `get`, `read` and views, none slower.
+
+
+## A library uses the program's runtime
+
+- **What.** `Runtime.Host`, `Runtime.host`, `Runtime.connect` (failing
+  with `ConnectError`) and `Runtime.disconnect`; `Io.SharedStreams`,
+  `Io.shared_streams`, `use_streams`, `uses_streams` and
+  `stop_using_streams`, which the standard output functions, `at_exit`,
+  `run_exit_hooks` and `flush_standard` forward to; `Io.remove_exit_hook`;
+  `Os.thread_count`, the threads spawned and not yet joined.
+- **Why.** A shared library had its own allocator, standard output and
+  exit hooks, so its lines mixed with the program's and a panic in it left
+  the terminal as it was (`docs/roadmap.md` 7.3).
+- **Tests.** `crates/lilac-cli/tests/shared_library.rs`
+  (`a_library_uses_the_program_runtime`,
+  `a_panic_in_a_library_ends_the_program_cleanly`,
+  `a_library_built_differently_is_refused`,
+  `disconnecting_with_a_thread_running_panics`); `tests/standard`'s
+  `Io` (`a removed exit hook does not run`) and `Sync.threads`.

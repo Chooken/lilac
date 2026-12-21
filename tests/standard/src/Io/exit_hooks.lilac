@@ -23,3 +23,19 @@ test "exit hooks run once, newest first" {
     expect(exit_hook_runs == 2)
     expect(exit_hook_order == 21)
 }
+
+third_hook: function () nothing {
+    exit_hook_runs += 1
+    exit_hook_order = exit_hook_order * 10 + 3
+}
+
+test "a removed exit hook does not run" {
+    at_exit(ref first_hook)
+    at_exit(ref second_hook)
+    at_exit(ref first_hook)
+    remove_exit_hook(ref first_hook)
+    remove_exit_hook(ref third_hook)
+    run_exit_hooks()
+    expect(exit_hook_runs == 2)
+    expect(exit_hook_order == 21)
+}

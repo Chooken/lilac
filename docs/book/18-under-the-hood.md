@@ -332,6 +332,9 @@ namespaces describe the build:
 - `@builtin.Target.arch`: `.X86_64`, `.Aarch64`, `.X86`, `.Arm`, ...
 - `@builtin.Target.pointer_size`, `page_size` and `libc`.
 - `@builtin.Build.mode`: `.Debug`, `.Release`, `.ReleaseSmall`.
+- `@builtin.Build.fingerprint`: a number that changes with the compiler,
+  the target, the mode and the libraries' sources (chapter 14's shared
+  libraries compare it).
 
 They're constants, so an `if` or `match` on them keeps only the arm that
 applies. That works at the top level too, around whole declarations:

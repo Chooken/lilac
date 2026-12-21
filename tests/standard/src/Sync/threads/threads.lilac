@@ -1,7 +1,8 @@
 // `Standard.Os` threads with no C library: four threads each add to a
 // shared counter atomically and set their own slot, then are joined. The
 // trace head is per thread, so a thread's calls never touch another's
-// frames. Fails with the number of the first failed check.
+// frames. `Os.thread_count` counts them until they are joined. Fails
+// with the number of the first failed check.
 
 using Standard
 using Transcript
@@ -56,6 +57,7 @@ program: function () nothing {
         stored = thread
         index = @i_add_native(index, 0x1)
     }
+    check(Os.thread_count() == 0x4, 0x5)
     index = 0x0
     loop {
         if index == 0x4 {
@@ -68,6 +70,7 @@ program: function () nothing {
         index = @i_add_native(index, 0x1)
     }
     check(@atomic_load_32(ref counter) == 0x190, 0x4)
+    check(Os.thread_count() == 0x0, 0x6)
     print("joined\n")
 }
 

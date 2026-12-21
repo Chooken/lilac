@@ -1269,6 +1269,26 @@ works, and the rest needs a way in.
 - The trace of a panic stops where the host called the library. Going on
   past that means joining the two shadow stacks. Do it only if it is missed.
 
+**Done** (2026-12-21). `Runtime.Host` holds the fingerprint, the default
+allocator and `Io.SharedStreams` (print, the standard output writer,
+flush, and adding, removing and running exit hooks); `connect` and
+`disconnect` are `Runtime`'s, and `Io` forwards its stdout and exit-hook
+functions while it uses another program's streams. There is no exit
+function in `Host`: once the hooks and the output are the program's, the
+library's own exit does the same thing. "Still running" means spawned and
+not yet joined (`Os.thread_count`), since only `join` knows a thread has
+left its code. The fingerprint is FNV-1a over the compiler's version,
+the target, libc, the mode and the sources of every library the build
+mounts, so the program and the library must mount the same ones; one per
+library can come if Waffle needs it. Standard input and the process
+arguments are still the library's own (its `Process.arguments()` is
+empty off Windows). The tests: a library prints into the program's
+buffer, allocates from its allocator, and has its exit hook taken back
+before its addresses are reserved (left in place, the hook faults at
+exit); a panic in it runs the program's hook and writes out its buffered
+text; a Release library is refused by a Debug program; and disconnecting
+with an unjoined thread panics.
+
 ### 7.4 A rebuild is quick (M) [Waffle 5]
 
 Every reload builds the whole library, with everything it uses. With a

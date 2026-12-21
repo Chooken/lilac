@@ -451,7 +451,13 @@ user code. Its names are always written qualified:
 @builtin.Target.libc: @bit8               // 0x1 when the C library is linked (always on macOS and iOS: libSystem)
 
 @builtin.Build.mode: Mode
+@builtin.Build.fingerprint: @bit64        // a hash of the compiler's version, the target, libc, the mode and every mounted library's sources
 ```
+
+`fingerprint` tells apart two builds that could not share values: a
+program and a shared library it loads compare theirs before they share a
+runtime. The project's own sources are not in it, so the two match when
+they mount the same libraries and are built alike.
 
 Every `Target` and `Build` member is an inline constant, so a `match` or
 `if` on one compiles only the live arm (see Constant conditions above). A
@@ -2279,6 +2285,19 @@ as one and be developed as the other.
 - **The library has its own copy of every library it mounts**, `Standard`
   included, with its own globals: its default allocator is unset until it
   is given one, since no `@entry` runs.
+- **With `Standard`, it can use the program's runtime instead.** The
+  program hands it `Standard.Runtime.host()`, a `Host` of function
+  references (its default allocator, standard output and exit hooks) and
+  its `@builtin.Build.fingerprint`. The library passes it to
+  `Runtime.connect` before anything else, which refuses a different
+  fingerprint (`ConnectError.BuiltDifferently`); from then on both
+  allocate from one allocator, print through one lock and one buffer, and
+  share one list of exit hooks, so a panic in the library runs the
+  program's and writes out its output. Before the program unloads it,
+  the library calls `Runtime.disconnect`, which takes back its exit hooks,
+  writes out standard output, and panics while a thread it started is not
+  joined (`Os.thread_count`). This is `Standard`'s design, not the
+  language's: another runtime can do it its own way.
 
 ### Tests
 

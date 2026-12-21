@@ -1,7 +1,9 @@
 // Exit hooks: functions run once when the process ends, before standard
 // output is flushed, so a library can undo what it did to the terminal
 // without `Standard.Runtime` naming it. A fixed list under a raw lock:
-// no heap, and safe from any thread.
+// no heap, and safe from any thread. In a shared library using a
+// program's streams (`use_streams`) the hooks are the program's: the list
+// only remembers which ones the library added, to take them back.
 
 /// Runs `hook` once when the process exits (`Runtime`'s `@exit`,
 /// `Process.exit`, or a panic, before its message is written), newest
@@ -16,11 +18,40 @@ at_exit: function (hook: ref function () nothing) nothing {
     @array_at(ref exit_hooks, exit_hook_count as @bit_native) = ExitHook { run = hook }
     exit_hook_count += 1
     exit_hooks_lock.unlock()
+    if borrowed_streams.get() -> streams: SharedStreams {
+        streams.add_exit_hook(hook)
+    }
+}
+
+/// Takes back the newest hook `at_exit` added that is `hook`, so it will
+/// not run. Nothing happens when there is none.
+remove_exit_hook: function (hook: ref function () nothing) nothing {
+    exit_hooks_lock.lock()
+    index: Int = exit_hook_count
+    loop if index > 0 as Int {
+        index -= 1
+        if @array_at(ref exit_hooks, index as @bit_native).run == hook {
+            exit_hook_count -= 1
+            loop if index < exit_hook_count {
+                @array_at(ref exit_hooks, index as @bit_native) = @array_at(ref exit_hooks, (index + 1) as @bit_native)
+                index += 1
+            }
+            break
+        }
+    }
+    exit_hooks_lock.unlock()
+    if borrowed_streams.get() -> streams: SharedStreams {
+        streams.remove_exit_hook(hook)
+    }
 }
 
 /// Runs the exit hooks now, newest first, unless they already ran:
 /// they run once per process. `flush_standard` runs them first.
 run_exit_hooks: function () nothing {
+    if borrowed_streams.get() -> streams: SharedStreams {
+        streams.run_exit_hooks()
+        return
+    }
     if exit_hooks_ran.get_then_swap(true) {
         return
     }
