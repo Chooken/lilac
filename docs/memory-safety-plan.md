@@ -1,6 +1,7 @@
 # Memory Safety Plan
 
-> Status: proposed, 2026-12-21. Nothing here is agreed yet. It revisits
+> Status: proposed, 2026-12-21. Nothing here is agreed yet but
+> "Allocators and arenas", decided the same day. It revisits
 > "references are sharp" (2026-11-02), which left dangling references
 > unchecked.
 >
@@ -37,6 +38,17 @@
 > - The language gets smaller. `lent` and the `self: ref T` receiver go
 >   away, borrows end at their last use instead of at the end of the
 >   scope, and the book's "A word of warning" section is deleted.
+>
+> Decided (2026-12-21), and needing none of the rules above:
+> - **Every allocator is safe on any thread**, and an arena takes a lock
+>   like the general allocator. Fast and unchecked is a separate,
+>   explicit type.
+> - **Allocators hand out owners.** The safe calls give a `Box`, a
+>   `List` or another owner that frees itself; `Memory[T]` becomes one.
+>   The calls that give a bare address are named `unsafe_`.
+> - **An arena panics instead of freeing what is still owned.** It
+>   counts its live allocations, in Release too, and `reset` or dropping
+>   it while any are alive panics, naming where they were made in Debug.
 
 ## Where Lilac stands
 
@@ -215,7 +227,7 @@ in a program with one thread, so Lilac allows both. It stops only the
 changes that free memory or change a variant underneath a reference.
 
 ```text
-error[E098]: `numbers` may move its elements while `first` still points at one
+error[E099]: `numbers` may move its elements while `first` still points at one
  --> main.lilac:5:5
   |
 4 |     first: ref Int = ref numbers.get(0)
@@ -259,10 +271,10 @@ into the elements, so it does not survive growth.
 
 A call is checked like the statements around it. Its arguments are
 live while it runs, so passing `ref x` to a parameter that may replace
-`x`, while another argument points into `x`, is `E098`:
+`x`, while another argument points into `x`, is `E099`:
 
 ```lilac
-f(ref numbers, ref numbers.get(0))   // E098: `f` may replace `numbers`
+f(ref numbers, ref numbers.get(0))   // E099: `f` may replace `numbers`
 swap(ref players.get(0), ref players.get(1))   // fine
 ```
 
@@ -357,17 +369,196 @@ This is the one place to check at run time, and it is library code:
   rarely fires. It still protects the `unsafe` code under it, and it
   costs a compare.
 
+## Allocators and arenas
+
+> Decided 2026-12-21. It needs none of rules 1-3, so it can land first,
+> with `docs/roadmap.md`'s Threads item.
+
+### Every allocator is safe on any thread
+
+A `List` can be sent to a thread, and the last `Shared` or `Weak` can
+be let go on another, so an allocator is called from any thread, for
+frees as much as for allocations. `GeneralAllocator` already takes a
+`RawMutex`, `PageAllocator` keeps no state and `CAllocator` is C's.
+`ArenaAllocator` takes a lock too. An uncontended lock is a
+compare-and-swap and a swap, and an arena still bumps where the general
+allocator looks up a size class, so it stays the faster of the two.
+
+`AllocatorTable` states the rule for allocators people write: anything
+made into an `Allocator` is safe to call from any thread. Speed for
+those who know the risk is a separate type, an unlocked arena (say
+`LocalArena`) with no `ALLOCATOR_TABLE`: it never becomes an
+`Allocator`, so no `List`, `Box` or `Shared` comes from it, and nothing
+of it reaches another thread.
+
+A Debug-only owner check was turned down: it leaves Release racing.
+
+### Owners, not addresses
+
+There are two layers, and only one is for everyone:
+
+- **`AllocatorTable` stays raw.** `allocate_raw`, `reallocate_raw` and
+  `free_raw` take and give bytes. That is what someone writing an
+  allocator implements, and it is the unsafe tier (`unsafe ref`).
+- **The typed calls on `Allocator` are renamed to say what they are.**
+  `create`, `destroy`, `allocate`, `reallocate` and `deallocate` give or
+  take a bare `ref T` or `UnsafeSlice[T]` that someone must free by
+  hand, with the right size and alignment. They become `unsafe_create`
+  and so on. Today only `Standard` calls them (`Box`, `Shared`,
+  `List.sort`'s scratch space, `Process.arguments`).
+- **The safe tier is owners.** `Box[T].new_using(value, allocator)`,
+  `List[T].new_using`, `Map.new_using` and `String.new_using` already
+  exist. A beginner picks a container, never an allocation.
+
+`Memory[T]` becomes an owner too. Today it has no hooks: a copy shares
+its block, so two copies free it twice, and it frees only when `List`'s
+`@on_drop` calls `free`. It becomes move-only, with an `@on_drop` that
+frees the block. It drops no elements, since its elements are room,
+not values (`List`'s count says which are set), and `List`'s drop then
+only drops those. An owner remembers its size and alignment, so
+`free_raw` always gets the ones it allocated with, which
+`GeneralAllocator` picks its size class from.
+
+### An arena panics instead of freeing what is still owned
+
+A `List` built in an arena has two owners: the `List` frees its memory
+when it drops, and the arena frees all of it at `reset`. A beginner
+given a frame arena by an engine uses an ordinary `List`, so this has
+to be safe with no arena-specific types:
+
+```lilac
+items: List[Int] = List[Int].new_using(frame_arena)
+items.add(1)
+frame_arena.reset()
+// `items` drops here
+```
+
+Today `reset` zeroes the used bytes, and with them the header at the
+start of `items`' memory, which holds the `Allocator` it came from
+(`Memory.new_using`). When `items` drops, it calls through that zeroed
+handle, which crashes, or, once a new allocation has reused the bytes,
+calls through garbage.
+
+So the arena counts its live allocations:
+
+- **`allocate_raw` adds one**, under the lock it takes anyway, and
+  **`free_raw` takes one away**, atomically, since a `List` may drop on
+  another thread. `reallocate_raw` moves one allocation, so it counts
+  as neither. A zero-size allocation, which takes no memory, counts
+  neither way.
+- **`reset` panics while the count is not zero**, and so does dropping
+  the arena (its `@on_drop`):
+
+  ```text
+  panic: this arena still has 2 allocations alive at `reset`
+    made at game.lilac:12:9 in spawn_enemies
+    made at game.lilac:31:5 in update
+  ```
+
+  Debug builds record where each live allocation was made, from the
+  stack trace they already keep, so the message names them. Release
+  keeps only the count and says how many.
+- **It is always on, in Release too.** The increment happens under a
+  lock already held, the decrement is one atomic operation (an arena
+  free does nothing today), and `reset` compares once. Measure it with
+  the lock. A Debug-only count was turned down: the bug is
+  deterministic, but the paths no test runs (a level change, an error
+  path, a mod) ship, and Release's failure is a call through a zeroed
+  or reused header.
+- **`unsafe_reset` skips the check**, for code that takes raw
+  `UnsafeSlice`s from the arena (the `unsafe_` calls) and frees them
+  all at once.
+
+The example above panics, and rightly: `items` would have crashed at
+the end of its scope. The shape that works is the frame's work in a
+function of its own, so everything it made has dropped before `reset`.
+It is a game loop's shape anyway, and the book teaches it where it
+introduces arenas:
+
+```lilac
+loop {
+    run_frame(ref frame_arena)   // its lists drop when it returns
+    frame_arena.reset()
+}
+```
+
+**The arena's state lives on its own pages.** An `Allocator` handle
+points at the allocator, so a handle over an `ArenaAllocator` local
+dangles once the local moves. Instead the arena's lock, count and
+block lists sit on pages it maps, and `ArenaAllocator` is a handle to
+them: moving it moves nothing a `List` points at, and dropping it with
+allocations alive panics. That settles phase 6's arena case without an
+`unsafe_from`.
+
+### Turned down
+
+- **Checking at `get`.** Each `List`, `String` and `Map` would carry
+  where the arena's reset counter is and its value when the memory was
+  made, outside the arena (which `reset` wipes). That is two words more
+  in every owner and a load and a compare on every `get` in every
+  program, arena or not, and it still misses a `ref` taken before the
+  reset.
+- **Arena-specific scoped types** (`ArenaList[T]` borrowing the arena,
+  as Rust's `bumpalo` does with lifetimes). Checked at compile time and
+  free, but a beginner given a frame arena writes `List`, and the
+  second family of containers is one more thing to learn.
+- **Keeping a block alive while it has allocations.** Safe, with no
+  panic, but a mistake becomes memory growth no one sees: one small
+  value kept from each frame pins a 512 KiB block a frame, 30 MB a
+  second at 60 frames. An error is better than a leak.
+- **Dropping values at their last use** (Mojo). The same-function
+  example would just work, but a `MutexGuard` no one names after
+  `lock()` would unlock at once.
+
+## Checked builds (later)
+
+Rules 1-3 make the safe tier safe at compile time. What they cannot see
+is the unsafe tier: `unsafe ref` inside `Box`, `List` and `Shared`,
+memory C hands back, and the allocators themselves. A checked build
+(Debug, or a setting) can make a mistake there a panic rather than
+corruption while testing.
+
+- **Not fat references.** Vale's generational references put a
+  generation beside the address, so a `ref` grows to two words, or
+  three to find a block's header from inside it. Layouts would then
+  differ from C's, and between Debug and Release.
+- **Not tags in a pointer's unused top bits** (HWASan, Arm's MTE).
+  x86-64 faults on a pointer whose top bits are not copies of bit 47,
+  unless the OS turns on Linear Address Masking; 5-level paging hands
+  out addresses that use more of the bits; Android's `malloc` already
+  puts a tag in the top byte of heap pointers and checks it on `free`;
+  Apple's arm64e signs return addresses and function pointers there.
+  Only pointers we made could be tagged, and each would be stripped
+  before C or the OS sees it. The low bits that alignment keeps zero
+  are safe but too few (a stale pointer would pass 1 time in 8 or 16).
+- **Generations held by owners.** `Pool` handles carry one (above), and
+  an owner can keep one as an ordinary field where it is worth its
+  bytes, as `RawMutex` keeps a Debug-only `owner`.
+- **Freed memory tracked by the runtime** (AddressSanitizer's way).
+  Allocators hold freed memory back for a while (a quarantine) and mark
+  it in a shadow table, the compiler checks each access through an
+  `unsafe ref` against the table, and a large freed block is made
+  inaccessible so the hardware traps (Windows' PageHeap). Intrinsics
+  (say `@mark_freed(address, size)` and `@mark_live`) keep the compiler
+  from naming any allocator, and the checks go in LIR, so a second
+  backend gets them. `GeneralAllocator`'s Debug live flags and poisoned
+  slots are the start. It costs about what AddressSanitizer does
+  (around twice the run time), only in checked builds.
+
 ## What a beginner sees
 
 - Nothing new to write, and three errors that each catch a real bug:
   a structure holding a `ref` (`E072`, with fixes), a reference handed
   back to a local (`E080`), and a change under a live reference
-  (`E098`, with "copy it" as the first help).
+  (`E099`, with "copy it" as the first help).
 - Less to learn. `lent` goes away. `E079` appears only when a reference
   really is used after the move. The book's "A word of warning"
   becomes "References keep their place". Chapter 15's scoped
   structures become the answer to "a structure that refers to
   something".
+- An arena given to them by an engine works with the `List`s they
+  already know. Keeping one past `reset` is a panic naming where it was
+  made, not corruption.
 - Programs that fail today with memory corruption fail at compile time
   instead, or, for `Shared`, with a panic that names the conflict.
 
@@ -410,6 +601,14 @@ This is the one place to check at run time, and it is library code:
 Each phase can ship on its own, and each removes one of the examples
 above.
 
+0. **Allocators and arenas** (decided; "Allocators and arenas"). The
+   arena's lock, its state on its own pages and its live count with the
+   `reset`/drop panic (Debug allocation sites, `unsafe_reset`), with
+   tests in `tests/standard/src/Heap` and a run test for the panic;
+   `Memory[T]` move-only, freeing on drop; the `unsafe_` names for
+   `Allocator`'s typed calls; the unlocked arena. With the Threads
+   item, whose proof program uses an arena per worker.
+
 1. **`unsafe ref`, and no `ref` in ordinary structures** (rule 1). Add
    the type modifier (parser, `TypeRef`, symbols, editor). Move
    `Standard`'s stored references by the table above, make
@@ -422,7 +621,7 @@ above.
    rule. Retire `lent` and `E084` (keep `lent` as an alias with a fix
    for a while), and end borrows at their last use. Closes example 1.
 3. **A reference keeps its place** (rule 3). Track live ranges of
-   references, add the replace and move checks with `E098`, infer call
+   references, add the replace and move checks with `E099`, infer call
    summaries, check the arguments of one call against each other, and
    show summaries on hover. `E079` becomes the move case. Closes
    examples 2 and 3 and the views plan's exclusivity item.
@@ -433,27 +632,28 @@ above.
 5. **Globals.** A reference into a global is tracked like one into a
    local. Summaries also record the globals a function may replace, so
    holding a reference into `G` across a call that may replace `G` is
-   `E098`. Locking a `Mutex` global changes no structure, so standard
+   `E099`. Locking a `Mutex` global changes no structure, so standard
    output's lock is unaffected.
 6. **Handles over local state.** `Allocator.from`, `Writer.from` and
    `Reader.from` over a local hide an `unsafe ref` behind a safe-looking
    call. Safe constructors take a global, a stateless type or a
    `Shared`. Over a local, the constructor is `unsafe_from`, or the
    handle is a scoped value when nothing needs to store it. Decide per
-   type with the uses in `Standard` and Waffle in hand.
+   type with the uses in `Standard` and Waffle in hand. `ArenaAllocator`
+   is settled by phase 0: its handle points at the arena's own pages.
 7. **Threads.** A thread's start data can hold no reference (rule 1),
    and `Shared`'s atomic access state stops races on shared values.
    What remains is globals: a global that code reached from two thread
    roots replaces must sit inside a `Mutex` or be atomic, decided by
    reachability from `spawn`, `Os.spawn` and `export` entries.
-8. **Later, if wanted:** Debug builds tag allocations from
-   `GeneralAllocator` with generations and check `unsafe ref` reads
-   against them, so the unsafe tier also gets "panic, not corruption"
-   while testing.
+8. **Later, if wanted: checked builds** ("Checked builds"): a
+   quarantine and a shadow table of freed memory, checked on each
+   access through an `unsafe ref`, so the unsafe tier also gets "panic,
+   not corruption" while testing.
 
 The documentation follows each phase: `SPEC.md` §1 (ownership) and §5
 (references, `readonly`, `lent`), `docs/errors/` (`E072`, `E079`,
-`E080`, the new `E098`, `E084` retired), and the book's chapters 4 and
+`E080`, the new `E099`, `E084` retired), and the book's chapters 4 and
 15.
 
 ## Open questions

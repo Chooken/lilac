@@ -1431,9 +1431,11 @@ README lists what a library may leave behind and what it may not.
   `AllocatorTable` for allocators people write. For those who know the
   risk, an unlocked arena (a separate type, say `LocalArena`) offers no
   `ALLOCATOR_TABLE`, so it never becomes an `Allocator`, never backs a
-  `List` or `Shared`, and cannot reach another thread. Not covered: a
-  `reset` while another thread still holds memory from the arena, which
-  is a lifetime question for `docs/memory-safety-plan.md`, not a race.
+  `List` or `Shared`, and cannot reach another thread. A `reset` (or
+  dropping the arena) while anything from it is still alive panics:
+  the arena counts its live allocations, in Release too, and keeps its
+  state on its own pages (`docs/memory-safety-plan.md`, "Allocators and
+  arenas", its phase 0).
   If the proof below shows workers waiting on `GeneralAllocator`'s one
   lock, per-thread caches of its size classes come next.
 - **The proof** is one Waffle-shaped program: workers load assets, with
