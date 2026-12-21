@@ -3,17 +3,20 @@
 //! [`DebugSources`]. Windows gets `CodeView` (a PDB at link time), every
 //! other target DWARF.
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 use inkwell::context::Context;
 use inkwell::debug_info::{
     AsDIScope, DICompileUnit, DIFile, DIFlags, DIFlagsConstants, DILocation, DIScope, DISubprogram,
-    DWARFEmissionKind, DWARFSourceLanguage, DebugInfoBuilder,
+    DIType, DWARFEmissionKind, DWARFSourceLanguage, DebugInfoBuilder,
 };
 use inkwell::module::{FlagBehavior, Linkage, Module};
 use inkwell::values::FunctionValue;
+use inkwell::values::{InstructionOpcode, PointerValue};
+use inkwell::AddressSpace;
 use lilac_ir::debug::DebugSources;
-use lilac_ir::{LirFunc, LirOrigin};
+use lilac_ir::{LirFunc, LirLayoutKind, LirModule, LirOrigin, LirTy, PlaceName};
 use lilac_span::Span;
 use lilac_target::{Os, Target};
 
@@ -28,8 +31,21 @@ pub(crate) struct Debug<'ctx, 'a> {
     builder: DebugInfoBuilder<'ctx>,
     unit: DICompileUnit<'ctx>,
     /// The `DIFile` of each source file met, by its index in `sources`.
-    files: std::cell::RefCell<HashMap<u32, DIFile<'ctx>>>,
+    files: RefCell<HashMap<u32, DIFile<'ctx>>>,
+    /// The module, whose layouts the types are built from.
+    lir: &'a LirModule,
+    target: Target,
+    /// Each type built, by its LIR type.
+    types: RefCell<HashMap<LirTy, DIType<'ctx>>>,
+    /// The layouts being built, so one reached again through a `ref` is
+    /// a forward declaration.
+    building: RefCell<HashSet<String>>,
 }
+
+/// `DW_ATE_float`.
+const FLOAT: u32 = 0x04;
+/// `DW_ATE_unsigned`.
+const UNSIGNED: u32 = 0x07;
 
 /// One function's debug scope: its subprogram, its file and, for an
 /// instruction from another file (a `=>` body lowering placed here), a
@@ -48,8 +64,9 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
         module: &Module<'ctx>,
         target: Target,
         sources: &'a DebugSources,
-        funcs: &[LirFunc],
+        lir: &'a LirModule,
     ) -> Self {
+        let funcs = &lir.funcs;
         let version = context.i32_type().const_int(3, false);
         module.add_basic_value_flag("Debug Info Version", FlagBehavior::Warning, version);
         if target.os == Os::Windows {
@@ -89,7 +106,320 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
             sources,
             builder,
             unit,
-            files: std::cell::RefCell::new(HashMap::new()),
+            files: RefCell::new(HashMap::new()),
+            lir,
+            target,
+            types: RefCell::new(HashMap::new()),
+            building: RefCell::new(HashSet::new()),
+        }
+    }
+
+    /// The debug type of `ty`, built once: a scalar as LIR spells it, a
+    /// `ref` as a pointer, a layout as its structure, either or union under
+    /// the type's name as written, an array as one.
+    fn ty(&self, ty: &LirTy) -> DIType<'ctx> {
+        if let Some(found) = self.types.borrow().get(ty) {
+            return *found;
+        }
+        let built = self.build(ty);
+        if !matches!(ty, LirTy::Named(name) if self.building.borrow().contains(name)) {
+            self.types.borrow_mut().insert(ty.clone(), built);
+        }
+        built
+    }
+
+    /// Bits from bytes, for sizes and offsets.
+    fn bits(bytes: u64) -> u64 {
+        bytes.saturating_mul(8)
+    }
+
+    /// An alignment in bits.
+    fn align_bits(bytes: u64) -> u32 {
+        u32::try_from(bytes.saturating_mul(8)).unwrap_or(0)
+    }
+
+    fn basic(&self, name: &str, bits: u64, encoding: u32) -> DIType<'ctx> {
+        match self
+            .builder
+            .create_basic_type(name, bits, encoding, DIFlags::ZERO)
+        {
+            Ok(basic) => basic.as_type(),
+            Err(_) => self.opaque(name),
+        }
+    }
+
+    /// A type with no members a debugger can show: `#unknown`, a function.
+    fn opaque(&self, name: &str) -> DIType<'ctx> {
+        self.builder
+            .create_struct_type(
+                self.unit.get_file().as_debug_info_scope(),
+                name,
+                self.unit.get_file(),
+                0,
+                0,
+                8,
+                DIFlags::FWD_DECL,
+                None,
+                &[],
+                0,
+                None,
+                name,
+            )
+            .as_type()
+    }
+
+    fn build(&self, ty: &LirTy) -> DIType<'ctx> {
+        let size = lilac_ir::size_align(&self.lir.layouts, ty, &self.target);
+        match ty {
+            LirTy::Bit(width) => self.basic(&format!("@bit{width}"), u64::from(*width), UNSIGNED),
+            LirTy::BitNative => {
+                let bits = if self.target.arch.is_64_bit() { 64 } else { 32 };
+                self.basic("@bit_native", bits, UNSIGNED)
+            }
+            LirTy::FBit(width) => self.basic(&format!("@fbit{width}"), u64::from(*width), FLOAT),
+            LirTy::Ref(pointee) => {
+                let bits = if self.target.arch.is_64_bit() { 64 } else { 32 };
+                let target = match pointee.as_ref() {
+                    LirTy::Named(name) if self.building.borrow().contains(name) => {
+                        self.opaque(self.sources.type_name(name))
+                    }
+                    LirTy::Named(name) if name == "unknown" => self.opaque("unknown"),
+                    other => self.ty(other),
+                };
+                self.builder
+                    .create_pointer_type(
+                        "ref",
+                        target,
+                        bits,
+                        Self::align_bits(bits / 8),
+                        AddressSpace::default(),
+                    )
+                    .as_type()
+            }
+            LirTy::Array(element, count) => {
+                let element = self.ty(element);
+                let (bits, align) = size.map_or((0, 8), |size| {
+                    (Self::bits(size.size), Self::align_bits(size.align))
+                });
+                let count = i64::try_from(*count).unwrap_or(i64::MAX);
+                self.builder
+                    .create_array_type(element, bits, align, std::slice::from_ref(&(0..count)))
+                    .as_type()
+            }
+            LirTy::Named(name) => self.layout(name),
+        }
+    }
+
+    /// A module or builtin layout as a structure (an either as its tag and
+    /// a union of its payloads) or a union.
+    fn layout(&self, name: &str) -> DIType<'ctx> {
+        let shown = self.sources.type_name(name);
+        let Some(layout) = lilac_ir::layout_of(
+            &self.lir.layouts,
+            &LirTy::Named(name.to_owned()),
+            &self.target,
+        ) else {
+            return self.opaque(shown);
+        };
+        self.building.borrow_mut().insert(name.to_owned());
+        let size = Self::bits(layout.size);
+        let align = Self::align_bits(layout.align);
+        let built = match layout.kind {
+            LirLayoutKind::Struct => {
+                let members: Vec<DIType<'ctx>> = layout
+                    .fields
+                    .iter()
+                    .map(|field| self.member(field, field.offset))
+                    .collect();
+                self.structure(shown, size, align, &members, name)
+            }
+            LirLayoutKind::Union => {
+                let members: Vec<DIType<'ctx>> = layout
+                    .fields
+                    .iter()
+                    .map(|field| self.member(field, 0))
+                    .collect();
+                self.union(shown, size, align, &members, name)
+            }
+            LirLayoutKind::Tagged => {
+                let mut members = Vec::new();
+                if let Some((tag, payloads)) = layout.fields.split_first() {
+                    members.push(self.member(tag, tag.offset));
+                    if let Some(offset) = payloads.first().map(|field| field.offset) {
+                        let fields: Vec<DIType<'ctx>> =
+                            payloads.iter().map(|field| self.member(field, 0)).collect();
+                        let bits = Self::bits(layout.size.saturating_sub(offset));
+                        let unique = format!("{name}.payload");
+                        let union = self.union("payload", bits, align, &fields, &unique);
+                        members.push(self.field("payload", bits, align, offset, union));
+                    }
+                }
+                self.structure(shown, size, align, &members, name)
+            }
+        };
+        self.building.borrow_mut().remove(name);
+        built
+    }
+
+    /// `field` as a member at `offset` bytes.
+    fn member(&self, field: &lilac_ir::LirField, offset: u64) -> DIType<'ctx> {
+        let ty = self.ty(&field.ty);
+        let size = lilac_ir::size_align(&self.lir.layouts, &field.ty, &self.target);
+        let (bits, align) = size.map_or((0, 8), |size| {
+            (Self::bits(size.size), Self::align_bits(size.align))
+        });
+        self.field(&field.name, bits, align, offset, ty)
+    }
+
+    /// A member `name` of `ty`, `bits` long, at `offset` bytes.
+    fn field(
+        &self,
+        name: &str,
+        bits: u64,
+        align: u32,
+        offset: u64,
+        ty: DIType<'ctx>,
+    ) -> DIType<'ctx> {
+        let file = self.unit.get_file();
+        self.builder
+            .create_member_type(
+                file.as_debug_info_scope(),
+                name,
+                file,
+                0,
+                bits,
+                align,
+                Self::bits(offset),
+                DIFlags::ZERO,
+                ty,
+            )
+            .as_type()
+    }
+
+    fn union(
+        &self,
+        shown: &str,
+        size: u64,
+        align: u32,
+        members: &[DIType<'ctx>],
+        unique: &str,
+    ) -> DIType<'ctx> {
+        let file = self.unit.get_file();
+        self.builder
+            .create_union_type(
+                file.as_debug_info_scope(),
+                shown,
+                file,
+                0,
+                size,
+                align,
+                DIFlags::ZERO,
+                members,
+                0,
+                unique,
+            )
+            .as_type()
+    }
+
+    fn structure(
+        &self,
+        shown: &str,
+        size: u64,
+        align: u32,
+        members: &[DIType<'ctx>],
+        unique: &str,
+    ) -> DIType<'ctx> {
+        let file = self.unit.get_file();
+        self.builder
+            .create_struct_type(
+                file.as_debug_info_scope(),
+                shown,
+                file,
+                0,
+                size,
+                align,
+                DIFlags::ZERO,
+                None,
+                members,
+                0,
+                None,
+                unique,
+            )
+            .as_type()
+    }
+
+    /// Declares `func`'s variables, held at `places`, in `scope`: each
+    /// parameter and local the source named, with its type, so a debugger
+    /// shows them. The declarations go after the entry block's
+    /// allocations.
+    pub(crate) fn declare_variables(
+        &self,
+        scope: &mut FunctionDebug<'ctx>,
+        func: &LirFunc,
+        function: inkwell::values::FunctionValue<'ctx>,
+        places: &HashMap<PlaceName, PointerValue<'ctx>>,
+        types: &HashMap<PlaceName, LirTy>,
+    ) {
+        let variables = self.sources.variables(func.name.as_str());
+        if variables.is_empty() {
+            return;
+        }
+        let Some(entry) = function.get_first_basic_block() else {
+            return;
+        };
+        let mut before = entry.get_first_instruction();
+        while let Some(instruction) = before {
+            if instruction.get_opcode() != InstructionOpcode::Alloca {
+                break;
+            }
+            before = instruction.get_next_instruction();
+        }
+        let Some(before) = before else {
+            return;
+        };
+        let Some(file) = self.file(scope.file) else {
+            return;
+        };
+        let own = scope.subprogram.as_debug_info_scope();
+        for variable in variables {
+            let (Some(storage), Some(ty)) =
+                (places.get(&variable.place), types.get(&variable.place))
+            else {
+                continue;
+            };
+            let line = self
+                .sources
+                .locate(variable.span)
+                .filter(|at| at.file == scope.file)
+                .map_or(0, |at| at.line);
+            let ty = self.ty(ty);
+            let info = match variable.argument {
+                Some(argument) => self.builder.create_parameter_variable(
+                    own,
+                    &variable.name,
+                    argument,
+                    file,
+                    line,
+                    ty,
+                    true,
+                    DIFlags::ZERO,
+                ),
+                None => self.builder.create_auto_variable(
+                    own,
+                    &variable.name,
+                    file,
+                    line,
+                    ty,
+                    true,
+                    DIFlags::ZERO,
+                    0,
+                ),
+            };
+            let at = self
+                .builder
+                .create_debug_location(self.context, line, 0, own, None);
+            self.builder
+                .insert_declare_before_instruction(*storage, Some(info), None, at, before);
         }
     }
 

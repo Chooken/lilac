@@ -1492,9 +1492,31 @@ debugger has stepped through one yet.
 
 A debugger shows each local and parameter with its value: structures as
 their fields, eithers as their tag and payload, `ref`s as pointers,
-`String` and `List` as Standard's fields (no pretty printers yet). A
-reloaded library's debug file is copied with it, since a debugger keeps
-the file locked.
+`String` and `List` as Standard's fields (no pretty printers yet).
+
+**Done** (2026-12-21). Lowering lists each function's named variables
+(`Lowered::variables`: its parameters with their positions, its outs, its
+locals; hidden ones have no name) and each layout's type as written
+(`Lowered::type_names`, `Types::display`), and the backend declares each
+after the entry block's allocations with its type: a scalar as LIR spells
+it, a `ref` as a pointer, a layout from `LirModule::layouts` (an either as
+its tag and a union of its payloads, a tagless either as a union, an array
+as one), and a structure reached again through a `ref` as a forward
+declaration. A parameter or out sits behind its incoming pointer
+(`DW_OP_deref`; CodeView makes it a reference). The demo's PDB grew to
+7.8 MB and writing to 0.9 s from 0.5 s, about 2.95 s in all. Left for
+later:
+
+- **Scopes.** Every variable is in its function's scope, so two locals of
+  one name in different blocks both show.
+- **Pretty printers.** `Int` shows as `{data = 9}`. A `.natvis` file (and
+  lldb formatters) belongs to `Standard`, not the compiler, which knows no
+  library type.
+- **A reloaded library's debug file.** A DLL names its PDB by its whole
+  path, so a debugger attached to the host locks the game's own `.pdb`,
+  and the game's next build cannot write it. Copying the PDB with the copy
+  does not change the name the DLL holds; a library build may need a PDB
+  named per build. Without a debugger attached, nothing locks it.
 
 #### 8.3 Walking a structure's fields (M) [Waffle 4]
 

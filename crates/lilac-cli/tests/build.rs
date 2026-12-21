@@ -315,9 +315,41 @@ fn native_build_runs_without_libc() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A program whose `square` starts on line 8.
-const SQUARES: &str = "using Standard\nusing Standard.Io\n\nmain: function () nothing {\n    print_line($\"{square(3)}\")\n}\n\n\
-                       square: function (value: Int) result: Int {\n    result = value * value\n}\n";
+/// A program whose `square` starts on line 10, with a local of each kind
+/// of type: a structure that reaches itself through a `ref`, an either, a
+/// C union, an array.
+const SQUARES: &str = "\
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    squared: Int = square(3)
+    node: Node = Node { value = squared, next = .None }
+    print_line($\"{node.value}\")
+}
+
+square: function (value: Int) result: Int {
+    result = value * value
+    shape: Shape = .Circle(1.5)
+    bits: Bits = Bits.whole(0x1)
+    row: @array(Int, 3) = @array(Int, 3) {}
+}
+
+Node: structure {
+    value: Int
+    next: Optional[Box[Node]]
+}
+
+Shape: either {
+    Circle: Float64
+    Empty
+}
+
+Bits: tagless either {
+    whole: @bit32
+    half: @bit16
+}
+";
 
 /// A debug build writes debug information a debugger reads: on Windows a
 /// PDB beside the program, elsewhere DWARF in it (on macOS, in the objects
@@ -372,7 +404,7 @@ fn debug_builds_say_where_the_code_came_from() {
                 return String::new();
             }
             Command::new(&tool)
-                .args(["dump", "-l", "-symbols"])
+                .args(["dump", "-l", "-symbols", "-types"])
                 .arg(pdb)
                 .output()
         } else {
@@ -407,7 +439,7 @@ fn debug_builds_say_where_the_code_came_from() {
             text.to_lowercase().contains(&path.to_lowercase()),
             "no {path} in:\n{text}"
         );
-        assert!(text.contains("     8 0"), "no line 8 in:\n{text}");
+        assert!(text.contains("    10 0"), "no line 10 in:\n{text}");
     }
 
     let _ = std::fs::remove_dir_all(dir.join("build"));

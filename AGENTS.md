@@ -686,6 +686,13 @@
   dummy span is line 0). CodeView on Windows, linked with `/debug` (or
   `-g` through a C driver) into a PDB; DWARF 4 elsewhere, left in the
   objects on macOS. Every part of a split module has its own unit.
+  Variables (8.2): lowering lists each function's named parameters, outs
+  and locals (`Lowered::variables`, `lilac_ir::debug::LirVariable`) and
+  each layout's type as written (`Lowered::type_names`), and
+  `Debug::declare_variables` declares them after the entry block's
+  allocas with types built from `LirModule::layouts` (`Debug::ty`: an
+  either is its tag and a union of payloads; a layout met again through a
+  `ref` is a forward declaration).
   `tests/build.rs`'s `debug_builds_say_where_the_code_came_from` reads it
   back with `llvm-pdbutil`/`llvm-dwarfdump`.
 - Writing in parts (`crates/lilac-codegen-llvm/src/parts.rs`, 7.4):

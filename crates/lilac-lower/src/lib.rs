@@ -59,6 +59,11 @@ pub struct Lowered {
     pub names: HashMap<String, String>,
     /// LIR symbol of every function instance.
     pub symbols: HashMap<FuncKey, Symbol>,
+    /// LIR symbol -> the function's named variables, for debug
+    /// information.
+    pub variables: HashMap<String, Vec<lilac_ir::debug::LirVariable>>,
+    /// Layout name -> the type's name as written, for debug information.
+    pub type_names: HashMap<String, String>,
     /// What `@entry` calls through `@root` ([`HirProgram::roots`]).
     pub roots: Vec<Symbol>,
 }
@@ -113,10 +118,17 @@ pub fn lower(
             lower.symbols.get(&key).cloned()
         })
         .collect();
+    let type_names = lower
+        .type_names
+        .iter()
+        .map(|(&id, name)| (name.clone(), lower.types.display(id)))
+        .collect();
     Lowered {
         module: lower.module,
         names: lower.names,
         symbols: lower.symbols,
+        variables: lower.variables,
+        type_names,
         roots,
     }
 }
@@ -153,6 +165,7 @@ impl<'a> Lower<'a> {
                 .iter()
                 .map(|func| (func.key.clone(), func))
                 .collect(),
+            variables: HashMap::new(),
         };
         for func in &hir.funcs {
             let symbol = lower.symbol_of(func);
@@ -252,6 +265,8 @@ struct Lower<'a> {
     type_names: HashMap<TypeId, String>,
     /// Every function instance by key.
     funcs: HashMap<FuncKey, &'a HirFunc>,
+    /// Each lowered function's named variables ([`Lowered::variables`]).
+    variables: HashMap<String, Vec<lilac_ir::debug::LirVariable>>,
 }
 
 /// A place: a named LIR place, or a `ref` place holding the address of one.
@@ -745,9 +760,49 @@ impl Lower<'_> {
         } else {
             LirOrigin::Program
         };
+        let variables = Self::variables_of(func, &state);
+        if !variables.is_empty() {
+            self.variables.insert(symbol.as_str().to_owned(), variables);
+        }
         let mut lowered = state.finish(symbol, func.inline, origin, end);
         lowered.export = self.export_of(func);
         lowered
+    }
+
+    /// The variables of `func` a debugger shows: its named parameters,
+    /// outs and locals, by the places lowering gave them.
+    fn variables_of(func: &HirFunc, state: &FnState) -> Vec<lilac_ir::debug::LirVariable> {
+        let mut seen: HashSet<LocalId> = HashSet::new();
+        let ordered = func
+            .params
+            .iter()
+            .enumerate()
+            .map(|(index, id)| (*id, u32::try_from(index + 1).ok()))
+            .chain(func.returns.iter().map(|id| (*id, None)))
+            .chain(
+                (0..func.locals.len())
+                    .map(|index| (LocalId(u32::try_from(index).unwrap_or(u32::MAX)), None)),
+            );
+        let mut variables = Vec::new();
+        for (id, argument) in ordered {
+            if !seen.insert(id) {
+                continue;
+            }
+            let local = func.local(id);
+            let Some(place) = state.places.get(&id) else {
+                continue;
+            };
+            if local.name.is_empty() {
+                continue;
+            }
+            variables.push(lilac_ir::debug::LirVariable {
+                place: place.clone(),
+                name: local.name.clone(),
+                argument,
+                span: local.span,
+            });
+        }
+        variables
     }
 
     /// The C entry of an `export`: its symbol and each slot's C type.

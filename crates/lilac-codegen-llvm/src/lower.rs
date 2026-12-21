@@ -141,7 +141,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             &self.module,
             self.target,
             sources,
-            &self.lir.funcs,
+            self.lir,
         ));
         self
     }
@@ -928,6 +928,9 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
                 .get(index + 1)
                 .and_then(|next| blocks.get(next.label.as_str()).copied());
             self.lower_term(&block.term, &builder, &blocks, &state, next);
+        }
+        if let (Some(debug), Some(scope)) = (&self.debug, &mut scope) {
+            debug.declare_variables(scope, func, function, &state.places, &state.place_types);
         }
         self.at.set(Span::dummy());
     }

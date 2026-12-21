@@ -678,7 +678,7 @@ impl Session {
             },
         );
         self.report(Stage::Lower, StageEvent::Begin);
-        let lowered = lilac_lower::lower(
+        let mut lowered = lilac_lower::lower(
             hir,
             resolved,
             types,
@@ -728,6 +728,8 @@ impl Session {
                 &self.source_map,
                 &self.output.project_files,
                 lowered.names.clone(),
+                std::mem::take(&mut lowered.variables),
+                std::mem::take(&mut lowered.type_names),
             ));
         }
         if self.config.verify_ir {

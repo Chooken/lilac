@@ -9,6 +9,22 @@ use std::path::{Path, PathBuf};
 
 use lilac_span::{line_starts, SourceMap, Span};
 
+use crate::PlaceName;
+
+/// A variable of the program in a function: a place a debugger shows by
+/// the name the source gave it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LirVariable {
+    /// The place holding it.
+    pub place: PlaceName,
+    /// Its name in source.
+    pub name: String,
+    /// For a parameter, its position from 1.
+    pub argument: Option<u32>,
+    /// Where it is declared.
+    pub span: Span,
+}
+
 /// The files a module's spans point into, by [`lilac_span::FileId`], and
 /// its functions' source names.
 #[derive(Debug, Default)]
@@ -18,6 +34,10 @@ pub struct DebugSources {
     files: Vec<Option<DebugFile>>,
     /// LIR symbol -> the name a debugger shows (`Holder[@bit32].make`).
     names: HashMap<String, String>,
+    /// LIR symbol -> the function's variables.
+    variables: HashMap<String, Vec<LirVariable>>,
+    /// Layout name -> the type's name as written (`List[Int]`).
+    types: HashMap<String, String>,
 }
 
 /// One source file on disk.
@@ -47,12 +67,16 @@ pub struct DebugLocation {
 
 impl DebugSources {
     /// The files of `sources` that `paths` (file id to path) places on
-    /// disk, and `names` (LIR symbol to source name).
+    /// disk, and what lowering named: `names` (LIR symbol to source name),
+    /// `variables` (LIR symbol to its variables) and `types` (layout name
+    /// to the type as written).
     #[must_use]
     pub fn new(
         sources: &SourceMap,
         paths: &[(lilac_span::FileId, PathBuf)],
         names: HashMap<String, String>,
+        variables: HashMap<String, Vec<LirVariable>>,
+        types: HashMap<String, String>,
     ) -> Self {
         let mut files: Vec<Option<DebugFile>> = Vec::new();
         for (id, path) in paths {
@@ -71,16 +95,25 @@ impl DebugSources {
                 text: file.src.clone(),
             });
         }
-        Self { files, names }
+        Self {
+            files,
+            names,
+            variables,
+            types,
+        }
     }
 
     /// Places each file named by a relative path in `base` (the folder the
     /// compiler ran in), since a debugger opens them from anywhere.
     pub fn resolve_against(&mut self, base: &Path) {
         for file in self.files.iter_mut().flatten() {
-            if !Path::new(&file.directory).is_absolute() {
-                file.directory = base.join(&file.directory).to_string_lossy().into_owned();
-            }
+            let directory = Path::new(&file.directory);
+            let whole = if directory.is_absolute() {
+                directory.to_path_buf()
+            } else {
+                base.join(directory)
+            };
+            file.directory = tidy(&whole).to_string_lossy().into_owned();
         }
     }
 
@@ -119,12 +152,44 @@ impl DebugSources {
         })
     }
 
+    /// The variables of the function `symbol`.
+    #[must_use]
+    pub fn variables(&self, symbol: &str) -> &[LirVariable] {
+        self.variables.get(symbol).map_or(&[], Vec::as_slice)
+    }
+
+    /// The name a debugger shows for the layout `name`: the type as
+    /// written, else the layout's name.
+    #[must_use]
+    pub fn type_name<'a>(&'a self, name: &'a str) -> &'a str {
+        self.types.get(name).map_or(name, String::as_str)
+    }
+
     /// The name a debugger shows for the function `symbol`: its source
     /// name, else the symbol.
     #[must_use]
     pub fn name<'a>(&'a self, symbol: &'a str) -> &'a str {
         self.names.get(symbol).map_or(symbol, String::as_str)
     }
+}
+
+/// `path` with its `.` and `..` steps taken, as written (no links are
+/// followed): `a/b/../c` is `a/c`.
+fn tidy(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut tidy = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !tidy.pop() {
+                    tidy.push(part);
+                }
+            }
+            other => tidy.push(other),
+        }
+    }
+    tidy
 }
 
 /// A path's folder and file name, as debug information keeps them.
@@ -150,7 +215,13 @@ mod tests {
         let builtin = sources.add_file("<builtin>", "x\n");
         let file = sources.add_file("main.lilac", "main: function () nothing {\n    é = 1\n}\n");
         let path = Path::new("project").join("src").join("main.lilac");
-        let debug = DebugSources::new(&sources, &[(file, path)], HashMap::new());
+        let debug = DebugSources::new(
+            &sources,
+            &[(file, path)],
+            HashMap::new(),
+            HashMap::new(),
+            HashMap::new(),
+        );
         let at = |lo: u32| Span::new(lo, lo, file);
         assert_eq!(
             debug.locate(at(0)),
@@ -179,6 +250,10 @@ mod tests {
             Path::new("project").join("src")
         );
         assert_eq!(debug.name("x"), "x");
+        assert_eq!(
+            tidy(&Path::new("a").join("b").join("..").join(".").join("c")),
+            Path::new("a").join("c")
+        );
         let mut debug = debug;
         let base = std::env::temp_dir();
         debug.resolve_against(&base);
