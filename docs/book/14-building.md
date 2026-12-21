@@ -114,6 +114,16 @@ panic: stop here
 `--stack-traces=off` turns them off for a debug one. In `lilac.toml`, it's
 `stack-traces = true` under `[build]`.
 
+### Debuggers
+
+A debug build also writes **debug information**, so a debugger (Visual
+Studio, WinDbg, lldb, gdb) can stop at a line of your code, step through
+it, and show which function it's in. On Windows it's a `.pdb` file next
+to the program; elsewhere it's inside the program. `--debug-info=on` adds
+it to a release build, and `--debug-info=off` leaves it out of a debug
+one; in `lilac.toml`, it's `debug-info = true` under `[build]`. For now a
+debugger shows lines and functions, not the values of your variables.
+
 Your own code can ask which mode it's built in:
 
 ```lilac

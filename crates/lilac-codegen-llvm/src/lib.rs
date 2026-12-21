@@ -6,7 +6,7 @@
 //! in-module builtin runtime is emitted by the `runtime` module. This crate is
 //! the ONLY one allowed to link LLVM (enforced by CI grep gate).
 
-use std::sync::{Barrier, Once};
+use std::sync::{Arc, Barrier, Once};
 
 use inkwell::context::Context;
 use inkwell::module::Module;
@@ -24,6 +24,7 @@ use lilac_target::{Os, Target};
 mod abi;
 mod address;
 mod assembly;
+mod debug;
 mod float;
 mod library;
 mod lower;
@@ -46,6 +47,9 @@ pub struct LlvmBackend {
     /// How many parts to write a module in (`with_parts`); `None` decides
     /// by the module's size.
     parts: Option<usize>,
+    /// Where the module's spans point, when it is written with debug
+    /// information (`with_debug`).
+    debug: Option<Arc<lilac_ir::debug::DebugSources>>,
 }
 
 /// Registers LLVM's targets once, before any thread builds a module.
@@ -62,7 +66,16 @@ impl LlvmBackend {
             library: None,
             verify: true,
             parts: None,
+            debug: None,
         }
+    }
+
+    /// The backend writing debug information from `sources`: lines for
+    /// every function of the program (`crate::debug`).
+    #[must_use]
+    pub fn with_debug(mut self, sources: Option<Arc<lilac_ir::debug::DebugSources>>) -> Self {
+        self.debug = sources;
+        self
     }
 
     /// The backend writing an object in `parts` parts (`crate::parts`), or
@@ -209,7 +222,7 @@ impl LlvmBackend {
 
     /// `lir` lowered into a fresh module, all of it or one `part`.
     fn lowered<'ctx, 'a>(
-        &self,
+        &'a self,
         context: &'ctx Context,
         lir: &'a LirModule,
         reloc: RelocMode,
@@ -227,6 +240,9 @@ impl LlvmBackend {
         }
         if let Some(part) = part {
             lower = lower.for_part(part);
+        }
+        if let Some(sources) = self.debug.as_deref() {
+            lower = lower.with_debug(sources);
         }
         if let Err(diagnostic) = lower.run(entry) {
             return Err(lilac_error::EmitterHuman::new()

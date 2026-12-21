@@ -297,9 +297,7 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
         .verbosity(Some(Verbosity::Normal))
         .unwrap_or(Verbosity::Normal);
     let mut session = common.session;
-    session.config.stack_traces = settings
-        .stack_traces
-        .unwrap_or(session.config.optimize == OptimizeMode::Debug);
+    set_debugging(&mut session, &settings);
     if settings.target.is_none() {
         session.config.target = session.config.host;
     }
@@ -374,7 +372,8 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
         dir: link_dir.as_deref(),
         sdk: app.as_ref().map(|app| &app.sdk),
     };
-    if let Err(err) = emit_and_link(&module, &session, &link, &reporter) {
+    let debug = debug_sources(&mut session);
+    if let Err(err) = emit_and_link(&module, &session, debug, &link, &reporter) {
         reporter.error(&err);
         return Err(ExitCode::from(1));
     }
@@ -534,6 +533,7 @@ struct Link<'a> {
 fn emit_and_link(
     module: &lilac_ir::LirModule,
     session: &Session,
+    debug: Option<std::sync::Arc<lilac_ir::debug::DebugSources>>,
     link: &Link<'_>,
     reporter: &Reporter,
 ) -> Result<(), String> {
@@ -548,6 +548,7 @@ fn emit_and_link(
     let mut backend = lilac_codegen_llvm::LlvmBackend::new(session.config.target, opt)
         .with_code_model(link.settings.code_model)
         .with_verify(session.config.verify_ir)
+        .with_debug(debug)
         .with_parts(if link.emit == Emit::Object {
             // One object file is what was asked for.
             Some(1)
@@ -622,7 +623,12 @@ fn link_command(
             .target
             .link_info()
             .map_or(&[][..], |info| info.libc_libs);
-        let args = link::libc_args(objects, &paths.exe, cross, libs, &settings.link_args);
+        let mut link_args = settings.link_args.clone();
+        if session.config.debug_info && session.config.target.os == Os::Windows {
+            // The C driver then has the linker write a PDB.
+            link_args.insert(0, "-g".to_owned());
+        }
+        let args = link::libc_args(objects, &paths.exe, cross, libs, &link_args);
         let name = program
             .file_stem()
             .map_or_else(|| "cc".to_owned(), |n| n.to_string_lossy().into_owned());
@@ -668,6 +674,7 @@ fn link_command(
                 script: settings.link_script.as_deref(),
                 entry: settings.link_entry.as_deref(),
                 library: link.emit == Emit::Library,
+                debug: session.config.debug_info,
             },
             objects,
             &paths.exe,
@@ -675,6 +682,24 @@ fn link_command(
         ),
     };
     Ok((program, args, "lld".to_owned()))
+}
+
+/// Stack traces and debug information: as the settings say, else on in a
+/// debug build only.
+fn set_debugging(session: &mut Session, settings: &Settings) {
+    let debug = session.config.optimize == OptimizeMode::Debug;
+    session.config.stack_traces = settings.stack_traces.unwrap_or(debug);
+    session.config.debug_info = settings.debug_info.unwrap_or(debug);
+}
+
+/// The last compile's debug sources, its relative paths placed in the
+/// folder the compiler runs in.
+fn debug_sources(session: &mut Session) -> Option<std::sync::Arc<lilac_ir::debug::DebugSources>> {
+    let mut sources = session.take_debug_sources()?;
+    if let Ok(here) = std::env::current_dir() {
+        sources.resolve_against(&here);
+    }
+    Some(std::sync::Arc::new(sources))
 }
 
 /// The object file of part `index` of a program written in parts: the

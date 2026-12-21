@@ -21,6 +21,9 @@ target = "host"
 # Record panic stack traces (--stack-traces=). By default, in debug
 # builds only.
 # stack-traces = true
+# Write debug information, so a debugger can step through the code
+# (--debug-info=). By default, in debug builds only.
+# debug-info = true
 # Where builds go, relative to this file (--build-dir=).
 dir = "build"
 # "program", "library" for a shared library, or "object" to stop at the

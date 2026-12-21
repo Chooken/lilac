@@ -39,7 +39,7 @@ const COMMANDS: [&str; 10] = [
 ];
 
 /// Every flag any command takes (without its `=value`), for did-you-mean.
-const FLAGS: [&str; 23] = [
+const FLAGS: [&str; 24] = [
     "--error-format",
     "--verify-ir",
     "--color",
@@ -48,6 +48,7 @@ const FLAGS: [&str; 23] = [
     "--mode",
     "--release",
     "--stack-traces",
+    "--debug-info",
     "--dump-lir",
     "--lib",
     "--timings",
@@ -91,7 +92,7 @@ fn unknown_flag(arg: &str) -> String {
 
 fn usage() -> &'static str {
     "usage:\n  lilac check [<file-or-dir>] [--error-format=human|json] [--color=auto|always|never] [--target=<triple>|host] [--verbose] [--mode=debug|release|release-small] [--release] [--stack-traces=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-ir [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small] [--release] [--stack-traces=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-llvm [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small] [--release] [--stack-traces=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]
-  lilac build [<file-or-dir>] [-o <path>] [--build-dir=<dir>] [--mode=debug|release|release-small] [--release] [--stack-traces=on|off] [--target=<triple>|host] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--linker=<path>] [--link-arg=<arg>]... [--timings] [--verify-ir] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never] [--dump-lir=<dir>]
+  lilac build [<file-or-dir>] [-o <path>] [--build-dir=<dir>] [--mode=debug|release|release-small] [--release] [--stack-traces=on|off] [--debug-info=on|off] [--target=<triple>|host] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--linker=<path>] [--link-arg=<arg>]... [--timings] [--verify-ir] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never] [--dump-lir=<dir>]
   lilac run [<file-or-dir>] [--device=<id>] and `lilac build`'s options [-- <arguments>...]
   lilac test [<file-or-dir>] [--filter=<text>]... and `lilac build`'s options
   lilac init [<dir>] [-q|--quiet]
@@ -392,6 +393,8 @@ fn parse_setting_flag(arg: &str, overrides: &mut Overrides) -> Result<bool, Exit
         overrides.mode = Some(parsed);
     } else if let Some(value) = arg.strip_prefix("--stack-traces=") {
         overrides.stack_traces = Some(parse_on_off("--stack-traces", value)?);
+    } else if let Some(value) = arg.strip_prefix("--debug-info=") {
+        overrides.debug_info = Some(parse_on_off("--debug-info", value)?);
     } else if arg == "--libc" {
         overrides.libc = Some(true);
     } else if let Some(value) = arg.strip_prefix("--libc=") {
@@ -837,6 +840,15 @@ mod tests {
         assert_eq!(traces(&["--release", "--stack-traces=on"]), Ok(Some(true)));
         assert_eq!(traces(&["--stack-traces=off"]), Ok(Some(false)));
         assert_eq!(traces(&["--stack-traces=maybe"]), Err(ExitCode::from(2)));
+        let debug = |flags: &[&str]| {
+            let mut all = vec!["f.lilac"];
+            all.extend(flags);
+            parse_common(&args(&all), false).map(|common| common.overrides.debug_info)
+        };
+        assert_eq!(debug(&[]), Ok(None));
+        assert_eq!(debug(&["--release", "--debug-info=on"]), Ok(Some(true)));
+        assert_eq!(debug(&["--debug-info=off"]), Ok(Some(false)));
+        assert_eq!(debug(&["--debug-info=maybe"]), Err(ExitCode::from(2)));
     }
 
     #[test]

@@ -90,6 +90,11 @@ pub struct Native<'a> {
     /// Whether to link a shared library (`build.emit = "library"`), which
     /// has no entry.
     pub library: bool,
+    /// Whether the objects hold debug information to keep: on Windows the
+    /// linker gathers it into a PDB beside the program. ELF keeps it in the
+    /// program, and Mach-O leaves it in the objects, which the program
+    /// names.
+    pub debug: bool,
 }
 
 /// The arguments for a native link with the sysroot's `lld`: the object
@@ -119,6 +124,9 @@ pub fn native_args(
                 args.push("/subsystem:console".into());
             }
             args.push("/nodefaultlib".into());
+            if native.debug {
+                args.push("/debug".into());
+            }
             let mut out = OsString::from("/out:");
             out.push(exe);
             args.push(out);
@@ -317,6 +325,7 @@ mod tests {
                 script: None,
                 entry: None,
                 library: false,
+                debug: false,
             },
             &[PathBuf::from("o.obj")],
             Path::new("o.exe"),
@@ -348,6 +357,7 @@ mod tests {
                 script: None,
                 entry: None,
                 library: false,
+                debug: false,
             },
             &[PathBuf::from("o.o")],
             Path::new("o"),
@@ -380,6 +390,7 @@ mod tests {
                 script: Some(Path::new("virt.ld")),
                 entry: Some("boot"),
                 library: false,
+                debug: false,
             },
             &[PathBuf::from("o.o")],
             Path::new("o"),
@@ -404,6 +415,7 @@ mod tests {
                     script: None,
                     entry: None,
                     library: true,
+                    debug: false,
                 },
                 &[PathBuf::from("o.o")],
                 Path::new(out),
@@ -471,6 +483,7 @@ mod tests {
                     script: None,
                     entry: None,
                     library: false,
+                    debug: false,
                 },
                 &[PathBuf::from("o.o")],
                 Path::new("o"),
@@ -503,6 +516,7 @@ mod tests {
                 script: None,
                 entry: None,
                 library: false,
+                debug: false,
             },
             &[PathBuf::from("o.o")],
             Path::new("o"),

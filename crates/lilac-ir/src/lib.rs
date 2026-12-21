@@ -19,6 +19,7 @@ use lilac_span::Span;
 use lilac_target::{Scalar, Target};
 
 mod dce;
+pub mod debug;
 mod names;
 mod print;
 pub mod runtime;

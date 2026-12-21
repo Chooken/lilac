@@ -91,6 +91,8 @@ pub(crate) struct Lower<'ctx, 'a> {
     /// The part of a split module this is (`crate::parts`), or `None` for
     /// the whole module.
     part: Option<crate::parts::Part<'a>>,
+    /// Debug information, when the program asks for it (`with_debug`).
+    debug: Option<crate::debug::Debug<'ctx, 'a>>,
 }
 
 /// The largest `zero` a debug build writes as stores, in bytes.
@@ -127,7 +129,21 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             zero_with_stores: false,
             library: false,
             part: None,
+            debug: None,
         }
+    }
+
+    /// Writes debug information for the program's functions from
+    /// `sources` (`crate::debug`).
+    pub(crate) fn with_debug(mut self, sources: &'a lilac_ir::debug::DebugSources) -> Self {
+        self.debug = Some(crate::debug::Debug::new(
+            self.context,
+            &self.module,
+            self.target,
+            sources,
+            &self.lir.funcs,
+        ));
+        self
     }
 
     /// Lowers only `part` of a split module.
@@ -267,6 +283,9 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             self.emit_entry_wrapper(entry);
         } else {
             self.keep_own_routines();
+        }
+        if let Some(debug) = &self.debug {
+            debug.finish();
         }
         Ok(())
     }
@@ -882,6 +901,15 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         }
 
         let builder = self.context.create_builder();
+        let mut scope = self
+            .debug
+            .as_ref()
+            .and_then(|debug| debug.begin(func, function));
+        let locate = |span: Span, scope: &mut Option<crate::debug::FunctionDebug<'ctx>>| {
+            if let (Some(debug), Some(scope)) = (&self.debug, scope) {
+                builder.set_current_debug_location(debug.location(scope, span));
+            }
+        };
         for (index, block) in func.blocks.iter().enumerate() {
             self.at.set(block.term.span());
             let Some(basic_block) = blocks.get(block.label.as_str()).copied() else {
@@ -890,9 +918,11 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             builder.position_at_end(basic_block);
             for inst in &block.insts {
                 self.at.set(inst.span());
+                locate(inst.span(), &mut scope);
                 self.lower_inst(inst, &builder, &mut state);
             }
             self.at.set(block.term.span());
+            locate(block.term.span(), &mut scope);
             let next = func
                 .blocks
                 .get(index + 1)

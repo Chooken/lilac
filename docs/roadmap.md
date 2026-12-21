@@ -1467,22 +1467,53 @@ the ownership rules grow.
 ### For Waffle's editor
 
 Waffle's roadmap has the reasons. Live reloading needs none of these.
+Decided on 2026-12-21: these come first in stage 8, in this order.
 
-- **Debug information** (L) [Waffle 3]: CodeView on Windows, DWARF
-  elsewhere, so that a debugger can step through Lilac code. Every LIR
-  instruction has its span already, so lines come first, then locals and
-  types. Waffle wants it before its editor (phase 7). A reloaded library
-  then needs its debug file copied with it, since a debugger keeps the file
-  locked.
-- **Walking a structure's fields** (M) [Waffle 4]: an intrinsic that calls a
-  visitor's generic method once per field, with the field's name and a `ref`
-  to it, and `@type_name(T)`. Until then, games write one short function per
-  type for saving and reloading. `docs/reflection-plan.md` lists
-  `@fields(T)` as not planned, so it needs a design first.
-- **Going on after a panic in a library** (M) [Waffle 6]: the host marks a
-  call, and a panic inside returns there. It changes "a panic is an abort"
-  for those calls, so it is a decision about the language, and it isn't made.
-- **Interfaces** (M) [Waffle 7], such as the reflection plan's
+#### 8.1 Debug lines (M) [Waffle 3]
+
+A debugger steps through Lilac code: every function of the program gets
+its name as written and every instruction its line, CodeView on Windows
+(a PDB beside the program), DWARF elsewhere. On in Debug builds, like
+stack traces; `build.debug-info` and `--debug-info=on|off` say otherwise.
+
+**Done** (2026-12-21). The driver keeps `lilac_ir::debug::DebugSources`
+(each file's path and lines, each function's source name) when
+`Config::debug_info` is on, and the backend's `debug.rs` gives each
+function of the program a `DISubprogram` and each instruction its span's
+line and column; one from another file sits in a block of that file, and
+the compiler's own code is line 0. Windows links with `/debug` (`-g`
+through a C driver). The demo's Debug build went from 1.94 s to 2.27 s,
+and its PDB is 5.8 MB. `tests/build.rs` reads it back with
+`llvm-pdbutil`, or `llvm-dwarfdump` elsewhere (Linux and macOS first in
+CI). lldb on the development machine needs a Python it lacks, so no
+debugger has stepped through one yet.
+
+#### 8.2 Debug locals and types (M) [Waffle 3]
+
+A debugger shows each local and parameter with its value: structures as
+their fields, eithers as their tag and payload, `ref`s as pointers,
+`String` and `List` as Standard's fields (no pretty printers yet). A
+reloaded library's debug file is copied with it, since a debugger keeps
+the file locked.
+
+#### 8.3 Walking a structure's fields (M) [Waffle 4]
+
+Decided on 2026-12-21: an overloaded hook, like `@format`.
+`@fields(ref value, ref visitor)` calls `@field(visitor, name, ref field)`
+once per field, picking the overload by the field's exact type, so a
+visitor writes one overload per kind of leaf it handles (`Float32`,
+`Int`, `Vector2`, ...), and a field with none is a compile error naming
+it. With it comes `@type_name(T)`. `docs/reflection-plan.md` lists
+`@fields(T)` as not planned, so this needs a short design first: private
+fields, eithers, arrays, `ref` fields, and what an editor needs beyond
+the name (range, step, hidden), which can stay the visitor's.
+
+#### Not now
+
+- **Going on after a panic in a library** [Waffle 6]. Decided on
+  2026-12-21: a panic stays an abort. Waffle relaunches itself into the
+  same session after a panic in Play, as its plan's first answer says.
+- **Interfaces** [Waffle 7], such as the reflection plan's
   `@satisfies`, in place of tables of functions written by hand. Nothing
   waits for them.
 

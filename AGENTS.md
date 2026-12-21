@@ -673,6 +673,21 @@
   with debug assertions, so in every test, else with `--verify-ir`. They
   find the compiler's mistakes, never the program's; the live checks
   (`E031`, `E035`, `E078`) always run.
+- Debug information (`docs/roadmap.md` 8.1): under `Config::debug_info`
+  (`build.debug-info`, `--debug-info=`, on in Debug like stack traces)
+  the driver keeps `lilac_ir::debug::DebugSources` (each `FileId`'s path
+  and lines, the functions' source names; `Session::take_debug_sources`,
+  whose relative paths the CLI places in its working folder), and
+  `LlvmBackend::with_debug` writes it (`crates/lilac-codegen-llvm/src/debug.rs`):
+  a `DISubprogram` per function not `LirOrigin::Compiler` with a line in
+  a file on disk, at its first located span, named as in source, and on
+  each instruction its span's line and column (`Lower::lower_func`; an
+  instruction from another file sits in a lexical block of that file, a
+  dummy span is line 0). CodeView on Windows, linked with `/debug` (or
+  `-g` through a C driver) into a PDB; DWARF 4 elsewhere, left in the
+  objects on macOS. Every part of a split module has its own unit.
+  `tests/build.rs`'s `debug_builds_say_where_the_code_came_from` reads it
+  back with `llvm-pdbutil`/`llvm-dwarfdump`.
 - Writing in parts (`crates/lilac-codegen-llvm/src/parts.rs`, 7.4):
   `Backend::emit_objects` writes a module as several objects. At `O0` a
   module of more than `INSTRUCTIONS_PER_PART` LIR instructions is split

@@ -185,6 +185,14 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         section: "build",
+        key: "debug-info",
+        kind: Kind::Bool,
+        default: None,
+        flag: Some("--debug-info="),
+        about: "Write debug information, so a debugger can step through the code. By default, in debug builds only.",
+    },
+    Setting {
+        section: "build",
         key: "dir",
         kind: Kind::Folder,
         default: Some("\"build\""),
@@ -479,6 +487,8 @@ pub struct Manifest {
     pub target: Option<Spanned<TargetChoice>>,
     /// `build.stack-traces`.
     pub stack_traces: Option<Spanned<bool>>,
+    /// `build.debug-info`.
+    pub debug_info: Option<Spanned<bool>>,
     /// `build.dir`, as written.
     pub build_dir: Option<Spanned<PathBuf>>,
     /// `build.emit`.
@@ -516,6 +526,7 @@ impl Manifest {
             mode: None,
             target: None,
             stack_traces: None,
+            debug_info: None,
             build_dir: None,
             emit: None,
             code_model: None,
@@ -709,6 +720,10 @@ impl Reader<'_> {
             "stack-traces" => {
                 let read = self.boolean(&name, value);
                 self.manifest.stack_traces = read.map(|value| Spanned { value, span });
+            }
+            "debug-info" => {
+                let read = self.boolean(&name, value);
+                self.manifest.debug_info = read.map(|value| Spanned { value, span });
             }
             "dir" => {
                 let read = self.folder(&name, value, false);
@@ -1263,6 +1278,8 @@ pub struct Overrides {
     pub target: Option<TargetChoice>,
     /// `--stack-traces=`.
     pub stack_traces: Option<bool>,
+    /// `--debug-info=`.
+    pub debug_info: Option<bool>,
     /// `--build-dir=`.
     pub build_dir: Option<PathBuf>,
     /// `--lib=Name=dir`, in order: each replaces the manifest's `Name`.
@@ -1307,6 +1324,9 @@ pub struct Settings {
     /// Stack traces: `--stack-traces=` over `build.stack-traces`. `build`
     /// defaults it from the mode; `check` and `emit-*` take only the flag.
     pub stack_traces: Option<bool>,
+    /// Debug information: `--debug-info=` over `build.debug-info`. `build`
+    /// defaults it from the mode.
+    pub debug_info: Option<bool>,
     /// The build folder.
     pub build_dir: Option<PathBuf>,
     /// The mounted libraries.
@@ -1346,6 +1366,7 @@ impl Settings {
             mode: overrides.mode.unwrap_or_default(),
             target: overrides.target.map(choose),
             stack_traces: overrides.stack_traces,
+            debug_info: overrides.debug_info,
             build_dir: overrides.build_dir.clone(),
             emit: overrides.emit.unwrap_or_default(),
             code_model: overrides.code_model,
@@ -1382,6 +1403,9 @@ impl Settings {
             settings.stack_traces = settings
                 .stack_traces
                 .or_else(|| spanned_value(manifest.stack_traces.as_ref()));
+            settings.debug_info = settings
+                .debug_info
+                .or_else(|| spanned_value(manifest.debug_info.as_ref()));
             if settings.build_dir.is_none() {
                 let build = manifest
                     .build_dir

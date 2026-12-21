@@ -315,6 +315,111 @@ fn native_build_runs_without_libc() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A program whose `square` starts on line 8.
+const SQUARES: &str = "using Standard\nusing Standard.Io\n\nmain: function () nothing {\n    print_line($\"{square(3)}\")\n}\n\n\
+                       square: function (value: Int) result: Int {\n    result = value * value\n}\n";
+
+/// A debug build writes debug information a debugger reads: on Windows a
+/// PDB beside the program, elsewhere DWARF in it (on macOS, in the objects
+/// it names). It names each function as written and places its lines in
+/// its file. `--debug-info=off` writes none.
+#[test]
+fn debug_builds_say_where_the_code_came_from() {
+    if !cfg!(any(windows, target_os = "linux", target_os = "macos")) {
+        return;
+    }
+    let Some(sysroot) = support::sysroot() else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    let Some(prefix) = std::env::var_os("LLVM_SYS_181_PREFIX") else {
+        eprintln!("skipping: no LLVM tree");
+        return;
+    };
+    let tool = if cfg!(windows) {
+        "llvm-pdbutil"
+    } else {
+        "llvm-dwarfdump"
+    };
+    let tool = Path::new(&prefix).join("bin").join(exe(tool));
+    if !tool.is_file() {
+        eprintln!("skipping: no {}", tool.display());
+        return;
+    }
+    let dir = scratch("debug-info");
+    std::fs::write(dir.join("squares.lilac"), SQUARES).expect("writes source");
+    let built = |flag: &str| {
+        let out = Command::new(env!("CARGO_BIN_EXE_lilac"))
+            .args(["build", flag, "squares.lilac"])
+            .arg(standard())
+            .current_dir(&dir)
+            .env("NO_COLOR", "1")
+            .env("LILAC_SYSROOT", &sysroot)
+            .output()
+            .expect("runs lilac");
+        assert!(out.status.success(), "{}", stderr(&out));
+        let ran = Command::new(dir.join("build/debug").join(exe("squares")))
+            .output()
+            .expect("runs squares");
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), "9\n");
+    };
+    // What the debugger reads: the PDB, the program, or the object.
+    let read = || -> String {
+        let debug = dir.join("build/debug");
+        let out = if cfg!(windows) {
+            let pdb = debug.join("squares.pdb");
+            if !pdb.is_file() {
+                return String::new();
+            }
+            Command::new(&tool)
+                .args(["dump", "-l", "-symbols"])
+                .arg(pdb)
+                .output()
+        } else {
+            let file = if cfg!(target_os = "macos") {
+                debug.join("obj").join(obj("squares"))
+            } else {
+                debug.join("squares")
+            };
+            Command::new(&tool)
+                .args(["--debug-info", "--debug-line"])
+                .arg(file)
+                .output()
+        }
+        .expect("runs the reader");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+
+    built("--debug-info=on");
+    let text = read();
+    let source = dir.join("squares.lilac");
+    let named = if cfg!(windows) {
+        "`square`"
+    } else {
+        "(\"square\")"
+    };
+    assert!(text.contains(named), "no `square` in:\n{text}");
+    assert!(text.contains("squares.lilac"), "no source file in:\n{text}");
+    if cfg!(windows) {
+        // The file by its whole path, and `square`'s first line.
+        let path = source.to_string_lossy().into_owned();
+        assert!(
+            text.to_lowercase().contains(&path.to_lowercase()),
+            "no {path} in:\n{text}"
+        );
+        assert!(text.contains("     8 0"), "no line 8 in:\n{text}");
+    }
+
+    let _ = std::fs::remove_dir_all(dir.join("build"));
+    built("--debug-info=off");
+    let text = read();
+    assert!(
+        !text.contains(named),
+        "debug information with it off:\n{text}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A native build with no sysroot says where it looked.
 #[test]
 fn missing_sysroot_is_a_clear_error() {

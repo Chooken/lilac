@@ -104,6 +104,7 @@ Common flags:
 | `--link-arg=<arg>` | Pass an argument to the linker, for example a library to link. |
 | `--libc[=on\|off]` | Link through a C compiler and the C library (see below). |
 | `--stack-traces=on\|off` | Print a stack trace when the program panics; on by default in debug builds. |
+| `--debug-info=on\|off` | Write debug information, so a debugger can step through the code; on by default in debug builds. |
 | `-q`, `--timings` | Print nothing, or print how long each stage took. |
 | `--verify-ir` | Check the code the compiler makes before writing it: finds compiler bugs, never the program's. On in a compiler built for debugging. |
 

@@ -108,6 +108,7 @@ args = ["-lm", "vendor/libgreet.a"]
 | `build.mode` | `"debug"`, `"release"`, `"release-small"` | `"debug"` | `--mode=`, `--release` | all |
 | `build.target` | a triple, or `"host"` | `"host"` | `--target=`, which now also takes `host` | all |
 | `build.stack-traces` | a boolean | on in `debug` only | `--stack-traces=on\|off` | `build` |
+| `build.debug-info` | a boolean | on in `debug` only | `--debug-info=on\|off` | `build` |
 | `build.dir` | a folder | `"build"` | `--build-dir=` | `build`; every load skips it |
 | `libraries.<Name>` | `"folder"`, `{ path = "folder" }` or `{ bundled = true }` | none | `--lib=Name=dir` | all |
 | `link.libc` | a boolean | `false` | `--libc[=on\|off]` | all, since it sets `@builtin.Target.libc` |

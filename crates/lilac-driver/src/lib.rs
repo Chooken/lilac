@@ -255,6 +255,10 @@ pub struct Config {
     /// the program's. On in a compiler built with debug assertions (its own
     /// tests), else only with `--verify-ir`.
     pub verify_ir: bool,
+    /// Whether to keep what the backend needs to write debug information
+    /// ([`Session::debug_sources`]); the CLI sets it from the mode and
+    /// `--debug-info`.
+    pub debug_info: bool,
     /// Mounted libraries (`--lib Name=dir`): `using Name.X` loads `dir/X`.
     pub libraries: Vec<(String, PathBuf)>,
     /// The project's own `[imports]` (`lilac.toml`), its namespaces
@@ -313,6 +317,7 @@ impl Default for Config {
             entry: Entry::CMain,
             stack_traces: false,
             verify_ir: cfg!(debug_assertions),
+            debug_info: false,
             libraries: Vec::new(),
             imports: Vec::new(),
             build_dir: None,
@@ -350,6 +355,8 @@ pub struct Output {
     imports: Vec<SystemImport>,
     /// A shared library's visible names ([`Session::exports`]).
     exports: Vec<String>,
+    /// Where the module's spans point ([`Session::debug_sources`]).
+    debug: Option<lilac_ir::debug::DebugSources>,
 }
 
 /// Compilation session, threaded explicitly through every pass (no
@@ -716,6 +723,13 @@ impl Session {
         if self.config.stack_traces {
             lilac_ir::trace::instrument(&mut lir, &self.source_map, &lowered.names);
         }
+        if self.config.debug_info {
+            self.output.debug = Some(lilac_ir::debug::DebugSources::new(
+                &self.source_map,
+                &self.output.project_files,
+                lowered.names.clone(),
+            ));
+        }
         if self.config.verify_ir {
             lilac_ir::verify(&lir, &mut self.diags)?;
         }
@@ -974,6 +988,13 @@ impl Session {
     #[must_use]
     pub fn exports(&self) -> &[String] {
         &self.output.exports
+    }
+
+    /// Takes what the backend needs to write the last compile's debug
+    /// information: its files on disk and its functions' source names.
+    /// `None` unless [`Config::debug_info`] is on and the compile lowered.
+    pub fn take_debug_sources(&mut self) -> Option<lilac_ir::debug::DebugSources> {
+        self.output.debug.take()
     }
 
     /// `E033` for each platform hook (`lilac_hir::PLATFORM_HOOKS`) the
