@@ -38,6 +38,7 @@ disagrees with `SPEC.md` or `AGENTS.md`, the plan is out of date.
 | [Engine](engine-plan.md) | shaders, the SDL wrappers, Waffle; its [experiments](engine-spikes/README.md) |
 | [Export and editor](export-and-editor-plan.md) | functions C can call |
 | [F-strings](fstring-plan.md) | formats as data, without allocating |
+| [Fields](fields-plan.md) | `@fields`, walking a structure for saves and editors |
 | [Function values](function-values-plan.md) | `ref function`, tables of functions |
 | [Input and output](io-plan.md), [how](io-implementation.md) | writers, readers, files |
 | [Manifest](manifest-plan.md) | `lilac.toml` |

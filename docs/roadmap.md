@@ -1530,6 +1530,16 @@ it. With it comes `@type_name(T)`. `docs/reflection-plan.md` lists
 fields, eithers, arrays, `ref` fields, and what an editor needs beyond
 the name (range, step, hidden), which can stay the visitor's.
 
+**Done** (2026-12-21). The design is `docs/fields-plan.md`: structures
+only, the fields the call can see, a `ref` field passed as the reference,
+no fallback (a field with no overload is `E098`). Typeck expands
+`@fields` into one hook call per field, so lowering and the ownership
+pass see ordinary calls, and the value is borrowed only per call. Tests:
+`tests/language/src/walk_fields` (nesting, a `ref` field, a generic
+walker, a private field out of reach, `@type_name`), `FAILS_fields` and
+`FAILS_fields_generic`, and the book's listing in chapter 18. Waffle's
+hand-written `describe` methods can become `@field` overloads.
+
 #### Not now
 
 - **Going on after a panic in a library** [Waffle 6]. Decided on

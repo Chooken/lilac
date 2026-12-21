@@ -456,6 +456,80 @@ The others are `@has_field`, `@has_function`, `@has_constant`,
 Use them sparingly: a generic function that does something different for
 every type is harder to understand than two functions.
 
+### Walking a structure's fields
+
+Saving a game, showing a value in an editor or comparing two settings all
+mean going through a structure's fields one by one. `@fields(value,
+visitor)` does that: for each field, in order, it calls the hook
+`@field(visitor, name, ref field)`. You write one `@field` for each type
+of field your visitor handles, and Lilac picks the one whose types match,
+the way it picks an `@format` for each hole of an f-string:
+
+```lilac
+using Standard
+using Standard.Io
+
+Point: structure {
+    x: Int
+    y: Int
+}
+
+Player: structure {
+    name: String
+    lives: Int
+    home: Point
+}
+
+Printer: structure {
+    written: Int
+}
+
+@field: function (printer: ref Printer, name: @byte_buffer, value: readonly Int) nothing {
+    printer.written += 1
+    print_line($"{name}: {value}")
+}
+
+@field: function (printer: ref Printer, name: @byte_buffer, value: readonly String) nothing {
+    printer.written += 1
+    print_line($"{name}: \"{value}\"")
+}
+
+@field: function (printer: ref Printer, name: @byte_buffer, value: readonly Point) nothing {
+    print_line($"{name}, a {@type_name(Point)}:")
+    @fields(value, printer)
+}
+
+main: function () nothing {
+    player: Player = Player { name = String.new("Ada"), lives = 3, home = Point { x = 4, y = 7 } }
+    printer: Printer = Printer { written = 0 }
+    @fields(player, printer)
+    print_line($"{printer.written} values")
+}
+```
+
+```text
+name: "Ada"
+lives: 3
+home, a Point:
+x: 4
+y: 7
+4 values
+```
+
+A few things to notice:
+
+- `name` is the field's name as a `@byte_buffer`, and `@type_name(T)`
+  gives a type's name the same way, with its namespace
+  (`"Standard.Collections.List[Standard.Int]"`).
+- A field that is itself a structure is one more overload, which can walk
+  it in turn. An `either` gets an overload too, with a `match` inside.
+- A field the visitor has no `@field` for is an error naming it (E098),
+  so nothing is skipped by accident.
+- `@fields` only sees what the code calling it could: a `private` field
+  is walked only where the type's own namespace reaches.
+- It works in a generic function too: `save[T]` can walk any `T`, and
+  fails only for the types whose fields its visitor can't take.
+
 ## Where to go from here
 
 You've now seen all of Lilac, from `print_line` down to the bits. Some

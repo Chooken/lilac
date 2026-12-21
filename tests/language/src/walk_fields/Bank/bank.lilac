@@ -1,0 +1,13 @@
+// A structure from another namespace: its private field is out of reach
+// of `walk_fields`, so `@fields` there does not walk it.
+
+using Standard
+
+Account: structure {
+    owner: Int
+    private {
+        pin: Int
+    }
+
+    new: function (owner: Int, pin: Int) Account => Account { owner = owner, pin = pin }
+}

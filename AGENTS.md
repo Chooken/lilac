@@ -212,6 +212,18 @@
   lowering never meets (`bug!`). The type operand may be a bare or
   failing function type: the parser reads `function (…) …` as an
   operand (`Expr::TypeApp`; as a value it is `E077`, `check_type_app`).
+  Walking fields (`fields.rs`, `docs/fields-plan.md`): the statement
+  `@fields(value, visitor)` (`check_expr_stmt` sends it to
+  `check_fields`; as a value it is `E098`) binds the calls its places
+  read through (`bind_call_refs`), then emits one `HirExprKind::Call` of
+  the hook `@field(visitor, "name", ref field)` per field of the
+  structure the call can see (`walked_fields`: `fields_of`, not a union,
+  `private_hidden`), picked by exact types through `find_hook` as a
+  format hole's is (a `ref` field passes the reference); a miss or a
+  non-structure is `E098` through `emit_requirement`
+  (`Requirement::Field`, phrased by its message in `E042`). A template
+  expands nothing. `@type_name(T)` folds to `HirExprKind::Str` of
+  `Types::display_bounded`, `Unanswered` in a template.
   Layout leaves (`leaves.rs`, `docs/engine-plan.md` step 3):
   `@layout_count(T)` folds to the leaf count and `@layout_path`/
   `_offset`/`_size`/`_scalar(T, i)` to a `match` of `i` over every leaf,

@@ -643,7 +643,7 @@ fn phrase(diagnostic: &Diagnostic, requirement: &Requirement) -> String {
             let kind = if *method { "method" } else { "member" };
             format!("missing {kind} `{name}` on `{owner}`")
         }
-        Requirement::Arity { .. } => diagnostic.msg.to_string(),
+        Requirement::Arity { .. } | Requirement::Field => diagnostic.msg.to_string(),
         _ => diagnostic
             .labels
             .iter()

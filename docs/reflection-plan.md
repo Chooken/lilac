@@ -253,8 +253,9 @@ left out, and `Map` still requires `hash`.
 - Interfaces: a named bundle of tests (`@satisfies(T, Describable)`)
   a generic could also require up front. The tests above are its
   parts, so this plan does not block it.
-- Iterating over fields (`@fields(T)`), names as text
-  (`@type_name(T)`), or any run-time reflection. A type's layout
+- Iterating over fields and names as text: `@fields(value, visitor)`
+  and `@type_name(T)` came later, in `docs/fields-plan.md`. Run-time
+  reflection is still out. A type's layout
   leaves as numbers and text are the `@layout_*` intrinsics
   (`docs/engine-plan.md`, step 3), which hand back no types.
 - Deciding `=>` predicates (`is_hashable[T]()`) as tests.

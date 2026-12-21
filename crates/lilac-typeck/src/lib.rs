@@ -24,6 +24,7 @@ mod constants;
 mod equality;
 mod expr;
 mod failure;
+mod fields;
 mod formats;
 mod generics;
 mod infer;
@@ -287,6 +288,9 @@ pub(crate) enum Requirement {
     Size,
     /// A hole has no `@format` for its type and the format's `W` (`E071`).
     Format,
+    /// `@fields` met a type it cannot walk, or a field the visitor has no
+    /// `@field` for (`E098`).
+    Field,
     /// A format or scoped structure where only locals and parameters may
     /// hold one (`E072`).
     ScopedPlace,

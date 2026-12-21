@@ -1,0 +1,34 @@
+// expect-error: E042
+// expect-stderr: error[E042]: type `Player` does not satisfy `dump[T]` requirements
+// A generic walker fails only for the types whose fields its visitor
+// cannot take, traced to where it is used with one.
+
+using Standard
+using Standard.Io
+
+Player: structure {
+    lives: Int
+    speed: Float32
+}
+
+Counter: structure {
+    lives: Int
+}
+
+Printer: structure {
+    depth: Int
+}
+
+@field: function (visitor: ref Printer, name: @byte_buffer, value: readonly Int) nothing {
+    print_line($"{name} = {value}")
+}
+
+dump[T]: function (value: readonly T) nothing {
+    printer: Printer = Printer { depth = 0 }
+    @fields(value, ref printer)
+}
+
+main: function () nothing {
+    dump[Counter](Counter { lives = 1 })
+    dump[Player](Player { lives = 3, speed = 1.5 })
+}

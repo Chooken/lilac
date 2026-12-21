@@ -1,0 +1,39 @@
+// expect-error: E098
+// expect-stderr: error[E098]: `Printer` has no `@field` for `Player.speed`, a `Standard.Float32`
+// expect-stderr: error[E098]: `@fields` walks a structure; `Shape` is not one
+// expect-stderr: error[E098]: `@fields` is a statement, not a value
+// expect-stderr: error[E098]: `@fields` walks a place; this value is not one
+// `@fields` walks a structure's fields through the visitor's `@field`
+// overloads: a field with none, a value that is not a structure or has no
+// place, and `@fields` used as a value are each `E098`.
+
+using Standard
+using Standard.Io
+
+Player: structure {
+    lives: Int
+    speed: Float32
+}
+
+Shape: either {
+    Circle: Float32
+    Empty
+}
+
+Printer: structure {
+    depth: Int
+}
+
+@field: function (visitor: ref Printer, name: @byte_buffer, value: readonly Int) nothing {
+    print_line($"{name} = {value}")
+}
+
+main: function () nothing {
+    player: Player = Player { lives = 3, speed = 1.5 }
+    printer: Printer = Printer { depth = 0 }
+    @fields(ref player, ref printer)
+    shape: Shape = .Empty
+    @fields(ref shape, ref printer)
+    x: @bit8 = @fields(ref player, ref printer)
+    @fields(Player { lives = 1, speed = 1.0 }, ref printer)
+}

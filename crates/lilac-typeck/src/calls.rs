@@ -1423,6 +1423,11 @@ impl Checker<'_> {
                 )))
             }
             Intrinsic::ArrayAt => self.check_array_at(fcx, args, span),
+            Intrinsic::TypeName => self.check_type_name(fcx, args, span),
+            Intrinsic::Fields => {
+                let error = self.fields_as_value(span);
+                Err(self.callee_failed(fcx, args, error))
+            }
             Intrinsic::ArrayLen => self.check_array_len(fcx, args, span),
             Intrinsic::FormatArgsHoles | Intrinsic::FormatArgsPiece | Intrinsic::FormatArgsHole => {
                 self.check_format_consumer(fcx, intrinsic, name, args, span)

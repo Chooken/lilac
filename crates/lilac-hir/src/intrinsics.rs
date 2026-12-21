@@ -604,6 +604,12 @@ pub enum Intrinsic {
     LayoutSize,
     /// `@layout_scalar(T, index)`: leaf `index`'s type, as written.
     LayoutScalar,
+    /// `@fields(value, visitor)`, a statement: calls the hook
+    /// `@field(visitor, name, ref field)` once per field of the structure
+    /// `value`, in order.
+    Fields,
+    /// `@type_name(T)`: `T` as written, a `@byte_buffer` constant.
+    TypeName,
 }
 
 /// A parameter or result type in an intrinsic signature.
@@ -718,7 +724,7 @@ impl Signature {
 
 impl Intrinsic {
     /// The intrinsics with a fixed name.
-    const PLAIN: [(&'static str, Self); 59] = [
+    const PLAIN: [(&'static str, Self); 61] = [
         ("@truncate", Self::Truncate),
         ("@extend_zero", Self::ExtendZero),
         ("@extend_sign", Self::ExtendSign),
@@ -778,6 +784,8 @@ impl Intrinsic {
         ("@layout_offset", Self::LayoutOffset),
         ("@layout_size", Self::LayoutSize),
         ("@layout_scalar", Self::LayoutScalar),
+        ("@fields", Self::Fields),
+        ("@type_name", Self::TypeName),
     ];
 
     /// Whether this is a memory builtin: `@move`, `@write`, `@read`, `@drop`,
@@ -1024,6 +1032,8 @@ impl Intrinsic {
                     | Self::Tag
                     | Self::FromTag
                     | Self::IsTag
+                    | Self::Fields
+                    | Self::TypeName
             )
     }
 
@@ -1097,6 +1107,11 @@ impl Intrinsic {
             Self::LayoutOffset | Self::LayoutSize => {
                 sig(&[("type", Type), ("index", native)], Some(native))
             }
+            Self::Fields => sig(
+                &[("value", Slot::Param("T")), ("visitor", Slot::Param("V"))],
+                None,
+            ),
+            Self::TypeName => sig(&[("type", Type)], Some(Builtin(Ty::ByteBuffer))),
             Self::HasField | Self::HasMethod | Self::HasFunction | Self::HasConstant => sig(
                 &[("type", Type), ("name", Slot::MemberName), ("member", Type)],
                 Some(Builtin(Ty::Bit8)),
@@ -1406,6 +1421,12 @@ impl Intrinsic {
             Self::LayoutSize => "Leaf `index`'s size in bytes; traps past the last.",
             Self::LayoutScalar => {
                 "Leaf `index`'s type as written: `\"@fbit32\"`, `\"@bit32\"`, or the name of an `either`, `ref` or other leaf no shader type matches; traps past the last."
+            }
+            Self::Fields => {
+                "Calls `@field(visitor, name, ref field)` once for each field of the structure `value` the call can see, in order; `name` is the field's name as a `@byte_buffer`. A statement."
+            }
+            Self::TypeName => {
+                "The `type` as written, with its namespace and generic arguments (`\"Standard.List[Standard.Int]\"`): a `@byte_buffer` constant."
             }
         };
         text.to_owned()

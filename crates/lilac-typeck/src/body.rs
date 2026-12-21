@@ -177,7 +177,7 @@ pub(crate) fn local_expr(id: LocalId, ty: TypeRef, span: Span) -> HirExpr {
 /// `place` with each `ref` it is read through that a call returned bound
 /// to a hidden local first (a `Let` in `out`), so the place can be read
 /// and written without running the call twice.
-fn bind_call_refs(fcx: &mut FnCx, place: HirExpr, out: &mut Vec<HirStmt>) -> HirExpr {
+pub(crate) fn bind_call_refs(fcx: &mut FnCx, place: HirExpr, out: &mut Vec<HirStmt>) -> HirExpr {
     let HirExpr {
         ty,
         span,
@@ -831,6 +831,13 @@ impl Checker<'_> {
             out.push(HirStmt::Expr(hir));
             return;
         };
+        if let Expr::Ident(name, name_span) = callee.as_ref() {
+            if name == "@fields" && generic_args.is_empty() {
+                self.record_semantic(*name_span, lilac_hir::SemanticKind::BuiltinFunc);
+                self.check_fields(fcx, args, *span, out);
+                return;
+            }
+        }
         match self.check_call(fcx, callee, generic_args, args, *span, None) {
             Ok(Called::Call { callee, args, outs }) => {
                 let (ty, rest) = match outs.split_first() {

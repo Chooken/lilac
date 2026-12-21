@@ -597,6 +597,8 @@ Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@
 | **`@layout_offset`** | `(T, index: @bit_native): @bit_native` | Leaf `index`'s offset in bytes from the start of `T`, in its C layout. Past the last traps. |
 | **`@layout_size`** | `(T, index: @bit_native): @bit_native` | Leaf `index`'s size in bytes. Past the last traps. |
 | **`@layout_scalar`** | `(T, index: @bit_native): @byte_buffer` | Leaf `index`'s type as written (`"@fbit32"`, `"ref Node"`). Past the last traps. |
+| **`@fields`** | `(value, visitor)`, a statement | For each field of the structure `value` the call can see, in order, calls the hook `@field(visitor, name: @byte_buffer, ref field)`: the overload whose parameters are exactly the visitor's type, `@byte_buffer` and the field's type (a `ref` field passes the reference it holds). Each operand is a place or a `ref` of one; a call it reads through runs once. A field with no overload, a value that is not a structure, and `@fields` as a value are `E098`. |
+| **`@type_name`** | `(T): @byte_buffer` | `T` as written, with its namespace and generic arguments (`"Standard.Collections.List[Standard.Int]"`), a constant. |
 
 Atomics are sequentially consistent unless the name carries an ordering
 before the width: `@atomic_<op>_<order>_W` and `@atomic_fence_<order>`, with

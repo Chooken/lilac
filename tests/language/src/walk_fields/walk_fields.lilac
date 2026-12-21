@@ -1,0 +1,63 @@
+// `@fields(ref value, ref visitor)` calls `@field(visitor, name, ref field)`
+// once per field the call can see, in order, by each field's exact type: a
+// nested structure is walked by its own overload, a `ref` field passes what
+// it points at, and a generic walker walks whatever it is given. The value
+// is only borrowed for each call, so it moves afterwards.
+
+using Standard
+using Standard.Collections
+using Transcript
+using *.Bank
+
+Vector2: structure {
+    x: Int
+    y: Int
+}
+
+Player: structure {
+    lives: Int
+    position: Vector2
+    goal: ref Int
+}
+
+/// Writes `name=value` for each field, nested ones in braces.
+Recorder: structure {
+    count: Int
+}
+
+@field: function (visitor: ref Recorder, name: @byte_buffer, value: readonly Int) nothing {
+    visitor.count += 1
+    print($"{name}={value} ")
+}
+
+@field: function (visitor: ref Recorder, name: @byte_buffer, value: readonly Vector2) nothing {
+    print($"{name}{{ ")
+    @fields(value, visitor)
+    print("} ")
+}
+
+/// Walks any structure whose fields a `Recorder` takes.
+record[T]: function (value: readonly T) count: Int {
+    recorder: Recorder = Recorder { count = 0 }
+    print($"{@type_name(T)}: ")
+    @fields(value, ref recorder)
+    count = recorder.count
+}
+
+program: function () nothing {
+    goal: Int = 7
+    player: Player = Player { lives = 3, position = Vector2 { x = 1, y = 2 }, goal = ref goal }
+    recorder: Recorder = Recorder { count = 0 }
+    @fields(ref player, ref recorder)
+    print($"| {recorder.count}\n")
+    moved: Player = @move(player)
+    print($"{record[Vector2](moved.position)}\n")
+    print($"{record[Account](Account.new(1, 1234))}\n")
+    print(@type_name(List[Int]))
+    print("\n")
+}
+
+test "walk_fields" {
+    program()
+    Transcript.expect_printed("lives=3 position{ x=1 y=2 } goal=7 | 4\nwalk_fields.Vector2: x=1 y=2 2\nwalk_fields.Bank.Account: owner=1 1\nStandard.Collections.List[Standard.Int]\n")
+}
