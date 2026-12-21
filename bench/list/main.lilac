@@ -1,0 +1,112 @@
+// Speed of `List`'s hot paths: `add`, `get`, `read` and walking a view
+// (roadmap 7.2, which changed how `Memory` finds its elements).
+// Hand-run, not a gate:
+//
+//     lilac build bench/list --release --lib=Standard=lib/Standard
+//     build/release/list.exe
+//
+// Each line is the mean time of one operation in picoseconds, the best
+// of five runs.
+
+using Standard
+using Standard.Io
+using Standard.Collections
+using Standard.Os as Os
+
+COUNT: Int => 1000000
+ROUNDS: Int => 20
+
+sink: Int = 0
+
+/// Nanoseconds per operation of the fastest of five runs of `run`.
+best: function (run: ref function () nothing) per: Int {
+    fastest: @bit64 = 0xFFFFFFFFFFFFFFFF
+    trial: Int = 0
+    loop {
+        if trial >= 5 { break }
+        start: @bit64 = Os.monotonic_nanos()
+        run()
+        took: @bit64 = @i_sub_64(Os.monotonic_nanos(), start)
+        if @i_less_than_u_64(took, fastest) {
+            fastest = took
+        }
+        trial += 1
+    }
+    per = (fastest as Uint64).to_int_wrapping() * 1000 / (COUNT * ROUNDS)
+}
+
+filled: function () items: List[Int] {
+    items = List[Int].new()
+    i: Int = 0
+    loop {
+        if i >= COUNT { break }
+        items.add(i)
+        i += 1
+    }
+}
+
+adding: function () nothing {
+    round: Int = 0
+    loop {
+        if round >= ROUNDS { break }
+        items: List[Int] = filled()
+        sink = sink + items.get_count()
+        round += 1
+    }
+}
+
+getting: function () nothing {
+    items: List[Int] = filled()
+    round: Int = 0
+    total: Int = 0
+    loop {
+        if round >= ROUNDS { break }
+        i: Int = 0
+        loop {
+            if i >= COUNT { break }
+            total = total.wrapping_add(items.get(i))
+            i += 1
+        }
+        round += 1
+    }
+    sink = sink + total
+}
+
+reading: function () nothing {
+    items: List[Int] = filled()
+    round: Int = 0
+    total: Int = 0
+    loop {
+        if round >= ROUNDS { break }
+        i: Int = 0
+        loop {
+            if i >= COUNT { break }
+            total = total.wrapping_add(items.read(i))
+            i += 1
+        }
+        round += 1
+    }
+    sink = sink + total
+}
+
+viewing: function () nothing {
+    items: List[Int] = filled()
+    round: Int = 0
+    total: Int = 0
+    loop {
+        if round >= ROUNDS { break }
+        view: MemoryView[Int] = items.view()
+        loop if view.next() -> value: Int {
+            total = total.wrapping_add(value)
+        }
+        round += 1
+    }
+    sink = sink + total
+}
+
+main: function () nothing {
+    print_line($"add:  {best(ref adding)} ps")
+    print_line($"get:  {best(ref getting)} ps")
+    print_line($"read: {best(ref reading)} ps")
+    print_line($"view: {best(ref viewing)} ps")
+}

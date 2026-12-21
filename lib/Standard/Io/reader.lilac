@@ -21,6 +21,9 @@ ReaderTable[T]: structure {
 ///
 ///     reader: Reader = file.reader()
 ///     count: Int = reader.read(chunk) else -> e: Error { ... }
+///
+/// Its functions live in the code that made it: one made by a shared
+/// library dangles once that library is unloaded.
 Reader: structure {
 
     private {

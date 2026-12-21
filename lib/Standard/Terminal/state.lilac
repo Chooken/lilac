@@ -65,8 +65,8 @@ private {
 
     /// Bracketed paste on and off: pasted text comes between
     /// `ESC [ 200~` and `ESC [ 201~`.
-    PASTE_ON: Control => Control.mode(2004, "h")
-    PASTE_OFF: Control => Control.mode(2004, "l")
+    PASTE_ON: Control => Control.mode(2004, 'h')
+    PASTE_OFF: Control => Control.mode(2004, 'l')
 
     /// Notes that the terminal is changed, making `restore` an exit hook
     /// the first time.

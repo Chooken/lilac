@@ -20,8 +20,9 @@ Control: structure {
         count: Int
         first: Int
         second: Int
-        /// The final byte: `H`, `A`, `J`, ...
-        final: @byte_buffer
+        /// The final byte: `H`, `A`, `J`, ... The byte itself, not a
+        /// literal, so a `Control` points into no code.
+        final: @bit8
         /// Writes nothing: a move by zero.
         empty: Bool
     }
@@ -44,18 +45,19 @@ Control: structure {
                 out.write(self.second)
             }
         }
-        out.write_bytes(self.final)
+        final: @bit8 = self.final
+        out.write_bytes(@byte_buffer_from(ref final, 0x1))
     }
 
     private {
-        sequence: function (final: @byte_buffer) Control => Control { csi = true, private_mode = false, count = 0, first = 0, second = 0, final = final, empty = false }
-        one: function (value: Int, final: @byte_buffer) Control => Control { csi = true, private_mode = false, count = 1, first = value, second = 0, final = final, empty = false }
-        two: function (first: Int, second: Int, final: @byte_buffer) Control => Control { csi = true, private_mode = false, count = 2, first = first, second = second, final = final, empty = false }
-        mode: function (value: Int, final: @byte_buffer) Control => Control { csi = true, private_mode = true, count = 1, first = value, second = 0, final = final, empty = false }
-        escape: function (final: @byte_buffer) Control => Control { csi = false, private_mode = false, count = 0, first = 0, second = 0, final = final, empty = false }
+        sequence: function (final: @bit32) Control => Control { csi = true, private_mode = false, count = 0, first = 0, second = 0, final = @truncate(final), empty = false }
+        one: function (value: Int, final: @bit32) Control => Control { csi = true, private_mode = false, count = 1, first = value, second = 0, final = @truncate(final), empty = false }
+        two: function (first: Int, second: Int, final: @bit32) Control => Control { csi = true, private_mode = false, count = 2, first = first, second = second, final = @truncate(final), empty = false }
+        mode: function (value: Int, final: @bit32) Control => Control { csi = true, private_mode = true, count = 1, first = value, second = 0, final = @truncate(final), empty = false }
+        escape: function (final: @bit32) Control => Control { csi = false, private_mode = false, count = 0, first = 0, second = 0, final = @truncate(final), empty = false }
         /// A move by `n`: nothing when `n` is 0, since `ESC [ 0A` moves
         /// one line on some terminals.
-        move: function (n: Int, final: @byte_buffer) Control => Control { csi = true, private_mode = false, count = 1, first = n, second = 0, final = final, empty = n <= 0 as Int }
+        move: function (n: Int, final: @bit32) Control => Control { csi = true, private_mode = false, count = 1, first = n, second = 0, final = @truncate(final), empty = n <= 0 as Int }
     }
 }
 
@@ -63,46 +65,46 @@ Control: structure {
 /// from 1 at the top left.
 Cursor: structure {
     /// To `row` and `column`.
-    to: function (row: Int, column: Int) Control => Control.two(row, column, "H")
+    to: function (row: Int, column: Int) Control => Control.two(row, column, 'H')
     /// `n` rows up, stopping at the top.
-    up: function (n: Int) Control => Control.move(n, "A")
+    up: function (n: Int) Control => Control.move(n, 'A')
     /// `n` rows down, stopping at the bottom.
-    down: function (n: Int) Control => Control.move(n, "B")
+    down: function (n: Int) Control => Control.move(n, 'B')
     /// `n` columns right, stopping at the edge.
-    right: function (n: Int) Control => Control.move(n, "C")
+    right: function (n: Int) Control => Control.move(n, 'C')
     /// `n` columns left, stopping at the edge.
-    left: function (n: Int) Control => Control.move(n, "D")
+    left: function (n: Int) Control => Control.move(n, 'D')
     /// To `column` of its row.
-    to_column: function (column: Int) Control => Control.one(column, "G")
+    to_column: function (column: Int) Control => Control.one(column, 'G')
 
     /// Remembers where the cursor is (and its style), for `RESTORE`.
-    SAVE: Control => Control.escape("7")
+    SAVE: Control => Control.escape('7')
     /// Back to where `SAVE` remembered.
-    RESTORE: Control => Control.escape("8")
+    RESTORE: Control => Control.escape('8')
     /// Hides the cursor. `Terminal.hide_cursor` also shows it again at exit.
-    HIDE: Control => Control.mode(25, "l")
+    HIDE: Control => Control.mode(25, 'l')
     /// Shows the cursor.
-    SHOW: Control => Control.mode(25, "h")
+    SHOW: Control => Control.mode(25, 'h')
 }
 
 /// Clearing the screen and switching to the alternate one.
 Screen: structure {
     /// Clears the whole screen; the cursor stays where it is.
-    CLEAR: Control => Control.one(2, "J")
+    CLEAR: Control => Control.one(2, 'J')
     /// Clears from the cursor to the end of the screen.
-    CLEAR_BELOW: Control => Control.one(0, "J")
+    CLEAR_BELOW: Control => Control.one(0, 'J')
     /// Switches to the alternate screen: a blank one with no scrollback,
     /// which full-screen programs draw on, leaving the shell's text as it
     /// was. `Terminal.enter_alternate_screen` also leaves it at exit.
-    ENTER_ALTERNATE: Control => Control.mode(1049, "h")
+    ENTER_ALTERNATE: Control => Control.mode(1049, 'h')
     /// Back to the main screen and its text.
-    LEAVE_ALTERNATE: Control => Control.mode(1049, "l")
+    LEAVE_ALTERNATE: Control => Control.mode(1049, 'l')
 }
 
 /// Clearing the cursor's line.
 Line: structure {
     /// Clears the whole line; the cursor stays where it is.
-    CLEAR: Control => Control.one(2, "K")
+    CLEAR: Control => Control.one(2, 'K')
     /// Clears from the cursor to the end of the line.
-    CLEAR_RIGHT: Control => Control.one(0, "K")
+    CLEAR_RIGHT: Control => Control.one(0, 'K')
 }

@@ -563,8 +563,8 @@ private {
 
     /// Synchronized output: a terminal that has it shows the frame
     /// between these at once; others ignore them.
-    SYNC_ON: Control => Control.mode(2026, "h")
-    SYNC_OFF: Control => Control.mode(2026, "l")
+    SYNC_ON: Control => Control.mode(2026, 'h')
+    SYNC_OFF: Control => Control.mode(2026, 'l')
 
     /// A space.
     space: function () Character => Character { text = String.new(" ") }

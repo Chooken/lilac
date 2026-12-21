@@ -44,6 +44,9 @@ TerminalSupport: structure {
 }
 
 /// Where formatted text goes: every byte is handed to `sink(target, bytes)`.
+///
+/// Its functions live in the code that made it: one made by a shared
+/// library dangles once that library is unloaded.
 Formatter: structure {
     private {
         target: ref unknown

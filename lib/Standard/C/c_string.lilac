@@ -5,6 +5,8 @@ CString: structure {
 
     /// A C string over `text`'s bytes, which must have a zero byte after
     /// them, as a string literal's do (`CString.literal("name")`).
+    /// The literal lives in the code that wrote it: from a shared
+    /// library, it dangles once that library is unloaded.
     literal: function (text: @byte_buffer) CString => CString { data = ref @byte_buffer_ptr(text) as ref unknown as ref CChar }
 
     /// A string literal as a C string, so `open_file("name")` needs no

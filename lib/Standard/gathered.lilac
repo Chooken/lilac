@@ -2,7 +2,8 @@
 /// format is one valid literal, else a copy written out (and repaired,
 /// so always valid UTF-8). Read the bytes in place with `bytes()`: a
 /// copy's bytes live inside this value, so keep it where it is while
-/// they are in use.
+/// they are in use. A literal's bytes live in the code that wrote it: one
+/// gathered by a shared library dangles once that library is unloaded.
 Gathered: structure {
 
     private {

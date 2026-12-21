@@ -217,3 +217,18 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   hand, so another library calling one more system function did not link.
 - **Tests.** `crates/lilac-cli/tests/{sync_link,terminal_link,numeric_link}.rs`,
   `tests/run/library_imports.lilac`.
+
+
+## An empty `Memory` points at nothing
+
+- **What.** A `Memory` that has allocated nothing holds the address 0,
+  where it pointed at `empty_block`, a global; its header keeps only the
+  allocator, and its elements are found at a fixed offset from the block.
+  `Terminal.Control` keeps its final byte instead of a literal. The docs
+  of `Allocator`, `Writer`, `Reader`, `Formatter`, `Gathered` and
+  `CString.literal` say that they point into the code that made them.
+- **Why.** A shared library's empty `List` pointed into the library, and
+  dangled once it was unloaded (`docs/roadmap.md` 7.2).
+- **Tests.** `crates/lilac-cli/tests/shared_library.rs`
+  (`an_empty_list_outlives_its_library`); `bench/list` measures `add`,
+  `get`, `read` and views, none slower.

@@ -2,7 +2,7 @@
 // A `String` holding a zero byte cannot be a C string: C would stop there.
 // expect-exit: 101
 // expect-stderr: panic: Tried to make a CString from a String with a zero byte at 2.
-// expect-stderr:   at Standard.C.CString.@conversion (Standard/C/c_string.lilac:28:17)
+// expect-stderr:   at Standard.C.CString.@conversion (Standard/C/c_string.lilac:30:17)
 // expect-stderr:   (stack trace disabled; build with --stack-traces=on)
 using Standard
 using Standard.C

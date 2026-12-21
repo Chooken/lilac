@@ -51,6 +51,10 @@ AllocatorTable[T]: structure {
 /// allocator, so it is used only while the allocator stays in place.
 /// Allocations are zeroed; running out of memory panics. A size of zero
 /// takes no memory: it gives an aligned address that is never read.
+///
+/// Its functions live in the code that made it: one made by a shared
+/// library dangles once that library is unloaded. So does anything holding one, a `Box`'s or a `List`'s
+/// memory included.
 Allocator: structure {
 
     private {

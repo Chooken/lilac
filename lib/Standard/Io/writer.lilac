@@ -36,6 +36,9 @@ plain_support[T]: function (_target: readonly T) TerminalSupport => TerminalSupp
 ///     out: StringWriter = StringWriter.over(ref text)
 ///     writer: Writer = out.writer()
 ///     writer.write_line($"{count} items") else -> e: Error { ... }
+///
+/// Its functions live in the code that made it: one made by a shared
+/// library dangles once that library is unloaded.
 Writer: structure {
 
     private {

@@ -433,10 +433,19 @@
   move-only one fails the hook, `E042` traced to the user's `List[…]`
   (`FAILS_list_of_move_only`). `Box` stays move-only, the single-owner
   wrapper (`docs/copies-plan.md`). `List.new`, `Map.new` and `Set.new` are
-  constant: a `Memory` that has allocated nothing points at the shared
-  `empty_block` (`Memory/memory.lilac`, the one header whose allocator is
-  `.None`; only read, never resized or freed), and `resize` then takes
-  the default allocator. A `Map` so has no buckets before its first key. A by-value `T` parameter
+  constant: a `Memory` that has allocated nothing has block address 0
+  (`Memory/memory.lilac`: `MemoryBlock`, a tagless either of the address
+  and the header, which holds only the allocator), so it points at no
+  global and outlives a shared library that made it
+  (`tests/shared_library.rs`); its elements are always the block address
+  plus `header_size()`, a dangling aligned address when empty, so `get`
+  takes no branch, and `resize` then takes the default allocator. No
+  value in `Standard` a program may keep holds an address in the code
+  that made it, but those whose doc says so: `Allocator`, `Writer`,
+  `Reader` and `Formatter` (function tables), `Gathered` and
+  `CString.literal` (literals); `Terminal.Control` keeps its final byte,
+  not a literal. `bench/list` is the hand-run benchmark of `List`'s hot
+  paths. A `Map` so has no buckets before its first key. A by-value `T` parameter
   passed on or stored as its last use moves (a last-use move, even when
   `T` is copyable), so `create`, `Box` and `List.add` need no `@move`
   (`tests/language/src/box_moves_copyable`); one read again later, or

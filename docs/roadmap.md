@@ -1228,6 +1228,21 @@ address, and crashed when it didn't.
 - **Test**: 7.1's, with the old library's addresses kept occupied, so that
   the new one has to land elsewhere. Without that, the bug passes by luck.
 
+**Done** (2026-12-21). `Memory`'s block is a tagless either of an
+address and a reference, address 0 when nothing is allocated, rather than
+a `Link`: a tag would have made `Memory` 8 bytes bigger, and `List` and
+`String` with it. The elements sit at the block plus the header's size,
+so an empty `Memory` gets a dangling, aligned address and `get` needs no
+branch: one load where it took two. `bench/list` (Release, the best of
+five, ns per operation): `add` 4.93 → 4.84, `get` 2.21 → 2.19, `read`
+2.21 → 2.18, view 2.38 → 2.35. The others: `Terminal.Control` kept a
+literal as its final byte and now keeps the byte; the function tables
+(`Allocator`, `Writer`, `Reader`, `Formatter`) and literals (`Gathered`,
+`CString.literal`) say so in their docs. The test reserves the old
+library's whole image (the PE header's size, the ELF program headers,
+the Mach-O segments) after unloading it; with the old `Memory` it ends in
+an access violation every time.
+
 ### 7.3 A library uses the program's runtime (M) [Waffle 2]
 
 A library has its own copy of `Standard`, with its own default allocator,
