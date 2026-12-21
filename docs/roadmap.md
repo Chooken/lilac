@@ -1348,6 +1348,19 @@ Its README says what a library may leave behind when it is unloaded and what
 it may not: function references, tables of functions, text that points at a
 literal (`@byte_buffer`), and running threads.
 
+**Done** (2026-12-21). `examples/reload`: `game`, a ball and a line of
+text on a `Terminal.Canvas`, built as a library whose `State` the host
+allocates through the shared runtime, and `host`, which compares the
+library's bytes every second and loads a numbered copy of it (Windows
+keeps a loaded DLL's file from being written, and the game's build writes
+it again; a half-written one is refused and loaded once whole). Tried by
+hand on Windows: the greeting changed in the running host and the ball
+went on. Ctrl+C is a key there, so quitting unloads the game and removes
+its copy. `host --check a b` runs three frames of each version over one
+state with no terminal; `shared_library.rs` builds the game and the game
+with its greeting changed and runs it (Linux and macOS first in CI). Its
+README lists what a library may leave behind and what it may not.
+
 ---
 
 ## Stage 8: Later

@@ -1,0 +1,238 @@
+// The host. `host <library>` opens the terminal, loads the game and runs
+// it, and every second looks whether the library changed; when it did, it
+// loads the new one and goes on with the same state. Esc or Ctrl+C quits.
+//
+// `host --check <first> <second>` runs three frames of each library on a
+// canvas with no terminal, one after the other over one state, and prints
+// what each says about it: what CI runs, with two versions built ahead.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Process
+using Standard.Terminal
+using Standard.Runtime as Runtime
+
+main: function () nothing {
+    arguments: List[String] = arguments()
+    if arguments.get_count() == 3 and arguments.get(0) == "--check" {
+        check(arguments.get(1), arguments.get(2))
+    } else if arguments.get_count() == 1 {
+        watch(arguments.get(0))
+    } else {
+        print_error_line("usage: host <library>, or host --check <first> <second>")
+        exit(2)
+    }
+}
+
+/// Runs the game at `path` in the terminal, loading it again whenever the
+/// file changes.
+watch: function (path: readonly String) nothing {
+    source: List[Byte] = read_bytes(path) else -> why: Error {
+        print_error_line($"cannot read {path}: {why}")
+        return
+    }
+    version: Int = 1
+    game: Game = Game.load_copy(path, source, version) else -> why: Runtime.LoadError {
+        print_error_line($"cannot load {path}: {why}")
+        return
+    }
+    state: ref unknown = game.create()
+    canvas: Canvas = Canvas.open() else -> why: Error {
+        print_error_line($"the game needs a terminal: {why}")
+        return
+    }
+    // Ctrl+C is a key, so quitting unloads the game and removes its copy.
+    canvas.set_interrupt_is_key(true)
+    note: String = String.new("")
+    frames: Int = 0
+    loop {
+        if canvas.key() -> event: KeyEvent {
+            if quits(event) {
+                break
+            }
+        }
+        canvas.clear()
+        game.frame(state, ref canvas)
+        canvas.write(0, canvas.get_height() - 1, $" version {version}  Esc quits  {note}")
+        canvas.show()
+        canvas.next_frame(30)
+        frames += 1
+        if frames % 30 != 0 {
+            continue
+        }
+        // A library half written is refused, and loaded once it is whole.
+        latest: List[Byte] = read_bytes(path) else {
+            continue
+        }
+        if latest == source {
+            continue
+        }
+        source = latest
+        next: Game = Game.load_copy(path, source, version + 1) else -> why: Runtime.LoadError {
+            note = String.new($"the new version was refused: {why}")
+            continue
+        }
+        version += 1
+        note = String.new("")
+        game = @move(next)
+    }
+    game.destroy(state)
+}
+
+/// Whether `event` is Esc or Ctrl+C.
+quits: function (event: readonly KeyEvent) quit: Bool {
+    quit = event.key == .Escape
+    if event.control {
+        match event.key {
+            .Character -> pressed: Scalar => quit = pressed == 'c'
+        } else {
+        }
+    }
+}
+
+/// Runs three frames of `first`, then of `second`, over one state.
+check: function (first: readonly String, second: readonly String) nothing {
+    canvas: Canvas = Canvas.new(40, 12)
+    state: ref unknown = run_frames(first, ref canvas, null())
+    state = run_frames(second, ref canvas, state)
+    last: Game = Game.load(second) else {
+        exit(1)
+    }
+    last.destroy(state)
+}
+
+/// Loads `path`, makes the state when `state` is null, runs three frames,
+/// prints what the game says, and unloads it again.
+run_frames: function (path: readonly String, canvas: ref Canvas, state: ref unknown) kept: ref unknown {
+    game: Game = Game.load(path) else -> why: Runtime.LoadError {
+        print_error_line($"cannot load {path}: {why}")
+        exit(1)
+    }
+    kept = state
+    if @ptr_to_address(kept) == 0x0 {
+        kept = game.create()
+    }
+    count: Int = 0
+    loop if count < 3 {
+        canvas.clear()
+        game.frame(kept, ref canvas)
+        count += 1
+    }
+    game.describe(kept)
+}
+
+null: function () ref unknown => @address_to_ptr(0x0)
+
+/// The game's functions, by their types.
+Create: alias export function () state: ref unknown
+Frame: alias export function (state: ref unknown, canvas: ref Canvas) nothing
+Describe: alias export function (state: ref unknown) nothing
+Destroy: alias export function (state: ref unknown) nothing
+
+/// One loaded version of the game: the library, and its functions, which
+/// are good while it is loaded.
+Game: structure {
+    library: Runtime.Library
+    create: ref Create
+    frame: ref Frame
+    describe: ref Describe
+    destroy: ref Destroy
+    /// The copy it was loaded from, removed once it is unloaded; empty
+    /// when it was loaded where it is.
+    copy: String
+
+    /// The library at `path`.
+    load: function (path: Format) game: Game else error: Runtime.LoadError {
+        library: Runtime.Library = Runtime.load(path) else -> why: Runtime.LoadError {
+            error = why
+            fail
+        }
+        create: ref unknown = need(library, "create")
+        frame: ref unknown = need(library, "frame")
+        describe: ref unknown = need(library, "describe")
+        destroy: ref unknown = need(library, "destroy")
+        game = Game {
+            library = @move(library)
+            create = create as ref Create
+            frame = frame as ref Frame
+            describe = describe as ref Describe
+            destroy = destroy as ref Destroy
+            copy = String.new("")
+        }
+    }
+
+    /// `bytes`, the library at `path`, loaded from a copy of its own
+    /// (`path.version`): Windows keeps a loaded library's file from being
+    /// written, and the game's build must write it again.
+    load_copy: function (path: readonly String, bytes: readonly List[Byte], version: Int) game: Game else error: Runtime.LoadError {
+        copy: String = String.new($"{path}.{version}")
+        write_bytes(copy, bytes) else {
+            error = .NotLoaded
+            fail
+        }
+        loaded: Game = Game.load(copy) else -> why: Runtime.LoadError {
+            forget(copy)
+            error = why
+            fail
+        }
+        game = @move(loaded)
+        game.copy = copy
+    }
+
+    @on_drop: function (self) nothing {
+        self.library.unload()
+        if not self.copy.is_empty() {
+            forget(self.copy)
+        }
+    }
+}
+
+/// The address of `name` in `library`; exits when it has none.
+need: function (library: readonly Runtime.Library, name: @byte_buffer) address: ref unknown {
+    address = library.find(name) else {
+        print_error_line($"the game has no `{name}`")
+        exit(1)
+    }
+}
+
+/// Removes the file at `path`, if it can: a copy left behind is only
+/// clutter.
+forget: function (path: readonly String) nothing {
+    remove_file(path) else {
+        return
+    }
+}
+
+/// The bytes of the file at `path`.
+read_bytes: function (path: readonly String) bytes: List[Byte] else error: Error {
+    file: File = File.open(path) else -> why: Error {
+        error = why
+        fail
+    }
+    bytes = List[Byte].new()
+    chunk: @array(Byte, 0x4000) = @array(Byte, 0x4000) {}
+    loop {
+        into: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref chunk, 0x0) as ref unknown as ref Byte, @array_len(chunk))
+        count: Int = file.read(into) else -> why: Error {
+            error = why
+            fail
+        }
+        if count == 0 {
+            return
+        }
+        bytes.add_slice(into.slice(Range.of(0, count)))
+    }
+}
+
+/// Writes `bytes` to a new file at `path`.
+write_bytes: function (path: readonly String, bytes: readonly List[Byte]) nothing else error: Error {
+    file: File = File.create(path) else -> why: Error {
+        error = why
+        fail
+    }
+    file.write_bytes(bytes.get_unsafe_slice()) else -> why: Error {
+        error = why
+        fail
+    }
+}

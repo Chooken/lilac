@@ -283,6 +283,11 @@ both mount. They couldn't share values safely. Unloading panics if a
 thread the library started hasn't been joined, because that thread's code
 is about to disappear.
 
+`examples/reload` puts it together: a host keeps a small terminal game's
+state while you change the game's code, loading each new build as it
+appears. Its README lists what a library may leave behind when it is
+unloaded, and what it may not.
+
 ## The C library
 
 Lilac programs don't need the C library: `Standard` talks to the

@@ -613,6 +613,80 @@ fn unloading_with_a_thread_running_panics() {
     );
 }
 
+/// `examples/reload`: its game, and the game with its greeting changed,
+/// built ahead, then its host runs three frames of each over one state.
+#[test]
+fn the_reload_example_keeps_its_state() {
+    if !cfg!(any(windows, target_os = "linux", target_os = "macos")) {
+        return;
+    }
+    let Some(sysroot) = support::sysroot() else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    // The host loads libraries, so on Linux it goes through the C library.
+    let clang = if cfg!(target_os = "linux") {
+        let Some(clang) = support::clang() else {
+            eprintln!("skipping: no clang");
+            return;
+        };
+        Some(clang)
+    } else {
+        None
+    };
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/reload");
+    let dir = scratch("reload");
+    let first = dir.join(library_file("first"));
+    let second = dir.join(library_file("second"));
+    let path = |path: &Path| path.to_str().expect("a path").to_owned();
+
+    let built = build(
+        &example.join("game"),
+        &sysroot,
+        None,
+        &[
+            &format!("--build-dir={}", path(&dir.join("first-build"))),
+            "-o",
+            &path(&first),
+        ],
+    );
+    assert!(built.status.success(), "{}", stderr(&built));
+
+    let source = std::fs::read_to_string(example.join("game/src/game.lilac")).expect("the game");
+    let changed = source.replace("\"Hello from the game\"", "\"Hello again\"");
+    assert_ne!(source, changed, "the greeting is where the test changes it");
+    let project = dir.join("changed");
+    library_project(&project, "game", &changed);
+    let built = build(&project, &sysroot, None, &["-o", &path(&second)]);
+    assert!(built.status.success(), "{}", stderr(&built));
+
+    let host = dir.join(format!("host{}", std::env::consts::EXE_SUFFIX));
+    let host_build = format!("--build-dir={}", path(&dir.join("host-build")));
+    let mut args = vec![host_build.as_str(), "-o", host.to_str().expect("a path")];
+    if clang.is_some() {
+        args.push("--libc");
+    }
+    let built = build(&example.join("host"), &sysroot, clang.as_deref(), &args);
+    assert!(built.status.success(), "{}", stderr(&built));
+
+    let ran = Command::new(&host)
+        .arg("--check")
+        .arg(&first)
+        .arg(&second)
+        .current_dir(&dir)
+        .output()
+        .expect("runs the host");
+    let stdout = String::from_utf8_lossy(&ran.stdout);
+    assert!(
+        ran.status.success()
+            && stdout == "Hello from the game, after 3 frames\nHello again, after 6 frames\n",
+        "{:?}\n{stdout}{}",
+        ran.status,
+        stderr(&ran)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A library links for each system from any machine, named that system's
 /// way, with its import library beside a DLL.
 #[test]

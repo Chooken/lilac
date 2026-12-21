@@ -1407,6 +1407,14 @@
   (`builtin::fingerprint`) is FNV-1a over the compiler's version, the
   triple, libc, the mode and every `Origin::Library` namespace's files,
   never the project's.
+  `examples/reload` (7.5) is the proof: `game` (a library: `create`,
+  `frame`, `describe`, `destroy` over a `State` from the program's
+  allocator) and `host` (watches the file's bytes each second, loads a
+  numbered copy, since Windows locks a loaded DLL; `host --check a b`
+  runs both versions over one state without a terminal), run by
+  `shared_library.rs`'s `the_reload_example_keeps_its_state` with the
+  greeting changed. Its README is the list of what a library may leave
+  behind when it is unloaded.
 - `--libc` links through a C compiler driver (`--linker`, `LILAC_LINKER`,
   else `cc`/`clang` on `PATH`) with a C `main(argc, argv, envp)`
   (`Entry::CMain`) that calls `.lilac.start`; `@builtin.Target.libc` is then set, so `Standard.Os`

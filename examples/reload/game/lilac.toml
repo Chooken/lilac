@@ -1,0 +1,12 @@
+# The game, built as a shared library the host loads (and loads again
+# whenever it is built again).
+
+[project]
+name = "game"
+root = "src"
+
+[build]
+emit = "library"
+
+[libraries]
+Standard = "../../../lib/Standard"

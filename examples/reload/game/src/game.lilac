@@ -1,0 +1,57 @@
+// The game: a ball bouncing around the screen, and a line of text. Change
+// either and build again (`lilac build`): the running host shows the
+// change, and the ball goes on from where it was.
+
+using Standard
+using Standard.Heap as Heap
+using Standard.Io
+using Standard.Terminal
+
+/// The line the game shows. Change it while the host runs.
+GREETING: @byte_buffer => "Hello from the game"
+
+/// What the game keeps from frame to frame, and from version to version:
+/// the host holds it while the code changes. Change what the game does as
+/// you like; change these fields, and a running host's state no longer
+/// fits them (start it again).
+State: structure {
+    frames: Int
+    x: Int
+    y: Int
+    dx: Int
+    dy: Int
+}
+
+/// A new game's state, allocated with the host's allocator, so it outlives
+/// this version of the code.
+create: export function () state: ref State {
+    state = ref Heap.get_default_allocator().create[State](State { frames = 0, x = 2, y = 2, dx = 1, dy = 1 })
+}
+
+/// Frees the state `create` made.
+destroy: export function (state: ref State) nothing {
+    Heap.get_default_allocator().destroy[State](ref state)
+}
+
+/// One frame: moves the ball and draws it and the greeting on `canvas`.
+frame: export function (state: ref State, canvas: ref Canvas) nothing {
+    state.frames += 1
+    right: Int = canvas.get_width() - 2
+    bottom: Int = canvas.get_height() - 3
+    state.x += state.dx
+    state.y += state.dy
+    if state.x <= 1 or state.x >= right {
+        state.dx = -state.dx
+    }
+    if state.y <= 2 or state.y >= bottom {
+        state.dy = -state.dy
+    }
+    canvas.box(0, 0, canvas.get_width(), canvas.get_height() - 1)
+    canvas.write(2, 1, GREETING)
+    canvas.write(state.x, state.y, "O")
+}
+
+/// Prints the greeting and how many frames the state has seen.
+describe: export function (state: ref State) nothing {
+    print_line($"{GREETING}, after {state.frames} frames")
+}

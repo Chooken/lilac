@@ -1,0 +1,10 @@
+# The host: the program that stays up, holds the game's state and loads
+# the game again whenever it changes. On Linux, build it with `--libc`:
+# only the C library's loader loads a library there.
+
+[project]
+name = "host"
+root = "src"
+
+[libraries]
+Standard = "../../../lib/Standard"
