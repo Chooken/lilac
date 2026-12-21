@@ -1,6 +1,9 @@
 # Moves Plan
 
-> Status: phases 1-4 implemented, 2026-10-19; phase 5 proposed.
+> Status: phases 1-4 implemented, 2026-10-19; phase 5 proposed. The
+> memory-safety plan (agreed 2026-12-22) replaces "`@move` is a
+> promise" below: once its rule 3 lands, a `@move` of a place with a
+> live reference is refused, and a borrow ends at its last use.
 >
 > Goal: a reference never points at a value that moved out from under
 > it, unless the code says `@move`. Today a value that cannot be copied

@@ -1,9 +1,10 @@
 # Memory Safety Plan
 
-> Status: proposed, 2026-12-21. Nothing here is agreed yet but
-> "Allocators and arenas", decided the same day. It revisits
-> "references are sharp" (2026-11-02), which left dangling references
-> unchecked.
+> Status: agreed, 2026-12-22 ("Decisions", at the end). "Allocators
+> and arenas" was decided on 2026-12-21. It replaces "references are
+> sharp" (2026-11-02), which left dangling references unchecked, and
+> the moves plan's "`@move` is a promise". `docs/roadmap.md`'s stage 9
+> builds it.
 >
 > Goal: a program that never writes `unsafe` cannot reach freed memory
 > or read one type as another. The worst it can do is panic with a
@@ -16,7 +17,7 @@
 > can stop a change that would break one. Where it cannot see (values
 > with several owners), the library checks when the code runs.
 >
-> Proposed decisions:
+> Decisions:
 > - **References are second-class.** A `ref` or `readonly` lives where
 >   a scoped value lives: locals, parameters, outs and scoped
 >   structures' fields. An ordinary structure, a payload, an array
@@ -657,27 +658,22 @@ The documentation follows each phase: `SPEC.md` §1 (ownership) and §5
 `E080`, the new `E099`, `E084` retired), and the book's chapters 4 and
 15.
 
-## Open questions
+## Decisions
 
-1. **The spelling of the stored pointer.** `unsafe ref T` (a modifier
-   in the `readonly` family; recommended), a builtin `@pointer(T)`, or
-   only `ref unknown` with casts behind a `Standard.UnsafePointer[T]`.
-   Also: should turning a tracked reference into an `unsafe ref` be
-   written out (`unsafe ref x`), so that `grep` also finds the
-   conversions and not only the declarations?
-2. **`Shared`'s checks:** access hooks (code reads the same as today,
-   but it adds compiler work) or guards (library only, but longer to
-   write). A third option is purely static: treat every `Shared[T]` of
-   one `T` as one region, so a reference from one handle blocks
-   replacing through any of them. That costs nothing at run time but
-   rejects more programs.
-3. **Inferred or declared summaries.** Inference is invisible and
-   precise, but a body edit can change what callers may do. The
-   alternative is the signatures alone (a bare `self` may replace,
-   `self: readonly` doesn't). That is predictable, but it rejects
-   holding two element references, the way Rust does.
-4. **Whether rule 3 lets views drop their per-access check.**
-   Recommendation: keep it. It is cheap, and it covers the `unsafe`
-   code under the views.
-5. **Whether this supersedes "references are sharp".** If agreed, that
-   decision and the moves plan's "`@move` is a promise" both change.
+The open questions were settled on 2026-12-22 (`docs/roadmap.md`'s 9.1):
+
+1. **A stored pointer is `unsafe ref T`**, a modifier in the `readonly`
+   family. Setting one from a tracked reference writes nothing more:
+   the type already says `unsafe`, and searching for it finds every
+   declaration.
+2. **`Shared` checks its accesses with access hooks**
+   (`@on_borrow`/`@on_borrow_end`), so code that uses it reads as it
+   does today. Guards and one static region per type were turned down.
+3. **Summaries are inferred from bodies**, exact per instance, and the
+   editor shows them on hover. Declaring them in signatures was turned
+   down: it refuses holding two references into one list.
+4. **Views keep their per-access check.** It costs a compare and covers
+   the `unsafe` code under them.
+5. **This plan replaces "references are sharp"** (2026-11-02) and the
+   moves plan's "`@move` is a promise": once rule 3 lands, `@move` of a
+   place with a live reference is `E099`, not a promise.

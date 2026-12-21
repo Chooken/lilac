@@ -20,7 +20,7 @@ disagrees with `SPEC.md` or `AGENTS.md`, the plan is out of date.
 |---|---|---|
 | [Roadmap](roadmap.md) | in progress | it says itself |
 | [Strings](string-plan.md), [how](string-implementation.md) | phases 0 to 5, and case mapping | character properties, UTF-16, speed |
-| [Memory safety](memory-safety-plan.md) | proposed; allocators and arenas decided | all of it: the roadmap's stage 9 |
+| [Memory safety](memory-safety-plan.md) | agreed | all of it: the roadmap's stage 9 |
 | [Threads](threads-plan.md) | phase 1 | sendable types, `Standard.Threads`; the roadmap's stage 9 has it |
 | [Math](math-plan.md) | phases 0 to 6; `Random` came with the roadmap (2.9) | choosing the CPU, linear algebra, SIMD |
 | [Math speed](math-speed-plan.md) | not started | all of it |

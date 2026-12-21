@@ -76,8 +76,7 @@ Done since the three plans were written:
 As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
 a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
 commits have been pushed since; 0.3 is done once a run on GitHub
-passes. **Stage 9 comes next.** Its first step, 9.1, is deciding the
-memory-safety plan's open questions, not code.
+passes. **Stage 9 is under way**: 9.1 is done, and 9.2 is next.
 
 ## What merging changed
 
@@ -1457,8 +1456,7 @@ hand-written `describe` methods can become `@field` overloads.
 Two plans in one order, because each changes the other:
 
 - **`docs/memory-safety-plan.md`**: a program that never writes `unsafe`
-  cannot reach freed memory. It is proposed, apart from its allocators
-  and arenas, which are decided.
+  cannot reach freed memory. Agreed on 2026-12-22 (9.1).
 - **`docs/threads-plan.md`**, phases 2 to 6: thread safety in the type
   system, `Standard.Threads`, and what comes after. Waffle loads its
   assets on worker threads (its phase 5).
@@ -1476,6 +1474,12 @@ CI. Waffle needs 9.6 to 9.8 by its phase 5 and will use `Pool` (9.11).
 Its phases 1 to 4 need nothing more from Lilac.
 
 ### 9.1 Settle the memory-safety plan (S) [decision]
+
+**Done** (2026-12-22). Every answer was the recommended one: `unsafe ref
+T`, set from a reference with nothing more written; access hooks for
+`Shared`; summaries inferred from bodies; views keep their check; and
+the plan replaces "references are sharp" and "`@move` is a promise".
+The plan's "Decisions" section has them, and its status says agreed.
 
 The plan is proposed. Every step after 9.2 builds on the answers to its
 open questions:
