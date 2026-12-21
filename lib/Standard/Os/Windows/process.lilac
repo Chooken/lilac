@@ -9,6 +9,9 @@ SetEnvironmentVariableW: extern function (lpName: ref @bit16, lpValue: ref @bit1
 GetEnvironmentStringsW: extern function () environment: ref @bit16
 FreeEnvironmentStringsW: extern function (penv: ref @bit16) ok: @bit32
 GetModuleFileNameW: extern function (hModule: ref unknown, lpFilename: ref @bit16, nSize: @bit32) length: @bit32
+LoadLibraryW: extern function (lpLibFileName: ref @bit16) module: ref unknown
+GetProcAddress: extern function (hModule: ref unknown, lpProcName: ref @bit8) address: ref unknown
+FreeLibrary: extern function (hLibModule: ref unknown) ok: @bit32
 
 GetCurrentProcess: extern function () process: ref unknown
 GetCurrentProcessId: extern function () id: @bit32

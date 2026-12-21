@@ -1,0 +1,112 @@
+// Shared libraries: loading one, finding a name it shows, unloading it.
+// Windows uses `LoadLibraryW`, macOS and a Linux program with the C
+// library `dlopen` (a native Linux program has no loader, so it loads
+// nothing). These are the raw calls: `Standard.Runtime.load` is the safe
+// way, which also lets a Lilac library use the program's runtime.
+
+using Standard.Os.Windows as Windows
+
+/// A shared library from `load_library`. `unload_library` it once.
+LibraryHandle: structure {
+    /// The Windows module handle, or the `dlopen` handle.
+    value: @bit_native
+}
+
+/// Loads the shared library at `path` (UTF-8), binding every name it uses
+/// now. Fails when the system cannot load it (`GetLastError` or `dlerror`
+/// says why), and always in a native Linux program.
+load_library: function (path: @byte_buffer) library: LibraryHandle else nothing {
+    match PLATFORM {
+        .Windows => {
+            wide: ref @bit16 = wide_path(path) else {
+                fail
+            }
+            module: ref unknown = Windows.LoadLibraryW(ref wide)
+            unmap_pages(ref wide as ref unknown, wide_path_size(path))
+            if @ptr_to_address(module) == 0x0 {
+                fail
+            }
+            library = LibraryHandle { value = @ptr_to_address(module) }
+        }
+        .Linux => {
+            if @builtin.Target.libc {
+                library = posix_load(path) else {
+                    fail
+                }
+            } else {
+                fail
+            }
+        }
+        .Darwin => {
+            library = posix_load(path) else {
+                fail
+            }
+        }
+    } else {
+        fail
+    }
+}
+
+/// The address of `name` in `library`; fails when it shows no such name.
+/// The address is good only until the library is unloaded.
+find_symbol: function (library: LibraryHandle, name: @byte_buffer) address: ref unknown else nothing {
+    c: ref @bit8 = c_path(name) else {
+        fail
+    }
+    found: ref unknown = null()
+    match PLATFORM {
+        .Windows => {
+            found = Windows.GetProcAddress(@address_to_ptr(library.value), ref c)
+        }
+        .Linux => {
+            if @builtin.Target.libc {
+                found = dlsym(@address_to_ptr(library.value), ref c)
+            }
+        }
+        .Darwin => {
+            found = dlsym(@address_to_ptr(library.value), ref c)
+        }
+    }
+    unmap_pages(ref c as ref unknown, c_path_size(name))
+    if @ptr_to_address(found) == 0x0 {
+        fail
+    }
+    address = found
+}
+
+/// Unloads `library`. Every address found in it is gone after this.
+unload_library: function (library: LibraryHandle) nothing {
+    match PLATFORM {
+        .Windows => {
+            freed: @bit32 = Windows.FreeLibrary(@address_to_ptr(library.value))
+        }
+        .Linux => {
+            if @builtin.Target.libc {
+                closed: @bit32 = dlclose(@address_to_ptr(library.value))
+            }
+        }
+        .Darwin => {
+            closed: @bit32 = dlclose(@address_to_ptr(library.value))
+        }
+    }
+}
+
+private {
+    /// `dlopen` with `RTLD_NOW` (2 on Linux and macOS).
+    posix_load: function (path: @byte_buffer) library: LibraryHandle else nothing {
+        c: ref @bit8 = c_path(path) else {
+            fail
+        }
+        handle: ref unknown = dlopen(ref c, 0x2)
+        unmap_pages(ref c as ref unknown, c_path_size(path))
+        if @ptr_to_address(handle) == 0x0 {
+            fail
+        }
+        library = LibraryHandle { value = @ptr_to_address(handle) }
+    }
+
+    // The POSIX loader, in macOS's libSystem and a Linux C library.
+    dlopen: extern function (path: ref @bit8, mode: @bit32) handle: ref unknown
+    dlsym: extern function (handle: ref unknown, symbol: ref @bit8) address: ref unknown
+    dlclose: extern function (handle: ref unknown) result: @bit32
+}

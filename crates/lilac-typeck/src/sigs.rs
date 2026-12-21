@@ -344,6 +344,11 @@ impl Checker<'_> {
                     &[(Builtin::Bit32, false)],
                     "`@exit: function(code: @bit32) never` (or `nothing`)",
                 ),
+                "@connect" => (
+                    &[(Builtin::Unknown, true)],
+                    "`@connect: function(host: ref unknown) connected: @bit8`",
+                ),
+                "@disconnect" => (&[], "`@disconnect: function() nothing`"),
                 _ => (
                     &[(Builtin::ByteBuffer, false)],
                     "`@compiler_print: function(text: M) nothing`, where `M` is \
@@ -354,7 +359,13 @@ impl Checker<'_> {
             let format_message = |param: &TypeRef| {
                 name == "@compiler_print" && self.format_writer(param.id).is_some()
             };
-            let shaped = sig.returns.is_empty()
+            // `@connect` alone has an out: whether it connected.
+            let returns_ok = if name == "@connect" {
+                matches!(sig.returns.as_slice(), [out] if !out.is_ref && out.id == Builtin::Bit8.id())
+            } else {
+                sig.returns.is_empty()
+            };
+            let shaped = returns_ok
                 && sig.params.len() == expected.len()
                 && sig
                     .params

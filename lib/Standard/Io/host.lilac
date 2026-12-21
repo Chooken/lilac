@@ -3,8 +3,11 @@
 // the library uses them in place of its own (`use_streams`) until it is
 // about to be unloaded (`stop_using_streams`). So both print through one
 // lock and one buffer, and a panic in the library runs the program's exit
-// hooks and writes out its output. `Standard.Runtime.connect` does this
-// along with the allocator.
+// hooks and writes out its output.
+//
+// These are the raw pieces: `Standard.Runtime.load` and the library's
+// `@connect` and `@disconnect` call them, and a program never needs to.
+// Only a runtime of its own would.
 
 /// A program's standard output and exit hooks as function references, for
 /// a shared library it loads to use in place of its own. The functions are

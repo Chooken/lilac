@@ -887,7 +887,9 @@ impl Session {
         // `export` beside them. With neither (a library checked alone)
         // nothing is pruned but what cannot be compiled and nothing runs.
         if self.config.library {
-            let exports = self.library_exports(lir, symbols, resolved)?;
+            let mut exports = self.library_exports(lir, symbols, resolved)?;
+            exports.extend(export_library_hooks(lir));
+            exports.sort();
             lir.roots = exports
                 .iter()
                 .map(|(name, _)| name.as_str().into())
@@ -984,8 +986,12 @@ impl Session {
         } else {
             "an executable"
         };
-        for (hook, _) in lilac_hir::PLATFORM_HOOKS {
-            if skipped.contains(&hook) {
+        for (hook, symbol) in lilac_hir::PLATFORM_HOOKS {
+            // A library's own hooks are optional.
+            let optional = lilac_hir::LIBRARY_HOOKS
+                .iter()
+                .any(|(own, _)| *own == symbol);
+            if optional || skipped.contains(&hook) {
                 continue;
             }
             let defined = resolved.hooks.iter().any(|&id| {
@@ -1026,6 +1032,28 @@ impl Session {
             lir.funcs.push(lilac_ir::entry_point());
         }
     }
+}
+
+/// Exports `@connect` and `@disconnect`, where the library defines them,
+/// under their C symbols (`lilac_hir::LIBRARY_HOOKS`), and gives their
+/// LIR names and symbols.
+fn export_library_hooks(lir: &mut LirModule) -> Vec<(String, String)> {
+    let mut exported = Vec::new();
+    for func in &mut lir.funcs {
+        let Some((_, symbol)) = lilac_hir::LIBRARY_HOOKS
+            .iter()
+            .find(|(hook, _)| func.name.as_str() == *hook)
+        else {
+            continue;
+        };
+        func.export = Some(lilac_ir::LirExport {
+            symbol: (*symbol).into(),
+            ins: func.ins.iter().map(|(_, ty)| ty.clone()).collect(),
+            outs: func.outs.iter().map(|(_, ty)| ty.clone()).collect(),
+        });
+        exported.push((func.name.as_str().to_owned(), (*symbol).to_owned()));
+    }
+    exported
 }
 
 #[cfg(test)]

@@ -286,7 +286,8 @@
 - **Platform hooks** (`lilac_hir::PLATFORM_HOOKS`): the top-level
   `@entry`, `@exit` and `@compiler_print`, emitted as `.lilac.entry`,
   `.lilac.exit` and `.lilac.compiler_print`, and `@test_entry`
-  (`.lilac.test_entry`), which replaces `@entry` in a test build. Typeck checks their shapes
+  (`.lilac.test_entry`), which replaces `@entry` in a test build; and the
+  optional `@connect`/`@disconnect` a shared library exports (below). Typeck checks their shapes
   (`E022`, `sigs::platform_hook_shape_ok`) and duplicates (`E034`). An
   `@entry` body names the program through `@root` (`paths::ROOT_HEAD`,
   `Resolved::root_namespace`: `@root.main()` in `Standard`'s), and each
@@ -1357,16 +1358,24 @@
   bind to the loading program's C library; elsewhere `libc` on is
   refused. `crates/lilac-cli/tests/shared_library.rs` swaps two
   libraries under a host on each system and cross-links all six.
-  A library uses the program's runtime through `Standard` alone (7.3):
-  `Runtime.host()` is a `Host` (`@builtin.Build.fingerprint`, the default
-  allocator, `Io.SharedStreams`: function references to the program's
-  print, writer, flush and exit-hook functions), `Runtime.connect` checks
-  the fingerprint and sets `Heap.default_allocator` and
+  A library uses the program's runtime through two optional platform
+  hooks (7.3): a library build exports `@connect` and `@disconnect`, where
+  defined, as `lilac_connect`/`lilac_disconnect` (`lilac_hir::LIBRARY_HOOKS`;
+  the driver's `export_library_hooks` sets their `LirFunc::export` and
+  adds them to the roots and `Session::exports`). `Standard.Runtime.load`
+  (`Os.load_library`/`find_symbol`/`unload_library` in `Os/library.lilac`:
+  `LoadLibraryW`, else `dlopen` with `RTLD_NOW`, none in a native Linux
+  program) returns a move-only `Library` (`find`, `unload` by `ref`,
+  which `@on_drop` calls); it calls `lilac_connect` with a private
+  `Host` (`@builtin.Build.fingerprint` first, the default allocator,
+  `Io.SharedStreams`: function references to the program's print,
+  writer, flush and exit-hook functions). `Standard`'s `@connect`
+  checks the fingerprint and sets `Heap.default_allocator` and
   `Io.use_streams` (`Io/host.lilac`: `borrowed_streams`, which
   `print_standard`, `standard_output`, `flush_standard`, `at_exit`,
   `remove_exit_hook` and `run_exit_hooks` forward to; the library's own
-  exit list then only remembers what it added), and `Runtime.disconnect`
-  panics while `Os.thread_count` (spawned, not joined) is not 0, then
+  exit list then only remembers what it added), and `@disconnect` panics
+  while `Os.thread_count` (spawned, not joined) is not 0, then
   `stop_using_streams` takes those hooks back and flushes. The library's
   own `@exit` and `@compiler_print` need nothing more. The fingerprint
   (`builtin::fingerprint`) is FNV-1a over the compiler's version, the

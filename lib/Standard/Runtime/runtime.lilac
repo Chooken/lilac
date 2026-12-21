@@ -4,9 +4,9 @@
 // `@exit(101)`. Mounting Standard supplies them all.
 //
 // A shared library has its own copy of `Standard`, with its own default
-// allocator, standard output and exit hooks. The program hands its own to
-// the library (`host`), and the library uses them (`connect`) until it is
-// about to be unloaded (`disconnect`).
+// allocator, standard output and exit hooks. `load` hands the program's
+// to it (`@connect`, which a library build exports), and dropping the
+// `Library` takes them back (`@disconnect`).
 
 using Standard.Os as Os
 using Standard.Io as Io
@@ -51,90 +51,161 @@ using Standard.Testing as Testing
     Io.print_error(text)
 }
 
-/// What a program hands to a shared library it loads, so the library
-/// uses the program's runtime in place of its own copy of `Standard`'s:
-/// its default allocator, its standard output and its exit hooks. Values
-/// the two share are then allocated and printed alike, lines from their
+/// A shared library the program has loaded (`load`). A Lilac library
+/// built with `Standard` uses the program's runtime while it is loaded:
+/// its default allocator, its standard output and its exit hooks. So
+/// values the two share are allocated and printed alike, lines from their
 /// threads don't mix, and a panic in the library gives a terminal back.
-/// The program makes it (`host`), and the library takes it (`connect`).
-Host: structure {
-    /// The program's `@builtin.Build.fingerprint`.
-    fingerprint: @bit64
-    /// The program's default allocator.
-    allocator: Heap.Allocator
-    /// The program's standard output and exit hooks.
-    streams: Io.SharedStreams
+/// Dropping it (or `unload`) gives back what the library took and unloads
+/// it; it panics then if a thread the library started has not been
+/// joined, since that thread's code is about to go.
+///
+///     plugin: Runtime.Library = Runtime.load("game.dll") else -> error: Runtime.LoadError {
+///         print_line($"cannot load the game: {error}")
+///         return
+///     }
+///     update: ref export function (frame: Int) nothing = plugin.find("update").get() as ref export function (frame: Int) nothing
+///     update(frame)
+Library: structure {
+    private {
+        handle: Os.LibraryHandle
+        /// Whether the library took the program's runtime (`@connect`).
+        connected: Bool
+        /// Whether it is still loaded: `unload` clears it.
+        loaded: Bool
+    }
+
+    /// The address of `name`, a name the library shows (its `export`s);
+    /// fails once the library is unloaded. Cast it to the export's type
+    /// (`as ref export function (…) …`) to call it: the cast is unchecked,
+    /// so the types must be the export's. It is good only while the
+    /// library is loaded.
+    find: function (self: readonly Library, name: Format) address: ref unknown else nothing {
+        if not self.loaded {
+            fail
+        }
+        text: String = String.new(name)
+        address = Os.find_symbol(self.handle, text.bytes().unsafe_slice()) else {
+            fail
+        }
+    }
+
+    /// Whether the library is still loaded.
+    is_loaded: function (self: readonly Library) Bool => self.loaded
+
+    /// Unloads the library now, as dropping it does: gives back what it
+    /// took of the program's runtime first. Every address found in it is
+    /// gone after this. Nothing happens a second time.
+    unload: function (self) nothing {
+        if not self.loaded {
+            return
+        }
+        self.loaded = false
+        if self.connected {
+            if Os.find_symbol(self.handle, "lilac_disconnect") -> address: ref unknown {
+                disconnect: ref export function () nothing = address as ref export function () nothing
+                disconnect()
+            }
+        }
+        Os.unload_library(self.handle)
+    }
+
+    @on_drop: function (self) nothing {
+        self.unload()
+    }
 }
 
-/// This program's runtime, to hand to a shared library it loads.
-host: function () Host => Host {
-    fingerprint = @builtin.Build.fingerprint
-    allocator = Heap.get_default_allocator()
-    streams = Io.shared_streams()
-}
-
-/// Why `connect` refused.
-ConnectError: either {
+/// Why `load` failed.
+LoadError: either {
+    /// The system could not load the file: it is missing, not a library
+    /// for this system, or a name it needs is missing.
+    NotLoaded
     /// The library and the program were built differently: by another
     /// compiler, for another target or mode, or from other sources of the
     /// libraries they mount. They could not share values.
     BuiltDifferently
-    /// The library uses a program's runtime already.
-    Connected
 }
 
-/// Says why `connect` refused.
-@format: function (error: readonly ConnectError, out: ref Formatter) nothing {
+/// Says why `load` failed.
+@format: function (error: readonly LoadError, out: ref Formatter) nothing {
     match error {
-        .BuiltDifferently => out.write_bytes("the library and the program were built differently (another compiler, target or mode, or other library sources)")
-        .Connected => out.write_bytes("the library is connected already")
+        .NotLoaded => out.write_bytes("the system could not load it")
+        .BuiltDifferently => out.write_bytes("it was built differently from the program (another compiler, target or mode, or other library sources)")
     }
 }
 
-/// Makes this shared library use `host`'s runtime (`Host`) in place of
-/// its own. Call it before anything else in the library, from a function
-/// the program calls right after loading it:
-///
-///     export connect: function (host: ref Runtime.Host) connected: Bool {
-///         connected = true
-///         Runtime.connect(host) else {
-///             connected = false
-///             return
-///         }
-///     }
-///
-/// It refuses when the two were built differently, which would crash
-/// later instead.
-connect: function (host: readonly Host) nothing else error: ConnectError {
-    if host.fingerprint != @builtin.Build.fingerprint {
+/// Loads the shared library at `path`. A Lilac library built with
+/// `Standard` takes this program's runtime (see `Library`), and one built
+/// differently is refused; any other library just loads.
+load: function (path: Format) library: Library else error: LoadError {
+    text: String = String.new(path)
+    handle: Os.LibraryHandle = Os.load_library(text.bytes().unsafe_slice()) else {
+        error = .NotLoaded
+        fail
+    }
+    address: ref unknown = Os.find_symbol(handle, "lilac_connect") else {
+        library = Library { handle = handle, connected = false, loaded = true }
+        return
+    }
+    connect: ref export function (host: ref Host) connected: @bit8 = address as ref export function (host: ref Host) connected: @bit8
+    given: Host = host()
+    if connect(ref given) == 0x0 {
+        Os.unload_library(handle)
         error = .BuiltDifferently
         fail
     }
-    if Io.uses_streams() {
-        error = .Connected
-        fail
-    }
-    Heap.default_allocator = .Some(host.allocator)
-    Io.use_streams(host.streams)
+    library = Library { handle = handle, connected = true, loaded = true }
 }
 
-/// Gives back what this shared library took in `connect`, before the
-/// program unloads it: takes the library's exit hooks back out of the
-/// program's and writes out standard output. Panics when a thread the
-/// library started has not been joined (`Os.thread_count`), since its code
-/// is about to go. Nothing happens when it is not connected.
-disconnect: function () nothing {
+/// Run in a shared library when the program loads it (`load`): takes the
+/// program's runtime, unless the two were built differently.
+@connect: function (host: ref unknown) connected: @bit8 {
+    connected = 0x0
+    given: ref Host = host as ref Host
+    if given.fingerprint != @builtin.Build.fingerprint {
+        return
+    }
+    if Io.uses_streams() {
+        return
+    }
+    Heap.default_allocator = .Some(given.allocator)
+    Io.use_streams(given.streams)
+    connected = 0x1
+}
+
+/// Run in a shared library before the program unloads it: gives back what
+/// `@connect` took.
+@disconnect: function () nothing {
     if not Io.uses_streams() {
         return
     }
     if Os.thread_count() != 0x0 {
-        @panic("disconnect: a thread this library started has not been joined")
+        @panic("unloading a library while a thread it started has not been joined")
     }
     Io.stop_using_streams()
     Heap.default_allocator = .None
 }
 
 private {
+    /// What `load` hands to a library's `@connect`: the program's runtime.
+    /// The fingerprint comes first, so a library built differently reads
+    /// it at the same place.
+    Host: structure {
+        /// The program's `@builtin.Build.fingerprint`.
+        fingerprint: @bit64
+        /// The program's default allocator.
+        allocator: Heap.Allocator
+        /// The program's standard output and exit hooks.
+        streams: Io.SharedStreams
+    }
+
+    /// This program's runtime.
+    host: function () Host => Host {
+        fingerprint = @builtin.Build.fingerprint
+        allocator = Heap.get_default_allocator()
+        streams = Io.shared_streams()
+    }
+
     /// Records the process arguments in `Standard.Os`.
     record_arguments: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {
         Os.argument_count = count

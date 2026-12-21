@@ -1,0 +1,13 @@
+// expect-error: E022
+// no-standard
+// `@connect` takes what the program hands over, a `ref unknown`, and
+// answers whether it connected, a `@bit8`: a library exports it as
+// `lilac_connect` for the program to call through C, so another shape
+// would be called wrongly.
+@connect: function (host: ref unknown) nothing {
+}
+
+@disconnect: function (code: @bit32) nothing {
+}
+
+main: function () nothing {}

@@ -240,43 +240,47 @@ answer: export function (x: @bit32) value: @bit32 {
 ```
 
 `lilac build` writes `build/debug/answer.dll` (or `libanswer.so`, or
-`libanswer.dylib`). The program loads it with the system's own functions
-(`LoadLibraryA` on Windows, `dlopen` elsewhere) and finds `answer` by
-name. On Linux both of them use the C library: that is how Linux loads
-libraries.
-
-The library carries its own copy of `Standard`, and since nothing runs
-its `@entry`, it has no allocator of its own yet. It shouldn't need one:
-it can use the program's. The program hands over its runtime, and the
-library connects to it before doing anything else:
+`libanswer.dylib`). A program loads it with `Standard.Runtime.load` and
+finds `answer` by name. On Linux both of them use the C library (`libc`
+on): that is how Linux loads libraries.
 
 ```lilac,ignore
 using Standard.Runtime as Runtime
 
-connect: export function (host: ref Runtime.Host) connected: Bool {
-    connected = true
-    Runtime.connect(host) else {
-        connected = false
+Answer: alias export function (x: @bit32) value: @bit32
+
+main: function () nothing {
+    library: Runtime.Library = Runtime.load("answer.dll") else -> error: Runtime.LoadError {
+        print_line($"cannot load it: {error}")
         return
     }
-}
-
-disconnect: export function () nothing {
-    Runtime.disconnect()
+    found: ref unknown = library.find("answer") else {
+        print_line("it has no `answer`")
+        return
+    }
+    answer: ref Answer = found as ref Answer
+    print_line($"{answer(0x1) as Uint32}")
 }
 ```
 
-The program calls `connect(ref host)` with `host: Runtime.Host =
-Runtime.host()` right after loading the library, and `disconnect()` just
-before unloading it. In between, the two allocate from one allocator,
-print through one buffer, and share their exit hooks, so when the library
-panics, the program's terminal is put back and its output comes out.
+The library carries its own copy of `Standard`, but nothing runs its
+`@entry`, so it has no allocator of its own. It doesn't need one: while
+it is loaded, it allocates from the program's allocator,
+prints through the program's buffer, and adds its exit hooks to the
+program's, so when it panics, the program's terminal is put back and its
+output comes out. The library's code does nothing to ask for this.
+Dropping `library` (or calling `library.unload()`) gives all of that back
+and unloads it.
 
-`connect` refuses a library built differently from the program: by
-another compiler, in another mode, or from other sources of the libraries
-they both mount. They couldn't share values safely. `disconnect` panics
-if a thread the library started hasn't been joined, because that thread's
-code is about to disappear.
+`find` hands back a bare address, and the `as` that turns it into a
+function is unchecked: write the export's type exactly. The function is
+gone once the library is unloaded, so don't keep it past that.
+
+`load` refuses a library built differently from the program: by another
+compiler, in another mode, or from other sources of the libraries they
+both mount. They couldn't share values safely. Unloading panics if a
+thread the library started hasn't been joined, because that thread's code
+is about to disappear.
 
 ## The C library
 
@@ -298,7 +302,7 @@ library. Chapter 18 covers using C code.
 - Builds go in `build/<mode>/`, and `build/<target>/<mode>/` for other
   targets.
 - `emit = "library"` builds a shared library that shows only its
-  `export`s. `Runtime.connect` lets it use the program's allocator,
-  output and exit hooks.
+  `export`s. `Runtime.load` loads one, and it uses the program's
+  allocator, output and exit hooks.
 - `--target=<triple>` builds for another computer, with nothing else to
   install, even one with no operating system (`*-unknown-none`).

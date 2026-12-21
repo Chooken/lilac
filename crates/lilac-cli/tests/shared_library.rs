@@ -28,61 +28,39 @@ fn plugin(amount: u32) -> String {
     )
 }
 
-/// What every host has: loading, finding and unloading a library by the
-/// system's own functions, and keeping an unloaded library's addresses
-/// taken (`reserve`), so the next library cannot land where it was.
+/// What every host has: loading a library and finding a name in it through
+/// `Standard.Runtime`, and keeping an unloaded library's addresses taken
+/// (`extent`, `reserve`), so the next library cannot land where it was.
 const LOADER: &str = r#"using Standard
-using Standard.C as C
 using Standard.Io
 using Standard.Process
+using Standard.Runtime as Runtime
 
-/// The library at `path`, with every name it shows bound now; exits when
-/// it cannot be loaded.
-open: function (path: @byte_buffer) library: ref unknown {
-    if @builtin.Target.os == .Windows {
-        library = Windows.LoadLibraryA(path)
-    } else {
-        // RTLD_NOW on Linux and macOS.
-        library = Unix.dlopen(path, 0x2 as C.CInt)
-    }
-    if @ptr_to_address(library) == 0x0 {
-        print_line("cannot load the library")
+/// The library at `path`; exits when it cannot be loaded.
+open: function (path: @byte_buffer) library: Runtime.Library {
+    library = Runtime.load(path) else -> error: Runtime.LoadError {
+        print_line($"cannot load the library: {error}")
         exit(0x1)
     }
 }
 
-/// The address of `name` in `library`, or 0.
-find: function (library: ref unknown, name: @byte_buffer) address: ref unknown {
-    if @builtin.Target.os == .Windows {
-        address = Windows.GetProcAddress(library, name)
-    } else {
-        address = Unix.dlsym(library, name)
-    }
-}
-
 /// The address of `name` in `library`; exits when it has none.
-need: function (library: ref unknown, name: @byte_buffer) address: ref unknown {
-    address = find(library, name)
-    if @ptr_to_address(address) == 0x0 {
+need: function (library: readonly Runtime.Library, name: @byte_buffer) address: ref unknown {
+    address = library.find(name) else {
         print_line("a name is missing from the library")
         exit(0x2)
     }
 }
 
-close: function (library: ref unknown) nothing {
+/// Where the library holding `address` lies in memory: its first address
+/// and its size.
+extent: function (address: ref unknown) (start: @bit_native, size: @bit_native) {
     if @builtin.Target.os == .Windows {
-        freed: C.CInt = Windows.FreeLibrary(library)
-    } else {
-        failed: C.CInt = Unix.dlclose(library)
-    }
-}
-
-/// Where `library` lies in memory: its first address and its size. `name`
-/// is one of its symbols.
-extent: function (library: ref unknown, name: @byte_buffer) (start: @bit_native, size: @bit_native) {
-    if @builtin.Target.os == .Windows {
-        // A module's handle is its base; the PE header has its size.
-        start = @ptr_to_address(library)
+        // The region's allocation base is the module's; the PE header has
+        // its size.
+        info: @array(@bit_native, 6) = @array(@bit_native, 6) {}
+        queried: @bit_native = Windows.VirtualQuery(address, ref info as ref unknown, 0x30)
+        start = @array_at(ref info, 0x1)
         header: @bit_native = @i_add_native(start, @extend_zero(read32(@i_add_native(start, 0x3C))))
         size = @extend_zero(read32(@i_add_native(header, 0x50)))
         return
@@ -93,7 +71,7 @@ extent: function (library: ref unknown, name: @byte_buffer) (start: @bit_native,
         symbol = @address_to_ptr(0x0)
         address = @address_to_ptr(0x0)
     }
-    found: C.CInt = Unix.dladdr(need(library, name), ref info)
+    found: @bit32 = Unix.dladdr(address, ref info)
     start = @ptr_to_address(info.base)
     low: @bit_native = 0xFFFFFFFFFFFFFFFF
     high: @bit_native = 0x0
@@ -178,17 +156,18 @@ read64: function (address: @bit_native) value: @bit_native {
 /// The host of `a_program_swaps_a_library`: calls each library's
 /// `answer(1)`, unloading each, and prints what they gave.
 const SWAP: &str = r#"
+Answer: alias export function (x: @bit32) value: @bit32
+
 /// The library's `answer(1)`, loaded from `path` and unloaded again.
 call: function (path: @byte_buffer) value: @bit32 {
-    library: ref unknown = open(path)
-    address: ref unknown = need(library, "answer")
-    if @ptr_to_address(find(library, "add")) != 0x0 {
+    library: Runtime.Library = open(path)
+    answer: ref Answer = need(library, "answer") as ref Answer
+    if library.find("add") -> found: ref unknown {
         print_line("`add` is visible")
         exit(0x3)
     }
-    answer: ref export function (x: @bit32) value: @bit32 = address as ref export function (x: @bit32) value: @bit32
     value = answer(0x1)
-    close(library)
+    library.unload()
 }
 
 main: function () nothing {
@@ -210,10 +189,8 @@ const MAKES_A_LIST: &str = "using Standard\nusing Standard.Collections\n\n\
     }\n";
 
 /// The second: it adds to a list, allocating from the host's allocator.
-const GROWS_A_LIST: &str =
-    "using Standard\nusing Standard.Collections\nusing Standard.Heap as Heap\n\n\
-    grow: export function (items: ref List[Int], allocator: ref Heap.Allocator) nothing {\n    \
-        Heap.default_allocator = .Some(allocator)\n    \
+const GROWS_A_LIST: &str = "using Standard\nusing Standard.Collections\n\n\
+    grow: export function (items: ref List[Int]) nothing {\n    \
         items.add(7)\n\
     }\n";
 
@@ -222,22 +199,22 @@ const GROWS_A_LIST: &str =
 /// second grows the list.
 const OUTLIVES: &str = r#"
 using Standard.Collections
-using Standard.Heap as Heap
+
+Change: alias export function (items: ref List[Int]) nothing
 
 main: function () nothing {
     items: List[Int] = List[Int].new()
-    first: ref unknown = open(FIRST)
-    make: ref export function (items: ref List[Int]) nothing = need(first, "make") as ref export function (items: ref List[Int]) nothing
+    first: Runtime.Library = open(FIRST)
+    make: ref Change = need(first, "make") as ref Change
     make(ref items)
-    start: @bit_native, size: @bit_native = extent(first, "make")
-    close(first)
+    start: @bit_native, size: @bit_native = extent(need(first, "make"))
+    first.unload()
     reserve(start, size)
 
-    second: ref unknown = open(SECOND)
-    grow: ref export function (items: ref List[Int], allocator: ref Heap.Allocator) nothing = need(second, "grow") as ref export function (items: ref List[Int], allocator: ref Heap.Allocator) nothing
-    allocator: Heap.Allocator = Heap.get_default_allocator()
-    grow(ref items, ref allocator)
-    close(second)
+    second: Runtime.Library = open(SECOND)
+    grow: ref Change = need(second, "grow") as ref Change
+    grow(ref items)
+    second.unload()
     if items.get_count() == 1 and items.get(0) == 7 {
         print_line("done")
     } else {
@@ -246,26 +223,12 @@ main: function () nothing {
 }
 "#;
 
-/// A library that connects to the program's runtime: `speak` adds to a
-/// list with the default allocator (the program's), prints and adds an
-/// exit hook; `disconnect` gives the hook back.
+/// A library that uses the program's runtime without saying so: `speak`
+/// adds to a list with the default allocator (the program's), prints and
+/// adds an exit hook.
 const SPEAKS: &str = r#"using Standard
 using Standard.Collections
 using Standard.Io
-using Standard.Runtime as Runtime
-
-connect: export function (host: ref Runtime.Host) connected: Bool {
-    connected = true
-    Runtime.connect(host) else -> error: Runtime.ConnectError {
-        print_error_line($"cannot connect: {error}")
-        connected = false
-        return
-    }
-}
-
-disconnect: export function () nothing {
-    Runtime.disconnect()
-}
 
 speak: export function (items: ref List[Int]) nothing {
     items.add(7)
@@ -279,44 +242,31 @@ goodbye: function () nothing {
 "#;
 
 /// The host of `a_library_uses_the_program_runtime`. Text it leaves in
-/// its buffer comes out before the library's line, so they share one; the
-/// first library's exit hook is taken back before its addresses are
-/// kept, so running it would fault; the second's and the program's run.
+/// its buffer comes out before the library's line, so they share one; each
+/// library's exit hook is taken back when it is unloaded (the first's
+/// before its addresses are kept, so running it would fault; the second's
+/// when it drops at the end of `main`), and the program's runs.
 const CONNECTS: &str = r#"
 using Standard.Collections
-using Standard.Runtime as Runtime
 
-Connect: alias export function (host: ref Runtime.Host) connected: Bool
 Speak: alias export function (items: ref List[Int]) nothing
-Disconnect: alias export function () nothing
 
 main: function () nothing {
     at_exit(ref goodbye)
     items: List[Int] = List[Int].new()
-    host: Runtime.Host = Runtime.host()
     standard_output().write("program, ") else {
         exit(0x6)
     }
 
-    first: ref unknown = open(FIRST)
-    connect: ref Connect = need(first, "connect") as ref Connect
+    first: Runtime.Library = open(FIRST)
     speak: ref Speak = need(first, "speak") as ref Speak
-    disconnect: ref Disconnect = need(first, "disconnect") as ref Disconnect
-    if not connect(ref host) {
-        exit(0x5)
-    }
     speak(ref items)
-    disconnect()
-    start: @bit_native, size: @bit_native = extent(first, "speak")
-    close(first)
+    start: @bit_native, size: @bit_native = extent(need(first, "speak"))
+    first.unload()
     reserve(start, size)
 
-    second: ref unknown = open(SECOND)
-    connect = need(second, "connect") as ref Connect
+    second: Runtime.Library = open(SECOND)
     speak = need(second, "speak") as ref Speak
-    if not connect(ref host) {
-        exit(0x5)
-    }
     speak(ref items)
     print_line("done")
 }
@@ -326,17 +276,8 @@ goodbye: function () nothing {
 }
 "#;
 
-/// A library that connects, then panics in `give_up`.
+/// A library that panics in `give_up`.
 const PANICS: &str = r#"using Standard
-using Standard.Runtime as Runtime
-
-connect: export function (host: ref Runtime.Host) connected: Bool {
-    connected = true
-    Runtime.connect(host) else {
-        connected = false
-        return
-    }
-}
 
 give_up: export function () nothing {
     @panic("the library gave up")
@@ -346,23 +287,15 @@ give_up: export function () nothing {
 /// The host of `a_panic_in_a_library_ends_the_program_cleanly`: the
 /// program's exit hook runs and its unflushed text comes out.
 const CALLS_A_PANIC: &str = r#"
-using Standard.Runtime as Runtime
-
-Connect: alias export function (host: ref Runtime.Host) connected: Bool
-Fail: alias export function () nothing
+GiveUp: alias export function () nothing
 
 main: function () nothing {
     at_exit(ref goodbye)
-    host: Runtime.Host = Runtime.host()
     standard_output().write("unflushed, ") else {
         exit(0x6)
     }
-    library: ref unknown = open(FIRST)
-    connect: ref Connect = need(library, "connect") as ref Connect
-    if not connect(ref host) {
-        exit(0x5)
-    }
-    give_up: ref Fail = need(library, "give_up") as ref Fail
+    library: Runtime.Library = open(FIRST)
+    give_up: ref GiveUp = need(library, "give_up") as ref GiveUp
     give_up()
 }
 
@@ -371,41 +304,30 @@ goodbye: function () nothing {
 }
 "#;
 
-/// The host of `a_library_built_differently_is_refused`.
+/// The host of `a_library_built_differently_is_refused`, which also loads
+/// a file that is not there.
 const REFUSED: &str = r#"
-using Standard.Runtime as Runtime
-
-Connect: alias export function (host: ref Runtime.Host) connected: Bool
-
 main: function () nothing {
-    host: Runtime.Host = Runtime.host()
-    library: ref unknown = open(FIRST)
-    connect: ref Connect = need(library, "connect") as ref Connect
-    if connect(ref host) {
-        print_line("connected")
-    } else {
-        print_line("refused")
+    missing()
+    library: Runtime.Library = Runtime.load(FIRST) else -> error: Runtime.LoadError {
+        print_line($"refused: {error}")
+        return
     }
-    close(library)
+    print_line("loaded")
+}
+
+missing: function () nothing {
+    library: Runtime.Library = Runtime.load("./no-such-library") else -> error: Runtime.LoadError {
+        print_line($"missing: {error}")
+        return
+    }
+    print_line("loaded nothing")
 }
 "#;
 
 /// A library that starts a thread and never joins it.
 const LEAVES_A_THREAD: &str = r#"using Standard
 using Standard.Os as Os
-using Standard.Runtime as Runtime
-
-connect: export function (host: ref Runtime.Host) connected: Bool {
-    connected = true
-    Runtime.connect(host) else {
-        connected = false
-        return
-    }
-}
-
-disconnect: export function () nothing {
-    Runtime.disconnect()
-}
 
 start: export function () nothing {
     thread: Os.Thread = Os.spawn(ref work, @address_to_ptr(0x0)).get() else {
@@ -417,39 +339,23 @@ work: function (argument: ref unknown) nothing {
 }
 "#;
 
-/// The host of `disconnecting_with_a_thread_running_panics`.
-const DISCONNECTS_EARLY: &str = r#"
-using Standard.Runtime as Runtime
-
-Connect: alias export function (host: ref Runtime.Host) connected: Bool
+/// The host of `unloading_with_a_thread_running_panics`.
+const UNLOADS_EARLY: &str = r#"
 Start: alias export function () nothing
 
 main: function () nothing {
-    host: Runtime.Host = Runtime.host()
-    library: ref unknown = open(FIRST)
-    connect: ref Connect = need(library, "connect") as ref Connect
-    if not connect(ref host) {
-        exit(0x5)
-    }
+    library: Runtime.Library = open(FIRST)
     start: ref Start = need(library, "start") as ref Start
     start()
-    disconnect: ref Start = need(library, "disconnect") as ref Start
-    disconnect()
-    print_line("disconnected")
+    library.unload()
+    print_line("unloaded")
 }
 "#;
 
-const WINDOWS: &str = "using Standard.C\n\n\
-    LoadLibraryA: extern function (name: CString) library: ref unknown\n\
-    GetProcAddress: extern function (library: ref unknown, name: CString) address: ref unknown\n\
-    FreeLibrary: extern function (library: ref unknown) freed: CInt\n\
-    VirtualAlloc: extern function (address: ref unknown, size: @bit_native, kind: @bit32, protection: @bit32) memory: ref unknown\n";
+const WINDOWS: &str = "VirtualAlloc: extern function (address: ref unknown, size: @bit_native, kind: @bit32, protection: @bit32) memory: ref unknown\n\
+    VirtualQuery: extern function (address: ref unknown, info: ref unknown, length: @bit_native) written: @bit_native\n";
 
-const UNIX: &str = "using Standard.C\n\n\
-    dlopen: extern function (path: CString, flags: CInt) library: ref unknown\n\
-    dlsym: extern function (library: ref unknown, name: CString) address: ref unknown\n\
-    dlclose: extern function (library: ref unknown) failed: CInt\n\
-    dladdr: extern function (address: ref unknown, info: ref DlInfo) found: CInt\n\
+const UNIX: &str = "dladdr: extern function (address: ref unknown, info: ref DlInfo) found: @bit32\n\
     mmap: extern function (address: ref unknown, size: @bit_native, protection: @bit32, flags: @bit32, file: @bit32, offset: @bit_native) memory: ref unknown\n\n\
     DlInfo: structure {\n    file: ref unknown\n    base: ref unknown\n    symbol: ref unknown\n    address: ref unknown\n}\n";
 
@@ -651,20 +557,20 @@ fn an_empty_list_outlives_its_library() {
     swap("outlives", MAKES_A_LIST, GROWS_A_LIST, OUTLIVES);
 }
 
-/// A library uses the program's allocator, standard output and exit hooks,
-/// and gives its exit hook back when it disconnects.
+/// A library uses the program's allocator, standard output and exit hooks
+/// without being told to, and gives its exit hook back when it is
+/// unloaded.
 #[test]
 fn a_library_uses_the_program_runtime() {
     let expect = Expect {
         code: 0,
-        stdout: "program, library: 1\nlibrary: 2\ndone\n\
-                 the library's exit hook\nthe program's exit hook\n",
+        stdout: "program, library: 1\nlibrary: 2\ndone\nthe program's exit hook\n",
         stderr: "",
     };
     run("runtime", [SPEAKS, SPEAKS], CONNECTS, false, &expect);
 }
 
-/// A panic in a connected library runs the program's exit hooks and writes
+/// A panic in a loaded library runs the program's exit hooks and writes
 /// out the program's output before it ends the program with 101.
 #[test]
 fn a_panic_in_a_library_ends_the_program_cleanly() {
@@ -676,29 +582,32 @@ fn a_panic_in_a_library_ends_the_program_cleanly() {
     run("panic", [PANICS, PANICS], CALLS_A_PANIC, false, &expect);
 }
 
-/// A library built in another mode than the program will not connect.
+/// A library built in another mode than the program will not load, and
+/// neither will a file that is not there.
 #[test]
 fn a_library_built_differently_is_refused() {
     let expect = Expect {
         code: 0,
-        stdout: "refused\n",
-        stderr: "cannot connect: the library and the program were built differently",
+        stdout: "missing: the system could not load it\n\
+                 refused: it was built differently from the program \
+                 (another compiler, target or mode, or other library sources)\n",
+        stderr: "",
     };
     run("refused", [SPEAKS, SPEAKS], REFUSED, true, &expect);
 }
 
-/// Disconnecting while a thread the library started is unjoined panics.
+/// Unloading a library while a thread it started is unjoined panics.
 #[test]
-fn disconnecting_with_a_thread_running_panics() {
+fn unloading_with_a_thread_running_panics() {
     let expect = Expect {
         code: 101,
         stdout: "",
-        stderr: "panic: disconnect: a thread this library started has not been joined",
+        stderr: "panic: unloading a library while a thread it started has not been joined",
     };
     run(
         "thread",
         [LEAVES_A_THREAD, LEAVES_A_THREAD],
-        DISCONNECTS_EARLY,
+        UNLOADS_EARLY,
         false,
         &expect,
     );

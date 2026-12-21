@@ -236,18 +236,25 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 
 ## A library uses the program's runtime
 
-- **What.** `Runtime.Host`, `Runtime.host`, `Runtime.connect` (failing
-  with `ConnectError`) and `Runtime.disconnect`; `Io.SharedStreams`,
-  `Io.shared_streams`, `use_streams`, `uses_streams` and
-  `stop_using_streams`, which the standard output functions, `at_exit`,
-  `run_exit_hooks` and `flush_standard` forward to; `Io.remove_exit_hook`;
-  `Os.thread_count`, the threads spawned and not yet joined.
+- **What.** `Runtime.load` loads a shared library and gives a move-only
+  `Library` (`find`, `is_loaded`, `unload`; dropping it unloads), with
+  `LoadError`. `Runtime` defines the `@connect` and `@disconnect` hooks a
+  library build exports, so a library loaded this way uses the program's
+  default allocator, standard output and exit hooks without asking.
+  Underneath: `Os.LibraryHandle`, `load_library`, `find_symbol` and
+  `unload_library`; `Io.SharedStreams`, `shared_streams`, `use_streams`,
+  `uses_streams` and `stop_using_streams` (the raw pieces the hooks use),
+  which the standard output functions, `at_exit`, `run_exit_hooks` and
+  `flush_standard` forward to; `Io.remove_exit_hook`; `Os.thread_count`,
+  the threads spawned and not yet joined.
 - **Why.** A shared library had its own allocator, standard output and
   exit hooks, so its lines mixed with the program's and a panic in it left
-  the terminal as it was (`docs/roadmap.md` 7.3).
+  the terminal as it was (`docs/roadmap.md` 7.3). Connecting by hand was
+  one more thing every library and program had to remember, so loading
+  does it.
 - **Tests.** `crates/lilac-cli/tests/shared_library.rs`
   (`a_library_uses_the_program_runtime`,
   `a_panic_in_a_library_ends_the_program_cleanly`,
   `a_library_built_differently_is_refused`,
-  `disconnecting_with_a_thread_running_panics`); `tests/standard`'s
-  `Io` (`a removed exit hook does not run`) and `Sync.threads`.
+  `unloading_with_a_thread_running_panics`); `tests/standard`'s `Io` (`a
+  removed exit hook does not run`) and `Sync.threads`.

@@ -2176,9 +2176,9 @@ Buffer: structure {
 
 ### Platform hooks
 
-Four top-level hooks connect a program to its platform. The compiler calls
-them; a runtime library (normally `Standard`, through `Standard.Runtime`)
-defines them:
+Six top-level hooks connect a program to its platform. The compiler calls
+them, or exports them for another program to; a runtime library (normally
+`Standard`, through `Standard.Runtime`) defines them:
 
 | Hook | Signature | Called |
 | --- | --- | --- |
@@ -2186,6 +2186,8 @@ defines them:
 | **`@exit`** | `function (code: @bit32) never` (or `nothing`) | After `@entry` returns (code 0), and by the panic handler (code 101). It must end the process. |
 | **`@compiler_print`** | `function (text: M) nothing`, where `M` is `@byte_buffer` or an `@format_args(W)` | By the panic handler, for the message and each stack-trace line, each as an `M`. `@panic` takes an `M` too. |
 | **`@test_entry`** | `function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing` | In place of `@entry` when the program is built to run its tests (`lilac test`, [Tests](#tests)). It runs them. |
+| **`@connect`** | `function (host: ref unknown) connected: @bit8` | Optional. A shared library exports it as the C function `lilac_connect`, for the program loading it to hand over whatever its runtime shares; it answers whether it took it (nonzero). |
+| **`@disconnect`** | `function () nothing` | Optional. A shared library exports it as `lilac_disconnect`, for the program to call before unloading it. |
 
 - **The entry stub** (`.lilac.start`, called from the C `main` under
   `--libc` and from the native entry otherwise) makes no OS call: it calls
@@ -2215,15 +2217,18 @@ defines them:
   declaration.
 - **Each hook is defined at most once** in the program (`E034`, whatever
   the signatures), at the top level, with exactly its signature (`E022`). Hooks are unit-global and carry
-  no namespace prefix; they are emitted as `.lilac.entry`, `.lilac.test_entry`, `.lilac.exit` and
-  `.lilac.compiler_print`, and user code may call them (`@exit(0x1)`).
+  no namespace prefix; they are emitted as `.lilac.entry`, `.lilac.test_entry`, `.lilac.exit`,
+  `.lilac.compiler_print`, `.lilac.connect` and `.lilac.disconnect`, and
+  user code may call them (`@exit(0x1)`).
 - **An executable** (`lilac build`) needs `@entry`, `@exit` and
   `@compiler_print`, and a test executable (`lilac test`) `@test_entry`
   in place of `@entry`: a missing one is
   `E033`, and an `@entry` that names a missing `@root` item is `E032`. The stub
   roots reachability.
 - **A shared library** (`build.emit = "library"`) needs `@exit` and
-  `@compiler_print`, since it can panic, and no `@entry` (below).
+  `@compiler_print`, since it can panic, and no `@entry` (below). It
+  exports `@connect` and `@disconnect` when they are defined; the compiler
+  gives what they hand over no meaning.
 - **Anything else** (`check`, `emit-*`, and static libraries later) needs
   none. An `@entry` that names a missing `@root` item is left out
   silently, and with no `@entry` the compile is a library: every function
@@ -2285,19 +2290,21 @@ as one and be developed as the other.
 - **The library has its own copy of every library it mounts**, `Standard`
   included, with its own globals: its default allocator is unset until it
   is given one, since no `@entry` runs.
-- **With `Standard`, it can use the program's runtime instead.** The
-  program hands it `Standard.Runtime.host()`, a `Host` of function
-  references (its default allocator, standard output and exit hooks) and
-  its `@builtin.Build.fingerprint`. The library passes it to
-  `Runtime.connect` before anything else, which refuses a different
-  fingerprint (`ConnectError.BuiltDifferently`); from then on both
+- **With `Standard`, it uses the program's runtime.** A program loads
+  it with `Standard.Runtime.load(path)`, which gives a move-only `Library`
+  (`find(name)` looks up an export; dropping it or `unload()` unloads).
+  Loading calls the library's `@connect` with the program's runtime
+  (`Standard`'s default allocator, standard output and exit hooks, and its
+  `@builtin.Build.fingerprint`), and `Standard`'s `@connect` refuses a
+  different fingerprint (`LoadError.BuiltDifferently`). From then on both
   allocate from one allocator, print through one lock and one buffer, and
   share one list of exit hooks, so a panic in the library runs the
-  program's and writes out its output. Before the program unloads it,
-  the library calls `Runtime.disconnect`, which takes back its exit hooks,
-  writes out standard output, and panics while a thread it started is not
-  joined (`Os.thread_count`). This is `Standard`'s design, not the
-  language's: another runtime can do it its own way.
+  program's and writes out its output. Unloading calls `@disconnect`,
+  which takes back the library's exit hooks, writes out standard output,
+  and panics while a thread the library started is not joined
+  (`Os.thread_count`). Nothing in the library's code has to ask for this.
+  It is `Standard`'s design, not the language's: another runtime defines
+  its own hooks, or none.
 
 ### Tests
 

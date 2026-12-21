@@ -35,12 +35,23 @@ pub use intrinsics::Intrinsic;
 /// fixed symbols they are emitted under: the entry stub calls `@entry` (in
 /// a test build `@test_entry`, which runs the tests) then `@exit(0)`, and
 /// the panic handler writes through `@compiler_print` then calls
-/// `@exit(101)`. Each is top-level and defined at most once.
-pub const PLATFORM_HOOKS: [(&str, &str); 4] = [
+/// `@exit(101)`. A shared library exports `@connect` and `@disconnect`, when
+/// the program defines them, as [`LIBRARY_HOOKS`]' C symbols, for the
+/// program loading it to call. Each is top-level and defined at most once.
+pub const PLATFORM_HOOKS: [(&str, &str); 6] = [
     ("@entry", ".lilac.entry"),
     ("@test_entry", ".lilac.test_entry"),
     ("@exit", ".lilac.exit"),
     ("@compiler_print", ".lilac.compiler_print"),
+    ("@connect", ".lilac.connect"),
+    ("@disconnect", ".lilac.disconnect"),
+];
+
+/// The optional platform hooks a shared library exports, by their fixed
+/// symbol, with the C symbol each is exported as.
+pub const LIBRARY_HOOKS: [(&str, &str); 2] = [
+    (".lilac.connect", "lilac_connect"),
+    (".lilac.disconnect", "lilac_disconnect"),
 ];
 
 /// The fixed symbol of platform hook `name`, if it is one.
