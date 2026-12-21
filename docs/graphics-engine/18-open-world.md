@@ -513,14 +513,14 @@ ChunkReader: structure {
         if count == 0 {
             return
         }
-        memory: UnsafeSlice[T] = get_default_allocator().allocate[T](count)
+        memory: UnsafeSlice[T] = get_default_allocator().unsafe_allocate[T](count)
         @memcpy(ref memory.base() as ref unknown, ref self.bytes.get(self.at) as ref unknown, size as @bit_native)
         i: Int = 0
         loop if i < count {
             items.add(@read(ref memory.get(i)))
             i += 1
         }
-        get_default_allocator().deallocate[T](memory)
+        get_default_allocator().unsafe_deallocate[T](memory)
         self.at += size
     }
 }
@@ -767,7 +767,7 @@ Streamer: structure {
 
     start: function (source: ChunkSource, worker_count: Int) streamer: Streamer {
         streamer = Streamer {
-            state = ref get_default_allocator().create[StreamState](StreamState {
+            state = ref get_default_allocator().unsafe_create[StreamState](StreamState {
                 requests = Sync.Mutex[Requests].new(Requests { keys = List[ChunkKey].new(), stopping = false })
                 finished = Sync.Mutex[List[ChunkData]].new(List[ChunkData].new())
                 wake = Sync.Condvar.NEW
@@ -834,7 +834,7 @@ Streamer: structure {
             Os.join(self.workers.read(i))
             i += 1
         }
-        get_default_allocator().destroy[StreamState](ref self.state)
+        get_default_allocator().unsafe_destroy[StreamState](ref self.state)
     }
 }
 ```

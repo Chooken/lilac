@@ -22,7 +22,7 @@ Leaf: structure {
 }
 
 program: function () nothing {
-    slots: UnsafeSlice[Leaf] = get_default_allocator().allocate[Leaf](2)
+    slots: UnsafeSlice[Leaf] = get_default_allocator().unsafe_allocate[Leaf](2)
     first: ref Leaf = ref slots.get(0)
     second: ref Leaf = ref slots.get(1)
     {
@@ -35,7 +35,7 @@ program: function () nothing {
         moved: Leaf = @read(ref second)
         print("|")
     }
-    get_default_allocator().deallocate[Leaf](slots)
+    get_default_allocator().unsafe_deallocate[Leaf](slots)
     print("\n")
 }
 

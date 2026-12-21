@@ -19,14 +19,14 @@ Renderer: structure {
     /// Runs `pass` after those already added. It moves to the heap once, so
     /// it stays put; the answer is where, for changing its settings later.
     add[T]: function (self, name: @byte_buffer, pass: T) added: ref T {
-        added = ref get_default_allocator().create[T](pass)
+        added = ref get_default_allocator().unsafe_create[T](pass)
         self.passes.add(Pass.of[T](name, ref added))
     }
 
     /// Runs `pass` just before the pass called `other`.
     add_before[T]: function (self, other: @byte_buffer, name: @byte_buffer, pass: T) added: ref T {
         at: Int = self.index_of(other)
-        added = ref get_default_allocator().create[T](pass)
+        added = ref get_default_allocator().unsafe_create[T](pass)
         self.passes.insert(at, Pass.of[T](name, ref added))
     }
 

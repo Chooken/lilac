@@ -1,0 +1,91 @@
+// Speed of `ArenaAllocator` (its lock and live count, roadmap 9.2)
+// against `GeneralAllocator`, both through an `Allocator` handle, as a
+// `List` or a `Box` calls them. Hand-run, not a gate:
+//
+//     lilac build bench/arena --release --lib=Standard=lib/Standard
+//     build/release/arena.exe
+//
+// Each line is the mean time of one allocation and its free in
+// picoseconds, the best of five runs.
+
+using Standard
+using Standard.Io
+using Standard.Heap
+using Standard.Collections
+using Standard.Os as Os
+
+COUNT: Int => 100000
+ROUNDS: Int => 20
+SIZE: Int => 32
+
+/// Nanoseconds per allocation of the fastest of five runs of `run`.
+best: function (run: ref function () nothing) per: Int {
+    fastest: @bit64 = 0xFFFFFFFFFFFFFFFF
+    trial: Int = 0
+    loop {
+        if trial >= 5 { break }
+        start: @bit64 = Os.monotonic_nanos()
+        run()
+        took: @bit64 = @i_sub_64(Os.monotonic_nanos(), start)
+        if @i_less_than_u_64(took, fastest) {
+            fastest = took
+        }
+        trial += 1
+    }
+    per = (fastest as Uint64).to_int_wrapping() * 1000 / (COUNT * ROUNDS)
+}
+
+/// `COUNT` allocations of `SIZE` bytes, then a free of each.
+churn: function (allocator: Allocator, held: ref List[Int]) nothing {
+    i: Int = 0
+    loop {
+        if i >= COUNT { break }
+        held.get(i) = @ptr_to_address(allocator.allocate_raw(SIZE, 8)) as Int
+        i += 1
+    }
+    i = 0
+    loop {
+        if i >= COUNT { break }
+        allocator.free_raw(@address_to_ptr(held.get(i) as @bit_native), SIZE, 8)
+        i += 1
+    }
+}
+
+/// `COUNT` zeros, to hold the addresses.
+zeros: function () held: List[Int] {
+    held = List[Int].new()
+    i: Int = 0
+    loop {
+        if i >= COUNT { break }
+        held.add(0)
+        i += 1
+    }
+}
+
+arena_rounds: function () nothing {
+    arena: ArenaAllocator = ArenaAllocator.new()
+    held: List[Int] = zeros()
+    round: Int = 0
+    loop {
+        if round >= ROUNDS { break }
+        churn(arena.allocator(), ref held)
+        arena.reset()
+        round += 1
+    }
+}
+
+general_rounds: function () nothing {
+    general: GeneralAllocator = GeneralAllocator.new()
+    held: List[Int] = zeros()
+    round: Int = 0
+    loop {
+        if round >= ROUNDS { break }
+        churn(general.allocator(), ref held)
+        round += 1
+    }
+}
+
+main: function () nothing {
+    print_line($"arena:   {best(ref arena_rounds)} ps")
+    print_line($"general: {best(ref general_rounds)} ps")
+}

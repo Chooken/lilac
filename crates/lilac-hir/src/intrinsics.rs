@@ -508,6 +508,9 @@ pub enum Intrinsic {
     /// `@spin_hint()`: tells the processor the thread is spinning on a
     /// value (x86 `pause`, Arm `yield`); nothing elsewhere.
     SpinHint,
+    /// `@trace_site(depth)`: a line of the stack trace, as a panic writes
+    /// it (`.lilac.trace_site`).
+    TraceSite,
     /// `@byte_buffer_ptr(buffer)`.
     ByteBufferPtr,
     /// `@byte_buffer_len(buffer)`.
@@ -724,7 +727,7 @@ impl Signature {
 
 impl Intrinsic {
     /// The intrinsics with a fixed name.
-    const PLAIN: [(&'static str, Self); 61] = [
+    const PLAIN: [(&'static str, Self); 62] = [
         ("@truncate", Self::Truncate),
         ("@extend_zero", Self::ExtendZero),
         ("@extend_sign", Self::ExtendSign),
@@ -747,6 +750,7 @@ impl Intrinsic {
         ("@linux_thread_clone", Self::LinuxThreadClone),
         ("@trap", Self::Trap),
         ("@spin_hint", Self::SpinHint),
+        ("@trace_site", Self::TraceSite),
         ("@byte_buffer_ptr", Self::ByteBufferPtr),
         ("@byte_buffer_len", Self::ByteBufferLen),
         ("@byte_buffer_from", Self::ByteBufferFrom),
@@ -1223,6 +1227,7 @@ impl Intrinsic {
                     Some(native),
                 )
             }
+            Self::TraceSite => sig(&[("depth", native)], Some(Builtin(Ty::ByteBuffer))),
             Self::ByteBufferPtr => sig(&[("buffer", Builtin(Ty::ByteBuffer))], Some(Ref(Ty::Bit8))),
             Self::ByteBufferLen => sig(&[("buffer", Builtin(Ty::ByteBuffer))], Some(native)),
             Self::ByteBufferFrom => sig(
@@ -1328,6 +1333,9 @@ impl Intrinsic {
             Self::Trap => "Stops the program at once with a trap instruction.",
             Self::SpinHint => {
                 "Tells the processor this thread is waiting in a spin loop (x86 `pause`, Arm `yield`), which saves power and frees a shared core; does nothing on other targets. Use one in each turn of a loop that rereads a value another thread will change."
+            }
+            Self::TraceSite => {
+                "Line `depth` of the stack trace a panic here would write (0 is this call's own: `  at f (file:line:column)` and a newline), or an empty buffer past the last frame or without stack traces. The text lives as long as the program."
             }
             Self::ByteBufferPtr => "Where the buffer's bytes start.",
             Self::ByteBufferLen => "How many bytes the buffer holds.",
@@ -1588,6 +1596,7 @@ impl Intrinsic {
         Some(match self {
             Self::LoadU8 => ".lilac.load_u8",
             Self::StoreU8 => ".lilac.store_u8",
+            Self::TraceSite => ".lilac.trace_site",
             Self::ByteBufferPtr => ".lilac.byte_buffer_ptr",
             Self::ByteBufferLen => ".lilac.byte_buffer_len",
             Self::ByteBufferFrom => ".lilac.byte_buffer_from",

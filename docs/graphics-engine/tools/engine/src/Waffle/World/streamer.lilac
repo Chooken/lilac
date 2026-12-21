@@ -61,7 +61,7 @@ Streamer: structure {
 
     start: function (source: ChunkSource, worker_count: Int) streamer: Streamer {
         streamer = Streamer {
-            state = ref get_default_allocator().create[StreamState](StreamState {
+            state = ref get_default_allocator().unsafe_create[StreamState](StreamState {
                 requests = Sync.Mutex[Requests].new(Requests { keys = List[ChunkKey].new(), stopping = false })
                 finished = Sync.Mutex[List[ChunkData]].new(List[ChunkData].new())
                 wake = Sync.Condvar.NEW
@@ -128,7 +128,7 @@ Streamer: structure {
             Os.join(self.workers.read(i))
             i += 1
         }
-        get_default_allocator().destroy[StreamState](ref self.state)
+        get_default_allocator().unsafe_destroy[StreamState](ref self.state)
     }
 }
 

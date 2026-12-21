@@ -49,7 +49,7 @@ test "Copied heap Strings are independent" {
 test "String new_using keeps its allocator" {
 
     arena: ArenaAllocator = ArenaAllocator.new()
-    allocator: Allocator = Allocator.from[ArenaAllocator](ref arena)
+    allocator: Allocator = arena.allocator()
 
     text: String = String.new_using($"short", allocator)
     expect(not text.is_inlined())

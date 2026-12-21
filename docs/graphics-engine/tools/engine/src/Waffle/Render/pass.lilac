@@ -42,7 +42,7 @@ Pass: structure {
 }
 
 destroy_object[T]: function (target: ref T) nothing {
-    get_default_allocator().destroy[T](ref target)
+    get_default_allocator().unsafe_destroy[T](ref target)
 }
 
 //# board

@@ -47,13 +47,13 @@ program: function () nothing {
         list.remove_range(Range.of(1, 3))
         show(ref list)
 
-        slots: UnsafeSlice[Leaf] = get_default_allocator().allocate[Leaf](2)
+        slots: UnsafeSlice[Leaf] = get_default_allocator().unsafe_allocate[Leaf](2)
         @write(ref slots.get(0), Leaf { c = 'e' })
         @write(ref slots.get(1), Leaf { c = 'f' })
         list.add_slice(slots)
         @drop(ref slots.get(0))
         @drop(ref slots.get(1))
-        get_default_allocator().deallocate[Leaf](slots)
+        get_default_allocator().unsafe_deallocate[Leaf](slots)
         show(ref list)
 
         {
@@ -67,9 +67,9 @@ program: function () nothing {
     }
     print("\n")
 
-    ints: UnsafeSlice[Int] = get_default_allocator().allocate[Int](3)
+    ints: UnsafeSlice[Int] = get_default_allocator().unsafe_allocate[Int](3)
     print_line($"{ints} {Range.of(1, 3)}")
-    get_default_allocator().deallocate[Int](ints)
+    get_default_allocator().unsafe_deallocate[Int](ints)
 }
 
 test "list" {

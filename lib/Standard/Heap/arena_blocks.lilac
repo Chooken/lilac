@@ -1,0 +1,271 @@
+using Standard.Os as Os
+
+private {
+
+    /// The bump allocation both arenas share, with no lock and no count:
+    /// each allocation takes the next bytes of the current block, aligned,
+    /// and a full block moves on to the next one, mapping it if there is
+    /// none. An allocation too big (or too aligned) for a block gets a
+    /// custom block of its own. Every byte past a block's `used` is zero,
+    /// so allocations start zeroed. Only `reset` (or `unmap`) gives memory
+    /// back.
+    ArenaBlocks: structure {
+        // Every block after `current_block` is empty; `reset` keeps them
+        // all for reuse.
+        first_block: ref ArenaBlock
+        current_block: ref ArenaBlock
+
+        // One allocation each; `reset` unmaps them.
+        first_custom_block: Link[ArenaBlock]
+        current_custom_block: Link[ArenaBlock]
+
+        block_size: Int
+
+        /// Blocks of at least `default_block_size` bytes (rounded up to
+        /// whole pages). The first block is mapped now, keeping its first
+        /// `kept` bytes past the header for its owner (`kept_bytes`).
+        new: function (default_block_size: Int, kept: Int) blocks: ArenaBlocks {
+
+            if default_block_size < 0 {
+                @panic("Can't allocate a negative block size.")
+            }
+
+            if default_block_size == 0 {
+                @panic("Can't allocate 0 bytes.")
+            }
+
+            real_size: Int = align_up(default_block_size, @builtin.Target.page_size)
+
+            if real_size < default_block_size {
+                @panic("Out of memory.")
+            }
+
+            // The kept bytes come out of the first block's room; what does
+            // not fit after them goes to the next block.
+            start: Int = @size_of(ArenaBlock)
+            if kept > 0 {
+                start = align_up(start + kept, 16)
+                if start > real_size {
+                    @panic("Can't allocate a block this small.")
+                }
+            }
+
+            arena_block: ref ArenaBlock = ref allocate_block(real_size, start)
+
+            blocks = ArenaBlocks {
+                first_block = ref arena_block
+                current_block = ref arena_block
+
+                first_custom_block = .None
+                current_custom_block = .None
+
+                block_size = real_size
+            }
+        }
+
+        /// The bytes `new` kept in the first block for the owner.
+        kept_bytes: function (self) ref unknown => @ptr_add(ref self.first_block as ref unknown, @size_of(ArenaBlock) as @bit_native)
+
+        /// Bytes the allocations take, alignment padding included (walks
+        /// the blocks).
+        get_used: function (self) Int => used_of(Link[ArenaBlock].to(ref self.first_block)) + used_of(self.first_custom_block)
+
+        /// Bytes mapped for allocations: every block, less its header
+        /// (walks the blocks).
+        get_capacity: function (self) Int => capacity_of(Link[ArenaBlock].to(ref self.first_block)) + capacity_of(self.first_custom_block)
+
+        /// `size` zeroed bytes (more than 0) aligned to `alignment` (a
+        /// power of two); panics when out of memory.
+        allocate: function (self, size: Int, alignment: Int) allocation: ref unknown {
+
+            // Only what surely fits an empty block goes in one, so the
+            // next block always takes it; that also keeps the sums below
+            // from overflowing.
+            if not self.fits_empty_block(size, alignment) {
+                allocation = self.add_new_custom_block(size, alignment)
+                return
+            }
+
+            // The address is aligned, not the offset: a large alignment
+            // may be more than the mapping's.
+            base_address: Int = @ptr_to_address(ref self.current_block as ref unknown)
+            start: Int = align_up(base_address.wrapping_add(self.current_block.used), alignment).wrapping_subtract(base_address)
+
+            if size > self.current_block.size - start {
+
+                if self.current_block.next.get() -> block: ref ArenaBlock {
+                    self.current_block = ref block
+                } else {
+                    self.add_new_general_block()
+                }
+                base_address = @ptr_to_address(ref self.current_block as ref unknown)
+                start = align_up(base_address.wrapping_add(self.current_block.used), alignment).wrapping_subtract(base_address)
+            }
+
+            allocation = @ptr_add(ref self.current_block as ref unknown, start as @bit_native)
+            self.current_block.used = start + size
+        }
+
+        /// `memory` (`old_size` bytes from `allocate`, more than 0) resized
+        /// to `new_size` bytes (more than 0): in place when it is the
+        /// current block's last allocation and fits, or when it shrinks,
+        /// else copied to a new allocation. New bytes are zeroed.
+        reallocate: function (self, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown {
+
+            // The current block's last allocation ends at its `used`. Any
+            // other block's allocation is out of this range (blocks never
+            // overlap), so only this one is checked.
+            block: ref ArenaBlock = ref self.current_block
+            offset: Int = @i_sub_native(@ptr_to_address(memory), @ptr_to_address(ref block as ref unknown))
+            if offset >= block.start and offset <= block.used and old_size == block.used - offset and new_size <= block.size - offset {
+                // Bytes it gives back go back to zero.
+                if new_size < old_size {
+                    @memset(@ptr_add(memory, new_size as @bit_native), 0x0, old_size - new_size)
+                }
+
+                allocation = memory
+                block.used = offset + new_size
+                return
+            }
+
+            // What a shrink gives back stays used until `reset`.
+            if new_size <= old_size {
+                allocation = memory
+                return
+            }
+
+            allocation = self.allocate(new_size, alignment)
+            @memcpy(allocation, memory, old_size)
+        }
+
+        /// Frees every allocation at once. The blocks stay mapped (zeroed)
+        /// for the allocations after it; each custom block is unmapped.
+        reset: function (self) nothing {
+
+            optional_next: Link[ArenaBlock] = Link[ArenaBlock].to(ref self.first_block)
+
+            loop if optional_next.get() -> block: ref ArenaBlock {
+
+                optional_next = block.next
+
+                // Only the bytes used need zeroing; the header (and what
+                // the first block keeps) stays.
+                @memset(@ptr_add(ref block as ref unknown, block.start as @bit_native), 0x0, block.used - block.start)
+                block.used = block.start
+
+            }
+
+            self.current_block = ref self.first_block
+
+            unmap_blocks(self.first_custom_block)
+            self.first_custom_block = .None
+            self.current_custom_block = .None
+        }
+
+        /// Unmaps every block, the first one (and what it keeps) too: the
+        /// blocks are unusable after it.
+        unmap: function (self: ArenaBlocks) nothing {
+            unmap_blocks(Link[ArenaBlock].to(ref self.first_block))
+            unmap_blocks(self.first_custom_block)
+        }
+
+        /// Whether `size` bytes at `alignment` fit an empty block wherever
+        /// its pages are: after the header, the padding is at most
+        /// `alignment - 1` bytes.
+        fits_empty_block: function (self: readonly ArenaBlocks, size: Int, alignment: Int) fits: Bool {
+            room: Int = self.block_size - @size_of(ArenaBlock)
+            fits = alignment <= room and size <= room - (alignment - 1)
+        }
+
+        add_new_general_block: function (self) nothing {
+            arena_block: ref ArenaBlock = ref allocate_block(self.block_size, @size_of(ArenaBlock))
+
+            self.current_block.next = Link[ArenaBlock].to(ref arena_block)
+            self.current_block = ref arena_block
+        }
+
+        add_new_custom_block: function (self, size: Int, alignment: Int) allocation: ref unknown {
+
+            // The header, then at most `alignment - 1` bytes of padding:
+            // the address is aligned, and the pages may be aligned less.
+            page: Int = @builtin.Target.page_size
+            overhead: Int = @size_of(ArenaBlock) + (alignment - 1)
+            if size > Int.MAX - overhead - (page - 1) {
+                @panic("Out of memory.")
+            }
+
+            arena_block: ref ArenaBlock = ref allocate_block(align_up(overhead + size, page), @size_of(ArenaBlock))
+
+            base_address: Int = @ptr_to_address(ref arena_block as ref unknown)
+            start: Int = align_up(base_address.wrapping_add(@size_of(ArenaBlock)), alignment).wrapping_subtract(base_address)
+
+            if self.current_custom_block.get() -> value: ref ArenaBlock {
+                value.next = Link[ArenaBlock].to(ref arena_block)
+            } else {
+                self.first_custom_block = Link[ArenaBlock].to(ref arena_block)
+            }
+
+            self.current_custom_block = Link[ArenaBlock].to(ref arena_block)
+
+            allocation = @ptr_add(ref arena_block as ref unknown, start as @bit_native)
+            arena_block.used = start + size
+        }
+
+        /// A new block of `size` bytes whose allocations start at `start`.
+        allocate_block: function (size: Int, start: Int) block: ref ArenaBlock {
+
+            ptr: ref unknown = Os.map_pages(size) else {
+                @panic("Out of memory.")
+            }
+
+            block = ptr as ref ArenaBlock
+
+            @write(ref block, ArenaBlock {
+                size = size
+                start = start
+                used = start
+                next = .None
+            })
+        }
+    }
+
+    /// Unmaps `first` and every block after it.
+    unmap_blocks: function (first: Link[ArenaBlock]) nothing {
+        optional_next: Link[ArenaBlock] = first
+        loop if optional_next.get() -> block: ref ArenaBlock {
+            // Read before the unmap takes the header with it.
+            optional_next = block.next
+            Os.unmap_pages(ref block as ref unknown, block.size)
+        }
+    }
+
+    /// The bytes taken past the start of `first` and every block after it.
+    used_of: function (first: Link[ArenaBlock]) total: Int {
+        total = 0
+        optional_next: Link[ArenaBlock] = first
+        loop if optional_next.get() -> block: ref ArenaBlock {
+            optional_next = block.next
+            total = total + (block.used - block.start)
+        }
+    }
+
+    /// The bytes past the start of `first` and every block after it.
+    capacity_of: function (first: Link[ArenaBlock]) total: Int {
+        total = 0
+        optional_next: Link[ArenaBlock] = first
+        loop if optional_next.get() -> block: ref ArenaBlock {
+            optional_next = block.next
+            total = total + (block.size - block.start)
+        }
+    }
+
+    /// One mapping of pages: this header, then the allocations from
+    /// `start` up to `used`; the rest up to `size` is zero. Between the
+    /// header and `start`, the first block keeps its arena's own state.
+    ArenaBlock: structure {
+        size: Int
+        start: Int
+        used: Int
+        next: Link[ArenaBlock]
+    }
+}

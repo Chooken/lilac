@@ -69,9 +69,9 @@
   `Shared[Sync.Mutex[T]]` is the shared, locked form.
 - **Allocation**: `Heap.default_allocator` is a `GeneralAllocator`,
   which is locked, so allocating from any thread is safe.
-  `ArenaAllocator` has no lock yet; `docs/roadmap.md`'s 9.2
-  gives it one (every allocator safe on any thread, an unlocked arena
-  opt-in and never an `Allocator`).
+  `ArenaAllocator` takes a lock too (`docs/roadmap.md`'s 9.2: every
+  allocator safe on any thread; `LocalArena`, the unlocked one, never
+  becomes an `Allocator`).
 - **Panics** abort the process from any thread (exit 101), with that
   thread's own stack trace (the trace head is thread-local).
 - **Tests**: `tests/standard/src/Sync/threads` and the mutex and

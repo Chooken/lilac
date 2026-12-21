@@ -418,7 +418,7 @@ there's a window, so the same code can run headless for tests and capture.
         made: ShaderLibrary = ShaderLibrary.new(GpuDevice { device = device }, ShaderSettings.default()) else -> error: String {
             @panic($"starting the shader library: {error}")
         }
-        library: ref ShaderLibrary = ref get_default_allocator().create[ShaderLibrary](@move(made))
+        library: ref ShaderLibrary = ref get_default_allocator().unsafe_create[ShaderLibrary](@move(made))
         tools: Tools = Tools.new(device, ref library, settings.scale)
 
         presenter: Optional[Presenter] = .None
@@ -517,7 +517,7 @@ Because it's a hook, you can't forget to do it.
 // file: src/Waffle/engine.lilac
     @on_drop: function (self) nothing {
         self.wait_for_idle()
-        get_default_allocator().destroy[ShaderLibrary](ref self.library)
+        get_default_allocator().unsafe_destroy[ShaderLibrary](ref self.library)
     }
 
     private {

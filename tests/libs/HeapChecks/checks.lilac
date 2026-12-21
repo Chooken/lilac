@@ -27,45 +27,45 @@ address: function (memory: ref unknown) Int => @ptr_to_address(memory)
 
 /// Every check on one allocator; `base` numbers its failures.
 exercise: function (allocator: Allocator, base: @bit32) nothing {
-    words: UnsafeSlice[@bit64] = allocator.allocate[@bit64](4)
+    words: UnsafeSlice[@bit64] = allocator.unsafe_allocate[@bit64](4)
     check(address(ref words.base() as ref unknown) % 8 == 0, base)
-    allocator.deallocate[@bit64](words)
+    allocator.unsafe_deallocate[@bit64](words)
 
-    bytes: UnsafeSlice[@bit8] = allocator.allocate[@bit8](32)
+    bytes: UnsafeSlice[@bit8] = allocator.unsafe_allocate[@bit8](32)
     check(@load_u8(ref bytes.base(), 0x1F) == 0x0, @i_add_32(base, 0x1))
     @store_u8(ref bytes.base(), 0x0, 0x2A)
     @store_u8(ref bytes.base(), 0x1F, 0x2B)
 
     // Growing keeps the bytes and zeroes the rest.
-    grown: UnsafeSlice[@bit8] = allocator.reallocate[@bit8](bytes, 0x10000)
+    grown: UnsafeSlice[@bit8] = allocator.unsafe_reallocate[@bit8](bytes, 0x10000)
     check(@load_u8(ref grown.base(), 0x0) == 0x2A, @i_add_32(base, 0x2))
     check(@load_u8(ref grown.base(), 0x1F) == 0x2B, @i_add_32(base, 0x3))
     check(@load_u8(ref grown.base(), 0xFFFF) == 0x0, @i_add_32(base, 0x4))
     @store_u8(ref grown.base(), 0x20, 0x2C)
 
     // A shrink then a growth: what came back is zero again.
-    shrunk: UnsafeSlice[@bit8] = allocator.reallocate[@bit8](grown, 1)
-    regrown: UnsafeSlice[@bit8] = allocator.reallocate[@bit8](shrunk, 0x40)
+    shrunk: UnsafeSlice[@bit8] = allocator.unsafe_reallocate[@bit8](grown, 1)
+    regrown: UnsafeSlice[@bit8] = allocator.unsafe_reallocate[@bit8](shrunk, 0x40)
     check(@load_u8(ref regrown.base(), 0x0) == 0x2A, @i_add_32(base, 0x5))
     check(@load_u8(ref regrown.base(), 0x1F) == 0x0 and @load_u8(ref regrown.base(), 0x20) == 0x0, @i_add_32(base, 0x6))
-    allocator.deallocate[@bit8](regrown)
+    allocator.unsafe_deallocate[@bit8](regrown)
 
     // A zero size is an aligned address that takes nothing.
-    empty: ref Empty = ref allocator.create[Empty](Empty {})
+    empty: ref Empty = ref allocator.unsafe_create[Empty](Empty {})
     check(address(ref empty as ref unknown) != 0, @i_add_32(base, 0x7))
-    allocator.destroy[Empty](ref empty)
-    none: UnsafeSlice[@bit64] = allocator.allocate[@bit64](0)
+    allocator.unsafe_destroy[Empty](ref empty)
+    none: UnsafeSlice[@bit64] = allocator.unsafe_allocate[@bit64](0)
     check(address(ref none.base() as ref unknown) % 8 == 0, @i_add_32(base, 0x8))
-    allocator.deallocate[@bit64](none)
+    allocator.unsafe_deallocate[@bit64](none)
 
     // `create` moves in, `destroy` drops once, `free` drops nothing.
     before: Int = drops
-    counted: ref Counted = ref allocator.create[Counted](Counted { value = 0x7 })
+    counted: ref Counted = ref allocator.unsafe_create[Counted](Counted { value = 0x7 })
     check(counted.value == 0x7, @i_add_32(base, 0x9))
-    allocator.destroy[Counted](ref counted)
+    allocator.unsafe_destroy[Counted](ref counted)
     check(drops == before + 1, @i_add_32(base, 0xA))
-    kept: ref Counted = ref allocator.create[Counted](Counted { value = 0x8 })
+    kept: ref Counted = ref allocator.unsafe_create[Counted](Counted { value = 0x8 })
     moved: Counted = @read(ref kept)
-    allocator.free[Counted](ref kept)
+    allocator.unsafe_free[Counted](ref kept)
     check(moved.value == 0x8, @i_add_32(base, 0xB))
 }

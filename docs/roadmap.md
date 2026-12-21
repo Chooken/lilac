@@ -76,7 +76,8 @@ Done since the three plans were written:
 As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
 a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
 commits have been pushed since; 0.3 is done once a run on GitHub
-passes. **Stage 9 is under way**: 9.1 is done, and 9.2 is next.
+passes. **Stage 9 is under way**: 9.1 and 9.2 are done, and 9.3 is
+next.
 
 ## What merging changed
 
@@ -1500,6 +1501,26 @@ The answers go into the plan, which then says it is agreed.
 
 Decided on 2026-12-21 (the plan's "Allocators and arenas"). It needs
 none of the plan's rules, so it doesn't wait for 9.1.
+
+**Done** (2026-12-22). As planned, with these choices:
+
+- `ArenaAllocator` has no `ALLOCATOR_TABLE`: `Allocator.from` would
+  point at the handle, which moves. `allocator()` gives the handle over
+  its pages, as `GeneralAllocator.allocator()` already read.
+- Debug's allocation sites come from a new intrinsic, `@trace_site(depth)`
+  (a line of the stack trace, or empty), since `Standard` had no way to
+  read the trace. A Debug arena keeps a header before each allocation:
+  links into its live list and eight trace lines. The panic lists the
+  first three allocations, then "`reset` was called:" and the panic's own
+  trace.
+- Both arenas share the private `ArenaBlocks`. The byte-exact arena test
+  now runs over `LocalArena`, which has no Debug headers; the count's
+  tests are `Heap.arena_counts`.
+- `Memory.free` frees early and empties the memory. `List` and `Map` let
+  their `Memory` field free itself.
+- `bench/arena`: an allocation and its free through an `Allocator` took
+  7.8 ns before and 11.0 ns now; `GeneralAllocator` takes 17.2 ns.
+- Waffle and `examples/reload` call the `unsafe_` names.
 
 - **`ArenaAllocator` takes a `RawMutex`** around each call, as
   `GeneralAllocator` does. Its lock, count and block lists live on pages

@@ -258,3 +258,32 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   `a_library_built_differently_is_refused`,
   `unloading_with_a_thread_running_panics`); `tests/standard`'s `Io` (`a
   removed exit hook does not run`) and `Sync.threads`.
+
+
+## Allocators hand out owners; arenas count
+
+- **What.** `ArenaAllocator` takes a lock and counts its live
+  allocations; `reset`, and dropping it, panic while any is alive (a
+  Debug build names where each was made), and `unsafe_reset` skips the
+  check. Its lock, count and blocks live on its own pages, and
+  `allocator()` is its `Allocator`, so the arena may move while lists
+  made from it live; it has no `ALLOCATOR_TABLE` (`Allocator.from` would
+  point at the handle) and gained `get_live`. `LocalArena` is the
+  unlocked arena, with no `Allocator`. The typed calls on `Allocator` and
+  every allocator are renamed `unsafe_create`, `unsafe_destroy`,
+  `unsafe_free`, `unsafe_allocate`, `unsafe_reallocate` and
+  `unsafe_deallocate`. `AllocatorTable` says each function must be safe
+  from any thread. `Memory[T]` is move-only and frees its block when it
+  drops (`free` now also empties it), so `List` and `Map` no longer free
+  it themselves.
+- **Why.** A `List` made in an arena had two owners: the arena's `reset`
+  wiped the header the list frees through, and the list then called
+  through it (`docs/memory-safety-plan.md`, "Allocators and arenas";
+  `docs/roadmap.md` 9.2). An error beats a crash or a leak. A copied
+  `Memory` freed its block twice.
+- **Tests.** `tests/standard`'s `Heap.arena_counts` (the count, `reset`,
+  a moved arena, frees from other threads) and `Heap.arena_allocator`
+  (now over `LocalArena`, the blocks both share); `tests/run/arena_reset_alive`
+  and `_release`. `bench/arena` measures it: an allocation and its free
+  through an `Allocator` take 11.0 ns, 7.8 before the lock and count,
+  against `GeneralAllocator`'s 17.2.

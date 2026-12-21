@@ -35,6 +35,11 @@ get_default_allocator: function () allocator: Allocator {
 /// An allocator type's functions, each taking the allocator first. `size`
 /// and `alignment` are in bytes; each allocator checks them, so a size
 /// is always positive and an alignment a power of two.
+///
+/// Every one must be safe to call from any thread, at the same time as
+/// the others: a `List` may be sent to another thread, and the last
+/// `Shared` may be dropped on one. An allocator that is not (an unlocked
+/// arena, say) has no table and never becomes an `Allocator`.
 AllocatorTable[T]: structure {
     /// `size` zeroed bytes aligned to `alignment`; panics when out of
     /// memory.
@@ -51,6 +56,11 @@ AllocatorTable[T]: structure {
 /// allocator, so it is used only while the allocator stays in place.
 /// Allocations are zeroed; running out of memory panics. A size of zero
 /// takes no memory: it gives an aligned address that is never read.
+///
+/// Give it to an owner (`List[T].new_using`, `Box[T].new_using`,
+/// `String.new_using`, ...), which frees what it takes. The `unsafe_`
+/// functions hand out bare memory that someone must free by hand, with
+/// the size and alignment it was made with.
 ///
 /// Its functions live in the code that made it: one made by a shared
 /// library dangles once that library is unloaded. So does anything holding one, a `Box`'s or a `List`'s
@@ -78,8 +88,8 @@ Allocator: structure {
         }
     }
 
-    /// A new allocation holding `value`, moved in. Free it with `destroy`.
-    create[T]: function (self, value: T) allocation: ref T {
+    /// A new allocation holding `value`, moved in. Free it with `unsafe_destroy`.
+    unsafe_create[T]: function (self, value: T) allocation: ref T {
         allocation = self.functions.allocate(
             self.target, 
             @size_of(T), 
@@ -88,21 +98,21 @@ Allocator: structure {
         @write(ref allocation, value)
     }
 
-    /// Drops the value at `allocation` (from `create`) and frees it.
-    destroy[T]: function (self, allocation: ref T) nothing {
+    /// Drops the value at `allocation` (from `unsafe_create`) and frees it.
+    unsafe_destroy[T]: function (self, allocation: ref T) nothing {
         @drop(ref allocation)
         self.functions.free(self.target, ref allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
-    /// Frees `allocation` (from `create`) without dropping anything: its
+    /// Frees `allocation` (from `unsafe_create`) without dropping anything: its
     /// value was moved out (`@read`).
-    free[T]: function (self, allocation: ref T) nothing {
+    unsafe_free[T]: function (self, allocation: ref T) nothing {
         self.functions.free(self.target, ref allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
     /// Room for `count` zeroed `T`s, as a slice of them. Free it with
-    /// `deallocate`.
-    allocate[T]: function (self, count: Int) allocation: UnsafeSlice[T] {
+    /// `unsafe_deallocate`.
+    unsafe_allocate[T]: function (self, count: Int) allocation: UnsafeSlice[T] {
         allocation = UnsafeSlice[T].new(
             self.functions.allocate(
                 self.target, 
@@ -113,11 +123,11 @@ Allocator: structure {
         )
     }
 
-    /// `memory` (from `allocate` or `reallocate`, whole) resized to
+    /// `memory` (from `unsafe_allocate` or `unsafe_reallocate`, whole) resized to
     /// `new_count` elements, keeping the first of them; new elements are
     /// zeroed. The elements may move: use the returned slice, never
     /// `memory` again.
-    reallocate[T]: function (self, memory: UnsafeSlice[T], new_count: Int) allocation: UnsafeSlice[T] {
+    unsafe_reallocate[T]: function (self, memory: UnsafeSlice[T], new_count: Int) allocation: UnsafeSlice[T] {
         allocation = UnsafeSlice[T].new(
             self.functions.reallocate(
                 self.target, 
@@ -130,9 +140,9 @@ Allocator: structure {
         )
     }
 
-    /// Frees `memory` (from `allocate` or `reallocate`, whole) without
+    /// Frees `memory` (from `unsafe_allocate` or `unsafe_reallocate`, whole) without
     /// dropping anything.
-    deallocate[T]: function (self, memory: UnsafeSlice[T]) nothing {
+    unsafe_deallocate[T]: function (self, memory: UnsafeSlice[T]) nothing {
         self.functions.free(
             self.target, 
             ref memory.base() as ref unknown, 

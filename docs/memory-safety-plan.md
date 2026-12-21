@@ -603,7 +603,8 @@ Each phase can ship on its own, and each removes one of the examples
 above. `docs/roadmap.md`'s stage 9 orders them with the threads plan's
 phases.
 
-0. **Allocators and arenas** (decided; "Allocators and arenas"). The
+0. **Allocators and arenas** (done 2026-12-22, `docs/roadmap.md` 9.2;
+   "Allocators and arenas"). The
    arena's lock, its state on its own pages and its live count with the
    `reset`/drop panic (Debug allocation sites, `unsafe_reset`), with
    tests in `tests/standard/src/Heap` and a run test for the panic;

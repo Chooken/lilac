@@ -348,18 +348,39 @@
   `WaitOnAddress` API set, `Os.Windows.BcryptPrimitives`), which
   `lib/Standard/lilac.toml`'s `[imports]` names, with `libSystem` for
   `Os`, `Os.MacOs` and `C`; nothing else lists them.
+- `@trace_site(depth)` (`Intrinsic::TraceSite`, the runtime function
+  `.lilac.trace_site`) is line `depth` of the stack trace a panic there
+  would write, a data constant's `@byte_buffer`, or empty past the last
+  frame and without stack traces.
 - `Standard.Heap`: `Allocator` is any allocator as a handle (its address
   and a `ref` to a static table of its functions, `AllocatorTable[T]`,
   erased), built by `Allocator.from[T]` from the type's
-  `ALLOCATOR_TABLE` constant; it names no concrete allocator. The handle
-  only forwards: each allocator checks sizes and alignments itself,
-  answers a zero size with an aligned address, and panics when out of
-  memory, so a returned reference is always live (`create`/`destroy`
-  only move values in with `@write` and drop them with `@drop`). Each
+  `ALLOCATOR_TABLE` constant (or an allocator's `allocator()`); it names
+  no concrete allocator, and every table's functions must be safe from any
+  thread. The handle only forwards: each allocator checks sizes and
+  alignments itself, answers a zero size with an aligned address, and
+  panics when out of memory, so a returned reference is always live. Its
+  typed calls hand out bare memory and are named so (`unsafe_create`/
+  `unsafe_destroy` only move values in with `@write` and drop them with
+  `@drop`; `unsafe_free`, `unsafe_allocate`, `unsafe_reallocate`,
+  `unsafe_deallocate`); owners (`List`, `Box`, ... `new_using`) are the
+  safe tier. Each
   allocator type is its own file: `PageAllocator` (`Os.map_pages`,
   stateless), `ArenaAllocator`, `GeneralAllocator` and `CAllocator`
   (`calloc`, needs `--libc`); the stateless ones offer
-  `Type.ALLOCATOR` over a global instance. `GeneralAllocator` is size
+  `Type.ALLOCATOR` over a global instance. Both arenas bump through the
+  private `ArenaBlocks` (`arena_blocks.lilac`: page blocks, custom blocks
+  for large or aligned requests, `reset` zeroing what was used).
+  `ArenaAllocator` is a handle (`state: ref ArenaState`) to its lock,
+  live count (`Sync.AtomicInt`: one more per allocation, one less per
+  free, none per resize or zero size) and blocks, kept in its first
+  block, so `allocator()` (no `ALLOCATOR_TABLE`) survives moving it;
+  `reset` and its `@on_drop` panic while the count is not 0
+  (`check_none_alive`, `AliveReport`), `unsafe_reset` skips that. A
+  Debug arena puts a `Tracked` before each allocation (live-list links
+  and eight `@trace_site` lines, from 2: the caller of `allocate_raw`),
+  which the panic lists for the first three. `LocalArena` is the
+  unlocked arena over `ArenaBlocks` alone, with no `Allocator`. `GeneralAllocator` is size
   classes (36, up to `MAX_SMALL`, each a free list of slots carved from
   slabs whose header sits at their end, so slots start page-aligned and
   keep no header; `class_of` rounds the size to the alignment first,
@@ -452,7 +473,10 @@
   global and outlives a shared library that made it
   (`tests/shared_library.rs`); its elements are always the block address
   plus `header_size()`, a dangling aligned address when empty, so `get`
-  takes no branch, and `resize` then takes the default allocator. No
+  takes no branch, and `resize` then takes the default allocator.
+  `Memory` is move-only and frees its block in its `@on_drop` (`free`
+  frees it early and empties it); it drops no elements, so `List`'s and
+  `Map`'s `@on_drop` drop only the ones they hold. No
   value in `Standard` a program may keep holds an address in the code
   that made it, but those whose doc says so: `Allocator`, `Writer`,
   `Reader` and `Formatter` (function tables), `Gathered` and

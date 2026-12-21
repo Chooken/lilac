@@ -25,12 +25,12 @@ State: structure {
 /// A new game's state, allocated with the host's allocator, so it outlives
 /// this version of the code.
 create: export function () state: ref State {
-    state = ref Heap.get_default_allocator().create[State](State { frames = 0, x = 2, y = 2, dx = 1, dy = 1 })
+    state = ref Heap.get_default_allocator().unsafe_create[State](State { frames = 0, x = 2, y = 2, dx = 1, dy = 1 })
 }
 
 /// Frees the state `create` made.
 destroy: export function (state: ref State) nothing {
-    Heap.get_default_allocator().destroy[State](ref state)
+    Heap.get_default_allocator().unsafe_destroy[State](ref state)
 }
 
 /// One frame: moves the ball and draws it and the greeting on `canvas`.

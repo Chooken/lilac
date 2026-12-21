@@ -156,9 +156,9 @@ general_checks: function (base: @bit32) nothing {
 
     // The typed functions go through the handle: a zero size takes
     // nothing.
-    words: UnsafeSlice[@bit64] = general.allocate[@bit64](4)
+    words: UnsafeSlice[@bit64] = general.unsafe_allocate[@bit64](4)
     check(aligned_to(ref words.base() as ref unknown, 8), @i_add_32(base, 0x1A))
-    general.deallocate[@bit64](words)
-    none: ref Empty = ref general.create[Empty](Empty {})
-    general.destroy[Empty](ref none)
+    general.unsafe_deallocate[@bit64](words)
+    none: ref Empty = ref general.unsafe_create[Empty](Empty {})
+    general.unsafe_destroy[Empty](ref none)
 }

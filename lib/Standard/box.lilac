@@ -19,7 +19,7 @@ Box[T]: structure {
     /// must stay in place while the box lives.
     new_using: function(data: T, allocator: Heap.Allocator) box: Box[T] {
         box = Box[T] {
-            data = ref allocator.create[T](data)
+            data = ref allocator.unsafe_create[T](data)
             allocator = allocator
         }
     }
@@ -39,10 +39,10 @@ Box[T]: structure {
     into_inner: function(self: Box[T]) data: T {
         @discard(self)
         data = @read(ref self.data)
-        self.allocator.free[T](ref self.data)
+        self.allocator.unsafe_free[T](ref self.data)
     }
 
     @on_drop: function(self) nothing {
-        self.allocator.destroy[T](ref self.data)
+        self.allocator.unsafe_destroy[T](ref self.data)
     }
 }

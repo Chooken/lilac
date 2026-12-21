@@ -1,5 +1,5 @@
 /// A view of `count` `T`s in a row from `ptr`, such as an allocation from
-/// `Heap.Allocator.allocate[T]`. It owns nothing: copying one copies the
+/// `Heap.Allocator.unsafe_allocate[T]`. It owns nothing: copying one copies the
 /// view, and dropping one drops neither the elements nor the memory.
 /// Every index is checked, and one out of range panics.
 UnsafeSlice[T]: structure {

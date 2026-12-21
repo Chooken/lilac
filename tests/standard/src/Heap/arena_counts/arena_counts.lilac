@@ -1,0 +1,162 @@
+// `Standard.Heap.ArenaAllocator`'s live count: owners made from it count
+// until they drop, `reset` and dropping the arena panic while any is
+// alive, `unsafe_reset` skips the check, a moved arena keeps its lists,
+// and frees from other threads count.
+
+using Standard
+using Transcript
+using Standard.Heap
+using Standard.Testing
+using Standard.Collections
+using Standard.Os as Os
+
+check: function (ok: Bool, code: @bit32) nothing {
+    if ok {
+    } else {
+        Transcript.fail_with(code)
+    }
+}
+
+/// A list of `count` numbers from `arena`, summed, then dropped.
+sum_in: function (arena: ref ArenaAllocator, count: Int) total: Int {
+    items: List[Int] = List[Int].new_using(arena.allocator())
+    i: Int = 0
+    loop {
+        if i >= count { break }
+        items.add(i)
+        i += 1
+    }
+    check(arena.get_live() == 1, 0x1)
+    total = 0
+    i = 0
+    loop {
+        if i >= count { break }
+        total += items.get(i)
+        i += 1
+    }
+}
+
+test "owners count until they drop" {
+    arena: ArenaAllocator = ArenaAllocator.new()
+    check(arena.get_live() == 0, 0x2)
+    check(sum_in(ref arena, 100) == 4950, 0x3)
+    check(arena.get_live() == 0, 0x4)
+    arena.reset()
+    check(arena.get_used() == 0, 0x5)
+    // The arena serves again after `reset`.
+    check(sum_in(ref arena, 10) == 45, 0x6)
+    boxed: Box[Int] = Box[Int].new_using(7, arena.allocator())
+    check(arena.get_live() == 1 and boxed.read() == 7, 0x7)
+}
+
+/// Builds a list in `arena`, then moves the arena out while the list is
+/// alive; the list drops here, before the caller's arena.
+moved_while_alive: function (arena: ArenaAllocator) moved: ArenaAllocator {
+    items: List[Int] = List[Int].new_using(arena.allocator())
+    items.add(1)
+    moved = @move(arena)
+    items.add(2)
+    check(moved.get_live() == 1, 0x10)
+    check(items.get(0) + items.get(1) == 3, 0x11)
+}
+
+test "a moved arena keeps its lists" {
+    arena: ArenaAllocator = moved_while_alive(ArenaAllocator.new())
+    check(arena.get_live() == 0, 0x12)
+    arena.reset()
+}
+
+test "reset with a list alive panics" {
+    expect_panic("this arena still has 1 allocation alive at `reset`")
+    arena: ArenaAllocator = ArenaAllocator.new()
+    items: List[Int] = List[Int].new_using(arena.allocator())
+    items.add(1)
+    arena.reset()
+}
+
+/// Drops `arena` with one allocation alive.
+drop_with_box: function () nothing {
+    arena: ArenaAllocator = ArenaAllocator.new()
+    kept: ref Int = ref arena.unsafe_create[Int](5)
+    check(kept == 5, 0x20)
+}
+
+test "dropping an arena with an allocation alive panics" {
+    expect_panic("this arena still has 1 allocation alive when it is dropped")
+    drop_with_box()
+}
+
+test "unsafe_reset skips the check" {
+    arena: ArenaAllocator = ArenaAllocator.new()
+    a: ref Int = ref arena.unsafe_create[Int](1)
+    b: UnsafeSlice[Int] = arena.unsafe_allocate[Int](8)
+    check(arena.get_live() == 2 and a == 1 and b.get_count() == 8, 0x30)
+    arena.unsafe_reset()
+    check(arena.get_live() == 0 and arena.get_used() == 0, 0x31)
+    // Freed one by one, they count down; a zero size never counts.
+    c: ref Int = ref arena.unsafe_create[Int](2)
+    none: UnsafeSlice[Int] = arena.unsafe_allocate[Int](0)
+    check(arena.get_live() == 1, 0x32)
+    arena.unsafe_destroy[Int](ref c)
+    arena.unsafe_deallocate[Int](none)
+    check(arena.get_live() == 0, 0x33)
+}
+
+Work: structure {
+    allocator: Allocator
+    failed: Bool
+}
+
+/// Allocates and frees through the shared arena, checking each
+/// allocation is zeroed and keeps what was written.
+work: function (argument: ref unknown) nothing {
+    job: ref Work = argument as ref Work
+    round: Int = 0
+    loop {
+        if round == 500 { break }
+        size: Int = (round * 37) % 300 + 1
+        memory: ref unknown = job.allocator.allocate_raw(size, 8)
+        if @load_u8(memory as ref @bit8, (size - 1) as @bit_native) != 0x0 {
+            job.failed = true
+        }
+        @memset(memory, 0x5A, size as @bit_native)
+        if @load_u8(memory as ref @bit8, 0x0) != 0x5A {
+            job.failed = true
+        }
+        job.allocator.free_raw(memory, size, 8)
+        round += 1
+    }
+}
+
+test "frees from other threads count" {
+    arena: ArenaAllocator = ArenaAllocator.new()
+    jobs: @array(Work, 4) = @array(Work, 4) {}
+    at: ref @array(Work, 4) = ref jobs
+    threads: @array(Os.Thread, 4) = @array(Os.Thread, 4) {}
+    running: ref @array(Os.Thread, 4) = ref threads
+    index: @bit_native = 0x0
+    loop {
+        if index == 0x4 { break }
+        job: ref Work = ref @array_at(ref at, index)
+        job.allocator = arena.allocator()
+        job.failed = false
+        thread: Os.Thread = Os.spawn(ref work, ref job as ref unknown).get() else {
+            Transcript.fail_with(0x40)
+            return
+        }
+        stored: ref Os.Thread = ref @array_at(ref running, index)
+        stored = thread
+        index = @i_add_native(index, 0x1)
+    }
+    index = 0x0
+    loop {
+        if index == 0x4 { break }
+        match Os.join(@array_at(ref running, index)) {
+            .Some => Transcript.fail_with(0x41)
+        }
+        check(not @array_at(ref at, index).failed, 0x42)
+        index = @i_add_native(index, 0x1)
+    }
+    check(arena.get_live() == 0, 0x43)
+    arena.reset()
+}

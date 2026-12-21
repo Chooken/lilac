@@ -1,0 +1,18 @@
+// build-arg: --release
+// expect-exit: 101
+// expect-stderr: panic: this arena still has 1 allocation alive at `reset`
+// expect-stderr:   at Standard.Heap.ArenaState.check_none_alive (Standard/Heap/arena_allocator.lilac:340:13)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// A Release `Heap.ArenaAllocator` keeps its live count too: resetting
+// it while a list made from it is alive panics with how many.
+
+using Standard
+using Standard.Heap
+using Standard.Collections
+
+main: function () nothing {
+    arena: ArenaAllocator = ArenaAllocator.new()
+    items: List[Int] = List[Int].new_using(arena.allocator())
+    items.add(1)
+    arena.reset()
+}

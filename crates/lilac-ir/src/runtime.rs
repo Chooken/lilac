@@ -58,6 +58,7 @@ pub fn build_runtime(target: &Target) -> Vec<LirFunc> {
         format_args_holes(),
         format_args_piece(shape),
         format_args_hole(shape, pointer),
+        trace_site(),
     ]
 }
 
@@ -755,6 +756,72 @@ fn byte_buffer_len() -> LirFunc {
     )
 }
 
+/// `.lilac.trace_site(#bit_native %depth) -> #byte_buffer`: the `site`
+/// line of the stack-trace frame `depth` links below the head (0 is the
+/// calling function's own: the line of this call), or an empty buffer past
+/// the last frame or in a build without stack traces. A site is a data
+/// constant, so the buffer stays valid for the whole program.
+fn trace_site() -> LirFunc {
+    let frame_ref = LirTy::trace_frame().to_ref();
+    let entry = vec![
+        alloca(frame_ref.clone().to_ref(), "head"),
+        alloca(frame_ref.clone(), "frame"),
+        alloca(LirTy::BitNative, "left"),
+        alloca(LirTy::byte_buffer().to_ref(), "frame.site"),
+        alloca(LirTy::byte_buffer(), "text"),
+        call_builtin(Leaf::TraceHead, &[], &["head"]),
+        load("head", "top", frame_ref.clone()),
+        copy_place(LirOperand::Reg("top".into()), "frame"),
+        copy_place(LirOperand::Place("depth".into()), "left"),
+    ];
+    let mut walk = vec![copy_reg(
+        LirOperand::Place("frame".into()),
+        "cur",
+        frame_ref.clone(),
+    )];
+    walk.extend(is_null("cur", "done"));
+    let step = vec![
+        copy_reg(LirOperand::Place("left".into()), "n", LirTy::BitNative),
+        constant("zero", LirConst::Int(0), LirTy::BitNative),
+        arith(ArithOp::Eq, "n", "zero", "here", LirTy::Bit(8)),
+    ];
+    let next = vec![
+        field("frame", "prev", 0, "prev", frame_ref),
+        copy_place(LirOperand::Reg("prev".into()), "frame"),
+        copy_reg(LirOperand::Place("left".into()), "n", LirTy::BitNative),
+        constant("one", LirConst::Int(1), LirTy::BitNative),
+        arith(ArithOp::ISub, "n", "one", "fewer", LirTy::BitNative),
+        copy_place(LirOperand::Reg("fewer".into()), "left"),
+    ];
+    let found = vec![
+        field_addr("frame", "site", 1, "site.at", LirTy::byte_buffer().to_ref()),
+        copy_place(LirOperand::Reg("site.at".into()), "frame.site"),
+        copy_deref("frame.site", "text"),
+        copy_place(LirOperand::Place("text".into()), "out"),
+    ];
+    lir_func(
+        ".lilac.trace_site",
+        &[("depth", LirTy::BitNative)],
+        &[("out", LirTy::byte_buffer())],
+        vec![
+            block("entry", entry, branch("walk")),
+            block("walk", walk, branch_if("done", "none", "step")),
+            block("step", step, branch_if("here", "found", "next")),
+            block("next", next, branch("walk")),
+            block("found", found, ret()),
+            // The caller's out place may hold an earlier call's site.
+            block(
+                "none",
+                vec![LirInst::Zero {
+                    place: "out".into(),
+                    span: span(),
+                }],
+                ret(),
+            ),
+        ],
+    )
+}
+
 /// `.lilac.load_u8(ref #bit8 %base, #bit_native %index) -> #bit8`.
 ///
 /// Addresses `base + index` with `@ptr_add`, then loads the byte through the
@@ -1028,7 +1095,7 @@ mod tests {
     }
 
     #[test]
-    fn runtime_has_eight_functions_in_order() {
+    fn runtime_has_nine_functions_in_order() {
         let funcs = runtime("x86_64-unknown-none");
         let names: Vec<&str> = funcs.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(
@@ -1042,6 +1109,7 @@ mod tests {
                 ".lilac.format_args_holes",
                 ".lilac.format_args_piece",
                 ".lilac.format_args_hole",
+                ".lilac.trace_site",
             ]
         );
     }

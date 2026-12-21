@@ -391,7 +391,7 @@ List[T]: structure {
         }
 
         allocator: Heap.Allocator = self.data.get_allocator()
-        scratch: UnsafeSlice[T] = allocator.allocate[T](self.count)
+        scratch: UnsafeSlice[T] = allocator.unsafe_allocate[T](self.count)
         source: UnsafeSlice[T] = self.data.slice(Range.of(0, self.count))
         target: UnsafeSlice[T] = scratch
         in_scratch: Bool = false
@@ -414,7 +414,7 @@ List[T]: structure {
         if in_scratch {
             scratch.move_to(self.data.get_slice(), 0)
         }
-        allocator.deallocate[T](scratch)
+        allocator.unsafe_deallocate[T](scratch)
     }
 
     private {
@@ -525,7 +525,5 @@ List[T]: structure {
             index += 1
 
         }
-
-        self.data.free()
     }
 }

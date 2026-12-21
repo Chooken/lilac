@@ -572,10 +572,14 @@ ordinary LIR functions in the `.lilac.` namespace, built once by
 | `.lilac.format_args_holes` | `#format_args` | `#bit_native` |
 | `.lilac.format_args_piece` | `#format_args`, `#bit_native` | `#byte_buffer` |
 | `.lilac.format_args_hole` | `#format_args`, `#bit_native`, `ref #unknown` | — |
+| `.lilac.trace_site` | `#bit_native` | `#byte_buffer` |
 
 The three `format_args` readers are always-inline and read the template
 at the target's layout (the part size and offsets of `format_template_layout`);
 lowering checks the index against the hole count first, so they never panic.
+`.lilac.trace_site` walks `depth` frames down the `@trace_head` list and
+copies that frame's `site`, or zeroes its out (an empty buffer) past the
+last frame.
 
 These functions call back into the `@ptr_add` and `@lilac_abort` leaves. The
 driver's pass order is lower → inject the prelude → `prune_unreachable`, so

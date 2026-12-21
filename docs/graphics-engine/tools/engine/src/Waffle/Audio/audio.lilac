@@ -228,7 +228,7 @@ AudioEngine: structure {
             voices = List[Voice].new()
             bank = List[BankEntry].new()
             beds = List[Bed].new()
-            echo = ref Standard.Heap.get_default_allocator().create[Echo](Echo.new())
+            echo = ref Standard.Heap.get_default_allocator().unsafe_create[Echo](Echo.new())
             rate = 48000.0
             next_voice = 0
             listener = Vector2.new(0.0, 0.0)
@@ -337,7 +337,7 @@ AudioEngine: structure {
     @on_drop: function (self) nothing {
         // The bus stops reading the echo before it goes.
         self.effects.clear_filter()
-        Standard.Heap.get_default_allocator().destroy[Echo](ref self.echo)
+        Standard.Heap.get_default_allocator().unsafe_destroy[Echo](ref self.echo)
     }
 
     private {
@@ -438,7 +438,7 @@ test "the low-pass step shrinks as the cutoff falls" {
 }
 
 test "the echo comes back a delay later, quieter" {
-    echo: ref Echo = ref Standard.Heap.get_default_allocator().create[Echo](Echo.new())
+    echo: ref Echo = ref Standard.Heap.get_default_allocator().unsafe_create[Echo](Echo.new())
     echo.level.set(32768)
     buffer: List[Float32] = List[Float32].new()
     i: Int = 0
@@ -450,5 +450,5 @@ test "the echo comes back a delay later, quieter" {
     expect_equal[Float32](buffer.read(0), 1.0)
     expect_equal[Float32](buffer.read(2), 0.0)
     expect((buffer.read(2 * ECHO_FRAMES) - 0.5).abs() < 0.001)
-    Standard.Heap.get_default_allocator().destroy[Echo](ref echo)
+    Standard.Heap.get_default_allocator().unsafe_destroy[Echo](ref echo)
 }

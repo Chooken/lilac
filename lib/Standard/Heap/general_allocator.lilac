@@ -75,27 +75,27 @@ GeneralAllocator: structure {
     /// handle is used.
     allocator: function (self: ref GeneralAllocator) Allocator => Allocator.from[GeneralAllocator](ref self)
 
-    /// A new allocation holding `value`, moved in. Free it with `destroy`.
-    create[T]: function (self, value: T) allocation: ref T {
+    /// A new allocation holding `value`, moved in. Free it with `unsafe_destroy`.
+    unsafe_create[T]: function (self, value: T) allocation: ref T {
         allocation = self.allocate_raw(@size_of(T), @align_of(T)) as ref T
         @write(ref allocation, value)
     }
 
-    /// Drops the value at `allocation` (from `create`) and frees it.
-    destroy[T]: function (self, allocation: ref T) nothing {
+    /// Drops the value at `allocation` (from `unsafe_create`) and frees it.
+    unsafe_destroy[T]: function (self, allocation: ref T) nothing {
         @drop(ref allocation)
         self.free_raw(ref allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
-    /// Frees `allocation` (from `create`) without dropping anything: its
+    /// Frees `allocation` (from `unsafe_create`) without dropping anything: its
     /// value was moved out (`@read`).
-    free[T]: function (self, allocation: ref T) nothing {
+    unsafe_free[T]: function (self, allocation: ref T) nothing {
         self.free_raw(allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
     /// Room for `count` zeroed `T`s, as a slice of them. Free it with
-    /// `deallocate`.
-    allocate[T]: function (self, count: Int) allocation: UnsafeSlice[T] {
+    /// `unsafe_deallocate`.
+    unsafe_allocate[T]: function (self, count: Int) allocation: UnsafeSlice[T] {
         allocation = UnsafeSlice[T].new(
             self.allocate_raw(
                 array_size(@size_of(T), count), 
@@ -105,11 +105,11 @@ GeneralAllocator: structure {
         )
     }
 
-    /// `memory` (from `allocate` or `reallocate`, whole) resized to
+    /// `memory` (from `unsafe_allocate` or `unsafe_reallocate`, whole) resized to
     /// `new_count` elements, keeping the first of them; new elements are
     /// zeroed. The elements may move: use the returned slice, never
     /// `memory` again.
-    reallocate[T]: function (self, memory: UnsafeSlice[T], new_count: Int) allocation: UnsafeSlice[T] {
+    unsafe_reallocate[T]: function (self, memory: UnsafeSlice[T], new_count: Int) allocation: UnsafeSlice[T] {
         allocation = UnsafeSlice[T].new(
             self.reallocate_raw(
                 memory.base() as ref unknown, 
@@ -121,9 +121,9 @@ GeneralAllocator: structure {
         )
     }
 
-    /// Frees `memory` (from `allocate` or `reallocate`, whole) without
+    /// Frees `memory` (from `unsafe_allocate` or `unsafe_reallocate`, whole) without
     /// dropping anything.
-    deallocate[T]: function (self, memory: UnsafeSlice[T]) nothing {
+    unsafe_deallocate[T]: function (self, memory: UnsafeSlice[T]) nothing {
         self.free_raw(
             ref memory.base() as ref unknown, 
             array_size(@size_of(T), memory.get_count()), 

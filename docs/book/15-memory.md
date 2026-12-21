@@ -242,10 +242,15 @@ choice. `Standard.Heap` has a few:
 
 - `GeneralAllocator`: the default.
 - `ArenaAllocator`: hands out memory quickly from big blocks, and frees it
-  all at once, when the arena is dropped or `reset()`. Good for many small
-  values that all go away together, like the data for one frame of a
-  game or one request of a server.
+  all at once with `reset()`. Good for many small values that all go away
+  together, like the data for one frame of a game or one request of a
+  server.
 - `PageAllocator`: whole pages straight from the operating system.
+
+An arena's `allocator()` is the handle to give `new_using`. The shape that
+works with an arena is a function that does one frame's work: everything
+it makes has dropped by the time it returns, and the arena is reset for
+the next frame.
 
 ```lilac
 using Standard
@@ -253,23 +258,72 @@ using Standard.Io
 using Standard.Heap as Heap
 using Standard.Collections
 
+/// One frame's work: `numbers` drops when it returns.
+run_frame: function (arena: ref Heap.ArenaAllocator, frame: Int) nothing {
+    numbers: List[Int] = List[Int].new_using(arena.allocator())
+    numbers.add(frame)
+    numbers.add(frame * 10)
+    print_line($"frame {frame}: {numbers.get_count()} numbers, {arena.get_live()} allocation alive")
+}
+
 main: function () nothing {
     arena: Heap.ArenaAllocator = Heap.ArenaAllocator.new()
-    allocator: Heap.Allocator = Heap.Allocator.from(ref arena)
-    numbers: List[Int] = List[Int].new_using(allocator)
-    numbers.add(1)
-    numbers.add(2)
-    print_line($"the arena has handed out {arena.get_used()} bytes")
+    frame: Int = 1
+    loop {
+        if frame > 3 {
+            break
+        }
+        run_frame(ref arena, frame)
+        arena.reset()
+        frame += 1
+    }
 }
 ```
 
 ```text
-the arena has handed out 48 bytes
+frame 1: 2 numbers, 1 allocation alive
+frame 2: 2 numbers, 1 allocation alive
+frame 3: 2 numbers, 1 allocation alive
 ```
 
-`Heap.Allocator` is a handle that can stand for any allocator; `from`
-makes one for the arena. The arena must outlive everything that uses its
-memory, so declare it first: it then drops last.
+The arena counts what it has handed out that is still alive. `reset()`
+gives all of its memory back, so it panics if something made from it
+would outlive it, instead of letting that list go on to use memory the
+arena hands to someone else:
+
+```lilac,panics
+using Standard
+using Standard.Heap as Heap
+using Standard.Collections
+
+main: function () nothing {
+    arena: Heap.ArenaAllocator = Heap.ArenaAllocator.new()
+    numbers: List[Int] = List[Int].new_using(arena.allocator())
+    numbers.add(1)
+    arena.reset()
+}
+```
+
+```text
+panic: this arena still has 1 allocation alive at `reset`
+allocation 1 was made:
+  at Standard.Heap.Allocator.allocate_raw (Standard/Heap/allocator.lilac:155:22)
+  at Standard.Memory.Memory[Standard.Int].new_using (Standard/Memory/memory.lilac:40:36)
+  at Standard.Collections.List[Standard.Int].new_using (Standard/Collections/list.lilac:40:20)
+  at main (main.lilac:7:26)
+`reset` was called:
+  at Standard.Heap.ArenaState.check_none_alive (Standard/Heap/arena_allocator.lilac:340:13)
+  at Standard.Heap.ArenaAllocator.reset (Standard/Heap/arena_allocator.lilac:136:9)
+  at main (main.lilac:9:5)
+```
+
+A debug build says where each allocation still alive was made; a release
+build keeps the count and says how many. Dropping an arena checks the same.
+
+`Heap.Allocator` is a handle that can stand for any allocator. A
+`GeneralAllocator` of your own gives one with `allocator()` too, and it
+must then stay where it is while the handle is used; an arena's handle
+points at the arena's own pages, so the arena may move.
 
 ## Borrowing safely: views and scoped structures
 

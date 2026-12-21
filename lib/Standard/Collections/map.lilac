@@ -179,7 +179,8 @@ Map[K, V]: structure {
 
         }
 
-        self.data.free()
+        // The old buckets' keys and values moved out; dropping them frees
+        // only their memory.
         self.data = new_data
     }
 
@@ -245,8 +246,6 @@ Map[K, V]: structure {
             index += 1
 
         }
-
-        self.data.free()
     }
 
     private {

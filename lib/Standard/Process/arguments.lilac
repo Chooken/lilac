@@ -141,9 +141,9 @@ private {
             return
         }
         allocator: Heap.Allocator = Heap.get_default_allocator()
-        memory: UnsafeSlice[Byte] = allocator.allocate[Byte](length)
+        memory: UnsafeSlice[Byte] = allocator.unsafe_allocate[Byte](length)
         Os.read_command_line(ref memory.base() as ref unknown as ref @bit8, length as @bit_native)
         line.add_bytes_lossy(memory)
-        allocator.deallocate[Byte](memory)
+        allocator.unsafe_deallocate[Byte](memory)
     }
 }

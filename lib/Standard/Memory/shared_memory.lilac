@@ -125,7 +125,7 @@ private {
         value: Int = shared_data.weak_references.decrement()
         if value == 1 {
             allocator: Heap.Allocator = shared_data.allocator
-            allocator.free[SharedHeader[T]](shared_data)
+            allocator.unsafe_free[SharedHeader[T]](shared_data)
         }
     }
 }

@@ -26,7 +26,7 @@ Shared[T]: structure {
     /// must stay in place until the last `Shared` and `Weak` of it are gone.
     new_using: function (value: T, allocator: Heap.Allocator) result: Shared[T] {
         result = Shared[T] {
-            ptr = ref allocator.create[SharedData[T]](SharedData[T] {
+            ptr = ref allocator.unsafe_create[SharedData[T]](SharedData[T] {
                 strong_references = Sync.AtomicInt.new(1)
                 weak_references = Sync.AtomicInt.new(1)
                 allocator = allocator
@@ -130,7 +130,7 @@ private {
         value: Int = shared_data.weak_references.decrement()
         if value == 1 {
             allocator: Heap.Allocator = shared_data.allocator
-            allocator.free[SharedData[T]](ref shared_data)
+            allocator.unsafe_free[SharedData[T]](ref shared_data)
         }
     }
 }

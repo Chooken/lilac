@@ -314,20 +314,27 @@ formatter `Padded` uses. N types and M consumers need N hooks and M sinks.
 ### 3.2 `Standard.Memory`
 
 > **Today:** `Standard.Heap.Allocator` is any allocator as a handle
-> (`Allocator.from[T]`; `PageAllocator`, `ArenaAllocator`,
-> `GeneralAllocator`, `CAllocator` with `--libc`). The handle only
+> (`Allocator.from[T]`, or the allocator's `allocator()`; `PageAllocator`,
+> `ArenaAllocator`, `GeneralAllocator`, `CAllocator` with `--libc`), and
+> each one is safe to call from any thread. The handle only
 > forwards: each allocator checks its own sizes and alignments, answers
 > a zero size with an aligned address, and panics when out of memory, so
 > a returned reference is always live. `Heap.default_allocator` is an
 > `Optional[Allocator]`
 > that `Standard.Runtime`'s `@entry` sets to a general allocator
-> (`get_default_allocator()` reads it). The handle has
-> `create[T](value) ref T` (allocate, then `@write` the value in),
-> `destroy[T](ref T)` (`@drop`, then free) and `free[T](ref T)` (free a
-> slot whose value was moved out with `@read`). Arrays of `T` are
-> `UnsafeSlice[T]`s: `allocate[T](count)` (zeroed), `reallocate[T](memory,
-> new_count)` and `deallocate[T](memory)` take the whole slice, never a
-> count beside an address. `Box[T]` (in `Standard`)
+> (`get_default_allocator()` reads it). Owners (`List`, `Map`, `String`,
+> `Box`, `Shared`, through `new_using`) are the safe way to allocate. The
+> handle's typed calls hand out bare memory and say so:
+> `unsafe_create[T](value) ref T` (allocate, then `@write` the value in),
+> `unsafe_destroy[T](ref T)` (`@drop`, then free) and `unsafe_free[T](ref
+> T)` (free a slot whose value was moved out with `@read`). Arrays of `T`
+> are `UnsafeSlice[T]`s: `unsafe_allocate[T](count)` (zeroed),
+> `unsafe_reallocate[T](memory, new_count)` and `unsafe_deallocate[T](memory)`
+> take the whole slice, never a count beside an address. An
+> `ArenaAllocator` counts its live allocations and panics at `reset`, or
+> when dropped, while any is alive; `LocalArena` is the unlocked arena,
+> which never becomes an `Allocator`. `Memory[T]` is move-only and frees
+> its room when it drops. `Box[T]` (in `Standard`)
 > is the owned heap box: `new(value)` (`new_using(value, allocator)` for
 > another allocator), `into_inner() T` (by `@discard`
 > and `@read`), and its drop drops the value and frees it. The inventory

@@ -1,6 +1,10 @@
 using Standard.Sync as Sync
 using Standard.Heap as Heap
 
+/// Room for `count` elements from an allocator, which it gives back when
+/// it drops. It drops no elements: they are room, not values, and its
+/// owner (a `List`, a `Map`) drops the ones it set. Move-only: two copies
+/// would free the room twice.
 Memory[T]: structure {
 
     private {
@@ -101,7 +105,9 @@ Memory[T]: structure {
         self.count = new_size
     }
 
-    /// Gives the elements' memory back, dropping none of them.
+    /// Gives the elements' memory back now, dropping none of them, and
+    /// leaves no elements: a view over it then panics instead of reading
+    /// freed memory. Dropping it does the same.
     free: function (self) nothing {
 
         if not self.is_allocated() {
@@ -116,8 +122,12 @@ Memory[T]: structure {
             block_alignment()
         )
 
-        // A view over freed memory then panics instead of reading it.
+        self.block = MemoryBlock.address(0x0)
         self.count = 0
+    }
+
+    @on_drop: function (self) nothing {
+        self.free()
     }
 
     private {
