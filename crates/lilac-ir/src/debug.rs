@@ -23,6 +23,8 @@ pub struct LirVariable {
     pub argument: Option<u32>,
     /// Where it is declared.
     pub span: Span,
+    /// The block it lives in, when that is not the whole function.
+    pub block: Option<Span>,
 }
 
 /// The files a module's spans point into, by [`lilac_span::FileId`], and

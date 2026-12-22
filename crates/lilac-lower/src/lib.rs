@@ -783,6 +783,7 @@ impl Lower<'_> {
                 (0..func.locals.len())
                     .map(|index| (LocalId(u32::try_from(index).unwrap_or(u32::MAX)), None)),
             );
+        let blocks = blocks_of(func);
         let mut variables = Vec::new();
         for (id, argument) in ordered {
             if !seen.insert(id) {
@@ -800,6 +801,7 @@ impl Lower<'_> {
                 name: local.name.clone(),
                 argument,
                 span: local.span,
+                block: blocks.get(&id).copied(),
             });
         }
         variables
@@ -837,6 +839,50 @@ impl Lower<'_> {
         state.places.insert(id, place.clone());
         place
     }
+}
+
+/// The block each local of `func` lives in, but for those of its whole body.
+fn blocks_of(func: &HirFunc) -> HashMap<LocalId, Span> {
+    let mut found = HashMap::new();
+    let Some(body) = &func.body else {
+        return found;
+    };
+    let mut blocks = vec![body];
+    while let Some(block) = blocks.pop() {
+        for stmt in &block.stmts {
+            match stmt {
+                HirStmt::Let { local, .. } => {
+                    found.insert(*local, block.span);
+                }
+                HirStmt::MultiLet { locals, .. } => {
+                    found.extend(locals.iter().map(|local| (*local, block.span)));
+                }
+                HirStmt::If { then, els, .. } => blocks.extend([then, els]),
+                HirStmt::Loop(inner) | HirStmt::Block(inner) => blocks.push(inner),
+                HirStmt::Match { arms, els, .. } => {
+                    for arm in arms {
+                        found.extend(arm.capture.map(|local| (local, arm.body.span)));
+                        blocks.push(&arm.body);
+                    }
+                    blocks.push(els);
+                }
+                _ => {}
+            }
+        }
+    }
+    body.walk_exprs(&mut |expr| match &expr.kind {
+        lilac_hir::HirExprKind::Bind { locals, body, .. } => {
+            found.extend(locals.iter().map(|local| (*local, body.span)));
+        }
+        lilac_hir::HirExprKind::Match { arms, .. } => {
+            for arm in arms {
+                found.extend(arm.capture.map(|local| (local, arm.value.span)));
+            }
+        }
+        _ => {}
+    });
+    found.retain(|_, span| *span != body.span && !span.is_dummy());
+    found
 }
 
 #[cfg(test)]

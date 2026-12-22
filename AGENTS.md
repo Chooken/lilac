@@ -852,7 +852,8 @@
   and locals (`Lowered::variables`, `lilac_ir::debug::LirVariable`) and
   each layout's type as written (`Lowered::type_names`), and
   `Debug::declare_variables` declares them after the entry block's
-  allocas with types built from `LirModule::layouts` (`Debug::ty`: an
+  allocas, each in the scope of its block (`LirVariable::block`,
+  `Debug::add_blocks`; an instruction's is the innermost around its span), with types built from `LirModule::layouts` (`Debug::ty`: an
   either is its tag and a union of payloads; a layout met again through a
   `ref` is a forward declaration).
   `tests/build.rs`'s `debug_builds_say_where_the_code_came_from` reads it

@@ -333,6 +333,13 @@ square: function (value: Int) result: Int {
     shape: Shape = .Circle(1.5)
     bits: Bits = Bits.whole(0x1)
     row: @array(Int, 3) = @array(Int, 3) {}
+    if value > 9 {
+        twin: Int = value
+        result = twin
+    } else {
+        twin: Float64 = 0.5
+        if twin > 1.0 { result = 0 }
+    }
 }
 
 Node: structure {
@@ -440,6 +447,17 @@ fn debug_builds_say_where_the_code_came_from() {
             "no {path} in:\n{text}"
         );
         assert!(text.contains("    10 0"), "no line 10 in:\n{text}");
+        // Each `twin` is there in its own block only.
+        let twins: Vec<&str> = text
+            .split("S_LOCAL")
+            .filter(|local| local.contains("`twin`"))
+            .filter_map(|local| local.split("range = ").nth(1)?.split_once(')'))
+            .map(|(range, _)| range)
+            .collect();
+        assert_eq!(twins.len(), 2, "in:\n{text}");
+        assert_ne!(twins[0], twins[1], "in:\n{text}");
+    } else {
+        assert!(text.contains("DW_TAG_lexical_block"), "in:\n{text}");
     }
 
     let _ = std::fs::remove_dir_all(dir.join("build"));

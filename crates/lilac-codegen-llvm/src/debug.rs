@@ -54,6 +54,23 @@ pub(crate) struct FunctionDebug<'ctx> {
     subprogram: DISubprogram<'ctx>,
     file: u32,
     others: HashMap<u32, DIScope<'ctx>>,
+    /// The blocks inside it that hold variables, the outer ones first.
+    blocks: Vec<(Span, DIScope<'ctx>)>,
+}
+
+impl<'ctx> FunctionDebug<'ctx> {
+    /// The innermost scope around `span`, a place in the function's file.
+    fn around(&self, span: Span) -> DIScope<'ctx> {
+        let mut blocks = self.blocks.iter().rev();
+        blocks
+            .find(|(block, _)| is_inside(span, *block))
+            .map_or(self.subprogram.as_debug_info_scope(), |(_, scope)| *scope)
+    }
+}
+
+/// Whether `span` starts in `block`.
+fn is_inside(span: Span, block: Span) -> bool {
+    span.file == block.file && block.lo <= span.lo && span.lo < block.hi
 }
 
 impl<'ctx, 'a> Debug<'ctx, 'a> {
@@ -380,7 +397,6 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
         let Some(file) = self.file(scope.file) else {
             return;
         };
-        let own = scope.subprogram.as_debug_info_scope();
         for variable in variables {
             let (Some(storage), Some(ty)) =
                 (places.get(&variable.place), types.get(&variable.place))
@@ -393,6 +409,11 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
                 .filter(|at| at.file == scope.file)
                 .map_or(0, |at| at.line);
             let ty = self.ty(ty);
+            let own = scope
+                .blocks
+                .iter()
+                .find(|(block, _)| Some(*block) == variable.block)
+                .map_or(scope.subprogram.as_debug_info_scope(), |(_, block)| *block);
             let info = match variable.argument {
                 Some(argument) => self.builder.create_parameter_variable(
                     own,
@@ -476,11 +497,35 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
             false,
         );
         function.set_subprogram(subprogram);
-        Some(FunctionDebug {
+        let mut scope = FunctionDebug {
             subprogram,
             file: at.file,
             others: HashMap::new(),
-        })
+            blocks: Vec::new(),
+        };
+        self.add_blocks(&mut scope, func, file);
+        Some(scope)
+    }
+
+    /// Gives each block of `func` that holds variables a scope of its own,
+    /// so two of one name are told apart.
+    fn add_blocks(&self, scope: &mut FunctionDebug<'ctx>, func: &LirFunc, file: DIFile<'ctx>) {
+        let variables = self.sources.variables(func.name.as_str());
+        let mut spans: Vec<Span> = variables.iter().filter_map(|found| found.block).collect();
+        // An outer one starts first, and ends last.
+        spans.sort_by_key(|span| (span.lo, std::cmp::Reverse(span.hi)));
+        spans.dedup();
+        for span in spans {
+            let at = self.sources.locate(span);
+            let Some(at) = at.filter(|at| at.file == scope.file) else {
+                continue;
+            };
+            let block = self
+                .builder
+                .create_lexical_block(scope.around(span), file, at.line, at.column)
+                .as_debug_info_scope();
+            scope.blocks.push((span, block));
+        }
     }
 
     /// Where an instruction of `scope`'s function at `span` is: its line and
@@ -494,7 +539,7 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
                 .create_debug_location(self.context, 0, 0, own, None);
         };
         let place = if at.file == scope.file {
-            own
+            scope.around(span)
         } else if let Some(other) = scope.others.get(&at.file) {
             *other
         } else {

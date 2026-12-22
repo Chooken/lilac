@@ -1906,6 +1906,9 @@ for it.
 Every variable is in its function's scope, so two locals of one name in
 different blocks both show. Each block gets a scope of its own.
 
+**Done** (2026-12-22): each block that holds variables is a lexical block, and
+an instruction belongs to the innermost one around it.
+
 ### 10.2 Pretty printers (S) [8.2]
 
 `Int` shows as `{data = 9}`. A `.natvis` file (and lldb formatters)
