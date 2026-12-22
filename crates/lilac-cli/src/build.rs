@@ -647,6 +647,9 @@ fn link_command(
     let program = sysroot
         .join("bin")
         .join(format!("lld{}", std::env::consts::EXE_SUFFIX));
+    let is_library = link.emit == Emit::Library;
+    let has_pdb = session.config.debug_info && link.info.flavor == LinkFlavor::Coff;
+    let pdb = (is_library && has_pdb).then(|| link::free_pdb(&paths.exe));
     let args = match link.sdk {
         Some(sdk) => {
             // The mounted libraries' frameworks join the project's.
@@ -673,8 +676,9 @@ fn link_command(
                 stubs,
                 script: settings.link_script.as_deref(),
                 entry: settings.link_entry.as_deref(),
-                library: link.emit == Emit::Library,
+                library: is_library,
                 debug: session.config.debug_info,
+                pdb: pdb.as_deref(),
             },
             objects,
             &paths.exe,

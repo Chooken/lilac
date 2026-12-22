@@ -767,3 +767,52 @@ fn a_library_needs_an_export_and_its_hooks() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&bare);
 }
+
+/// A debugger keeps a loaded library's PDB open, which must not stop the
+/// next build (`docs/roadmap.md` 10.3).
+#[cfg(windows)]
+#[test]
+fn a_held_pdb_does_not_stop_a_rebuild() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let Some(sysroot) = support::sysroot() else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    let dir = std::env::temp_dir().join(format!("lilac-held-pdb-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("creates scratch dir");
+    let standard = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/Standard");
+    let build = |amount: u32| {
+        std::fs::write(dir.join("game.lilac"), plugin(amount)).expect("writes source");
+        let out = Command::new(env!("CARGO_BIN_EXE_lilac"))
+            .args(["build", "--emit=library", "game.lilac"])
+            .arg(format!("--lib=Standard={}", standard.display()))
+            .current_dir(&dir)
+            .env("LILAC_SYSROOT", &sysroot)
+            .output()
+            .expect("runs lilac");
+        let text = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{text}");
+        let debug = dir.join("build/debug");
+        let library = std::fs::read(debug.join("game.dll")).expect("reads the library");
+        let names = |pdb: &str| library.windows(pdb.len()).any(|at| at == pdb.as_bytes());
+        (
+            names("game.1.pdb"),
+            debug.join("game.pdb").is_file(),
+            debug.join("game.1.pdb").is_file(),
+        )
+    };
+    assert_eq!(build(1), (false, true, false));
+    // Others may read it, as a debugger allows.
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(dir.join("build/debug/game.pdb"))
+        .expect("opens the PDB");
+    assert_eq!(build(2), (true, true, true));
+    assert_eq!(build(3), (true, true, true));
+    drop(held);
+    assert_eq!(build(4), (false, true, false));
+    let _ = std::fs::remove_dir_all(&dir);
+}

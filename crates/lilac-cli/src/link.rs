@@ -95,7 +95,33 @@ pub struct Native<'a> {
     /// program, and Mach-O leaves it in the objects, which the program
     /// names.
     pub debug: bool,
+    /// Where the PDB goes, when not beside the program under its name
+    /// ([`free_pdb`]).
+    pub pdb: Option<&'a Path>,
 }
+
+/// Where a rebuilt library's PDB can go: `name.pdb`, unless a debugger on the
+/// program that loaded the last one keeps it open; then `name.1.pdb`, or the
+/// next free number. Those nothing keeps open any more are removed.
+pub fn free_pdb(library: &Path) -> PathBuf {
+    let usual = library.with_extension("pdb");
+    let numbered = |number: u32| library.with_extension(format!("{number}.pdb"));
+    for number in 1..=MOST_PDBS {
+        // One held stays.
+        let _ = std::fs::remove_file(numbered(number));
+    }
+    let is_free =
+        |path: &Path| !path.exists() || std::fs::OpenOptions::new().write(true).open(path).is_ok();
+    if is_free(&usual) {
+        return usual;
+    }
+    let mut free = (1..=MOST_PDBS).map(numbered).filter(|pdb| !pdb.exists());
+    free.next().unwrap_or(usual)
+}
+
+/// The most PDBs [`free_pdb`] keeps beside the first: one per version a
+/// debugger still holds.
+const MOST_PDBS: u32 = 32;
 
 /// The arguments for a native link with the sysroot's `lld`: the object
 /// files, then the import stubs written for them (`stubs::write`).
@@ -126,6 +152,11 @@ pub fn native_args(
             args.push("/nodefaultlib".into());
             if native.debug {
                 args.push("/debug".into());
+            }
+            if let Some(pdb) = native.pdb {
+                let mut to = OsString::from("/pdb:");
+                to.push(pdb);
+                args.push(to);
             }
             let mut out = OsString::from("/out:");
             out.push(exe);
@@ -326,6 +357,7 @@ mod tests {
                 entry: None,
                 library: false,
                 debug: false,
+                pdb: None,
             },
             &[PathBuf::from("o.obj")],
             Path::new("o.exe"),
@@ -358,6 +390,7 @@ mod tests {
                 entry: None,
                 library: false,
                 debug: false,
+                pdb: None,
             },
             &[PathBuf::from("o.o")],
             Path::new("o"),
@@ -391,6 +424,7 @@ mod tests {
                 entry: Some("boot"),
                 library: false,
                 debug: false,
+                pdb: None,
             },
             &[PathBuf::from("o.o")],
             Path::new("o"),
@@ -416,6 +450,7 @@ mod tests {
                     entry: None,
                     library: true,
                     debug: false,
+                    pdb: None,
                 },
                 &[PathBuf::from("o.o")],
                 Path::new(out),
@@ -484,6 +519,7 @@ mod tests {
                     entry: None,
                     library: false,
                     debug: false,
+                    pdb: None,
                 },
                 &[PathBuf::from("o.o")],
                 Path::new("o"),
@@ -517,6 +553,7 @@ mod tests {
                 entry: None,
                 library: false,
                 debug: false,
+                pdb: None,
             },
             &[PathBuf::from("o.o")],
             Path::new("o"),

@@ -47,6 +47,10 @@ host looks is refused, and loaded once it is whole. A library built by
 another compiler, in another mode or from other library sources is refused
 too, with a note in the last line.
 
+On Windows a debugger attached to the host keeps the game's `game.pdb` open.
+The build then writes `game.1.pdb` instead, so you can change the game while
+you debug it.
+
 ## What a library may leave behind
 
 When a library is unloaded, its code and its constants go. What it made

@@ -1924,6 +1924,10 @@ write it. Copying the PDB with the copy does not change the name the
 DLL holds; a library build may need a PDB named per build. Without a
 debugger attached, nothing locks it.
 
+**Done** (2026-12-22): while something keeps `game.pdb` open, the build writes
+`game.1.pdb` (or the next free number), which the new DLL names. Later builds
+remove those nothing holds.
+
 ### 10.4 `@embed_file(path)` (S) [review 5]
 
 A file's bytes as a constant, for shaders and fonts in small programs.

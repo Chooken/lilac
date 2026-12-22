@@ -846,7 +846,9 @@
   each instruction its span's line and column (`Lower::lower_func`; an
   instruction from another file sits in a lexical block of that file, a
   dummy span is line 0). CodeView on Windows, linked with `/debug` (or
-  `-g` through a C driver) into a PDB; DWARF 4 elsewhere, left in the
+  `-g` through a C driver) into a PDB (a library's goes to `name.1.pdb`
+  while a debugger keeps `name.pdb` open: `link::free_pdb`); DWARF 4
+  elsewhere, left in the
   objects on macOS. Every part of a split module has its own unit.
   Variables (8.2): lowering lists each function's named parameters, outs
   and locals (`Lowered::variables`, `lilac_ir::debug::LirVariable`) and
