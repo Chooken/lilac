@@ -383,6 +383,9 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
     let app = app.and_then(|_| paths.exe.parent().map(Path::to_path_buf));
     let product = app.as_ref().unwrap_or(&paths.exe);
     let shown = std::fs::canonicalize(product).unwrap_or_else(|_| product.clone());
+    if reporter.is_timing() {
+        eprintln!("{}", crate::weights::report(&session, &module));
+    }
     reporter.finished(mode, &display_path(&shown));
     Ok(Built {
         exe: paths.exe,

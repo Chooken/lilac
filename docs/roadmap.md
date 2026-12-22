@@ -1944,10 +1944,18 @@ from a game's `draw` to an allocation. The call graph and its
 compiler knows no allocator, and it lists calls through function values
 as unknown. A report only, never a promise that a path doesn't allocate.
 
+**Done** (2026-12-22): `lilac calls <from> <to> [<file-or-dir>]`, a tree from
+`to` back to `from`. A name may be the end of a path (`List.add`), and stands
+for every instance of a generic.
+
 ### 10.6 `--timings` says what was slow (S) [review 5]
 
 Instances per generic and code size per function. Worth it when compile
 time starts to hurt.
+
+**Done** (2026-12-22): it lists the ten generics with the most code over their
+instances and the ten biggest functions, counted in LIR instructions, not
+bytes: that is known without reading the object back, for `check` too.
 
 ### 10.7 Zeroing in Release (S) [review 4]
 

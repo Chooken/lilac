@@ -181,5 +181,6 @@ to: `@entry` (the program starts), `@exit` (it ends), `@compiler_print`
 | `lilac build` | builds the project (`--release`, `--target=...`) |
 | `lilac test` | builds and runs the tests (`--filter=TEXT`) |
 | `lilac check` | checks the project without building |
+| `lilac calls draw List.add` | shows every way `draw` reaches `List.add` |
 | `lilac explain E063` | explains an error code |
 | `lilac help` | lists everything |

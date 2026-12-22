@@ -353,6 +353,8 @@ pub struct Output {
     /// The system libraries the live `extern`s import from
     /// ([`Session::imports`]).
     imports: Vec<SystemImport>,
+    /// The functions' source names ([`Session::names`]).
+    names: std::collections::HashMap<String, String>,
     /// A shared library's visible names ([`Session::exports`]).
     exports: Vec<String>,
     /// Where the module's spans point ([`Session::debug_sources`]).
@@ -741,6 +743,7 @@ impl Session {
         }
         self.report(Stage::Verify, DONE);
         self.collect_imports(&lir, &lowered.symbols, resolved);
+        self.output.names = std::mem::take(&mut lowered.names);
         on_stage(LirStage::Final, &lir);
         Ok(lir)
     }
@@ -991,6 +994,13 @@ impl Session {
     #[must_use]
     pub fn exports(&self) -> &[String] {
         &self.output.exports
+    }
+
+    /// The source name of each function of the last compile, by its symbol
+    /// (`Standard.Collections.List[Standard.Int].add`).
+    #[must_use]
+    pub fn names(&self) -> &std::collections::HashMap<String, String> {
+        &self.output.names
     }
 
     /// Takes what the backend needs to write the last compile's debug

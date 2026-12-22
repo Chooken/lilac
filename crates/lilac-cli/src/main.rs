@@ -5,6 +5,7 @@
 
 mod assembly;
 mod build;
+mod calls;
 mod init;
 mod ios;
 mod link;
@@ -13,6 +14,7 @@ mod run;
 mod std_fs;
 mod stubs;
 mod test;
+mod weights;
 
 use lilac_codegen::Backend as _;
 use lilac_driver::{ErrorFormat, OptimizeMode, Progress, Session, Target};
@@ -25,7 +27,7 @@ use std::process::ExitCode;
 use std_fs::StdFs;
 
 /// The commands, for did-you-mean.
-const COMMANDS: [&str; 10] = [
+const COMMANDS: [&str; 11] = [
     "check",
     "emit-ir",
     "emit-llvm",
@@ -33,6 +35,7 @@ const COMMANDS: [&str; 10] = [
     "run",
     "test",
     "init",
+    "calls",
     "explain",
     "demangle",
     "help",
@@ -96,6 +99,7 @@ fn usage() -> &'static str {
   lilac run [<file-or-dir>] [--device=<id>] and `lilac build`'s options [-- <arguments>...]
   lilac test [<file-or-dir>] [--filter=<text>]... and `lilac build`'s options
   lilac init [<dir>] [-q|--quiet]
+  lilac calls <from> <to> [<file-or-dir>] and `lilac check`'s options
   lilac explain <code>
   lilac demangle [<symbol>...]
 
@@ -105,7 +109,8 @@ starts a project from the install's template (lilac.toml, src/main.lilac).
 `lilac run` builds, then runs the program, or installs and launches an iOS
 app in the Simulator or on the device (`--device` picks one).
 `lilac test` builds the program's `test \"name\" { … }` blocks and runs each;
-`--filter` runs those whose name contains its text."
+`--filter` runs those whose name contains its text.
+`lilac calls` prints every way one function reaches another."
 }
 
 /// Maps the driver's [`OptimizeMode`] onto the backend's
@@ -144,6 +149,7 @@ fn run() -> ExitCode {
         "run" => run::cmd_run(&args[1..]),
         "test" => test::cmd_test(&args[1..]),
         "init" => init::cmd_init(&args[1..]),
+        "calls" => calls::cmd_calls(&args[1..]),
         "explain" => cmd_explain(&args[1..]),
         "demangle" => cmd_demangle(&args[1..]),
         // The build's own child process: not listed in the usage.
@@ -626,6 +632,9 @@ fn cmd_check(args: &[String]) -> ExitCode {
     };
     if let Some(reporter) = &timings {
         reporter.end();
+        if let Ok(module) = &result {
+            eprintln!("{}", weights::report(&session, module));
+        }
     }
     let code = match result {
         Ok(_) => ExitCode::SUCCESS,

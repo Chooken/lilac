@@ -87,6 +87,11 @@ impl Reporter {
         }
     }
 
+    /// Whether it prints every step's time (`--timings`).
+    pub fn is_timing(&self) -> bool {
+        self.verbosity() == Verbosity::Timings
+    }
+
     /// Starts a timed step, closing the open one. Only `--timings` prints
     /// the durations.
     fn begin(&self, label: &str) {

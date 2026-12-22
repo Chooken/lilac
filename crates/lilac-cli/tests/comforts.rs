@@ -146,3 +146,67 @@ fn check_takes_timings_and_quiet() {
         assert!(stderr(&output).is_empty(), "{command}: {}", stderr(&output));
     }
 }
+
+/// `lilac calls` prints the ways one function reaches another, and says
+/// which calls it cannot follow (`docs/roadmap.md` 10.5); `--timings` says
+/// which functions are big (10.6).
+#[test]
+fn calls_and_weights_say_what_the_program_is_made_of() {
+    let dir = std::env::temp_dir().join(format!("lilac-calls-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("scratch dir");
+    let file = dir.join("main.lilac");
+    let source = "\
+Holder[T]: structure {
+    value: T
+    fill: function (self) nothing { leaf() }
+}
+leaf: function () nothing {}
+lonely: function () nothing {}
+twice: function () nothing {
+    a: Holder[@bit8] = Holder[@bit8] { value = 0x1 }
+    b: Holder[@bit32] = Holder[@bit32] { value = 0x1 }
+    a.fill()
+    b.fill()
+}
+start: export function () nothing {
+    twice()
+    f: ref function () nothing = ref lonely
+    f()
+}
+";
+    std::fs::write(&file, source).expect("writes source");
+    let path = file.to_str().expect("utf-8 path");
+    let calls = |from: &str, to: &str| {
+        let output = lilac(&["calls", from, to, path]);
+        (
+            String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+            stderr(&output),
+        )
+    };
+    let (text, _) = calls("start", "leaf");
+    for line in [
+        "`leaf` is reached from:",
+        "at Holder[@bit8].fill",
+        "at Holder[@bit32].fill",
+        "at start",
+        "calls through a function value, which are not followed:\n  start",
+    ] {
+        assert!(text.contains(line), "no {line:?} in:\n{text}");
+    }
+    // A generic's name stands for each instance, and the end of a path for it.
+    let (text, _) = calls("twice", "Holder.fill");
+    assert!(
+        text.contains("at twice") && !text.contains("start"),
+        "{text}"
+    );
+    let (text, _) = calls("leaf", "twice");
+    assert!(text.contains("`leaf` does not reach `twice`"), "{text}");
+    let (_, error) = calls("start", "leef");
+    assert!(error.contains("did you mean `leaf`?"), "{error}");
+
+    let output = lilac(&["check", "--timings", path]);
+    let text = stderr(&output);
+    assert!(text.contains("Holder.fill (2 instances)"), "{text}");
+    assert!(text.contains("biggest functions"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

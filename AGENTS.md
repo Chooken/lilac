@@ -2517,6 +2517,11 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   group of declarations stays `//`, and
   `lilac-parse/tests/standard_docs.rs` checks every `///` in it is
   attached.
+- `lilac calls <from> <to>` (`lilac-cli/src/calls.rs`) prints
+  `CallGraph::paths`, the caller tree of `to` within what `from` reaches,
+  over the module after DCE; `Session::names` has the source names.
+  `--timings` ends with `weights.rs`: the generics and functions with the
+  most LIR instructions.
 - The CLI never dumps the usage on a usage error: it prints the problem,
   a did-you-mean when one is close, and "run `lilac help` for all
   options". `lilac explain <code>` prints the code's page

@@ -105,7 +105,7 @@ Common flags:
 | `--libc[=on\|off]` | Link through a C compiler and the C library (see below). |
 | `--stack-traces=on\|off` | Print a stack trace when the program panics; on by default in debug builds. |
 | `--debug-info=on\|off` | Write debug information, so a debugger can step through the code; on by default in debug builds. |
-| `-q`, `--timings` | Print nothing, or print how long each stage took. |
+| `-q`, `--timings` | Print nothing, or print how long each stage took, and which generics and functions are the biggest. |
 | `--verify-ir` | Check the code the compiler makes before writing it: finds compiler bugs, never the program's. On in a compiler built for debugging. |
 
 A project folder records its settings, and the libraries it uses, in a
@@ -307,3 +307,7 @@ explain <code>` prints its page:
 ```bash
 lilac explain E042
 ```
+
+`lilac calls <from> <to> [<file-or-dir>]` prints every way one function
+reaches another, such as from a game's `draw` to `List.add`. Calls through
+function values are listed, not followed.

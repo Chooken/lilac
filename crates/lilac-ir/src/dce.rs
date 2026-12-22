@@ -118,28 +118,50 @@ impl CallGraph {
             span: site,
             address: false,
             repeat: false,
-            callers: self.frames(func, &mut expanded, names),
+            callers: self.frames(func, None, &mut expanded, names),
         }
     }
 
-    /// The visible frames calling `func`.
+    /// The ways the functions `starts` reach `func`, as the frames calling
+    /// it: only through what `reach` (theirs) holds, each ending at a start.
+    #[must_use]
+    pub fn paths<S: BuildHasher, T: BuildHasher>(
+        &self,
+        func: &str,
+        starts: &HashSet<String, T>,
+        reach: &Reach,
+        names: &HashMap<String, String, S>,
+    ) -> Vec<TraceFrame> {
+        let mut expanded = HashSet::from([func.to_owned()]);
+        let starts = starts.iter().map(String::as_str).collect();
+        self.frames(func, Some((&starts, reach)), &mut expanded, names)
+    }
+
+    /// The visible frames calling `func`; with `within`, those of the
+    /// functions its second reaches, and none past its first.
     fn frames<S: BuildHasher>(
         &self,
         func: &str,
+        within: Option<(&HashSet<&str>, &Reach)>,
         expanded: &mut HashSet<String>,
         names: &HashMap<String, String, S>,
     ) -> Vec<TraceFrame> {
         let mut edges = Vec::new();
         let mut spliced = HashSet::from([func.to_owned()]);
         self.visible_edges(func, &mut spliced, &mut edges);
+        let is_within =
+            |edge: &&Edge| within.is_none_or(|(_, reach)| reach.contains(edge.caller.as_str()));
         edges
             .into_iter()
+            .filter(is_within)
             .map(|edge| {
-                let repeat = !expanded.insert(edge.caller.as_str().to_owned());
-                let callers = if repeat {
+                let caller = edge.caller.as_str();
+                let is_start = within.is_some_and(|(starts, _)| starts.contains(caller));
+                let repeat = !is_start && !expanded.insert(caller.to_owned());
+                let callers = if repeat || is_start {
                     Vec::new()
                 } else {
-                    self.frames(edge.caller.as_str(), expanded, names)
+                    self.frames(caller, within, expanded, names)
                 };
                 TraceFrame {
                     func: display(edge.caller.as_str(), names),
