@@ -1562,8 +1562,10 @@ Rule 1. It breaks code that stores a `ref`, so the sooner the better.
   know a reference came from an `unsafe ref`.
 - Reflection's type operands are expressions, which cannot spell
   `unsafe`; `@has_field(T, data, ref X)` finds an `unsafe ref X` field.
-- An array element was already `E087` for a `ref`; an `unsafe ref`
-  element is now allowed.
+- An array element stays `E087` for every reference, `unsafe` or not:
+  an array type keeps only its element's type, so a reference element
+  would be laid out as the value. (The first commit allowed `unsafe ref`
+  there by mistake.)
 - `Standard`: the owners, the static tables and the C data hold `unsafe
   ref`. Of the plan's borrowing helpers, `MutexGuard`,
   `ReentrantMutexGuard`, `ByteListWriter`, `StringWriter` and `Padded`

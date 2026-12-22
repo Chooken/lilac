@@ -1425,8 +1425,9 @@ generic argument.
 
 **`unsafe ref T`** is the pointer the compiler does not check, for code
 that manages memory itself (`Box`, `List`, `Shared`, allocators, C
-bindings). It may be written anywhere a type goes, an array element too,
-but never as a generic argument. It is the same type as `ref T`: it reads
+bindings). It may be written anywhere a `ref` type goes, and in the
+places above, but never as a generic argument or an array element (wrap
+it in a structure). It is the same type as `ref T`: it reads
 through, is set with `ref` and passes to a `ref T` slot unchanged, so
 `unsafe` is written only where it is declared. `unsafe` is a contextual
 word, only before `ref` on the same line, and `unsafe ref unknown` and

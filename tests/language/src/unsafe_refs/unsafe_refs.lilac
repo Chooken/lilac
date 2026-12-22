@@ -1,6 +1,6 @@
-// `unsafe ref T` stores a pointer anywhere a type goes (a field, an array
-// element, a global, a local), reads through and is set like a `ref`, and
-// passes where a `ref` is wanted.
+// `unsafe ref T` stores a pointer in a field, a global or a local, reads
+// through and is set like a `ref`, and passes where a `ref` is wanted. An
+// array of them holds structures with an `unsafe ref` field.
 
 Counter: structure {
     count: @bit32
@@ -24,11 +24,14 @@ program: function () code: @bit32 {
     holder.counter = ref b
     holder.counter.count = @i_add_32(holder.counter.count, 0x1)
 
-    pair: @array(unsafe ref Counter, 2) = @array(unsafe ref Counter, 2) {}
-    code = 0x0
+    pair: @array(Holder, 2) = @array(Holder, 2) {}
+    @array_at(ref pair, 0x1) = Holder { counter = ref b }
     last = ref a
     local: unsafe ref Counter = ref b
     code = @i_add_32(last.count, local.count)
+    if @size_of(pair) != @i_mul_native(@size_of(Holder), 0x2) or @array_at(ref pair, 0x1).counter.count != 0x11 {
+        code = 0x0
+    }
 }
 
 test "unsafe_refs" {

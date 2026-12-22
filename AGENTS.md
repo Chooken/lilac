@@ -2007,8 +2007,9 @@ Where things live:
   contextual, only before `ref` on its line) is only a permission written
   at the declaration: it resolves to the same `TypeRef` as `ref T`, so it
   reads, passes and compares as one (symbols and diagnostics say `ref`;
-  the editor's hover renders the syntax). An `unsafe ref` array element
-  is allowed (`resolve_array`; a plain one stays `E087`). Opaque
+  the editor's hover renders the syntax). An array element is no
+  reference, `unsafe` or not (`E087`: `TypeKind::Array` keeps only the
+  element's `TypeId`). Opaque
   references (`ref unknown`, function references) may be stored anywhere.
   `lilac-bindgen` writes pointer fields as `unsafe ref` (`Ty::stored`).
 - Readonly references (`lilac-typeck/src/readonly.rs`, SPEC §5

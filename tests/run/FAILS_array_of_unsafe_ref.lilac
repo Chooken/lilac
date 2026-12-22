@@ -1,0 +1,13 @@
+// expect-error: E087
+// expect-stderr: error[E087]: an array element cannot be a `ref`
+// An array type keeps only its element's type, so an `unsafe ref` element
+// would be laid out as the value it points at.
+
+Counter: structure {
+    count: @bit64
+    more: @bit64
+}
+
+main: function () nothing {
+    pair: @array(unsafe ref Counter, 2) = @array(unsafe ref Counter, 2) {}
+}
