@@ -187,6 +187,36 @@ const ENUM_MEMBER: u32 = 4;
 const VARIABLE: u32 = 5;
 const PARAMETER: u32 = 6;
 const DEFAULT_LIBRARY: u32 = 1 << 0;
+const READONLY: u32 = 1 << 1;
+
+#[test]
+fn constants_are_not_colored_as_variables() {
+    let (client, handle) = start_server();
+    initialize(&client);
+    let uri = Url::parse("file:///c:/main.lilac").expect("uri");
+    let text = "Bool: structure {\n    data: @bit8\n    NONE: Bool => Bool { data = 0x0 }\n}\nyes: Bool => Bool { data = 0x1 }\ncount: @bit32 = 0x0\nmain: function () nothing {\n    count = 0x1\n    a: Bool = yes\n    b: Bool = Bool.NONE\n}\n";
+    did_open(&client, &uri, text);
+    let _ = publish_for(&client, &uri);
+    let decoded = decode(&semantic_tokens_at(&client, &uri));
+    let at = |key: &str, offset: usize| {
+        let token = token_after(&decoded, text, key, offset);
+        (token.token_type, token.modifiers)
+    };
+    for (key, offset) in [
+        ("yes: Bool", 0),
+        ("= yes", 2),
+        ("NONE: Bool", 0),
+        ("Bool.NONE", 5),
+    ] {
+        assert_eq!(at(key, offset), (VARIABLE, READONLY), "{key}");
+    }
+    for key in ["count: @bit32", "count = 0x1", "a: Bool"] {
+        assert_eq!(at(key, 0), (VARIABLE, 0), "{key}");
+    }
+
+    shutdown(&client);
+    handle.join().expect("server thread");
+}
 
 #[test]
 fn initialize_advertises_the_semantic_tokens_legend() {
@@ -219,7 +249,7 @@ fn initialize_advertises_the_semantic_tokens_legend() {
         .iter()
         .map(|value| value.as_str().expect("string"))
         .collect();
-    assert_eq!(modifiers, vec!["defaultLibrary"]);
+    assert_eq!(modifiers, vec!["defaultLibrary", "readonly"]);
     assert_eq!(provider["full"], serde_json::json!(true));
     assert_eq!(provider["range"], serde_json::json!(false));
 
@@ -285,11 +315,11 @@ fn full_returns_tokens_for_every_kind() {
     let member = token_after(&decoded, FIXTURE, "v.member", 2);
     assert_eq!((member.token_type, member.modifiers), (PROPERTY, 0));
 
-    // Const declaration and use.
+    // Global declaration and use.
     let pi = token_after(&decoded, FIXTURE, "pi: @bit32", 0);
     assert_eq!((pi.token_type, pi.modifiers), (VARIABLE, 0));
-    let const_use = token_after(&decoded, FIXTURE, "= pi\n", 2);
-    assert_eq!((const_use.token_type, const_use.modifiers), (VARIABLE, 0));
+    let global_use = token_after(&decoded, FIXTURE, "= pi\n", 2);
+    assert_eq!((global_use.token_type, global_use.modifiers), (VARIABLE, 0));
 
     // Local declaration and use.
     let x = token_after(&decoded, FIXTURE, "x: @bit32 = pi", 0);

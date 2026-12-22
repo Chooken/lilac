@@ -2,7 +2,7 @@
   "name": "lilac",
   "displayName": "Lilac",
   "description": "Syntax highlighting for the Lilac language and Lilac IR",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "publisher": "lilac-lang",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/Chooken/Lilac.git" },
@@ -58,6 +58,7 @@
           "property": ["variable.other.property"],
           "enumMember": ["variable.other.enummember"],
           "variable": ["variable.other"],
+          "variable.readonly": ["constant.other", "constant.language"],
           "parameter": ["variable.parameter"],
           "namespace": ["entity.name.type.namespace"]
         }

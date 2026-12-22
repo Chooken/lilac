@@ -22,6 +22,8 @@ const EXPECTED_SCOPES = {
   property: ["variable.other.property"],
   enumMember: ["variable.other.enummember"],
   variable: ["variable.other"],
+  // A constant. Every theme colors the second: `true` in other languages.
+  "variable.readonly": ["constant.other", "constant.language"],
   parameter: ["variable.parameter"],
   // Under `entity.name.type`, so themes color a namespace like a type.
   namespace: ["entity.name.type.namespace"],

@@ -1944,6 +1944,14 @@ time starts to hurt.
 Measure big buffers that are written straight after. Do something only
 if LLVM leaves the zeroing in.
 
+### 10.9 Constants have a color of their own (S)
+
+`true`, `false` and other constants look like variables in the editor.
+
+**Done** (2026-12-22): the language server marks a constant `readonly`, and
+the VS Code extension (0.12.0) gives it the theme's color for constants. The
+grammar names no constant, since `true` is one of `Standard`'s.
+
 ### 10.8 Tables for `@test_*` and `@layout_*` (S) [architecture 4.6]
 
 The test and layout intrinsics fold to a table each, in place of a

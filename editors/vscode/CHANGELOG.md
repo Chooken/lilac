@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0
+
+- Constants (`true`, `false`, `Int.MAX`, and those a program declares with
+  `=>`) have the theme's color for constants, not the one for variables.
+
 ## 0.9.0
 
 - Types are declared with `structure` and `either` (`A: structure {}`,

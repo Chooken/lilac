@@ -1815,7 +1815,9 @@
   `paths::segment_spans` only when the path's span is exactly its text
   (no space or comment between segments); otherwise it is left uncolored.
   VS Code maps `namespace` under `entity.name.type`, so it colors like a
-  type.
+  type. A constant (`DefKind::Const`: `true` is one of `Standard`'s) is a
+  `variable` with the `readonly` modifier, which the extension maps to a
+  theme's constants; a global has none.
 - Faded hints (`hints.rs`) are editor-only: computed from the retained
   analysis and published with a file's diagnostics as `Hint` +
   `Unnecessary`; the compiler reports none, and the CLI prints nothing.

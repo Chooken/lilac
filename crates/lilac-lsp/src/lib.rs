@@ -27,9 +27,11 @@ pub(crate) const TOKEN_TYPES: [SemanticTokenType; 8] = [
     SemanticTokenType::NAMESPACE,
 ];
 
-/// Legend token modifiers (index 0 is `defaultLibrary`).
-pub(crate) const TOKEN_MODIFIERS: [SemanticTokenModifier; 1] =
-    [SemanticTokenModifier::DEFAULT_LIBRARY];
+/// Legend token modifiers, in the index order of the encoder's bits.
+pub(crate) const TOKEN_MODIFIERS: [SemanticTokenModifier; 2] = [
+    SemanticTokenModifier::DEFAULT_LIBRARY,
+    SemanticTokenModifier::READONLY,
+];
 
 pub mod actions;
 pub mod compile;

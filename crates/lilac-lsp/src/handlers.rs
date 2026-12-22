@@ -32,6 +32,10 @@ const TOKEN_NAMESPACE: u32 = 7;
 /// Legend modifier index 0 (`defaultLibrary`) as a bitset.
 const MODIFIER_DEFAULT_LIBRARY: u32 = 1 << 0;
 
+/// Legend modifier index 1 (`readonly`): a constant, so that `true` does not
+/// look like a variable.
+const MODIFIER_READONLY: u32 = 1 << 1;
+
 /// Hover for the intrinsic, item (a use or its declared name) or
 /// expression at `position`, if any.
 #[must_use]
@@ -323,8 +327,8 @@ pub fn semantic_tokens(retained: &Retained, uri: &Url) -> SemanticTokens {
         if info.name_span.file != file {
             continue;
         }
-        if let Some((range, token_type)) = colored(sources, info.name_span, info.kind) {
-            raw.push((range, token_type, 0));
+        if let Some(token) = colored(sources, info.name_span, info.kind) {
+            raw.push(token);
         }
     }
     for site in &retained.index.uses {
@@ -338,8 +342,8 @@ pub fn semantic_tokens(retained: &Retained, uri: &Url) -> SemanticTokens {
         let Some(info) = retained.index.defs.get(&site.def) else {
             continue;
         };
-        if let Some((range, token_type)) = colored(sources, site.span, info.kind) {
-            raw.push((range, token_type, 0));
+        if let Some(token) = colored(sources, site.span, info.kind) {
+            raw.push(token);
         }
     }
     for site in &retained.index.semantics {
@@ -412,9 +416,9 @@ fn encode(mut raw: Vec<(Range, u32, u32)>, lines: &LineIndex) -> SemanticTokens 
     }
 }
 
-/// The legend `(token type, modifier bitset)` for a `DefInfo.kind`, or `None`
+/// The `(range, token type, modifier bitset)` for a `DefInfo.kind`, or `None`
 /// for kinds that have no token (there are none today).
-fn colored(sources: &lilac_span::SourceMap, span: Span, kind: &str) -> Option<(Range, u32)> {
+fn colored(sources: &lilac_span::SourceMap, span: Span, kind: &str) -> Option<(Range, u32, u32)> {
     let token_type = match kind {
         "function" | "hook" => TOKEN_FUNCTION,
         "structure" | "alias" => TOKEN_TYPE,
@@ -423,7 +427,12 @@ fn colored(sources: &lilac_span::SourceMap, span: Span, kind: &str) -> Option<(R
         "const" | "global" => TOKEN_VARIABLE,
         _ => return None,
     };
-    span_range(sources, span).map(|range| (range, token_type))
+    let modifiers = if kind == "const" {
+        MODIFIER_READONLY
+    } else {
+        0
+    };
+    span_range(sources, span).map(|range| (range, token_type, modifiers))
 }
 
 /// The legend `(token type, modifier bitset)` for a non-item [`SemanticKind`].
@@ -449,9 +458,8 @@ mod tests {
         let src = "abc\ndef\n";
         let mut sources = SourceMap::new();
         let file = sources.add_file("main.lilac", src);
-        let (range, token_type) =
-            colored(&sources, Span::new(0, 7, file), "structure").expect("range");
-        let tokens = encode(vec![(range, token_type, 0)], &LineIndex::new(src));
+        let token = colored(&sources, Span::new(0, 7, file), "structure").expect("range");
+        let tokens = encode(vec![token], &LineIndex::new(src));
         assert_eq!(tokens.data.len(), 1);
         assert_eq!(tokens.data[0].length, 3); // "abc", not the part past the newline
         assert_eq!(tokens.data[0].delta_line, 0);
@@ -463,11 +471,10 @@ mod tests {
         let src = "éfoo\n"; // 'é' is 2 bytes but one UTF-16 code unit
         let mut sources = SourceMap::new();
         let file = sources.add_file("main.lilac", src);
-        let (range, token_type) =
-            colored(&sources, Span::new(2, 5, file), "structure").expect("range");
-        assert_eq!(range.start, Position::new(0, 1));
-        assert_eq!(range.end, Position::new(0, 4));
-        let tokens = encode(vec![(range, token_type, 0)], &LineIndex::new(src));
+        let token = colored(&sources, Span::new(2, 5, file), "structure").expect("range");
+        assert_eq!(token.0.start, Position::new(0, 1));
+        assert_eq!(token.0.end, Position::new(0, 4));
+        let tokens = encode(vec![token], &LineIndex::new(src));
         assert_eq!(tokens.data.len(), 1);
         assert_eq!(tokens.data[0].length, 3); // "foo"
     }
@@ -476,7 +483,7 @@ mod tests {
     fn an_alias_colors_as_a_type() {
         let mut sources = SourceMap::new();
         let file = sources.add_file("main.lilac", "Spot\n");
-        let (_, token_type) = colored(&sources, Span::new(0, 4, file), "alias").expect("range");
+        let (_, token_type, _) = colored(&sources, Span::new(0, 4, file), "alias").expect("range");
         assert_eq!(token_type, TOKEN_TYPE);
     }
 }
