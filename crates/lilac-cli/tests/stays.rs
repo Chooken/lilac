@@ -1034,7 +1034,7 @@ case: function (file: ref File) nothing {
     writers.add(file.writer())
 }
 ",
-        "E072 E072",
+        "E042",
     ),
     (
         "a writer handed back over a local file",

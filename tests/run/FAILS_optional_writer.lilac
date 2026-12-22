@@ -1,0 +1,12 @@
+// expect-error: E072
+// expect-stderr: error[E072]: `Optional` cannot hold `Standard.Io.Writer`, a scoped value
+// expect-stderr:   --> FAILS_optional_writer.lilac:11:12
+// A scoped value a generic type's argument puts in it is reported where
+// the type is named, not where the generic declares its payload.
+
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    maybe: Optional[Writer] = .None
+}

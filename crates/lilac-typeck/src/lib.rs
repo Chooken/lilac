@@ -307,7 +307,10 @@ pub(crate) enum Requirement {
     Field,
     /// A format or scoped structure where only locals and parameters may
     /// hold one (`E072`).
-    ScopedPlace,
+    ScopedPlace {
+        /// The format or scoped structure.
+        ty: TypeId,
+    },
 }
 
 pub(crate) struct Checker<'a> {

@@ -9,7 +9,7 @@
 //! fails too, about no parameter, is the body's own error, reported as it is
 //! ([`Checker::emit_failures`]).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed, Level, TraceFrame};
 use lilac_hir::FuncKey;
@@ -17,6 +17,7 @@ use lilac_resolve::DefId;
 use lilac_span::Span;
 use lilac_ty::{TypeId, TypeKind, TypeRef, DISPLAY_LIMIT};
 
+use crate::formats::{scoped_label, SCOPED_HELP};
 use crate::sink::{has_error, Pending};
 use crate::{Checker, Requirement, MAX_INSTANCES, MAX_RECURSION};
 
@@ -30,6 +31,16 @@ pub(crate) struct Failure {
     /// checked it drained ([`Checker::close_failures`]), so a template
     /// checked later adds none.
     callers: Option<Vec<TraceFrame>>,
+}
+
+/// A generic asked to store a scoped value ([`Checker::scoped_failure`]).
+struct ScopedFailure {
+    /// The generic type (or function) and the value's type: one mistake,
+    /// however many instances fail for it.
+    mistake: (DefId, TypeId),
+    /// Where it was asked, for the first in the source: the file and offset.
+    at: (u32, u32),
+    diagnostic: Diagnostic,
 }
 
 impl Failure {
@@ -161,6 +172,7 @@ impl Checker<'_> {
     /// through every site that requested it.
     pub(crate) fn emit_failures(&mut self) {
         self.close_failures();
+        let mut scoped = BTreeMap::new();
         for failure in std::mem::take(&mut self.generics.failures) {
             let mut folded = Vec::new();
             for (diagnostic, requirement) in failure.requirements {
@@ -182,6 +194,15 @@ impl Checker<'_> {
             if folded.is_empty() || !self.generics.reported.insert(failure.key.clone()) {
                 continue;
             }
+            if let Some(found) = self.scoped_failure(&failure.key, &folded) {
+                match scoped.get(&found.mistake) {
+                    Some(ScopedFailure { at, .. }) if *at <= found.at => {}
+                    _ => {
+                        scoped.insert(found.mistake, found);
+                    }
+                }
+                continue;
+            }
             let Some(diagnostic) = self.requirement_failure(&failure.key, &folded) else {
                 continue;
             };
@@ -194,6 +215,66 @@ impl Checker<'_> {
             };
             self.diags.emit(diagnostic.trace(trace));
         }
+        let mut scoped: Vec<ScopedFailure> = scoped.into_values().collect();
+        scoped.sort_by_key(|found| found.at);
+        for found in scoped {
+            self.diags.emit(found.diagnostic);
+        }
+    }
+
+    /// The `E042` for instance `key` when all it failed is storing a scoped
+    /// value (`requirements`), in the words of the code that asked for it:
+    /// "`List` cannot hold `Writer`, a scoped value", at the use outside every generic.
+    /// Several instances fail for one such mistake (`List.add`, `List`'s
+    /// copy), so it comes with what names the mistake, the generic type (or
+    /// function) and the value's type, and with where it is, for
+    /// [`Self::emit_failures`] to report the first in the source.
+    fn scoped_failure(
+        &self,
+        key: &FuncKey,
+        requirements: &[(Diagnostic, Requirement)],
+    ) -> Option<ScopedFailure> {
+        let (captured, Requirement::ScopedPlace { ty }) = requirements.first()? else {
+            return None;
+        };
+        if !requirements
+            .iter()
+            .all(|(_, requirement)| matches!(requirement, Requirement::ScopedPlace { .. }))
+        {
+            return None;
+        }
+        let outer = self.chain_keys(Some(key)).into_iter().next()?;
+        let (_, at) = self.work.instances.get(&outer)?.origin.as_ref()?;
+        let shown = self.show_id(*ty);
+        let (holder, message) = match self.res.def(outer.def).parent {
+            Some(parent) => (
+                parent,
+                format!(
+                    "`{}` cannot hold `{shown}`, a scoped value",
+                    self.res.def(parent).name
+                ),
+            ),
+            None => (
+                outer.def,
+                format!(
+                    "`{}` stores what it is given, so it cannot take `{shown}`, a scoped value",
+                    self.res.def(outer.def).name
+                ),
+            ),
+        };
+        let diagnostic = Diagnostic::error(codes::E042, message)
+            .label(*at, true, scoped_label(&shown))
+            .label(
+                error_site(captured).1,
+                false,
+                "it would be stored here, where it may outlive what it borrows",
+            )
+            .help(SCOPED_HELP);
+        Some(ScopedFailure {
+            mistake: (holder, *ty),
+            at: (at.file.0, at.lo.0),
+            diagnostic,
+        })
     }
 
     /// The `E051`/`E068` chain text for `keys` (outermost first).

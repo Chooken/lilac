@@ -1,0 +1,15 @@
+// expect-error: E042
+// expect-stderr: error[E042]: `List` cannot hold `Standard.Io.Writer`, a scoped value
+// expect-stderr:   --> FAILS_list_of_writers.lilac:13:14
+// A list of scoped values is one error, where the list is named: not one
+// for each of `List`'s functions that stores, inside `Standard`.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+
+main: function () nothing {
+    file: File = File.standard_output()
+    writers: List[Writer] = List[Writer].new()
+    writers.add(file.writer())
+}

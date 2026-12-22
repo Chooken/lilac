@@ -30,6 +30,16 @@ const LIVES_IN_LOCALS: &str =
 const SCOPED_LIVES_IN_LOCALS: &str =
     "a scoped structure borrows what it views, so only locals and parameters hold one";
 
+/// What to do about a scoped value where a generic would keep it.
+pub(crate) const SCOPED_HELP: &str =
+    "store what it borrows instead, and make the value where it is used";
+
+/// Why a generic cannot keep a scoped value of type `shown`, at the use
+/// that asks it to.
+pub(crate) fn scoped_label(shown: &str) -> String {
+    format!("`{shown}` borrows, so only locals and parameters hold one")
+}
+
 impl Checker<'_> {
     /// Resolves `@format_args(W)` syntax: `W` by value.
     pub(crate) fn resolve_format_args(&mut self, ty: &AstType, writer: &AstType) -> TypeRef {
@@ -393,7 +403,7 @@ impl Checker<'_> {
             .label(span, true, format!("`{shown}` here"))
             .note(LIVES_IN_LOCALS)
             .help("to keep the text, format it into a value that owns it, such as a `String`, or hold it in a `scoped structure`");
-        Err(self.emit_requirement(diagnostic, Requirement::ScopedPlace, &[ty.id]))
+        Err(self.emit_requirement(diagnostic, Requirement::ScopedPlace { ty: ty.id }, &[ty.id]))
     }
 
     /// `E072` when a by-value `ty` is a format or a scoped structure:
@@ -413,17 +423,21 @@ impl Checker<'_> {
             .label(span, true, format!("`{shown}` here"))
             .note(SCOPED_LIVES_IN_LOCALS)
             .help("keep what it views instead, or make the holder a `scoped structure`");
-        Err(self.emit_requirement(diagnostic, Requirement::ScopedPlace, &[ty.id]))
+        Err(self.emit_requirement(diagnostic, Requirement::ScopedPlace { ty: ty.id }, &[ty.id]))
     }
 
     /// `E072` for each field or enum payload of `layout` (the layout of
     /// `def`) that is a format or a scoped structure, in anything but a
     /// scoped structure's field; `spans[i]` is where slot `i` is declared.
+    /// One that `args`, the type's generic arguments, put there is reported
+    /// at `used`, which names the type with them.
     pub(crate) fn no_scoped_slots(
         &mut self,
         def: DefId,
+        args: &[TypeRef],
         layout: &Layout,
         spans: &[Span],
+        used: Span,
     ) -> Result<(), ErrorGuaranteed> {
         let (what, holder_scoped) = match layout {
             Layout::Object { .. } => ("a field", self.res.def(def).is_scoped()),
@@ -435,6 +449,23 @@ impl Checker<'_> {
         let mut result = Ok(());
         for (index, (_, ty)) in layout.slots().into_iter().enumerate() {
             let span = spans.get(index).copied().unwrap_or_else(Span::dummy);
+            if !ty.is_ref && self.is_scoped(ty.id) && args.contains(&ty) {
+                let shown = self.show_id(ty.id);
+                let holder = &self.res.def(def).name;
+                let diagnostic = Diagnostic::error(
+                    codes::E072,
+                    format!("`{holder}` cannot hold `{shown}`, a scoped value"),
+                )
+                .label(used, true, scoped_label(&shown))
+                .label(span, false, format!("it would be {what} here"))
+                .help(SCOPED_HELP);
+                result = Err(self.emit_requirement(
+                    diagnostic,
+                    Requirement::ScopedPlace { ty: ty.id },
+                    &[ty.id],
+                ));
+                continue;
+            }
             if let Err(error) = self.scoped_place(ty, span, what) {
                 result = Err(error);
             }
@@ -468,7 +499,11 @@ impl Checker<'_> {
             let diagnostic = Diagnostic::error(codes::E072, message)
                 .label(span, true, "the target may outlive this call")
                 .note(note);
-            return Err(self.emit_involving(diagnostic, &[value.ty.id]));
+            return Err(self.emit_requirement(
+                diagnostic,
+                Requirement::ScopedPlace { ty: value.ty.id },
+                &[value.ty.id],
+            ));
         }
         if self.has_temporary_hole(value) {
             let (message, help) = if is_format {

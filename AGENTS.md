@@ -135,6 +135,9 @@
   and a scoped structure's fields hold one; an ordinary field, payload,
   array element, global or constant does not, and it is never stored
   through a `ref` or `@write` (a field assigned through `self` is fine).
+  One a generic's argument puts there is reported once, where the generic
+  is named ("`List` cannot hold `Writer`, a scoped value":
+  `Checker::scoped_failure`, `no_scoped_slots`), not in the library.
   A scoped structure's fields may hold formats too (`no_scoped_slots`),
   so `Standard.Terminal`'s `Styled` keeps its text as a `Format`; a
   format may still not be an out, but a scoped structure holding one may.

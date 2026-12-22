@@ -566,7 +566,7 @@ impl Checker<'_> {
             self.layouts.type_states.insert(ty.id, TypeState::Failed);
             return Err(self.diags.already_reported());
         };
-        if let Err(error) = self.no_scoped_slots(def, &layout, &spans) {
+        if let Err(error) = self.no_scoped_slots(def, args, &layout, &spans, span) {
             self.layouts.type_states.insert(ty.id, TypeState::Failed);
             return Err(error);
         }
