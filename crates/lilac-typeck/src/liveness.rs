@@ -15,25 +15,27 @@
 //! Counting too many reads only keeps a copy, so anything unsure counts
 //! as a read.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use lilac_hir::{ExprId, HirBlock, HirCallee, HirExpr, HirExprKind, HirStmt, LocalId};
+
+use crate::accesses::address;
 
 /// The reads of a whole local that are its last on every path from them.
 /// `body` is numbered.
 pub(crate) fn last_uses(body: &HirBlock, outs: &[LocalId]) -> HashSet<ExprId> {
-    let mut walk = Walk {
-        outs: outs.iter().copied().collect(),
-        loops: Vec::new(),
-        seen: HashSet::new(),
-        live_after: HashSet::new(),
-    };
-    let end = walk.outs.clone();
-    walk.block(body, end);
+    let walk = Walk::run(body, outs, false);
     walk.seen.difference(&walk.live_after).copied().collect()
 }
 
-type Live = HashSet<LocalId>;
+/// The locals live at the start of each block, and after each statement
+/// (for one that leaves, where it goes), by [`address`]. `body` is
+/// numbered.
+pub(crate) fn live_at(body: &HirBlock, outs: &[LocalId]) -> HashMap<usize, Live> {
+    Walk::run(body, outs, true).at
+}
+
+pub(crate) type Live = HashSet<LocalId>;
 
 /// One enclosing loop: what is live after it (at a `break`) and at its
 /// head (at a `continue`).
@@ -49,14 +51,45 @@ struct Walk {
     seen: HashSet<ExprId>,
     /// The reads met with their local live after them.
     live_after: HashSet<ExprId>,
+    /// What [`live_at`] gives, when it asks.
+    at: HashMap<usize, Live>,
+    notes: bool,
 }
 
 impl Walk {
+    fn run(body: &HirBlock, outs: &[LocalId], notes: bool) -> Self {
+        let mut walk = Walk {
+            outs: outs.iter().copied().collect(),
+            loops: Vec::new(),
+            seen: HashSet::new(),
+            live_after: HashSet::new(),
+            at: HashMap::new(),
+            notes,
+        };
+        let end = walk.outs.clone();
+        walk.block(body, end);
+        walk
+    }
+
+    fn note(&mut self, at: usize, live: &Live) {
+        if self.notes {
+            self.at.entry(at).or_default().extend(live);
+        }
+    }
+
     /// The live set at the start of `block`, given `live` at its end.
     fn block(&mut self, block: &HirBlock, mut live: Live) -> Live {
         for stmt in block.stmts.iter().rev() {
+            let leaves = stmt.ends_path();
+            if !leaves {
+                self.note(address(stmt), &live);
+            }
             live = self.stmt(stmt, live);
+            if leaves {
+                self.note(address(stmt), &live);
+            }
         }
+        self.note(address(block), &live);
         live
     }
 
@@ -158,6 +191,7 @@ impl Walk {
             | HirExprKind::Retype(inner)
             | HirExprKind::Not(inner)
             | HirExprKind::Tag(inner)
+            | HirExprKind::Then { value: inner, .. }
             | HirExprKind::FromTag(inner)
             | HirExprKind::IsTag { number: inner, .. }
             | HirExprKind::Assumed {

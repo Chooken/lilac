@@ -313,6 +313,11 @@ impl Lower<'_> {
                 body,
                 drops,
             } => self.bind_value(state, func, locals, value, body, drops),
+            HirExprKind::Then {
+                slot,
+                value,
+                effects,
+            } => self.then_value(state, func, *slot, value, effects),
             HirExprKind::If { cond, then, els } => {
                 self.if_value(state, func, expr, cond, then, els)
             }

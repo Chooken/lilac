@@ -313,9 +313,8 @@ one after another.
   - `Mutex[T]`, `ReentrantMutex[T]`: both when `T` is sendable. Their
     guards are never sendable, and shareable when `T` is;
   - `Shared[T]`/`Weak[T]`: both when `T` is sendable and shareable,
-    once 9.11 makes a change through one handle that overlaps an
-    access through another panic, atomically. Until then two threads
-    could change one value through two handles, so the hook also asks
+    but two threads could change one value through two handles (9.11's
+    access hooks are no lock: they see no plain write), so the hook also asks
     `T` for the constant `IS_SYNCHRONIZED`, which the locks and atomics
     have (and a user's type may). `T`'s own `@shareable` hook would not
     do, as this plan first had it: `List` needs one too, for its

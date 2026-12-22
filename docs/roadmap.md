@@ -76,7 +76,7 @@ Done since the three plans were written:
 As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
 a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
 commits have been pushed since; 0.3 is done once a run on GitHub
-passes. **Stage 9 is under way**: 9.1 to 9.10 are done, and 9.11 is
+passes. **Stage 9 is under way**: 9.1 to 9.11 are done, and 9.12 is
 next.
 
 ## What merging changed
@@ -1789,6 +1789,19 @@ container (`list.add(file.writer())`), which stays its programmer's promise.
   it, so it comes forward if Waffle wants it first. **Done**
   (2026-12-22): `lib/Standard/Collections/pool.lilac`, chapter 8 of the
   book.
+
+**Done** (2026-12-22). The hooks are narrower than 9.1 had them. Counting
+every `value()` as a change until its last use would panic on
+`$"{p.value().x} {p.value().y}"`, so the count is kept only where the
+compiler sees that another handle's change could break a reference in use,
+and a third hook, `@on_change`, asks before such a change. Most accesses cost
+nothing. It is no protection between threads, so `Shared[T]` across threads
+still needs a `T` that synchronizes itself, and `IS_SYNCHRONIZED` stays.
+`Weak` needs none: its value is reached through `to_shared`. Waffle's and
+The Lost Grammar's tests pass unchanged.
+
+Not covered: a reference that a function hands back from inside a `Shared`
+(Waffle's `Components.get`), whose access ends with the function.
 
 ### 9.12 Globals (M) [memory safety 5]
 

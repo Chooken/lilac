@@ -481,6 +481,10 @@ pub struct HirFunc {
     /// with its hidden `@bit8` local. Initializing a place sets the flags
     /// of it and every place inside it; moving it clears them.
     pub flags: Vec<(HirPath, LocalId)>,
+    /// Hidden locals the whole body shares, zeroed at entry: what the
+    /// access hooks are called with ([`HirExprKind::Then`]). They never
+    /// drop.
+    pub slots: Vec<LocalId>,
     /// Whole-declaration span.
     pub span: Span,
 }
@@ -885,6 +889,19 @@ pub enum HirExprKind {
         /// What drops once the value is taken.
         drops: Vec<HirDrop>,
     },
+    /// `value`, then `effects` before anything uses it: the calls of the
+    /// access hooks (`@on_borrow` and the rest). Typeck's last step writes
+    /// them, so only lowering meets one, and the walks over a body's
+    /// expressions leave `effects` out: they are not the program's.
+    Then {
+        /// The hidden slot ([`HirFunc::slots`]) that holds the value
+        /// meanwhile, for the effects to read.
+        slot: LocalId,
+        /// The value.
+        value: Box<HirExpr>,
+        /// What runs after it.
+        effects: Vec<HirStmt>,
+    },
     /// `match` used as a value.
     Match {
         /// Inspected value.
@@ -1024,6 +1041,7 @@ macro_rules! walkers {
                 | HirExprKind::Tag(base)
                 | HirExprKind::FromTag(base)
                 | HirExprKind::IsTag { number: base, .. }
+                | HirExprKind::Then { value: base, .. }
                 | HirExprKind::Assumed {
                     base: Some(base), ..
                 } => f(base),

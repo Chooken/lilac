@@ -1286,6 +1286,7 @@ impl Pass<'_, '_> {
                 self.expr(inner, false);
             }
             HirExprKind::Never(inner)
+            | HirExprKind::Then { value: inner, .. }
             | HirExprKind::Not(inner)
             | HirExprKind::Tag(inner)
             | HirExprKind::FromTag(inner)

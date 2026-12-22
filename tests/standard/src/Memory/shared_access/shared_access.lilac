@@ -1,0 +1,320 @@
+// `Shared` counts a reference into its value while another handle's change
+// could break it (`@on_borrow`, `@on_borrow_end`, `@on_change`). Each test
+// ends every use in another way, then changes the value: a count left over,
+// or one too few, panics there.
+
+using Standard
+using Standard.Collections
+using Standard.Testing
+
+Node: structure {
+    value: Int
+    children: List[Int]
+    groups: List[List[Int]]
+    next: Optional[Shared[Node]]
+    slot: Slot
+}
+
+Slot: either {
+    Empty
+    Full: Int
+}
+
+make: function (value: Int) node: Shared[Node] {
+    groups: List[List[Int]] = List[List[Int]].new()
+    groups.add(List[Int].new())
+    node = Shared[Node].new(Node { value = value, children = List[Int].new(), groups = groups, next = .None, slot = .Full(value) })
+    node.value().children.add(value)
+}
+
+// Changes what `node` holds, so it asks.
+grow: function (node: ref Shared[Node]) nothing {
+    node.value().children.add(0)
+    node.value().groups.add(List[Int].new())
+}
+
+// Nothing is in use any more.
+expect_free: function (node: ref Shared[Node]) nothing {
+    grow(ref node)
+}
+
+add_all: function (into: ref List[Int], first: ref Int, other: ref Shared[Node]) nothing {
+    grow(ref other)
+    into.add(first)
+}
+
+Visitor: structure {
+    call: ref function (node: ref Shared[Node]) nothing
+}
+
+test "two nodes do not meet" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = make(2)
+    first: ref Int = ref a.value().children.get(0)
+    grow(ref b)
+    first = 5
+    expect_equal[Int](a.value().children.get(0), 5)
+    expect_free(ref a)
+    expect_free(ref b)
+}
+
+test "one node through two handles panics" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = a
+    first: ref Int = ref a.value().children.get(0)
+    expect_panic("a `Shared` value changes while a reference into it is still in use")
+    grow(ref b)
+    first = 5
+}
+
+test "a readonly reference counts too" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = a
+    first: readonly Int = ref a.read().children.read(0)
+    expect_panic("a `Shared` value changes while a reference into it is still in use")
+    b.value().children.clear()
+    expect(first == 1)
+}
+
+test "another variant under a payload panics" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = a
+    expect_panic("a `Shared` value changes while a reference into it is still in use")
+    match a.value().slot {
+        .Full -> value: ref Int {
+            b.value().slot = .Empty
+            value = 2
+        }
+        .Empty {}
+    }
+}
+
+test "a function value's change panics" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = a
+    visitor: Visitor = Visitor { call = ref grow }
+    first: ref Int = ref a.value().children.get(0)
+    expect_panic("a `Shared` value changes while a reference into it is still in use")
+    visitor.call(ref b)
+    first = 5
+}
+
+test "an argument is in use for its call" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = a
+    out: List[Int] = List[Int].new()
+    expect_panic("a `Shared` value changes while a reference into it is still in use")
+    add_all(ref out, ref a.value().children.get(0), ref b)
+}
+
+test "plain writes and references at the node are free" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = a
+    node: ref Node = ref a.value()
+    grow(ref b)
+    node.value = 7
+    b.value().value += 1
+    expect_text($"{a.value().value} {b.value().value} {node.children.get_count()}", "8 8 2")
+    first: ref Int = ref a.value().children.get(0)
+    b.value().value = 3
+    first = 4
+    expect_free(ref a)
+}
+
+test "after its last use a reference does not count" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = a
+    i: Int = 0
+    loop if i < 4 {
+        first: ref Int = ref a.value().children.get(0)
+        first += 1
+        grow(ref b)
+        i += 1
+    }
+    expect_equal[Int](a.value().children.get(0), 5)
+    expect_free(ref a)
+}
+
+leave: function (a: ref Shared[Node], b: ref Shared[Node], how: Int) result: Int {
+    result = 0
+    i: Int = 0
+    loop if i < 6 {
+        i += 1
+        first: ref Int = ref a.value().children.get(0)
+        if how == 0 and i == 2 {
+            result = first
+            return
+        }
+        if how == 1 and i == 2 {
+            break
+        }
+        if how == 2 and i % 2 == 0 {
+            continue
+        }
+        if how == 3 {
+            grow(ref b)
+            result += first
+            continue
+        }
+        grow(ref b)
+        first += 1
+    }
+    result += i
+}
+
+test "every way out of a block ends it" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = make(2)
+    how: Int = 0
+    loop if how < 5 {
+        leave(ref a, ref b, how)
+        expect_free(ref a)
+        expect_free(ref b)
+        how += 1
+    }
+}
+
+find: function (a: ref Shared[Node], b: ref Shared[Node], want: Int) found: Int else nothing {
+    first: ref Int = ref a.value().children.get(0)
+    grow(ref b)
+    if first != want {
+        fail
+    }
+    found = first
+}
+
+test "a failure ends it" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = make(2)
+    if find(ref a, ref b, 9) -> _found: Int {
+        expect(false)
+    }
+    expect_free(ref a)
+    if find(ref a, ref b, 1) -> found: Int {
+        expect_equal[Int](found, 1)
+    } else {
+        expect(false)
+    }
+    expect_free(ref a)
+}
+
+test "a walk along nodes lets go of each" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = make(2)
+    c: Shared[Node] = make(3)
+    other: Shared[Node] = make(4)
+    a.value().next = .Some(b)
+    b.value().next = .Some(c)
+
+    list: ref List[Int] = ref a.value().groups.get(0)
+    node: ref Node = ref a.value()
+    loop {
+        grow(ref other)
+        list.add(node.value)
+        next: ref Shared[Node] = node.next.get_ref() else {
+            break
+        }
+        node = ref next.value()
+        list = ref node.groups.get(0)
+    }
+    expect_equal[Int](a.value().groups.get(0).get_count(), 1)
+    expect_equal[Int](c.value().groups.get(0).get(0), 3)
+    expect_free(ref a)
+    expect_free(ref b)
+    expect_free(ref c)
+}
+
+test "a change through the reference itself is fine" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = make(2)
+    group: ref List[Int] = ref a.value().groups.get(0)
+    grow(ref b)
+    group.add(1)
+    group.add(2)
+    grow(ref b)
+    group.clear()
+    expect_free(ref a)
+}
+
+test "only the arm taken counts" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = make(2)
+    c: Shared[Node] = make(3)
+    i: Int = 0
+    loop if i < 4 {
+        first: ref Int = ref c.value().children.get(0)
+        if i % 2 == 0 {
+            first = ref a.value().children.get(0)
+        }
+        grow(ref b)
+        first += 10
+        i += 1
+    }
+    expect_text($"{a.value().children.get(0)} {c.value().children.get(0)}", "21 23")
+    expect_free(ref a)
+    expect_free(ref c)
+}
+
+test "a view counts" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = make(2)
+    view: MemoryView[Int] = a.value().groups.get(0).view()
+    grow(ref b)
+    if view.next() -> _none: Int {
+        expect(false)
+    }
+    expect_free(ref a)
+}
+
+test "the handle may go before the statement is over" {
+    b: Shared[Node] = make(2)
+    holder: Holder = Holder { ignored = 0 }
+    holder.take(ref b, make(1))
+    expect_free(ref b)
+}
+
+Holder: structure {
+    ignored: Int
+
+    take: function (self, b: ref Shared[Node], a: Shared[Node]) nothing {
+        first: ref Int = ref a.value().children.get(0)
+        grow(ref b)
+        self.ignored = first
+        consume(first, a)
+    }
+}
+
+consume: function (_n: Int, _a: Shared[Node]) nothing {}
+
+// The hooks are any type's: this one writes down each call.
+Traced: structure {
+    list: unsafe ref List[Int]
+    log: unsafe ref String
+
+    items: function (self) ref List[Int] => ref self.list
+
+    @on_borrow: function (self) nothing { self.log.add("(") }
+    @on_borrow_end: function (self) nothing { self.log.add(")") }
+    @on_change: function (self) nothing { self.log.add("!") }
+}
+
+trace: function (a: ref Traced, b: ref Traced, log: readonly String) nothing {
+    a.items().add(1)
+    count: Int = a.items().get_count() + b.items().get_count()
+    expect_equal[Int](count, 2)
+    expect_text($"{log}", "!")
+    first: ref Int = ref a.items().get(0)
+    b.items().get(0) = 3
+    b.items().reserve(1)
+    first += 1
+    b.items().add(2)
+    expect_text($"{log}", "!(!)!")
+}
+
+test "a type of your own is told the same" {
+    list: List[Int] = List[Int].new()
+    log: String = ""
+    a: Traced = Traced { list = ref list, log = ref log }
+    b: Traced = a
+    trace(ref a, ref b, log)
+}

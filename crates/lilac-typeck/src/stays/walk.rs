@@ -1,17 +1,22 @@
 //! The walk of one body along its paths, for its [`Summary`] or its errors
 //! (`stays.rs` has the idea).
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use lilac_error::{codes, Diagnostic};
 use lilac_hir::{
-    HirBlock, HirCallee, HirExpr, HirExprKind, HirFunc, HirOld, HirPath, HirStmt, HirValueArm,
-    Intrinsic, LocalId,
+    ExprId, HirBlock, HirCallee, HirExpr, HirExprKind, HirFunc, HirOld, HirPath, HirStmt,
+    HirValueArm, Intrinsic, LocalId,
 };
 use lilac_span::Span;
 use lilac_ty::{TypeId, TypeRef};
 
-use super::{Change, Facts, OutPoint, Point, Points, Summary, What, MAX_FIELDS, UNKNOWN};
+use super::{
+    access_of, is_no_local, Change, Facts, OutPoint, Owned, Point, Points, Shared, Summary, What,
+    ACCESS, ANYWHERE, MAX_FIELDS, UNKNOWN,
+};
+use crate::accesses::{address, Access, Accesses};
 
 /// Two spans that name a mistake: the change, and the use after it.
 type Site = (Span, Span);
@@ -46,6 +51,10 @@ struct Flow {
     over: BTreeMap<u32, BTreeSet<u32>>,
     /// The broken ones.
     marks: BTreeMap<u32, Mark>,
+    /// Those that a change through another access breaks when both reach
+    /// one value, which only the running program knows: the accesses they
+    /// point into.
+    risks: BTreeMap<u32, BTreeSet<u32>>,
 }
 
 type State = Option<Flow>;
@@ -64,6 +73,8 @@ struct Event {
     what: What,
     ty: TypeId,
     at: Span,
+    /// The expression that makes it.
+    id: ExprId,
     /// The call that makes it.
     by: Option<String>,
     /// How to name what changes, when not by `point`: its fields may be
@@ -92,43 +103,59 @@ struct Walk<'w, 'c, 'a> {
     /// of a loop.
     reports: bool,
     found: Vec<(Site, Diagnostic)>,
+    /// The accesses met, by their index.
+    accesses: RefCell<Accesses>,
+    /// Whether to note who points into them where.
+    notes: bool,
 }
 
 pub(super) fn summarize(facts: &Facts, summaries: &[Summary], func: &HirFunc) -> Summary {
-    let mut summary = Walk::run(facts, summaries, func, false).summary;
-    // A value read out of a place that is filled again (`swap`) has been
-    // replaced. The rest that is only written matters when it owns.
-    let written: BTreeSet<Change> = summary
-        .changes
-        .iter()
-        .filter(|change| change.what == What::Written)
-        .cloned()
-        .collect();
-    summary.changes = summary
-        .changes
-        .into_iter()
-        .filter(|change| {
-            let mut twin = change.clone();
-            twin.what = What::Written;
-            change.what != What::Ended || !written.contains(&twin)
-        })
-        .map(|mut change| {
-            if change.what == What::Written {
-                change.what = What::Replaced;
-            }
-            change
-        })
-        .filter(|change| change.what == What::Ended || !facts.owned(change.ty).behind.is_empty())
-        .collect();
+    let mut summary = Walk::run(facts, summaries, func, false, false).summary;
+    let changes = std::mem::take(&mut summary.changes);
+    let changes = settle(facts, changes.into_iter().map(|change| ((), change)));
+    summary.changes = changes.into_iter().map(|((), change)| change).collect();
+    summary.shared = settle(facts, std::mem::take(&mut summary.shared).into_iter());
     summary
 }
 
+/// A value read out of a place that is filled again (`swap`) has been
+/// replaced. The rest that is only written matters when it owns.
+fn settle<K: Copy + Ord>(
+    facts: &Facts,
+    changes: impl Iterator<Item = (K, Change)>,
+) -> BTreeSet<(K, Change)> {
+    let changes: BTreeSet<(K, Change)> = changes.collect();
+    let is_filled = |of: K, change: &Change| {
+        let mut twin = change.clone();
+        twin.what = What::Written;
+        changes.contains(&(of, twin))
+    };
+    changes
+        .iter()
+        .filter(|(of, change)| change.what != What::Ended || !is_filled(*of, change))
+        .cloned()
+        .map(|(of, mut change)| {
+            if change.what == What::Written {
+                change.what = What::Replaced;
+            }
+            (of, change)
+        })
+        .filter(|(_, change)| {
+            change.what == What::Ended || !facts.owned(change.ty).behind.is_empty()
+        })
+        .collect()
+}
+
+/// The errors of `func`, and its accesses with who points into them where
+/// when it `accesses` anything.
 pub(super) fn check(
     facts: &Facts,
     summaries: &[Summary],
     func: &HirFunc,
-) -> Vec<(Site, Diagnostic)> {
-    Walk::run(facts, summaries, func, true).found
+    accesses: bool,
+) -> (Vec<(Site, Diagnostic)>, Accesses) {
+    let walk = Walk::run(facts, summaries, func, true, accesses);
+    (walk.found, walk.accesses.into_inner())
 }
 
 impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
@@ -137,6 +164,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         summaries: &'w [Summary],
         func: &'w HirFunc,
         reports: bool,
+        notes: bool,
     ) -> Self {
         let mut flow = Flow::default();
         for param in &func.params {
@@ -174,6 +202,8 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             depth: 0,
             reports,
             found: Vec::new(),
+            accesses: RefCell::default(),
+            notes,
         };
         for local in func.params.iter().chain(&func.returns) {
             walk.declare(*local);
@@ -219,13 +249,33 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
 
     fn block(&mut self, block: &HirBlock) {
         self.depth += 1;
+        self.note(address(block));
         for stmt in &block.stmts {
             if self.state.is_none() {
                 break;
             }
+            if stmt.ends_path() {
+                self.note(address(stmt));
+            }
             self.stmt(stmt);
+            self.note(address(stmt));
         }
         self.depth -= 1;
+    }
+
+    /// Notes which locals point into which accesses at `at`.
+    fn note(&mut self, at: usize) {
+        let Some(state) = self.state.as_ref().filter(|_| self.notes) else {
+            return;
+        };
+        let accesses = self.accesses.get_mut();
+        for (holder, points) in &state.held {
+            let into = points.keys().filter_map(|point| access_of(point.root));
+            for access in into {
+                let holders = accesses.holders.entry(at).or_default();
+                holders.entry(access).or_default().insert(LocalId(*holder));
+            }
+        }
     }
 
     fn stmt(&mut self, stmt: &HirStmt) {
@@ -350,6 +400,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                     what: What::Replaced,
                     ty: place.ty.id,
                     at: place.span,
+                    id: place.id,
                     by: None,
                     name: None,
                     is_raw: false,
@@ -427,6 +478,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         }
         state.over.insert(local, through);
         state.marks.remove(&local);
+        state.risks.remove(&local);
         state.held.insert(local, points);
     }
 
@@ -445,13 +497,13 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
     fn store(&mut self, targets: &Points, points: &Points, span: Span) {
         let holders: BTreeSet<u32> = targets.keys().map(|target| target.root).collect();
         for holder in holders {
-            if holder == UNKNOWN.0 {
+            if is_no_local(holder) {
                 continue;
             }
             let given = self.is_given(holder);
             for (point, at) in points {
                 let source = point.root;
-                if source == UNKNOWN.0 || source == holder {
+                if is_no_local(source) || source == holder {
                     continue;
                 }
                 if let Some(from) = self.is_given(source) {
@@ -628,6 +680,9 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             unseen = self.facts.unseen(callee);
             &unseen
         };
+        let shared = summary.shared.clone();
+        let is_value = matches!(callee, HirCallee::Value(_)) || summary.calls_values;
+        self.call_shared(expr, shared, is_value);
         if summary.changes.is_empty() && summary.keeps.is_empty() {
             return;
         }
@@ -655,6 +710,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                     what: change.what,
                     ty: change.ty,
                     at: expr.span,
+                    id: expr.id,
                     by: Some(name.clone()),
                     name: Some(shown),
                     is_raw: what.is_some(),
@@ -666,6 +722,39 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             if let (Some((targets, _)), Some((points, _))) = (given.get(*into), given.get(*from)) {
                 self.store(targets, points, args[*from].span);
             }
+        }
+    }
+
+    /// What the call `expr` does to values behind access hooks that it was
+    /// not given; `is_value` when it may call any function value.
+    fn call_shared(
+        &mut self,
+        expr: &HirExpr,
+        mut shared: BTreeSet<(Shared, Change)>,
+        is_value: bool,
+    ) {
+        self.summary.shared.extend(shared.iter().cloned());
+        if is_value {
+            self.summary.calls_values = true;
+            shared.extend(self.facts.by_values.iter().cloned());
+        }
+        for (of, change) in shared {
+            let event = Event {
+                point: Point {
+                    root: ANYWHERE,
+                    fields: change.fields,
+                    inside: change.inside,
+                    ty: None,
+                },
+                what: change.what,
+                ty: change.ty,
+                at: expr.span,
+                id: expr.id,
+                by: None,
+                name: None,
+                is_raw: false,
+            };
+            self.change_shared(&event, of, &BTreeSet::new(), None);
         }
     }
 
@@ -786,6 +875,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                 let ty = if index == 0 { expr.ty } else { rest[index - 1] };
                 if self.facts.holds(ty) {
                     self.collect_out(expr.span, callee, args, (index, ty), found);
+                    self.collect_access(expr, callee, found);
                 }
             }
             HirExprKind::Bind { body, .. } => self.collect(body, index, found),
@@ -827,6 +917,9 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
     }
 
     fn held(&self, local: u32) -> Option<&Points> {
+        if is_no_local(local) {
+            return None;
+        }
         let state = self.state.as_ref()?;
         state.held.get(&local).filter(|held| !held.is_empty())
     }
@@ -876,6 +969,37 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             read.retain(|point, _| point.ty == target);
         }
         join(found, (read, BTreeSet::new()));
+    }
+
+    /// The value behind an access hook that the call `expr` reaches, whoever
+    /// else owns it.
+    fn collect_access(&self, expr: &HirExpr, callee: &HirCallee, found: &mut Reached) {
+        let Some(shared) = self.facts.c.access(&self.func.key, callee, expr) else {
+            return;
+        };
+        let mut accesses = self.accesses.borrow_mut();
+        let known = accesses
+            .all
+            .iter()
+            .position(|access| access.call == expr.id);
+        let index = known.unwrap_or_else(|| {
+            accesses.all.push(Access {
+                call: expr.id,
+                shared,
+                span: expr.span,
+            });
+            accesses.all.len() - 1
+        });
+        let Ok(index) = u32::try_from(index) else {
+            return;
+        };
+        let point = Point {
+            root: ACCESS | index,
+            fields: Vec::new(),
+            inside: false,
+            ty: Some(shared.target),
+        };
+        found.0.insert(point, expr.span);
     }
 
     /// Where out `out` (its index and type) of a call points.
@@ -960,10 +1084,82 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
 
     // ---- changes and uses ----------------------------------------------
 
+    /// A change through an access, or by a callee to any value `of` covers.
+    /// It may break a reference made through another access, when both
+    /// reach one value: that one is counted while it is in use, and this
+    /// change asks first (`accesses.rs`).
+    fn change_shared(
+        &mut self,
+        event: &Event,
+        of: Shared,
+        through: &BTreeSet<u32>,
+        from: Option<usize>,
+    ) {
+        let owned = self.facts.owned(event.ty);
+        if owned.behind.is_empty() && matches!(event.what, What::Replaced | What::Written) {
+            return;
+        }
+        let accesses = self.accesses.get_mut();
+        let through_access = access_of(event.point.root);
+        let mut all_broken = BTreeSet::new();
+        let Some(state) = &mut self.state else { return };
+        let broken = |points: &Points, accesses: &Accesses| -> BTreeSet<u32> {
+            let of_access = |point: &Point| {
+                let access = access_of(point.root)?;
+                let is_same = accesses.all[access as usize].shared == of;
+                (is_same && breaks(event, point, &owned)).then_some(access)
+            };
+            points.keys().filter_map(of_access).collect()
+        };
+        for (index, waiting) in self.waiting.iter().enumerate() {
+            if Some(index) != from && waiting.is_checked {
+                let risky = broken(&waiting.points, accesses);
+                all_broken.extend(risky.iter().copied());
+                accesses.risky.extend(risky);
+            }
+        }
+        let safe = beneath(state, through);
+        for (holder, points) in &state.held {
+            if !safe.contains(holder) {
+                let risky = broken(points, accesses);
+                if !risky.is_empty() {
+                    all_broken.extend(risky.iter().copied());
+                    state.risks.entry(*holder).or_default().extend(risky);
+                }
+            }
+        }
+        if let Some(access) = through_access {
+            let asked = accesses.changes.entry(event.id).or_default();
+            asked.through.insert(access);
+            asked.breaks.extend(all_broken);
+        }
+    }
+
     /// `event` happens, reached through the locals `through`; `from` is
     /// the waiting argument it comes through.
     fn change(&mut self, mut event: Event, through: &BTreeSet<u32>, from: Option<usize>) {
         if event.point.root == UNKNOWN.0 || self.state.is_none() {
+            return;
+        }
+        if let Some(access) = access_of(event.point.root) {
+            let of = self.accesses.get_mut().all[access as usize].shared;
+            if !event.point.inside {
+                let fields = &event.point.fields;
+                let (depth, ty) = self.facts.owner(of.target, fields, event.ty);
+                event.point.fields.truncate(depth);
+                event.ty = ty;
+            }
+            let change = Change {
+                param: 0,
+                fields: event.point.fields.clone(),
+                inside: event.point.inside,
+                what: event.what,
+                ty: event.ty,
+            };
+            self.summary.shared.insert((of, change));
+            if !event.is_raw {
+                self.change_shared(&event, of, through, from);
+            }
             return;
         }
         if event.what != What::Moved {
@@ -995,29 +1191,12 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         if owned.behind.is_empty() && matches!(event.what, What::Replaced | What::Written) {
             return;
         }
-        let breaks = |point: &Point| -> bool {
-            let (mine, its) = (&point.fields, &event.point.fields);
-            let below = mine.starts_with(its);
-            if point.root != event.point.root || !(below || its.starts_with(mine)) {
-                return false;
-            }
-            let Some(ty) = point.ty else {
-                return event.what == What::Moved;
-            };
-            match event.what {
-                What::Moved => true,
-                What::Ended => {
-                    let is_there = if event.point.inside {
-                        point.inside
-                    } else {
-                        below
-                    };
-                    is_there && (owned.parts.contains(&ty) || owned.behind.contains(&ty))
-                }
-                What::Replaced | What::Written => point.inside && owned.behind.contains(&ty),
-            }
-        };
-        let place = event.name.take().unwrap_or_else(|| self.name(&event.point));
+        let breaks =
+            |point: &Point| point.root == event.point.root && breaks(&event, point, &owned);
+        let place = event
+            .name
+            .clone()
+            .unwrap_or_else(|| self.name(&event.point));
         let mark = |point: &Point, taken: Span| Mark {
             what: event.what,
             at: event.at,
@@ -1036,10 +1215,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                 Some((mark(point, *taken), waiting.span))
             });
         let Some(state) = &mut self.state else { return };
-        let mut safe = through.clone();
-        for via in through {
-            safe.extend(state.over.get(via).into_iter().flatten());
-        }
+        let safe = beneath(state, through);
         let mut marks = Vec::new();
         for (holder, points) in &state.held {
             // Through itself, a reference breaks nothing of its own.
@@ -1075,6 +1251,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             what: What::Moved,
             ty: ty.id,
             at: span,
+            id: ExprId::NONE,
             by: None,
             name: None,
             is_raw: false,
@@ -1086,6 +1263,9 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
     /// once.
     fn used(&mut self, local: u32, span: Span) {
         let Some(state) = &mut self.state else { return };
+        if let Some(risky) = state.risks.get(&local) {
+            self.accesses.get_mut().risky.extend(risky);
+        }
         if let Some(mark) = state.marks.remove(&local) {
             self.report(&mark, Some(local), span);
         }
@@ -1095,6 +1275,9 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
 
     /// How a message names `point`.
     fn name(&self, point: &Point) -> String {
+        if is_no_local(point.root) {
+            return "this value".to_owned();
+        }
         let local = &self.func.locals[point.root as usize];
         if local.name.is_empty() {
             return "this value".to_owned();
@@ -1196,6 +1379,41 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
     }
 }
 
+/// The locals `through` and those they were made through: a change through
+/// them breaks none of these.
+fn beneath(state: &Flow, through: &BTreeSet<u32>) -> BTreeSet<u32> {
+    let mut safe = through.clone();
+    for via in through {
+        safe.extend(state.over.get(via).into_iter().flatten());
+    }
+    safe
+}
+
+/// Whether `event` breaks a reference to `point`, in the same thing.
+/// `owned` is what the type that changes can own.
+fn breaks(event: &Event, point: &Point, owned: &Owned) -> bool {
+    let (mine, its) = (&point.fields, &event.point.fields);
+    let below = mine.starts_with(its);
+    if !(below || its.starts_with(mine)) {
+        return false;
+    }
+    let Some(ty) = point.ty else {
+        return event.what == What::Moved;
+    };
+    match event.what {
+        What::Moved => true,
+        What::Ended => {
+            let is_there = if event.point.inside {
+                point.inside
+            } else {
+                below
+            };
+            is_there && (owned.parts.contains(&ty) || owned.behind.contains(&ty))
+        }
+        What::Replaced | What::Written => point.inside && owned.behind.contains(&ty),
+    }
+}
+
 /// `point` goes `fields` further in.
 fn extend(point: &mut Point, fields: &[u32]) {
     let room = MAX_FIELDS.saturating_sub(point.fields.len());
@@ -1250,6 +1468,9 @@ fn merge(a: State, b: State) -> State {
     for (local, mark) in b.marks {
         a.marks.entry(local).or_insert(mark);
     }
+    for (local, risks) in b.risks {
+        a.risks.entry(local).or_default().extend(risks);
+    }
     Some(a)
 }
 
@@ -1260,6 +1481,7 @@ fn same(a: &State, b: &State) -> bool {
         (Some(a), Some(b)) => {
             a.over == b.over
                 && a.marks.keys().eq(b.marks.keys())
+                && a.risks == b.risks
                 && a.held.len() == b.held.len()
                 && a.held
                     .iter()

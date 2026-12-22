@@ -13,6 +13,7 @@ use lilac_resolve::{DefId, DefKind};
 use lilac_span::Span;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeRef};
 
+use crate::accesses::ACCESS_HOOKS;
 use crate::threads::is_read_hook;
 use crate::{Checker, Hook};
 
@@ -305,6 +306,27 @@ impl Checker<'_> {
                 if !shaped {
                     let label = format!("bad `{name}` shape");
                     return fail(self, msg, &label);
+                }
+            }
+            name if ACCESS_HOOKS.contains(&name) => {
+                let is_self = |ty: &TypeRef| ty.is_ref && owner.is_some_and(|own| own.id == ty.id);
+                if sig.params.len() != 1 || !is_self(&sig.params[0]) || !sig.returns.is_empty() {
+                    let msg =
+                        format!("`{name}` is a type's own hook, with only `self` and no returns");
+                    let label = format!("bad `{name}` shape");
+                    return fail(self, &msg, &label);
+                }
+                let siblings = self.res.def(key.def).parent.map(|parent| {
+                    let hooks = self.res.def(parent).hooks();
+                    let names = hooks.iter().map(|hook| self.res.def(*hook).name.clone());
+                    names.collect::<Vec<_>>()
+                });
+                let missing = ACCESS_HOOKS
+                    .iter()
+                    .find(|other| siblings.iter().flatten().all(|have| have != *other));
+                if let Some(missing) = missing {
+                    let msg = format!("`{name}` needs `{missing}` beside it");
+                    return fail(self, &msg, "the access hooks come together");
                 }
             }
             _ => {}

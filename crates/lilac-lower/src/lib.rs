@@ -734,7 +734,7 @@ impl Lower<'_> {
                 span: func.span,
             });
         }
-        for (_, flag) in &func.flags {
+        for flag in func.flags.iter().map(|(_, flag)| flag).chain(&func.slots) {
             let place = self.declare(&mut state, func, *flag);
             state.emit(LirInst::Zero {
                 place,

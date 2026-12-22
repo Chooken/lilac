@@ -631,7 +631,8 @@ phases.
    summaries, check the arguments of one call against each other, and
    show summaries on hover. `E079` becomes the move case. Closes
    examples 2 and 3 and the views plan's exclusivity item.
-4. **`Shared` checks its accesses, and `Pool`.** Add the access hooks
+4. **`Shared` checks its accesses, and `Pool`** (done 2026-12-22,
+   `docs/roadmap.md` 9.11). Add the access hooks
    (or guards), the atomic state in `SharedData`, `Weak` through the
    same path, and `Pool[T]`/`Handle[T]` with tests in
    `tests/standard`. Closes example 5.
@@ -675,6 +676,9 @@ The open questions were settled on 2026-12-22 (`docs/roadmap.md`'s 9.1):
 2. **`Shared` checks its accesses with access hooks**
    (`@on_borrow`/`@on_borrow_end`), so code that uses it reads as it
    does today. Guards and one static region per type were turned down.
+   Built narrower (2026-12-22, `docs/roadmap.md` 9.11): only a reference
+   that another handle's change could break is counted, `@on_change` asks
+   before such a change, and threads are not covered.
 3. **Summaries are inferred from bodies**, exact per instance, and the
    editor shows them on hover. Declaring them in signatures was turned
    down: it refuses holding two references into one list.

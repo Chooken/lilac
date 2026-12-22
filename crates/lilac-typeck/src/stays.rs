@@ -29,7 +29,7 @@
 //! Globals are not followed yet (`docs/roadmap.md` 9.12), nor templates,
 //! where a type parameter could own anything.
 
-mod walk;
+pub(crate) mod walk;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -41,6 +41,7 @@ use lilac_resolve::DefId;
 use lilac_span::Span;
 use lilac_ty::{TypeId, TypeKind, TypeRef};
 
+use crate::accesses::Accesses;
 use crate::Checker;
 
 /// The most fields a [`Point`] names: past them it stands for the whole
@@ -49,6 +50,23 @@ const MAX_FIELDS: usize = 5;
 
 /// The root of a point nobody knows: a reference made from an address.
 const UNKNOWN: LocalId = LocalId(u32::MAX);
+
+/// Set in the root of a point in the value of one access (`accesses.rs`):
+/// the rest is the access's index in its function.
+const ACCESS: u32 = 1 << 31;
+
+/// The root of a change to any value behind an access hook: a callee's.
+const ANYWHERE: u32 = u32::MAX - 1;
+
+/// Whether `root` is no local of the function.
+fn is_no_local(root: u32) -> bool {
+    root & ACCESS != 0
+}
+
+/// The access whose value `root` is.
+fn access_of(root: u32) -> Option<u32> {
+    (is_no_local(root) && root < ANYWHERE).then_some(root & !ACCESS)
+}
 
 /// Somewhere a reference may point: a part of a local, or of what a
 /// parameter points at. (A `ref` local is resolved to where it points, so
@@ -112,6 +130,22 @@ struct Summary {
     /// `(into, from)`: what parameter `from` points at is stored where
     /// parameter `into` points.
     keeps: BTreeSet<(usize, usize)>,
+    /// What it does to values behind access hooks (`Shared`), whoever
+    /// owns them. The change's `param` is 0.
+    shared: BTreeSet<(Shared, Change)>,
+    /// Whether it calls a function value, which could be any function
+    /// whose address the program takes.
+    calls_values: bool,
+}
+
+/// The values one kind of access reaches: those behind a type with access
+/// hooks, by the type its method hands back a reference to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct Shared {
+    /// The type with the hooks.
+    pub(crate) owner: TypeId,
+    /// What the reference is to.
+    pub(crate) target: TypeId,
 }
 
 /// The types reachable from a type.
@@ -132,6 +166,9 @@ struct Facts<'c, 'a> {
     holds: RefCell<HashMap<TypeId, bool>>,
     raw: RefCell<HashMap<TypeId, bool>>,
     drops: RefCell<HashMap<TypeId, bool>>,
+    /// What the functions whose address the program takes do to values
+    /// behind access hooks. Known once the summaries are.
+    by_values: BTreeSet<(Shared, Change)>,
 }
 
 impl Facts<'_, '_> {
@@ -338,13 +375,27 @@ impl Facts<'_, '_> {
     }
 }
 
+/// The errors, what each function does, and the accesses to insert calls
+/// for, by function.
+type Found = (
+    Vec<Diagnostic>,
+    HashMap<DefId, Effects>,
+    Vec<(usize, Accesses)>,
+);
+
 impl Checker<'_> {
     /// Checks every body for `E099` (see the module docs), and keeps what
     /// each function does for the editor. For a program with no other
     /// error, since what failed to check could be anything.
     pub(crate) fn check_stays(&mut self) {
-        let funcs = std::mem::take(&mut self.out.funcs);
-        let (found, effects) = self.find_stays(&funcs);
+        let mut funcs = std::mem::take(&mut self.out.funcs);
+        let accessing = self.number_accessing(&mut funcs);
+        let (found, effects, accesses) = self.find_stays(&funcs, &accessing);
+        if found.is_empty() {
+            for (index, accesses) in accesses {
+                self.insert_accesses(&mut funcs[index], &accesses);
+            }
+        }
         self.out.funcs = funcs;
         self.out.effects = effects;
         for diagnostic in found {
@@ -352,8 +403,8 @@ impl Checker<'_> {
         }
     }
 
-    fn find_stays(&self, funcs: &[HirFunc]) -> (Vec<Diagnostic>, HashMap<DefId, Effects>) {
-        let facts = Facts {
+    fn find_stays(&self, funcs: &[HirFunc], accessing: &HashSet<usize>) -> Found {
+        let mut facts = Facts {
             c: self,
             funcs,
             index: funcs
@@ -365,6 +416,7 @@ impl Checker<'_> {
             holds: RefCell::default(),
             raw: RefCell::default(),
             drops: RefCell::default(),
+            by_values: BTreeSet::new(),
         };
         let callees: Vec<Vec<usize>> = funcs
             .iter()
@@ -397,7 +449,7 @@ impl Checker<'_> {
         let mut queue: BTreeSet<usize> = (0..funcs.len()).collect();
         while let Some(at) = queue.pop_first() {
             if self.cancelled() {
-                return (Vec::new(), HashMap::new());
+                return Found::default();
             }
             let index = order[at];
             let summary = walk::summarize(&facts, &summaries, &funcs[index]);
@@ -407,17 +459,30 @@ impl Checker<'_> {
                 queue.extend(used_by[index].iter().copied());
             }
         }
+        if !accessing.is_empty() {
+            facts.by_values = self
+                .functions_taken(funcs)
+                .iter()
+                .filter_map(|key| facts.index.get(key))
+                .flat_map(|index| summaries[*index].shared.iter().cloned())
+                .collect();
+        }
         let mut found = Vec::new();
+        let mut accesses = Vec::new();
         let mut seen = HashSet::new();
-        for func in funcs {
-            for (site, diagnostic) in walk::check(&facts, &summaries, func) {
+        for (index, func) in funcs.iter().enumerate() {
+            let (errors, made) = walk::check(&facts, &summaries, func, accessing.contains(&index));
+            if made.needs_calls() {
+                accesses.push((index, made));
+            }
+            for (site, diagnostic) in errors {
                 // Every instance of a generic body has the same mistake.
                 if seen.insert(site) {
                     found.push(diagnostic);
                 }
             }
         }
-        (found, effects(&facts, &summaries))
+        (found, effects(&facts, &summaries), accesses)
     }
 }
 

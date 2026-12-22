@@ -215,8 +215,8 @@
   `GeneralAllocator` declare theirs, and the rest follows by structure.
   The sync types' changing methods take `self: readonly` and change
   their words through a private `cell()` (a cast through `ref unknown`).
-  `Shared[T]` asks `T` for the constant `IS_SYNCHRONIZED` until
-  `docs/roadmap.md` 9.11.
+  `Shared[T]` asks `T` for the constant `IS_SYNCHRONIZED`: its access hooks
+  see no plain write, so they are no lock.
 - Exclusive values (`lilac-typeck/src/places/loans.rs`, SPEC "Threads and
   sharing", `E101`): an `exclusive scoped structure` (`ItemKind::Object::exclusive`,
   `Def::is_exclusive`), or a scoped one that holds one
@@ -2170,8 +2170,24 @@ Where things live:
   those. An unseen callee may replace every `ref` it gets
   (`Facts::unseen`). `HirProgram::effects` is what the editor's hover
   shows. `crates/lilac-cli/tests/stays.rs` is the table of cases: add new
-  ones there. Globals, `Shared` aliases and uninstantiated generics are not
-  checked.
+  ones there. Globals and uninstantiated generics are not checked.
+- Access hooks (`lilac-typeck/src/accesses.rs`, SPEC §5 "Values with several
+  owners"): `@on_borrow`, `@on_borrow_end` and `@on_change`
+  (`ACCESS_HOOKS`, eager like the RAII ones), which `Shared` has. The walk of
+  `stays.rs` gives each access (`Checker::access`: a call handing back one
+  reference from such a type) a root of its own beside the ordinary points
+  (`ACCESS | index`), so a change through one is compared with references
+  from the others by type (`Shared`: the owner and the target;
+  `Walk::change_shared`). What a callee does to any such value is
+  `Summary::shared`; a function value may be any function whose address is
+  taken (`Facts::by_values`). A reference used after such a change makes its
+  access `risky`; the change is one of `Accesses::changes`. Then
+  `insert_accesses` writes the calls into the HIR, last: at the access and
+  the change with `HirExprKind::Then` (a value, then statements the
+  expression walks do not see), and at the ends by `liveness::live_at` and
+  `Accesses::holders` (`Plan`), over hidden zeroed locals
+  (`HirFunc::slots`). `tests/standard`'s `Memory.shared_access` is the table
+  of cases: every test checks that the count is back at zero.
 - `lent T` is the old name for a `ref T` parameter (every one lends for the
   call): the parser still reads it (`AstType::is_lent`, beside `is_ref`),
   nothing after the parser tells it apart, and the editor's hint offers

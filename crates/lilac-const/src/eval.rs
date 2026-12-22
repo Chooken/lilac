@@ -486,6 +486,7 @@ impl<'a, F: Facts> Evaluator<'a, F> {
             | HirExprKind::RefOf(_)
             | HirExprKind::Never(_)
             | HirExprKind::Bind { .. }
+            | HirExprKind::Then { .. }
             | HirExprKind::Retype(_) => None,
         }
     }

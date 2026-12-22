@@ -14,6 +14,7 @@ use lilac_resolve::{DefId, DefKind};
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
+use crate::accesses::ACCESS_HOOKS;
 use crate::generics::Failure;
 use crate::paths::path_tail;
 use crate::stored::Holder;
@@ -833,7 +834,7 @@ impl Checker<'_> {
             let raii = matches!(
                 self.res.def(hook).name.as_str(),
                 "@on_drop" | "@on_copy" | "@on_override"
-            );
+            ) || ACCESS_HOOKS.contains(&self.res.def(hook).name.as_str());
             let registered = if raii && !self.work.park_hooks {
                 self.request(key.clone(), span)
             } else {

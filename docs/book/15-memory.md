@@ -226,6 +226,33 @@ scores has 2 items
 `value()` gives a reference to the shared value, so a change through one
 owner is seen by all of them.
 
+The compiler can't see that two handles are the same value, so the rule that
+references keep their place (chapter 4) is checked while the program runs:
+
+```lilac,panics
+using Standard
+using Standard.Collections
+
+main: function () nothing {
+    scores: Shared[List[Int]] = Shared[List[Int]].new(List[Int].new())
+    also_scores: Shared[List[Int]] = scores
+    scores.value().add(1)
+
+    first: ref Int = ref scores.value().get(0)
+    also_scores.value().add(2)
+    first = 10
+}
+```
+
+```text
+panic: a `Shared` value changes while a reference into it is still in use
+  at Standard.Shared[Standard.Collections.List[Standard.Int]].@on_change (Standard/shared.lilac:98:13)
+  at main (main.lilac:10:5)
+```
+
+Had they been two different lists, it would be fine. Reading, and changing
+plain values such as numbers, is always fine.
+
 Two values that hold `Shared`s of each other keep each other alive
 forever. For a link back (a child pointing at its parent, say) use a
 `Weak[T]`, made with `new_weak()`: it can reach the value while it's alive

@@ -1,0 +1,13 @@
+// expect-error: E022
+// expect-stderr: error[E022]: `@on_change` is a type's own hook, with only `self` and no returns
+
+Cell: structure {
+    count: @bit32
+
+    @on_borrow: function (self) nothing {}
+    @on_borrow_end: function (self) nothing {}
+    @on_change: function (self, by: @bit32) nothing {}
+}
+
+main: function () nothing {
+}

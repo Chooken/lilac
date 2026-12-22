@@ -1448,9 +1448,42 @@ What a call stores in a scoped value it is given is known the same way, and
 is `E080` when that outlives it.
 
 `@read`, `@write` and `@drop` break nothing in the function that writes them,
-only in its callers. Handles (§1), a `ref unknown`, references into a global
-and other owners of a `Shared` value are not checked, nor is a generic
-function that nothing instantiates.
+only in its callers. Handles (§1), a `ref unknown` and references into a
+global are not checked, nor is a generic function that nothing instantiates.
+
+### Values with several owners
+
+Whether two handles reach one value is known only while the program runs. A
+type whose methods hand out references to a value that others own too
+(`Shared`) therefore has the three **access hooks**, all or none (`E022`),
+each a hook of its own taking only `self` and returning nothing:
+
+```lilac
+Shared[T]: structure {
+    @on_borrow: function (self) nothing { … }      // a reference is in use
+    @on_borrow_end: function (self) nothing { … }  // and no longer is
+    @on_change: function (self) nothing { … }      // a change that could break one
+}
+```
+
+An **access** is a call of one of the type's methods that hands back one
+reference and cannot fail. The compiler calls the hooks where the rule above
+cannot decide:
+
+- `@on_borrow` after an access, when a change through *another* access, or by
+  a function called meanwhile, could break a reference made from it, were both
+  of one value. `@on_borrow_end` comes after the last use of everything made
+  from it, on every path.
+- `@on_change` before a change that goes through an access and could break a
+  reference inside the value. References of the same function that this change
+  cannot break are not counted while it asks.
+
+An access that nothing could break calls nothing. A hook gets a copy of the
+handle's bits, which may outlive the handle, so `@on_borrow` keeps in place
+whatever `@on_borrow_end` reads. A plain write (`node.value().count = 3`)
+breaks no reference, so these hooks are no protection between threads. When a
+function hands back a reference from an access, the access ends with the
+function. The type's own methods call no hooks.
 
 ### Where a reference may live; `unsafe ref`
 
@@ -2211,6 +2244,7 @@ Memory lifecycle events trigger specific compiler hooks if defined for a type.
 | Hook | Signature | Invocation Trigger & Behavior Rules | Desugar |
 | --- | --- | --- | --- |
 | **`@on_override`** | `(ref prev, ref new) nothing` | Called **before** a full place's value is overwritten (not when an empty place, such as an out, is first set). **Rule:** The value in `prev` is dropped immediately afterwards, so you must **not** override or free anything in `prev` during `@on_override`. | `variable = new` -> `@on_override(ref variable, ref new) drop(variable) variable = new` |
+| **`@on_borrow`**, **`@on_borrow_end`**, **`@on_change`** | `(ref self) nothing` | The access hooks of a type that shares its value between owners (§5, "Values with several owners"). |
 | **`@on_copy`** | `(ref Type) new_copy` | Called when a place is read into a new owner (see §1); `@move` skips it. A type with an `@on_drop` and no `@on_copy` moves instead of copying. You are manually responsible for creating and returning the new copied value (`new_copy`). **Rule:** Extreme care must be taken not to recursively trigger the copy mechanism while constructing `new_copy`. | `copied: Type = variable` -> `copied: Type = @on_copy(ref variable)` |
 | **`@on_drop`** | `(ref Type) nothing` | Called when a full owner of a value goes away (§1), before the value's fields are dropped; a moved-out place is empty and drops nothing. Its own `@on_drop` makes a type move rather than copy, and keeps fields from moving out of it. Used for resource deallocation and cleanup of what this type allocated. | `variable: Type = value` -> `variable: Type = value defer drop(variable)` |
 

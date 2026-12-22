@@ -408,3 +408,14 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   it and dropped the original.
 - **Why.** The copy ran `@on_copy` for nothing.
 - **Tests.** `tests/standard`'s `Collections.pool` counts the copies.
+
+
+## `Shared` notices a change under a reference
+
+- **What.** `Shared` has the access hooks `@on_borrow`, `@on_borrow_end` and
+  `@on_change`: growing or replacing something in the value through one
+  handle, while a reference into it made through another is in use, panics.
+  `SharedData` has one count more. No call changes.
+- **Why.** `docs/roadmap.md` 9.11: the reference would point at freed memory,
+  and only the running program knows that two handles are one value.
+- **Tests.** `tests/standard`'s `Memory.shared_access`.

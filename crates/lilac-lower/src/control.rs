@@ -112,6 +112,34 @@ impl Lower<'_> {
         LirOperand::Place(result)
     }
 
+    /// `value`, kept in `slot` while `effects` run.
+    pub(crate) fn then_value(
+        &mut self,
+        state: &mut FnState,
+        func: &HirFunc,
+        slot: LocalId,
+        value: &HirExpr,
+        effects: &[HirStmt],
+    ) -> LirOperand {
+        let Some(kept) = state.places.get(&slot).cloned() else {
+            lilac_error::bug!(value.span, "an undeclared slot");
+        };
+        let copy = |src: LirOperand, dst: PlaceName| LirInst::CopyPlace {
+            src,
+            dst,
+            span: value.span,
+        };
+        let operand = self.read(state, func, value);
+        state.emit(copy(operand, kept.clone()));
+        for effect in effects {
+            self.lower_stmt(state, func, effect);
+        }
+        let result = self.tmp(state, value.ty, value.span);
+        state.emit(copy(LirOperand::Place(kept), result.clone()));
+        self.own_temp(state, &result, value.ty);
+        LirOperand::Place(result)
+    }
+
     #[allow(clippy::too_many_lines)]
     pub(crate) fn lower_stmt(&mut self, state: &mut FnState, func: &HirFunc, stmt: &HirStmt) {
         let scope = state.scopes.len() - 1;

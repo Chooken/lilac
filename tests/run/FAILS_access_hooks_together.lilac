@@ -1,0 +1,14 @@
+// expect-error: E022
+// expect-stderr: error[E022]: `@on_borrow` needs `@on_borrow_end` beside it
+// A type that counts the references into its value has all three hooks.
+
+Cell: structure {
+    count: @bit32
+
+    @on_borrow: function (self) nothing {
+        self.count = 0x1
+    }
+}
+
+main: function () nothing {
+}

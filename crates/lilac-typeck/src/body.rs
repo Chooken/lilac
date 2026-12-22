@@ -389,6 +389,7 @@ impl Checker<'_> {
             body,
             inline: matches!(decl.body, Some(FuncBody::Inline(_))),
             flags: Vec::new(),
+            slots: Vec::new(),
             span,
         }
     }
