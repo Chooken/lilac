@@ -26,8 +26,10 @@
 //! holds one. Handles (`Checker::is_handle`) are followed, but never
 //! reported: an `unsafe ref` is its programmer's promise.
 //!
-//! Globals are not followed yet (`docs/roadmap.md` 9.12), nor templates,
-//! where a type parameter could own anything.
+//! A global is a root like a local, the same one in every function, so
+//! summaries also say which globals a function changes, hands references to
+//! back or stores ([`Summary::globals`]). Templates are not checked: a type
+//! parameter could own anything.
 
 pub(crate) mod walk;
 
@@ -55,17 +57,26 @@ const UNKNOWN: LocalId = LocalId(u32::MAX);
 /// the rest is the access's index in its function.
 const ACCESS: u32 = 1 << 31;
 
+/// Set in the root of a point in a global: the rest is its `DefId`. It is
+/// the same in every function.
+const GLOBAL: u32 = 1 << 30;
+
 /// The root of a change to any value behind an access hook: a callee's.
 const ANYWHERE: u32 = u32::MAX - 1;
 
 /// Whether `root` is no local of the function.
 fn is_no_local(root: u32) -> bool {
-    root & ACCESS != 0
+    root >= GLOBAL
 }
 
 /// The access whose value `root` is.
 fn access_of(root: u32) -> Option<u32> {
-    (is_no_local(root) && root < ANYWHERE).then_some(root & !ACCESS)
+    (root & ACCESS != 0 && root < ANYWHERE).then_some(root & !ACCESS)
+}
+
+/// The global whose value `root` is.
+fn global_of(root: u32) -> Option<DefId> {
+    (root & (ACCESS | GLOBAL) == GLOBAL).then_some(DefId(root & !GLOBAL))
 }
 
 /// Somewhere a reference may point: a part of a local, or of what a
@@ -111,11 +122,21 @@ struct Change {
     ty: TypeId,
 }
 
-/// Where an out may point: into what parameter `param` points at, or
-/// (`None`) nobody knows.
+/// What an out may point into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum From {
+    /// What this parameter points at.
+    Param(usize),
+    /// A global, by its root.
+    Global(u32),
+    /// Nobody knows.
+    Nobody,
+}
+
+/// Where an out may point.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct OutPoint {
-    param: Option<usize>,
+    from: From,
     fields: Vec<u32>,
     inside: bool,
     ty: Option<TypeId>,
@@ -130,6 +151,12 @@ struct Summary {
     /// `(into, from)`: what parameter `from` points at is stored where
     /// parameter `into` points.
     keeps: BTreeSet<(usize, usize)>,
+    /// The points in globals it stores where a parameter points.
+    keeps_globals: BTreeSet<(usize, Point)>,
+    /// What it does to globals, by their roots. The change's `param` is 0.
+    globals: BTreeSet<(u32, Change)>,
+    /// The types of the function values it calls.
+    values: BTreeSet<TypeId>,
     /// What it does to values behind access hooks (`Shared`), whoever
     /// owns them. The change's `param` is 0.
     shared: BTreeSet<(Shared, Change)>,
@@ -169,6 +196,10 @@ struct Facts<'c, 'a> {
     /// What the functions whose address the program takes do to values
     /// behind access hooks. Known once the summaries are.
     by_values: BTreeSet<(Shared, Change)>,
+    /// What those do to globals, by their type as a function value. A call
+    /// through one whose type was cast away is not followed: it would be a
+    /// change by anything, and every allocation is one.
+    globals_by_values: HashMap<TypeId, BTreeSet<(u32, Change)>>,
 }
 
 impl Facts<'_, '_> {
@@ -417,6 +448,7 @@ impl Checker<'_> {
             raw: RefCell::default(),
             drops: RefCell::default(),
             by_values: BTreeSet::new(),
+            globals_by_values: HashMap::new(),
         };
         let callees: Vec<Vec<usize>> = funcs
             .iter()
@@ -463,10 +495,11 @@ impl Checker<'_> {
             facts.by_values = self
                 .functions_taken(funcs)
                 .iter()
-                .filter_map(|key| facts.index.get(key))
+                .filter_map(|(key, _)| facts.index.get(key))
                 .flat_map(|index| summaries[*index].shared.iter().cloned())
                 .collect();
         }
+        facts.globals_by_values = self.globals_by_values(&facts, &summaries);
         let mut found = Vec::new();
         let mut accesses = Vec::new();
         let mut seen = HashSet::new();
@@ -483,6 +516,41 @@ impl Checker<'_> {
             }
         }
         (found, effects(&facts, &summaries), accesses)
+    }
+}
+
+impl Checker<'_> {
+    /// [`Facts::globals_by_values`]: a function value may call others.
+    fn globals_by_values(
+        &self,
+        facts: &Facts,
+        summaries: &[Summary],
+    ) -> HashMap<TypeId, BTreeSet<(u32, Change)>> {
+        let mut known: HashMap<TypeId, BTreeSet<(u32, Change)>> = HashMap::new();
+        if summaries.iter().all(|summary| summary.globals.is_empty()) {
+            return known;
+        }
+        let taken = self.functions_taken(facts.funcs);
+        let taken: Vec<(TypeId, &Summary)> = taken
+            .iter()
+            .filter_map(|(key, ty)| Some((*ty, &summaries[*facts.index.get(key)?])))
+            .collect();
+        loop {
+            let mut grew = false;
+            for (ty, summary) in &taken {
+                let mut all = summary.globals.clone();
+                for called in &summary.values {
+                    all.extend(known.get(called).into_iter().flatten().cloned());
+                }
+                let mine = known.entry(*ty).or_default();
+                let before = mine.len();
+                mine.extend(all);
+                grew |= mine.len() != before;
+            }
+            if !grew {
+                return known;
+            }
+        }
     }
 }
 
@@ -519,15 +587,24 @@ fn effects(facts: &Facts, summaries: &[Summary]) -> HashMap<DefId, Effects> {
             func.locals[local.0 as usize].name.clone()
         };
         let effects = all.entry(func.key.def).or_default();
+        let global = |root: u32| global_of(root).map(|def| facts.c.res.def(def).name.clone());
         for change in &summary.changes {
             effects.replaces.insert(name(change.param));
         }
+        let globals = summary.globals.iter();
+        effects
+            .replaces
+            .extend(globals.filter_map(|(root, _)| global(*root)));
         for (out, local) in summary.outs.iter().zip(&func.returns) {
             if !facts.is_checked(func.locals[local.0 as usize].ty) {
                 continue;
             }
-            let params = out.iter().filter_map(|point| point.param);
-            effects.hands_back.extend(params.map(name));
+            let names = out.iter().filter_map(|point| match point.from {
+                From::Param(param) => Some(name(param)),
+                From::Global(root) => global(root),
+                From::Nobody => None,
+            });
+            effects.hands_back.extend(names);
         }
     }
     all

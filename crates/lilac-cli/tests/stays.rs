@@ -12,6 +12,8 @@ use std::process::Command;
 const PRELUDE: &str = r#"
 using Standard
 using Standard.Collections
+using Standard.Sync as Sync
+using Standard.Io
 
 Item: structure { name: String size: Int }
 Player: structure {
@@ -62,6 +64,22 @@ swap: function (a: ref Player, b: ref Player) nothing {
 }
 keep_box: function (box: Box[Int]) nothing {}
 run: function (f: ref function (list: ref List[Int]) nothing, list: ref List[Int]) nothing { f(ref list) }
+NUMBERS: List[Int] = List[Int].new()
+OTHERS: List[Int] = List[Int].new()
+WORLD: World = World { players = List[Player].new(), log = List[String].new() }
+LOCKED: Sync.Mutex[List[Int]] = Sync.Mutex[List[Int]].new(List[Int].new())
+COUNT: Int = 0
+PACE: Slot = .Empty
+grow_numbers: function () nothing { NUMBERS.add(1) }
+grow_deeper: function (n: Int) nothing { if n > 0 { grow_numbers() grow_deeper(n - 1) } }
+grow_others: function () nothing { OTHERS.add(1) }
+bump: function () nothing { COUNT += 1 }
+number_at: function (i: Int) n: ref Int { n = ref NUMBERS.get(i) }
+Table: structure { call: ref function () nothing }
+Holder: scoped structure {
+    n: ref Int
+    aim: function (self) nothing { self.n = ref NUMBERS.get(0) }
+}
 main: function () nothing {}
 "#;
 
@@ -779,6 +797,226 @@ case: function () nothing {
 }
 ",
         "",
+    ),
+    (
+        "a global's element, the global grown",
+        r"
+case: function () nothing {
+    first: ref Int = ref NUMBERS.get(0)
+    NUMBERS.add(1)
+    first = 2
+}
+",
+        "E099",
+    ),
+    (
+        "a global's element, grown by a function",
+        r"
+case: function () nothing {
+    first: ref Int = ref NUMBERS.get(0)
+    grow_numbers()
+    first = 2
+}
+",
+        "E099",
+    ),
+    (
+        "a global's element, grown far below",
+        r"
+case: function () nothing {
+    first: ref Int = ref NUMBERS.get(0)
+    grow_deeper(2)
+    first = 2
+}
+",
+        "E099",
+    ),
+    (
+        "a global's element, another global grown",
+        r"
+case: function () nothing {
+    first: ref Int = ref NUMBERS.get(0)
+    grow_others()
+    OTHERS.clear()
+    bump()
+    first = 2
+}
+",
+        "",
+    ),
+    (
+        "a global's element, used before",
+        r"
+case: function () nothing {
+    first: ref Int = ref NUMBERS.get(0)
+    first = 2
+    grow_numbers()
+}
+",
+        "",
+    ),
+    (
+        "a global's element, a local list grown",
+        r#"
+case: function () nothing {
+    n: List[Int] = List[Int].new()
+    first: ref Int = ref NUMBERS.get(0)
+    n.add(1)
+    print_line($"{n.get_count()}")
+    first = 2
+}
+"#,
+        "",
+    ),
+    (
+        "a global's element from a function",
+        r"
+case: function () nothing {
+    first: ref Int = ref number_at(0)
+    grow_numbers()
+    first = 2
+}
+",
+        "E099",
+    ),
+    (
+        "a global's element from a function, another grown",
+        r"
+case: function () nothing {
+    first: ref Int = ref number_at(0)
+    grow_others()
+    first = 2
+}
+",
+        "",
+    ),
+    (
+        "a global replaced",
+        r"
+case: function () nothing {
+    first: ref Int = ref NUMBERS.get(0)
+    NUMBERS = List[Int].new()
+    first = 2
+}
+",
+        "E099",
+    ),
+    (
+        "a global's field, its sibling grown",
+        r"
+case: function () nothing {
+    p: ref Player = ref WORLD.players.get(0)
+    WORLD.note()
+    p.hurt()
+}
+",
+        "",
+    ),
+    (
+        "a global's field, itself grown",
+        r"
+case: function () nothing {
+    p: ref Player = ref WORLD.players.get(0)
+    WORLD.spawn()
+    p.hurt()
+}
+",
+        "E099",
+    ),
+    (
+        "a global number written",
+        r"
+case: function () nothing {
+    n: ref Int = ref COUNT
+    bump()
+    COUNT = 4
+    n += 1
+}
+",
+        "",
+    ),
+    (
+        "a global either under its payload",
+        r"
+case: function () nothing {
+    match PACE {
+        .Held -> item: ref Item {
+            PACE = .Empty
+            item.size = 2
+        }
+        .Empty {}
+    }
+}
+",
+        "E099",
+    ),
+    (
+        "a function value that grows a global",
+        r"
+case: function () nothing {
+    first: ref Int = ref NUMBERS.get(0)
+    table: Table = Table { call = ref grow_numbers }
+    table.call()
+    first = 2
+}
+",
+        "E099",
+    ),
+    (
+        "a global given to what grows it by itself",
+        r"
+case: function () nothing {
+    both(ref OTHERS, ref NUMBERS.get(0))
+}
+",
+        "",
+    ),
+    (
+        "a global and its element in one call",
+        r"
+case: function () nothing {
+    both(ref NUMBERS, ref NUMBERS.get(0))
+}
+",
+        "E099",
+    ),
+    (
+        "a global's element stored by a method",
+        r"
+case: function () nothing {
+    n: Int = 1
+    h: Holder = Holder { n = ref n }
+    h.aim()
+    grow_numbers()
+    h.n = 2
+}
+",
+        "E099",
+    ),
+    (
+        "a locked global, used through its guard",
+        r"
+case: function () nothing {
+    guard: Sync.MutexGuard[List[Int]] = LOCKED.lock()
+    guard.value().add(1)
+    first: ref Int = ref guard.value().get(0)
+    bump()
+    first = 2
+}
+",
+        "",
+    ),
+    (
+        "a locked global, grown under its element",
+        r"
+case: function () nothing {
+    guard: Sync.MutexGuard[List[Int]] = LOCKED.lock()
+    first: ref Int = ref guard.value().get(0)
+    guard.value().add(1)
+    first = 2
+}
+",
+        "E099",
     ),
 ];
 

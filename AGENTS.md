@@ -2170,7 +2170,12 @@ Where things live:
   those. An unseen callee may replace every `ref` it gets
   (`Facts::unseen`). `HirProgram::effects` is what the editor's hover
   shows. `crates/lilac-cli/tests/stays.rs` is the table of cases: add new
-  ones there. Globals and uninstantiated generics are not checked.
+  ones there. A global is a root of its own (`GLOBAL |
+  DefId`), the same in every function: `Summary::globals`,
+  `keeps_globals` and `From::Global`. A function value's are those of the
+  functions taken as that exact type (`Facts::globals_by_values`), since an
+  erased one would be every allocation. Uninstantiated generics are not
+  checked.
 - Access hooks (`lilac-typeck/src/accesses.rs`, SPEC §5 "Values with several
   owners"): `@on_borrow`, `@on_borrow_end` and `@on_change`
   (`ACCESS_HOOKS`, eager like the RAII ones), which `Shared` has. The walk of

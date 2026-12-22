@@ -1,0 +1,24 @@
+// expect-error: E099
+// expect-stderr: error[E099]: `SCORES` is changed while `first` still points into it
+// expect-stderr:    |     ^^^^^^^^ `finish` may replace what `SCORES` holds
+// What a function does to a global counts for its callers, however deep.
+
+using Standard
+using Standard.Collections
+
+SCORES: List[Int] = List[Int].new()
+
+add_score: function (score: Int) nothing {
+    SCORES.add(score)
+}
+
+finish: function () nothing {
+    add_score(3)
+}
+
+main: function () nothing {
+    add_score(1)
+    first: ref Int = ref SCORES.get(0)
+    finish()
+    first = 9
+}

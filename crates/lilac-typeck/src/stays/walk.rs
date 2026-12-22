@@ -13,8 +13,8 @@ use lilac_span::Span;
 use lilac_ty::{TypeId, TypeRef};
 
 use super::{
-    access_of, is_no_local, Change, Facts, OutPoint, Owned, Point, Points, Shared, Summary, What,
-    ACCESS, ANYWHERE, MAX_FIELDS, UNKNOWN,
+    access_of, global_of, is_no_local, Change, Facts, From, OutPoint, Owned, Point, Points, Shared,
+    Summary, What, ACCESS, ANYWHERE, GLOBAL, MAX_FIELDS, UNKNOWN,
 };
 use crate::accesses::{address, Access, Accesses};
 
@@ -85,6 +85,19 @@ struct Event {
     is_raw: bool,
 }
 
+impl Event {
+    /// What a caller hears of it, as a change to parameter `param`.
+    fn change(&self, param: usize) -> Change {
+        Change {
+            param,
+            fields: self.point.fields.clone(),
+            inside: self.point.inside,
+            what: self.what,
+            ty: self.ty,
+        }
+    }
+}
+
 struct Walk<'w, 'c, 'a> {
     facts: &'w Facts<'c, 'a>,
     summaries: &'w [Summary],
@@ -115,6 +128,7 @@ pub(super) fn summarize(facts: &Facts, summaries: &[Summary], func: &HirFunc) ->
     let changes = settle(facts, changes.into_iter().map(|change| ((), change)));
     summary.changes = changes.into_iter().map(|((), change)| change).collect();
     summary.shared = settle(facts, std::mem::take(&mut summary.shared).into_iter());
+    summary.globals = settle(facts, std::mem::take(&mut summary.globals).into_iter());
     summary
 }
 
@@ -219,6 +233,18 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         self.func.locals[local as usize].ty
     }
 
+    /// The type of the local or global `root`. A global's is the declared
+    /// one: a check of another build's arms makes no table of globals.
+    fn root_ty(&self, root: u32) -> TypeId {
+        match global_of(root) {
+            Some(def) => {
+                let declared = self.facts.c.decls.const_types.get(&def);
+                declared.map_or(TypeId::ERROR, |ty| ty.id)
+            }
+            None => self.ty(root).id,
+        }
+    }
+
     fn declare(&mut self, local: LocalId) {
         let order = self.declared.len();
         self.declared.entry(local.0).or_insert((self.depth, order));
@@ -229,13 +255,15 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         let Some(state) = &self.state else { return };
         for (index, out) in self.func.returns.iter().enumerate() {
             for point in state.held.get(&out.0).into_iter().flat_map(Points::keys) {
-                let param = self.params.get(&point.root).copied();
-                if param.is_none() && point.root != UNKNOWN.0 {
+                let from = match self.params.get(&point.root) {
+                    Some(param) => From::Param(*param),
+                    None if global_of(point.root).is_some() => From::Global(point.root),
+                    None if point.root == UNKNOWN.0 => From::Nobody,
                     // Its own local: `E080`, or a handle's promise.
-                    continue;
-                }
+                    None => continue,
+                };
                 self.summary.outs[index].insert(OutPoint {
-                    param,
+                    from,
                     fields: point.fields.clone(),
                     inside: point.inside,
                     ty: point.ty,
@@ -503,6 +531,12 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             let given = self.is_given(holder);
             for (point, at) in points {
                 let source = point.root;
+                if global_of(source).is_some() {
+                    if let Some(into) = given {
+                        let kept = (into, point.clone());
+                        self.summary.keeps_globals.insert(kept);
+                    }
+                }
                 if is_no_local(source) || source == holder {
                     continue;
                 }
@@ -683,10 +717,12 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         let shared = summary.shared.clone();
         let is_value = matches!(callee, HirCallee::Value(_)) || summary.calls_values;
         self.call_shared(expr, shared, is_value);
-        if summary.changes.is_empty() && summary.keeps.is_empty() {
+        let name = self.facts.callee_name(callee);
+        self.call_globals(expr, callee, summary, &name);
+        let keeps_none = summary.keeps.is_empty() && summary.keeps_globals.is_empty();
+        if summary.changes.is_empty() && keeps_none {
             return;
         }
-        let name = self.facts.callee_name(callee);
         let given: Vec<Reached> = self.waiting[first..]
             .iter()
             .map(|arg| (arg.points.clone(), arg.through.clone()))
@@ -722,6 +758,45 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             if let (Some((targets, _)), Some((points, _))) = (given.get(*into), given.get(*from)) {
                 self.store(targets, points, args[*from].span);
             }
+        }
+        for (into, point) in &summary.keeps_globals {
+            if let Some((targets, _)) = given.get(*into) {
+                let points = Points::from([(point.clone(), expr.span)]);
+                self.store(targets, &points, expr.span);
+            }
+        }
+    }
+
+    /// What the call `expr` of `callee` (`name` in messages) does to globals.
+    fn call_globals(&mut self, expr: &HirExpr, callee: &HirCallee, summary: &Summary, name: &str) {
+        let mut changes = summary.globals.clone();
+        let mut values = summary.values.clone();
+        if let HirCallee::Value(value) = callee {
+            values.insert(value.ty.id);
+        }
+        for ty in &values {
+            let by_value = self.facts.globals_by_values.get(ty);
+            changes.extend(by_value.into_iter().flatten().cloned());
+        }
+        self.summary.values.extend(values);
+        for (root, change) in changes {
+            let event = Event {
+                point: Point {
+                    root,
+                    fields: change.fields,
+                    inside: change.inside,
+                    ty: None,
+                },
+                what: change.what,
+                ty: change.ty,
+                at: expr.span,
+                id: expr.id,
+                by: Some(name.to_owned()),
+                // Its fields may be private to who changes it.
+                name: global_of(root).map(|def| self.facts.c.res.def(def).name.clone()),
+                is_raw: false,
+            };
+            self.change(event, &BTreeSet::new(), None);
         }
     }
 
@@ -785,6 +860,15 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             HirExprKind::Local(local) => {
                 let point = Point {
                     root: local.0,
+                    fields: Vec::new(),
+                    inside: false,
+                    ty: Some(expr.ty.id),
+                };
+                found.0.insert(point, expr.span);
+            }
+            HirExprKind::Global(def) => {
+                let point = Point {
+                    root: GLOBAL | def.0,
                     fields: Vec::new(),
                     inside: false,
                     ty: Some(expr.ty.id),
@@ -1041,7 +1125,21 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             .and_then(|func| self.summaries[func].outs.get(index));
         let mut is_unknown = outs.is_none();
         for out in outs.into_iter().flatten() {
-            let Some(arg) = out.param.and_then(|param| args.get(param)) else {
+            let arg = match out.from {
+                From::Param(param) => args.get(param),
+                From::Global(root) => {
+                    let point = Point {
+                        root,
+                        fields: out.fields.clone(),
+                        inside: out.inside,
+                        ty: out.ty,
+                    };
+                    found.0.insert(point, span);
+                    continue;
+                }
+                From::Nobody => None,
+            };
+            let Some(arg) = arg else {
                 is_unknown = true;
                 continue;
             };
@@ -1149,14 +1247,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                 event.point.fields.truncate(depth);
                 event.ty = ty;
             }
-            let change = Change {
-                param: 0,
-                fields: event.point.fields.clone(),
-                inside: event.point.inside,
-                what: event.what,
-                ty: event.ty,
-            };
-            self.summary.shared.insert((of, change));
+            self.summary.shared.insert((of, event.change(0)));
             if !event.is_raw {
                 self.change_shared(&event, of, through, from);
             }
@@ -1164,24 +1255,22 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         }
         if event.what != What::Moved {
             if !event.point.inside {
-                let root = self.ty(event.point.root).id;
+                let root = self.root_ty(event.point.root);
                 let fields = &event.point.fields;
                 let (depth, ty) = self.facts.owner(root, fields, event.ty);
                 event.point.fields.truncate(depth);
                 event.ty = ty;
+            }
+            if global_of(event.point.root).is_some() {
+                let change = event.change(0);
+                self.summary.globals.insert((event.point.root, change));
             }
             let given = self.is_given(event.point.root);
             // What a `readonly` one points at is not replaced, only used
             // through a cast (a lock's words).
             let given = given.filter(|_| !self.ty(event.point.root).is_readonly);
             if let Some(param) = given {
-                self.summary.changes.insert(Change {
-                    param,
-                    fields: event.point.fields.clone(),
-                    inside: event.point.inside,
-                    what: event.what,
-                    ty: event.ty,
-                });
+                self.summary.changes.insert(event.change(param));
             }
         }
         if event.is_raw {
@@ -1275,15 +1364,18 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
 
     /// How a message names `point`.
     fn name(&self, point: &Point) -> String {
-        if is_no_local(point.root) {
+        let (mut name, mut ty) = if let Some(def) = global_of(point.root) {
+            let ty = TypeRef::value(self.root_ty(point.root));
+            (self.facts.c.res.def(def).name.clone(), ty)
+        } else if is_no_local(point.root) {
             return "this value".to_owned();
-        }
-        let local = &self.func.locals[point.root as usize];
-        if local.name.is_empty() {
-            return "this value".to_owned();
-        }
-        let mut name = local.name.clone();
-        let mut ty = local.ty;
+        } else {
+            let local = &self.func.locals[point.root as usize];
+            if local.name.is_empty() {
+                return "this value".to_owned();
+            }
+            (local.name.clone(), local.ty)
+        };
         for field in &point.fields {
             let fields = self.facts.c.fields_of(ty.id).unwrap_or_default();
             let Some((field, next)) = fields.get(*field as usize) else {

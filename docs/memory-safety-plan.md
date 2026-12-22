@@ -636,7 +636,7 @@ phases.
    (or guards), the atomic state in `SharedData`, `Weak` through the
    same path, and `Pool[T]`/`Handle[T]` with tests in
    `tests/standard`. Closes example 5.
-5. **Globals.** A reference into a global is tracked like one into a
+5. **Globals** (done 2026-12-22, `docs/roadmap.md` 9.12). A reference into a global is tracked like one into a
    local. Summaries also record the globals a function may replace, so
    holding a reference into `G` across a call that may replace `G` is
    `E099`. Locking a `Mutex` global changes no structure, so standard

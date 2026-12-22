@@ -33,7 +33,7 @@ use lilac_hir::{
     LocalId,
 };
 use lilac_span::Span;
-use lilac_ty::{Builtin, TypeRef};
+use lilac_ty::{Builtin, TypeId, TypeRef};
 
 use crate::liveness::{self, Live};
 use crate::stays::Shared;
@@ -341,12 +341,13 @@ impl Checker<'_> {
         accessing
     }
 
-    /// Every function whose address `funcs`, a constant or a global takes.
-    pub(crate) fn functions_taken(&self, funcs: &[HirFunc]) -> HashSet<FuncKey> {
+    /// Every function whose address `funcs`, a constant or a global takes,
+    /// with the function type it is taken as.
+    pub(crate) fn functions_taken(&self, funcs: &[HirFunc]) -> HashSet<(FuncKey, TypeId)> {
         let mut taken = HashSet::new();
         let mut note = |expr: &HirExpr| {
             if let HirExprKind::FuncRef(key) = &expr.kind {
-                taken.insert(key.clone());
+                taken.insert((key.clone(), expr.ty.id));
             }
         };
         for body in funcs.iter().filter_map(|func| func.body.as_ref()) {

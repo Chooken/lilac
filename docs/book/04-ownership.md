@@ -368,8 +368,8 @@ them at once. Only a change that could free or replace what the reference
 points at counts, and the compiler works out which functions do that by
 looking inside them.
 
-An item inside a global variable still gets past it. A value with several
-owners (`Shared`, chapter 15) is checked while the program runs instead.
+A value with several owners (`Shared`, chapter 15) is checked while the
+program runs instead.
 
 ## Summary
 

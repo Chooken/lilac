@@ -76,7 +76,7 @@ Done since the three plans were written:
 As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
 a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
 commits have been pushed since; 0.3 is done once a run on GitHub
-passes. **Stage 9 is under way**: 9.1 to 9.11 are done, and 9.12 is
+passes. **Stage 9 is under way**: 9.1 to 9.12 are done, and 9.13 is
 next.
 
 ## What merging changed
@@ -1807,6 +1807,16 @@ Not covered: a reference that a function hands back from inside a `Shared`
 
 A reference into a global is tracked like one into a local, and the
 summaries say which globals a function may replace.
+
+**Done** (2026-12-22). A global is a root like a local, in every
+function's summary, so `grow_numbers()` under `ref NUMBERS.get(0)` is
+`E099`, and a reference a function hands back from a global is followed.
+Nothing in `Standard`, Waffle or the games was refused (none of the games
+has a global).
+
+Not covered: a function value whose type was cast away (the tables of
+`Allocator`, `Writer` and `Reader`), a global a running `ScopedThread`
+borrows (`E101`), and a global that two threads change.
 
 ### 9.13 Handles over local state (M) [memory safety 6]
 

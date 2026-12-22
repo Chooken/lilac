@@ -1409,9 +1409,10 @@ arguments:
   arguments.
 
 A method is held to the first: an out set to what may point into another
-parameter is `E080`. What a parameter points at is the caller's. A global, a
+parameter is `E080`. What a parameter points at is the caller's. A
 cast through `ref unknown`, and what an `unsafe ref` field of an ordinary
-structure points at, are not followed.
+structure points at, are not followed. A global outlives every reference to
+it, so only what follows applies to one.
 
 A reference that points into a variable never outlives it (`E080`): it is
 not set into an out, not stored through another reference, and a reference
@@ -1438,7 +1439,10 @@ A call does to its arguments what its body does to its parameters, worked out
 from the body of each instance, through every call it makes, and hands back a
 reference into what the body does. A function with no body here (C) or called
 through a function value may replace whatever it is given by `ref`, and
-nothing given as `readonly` is replaced. The arguments of a call are in use
+nothing given as `readonly` is replaced. A call may also change globals, and
+hand back or store a reference into one, which its body says as well; one
+through a function value does what any function of that type whose address the
+program takes may do. The arguments of a call are in use
 until it returns, so one may not point into what the call replaces through
 another.
 
@@ -1448,8 +1452,9 @@ What a call stores in a scoped value it is given is known the same way, and
 is `E080` when that outlives it.
 
 `@read`, `@write` and `@drop` break nothing in the function that writes them,
-only in its callers. Handles (§1), a `ref unknown` and references into a
-global are not checked, nor is a generic function that nothing instantiates.
+only in its callers. Handles (§1) and a `ref unknown` are not checked, nor is a
+generic function that nothing instantiates, nor what a function value whose
+type was cast away does to a global.
 
 ### Values with several owners
 

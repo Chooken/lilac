@@ -131,6 +131,39 @@ main: function () nothing {
     assert_eq!(stderr, "");
 }
 
+/// A global declared outside the arms is followed inside them.
+#[test]
+fn an_arm_changes_a_global_under_a_reference() {
+    let stderr = check(
+        "arms_global",
+        "Slot: either {
+    Empty
+    Full: @bit32
+}
+STATE: Slot = .Empty
+empty: function () nothing {
+    STATE = .Empty
+}
+if @builtin.Target.os == .Linux {
+    fill: function () nothing {
+        match STATE {
+            .Full -> value: ref @bit32 {
+                empty()
+                value = 0x1
+            }
+            .Empty {}
+        }
+    }
+}
+main: function () nothing {
+}
+",
+    );
+    let found = found(&stderr);
+    assert_eq!(found.len(), 1, "{stderr}");
+    assert!(found[0].0.contains("E099]: `STATE`"), "{stderr}");
+}
+
 /// Two arms of two conditionals clash only in the build that picks both.
 #[test]
 fn clashes_between_arms_are_found() {
