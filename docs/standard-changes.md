@@ -389,3 +389,22 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** `docs/roadmap.md` 9.9: every `ref` parameter lends for the call.
 - **Tests.** `crates/lilac-cli/tests/references.rs`;
   `tests/language`'s `ref_parameters`.
+
+
+## `Pool` and `Handle`
+
+- **What.** `Collections.Pool[T]` keeps values that a `Handle[T]` finds: an
+  index and a generation, so a handle to a removed value finds nothing, even
+  when its place is used again. `add`, `get`, `read`, `contains`, `remove`,
+  `take`, `clear`, `get_count`, `iterator` (of `PoolItem`s).
+- **Why.** `docs/roadmap.md` 9.11: a structure cannot hold a `ref`, and game
+  entities, graphs and parents have to point at each other.
+- **Tests.** `tests/standard`'s `Collections.pool`; the book's chapter 8.
+
+
+## `Optional.get` moves
+
+- **What.** `get` moves the value out of the optional it was given; it copied
+  it and dropped the original.
+- **Why.** The copy ran `@on_copy` for nothing.
+- **Tests.** `tests/standard`'s `Collections.pool` counts the copies.

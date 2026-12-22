@@ -1,0 +1,143 @@
+// `Pool`: handles that find their value, and nothing once it was removed,
+// even when another value takes its place; drops, copies and walks.
+
+using Standard
+using Standard.Collections
+using Standard.Testing
+using Transcript
+
+Node: structure {
+    name: String
+    parent: Optional[Handle[Node]]
+}
+
+Leaf: structure {
+    id: Int
+
+    @on_copy: function (self) copy: Leaf {
+        print("+")
+        copy = Leaf { id = self.id }
+    }
+
+    @on_drop: function (self) nothing {
+        print($"-{self.id}")
+    }
+}
+
+starts_empty: Pool[Int] = Pool[Int].new()
+
+name_of: function (nodes: readonly Pool[Node], handle: Handle[Node]) name: String {
+    name = "gone"
+    if nodes.read(handle) -> node: readonly Node {
+        name = node.name
+    }
+}
+
+test "a handle finds its value, and nothing after it is removed" {
+    numbers: Pool[Int] = Pool[Int].new()
+    one: Handle[Int] = numbers.add(1)
+    two: Handle[Int] = numbers.add(2)
+    expect(numbers.get_count() == 2)
+    expect(one != two)
+    if numbers.get(one) -> value: ref Int {
+        value = 10
+    }
+    value: Int = numbers.read(one) else { @panic("one is gone") }
+    expect(value == 10)
+
+    expect(numbers.remove(one))
+    expect(not numbers.remove(one))
+    expect(not numbers.contains(one))
+    expect(numbers.contains(two))
+
+    // Its place is used again, by a value the old handle does not find.
+    three: Handle[Int] = numbers.add(3)
+    expect(numbers.get_count() == 2)
+    expect(not numbers.contains(one))
+    expect(one != three)
+    if numbers.get(one) -> stale: ref Int {
+        expect_with(false, $"found {stale}")
+    }
+}
+
+test "values point at each other" {
+    nodes: Pool[Node] = Pool[Node].new()
+    root: Handle[Node] = nodes.add(Node { name = "root", parent = .None })
+    child: Handle[Node] = nodes.add(Node { name = "child", parent = .Some(root) })
+    parent: Handle[Node] = root
+    if nodes.read(child) -> node: readonly Node {
+        parent = node.parent.get_or_panic()
+    }
+    expect_text($"{name_of(nodes, parent)}", "root")
+    nodes.remove(root)
+    expect_text($"{name_of(nodes, parent)}", "gone")
+}
+
+test "removed values drop once, and take gives one back" {
+    {
+        leaves: Pool[Leaf] = Pool[Leaf].new()
+        first: Handle[Leaf] = leaves.add(Leaf { id = 1 })
+        second: Handle[Leaf] = leaves.add(Leaf { id = 2 })
+        leaves.add(Leaf { id = 3 })
+        leaves.remove(first)
+        print(" ")
+        if leaves.take(second) -> leaf: Leaf {
+            print($"took {leaf.id} ")
+        }
+        print(" ")
+        expect(not leaves.contains(second))
+        expect(leaves.get_count() == 1)
+    }
+    Transcript.expect_printed("-1 took 2 -2 -3")
+}
+
+test "clear leaves no handle that finds anything" {
+    numbers: Pool[Int] = Pool[Int].new()
+    old: Handle[Int] = numbers.add(1)
+    numbers.add(2)
+    numbers.clear()
+    expect(numbers.get_count() == 0)
+    numbers.add(3)
+    numbers.add(4)
+    expect(not numbers.contains(old))
+    expect(numbers.get_count() == 2)
+}
+
+test "a copy keeps the handles" {
+    numbers: Pool[Int] = Pool[Int].new()
+    one: Handle[Int] = numbers.add(1)
+    copy: Pool[Int] = numbers
+    numbers.remove(one)
+    expect(copy.contains(one))
+    expect(not numbers.contains(one))
+}
+
+test "a walk gives each value with its handle" {
+    numbers: Pool[Int] = Pool[Int].new()
+    one: Handle[Int] = numbers.add(1)
+    numbers.add(2)
+    numbers.add(3)
+    numbers.remove(one)
+    odd: List[Handle[Int]] = List[Handle[Int]].new()
+    sum: Int = 0
+    walk: Iterator[PoolItem[Int]] = numbers.iterator()
+    loop if walk.next() -> item: PoolItem[Int] {
+        item.value *= 10
+        sum += item.value
+        if item.value == 30 {
+            odd.add(item.handle)
+        }
+    }
+    expect(sum == 50)
+    expect(odd.get_count() == 1)
+    expect(numbers.remove(odd.get(0)))
+    expect(numbers.get_count() == 1)
+}
+
+test "handles are keys, and a global pool starts empty" {
+    handle: Handle[Int] = starts_empty.add(5)
+    names: Map[Handle[Int], Int] = Map[Handle[Int], Int].new()
+    names.add(handle, 7)
+    expect(names.contains(handle))
+    expect(starts_empty.remove(handle))
+}

@@ -1,7 +1,7 @@
 // build-arg: --stack-traces=off
 // expect-exit: 101
 // expect-stderr: panic: get_ref_unchecked on a None
-// expect-stderr:   at Standard.Optional[Standard.Int32].get_ref_unchecked (Standard/optional.lilac:73:17)
+// expect-stderr:   at Standard.Optional[Standard.Int32].get_ref_unchecked (Standard/optional.lilac:72:17)
 // expect-stderr:   (stack trace disabled; build with --stack-traces=on)
 // A Debug build checks `Optional.get_ref_unchecked` and panics on a
 // `None`, where a Release build would read garbage.

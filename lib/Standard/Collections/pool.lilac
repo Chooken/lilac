@@ -1,0 +1,196 @@
+using Standard.Heap as Heap
+
+/// Values that other values can point at. Adding one gives a [`Handle`]: a
+/// small value to keep anywhere, in a structure, a list or another pool,
+/// where a `ref` cannot go. The handle finds the value again for as long as
+/// it is in the pool, and finds nothing once it was removed.
+///
+/// Use one where things refer to each other: a game's entities, the nodes
+/// of a graph, a child that knows its parent.
+///
+/// ```
+/// players: Pool[Player] = Pool[Player].new()
+/// hero: Handle[Player] = players.add(Player.new("Ada"))
+/// if players.get(hero) -> player: ref Player {
+///     player.score += 1
+/// }
+/// players.remove(hero)
+/// // `players.get(hero)` fails from here on, whatever is added next.
+/// ```
+///
+/// Finding a value is one array access and a compare. A handle means
+/// something only to the pool that gave it (and to copies of that pool).
+Pool[T]: structure {
+
+    private {
+        slots: List[PoolSlot[T]]
+        /// The first empty slot, each leading to the next; `NO_SLOT` when
+        /// all are full.
+        first_empty: Int
+        used: Int
+
+        NO_SLOT: Int => -1
+    }
+
+    /// An empty pool over the default allocator. Nothing is allocated until
+    /// the first value is added, so a global may start as one.
+    new: function () Pool[T] => Pool[T] {
+        slots = List[PoolSlot[T]].new()
+        first_empty = -1
+        used = 0
+    }
+
+    /// An empty pool over `allocator`, which must outlive it.
+    new_using: function (allocator: Heap.Allocator) pool: Pool[T] {
+        pool = Pool[T] {
+            slots = List[PoolSlot[T]].new_using(allocator)
+            first_empty = NO_SLOT
+            used = 0
+        }
+    }
+
+    /// How many values the pool holds.
+    get_count: function (self: readonly Pool[T]) Int => self.used
+
+    /// Puts `value` in the pool, in the place of a removed one when there
+    /// is one, and gives the handle that finds it.
+    add: function (self, value: T) handle: Handle[T] {
+        self.used += 1
+        if self.first_empty == NO_SLOT {
+            handle = Handle[T] { index = self.slots.get_count(), generation = 0 }
+            self.slots.add(PoolSlot[T] { generation = 0, next_empty = NO_SLOT, value = .Some(value) })
+            return
+        }
+        index: Int = self.first_empty
+        slot: ref PoolSlot[T] = ref self.slots.get(index)
+        self.first_empty = slot.next_empty
+        slot.next_empty = NO_SLOT
+        slot.value = .Some(value)
+        handle = Handle[T] { index = index, generation = slot.generation }
+    }
+
+    /// The value of `handle`, in place, to read or write; fails when it was
+    /// removed.
+    get: function (self, handle: Handle[T]) value: ref T else nothing {
+        if not self.contains(handle) {
+            fail
+        }
+        value = self.slots.get(handle.index).value.get_ref() else fail
+    }
+
+    /// The value of `handle`, in place, to read; fails when it was removed.
+    read: function (self: readonly Pool[T], handle: Handle[T]) value: readonly T else nothing {
+        if not self.contains(handle) {
+            fail
+        }
+        value = self.slots.read(handle.index).value.read() else fail
+    }
+
+    /// Whether the value of `handle` is still in the pool.
+    contains: function (self: readonly Pool[T], handle: Handle[T]) found: Bool {
+        found = handle.index < self.slots.get_count()
+        if found {
+            slot: readonly PoolSlot[T] = ref self.slots.read(handle.index)
+            found = slot.generation == handle.generation and slot.value.is_some()
+        }
+    }
+
+    /// Removes the value of `handle`, and says whether it was still there.
+    /// Every handle to it finds nothing from here on.
+    remove: function (self, handle: Handle[T]) was_there: Bool {
+        was_there = self.contains(handle)
+        if was_there {
+            self.empty_slot(handle.index)
+        }
+    }
+
+    /// Takes the value of `handle` out of the pool; fails when it was
+    /// removed before.
+    take: function (self, handle: Handle[T]) value: T else nothing {
+        if not self.contains(handle) {
+            fail
+        }
+        taken: Optional[T] = self.slots.get(handle.index).value.take()
+        self.empty_slot(handle.index)
+        value = taken.get() else fail
+    }
+
+    /// Removes every value. No handle given so far finds anything after.
+    clear: function (self) nothing {
+        index: Int = 0
+        loop if index < self.slots.get_count() {
+            if self.slots.read(index).value.is_some() {
+                self.empty_slot(index)
+            }
+            index += 1
+        }
+    }
+
+    /// Walks the values, each with its handle, in no particular order. To
+    /// remove some, keep their handles and remove them after the walk.
+    ///
+    /// ```
+    /// walk: Iterator[PoolItem[Player]] = players.iterator()
+    /// loop if walk.next() -> item: PoolItem[Player] {
+    ///     item.value.score += 1
+    /// }
+    /// ```
+    iterator: function (self) Iterator[PoolItem[T]] => Iterator[PoolItem[T]].from[Pool[T]](ref self, ref Pool[T].next_item)
+
+    private {
+
+        /// Empties the full slot `index`, so its handles are stale. A slot
+        /// that has used every generation is never filled again.
+        empty_slot: function (self, index: Int) nothing {
+            slot: ref PoolSlot[T] = ref self.slots.get(index)
+            slot.value = .None
+            self.used -= 1
+            if slot.generation < Int.MAX {
+                slot.generation += 1
+                slot.next_empty = self.first_empty
+                self.first_empty = index
+            }
+        }
+
+        /// `Iterator`'s step: the first value from slot `index` on.
+        next_item: function (self, index: Int) next_index: Int, item: Optional[PoolItem[T]] {
+            next_index = index
+            item = .None
+            loop if next_index < self.slots.get_count() {
+                slot: ref PoolSlot[T] = ref self.slots.get(next_index)
+                handle: Handle[T] = Handle[T] { index = next_index, generation = slot.generation }
+                next_index += 1
+                if slot.value.get_ref() -> value: ref T {
+                    item = .Some(PoolItem[T] { handle = handle, value = ref value })
+                    return
+                }
+            }
+        }
+    }
+}
+
+/// Finds one value of a [`Pool`], or nothing once it was removed. It is a
+/// plain value: it copies, compares with `==`, is a key for a [`Map`], and
+/// may be stored anywhere. For "no value", use an `Optional[Handle[T]]`.
+Handle[T]: structure {
+    private {
+        index: Int
+        /// How often the slot had been emptied when this was given.
+        generation: Int
+    }
+}
+
+/// A value of a [`Pool`] and its handle, as [`Pool.iterator`] gives them.
+PoolItem[T]: structure {
+    handle: Handle[T]
+    value: unsafe ref T
+}
+
+private {
+    PoolSlot[T]: structure {
+        generation: Int
+        /// The next empty slot, when this one is.
+        next_empty: Int
+        value: Optional[T]
+    }
+}

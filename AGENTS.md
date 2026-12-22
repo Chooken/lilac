@@ -574,6 +574,11 @@
   `Set` have an `@eql` over what they hold, and `List` a `hash`. `Range.iterator` counts with one.
   `List.sort` (by `<`) and `sort_by` are a stable merge sort that moves
   the elements as bytes, so no `@on_copy` or `@on_drop` runs.
+- `Standard.Collections.Pool[T]` (`pool.lilac`): a `List` of slots, each a
+  generation and an `Optional[T]`, with the empty ones linked. A
+  `Handle[T]` is an index and a generation; emptying a slot raises its
+  generation, and a slot at `Int.MAX` is never filled again, so no old
+  handle finds a new value.
 - `Standard.Io` (`docs/io-implementation.md`): `Writer` and `Reader` are
   handles like `Allocator`: a target address and a `ref` to a static
   table (`WriterTable[T]`: `write`, `flush`; `ReaderTable[T]`: `read`),

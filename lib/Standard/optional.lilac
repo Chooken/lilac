@@ -8,13 +8,12 @@ Optional[T]: either {
 
     /// The value of a `Some` (moved out of the optional); fails on `None`.
     get: function(self: Optional[T]) value: T else nothing {
-        match self {
-            .Some -> some_value: T {
-                value = some_value
-                return
-            }
+        if self.is_none() {
+            fail
         }
-        fail
+        value = @read((ref self).payload_address() as ref T)
+        // The value has moved out, so `self` must not drop it again.
+        @write(ref self, .None)
     }
 
     /// The value of a `Some` (moved out of the optional), without testing

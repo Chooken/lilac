@@ -1,14 +1,15 @@
 # 8. Collections: lists, strings, maps and sets
 
 A **collection** holds any number of values, and can grow and shrink while
-the program runs. This chapter covers the four you'll use most:
+the program runs. This chapter covers the five you'll use most:
 
 - `List[T]`: values in order, reached by position.
 - `String`: text.
 - `Map[K, V]`: values looked up by a key.
 - `Set[K]`: a group of values with no repeats.
+- `Pool[T]`: values that other values can point at.
 
-`List`, `Map` and `Set` live in `Standard.Collections`; `String` is in
+`List`, `Map`, `Set` and `Pool` live in `Standard.Collections`; `String` is in
 `Standard`.
 
 ## Lists
@@ -491,6 +492,61 @@ main: function () nothing {
 been to Paris: true, Lima: false
 ```
 
+## Pools
+
+A structure can't hold a `ref` (chapter 4), so how does an enemy remember
+which player it chases? Keep the players in a `Pool`. Adding a value gives
+you a `Handle`: a small value that finds it again, and that you can store
+anywhere.
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+
+Player: structure {
+    name: String
+}
+
+Enemy: structure {
+    target: Handle[Player]
+}
+
+report: function (enemy: readonly Enemy, players: readonly Pool[Player]) nothing {
+    if players.read(enemy.target) -> player: readonly Player {
+        print_line($"chasing {player.name}")
+    } else {
+        print_line("nobody to chase")
+    }
+}
+
+main: function () nothing {
+    players: Pool[Player] = Pool[Player].new()
+    ada: Handle[Player] = players.add(Player { name = "Ada" })
+    enemy: Enemy = Enemy { target = ada }
+
+    report(enemy, players)
+    players.remove(ada)
+    players.add(Player { name = "Bob" })
+    report(enemy, players)
+}
+```
+
+```text
+chasing Ada
+nobody to chase
+```
+
+Once Ada is removed, her handle finds nothing, even though Bob now sits in
+her place. That is what a position in a `List` can't do: it would find Bob.
+
+- `add(value)` gives the handle.
+- `get(handle)` and `read(handle)` fail when the value was removed.
+- `remove(handle)`, `take(handle)` (which gives the value back),
+  `contains(handle)`, `clear()` and `get_count()`.
+- `iterator()` walks the values; each `PoolItem` has a `handle` and a
+  `value`.
+
 ## Summary
 
 - `List[T]`: `add`, `get(i)`, `insert`, `remove`, `pop`, `sort`,
@@ -502,3 +558,5 @@ been to Paris: true, Lima: false
 - `Map[K, V]`: `add`, `get` (fails when missing, gives a reference),
   `contains`, `remove`.
 - `Set[K]`: `add`, `contains`, `remove`.
+- `Pool[T]`: `add` gives a `Handle[T]` to store; `get` fails once the value
+  was removed.

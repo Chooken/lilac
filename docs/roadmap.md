@@ -1785,7 +1785,9 @@ container (`list.add(file.writer())`), which stays its programmer's promise.
   overlaps another access panics and names the conflict.
 - `Pool[T]` and `Handle[T]` (`Standard.Collections`) hand out handles
   with generation numbers. `Pool` needs nothing from the steps before
-  it, so it comes forward if Waffle wants it first.
+  it, so it comes forward if Waffle wants it first. **Done**
+  (2026-12-22): `lib/Standard/Collections/pool.lilac`, chapter 8 of the
+  book.
 
 ### 9.12 Globals (M) [memory safety 5]
 
