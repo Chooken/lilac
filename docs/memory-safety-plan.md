@@ -620,7 +620,8 @@ phases.
    SDL and its add-ons, Slang and the fixture), and move the hand-written
    wrappers and tests the same way. Then make a `ref` field,
    payload, element or global `E072`. Closes example 4.
-2. **Every reference is tracked** (rule 2). Give `ref` and `readonly`
+2. **Every reference is tracked** (rule 2; the first part, `E080` for
+   every reference, done 2026-12-22, `docs/roadmap.md` 9.9). Give `ref` and `readonly`
    locals and outs sources, like scoped locals. Apply the receiver
    rule. Retire `lent` and `E084` (keep `lent` as an alias with a fix
    for a while), and end borrows at their last use. Closes example 1.

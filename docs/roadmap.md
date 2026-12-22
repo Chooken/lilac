@@ -76,8 +76,8 @@ Done since the three plans were written:
 As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
 a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
 commits have been pushed since; 0.3 is done once a run on GitHub
-passes. **Stage 9 is under way**: 9.1 to 9.8 are done, and 9.9 is
-next.
+passes. **Stage 9 is under way**: 9.1 to 9.8 are done, and
+the first part of 9.9.
 
 ## What merging changed
 
@@ -1732,6 +1732,18 @@ locals: a method's reference points into its receiver, and a function's
 into its reference parameters. `lent` and `E084` retire (`lent` stays a
 while, as an alias with a fix), and a borrow ends at its last use
 instead of at the end of its scope.
+
+**Part 1 done** (2026-12-22): every `ref` and `readonly` local, out and
+capture is tracked, and one that outlives its value is `E080`, returned from
+a function or left behind by a block. Nothing in `Standard`, Waffle or the
+games was refused but `Random.pick`, whose result is the list's: a method's
+out of its own type parameter may point into its other arguments. Left:
+
+- **Part 2**: `lent` and `E084` retire.
+- **Part 3**: a borrow ends at its last use (`E079`).
+- The stored-view hole above. Telling `writer.write(ref text)`, which keeps
+  nothing, from `keep.set(ref text)` takes 9.10's summaries, so it moves
+  there.
 
 ### 9.10 A reference keeps its place (XL) [memory safety 3]
 

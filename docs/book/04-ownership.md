@@ -289,24 +289,44 @@ error[E079]: cannot move `b` implicitly: a reference to `b` was taken
 
 If you know the reference isn't used any more, `@move(b)` says so.
 
-### A word of warning
+### References never outlive their value
 
-Lilac checks that you never use a moved value, but it does not (yet) check
-that a reference outlives the value it points to. This function compiles,
-and is a bug:
+A local variable is dropped when its function returns, so a reference to
+one must not leave the function. Lilac checks that:
 
-```lilac
-// Don't do this: `text` is dropped when the function returns, so the
-// reference it gives back points at nothing.
+```lilac,fails
+using Standard
+
 broken: function () result: ref String {
     text: String = "temporary"
     result = ref text
 }
+
+main: function () nothing {
+    broken()
+}
 ```
 
-The rule to follow: **a function may give back a reference only to
-something its caller gave it** (a `ref` parameter, or something inside
-one). Never return a reference to a local variable.
+```text
+error[E080]: `result` cannot borrow `text`, which drops when the function returns
+ --> main.lilac:5:14
+  |
+5 |     result = ref text
+  |              ^^^^^^^^ borrows `text`
+  |
+  = help: borrow from a `ref` or `readonly` parameter instead: what it points at outlives the call
+```
+
+It also follows the reference through other variables and calls, so there's
+no way to do this by accident. The rule: **a function may give back a
+reference only to something its caller gave it**: a `ref` or `readonly`
+parameter, or something inside one. A method may give back a reference into
+`self`. If a function makes something new, give back the value itself.
+
+One mistake Lilac doesn't catch yet: a reference to an item *inside* a
+`List`, used after the list has grown. Adding an item can move all the
+others to a bigger piece of memory, and the reference still points at the
+old one. Take the reference again after changing the list.
 
 ## Summary
 
@@ -321,5 +341,7 @@ one). Never return a reference to a local variable.
   their receiver automatically.
 - A reference stands for the value it points at; write `ref` to pass
   it on (`shout(ref text)`) or to point a `ref` variable elsewhere.
+- A reference can't outlive the value it points at: a function gives back
+  only references into what it was given.
 
 With ownership in hand, we can build our own types.

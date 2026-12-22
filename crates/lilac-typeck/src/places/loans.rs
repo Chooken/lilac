@@ -509,6 +509,7 @@ impl Pass<'_, '_> {
             if found.is_empty() {
                 continue;
             }
+            self.keep_owned(&mut owned);
             for (local, behind) in keepers {
                 if behind {
                     self.owned_behind(local, &owned, arg.span);

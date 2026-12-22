@@ -63,7 +63,7 @@ that type: read from the bottom to find your own call.
 | `E095` | a `match` value needs an `else` | an arm is missing, often for a variant you just added; the error lists them | 6 |
 | `E077` | a function is a value only behind `ref` | passing `f` where `ref f` is meant | 13 |
 | `E079` | cannot move a value a reference was taken to | moving a value something still borrows; write `@move(x)` to mean it | 4 |
-| `E080` | a scoped value outlives what it borrows | returning a view of a local variable | 15 |
+| `E080` | a reference or scoped value outlives what it borrows | returning a `ref` to a local variable, or a view of one | 4, 15 |
 | `E085` | a constant expression panics | dividing by a constant zero, or adding past a type's largest value | 3 |
 | `E086` | not a place | `ref` of a call's result, or assigning to a constant | 4 |
 | `E087` | a reference where there can be none | `List[ref T]`; put the `ref` in a structure, or use `Shared` | 10, 15 |

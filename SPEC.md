@@ -1424,6 +1424,30 @@ a `ref unknown` slot always do, so a `ref function (self: ref Arena, size:
 size: @bit_native) …`. Changing a slot's width, or the calling convention
 (Lilac and C), is undefined behavior.
 
+### What a reference points into
+
+The compiler follows every `ref` and `readonly` to the variables of its
+function that it may point into, by path and as a union over branches: `ref
+x.y` points into `x`; a reference variable, or a by-reference capture,
+where what it was set from does; and a call's result into the call's
+arguments:
+
+- **a method's result** into its receiver, when that is a reference or a
+  scoped value;
+- **any other function's result**, and that of a method whose reference out
+  is of a type parameter of its own (`pick[T]: function (self, list:
+  readonly List[T]) item: readonly T`), into any of its reference and scoped
+  arguments.
+
+A method is held to the first: an out set to what may point into another
+parameter is `E080`. What a parameter points at is the caller's. A global, a
+cast through `ref unknown`, and what an `unsafe ref` field of an ordinary
+structure points at, are not followed.
+
+A reference that points into a variable never outlives it (`E080`): it is
+not set into an out, not stored through another reference, and a reference
+variable is not set to what is declared in a block inside its own.
+
 ### Where a reference may live; `unsafe ref`
 
 A `ref T` (and a `readonly T` or `lent T`) is a local, a parameter, an
@@ -1500,11 +1524,12 @@ format, it stays in the frames that can see what it borrows (`E072`):
 - `scoped` marks a declaration only before `structure`; it is an ordinary
   name everywhere else.
 
-A scoped value also never outlives what it borrows (`E080`). It borrows
-the function's own variables it may point at: `ref x` borrows `x`, and a
-call returning a scoped value borrows what its `ref` and scoped arguments
-borrow (`list.view()` borrows `list`). A `ref` parameter or `ref`
-variable borrows nothing the function owns. A scoped value that borrows
+A scoped value also never outlives what it borrows (`E080`), as no
+reference does (§5, "What a reference points into"). It borrows
+the function's own variables it may point at: `ref x` borrows `x`, a `ref`
+variable borrows what it points into, and a call returning a scoped value
+borrows what the arguments it may point into borrow (`list.view()` borrows
+`list`). A scoped value that borrows
 a variable cannot be set into an out or stored through a `ref` (`self`
 included), a scoped variable cannot take a value borrowing a variable
 that drops before it (declared in an inner block, or later in the same

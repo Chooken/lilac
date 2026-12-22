@@ -146,11 +146,16 @@
   keeps the list; `extend_call` for guards, capture `if`s and several
   locals); assigned or in an arm it is `E072`
   (`has_temporary_hole`, `borrows_temporary`, `temporary_in_arm`). The ownership pass tracks what each
-  by-value scoped local borrows (`Flow::sources`, `Pass::sources`: `ref x`
-  of an owned local, a scoped local's own sources, a format's holes'
-  sources, and a call returning
-  a scoped value or a `ref` takes its `ref` and scoped arguments'; a
-  `ref` local or parameter adds none), merged as a union. `E080`
+  by-value scoped local and each typed reference (local, out, capture)
+  points into (`Pass::points`, `Flow::sources`, `Pass::sources`, `reach`:
+  `ref x` of an owned local, what a local already holds, a format's holes'
+  sources, and a call's `handed_back` arguments: a method's receiver, by
+  `Checker::hands_back_self`, else every `ref` and scoped one), merged as a
+  union. A parameter starts with `Pass::given`, a stand-in for what it points
+  at, which `check_out` reads to hold a method to its receiver and
+  `keep_owned` drops elsewhere. An `unsafe ref` field, a cast through an
+  opaque `ref` and a global give none.
+  `crates/lilac-cli/tests/references.rs` is the table of cases. `E080`
   (`store_sources`, `hold`, `check_stale`): one with a source set into
   an out or stored through a `ref`, set into a scoped local its source
   drops before (`drops_before`: an inner scope, or later in the same

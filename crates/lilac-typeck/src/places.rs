@@ -50,7 +50,7 @@ use lilac_hir::{
     ExprId, HirBlock, HirCallee, HirDrop, HirExpr, HirExprKind, HirFunc, HirLocal, HirOld, HirPath,
     HirStmt, Intrinsic, LocalId,
 };
-use lilac_resolve::DefKind;
+use lilac_resolve::{DefId, DefKind};
 use lilac_span::{BytePos, Span};
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
@@ -216,6 +216,18 @@ struct Flow {
     behind: HashMap<LocalId, Loans>,
 }
 
+/// Where a place is ([`Pass::reach`]).
+enum Reach<'e> {
+    /// In an owned local.
+    Owned(LocalId),
+    /// Behind a reference a local is, or that a scoped local holds.
+    Through(LocalId),
+    /// In or behind this value, which is no place: a call's result.
+    Value(&'e HirExpr),
+    /// In a global, or behind an `unsafe ref`.
+    Unknown,
+}
+
 /// The owned locals a value may hold the address of, each with where the
 /// first `ref` to it was taken.
 type Sources = HashMap<LocalId, Span>;
@@ -288,6 +300,7 @@ impl Checker<'_> {
             _ => None,
         };
         let never = decl.is_some_and(|decl| decl.never);
+        let hands_back_self = self.hands_back_self(func.key.def);
         let mut pass = Pass {
             c: self,
             never,
@@ -307,7 +320,9 @@ impl Checker<'_> {
             pending: Vec::new(),
             expressions,
             access: None,
+            hands_back_self,
         };
+        pass.seed_params(&func.params);
         let mut stmts = Vec::new();
         for stmt in std::mem::take(&mut body.stmts) {
             pass.stmt(stmt, &mut stmts);
@@ -321,6 +336,28 @@ impl Checker<'_> {
         }
         body.stmts = stmts;
         func.body = Some(body);
+    }
+
+    /// Whether what the function `def` hands back may point into its
+    /// receiver only: it is a method (`self`, however it takes it), and no
+    /// out is of a type parameter of its own (`pick[T]: function (self,
+    /// list: readonly List[T]) item: readonly T`), which its receiver's
+    /// type knows nothing of.
+    fn hands_back_self(&self, def: DefId) -> bool {
+        let Some(decl) = self.res.def(def).func() else {
+            return false;
+        };
+        let own = |ty: &lilac_ast::Type| {
+            ty.is_ref
+                && ty
+                    .name()
+                    .is_some_and(|name| decl.generic_params.iter().any(|own| own == name))
+        };
+        decl.params
+            .first()
+            .is_some_and(lilac_ast::Param::is_receiver)
+            && !decl.returns.iter().any(|out| own(&out.ty))
+            && !decl.failures.iter().flatten().any(|out| own(&out.ty))
     }
 
     /// Whether reading a place of type `ty` copies it (else it moves): its
@@ -464,6 +501,8 @@ impl FieldTypes for Checker<'_> {
 }
 
 /// The ownership pass over one body.
+// Independent facts about the body and the walk.
+#[allow(clippy::struct_excessive_bools)]
 struct Pass<'p, 'a> {
     c: &'p mut Checker<'a>,
     /// Whether the function's out is `never`.
@@ -502,9 +541,26 @@ struct Pass<'p, 'a> {
     /// What the expression walked next may do to the place it names, when
     /// what takes it says so.
     access: Option<Access>,
+    /// [`Checker::hands_back_self`] of the body's function.
+    hands_back_self: bool,
 }
 
 impl Pass<'_, '_> {
+    /// Each parameter that is a reference, or a scoped value, points at
+    /// something of the caller's.
+    fn seed_params(&mut self, params: &[LocalId]) {
+        for param in params {
+            if !self.points(*param) {
+                continue;
+            }
+            let given = self.given(*param);
+            let at = self.locals[param.0 as usize].span;
+            if let Some(state) = &mut self.state {
+                state.sources.insert(*param, HashMap::from([(given, at)]));
+            }
+        }
+    }
+
     // ---- statements ----------------------------------------------------
 
     fn stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
@@ -705,7 +761,7 @@ impl Pass<'_, '_> {
     /// `E080` when `value`, what an arm of an `if` or `match` value hands
     /// on, borrows one of `scope`, the arm's own locals.
     fn check_escape(&mut self, value: &HirExpr, scope: &[LocalId]) {
-        if value.ty.is_ref || !self.c.is_scoped(value.ty.id) {
+        if !self.borrows(value.ty) {
             return;
         }
         let mut found = self.sources(value);
@@ -817,9 +873,12 @@ impl Pass<'_, '_> {
         for index in 0..self.locals.len() {
             let ty = self.locals[index].ty;
             let mut rises = height(self.c, &mut self.heights, ty).saturating_add(2);
-            if self.tracks(LocalId(u32::try_from(index).unwrap_or(u32::MAX))) {
-                // Its sources grow a local at a time, and it turns stale.
-                rises = rises.saturating_add(self.locals.len()).saturating_add(1);
+            if self.points(LocalId(u32::try_from(index).unwrap_or(u32::MAX))) {
+                // Its sources grow a local at a time, or what one was given
+                // points at, and it turns stale.
+                rises = rises
+                    .saturating_add(self.locals.len() * 2)
+                    .saturating_add(1);
             }
             if self.lends && self.borrows(ty) {
                 // It points into one more place, or may change one.
@@ -1330,11 +1389,38 @@ impl Pass<'_, '_> {
         !ty.is_ref && self.c.is_scoped(ty.id)
     }
 
+    /// Whether `local` may hold the address of something, so its sources
+    /// are tracked: a scoped value, or a reference (an opaque one is only
+    /// an address).
+    fn points(&self, local: LocalId) -> bool {
+        let ty = self.local_ty(local);
+        self.tracks(local) || (ty.is_ref && !self.c.types.is_opaque_ref(ty))
+    }
+
+    /// The source that stands for what the parameter `param` points at,
+    /// which outlives the call; `param` itself is the local.
+    fn given(&self, param: LocalId) -> LocalId {
+        LocalId(param.0 + u32::try_from(self.locals.len()).unwrap_or(u32::MAX))
+    }
+
+    /// The parameter whose [`Pass::given`] `source` is, if it is one.
+    fn given_by(&self, source: LocalId) -> Option<LocalId> {
+        let count = u32::try_from(self.locals.len()).unwrap_or(u32::MAX);
+        source.0.checked_sub(count).map(LocalId)
+    }
+
+    /// Leaves only the function's own locals in `found`.
+    fn keep_owned(&self, found: &mut Sources) {
+        found.retain(|source, _| self.given_by(*source).is_none());
+    }
+
     /// The owned locals `expr`'s value may hold the address of: a `ref x`
-    /// of an owned local takes `x`, a scoped local gives its own sources,
-    /// a format those of its holes, and a call returning a scoped value or
-    /// a `ref` gives those of its `ref` and scoped arguments. A `ref` local
-    /// or parameter gives none.
+    /// of an owned local takes `x`, a scoped local or a `ref` one gives its
+    /// own sources, a format those of its holes, and a call returning a
+    /// scoped value or a `ref` gives those of the arguments it may point
+    /// into ([`Pass::handed_back`]). A `ref` parameter gives what stands for
+    /// its referent ([`Pass::given`]), and what an ordinary structure's
+    /// `unsafe ref` field points at gives nothing.
     fn sources(&self, expr: &HirExpr) -> Sources {
         let mut found = Sources::new();
         self.collect_sources(expr, &mut found);
@@ -1342,19 +1428,27 @@ impl Pass<'_, '_> {
     }
 
     fn collect_sources(&self, expr: &HirExpr, found: &mut Sources) {
-        if let Some(path) = HirPath::of(expr) {
-            self.held_sources(path.local, found);
+        if expr.is_place() {
+            if self.borrows(expr.ty) {
+                if let Reach::Owned(local) | Reach::Through(local) = self.reach(expr) {
+                    self.held_sources(local, found);
+                }
+            }
             return;
         }
         match &expr.kind {
-            HirExprKind::RefOf(inner) => {
-                if let Some(path) = HirPath::of(inner) {
-                    if !self.local_ty(path.local).is_ref {
-                        found.entry(path.local).or_insert(expr.span);
-                    }
-                    self.held_sources(path.local, found);
+            HirExprKind::RefOf(inner) => match self.reach(inner) {
+                Reach::Owned(local) => {
+                    found.entry(local).or_insert(expr.span);
+                    self.held_sources(local, found);
                 }
-            }
+                Reach::Through(local) => self.held_sources(local, found),
+                Reach::Value(value) => self.collect_sources(value, found),
+                Reach::Unknown => {}
+            },
+            // A reference made from an address is the programmer's promise.
+            HirExprKind::Retype(inner)
+                if self.c.types.is_opaque_ref(inner.ty) || self.c.types.is_opaque_ref(expr.ty) => {}
             HirExprKind::Move(inner) | HirExprKind::Retype(inner) => {
                 self.collect_sources(inner, found);
             }
@@ -1368,8 +1462,10 @@ impl Pass<'_, '_> {
                     self.collect_sources(&hole.value, found);
                 }
             }
-            HirExprKind::Call { args, .. } if self.borrows(expr.ty) => {
-                for arg in args.iter().filter(|arg| self.borrows(arg.ty)) {
+            HirExprKind::Call { callee, args, rest }
+                if self.borrows(expr.ty) || rest.iter().any(|out| self.borrows(*out)) =>
+            {
+                for arg in self.handed_back(callee, args) {
                     self.collect_sources(arg, found);
                 }
             }
@@ -1385,6 +1481,52 @@ impl Pass<'_, '_> {
                 self.collect_sources(els, found);
             }
             _ => {}
+        }
+    }
+
+    /// The arguments what `callee` hands back may point into: a method's
+    /// receiver, when it is a reference or a scoped value (but
+    /// [`Checker::hands_back_self`]), and otherwise every such argument. [`Pass::check_out`] holds a method to it.
+    fn handed_back<'e>(&self, callee: &HirCallee, args: &'e [HirExpr]) -> Vec<&'e HirExpr> {
+        if let (HirCallee::Func(key), [receiver, ..]) = (callee, args) {
+            if self.c.hands_back_self(key.def) && self.borrows(receiver.ty) {
+                return vec![receiver];
+            }
+        }
+        args.iter().filter(|arg| self.borrows(arg.ty)).collect()
+    }
+
+    /// Where the place `place` is.
+    fn reach<'e>(&self, place: &'e HirExpr) -> Reach<'e> {
+        // What the reference `held` points at.
+        let through = |held: &'e HirExpr| match &held.kind {
+            HirExprKind::Local(local) => Reach::Through(*local),
+            // A scoped structure's reference points into what it borrows;
+            // an ordinary one's is `unsafe`.
+            HirExprKind::Field { base, .. } => match self.reach(held) {
+                Reach::Owned(local) | Reach::Through(local) if self.c.is_scoped(base.ty.id) => {
+                    Reach::Through(local)
+                }
+                _ => Reach::Unknown,
+            },
+            _ if held.is_place() => Reach::Unknown,
+            _ => Reach::Value(held),
+        };
+        match &place.kind {
+            HirExprKind::Local(local) => Reach::Owned(*local),
+            HirExprKind::Deref(inner) => through(inner),
+            HirExprKind::Field { base, .. }
+            | HirExprKind::Assumed {
+                base: Some(base), ..
+            } => {
+                if base.ty.is_ref {
+                    through(base)
+                } else {
+                    self.reach(base)
+                }
+            }
+            HirExprKind::Global(_) => Reach::Unknown,
+            _ => Reach::Value(place),
         }
     }
 
@@ -1408,7 +1550,7 @@ impl Pass<'_, '_> {
     /// A new local `local`, set from `value`: a scoped one holds its
     /// sources.
     fn bind_sources(&mut self, local: LocalId, value: &HirExpr) {
-        if !self.tracks(local) {
+        if !self.points(local) {
             return;
         }
         let found = self.sources(value);
@@ -1421,19 +1563,47 @@ impl Pass<'_, '_> {
         }
     }
 
+    /// The by-reference capture `capture` points into the matched place.
+    fn capture_sources(&mut self, scrutinee: &HirExpr, capture: LocalId) {
+        let mut found = Sources::new();
+        match self.reach(scrutinee) {
+            Reach::Owned(local) => {
+                found.insert(local, scrutinee.span);
+                self.held_sources(local, &mut found);
+            }
+            Reach::Through(local) => self.held_sources(local, &mut found),
+            Reach::Value(value) => self.collect_sources(value, &mut found),
+            Reach::Unknown => {}
+        }
+        if let Some(state) = &mut self.state {
+            state.sources.insert(capture, found);
+        }
+    }
+
     /// `place = value`, for a value that may borrow (a scoped value, or a
     /// `ref` into a scoped holder): `E080` when what it borrows dies
     /// first, else the place's local takes its sources.
     fn store_sources(&mut self, place: &HirExpr, value: &HirExpr) {
+        let holds = matches!(&place.kind, HirExprKind::Local(local) if self.points(*local));
         let borrows = if value.ty.is_ref {
-            self.scoped_holder(place)
+            place.ty.is_ref && (holds || self.scoped_holder(place))
         } else {
             self.c.is_scoped(value.ty.id)
         };
         if !borrows {
             return;
         }
-        let found = self.sources(value);
+        let mut found = self.sources(value);
+        let is_out =
+            |local: LocalId| self.successes.contains(&local) || self.failures.contains(&local);
+        match HirPath::of(place) {
+            Some(path) if is_out(path.local) => {
+                self.check_out(path.local, value, &found);
+                self.keep_owned(&mut found);
+            }
+            None => self.keep_owned(&mut found),
+            Some(_) => {}
+        }
         let Some(path) = HirPath::of(place) else {
             if let Some((source, at)) = first_source(&found) {
                 let name = self.source_name(source);
@@ -1480,9 +1650,38 @@ impl Pass<'_, '_> {
             }
             return;
         }
-        if self.tracks(path.local) {
+        if self.points(path.local) {
             self.hold(path.local, found, value.span, path.fields.is_empty());
         }
+    }
+
+    /// `E080` when a method sets `out` to `value`, which points into
+    /// another parameter than its receiver: callers count on that
+    /// ([`Pass::handed_back`]).
+    fn check_out(&mut self, out: LocalId, value: &HirExpr, found: &Sources) {
+        let receiver = LocalId(0);
+        if !self.hands_back_self || !self.borrows(self.local_ty(receiver)) {
+            return;
+        }
+        let other = found
+            .keys()
+            .filter_map(|source| self.given_by(*source))
+            .filter(|param| *param != receiver)
+            .min_by_key(|param| param.0);
+        let Some(param) = other else {
+            return;
+        };
+        let name = self.source_name(param);
+        let out = self.out_name(out);
+        self.report(
+            Diagnostic::error(
+                codes::E080,
+                format!("{out} points into `{name}`, but a method's may point into `self` only"),
+            )
+            .label(value.span, true, format!("may point into `{name}`"))
+            .note("whoever calls it counts on that, so it borrows nothing but the receiver")
+            .help("make it a function of the type (no `self`), which may point into any of its parameters"),
+        );
     }
 
     /// The scoped local `holder` takes `found` from a value at `span`
@@ -1585,6 +1784,9 @@ impl Pass<'_, '_> {
             })
         };
         match (position(source), position(holder)) {
+            // Nothing runs when a reference goes, so only one that lives on
+            // after its source's block dangles.
+            (Some(source), Some(at)) if self.local_ty(holder).is_ref => source.0 > at.0,
             (Some(source), Some(holder)) => source > holder,
             _ => false,
         }
@@ -1603,6 +1805,9 @@ impl Pass<'_, '_> {
             .map(|(holder, _)| *holder)
             // One that itself moved out holds nothing any more.
             .filter(|holder| !matches!(state.owns.get(holder), Some(Own::Empty(_))))
+            // A plain reference may point into what moved with it (a
+            // `Box`'s value): `@move` is the programmer's word for that.
+            .filter(|holder| !self.locals[holder.0 as usize].ty.is_ref)
             // Moving what an exclusive one borrows was `E101` already.
             .filter(|holder| !self.c.is_exclusive(self.locals[holder.0 as usize].ty))
             .collect();
@@ -1762,6 +1967,7 @@ impl Pass<'_, '_> {
                 self.borrow(path.local, span);
             }
             self.capture_loans(scrutinee, capture);
+            self.capture_sources(scrutinee, capture);
             return false;
         }
         let moves = self.capture(scrutinee, path, capture);
