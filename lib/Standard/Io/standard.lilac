@@ -16,7 +16,7 @@ using Standard.Os as Os
 ///     out.write_line($"{count} items") else -> e: Error { ... }
 standard_output: function () writer: Writer {
     if borrowed_streams.get() -> streams: SharedStreams {
-        writer = streams.output
+        writer = streams.output()
         return
     }
     writer = Writer.over[Sync.ReentrantMutex[Optional[StandardOutput]]](ref standard_out, ref output_table)
@@ -40,7 +40,7 @@ flush_standard: function () nothing {
     }
     if guard.value().get_ref() -> out: ref StandardOutput {
         // An error has nowhere to go at exit.
-        out.buffer.flush()
+        out.flush()
     }
 }
 
@@ -49,9 +49,13 @@ private {
     /// Standard output once it is used: its file and the buffer over it.
     StandardOutput: structure {
         file: File
-        buffer: BufferedWriter
+        buffer: WriteBuffer
         /// What the stream does with escape sequences.
         support: TerminalSupport
+
+        write: function (self, bytes: UnsafeSlice[Byte]) Result[Int, Error] => self.buffer.write(self.file.writer(), bytes)
+
+        flush: function (self) Result[Empty, Error] => self.buffer.flush(self.file.writer())
     }
 
     /// `None` until the first write sets it up (`set_up`).
@@ -65,17 +69,11 @@ private {
         if state.is_none() {
             file: File = File.standard_output()
             lines: Bool = file.is_terminal()
-            // The buffer's writer holds the file's address, so it is made
-            // again once the file is in place.
-            placeholder: Writer = file.writer()
             state = .Some(StandardOutput {
                 file = @move(file)
-                buffer = BufferedWriter.over(placeholder, lines)
+                buffer = WriteBuffer.new(lines)
                 support = detect_handle(Os.standard_output())
             })
-            out = ref state.get_ref_unchecked()
-            out.buffer = BufferedWriter.over(out.file.writer(), lines)
-            return
         }
 
         out = ref state.get_ref_unchecked()
@@ -112,13 +110,13 @@ private {
     /// `standard_output()`'s `write`: into the buffer, under the lock.
     output_write: function (state: ref Sync.ReentrantMutex[Optional[StandardOutput]], bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
         guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = state.lock()
-        result = set_up(ref guard.value()).buffer.write(bytes)
+        result = set_up(ref guard.value()).write(bytes)
     }
 
     /// `standard_output()`'s `flush`: the buffer out, under the lock.
     output_flush: function (state: ref Sync.ReentrantMutex[Optional[StandardOutput]]) result: Result[Empty, Error] {
         guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = state.lock()
-        result = set_up(ref guard.value()).buffer.flush()
+        result = set_up(ref guard.value()).flush()
     }
 
     /// `standard_output()`'s `support`: what detection found.
@@ -139,9 +137,9 @@ private {
         support = ref locked_support
     }
 
-    locked_write: function (out: ref StandardOutput, bytes: UnsafeSlice[Byte]) Result[Int, Error] => out.buffer.write(bytes)
+    locked_write: function (out: ref StandardOutput, bytes: UnsafeSlice[Byte]) Result[Int, Error] => out.write(bytes)
 
-    locked_flush: function (out: ref StandardOutput) Result[Empty, Error] => out.buffer.flush()
+    locked_flush: function (out: ref StandardOutput) Result[Empty, Error] => out.flush()
 
     locked_support: function (out: readonly StandardOutput) TerminalSupport => out.support
 

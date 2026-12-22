@@ -19,8 +19,7 @@ using Standard.Testing as Testing
 /// the program, then runs the program: its root-namespace `main`.
 @entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {
     record_arguments(count, arguments, environment)
-    general_allocator: Heap.GeneralAllocator = Heap.GeneralAllocator.new()
-    Heap.default_allocator = .Some(general_allocator.allocator())
+    Heap.default_allocator = .Some(Heap.GeneralAllocator.new().keep_forever())
 
     @root.main()
 }
@@ -29,8 +28,7 @@ using Standard.Testing as Testing
 /// (`Testing.run`).
 @test_entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {
     record_arguments(count, arguments, environment)
-    general_allocator: Heap.GeneralAllocator = Heap.GeneralAllocator.new()
-    Heap.default_allocator = .Some(general_allocator.allocator())
+    Heap.default_allocator = .Some(Heap.GeneralAllocator.new().keep_forever())
 
     Testing.run()
 }

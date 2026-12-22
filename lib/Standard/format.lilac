@@ -44,10 +44,11 @@ TerminalSupport: structure {
 }
 
 /// Where formatted text goes: every byte is handed to `sink(target, bytes)`.
+/// It is scoped, so it never outlives its target.
 ///
 /// Its functions live in the code that made it: one made by a shared
 /// library dangles once that library is unloaded.
-Formatter: structure {
+Formatter: scoped structure {
     private {
         target: ref unknown
         sink: ref FormatSink

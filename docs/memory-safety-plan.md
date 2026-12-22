@@ -641,7 +641,8 @@ phases.
    holding a reference into `G` across a call that may replace `G` is
    `E099`. Locking a `Mutex` global changes no structure, so standard
    output's lock is unaffected.
-6. **Handles over local state.** `Allocator.from`, `Writer.from` and
+6. **Handles over local state** (done 2026-12-22, `docs/roadmap.md`
+   9.13). `Allocator.from`, `Writer.from` and
    `Reader.from` over a local hide an `unsafe ref` behind a safe-looking
    call. Safe constructors take a global, a stateless type or a
    `Shared`. Over a local, the constructor is `unsafe_from`, or the

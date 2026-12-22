@@ -104,7 +104,7 @@ program: function () nothing {
         }
         job: ref Work = ref @array_at(ref at, index)
         job.tag = tag
-        job.allocator = Allocator.from[GeneralAllocator](ref general)
+        job.allocator = general.allocator()
         tag = @i_add_8(tag, 0x1)
         thread: Os.Thread = Os.spawn(ref work, ref job as ref unknown).get() else {
             Transcript.fail_with(0x1)

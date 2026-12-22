@@ -30,8 +30,9 @@ WriterTable[T]: structure {
 plain_support[T]: function (_target: readonly T) TerminalSupport => TerminalSupport.PLAIN
 
 /// Anything bytes can be written to: a file, a string, a list, standard
-/// output. It borrows its target, never owns it, so keep the target where
-/// it lies while the writer is in use.
+/// output. It borrows its target, never owns it, so it is scoped: it lives
+/// in locals and parameters, and never outlives what it writes to. To keep
+/// one, keep the target, and make a writer where it is used.
 ///
 ///     out: StringWriter = StringWriter.over(ref text)
 ///     writer: Writer = out.writer()
@@ -39,7 +40,7 @@ plain_support[T]: function (_target: readonly T) TerminalSupport => TerminalSupp
 ///
 /// Its functions live in the code that made it: one made by a shared
 /// library dangles once that library is unloaded.
-Writer: structure {
+Writer: scoped structure {
 
     private {
         /// What is written to, with its type erased.
@@ -145,9 +146,8 @@ private {
     }
 
     /// A formatter over a writer that keeps the first error, since a
-    /// `@format` hook cannot fail. It points at itself, so keep it where
-    /// it lies while its `formatter()` is in use.
-    WriterFormatter: structure {
+    /// `@format` hook cannot fail.
+    WriterFormatter: scoped structure {
 
         private {
             writer: Writer

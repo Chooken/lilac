@@ -1018,6 +1018,73 @@ case: function () nothing {
 ",
         "E099",
     ),
+    (
+        "a writer in a structure",
+        r"
+Log: structure { out: Writer }
+case: function () nothing {}
+",
+        "E072",
+    ),
+    (
+        "a writer handed back over a local file",
+        r"
+case: function () out: Writer {
+    file: File = File.standard_output()
+    out = file.writer()
+}
+",
+        "E080",
+    ),
+    (
+        "a writer handed back over a given file",
+        r"
+case: function (file: ref File) out: Writer {
+    out = file.writer()
+}
+",
+        "",
+    ),
+    (
+        "a writer used after its file moved",
+        r"
+close: function (file: File) nothing {}
+case: function () nothing {
+    file: File = File.standard_output()
+    out: Writer = file.writer()
+    close(@move(file))
+    out.flush() else { return }
+}
+",
+        "E080",
+    ),
+    (
+        "a buffered writer over a file, used in place",
+        r#"
+case: function (file: ref File) nothing {
+    buffered: BufferedWriter = BufferedWriter.over(file.writer(), false)
+    out: Writer = buffered.writer()
+    out.write_line("hi") else { return }
+    out.flush() else { return }
+}
+"#,
+        "",
+    ),
+    (
+        "a formatter over text that is replaced",
+        r#"
+sink: function (text: ref String, bytes: UnsafeSlice[Byte]) nothing {}
+case: function () nothing {
+    out: Formatter = make_out()
+    out.write("a")
+}
+make_out: function () out: Formatter {
+    text: String = ""
+    out = Formatter.over[String](ref text, ref sink)
+}
+"#,
+        "E080",
+    ),
 ];
 
 #[test]

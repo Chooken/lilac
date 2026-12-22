@@ -419,3 +419,26 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** `docs/roadmap.md` 9.11: the reference would point at freed memory,
   and only the running program knows that two handles are one value.
 - **Tests.** `tests/standard`'s `Memory.shared_access`.
+
+
+## Writers, readers and formatters are scoped
+
+- **What.** `Writer`, `Reader`, `BufferedWriter`, `BufferedReader` and
+  `Formatter` are scoped structures: locals, parameters and outs hold one, a
+  field, a list or a global does not (`E072`), and one never outlives its
+  target (`E080`). `SharedStreams.output` is a function that gives the writer.
+- **Why.** `docs/roadmap.md` 9.13: each hid an address behind a safe call.
+- **Tests.** `crates/lilac-cli/tests/stays.rs`; `tests/standard`'s `Io`.
+
+
+## `GeneralAllocator` may move, and panics when dropped in use
+
+- **What.** Its state is on its own pages and `allocator()` points there.
+  Dropping it while anything it gave out is in use panics. `keep_forever`
+  gives an `Allocator` for the rest of the program. It has no
+  `ALLOCATOR_TABLE` any more. `Allocator.from`, `over` and `from_raw` are
+  `unsafe_from`, `unsafe_over` and `unsafe_from_raw`.
+- **Why.** `docs/roadmap.md` 9.13: a list could outlive the allocator, or the
+  allocator move away from under it, and point at nothing.
+- **Tests.** `tests/standard`'s `Heap.general_allocator_moves`;
+  `tests/run/general_allocator_dropped_in_use`.

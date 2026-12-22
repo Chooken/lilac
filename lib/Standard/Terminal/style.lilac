@@ -213,9 +213,10 @@ private {
         }
 
         write_sequence(ref out, ref style, depth)
-        out.style = (ref current) as ref unknown
-        out.write(text)
-        out.style = around
+        // The same destination, with `current` as the style around `text`.
+        inner: Formatter = out
+        inner.style = (ref current) as ref unknown
+        inner.write(text)
         out.write_bytes("\x1B[0m")
         if @ptr_to_address(around) != 0x0 {
             write_sequence(ref out, around as ref Style, depth)

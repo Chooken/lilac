@@ -16,8 +16,8 @@ SharedStreams: structure {
     /// Writes `text` to standard output, then a newline when `line`, and
     /// flushes, all under one lock: `print` and `print_line`.
     print: ref function (text: Format, line: Bool) nothing
-    /// `standard_output()`.
-    output: Writer
+    /// `standard_output`.
+    output: ref function () Writer
     /// `flush_standard`.
     flush: ref function () nothing
     /// `at_exit`.
@@ -33,7 +33,7 @@ SharedStreams: structure {
 /// on to that program's.)
 shared_streams: function () SharedStreams => SharedStreams {
     print = ref print_standard
-    output = standard_output()
+    output = ref standard_output
     flush = ref flush_standard
     add_exit_hook = ref at_exit
     remove_exit_hook = ref remove_exit_hook

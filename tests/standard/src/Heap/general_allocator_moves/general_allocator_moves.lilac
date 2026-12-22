@@ -1,0 +1,42 @@
+// A `GeneralAllocator` is a handle to its state, so it may move while what
+// it gave out is alive, and drops once all of it is back.
+
+using Standard
+using Standard.Collections
+using Standard.Heap
+using Standard.Testing
+
+Pair: structure {
+    list: List[Int]
+    general: GeneralAllocator
+}
+
+make: function () pair: Pair {
+    general: GeneralAllocator = GeneralAllocator.new()
+    list: List[Int] = List[Int].new_using(general.allocator())
+    list.add(7)
+    pair = Pair { list = list, general = @move(general) }
+}
+
+test "it moves while a list made from it is alive" {
+    pair: Pair = make()
+    i: Int = 0
+    loop if i < 100 {
+        pair.list.add(i)
+        i += 1
+    }
+    // Past a size class, in a mapping of its own.
+    pair.list.reserve(10000)
+    expect(pair.list.get(0) == 7)
+    expect(pair.list.get(100) == 99)
+    expect(pair.general.get_used() >= 80000)
+    pair.list = List[Int].new()
+    expect(pair.general.get_used() == 0)
+}
+
+test "one kept forever serves what is never freed" {
+    kept: Allocator = GeneralAllocator.new().keep_forever()
+    list: List[Int] = List[Int].new_using(kept)
+    list.add(3)
+    expect(list.get(0) == 3)
+}

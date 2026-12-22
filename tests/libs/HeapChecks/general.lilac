@@ -3,6 +3,7 @@
 // mappings, in-place resizing and its accounting.
 
 using Standard
+using Standard.Collections
 using Standard.Heap
 
 /// `memory` as bytes.
@@ -137,15 +138,15 @@ general_checks: function (base: @bit32) nothing {
     check(aligned_to(wide, page * 4), @i_add_32(base, 0x17))
     general.free_raw(wide, 100, page * 4)
 
-    // Many allocations fill several slabs; freeing them all leaves
-    // nothing used and the slabs mapped for reuse.
+    // Many allocations fill several slabs, and a freed slot is used again.
     first: ref unknown = general.allocate_raw(48, 16)
+    others: List[@bit_native] = List[@bit_native].new()
     count: Int = 1
     loop {
         if count == 5000 {
             break
         }
-        general.allocate_raw(48, 16)
+        others.add(@ptr_to_address(general.allocate_raw(48, 16)))
         count = count + 1
     }
     check(general.get_used() == 32 + 48 * 5000, @i_add_32(base, 0x18))
@@ -161,4 +162,15 @@ general_checks: function (base: @bit32) nothing {
     general.unsafe_deallocate[@bit64](words)
     none: ref Empty = ref general.unsafe_create[Empty](Empty {})
     general.unsafe_destroy[Empty](ref none)
+
+    // All of it goes back, or dropping the allocator would panic.
+    general.free_raw(reused, 48, 16)
+    count = 0
+    loop if count < others.get_count() {
+        general.free_raw(@address_to_ptr(others.get(count)), 48, 16)
+        count = count + 1
+    }
+    general.free_raw(a, 16, 8)
+    general.free_raw(c, 16, 8)
+    check(general.get_used() == 0 and general.get_capacity() == mapped, @i_add_32(base, 0x1B))
 }

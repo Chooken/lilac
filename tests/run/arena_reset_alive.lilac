@@ -1,7 +1,7 @@
 // expect-exit: 101
 // expect-stderr: panic: this arena still has 1 allocation alive at `reset`
 // expect-stderr: allocation 1 was made:
-// expect-stderr:   at Standard.Heap.Allocator.allocate_raw (Standard/Heap/allocator.lilac:160:22)
+// expect-stderr:   at Standard.Heap.Allocator.allocate_raw (Standard/Heap/allocator.lilac:164:22)
 // expect-stderr:   at Standard.Memory.Memory[Standard.Int].new_using (Standard/Memory/memory.lilac:44:36)
 // expect-stderr:   at Standard.Collections.List[Standard.Int].new_using (Standard/Collections/list.lilac:40:20)
 // expect-stderr:   at fill (arena_reset_alive.lilac:22:13)

@@ -54,7 +54,7 @@ ArenaAllocator: structure {
     /// This arena as an `Allocator`, for `List[T].new_using` and the other
     /// owners. It points at the arena's pages, so it stays valid when the
     /// arena moves, until the arena is dropped.
-    allocator: function (self) Allocator => Allocator.over[ArenaState](ref self.state, arena_state_table)
+    allocator: function (self) Allocator => Allocator.unsafe_over[ArenaState](ref self.state, arena_state_table)
 
     /// How many allocations are alive: made and not yet freed.
     get_live: function (self) Int => self.state.live.get()

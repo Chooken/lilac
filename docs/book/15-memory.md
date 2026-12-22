@@ -334,8 +334,8 @@ main: function () nothing {
 ```text
 panic: this arena still has 1 allocation alive at `reset`
 allocation 1 was made:
-  at Standard.Heap.Allocator.allocate_raw (Standard/Heap/allocator.lilac:155:22)
-  at Standard.Memory.Memory[Standard.Int].new_using (Standard/Memory/memory.lilac:40:36)
+  at Standard.Heap.Allocator.allocate_raw (Standard/Heap/allocator.lilac:164:22)
+  at Standard.Memory.Memory[Standard.Int].new_using (Standard/Memory/memory.lilac:44:36)
   at Standard.Collections.List[Standard.Int].new_using (Standard/Collections/list.lilac:40:20)
   at main (main.lilac:7:26)
 `reset` was called:
@@ -348,9 +348,9 @@ A debug build says where each allocation still alive was made; a release
 build keeps the count and says how many. Dropping an arena checks the same.
 
 `Heap.Allocator` is a handle that can stand for any allocator. A
-`GeneralAllocator` of your own gives one with `allocator()` too, and it
-must then stay where it is while the handle is used; an arena's handle
-points at the arena's own pages, so the arena may move.
+`GeneralAllocator` of your own gives one with `allocator()` too. Both keep
+their state on pages of their own, so they may move while lists made from
+them are alive, and both panic when they are dropped before those lists.
 
 ## Borrowing safely: views and scoped structures
 

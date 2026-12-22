@@ -112,8 +112,8 @@ through the function:
   variable or capture (of it, a field of it, or handed back by a call given
   either), a scoped value, an f-string, and a **handle**: a value holding an
   address (an `unsafe ref` or `ref unknown`, by value, in a field or
-  payload) in no part with an `@on_drop` or `@on_copy` of its own, such as a
-  writer over a file. A drop that runs the holder's own `@on_drop` is a use.
+  payload) in no part with an `@on_drop` or `@on_copy` of its own, such as an
+  allocator. A drop that runs the holder's own `@on_drop` is a use.
   The borrow ends at the holder's last use, or when it is set to something
   else; only paths that made it count. `@move(a)` moves it anyway under
   a handle, which its programmer answers for; under anything else it is

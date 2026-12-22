@@ -3,7 +3,7 @@
 // takes an `Allocator` and works with every kind. `default_allocator` is
 // the program's, used by `Box`.
 //
-// An allocator type `A` gives `Allocator.from[A]` its functions as the
+// An allocator type `A` gives `Allocator.unsafe_from[A]` its functions as the
 // member constant `ALLOCATOR_TABLE: ref AllocatorTable[A]`, a global
 // table:
 //
@@ -77,16 +77,20 @@ Allocator: structure {
     @sendable: function () yes: @bit8 => 0x1
     @shareable: function () yes: @bit8 => 0x1
 
-    from_raw: function (target: ref unknown, functions: ref AllocatorFunctions) Allocator => Allocator {
+    unsafe_from_raw: function (target: ref unknown, functions: ref AllocatorFunctions) Allocator => Allocator {
         target = target
         functions = ref functions
     }
 
-    /// The allocator at `target`, with its type's `ALLOCATOR_TABLE`.
-    from[T]: function (target: ref T) Allocator => over[T](ref target, T.ALLOCATOR_TABLE)
+    /// The allocator at `target`, with its type's `ALLOCATOR_TABLE`. The
+    /// handle only holds its address, so `target` must stay where it is until
+    /// everything made from the handle is gone: a global, or memory the
+    /// allocator maps for itself. Standard's allocators see to it:
+    /// `arena.allocator()`.
+    unsafe_from[T]: function (target: ref T) Allocator => unsafe_over[T](ref target, T.ALLOCATOR_TABLE)
 
-    /// The allocator at `target`, with the functions in `table`.
-    over[T]: function (target: ref T, table: readonly AllocatorTable[T]) allocator: Allocator {
+    /// `unsafe_from` with the functions in `table`.
+    unsafe_over[T]: function (target: ref T, table: readonly AllocatorTable[T]) allocator: Allocator {
         allocator = Allocator {
             target = ref target as ref unknown
             functions = ref table as ref unknown as ref AllocatorFunctions

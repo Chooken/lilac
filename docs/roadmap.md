@@ -76,7 +76,7 @@ Done since the three plans were written:
 As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
 a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
 commits have been pushed since; 0.3 is done once a run on GitHub
-passes. **Stage 9 is under way**: 9.1 to 9.12 are done, and 9.13 is
+passes. **Stage 9 is under way**: 9.1 to 9.13 are done, and 9.14 is
 next.
 
 ## What merging changed
@@ -1826,6 +1826,26 @@ uses in `Standard` and Waffle in hand: a safe constructor takes a
 global, a stateless type or a `Shared`, and over a local it is
 `unsafe_from`, or the handle is scoped. `ArenaAllocator` is settled by
 9.2.
+
+**Done** (2026-12-22):
+
+- `Writer`, `Reader`, `BufferedWriter`, `BufferedReader` and `Formatter` are
+  scoped structures, so none outlives what it writes to or reads from, and
+  none is stored. The buffers are plain structures handed the writer on each
+  call (`WriteBuffer`, `ReadBuffer`), which is how standard output and input
+  keep theirs in globals.
+- `GeneralAllocator` is a handle to its state on its own pages, as
+  `ArenaAllocator` is: it may move while lists made from it are alive, and
+  dropping it panics while anything it gave out is in use.
+  `keep_forever` is for one that lives as long as the program, which the
+  runtime's default allocator now is.
+- `Allocator.from`, `over` and `from_raw` are `unsafe_from`, `unsafe_over`
+  and `unsafe_from_raw`: an allocator has to be stored, so whoever writes one
+  answers for where it is.
+
+No game or example changed. A structure that wants a buffered log open keeps
+the `File` and makes a writer per use; a type that owns both waits until
+something needs it.
 
 ### 9.14 Thread-locals and named panics (M) [threads phase 5]
 

@@ -16,15 +16,16 @@ ReaderTable[T]: structure {
 }
 
 /// Anything bytes can be read from: a file, standard input, bytes in
-/// memory. It borrows its source, never owns it, so keep the source where
-/// it lies while the reader is in use.
+/// memory. It borrows its source, never owns it, so it is scoped: it lives
+/// in locals and parameters, and never outlives what it reads from. To keep
+/// one, keep the source, and make a reader where it is used.
 ///
 ///     reader: Reader = file.reader()
 ///     count: Int = reader.read(chunk) else -> e: Error { ... }
 ///
 /// Its functions live in the code that made it: one made by a shared
 /// library dangles once that library is unloaded.
-Reader: structure {
+Reader: scoped structure {
 
     private {
         /// What is read from, with its type erased.
@@ -112,44 +113,29 @@ Reader: structure {
 }
 
 /// Reads from the reader under it in large pieces and hands the bytes out
-/// as asked: as lines (`read_line`), or through its `reader()`. It borrows
-/// nothing but what its inner reader borrows. Bytes it has read ahead are
-/// lost when it drops.
+/// as asked: as lines (`read_line`), or through its `reader()`. Like the
+/// reader it is over, it is scoped. Bytes it has read ahead are lost when it
+/// drops.
 ///
 ///     buffered: BufferedReader = BufferedReader.over(file.reader())
 ///     line: String = String.new("")
 ///     buffered.read_line(ref line) else -> e: Optional[Error] { ... }
-BufferedReader: structure {
+BufferedReader: scoped structure {
 
     private {
-
         /// Where the bytes come from.
         inner_reader: Reader
-        /// Bytes read ahead; those from `start` up to `end` are unread.
-        buffer: @array(Byte, 0x2000)
-        /// The first unread byte.
-        start: Int
-        /// One past the last byte read in.
-        end: Int
-        /// A line that spans refills, gathered here; kept for reuse once
-        /// a line needs it.
-        scratch: Optional[List[Byte]]
+        buffer: ReadBuffer
     }
 
-    /// An empty buffer over `reader`. A `=>`, so a constant global can
-    /// hold one.
+    /// An empty buffer over `reader`.
     over: function (reader: Reader) BufferedReader => BufferedReader {
         inner_reader = reader
-        buffer = @array(Byte, 0x2000) {}
-        start = 0
-        end = 0
-        // Explicitly: a zeroed `Optional` is `.Some`.
-        scratch = .None
+        buffer = ReadBuffer.EMPTY
     }
 
     /// A reader over this buffer: buffered bytes first, then the inner
-    /// reader. It holds the buffer's address, so keep the buffer where it
-    /// lies while the reader is in use.
+    /// reader.
     reader: function (self) Reader => Reader.over[BufferedReader](
         ref self,
         ref buffered_reader_table
@@ -162,7 +148,7 @@ BufferedReader: structure {
     /// unchanged and the line consumed, so the next call reads the next
     /// line.
     read_line: function (self, into: ref String) nothing else error: Optional[Error] {
-        self.read_line_with(ref into, false) else -> line_error: Optional[Error] {
+        self.buffer.read_line(self.inner_reader, ref into, false) else -> line_error: Optional[Error] {
             error = line_error
             fail
         }
@@ -171,40 +157,65 @@ BufferedReader: structure {
     /// `read_line`, but bytes that are not UTF-8 become U+FFFD, so it
     /// fails only at the end of the input or on a read's error.
     read_line_lossy: function (self, into: ref String) nothing else error: Optional[Error] {
-        self.read_line_with(ref into, true) else -> line_error: Optional[Error] {
+        self.buffer.read_line(self.inner_reader, ref into, true) else -> line_error: Optional[Error] {
             error = line_error
             fail
         }
     }
 
-    /// The table's `read`: buffered bytes first. With none buffered, a
-    /// read as large as the buffer goes straight to the inner reader.
-    read: function (self, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
+    /// The table's `read`: buffered bytes first.
+    read: function (self, into: UnsafeSlice[Byte]) Result[Int, Error] => self.buffer.read(self.inner_reader, into)
+}
 
-        if self.start == self.end and into.get_count() >= BUFFER_COUNT {
-            result = self.direct_read(into)
-            return
+private {
+
+    /// The bytes a `BufferedReader` or standard input has read ahead. It
+    /// does not know where they come from: each call is given the reader.
+    ReadBuffer: structure {
+
+        bytes: @array(Byte, 0x2000)
+        /// The first unread byte.
+        start: Int
+        /// One past the last byte read in.
+        end: Int
+        /// A line that spans refills, gathered here; kept for reuse once
+        /// a line needs it.
+        scratch: Optional[List[Byte]]
+
+        EMPTY: ReadBuffer => ReadBuffer {
+            bytes = @array(Byte, 0x2000) {}
+            start = 0
+            end = 0
+            // Explicitly: a zeroed `Optional` is `.Some`.
+            scratch = .None
         }
 
-        available: Int = self.fill() else -> read_error: Error {
-            result = .Error(read_error)
-            return
+        /// Some bytes into `into`: buffered bytes first. With none buffered, a
+        /// read as large as the buffer goes straight to `source`.
+        read: function (self, source: Reader, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
+
+            if self.start == self.end and into.get_count() >= BUFFER_COUNT {
+                result = self.direct_read(source, into)
+                return
+            }
+
+            available: Int = self.fill(source) else -> read_error: Error {
+                result = .Error(read_error)
+                return
+            }
+
+            count: Int = Int.min(available, into.get_count())
+            self.view().slice(Range.of(self.start, self.start + count)).copy_to(into, 0)
+            self.start += count
+            result = .Ok(count)
         }
-
-        count: Int = Int.min(available, into.get_count())
-        self.buffer_view().slice(Range.of(self.start, self.start + count)).copy_to(into, 0)
-        self.start += count
-        result = .Ok(count)
-    }
-
-    private {
 
         /// The whole buffer, read into or not.
-        buffer_view: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.buffer, 0x0) as ref unknown as ref Byte, @array_len(self.buffer))
+        view: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, @array_len(self.bytes))
 
-        /// The inner reader's `read`, as a table result.
-        direct_read: function (self, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
-            count: Int = self.inner_reader.read(into) else -> read_error: Error {
+        /// `source`'s `read`, as a table result.
+        direct_read: function (self, source: Reader, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
+            count: Int = source.read(into) else -> read_error: Error {
                 result = .Error(read_error)
                 return
             }
@@ -214,7 +225,7 @@ BufferedReader: structure {
         /// How many unread bytes are buffered, reading more when there
         /// are none: 0 only at the end of the input. It never moves
         /// unread bytes; it refills only an empty buffer.
-        fill: function (self) available: Int else error: Error {
+        fill: function (self, source: Reader) available: Int else error: Error {
 
             if self.start < self.end {
                 available = self.end - self.start
@@ -224,7 +235,7 @@ BufferedReader: structure {
             self.start = 0
             self.end = 0
 
-            count: Int = self.inner_reader.read(self.buffer_view()) else -> read_error: Error {
+            count: Int = source.read(self.view()) else -> read_error: Error {
                 error = read_error
                 fail
             }
@@ -242,18 +253,18 @@ BufferedReader: structure {
             list.remove_range(Range.of(0, list.get_count()))
         }
 
-        /// `read_line`, repairing bad UTF-8 when `lossy`. A line that lies
+        /// `BufferedReader.read_line`, repairing bad UTF-8 when `lossy`. A line that lies
         /// whole in the buffer goes straight to `into`; one that spans
         /// refills gathers in the scratch list first, so it is validated
         /// once, whole, and no scalar splits at a refill.
-        read_line_with: function (self, into: ref String, lossy: Bool) nothing else error: Optional[Error] {
+        read_line: function (self, source: Reader, into: ref String, lossy: Bool) nothing else error: Optional[Error] {
 
             spanned: Bool = false
             got_any: Bool = false
 
             loop {
 
-                available: Int = self.fill() else -> read_error: Error {
+                available: Int = self.fill(source) else -> read_error: Error {
                     error = .Some(read_error)
                     fail
                 }
@@ -269,7 +280,7 @@ BufferedReader: structure {
                 }
 
                 got_any = true
-                unread: UnsafeSlice[Byte] = self.buffer_view().slice(Range.of(0, self.end))
+                unread: UnsafeSlice[Byte] = self.view().slice(Range.of(0, self.end))
 
                 if Memory.find_byte(unread, 0x0A, self.start) -> newline: Int {
 

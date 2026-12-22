@@ -426,7 +426,7 @@
   frame and without stack traces.
 - `Standard.Heap`: `Allocator` is any allocator as a handle (its address
   and a `ref` to a static table of its functions, `AllocatorTable[T]`,
-  erased), built by `Allocator.from[T]` from the type's
+  erased), built by `Allocator.unsafe_from[T]` from the type's
   `ALLOCATOR_TABLE` constant (or an allocator's `allocator()`); it names
   no concrete allocator, and every table's functions must be safe from any
   thread. The handle only forwards: each allocator checks sizes and
@@ -458,8 +458,10 @@
   keep no header; `class_of` rounds the size to the alignment first,
   which keeps every class's slots aligned enough) and, past them or a
   page's alignment, a mapping per allocation with a `LargeHeader` just
-  before it. `new` maps the shards' table (panicking when out of
-  memory), so no allocator state depends on zeroed memory; only the
+  before it. It is a handle to a private `GeneralState` on its own
+  pages after the shards (`map_state`, panicking when out of memory), so
+  it may move; its `@on_drop` panics while `get_used` is not 0, and
+  `keep_forever` (the runtime's default allocator) never drops it. So no allocator state depends on zeroed memory; only the
   links (`SizeClass.free`/`slab`, `Slab.next`, `LargeHeader.next`/
   `previous`) are `Link`s of their real types (`Heap/link.lilac`, private:
   an either over a reference, `None` when zeroed). `free` picks the
@@ -581,7 +583,7 @@
   generation, and a slot at `Int.MAX` is never filled again, so no old
   handle finds a new value.
 - `Standard.Io` (`docs/io-implementation.md`): `Writer` and `Reader` are
-  handles like `Allocator`: a target address and a `ref` to a static
+  scoped structures: a target address and a `ref` to a static
   table (`WriterTable[T]`: `write`, `flush`; `ReaderTable[T]`: `read`),
   erased, from the type's `WRITER_TABLE`/`READER_TABLE` (`from[T]`) or
   any table (`over[T]`). Table functions return `Result`s, since a
@@ -590,10 +592,12 @@
   `.WriteZero`. `Writer.write(Format)` formats through the private
   `WriterFormatter` (the plan's `Catch`), a formatter sink that keeps
   the first error and writes nothing after it: a `@format` hook cannot
-  fail, so the format runs out, then `write` fails. It points at itself,
-  so it lives on `write`'s stack, never returned. `BufferedWriter`
-  (8 KiB, line mode for a terminal) never flushes on drop. Standard
-  output (`standard.lilac`) is one `BufferedWriter` over a `File`, set
+  fail, so the format runs out, then `write` fails. `BufferedWriter`
+  (8 KiB, line mode for a terminal) never flushes on drop. It and
+  `BufferedReader` are scoped, over a plain `WriteBuffer`/`ReadBuffer`
+  that is given the writer or reader on each call, so a global can keep
+  one. Standard
+  output (`standard.lilac`) is a `WriteBuffer` and its `File`, set
   up on first use inside a `Sync.ReentrantMutex[Optional[…]]` global,
   reentrant so a `@format` hook may print and the exit flush may run
   inside a print that panicked; `print`/`print_line` flush per call,

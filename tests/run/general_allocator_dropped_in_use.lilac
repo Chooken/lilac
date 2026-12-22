@@ -1,0 +1,22 @@
+// expect-exit: 101
+// expect-stderr: panic: a `GeneralAllocator` was dropped while 176 bytes it gave out are still in use
+// expect-stderr:   at Standard.Heap.GeneralAllocator.@on_drop (Standard/Heap/general_allocator.lilac:149:13)
+// expect-stderr:   at make (general_allocator_dropped_in_use.lilac:17:1)
+// expect-stderr:   at main (general_allocator_dropped_in_use.lilac:20:23)
+// A list made from an allocator of your own outlives it: the allocator
+// panics instead of taking the list's memory away.
+
+using Standard
+using Standard.Collections
+using Standard.Heap
+
+make: function () list: List[Int] {
+    general: GeneralAllocator = GeneralAllocator.new()
+    list = List[Int].new_using(general.allocator())
+    list.reserve(20)
+}
+
+main: function () nothing {
+    list: List[Int] = make()
+    list.add(1)
+}

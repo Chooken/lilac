@@ -314,7 +314,7 @@ formatter `Padded` uses. N types and M consumers need N hooks and M sinks.
 ### 3.2 `Standard.Memory`
 
 > **Today:** `Standard.Heap.Allocator` is any allocator as a handle
-> (`Allocator.from[T]`, or the allocator's `allocator()`; `PageAllocator`,
+> (`Allocator.unsafe_from[T]`, or the allocator's `allocator()`; `PageAllocator`,
 > `ArenaAllocator`, `GeneralAllocator`, `CAllocator` with `--libc`), and
 > each one is safe to call from any thread. The handle only
 > forwards: each allocator checks its own sizes and alignments, answers

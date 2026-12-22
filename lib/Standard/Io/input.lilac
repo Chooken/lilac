@@ -54,7 +54,7 @@ StandardInput: structure {
         guard: Sync.MutexGuard[Optional[StandardInputState]] = standard_in.lock()
         input: ref StandardInputState = ref set_up_input(ref guard.value())
         if input.buffer.start < input.buffer.end {
-            result = input.buffer.read(into)
+            result = input.read(into)
             return
         }
         result = input.source.read_with(into, true)
@@ -70,7 +70,9 @@ private {
     /// buffer over it.
     StandardInputState: structure {
         source: InputSource
-        buffer: BufferedReader
+        buffer: ReadBuffer
+
+        read: function (self, into: UnsafeSlice[Byte]) Result[Int, Error] => self.buffer.read(self.source.reader(), into)
     }
 
     /// `None` until the first read sets it up (`set_up_input`).
@@ -81,16 +83,10 @@ private {
 
         if state.is_none() {
             source: InputSource = InputSource.new()
-            // The buffer's reader holds the source's address, so it is
-            // made again once the source is in place.
-            placeholder: Reader = source.reader()
             state = .Some(StandardInputState {
                 source = @move(source)
-                buffer = BufferedReader.over(placeholder)
+                buffer = ReadBuffer.EMPTY
             })
-            input = ref state.get_ref_unchecked()
-            input.buffer = BufferedReader.over(input.source.reader())
-            return
         }
 
         input = ref state.get_ref_unchecked()
@@ -104,16 +100,9 @@ private {
         guard: Sync.MutexGuard[Optional[StandardInputState]] = standard_in.lock()
         input: ref StandardInputState = ref set_up_input(ref guard.value())
 
-        if lossy {
-            input.buffer.read_line_lossy(ref into) else -> line_error: Optional[Error] {
-                error = line_error
-                fail
-            }
-        } else {
-            input.buffer.read_line(ref into) else -> line_error: Optional[Error] {
-                error = line_error
-                fail
-            }
+        input.buffer.read_line(input.source.reader(), ref into, lossy) else -> line_error: Optional[Error] {
+            error = line_error
+            fail
         }
     }
 
@@ -128,7 +117,7 @@ private {
     input_read: function (_target: ref StandardInputTarget, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
         flush_standard()
         guard: Sync.MutexGuard[Optional[StandardInputState]] = standard_in.lock()
-        result = set_up_input(ref guard.value()).buffer.read(into)
+        result = set_up_input(ref guard.value()).read(into)
     }
 
     /// `StandardInput.reader()`'s functions.

@@ -8,7 +8,7 @@ CAllocator: structure {
 
     /// This allocator as an `Allocator`. It keeps no state, so the handle
     /// is usable wherever the program runs.
-    ALLOCATOR: Allocator => Allocator.from[CAllocator](ref c_allocator_instance)
+    ALLOCATOR: Allocator => Allocator.unsafe_from[CAllocator](ref c_allocator_instance)
 
     /// A new allocation holding `value`, moved in. Free it with `unsafe_destroy`.
     unsafe_create[T]: function (self, value: T) allocation: ref T {
