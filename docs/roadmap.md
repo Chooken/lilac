@@ -1877,6 +1877,9 @@ from the call graph, as for `E031`. Both plans leave it for a design of
 its own, and that design also decides what `@entry` may write before
 the first thread starts, such as `Heap.default_allocator`.
 
+The design is proposed in `docs/thread-globals-plan.md` and waits for the
+user's answers.
+
 ---
 
 ## Stage 10: Small steps, fitted in
