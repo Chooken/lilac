@@ -54,6 +54,7 @@ name[T]: function (value: T) T => value         // a generic function
 Name[T]: structure { value: T }                 // a generic structure
 NAME: Type => value                             // a constant
 name: Type = value                              // a global variable
+name: thread_local Type = value                 // one for each thread
 test "what it checks" { ... }                   // a test
 ```
 

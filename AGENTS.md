@@ -423,6 +423,21 @@
   `WaitOnAddress` API set, `Os.Windows.BcryptPrimitives`), which
   `lib/Standard/lilac.toml`'s `[imports]` names, with `libSystem` for
   `Os`, `Os.MacOs` and `C`; nothing else lists them.
+- `thread_local` globals (`docs/roadmap.md` 9.14; `ItemKind::Global`,
+  `HirGlobal` and `LirGlobal` each say so, `Checker::is_thread_local`):
+  lowered like any global, and the backend gives them the trace head's
+  thread-local model (`runtime::make_thread_local`; every part of a split
+  module declares it). `check_thread_locals` is `E102`,
+  `BadKind::ThreadLocal` the `E038` of an address in an initializer, and
+  `Walk::report_thread_kept` the `E080` of a reference stored where a
+  parameter points. A native Linux thread's block is sized at run time
+  (`@linux_tls_size`), the main thread's from the module
+  (`Lower::thread_local_bytes`). `Standard` keeps two:
+  `Os.current_thread_id`'s answer and `Threads`' name.
+- `@panic_head` (optional platform hook, `lilac_hir::PANIC_HEAD_HOOK`)
+  writes a panic message's start in place of `panic: `; `Standard`'s adds
+  the thread's name, and `lilac test` accepts both (`test.rs`,
+  `wrote_panic`).
 - `@trace_site(depth)` (`Intrinsic::TraceSite`, the runtime function
   `.lilac.trace_site`) is line `depth` of the stack trace a panic there
   would write, a data constant's `@byte_buffer`, or empty past the last

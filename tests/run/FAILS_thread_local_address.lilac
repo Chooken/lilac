@@ -1,0 +1,10 @@
+// expect-error: E038
+// expect-stderr:  --> FAILS_thread_local_address.lilac:8:22
+// expect-stderr:   = note: each thread has its own, so its address is not known before the program runs
+
+using Standard
+
+count: thread_local Int = 0
+where: ref unknown = ref count as ref unknown
+
+main: function () nothing {}

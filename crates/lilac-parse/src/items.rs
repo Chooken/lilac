@@ -99,7 +99,10 @@ impl Parser {
         let (name, name_span) = self.parse_item_name(diags)?;
         let (generic_params, generic_spans) = self.parse_generic_params(diags)?;
         self.expect(diags, TokenKind::Colon, "`:` after declaration name")?;
-        let kind_token = self.bump();
+        let mut kind_token = self.bump();
+        let thread_local = self
+            .marks_thread_local(&kind_token)
+            .then(|| std::mem::replace(&mut kind_token, self.bump()).span);
         let function = matches!(
             kind_token.kind,
             TokenKind::KwFunction | TokenKind::KwExtern | TokenKind::KwExport
@@ -112,6 +115,9 @@ impl Parser {
             generic_params,
             kind_token,
         );
+        if let Some(marker) = thread_local {
+            item = item.and_then(|item| Self::as_thread_local(diags, item, marker));
+        }
         match &mut item {
             Ok(Item {
                 kind:
@@ -133,6 +139,45 @@ impl Parser {
             Err(_) => self.failed_header = Some((name, function)),
         }
         item
+    }
+
+    /// Whether `word` is the marker `thread_local`: only before a type (or a
+    /// declaration, which is an error) on its line, so it stays a valid name
+    /// everywhere else.
+    fn marks_thread_local(&self, word: &Token) -> bool {
+        word.kind == TokenKind::Ident
+            && word.text == "thread_local"
+            && !self.peek().newline_before
+            && matches!(
+                self.peek().kind,
+                TokenKind::Ident
+                    | TokenKind::At
+                    | TokenKind::KwRef
+                    | TokenKind::KwStructure
+                    | TokenKind::KwFunction
+                    | TokenKind::KwEither
+                    | TokenKind::KwAlias
+                    | TokenKind::KwExtern
+                    | TokenKind::KwExport
+            )
+    }
+
+    /// `item`, declared with `thread_local` at `marker`: a global variable,
+    /// `E001` for anything else.
+    fn as_thread_local(
+        diags: &mut lilac_error::Diags,
+        mut item: Item,
+        marker: Span,
+    ) -> Result<Item, ErrorGuaranteed> {
+        if let ItemKind::Global { thread_local, .. } = &mut item.kind {
+            *thread_local = true;
+            return Ok(item);
+        }
+        Err(diags.emit(
+            Diagnostic::error(codes::E001, "only a global variable can be `thread_local`")
+                .label(marker, true, "this declares no global variable")
+                .help("each thread's own value starts from a constant: `name: thread_local Type = constant`, at the top level"),
+        ))
     }
 
     /// What follows a declaration's `name: kind`.
@@ -441,7 +486,11 @@ impl Parser {
                     doc: None,
                     span: join_spans(name_span, ty.span),
                     name,
-                    kind: ItemKind::Global { ty, value: None },
+                    kind: ItemKind::Global {
+                        ty,
+                        value: None,
+                        thread_local: false,
+                    },
                 });
             }
             if !generic_params.is_empty() {
@@ -483,6 +532,7 @@ impl Parser {
             ItemKind::Global {
                 ty,
                 value: Some(value),
+                thread_local: false,
             }
         };
         Ok(Item {

@@ -433,6 +433,7 @@ impl Checker<'_> {
         }
         self.finish_type_hooks();
         self.check_array_hooks();
+        self.check_thread_locals();
         self.drain_queue();
     }
 

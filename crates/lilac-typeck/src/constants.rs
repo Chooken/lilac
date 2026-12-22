@@ -46,6 +46,12 @@ impl BadConstant {
                     .label(self.span, true, "not a constant expression")
                     .help("assign it at run time instead, or leave the global zeroed: `name: Type`")
             }
+            BadKind::ThreadLocal => Diagnostic::error(
+                codes::E038,
+                "a global's initializer must be constant",
+            )
+            .label(self.span, true, "this refers to a `thread_local`")
+            .note("each thread has its own, so its address is not known before the program runs"),
         }
     }
 }
@@ -128,6 +134,9 @@ impl Checker<'_> {
                 continue;
             };
             let kind = match eval.global_constant(value) {
+                Ok(constant) if constant.names_global(&|def| self.is_thread_local(def)) => {
+                    BadKind::ThreadLocal
+                }
                 Ok(constant) => {
                     inits.push((def, constant));
                     continue;

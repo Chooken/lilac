@@ -76,7 +76,7 @@ Done since the three plans were written:
 As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
 a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
 commits have been pushed since; 0.3 is done once a run on GitHub
-passes. **Stage 9 is under way**: 9.1 to 9.13 are done, and 9.14 is
+passes. **Stage 9 is under way**: 9.1 to 9.14 are done, and 9.15 is
 next.
 
 ## What merging changed
@@ -1851,6 +1851,23 @@ something needs it.
 
 `name: thread_local T = constant`, a thread's name in its panic
 message, and `RawMutex`'s Debug thread id kept in a thread-local.
+
+**Done** (2026-12-22):
+
+- `thread_local` globals of any type with nothing to drop (`E102`). A
+  reference into one is no constant (`E038`) and is never kept where a
+  parameter points (`E080`), since a scoped job outlives its thread.
+- On native Linux a thread's mapping is sized by `@linux_tls_size`, a new
+  leaf, and the main thread's area by what the program declares.
+- `Threads.set_name`, `current_name` and `ThreadOptions.with_name`. The
+  message is the runtime's: the optional platform hook `@panic_head` writes
+  its start, so the compiler knows nothing of names.
+- The thread's id is asked of the system once per thread
+  (`Os.current_thread_id`), which `RawMutex`'s Debug check and
+  `ReentrantMutex` both use.
+
+Left for 9.15: a `thread_local` lent by `ref` to a scoped thread is a
+global two threads change, which nothing checks yet.
 
 ### 9.15 Globals across threads (M–L) [memory safety 7, threads phase 6]
 

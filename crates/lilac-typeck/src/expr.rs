@@ -2424,6 +2424,17 @@ impl Checker<'_> {
         }
     }
 
+    /// Whether `def` is a `thread_local` global.
+    pub(crate) fn is_thread_local(&self, def: DefId) -> bool {
+        matches!(
+            self.res.def(def).kind,
+            DefKind::Global {
+                thread_local: true,
+                ..
+            }
+        )
+    }
+
     /// The declared type of a constant or global.
     pub(crate) fn const_type(&mut self, def: DefId) -> TypeRef {
         if let Some(ty) = self.decls.const_types.get(&def) {
@@ -2484,10 +2495,15 @@ impl Checker<'_> {
     /// Checks one global's type and initializer into the output. Lowering
     /// requires the initializer to be constant.
     fn check_global(&mut self, def: DefId) {
-        let DefKind::Global { value, .. } = &self.res.def(def).kind else {
+        let DefKind::Global {
+            value,
+            thread_local,
+            ..
+        } = &self.res.def(def).kind
+        else {
             return;
         };
-        let value = value.clone();
+        let (value, thread_local) = (value.clone(), *thread_local);
         let ty = self.const_type(def);
         let span = self.res.def(def).span;
         let env = self.const_env(def);
@@ -2516,6 +2532,7 @@ impl Checker<'_> {
                 ty,
                 value,
                 constant: None,
+                thread_local,
                 span,
             },
         );

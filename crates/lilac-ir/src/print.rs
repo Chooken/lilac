@@ -149,7 +149,8 @@ pub(crate) fn print_format(format: &LirFormat) -> (String, Option<Span>) {
     (text, Some(format.span))
 }
 
-/// `global !name: #t = zeroed`, or `= bytes { 0: "…", 8: addr @f, 16: addr
+/// `global !name: #t = zeroed` (`thread_local global …` when each thread has
+/// its own), or `= bytes { 0: "…", 8: addr @f, 16: addr
 /// !g }` with its initializer runs and addresses in offset order (every
 /// other byte is zero).
 pub(crate) fn print_global(global: &LirGlobal) -> (String, Option<Span>) {
@@ -172,7 +173,16 @@ pub(crate) fn print_global(global: &LirGlobal) -> (String, Option<Span>) {
         format!("bytes {{ {} }}", parts.join(", "))
     };
     (
-        format!("global !{}: {} = {init}", global.name.as_str(), global.ty),
+        format!(
+            "{}global !{}: {} = {init}",
+            if global.thread_local {
+                "thread_local "
+            } else {
+                ""
+            },
+            global.name.as_str(),
+            global.ty
+        ),
         Some(global.span),
     )
 }

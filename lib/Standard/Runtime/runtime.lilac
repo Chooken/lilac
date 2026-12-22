@@ -41,6 +41,19 @@ using Standard.Testing as Testing
     Os.exit(code)
 }
 
+/// Starts a panic message: `panic: `, or `panic in thread "worker 3": `
+/// where the thread has a name (`Threads.set_name`). The exit hooks run
+/// first, as in `@compiler_print`.
+@panic_head: function () nothing {
+    Io.run_exit_hooks()
+    name: Threads.ThreadName = Threads.current_name()
+    if name.is_empty() {
+        Io.print_error("panic: ")
+    } else {
+        Io.print_error($"panic in thread \"{name}\": ")
+    }
+}
+
 /// Panic messages and stack traces go to standard error. A message is a
 /// `Format`, so `@panic($"index {i} past {n}")` formats. The exit hooks
 /// run first (once), so a terminal left on its alternate screen or in

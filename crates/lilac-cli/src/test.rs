@@ -45,6 +45,16 @@ fn split_expectation(stderr: &str) -> (String, Option<(&str, &str)>) {
     (own, expected)
 }
 
+/// Whether `text` holds the panic `message`, from any thread: `panic:
+/// message`, or `panic in thread "name": message`.
+fn wrote_panic(text: &str, message: &str) -> bool {
+    text.contains(&format!("panic: {message}\n"))
+        || text
+            .split("panic in thread \"")
+            .skip(1)
+            .any(|rest| rest.contains(&format!("\": {message}\n")))
+}
+
 /// Why a test that exited with `code` failed: `None` when it passed, and
 /// empty when its output says why.
 fn failure(code: Option<i32>, expected: Option<(&str, &str)>) -> Option<String> {
@@ -56,7 +66,7 @@ fn failure(code: Option<i32>, expected: Option<(&str, &str)>) -> Option<String> 
             "expected the panic `{message}`, but nothing panicked\n"
         ));
     }
-    if code == Some(PANIC_CODE) && after.contains(&format!("panic: {message}\n")) {
+    if code == Some(PANIC_CODE) && wrote_panic(after, message) {
         return None;
     }
     Some(format!("expected the panic `{message}`\n"))

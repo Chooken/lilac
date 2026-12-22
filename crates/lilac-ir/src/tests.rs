@@ -1305,6 +1305,7 @@ fn global_initializer_runs_print_and_verify() {
             ty: t("#Pair"),
             init,
             addresses: Vec::new(),
+            thread_local: false,
             span: test_span(),
         });
         module
@@ -1359,6 +1360,7 @@ fn global_addresses_print_and_verify() {
                 .into_iter()
                 .map(|(offset, target)| LirAddress { offset, target })
                 .collect(),
+            thread_local: false,
             span: test_span(),
         });
         module

@@ -60,25 +60,38 @@ wake_all: function (word: readonly @bit32) nothing {
 }
 
 /// The calling thread's id: nonzero, and no two running threads share
-/// one. A target with no OS has one thread, `1`.
+/// one. A target with no OS has one thread, `1`. The system is asked once
+/// in each thread.
 current_thread_id: function () id: @bit64 {
-    match PLATFORM {
-        .Windows => {
-            id = @extend_zero(Windows.GetCurrentThreadId())
-        }
-        .Linux => {
-            id = @extend_zero(Linux.gettid())
-        }
-        .Darwin => {
-            id = 0x0
-            MacOs.pthread_threadid_np(0x0, ref id)
-        }
-    } else {
-        id = 0x1
+    id = known_thread_id
+    if id == 0x0 {
+        id = system_thread_id()
+        known_thread_id = id
     }
 }
 
 private {
+    /// The thread's id once it has asked for it, else 0.
+    known_thread_id: thread_local @bit64 = 0x0
+
+    /// The thread's id from the system.
+    system_thread_id: function () id: @bit64 {
+        match PLATFORM {
+            .Windows => {
+                id = @extend_zero(Windows.GetCurrentThreadId())
+            }
+            .Linux => {
+                id = @extend_zero(Linux.gettid())
+            }
+            .Darwin => {
+                id = 0x0
+                MacOs.pthread_threadid_np(0x0, ref id)
+            }
+        } else {
+            id = 0x1
+        }
+    }
+
     /// One wait, forever unless `timed`. Every failure (a changed word, a
     /// signal, a timeout) is an early return the caller handles.
     wait_word: function (word: readonly @bit32, expected: @bit32, nanos: @bit64, timed: Bool) nothing {

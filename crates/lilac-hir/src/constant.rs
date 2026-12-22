@@ -63,6 +63,18 @@ impl Value {
         matches!(self, Self::Func(_) | Self::Global(_))
     }
 
+    /// Whether this is or holds the address of a global `test` picks.
+    pub fn names_global(&self, test: &dyn Fn(DefId) -> bool) -> bool {
+        match self {
+            Self::Int(..) | Self::Float(_) | Self::Func(_) => false,
+            Self::Global(def) => test(*def),
+            Self::Aggregate(values) => values.iter().any(|value| value.names_global(test)),
+            Self::Variant(_, payload) => payload
+                .as_deref()
+                .is_some_and(|value| value.names_global(test)),
+        }
+    }
+
     /// Whether this is or holds an address. Nothing compares one: an
     /// address is known only once the program is linked.
     pub fn has_address(&self) -> bool {

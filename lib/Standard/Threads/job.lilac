@@ -44,6 +44,8 @@ private {
     JobBlock: structure {
         state: Sync.AtomicInt
         thread: Os.Thread
+        /// What the thread names itself.
+        name: ThreadName
         allocator: Heap.Allocator
         /// The size and alignment of the whole block, for the job's type.
         size: Int
@@ -122,6 +124,7 @@ private {
         // The thread is set below, before anything but it reads the block.
         header: ref JobBlock = ref header_of(block)
         header.state = Sync.AtomicInt.new(running)
+        header.name = options.name
         header.allocator = allocator
         header.size = size
         header.alignment = alignment
@@ -136,6 +139,7 @@ private {
     /// What the thread runs.
     run_job[T]: function (memory: ref unknown) nothing {
         block: @bit_native = @ptr_to_address(memory)
+        thread_name = header_of(block).name
         job: ref T = ref job_of[T](block)
         if @has_method(T, run, function (ref T) nothing) {
             job.run()

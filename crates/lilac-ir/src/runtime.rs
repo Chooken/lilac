@@ -121,6 +121,7 @@ const ENTRY_HOOK: &str = ".lilac.entry";
 const TEST_ENTRY_HOOK: &str = ".lilac.test_entry";
 const EXIT_HOOK: &str = ".lilac.exit";
 const PRINT_HOOK: &str = ".lilac.compiler_print";
+const HEAD_HOOK: &str = ".lilac.panic_head";
 
 /// `extern` declarations of the `@exit` and `@compiler_print` hooks, for a
 /// program that defines neither (outside an executable): its panics then
@@ -230,10 +231,13 @@ impl PanicRuntime {
 /// (`@panic_depth`) makes a second panic write the fixed `panic while
 /// writing a panic message` and exit 101, and a third trap at once.
 ///
+/// When `head`, the program defines the optional `@panic_head` hook, which
+/// writes what the message starts with in place of `panic: `.
+///
 /// It is kept apart from [`build_runtime`] because it carries constants;
 /// DCE drops them from a program that never panics.
 #[must_use]
-pub fn panic_runtime(message: PanicMessage) -> PanicRuntime {
+pub fn panic_runtime(message: PanicMessage, head: bool) -> PanicRuntime {
     let (mut data, mut formats) = (Vec::new(), Vec::new());
     for (name, text) in PANIC_TEXT {
         match message {
@@ -251,13 +255,13 @@ pub fn panic_runtime(message: PanicMessage) -> PanicRuntime {
         }
     }
     PanicRuntime {
-        handler: panic_handler(message),
+        handler: panic_handler(message, head),
         data,
         formats,
     }
 }
 
-fn panic_handler(message: PanicMessage) -> LirFunc {
+fn panic_handler(message: PanicMessage, head: bool) -> LirFunc {
     let frame_ref = LirTy::trace_frame().to_ref();
     let mut entry = vec![
         alloca(LirTy::byte_buffer(), "text"),
@@ -292,7 +296,11 @@ fn panic_handler(message: PanicMessage) -> LirFunc {
     ];
     let broken = vec![call_builtin(Leaf::Abort, &[], &[])];
 
-    let mut start = write_text(message, PANIC_HEAD, "a");
+    let mut start = if head {
+        vec![call(HEAD_HOOK, &[], &[])]
+    } else {
+        write_text(message, PANIC_HEAD, "a")
+    };
     start.push(call(PRINT_HOOK, &["msg"], &[]));
     start.extend(write_text(message, PANIC_NEWLINE, "c"));
     start.extend([
@@ -1040,7 +1048,7 @@ mod tests {
             ..super::lir_func(".lilac.entry", &super::entry_params(), &[], Vec::new())
         });
         module.funcs.push(entry_point());
-        super::panic_runtime(super::PanicMessage::Bytes).add_to(&mut module);
+        super::panic_runtime(super::PanicMessage::Bytes, false).add_to(&mut module);
         let mut diags = lilac_error::Diags::new();
         assert!(
             verify(&module, &mut diags).is_ok(),

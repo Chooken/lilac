@@ -1,0 +1,10 @@
+// expect-error: E102
+// expect-stderr: error[E102]: a `thread_local` cannot hold `Standard.Collections.List[Standard.Int]`, which has to be dropped
+// expect-stderr:  --> FAILS_thread_local_drop.lilac:8:1
+
+using Standard
+using Standard.Collections
+
+recent: thread_local List[Int] = List[Int].new()
+
+main: function () nothing {}

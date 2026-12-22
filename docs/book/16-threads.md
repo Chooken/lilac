@@ -465,6 +465,83 @@ The compiler checks what you *give* a thread. A global needs no giving: any
 function can name it, on any thread, and Lilac doesn't check that yet. If
 threads use a global that changes, make it a `Sync.Mutex` or an atomic.
 
+### A global of each thread's own
+
+Sometimes threads don't want to share at all: a counter for a thread's own
+statistics, or how deep it is in some recursion. `thread_local` gives each
+thread its own copy of a global, starting from the same value:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Threads
+
+steps: thread_local Int = 0
+
+step: function () nothing { steps += 1 }
+
+Walk: structure {
+    length: Int
+    counted: Int
+
+    run: function (self) nothing {
+        i: Int = 0
+        loop if i < self.length {
+            step()
+            i += 1
+        }
+        self.counted = steps
+    }
+}
+
+main: function () nothing {
+    step()
+    thread: Thread[Walk] = Thread[Walk].start(Walk { length = 5, counted = 0 })
+    print_line($"the thread counted {thread.join().counted}, main {steps}")
+}
+```
+
+```text
+the thread counted 5, main 1
+```
+
+No lock is needed, since no other thread sees it. Nothing runs when a thread
+ends, so a `thread_local` can only hold plain data, not a `List` (`E102`).
+A thread's own list goes in its job.
+
+## Naming a thread
+
+When a program with many threads panics, you want to know which one it was.
+Give a thread a name first thing in its job, and the panic says so:
+
+```lilac,panics
+using Standard
+using Standard.Threads
+
+Loader: structure {
+    level: Int
+
+    run: function (self) nothing {
+        set_name($"loader {self.level}")
+        if self.level > 2 {
+            @panic("no such level")
+        }
+    }
+}
+
+main: function () nothing {
+    thread: Thread[Loader] = Thread[Loader].start(Loader { level = 3 })
+    thread.join()
+}
+```
+
+```text
+panic in thread "loader 3": no such level
+  at Loader.run (main.lilac:10:13)
+  at Standard.Threads.run_job[Loader] (Standard/Threads/job.lilac:145:13)
+  at Standard.Os.thread_start (Standard/Os/thread.lilac:253:9)
+```
+
 ## Making a value once
 
 Some globals can't be worked out while compiling: a table read from a
@@ -545,6 +622,7 @@ channel, or `join`, is usually the way. `Standard.Sync` has three more:
 - `Sync.AtomicInt` and `AtomicBool` are shared numbers and flags that need
   no lock.
 - The compiler checks what you give a thread, but not globals: guard those
-  yourself.
+  yourself, or make them `thread_local`.
+- `set_name` names a thread for its panics.
 - `sleep(milliseconds)` pauses a thread, and `Standard.Os` has the
   operating system's threads underneath, for library code.

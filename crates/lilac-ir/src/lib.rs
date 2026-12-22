@@ -268,6 +268,8 @@ pub struct LirGlobal {
     /// each a pointer-sized slot, aligned to a pointer, that no run or
     /// other address overlaps (`ref f` or `ref OTHER` in the initializer).
     pub addresses: Vec<LirAddress>,
+    /// Each thread has its own, starting from this value.
+    pub thread_local: bool,
     /// Declaration span.
     pub span: Span,
 }
@@ -1301,6 +1303,8 @@ pub enum Leaf {
     LinuxSyscall,
     /// `@linux_thread_clone(...)`: Linux's own thread.
     LinuxThreadClone,
+    /// `@linux_tls_size()`: the bytes a thread's thread-local block needs.
+    LinuxTlsSize,
     /// `@trace_head()`: the thread's stack-trace head slot.
     TraceHead,
     /// `@panic_depth()`: the thread's panic depth slot.
@@ -1309,7 +1313,7 @@ pub enum Leaf {
 
 impl Leaf {
     /// Every leaf.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Memcpy,
         Self::Memmove,
         Self::Memset,
@@ -1319,6 +1323,7 @@ impl Leaf {
         Self::SpinHint,
         Self::LinuxSyscall,
         Self::LinuxThreadClone,
+        Self::LinuxTlsSize,
         Self::TraceHead,
         Self::PanicDepth,
     ];
@@ -1336,6 +1341,7 @@ impl Leaf {
             Self::SpinHint => "@spin_hint",
             Self::LinuxSyscall => "@linux_syscall",
             Self::LinuxThreadClone => "@linux_thread_clone",
+            Self::LinuxTlsSize => "@linux_tls_size",
             Self::TraceHead => "@trace_head",
             Self::PanicDepth => "@panic_depth",
         }
@@ -1351,7 +1357,10 @@ impl Leaf {
     /// [`Target::has_syscall`] targets have (`E035`).
     #[must_use]
     pub fn is_system_call(self) -> bool {
-        matches!(self, Self::LinuxSyscall | Self::LinuxThreadClone)
+        matches!(
+            self,
+            Self::LinuxSyscall | Self::LinuxThreadClone | Self::LinuxTlsSize
+        )
     }
 
     /// Its input and output place types.
@@ -1389,6 +1398,7 @@ impl Leaf {
                 ],
                 vec![LirTy::BitNative],
             ),
+            Self::LinuxTlsSize => (vec![], vec![LirTy::BitNative]),
             Self::TraceHead => (vec![], vec![LirTy::trace_frame().to_ref().to_ref()]),
             Self::PanicDepth => (vec![], vec![LirTy::BitNative.to_ref()]),
         };

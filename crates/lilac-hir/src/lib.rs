@@ -38,14 +38,19 @@ pub use intrinsics::Intrinsic;
 /// `@exit(101)`. A shared library exports `@connect` and `@disconnect`, when
 /// the program defines them, as [`LIBRARY_HOOKS`]' C symbols, for the
 /// program loading it to call. Each is top-level and defined at most once.
-pub const PLATFORM_HOOKS: [(&str, &str); 6] = [
+pub const PLATFORM_HOOKS: [(&str, &str); 7] = [
     ("@entry", ".lilac.entry"),
     ("@test_entry", ".lilac.test_entry"),
     ("@exit", ".lilac.exit"),
     ("@compiler_print", ".lilac.compiler_print"),
+    ("@panic_head", ".lilac.panic_head"),
     ("@connect", ".lilac.connect"),
     ("@disconnect", ".lilac.disconnect"),
 ];
+
+/// The optional platform hook that writes what a panic message starts with,
+/// in place of `panic: `: which thread it is, for one.
+pub const PANIC_HEAD_HOOK: &str = ".lilac.panic_head";
 
 /// The optional platform hooks a shared library exports, by their fixed
 /// symbol, with the C symbol each is exported as.
@@ -277,6 +282,8 @@ pub struct HirGlobal {
     /// The initializer's value, once the constant walk has found it;
     /// `None` starts zeroed (one that has no value is `E038` or `E085`).
     pub constant: Option<Value>,
+    /// Each thread has its own (`thread_local`).
+    pub thread_local: bool,
     /// Declaration span.
     pub span: Span,
 }

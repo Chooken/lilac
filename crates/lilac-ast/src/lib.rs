@@ -114,6 +114,8 @@ pub enum ItemKind {
         ty: Type,
         /// Initializer (`None` starts zeroed).
         value: Option<Expr>,
+        /// `thread_local`: each thread has its own.
+        thread_local: bool,
     },
     /// A top-level `if` or `match` over items. Only the arm its constant
     /// condition selects exists: the driver splices it in place before the

@@ -1,0 +1,23 @@
+// expect-exit: 101
+// expect-stderr: panic in thread "worker 3": no more levels
+// expect-stderr:   at Worker.run (panic_in_named_thread.lilac:16:9)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// build-arg: --stack-traces=off
+// A panic says which thread it was in, when the thread has a name.
+
+using Standard
+using Standard.Threads
+
+Worker: structure {
+    index: Int
+
+    run: function (self) nothing {
+        set_name($"worker {self.index}")
+        @panic("no more levels")
+    }
+}
+
+main: function () nothing {
+    thread: Thread[Worker] = Thread[Worker].start(Worker { index = 3 })
+    thread.join()
+}

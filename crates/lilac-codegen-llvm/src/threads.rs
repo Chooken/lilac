@@ -28,7 +28,9 @@ use lilac_target::Arch;
 
 use crate::lower::Lower;
 
-/// Bytes of the static area the main thread's TLS block is built in.
+/// Bytes of the static area the main thread's TLS block is built in, beside
+/// what the program's own `thread_local` globals take: room for the
+/// runtime's slots and those of the C objects it links.
 const MAIN_TLS_BYTES: u64 = 4096;
 
 /// Links LLVM IR `text` into `module`, giving it the module's triple and data
@@ -85,10 +87,12 @@ pub(crate) fn thread_clone(lower: &Lower<'_, '_>) {
 }
 
 /// Defines `.lilac.main_tls()`, which gives the main thread a TLS block
-/// unless it has one, and returns it.
+/// unless it has one, and returns it. `own` is how many bytes the program's
+/// `thread_local` globals take.
 pub(crate) fn main_tls<'ctx>(
     module: &Module<'ctx>,
     arch: Arch,
+    own: u64,
 ) -> inkwell::values::FunctionValue<'ctx> {
     tls_init(module, arch);
     let (read, write) = match arch {
@@ -107,8 +111,9 @@ pub(crate) fn main_tls<'ctx>(
         ),
         other => bug!(Span::dummy(), "no thread pointer for {other:?}"),
     };
+    let area = MAIN_TLS_BYTES.saturating_add(own);
     let text = format!(
-        "@.lilac.main_tls.area = internal global [{MAIN_TLS_BYTES} x i8] zeroinitializer, align 64\n\
+        "@.lilac.main_tls.area = internal global [{area} x i8] zeroinitializer, align 64\n\
          declare ptr @.lilac.tls_init(ptr, i64)\n\
          declare void @llvm.trap()\n\
          define void @.lilac.main_tls() {{\n\
@@ -116,7 +121,7 @@ pub(crate) fn main_tls<'ctx>(
          %ready = icmp ne i64 %current, 0\n  \
          br i1 %ready, label %done, label %build\n\
          build:\n  \
-         %tp = call ptr @.lilac.tls_init(ptr @.lilac.main_tls.area, i64 {MAIN_TLS_BYTES})\n  \
+         %tp = call ptr @.lilac.tls_init(ptr @.lilac.main_tls.area, i64 {area})\n  \
          %small = icmp eq ptr %tp, null\n  \
          br i1 %small, label %fail, label %install\n\
          install:\n  {write}\n  \
@@ -135,6 +140,26 @@ pub(crate) fn main_tls<'ctx>(
     }
 }
 
+/// `@linux_tls_size() -> iNative`: the bytes a thread's TLS block needs, at
+/// any alignment of its area: the block, its alignment twice (the area's
+/// start and the thread pointer) and the words around the thread pointer.
+pub(crate) fn tls_size(lower: &Lower<'_, '_>) {
+    let scan = tls_scan("i64 @.lilac.linux_tls_size()", "i64 64");
+    append_ir(
+        lower.module(),
+        ".lilac.linux_tls_size",
+        &format!("{scan}{TLS_SIZE_END}"),
+    );
+}
+
+/// [`TLS_SCAN`] as the start of the function `signature`, which returns
+/// `empty` when the program has no thread-locals.
+fn tls_scan(signature: &str, empty: &str) -> String {
+    TLS_SCAN
+        .replace("SIGNATURE", signature)
+        .replace("EMPTY", empty)
+}
+
 /// Defines `.lilac.tls_init(ptr area, i64 size) -> ptr` once: lays out a
 /// thread's TLS block in the zeroed `area` and returns its thread pointer,
 /// or null when `size` bytes are too few.
@@ -150,7 +175,10 @@ fn tls_init(module: &Module<'_>, arch: Arch) {
     append_ir(
         module,
         ".lilac.tls_init",
-        &format!("{TLS_INIT_SCAN}{layout}{TLS_INIT_COPY}"),
+        &format!(
+            "{}{TLS_INIT_START}{layout}{TLS_INIT_COPY}",
+            tls_scan("ptr @.lilac.tls_init(ptr %area, i64 %size)", "ptr %area")
+        ),
     );
 }
 
@@ -168,14 +196,15 @@ pub(crate) fn has_thread_locals(module: &Module<'_>) -> bool {
         .any(inkwell::values::GlobalValue::is_thread_local)
 }
 
-/// The scan of `.lilac.tls_init`: walks the program headers for `PT_TLS`
-/// (7) and the load bias from `PT_PHDR` (6), then ends in `%found` with the
-/// TLS header's fields, or returns `area` when there is none.
-const TLS_INIT_SCAN: &str = r"
+/// The scan `.lilac.tls_init` and `.lilac.linux_tls_size` start with: walks
+/// the program headers for `PT_TLS` (7) and the load bias from `PT_PHDR`
+/// (6), then ends in `%found` with the TLS header's fields, or returns
+/// `EMPTY` when there is none.
+const TLS_SCAN: &str = r"
 @__ehdr_start = external hidden global i8
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 
-define ptr @.lilac.tls_init(ptr %area, i64 %size) {
+define SIGNATURE {
 entry:
   %ehdr = ptrtoint ptr @__ehdr_start to i64
   %phoff.at = getelementptr i8, ptr @__ehdr_start, i64 32
@@ -212,7 +241,7 @@ scanned:
   %none = icmp eq i64 %tls, 0
   br i1 %none, label %empty, label %found
 empty:
-  ret ptr %area
+  ret EMPTY
 found:
   %tls.at = inttoptr i64 %tls to ptr
   %vaddr.at = getelementptr i8, ptr %tls.at, i64 16
@@ -228,6 +257,19 @@ found:
   %mask = sub i64 %align, 1
   %unmask = xor i64 %mask, -1
   %image = add i64 %vaddr, %bias
+";
+
+/// The end of `.lilac.linux_tls_size`.
+const TLS_SIZE_END: &str = r"
+  %wide = shl i64 %align, 1
+  %padded = add i64 %memsz, %wide
+  %need = add i64 %padded, 64
+  ret i64 %need
+}
+";
+
+/// What `.lilac.tls_init` goes on with: the area's address.
+const TLS_INIT_START: &str = r"
   %start = ptrtoint ptr %area to i64
 ";
 

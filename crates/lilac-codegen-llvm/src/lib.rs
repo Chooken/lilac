@@ -1779,7 +1779,7 @@ mod tests {
         let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.funcs = lilac_ir::build_runtime(&module.target);
         module.funcs.extend(lilac_ir::hook_externs());
-        lilac_ir::panic_runtime(lilac_ir::PanicMessage::Bytes).add_to(&mut module);
+        lilac_ir::panic_runtime(lilac_ir::PanicMessage::Bytes, false).add_to(&mut module);
         let text = emit(&module);
         assert!(text.contains("define void @.lilac.panic("), "{text}");
         assert!(text.contains("@.lilac.panic.head = private"), "{text}");
@@ -1802,7 +1802,7 @@ mod tests {
             lilac_ir::PanicMessage::of(&module),
             lilac_ir::PanicMessage::Format
         );
-        lilac_ir::panic_runtime(lilac_ir::PanicMessage::Format).add_to(&mut module);
+        lilac_ir::panic_runtime(lilac_ir::PanicMessage::Format, false).add_to(&mut module);
         let mut diags = lilac_error::Diags::new();
         assert!(
             lilac_ir::verify(&module, &mut diags).is_ok(),

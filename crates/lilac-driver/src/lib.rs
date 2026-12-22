@@ -1019,10 +1019,11 @@ impl Session {
             "an executable"
         };
         for (hook, symbol) in lilac_hir::PLATFORM_HOOKS {
-            // A library's own hooks are optional.
-            let optional = lilac_hir::LIBRARY_HOOKS
-                .iter()
-                .any(|(own, _)| *own == symbol);
+            // A library's own hooks are optional, and so is a panic's head.
+            let optional = symbol == lilac_hir::PANIC_HEAD_HOOK
+                || lilac_hir::LIBRARY_HOOKS
+                    .iter()
+                    .any(|(own, _)| *own == symbol);
             if optional || skipped.contains(&hook) {
                 continue;
             }
@@ -1057,7 +1058,11 @@ impl Session {
                 lir.funcs.push(hook);
             }
         }
-        lilac_ir::panic_runtime(message).add_to(lir);
+        let head = lir
+            .funcs
+            .iter()
+            .any(|func| func.name == lilac_hir::PANIC_HEAD_HOOK);
+        lilac_ir::panic_runtime(message, head).add_to(lir);
         if self.config.require_entry && self.config.testing {
             lir.funcs.push(lilac_ir::test_entry_point());
         } else if self.config.require_entry {

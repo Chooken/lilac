@@ -7,6 +7,7 @@ use lilac_ast::{Expr, StructField, Type as AstType};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_hir::intrinsics::{Intrinsic, Slot};
 use lilac_hir::{HirCallee, HirExpr, HirExprKind, Layout, SemanticKind};
+use lilac_resolve::DefId;
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
@@ -154,6 +155,36 @@ impl Checker<'_> {
     pub(crate) fn note_array(&mut self, id: TypeId, span: Span) {
         if self.layouts.noted_arrays.insert(id) {
             self.layouts.arrays.push((id, span));
+        }
+    }
+
+    /// `E102` for each `thread_local` whose type has something to drop:
+    /// nothing runs when a thread ends, so each thread would leave its value
+    /// behind. Runs once hooks are bound.
+    pub(crate) fn check_thread_locals(&mut self) {
+        let mut found: Vec<(DefId, TypeRef, Span)> = self
+            .out
+            .globals
+            .iter()
+            .filter(|(_, global)| global.thread_local)
+            .map(|(def, global)| (*def, global.ty, global.span))
+            .collect();
+        found.sort_by_key(|(def, _, _)| def.0);
+        for (def, ty, span) in found {
+            if !self.needs_drop(ty) {
+                continue;
+            }
+            let shown = self.show(ty);
+            let name = &self.res.def(def).name;
+            self.diags.emit(
+                Diagnostic::error(
+                    codes::E102,
+                    format!("a `thread_local` cannot hold `{shown}`, which has to be dropped"),
+                )
+                .label(span, true, format!("each thread's `{name}` would be left behind"))
+                .note("nothing runs when a thread ends, so its thread-locals are never dropped")
+                .help("keep the value in the thread's job, or share one between threads through a `Mutex`"),
+            );
         }
     }
 

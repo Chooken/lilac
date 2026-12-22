@@ -442,3 +442,14 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   allocator move away from under it, and point at nothing.
 - **Tests.** `tests/standard`'s `Heap.general_allocator_moves`;
   `tests/run/general_allocator_dropped_in_use`.
+
+
+## Threads have names, and thread ids are asked for once
+
+- **What.** `Threads.set_name(name)` names the calling thread,
+  `current_name()` reads it, `ThreadOptions.with_name(name)` starts one named,
+  and a panic there says `panic in thread "name": `. `ThreadOptions` has a new
+  field, `name`. `Os.current_thread_id` keeps its answer in a `thread_local`.
+- **Why.** `docs/roadmap.md` 9.14.
+- **Tests.** `tests/standard`'s `Threads.thread_locals`;
+  `tests/run/panic_in_named_thread`.

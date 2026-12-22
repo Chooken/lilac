@@ -503,6 +503,9 @@ pub enum Intrinsic {
     /// `CLONE_SETTLS`, its thread-local storage is built in the zeroed
     /// `tls_area` (`E035` off Linux x86-64/aarch64).
     LinuxThreadClone,
+    /// `@linux_tls_size()`: the bytes `@linux_thread_clone` needs for a
+    /// thread's thread-local block (`E035` off Linux x86-64/aarch64).
+    LinuxTlsSize,
     /// `@trap()`: stops the program at once with a trap instruction.
     Trap,
     /// `@spin_hint()`: tells the processor the thread is spinning on a
@@ -738,7 +741,7 @@ impl Signature {
 
 impl Intrinsic {
     /// The intrinsics with a fixed name.
-    const PLAIN: [(&'static str, Self); 67] = [
+    const PLAIN: [(&'static str, Self); 68] = [
         ("@truncate", Self::Truncate),
         ("@extend_zero", Self::ExtendZero),
         ("@extend_sign", Self::ExtendSign),
@@ -759,6 +762,7 @@ impl Intrinsic {
         ("@address_to_ptr", Self::AddressToPtr),
         ("@linux_syscall", Self::LinuxSyscall),
         ("@linux_thread_clone", Self::LinuxThreadClone),
+        ("@linux_tls_size", Self::LinuxTlsSize),
         ("@trap", Self::Trap),
         ("@spin_hint", Self::SpinHint),
         ("@trace_site", Self::TraceSite),
@@ -1134,7 +1138,7 @@ impl Intrinsic {
                 Some(Builtin(Ty::Bit8)),
             ),
             Self::Discard => sig(&[("place", Slot::Param("T"))], None),
-            Self::TestCount => sig(&[], Some(native)),
+            Self::TestCount | Self::LinuxTlsSize => sig(&[], Some(native)),
             Self::TestName => sig(&[("index", Slot::TestIndex)], Some(Builtin(Ty::ByteBuffer))),
             Self::TestFunction => sig(&[("index", Slot::TestIndex)], Some(Slot::TestFunction)),
             Self::LayoutPath | Self::LayoutScalar => sig(
@@ -1362,6 +1366,9 @@ impl Intrinsic {
             }
             Self::LinuxThreadClone => {
                 "Linux `clone` of a thread that calls the C function `entry(argument)` on `stack`, then exits. With `CLONE_SETTLS`, its thread-local storage is built in the zeroed `tls_area` of `tls_size` bytes. Only on Linux x86-64 and aarch64 (`E035` elsewhere)."
+            }
+            Self::LinuxTlsSize => {
+                "How many bytes `@linux_thread_clone` needs at `tls_area` for the program's thread-local storage. Only on Linux x86-64 and aarch64 (`E035` elsewhere)."
             }
             Self::Trap => "Stops the program at once with a trap instruction.",
             Self::SpinHint => {

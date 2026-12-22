@@ -72,6 +72,9 @@ offset order among the runs. Each is a pointer-sized slot aligned to a
 pointer, inside the type, overlapping no run or other address, and names a
 function or global of the module; the backend puts a `ptr` there. Runs
 never join across an address.
+`thread_local global !name` is one per thread, each starting from that value
+(one in all with no operating system); its address is only good for the thread
+that takes it, so no initial value holds it.
 The symbol is the global's qualified name (a root global's under `.root.`).
 DCE keeps a global that a live `addr.global` names, or that a kept global's
 address points at; an `addr.global` reaches every function the global's
@@ -551,11 +554,13 @@ call c &f (in %a) (out %b)
 | `@lilac_abort` | — | — | `llvm.trap` + `unreachable` (as `.lilac.abort`); `@trap()` lowers to it, then `unreachable` |
 | `@trace_head` | — | `ref ref #.lilac.frame` | address of a zeroed internal pointer global (as `.lilac.trace_head`), `thread_local` on Windows, Linux (local-exec) and macOS |
 | `@panic_depth` | — | `ref #bit_native` | address of the thread's panic depth, a zeroed internal integer global (as `.lilac.panic_depth`), thread-local like `@trace_head`'s |
+| `@linux_tls_size` | — | `#bit_native` | the bytes a thread's thread-local block needs, from `PT_TLS` (as `.lilac.linux_tls_size`; `E035` like `@linux_thread_clone`) |
 | `@linux_thread_clone` | `#bit_native`, `ref #unknown` × 4, `#bit_native`, `ref #unknown` × 2 | `#bit_native` | `.lilac.tls_init` lays out the TLS block from `PT_TLS`, then the `clone` system call in module assembly (`.lilac.clone_raw`), the child calling the C function `entry(argument)` (as `.lilac.linux_thread_clone`; x86-64 and aarch64 Linux only, `E035`) |
 
 A native Linux executable with thread-locals calls `.lilac.main_tls` first
 in `.lilac.native_main`: unless a loader already set the thread pointer, it
-builds the main thread's block in a static 4 KiB area. A native Windows one
+builds the main thread's block in a static area: 4 KiB, and what the module's
+`thread_local` globals take. A native Windows one
 defines the TLS directory (`_tls_used`, `_tls_index`) a C runtime would.
 
 The byte-buffer and format-args operations are **not** builtins: they are
@@ -801,7 +806,7 @@ join it: it is written once, as LIR, in `lilac_ir::runtime`.
 | `.lilac.fma.64` (and `.lilac.add.odd`, `.lilac.narrow.odd`) | the fused multiply-add, likewise | `numeric_differential.rs` |
 | `.lilac.linux_syscall` | the system-call instruction | every run test on Linux; its text, `linux_system_calls_and_entry` |
 | `.lilac.native_entry` (assembly) | Linux: reads `argc`, `argv` and `envp` off the stack | `tests/run/entry_arguments` on Linux; its text, `linux_system_calls_and_entry` |
-| `.lilac.main_tls`, `.lilac.tls_init` | Linux: a thread's thread-local block | `tests/standard/src/Sync` on Linux |
+| `.lilac.main_tls`, `.lilac.tls_init`, `.lilac.linux_tls_size` | Linux: a thread's thread-local block, and its size | `tests/standard/src/Sync` and `Threads/thread_locals` on Linux |
 | `.lilac.linux_thread_clone`, `.lilac.clone_raw` (assembly) | Linux: a new thread | `tests/standard/src/Sync` on Linux |
 | `_tls_used`, `_tls_index` | Windows: the thread-local directory | `tests/standard/src/Sync` on Windows; its text, `windows_thread_locals` |
 | `.lilac.spin_hint` | `pause`, `yield`, or nothing | `sync_link.rs` (every native target builds it) |

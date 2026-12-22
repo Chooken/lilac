@@ -1,0 +1,23 @@
+// expect-error: E080
+// expect-stderr: error[E080]: `self` would keep a reference to `count`, which ends with its thread
+// A scoped job is handed back once its thread has ended, so nothing it
+// keeps may point at the thread's own globals.
+
+using Standard
+using Standard.Threads
+
+count: thread_local Int = 0
+shared: Int = 0
+
+Job: scoped structure {
+    found: ref Int
+
+    run: function (self) nothing {
+        self.found = ref count
+    }
+}
+
+main: function () nothing {
+    job: Job = Job { found = ref shared }
+    job.run()
+}

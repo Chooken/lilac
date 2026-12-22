@@ -463,6 +463,8 @@ Done (2026-12-22). What differs from the text below:
 
 ## Phase 5: thread-locals and better failures (compiler and library)
 
+**Done** 2026-12-22 (`docs/roadmap.md` 9.14), but the stack overflow message.
+
 - **Thread-local globals**: `name: thread_local T = constant`, lowered
   to LLVM `thread_local` (local-exec on Linux, as `@trace_head` is now).
   The native Linux mapping sizes its TLS block from `PT_TLS` instead of

@@ -2608,3 +2608,26 @@ fn unsafe_of_unknown_or_a_function_is_e001() {
         );
     }
 }
+
+/// `thread_local` marks a global only before a type on its line: elsewhere
+/// it is a name.
+#[test]
+fn thread_local_is_contextual() {
+    let src = "depth: thread_local Int = 0
+blank: thread_local @bit32
+thread_local: Int = 1
+odd: thread_local
+last: Int = 2
+";
+    let (program, diags, _) = parse(src);
+    assert!(!diags.has_errors(), "{:?}", diags.diagnostics());
+    let marks: Vec<bool> = program
+        .items
+        .iter()
+        .map(|item| match item.kind {
+            ItemKind::Global { thread_local, .. } => thread_local,
+            _ => panic!("{item:?}"),
+        })
+        .collect();
+    assert_eq!(marks, [true, true, false, false, false]);
+}

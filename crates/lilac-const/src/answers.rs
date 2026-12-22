@@ -38,6 +38,9 @@ pub enum BadKind {
     Panic(ConstantPanic),
     /// A global's initializer that is not constant: `E038`.
     Global,
+    /// A global's initializer that holds the address of a `thread_local`,
+    /// which each thread has its own of: `E038`.
+    ThreadLocal,
 }
 
 /// What the walk over one body found.

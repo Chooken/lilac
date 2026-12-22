@@ -822,6 +822,7 @@ mod tests {
                     target,
                 })
                 .collect(),
+            thread_local: false,
             span: Span::dummy(),
         }
     }

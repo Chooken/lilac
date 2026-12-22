@@ -1,0 +1,94 @@
+// Thread names: what a panic calls the thread it was in. Each thread
+// keeps its own in a `thread_local`, in place, so a panic reads it with no
+// allocation and no lock.
+
+using Standard
+
+/// A thread's name: at most 64 bytes of text, kept in place.
+ThreadName: structure {
+
+    private {
+        /// The text; the first `count` bytes.
+        bytes: @array(Byte, 64)
+        count: Int
+    }
+
+    /// No name.
+    NONE: ThreadName => ThreadName { bytes = @array(Byte, 64) {}, count = 0 }
+
+    /// `text` as a name, cut to the whole characters' bytes that fit in 64.
+    ///
+    ///     ThreadName.of($"worker {i}")
+    of: function (text: Format) name: ThreadName {
+        writer: NameWriter = NameWriter { name = NONE, is_cut = false }
+        out: Formatter = Formatter.over[NameWriter](ref writer, ref NameWriter.push)
+        out.write(text)
+        name = writer.name
+        if writer.is_cut {
+            name.drop_last_scalar()
+        }
+    }
+
+    /// Whether the thread was given no name.
+    is_empty: function (self: readonly ThreadName) Bool => self.count == 0
+
+    @format: function (self: readonly ThreadName, out: ref Formatter) nothing {
+        out.write_bytes(self.view().slice(Range.of(0, self.count)) as @byte_buffer)
+    }
+
+    private {
+
+        /// All the bytes, used or not.
+        view: function (self: readonly ThreadName) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, @array_len(self.bytes))
+
+        /// Takes off the last scalar, which may have been cut in two.
+        drop_last_scalar: function (self) nothing {
+            loop if self.count > 0 {
+                self.count -= 1
+                // A scalar's first byte is no `10xxxxxx`.
+                if @bit_and_8(self.view().get(self.count) as @bit8, 0xC0) != 0x80 {
+                    return
+                }
+            }
+        }
+    }
+}
+
+/// Names the thread that calls it, as a panic in it will say: `panic in
+/// thread "worker 3": …`. A job can name its own thread first thing in
+/// `run`, in a `ThreadGroup` and a `ScopedThread` too.
+///
+///     run: function (self) nothing {
+///         set_name($"worker {self.index}")
+///         ...
+///     }
+set_name: function (name: Format) nothing {
+    thread_name = ThreadName.of(name)
+}
+
+/// The name of the thread that calls it, empty when it has none. The main
+/// thread starts with none.
+current_name: function () ThreadName => thread_name
+
+private {
+    /// The name of each thread.
+    thread_name: thread_local ThreadName = ThreadName.NONE
+
+    /// What `ThreadName.of` formats into.
+    NameWriter: structure {
+        name: ThreadName
+        /// Whether some bytes did not fit.
+        is_cut: Bool
+
+        push: function (self, bytes: UnsafeSlice[Byte]) nothing {
+            room: Int = 64 - self.name.count
+            taken: UnsafeSlice[Byte] = bytes
+            if bytes.get_count() > room {
+                taken = bytes.slice(Range.of(0, room))
+                self.is_cut = true
+            }
+            taken.copy_to(self.name.view(), self.name.count)
+            self.name.count += taken.get_count()
+        }
+    }
+}

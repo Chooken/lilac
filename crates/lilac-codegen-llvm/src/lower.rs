@@ -361,7 +361,8 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             && self.target.os == Os::Linux
             && crate::threads::has_thread_locals(&self.module)
         {
-            let main_tls = crate::threads::main_tls(&self.module, self.target.arch);
+            let main_tls =
+                crate::threads::main_tls(&self.module, self.target.arch, self.thread_local_bytes());
             self.checked(builder.build_call(main_tls, &[], ""), "main thread TLS");
         }
         let (count, arguments, environment) = match wrapper.get_params().as_slice() {
@@ -679,6 +680,9 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
                     self.module
                         .add_global(self.lir_type(&global.ty), None, global.name.as_str());
                 value.set_alignment(self.align_of(&global.ty));
+                if global.thread_local {
+                    crate::runtime::make_thread_local(self, value);
+                }
             }
             return;
         }
@@ -696,7 +700,24 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
                 value.set_linkage(Linkage::Internal);
             }
             value.set_alignment(self.align_of(&global.ty));
+            if global.thread_local {
+                crate::runtime::make_thread_local(self, value);
+            }
         }
+    }
+
+    /// The most bytes the program's own `thread_local` globals take in a
+    /// thread's block, padding included.
+    fn thread_local_bytes(&self) -> u64 {
+        self.lir
+            .globals
+            .iter()
+            .filter(|global| global.thread_local)
+            .map(|global| {
+                let layout = self.size_align(&global.ty);
+                layout.size.saturating_add(layout.align)
+            })
+            .fold(0, u64::saturating_add)
     }
 
     /// Sets the initializer of each global holding addresses, now that
@@ -2361,6 +2382,7 @@ fn builtin_symbol(leaf: Leaf) -> &'static str {
         Leaf::TraceHead => ".lilac.trace_head",
         Leaf::PanicDepth => ".lilac.panic_depth",
         Leaf::LinuxThreadClone => ".lilac.linux_thread_clone",
+        Leaf::LinuxTlsSize => ".lilac.linux_tls_size",
     }
 }
 

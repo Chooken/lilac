@@ -42,6 +42,8 @@ raw: Sync.RawMutex
 nested: Sync.ReentrantMutex[Int] = Sync.ReentrantMutex[Int].new(1)
 ready: Sync.Condvar
 word: @bit32
+table: thread_local @array(@bit64, 10000)
+uses: thread_local Int = 3
 
 work: function (argument: ref unknown) nothing {
     Os.yield_thread()
@@ -51,7 +53,10 @@ Job: structure {
     count: Int
 
     run: function (self) nothing {
-        self.count += 1
+        Threads.set_name($\"job {self.count}\")
+        uses += 1
+        @array_at(ref table, 0x7) = uses as Int64 as @bit64
+        self.count += uses
         Threads.sleep(1)
     }
 }

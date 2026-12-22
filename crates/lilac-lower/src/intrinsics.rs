@@ -178,6 +178,7 @@ impl Lower<'_> {
             | Intrinsic::Memset
             | Intrinsic::LinuxSyscall
             | Intrinsic::LinuxThreadClone
+            | Intrinsic::LinuxTlsSize
             | Intrinsic::SpinHint => {
                 let Some(name) = leaf_of(intrinsic) else {
                     lilac_error::bug!(span, "intrinsic `{intrinsic:?}` has no leaf");
@@ -754,6 +755,7 @@ fn leaf_of(intrinsic: Intrinsic) -> Option<Leaf> {
         Intrinsic::PtrAdd => Leaf::PtrAdd,
         Intrinsic::LinuxSyscall => Leaf::LinuxSyscall,
         Intrinsic::LinuxThreadClone => Leaf::LinuxThreadClone,
+        Intrinsic::LinuxTlsSize => Leaf::LinuxTlsSize,
         Intrinsic::Trap => Leaf::Abort,
         Intrinsic::SpinHint => Leaf::SpinHint,
         _ => return None,

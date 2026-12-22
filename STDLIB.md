@@ -747,10 +747,12 @@ checks that it may cross to another thread (`E100`).
 | `ThreadGroup[T]` | many of them | `new()`, `start(job)`, `get_count()`, `join() List[T]` in start order |
 | `ScopedThread[T]` | a thread whose job may borrow | `start(job)`, `join() T`, `is_finished()`; what the job borrows is its own until then (`E101`) |
 | `ScopedThreadGroup[T]` | many of them | `new()`, `start(job)`, `get_count()`, `join()` |
-| `ThreadOptions` | how to start one | `DEFAULT`, `with_stack_size(bytes)` |
+| `ThreadOptions` | how to start one | `DEFAULT`, `with_stack_size(bytes)`, `with_name(name)`; the fields `stack_size` and `name` |
+| `ThreadName` | what a panic calls a thread, at most 64 bytes | `of(name)`, `NONE`, `is_empty()`; compares and formats |
 | `ThreadId` | who is running | compares and formats |
 
-Functions: `current_id()`, `sleep(milliseconds)`,
+Functions: `set_name(name)` (this thread's, from inside its job),
+`current_name()`, `current_id()`, `sleep(milliseconds)`,
 `available_parallelism()`, `join_finished()` (frees detached threads that
 have ended; every `start` does it too).
 

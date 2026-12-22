@@ -109,9 +109,16 @@ pub fn declaration(resolved: &Resolved, def: DefId, slots: usize) -> Rendered {
             out.push(" => ");
             out.push(&value_text(value, ty));
         }
-        DefKind::Global { ty, value } => {
+        DefKind::Global {
+            ty,
+            value,
+            thread_local,
+        } => {
             out.push(&data.name);
             out.push(": ");
+            if *thread_local {
+                out.push("thread_local ");
+            }
             out.push(&type_text(ty));
             if let Some(value) = value {
                 out.push(" = ");

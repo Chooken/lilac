@@ -62,6 +62,7 @@ pub(crate) fn emit_runtime(lower: &Lower<'_, '_>) {
         (Leaf::TraceHead, trace_head as fn(&Lower<'_, '_>)),
         (Leaf::PanicDepth, panic_depth),
         (Leaf::LinuxThreadClone, crate::threads::thread_clone),
+        (Leaf::LinuxTlsSize, crate::threads::tls_size),
     ] {
         if used.contains(&leaf) {
             if shared {
@@ -98,13 +99,7 @@ fn thread_slot<'ctx>(lower: &Lower<'ctx, '_>, name: &str, ty: BasicTypeEnum<'ctx
     let slot = lower.module().add_global(ty, None, &format!("{name}.slot"));
     slot.set_linkage(Linkage::Internal);
     slot.set_initializer(&ty.const_zero());
-    match lower.os() {
-        Os::Linux if !lower.is_library() => {
-            slot.set_thread_local_mode(Some(ThreadLocalMode::LocalExecTLSModel));
-        }
-        Os::Linux | Os::Windows | Os::Macos | Os::Ios => slot.set_thread_local(true),
-        _ => {}
-    }
+    make_thread_local(lower, slot);
 
     let function = lower.runtime_fn(name, ptr.fn_type(&[], false));
     let builder = entry(lower, function);
@@ -112,6 +107,18 @@ fn thread_slot<'ctx>(lower: &Lower<'ctx, '_>, name: &str, ty: BasicTypeEnum<'ctx
         builder.build_return(Some(&slot.as_pointer_value())),
         "return thread slot",
     );
+}
+
+/// Gives each thread its own `global`, on an operating system: a Linux
+/// program by the local-exec model, everything else by the general one.
+pub(crate) fn make_thread_local(lower: &Lower<'_, '_>, global: inkwell::values::GlobalValue<'_>) {
+    match lower.os() {
+        Os::Linux if !lower.is_library() => {
+            global.set_thread_local_mode(Some(ThreadLocalMode::LocalExecTLSModel));
+        }
+        Os::Linux | Os::Windows | Os::Macos | Os::Ios => global.set_thread_local(true),
+        _ => {}
+    }
 }
 
 /// Reads the `index`th parameter of a runtime function, raising an ICE when absent.

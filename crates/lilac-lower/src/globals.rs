@@ -29,6 +29,7 @@ impl Lower<'_> {
                 ty,
                 init,
                 addresses,
+                thread_local: global.thread_local,
                 span: global.span,
             });
         }

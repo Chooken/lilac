@@ -100,6 +100,8 @@ pub enum DefKind {
         ty: AstType,
         /// Constant initializer (`None` starts zeroed).
         value: Option<Arc<Expr>>,
+        /// Each thread has its own (`thread_local`).
+        thread_local: bool,
     },
 }
 
@@ -1001,9 +1003,14 @@ impl Collector<'_> {
                 ty: ty.clone(),
                 value: Arc::new(value.clone()),
             },
-            ItemKind::Global { ty, value } => DefKind::Global {
+            ItemKind::Global {
+                ty,
+                value,
+                thread_local,
+            } => DefKind::Global {
                 ty: ty.clone(),
                 value: value.clone().map(Arc::new),
+                thread_local: *thread_local,
             },
             ItemKind::Using { .. }
             | ItemKind::Private { .. }

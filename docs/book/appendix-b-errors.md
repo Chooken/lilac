@@ -70,6 +70,7 @@ that type: read from the bottom to find your own call.
 | `E090` | a literal pattern that can never match | a number in a `match` on an either, whose patterns are its variants | 6 |
 | `E099` | a value changes under a reference into it | adding to a `List` while holding a `ref` to one of its items | 4 |
 | `E100` | a type cannot cross threads | a `Shared[T]` with no lock around the `T`, in a thread's job | 16 |
+| `E102` | a thread-local with something to drop | a `thread_local` `List` | 16 |
 | `E101` | a running thread has this | using what a `ScopedThread`'s job borrows before `join` | 16 |
 
 ## Errors from the build, not the code

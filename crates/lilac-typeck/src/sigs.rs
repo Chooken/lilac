@@ -376,6 +376,7 @@ impl Checker<'_> {
                     "`@connect: function(host: ref unknown) connected: @bit8`",
                 ),
                 "@disconnect" => (&[], "`@disconnect: function() nothing`"),
+                "@panic_head" => (&[], "`@panic_head: function() nothing`"),
                 _ => (
                     &[(Builtin::ByteBuffer, false)],
                     "`@compiler_print: function(text: M) nothing`, where `M` is \

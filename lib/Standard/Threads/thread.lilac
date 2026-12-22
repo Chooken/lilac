@@ -150,13 +150,24 @@ ThreadOptions: structure {
     /// reserved, not used: a thread that calls no deeper costs no more.
     stack_size: Int
 
+    /// What a panic calls the thread. `ThreadName.NONE` leaves it out.
+    name: ThreadName
+
     /// What `Thread.start` uses: 8 MiB of stack (2 MiB on a 32-bit
     /// target), so a function that works on the main thread works on this
     /// one.
-    DEFAULT: ThreadOptions => ThreadOptions { stack_size = Os.default_stack_size }
+    DEFAULT: ThreadOptions => ThreadOptions { stack_size = Os.default_stack_size, name = ThreadName.NONE }
 
     /// The default options with a stack of `bytes`.
-    with_stack_size: function (bytes: Int) ThreadOptions => ThreadOptions { stack_size = bytes }
+    with_stack_size: function (bytes: Int) ThreadOptions => ThreadOptions { stack_size = bytes, name = ThreadName.NONE }
+
+    /// The default options with a name.
+    ///
+    ///     options: ThreadOptions = ThreadOptions.with_name("loader")
+    with_name: function (name: Format) options: ThreadOptions {
+        options = DEFAULT
+        options.name = ThreadName.of(name)
+    }
 }
 
 /// A running thread's identity: no two threads running at once share one.

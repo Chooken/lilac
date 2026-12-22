@@ -9,6 +9,7 @@ use lilac_hir::{
     ExprId, HirBlock, HirCallee, HirExpr, HirExprKind, HirFunc, HirOld, HirPath, HirStmt,
     HirValueArm, Intrinsic, LocalId,
 };
+use lilac_resolve::DefId;
 use lilac_span::Span;
 use lilac_ty::{TypeId, TypeRef};
 
@@ -531,8 +532,12 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             let given = self.is_given(holder);
             for (point, at) in points {
                 let source = point.root;
-                if global_of(source).is_some() {
+                if let Some(global) = global_of(source) {
                     if let Some(into) = given {
+                        if self.facts.c.is_thread_local(global) {
+                            self.report_thread_kept(holder, global, span, *at);
+                            continue;
+                        }
                         let kept = (into, point.clone());
                         self.summary.keeps_globals.insert(kept);
                     }
@@ -1443,6 +1448,29 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             diagnostic = diagnostic.note(format!("in `{shown}`"));
         }
         self.found.push(((mark.at, used), diagnostic));
+    }
+
+    /// `E080` for a reference into the `thread_local` `global` stored in what
+    /// the parameter `holder` stands for: that is its caller's, which a
+    /// thread's job hands on when its thread, and so `global`, has ended.
+    fn report_thread_kept(&mut self, holder: u32, global: DefId, span: Span, taken: Span) {
+        if !self.reports {
+            return;
+        }
+        let holder = self
+            .local_name(holder)
+            .unwrap_or_else(|| "a temporary".to_owned());
+        let name = &self.facts.c.res.def(global).name;
+        let mut diagnostic = Diagnostic::error(
+            codes::E080,
+            format!("{holder} would keep a reference to `{name}`, which ends with its thread"),
+        )
+        .label(span, true, format!("may be kept in {holder}"))
+        .note("a `thread_local` ends when its thread does, and what a job was given does not");
+        if taken != span {
+            diagnostic = diagnostic.label(taken, false, format!("`{name}` is borrowed here"));
+        }
+        self.found.push(((span, taken), diagnostic));
     }
 
     /// `E080`: `holder` is given a reference to the function's own

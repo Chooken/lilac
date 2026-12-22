@@ -558,6 +558,7 @@ Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@
 | **`@address_to_ptr`** | `(address)` | The `ref unknown` at `address` (`@bit_native`); `@address_to_ptr(0x0)` is null. |
 | **`@linux_syscall`** | `(number, a0, a1, a2, a3, a4, a5)` | The Linux system-call instruction: system call `number` with six `@bit_native` arguments (pass `0x0` for unused ones). Returns the result, or `-errno`, as `@bit_native`. Only on Linux for x86-64 and aarch64; a reachable call on any other target is `E035`. |
 | **`@linux_thread_clone`** | `(flags, stack, parent_tid, child_tid, tls_area, tls_size, entry, argument)` | A Linux thread from the `clone` system call: `flags` (`@bit_native`) as `clone`'s, the child on `stack` (its top, `ref unknown`), `parent_tid`/`child_tid` as `clone`'s, and its thread-local block laid out in `tls_size` zeroed bytes at `tls_area` (the thread pointer it gets with `CLONE_SETTLS`). The child calls `entry` (a C function's address, `ref unknown`: `ref` of an `export` converted with `as`) with `argument`, then exits. Returns the child's id or `-errno` (`-ENOMEM` when the area is too small). Linux x86-64 and aarch64 only, like `@linux_syscall` (`E035`). |
+| **`@linux_tls_size`** | `()` | The bytes `@linux_thread_clone` needs at `tls_area` for the program's thread-local storage, wherever the area starts. Linux x86-64 and aarch64 only (`E035`). |
 | **`@trap()`** | `()` |
  Stops the program at once with the target's trap instruction (an abnormal end, not an exit code). Does not return. As a value it is of whatever type is expected (`if c then x else @trap()`). |
 | **`@panic`** | `(message: M)` | Writes `panic: <message>` and the stack trace through `@compiler_print`, then exits with code 101. `M` is the type `@compiler_print` takes (`@byte_buffer` without one), with the slot rules of §2: when it is an `@format_args(W)`, a literal, an f-string or one value is a message. Does not return (see §8, "Platform hooks"). As a value it is of whatever type is expected (`if c then @panic("bad") else x`). |
@@ -1186,6 +1187,22 @@ else is `E038`. No code
 runs before `@entry`, so a global needing a computed value is declared
 zeroed and assigned at run time. A global is never dropped: its `@on_drop`
 hook, if any, does not run at exit.
+
+A **`thread_local`** global is one per thread: `name: thread_local Type =
+constant` (or with no initializer, zeroed). Each thread's own starts from the
+constant, whatever other threads have written, and ends with the thread.
+Nothing runs then, so its type may have nothing to drop (`E102`). Its
+address differs per thread, so an initializer cannot hold it (`E038`), and a
+function cannot store a reference into one where a parameter points (`self`
+too): a job is handed back when its thread has ended (`E080`). `thread_local`
+is an ordinary name anywhere but before a type there; anything but a global
+declared with it is `E001`. A target with no operating system has one thread,
+and one of each. Another thread may use one it is lent by `ref`, as with any
+global (§8, "Threads and sharing").
+
+```lilac
+depth: thread_local Int = 0
+```
 
 ```lilac
 count: @bit32 = 0x2A
@@ -2385,6 +2402,7 @@ them, or exports them for another program to; a runtime library (normally
 | **`@exit`** | `function (code: @bit32) never` (or `nothing`) | After `@entry` returns (code 0), and by the panic handler (code 101). It must end the process. |
 | **`@compiler_print`** | `function (text: M) nothing`, where `M` is `@byte_buffer` or an `@format_args(W)` | By the panic handler, for the message and each stack-trace line, each as an `M`. `@panic` takes an `M` too. |
 | **`@test_entry`** | `function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing` | In place of `@entry` when the program is built to run its tests (`lilac test`, [Tests](#tests)). It runs them. |
+| **`@panic_head`** | `function () nothing` | Optional. The panic handler calls it in place of writing `panic: `, so a runtime can say which thread panicked. `Standard`'s writes `panic in thread "worker 3": ` for a thread with a name. |
 | **`@connect`** | `function (host: ref unknown) connected: @bit8` | Optional. A shared library exports it as the C function `lilac_connect`, for the program loading it to hand over whatever its runtime shares; it answers whether it took it (nonzero). |
 | **`@disconnect`** | `function () nothing` | Optional. A shared library exports it as `lilac_disconnect`, for the program to call before unloading it. |
 
@@ -2540,7 +2558,7 @@ test "adding two numbers" {
   arguments), and the test passes when the process exits 0. A test that
   writes `lilac-test expects panic`, a NUL, the message and a NUL to
   standard error (as `Standard.Testing.expect_panic` does) passes only by
-  exiting 101 with `panic: <message>` after them; anything else fails. Any runtime library may run
+  exiting 101 with `panic: <message>` (or `panic in thread "name": <message>`) after them; anything else fails. Any runtime library may run
   tests so (`tests/libs/TinyRuntime` does, with nothing of `Standard`).
 
 ## 9. Foreign functions and async

@@ -1,0 +1,8 @@
+// expect-error: E001
+// expect-stderr: error[E001]: only a global variable can be `thread_local`
+
+using Standard
+
+LIMIT: thread_local Int => 5
+
+main: function () nothing {}
