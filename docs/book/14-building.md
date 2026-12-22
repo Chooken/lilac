@@ -114,6 +114,24 @@ panic: stop here
 `--stack-traces=off` turns them off for a debug one. In `lilac.toml`, it's
 `stack-traces = true` under `[build]`.
 
+### Files inside the program
+
+A program that needs an image or a shader usually reads it from a file. For a
+small one you can put the file in the program itself, so there's nothing to
+lose when you give the program to someone:
+
+```lilac,ignore
+LOGO: @byte_buffer => @embed_file("icons/logo.png")
+
+main: function () nothing {
+    bytes: UnsafeSlice[Byte] = LOGO
+    print_line($"the logo is {bytes.get_count()} bytes")
+}
+```
+
+The path starts from the folder of the `.lilac` file it's written in. The file
+is read when you build, so build again after changing it.
+
 ### Debuggers
 
 A debug build also writes **debug information**, so a debugger (Visual

@@ -1933,6 +1933,9 @@ remove those nothing holds.
 A file's bytes as a constant, for shaders and fonts in small programs.
 Nothing is cached between builds, so there is nothing to go stale.
 
+**Done** (2026-12-22): a constant `@byte_buffer`, from a path relative to the
+source file (`E104` when it cannot be read). The loader reads it.
+
 ### 10.5 What calls this? (S–M) [review 5]
 
 A command that prints every path from one function to another, such as

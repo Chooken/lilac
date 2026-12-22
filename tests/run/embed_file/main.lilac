@@ -1,0 +1,19 @@
+// `@embed_file` puts a file's bytes in the program, as a constant, from a
+// path relative to the source file that names it.
+// expect-stdout: Hello from a file
+// expect-stdout: 4 bytes: 0 255 128 65
+// expect-stdout: 17 17
+using Standard
+using Standard.Io
+using Data as Data
+
+HELLO: @byte_buffer => @embed_file("hello.txt")
+
+size_of_file[T]: function (_value: T) @bit_native => @byte_buffer_len(@embed_file("Data/../hello.txt"))
+
+main: function () nothing {
+    print_line(HELLO)
+    bytes: UnsafeSlice[Byte] = Data.RAW
+    print_line($"{bytes.get_count()} bytes: {bytes.get(0)} {bytes.get(1)} {bytes.get(2)} {bytes.get(3)}")
+    print_line($"{@byte_buffer_len(HELLO) as Uint} {size_of_file[Int](1) as Uint}")
+}

@@ -31,6 +31,13 @@ impl Fs for OverlayFs<'_> {
         fs::read_to_string(path)
     }
 
+    fn read_bytes(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+        match self.overlay.get(path) {
+            Some(text) => Ok(text.clone().into_bytes()),
+            None => fs::read(path),
+        }
+    }
+
     fn list_dir(&mut self, dir: &Path) -> io::Result<Vec<PathBuf>> {
         let mut entries = Vec::new();
         for entry in fs::read_dir(dir)? {

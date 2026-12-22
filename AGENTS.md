@@ -462,6 +462,11 @@
   `.lilac.trace_site`) is line `depth` of the stack trace a panic there
   would write, a data constant's `@byte_buffer`, or empty past the last
   frame and without stack traces.
+- `@embed_file("path")` (`Intrinsic::EmbedFile`): `FileUnit::parse` finds
+  each in the tokens and the loader reads it (`Fs::read_bytes`,
+  `FileUnit::embedded`), since nothing after it does I/O; typeck looks it up
+  by its literal's span (`Resolved::embedded`) and makes a
+  `HirExprKind::Str`, or `E104`.
 - `Standard.Heap`: `Allocator` is any allocator as a handle (its address
   and a `ref` to a static table of its functions, `AllocatorTable[T]`,
   erased), built by `Allocator.unsafe_from[T]` from the type's

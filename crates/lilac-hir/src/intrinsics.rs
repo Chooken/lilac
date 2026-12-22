@@ -533,6 +533,8 @@ pub enum Intrinsic {
     FormatArgsHole,
     /// `@compile_error("message")`.
     CompileError,
+    /// `@embed_file(path)`: a file's bytes as a constant `@byte_buffer`.
+    EmbedFile,
     /// `@panic(message)`: ends the program with a message and a stack trace
     /// (see `.lilac.panic`).
     Panic,
@@ -744,7 +746,7 @@ impl Signature {
 
 impl Intrinsic {
     /// The intrinsics with a fixed name.
-    const PLAIN: [(&'static str, Self); 69] = [
+    const PLAIN: [(&'static str, Self); 70] = [
         ("@truncate", Self::Truncate),
         ("@extend_zero", Self::ExtendZero),
         ("@extend_sign", Self::ExtendSign),
@@ -777,6 +779,7 @@ impl Intrinsic {
         ("@format_args_piece", Self::FormatArgsPiece),
         ("@format_args_hole", Self::FormatArgsHole),
         ("@compile_error", Self::CompileError),
+        ("@embed_file", Self::EmbedFile),
         ("@panic", Self::Panic),
         ("@array_at", Self::ArrayAt),
         ("@array_len", Self::ArrayLen),
@@ -1057,6 +1060,7 @@ impl Intrinsic {
                     | Self::ArrayLen
                     | Self::ArrayAt
                     | Self::CompileError
+                    | Self::EmbedFile
                     | Self::Panic
                     | Self::FormatArgsHoles
                     | Self::FormatArgsPiece
@@ -1135,6 +1139,7 @@ impl Intrinsic {
             | Self::IsScoped => sig(&[("type", Type)], Some(Builtin(Ty::Bit8))),
             Self::RequireSendable | Self::RequireShareable => sig(&[("type", Type)], None),
             Self::CompileError => sig(&[("message", StringLiteral)], None),
+            Self::EmbedFile => sig(&[("path", StringLiteral)], Some(Builtin(Ty::ByteBuffer))),
             Self::Panic => sig(&[("message", Message)], None),
             Self::Move => sig(&[("place", Slot::Param("T"))], Some(Slot::Param("T"))),
             Self::MemEql => sig(
@@ -1396,6 +1401,9 @@ impl Intrinsic {
             }
             Self::FormatArgsHole => {
                 "Formats hole `index` into `out`, a `ref W` for the format's own writer `W`; panics out of bounds."
+            }
+            Self::EmbedFile => {
+                "The bytes of the file at `path`, as a constant: the program holds them, and needs no file when it runs. `path` is a string literal, relative to the source file it is written in."
             }
             Self::CompileError => {
                 "Reports `message` as a compile error when a live path reaches it (after constant conditions and dead code are removed)."

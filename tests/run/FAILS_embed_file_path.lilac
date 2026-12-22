@@ -1,0 +1,8 @@
+// `@embed_file` of a path only the running program knows.
+// expect-error: E022
+// expect-stderr: error[E022]: `@embed_file` needs a string literal path
+using Standard
+
+named: function (path: @byte_buffer) @byte_buffer => @embed_file(path)
+
+main: function () nothing {}

@@ -36,10 +36,11 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use lilac_ast::{Item, ItemKind, Program};
 use lilac_error::{codes, Diagnostic, Diags, ErrorGuaranteed};
-use lilac_lex::Lexer;
+use lilac_lex::{Lexer, Token, TokenKind};
 use lilac_parse::Parser;
 use lilac_span::{FileId, SourceMap, Span};
 
@@ -50,6 +51,10 @@ pub const MANIFEST_FILE: &str = "lilac.toml";
 pub trait Fs {
     /// Reads a whole file to a string.
     fn read(&mut self, path: &Path) -> io::Result<String>;
+    /// Reads a whole file's bytes, for `@embed_file`.
+    fn read_bytes(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+        self.read(path).map(String::into_bytes)
+    }
     /// Lists a directory's entries (files and subdirectories).
     fn list_dir(&mut self, dir: &Path) -> io::Result<Vec<PathBuf>>;
     /// The folder or file `path` names, links resolved: two paths to one
@@ -85,6 +90,8 @@ pub struct FileUnit {
     /// The ones in the arms of its conditionals, whichever arm is picked:
     /// what any of them names is loaded.
     pub arm_usings: Vec<Using>,
+    /// The files it embeds (`@embed_file`).
+    pub embedded: Vec<Embedded>,
 }
 
 impl FileUnit {
@@ -104,6 +111,7 @@ impl FileUnit {
     ) -> Self {
         let file = sources.add_file(display, src);
         let (tokens, mut held) = Lexer::lex_all(src, file);
+        let embedded = embedded_paths(&tokens);
         let mut diags = Diags::new();
         let mut parser = Parser::new(tokens, file);
         let program = parser.parse_program(&mut diags);
@@ -126,8 +134,57 @@ impl FileUnit {
             broken,
             usings,
             arm_usings,
+            embedded,
         }
     }
+
+    /// Reads the files it embeds. A path is relative to its folder.
+    fn read_embedded(&mut self, fs: &mut dyn Fs) {
+        let folder = self.path.parent().unwrap_or(Path::new(""));
+        for file in &mut self.embedded {
+            file.bytes = match fs.read_bytes(&folder.join(&file.path)) {
+                Ok(bytes) => Ok(bytes.into()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    Err("there is no such file")
+                }
+                Err(_) => Err("it cannot be read"),
+            };
+        }
+    }
+}
+
+/// A file a source file names in `@embed_file("path")`.
+#[derive(Clone, Debug)]
+pub struct Embedded {
+    /// The path as written.
+    pub path: String,
+    /// The path's literal, which tells one from another.
+    pub span: Span,
+    /// Its bytes, or why there are none.
+    pub bytes: Result<Arc<[u8]>, &'static str>,
+}
+
+/// Each `@embed_file("path")` in `tokens`, not read yet. The loader reads
+/// them, since nothing after it does any I/O, and before it is known whether
+/// the code around one is checked.
+fn embedded_paths(tokens: &[Token]) -> Vec<Embedded> {
+    let is_call = |[at, name, open, path]: &[Token; 4]| {
+        at.kind == TokenKind::At
+            && name.text == "embed_file"
+            && open.kind == TokenKind::LParen
+            && path.kind == TokenKind::StringLit
+    };
+    let calls = tokens.windows(4).filter_map(|window| {
+        let window: &[Token; 4] = window.try_into().ok()?;
+        is_call(window).then_some(&window[3])
+    });
+    calls
+        .map(|path| Embedded {
+            path: String::from_utf8_lossy(&path.bytes).into_owned(),
+            span: path.span,
+            bytes: Err("it was not loaded"),
+        })
+        .collect()
 }
 
 /// One `using` directive.
@@ -511,7 +568,8 @@ impl Loader<'_> {
     ) -> bool {
         let ns_path = &self.namespaces[ns].path;
         let display = display_name(ns_path, name);
-        let unit = FileUnit::parse(name, &display, path, ns, ns_path, src, sources);
+        let mut unit = FileUnit::parse(name, &display, path, ns, ns_path, src, sources);
+        unit.read_embedded(fs);
         self.namespaces[ns].files.push(files.len());
 
         let mut failed = false;

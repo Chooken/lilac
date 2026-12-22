@@ -18,6 +18,10 @@ impl Fs for StdFs {
         fs::read_to_string(path)
     }
 
+    fn read_bytes(&mut self, path: &Path) -> io::Result<Vec<u8>> {
+        fs::read(path)
+    }
+
     fn list_dir(&mut self, dir: &Path) -> io::Result<Vec<PathBuf>> {
         let mut entries = Vec::new();
         for entry in fs::read_dir(dir)? {

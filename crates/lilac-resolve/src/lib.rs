@@ -347,6 +347,8 @@ pub struct Resolved {
     pub namespace_sites: Vec<Span>,
     /// Every `test "name" { … }`, in declaration order.
     pub tests: Vec<Test>,
+    /// Every file an `@embed_file` names, by its path literal's span.
+    pub embedded: HashMap<Span, lilac_module::Embedded>,
     /// Every top-level conditional, an outer one before those in its arms.
     pub conditions: Vec<Condition>,
     /// The arms of `conditions`.
@@ -637,6 +639,8 @@ pub fn resolve(project: &Project, diags: &mut Diags) -> Resolved {
     resolved.declared.globals.clone_from(&project.usings);
 
     for unit in &project.files {
+        let embedded = unit.embedded.iter().map(|file| (file.span, file.clone()));
+        resolved.embedded.extend(embedded);
         let usings = unit.usings.iter().map(|using| (using.clone(), None));
         let mut collector = Collector {
             usings: usings.collect(),

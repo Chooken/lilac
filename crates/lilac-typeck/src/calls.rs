@@ -1401,6 +1401,7 @@ impl Checker<'_> {
             }
             Intrinsic::ArrayAt => self.check_array_at(fcx, args, span),
             Intrinsic::TypeName => self.check_type_name(fcx, args, span),
+            Intrinsic::EmbedFile => self.check_embed_file(name, args, span),
             Intrinsic::Fields => {
                 let error = self.fields_as_value(span);
                 Err(self.callee_failed(fcx, args, error))
@@ -1464,6 +1465,41 @@ impl Checker<'_> {
             }
             _ => lilac_error::bug!(span, "`{name}` is not checked specially"),
         }
+    }
+
+    /// `@embed_file("path")`: the loader read the file.
+    fn check_embed_file(
+        &mut self,
+        name: &str,
+        args: &[Expr],
+        span: Span,
+    ) -> Result<Called, ErrorGuaranteed> {
+        self.intrinsic_arity(name, 1, args.len(), span)?;
+        let Expr::Str(_, path_span) = &args[0] else {
+            return Err(self.diags.emit(
+                Diagnostic::error(codes::E022, "`@embed_file` needs a string literal path")
+                    .label(args[0].span(), true, "the path goes here")
+                    .note("the file is read while compiling, so its path must be known then"),
+            ));
+        };
+        let file = self.res.embedded.get(path_span);
+        let why = match file.map(|file| &file.bytes) {
+            Some(Ok(bytes)) => {
+                return Ok(Called::Value(HirExpr::new(
+                    Builtin::ByteBuffer.value(),
+                    span,
+                    HirExprKind::Str(bytes.to_vec()),
+                )));
+            }
+            Some(Err(why)) => *why,
+            None => "it was not loaded",
+        };
+        let path = file.map_or("", |file| file.path.as_str());
+        Err(self.diags.emit(
+            Diagnostic::error(codes::E104, format!("cannot embed `{path}`: {why}"))
+                .label(*path_span, true, "named here")
+                .note("a path is relative to the folder of the source file it is written in"),
+        ))
     }
 
     /// `@panic(message)`: the message is what `@compiler_print` takes

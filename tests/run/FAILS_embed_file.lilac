@@ -1,0 +1,9 @@
+// `@embed_file` of a file that is not there.
+// expect-error: E104
+// expect-stderr: error[E104]: cannot embed `no_such/logo.png`: there is no such file
+// expect-stderr:   = note: a path is relative to the folder of the source file it is written in
+using Standard
+
+LOGO: @byte_buffer => @embed_file("no_such/logo.png")
+
+main: function () nothing {}
