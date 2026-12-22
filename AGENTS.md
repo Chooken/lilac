@@ -559,8 +559,8 @@
   frees it early and empties it); it drops no elements, so `List`'s and
   `Map`'s `@on_drop` drop only the ones they hold. No
   value in `Standard` a program may keep holds an address in the code
-  that made it, but those whose doc says so: `Allocator`, `Writer`,
-  `Reader` and `Formatter` (function tables), `Gathered` and
+  that made it, but those whose doc says so: `Allocator` (a function
+  table), `Gathered` and
   `CString.literal` (literals); `Terminal.Control` keeps its final byte,
   not a literal. `bench/list` is the hand-run benchmark of `List`'s hot
   paths. A `Map` so has no buckets before its first key. A by-value `T` parameter

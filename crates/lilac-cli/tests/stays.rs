@@ -1027,6 +1027,16 @@ case: function () nothing {}
         "E072",
     ),
     (
+        "a writer in a list",
+        r"
+case: function (file: ref File) nothing {
+    writers: List[Writer] = List[Writer].new()
+    writers.add(file.writer())
+}
+",
+        "E072 E072",
+    ),
+    (
         "a writer handed back over a local file",
         r"
 case: function () out: Writer {
@@ -1116,7 +1126,8 @@ fn a_reference_keeps_its_place() {
         let right = if code.is_empty() {
             found.is_empty() && out.status.success()
         } else {
-            found == [*code]
+            // Every code reported, in order.
+            found.join(" ") == *code
         };
         (!right).then(|| format!("{what}: expected `{code}`, found {found:?}\n{text}"))
     })
