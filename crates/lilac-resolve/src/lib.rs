@@ -21,7 +21,8 @@ use std::sync::Arc;
 
 use lilac_ast::{Conditional, Expr, FuncDecl, Item, ItemKind, Type as AstType};
 use lilac_error::{codes, Diagnostic, Diags};
-use lilac_module::{Origin, Project, Using};
+pub use lilac_module::Origin;
+use lilac_module::{Project, Using};
 use lilac_span::{Doc, FileId, Span};
 
 pub use conditions::{Arm, ArmId, Condition, ConditionId};

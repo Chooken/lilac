@@ -47,7 +47,12 @@ spawn: function (entry: ref ThreadEntry, argument: ref unknown) result: Result[T
 /// Starts a thread running `entry(argument)` on a stack of at least
 /// `stack_size` bytes (rounded up to a multiple of 64 KiB, and at least
 /// 128 KiB). `.InvalidInput` when that size does not fit in an address.
+///
+/// Threads may share a global whose type has them take turns: a
+/// `Sync.Mutex[T]`, or for one number or flag an atomic such as
+/// `Sync.AtomicInt`.
 spawn_with: function (entry: ref ThreadEntry, argument: ref unknown, stack_size: @bit_native) result: Result[Thread, Error] {
+    @starts_thread(entry as ref unknown)
     if CAN_CHECK {
         // Counted before it runs, since it may end at once.
         @atomic_add_native(ref live_threads, 0x1)

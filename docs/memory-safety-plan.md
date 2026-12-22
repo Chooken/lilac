@@ -653,9 +653,9 @@ phases.
    and `Shared`'s atomic access state stops races on shared values. A
    scoped thread's job may borrow, and while it runs what it borrows is
    its own (`docs/threads-plan.md`, decisions 5 and 6).
-   What remains is globals: a global that code reached from two thread
-   roots replaces must sit inside a `Mutex` or be atomic, decided by
-   reachability from `spawn`, `Os.spawn` and `export` entries.
+   Globals (done 2026-12-22, `docs/roadmap.md` 9.15): one that a thread's
+   code uses may not change once a thread may run (`E103`), unless its type
+   has threads take turns.
 8. **Later, if wanted: checked builds** ("Checked builds"): a
    quarantine and a shadow table of freed memory, checked on each
    access through an `unsafe ref`, so the unsafe tier also gets "panic,

@@ -76,8 +76,8 @@ Done since the three plans were written:
 As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
 a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
 commits have been pushed since; 0.3 is done once a run on GitHub
-passes. **Stage 9 is under way**: 9.1 to 9.14 are done, and 9.15 is
-next.
+passes. **Stage 9 is done too**: all of 9.1 to 9.15 are
+done, and stage 10's steps are fitted in as they are asked for.
 
 ## What merging changed
 
@@ -1877,8 +1877,21 @@ from the call graph, as for `E031`. Both plans leave it for a design of
 its own, and that design also decides what `@entry` may write before
 the first thread starts, such as `Heap.default_allocator`.
 
-The design is proposed in `docs/thread-globals-plan.md` and waits for the
-user's answers.
+**Done** (2026-12-22, `docs/thread-globals-plan.md`):
+
+- `E103`: a global that a thread's code uses may not change once a thread
+  may run. Setting globals up first needs no lock; the compiler works out
+  where setup ends.
+- `@starts_thread(entry)` says what a thread runs. `Os.spawn_with` and
+  `SDL.Mixer`'s filters say it, so the compiler knows no library.
+- `E101` covers a global or `thread_local` lent to a scoped thread, used here
+  or by a function called meanwhile.
+- `Standard`'s exit hooks had a race, which the check found.
+- No game or example needed a change. It adds about 5% to a check of The Lost
+  Grammar.
+
+Left out: the arms other builds pick (`Config::check_arms`) are not checked
+for it, and nor is a generic nothing uses.
 
 ---
 

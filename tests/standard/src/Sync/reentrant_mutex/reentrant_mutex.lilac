@@ -82,9 +82,11 @@ work: function (argument: ref unknown) nothing {
         add_nested(3)
         raw.lock()
         raw.lock()
-        raw_count = @i_add_32(raw_count, 0x1)
+        // The compiler cannot see that a lock guards it (`E103`).
+        guarded: ref @bit32 = ref raw_count as ref unknown as ref @bit32
+        guarded = @i_add_32(guarded, 0x1)
         raw.unlock()
-        raw_count = @i_add_32(raw_count, 0x1)
+        guarded = @i_add_32(guarded, 0x1)
         raw.unlock()
         index += 1
     }

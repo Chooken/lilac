@@ -72,6 +72,7 @@ that type: read from the bottom to find your own call.
 | `E100` | a type cannot cross threads | a `Shared[T]` with no lock around the `T`, in a thread's job | 16 |
 | `E102` | a thread-local with something to drop | a `thread_local` `List` | 16 |
 | `E101` | a running thread has this | using what a `ScopedThread`'s job borrows before `join` | 16 |
+| `E103` | a global changes while a thread may be using it | `level = 3` after starting a thread that reads `level` | 16 |
 
 ## Errors from the build, not the code
 

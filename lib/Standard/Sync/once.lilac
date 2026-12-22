@@ -4,11 +4,12 @@
 ///     setup: Sync.Once = Sync.Once.NEW
 ///
 ///     ask: function () nothing {
-///         setup.run(ref load_settings)
-///         // The settings are loaded here, on every thread.
+///         setup.run(ref open_log)
+///         // The log is open here, on every thread.
 ///     }
 ///
-/// To make a value once, use a `Lazy`. A zeroed `Once` is ready to use. The
+/// To make a value once, use a `Lazy`: a plain global the action set would
+/// be an error where threads read it (`E103`). A zeroed `Once` is ready to use. The
 /// action must not `run` the same `Once`: it would wait for itself
 /// (Debug builds panic).
 Once: structure {

@@ -38,6 +38,7 @@ mod memory;
 mod own;
 mod paths;
 mod places;
+mod races;
 mod readonly;
 mod reflect;
 mod sigs;
@@ -124,6 +125,13 @@ pub fn check(res: &Resolved, types: &mut Types, diags: &mut Diags, options: Opti
             checker.check_stays();
         }
         checker.check_constants();
+        // Last, so an arm a constant rules out is not walked.
+        if checker.diags.error_count() == 0
+            && checker.generics.failures.is_empty()
+            && checker.bad_constants.is_empty()
+        {
+            checker.check_races();
+        }
     }
     let templates = checker.check_templates();
     checker.emit_failures();
@@ -337,6 +345,8 @@ pub(crate) struct Checker<'a> {
     pub assumed: Assumed,
     /// [`Checked::bad_constants`].
     pub bad_constants: Vec<BadConstant>,
+    /// The globals exclusive values have during calls, by function.
+    pub(crate) lent: HashMap<FuncKey, Vec<places::loans::Lent>>,
     /// Output being built.
     pub out: HirProgram,
     /// Current environment.
@@ -387,6 +397,7 @@ impl<'a> Checker<'a> {
             generics: GenericErrors::default(),
             assumed: Assumed::default(),
             bad_constants: Vec::new(),
+            lent: HashMap::new(),
             out: HirProgram::default(),
             env: Env::default(),
             empty_names: 0,

@@ -1,7 +1,7 @@
-# Globals across threads: a proposal
+# Globals across threads
 
-`docs/roadmap.md` 9.15. **Proposed 2026-12-22, not agreed.** The questions
-for the user are at the end.
+`docs/roadmap.md` 9.15. **Done** 2026-12-22, with the three
+recommendations at the end agreed. "As built" says where it differs.
 
 ## The hole
 
@@ -185,6 +185,23 @@ arranges its own turns says so there. `Standard` would need it once, in
 | A lock around every global | A cost on every read, and it hides the design question. |
 | Check at run time in Debug | Races happen when the timing is wrong, so a test run rarely shows one. |
 | Only say which globals are shared, in the editor | A warning people learn to pass over; memory still breaks. |
+
+## As built
+
+- It is a pass of its own, `lilac-typeck/src/races.rs`, after the constants
+  are known, so an arm a constant rules out does not count. It is not part of
+  `stays.rs`, whose summaries leave out writes that free nothing.
+- Function values are followed through locals, parameters, fields and tables,
+  not by type alone: an exit hook and `main` have one type.
+- A type made for sharing is not asked for `IS_SYNCHRONIZED`: its methods take
+  `self: readonly`, and a change through one of those does not count.
+- A panic's hooks are thread code, since any thread may panic, and so are the
+  functions given to `at_exit`.
+- Each `test` counts as a program of its own.
+- A global of a type whose `@shareable` says no (a plain `Shared`) is an error
+  as soon as a thread and other code both use it: a read changes its count.
+- The help is the last paragraph of the `///` of the function that says
+  `@starts_thread`, plus `thread_local`, which is the language's own.
 
 ## Questions
 

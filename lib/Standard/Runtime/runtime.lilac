@@ -199,7 +199,11 @@ load: function (path: Format) library: Library else error: LoadError {
         @panic("unloading a library while a thread it started has not been joined")
     }
     Io.stop_using_streams()
-    Heap.default_allocator = .None
+    // Through an address, since the compiler cannot see that no thread is
+    // left: that was checked above.
+    address: ref unknown = ref Heap.default_allocator as ref unknown
+    allocator: ref Optional[Heap.Allocator] = address as ref Optional[Heap.Allocator]
+    allocator = .None
 }
 
 private {

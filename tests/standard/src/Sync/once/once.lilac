@@ -10,13 +10,15 @@ using Standard.Threads
 setup: Sync.Once = Sync.Once.NEW
 start: Sync.Barrier = Sync.Barrier.new(16)
 runs: Sync.AtomicInt = Sync.AtomicInt.new(0)
-// Not an atomic: `Once` alone makes it safe to read.
+// Not an atomic: `Once` alone makes it safe to read, which the compiler
+// cannot see (`E103`), so it is set through an address.
 prepared: Int = 0
 
 prepare: function () nothing {
     runs.increment()
     sleep(5)
-    prepared = 42
+    kept: ref Int = ref prepared as ref unknown as ref Int
+    kept = 42
 }
 
 OnceJob: structure {

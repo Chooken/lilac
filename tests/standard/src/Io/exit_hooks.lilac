@@ -1,18 +1,23 @@
 using Standard
 using Standard.Testing
 using Standard.Io
+using Standard.Sync as Sync
 
-exit_hook_runs: Int = 0
-exit_hook_order: Int = 0
+// A hook runs on whichever thread ends the program.
+exit_hook_runs: Sync.AtomicInt = Sync.AtomicInt.new(0)
+exit_hook_order: Sync.AtomicInt = Sync.AtomicInt.new(0)
+
+ran: function (hook: Int) nothing {
+    exit_hook_runs.increment()
+    exit_hook_order.set(exit_hook_order.get() * 10 + hook)
+}
 
 first_hook: function () nothing {
-    exit_hook_runs += 1
-    exit_hook_order = exit_hook_order * 10 + 1
+    ran(1)
 }
 
 second_hook: function () nothing {
-    exit_hook_runs += 1
-    exit_hook_order = exit_hook_order * 10 + 2
+    ran(2)
 }
 
 test "exit hooks run once, newest first" {
@@ -20,13 +25,12 @@ test "exit hooks run once, newest first" {
     at_exit(ref second_hook)
     run_exit_hooks()
     run_exit_hooks()
-    expect(exit_hook_runs == 2)
-    expect(exit_hook_order == 21)
+    expect(exit_hook_runs.get() == 2)
+    expect(exit_hook_order.get() == 21)
 }
 
 third_hook: function () nothing {
-    exit_hook_runs += 1
-    exit_hook_order = exit_hook_order * 10 + 3
+    ran(3)
 }
 
 test "a removed exit hook does not run" {
@@ -36,6 +40,6 @@ test "a removed exit hook does not run" {
     remove_exit_hook(ref first_hook)
     remove_exit_hook(ref third_hook)
     run_exit_hooks()
-    expect(exit_hook_runs == 2)
-    expect(exit_hook_order == 21)
+    expect(exit_hook_runs.get() == 2)
+    expect(exit_hook_order.get() == 21)
 }

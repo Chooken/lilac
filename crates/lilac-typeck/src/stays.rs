@@ -556,7 +556,7 @@ impl Checker<'_> {
 
 /// Every function, each after what it calls but for recursion: a
 /// depth-first walk's order of leaving.
-fn callees_first(callees: &[Vec<usize>]) -> Vec<usize> {
+pub(crate) fn callees_first(callees: &[Vec<usize>]) -> Vec<usize> {
     let mut order = Vec::with_capacity(callees.len());
     let mut seen = vec![false; callees.len()];
     for root in 0..callees.len() {

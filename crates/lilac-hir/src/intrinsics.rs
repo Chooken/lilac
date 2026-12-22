@@ -506,6 +506,9 @@ pub enum Intrinsic {
     /// `@linux_tls_size()`: the bytes `@linux_thread_clone` needs for a
     /// thread's thread-local block (`E035` off Linux x86-64/aarch64).
     LinuxTlsSize,
+    /// `@starts_thread(entry)`: says that a thread is about to run `entry`,
+    /// for the check of globals (`E103`). It runs nothing.
+    StartsThread,
     /// `@trap()`: stops the program at once with a trap instruction.
     Trap,
     /// `@spin_hint()`: tells the processor the thread is spinning on a
@@ -741,7 +744,7 @@ impl Signature {
 
 impl Intrinsic {
     /// The intrinsics with a fixed name.
-    const PLAIN: [(&'static str, Self); 68] = [
+    const PLAIN: [(&'static str, Self); 69] = [
         ("@truncate", Self::Truncate),
         ("@extend_zero", Self::ExtendZero),
         ("@extend_sign", Self::ExtendSign),
@@ -763,6 +766,7 @@ impl Intrinsic {
         ("@linux_syscall", Self::LinuxSyscall),
         ("@linux_thread_clone", Self::LinuxThreadClone),
         ("@linux_tls_size", Self::LinuxTlsSize),
+        ("@starts_thread", Self::StartsThread),
         ("@trap", Self::Trap),
         ("@spin_hint", Self::SpinHint),
         ("@trace_site", Self::TraceSite),
@@ -1248,6 +1252,7 @@ impl Intrinsic {
                 ],
                 Some(native),
             ),
+            Self::StartsThread => sig(&[("entry", Ref(Ty::Unknown))], None),
             Self::LinuxThreadClone => {
                 let opaque = Ref(Ty::Unknown);
                 sig(
@@ -1369,6 +1374,9 @@ impl Intrinsic {
             }
             Self::LinuxTlsSize => {
                 "How many bytes `@linux_thread_clone` needs at `tls_area` for the program's thread-local storage. Only on Linux x86-64 and aarch64 (`E035` elsewhere)."
+            }
+            Self::StartsThread => {
+                "Says that a thread is about to run the function `entry`, so the compiler checks the globals its code uses (`E103`). It runs nothing. For a library that starts threads, or gives C a function to call on one; the last paragraph of the calling function's doc is shown as help."
             }
             Self::Trap => "Stops the program at once with a trap instruction.",
             Self::SpinHint => {

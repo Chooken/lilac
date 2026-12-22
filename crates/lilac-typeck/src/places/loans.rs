@@ -15,15 +15,45 @@
 //! what the used local itself points into, so a second `ref` to a value
 //! is no way round. It costs nothing in a function with no exclusive
 //! local ([`Pass::lends`]).
+//!
+//! A global is a place like a local, whose number says so ([`GLOBAL`]). A
+//! function called meanwhile may use one too: what each lent one may meet
+//! is noted ([`Lent`]) and checked once every body is known (`races.rs`).
 
 use std::collections::HashMap;
 
 use lilac_error::{codes, Diagnostic};
 use lilac_hir::{HirCallee, HirExpr, HirExprKind, HirPath, Intrinsic, LocalId};
+use lilac_resolve::DefId;
 use lilac_span::Span;
 use lilac_ty::TypeRef;
 
 use super::{FieldTypes, Own, Pass};
+
+/// Set in the number of a path's local when it is a global: the rest is its
+/// `DefId`.
+const GLOBAL: u32 = 1 << 31;
+
+/// The global `local` stands for in a path.
+pub(super) fn global_of(local: LocalId) -> Option<DefId> {
+    (local.0 & GLOBAL != 0).then_some(DefId(local.0 & !GLOBAL))
+}
+
+/// A global an exclusive value has while a function is called.
+#[derive(Clone, Debug)]
+pub(crate) struct Lent {
+    pub global: DefId,
+    /// The call.
+    pub call: Span,
+    /// Where it was borrowed.
+    pub at: Span,
+    /// Whether the value may change it.
+    pub changes: bool,
+    /// The value's type.
+    pub ty: TypeRef,
+    /// Its local's name, if it has one.
+    pub holder: Option<String>,
+}
 
 /// What a use of a place may do to it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -89,13 +119,14 @@ pub(super) fn same(a: &HashMap<LocalId, Loans>, b: &HashMap<LocalId, Loans>) -> 
 
 /// The place `expr` starts from, as far as fields say: a field path of a
 /// local, or of what a `ref` local points at. A path ends where it goes
-/// through any other reference. `None` for a temporary or a global.
+/// through any other reference. `None` for a temporary.
 pub(super) fn root(expr: &HirExpr) -> Option<HirPath> {
     /// The path, and whether it ended.
     fn walk(expr: &HirExpr) -> Option<(HirPath, bool)> {
         let is_local = |expr: &HirExpr| matches!(expr.kind, HirExprKind::Local(_));
         match &expr.kind {
             HirExprKind::Local(local) => Some((HirPath::local(*local), false)),
+            HirExprKind::Global(def) => Some((HirPath::local(LocalId(GLOBAL | def.0)), false)),
             HirExprKind::Field { base, index } => {
                 let (mut path, ended) = walk(base)?;
                 let ended = ended || (base.ty.is_ref && !is_local(base));
@@ -258,16 +289,33 @@ impl Pass<'_, '_> {
         });
     }
 
-    /// The live exclusive local that has what a use of `path` reaches, the
-    /// place it borrows, and how.
-    fn conflict(&self, path: &HirPath, access: Access) -> Option<(Holder, HirPath, Loan)> {
-        let state = self.state.as_ref()?;
-        // The place itself, and what it points into.
-        let mut reached = vec![(path, access)];
-        for (target, loan) in state.loans.get(&path.local).into_iter().flatten() {
-            let access = if loan.changes { access } else { Access::Read };
-            reached.push((target, access));
+    /// Notes the globals that live exclusive values have during the call at
+    /// `call`.
+    pub(super) fn note_lent(&mut self, call: Span) {
+        if !self.lends || self.dry {
+            return;
         }
+        let Some(state) = &self.state else { return };
+        let mut found = Vec::new();
+        for (holder, loans) in self.holders(state) {
+            for (path, loan) in loans {
+                if let Some(global) = global_of(path.local) {
+                    found.push(Lent {
+                        global,
+                        call,
+                        at: loan.at,
+                        changes: loan.changes,
+                        ty: holder.ty,
+                        holder: holder.local.map(|local| self.source_name(local)),
+                    });
+                }
+            }
+        }
+        self.lent.extend(found);
+    }
+
+    /// The live exclusive values, with what each has.
+    fn holders<'s>(&'s self, state: &'s super::Flow) -> Vec<(Holder, &'s Loans)> {
         let alive = state.loans.iter().filter_map(|(local, loans)| {
             let ty = self.local_ty(*local);
             let full = !matches!(state.owns.get(local), None | Some(Own::Empty(_)));
@@ -275,7 +323,7 @@ impl Pass<'_, '_> {
                 local: Some(*local),
                 ty,
             };
-            (*local != path.local && full && self.c.is_exclusive(ty)).then_some((holder, loans))
+            (full && self.c.is_exclusive(ty)).then_some((holder, loans))
         });
         let pending = self.pending.iter().map(|pending| {
             let holder = Holder {
@@ -291,8 +339,24 @@ impl Pass<'_, '_> {
             };
             (holder, loans)
         });
+        alive.chain(pending).chain(behind).collect()
+    }
+
+    /// The live exclusive local that has what a use of `path` reaches, the
+    /// place it borrows, and how.
+    fn conflict(&self, path: &HirPath, access: Access) -> Option<(Holder, HirPath, Loan)> {
+        let state = self.state.as_ref()?;
+        // The place itself, and what it points into.
+        let mut reached = vec![(path, access)];
+        for (target, loan) in state.loans.get(&path.local).into_iter().flatten() {
+            let access = if loan.changes { access } else { Access::Read };
+            reached.push((target, access));
+        }
         let mut found: Vec<(Holder, HirPath, Loan)> = Vec::new();
-        for (holder, loans) in alive.chain(pending).chain(behind) {
+        for (holder, loans) in self.holders(state) {
+            if holder.local == Some(path.local) && self.c.is_exclusive(holder.ty) {
+                continue;
+            }
             for (lent, loan) in loans {
                 let meets = reached.iter().any(|(target, access)| {
                     (loan.changes || *access == Access::Change)

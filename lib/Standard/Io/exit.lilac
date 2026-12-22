@@ -1,7 +1,7 @@
 // Exit hooks: functions run once when the process ends, before standard
 // output is flushed, so a library can undo what it did to the terminal
-// without `Standard.Runtime` naming it. A fixed list under a raw lock:
-// no heap, and safe from any thread. In a shared library using a
+// without `Standard.Runtime` naming it. A fixed list under a lock: no
+// heap, and safe from any thread. In a shared library using a
 // program's streams (`use_streams`) the hooks are the program's: the list
 // only remembers which ones the library added, to take them back.
 
@@ -10,14 +10,9 @@
 /// first, before standard output is flushed. At most 8 hooks; panics
 /// past that.
 at_exit: function (hook: ref function () nothing) nothing {
-    exit_hooks_lock.lock()
-    if exit_hook_count == 8 {
-        exit_hooks_lock.unlock()
+    if not exit_hooks.lock().value().add(hook) {
         @panic("at_exit: more than 8 exit hooks")
     }
-    @array_at(ref exit_hooks, exit_hook_count as @bit_native) = ExitHook { run = hook }
-    exit_hook_count += 1
-    exit_hooks_lock.unlock()
     if borrowed_streams.get() -> streams: SharedStreams {
         streams.add_exit_hook(hook)
     }
@@ -26,20 +21,7 @@ at_exit: function (hook: ref function () nothing) nothing {
 /// Takes back the newest hook `at_exit` added that is `hook`, so it will
 /// not run. Nothing happens when there is none.
 remove_exit_hook: function (hook: ref function () nothing) nothing {
-    exit_hooks_lock.lock()
-    index: Int = exit_hook_count
-    loop if index > 0 as Int {
-        index -= 1
-        if @array_at(ref exit_hooks, index as @bit_native).run == hook {
-            exit_hook_count -= 1
-            loop if index < exit_hook_count {
-                @array_at(ref exit_hooks, index as @bit_native) = @array_at(ref exit_hooks, (index + 1) as @bit_native)
-                index += 1
-            }
-            break
-        }
-    }
-    exit_hooks_lock.unlock()
+    exit_hooks.lock().value().remove(hook)
     if borrowed_streams.get() -> streams: SharedStreams {
         streams.remove_exit_hook(hook)
     }
@@ -55,21 +37,57 @@ run_exit_hooks: function () nothing {
     if exit_hooks_ran.get_then_swap(true) {
         return
     }
-    exit_hooks_lock.lock()
-    count: Int = exit_hook_count
-    exit_hooks_lock.unlock()
-    loop if count > 0 as Int {
-        count -= 1
-        hook: ExitHook = @array_at(ref exit_hooks, count as @bit_native)
+    // One at a time, so none runs with the lock held.
+    loop if take_exit_hook() -> hook: ExitHook {
         hook.run()
     }
 }
 
 private {
-    exit_hooks_lock: Sync.RawMutex = Sync.RawMutex.UNLOCKED
     exit_hooks_ran: Sync.AtomicBool = Sync.AtomicBool.new(false)
-    exit_hook_count: Int = 0
-    exit_hooks: @array(ExitHook, 8)
+    exit_hooks: Sync.Mutex[ExitHooks] = Sync.Mutex[ExitHooks].new(ExitHooks { count = 0, all = @array(ExitHook, 8) {} })
+
+    /// Takes the newest hook off the list.
+    take_exit_hook: function () hook: ExitHook else nothing {
+        guard: Sync.MutexGuard[ExitHooks] = exit_hooks.lock()
+        hooks: ref ExitHooks = ref guard.value()
+        if hooks.count == 0 {
+            fail
+        }
+        hooks.count -= 1
+        hook = @array_at(ref hooks.all, hooks.count as @bit_native)
+    }
+
+    /// The hooks `at_exit` added, oldest first.
+    ExitHooks: structure {
+        count: Int
+        all: @array(ExitHook, 8)
+
+        /// Whether there was room for `hook`.
+        add: function (self, hook: ref function () nothing) added: Bool {
+            added = self.count < 8
+            if added {
+                @array_at(ref self.all, self.count as @bit_native) = ExitHook { run = hook }
+                self.count += 1
+            }
+        }
+
+        /// Removes the newest one that is `hook`.
+        remove: function (self, hook: ref function () nothing) nothing {
+            index: Int = self.count
+            loop if index > 0 {
+                index -= 1
+                if @array_at(ref self.all, index as @bit_native).run == hook {
+                    self.count -= 1
+                    loop if index < self.count {
+                        @array_at(ref self.all, index as @bit_native) = @array_at(ref self.all, (index + 1) as @bit_native)
+                        index += 1
+                    }
+                    return
+                }
+            }
+        }
+    }
 
     /// One hook (an array element cannot be a `ref`).
     ExitHook: structure {

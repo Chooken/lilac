@@ -63,15 +63,15 @@ stop_using_streams: function () nothing {
     streams: SharedStreams = borrowed_streams.get() else {
         return
     }
-    exit_hooks_lock.lock()
-    loop if exit_hook_count > 0 as Int {
-        exit_hook_count -= 1
-        hook: ExitHook = @array_at(ref exit_hooks, exit_hook_count as @bit_native)
+    loop if take_exit_hook() -> hook: ExitHook {
         streams.remove_exit_hook(hook.run)
     }
-    exit_hooks_lock.unlock()
     streams.flush()
-    borrowed_streams = .None
+    // Through an address, since the compiler cannot see what the caller
+    // knows: no thread of this library is left.
+    address: ref unknown = ref borrowed_streams as ref unknown
+    kept: ref Optional[SharedStreams] = address as ref Optional[SharedStreams]
+    kept = .None
 }
 
 private {

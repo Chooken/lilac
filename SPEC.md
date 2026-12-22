@@ -559,6 +559,7 @@ Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@
 | **`@linux_syscall`** | `(number, a0, a1, a2, a3, a4, a5)` | The Linux system-call instruction: system call `number` with six `@bit_native` arguments (pass `0x0` for unused ones). Returns the result, or `-errno`, as `@bit_native`. Only on Linux for x86-64 and aarch64; a reachable call on any other target is `E035`. |
 | **`@linux_thread_clone`** | `(flags, stack, parent_tid, child_tid, tls_area, tls_size, entry, argument)` | A Linux thread from the `clone` system call: `flags` (`@bit_native`) as `clone`'s, the child on `stack` (its top, `ref unknown`), `parent_tid`/`child_tid` as `clone`'s, and its thread-local block laid out in `tls_size` zeroed bytes at `tls_area` (the thread pointer it gets with `CLONE_SETTLS`). The child calls `entry` (a C function's address, `ref unknown`: `ref` of an `export` converted with `as`) with `argument`, then exits. Returns the child's id or `-errno` (`-ENOMEM` when the area is too small). Linux x86-64 and aarch64 only, like `@linux_syscall` (`E035`). |
 | **`@linux_tls_size`** | `()` | The bytes `@linux_thread_clone` needs at `tls_area` for the program's thread-local storage, wherever the area starts. Linux x86-64 and aarch64 only (`E035`). |
+| **`@starts_thread`** | `(entry: ref unknown)` | Says that a thread is about to run the function `entry` (`ref f as ref unknown`), for the check of globals (`E103`, §8). Runs nothing. |
 | **`@trap()`** | `()` |
  Stops the program at once with the target's trap instruction (an abnormal end, not an exit code). Does not return. As a value it is of whatever type is expected (`if c then x else @trap()`). |
 | **`@panic`** | `(message: M)` | Writes `panic: <message>` and the stack trace through `@compiler_print`, then exits with code 101. `M` is the type `@compiler_print` takes (`@byte_buffer` without one), with the slot rules of §2: when it is an `@format_args(W)`, a literal, an f-string or one value is a message. Does not return (see §8, "Platform hooks"). As a value it is of whatever type is expected (`if c then @panic("bad") else x`). |
@@ -2347,8 +2348,31 @@ the first paragraph of its `///`, so write there what to do instead.
 
 A requirement that fails is `E100`, naming the part in the way and what
 to do about it. In a generic function it is a requirement of the type
-argument, `E042` at the use that chose it. Globals are not covered: two
-threads reach one with no value crossing.
+argument, `E042` at the use that chose it.
+
+Any code can name a **global**, so nothing crosses when two threads use one.
+A global that a thread's code uses may not change once a thread may be
+running (`E103`). The program is read in order from `@entry` (a library from
+`@connect` and its own exports):
+
+- A thread's code is the function given to `@starts_thread(entry)` and all it
+  calls, with what a panic there runs. `Standard.Os` says it for every
+  thread it starts.
+- A thread may be running after the first call that may start one, to the end
+  of the program, a `join` or not. A loop that holds such a call is after it
+  as a whole. What changes before that is setup, and needs no lock.
+- A change is an assignment, `@write` and its like, or a call that changes
+  what it was given by `ref`, as its body says. One through a `readonly`, as
+  the methods of a lock or an atomic make, is none, and neither is an
+  `@atomic_*` operation. A `thread_local` is each thread's own.
+- A global whose type's `@shareable` says no may not be used by a thread and
+  by other code after a start at all.
+- `ref name as ref unknown` is not followed: code that arranges its own turns
+  changes the global through that.
+
+Each `test` is read as a program of its own, as `lilac test` runs it. C code
+is not seen. An `export` that C calls on a thread of its own is a thread's code
+only where something says so with `@starts_thread`; no other is checked.
 
 A scoped value that goes on using what it borrows while the function runs
 on, as a handle to a running thread does, is of an **`exclusive scoped

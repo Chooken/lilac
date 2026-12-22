@@ -338,6 +338,26 @@ impl Checker<'_> {
             .find_map(|(_, field)| self.exclusive_advice(field))
     }
 
+    /// Whether an `@shareable` hook of `id`, or of a part of it, says no.
+    /// (A plain `unsafe ref` says nothing of how it is used.)
+    pub(crate) fn declares_unshareable(&mut self, id: TypeId) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut stack = vec![TypeRef::value(id)];
+        while let Some(ty) = stack.pop() {
+            if ty.is_ref || !seen.insert(ty.id) {
+                continue;
+            }
+            let Some((hook, args)) = self.read_hook(ty.id, "@shareable") else {
+                stack.extend(self.parts_of(ty));
+                continue;
+            };
+            if !self.hook_says(hook, args) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// The hook `name` of the type `id` and the type's arguments.
     fn read_hook(&self, id: TypeId, name: &str) -> Option<(DefId, Vec<TypeRef>)> {
         let (def, args) = self.type_parts(id)?;
@@ -744,7 +764,7 @@ fn first_paragraph(text: &str) -> String {
 }
 
 /// A doc's last paragraph on one line; `None` for one with no text.
-fn last_paragraph(text: &str) -> Option<String> {
+pub(crate) fn last_paragraph(text: &str) -> Option<String> {
     text.rsplit("\n\n")
         .find(|paragraph| !paragraph.trim().is_empty())
         .map(first_paragraph)

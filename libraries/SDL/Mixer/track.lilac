@@ -116,9 +116,14 @@ Track: structure {
     /// Runs `filter` over its samples, on the audio thread, after they
     /// are decoded and before they are mixed (`MIX_SetTrackCookedCallback`).
     /// See `MixFilter`.
+    ///
+    /// The audio thread may share a global whose type has threads take turns:
+    /// a `Sync.Mutex[T]`, or for one number or flag an atomic such as
+    /// `Sync.AtomicInt`.
     set_filter: function (self, filter: ref MixFilter, state: ref unknown) nothing else error: Error {
         container: ref TrackContainer = ref self.container.value()
         container.binding = FilterBinding { filter = filter, state = state }
+        @starts_thread(ref sdl_mixer_track_filter as ref unknown)
         if not C.MIX_SetTrackCookedCallback(ref container.handle, ref sdl_mixer_track_filter, ref container.binding as ref unknown) {
             error = Error.current()
             fail

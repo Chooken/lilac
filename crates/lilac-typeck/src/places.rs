@@ -38,7 +38,7 @@
 //!   the other side that is full there drops.
 
 mod borrows;
-mod loans;
+pub(crate) mod loans;
 
 use std::collections::{HashMap, HashSet};
 
@@ -327,6 +327,7 @@ impl Checker<'_> {
             last,
             lends,
             pending: Vec::new(),
+            lent: Vec::new(),
             expressions,
             access: None,
             hands_back_self,
@@ -344,6 +345,10 @@ impl Checker<'_> {
             let mut drops = pass.frame_drops(0, end);
             pass.check_outs(false, end, &mut drops);
             push_drops(&mut stmts, drops, end);
+        }
+        let lent = std::mem::take(&mut pass.lent);
+        if !lent.is_empty() {
+            self.lent.insert(func.key.clone(), lent);
         }
         body.stmts = stmts;
         func.body = Some(body);
@@ -596,6 +601,8 @@ struct Pass<'p, 'a> {
     /// The exclusive values with no local yet that the statement being
     /// walked has made.
     pending: Vec<loans::Pending>,
+    /// What of theirs a call may meet, for `races.rs`.
+    lent: Vec<loans::Lent>,
     /// How many expressions the body has: each borrows at most one place.
     expressions: usize,
     /// What the expression walked next may do to the place it names, when
@@ -1218,6 +1225,7 @@ impl Pass<'_, '_> {
                         }
                         _ => self.expr(&mut hole.value, false),
                     }
+                    self.note_lent(hole.value.span);
                     self.wait(&hole.value);
                 }
                 self.waiting.truncate(waiting);
@@ -1268,6 +1276,7 @@ impl Pass<'_, '_> {
                     self.hold_pending(args, index);
                     self.wait(&args[index]);
                 }
+                self.note_lent(span);
                 self.waiting.truncate(waiting);
                 self.release_pending(pending);
                 self.call_keeps(callee, args);
@@ -2420,18 +2429,25 @@ impl Pass<'_, '_> {
     }
 
     fn local_ty(&self, local: LocalId) -> TypeRef {
+        if let Some(def) = loans::global_of(local) {
+            let ty = self.c.decls.const_types.get(&def);
+            return ty.copied().unwrap_or(TypeRef::ERROR);
+        }
         self.locals[local.0 as usize].ty
     }
 
     /// How a diagnostic names `path`: `a.b.c`.
     fn path_name(&self, path: &HirPath) -> String {
-        let local = &self.locals[path.local.0 as usize];
-        let mut name = if local.name.is_empty() {
+        let named = match loans::global_of(path.local) {
+            Some(def) => &self.c.res.def(def).name,
+            None => &self.locals[path.local.0 as usize].name,
+        };
+        let mut name = if named.is_empty() {
             "this value".to_owned()
         } else {
-            local.name.clone()
+            named.clone()
         };
-        let mut ty = local.ty;
+        let mut ty = self.local_ty(path.local);
         for field in &path.fields {
             let Some(fields) = self.c.fields_of(ty.id) else {
                 break;

@@ -484,6 +484,9 @@ Done (2026-12-22). What differs from the text below:
 
 ## Phase 6: globals across threads (compiler)
 
+**Done** 2026-12-22 (`docs/roadmap.md` 9.15), as `docs/thread-globals-plan.md`
+has it rather than as below.
+
 A global of a non-shareable type that both a thread's job and other
 code touch is a race no `ref` shows. Proposed rule: after DCE, from each
 live `Thread[T]`'s `run_block[T]` instance, find the globals its call

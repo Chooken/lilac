@@ -36,9 +36,14 @@ Group: structure {
 
     /// Runs `filter` over the group's mixed samples, on the audio thread,
     /// every time it mixes (`MIX_SetGroupPostMixCallback`). See `MixFilter`.
+    ///
+    /// The audio thread may share a global whose type has threads take turns:
+    /// a `Sync.Mutex[T]`, or for one number or flag an atomic such as
+    /// `Sync.AtomicInt`.
     set_filter: function (self, filter: ref MixFilter, state: ref unknown) nothing else error: Error {
         container: ref GroupContainer = ref self.container.value()
         container.binding = FilterBinding { filter = filter, state = state }
+        @starts_thread(ref sdl_mixer_group_filter as ref unknown)
         if not C.MIX_SetGroupPostMixCallback(ref container.handle, ref sdl_mixer_group_filter, ref container.binding as ref unknown) {
             error = Error.current()
             fail

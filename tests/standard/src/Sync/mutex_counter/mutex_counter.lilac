@@ -19,7 +19,9 @@ work: function (argument: ref unknown) nothing {
         guard: Sync.MutexGuard[Int] = total.lock()
         guard.value() += 1
         raw.lock()
-        raw_total = @i_add_32(raw_total, 0x1)
+        // The compiler cannot see that `raw` guards it (`E103`).
+        guarded: ref @bit32 = ref raw_total as ref unknown as ref @bit32
+        guarded = @i_add_32(guarded, 0x1)
         raw.unlock()
         // A temporary guard unlocks at the end of its statement.
         local.lock().value() += 1

@@ -459,11 +459,59 @@ there is one for every integer type (`AtomicUint32`, `AtomicInt64`, ...).
 With a plain `Int` and `count += 1`, two threads could both read 41, both
 add one, and both write 42: one visit lost.
 
-### Warning: globals
+## Globals
 
-The compiler checks what you *give* a thread. A global needs no giving: any
-function can name it, on any thread, and Lilac doesn't check that yet. If
-threads use a global that changes, make it a `Sync.Mutex` or an atomic.
+You don't have to *give* a thread a global: any function can name one, on any
+thread. So the compiler looks at what your threads' code uses, and doesn't
+let such a global change once a thread may be running:
+
+```lilac,fails
+using Standard
+using Standard.Io
+using Standard.Threads
+
+level: Int = 1
+
+Loader: structure {
+    loaded: Int
+
+    run: function (self) nothing {
+        self.loaded = level * 100
+    }
+}
+
+main: function () nothing {
+    level = 2
+    thread: Thread[Loader] = Thread[Loader].start(Loader { loaded = 0 })
+    level = 3
+    loader: Loader = thread.join()
+    print_line($"{loader.loaded}")
+}
+```
+
+```text
+error[E103]: `level` changes while a thread may be using it
+  --> main.lilac:18:5
+   |
+11 |         self.loaded = level * 100
+   |                       ----- a thread uses it here
+...
+17 |     thread: Thread[Loader] = Thread[Loader].start(Loader { loaded = 0 })
+   |                              ------------------------------------------- threads may run from here on
+18 |     level = 3
+   |     ^^^^^ changed here
+   |
+   = help: Threads may share a global whose type has them take turns: a `Sync.Mutex[T]`, or for one number or flag an atomic such as `Sync.AtomicInt`.
+   = help: `level: thread_local …` gives each thread one of its own
+```
+
+`level = 2` is fine: no thread is running yet. So set your globals up first,
+then start your threads, and they can all read them with no lock. A global
+that no thread uses can change whenever you like.
+
+For `level = 3` there are three ways. The simplest is a field in the job,
+so the thread has its own copy. If the threads should all see the change,
+make it a `Sync.AtomicInt` or a `Sync.Mutex`. The third is next.
 
 ### A global of each thread's own
 
@@ -539,7 +587,7 @@ main: function () nothing {
 panic in thread "loader 3": no such level
   at Loader.run (main.lilac:10:13)
   at Standard.Threads.run_job[Loader] (Standard/Threads/job.lilac:145:13)
-  at Standard.Os.thread_start (Standard/Os/thread.lilac:253:9)
+  at Standard.Os.thread_start (Standard/Os/thread.lilac:258:9)
 ```
 
 ## Making a value once
@@ -621,8 +669,8 @@ channel, or `join`, is usually the way. `Standard.Sync` has three more:
   when dropped.
 - `Sync.AtomicInt` and `AtomicBool` are shared numbers and flags that need
   no lock.
-- The compiler checks what you give a thread, but not globals: guard those
-  yourself, or make them `thread_local`.
+- A global that threads use may not change once one is running: set it up
+  first, guard it, or make it `thread_local`.
 - `set_name` names a thread for its panics.
 - `sleep(milliseconds)` pauses a thread, and `Standard.Os` has the
   operating system's threads underneath, for library code.

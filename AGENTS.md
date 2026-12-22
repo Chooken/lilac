@@ -235,7 +235,27 @@
   is in `Flow::behind`. All of
   it is off in a body with no exclusive value (`Pass::lends`).
   `crates/lilac-cli/tests/loans.rs` is the table of cases: add new ones
-  there. Globals are not followed.
+  there.
+- Globals across threads (`lilac-typeck/src/races.rs`, SPEC "Threads and
+  sharing", `docs/thread-globals-plan.md`, `E103`): `Checker::check_races`
+  runs last, over a program with no error whose constants are known
+  (`HirExpr::known` leaves out arms), from `@entry`, `@test_entry`,
+  `@connect` or a library's exports. `races/values.rs` follows function
+  values to the functions they may be (a field is one place for all values
+  of its type; one that nothing is seen to reach is every function taken
+  with its type). `races/walk.rs` lists what each body does in order
+  (`Event`: uses, changes, calls, starts, each with what may have started a
+  thread before it), over `Summary`s to a fixed point. A `Root` is whose
+  memory a reference changes (`Of`); `seen_as` keeps one erased for a table
+  apart from targets of other types, and an address is its owner's, by the
+  owner's `@on_drop`. A change through a `readonly` is none, which is how
+  locks and atomics pass with no type named. `@starts_thread`
+  (`Intrinsic::StartsThread`, lowers to nothing) says what a thread runs. The
+  way out is `ref g as ref unknown`. `places/loans.rs` has globals as paths
+  (`loans::global_of`) for `E101`, and notes the calls made while one is lent
+  (`Checker::lent`), which `races.rs` checks (`broken_loans`).
+  `crates/lilac-cli/tests/globals.rs` is the table of cases: add new ones
+  there. Other builds' arms are not checked.
 - Deadlocks (`Os/deadlock.lilac`): in Debug, `Os.wait_on_address` with no
   time limit and `Os.join` count the thread as waiting, and a waiter looks
   four times a second: all live threads waiting and no wait begun or ended

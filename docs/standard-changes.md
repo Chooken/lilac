@@ -453,3 +453,14 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** `docs/roadmap.md` 9.14.
 - **Tests.** `tests/standard`'s `Threads.thread_locals`;
   `tests/run/panic_in_named_thread`.
+
+
+## The exit hooks are behind one `Mutex`
+
+- **What.** `Io.run_exit_hooks` takes each hook off the list under the lock and
+  runs it without. Nothing in the interface changed. `Os.spawn_with` says
+  `@starts_thread`, so every thread's code is checked for `E103`.
+- **Why.** `docs/roadmap.md` 9.15. The check found it: the list was read after
+  its lock was let go, so an `at_exit` on another thread could change it.
+- **Tests.** `tests/standard`'s `Io.exit_hooks`;
+  `crates/lilac-cli/tests/globals.rs`.

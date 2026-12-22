@@ -61,10 +61,10 @@ impl Checker<'_> {
                 || self.parts_of(ty).into_iter().any(|part| self.has_eql(part)))
     }
 
-    /// What `==` on a `ty` compares one by one: an object's fields, an
+    /// The parts of a `ty`, which `==` compares one by one: an object's fields, an
     /// either's payloads, an array's elements. A `tagless either` does not
     /// say which payload it holds, so it has none.
-    fn parts_of(&self, ty: TypeRef) -> Vec<TypeRef> {
+    pub(crate) fn parts_of(&self, ty: TypeRef) -> Vec<TypeRef> {
         if ty.is_ref {
             return Vec::new();
         }
