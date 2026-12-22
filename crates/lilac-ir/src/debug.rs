@@ -27,6 +27,17 @@ pub struct LirVariable {
     pub block: Option<Span>,
 }
 
+/// One variant of an either, for a debugger that shows it by name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DebugVariant {
+    /// Its name.
+    pub name: String,
+    /// Its tag number.
+    pub number: u64,
+    /// Whether it holds a value.
+    pub has_payload: bool,
+}
+
 /// The files a module's spans point into, by [`lilac_span::FileId`], and
 /// its functions' source names.
 #[derive(Debug, Default)]
@@ -40,6 +51,8 @@ pub struct DebugSources {
     variables: HashMap<String, Vec<LirVariable>>,
     /// Layout name -> the type's name as written (`List[Int]`).
     types: HashMap<String, String>,
+    /// Layout name -> the either's variants.
+    variants: HashMap<String, Vec<DebugVariant>>,
 }
 
 /// One source file on disk.
@@ -102,7 +115,21 @@ impl DebugSources {
             names,
             variables,
             types,
+            variants: HashMap::new(),
         }
+    }
+
+    /// The same, with each either's variants by its layout's name.
+    #[must_use]
+    pub fn with_variants(mut self, variants: HashMap<String, Vec<DebugVariant>>) -> Self {
+        self.variants = variants;
+        self
+    }
+
+    /// The variants of the either laid out as `name`.
+    #[must_use]
+    pub fn variants(&self, name: &str) -> Option<&[DebugVariant]> {
+        self.variants.get(name).map(Vec::as_slice)
     }
 
     /// Places each file named by a relative path in `base` (the folder the

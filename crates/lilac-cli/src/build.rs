@@ -548,6 +548,7 @@ fn emit_and_link(
     };
     let opt = crate::opt_level(session.config.optimize);
     let object_name = file_name(&paths.obj);
+    let natvis = natvis_files(module, session, debug.as_deref(), link)?;
     let mut backend = lilac_codegen_llvm::LlvmBackend::new(session.config.target, opt)
         .with_code_model(link.settings.code_model)
         .with_verify(session.config.verify_ir)
@@ -584,13 +585,37 @@ fn emit_and_link(
         let _ = std::fs::remove_dir_all(&dir);
         crate::stubs::write(session.imports(), link.info, session.config.target, &dir)?
     };
-    let (program, link_args, linker_name) = link_command(link, session, &object_paths, &stubs)?;
+    let (program, link_args, linker_name) =
+        link_command(link, session, &object_paths, &stubs, &natvis)?;
     reporter.linking(
         &file_name(&paths.exe),
         &linker_name,
         &link::render(&program, &link_args),
     );
     link::run(&program, &link_args, link.dir)
+}
+
+/// The `.natvis` files a link puts in its PDB: the one written here for the
+/// program's eithers, then the libraries' and the project's. None when it
+/// writes no PDB.
+fn natvis_files(
+    module: &lilac_ir::LirModule,
+    session: &Session,
+    debug: Option<&lilac_ir::debug::DebugSources>,
+    link: &Link<'_>,
+) -> Result<Vec<PathBuf>, String> {
+    let has_pdb = link.info.flavor == LinkFlavor::Coff && link.emit != Emit::Object;
+    let Some(debug) = debug.filter(|_| has_pdb) else {
+        return Ok(Vec::new());
+    };
+    let own = link.paths.obj.with_extension("natvis");
+    write_file(&own, lilac_ir::natvis::text(module, debug).as_bytes())?;
+    let named = session.library_natvis().iter();
+    let named = named.chain(&link.settings.natvis).cloned();
+    Ok(std::iter::once(own)
+        .chain(named)
+        .map(|file| absolute(&file))
+        .collect())
 }
 
 /// The linker program, its arguments, and a short name for the progress
@@ -600,6 +625,7 @@ fn link_command(
     session: &Session,
     objects: &[PathBuf],
     stubs: &[PathBuf],
+    natvis: &[PathBuf],
 ) -> Result<(PathBuf, Vec<OsString>, String), String> {
     let exists = |path: &Path| path.is_file() || path.is_dir();
     // In another folder, a path the run was given is made absolute.
@@ -630,6 +656,10 @@ fn link_command(
         if session.config.debug_info && session.config.target.os == Os::Windows {
             // The C driver then has the linker write a PDB.
             link_args.insert(0, "-g".to_owned());
+        }
+        for file in natvis {
+            link_args.push("-Xlinker".to_owned());
+            link_args.push(format!("/natvis:{}", file.display()));
         }
         let args = link::libc_args(objects, &paths.exe, cross, libs, &link_args);
         let name = program
@@ -682,6 +712,7 @@ fn link_command(
                 library: is_library,
                 debug: session.config.debug_info,
                 pdb: pdb.as_deref(),
+                natvis,
             },
             objects,
             &paths.exe,

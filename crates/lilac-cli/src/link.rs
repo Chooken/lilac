@@ -98,6 +98,8 @@ pub struct Native<'a> {
     /// Where the PDB goes, when not beside the program under its name
     /// ([`free_pdb`]).
     pub pdb: Option<&'a Path>,
+    /// The `.natvis` files to put in the PDB.
+    pub natvis: &'a [PathBuf],
 }
 
 /// Where a rebuilt library's PDB can go: `name.pdb`, unless a debugger on the
@@ -157,6 +159,11 @@ pub fn native_args(
                 let mut to = OsString::from("/pdb:");
                 to.push(pdb);
                 args.push(to);
+            }
+            for file in native.natvis {
+                let mut natvis = OsString::from("/natvis:");
+                natvis.push(file);
+                args.push(natvis);
             }
             let mut out = OsString::from("/out:");
             out.push(exe);
@@ -358,6 +365,7 @@ mod tests {
                 library: false,
                 debug: false,
                 pdb: None,
+                natvis: &[],
             },
             &[PathBuf::from("o.obj")],
             Path::new("o.exe"),
@@ -391,6 +399,7 @@ mod tests {
                 library: false,
                 debug: false,
                 pdb: None,
+                natvis: &[],
             },
             &[PathBuf::from("o.o")],
             Path::new("o"),
@@ -425,6 +434,7 @@ mod tests {
                 library: false,
                 debug: false,
                 pdb: None,
+                natvis: &[],
             },
             &[PathBuf::from("o.o")],
             Path::new("o"),
@@ -451,6 +461,7 @@ mod tests {
                     library: true,
                     debug: false,
                     pdb: None,
+                    natvis: &[],
                 },
                 &[PathBuf::from("o.o")],
                 Path::new(out),
@@ -520,6 +531,7 @@ mod tests {
                     library: false,
                     debug: false,
                     pdb: None,
+                    natvis: &[],
                 },
                 &[PathBuf::from("o.o")],
                 Path::new("o"),
@@ -554,6 +566,7 @@ mod tests {
                 library: false,
                 debug: false,
                 pdb: None,
+                natvis: &[],
             },
             &[PathBuf::from("o.o")],
             Path::new("o"),

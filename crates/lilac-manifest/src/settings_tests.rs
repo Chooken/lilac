@@ -756,6 +756,7 @@ fn an_empty_manifest_is_the_defaults() {
             emit: Emit::Program,
             code_model: None,
             link_script: None,
+            natvis: None,
             link_entry: None,
             imports: Vec::new(),
             ios: Ios::default(),
@@ -1204,6 +1205,10 @@ fn imports_name_system_libraries() {
     assert!(read.is_library());
     let frameworks = manifest("[ios]\nframeworks = [\"UIKit\"]\n", &[]);
     assert!(frameworks.is_library());
+    let shown = manifest("[link]\nnatvis = \"it.natvis\"\n", &["proj/it.natvis"]);
+    assert!(shown.is_library());
+    let settings = Settings::resolve(Some(&shown), &Overrides::default(), host());
+    assert_eq!(settings.natvis, Some(shown.dir.join("it.natvis")));
     let project = manifest(
         "[project]\nname = \"game\"\n[imports]\n\"user32.dll\" = [\"Ui\"]\n",
         &[],

@@ -140,8 +140,21 @@ it, and show which function it's in. On Windows it's a `.pdb` file next
 to the program; elsewhere it's inside the program. `--debug-info=on` adds
 it to a release build, and `--debug-info=off` leaves it out of a debug
 one; in `lilac.toml`, it's `debug-info = true` under `[build]`. The
-debugger shows each function's parameters and variables too, structures
-by their fields. Numbers show their insides for now: an `Int` reads
+debugger shows each function's parameters and variables too.
+
+On Windows it shows values the way you'd write them: an `Int` is `9`, a
+`String` is its text, a `List` or `Map` opens to what's in it, and an either
+is its variant, such as `Some(4)`. Type names are spelled the C++ way there
+(`Standard::Optional<Standard::Int>`), since that's what the debuggers read.
+Your own structures show their fields. To show one some other way, write a
+`.natvis` file (Microsoft's format for this) and name it in `lilac.toml`:
+
+```toml
+[link]
+natvis = "types.natvis"
+```
+
+On Linux and macOS values show their insides for now: an `Int` reads
 `{data = 9}`.
 
 Your own code can ask which mode it's built in:

@@ -1916,6 +1916,13 @@ belongs to `Standard`, not the compiler, which knows no library type: a
 library's `lilac.toml` names it, and linking puts it in the PDB
 (`lld-link /natvis:`).
 
+**Done** (2026-12-22) for Windows, with every type in
+`lib/Standard/standard.natvis` checked in WinDbg (Visual Studio reads the
+same file, but was not tried). `link.natvis` names a file, a library's or a
+project's. The compiler writes one itself for eithers, whose variants it
+knows, and types in a PDB are spelled as C++, the only names a `.natvis` can
+match. Not done: lldb formatters, since the lldb here cannot run them.
+
 ### 10.3 A reloaded library's debug file (S) [8.2]
 
 A DLL names its PDB by its whole path, so a debugger attached to the

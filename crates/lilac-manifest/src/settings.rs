@@ -259,6 +259,14 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         section: "link",
+        key: "natvis",
+        kind: Kind::File,
+        default: None,
+        flag: None,
+        about: "How Windows debuggers show the types declared here: a .natvis file, put in the PDB.",
+    },
+    Setting {
+        section: "link",
         key: "entry",
         kind: Kind::Text,
         default: None,
@@ -505,6 +513,8 @@ pub struct Manifest {
     pub link_args: Option<Spanned<Vec<String>>>,
     /// `link.script`, as written.
     pub link_script: Option<Spanned<PathBuf>>,
+    /// `link.natvis`, as written.
+    pub natvis: Option<Spanned<PathBuf>>,
     /// `link.entry`.
     pub link_entry: Option<Spanned<String>>,
     /// `[imports]`, in the file's order.
@@ -535,6 +545,7 @@ impl Manifest {
             linker: None,
             link_args: None,
             link_script: None,
+            natvis: None,
             link_entry: None,
             imports: Vec::new(),
             ios: IosManifest::default(),
@@ -542,21 +553,23 @@ impl Manifest {
     }
 
     /// Whether this is a library's manifest: it says only what a library
-    /// says (`[imports]`, `ios.frameworks`), and says something. The
+    /// says (`[imports]`, `ios.frameworks`, `link.natvis`), and says something. The
     /// editor takes no such manifest as a project's.
     #[must_use]
     pub fn is_library(&self) -> bool {
-        self.says_only_library() && (!self.imports.is_empty() || self.ios.frameworks.is_some())
+        self.says_only_library()
+            && (!self.imports.is_empty() || self.ios.frameworks.is_some() || self.natvis.is_some())
     }
 
     /// Whether it says nothing a library does not say: no setting but
-    /// `[imports]` and `ios.frameworks`. A mounted library's manifest that
+    /// `[imports]`, `ios.frameworks` and `link.natvis`. A mounted library's manifest that
     /// says more is a project's, and the build reads none of it.
     #[must_use]
     pub fn says_only_library(&self) -> bool {
         let mut rest = self.clone();
         rest.imports.clear();
         rest.ios.frameworks = None;
+        rest.natvis = None;
         rest.path = self.dir.join(MANIFEST_FILE);
         rest == Self::empty(&self.dir)
     }
@@ -756,6 +769,10 @@ impl Reader<'_> {
             "script" => {
                 let read = self.file(&name, value);
                 self.manifest.link_script = read.map(|value| Spanned { value, span });
+            }
+            "natvis" => {
+                let read = self.file(&name, value);
+                self.manifest.natvis = read.map(|value| Spanned { value, span });
             }
             "entry" => {
                 let read = self.text(&name, value);
@@ -1344,6 +1361,8 @@ pub struct Settings {
     pub code_model: Option<CodeModel>,
     /// The linker script.
     pub link_script: Option<PathBuf>,
+    /// The project's `.natvis`.
+    pub natvis: Option<PathBuf>,
     /// The entry symbol; `None` is Lilac's own (`LinkInfo::entry_symbol`).
     pub link_entry: Option<String>,
     /// The project's own `[imports]`.
@@ -1371,6 +1390,7 @@ impl Settings {
             emit: overrides.emit.unwrap_or_default(),
             code_model: overrides.code_model,
             link_script: overrides.link_script.clone(),
+            natvis: None,
             link_entry: overrides.link_entry.clone(),
             libc: overrides.libc,
             linker: overrides
@@ -1471,6 +1491,8 @@ impl Settings {
                 .as_ref()
                 .map(|script| manifest.dir.join(&script.value));
         }
+        let natvis = manifest.natvis.as_ref();
+        self.natvis = natvis.map(|file| manifest.dir.join(&file.value));
         if self.link_entry.is_none() {
             self.link_entry = spanned_value(manifest.link_entry.as_ref());
         }

@@ -363,6 +363,7 @@ Bits: tagless either {
 /// it names). It names each function as written and places its lines in
 /// its file. `--debug-info=off` writes none.
 #[test]
+#[allow(clippy::too_many_lines)]
 fn debug_builds_say_where_the_code_came_from() {
     if !cfg!(any(windows, target_os = "linux", target_os = "macos")) {
         return;
@@ -456,6 +457,24 @@ fn debug_builds_say_where_the_code_came_from() {
             .collect();
         assert_eq!(twins.len(), 2, "in:\n{text}");
         assert_ne!(twins[0], twins[1], "in:\n{text}");
+        // Types by C++ names, which the `.natvis` files in the PDB match:
+        // the build's own for eithers, and `Standard`'s.
+        assert!(text.contains("`Standard::Int`"), "in:\n{text}");
+        let streams = Command::new(&tool)
+            .args(["dump", "-named-streams"])
+            .arg(dir.join("build/debug/squares.pdb"))
+            .output()
+            .expect("runs llvm-pdbutil");
+        let streams = String::from_utf8_lossy(&streams.stdout).into_owned();
+        for file in ["squares.natvis", "standard.natvis"] {
+            assert!(streams.contains(file), "no {file} in:\n{streams}");
+        }
+        let own = std::fs::read_to_string(dir.join("build/debug/obj/squares.natvis"));
+        let own = own.expect("the build writes one");
+        assert!(
+            own.contains("Condition=\"tag == 1\">Linux</DisplayString>"),
+            "{own}"
+        );
     } else {
         assert!(text.contains("DW_TAG_lexical_block"), "in:\n{text}");
     }
@@ -468,6 +487,56 @@ fn debug_builds_say_where_the_code_came_from() {
         "debug information with it off:\n{text}"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `standard.natvis` names types and private fields of `Standard`, which no
+/// compile checks: each type is still there, and so are the fields.
+#[test]
+fn standards_natvis_names_what_is_there() {
+    let standard = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/Standard");
+    let natvis = std::fs::read_to_string(standard.join("standard.natvis")).expect("reads it");
+    let mut source = String::new();
+    let mut folders = vec![standard];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).expect("lists it") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|kind| kind == "lilac") {
+                source.push_str(&std::fs::read_to_string(path).expect("reads source"));
+            }
+        }
+    }
+    let declared: std::collections::HashSet<&str> = source
+        .lines()
+        .filter(|line| line.contains(": structure") || line.contains("either"))
+        .filter_map(|line| line.trim().split([':', '[']).next())
+        .collect();
+    let named = natvis.split("Name=\"Standard::").skip(1);
+    for name in named.filter_map(|rest| rest.split(['"', '&']).next()) {
+        let last = name.rsplit("::").next().unwrap_or(name);
+        assert!(declared.contains(last), "`{name}` is no type of Standard's");
+    }
+    for field in [
+        "block: MemoryBlock",
+        "address: @bit_native",
+        "data: Memory[T]",
+        "data: Memory[MapBucket[K, V]]",
+        "used: Int",
+        "is_occupied: Bool",
+        "map: Map[K, Empty]",
+        "slots: List[PoolSlot[T]]",
+        "value: Optional[T]",
+        "layout: StringLayout",
+        "buffer: @array(Uint8, 23)",
+        "list: List[Byte]",
+        "ptr: unsafe ref SharedData[T]",
+        "strong_references: Sync.AtomicInt",
+        "allocator: Heap.Allocator",
+    ] {
+        let there = source.lines().any(|line| line.trim() == field);
+        assert!(there, "standard.natvis reads `{field}`, which is gone");
+    }
 }
 
 /// A native build with no sysroot says where it looked.

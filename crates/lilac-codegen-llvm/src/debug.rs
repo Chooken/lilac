@@ -145,6 +145,17 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
         built
     }
 
+    /// The name a debugger shows for the layout `name`: as written, but on
+    /// Windows spelled as C++ ([`lilac_ir::natvis`]).
+    fn shown(&self, name: &str) -> String {
+        let written = self.sources.type_name(name);
+        if self.target.os == Os::Windows {
+            lilac_ir::natvis::spelling(written)
+        } else {
+            written.to_owned()
+        }
+    }
+
     /// Bits from bytes, for sizes and offsets.
     fn bits(bytes: u64) -> u64 {
         bytes.saturating_mul(8)
@@ -198,7 +209,7 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
                 let bits = if self.target.arch.is_64_bit() { 64 } else { 32 };
                 let target = match pointee.as_ref() {
                     LirTy::Named(name) if self.building.borrow().contains(name) => {
-                        self.opaque(self.sources.type_name(name))
+                        self.opaque(&self.shown(name))
                     }
                     LirTy::Named(name) if name == "unknown" => self.opaque("unknown"),
                     other => self.ty(other),
@@ -230,7 +241,7 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
     /// A module or builtin layout as a structure (an either as its tag and
     /// a union of its payloads) or a union.
     fn layout(&self, name: &str) -> DIType<'ctx> {
-        let shown = self.sources.type_name(name);
+        let shown = &self.shown(name);
         let Some(layout) = lilac_ir::layout_of(
             &self.lir.layouts,
             &LirTy::Named(name.to_owned()),
@@ -267,7 +278,8 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
                             payloads.iter().map(|field| self.member(field, 0)).collect();
                         let bits = Self::bits(layout.size.saturating_sub(offset));
                         let unique = format!("{name}.payload");
-                        let union = self.union("payload", bits, align, &fields, &unique);
+                        let union =
+                            self.union(&format!("{shown}::payload"), bits, align, &fields, &unique);
                         members.push(self.field("payload", bits, align, offset, union));
                     }
                 }

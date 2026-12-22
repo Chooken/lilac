@@ -727,13 +727,16 @@ impl Session {
             lilac_ir::trace::instrument(&mut lir, &self.source_map, &lowered.names);
         }
         if self.config.debug_info {
-            self.output.debug = Some(lilac_ir::debug::DebugSources::new(
-                &self.source_map,
-                &self.output.project_files,
-                lowered.names.clone(),
-                std::mem::take(&mut lowered.variables),
-                std::mem::take(&mut lowered.type_names),
-            ));
+            self.output.debug = Some(
+                lilac_ir::debug::DebugSources::new(
+                    &self.source_map,
+                    &self.output.project_files,
+                    lowered.names.clone(),
+                    std::mem::take(&mut lowered.variables),
+                    std::mem::take(&mut lowered.type_names),
+                )
+                .with_variants(std::mem::take(&mut lowered.variants)),
+            );
         }
         if self.config.verify_ir {
             lilac_ir::verify(&lir, &mut self.diags)?;

@@ -1,0 +1,274 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- How Windows debuggers (Visual Studio, VS Code, WinDbg) show Standard's
+     types. `lilac build` puts this in the PDB (`link.natvis`), with type names
+     spelled as C++. A change to a private field here needs one there. -->
+<AutoVisualizer xmlns="http://schemas.microsoft.com/vstudio/debugger/natvis/2010">
+
+  <Type Name="Standard::Int">
+    <DisplayString Condition="sizeof(data) == 4">{(int)data}</DisplayString>
+    <DisplayString>{(__int64)data}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Int8">
+    <DisplayString>{(int)(signed char)data}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Int16">
+    <DisplayString>{(int)(short)data}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Int32">
+    <DisplayString>{(int)data}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Int64">
+    <DisplayString>{(__int64)data}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Uint8">
+    <DisplayString>{(unsigned int)data,d}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Uint16">
+    <DisplayString>{(unsigned int)data,d}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Uint32">
+    <DisplayString>{(unsigned int)data,d}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Uint">
+    <DisplayString>{data,d}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Uint64">
+    <DisplayString>{data,d}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Float32">
+    <DisplayString>{data}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Float64">
+    <DisplayString>{data}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Bits8">
+    <DisplayString>{data,b}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Bits16">
+    <DisplayString>{data,b}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Bits32">
+    <DisplayString>{data,b}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Bits64">
+    <DisplayString>{data,b}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Bool">
+    <AlternativeType Name="Standard::Sync::AtomicBool"/>
+    <DisplayString Condition="data == 0">false</DisplayString>
+    <DisplayString>true</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Scalar">
+    <DisplayString Condition="bits &lt; 0x10000">{(wchar_t)bits}</DisplayString>
+    <DisplayString>{bits,x}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Sync::AtomicInt">
+    <DisplayString Condition="sizeof(data) == 4">{(int)data}</DisplayString>
+    <DisplayString>{(__int64)data}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Sync::AtomicInt8">
+    <DisplayString>{(int)(signed char)data}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Sync::AtomicInt16">
+    <DisplayString>{(int)(short)data}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Sync::AtomicInt32">
+    <DisplayString>{(int)data}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Sync::AtomicInt64">
+    <DisplayString>{(__int64)data}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Sync::AtomicUint">
+    <DisplayString>{(unsigned __int64)data,d}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Sync::AtomicUint8">
+    <DisplayString>{(unsigned __int64)data,d}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Sync::AtomicUint16">
+    <DisplayString>{(unsigned __int64)data,d}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Sync::AtomicUint32">
+    <DisplayString>{(unsigned __int64)data,d}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::Sync::AtomicUint64">
+    <DisplayString>{(unsigned __int64)data,d}</DisplayString>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <Type Name="Standard::String">
+    <DisplayString Condition="layout.tag == 0">{(char*)&amp;layout.payload.Inline.buffer,[layout.payload.Inline.count.data]s8}</DisplayString>
+    <DisplayString>{(char*)(layout.payload.Heap.list.data.block.address + 2 * sizeof(void*)),[layout.payload.Heap.list.count.data - 1]s8}</DisplayString>
+    <StringView Condition="layout.tag == 0">(char*)&amp;layout.payload.Inline.buffer,[layout.payload.Inline.count.data]s8</StringView>
+    <StringView>(char*)(layout.payload.Heap.list.data.block.address + 2 * sizeof(void*)),[layout.payload.Heap.list.count.data - 1]s8</StringView>
+  </Type>
+
+  <Type Name="Standard::Character">
+    <DisplayString>{text}</DisplayString>
+    <StringView>text</StringView>
+    <Expand HideRawView="true"/>
+  </Type>
+
+  <!-- A block starts with its allocator (two pointers), then its elements. -->
+
+  <Type Name="Standard::Memory::Memory&lt;*&gt;">
+    <DisplayString>room for {count}</DisplayString>
+    <Expand>
+      <Item Name="[count]">count</Item>
+      <ArrayItems Condition="count.data != 0">
+        <Size>count.data</Size>
+        <ValuePointer>($T1*)(block.address + 2 * sizeof(void*))</ValuePointer>
+      </ArrayItems>
+    </Expand>
+  </Type>
+
+  <Type Name="Standard::Collections::List&lt;*&gt;">
+    <DisplayString>{{ count={count} }}</DisplayString>
+    <Expand>
+      <Item Name="[count]">count</Item>
+      <ArrayItems Condition="count.data != 0">
+        <Size>count.data</Size>
+        <ValuePointer>($T1*)(data.block.address + 2 * sizeof(void*))</ValuePointer>
+      </ArrayItems>
+    </Expand>
+  </Type>
+
+  <Type Name="Standard::UnsafeSlice&lt;*&gt;">
+    <DisplayString>{{ count={count} }}</DisplayString>
+    <Expand>
+      <Item Name="[count]">count</Item>
+      <ArrayItems>
+        <Size>count.data</Size>
+        <ValuePointer>ptr</ValuePointer>
+      </ArrayItems>
+    </Expand>
+  </Type>
+
+  <Type Name="Standard::Collections::Map&lt;*,*&gt;">
+    <DisplayString>{{ count={used} }}</DisplayString>
+    <Expand>
+      <Item Name="[count]">used</Item>
+      <CustomListItems MaxItemsPerView="1000">
+        <Variable Name="at" InitialValue="0"/>
+        <Variable Name="buckets" InitialValue="(Standard::Collections::MapBucket&lt;$T1,$T2&gt;*)(data.block.address + 2 * sizeof(void*))"/>
+        <Size>used.data</Size>
+        <Loop Condition="at &lt; data.count.data">
+          <If Condition="buckets[at].is_occupied.data != 0">
+            <Item Name="[{buckets[at].key}]">buckets[at].value</Item>
+          </If>
+          <Exec>at++</Exec>
+        </Loop>
+      </CustomListItems>
+    </Expand>
+  </Type>
+
+  <Type Name="Standard::Collections::Set&lt;*&gt;">
+    <DisplayString>{{ count={map.used} }}</DisplayString>
+    <Expand>
+      <Item Name="[count]">map.used</Item>
+      <CustomListItems MaxItemsPerView="1000">
+        <Variable Name="at" InitialValue="0"/>
+        <Variable Name="buckets" InitialValue="(Standard::Collections::MapBucket&lt;$T1,Standard::Empty&gt;*)(map.data.block.address + 2 * sizeof(void*))"/>
+        <Size>map.used.data</Size>
+        <Loop Condition="at &lt; map.data.count.data">
+          <If Condition="buckets[at].is_occupied.data != 0">
+            <Item>buckets[at].key</Item>
+          </If>
+          <Exec>at++</Exec>
+        </Loop>
+      </CustomListItems>
+    </Expand>
+  </Type>
+
+  <Type Name="Standard::Collections::Pool&lt;*&gt;">
+    <DisplayString>{{ count={used} }}</DisplayString>
+    <Expand>
+      <Item Name="[count]">used</Item>
+      <CustomListItems MaxItemsPerView="1000">
+        <Variable Name="at" InitialValue="0"/>
+        <Variable Name="slot" InitialValue="(Standard::Collections::PoolSlot&lt;$T1&gt;*)(slots.data.block.address + 2 * sizeof(void*))"/>
+        <Size>used.data</Size>
+        <Loop Condition="at &lt; slots.count.data">
+          <If Condition="slot[at].value.tag == 1">
+            <Item Name="[{at}]">slot[at].value.payload.Some</Item>
+          </If>
+          <Exec>at++</Exec>
+        </Loop>
+      </CustomListItems>
+    </Expand>
+  </Type>
+
+  <Type Name="Standard::Collections::Handle&lt;*&gt;">
+    <DisplayString>slot {index}, generation {generation}</DisplayString>
+  </Type>
+
+  <Type Name="Standard::Box&lt;*&gt;">
+    <DisplayString>{*data}</DisplayString>
+    <Expand>
+      <ExpandedItem>*data</ExpandedItem>
+    </Expand>
+  </Type>
+
+  <Type Name="Standard::Shared&lt;*&gt;">
+    <DisplayString Condition="ptr == 0">empty</DisplayString>
+    <DisplayString>{ptr-&gt;data} (owners: {ptr-&gt;strong_references})</DisplayString>
+    <Expand>
+      <Item Name="[owners]" Condition="ptr != 0">ptr-&gt;strong_references</Item>
+      <ExpandedItem Condition="ptr != 0">ptr-&gt;data</ExpandedItem>
+    </Expand>
+  </Type>
+
+</AutoVisualizer>

@@ -5,6 +5,7 @@
 //! CLI writes a stub per library from that; nothing lists them by hand.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::PathBuf;
 
 use lilac_error::Diags;
 use lilac_ir::LirModule;
@@ -35,6 +36,8 @@ pub(crate) struct LibraryManifests {
     pub imports: Vec<(String, Import)>,
     /// `ios.frameworks` of each library, in mount order.
     pub frameworks: Vec<String>,
+    /// `link.natvis` of each library, in mount order.
+    pub natvis: Vec<PathBuf>,
 }
 
 /// The kind of system library `target`'s native link imports from: a DLL
@@ -63,6 +66,7 @@ impl Session {
                 .map(|import| (String::new(), import.clone()))
                 .collect(),
             frameworks: Vec::new(),
+            natvis: Vec::new(),
         };
         let mut failed = false;
         for (name, dir) in self.config.libraries.clone() {
@@ -92,6 +96,8 @@ impl Session {
                     .into_iter()
                     .map(|import| (name.clone(), import)),
             );
+            let natvis = manifest.natvis.map(|file| dir.join(file.value));
+            found.natvis.extend(natvis);
             if let Some(frameworks) = manifest.ios.frameworks {
                 found.frameworks.extend(frameworks.value);
             }
@@ -183,5 +189,12 @@ impl Session {
     #[must_use]
     pub fn library_frameworks(&self) -> &[String] {
         &self.output.libraries.frameworks
+    }
+
+    /// The `.natvis` files the mounted libraries' manifests name
+    /// (`link.natvis`), which go in a PDB with the project's.
+    #[must_use]
+    pub fn library_natvis(&self) -> &[PathBuf] {
+        &self.output.libraries.natvis
     }
 }

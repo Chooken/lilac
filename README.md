@@ -192,6 +192,7 @@ args = ["-lm", "vendor/libgreet.a"]
 | `link.libc` | `true` or `false` | `false` | `--libc[=on\|off]` |
 | `link.linker` | a program on `PATH`, or a path | `LILAC_LINKER`, else `cc` or `clang` | `--linker=` |
 | `link.args` | an array of strings | `[]` | `--link-arg=` |
+| `link.natvis` | how Windows debuggers show the types declared here: a `.natvis` file, put in the PDB | none |  |
 | `link.script` | a linker script, for ELF targets | none | `--link-script=` |
 | `link.entry` | the symbol the program starts at | `.lilac.native_entry` | `--link-entry=` |
 

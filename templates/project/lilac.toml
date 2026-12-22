@@ -50,6 +50,9 @@ args = []
 # A linker script: where a program for a machine with no OS loads
 # (--link-script=).
 # script = "machine.ld"
+# How Windows debuggers show the types declared here: a .natvis file,
+# put in the PDB.
+# natvis = "types.natvis"
 # The symbol the program starts at (--link-entry=). By default,
 # Lilac's own entry.
 # entry = "start"

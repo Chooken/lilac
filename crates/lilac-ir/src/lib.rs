@@ -21,6 +21,7 @@ use lilac_target::{Scalar, Target};
 mod dce;
 pub mod debug;
 mod names;
+pub mod natvis;
 mod print;
 pub mod runtime;
 pub mod trace;

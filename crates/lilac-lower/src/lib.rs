@@ -65,6 +65,8 @@ pub struct Lowered {
     pub variables: HashMap<String, Vec<lilac_ir::debug::LirVariable>>,
     /// Layout name -> the type's name as written, for debug information.
     pub type_names: HashMap<String, String>,
+    /// Layout name -> the either's variants, for debug information.
+    pub variants: HashMap<String, Vec<lilac_ir::debug::DebugVariant>>,
     /// What `@entry` calls through `@root` ([`HirProgram::roots`]).
     pub roots: Vec<Symbol>,
 }
@@ -124,14 +126,43 @@ pub fn lower(
         .iter()
         .map(|(&id, name)| (name.clone(), lower.types.display(id)))
         .collect();
+    let variants = debug_variants(hir, &lower.type_names);
     Lowered {
         module: lower.module,
         names: lower.names,
         symbols: lower.symbols,
         variables: lower.variables,
         type_names,
+        variants,
         roots,
     }
+}
+
+/// Each either's variants, by its layout's name in `type_names`.
+fn debug_variants(
+    hir: &HirProgram,
+    type_names: &HashMap<TypeId, String>,
+) -> HashMap<String, Vec<lilac_ir::debug::DebugVariant>> {
+    let eithers = hir.layouts.iter().filter_map(|(id, layout)| match layout {
+        Layout::Enum {
+            variants, numbers, ..
+        } => Some((type_names.get(id)?.clone(), variants, numbers)),
+        _ => None,
+    });
+    eithers
+        .map(|(either, variants, numbers)| {
+            let variants = variants.iter().zip(numbers);
+            let variants = variants.map(|((name, payload), &number)| {
+                let name = name.clone();
+                lilac_ir::debug::DebugVariant {
+                    name,
+                    number,
+                    has_payload: payload.is_some(),
+                }
+            });
+            (either, variants.collect())
+        })
+        .collect()
 }
 
 impl<'a> Lower<'a> {
