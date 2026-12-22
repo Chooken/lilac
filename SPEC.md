@@ -1192,7 +1192,8 @@ scratch: @array(@bit8, 64)   // zeroed
 
 An initializer may also hold **addresses**: a function's (`ref f`, a
 function value) and another global's (`ref other`), in a field or an either
-payload, also cast to another `ref` type (`ref count as ref unknown`).
+payload, also cast to another `ref` type (`ref count as ref unknown`), or given to a
+`=>` function that puts it there (`Lazy[Int].new(ref make)`).
 That makes static tables of functions (vtables) globals. An address is
 known only once the program is linked, so nothing in an initializer
 computes with one: comparing it, branching on it or reading it as a

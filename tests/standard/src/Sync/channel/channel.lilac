@@ -1,0 +1,222 @@
+// `Sync.Channel`: every item arrives once and in order, the last sender's
+// drop finishes it, a full one holds senders back, and nothing leaks.
+
+using Standard
+using Standard.Collections
+using Standard.Sync as Sync
+using Standard.Testing
+using Standard.Threads
+
+SendJob: structure {
+    sender: Sync.Sender[Int]
+    first: Int
+    count: Int
+
+    run: function (self) nothing {
+        i: Int = 0
+        loop if i < self.count {
+            expect(self.sender.send(self.first + i))
+            i += 1
+        }
+    }
+}
+
+test "items come out in order" {
+    sender: Sync.Sender[Int], receiver: Sync.Receiver[Int] = Sync.Channel[Int].new()
+    Thread[SendJob].start(SendJob { sender = sender, first = 0, count = 1000 }).detach()
+    sender.close()
+    next: Int = 0
+    loop if receiver.receive() -> item: Int {
+        expect_equal[Int](item, next)
+        next += 1
+    }
+    expect_equal[Int](next, 1000)
+    expect(receiver.is_finished())
+}
+
+ReceiveJob: structure {
+    receiver: Sync.Receiver[Int]
+    items: List[Int]
+
+    run: function (self) nothing {
+        loop if self.receiver.receive() -> item: Int {
+            self.items.add(item)
+        }
+    }
+}
+
+// Four senders and four receivers of 4,000 items: each arrives once, and
+// one receiver sees one sender's in order.
+many: function (sender: Sync.Sender[Int], receiver: Sync.Receiver[Int]) nothing {
+    receivers: ThreadGroup[ReceiveJob] = ThreadGroup[ReceiveJob].new()
+    senders: ThreadGroup[SendJob] = ThreadGroup[SendJob].new()
+    i: Int = 0
+    loop if i < 4 {
+        receivers.start(ReceiveJob { receiver = receiver, items = List[Int].new() })
+        senders.start(SendJob { sender = sender, first = i * 1000, count = 1000 })
+        i += 1
+    }
+    sender.close()
+    if true {
+        // Joined, and their senders dropped, here.
+        done: List[SendJob] = @move(senders).join()
+    }
+    seen: List[Bool] = List[Bool].new()
+    i = 0
+    loop if i < 4000 {
+        seen.add(false)
+        i += 1
+    }
+    jobs: List[ReceiveJob] = @move(receivers).join()
+    j: Int = 0
+    loop if j < 4 {
+        latest: List[Int] = List[Int].new()
+        i = 0
+        loop if i < 4 {
+            latest.add(-1)
+            i += 1
+        }
+        i = 0
+        loop if i < jobs.read(j).items.get_count() {
+            item: Int = jobs.read(j).items.read(i)
+            expect(not seen.read(item))
+            seen.get(item) = true
+            expect(item > latest.read(item / 1000))
+            latest.get(item / 1000) = item
+            i += 1
+        }
+        j += 1
+    }
+    i = 0
+    loop if i < 4000 {
+        expect(seen.read(i))
+        i += 1
+    }
+}
+
+test "many senders and receivers" {
+    sender: Sync.Sender[Int], receiver: Sync.Receiver[Int] = Sync.Channel[Int].new()
+    many(sender, receiver)
+    inlet: Sync.Sender[Int], outlet: Sync.Receiver[Int] = Sync.Channel[Int].bounded(3)
+    many(inlet, outlet)
+}
+
+test "a full channel holds its senders back" {
+    sender: Sync.Sender[Int], receiver: Sync.Receiver[Int] = Sync.Channel[Int].bounded(2)
+    expect(sender.send(1))
+    expect(sender.send(2))
+    if sender.try_send(3) {
+        @panic("it is full")
+    } else -> rejected: Int {
+        expect_equal[Int](rejected, 3)
+    }
+    thread: Thread[SendJob] = Thread[SendJob].start(SendJob { sender = sender, first = 3, count = 1 })
+    // It cannot finish before something is taken.
+    sleep(20)
+    expect(not thread.is_finished())
+    i: Int = 1
+    loop if i <= 3 {
+        item: Int = receiver.receive() else {
+            @panic("an item is missing")
+        }
+        expect_equal[Int](item, i)
+        i += 1
+    }
+    thread.join()
+}
+
+test "receiving without waiting, or not for long" {
+    sender: Sync.Sender[Int], receiver: Sync.Receiver[Int] = Sync.Channel[Int].new()
+    if receiver.try_receive() -> _item: Int {
+        @panic("nothing was sent")
+    }
+    if receiver.receive_timeout(10) -> _item: Int {
+        @panic("nothing was sent")
+    }
+    expect(not receiver.is_finished())
+    Thread[SendJob].start(SendJob { sender = sender, first = 7, count = 1 }).detach()
+    if receiver.receive_timeout(Int.MAX) -> item: Int {
+        expect_equal[Int](item, 7)
+    } else {
+        @panic("an item came")
+    }
+    sender.send(8)
+    sender.close()
+    if receiver.receive() -> item: Int {
+        // What is left still comes.
+        expect_equal[Int](item, 8)
+    } else {
+        @panic("an item was left")
+    }
+    if receiver.receive() -> _item: Int {
+        @panic("it is finished")
+    }
+    expect(receiver.is_finished())
+}
+
+dropped: Sync.AtomicInt = Sync.AtomicInt.new(0)
+
+// Moves only.
+Parcel: structure {
+    text: String
+
+    @on_drop: function (self) nothing {
+        dropped.increment()
+    }
+}
+
+parcel: function () parcel: Parcel {
+    parcel = Parcel { text = String.new("a parcel with a text on the heap") }
+}
+
+test "what nobody receives is dropped once" {
+    dropped.set(0)
+    sender: Sync.Sender[Parcel], receiver: Sync.Receiver[Parcel] = Sync.Channel[Parcel].new()
+    i: Int = 0
+    loop if i < 10 {
+        sender.send(parcel())
+        i += 1
+    }
+    if receiver.receive() -> first: Parcel {
+        expect_text(first.text, "a parcel with a text on the heap")
+    }
+    expect_equal[Int](dropped.get(), 1)
+    receiver.close()
+    expect_equal[Int](dropped.get(), 10)
+    expect(not sender.has_receiver())
+    expect(not sender.send(parcel()))
+    expect_equal[Int](dropped.get(), 11)
+    if sender.try_send(parcel()) {
+        @panic("nobody is left")
+    }
+    expect_equal[Int](dropped.get(), 12)
+}
+
+test "an item may hold an end of a channel" {
+    replies: Sync.Sender[Sync.Sender[Int]], requests: Sync.Receiver[Sync.Sender[Int]] = Sync.Channel[Sync.Sender[Int]].new()
+    answer: Sync.Sender[Int], answers: Sync.Receiver[Int] = Sync.Channel[Int].new()
+    replies.send(answer)
+    answer.close()
+    expect(not answers.is_finished())
+    // What was left in `requests` drops, and with it the last sender.
+    requests.close()
+    expect(answers.is_finished())
+}
+
+BlockedJob: structure {
+    sender: Sync.Sender[Int]
+    sent: Bool
+
+    run: function (self) nothing {
+        self.sent = self.sender.send(2)
+    }
+}
+
+test "a waiting sender stops when nobody is left" {
+    sender: Sync.Sender[Int], receiver: Sync.Receiver[Int] = Sync.Channel[Int].bounded(1)
+    sender.send(1)
+    thread: Thread[BlockedJob] = Thread[BlockedJob].start(BlockedJob { sender = sender, sent = true })
+    sleep(5)
+    receiver.close()
+    expect(not thread.join().sent)
+}

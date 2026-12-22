@@ -1,7 +1,7 @@
 #!/usr/bin/perl
 # Generates lib/Standard's numeric types (math plan phases 2-4, 6): the ten
-# integer files, four bits files and three float files are this script's output, so change
-# the script and rerun it (`perl scripts/numeric_types.pl lib/Standard`)
+# integer files, four bits files, three float files and `Sync`'s ten atomic
+# files are this script's output, so change the script and rerun it (`perl scripts/numeric_types.pl lib/Standard`)
 # rather than editing them by hand.
 use strict;
 use warnings;
@@ -1280,5 +1280,83 @@ for my $f (@floats) {
     my $file = "$out/" . lc($f->[0]) . ".lilac";
     open my $fh, '>', $file or die "$file: $!";
     print $fh $header, float_file($f);
+    close $fh;
+}
+
+# `@atomic_<op>` at each ordering `MemoryOrder` names, as a match on
+# `order`; the arms in %$refused panic with their message.
+sub atomic_match {
+    my ($op, $suffix, $args, $refused) = @_;
+    my $text = "match order {\n";
+    for my $order (['Relaxed', 'relaxed_'], ['Acquire', 'acquire_'], ['Release', 'release_'],
+                   ['AcquireRelease', 'acq_rel_'], ['SequentiallyConsistent', '']) {
+        my $why = $refused->{$order->[0]};
+        my $value = $why ? "\@panic(\"$why\")" : "\@atomic_${op}_$order->[1]$suffix($args)";
+        $text .= "            .$order->[0] => $value\n";
+    }
+    return $text . "        }";
+}
+
+# The atomic of integer type $t: `AtomicInt32` over an `Int32`.
+sub atomic_file {
+    my ($t) = @_;
+    my ($name, $bits, $signed) = @$t;
+    my ($c, $atomic) = (container($bits), "Atomic$name");
+    my $u = $signed ? '' : '_u';
+    my $article = $name =~ /^I/ ? 'An' : 'A';
+    my $self = "self: readonly $atomic";
+    my $text = "/// $article `$name` that several threads may use at once: each function is one\n";
+    $text .= "/// step no other thread sees half done, with no lock.\n///\n";
+    $text .= "/// The `_with` functions take a `MemoryOrder`, for code that needs less\n";
+    $text .= "/// than the full order the others keep; when in doubt, use the others.\n";
+    $text .= "$atomic: structure {\n\n    private {\n        data: $c\n\n";
+    $text .= "        // The value, to change through a `readonly`: atomics are how\n        // several threads change one.\n";
+    $text .= "        cell: function ($self) ref $c => ref self.data as ref unknown as ref $c\n    }\n\n";
+    $text .= "    /// It synchronizes itself: threads may change one through a `ref`\n    /// each, so a `Shared` of it may be sent (`Shared`).\n";
+    $text .= "    IS_SYNCHRONIZED: Bool => true\n\n";
+    $text .= "    new: function (value: $name) $atomic => $atomic { data = value }\n\n";
+    $text .= "    get: function ($self) result: $name {\n        result = \@atomic_load_$bits(ref self.data)\n    }\n\n";
+    my %load = (Release => 'a load cannot be `.Release`: use `.Acquire`', AcquireRelease => 'a load cannot be `.AcquireRelease`: use `.Acquire`');
+    $text .= "    /// `get` in `order`: `.Relaxed`, `.Acquire` or `.SequentiallyConsistent`.\n";
+    $text .= "    get_with: function ($self, order: MemoryOrder) result: $name {\n        result = "
+        . atomic_match('load', $bits, 'ref self.data', \%load) . "\n    }\n\n";
+    $text .= "    set: function ($self, value: $name) nothing {\n        \@atomic_store_$bits(ref self.cell(), value as $c)\n    }\n\n";
+    my %store = (Acquire => 'a store cannot be `.Acquire`: use `.Release`', AcquireRelease => 'a store cannot be `.AcquireRelease`: use `.Release`');
+    $text .= "    /// `set` in `order`: `.Relaxed`, `.Release` or `.SequentiallyConsistent`.\n";
+    $text .= "    set_with: function ($self, value: $name, order: MemoryOrder) nothing {\n        "
+        . atomic_match('store', $bits, "ref self.cell(), value as $c", \%store) . "\n    }\n\n";
+    for my $step (['increment', 'add', 'one more'], ['decrement', 'sub', 'one less']) {
+        my ($method, $op, $what) = @$step;
+        $text .= "    /// Makes it $what, wrapping past the ends, and gives what it was.\n";
+        $text .= "    $method: function ($self) old_value: $name {\n        old_value = \@atomic_${op}_$bits(ref self.cell(), 0x1)\n    }\n\n";
+    }
+    for my $rmw (['add', 'add', 'amount', 'Adds `amount`, wrapping past the ends, and gives what it was.'],
+                 ['subtract', 'sub', 'amount', 'Subtracts `amount`, wrapping past the ends, and gives what it was.'],
+                 ['min', "min$u", 'value', 'Lowers it to `value` if that is less, and gives what it was.'],
+                 ['max', "max$u", 'value', 'Raises it to `value` if that is more, and gives what it was.'],
+                 ['swap', 'swap', 'value', 'Sets it to `value`, and gives what it was.']) {
+        my ($method, $op, $param, $doc) = @$rmw;
+        my $args = "ref self.cell(), $param as $c";
+        $text .= "    /// $doc\n";
+        $text .= "    get_then_$method: function ($self, $param: $name) old_value: $name {\n        old_value = \@atomic_${op}_$bits($args)\n    }\n\n";
+        $text .= "    /// `get_then_$method` in `order`.\n";
+        $text .= "    get_then_${method}_with: function ($self, $param: $name, order: MemoryOrder) old_value: $name {\n        old_value = "
+            . atomic_match($op, $bits, $args, {}) . "\n    }\n\n";
+    }
+    my $args = "ref self.cell(), current_value as $c, new_value as $c";
+    my $params = "($self, current_value: $name, new_value: $name";
+    $text .= "    /// Sets it to `new_value` if it is `current_value`; else changes nothing\n    /// and fails with what it is.\n";
+    $text .= "    compare_and_swap: function $params) nothing else old_value: $name {\n";
+    $text .= "        old_value = \@atomic_compare_swap_$bits($args)\n        if current_value != old_value {\n            fail\n        }\n    }\n\n";
+    $text .= "    /// `compare_and_swap` in `order`; one that fails only loads, in the\n    /// strongest order a load can have within `order`.\n";
+    $text .= "    compare_and_swap_with: function $params, order: MemoryOrder) nothing else old_value: $name {\n        old_value = "
+        . atomic_match('compare_swap', $bits, $args, {}) . "\n        if current_value != old_value {\n            fail\n        }\n    }\n}\n";
+    return $text;
+}
+
+for my $t (@ints) {
+    my $file = "$out/Sync/atomic_" . lc($t->[0]) . ".lilac";
+    open my $fh, '>', $file or die "$file: $!";
+    print $fh $header, atomic_file($t);
     close $fh;
 }

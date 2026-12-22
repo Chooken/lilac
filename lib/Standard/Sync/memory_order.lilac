@@ -1,0 +1,18 @@
+/// How an atomic operation orders the memory around it for other threads
+/// (the atomics' `_with` functions). The functions without one are
+/// `.SequentiallyConsistent`, which is never wrong; a weaker order can be
+/// faster, and is wrong unless the code around it was written for it.
+MemoryOrder: either {
+    /// Only the atomic itself: a count nobody draws conclusions from.
+    Relaxed
+    /// What another thread did before its `.Release` of this value is seen
+    /// after this. For loads, and changes, which load too.
+    Acquire
+    /// What this thread did before this is seen by whoever `.Acquire`s the
+    /// value. For stores, and changes.
+    Release
+    /// Both, for a change.
+    AcquireRelease
+    /// Both, and every thread sees all such operations in one order.
+    SequentiallyConsistent
+}

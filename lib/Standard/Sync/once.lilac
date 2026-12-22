@@ -1,0 +1,48 @@
+/// Runs something exactly once, however many threads ask: the first to
+/// `run` does the work, and the others wait until it is done.
+///
+///     setup: Sync.Once = Sync.Once.NEW
+///
+///     ask: function () nothing {
+///         setup.run(ref load_settings)
+///         // The settings are loaded here, on every thread.
+///     }
+///
+/// To make a value once, use a `Lazy`. A zeroed `Once` is ready to use. The
+/// action must not `run` the same `Once`: it would wait for itself
+/// (Debug builds panic).
+Once: structure {
+
+    private {
+        raw: RawMutex
+        done: @bit32
+
+        cell: function (self: readonly Once) ref @bit32 => ref self.done as ref unknown as ref @bit32
+    }
+
+    /// It synchronizes itself: threads may change one through a `ref`
+    /// each, so a `Shared` of it may be sent (`Shared`).
+    IS_SYNCHRONIZED: Bool => true
+
+    /// One that has not run (the zero value).
+    NEW: Once => Once { raw = RawMutex.UNLOCKED, done = 0x0 }
+
+    /// Runs `action` if nothing has run yet, and returns once it has.
+    run: function (self: readonly Once, action: ref function () nothing) nothing {
+        if self.is_done() {
+            return
+        }
+        self.raw.lock()
+        if not self.is_done() {
+            action()
+            // What `action` did is seen by every thread that sees this.
+            @atomic_store_release_32(ref self.cell(), 0x1)
+        }
+        self.raw.unlock()
+    }
+
+    /// Whether the action has run and returned.
+    is_done: function (self: readonly Once) done: Bool {
+        done = @atomic_load_acquire_32(ref self.done) == 0x1
+    }
+}

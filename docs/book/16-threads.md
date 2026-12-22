@@ -232,6 +232,75 @@ error[E101]: `list` is used while `thread` has it
 Swap the last two lines and it's fine: after `join`, `list` is yours again.
 `ScopedThreadGroup` is the group of threads that borrow.
 
+## Talking through a channel
+
+Often threads don't need to share anything: one makes things, another uses
+them. A **channel** is a queue between threads. It has two ends: what goes
+into the `Sender` comes out of the `Receiver`, in the same order.
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Sync as Sync
+using Standard.Threads
+
+Squares: structure {
+    results: Sync.Sender[Int]
+    last: Int
+
+    run: function (self) nothing {
+        n: Int = 1
+        loop if n <= self.last {
+            self.results.send(n * n)
+            n += 1
+        }
+    }
+}
+
+main: function () nothing {
+    sender: Sync.Sender[Int], receiver: Sync.Receiver[Int] = Sync.Channel[Int].new()
+    thread: Thread[Squares] = Thread[Squares].start(Squares { results = sender, last = 5 })
+    sender.close()
+
+    thread.detach()
+    loop if receiver.receive() -> square: Int {
+        print_line($"{square}")
+    }
+    print_line("that was all")
+}
+```
+
+```text
+1
+4
+9
+16
+25
+that was all
+```
+
+`receive` waits until there's something to give. The loop handles each
+square as soon as it's ready, without waiting for the thread to finish.
+
+How does the loop know when to stop? `receive` fails once every sender is
+gone and the queue is empty. Both ends can be copied, and here there are
+two senders: the one in the job, which goes when the job does, and the one
+`main` kept. That's why `main` calls `sender.close()`. **Forget it and the
+loop waits forever**, since for all the channel knows, `main` might still
+send something.
+
+Copies make bigger arrangements easy. Give a copy of the sender to four
+threads and all their results arrive in one place; give a copy of the
+receiver to four threads and they share out the work, each item going to
+one of them.
+
+- `Sync.Channel[T].bounded(10)` makes a channel that holds at most 10
+  items. `send` then waits while it's full, so a fast sender can't fill the
+  memory while a slow receiver catches up.
+- `try_receive()` doesn't wait, and `receive_timeout(milliseconds)` waits
+  only so long. A game can check for finished work once a frame this way.
+- `send` gives back `false` when no receiver is left, so a worker can stop.
+
 ## Sharing data with a mutex
 
 Sometimes threads really do need to change the same value. Then you need
@@ -373,7 +442,8 @@ main: function () nothing {
 ```
 
 `AtomicInt` has `get`, `set`, `increment`, `decrement`, `get_then_add`,
-`compare_and_swap` and more; `AtomicBool` is the same for a `Bool`.
+`compare_and_swap` and more; `AtomicBool` is the same for a `Bool`, and
+there is one for every integer type (`AtomicUint32`, `AtomicInt64`, ...).
 
 With a plain `Int` and `count += 1`, two threads could both read 41, both
 add one, and both write 42: one visit lost.
@@ -384,15 +454,69 @@ The compiler checks what you *give* a thread. A global needs no giving: any
 function can name it, on any thread, and Lilac doesn't check that yet. If
 threads use a global that changes, make it a `Sync.Mutex` or an atomic.
 
+## Making a value once
+
+Some globals can't be worked out while compiling: a table read from a
+file, say. `Sync.Lazy` makes its value the first time any thread asks for
+it, exactly once, and everyone else waits for that:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+using Standard.Sync as Sync
+
+primes: Sync.Lazy[List[Int]] = Sync.Lazy[List[Int]].new(ref find_primes)
+
+find_primes: function () primes: List[Int] {
+    print_line("looking for primes")
+    primes = List[Int].new()
+    n: Int = 2
+    loop if n < 30 {
+        is_prime: Bool = true
+        i: Int = 0
+        loop if i < primes.get_count() {
+            if n % primes.read(i) == 0 {
+                is_prime = false
+            }
+            i += 1
+        }
+        if is_prime {
+            primes.add(n)
+        }
+        n += 1
+    }
+}
+
+main: function () nothing {
+    print_line($"{primes.value().get_count()} primes")
+    print_line($"the last is {primes.value().read(9)}")
+}
+```
+
+```text
+looking for primes
+10 primes
+the last is 29
+```
+
+The value is readonly, since every thread sees the same one. `Sync.Once` is
+the same for something to *do* once rather than a value to make.
+
 ## Waiting for something to happen
 
-A thread that must wait until another thread has done something (an item
-arrived in a queue, say) shouldn't spin in a loop checking. `Sync.Condvar`
-lets it sleep until another thread wakes it: `guard = guard.wait(ref
-condvar)` releases the guard's lock while sleeping and hands the guard
-back once it has the lock again, and the other thread calls
-`notify_one()` or `notify_all()`. See
-`Standard/Sync/condvar.lilac` for the details.
+A thread that waits for others shouldn't spin in a loop checking. A
+channel, or `join`, is usually the way. `Standard.Sync` has three more:
+
+- **`WaitGroup`** counts things that are under way: `add(3)`, then `done()`
+  as each ends, and `wait()` sleeps until all are.
+- **`Barrier`** is a line that threads wait at until all of them have
+  arrived, for work done in steps.
+- **`Condvar`** is what the others are made of: it lets a thread that holds
+  a mutex sleep until another changes what's inside. `guard = guard.wait(ref
+  condvar)` releases the lock while sleeping and has it again when it
+  returns, and the other thread calls `notify_one()` or `notify_all()`. See
+  `Standard/Sync/condvar.lilac` for the details.
 
 ## Summary
 
@@ -403,6 +527,8 @@ back once it has the lock again, and the other thread calls
 - `ScopedThread[Job]` and `ScopedThreadGroup[Job]` let a job borrow: by
   `readonly` what everyone only reads, by `ref` what it has to itself until
   the join.
+- `Sync.Channel[T]` moves values from thread to thread. The loop over its
+  receiver ends when every sender is gone, so `close` the one you kept.
 - `Sync.Mutex[T]` guards a value several threads change; its guard unlocks
   when dropped.
 - `Sync.AtomicInt` and `AtomicBool` are shared numbers and flags that need

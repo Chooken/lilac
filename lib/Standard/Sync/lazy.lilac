@@ -1,0 +1,63 @@
+using Standard
+
+/// A value made the first time it is asked for, once, whichever thread
+/// asks first; the others wait for it. It is how a global gets a value
+/// that has to be worked out while the program runs:
+///
+///     words: Sync.Lazy[List[String]] = Sync.Lazy[List[String]].new(ref load_words)
+///
+///     load_words: function () words: List[String] { ... }
+///
+///     count_words: function () Int => words.value().get_count()
+///
+/// The value is `readonly`, since every thread reaches the same one: to
+/// change it, make it a `Mutex` or an atomic. `make` must not ask for the
+/// same `Lazy` (Debug builds panic).
+Lazy[T]: structure {
+
+    private {
+        make: ref function () T
+        raw: RawMutex
+        done: @bit32
+        made: Optional[T]
+    }
+
+    /// It synchronizes itself: threads may ask one through a `ref` each, so
+    /// a `Shared` of it may be sent (`Shared`).
+    IS_SYNCHRONIZED: Bool => true
+
+    /// Every thread that asks reads the one value, which one of them made.
+    @shareable: function () yes: @bit8 => @is_sendable(T) and @is_shareable(T)
+
+    /// A value `make` will make.
+    new: function (make: ref function () T) Lazy[T] => Lazy[T] {
+        make = make
+        raw = RawMutex.UNLOCKED
+        done = 0x0
+        made = .None
+    }
+
+    /// The value, made now if it has not been.
+    value: function (self: readonly Lazy[T]) value: readonly T {
+        if not self.is_made() {
+            self.raw.lock()
+            if not self.is_made() {
+                // The lock is held, and nobody reads `made` before `done`.
+                cell: ref Lazy[T] = ref self as ref unknown as ref Lazy[T]
+                cell.made = .Some(self.make())
+                @atomic_store_release_32(ref cell.done, 0x1)
+            }
+            self.raw.unlock()
+        }
+        if self.made.read() -> made: readonly T {
+            value = ref made
+        } else {
+            @panic("a Lazy that was made has no value")
+        }
+    }
+
+    /// Whether the value has been made, so `value` would not wait.
+    is_made: function (self: readonly Lazy[T]) made: Bool {
+        made = @atomic_load_acquire_32(ref self.done) == 0x1
+    }
+}

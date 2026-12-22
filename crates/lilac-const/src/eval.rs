@@ -353,8 +353,9 @@ impl<'a, F: Facts> Evaluator<'a, F> {
     }
 
     /// The value of `expr`, which takes an address (`ref`, or a `ref`
-    /// cast): a function's address and a global's are constant, and so is
-    /// one cast to another `ref` type; any other `ref` is not.
+    /// cast, or a `ref` local): a function's address and a global's are
+    /// constant, and so is one cast to another `ref` type; any other `ref`
+    /// is not.
     fn eval_address(&self, eval: &mut Eval, expr: &HirExpr) -> Option<Value> {
         match &expr.kind {
             HirExprKind::FuncRef(key) => Some(Value::Func(key.clone())),
@@ -363,6 +364,11 @@ impl<'a, F: Facts> Evaluator<'a, F> {
                 _ => None,
             },
             HirExprKind::Retype(inner) => self.eval(eval, inner).filter(Value::is_address),
+            // A `=>` function's `ref` parameter given one.
+            HirExprKind::Local(id) => {
+                let held = eval.frames.last()?.get(id)?;
+                held.is_address().then(|| held.clone())
+            }
             _ => None,
         }
     }
@@ -383,7 +389,8 @@ impl<'a, F: Facts> Evaluator<'a, F> {
         if matches!(
             expr.kind,
             HirExprKind::FuncRef(_) | HirExprKind::RefOf(_) | HirExprKind::Retype(_)
-        ) {
+        ) || (expr.ty.is_ref && matches!(expr.kind, HirExprKind::Local(_)))
+        {
             return self.eval_address(eval, expr);
         }
         // A value with a drop or copy hook is never constant: skipping its

@@ -1,0 +1,322 @@
+// Channels: a queue between threads. One lock guards the queue and the
+// counts of its two ends; threads sleep on a `Condvar` each for an item and
+// for room. Every item, and what is left at the end, is dropped with the
+// lock free, since an item may hold an end of this very channel.
+
+using Standard
+using Standard.Memory
+using Standard.Os as Os
+
+/// A way to send values from thread to thread: whatever goes into the
+/// `Sender` comes out of the `Receiver`, in order, each value once.
+///
+///     sender: Sync.Sender[Int], receiver: Sync.Receiver[Int] = Sync.Channel[Int].new()
+///
+/// Give one end to a thread, in its job. Both ends copy, and a copy is
+/// another end of the same channel, so many threads may send and many
+/// receive. A value that is sent moves, or is copied, so no two threads
+/// ever hold it.
+///
+/// The channel is finished when its last `Sender` is gone: `receive` then
+/// gives what is left and fails after that, which ends a loop over it:
+///
+///     loop if receiver.receive() -> item: Int { ... }
+///
+/// That needs *every* sender to be gone, the one you kept too: `close` it
+/// when you have nothing more to send, or the loop waits forever.
+Channel[T]: structure {
+
+    /// A channel that holds any number of values, so `send` never waits.
+    new: function () (sender: Sender[T], receiver: Receiver[T]) {
+        shared: Shared[ChannelState[T]] = new_state[T](Int.MAX)
+        sender = Sender[T] { shared = shared }
+        receiver = Receiver[T] { shared = shared }
+    }
+
+    /// A channel that holds at most `capacity` values (at least 1): `send`
+    /// waits while it is full, so a fast sender cannot run far ahead of a
+    /// slow receiver.
+    bounded: function (capacity: Int) (sender: Sender[T], receiver: Receiver[T]) {
+        if capacity < 1 {
+            @panic($"a channel for {capacity} values: it needs room for at least one")
+        }
+        shared: Shared[ChannelState[T]] = new_state[T](capacity)
+        sender = Sender[T] { shared = shared }
+        receiver = Receiver[T] { shared = shared }
+    }
+}
+
+/// The end of a `Channel` that values go into. Copying it gives another
+/// sender; the channel is finished once all are gone.
+Sender[T]: structure {
+
+    private {
+        shared: Shared[ChannelState[T]]
+    }
+
+    /// The values it takes come out on another thread.
+    @sendable: function () yes: @bit8 => @is_sendable(T)
+    /// The values it takes come out on another thread.
+    @shareable: function () yes: @bit8 => @is_sendable(T)
+
+    /// Puts `value` in the channel, waiting for room if it is bounded and
+    /// full. `sent` is false when no receiver is left: nobody could ever
+    /// get the value, so it is dropped.
+    send: function (self: readonly Sender[T], value: T) sent: Bool {
+        state: readonly ChannelState[T] = ref self.shared.read()
+        guard: MutexGuard[ChannelQueue[T]] = state.queue.lock()
+        loop if guard.value().receivers > 0 and guard.value().is_full() {
+            guard.value().waiting_senders += 1
+            guard = @move(guard).wait(ref state.has_room)
+            guard.value().waiting_senders -= 1
+        }
+        sent = guard.value().receivers > 0
+        if sent {
+            guard.value().items.add(value)
+            wake: Bool = guard.value().waiting_receivers > 0
+            @move(guard).unlock()
+            if wake {
+                state.has_item.notify_one()
+            }
+        }
+    }
+
+    /// `send` without waiting: fails, handing `value` back, when the
+    /// channel is full or no receiver is left.
+    try_send: function (self: readonly Sender[T], value: T) nothing else rejected: T {
+        state: readonly ChannelState[T] = ref self.shared.read()
+        guard: MutexGuard[ChannelQueue[T]] = state.queue.lock()
+        if guard.value().receivers == 0 or guard.value().is_full() {
+            rejected = value
+            fail
+        }
+        guard.value().items.add(value)
+        wake: Bool = guard.value().waiting_receivers > 0
+        @move(guard).unlock()
+        if wake {
+            state.has_item.notify_one()
+        }
+    }
+
+    /// Whether anyone is left to receive.
+    has_receiver: function (self: readonly Sender[T]) yes: Bool {
+        yes = self.shared.read().queue.lock().value().receivers > 0
+    }
+
+    /// Gives this sender up, as dropping it does. The channel is finished
+    /// once every sender is gone.
+    close: function (self: Sender[T]) nothing {
+        // Dropping it here closes it.
+    }
+
+    @on_copy: function (self) to: Sender[T] {
+        self.shared.read().queue.lock().value().senders += 1
+        to = Sender[T] { shared = self.shared }
+    }
+
+    @on_drop: function (self) nothing {
+        state: readonly ChannelState[T] = ref self.shared.read()
+        guard: MutexGuard[ChannelQueue[T]] = state.queue.lock()
+        guard.value().senders -= 1
+        if guard.value().senders == 0 {
+            // No more items will come.
+            state.has_item.notify_all()
+        }
+    }
+}
+
+/// The end of a `Channel` that values come out of. Copying it gives another
+/// receiver; each value goes to one of them.
+Receiver[T]: structure {
+
+    private {
+        shared: Shared[ChannelState[T]]
+    }
+
+    /// The values it gives come from another thread.
+    @sendable: function () yes: @bit8 => @is_sendable(T)
+    /// The values it gives come from another thread.
+    @shareable: function () yes: @bit8 => @is_sendable(T)
+
+    /// The next value, waiting for one if there is none yet. Fails once the
+    /// channel is finished: every sender is gone and nothing is left.
+    receive: function (self: readonly Receiver[T]) item: T else nothing {
+        item = self.receive_within(.None) else fail
+    }
+
+    /// The next value if there is one now; fails otherwise, without
+    /// waiting. `is_finished` says whether one may still come.
+    try_receive: function (self: readonly Receiver[T]) item: T else nothing {
+        item = self.receive_within(.Some(0)) else fail
+    }
+
+    /// `receive`, but fails once about `milliseconds` have passed with
+    /// nothing to give. `is_finished` says whether one may still come.
+    receive_timeout: function (self: readonly Receiver[T], milliseconds: Int) item: T else nothing {
+        item = self.receive_within(.Some(milliseconds)) else fail
+    }
+
+    /// Whether every sender is gone and nothing is left to receive.
+    is_finished: function (self: readonly Receiver[T]) finished: Bool {
+        guard: MutexGuard[ChannelQueue[T]] = self.shared.read().queue.lock()
+        finished = guard.value().senders == 0 and guard.value().items.count == 0
+    }
+
+    /// Gives this receiver up, as dropping it does. Once every receiver is
+    /// gone, `send` stops sending and what was left is dropped.
+    close: function (self: Receiver[T]) nothing {
+        // Dropping it here closes it.
+    }
+
+    @on_copy: function (self) to: Receiver[T] {
+        self.shared.read().queue.lock().value().receivers += 1
+        to = Receiver[T] { shared = self.shared }
+    }
+
+    @on_drop: function (self) nothing {
+        state: readonly ChannelState[T] = ref self.shared.read()
+        // Declared before the guard, so it drops once the lock is free.
+        left: ChannelItems[T] = ChannelItems[T].new()
+        guard: MutexGuard[ChannelQueue[T]] = state.queue.lock()
+        guard.value().receivers -= 1
+        if guard.value().receivers == 0 {
+            // Nobody will take what is left.
+            left = @read(ref guard.value().items)
+            @write(ref guard.value().items, ChannelItems[T].new())
+            state.has_room.notify_all()
+        }
+    }
+
+    private {
+        /// The next value, waiting at most `limit` milliseconds for one, or
+        /// for as long as it takes.
+        receive_within: function (self: readonly Receiver[T], limit: Optional[Int]) item: T else nothing {
+            state: readonly ChannelState[T] = ref self.shared.read()
+            deadline: Optional[Uint64] = .None
+            if limit.get() -> milliseconds: Int {
+                nanos: Uint64 = milliseconds.max(0).to_uint64_wrapping().saturating_multiply(1000000)
+                deadline = .Some(now().saturating_add(nanos))
+            }
+            guard: MutexGuard[ChannelQueue[T]] = state.queue.lock()
+            loop {
+                if guard.value().items.take() -> taken: T {
+                    item = taken
+                    wake: Bool = guard.value().waiting_senders > 0
+                    @move(guard).unlock()
+                    if wake {
+                        state.has_room.notify_one()
+                    }
+                    return
+                }
+                if guard.value().senders == 0 {
+                    fail
+                }
+                match deadline {
+                    .None => {
+                        guard.value().waiting_receivers += 1
+                        guard = @move(guard).wait(ref state.has_item)
+                    }
+                    .Some -> until: Uint64 {
+                        remaining: Uint64 = until.saturating_subtract(now())
+                        if remaining == 0 {
+                            fail
+                        }
+                        guard.value().waiting_receivers += 1
+                        // Timed out or not, it looks once more.
+                        again: MutexGuard[ChannelQueue[T]], _timed_out: Bool = @move(guard).wait_timeout(ref state.has_item, remaining as @bit64)
+                        guard = again
+                    }
+                }
+                guard.value().waiting_receivers -= 1
+            }
+        }
+    }
+}
+
+private {
+    now: function () nanos: Uint64 {
+        nanos = Os.monotonic_nanos()
+    }
+
+    ChannelState[T]: structure {
+        queue: Mutex[ChannelQueue[T]]
+        has_item: Condvar
+        has_room: Condvar
+
+        IS_SYNCHRONIZED: Bool => true
+    }
+
+    ChannelQueue[T]: structure {
+        items: ChannelItems[T]
+        /// The most items it holds.
+        capacity: Int
+        /// The ends that are left.
+        senders: Int
+        receivers: Int
+        /// The threads asleep, so that nobody asks the system to wake none.
+        waiting_senders: Int
+        waiting_receivers: Int
+
+        is_full: function (self: readonly ChannelQueue[T]) Bool => self.items.count == self.capacity
+    }
+
+    new_state[T]: function (capacity: Int) shared: Shared[ChannelState[T]] {
+        shared = Shared[ChannelState[T]].new(ChannelState[T] {
+            queue = Mutex[ChannelQueue[T]].new(ChannelQueue[T] {
+                items = ChannelItems[T].new()
+                capacity = capacity
+                senders = 1
+                receivers = 1
+                waiting_senders = 0
+                waiting_receivers = 0
+            })
+            has_item = Condvar.NEW
+            has_room = Condvar.NEW
+        })
+    }
+
+    /// The items, in a ring, so taking the first moves no other. They may be
+    /// of a type that only moves, which a `List` does not take.
+    ChannelItems[T]: structure {
+        room: Memory[T]
+        first: Int
+        count: Int
+
+        new: function () ChannelItems[T] => ChannelItems[T] { room = Memory[T].empty(), first = 0, count = 0 }
+
+        add: function (self, item: T) nothing {
+            if self.count == self.room.get_count() {
+                self.grow()
+            }
+            @write(ref self.room.get((self.first + self.count) % self.room.get_count()), item)
+            self.count += 1
+        }
+
+        take: function (self) item: T else nothing {
+            if self.count == 0 {
+                fail
+            }
+            item = @read(ref self.room.get(self.first))
+            self.first = (self.first + 1) % self.room.get_count()
+            self.count -= 1
+        }
+
+        grow: function (self) nothing {
+            old_count: Int = self.room.get_count()
+            larger: Memory[T] = Memory[T].new((old_count * 2).max(4))
+            i: Int = 0
+            loop if i < self.count {
+                @write(ref larger.get(i), @read(ref self.room.get((self.first + i) % old_count)))
+                i += 1
+            }
+            self.room = @move(larger)
+            self.first = 0
+        }
+
+        @on_drop: function (self) nothing {
+            loop if self.take() -> _item: T {
+                // Dropped here.
+            }
+        }
+    }
+}

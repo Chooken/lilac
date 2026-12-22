@@ -1,0 +1,86 @@
+// `Sync.WaitGroup` and `Sync.Barrier`.
+
+using Standard
+using Standard.Sync as Sync
+using Standard.Testing
+using Standard.Threads
+
+LoadJob: scoped structure {
+    loading: readonly Sync.WaitGroup
+    loaded: readonly Sync.AtomicInt
+
+    run: function (self) nothing {
+        sleep(1)
+        self.loaded.increment()
+        self.loading.done()
+    }
+}
+
+test "a wait group waits for all of it" {
+    loading: Sync.WaitGroup = Sync.WaitGroup.new()
+    loaded: Sync.AtomicInt = Sync.AtomicInt.new(0)
+    // Nothing to wait for.
+    loading.wait()
+    threads: ScopedThreadGroup[LoadJob] = ScopedThreadGroup[LoadJob].new()
+    round: Int = 1
+    loop if round <= 3 {
+        loading.add(8)
+        i: Int = 0
+        loop if i < 8 {
+            threads.start(LoadJob { loading = ref loading, loaded = ref loaded })
+            i += 1
+        }
+        loading.wait()
+        expect_equal[Int](loaded.get(), round * 8)
+        expect_equal[Int](loading.get_count(), 0)
+        round += 1
+    }
+}
+
+StepJob: scoped structure {
+    line: readonly Sync.Barrier
+    total: readonly Sync.AtomicInt
+    leaders: readonly Sync.AtomicInt
+
+    run: function (self) nothing {
+        step: Int = 1
+        loop if step <= 200 {
+            self.total.increment()
+            if self.line.wait() {
+                self.leaders.increment()
+            }
+            // Everyone has added for this step, and nobody for the next.
+            expect_equal[Int](self.total.get(), step * 6)
+            self.line.wait()
+            step += 1
+        }
+    }
+}
+
+test "a barrier keeps threads in step" {
+    line: Sync.Barrier = Sync.Barrier.new(6)
+    total: Sync.AtomicInt = Sync.AtomicInt.new(0)
+    leaders: Sync.AtomicInt = Sync.AtomicInt.new(0)
+    threads: ScopedThreadGroup[StepJob] = ScopedThreadGroup[StepJob].new()
+    i: Int = 0
+    loop if i < 6 {
+        threads.start(StepJob { line = ref line, total = ref total, leaders = ref leaders })
+        i += 1
+    }
+    threads.join()
+    expect_equal[Int](total.get(), 1200)
+    expect_equal[Int](leaders.get(), 200)
+    alone: Sync.Barrier = Sync.Barrier.new(1)
+    expect(alone.wait())
+}
+
+test "a wait group cannot go below nothing" {
+    group: Sync.WaitGroup = Sync.WaitGroup.new()
+    expect_panic("WaitGroup.done was called more often than things were added")
+    group.done()
+}
+
+test "a channel needs room" {
+    expect_panic("a channel for 0 values: it needs room for at least one")
+    _sender: Sync.Sender[Int], _receiver: Sync.Receiver[Int] = Sync.Channel[Int].bounded(0)
+}

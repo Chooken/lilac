@@ -1,0 +1,53 @@
+using Standard
+
+/// A line threads wait at until all of them have reached it, for work in
+/// steps where each step needs the whole of the last one: `wait` returns on
+/// every thread once `count` of them have called it. It can be used again
+/// at once, for the next step.
+Barrier: structure {
+
+    private {
+        count: Int
+        line: Mutex[BarrierLine]
+        all_here: Condvar
+    }
+
+    /// It synchronizes itself: threads may change one through a `ref`
+    /// each, so a `Shared` of it may be sent (`Shared`).
+    IS_SYNCHRONIZED: Bool => true
+
+    /// A line for `count` threads, at least 1.
+    new: function (count: Int) Barrier => Barrier {
+        count = if count < 1 then @panic("a Barrier needs at least one thread") else count
+        line = Mutex[BarrierLine].new(BarrierLine { waiting = 0, step = 0 })
+        all_here = Condvar.NEW
+    }
+
+    /// Waits until every thread is here. `is_last` is true on exactly one
+    /// of them, for work one thread does between steps.
+    wait: function (self: readonly Barrier) is_last: Bool {
+        guard: MutexGuard[BarrierLine] = self.line.lock()
+        guard.value().waiting += 1
+        if guard.value().waiting == self.count {
+            guard.value().waiting = 0
+            guard.value().step = guard.value().step.wrapping_add(1)
+            self.all_here.notify_all()
+            is_last = true
+            return
+        }
+        step: Int = guard.value().step
+        loop if guard.value().step == step {
+            guard = @move(guard).wait(ref self.all_here)
+        }
+        is_last = false
+    }
+}
+
+private {
+    BarrierLine: structure {
+        waiting: Int
+        /// Changes when the threads waiting may go, so one leaves however
+        /// soon the others wait again.
+        step: Int
+    }
+}

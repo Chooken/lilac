@@ -429,6 +429,17 @@ current_id: function () id: ThreadId
 
 ## Phase 4: talking between threads (`Standard.Sync`, library)
 
+Done (2026-12-22). What differs from the text below:
+
+- `Channel` queues in a ring, not a `List`, so values that only move can
+  be sent.
+- `send` gives `sent: Bool`, false when no receiver is left, and drops the
+  value: nobody could get it. `try_send` hands it back.
+- `receive_timeout` takes milliseconds, like `Threads.sleep`.
+- `Lazy.value` is `readonly`.
+- The model is `crates/lilac-cli/tests/channel_model.rs`, of the channel
+  alone: `RawMutex` has none still.
+
 - **`Channel[T]`**: the beginner's main tool. `Channel[T].new()` gives
   a `Sender[T]` and a `Receiver[T]` (both copyable, holding one
   `Shared` state: many producers, many consumers). `send(value)`,

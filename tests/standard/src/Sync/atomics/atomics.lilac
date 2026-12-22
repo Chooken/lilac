@@ -1,0 +1,498 @@
+// `Sync`'s atomics, every operation of each of the ten types at every order
+// it takes: results, wrapping at the ends, and signed and unsigned order.
+
+using Standard
+using Standard.Sync as Sync
+using Standard.Testing
+
+check_int8: function (order: Sync.MemoryOrder) nothing {
+    // The largest value, so a wrong sign shows in `min` and `max`.
+    atomic: Sync.AtomicInt8 = Sync.AtomicInt8.new(Int8.MAX)
+    expect_equal[Int8](atomic.get_then_add_with(1, order), Int8.MAX)
+    expect_equal[Int8](atomic.get_then_subtract_with(1, order), Int8.MIN)
+    expect_equal[Int8](atomic.get_then_min_with(Int8.MIN, order), Int8.MAX)
+    expect_equal[Int8](atomic.get_then_max_with(Int8.MAX, order), Int8.MIN)
+    expect_equal[Int8](atomic.get_then_swap_with(5, order), Int8.MAX)
+    if atomic.compare_and_swap_with(4, 6, order) {
+        @panic("it is 5")
+    } else -> actual: Int8 {
+        expect_equal[Int8](actual, 5)
+    }
+    if atomic.compare_and_swap_with(5, 6, order) {
+        expect_equal[Int8](atomic.get(), 6)
+    } else {
+        @panic("it was 5")
+    }
+}
+
+test "AtomicInt8" {
+    check_int8(.Relaxed)
+    check_int8(.Acquire)
+    check_int8(.Release)
+    check_int8(.AcquireRelease)
+    check_int8(.SequentiallyConsistent)
+    atomic: Sync.AtomicInt8 = Sync.AtomicInt8.new(Int8.MIN)
+    expect_equal[Int8](atomic.decrement(), Int8.MIN)
+    expect_equal[Int8](atomic.increment(), Int8.MAX)
+    expect_equal[Int8](atomic.get_then_max(Int8.MAX), Int8.MIN)
+    expect_equal[Int8](atomic.get_then_min(Int8.MIN), Int8.MAX)
+    expect_equal[Int8](atomic.get_then_add(9), Int8.MIN)
+    expect_equal[Int8](atomic.get_then_subtract(9), Int8.MIN + 9)
+    expect_equal[Int8](atomic.get_then_swap(3), Int8.MIN)
+    atomic.set_with(1, .Relaxed)
+    expect_equal[Int8](atomic.get_with(.Relaxed), 1)
+    atomic.set_with(2, .Release)
+    expect_equal[Int8](atomic.get_with(.Acquire), 2)
+    atomic.set_with(3, .SequentiallyConsistent)
+    expect_equal[Int8](atomic.get_with(.SequentiallyConsistent), 3)
+    atomic.set(4)
+    if atomic.compare_and_swap(4, 5) {
+        expect_equal[Int8](atomic.get(), 5)
+    } else {
+        @panic("it was 4")
+    }
+}
+
+check_int16: function (order: Sync.MemoryOrder) nothing {
+    // The largest value, so a wrong sign shows in `min` and `max`.
+    atomic: Sync.AtomicInt16 = Sync.AtomicInt16.new(Int16.MAX)
+    expect_equal[Int16](atomic.get_then_add_with(1, order), Int16.MAX)
+    expect_equal[Int16](atomic.get_then_subtract_with(1, order), Int16.MIN)
+    expect_equal[Int16](atomic.get_then_min_with(Int16.MIN, order), Int16.MAX)
+    expect_equal[Int16](atomic.get_then_max_with(Int16.MAX, order), Int16.MIN)
+    expect_equal[Int16](atomic.get_then_swap_with(5, order), Int16.MAX)
+    if atomic.compare_and_swap_with(4, 6, order) {
+        @panic("it is 5")
+    } else -> actual: Int16 {
+        expect_equal[Int16](actual, 5)
+    }
+    if atomic.compare_and_swap_with(5, 6, order) {
+        expect_equal[Int16](atomic.get(), 6)
+    } else {
+        @panic("it was 5")
+    }
+}
+
+test "AtomicInt16" {
+    check_int16(.Relaxed)
+    check_int16(.Acquire)
+    check_int16(.Release)
+    check_int16(.AcquireRelease)
+    check_int16(.SequentiallyConsistent)
+    atomic: Sync.AtomicInt16 = Sync.AtomicInt16.new(Int16.MIN)
+    expect_equal[Int16](atomic.decrement(), Int16.MIN)
+    expect_equal[Int16](atomic.increment(), Int16.MAX)
+    expect_equal[Int16](atomic.get_then_max(Int16.MAX), Int16.MIN)
+    expect_equal[Int16](atomic.get_then_min(Int16.MIN), Int16.MAX)
+    expect_equal[Int16](atomic.get_then_add(9), Int16.MIN)
+    expect_equal[Int16](atomic.get_then_subtract(9), Int16.MIN + 9)
+    expect_equal[Int16](atomic.get_then_swap(3), Int16.MIN)
+    atomic.set_with(1, .Relaxed)
+    expect_equal[Int16](atomic.get_with(.Relaxed), 1)
+    atomic.set_with(2, .Release)
+    expect_equal[Int16](atomic.get_with(.Acquire), 2)
+    atomic.set_with(3, .SequentiallyConsistent)
+    expect_equal[Int16](atomic.get_with(.SequentiallyConsistent), 3)
+    atomic.set(4)
+    if atomic.compare_and_swap(4, 5) {
+        expect_equal[Int16](atomic.get(), 5)
+    } else {
+        @panic("it was 4")
+    }
+}
+
+check_int32: function (order: Sync.MemoryOrder) nothing {
+    // The largest value, so a wrong sign shows in `min` and `max`.
+    atomic: Sync.AtomicInt32 = Sync.AtomicInt32.new(Int32.MAX)
+    expect_equal[Int32](atomic.get_then_add_with(1, order), Int32.MAX)
+    expect_equal[Int32](atomic.get_then_subtract_with(1, order), Int32.MIN)
+    expect_equal[Int32](atomic.get_then_min_with(Int32.MIN, order), Int32.MAX)
+    expect_equal[Int32](atomic.get_then_max_with(Int32.MAX, order), Int32.MIN)
+    expect_equal[Int32](atomic.get_then_swap_with(5, order), Int32.MAX)
+    if atomic.compare_and_swap_with(4, 6, order) {
+        @panic("it is 5")
+    } else -> actual: Int32 {
+        expect_equal[Int32](actual, 5)
+    }
+    if atomic.compare_and_swap_with(5, 6, order) {
+        expect_equal[Int32](atomic.get(), 6)
+    } else {
+        @panic("it was 5")
+    }
+}
+
+test "AtomicInt32" {
+    check_int32(.Relaxed)
+    check_int32(.Acquire)
+    check_int32(.Release)
+    check_int32(.AcquireRelease)
+    check_int32(.SequentiallyConsistent)
+    atomic: Sync.AtomicInt32 = Sync.AtomicInt32.new(Int32.MIN)
+    expect_equal[Int32](atomic.decrement(), Int32.MIN)
+    expect_equal[Int32](atomic.increment(), Int32.MAX)
+    expect_equal[Int32](atomic.get_then_max(Int32.MAX), Int32.MIN)
+    expect_equal[Int32](atomic.get_then_min(Int32.MIN), Int32.MAX)
+    expect_equal[Int32](atomic.get_then_add(9), Int32.MIN)
+    expect_equal[Int32](atomic.get_then_subtract(9), Int32.MIN + 9)
+    expect_equal[Int32](atomic.get_then_swap(3), Int32.MIN)
+    atomic.set_with(1, .Relaxed)
+    expect_equal[Int32](atomic.get_with(.Relaxed), 1)
+    atomic.set_with(2, .Release)
+    expect_equal[Int32](atomic.get_with(.Acquire), 2)
+    atomic.set_with(3, .SequentiallyConsistent)
+    expect_equal[Int32](atomic.get_with(.SequentiallyConsistent), 3)
+    atomic.set(4)
+    if atomic.compare_and_swap(4, 5) {
+        expect_equal[Int32](atomic.get(), 5)
+    } else {
+        @panic("it was 4")
+    }
+}
+
+check_int64: function (order: Sync.MemoryOrder) nothing {
+    // The largest value, so a wrong sign shows in `min` and `max`.
+    atomic: Sync.AtomicInt64 = Sync.AtomicInt64.new(Int64.MAX)
+    expect_equal[Int64](atomic.get_then_add_with(1, order), Int64.MAX)
+    expect_equal[Int64](atomic.get_then_subtract_with(1, order), Int64.MIN)
+    expect_equal[Int64](atomic.get_then_min_with(Int64.MIN, order), Int64.MAX)
+    expect_equal[Int64](atomic.get_then_max_with(Int64.MAX, order), Int64.MIN)
+    expect_equal[Int64](atomic.get_then_swap_with(5, order), Int64.MAX)
+    if atomic.compare_and_swap_with(4, 6, order) {
+        @panic("it is 5")
+    } else -> actual: Int64 {
+        expect_equal[Int64](actual, 5)
+    }
+    if atomic.compare_and_swap_with(5, 6, order) {
+        expect_equal[Int64](atomic.get(), 6)
+    } else {
+        @panic("it was 5")
+    }
+}
+
+test "AtomicInt64" {
+    check_int64(.Relaxed)
+    check_int64(.Acquire)
+    check_int64(.Release)
+    check_int64(.AcquireRelease)
+    check_int64(.SequentiallyConsistent)
+    atomic: Sync.AtomicInt64 = Sync.AtomicInt64.new(Int64.MIN)
+    expect_equal[Int64](atomic.decrement(), Int64.MIN)
+    expect_equal[Int64](atomic.increment(), Int64.MAX)
+    expect_equal[Int64](atomic.get_then_max(Int64.MAX), Int64.MIN)
+    expect_equal[Int64](atomic.get_then_min(Int64.MIN), Int64.MAX)
+    expect_equal[Int64](atomic.get_then_add(9), Int64.MIN)
+    expect_equal[Int64](atomic.get_then_subtract(9), Int64.MIN + 9)
+    expect_equal[Int64](atomic.get_then_swap(3), Int64.MIN)
+    atomic.set_with(1, .Relaxed)
+    expect_equal[Int64](atomic.get_with(.Relaxed), 1)
+    atomic.set_with(2, .Release)
+    expect_equal[Int64](atomic.get_with(.Acquire), 2)
+    atomic.set_with(3, .SequentiallyConsistent)
+    expect_equal[Int64](atomic.get_with(.SequentiallyConsistent), 3)
+    atomic.set(4)
+    if atomic.compare_and_swap(4, 5) {
+        expect_equal[Int64](atomic.get(), 5)
+    } else {
+        @panic("it was 4")
+    }
+}
+
+check_int: function (order: Sync.MemoryOrder) nothing {
+    // The largest value, so a wrong sign shows in `min` and `max`.
+    atomic: Sync.AtomicInt = Sync.AtomicInt.new(Int.MAX)
+    expect_equal[Int](atomic.get_then_add_with(1, order), Int.MAX)
+    expect_equal[Int](atomic.get_then_subtract_with(1, order), Int.MIN)
+    expect_equal[Int](atomic.get_then_min_with(Int.MIN, order), Int.MAX)
+    expect_equal[Int](atomic.get_then_max_with(Int.MAX, order), Int.MIN)
+    expect_equal[Int](atomic.get_then_swap_with(5, order), Int.MAX)
+    if atomic.compare_and_swap_with(4, 6, order) {
+        @panic("it is 5")
+    } else -> actual: Int {
+        expect_equal[Int](actual, 5)
+    }
+    if atomic.compare_and_swap_with(5, 6, order) {
+        expect_equal[Int](atomic.get(), 6)
+    } else {
+        @panic("it was 5")
+    }
+}
+
+test "AtomicInt" {
+    check_int(.Relaxed)
+    check_int(.Acquire)
+    check_int(.Release)
+    check_int(.AcquireRelease)
+    check_int(.SequentiallyConsistent)
+    atomic: Sync.AtomicInt = Sync.AtomicInt.new(Int.MIN)
+    expect_equal[Int](atomic.decrement(), Int.MIN)
+    expect_equal[Int](atomic.increment(), Int.MAX)
+    expect_equal[Int](atomic.get_then_max(Int.MAX), Int.MIN)
+    expect_equal[Int](atomic.get_then_min(Int.MIN), Int.MAX)
+    expect_equal[Int](atomic.get_then_add(9), Int.MIN)
+    expect_equal[Int](atomic.get_then_subtract(9), Int.MIN + 9)
+    expect_equal[Int](atomic.get_then_swap(3), Int.MIN)
+    atomic.set_with(1, .Relaxed)
+    expect_equal[Int](atomic.get_with(.Relaxed), 1)
+    atomic.set_with(2, .Release)
+    expect_equal[Int](atomic.get_with(.Acquire), 2)
+    atomic.set_with(3, .SequentiallyConsistent)
+    expect_equal[Int](atomic.get_with(.SequentiallyConsistent), 3)
+    atomic.set(4)
+    if atomic.compare_and_swap(4, 5) {
+        expect_equal[Int](atomic.get(), 5)
+    } else {
+        @panic("it was 4")
+    }
+}
+
+check_uint8: function (order: Sync.MemoryOrder) nothing {
+    // The largest value, so a wrong sign shows in `min` and `max`.
+    atomic: Sync.AtomicUint8 = Sync.AtomicUint8.new(Uint8.MAX)
+    expect_equal[Uint8](atomic.get_then_add_with(1, order), Uint8.MAX)
+    expect_equal[Uint8](atomic.get_then_subtract_with(1, order), Uint8.MIN)
+    expect_equal[Uint8](atomic.get_then_min_with(Uint8.MIN, order), Uint8.MAX)
+    expect_equal[Uint8](atomic.get_then_max_with(Uint8.MAX, order), Uint8.MIN)
+    expect_equal[Uint8](atomic.get_then_swap_with(5, order), Uint8.MAX)
+    if atomic.compare_and_swap_with(4, 6, order) {
+        @panic("it is 5")
+    } else -> actual: Uint8 {
+        expect_equal[Uint8](actual, 5)
+    }
+    if atomic.compare_and_swap_with(5, 6, order) {
+        expect_equal[Uint8](atomic.get(), 6)
+    } else {
+        @panic("it was 5")
+    }
+}
+
+test "AtomicUint8" {
+    check_uint8(.Relaxed)
+    check_uint8(.Acquire)
+    check_uint8(.Release)
+    check_uint8(.AcquireRelease)
+    check_uint8(.SequentiallyConsistent)
+    atomic: Sync.AtomicUint8 = Sync.AtomicUint8.new(Uint8.MIN)
+    expect_equal[Uint8](atomic.decrement(), Uint8.MIN)
+    expect_equal[Uint8](atomic.increment(), Uint8.MAX)
+    expect_equal[Uint8](atomic.get_then_max(Uint8.MAX), Uint8.MIN)
+    expect_equal[Uint8](atomic.get_then_min(Uint8.MIN), Uint8.MAX)
+    expect_equal[Uint8](atomic.get_then_add(9), Uint8.MIN)
+    expect_equal[Uint8](atomic.get_then_subtract(9), Uint8.MIN + 9)
+    expect_equal[Uint8](atomic.get_then_swap(3), Uint8.MIN)
+    atomic.set_with(1, .Relaxed)
+    expect_equal[Uint8](atomic.get_with(.Relaxed), 1)
+    atomic.set_with(2, .Release)
+    expect_equal[Uint8](atomic.get_with(.Acquire), 2)
+    atomic.set_with(3, .SequentiallyConsistent)
+    expect_equal[Uint8](atomic.get_with(.SequentiallyConsistent), 3)
+    atomic.set(4)
+    if atomic.compare_and_swap(4, 5) {
+        expect_equal[Uint8](atomic.get(), 5)
+    } else {
+        @panic("it was 4")
+    }
+}
+
+check_uint16: function (order: Sync.MemoryOrder) nothing {
+    // The largest value, so a wrong sign shows in `min` and `max`.
+    atomic: Sync.AtomicUint16 = Sync.AtomicUint16.new(Uint16.MAX)
+    expect_equal[Uint16](atomic.get_then_add_with(1, order), Uint16.MAX)
+    expect_equal[Uint16](atomic.get_then_subtract_with(1, order), Uint16.MIN)
+    expect_equal[Uint16](atomic.get_then_min_with(Uint16.MIN, order), Uint16.MAX)
+    expect_equal[Uint16](atomic.get_then_max_with(Uint16.MAX, order), Uint16.MIN)
+    expect_equal[Uint16](atomic.get_then_swap_with(5, order), Uint16.MAX)
+    if atomic.compare_and_swap_with(4, 6, order) {
+        @panic("it is 5")
+    } else -> actual: Uint16 {
+        expect_equal[Uint16](actual, 5)
+    }
+    if atomic.compare_and_swap_with(5, 6, order) {
+        expect_equal[Uint16](atomic.get(), 6)
+    } else {
+        @panic("it was 5")
+    }
+}
+
+test "AtomicUint16" {
+    check_uint16(.Relaxed)
+    check_uint16(.Acquire)
+    check_uint16(.Release)
+    check_uint16(.AcquireRelease)
+    check_uint16(.SequentiallyConsistent)
+    atomic: Sync.AtomicUint16 = Sync.AtomicUint16.new(Uint16.MIN)
+    expect_equal[Uint16](atomic.decrement(), Uint16.MIN)
+    expect_equal[Uint16](atomic.increment(), Uint16.MAX)
+    expect_equal[Uint16](atomic.get_then_max(Uint16.MAX), Uint16.MIN)
+    expect_equal[Uint16](atomic.get_then_min(Uint16.MIN), Uint16.MAX)
+    expect_equal[Uint16](atomic.get_then_add(9), Uint16.MIN)
+    expect_equal[Uint16](atomic.get_then_subtract(9), Uint16.MIN + 9)
+    expect_equal[Uint16](atomic.get_then_swap(3), Uint16.MIN)
+    atomic.set_with(1, .Relaxed)
+    expect_equal[Uint16](atomic.get_with(.Relaxed), 1)
+    atomic.set_with(2, .Release)
+    expect_equal[Uint16](atomic.get_with(.Acquire), 2)
+    atomic.set_with(3, .SequentiallyConsistent)
+    expect_equal[Uint16](atomic.get_with(.SequentiallyConsistent), 3)
+    atomic.set(4)
+    if atomic.compare_and_swap(4, 5) {
+        expect_equal[Uint16](atomic.get(), 5)
+    } else {
+        @panic("it was 4")
+    }
+}
+
+check_uint32: function (order: Sync.MemoryOrder) nothing {
+    // The largest value, so a wrong sign shows in `min` and `max`.
+    atomic: Sync.AtomicUint32 = Sync.AtomicUint32.new(Uint32.MAX)
+    expect_equal[Uint32](atomic.get_then_add_with(1, order), Uint32.MAX)
+    expect_equal[Uint32](atomic.get_then_subtract_with(1, order), Uint32.MIN)
+    expect_equal[Uint32](atomic.get_then_min_with(Uint32.MIN, order), Uint32.MAX)
+    expect_equal[Uint32](atomic.get_then_max_with(Uint32.MAX, order), Uint32.MIN)
+    expect_equal[Uint32](atomic.get_then_swap_with(5, order), Uint32.MAX)
+    if atomic.compare_and_swap_with(4, 6, order) {
+        @panic("it is 5")
+    } else -> actual: Uint32 {
+        expect_equal[Uint32](actual, 5)
+    }
+    if atomic.compare_and_swap_with(5, 6, order) {
+        expect_equal[Uint32](atomic.get(), 6)
+    } else {
+        @panic("it was 5")
+    }
+}
+
+test "AtomicUint32" {
+    check_uint32(.Relaxed)
+    check_uint32(.Acquire)
+    check_uint32(.Release)
+    check_uint32(.AcquireRelease)
+    check_uint32(.SequentiallyConsistent)
+    atomic: Sync.AtomicUint32 = Sync.AtomicUint32.new(Uint32.MIN)
+    expect_equal[Uint32](atomic.decrement(), Uint32.MIN)
+    expect_equal[Uint32](atomic.increment(), Uint32.MAX)
+    expect_equal[Uint32](atomic.get_then_max(Uint32.MAX), Uint32.MIN)
+    expect_equal[Uint32](atomic.get_then_min(Uint32.MIN), Uint32.MAX)
+    expect_equal[Uint32](atomic.get_then_add(9), Uint32.MIN)
+    expect_equal[Uint32](atomic.get_then_subtract(9), Uint32.MIN + 9)
+    expect_equal[Uint32](atomic.get_then_swap(3), Uint32.MIN)
+    atomic.set_with(1, .Relaxed)
+    expect_equal[Uint32](atomic.get_with(.Relaxed), 1)
+    atomic.set_with(2, .Release)
+    expect_equal[Uint32](atomic.get_with(.Acquire), 2)
+    atomic.set_with(3, .SequentiallyConsistent)
+    expect_equal[Uint32](atomic.get_with(.SequentiallyConsistent), 3)
+    atomic.set(4)
+    if atomic.compare_and_swap(4, 5) {
+        expect_equal[Uint32](atomic.get(), 5)
+    } else {
+        @panic("it was 4")
+    }
+}
+
+check_uint64: function (order: Sync.MemoryOrder) nothing {
+    // The largest value, so a wrong sign shows in `min` and `max`.
+    atomic: Sync.AtomicUint64 = Sync.AtomicUint64.new(Uint64.MAX)
+    expect_equal[Uint64](atomic.get_then_add_with(1, order), Uint64.MAX)
+    expect_equal[Uint64](atomic.get_then_subtract_with(1, order), Uint64.MIN)
+    expect_equal[Uint64](atomic.get_then_min_with(Uint64.MIN, order), Uint64.MAX)
+    expect_equal[Uint64](atomic.get_then_max_with(Uint64.MAX, order), Uint64.MIN)
+    expect_equal[Uint64](atomic.get_then_swap_with(5, order), Uint64.MAX)
+    if atomic.compare_and_swap_with(4, 6, order) {
+        @panic("it is 5")
+    } else -> actual: Uint64 {
+        expect_equal[Uint64](actual, 5)
+    }
+    if atomic.compare_and_swap_with(5, 6, order) {
+        expect_equal[Uint64](atomic.get(), 6)
+    } else {
+        @panic("it was 5")
+    }
+}
+
+test "AtomicUint64" {
+    check_uint64(.Relaxed)
+    check_uint64(.Acquire)
+    check_uint64(.Release)
+    check_uint64(.AcquireRelease)
+    check_uint64(.SequentiallyConsistent)
+    atomic: Sync.AtomicUint64 = Sync.AtomicUint64.new(Uint64.MIN)
+    expect_equal[Uint64](atomic.decrement(), Uint64.MIN)
+    expect_equal[Uint64](atomic.increment(), Uint64.MAX)
+    expect_equal[Uint64](atomic.get_then_max(Uint64.MAX), Uint64.MIN)
+    expect_equal[Uint64](atomic.get_then_min(Uint64.MIN), Uint64.MAX)
+    expect_equal[Uint64](atomic.get_then_add(9), Uint64.MIN)
+    expect_equal[Uint64](atomic.get_then_subtract(9), Uint64.MIN + 9)
+    expect_equal[Uint64](atomic.get_then_swap(3), Uint64.MIN)
+    atomic.set_with(1, .Relaxed)
+    expect_equal[Uint64](atomic.get_with(.Relaxed), 1)
+    atomic.set_with(2, .Release)
+    expect_equal[Uint64](atomic.get_with(.Acquire), 2)
+    atomic.set_with(3, .SequentiallyConsistent)
+    expect_equal[Uint64](atomic.get_with(.SequentiallyConsistent), 3)
+    atomic.set(4)
+    if atomic.compare_and_swap(4, 5) {
+        expect_equal[Uint64](atomic.get(), 5)
+    } else {
+        @panic("it was 4")
+    }
+}
+
+check_uint: function (order: Sync.MemoryOrder) nothing {
+    // The largest value, so a wrong sign shows in `min` and `max`.
+    atomic: Sync.AtomicUint = Sync.AtomicUint.new(Uint.MAX)
+    expect_equal[Uint](atomic.get_then_add_with(1, order), Uint.MAX)
+    expect_equal[Uint](atomic.get_then_subtract_with(1, order), Uint.MIN)
+    expect_equal[Uint](atomic.get_then_min_with(Uint.MIN, order), Uint.MAX)
+    expect_equal[Uint](atomic.get_then_max_with(Uint.MAX, order), Uint.MIN)
+    expect_equal[Uint](atomic.get_then_swap_with(5, order), Uint.MAX)
+    if atomic.compare_and_swap_with(4, 6, order) {
+        @panic("it is 5")
+    } else -> actual: Uint {
+        expect_equal[Uint](actual, 5)
+    }
+    if atomic.compare_and_swap_with(5, 6, order) {
+        expect_equal[Uint](atomic.get(), 6)
+    } else {
+        @panic("it was 5")
+    }
+}
+
+test "AtomicUint" {
+    check_uint(.Relaxed)
+    check_uint(.Acquire)
+    check_uint(.Release)
+    check_uint(.AcquireRelease)
+    check_uint(.SequentiallyConsistent)
+    atomic: Sync.AtomicUint = Sync.AtomicUint.new(Uint.MIN)
+    expect_equal[Uint](atomic.decrement(), Uint.MIN)
+    expect_equal[Uint](atomic.increment(), Uint.MAX)
+    expect_equal[Uint](atomic.get_then_max(Uint.MAX), Uint.MIN)
+    expect_equal[Uint](atomic.get_then_min(Uint.MIN), Uint.MAX)
+    expect_equal[Uint](atomic.get_then_add(9), Uint.MIN)
+    expect_equal[Uint](atomic.get_then_subtract(9), Uint.MIN + 9)
+    expect_equal[Uint](atomic.get_then_swap(3), Uint.MIN)
+    atomic.set_with(1, .Relaxed)
+    expect_equal[Uint](atomic.get_with(.Relaxed), 1)
+    atomic.set_with(2, .Release)
+    expect_equal[Uint](atomic.get_with(.Acquire), 2)
+    atomic.set_with(3, .SequentiallyConsistent)
+    expect_equal[Uint](atomic.get_with(.SequentiallyConsistent), 3)
+    atomic.set(4)
+    if atomic.compare_and_swap(4, 5) {
+        expect_equal[Uint](atomic.get(), 5)
+    } else {
+        @panic("it was 4")
+    }
+}
+
+test "a load has no release order" {
+    atomic: Sync.AtomicInt = Sync.AtomicInt.new(0)
+    expect_panic("a load cannot be `.Release`: use `.Acquire`")
+    atomic.get_with(.Release)
+}
+
+test "a store has no acquire order" {
+    atomic: Sync.AtomicInt = Sync.AtomicInt.new(0)
+    expect_panic("a store cannot be `.Acquire`: use `.Release`")
+    atomic.set_with(1, .Acquire)
+}

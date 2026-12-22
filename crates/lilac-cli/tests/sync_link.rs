@@ -9,7 +9,8 @@
 //! `isatty`) and Windows' `WriteConsoleW`.
 //!
 //! The program uses every lock, wait and wake once, starts and joins a
-//! thread, runs jobs through `Standard.Threads`, and is built for each
+//! thread, runs jobs through `Standard.Threads`, uses
+//! a channel and the rest of `Sync`, and is built for each
 //! native target at `debug` and `release`, cross-linked with the
 //! development sysroot's `lld`. The run tests (`tests/run/mutex_*`,
 //! `condvar_queue`) run it on the host.
@@ -73,8 +74,66 @@ jobs: function () nothing {
     print_line($\"{count} {Threads.current_id()}\")
 }
 
+three: function () number: Int {
+    number = 3
+}
+
+number: Sync.Lazy[Int] = Sync.Lazy[Int].new(ref three)
+once: Sync.Once = Sync.Once.NEW
+
+talk: function () nothing {
+    sender: Sync.Sender[Int], receiver: Sync.Receiver[Int] = Sync.Channel[Int].bounded(1)
+    sender.send(number.value())
+    sender.close()
+    loop if receiver.receive() -> item: Int {
+        print_line($\"{item}\")
+    }
+    if receiver.receive_timeout(1) -> item: Int {
+        print_line($\"{item}\")
+    }
+    once.run(ref jobs)
+    group: Sync.WaitGroup = Sync.WaitGroup.new()
+    group.add(1)
+    group.done()
+    group.wait()
+    line: Sync.Barrier = Sync.Barrier.new(1)
+    line.wait()
+}
+
+atomics: function () nothing {
+    small0: Sync.AtomicInt8 = Sync.AtomicInt8.new(1)
+    small0.get_then_add_with(1, .Relaxed)
+    small0.get_then_max(2)
+    small0.get_then_swap_with(3, .AcquireRelease)
+    if small0.compare_and_swap(3, 4) {
+        small0.set_with(5, .Release)
+    }
+    small1: Sync.AtomicUint16 = Sync.AtomicUint16.new(1)
+    small1.get_then_add_with(1, .Relaxed)
+    small1.get_then_max(2)
+    small1.get_then_swap_with(3, .AcquireRelease)
+    if small1.compare_and_swap(3, 4) {
+        small1.set_with(5, .Release)
+    }
+    small2: Sync.AtomicInt32 = Sync.AtomicInt32.new(1)
+    small2.get_then_add_with(1, .Relaxed)
+    small2.get_then_max(2)
+    small2.get_then_swap_with(3, .AcquireRelease)
+    if small2.compare_and_swap(3, 4) {
+        small2.set_with(5, .Release)
+    }
+    small3: Sync.AtomicUint64 = Sync.AtomicUint64.new(1)
+    small3.get_then_add_with(1, .Relaxed)
+    small3.get_then_max(2)
+    small3.get_then_swap_with(3, .AcquireRelease)
+    if small3.compare_and_swap(3, 4) {
+        small3.set_with(5, .Release)
+    }
+}
+
 main: function () nothing {
-    jobs()
+    talk()
+    atomics()
     thread: Os.Thread = Os.spawn_with(ref work, ref word as ref unknown, Os.default_stack_size).get() else {
         return
     }

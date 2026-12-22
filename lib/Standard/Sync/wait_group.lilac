@@ -1,0 +1,61 @@
+using Standard
+
+/// Waits until a number of things are done, whichever threads do them:
+/// `add` how many are coming, call `done` as each ends, and `wait`.
+///
+///     loading: Sync.WaitGroup = Sync.WaitGroup.new()
+///
+/// `add` before starting the thread that calls `done`, not on it, or `wait`
+/// may look before it has. To wait for threads themselves, a
+/// `Threads.ThreadGroup` is simpler: it counts for you.
+WaitGroup: structure {
+
+    private {
+        remaining: Mutex[Int]
+        all_done: Condvar
+    }
+
+    /// It synchronizes itself: threads may change one through a `ref`
+    /// each, so a `Shared` of it may be sent (`Shared`).
+    IS_SYNCHRONIZED: Bool => true
+
+    /// Nothing to wait for yet.
+    new: function () WaitGroup => WaitGroup { remaining = Mutex[Int].new(0), all_done = Condvar.NEW }
+
+    /// `count` more things to wait for.
+    add: function (self: readonly WaitGroup, count: Int) nothing {
+        if count < 0 {
+            @panic($"WaitGroup.add({count}): call `done` as things end instead")
+        }
+        guard: MutexGuard[Int] = self.remaining.lock()
+        guard.value() += count
+    }
+
+    /// One thing is done. Panics when none was left.
+    done: function (self: readonly WaitGroup) nothing {
+        guard: MutexGuard[Int] = self.remaining.lock()
+        if guard.value() == 0 {
+            @panic("WaitGroup.done was called more often than things were added")
+        }
+        guard.value() -= 1
+        if guard.value() == 0 {
+            // Under the lock: once it is free, the thread waiting may drop
+            // this group.
+            self.all_done.notify_all()
+        }
+    }
+
+    /// Waits until everything added is done; not at all when nothing is
+    /// left.
+    wait: function (self: readonly WaitGroup) nothing {
+        guard: MutexGuard[Int] = self.remaining.lock()
+        loop if guard.value() > 0 {
+            guard = @move(guard).wait(ref self.all_done)
+        }
+    }
+
+    /// How many things are not done yet.
+    get_count: function (self: readonly WaitGroup) count: Int {
+        count = self.remaining.lock().value()
+    }
+}

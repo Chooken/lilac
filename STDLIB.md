@@ -761,7 +761,14 @@ have ended; every `start` does it too).
 | `Mutex[T]` | mutual exclusion | `new(value)`, `lock() MutexGuard[T]`, `try_lock() MutexGuard[T] else nothing`; the guard is a scoped structure (it lives in locals and parameters, never outliving its mutex) whose `@on_drop` unlocks |
 | `RwLock[T]` | reader/writer lock | `read()`, `write()`, `try_read`, `try_write` |
 | `Condvar` | condition variable | `wait(guard)`, `notify_one`, `notify_all` |
-| `Channel[T]` | MPMC/SPSC queue | `new(capacity)`, `send(v)`, `recv() Option[T]`, `try_send`, `try_recv`, `close` |
+| `Channel[T]` | a queue between threads, any number at each end | `new()`, `bounded(capacity)`, each giving a `Sender[T]` and a `Receiver[T]`, which copy |
+| `Sender[T]` | the end values go into | `send(value) sent: Bool` (waits while a bounded one is full), `try_send(value)` (hands it back), `has_receiver()`, `close()` |
+| `Receiver[T]` | the end they come out of | `receive()`, `try_receive()`, `receive_timeout(milliseconds)`, `is_finished()`, `close()`; `receive` fails once every sender is gone and nothing is left |
+| `WaitGroup` | waits for a count of things | `new()`, `add(count)`, `done()`, `wait()`, `get_count()` |
+| `Barrier` | threads in step | `new(count)`, `wait() is_last: Bool` |
+| `Once` | runs something once | `NEW`, `run(ref action)`, `is_done()` |
+| `Lazy[T]` | a value made when first asked for | `new(ref make)` (a constant, so a global may be one), `value() readonly T`, `is_made()` |
+| `AtomicInt8` … `AtomicUint64`, `AtomicInt`, `AtomicUint`, `AtomicBool` | numbers and flags with no lock | `get`, `set`, `increment`, `decrement`, `get_then_add`/`subtract`/`min`/`max`/`swap`, `compare_and_swap`; `_with(…, order: MemoryOrder)` forms of each for experts (integers) |
 
 Which types may cross threads is checked where a thread starts
 (`@require_sendable`, SPEC "Threads and sharing"). `String`, `List`,

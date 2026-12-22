@@ -76,7 +76,7 @@ Done since the three plans were written:
 As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
 a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
 commits have been pushed since; 0.3 is done once a run on GitHub
-passes. **Stage 9 is under way**: 9.1 to 9.6 are done, and 9.7 is
+passes. **Stage 9 is under way**: 9.1 to 9.7 are done, and 9.8 is
 next.
 
 ## What merging changed
@@ -1681,6 +1681,11 @@ stay unchecked until its phase 6.
 `Channel[T]`, the beginner's main tool; `WaitGroup` and `Barrier`;
 `Once` and `Lazy[T]`; and atomics for every integer width. Chapter 16
 gets a channel.
+
+**Done** (2026-12-22). As planned; `docs/threads-plan.md` lists the small
+differences. A global `Lazy` needed the constant evaluator to follow a
+function's or a global's address through a `=>` function's parameter,
+which it now does.
 
 ### 9.8 Proof: a Waffle-shaped program (S)
 

@@ -1,0 +1,42 @@
+// A `=>` function given a function's address or a global's is constant, so
+// a global may be made by one.
+
+using Standard
+using Standard.Testing
+
+Maker[T]: structure {
+    make: ref function () T
+    made: Optional[T]
+
+    new: function (make: ref function () T) Maker[T] => Maker[T] { make = make, made = .None }
+}
+
+Link: structure {
+    count: unsafe ref Int
+    make: ref function () Int
+
+    new: function (count: ref Int, make: ref function () Int) Link => Link { count = ref count, make = make }
+    // Passes both on.
+    again: function (count: ref Int, make: ref function () Int) Link => new(ref count, make)
+}
+
+three: function () number: Int {
+    number = 3
+}
+
+word: function () word: String {
+    word = String.new("made at run time")
+}
+
+count: Int = 5
+number: Maker[Int] = Maker[Int].new(ref three)
+text: Maker[String] = Maker[String].new(ref word)
+link: Link = Link.again(ref count, ref three)
+
+test "globals made from addresses" {
+    expect_equal[Int](number.make(), 3)
+    expect_text(text.make(), "made at run time")
+    expect(text.made.is_none())
+    count = 6
+    expect_equal[Int](link.count + link.make(), 9)
+}

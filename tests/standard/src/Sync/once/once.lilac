@@ -1,0 +1,109 @@
+// `Sync.Once` and `Sync.Lazy`: once, however many threads race for it, and
+// done for all of them when they go on.
+
+using Standard
+using Standard.Collections
+using Standard.Sync as Sync
+using Standard.Testing
+using Standard.Threads
+
+setup: Sync.Once = Sync.Once.NEW
+start: Sync.Barrier = Sync.Barrier.new(16)
+runs: Sync.AtomicInt = Sync.AtomicInt.new(0)
+// Not an atomic: `Once` alone makes it safe to read.
+prepared: Int = 0
+
+prepare: function () nothing {
+    runs.increment()
+    sleep(5)
+    prepared = 42
+}
+
+OnceJob: structure {
+    seen: Int
+
+    run: function (self) nothing {
+        start.wait()
+        setup.run(ref prepare)
+        self.seen = prepared
+    }
+}
+
+test "sixteen threads run it once" {
+    expect(not setup.is_done())
+    group: ThreadGroup[OnceJob] = ThreadGroup[OnceJob].new()
+    i: Int = 0
+    loop if i < 16 {
+        group.start(OnceJob { seen = 0 })
+        i += 1
+    }
+    jobs: List[OnceJob] = @move(group).join()
+    i = 0
+    loop if i < 16 {
+        expect_equal[Int](jobs.read(i).seen, 42)
+        i += 1
+    }
+    expect_equal[Int](runs.get(), 1)
+    expect(setup.is_done())
+}
+
+made: Sync.AtomicInt = Sync.AtomicInt.new(0)
+words: Sync.Lazy[List[String]] = Sync.Lazy[List[String]].new(ref make_words)
+
+make_words: function () words: List[String] {
+    made.increment()
+    sleep(5)
+    words = List[String].new()
+    words.add("a word that is long enough for the heap")
+    words.add("two")
+}
+
+WordJob: structure {
+    count: Int
+
+    run: function (self) nothing {
+        self.count = words.value().get_count()
+    }
+}
+
+test "a lazy global is made once, when first asked for" {
+    expect(not words.is_made())
+    group: ThreadGroup[WordJob] = ThreadGroup[WordJob].new()
+    i: Int = 0
+    loop if i < 16 {
+        group.start(WordJob { count = 0 })
+        i += 1
+    }
+    jobs: List[WordJob] = @move(group).join()
+    i = 0
+    loop if i < 16 {
+        expect_equal[Int](jobs.read(i).count, 2)
+        i += 1
+    }
+    expect_equal[Int](made.get(), 1)
+    expect_text(words.value().read(0), "a word that is long enough for the heap")
+}
+
+make_number: function () number: Int {
+    number = 3
+}
+
+test "a lazy local, dropped made and unmade" {
+    local: Sync.Lazy[Int] = Sync.Lazy[Int].new(ref make_number)
+    expect_equal[Int](local.value(), 3)
+    expect(local.is_made())
+    unused: Sync.Lazy[List[String]] = Sync.Lazy[List[String]].new(ref make_words)
+    expect(not unused.is_made())
+}
+
+test "what may cross threads" {
+    expect(@is_shareable(Sync.Lazy[List[Int]]))
+    expect(@is_sendable(Shared[Sync.Lazy[Int]]))
+    expect(not @is_shareable(Sync.Lazy[Shared[Int]]))
+    expect(@is_sendable(Sync.Sender[List[Int]]))
+    expect(@is_sendable(Sync.Receiver[Box[Int]]))
+    expect(not @is_sendable(Sync.Receiver[Shared[Int]]))
+    expect(@is_sendable(Shared[Sync.WaitGroup]))
+    expect(@is_sendable(Shared[Sync.Barrier]))
+    expect(@is_sendable(Shared[Sync.Once]))
+}
