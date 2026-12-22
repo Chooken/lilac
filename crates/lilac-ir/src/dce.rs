@@ -292,6 +292,17 @@ pub fn prune_unreachable(module: &mut LirModule) -> Option<Reach> {
             live_globals.extend(reached_from(name, &by_name).1);
         }
     }
+    // It keeps the data constants there too.
+    for name in &live_globals {
+        let targets = by_name
+            .get(name)
+            .into_iter()
+            .flat_map(|global| global.address_targets());
+        referenced.extend(targets.filter_map(|target| match target {
+            AddressTarget::Data(data) => Some(data),
+            _ => None,
+        }));
+    }
     let live_globals: HashSet<Symbol> = live_globals.into_iter().cloned().collect();
     let referenced: HashSet<Symbol> = referenced.into_iter().cloned().collect();
     module.data.retain(|datum| referenced.contains(&datum.name));
@@ -360,6 +371,7 @@ pub fn drop_unused_failures<S: BuildHasher>(
                 .all(|address| match &address.target {
                     AddressTarget::Func(name) => !dropped.contains(name),
                     AddressTarget::Global(name) => kept.contains(name),
+                    AddressTarget::Data(_) => true,
                 })
         });
         if module.globals.len() == before {
@@ -491,6 +503,7 @@ fn reached_from<'m>(
                         queue.push_back(other);
                     }
                 }
+                AddressTarget::Data(_) => {}
             }
         }
     }

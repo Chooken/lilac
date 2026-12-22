@@ -1,0 +1,57 @@
+// A `match` value over an index whose arms are the constants 0, 1, 2, … is
+// one read of a table. Each arm, the `else` and the edge between them must
+// still be what the arms say.
+using Standard
+using Standard.Testing
+
+word: function (n: @bit_native) @byte_buffer => match n {
+    0x0 => "zero"
+    0x1 => ""
+    0x2 => "two"
+    0x3 => "three"
+} else "many"
+
+small: function (n: @bit_native) @bit16 => match n {
+    0x0 => 0x0
+    0x1 => 0x102
+    0x2 => 0xffff
+    0x3 => 0x0
+    0x4 => 0x7
+} else 0x9
+
+one: function () n: Int { n = 1 }
+two: function () n: Int { n = 2 }
+
+pick: function (n: @bit_native) f: ref function () Int {
+    f = match n {
+        0x0 => ref one
+        0x1 => ref two
+        0x2 => ref two
+        0x3 => ref one
+    } else ref two
+}
+
+// Out of order, so it is no table, and the values are the same.
+mixed: function (n: @bit_native) @bit16 => match n {
+    0x3 => 0x30
+    0x0 => 0x1
+    0x1 => 0x10
+    0x2 => 0x20
+} else 0x9
+
+test "each arm of a table and past its end" {
+    expect_text($"{word(0x0)} {word(0x1)} {word(0x2)} {word(0x3)} {word(0x4)}", "zero  two three many")
+    expect_text($"{word(@i_sub_native(0x0, 0x1))}", "many")
+    expect(small(0x0) == 0x0 and small(0x1) == 0x102 and small(0x2) == 0xffff)
+    expect(small(0x3) == 0x0 and small(0x4) == 0x7 and small(0x5) == 0x9)
+    expect(mixed(0x0) == 0x1 and mixed(0x3) == 0x30 and mixed(0x4) == 0x9)
+}
+
+test "a table of functions" {
+    expect(call(0x0) == 1 and call(0x1) == 2 and call(0x3) == 1 and call(0x4) == 2)
+}
+
+call: function (n: @bit_native) result: Int {
+    f: ref function () Int = pick(n)
+    result = f()
+}

@@ -31,6 +31,7 @@ mod intrinsics;
 mod numeric;
 mod ownership;
 mod symbols;
+mod tables;
 mod tags;
 
 pub use symbols::check_extern_signatures;
@@ -166,6 +167,7 @@ impl<'a> Lower<'a> {
                 .map(|func| (func.key.clone(), func))
                 .collect(),
             variables: HashMap::new(),
+            tables: 0,
         };
         for func in &hir.funcs {
             let symbol = lower.symbol_of(func);
@@ -267,6 +269,8 @@ struct Lower<'a> {
     funcs: HashMap<FuncKey, &'a HirFunc>,
     /// Each lowered function's named variables ([`Lowered::variables`]).
     variables: HashMap<String, Vec<lilac_ir::debug::LirVariable>>,
+    /// How many tables `match` values made ([`Lower::table_value`]).
+    tables: usize,
 }
 
 /// A place: a named LIR place, or a `ref` place holding the address of one.

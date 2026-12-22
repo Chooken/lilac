@@ -57,6 +57,7 @@ pub fn check_extern_signatures(
         type_names: HashMap::new(),
         funcs: HashMap::new(),
         variables: HashMap::new(),
+        tables: 0,
     };
     check_link_names(&lower, diags);
     check_c_function_types(&lower, *target, diags);

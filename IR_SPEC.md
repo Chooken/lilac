@@ -67,10 +67,10 @@ all four). Lowering writes one run per stretch of nonzero scalars, joining
 runs less than 16 zero bytes apart, and never materializes the zeros; the
 backend emits a packed constant with `zeroinitializer` gaps.
 An initial value may also hold addresses, `offset: addr @f` (a function's;
-an `export`'s is its C entry) or `offset: addr !g` (a global's), printed in
+an `export`'s is its C entry) or `offset: addr !g` (a global's or a data constant's), printed in
 offset order among the runs. Each is a pointer-sized slot aligned to a
 pointer, inside the type, overlapping no run or other address, and names a
-function or global of the module; the backend puts a `ptr` there. Runs
+function, global or data constant of the module; the backend puts a `ptr` there. Runs
 never join across an address.
 `thread_local global !name` is one per thread, each starting from that value
 (one in all with no operating system); its address is only good for the thread
@@ -80,6 +80,8 @@ DCE keeps a global that a live `addr.global` names, or that a kept global's
 address points at; an `addr.global` reaches every function the global's
 addresses reach, through other globals too, so a function only a table
 points at stays alive.
+A `match` value over an index whose arms are the constants for 0, 1, 2, …
+lowers to such a table, `!.lilac.table.N`, read after a bounds check.
 ```lilac-ir
 global !.root.count: #bit32 = bytes { 0: "*\x00\x00\x00" }
 global !.root.origin: #Point = bytes { 0: "\x03\x00\x00\x00\x04\x00\x00\x00" }

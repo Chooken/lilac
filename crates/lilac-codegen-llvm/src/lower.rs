@@ -730,10 +730,12 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             }
             let initializer = self.global_bytes(global, |target| match target {
                 AddressTarget::Func(name) => self.function_address(name, global.span),
-                AddressTarget::Global(name) => match self.module.get_global(name.as_str()) {
-                    Some(value) => value.as_pointer_value(),
-                    None => bug!(global.span, "address of undeclared global `!{name}`"),
-                },
+                AddressTarget::Global(name) | AddressTarget::Data(name) => {
+                    match self.module.get_global(name.as_str()) {
+                        Some(value) => value.as_pointer_value(),
+                        None => bug!(global.span, "address of undeclared `!{name}`"),
+                    }
+                }
             });
             let Some(value) = self.module.get_global(global.name.as_str()) else {
                 bug!(global.span, "global `!{}` was not defined", global.name);

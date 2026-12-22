@@ -190,6 +190,10 @@
   `elem.addr` instruction (LLVM: the index times the element size through
   `Lower::offset_ptr`);
   `@array_len` folds in typeck.
+- A `match` value over a `@bit_native` whose arms are the constants for 0,
+  1, 2, … (four or more) lowers to a table (`lilac-lower/src/tables.rs`,
+  `!.lilac.table.N`; its texts are `AddressTarget::Data`), which is how
+  `@test_name` and `@layout_path` are one read.
 - Memory builtins (`Intrinsic::is_memory`, checked in
   `lilac-typeck/src/memory.rs`): `@move(place)` becomes
   `HirExprKind::Move`, `@needs_drop(T)` folds to a `@bit8` literal

@@ -1962,6 +1962,14 @@ bytes: that is known without reading the object back, for `check` too.
 Measure big buffers that are written straight after. Do something only
 if LLVM leaves the zeroing in.
 
+**Measured** (2026-12-22), nothing to build. LLVM leaves it in for a buffer a
+loop fills. Zeroing 64 KB costs about 0.7 µs, and filling it 1.0 µs. In The
+Lost Grammar's release build the zeroings of a known size of 1 KB or more
+are in setup, rare events and I/O, but for two of 1 KB a frame (about 10 ns
+each). A hot path that needs a big
+buffer already has two that are not zeroed each time: `Memory[T]`, and one
+kept in a structure or global.
+
 ### 10.9 Constants have a color of their own (S)
 
 `true`, `false` and other constants look like variables in the editor.
@@ -1974,6 +1982,10 @@ grammar names no constant, since `true` is one of `Standard`'s.
 
 The test and layout intrinsics fold to a table each, in place of a
 generated `match`.
+
+**Done** (2026-12-22), in lowering, so typeck still makes the `match` and
+every check reads it: any `match` value over a `@bit_native` whose four or
+more arms are the constants for 0, 1, 2, … is one bounds check and one read.
 
 ---
 

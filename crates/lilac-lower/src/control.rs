@@ -780,6 +780,10 @@ impl Lower<'_> {
             self.own_temp(state, &result, expr.ty);
             return LirOperand::Place(result);
         }
+        if self.is_table(scrutinee, arms) {
+            self.table_value(state, func, scrutinee, arms, els, &result);
+            return LirOperand::Place(result);
+        }
         let (subject, is_enum) = self.subject(state, func, scrutinee);
         let owned = self.detach(state, scrutinee, &subject, arms.iter().map(|arm| arm.moves));
         let join = state.label();

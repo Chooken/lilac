@@ -444,6 +444,9 @@ impl Verifier<'_> {
                 let known = match &address.target {
                     AddressTarget::Func(func) => funcs.contains(func),
                     AddressTarget::Global(other) => globals.contains(other),
+                    AddressTarget::Data(other) => {
+                        self.module.data.iter().any(|datum| datum.name == *other)
+                    }
                 };
                 if !known {
                     self.error(

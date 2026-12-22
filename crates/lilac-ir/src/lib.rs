@@ -297,13 +297,15 @@ pub enum AddressTarget {
     Func(Symbol),
     /// A global of the module (`!g`).
     Global(Symbol),
+    /// A data constant of the module (`!c`).
+    Data(Symbol),
 }
 
 impl fmt::Display for AddressTarget {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Func(name) => write!(f, "@{}", name.as_str()),
-            Self::Global(name) => write!(f, "!{}", name.as_str()),
+            Self::Global(name) | Self::Data(name) => write!(f, "!{}", name.as_str()),
         }
     }
 }
