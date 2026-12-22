@@ -43,6 +43,9 @@ pub enum ItemKind {
         /// Declared `scoped`: a view, held only by locals and parameters
         /// (`E072`).
         scoped: bool,
+        /// Declared `exclusive scoped`: a value has what it borrows to
+        /// itself while it lives (`E101`).
+        exclusive: bool,
         /// Generic parameters (`GenObj[T]`).
         generic_params: Vec<String>,
         /// Each generic parameter's name span, in order.

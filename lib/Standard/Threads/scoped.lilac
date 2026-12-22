@@ -24,15 +24,14 @@ using Standard.Os as Os
 /// While it runs, what its job borrows by `ref` belongs to it: using that
 /// before `join` is an error (`E101`). What it borrows by `readonly` both
 /// sides may read. It lives in a local, and joins when it drops.
-ScopedThread[T]: scoped structure {
+///
+/// Join the thread first: `join` waits for it and gives back what its job borrows.
+ScopedThread[T]: exclusive scoped structure {
 
     private {
         /// The address of its `JobBlock`.
         block: @bit_native
     }
-
-    /// Join the thread first: `join` waits for it and gives back what its job borrows.
-    @exclusive: function () yes: @bit8 => 0x1
 
     /// Starts a thread running `job.run()`. Panics if the system cannot
     /// start one.
@@ -71,14 +70,13 @@ ScopedThread[T]: scoped structure {
 /// Jobs that share a value borrow it by `readonly`: a lock or an atomic
 /// (`Sync.Mutex`, `Sync.AtomicInt`) can still be changed through one,
 /// which is how they hand back results.
-ScopedThreadGroup[T]: scoped structure {
+///
+/// Join the group first: `join` waits for its threads and gives back what their jobs borrow.
+ScopedThreadGroup[T]: exclusive scoped structure {
 
     private {
         blocks: JobBlocks
     }
-
-    /// Join the group first: `join` waits for its threads and gives back what their jobs borrow.
-    @exclusive: function () yes: @bit8 => 0x1
 
     /// No threads yet.
     new: function () group: ScopedThreadGroup[T] {

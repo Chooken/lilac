@@ -1653,7 +1653,8 @@ built. What changed from the refreshed plan:
 - `Writer` and `Reader` are not sendable: they borrow their targets.
 - A hook's reason in the error is its own `///`, so the compiler names no
   library type.
-- `@exclusive` waits for 9.6, which gives it its meaning.
+- `@exclusive` waits for 9.6, which gives it its meaning (since
+  2026-12-22 it is no hook but `exclusive scoped structure`).
 
 Nothing requires either property yet, so no program changes: 9.6's
 `Thread.start` is the first to ask.

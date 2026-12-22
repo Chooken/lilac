@@ -218,8 +218,9 @@
   `Shared[T]` asks `T` for the constant `IS_SYNCHRONIZED` until
   `docs/roadmap.md` 9.11.
 - Exclusive values (`lilac-typeck/src/places/loans.rs`, SPEC "Threads and
-  sharing", `E101`): a scoped type whose `@exclusive` hook says so (read
-  like `@sendable`, `is_read_hook`; `Checker::note_exclusive` when the type
+  sharing", `E101`): an `exclusive scoped structure` (`ItemKind::Object::exclusive`,
+  `Def::is_exclusive`), or a scoped one that holds one
+  (`Checker::note_exclusive` when the type
   is laid out) has what it borrows to itself while a value of it lives.
   `Flow::loans` keeps, per local that may hold an address, the places it
   may point into, field by field and through `ref` locals and parameters

@@ -74,13 +74,10 @@ impl Property {
     }
 }
 
-/// The hook of a scoped structure that has what it borrows to itself.
-const EXCLUSIVE_HOOK: &str = "@exclusive";
-
 /// Whether the hook `name` is read, never called or overloaded, so it
 /// stays out of the hook table ([`Checker::check_thread_hook`]).
 pub(crate) fn is_read_hook(name: &str) -> bool {
-    Property::of_hook(name).is_some() || name == EXCLUSIVE_HOOK
+    Property::of_hook(name).is_some()
 }
 
 /// What is known of each type across threads.
@@ -295,19 +292,16 @@ impl Checker<'_> {
     }
 
     /// Notes the type `ty`, just laid out, when it is exclusive: a scoped
-    /// structure whose `@exclusive` says so, or one that holds such a value.
+    /// structure declared `exclusive`, or one that holds such a value.
     pub(crate) fn note_exclusive(&mut self, ty: TypeRef) {
         if !self.is_scoped(ty.id) {
             return;
         }
-        let exclusive = if let Some((hook, args)) = self.read_hook(ty.id, EXCLUSIVE_HOOK) {
-            self.hook_says(hook, args)
-        } else {
-            let fields = self.fields_of(ty.id).unwrap_or_default();
-            fields
+        let fields = self.fields_of(ty.id).unwrap_or_default();
+        let exclusive = self.declares_exclusive(ty.id)
+            || fields
                 .into_iter()
-                .any(|(_, field)| self.is_exclusive(field))
-        };
+                .any(|(_, field)| self.is_exclusive(field));
         if exclusive {
             self.threads.exclusive.insert(ty.id);
         }
@@ -324,12 +318,18 @@ impl Checker<'_> {
         !self.threads.exclusive.is_empty()
     }
 
-    /// What the `@exclusive` of `ty` says to do in its way: the first
+    fn declares_exclusive(&self, id: TypeId) -> bool {
+        self.type_parts(id)
+            .is_some_and(|(def, _)| self.res.def(def).is_exclusive())
+    }
+
+    /// What the exclusive type `ty` says to do in its way: the last
     /// paragraph of its `///`.
     pub(crate) fn exclusive_advice(&self, ty: TypeRef) -> Option<String> {
-        if let Some((hook, _)) = self.read_hook(ty.id, EXCLUSIVE_HOOK) {
-            let doc = self.res.def(hook).doc.as_ref()?;
-            return Some(first_paragraph(&doc.text));
+        if self.declares_exclusive(ty.id) {
+            let (def, _) = self.type_parts(ty.id)?;
+            let doc = self.res.def(def).doc.as_ref()?;
+            return last_paragraph(&doc.text);
         }
         let fields = self.fields_of(ty.id)?;
         fields
@@ -630,8 +630,7 @@ impl Checker<'_> {
         self.emit_requirement(diagnostic, Requirement::Threads { help }, &[ty.id])
     }
 
-    /// Checks the shape of a `@sendable`, `@shareable` or `@exclusive` hook (`E022`): in
-    /// a type, once (`E020`), no parameters, a `@bit8` out, and a `=>` body
+    /// Checks the shape of a `@sendable` or `@shareable` hook (`E022`): in a type, once (`E020`), no parameters, a `@bit8` out, and a `=>` body
     /// of `@bit8` literals, reflection tests, `not`, `and` and `or`, which
     /// typeck reads without running anything.
     pub(crate) fn check_thread_hook(&mut self, hook: DefId) {
@@ -647,16 +646,6 @@ impl Checker<'_> {
             );
             return;
         };
-        if name == EXCLUSIVE_HOOK && !self.res.def(parent).is_scoped() {
-            self.diags.emit(
-                Diagnostic::error(
-                    codes::E022,
-                    "`@exclusive` must be declared in a scoped structure",
-                )
-                .label(name_span, true, "an ordinary type borrows nothing"),
-            );
-            return;
-        }
         let first = self.res.def(parent).hooks().iter().copied();
         let first = first
             .map(|other| (other, self.res.def(other)))
@@ -754,9 +743,26 @@ fn first_paragraph(text: &str) -> String {
         .join(" ")
 }
 
+/// A doc's last paragraph on one line; `None` for one with no text.
+fn last_paragraph(text: &str) -> Option<String> {
+    text.rsplit("\n\n")
+        .find(|paragraph| !paragraph.trim().is_empty())
+        .map(first_paragraph)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{first_paragraph, is_zero};
+    use super::{first_paragraph, is_zero, last_paragraph};
+
+    #[test]
+    fn the_last_paragraph_of_a_doc() {
+        assert_eq!(
+            last_paragraph("A thread.\n\nJoin it\nfirst.\n").as_deref(),
+            Some("Join it first.")
+        );
+        assert_eq!(last_paragraph("One.").as_deref(), Some("One."));
+        assert_eq!(last_paragraph(""), None);
+    }
 
     #[test]
     fn zero_is_read_in_every_base() {

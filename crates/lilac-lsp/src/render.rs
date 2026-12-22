@@ -52,6 +52,9 @@ pub fn declaration(resolved: &Resolved, def: DefId, slots: usize) -> Rendered {
             };
             out.push(&generic_name(&data.name, &data.generic_params));
             out.push(": ");
+            if data.is_exclusive() {
+                out.push("exclusive ");
+            }
             if data.is_scoped() {
                 out.push("scoped ");
             }

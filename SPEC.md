@@ -2295,17 +2295,22 @@ argument, `E042` at the use that chose it. Globals are not covered: two
 threads reach one with no value crossing.
 
 A scoped value that goes on using what it borrows while the function runs
-on, as a handle to a running thread does, says so with a third hook,
-`@exclusive`, of the same shape (`E022` in a type that is not scoped; a
-scoped structure that holds an exclusive value is exclusive too, unless
-its own hook says otherwise):
+on, as a handle to a running thread does, is of an **`exclusive scoped
+structure`**. A scoped structure that holds an exclusive value is exclusive
+too. (`exclusive` is a word only there; before a bare `structure` it is
+`E001`, since an ordinary structure borrows nothing.)
 
 ```lilac
-ScopedThread[T]: scoped structure {
-    /// Join the thread first: `join` waits for it and gives back what its job borrows.
-    @exclusive: function () yes: @bit8 => 0x1
+/// A running thread whose job may borrow.
+///
+/// Join the thread first: `join` waits for it and gives back what its job borrows.
+ScopedThread[T]: exclusive scoped structure {
+    …
 }
 ```
+
+The error quotes the last paragraph of the type's `///`, so say there how
+to give the borrowed value back.
 
 From when an exclusive value is made until it moves or drops, what it
 borrows is its own (`E101`):

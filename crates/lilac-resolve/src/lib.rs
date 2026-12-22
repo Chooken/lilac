@@ -60,6 +60,9 @@ pub enum DefKind {
     Object {
         /// A `scoped structure`: a view, held only by locals and parameters.
         scoped: bool,
+        /// An `exclusive scoped structure`: a value has what it borrows to
+        /// itself.
+        exclusive: bool,
         /// Its fields, methods and hooks.
         body: TypeBody,
     },
@@ -189,6 +192,18 @@ impl Def {
     #[must_use]
     pub fn is_scoped(&self) -> bool {
         matches!(self.kind, DefKind::Object { scoped: true, .. })
+    }
+
+    /// Whether it is an `exclusive scoped structure`.
+    #[must_use]
+    pub fn is_exclusive(&self) -> bool {
+        matches!(
+            self.kind,
+            DefKind::Object {
+                exclusive: true,
+                ..
+            }
+        )
     }
 
     /// An either's declared tag type.
@@ -966,8 +981,11 @@ impl Collector<'_> {
                 DefKind::Hook(Arc::new(decl.clone()))
             }
             ItemKind::Func(decl) => DefKind::Func(Arc::new(decl.clone())),
-            ItemKind::Object { scoped, .. } => DefKind::Object {
+            ItemKind::Object {
+                scoped, exclusive, ..
+            } => DefKind::Object {
                 scoped: *scoped,
+                exclusive: *exclusive,
                 body: TypeBody::default(),
             },
             ItemKind::Enum {

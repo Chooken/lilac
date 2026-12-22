@@ -1,0 +1,13 @@
+// expect-error: E001
+// expect-stderr: error[E001]: only a scoped structure can be `exclusive`
+// expect-stderr:   = help: did you mean `exclusive scoped`?
+// Only a scoped structure borrows anything to have to itself.
+
+exclusive: @bit32 => 0x1
+
+Job: exclusive structure {
+    count: @bit32
+}
+
+main: function () nothing {
+}

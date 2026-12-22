@@ -145,6 +145,22 @@ impl Parser {
         generic_params: Vec<String>,
         mut kind_token: Token,
     ) -> Result<Item, ErrorGuaranteed> {
+        // `exclusive scoped structure`: like `scoped` below, `exclusive` is
+        // a marker only here. Before a bare `structure` it is an error.
+        let is_word =
+            |token: &Token, word: &str| token.kind == TokenKind::Ident && token.text == word;
+        let exclusive = is_word(&kind_token, "exclusive")
+            && (is_word(self.peek(), "scoped") || self.peek().kind == TokenKind::KwStructure);
+        if exclusive {
+            let word = std::mem::replace(&mut kind_token, self.bump());
+            if kind_token.kind == TokenKind::KwStructure {
+                diags.emit(
+                    Diagnostic::error(codes::E001, "only a scoped structure can be `exclusive`")
+                        .label(word.span, true, "an ordinary structure borrows nothing")
+                        .suggest(word.span, "exclusive scoped"),
+                );
+            }
+        }
         // `scoped structure`: `scoped` is a marker only before `structure`,
         // so it stays a valid name everywhere else.
         let scoped = kind_token.kind == TokenKind::Ident
@@ -207,6 +223,7 @@ impl Parser {
                     kind: ItemKind::Object {
                         members,
                         scoped,
+                        exclusive,
                         generic_params,
                         generic_spans: Vec::new(),
                     },
