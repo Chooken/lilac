@@ -1,6 +1,8 @@
 //! Editor request handlers: hover, go-to-definition, and semantic tokens.
 //! Navigation (references, rename, symbols) is in [`crate::navigate`].
 
+use std::collections::BTreeSet;
+
 use lilac_hir::intrinsics::Intrinsic;
 use lilac_hir::{HoleSite, SemanticKind};
 use lilac_resolve::DefId;
@@ -142,7 +144,37 @@ pub(crate) fn contains(span: Span, byte: usize) -> bool {
 /// Renders a hover for a resolved item use.
 fn item_hover(retained: &Retained, def: DefId) -> Option<String> {
     let analysis = retained.session.analysis()?;
-    Some(render::item_markdown(retained, &analysis.resolved, def))
+    let mut text = render::item_markdown(retained, &analysis.resolved, def);
+    if let Some(effects) = analysis.hir.effects.get(&def) {
+        text.push_str(&effects_text(effects));
+    }
+    Some(text)
+}
+
+/// What the compiler worked out of a function's body (`E099`): which
+/// parameters' values it may replace, and which its reference points into.
+fn effects_text(effects: &lilac_hir::Effects) -> String {
+    let names = |names: &BTreeSet<String>| {
+        let quoted: Vec<String> = names
+            .iter()
+            .filter(|name| !name.is_empty())
+            .map(|name| format!("`{name}`"))
+            .collect();
+        quoted.join(", ")
+    };
+    let mut text = String::new();
+    let replaces = names(&effects.replaces);
+    if !replaces.is_empty() {
+        text += "\n\nmay replace what ";
+        text += &replaces;
+        text += " holds";
+    }
+    let hands_back = names(&effects.hands_back);
+    if !hands_back.is_empty() {
+        text += "\n\nhands back a reference into ";
+        text += &hands_back;
+    }
+    text
 }
 
 /// Renders a hover for a bare expression (its type). A hole's whole value

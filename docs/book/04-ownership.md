@@ -286,12 +286,11 @@ error[E079]: cannot move `b` implicitly: `r` points into it and is used after
 13 |     print_line($"{r.value()}")
    |                   - `r` is used here
    |
-   = help: finish with `r` first, or write `@move(b)` if what it points at stays where it is
+   = help: finish with `r` first
 ```
 
 The order is what matters. A reference counts only until it's used for the
-last time, so printing first and calling `keep(b)` after compiles. If
-you're sure that the move is fine as it is, `@move(b)` says so.
+last time, so printing first and calling `keep(b)` after compiles.
 
 ### References never outlive their value
 
@@ -327,10 +326,50 @@ reference only to something its caller gave it**: a `ref` or `readonly`
 parameter, or something inside one. A method may give back a reference into
 `self`. If a function makes something new, give back the value itself.
 
-One mistake Lilac doesn't catch yet: a reference to an item *inside* a
-`List`, used after the list has grown. Adding an item can move all the
-others to a bigger piece of memory, and the reference still points at the
-old one. Take the reference again after changing the list.
+### References keep their place
+
+A `List` keeps its items in one piece of memory. When it runs out of room,
+`add` moves them all to a bigger piece, and a reference to an item would
+still point at the old one. So Lilac doesn't let a value change under a
+reference into it:
+
+```lilac,fails
+using Standard
+using Standard.Collections
+
+main: function () nothing {
+    numbers: List[Int] = List[Int].new()
+    numbers.add(1)
+    first: ref Int = ref numbers.get(0)
+    numbers.add(2)
+    first = 10
+}
+```
+
+```text
+error[E099]: `numbers` is changed while `first` still points into it
+ --> main.lilac:8:5
+  |
+7 |     first: ref Int = ref numbers.get(0)
+  |                      ------------------ points into `numbers` from here
+8 |     numbers.add(2)
+  |     ^^^^^^^^^^^^^^ `add` may replace what `numbers` holds
+9 |     first = 10
+  |     ----- `first` is used here
+  |
+  = help: to keep the value rather than the place, copy it: declare `first` without `ref`
+  = help: finish with `first` first, or take it again after the change
+```
+
+As with moves, only the order matters: set `first` before adding, and it
+compiles. Nothing else is in the way while you hold a reference. You can
+read the list, change its other items, and hold references to several of
+them at once. Only a change that could free or replace what the reference
+points at counts, and the compiler works out which functions do that by
+looking inside them.
+
+Two cases still get past it: an item inside a global variable, and a value
+shared through several `Shared` handles.
 
 ## Summary
 
@@ -347,5 +386,7 @@ old one. Take the reference again after changing the list.
   it on (`shout(ref text)`) or to point a `ref` variable elsewhere.
 - A reference can't outlive the value it points at: a function gives back
   only references into what it was given.
+- While a reference into a value is still used, nothing may move or replace
+  what it points at.
 
 With ownership in hand, we can build our own types.

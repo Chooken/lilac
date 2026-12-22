@@ -162,8 +162,8 @@
   one), or used after a source moved (`invalidate` in `move_path` marks
   it `Flow::stale`). A drop that runs a scoped type's `@on_drop` is a use
   (`drop_reads`, `check_stale_drop`; `check_old_drop` for an assignment).
-  A call taking `ref v` of a scoped local gives `v`
-  its other arguments' sources (`call_stores`).
+  What a call stores in a scoped value it gets by `ref` is `stays.rs`'s
+  (below).
 - Atomics (`Intrinsic::Atomic(AtomicOp, Ordering, IntWidth)`,
   `Intrinsic::Fence`): the ordering is in the name and an invalid one is no
   intrinsic. They lower to the LIR instructions `AtomicLoad`/`AtomicStore`/
@@ -1998,8 +1998,8 @@ Where things live:
   with an RAII hook). An implicit move, a by-value read or a moving capture
   (`Pass::move_borrowed`), marks the holders of the local `Flow::dangling`,
   and a later use of one (`check_dangling`, from `require_full`, a drop that
-  runs its own `@on_drop`, and a full out at a return) is `E079` with a
-  `@move` fix, so no liveness is computed. Two holders are no local: an
+  runs its own `@on_drop`, and a full out at a return) is `E079`, with a
+  `@move` fix where nothing tracks the holder (else that is `E099`), so no liveness is computed. Two holders are no local: an
   argument waiting for its call (`Pass::waiting`) and what a global or C
   keeps (`Flow::kept`); both are `E079` at once. A scoped holder tracked by
   `sources` is left to `E080`. `crates/lilac-cli/tests/references.rs` has
@@ -2149,6 +2149,23 @@ Where things live:
   its parameter's type. `fit_args` then converts them as for a written
   call. `E044` for one no argument says, `E010` for two answers. Function
   values and a type's own arguments are never inferred.
+- A reference keeps its place (`lilac-typeck/src/stays.rs`,
+  `stays/walk.rs`, SPEC §5, `E099`): `Checker::check_stays`, run once every
+  body has checked, only with no other error. It computes a `Summary` per
+  instance over the finished HIR, callees first, to a fixed point (what it
+  replaces, `Change`; where its outs point, `OutPoint`; which parameter it
+  stores in which, `keeps`), then walks each body: a change marks the
+  holders it breaks (`Flow::marks`) and using one is the error. A `Point`
+  is a root local, fields and `inside` (memory the place owns, or a
+  payload). `Facts::owned` says what a type can own, `Facts::owner` lifts a
+  changed address to the value around it with an `@on_drop`, which is how
+  `List.add` replaces a list's memory with no type named. `Flow::over`
+  keeps what a reference was made through, so a change through it spares
+  those. An unseen callee may replace every `ref` it gets
+  (`Facts::unseen`). `HirProgram::effects` is what the editor's hover
+  shows. `crates/lilac-cli/tests/stays.rs` is the table of cases: add new
+  ones there. Globals, `Shared` aliases and uninstantiated generics are not
+  checked.
 - `lent T` is the old name for a `ref T` parameter (every one lends for the
   call): the parser still reads it (`AstType::is_lent`, beside `is_ref`),
   nothing after the parser tells it apart, and the editor's hint offers

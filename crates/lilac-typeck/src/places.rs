@@ -354,7 +354,7 @@ impl Checker<'_> {
     /// out is of a type parameter of its own (`pick[T]: function (self,
     /// list: readonly List[T]) item: readonly T`), which its receiver's
     /// type knows nothing of.
-    fn hands_back_self(&self, def: DefId) -> bool {
+    pub(crate) fn hands_back_self(&self, def: DefId) -> bool {
         let Some(decl) = self.res.def(def).func() else {
             return false;
         };
@@ -376,7 +376,7 @@ impl Checker<'_> {
     /// manages, so it may point at something another value owns (a
     /// writer over a file). A part with an `@on_drop` or `@on_copy` owns
     /// what it points at.
-    fn is_handle(&self, ty: TypeId) -> bool {
+    pub(crate) fn is_handle(&self, ty: TypeId) -> bool {
         let mut seen = std::collections::HashSet::new();
         let mut stack = vec![ty];
         while let Some(ty) = stack.pop() {
@@ -407,6 +407,17 @@ impl Checker<'_> {
             }
         }
         false
+    }
+
+    /// [`Checker::is_copyable`] once the program has checked, for a
+    /// message: `false` when nobody asked before.
+    pub(crate) fn copies(&self, ty: TypeRef) -> bool {
+        match self.types.kind(ty.id) {
+            TypeKind::Object(_) | TypeKind::Instance { .. } | TypeKind::Array { .. } => {
+                self.layouts.copyable.get(&ty.id).copied().unwrap_or(false)
+            }
+            _ => true,
+        }
     }
 
     /// Whether reading a place of type `ty` copies it (else it moves): its
@@ -1259,7 +1270,6 @@ impl Pass<'_, '_> {
                 }
                 self.waiting.truncate(waiting);
                 self.release_pending(pending);
-                self.call_stores(callee, args);
                 self.call_keeps(callee, args);
                 self.call_lends(callee, args);
             }
@@ -1806,40 +1816,6 @@ impl Pass<'_, '_> {
                 for (source, at) in found {
                     mine.entry(source).or_insert(at);
                 }
-            }
-        }
-    }
-
-    /// A call may store what its arguments borrow into a scoped local it
-    /// gets a `ref` to (`pair.set(view)`), so that local takes the other
-    /// arguments' sources. A `readonly` parameter is stored into by no one.
-    fn call_stores(&mut self, callee: &HirCallee, args: &[HirExpr]) {
-        let readonly: Vec<bool> = self
-            .callee_params(callee)
-            .map(|params| params.iter().map(|param| param.is_readonly).collect())
-            .unwrap_or_default();
-        for (index, arg) in args.iter().enumerate() {
-            if readonly.get(index).copied().unwrap_or(false) {
-                continue;
-            }
-            let HirExprKind::RefOf(inner) = &arg.kind else {
-                continue;
-            };
-            let Some(path) = HirPath::of(inner) else {
-                continue;
-            };
-            if !self.tracks(path.local) {
-                continue;
-            }
-            let mut found = Sources::new();
-            for (other, value) in args.iter().enumerate() {
-                if other != index && self.borrows(value.ty) {
-                    self.collect_sources(value, &mut found);
-                }
-            }
-            found.remove(&path.local);
-            if !found.is_empty() {
-                self.hold(path.local, found, arg.span, false);
             }
         }
     }

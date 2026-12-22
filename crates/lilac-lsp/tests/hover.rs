@@ -485,3 +485,35 @@ fn hover_shows_an_assembly_function() {
     shutdown(&client);
     handle.join().expect("server thread");
 }
+
+/// A function's hover says what its body does to its parameters, as
+/// `E099` sees it.
+#[test]
+fn hover_shows_what_a_function_does_to_its_parameters() {
+    let (client, handle) = start_server();
+    initialize(&client);
+    let uri = Url::parse("file:///c:/main.lilac").expect("uri");
+    let text = "Slot: either {\n    Empty\n    Full: @bit32\n}\n\n\
+                Pair: structure {\n    slot: Slot\n    count: @bit32\n}\n\n\
+                clear: function (pair: ref Pair) nothing {\n    pair.slot = .Empty\n}\n\n\
+                count_of: function (pair: ref Pair) count: ref @bit32 {\n    count = ref pair.count\n}\n\n\
+                main: function () nothing {\n}\n";
+    did_open(&client, &uri, text);
+    publish_for(&client, &uri);
+    let shown = |line: u32| {
+        let hover = hover_at(&client, &uri, line, 1).expect("hover");
+        let HoverContents::Markup(markup) = hover.contents else {
+            panic!("markup: {hover:?}");
+        };
+        markup.value
+    };
+    let clear = shown(10);
+    assert!(clear.contains("may replace what `pair` holds"), "{clear}");
+    let count = shown(14);
+    assert!(
+        count.contains("hands back a reference into `pair`") && !count.contains("may replace"),
+        "{count}"
+    );
+    shutdown(&client);
+    handle.join().expect("server thread");
+}

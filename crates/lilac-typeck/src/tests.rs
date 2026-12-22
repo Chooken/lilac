@@ -3104,9 +3104,10 @@ fn borrowed_values_move_only_by_move() {
     }
 }
 
-/// `E079` names the `ref`, where it is used, and offers `@move` as a fix.
+/// `E079` names the `ref` and where it is used. `@move` would be `E099`,
+/// so it is not offered.
 #[test]
-fn borrowed_move_points_at_the_ref_and_offers_move() {
+fn borrowed_move_points_at_the_ref() {
     let diags = check_src(&format!(
         "{HANDLE}main: function () nothing {{\n    a: Handle = Handle {{ id = 0x1 }}\n    \
          r: ref Handle = ref a\n    take(a)\n    r.id = 0x2\n}}\n"
@@ -3120,7 +3121,7 @@ fn borrowed_move_points_at_the_ref_and_offers_move() {
         .suggestions()
         .map(|fix| fix.replacement.as_str())
         .collect();
-    assert_eq!(fixes, ["@move(a)"]);
+    assert!(fixes.is_empty(), "{fixes:?}");
 }
 
 /// `E063` after an implicit move says which type stopped the copy: the

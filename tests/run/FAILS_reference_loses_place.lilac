@@ -1,0 +1,16 @@
+// expect-error: E099
+// expect-stderr: error[E099]: `numbers` is changed while `first` still points into it
+// Adding to a list may move its elements to a larger block, so a reference
+// to one does not outlive the `add`. The compiler works out from `add`'s
+// body that it may.
+
+using Standard
+using Standard.Collections
+
+main: function () nothing {
+    numbers: List[Int] = List[Int].new()
+    numbers.add(1)
+    first: ref Int = ref numbers.get(0)
+    numbers.add(4)
+    first = 9
+}

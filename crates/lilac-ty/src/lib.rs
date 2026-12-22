@@ -17,7 +17,7 @@ pub use mangle::{demangle, demangle_bounded, demangle_text, DEMANGLE_LIMIT};
 pub const DISPLAY_LIMIT: usize = 200;
 
 /// Interned type identity.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub struct TypeId(pub u32);
 
 impl TypeId {

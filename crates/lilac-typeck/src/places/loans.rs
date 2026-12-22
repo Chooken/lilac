@@ -483,7 +483,7 @@ impl Pass<'_, '_> {
     }
 
     /// A call may keep what its arguments borrow in a scoped local it gets
-    /// a `ref` to, as [`Pass::call_stores`] says, and in an exclusive value
+    /// a `ref` to, and in an exclusive value
     /// it reaches through any reference.
     pub(super) fn call_lends(&mut self, callee: &HirCallee, args: &[HirExpr]) {
         if !self.lends {
@@ -520,7 +520,6 @@ impl Pass<'_, '_> {
                     self.borrows_itself(local, &found, arg.span);
                     let direct = matches!(&arg.kind, HirExprKind::RefOf(inner) if HirPath::of(inner).is_some());
                     if !direct {
-                        // `call_stores` sees only a direct `ref` of it.
                         let mut owned = owned.clone();
                         owned.remove(&local);
                         self.hold(local, owned, arg.span, false);

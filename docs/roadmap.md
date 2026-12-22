@@ -76,7 +76,7 @@ Done since the three plans were written:
 As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
 a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
 commits have been pushed since; 0.3 is done once a run on GitHub
-passes. **Stage 9 is under way**: 9.1 to 9.9 are done, and 9.10 is
+passes. **Stage 9 is under way**: 9.1 to 9.10 are done, and 9.11 is
 next.
 
 ## What merging changed
@@ -1765,6 +1765,18 @@ or declared, as 9.1 decides), the arguments of one call checked against
 each other, and the summaries shown on hover. `E079` becomes the move
 case, and the book's "A word of warning" becomes "References keep their
 place".
+
+**Done** (2026-12-22), as a pass of its own over the checked program
+(`stays.rs`). Summaries are inferred per instance; the plan's `List` example
+is an error with its message, and nothing in `Standard`, Waffle or the games
+was refused. The stored-view hole from 9.9 is closed (`E080`), and
+`pass.draw(ref mesh.read())` is accepted, since `draw` stores nothing.
+`@move` under a tracked reference is `E099`. It adds about a fifth to the
+check of the largest project.
+
+Not covered: globals (9.12), `Shared` aliases (9.11), generics that nothing
+instantiates, whose parameters could own anything, and a handle put in a
+container (`list.add(file.writer())`), which stays its programmer's promise.
 
 ### 9.11 `Shared` checks its accesses, and `Pool` (M) [memory safety 4]
 

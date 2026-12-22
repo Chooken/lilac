@@ -520,7 +520,7 @@ case: function () nothing {
     r.id = 2
 }
 ",
-        "",
+        "E099",
     ),
     (
         "move: a field's reference used after",

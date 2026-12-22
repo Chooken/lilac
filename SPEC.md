@@ -115,8 +115,9 @@ through the function:
   payload) in no part with an `@on_drop` or `@on_copy` of its own, such as a
   writer over a file. A drop that runs the holder's own `@on_drop` is a use.
   The borrow ends at the holder's last use, or when it is set to something
-  else; only paths that made it count. `@move(a)` moves it anyway, for code
-  that knows what the reference points at does not move with `a`. A type
+  else; only paths that made it count. `@move(a)` moves it anyway under
+  a handle, which its programmer answers for; under anything else it is
+  `E099` (§5). A type
   that copies is unaffected.
 * **A call borrows for the call.** A place given by `ref` or `readonly`, or
   as a receiver, is borrowed while the call runs, and after it only by what
@@ -1415,6 +1416,41 @@ structure points at, are not followed.
 A reference that points into a variable never outlives it (`E080`): it is
 not set into an out, not stored through another reference, and a reference
 variable is not set to what is declared in a block inside its own.
+
+### A reference keeps its place
+
+While a reference is used later on some path, nothing moves or replaces what
+it points into, except through it (`E099`). A reference points **at** a place
+(a variable, or a field of one by value) or **inside** what the place owns:
+memory behind an address in it, or an either's payload. For a place `P`:
+
+- **Replacing** `P` (an assignment, or `@write`) breaks a reference inside
+  it to a `U`, when the type replaced may own a `U`: in a payload, behind an
+  `unsafe ref`, or as a type argument, at any depth. A reference at `P`, or at
+  a field of it, stays valid and sees the new value.
+- **Changing an address** in `P` replaces the innermost value around it with
+  an `@on_drop` of its own: its owner.
+- **Taking the value** out of `P` (`@read`, `@drop`) breaks references at and
+  inside it, unless the same function writes `P` again.
+- **`@move(P)`** breaks every reference at or inside it.
+
+A call does to its arguments what its body does to its parameters, worked out
+from the body of each instance, through every call it makes, and hands back a
+reference into what the body does. A function with no body here (C) or called
+through a function value may replace whatever it is given by `ref`, and
+nothing given as `readonly` is replaced. The arguments of a call are in use
+until it returns, so one may not point into what the call replaces through
+another.
+
+A change made through a reference breaks neither it nor those it was made
+from (`child = ref node.children.get(0)`: growing `child` leaves `node`).
+What a call stores in a scoped value it is given is known the same way, and
+is `E080` when that outlives it.
+
+`@read`, `@write` and `@drop` break nothing in the function that writes them,
+only in its callers. Handles (§1), a `ref unknown`, references into a global
+and other owners of a `Shared` value are not checked, nor is a generic
+function that nothing instantiates.
 
 ### Where a reference may live; `unsafe ref`
 

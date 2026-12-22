@@ -22,7 +22,7 @@ pub mod intrinsics;
 
 pub use constant::{Known, Value};
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use lilac_float::FloatBits;
 use lilac_resolve::DefId;
@@ -139,6 +139,9 @@ pub struct HirProgram {
     /// What the top-level `@entry` calls through `@root` (the program's
     /// `main`): the compile's roots when nothing else is.
     pub roots: Vec<DefId>,
+    /// What each function does to its parameters, over all its instances;
+    /// empty for a program with errors.
+    pub effects: HashMap<DefId, Effects>,
 }
 
 impl HirProgram {
@@ -443,6 +446,16 @@ pub struct HirLocal {
     pub ty: TypeRef,
     /// Declaration span.
     pub span: Span,
+}
+
+/// What a function may do to what its parameters point at, as the compiler
+/// worked it out from its body (editor hover): parameter names.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Effects {
+    /// Those whose value it may replace or take out.
+    pub replaces: BTreeSet<String>,
+    /// Those a reference it hands back may point into.
+    pub hands_back: BTreeSet<String>,
 }
 
 /// One concrete function.

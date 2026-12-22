@@ -215,41 +215,31 @@ impl Pass<'_, '_> {
         }
     }
 
-    /// After a call: a scoped local it may change (given by `ref`) may hold
-    /// what the other arguments point into, and C may keep what it is
-    /// given as `ref`.
+    /// After a call: C may keep what it is given as `ref`, and so may a
+    /// scoped value the call may change (whether it does is known once
+    /// every body has checked, `stays.rs`), so a last use of that copies.
     pub(super) fn call_keeps(&mut self, callee: &HirCallee, args: &[HirExpr]) {
         let params = self.callee_params(callee).cloned().unwrap_or_default();
+        let reads = |index: usize| params.get(index).is_some_and(|param| param.is_readonly);
         let is_c = self.is_c(callee);
+        let stores: Vec<usize> = args
+            .iter()
+            .enumerate()
+            .filter(|(index, arg)| arg.ty.is_ref && !reads(*index) && self.c.is_scoped(arg.ty.id))
+            .map(|(index, _)| index)
+            .collect();
         for (index, arg) in args.iter().enumerate() {
-            let reads = params.get(index).is_some_and(|param| param.is_readonly);
             let HirExprKind::RefOf(inner) = &arg.kind else {
                 continue;
             };
-            let Some(path) = HirPath::of(inner).filter(|_| !reads) else {
+            let Some(path) = HirPath::of(inner) else {
                 continue;
             };
-            let stores = self.tracks(path.local);
-            let mut found = Sources::new();
-            if stores {
-                for (other, value) in args.iter().enumerate() {
-                    if other != index && self.may_hold(value.ty) {
-                        self.collect_held(value, &mut found);
-                    }
-                }
-                found.remove(&path.local);
+            if stores.iter().any(|store| *store != index) {
+                self.borrow(path.local, arg.span);
             }
-            let Some(state) = &mut self.state else {
-                return;
-            };
-            if is_c {
+            if let (true, false, Some(state)) = (is_c, reads(index), &mut self.state) {
                 state.kept.entry(path.local).or_insert(arg.span);
-            }
-            if !found.is_empty() {
-                let mine = state.held.entry(path.local).or_default();
-                for (source, at) in found {
-                    mine.entry(source).or_insert(at);
-                }
             }
         }
     }
@@ -309,14 +299,14 @@ impl Pass<'_, '_> {
             taken,
         };
         if let Some(taken) = self.waits_on(path.local) {
-            self.report_borrowed(&moved(taken), None);
+            self.report_borrowed(&moved(taken), None, false);
             return;
         }
         let Some(state) = &self.state else {
             return;
         };
         if let Some(taken) = state.kept.get(&path.local).copied() {
-            self.report_borrowed(&moved(taken), None);
+            self.report_borrowed(&moved(taken), None, true);
             return;
         }
         let holders: Vec<(LocalId, Span)> = state
@@ -346,7 +336,10 @@ impl Pass<'_, '_> {
     pub(super) fn check_dangling(&mut self, local: LocalId, span: Span) {
         let state = self.state.as_mut();
         if let Some(moved) = state.and_then(|state| state.dangling.remove(&local)) {
-            self.report_borrowed(&moved, Some((local, span)));
+            // `stays.rs` checks `@move` under anything tracked (`E099`).
+            let ty = self.local_ty(local);
+            let is_tracked = self.tracks(local) || (ty.is_ref && !self.c.types.is_opaque_ref(ty));
+            self.report_borrowed(&moved, Some((local, span)), !is_tracked);
         }
     }
 
@@ -359,7 +352,14 @@ impl Pass<'_, '_> {
     }
 
     /// `E079` at `moved`; `used` is the holder used after it, and where.
-    fn report_borrowed(&mut self, moved: &ImplicitMove, used: Option<(LocalId, Span)>) {
+    /// `may_promise`: whether `@move` is allowed there all the same, since
+    /// nothing tracks the holder.
+    fn report_borrowed(
+        &mut self,
+        moved: &ImplicitMove,
+        used: Option<(LocalId, Span)>,
+        may_promise: bool,
+    ) {
         let name = self.path_name(&moved.path);
         let local = self.source_name(moved.path.local);
         let shown = self.c.show(moved.ty);
@@ -396,29 +396,29 @@ impl Pass<'_, '_> {
             None => "finish with the reference first".to_owned(),
         };
         diagnostic = match moved.scrutinee {
-            None => diagnostic
-                .label(
-                    moved.span,
-                    true,
-                    format!("`{shown}` cannot be copied, so this would move `{name}`"),
-                )
-                .fix(
-                    moved.span,
-                    format!("@move({name})"),
-                    format!(
-                        "{first}, or write `@move({name})` if what it points at stays where it is"
-                    ),
-                ),
+            None => diagnostic.label(
+                moved.span,
+                true,
+                format!("`{shown}` cannot be copied, so this would move `{name}`"),
+            ),
             Some(matched) => diagnostic
                 .label(
                     moved.span,
                     true,
                     format!("`{shown}` cannot be copied, so this capture would move it out"),
                 )
-                .label(matched, false, format!("out of `{name}`"))
-                .help(format!(
-                    "{first}, capture it by reference (`ref {shown}`), or match on `@move({name})`"
-                )),
+                .label(matched, false, format!("out of `{name}`")),
+        };
+        diagnostic = match moved.scrutinee {
+            Some(_) => diagnostic.help(format!(
+                "{first}, or capture it by reference (`ref {shown}`)"
+            )),
+            None if may_promise => diagnostic.fix(
+                moved.span,
+                format!("@move({name})"),
+                format!("{first}, or write `@move({name})` if what it points at stays where it is"),
+            ),
+            None => diagnostic.help(first),
         };
         self.report(diagnostic);
     }

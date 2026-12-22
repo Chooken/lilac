@@ -625,7 +625,8 @@ phases.
    locals and outs sources, like scoped locals. Apply the receiver
    rule. Retire `lent` and `E084` (keep `lent` as an alias with a fix
    for a while), and end borrows at their last use. Closes example 1.
-3. **A reference keeps its place** (rule 3). Track live ranges of
+3. **A reference keeps its place** (rule 3; done 2026-12-22,
+   `docs/roadmap.md` 9.10). Track live ranges of
    references, add the replace and move checks with `E099`, infer call
    summaries, check the arguments of one call against each other, and
    show summaries on hover. `E079` becomes the move case. Closes

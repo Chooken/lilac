@@ -42,6 +42,7 @@ mod reflect;
 mod sigs;
 mod sink;
 mod state;
+mod stays;
 mod stored;
 mod suggest;
 mod tags;
@@ -118,6 +119,9 @@ pub fn check(res: &Resolved, types: &mut Types, diags: &mut Diags, options: Opti
     let mut checker = Checker::new(res, types, diags, options);
     checker.run();
     if !checker.cancelled() {
+        if checker.diags.error_count() == 0 && checker.generics.failures.is_empty() {
+            checker.check_stays();
+        }
         checker.check_constants();
     }
     let templates = checker.check_templates();
@@ -145,6 +149,9 @@ pub fn check_arms(
     checker.work.park_hooks = true;
     checker.run();
     if !checker.cancelled() {
+        if checker.diags.error_count() == 0 && checker.generics.failures.is_empty() {
+            checker.check_stays();
+        }
         checker.check_constants();
     }
     checker.check_templates();
