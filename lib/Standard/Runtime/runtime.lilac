@@ -9,6 +9,7 @@
 // `Library` takes them back (`@disconnect`).
 
 using Standard.Os as Os
+using Standard.Threads as Threads
 using Standard.Io as Io
 using Standard.Heap as Heap
 using Standard.Testing as Testing
@@ -179,6 +180,7 @@ load: function (path: Format) library: Library else error: LoadError {
     if not Io.uses_streams() {
         return
     }
+    Threads.join_finished()
     if Os.thread_count() != 0x0 {
         @panic("unloading a library while a thread it started has not been joined")
     }

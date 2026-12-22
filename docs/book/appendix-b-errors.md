@@ -68,6 +68,8 @@ that type: read from the bottom to find your own call.
 | `E086` | not a place | `ref` of a call's result, or assigning to a constant | 4 |
 | `E087` | a reference where there can be none | `List[ref T]`; put the `ref` in a structure, or use `Shared` | 10, 15 |
 | `E090` | a literal pattern that can never match | a number in a `match` on an either, whose patterns are its variants | 6 |
+| `E100` | a type cannot cross threads | a `Shared[T]` with no lock around the `T`, in a thread's job | 16 |
+| `E101` | a running thread has this | using what a `ScopedThread`'s job borrows before `join` | 16 |
 
 ## Errors from the build, not the code
 

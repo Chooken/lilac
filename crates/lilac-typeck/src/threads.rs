@@ -15,7 +15,7 @@
 //! `@require_sendable(T)` and `@require_shareable(T)` are `E100` when the
 //! answer is no, naming the part in the way ([`Checker::blocker`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use lilac_ast::{BinOp, Expr, FuncBody};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
@@ -74,6 +74,15 @@ impl Property {
     }
 }
 
+/// The hook of a scoped structure that has what it borrows to itself.
+const EXCLUSIVE_HOOK: &str = "@exclusive";
+
+/// Whether the hook `name` is read, never called or overloaded, so it
+/// stays out of the hook table ([`Checker::check_thread_hook`]).
+pub(crate) fn is_read_hook(name: &str) -> bool {
+    Property::of_hook(name).is_some() || name == EXCLUSIVE_HOOK
+}
+
 /// What is known of each type across threads.
 #[derive(Default)]
 pub(crate) struct Threads {
@@ -91,6 +100,8 @@ pub(crate) struct Threads {
     /// Set by the `E051` of a type whose hooks ask of ever larger types:
     /// everything after it answers yes, so it ends at once.
     limited: bool,
+    /// The exclusive types laid out ([`Checker::note_exclusive`]).
+    exclusive: HashSet<TypeId>,
 }
 
 /// A part of the type `holder`: a field, a payload or an array's element.
@@ -280,6 +291,55 @@ impl Checker<'_> {
     /// The hook that declares whether `id` is `property`, and the type's
     /// arguments.
     fn thread_hook(&self, id: TypeId, property: Property) -> Option<(DefId, Vec<TypeRef>)> {
+        self.read_hook(id, property.hook())
+    }
+
+    /// Notes the type `ty`, just laid out, when it is exclusive: a scoped
+    /// structure whose `@exclusive` says so, or one that holds such a value.
+    pub(crate) fn note_exclusive(&mut self, ty: TypeRef) {
+        if !self.is_scoped(ty.id) {
+            return;
+        }
+        let exclusive = if let Some((hook, args)) = self.read_hook(ty.id, EXCLUSIVE_HOOK) {
+            self.hook_says(hook, args)
+        } else {
+            let fields = self.fields_of(ty.id).unwrap_or_default();
+            fields
+                .into_iter()
+                .any(|(_, field)| self.is_exclusive(field))
+        };
+        if exclusive {
+            self.threads.exclusive.insert(ty.id);
+        }
+    }
+
+    /// Whether a `ty` has what it borrows to itself while it lives
+    /// (`places/loans.rs`).
+    pub(crate) fn is_exclusive(&self, ty: TypeRef) -> bool {
+        !ty.is_ref && self.threads.exclusive.contains(&ty.id)
+    }
+
+    /// Whether the program has laid out any exclusive type.
+    pub(crate) fn any_exclusive(&self) -> bool {
+        !self.threads.exclusive.is_empty()
+    }
+
+    /// What the `@exclusive` of `ty` says to do in its way: the first
+    /// paragraph of its `///`.
+    pub(crate) fn exclusive_advice(&self, ty: TypeRef) -> Option<String> {
+        if let Some((hook, _)) = self.read_hook(ty.id, EXCLUSIVE_HOOK) {
+            let doc = self.res.def(hook).doc.as_ref()?;
+            return Some(first_paragraph(&doc.text));
+        }
+        let fields = self.fields_of(ty.id)?;
+        fields
+            .into_iter()
+            .filter(|(_, field)| !field.is_ref && self.is_scoped(field.id))
+            .find_map(|(_, field)| self.exclusive_advice(field))
+    }
+
+    /// The hook `name` of the type `id` and the type's arguments.
+    fn read_hook(&self, id: TypeId, name: &str) -> Option<(DefId, Vec<TypeRef>)> {
         let (def, args) = self.type_parts(id)?;
         let hook = self
             .res
@@ -287,7 +347,7 @@ impl Checker<'_> {
             .hooks()
             .iter()
             .copied()
-            .find(|hook| self.res.def(*hook).name == property.hook())?;
+            .find(|hook| self.res.def(*hook).name == name)?;
         Some((hook, args))
     }
 
@@ -570,7 +630,7 @@ impl Checker<'_> {
         self.emit_requirement(diagnostic, Requirement::Threads { help }, &[ty.id])
     }
 
-    /// Checks the shape of a `@sendable` or `@shareable` hook (`E022`): in
+    /// Checks the shape of a `@sendable`, `@shareable` or `@exclusive` hook (`E022`): in
     /// a type, once (`E020`), no parameters, a `@bit8` out, and a `=>` body
     /// of `@bit8` literals, reflection tests, `not`, `and` and `or`, which
     /// typeck reads without running anything.
@@ -587,6 +647,16 @@ impl Checker<'_> {
             );
             return;
         };
+        if name == EXCLUSIVE_HOOK && !self.res.def(parent).is_scoped() {
+            self.diags.emit(
+                Diagnostic::error(
+                    codes::E022,
+                    "`@exclusive` must be declared in a scoped structure",
+                )
+                .label(name_span, true, "an ordinary type borrows nothing"),
+            );
+            return;
+        }
         let first = self.res.def(parent).hooks().iter().copied();
         let first = first
             .map(|other| (other, self.res.def(other)))

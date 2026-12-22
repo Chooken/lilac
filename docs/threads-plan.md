@@ -344,6 +344,22 @@ one after another.
 
 ## Phase 3: `Standard.Threads` (library)
 
+Done (2026-12-22). `SPEC.md`, "Threads and sharing", has the `@exclusive`
+rule as built. What differs from the text below:
+
+- The error is a new number, `E101`: it is about a running thread, which
+  `E099` will not be.
+- `ThreadGroup[T]` and `ScopedThreadGroup[T]` are new. A scoped handle
+  cannot go in a `List`, so without a group a loop could not start
+  borrowing threads.
+- A detached thread's block is freed by the next `start` or `detach`
+  after it ends (`join_finished`), not by the thread: its stack is memory
+  `Os.join` unmaps, and no thread can unmap the one it stands on.
+- `sleep` takes milliseconds.
+- The block is untyped memory, for ordinary jobs too, and a scoped job is
+  put in it with `@write` through a `ref unknown`.
+- A global a scoped job borrows is not guarded: phase 6.
+
 ```lilac
 Thread[T]: structure {
     /// Starts a thread running `job.run()`. Panics if the OS cannot

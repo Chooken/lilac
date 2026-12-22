@@ -1,0 +1,190 @@
+// What a thread and its handle share: a block of memory with the state
+// they agree on, and the job after it. Everything here is unchecked: the
+// block is untyped so a job may be a scoped structure, which no ordinary
+// structure holds, and the handles in `thread.lilac` and `scoped.lilac`
+// keep it safe.
+//
+// The block belongs to the handle, which joins the thread and frees it.
+// A detached one has no handle: the thread drops its job, and the next
+// `start` or `detach` joins the threads that finished since and frees
+// theirs, since a thread cannot free the stack it stands on.
+
+using Standard
+using Standard.Collections
+using Standard.Heap as Heap
+using Standard.Os as Os
+using Standard.Sync as Sync
+
+/// Joins the detached threads that have finished, and frees what they
+/// used. `start` and `detach` do it too, so a program only needs it to
+/// have none left, as a shared library does before it is unloaded.
+join_finished: function () nothing {
+    guard: Sync.MutexGuard[JobBlocks] = detached_blocks.lock()
+    blocks: ref JobBlocks = ref guard.value()
+    i: Int = blocks.get_count() - 1
+    if i < 0 {
+        return
+    }
+    loop if i >= 0 {
+        block: @bit_native = blocks.get(i)
+        if has_finished(block) {
+            join_job(block)
+            free_block(block)
+            blocks.list.remove(i)
+        }
+        i -= 1
+    }
+    if blocks.get_count() == 0 {
+        // Keeps no memory of an allocator that may go away.
+        blocks = JobBlocks.new()
+    }
+}
+
+private {
+    JobBlock: structure {
+        state: Sync.AtomicInt
+        thread: Os.Thread
+        allocator: Heap.Allocator
+        /// The size and alignment of the whole block, for the job's type.
+        size: Int
+        alignment: Int
+    }
+
+    /// `run` has not returned.
+    running: Int => 0
+    /// `run` returned, and the thread touches the block no more.
+    finished: Int => 1
+    /// The handle is gone: the thread drops the job.
+    detached: Int => 2
+
+    /// The detached threads not yet joined.
+    detached_blocks: Sync.Mutex[JobBlocks] = Sync.Mutex[JobBlocks].new(JobBlocks.new())
+
+    /// Blocks in the order they were made.
+    JobBlocks: structure {
+        list: List[@bit_native]
+
+        new: function () JobBlocks => JobBlocks { list = List[@bit_native].new() }
+
+        get_count: function (self: readonly JobBlocks) Int => self.list.get_count()
+
+        get: function (self: readonly JobBlocks, index: Int) @bit_native => self.list.read(index)
+
+        start[T]: function (self, job: T) nothing {
+            block: @bit_native = start_job[T](job, ThreadOptions.DEFAULT) else -> why: Os.Error {
+                @panic($"cannot start a thread: {why}")
+            }
+            self.list.add(block)
+        }
+
+        drop_all[T]: function (self) nothing {
+            i: Int = 0
+            loop if i < self.get_count() {
+                drop_job[T](self.get(i))
+                i += 1
+            }
+        }
+    }
+
+    header_of: function (block: @bit_native) header: ref JobBlock {
+        header = @address_to_ptr(block) as ref JobBlock
+    }
+
+    /// Where the job is in a block.
+    job_of[T]: function (block: @bit_native) job: ref T {
+        job = @ptr_add(@address_to_ptr(block), job_offset[T]()) as ref T
+    }
+
+    job_offset[T]: function () offset: Int {
+        alignment: Int = @align_of(T)
+        size: Int = @size_of(JobBlock)
+        offset = (size + alignment - 1) / alignment * alignment
+    }
+
+    has_finished: function (block: @bit_native) Bool => header_of(block).state.get() == finished
+
+    /// Moves `job` into a new block and starts a thread on it.
+    start_job[T]: function (job: T, options: ThreadOptions) block: @bit_native else why: Os.Error {
+        @require_sendable(T)
+        if Os.PLATFORM == .None {
+            @compile_error("this target has no operating system to start a thread with")
+        }
+        join_finished()
+        allocator: Heap.Allocator = Heap.get_default_allocator()
+        alignment: Int = @align_of(JobBlock)
+        if @i_greater_than_u_native(@align_of(T), @align_of(JobBlock)) {
+            alignment = @align_of(T)
+        }
+        size: Int = job_offset[T]() + @size_of(T)
+        memory: ref unknown = allocator.allocate_raw(size, alignment)
+        block = @ptr_to_address(memory)
+        @write(ref job_of[T](block) as ref unknown, job)
+        // The thread is set below, before anything but it reads the block.
+        header: ref JobBlock = ref header_of(block)
+        header.state = Sync.AtomicInt.new(running)
+        header.allocator = allocator
+        header.size = size
+        header.alignment = alignment
+        header.thread = Os.spawn_with(ref run_job[T], memory, options.stack_size as @bit_native).get() else -> reason: Os.Error {
+            @drop(ref job_of[T](block))
+            allocator.free_raw(memory, size, alignment)
+            why = reason
+            fail
+        }
+    }
+
+    /// What the thread runs.
+    run_job[T]: function (memory: ref unknown) nothing {
+        block: @bit_native = @ptr_to_address(memory)
+        job: ref T = ref job_of[T](block)
+        if @has_method(T, run, function (ref T) nothing) {
+            job.run()
+        } else {
+            @compile_error("a thread's job needs a `run: function (self) nothing`, which does its work")
+        }
+        state: ref Sync.AtomicInt = ref header_of(block).state
+        if state.compare_and_swap(running, finished) {
+        } else {
+            // Detached: nobody takes the job.
+            @drop(ref job)
+            state.set(finished)
+        }
+    }
+
+    /// Joins the thread of `block`, whose job is still in it.
+    join_job: function (block: @bit_native) nothing {
+        if Os.join(header_of(block).thread).get() -> why: Os.Error {
+            @panic($"cannot join a thread: {why}")
+        }
+    }
+
+    free_block: function (block: @bit_native) nothing {
+        header: ref JobBlock = ref header_of(block)
+        allocator: Heap.Allocator = header.allocator
+        allocator.free_raw(@address_to_ptr(block), header.size, header.alignment)
+    }
+
+    /// Joins the thread, and moves its job out.
+    finish_job[T]: function (block: @bit_native) job: T {
+        join_job(block)
+        job = @read(ref job_of[T](block))
+        free_block(block)
+    }
+
+    /// Joins the thread, and drops its job.
+    drop_job[T]: function (block: @bit_native) nothing {
+        join_job(block)
+        @drop(ref job_of[T](block))
+        free_block(block)
+    }
+
+    detach_job[T]: function (block: @bit_native) nothing {
+        if header_of(block).state.compare_and_swap(running, detached) {
+            blocks: Sync.MutexGuard[JobBlocks] = detached_blocks.lock()
+            blocks.value().list.add(block)
+        } else {
+            drop_job[T](block)
+        }
+        join_finished()
+    }
+}

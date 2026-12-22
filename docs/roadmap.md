@@ -76,7 +76,7 @@ Done since the three plans were written:
 As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
 a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
 commits have been pushed since; 0.3 is done once a run on GitHub
-passes. **Stage 9 is under way**: 9.1 to 9.5 are done, and 9.6 is
+passes. **Stage 9 is under way**: 9.1 to 9.6 are done, and 9.7 is
 next.
 
 ## What merging changed
@@ -1668,6 +1668,14 @@ Nothing requires either property yet, so no program changes: 9.6's
 - The book's chapter 16 is written again over `Thread[Job].start`.
   Today it teaches `Os.spawn`, a `ref unknown` and its warnings.
 
+**Done** (2026-12-22). As planned, with two groups beside it:
+`ThreadGroup[T]` and `ScopedThreadGroup[T]`, since a scoped handle cannot
+go in a `List` and a loop has to start threads somewhere. The `@exclusive`
+rule is `E101` (`lilac-typeck/src/places/loans.rs`): it follows field
+paths, aliases, views and `ref` parameters, and `tests/loans.rs` holds its
+cases. `docs/threads-plan.md` lists what differs from the plan. Globals
+stay unchecked until its phase 6.
+
 ### 9.7 Talking between threads (M) [threads phase 4]
 
 `Channel[T]`, the beginner's main tool; `WaitGroup` and `Barrier`;
@@ -1682,6 +1690,12 @@ it shows workers waiting on `GeneralAllocator`'s one lock, per-thread
 caches of its size classes come next.
 
 ### 9.9 Every reference is tracked (L) [memory safety 2]
+
+9.6 found a hole this step has to close: a call given a `ref` *parameter*
+or `ref` local of a scoped type may store its other arguments there, and
+`E080` does not see it (`set: function (self, view: MemoryView[Int])`
+called on a `v: ref Keep` with a view of a local list). `E101`'s
+`Pass::keepers` closes it for exclusive values only.
 
 Rule 2. `ref` and `readonly` locals and outs get sources, like scoped
 locals: a method's reference points into its receiver, and a function's

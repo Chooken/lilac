@@ -1,0 +1,15 @@
+// expect-error: E031
+// expect-stderr: error[E031]: a thread's job needs a `run: function (self) nothing`, which does its work
+// The error says what a job is.
+
+using Standard
+using Standard.Collections
+using Standard.Threads
+
+Job: structure {
+    count: Int
+}
+
+main: function () nothing {
+    Thread[Job].start(Job { count = 1 }).join()
+}

@@ -28,6 +28,8 @@
 //!   ([`Flow::sources`]), and may not outlive them: returned, stored
 //!   through a `ref`, set into a scoped local that outlives one, or used
 //!   after one moved is `E080` (`docs/views-plan.md`, phase 2).
+//! - An exclusive value (a running thread's handle) has what it borrows
+//!   to itself while it lives: a use of it is `E101` (`loans.rs`).
 //! - A copyable local's last by-value use moves it instead of copying
 //!   ([`Pass::last_use`], over [`crate::liveness::last_uses`]) when no
 //!   `ref` to it was taken.
@@ -38,6 +40,8 @@
 //! - Outs start empty. Success outs must be full at every `return` and at
 //!   the end of the body, failure outs at every `fail` (`E065`); an out of
 //!   the other side that is full there drops.
+
+mod loans;
 
 use std::collections::{HashMap, HashSet};
 
@@ -52,6 +56,7 @@ use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
 use crate::reflect::{Assumption, Facts};
 use crate::{Checker, Requirement};
+use loans::{Access, Loans};
 
 /// Where a place's value moved out, and how.
 #[derive(Clone, Copy, Debug)]
@@ -203,6 +208,12 @@ struct Flow {
     /// and where it moved. A use of one, or a drop that runs its `@on_drop`,
     /// is `E080`.
     stale: HashMap<LocalId, (LocalId, Span)>,
+    /// What each local that may hold an address points into (`loans.rs`);
+    /// empty in a function with no exclusive local.
+    loans: HashMap<LocalId, Loans>,
+    /// What the exclusive values behind each reference were given through
+    /// it here: they live on past this body.
+    behind: HashMap<LocalId, Loans>,
 }
 
 /// The owned locals a value may hold the address of, each with where the
@@ -216,6 +227,7 @@ impl Flow {
         self.borrowed.remove(&local);
         self.sources.remove(&local);
         self.stale.remove(&local);
+        self.loans.remove(&local);
     }
 }
 
@@ -265,7 +277,11 @@ impl Checker<'_> {
         for id in &func.returns {
             state.owns.insert(*id, Own::Empty(None));
         }
-        body.number();
+        let expressions = body.number() as usize;
+        let mut lends = false;
+        if self.any_exclusive() {
+            body.walk_exprs(&mut |expr| lends |= self.is_exclusive(expr.ty.deref()));
+        }
         let last = crate::liveness::last_uses(&body, &func.returns);
         let decl = match &self.res.def(func.key.def).kind {
             DefKind::Func(decl) => Some(decl),
@@ -287,6 +303,10 @@ impl Checker<'_> {
             heights: HashMap::new(),
             bound: None,
             last,
+            lends,
+            pending: Vec::new(),
+            expressions,
+            access: None,
         };
         let mut stmts = Vec::new();
         for stmt in std::mem::take(&mut body.stmts) {
@@ -471,23 +491,45 @@ struct Pass<'p, 'a> {
     /// them ([`crate::liveness::last_uses`]): one that would copy moves
     /// instead ([`Pass::last_use`]).
     last: HashSet<ExprId>,
+    /// Whether the body has an exclusive value, or a reference to one
+    /// (`loans.rs`).
+    lends: bool,
+    /// The exclusive values with no local yet that the statement being
+    /// walked has made.
+    pending: Vec<loans::Pending>,
+    /// How many expressions the body has: each borrows at most one place.
+    expressions: usize,
+    /// What the expression walked next may do to the place it names, when
+    /// what takes it says so.
+    access: Option<Access>,
 }
 
 impl Pass<'_, '_> {
     // ---- statements ----------------------------------------------------
 
-    #[allow(clippy::too_many_lines)]
     fn stmt(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         if self.state.is_none() {
             // No path reaches it: lowered as it is, never run.
             out.push(stmt);
             return;
         }
+        let pending = self.pending.len();
+        self.stmt_of(stmt, out);
+        // Its temporaries drop here.
+        self.pending.truncate(pending);
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn stmt_of(&mut self, stmt: HirStmt, out: &mut Vec<HirStmt>) {
         match stmt {
             HirStmt::Let { local, mut value } => {
+                if self.local_ty(local).is_readonly {
+                    self.access = Some(Access::Read);
+                }
                 self.expr(&mut value, true);
                 self.init(local, Own::Full);
                 self.bind_sources(local, &value);
+                self.bind_loans(local, &value, true);
                 out.push(HirStmt::Let { local, value });
             }
             HirStmt::MultiLet { locals, mut call } => {
@@ -502,6 +544,7 @@ impl Pass<'_, '_> {
                 self.expr(&mut value, true);
                 self.check_old_drop(&place);
                 self.store_sources(&place, &value);
+                self.assign_loans(&place, &value);
                 let old = self.assign(&mut place);
                 out.push(HirStmt::Assign { place, value, old });
             }
@@ -655,6 +698,7 @@ impl Pass<'_, '_> {
             };
             self.init(*local, own);
             self.bind_sources(*local, value);
+            self.bind_loans(*local, value, true);
         }
     }
 
@@ -777,6 +821,10 @@ impl Pass<'_, '_> {
                 // Its sources grow a local at a time, and it turns stale.
                 rises = rises.saturating_add(self.locals.len()).saturating_add(1);
             }
+            if self.lends && self.borrows(ty) {
+                // It points into one more place, or may change one.
+                rises = rises.saturating_add(self.expressions.saturating_mul(4));
+            }
             bound = bound.saturating_add(rises);
         }
         self.bound = Some(bound);
@@ -815,11 +863,13 @@ impl Pass<'_, '_> {
     /// `place = …`, after the value: what happens to the old value, and the
     /// place is full after.
     fn assign(&mut self, place: &mut HirExpr) -> HirOld {
+        self.use_place(place, Some(Access::Change), false);
         let Some(path) = HirPath::of(place) else {
             // Behind a `ref`, or a global: that memory is full.
             self.borrowed_place(place);
             return HirOld::Full;
         };
+        self.access = None;
         if !self.parent_present(&path, place.span) {
             return HirOld::Empty(Vec::new());
         }
@@ -956,7 +1006,12 @@ impl Pass<'_, '_> {
     /// it is only read).
     #[allow(clippy::too_many_lines)]
     fn expr(&mut self, expr: &mut HirExpr, consume: bool) {
+        let access = self.access.take();
         if let Some(path) = HirPath::of(expr) {
+            let moves = consume && !self.c.is_copyable(expr.ty);
+            let access = if moves { Some(Access::Change) } else { access };
+            self.use_place(expr, access, consume);
+            self.access = None;
             if consume && !self.c.is_copyable(expr.ty) {
                 self.unborrowed(&path, expr.span, expr.ty, None);
                 self.move_path(&path, expr.span, Some(expr.ty));
@@ -975,6 +1030,7 @@ impl Pass<'_, '_> {
         let ty = expr.ty;
         if expr.is_place() {
             // Behind a `ref`, a global, or a field of a temporary.
+            self.use_place(expr, access, consume);
             self.borrowed_place(expr);
             if consume && !self.c.is_copyable(ty) {
                 self.cannot_move(expr, span);
@@ -983,7 +1039,9 @@ impl Pass<'_, '_> {
         }
         match &mut expr.kind {
             HirExprKind::Move(inner) => {
+                self.use_place(inner, Some(Access::Change), true);
                 if let Some(path) = HirPath::of(inner) {
+                    self.access = None;
                     self.move_path(&path, span, None);
                 } else {
                     self.borrowed_place(inner);
@@ -991,9 +1049,16 @@ impl Pass<'_, '_> {
                 }
             }
             HirExprKind::Struct(values) => {
-                for value in values {
-                    self.expr(value, true);
+                let fields = self.c.field_types(ty);
+                let pending = self.pending.len();
+                for index in 0..values.len() {
+                    if fields.get(index).is_some_and(|field| field.is_readonly) {
+                        self.access = Some(Access::Read);
+                    }
+                    self.expr(&mut values[index], true);
+                    self.hold_pending(values, index);
                 }
+                self.release_pending(pending);
             }
             // A hole borrows its value: it is read, never moved. A hook
             // hands nothing back, so a `readonly` or `lent` one keeps no
@@ -1005,8 +1070,13 @@ impl Pass<'_, '_> {
                         .first()
                         .copied()
                         .unwrap_or(false);
+                    let reads = self.reads_only(&hole.format, 0);
+                    self.access = reads.then_some(Access::Read);
                     match &mut hole.value.kind {
-                        HirExprKind::RefOf(inner) if lends => self.expr(inner, false),
+                        HirExprKind::RefOf(inner) if lends => {
+                            self.access.get_or_insert(Access::Change);
+                            self.expr(inner, false);
+                        }
                         _ => self.expr(&mut hole.value, false),
                     }
                 }
@@ -1032,25 +1102,46 @@ impl Pass<'_, '_> {
                 }
                 let hands_back = self.borrows(ty) || rest.iter().any(|out| self.borrows(*out));
                 let lent = self.lent_params(callee, hands_back);
-                for (index, arg) in args.iter_mut().enumerate() {
+                // An element or a field of what is read is only read.
+                let part = matches!(callee, HirCallee::Intrinsic(Intrinsic::ArrayAt));
+                let pending = self.pending.len();
+                for index in 0..args.len() {
+                    let arg = &mut args[index];
+                    let reads = self.reads_only(callee, index) || arg.ty.is_readonly;
+                    self.access = if reads {
+                        Some(Access::Read)
+                    } else if part && arg.ty.is_ref {
+                        access
+                    } else {
+                        None
+                    };
                     match &mut arg.kind {
                         // Borrowed for the call only: read in place.
                         HirExprKind::RefOf(inner) if lent.get(index) == Some(&true) => {
+                            self.access.get_or_insert(Access::Change);
                             self.expr(inner, false);
                         }
                         _ => self.expr(arg, true),
                     }
+                    self.hold_pending(args, index);
                 }
+                self.release_pending(pending);
                 self.call_stores(callee, args);
+                self.call_lends(callee, args);
             }
             HirExprKind::RefOf(inner) => {
+                let reads = ty.is_readonly || access == Some(Access::Read);
+                self.access = Some(if reads { Access::Read } else { Access::Change });
                 self.expr(inner, false);
                 if let Some(path) = HirPath::of(inner) {
                     self.borrow(path.local, span);
                 }
             }
+            HirExprKind::Retype(inner) => {
+                self.access = access;
+                self.expr(inner, false);
+            }
             HirExprKind::Never(inner)
-            | HirExprKind::Retype(inner)
             | HirExprKind::Not(inner)
             | HirExprKind::Tag(inner)
             | HirExprKind::FromTag(inner)
@@ -1512,6 +1603,8 @@ impl Pass<'_, '_> {
             .map(|(holder, _)| *holder)
             // One that itself moved out holds nothing any more.
             .filter(|holder| !matches!(state.owns.get(holder), Some(Own::Empty(_))))
+            // Moving what an exclusive one borrows was `E101` already.
+            .filter(|holder| !self.c.is_exclusive(self.locals[holder.0 as usize].ty))
             .collect();
         for holder in holders {
             state.stale.entry(holder).or_insert((local, span));
@@ -1628,13 +1721,18 @@ impl Pass<'_, '_> {
             HirExprKind::Global(_) => {}
             _ => self.expr(place, false),
         }
+        self.access = None;
     }
 
     /// A `match`'s scrutinee: an owned place is read in place (it must be
     /// full); anything else is walked. Returns the owned place, if it is one.
     fn scrutinee(&mut self, scrutinee: &mut HirExpr) -> Option<HirPath> {
+        if scrutinee.is_place() {
+            self.use_place(scrutinee, Some(Access::Read), false);
+        }
         match HirPath::of(scrutinee) {
             Some(path) => {
+                self.access = None;
                 self.require_full(&path, scrutinee.span);
                 Some(path)
             }
@@ -1663,9 +1761,14 @@ impl Pass<'_, '_> {
                 let span = self.locals[capture.0 as usize].span;
                 self.borrow(path.local, span);
             }
+            self.capture_loans(scrutinee, capture);
             return false;
         }
-        self.capture(scrutinee, path, capture)
+        let moves = self.capture(scrutinee, path, capture);
+        if let (true, Some(path)) = (moves, path) {
+            self.touch(path, Access::Change, scrutinee.span);
+        }
+        moves
     }
 
     /// Marks `local` borrowed: a `ref` to it (or a field) is taken at `at`.
@@ -2288,6 +2391,12 @@ fn merge_states(c: &impl FieldTypes, locals: &[HirLocal], a: State, b: State) ->
             for (id, moved) in b.stale {
                 a.stale.entry(id).or_insert(moved);
             }
+            for (id, held) in b.loans {
+                loans::add(a.loans.entry(id).or_default(), held);
+            }
+            for (id, held) in b.behind {
+                loans::add(a.behind.entry(id).or_default(), held);
+            }
             Some(a)
         }
     }
@@ -2313,6 +2422,8 @@ fn same_states(a: &State, b: &State) -> bool {
                 })
                 && a.stale.len() == b.stale.len()
                 && a.stale.keys().all(|id| b.stale.contains_key(id))
+                && loans::same(&a.loans, &b.loans)
+                && loans::same(&a.behind, &b.behind)
         }
         _ => false,
     }

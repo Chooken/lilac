@@ -736,16 +736,32 @@ raw addresses require explicit conversion to `@bit_native`).
 
 ---
 
-### 3.7 `Standard.Threading`
+### 3.7 `Standard.Threads`
+
+A job is a structure with a `run: function (self) nothing`; the compiler
+checks that it may cross to another thread (`E100`).
+
+| Name | Purpose | Members |
+|---|---|---|
+| `Thread[T]` | a thread that owns its job | `start(job)`, `try_start(job, options)` (fails with `Os.Error`), `join() T`, `is_finished()`, `detach()`; dropping it joins |
+| `ThreadGroup[T]` | many of them | `new()`, `start(job)`, `get_count()`, `join() List[T]` in start order |
+| `ScopedThread[T]` | a thread whose job may borrow | `start(job)`, `join() T`, `is_finished()`; what the job borrows is its own until then (`E101`) |
+| `ScopedThreadGroup[T]` | many of them | `new()`, `start(job)`, `get_count()`, `join()` |
+| `ThreadOptions` | how to start one | `DEFAULT`, `with_stack_size(bytes)` |
+| `ThreadId` | who is running | compares and formats |
+
+Functions: `current_id()`, `sleep(milliseconds)`,
+`available_parallelism()`, `join_finished()` (frees detached threads that
+have ended; every `start` does it too).
+
+### 3.7.1 `Standard.Sync`
 
 | Type | Purpose | Key methods |
 |---|---|---|
-| `Thread` | OS thread (over `Standard.Os`'s `spawn`/`join`, today's raw form) | `spawn(entry, arg) Result[Thread, ThreadError]`, `join() Result[T, ..]`, `yield_now`, `sleep(Duration)` |
 | `Mutex[T]` | mutual exclusion | `new(value)`, `lock() MutexGuard[T]`, `try_lock() MutexGuard[T] else nothing`; the guard is a scoped structure (it lives in locals and parameters, never outliving its mutex) whose `@on_drop` unlocks |
 | `RwLock[T]` | reader/writer lock | `read()`, `write()`, `try_read`, `try_write` |
 | `Condvar` | condition variable | `wait(guard)`, `notify_one`, `notify_all` |
 | `Channel[T]` | MPMC/SPSC queue | `new(capacity)`, `send(v)`, `recv() Option[T]`, `try_send`, `try_recv`, `close` |
-| `ThreadError` | `either { SpawnFailed; Poisoned }` | |
 
 Which types may cross threads is checked where a thread starts
 (`@require_sendable`, SPEC "Threads and sharing"). `String`, `List`,

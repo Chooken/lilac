@@ -7,7 +7,7 @@ use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_hir::intrinsics::Intrinsic;
 use lilac_hir::{HirCallee, HirExpr, HirExprKind, HirPath};
 use lilac_span::Span;
-use lilac_ty::{Builtin, TypeId};
+use lilac_ty::{Builtin, TypeId, TypeRef};
 
 use crate::body::FnCx;
 use crate::calls::Called;
@@ -41,6 +41,9 @@ impl Checker<'_> {
                 )))
             }
             Intrinsic::Write => {
+                if let Some(call) = self.check_untyped_write(fcx, args, span) {
+                    return call;
+                }
                 let pointer = self.memory_ref(fcx, name, &args[0]);
                 let target = pointer.as_ref().ok().map(|pointer| pointer.ty.deref());
                 let value = self.check_expr(fcx, &args[1], target.map(|ty| ty.id));
@@ -72,6 +75,39 @@ impl Checker<'_> {
             }
             _ => self.check_discard(fcx, &args[0]),
         }
+    }
+
+    /// `@write(address, value)` through a `ref unknown`: the slot is one for
+    /// whatever `value` is. The compiler knows nothing of what is there, so
+    /// it does not check how long it lives either: the one way to put a
+    /// scoped value in memory, for code that ends it in time itself. `None`
+    /// for any other address, which [`Self::check_memory`] checks.
+    fn check_untyped_write(
+        &mut self,
+        fcx: &mut FnCx,
+        args: &[Expr],
+        span: Span,
+    ) -> Option<Result<Called, ErrorGuaranteed>> {
+        let Expr::Cast(_, target) = &args[0] else {
+            return None;
+        };
+        if !target.is_ref || target.name() != Some("unknown") {
+            return None;
+        }
+        let address = self.check_expr(fcx, &args[0], None);
+        let value = self.check_expr(fcx, &args[1], None);
+        if address.ty.is_error() || value.ty.is_error() {
+            // The operand reported it.
+            return Some(Err(self.diags.already_reported()));
+        }
+        let value = self.auto_deref(value);
+        let slot = TypeRef::reference(value.ty.id);
+        let address = HirExpr::new(slot, span, HirExprKind::Retype(Box::new(address)));
+        Some(Ok(Called::Call {
+            callee: HirCallee::Intrinsic(Intrinsic::Write),
+            args: vec![address, value],
+            outs: Vec::new(),
+        }))
     }
 
     /// `@move(place)`: the ownership pass checks the place can be moved.

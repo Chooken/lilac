@@ -1171,10 +1171,12 @@ walkers!(walk, parts, walk_exprs);
 walkers!(walk_mut, parts_mut, walk_exprs_mut, mut);
 
 impl HirBlock {
-    /// Numbers every expression of this finished body, from 0.
-    pub fn number(&mut self) {
+    /// Numbers every expression of this finished body, from 0, and says
+    /// how many there are.
+    pub fn number(&mut self) -> u32 {
         let mut next = 0;
         self.walk_exprs_mut(&mut |expr| expr.take_number(&mut next));
+        next
     }
 }
 

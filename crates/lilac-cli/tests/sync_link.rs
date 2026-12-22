@@ -9,7 +9,7 @@
 //! `isatty`) and Windows' `WriteConsoleW`.
 //!
 //! The program uses every lock, wait and wake once, starts and joins a
-//! thread, and is built for each
+//! thread, runs jobs through `Standard.Threads`, and is built for each
 //! native target at `debug` and `release`, cross-linked with the
 //! development sysroot's `lld`. The run tests (`tests/run/mutex_*`,
 //! `condvar_queue`) run it on the host.
@@ -34,6 +34,7 @@ using Standard
 using Standard.Io
 using Standard.Os as Os
 using Standard.Sync as Sync
+using Standard.Threads as Threads
 
 counter: Sync.Mutex[Int] = Sync.Mutex[Int].new(1)
 raw: Sync.RawMutex
@@ -45,7 +46,35 @@ work: function (argument: ref unknown) nothing {
     Os.yield_thread()
 }
 
+Job: structure {
+    count: Int
+
+    run: function (self) nothing {
+        self.count += 1
+        Threads.sleep(1)
+    }
+}
+
+Borrow: scoped structure {
+    count: ref Int
+
+    run: function (self) nothing {
+        self.count += 1
+    }
+}
+
+jobs: function () nothing {
+    Threads.Thread[Job].start(Job { count = 0 }).detach()
+    group: Threads.ThreadGroup[Job] = Threads.ThreadGroup[Job].new()
+    group.start(Job { count = Threads.available_parallelism() })
+    group.join()
+    count: Int = 0
+    Threads.ScopedThread[Borrow].start(Borrow { count = ref count }).join()
+    print_line($\"{count} {Threads.current_id()}\")
+}
+
 main: function () nothing {
+    jobs()
     thread: Os.Thread = Os.spawn_with(ref work, ref word as ref unknown, Os.default_stack_size).get() else {
         return
     }

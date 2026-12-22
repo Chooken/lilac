@@ -1,0 +1,21 @@
+// expect-error: E101
+// expect-stderr: error[E101]: `list` is used while `first` has it
+// Two jobs share a value only by `readonly`.
+
+using Standard
+using Standard.Collections
+using Standard.Threads
+
+FillJob: scoped structure {
+    list: ref List[Int]
+
+    run: function (self) nothing {
+        self.list.add(1)
+    }
+}
+
+main: function () nothing {
+    list: List[Int] = List[Int].new()
+    first: ScopedThread[FillJob] = ScopedThread[FillJob].start(FillJob { list = ref list })
+    second: ScopedThread[FillJob] = ScopedThread[FillJob].start(FillJob { list = ref list })
+}

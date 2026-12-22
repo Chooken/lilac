@@ -1,0 +1,105 @@
+// Threads whose jobs borrow: the handle is a scoped structure, which
+// cannot outlive what its jobs borrow, and joins when it drops.
+
+using Standard
+using Standard.Os as Os
+
+/// A `Thread` whose job may borrow what this function has: its job may be
+/// a scoped structure, with `ref` and `readonly` fields.
+///
+///     SumJob: scoped structure {
+///         numbers: readonly List[Int]
+///         total: ref Int
+///
+///         run: function (self) nothing { ... }
+///     }
+///
+///     total: Int = 0
+///     thread: ScopedThread[SumJob] = ScopedThread[SumJob].start(SumJob {
+///         numbers = ref numbers
+///         total = ref total
+///     })
+///     thread.join()
+///
+/// While it runs, what its job borrows by `ref` belongs to it: using that
+/// before `join` is an error (`E101`). What it borrows by `readonly` both
+/// sides may read. It lives in a local, and joins when it drops.
+ScopedThread[T]: scoped structure {
+
+    private {
+        /// The address of its `JobBlock`.
+        block: @bit_native
+    }
+
+    /// Join the thread first: `join` waits for it and gives back what its job borrows.
+    @exclusive: function () yes: @bit8 => 0x1
+
+    /// Starts a thread running `job.run()`. Panics if the system cannot
+    /// start one.
+    start: function (job: T) thread: ScopedThread[T] {
+        block: @bit_native = start_job[T](job, ThreadOptions.DEFAULT) else -> why: Os.Error {
+            @panic($"cannot start a thread: {why}")
+        }
+        thread = ScopedThread[T] { block = block }
+    }
+
+    /// Waits for the thread to finish, and hands its job back.
+    join: function (self: ScopedThread[T]) job: T {
+        @discard(self)
+        job = finish_job[T](self.block)
+    }
+
+    /// Whether `run` has returned, so `join` would not wait.
+    is_finished: function (self: readonly ScopedThread[T]) Bool => has_finished(self.block)
+
+    @on_drop: function (self) nothing {
+        drop_job[T](self.block)
+    }
+}
+
+/// A `ThreadGroup` whose jobs may borrow what this function has, as a
+/// `ScopedThread`'s may: many threads reading one list, say.
+///
+///     group: ScopedThreadGroup[SearchJob] = ScopedThreadGroup[SearchJob].new()
+///     i: Int = 0
+///     loop if i < 4 {
+///         group.start(SearchJob { text = ref text, found = ref found, part = i })
+///         i += 1
+///     }
+///     group.join()
+///
+/// Jobs that share a value borrow it by `readonly`: a lock or an atomic
+/// (`Sync.Mutex`, `Sync.AtomicInt`) can still be changed through one,
+/// which is how they hand back results.
+ScopedThreadGroup[T]: scoped structure {
+
+    private {
+        blocks: JobBlocks
+    }
+
+    /// Join the group first: `join` waits for its threads and gives back what their jobs borrow.
+    @exclusive: function () yes: @bit8 => 0x1
+
+    /// No threads yet.
+    new: function () group: ScopedThreadGroup[T] {
+        group = ScopedThreadGroup[T] { blocks = JobBlocks.new() }
+    }
+
+    /// Starts a thread running `job.run()`. Panics if the system cannot
+    /// start one.
+    start: function (self, job: T) nothing {
+        self.blocks.start[T](job)
+    }
+
+    /// How many threads it has started.
+    get_count: function (self: readonly ScopedThreadGroup[T]) Int => self.blocks.get_count()
+
+    /// Waits for every thread to finish, and drops their jobs.
+    join: function (self: ScopedThreadGroup[T]) nothing {
+        // Dropping the group joins it.
+    }
+
+    @on_drop: function (self) nothing {
+        self.blocks.drop_all[T]()
+    }
+}

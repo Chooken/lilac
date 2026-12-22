@@ -1,0 +1,299 @@
+// `Standard.Threads`: threads that run a job and hand it back. Every
+// result comes from exact counts or a handshake, never from timing.
+
+using Standard
+using Standard.Collections
+using Standard.Os as Os
+using Standard.Sync as Sync
+using Standard.Testing
+using Standard.Threads
+
+SumJob: structure {
+    first: Int
+    last: Int
+    total: Int
+
+    run: function (self) nothing {
+        number: Int = self.first
+        loop if number <= self.last {
+            self.total += number
+            number += 1
+        }
+    }
+}
+
+test "a thread hands its job back" {
+    low: Thread[SumJob] = Thread[SumJob].start(SumJob { first = 1, last = 500, total = 0 })
+    high: Thread[SumJob] = Thread[SumJob].start(SumJob { first = 501, last = 1000, total = 0 })
+    expect_equal[Int](low.join().total + high.join().total, 500500)
+}
+
+ReadJob: scoped structure {
+    numbers: readonly List[Int]
+    total: ref Int
+
+    run: function (self) nothing {
+        i: Int = 0
+        loop if i < self.numbers.get_count() {
+            self.total += self.numbers.read(i)
+            i += 1
+        }
+    }
+}
+
+test "a scoped thread borrows" {
+    numbers: List[Int] = List[Int].new()
+    numbers.add(1)
+    numbers.add(2)
+    first: Int = 0
+    second: Int = 0
+    one: ScopedThread[ReadJob] = ScopedThread[ReadJob].start(ReadJob { numbers = ref numbers, total = ref first })
+    two: ScopedThread[ReadJob] = ScopedThread[ReadJob].start(ReadJob { numbers = ref numbers, total = ref second })
+    expect_equal[Int](numbers.get_count(), 2)
+    one.join()
+    two.join()
+    numbers.add(3)
+    expect_equal[Int](first + second, 6)
+}
+
+test "many threads hand their jobs back in order" {
+    group: ThreadGroup[SumJob] = ThreadGroup[SumJob].new()
+    i: Int = 0
+    loop if i < 64 {
+        group.start(SumJob { first = i, last = i + 9, total = 0 })
+        i += 1
+    }
+    expect_equal[Int](group.get_count(), 64)
+    jobs: List[SumJob] = group.join()
+    expect_equal[Int](jobs.get_count(), 64)
+    i = 0
+    loop if i < 64 {
+        expect_equal[Int](jobs.read(i).total, i * 10 + 45)
+        i += 1
+    }
+    none: ThreadGroup[SumJob] = ThreadGroup[SumJob].new()
+    expect_equal[Int](none.join().get_count(), 0)
+}
+
+ran: Sync.AtomicInt = Sync.AtomicInt.new(0)
+dropped: Sync.AtomicInt = Sync.AtomicInt.new(0)
+
+// Moves only: it has an `@on_drop` and no `@on_copy`.
+CountedJob: structure {
+    text: String
+
+    run: function (self) nothing {
+        self.text.add(" ran")
+        ran.increment()
+    }
+
+    @on_drop: function (self) nothing {
+        dropped.increment()
+    }
+}
+
+counted: function () CountedJob => CountedJob { text = String.new("a job with a text on the heap") }
+
+test "a job is dropped once, however its thread ends" {
+    ran.set(0)
+    dropped.set(0)
+    joined: Thread[CountedJob] = Thread[CountedJob].start(counted())
+    job: CountedJob = joined.join()
+    expect_text(job.text, "a job with a text on the heap ran")
+    expect_equal[Int](dropped.get(), 0)
+    if true {
+        left: Thread[CountedJob] = Thread[CountedJob].start(counted())
+        scoped: ScopedThread[CountedJob] = ScopedThread[CountedJob].start(counted())
+    }
+    // Dropping them joined them.
+    expect_equal[Int](ran.get(), 3)
+    expect_equal[Int](dropped.get(), 2)
+    if true {
+        group: ScopedThreadGroup[CountedJob] = ScopedThreadGroup[CountedJob].new()
+        group.start(counted())
+        group.start(counted())
+    }
+    expect_equal[Int](ran.get(), 5)
+    expect_equal[Int](dropped.get(), 4)
+}
+
+WaitJob: structure {
+    go: Shared[Sync.Mutex[Bool]]
+    counted: CountedJob
+
+    run: function (self) nothing {
+        loop {
+            guard: Sync.MutexGuard[Bool] = self.go.value().lock()
+            if guard.value() {
+                return
+            }
+            @move(guard).unlock()
+            sleep(1)
+        }
+    }
+}
+
+test "a detached thread drops its job and is joined later" {
+    dropped.set(0)
+    before: @bit_native = Os.thread_count()
+    go: Shared[Sync.Mutex[Bool]] = Shared[Sync.Mutex[Bool]].new(Sync.Mutex[Bool].new(false))
+    thread: Thread[WaitJob] = Thread[WaitJob].start(WaitJob { go = go, counted = counted() })
+    expect(not thread.is_finished())
+    thread.detach()
+    expect_equal[Int](dropped.get(), 0)
+    if true {
+        guard: Sync.MutexGuard[Bool] = go.value().lock()
+        guard.value() = true
+    }
+    // It drops the job before it says it has finished, and the next start
+    // joins it.
+    loop if Os.thread_count() != before {
+        Thread[SumJob].start(SumJob { first = 0, last = 0, total = 0 }).join()
+    }
+    expect_equal[Int](dropped.get(), 1)
+
+    // Detached once it has finished.
+    done: Thread[CountedJob] = Thread[CountedJob].start(counted())
+    loop if not done.is_finished() {
+        sleep(1)
+    }
+    done.detach()
+    expect_equal[Int](dropped.get(), 2)
+    expect(Os.thread_count() == before)
+}
+
+DeepJob: structure {
+    depth: Int
+    reached: Int
+
+    run: function (self) nothing {
+        self.reached = descend(self.depth)
+    }
+}
+
+descend: function (left: Int) reached: Int {
+    // Room on the stack that is written and read back.
+    room: @array(Int, 32) = @array(Int, 32) {}
+    @array_at(ref room, 0x1F) = 1
+    reached = 0
+    if left > 0 {
+        reached = descend(left - 1) + @array_at(ref room, 0x1F)
+    }
+}
+
+test "a thread's stack has the size it asks for" {
+    // About 12 MiB deep, past the default stack.
+    options: ThreadOptions = ThreadOptions.with_stack_size(64 * 1024 * 1024)
+    deep: Thread[DeepJob] = Thread[DeepJob].try_start(DeepJob { depth = 40000, reached = 0 }, options) else -> _why: Os.Error {
+        @panic("the thread starts")
+    }
+    expect_equal[Int](deep.join().reached, 40000)
+
+    dropped.set(0)
+    before: @bit_native = Os.thread_count()
+    if Thread[CountedJob].try_start(counted(), ThreadOptions.with_stack_size(Int.MAX)) -> _thread: Thread[CountedJob] {
+        @panic("no thread has a stack that large")
+    }
+    expect_equal[Int](dropped.get(), 1)
+    expect(Os.thread_count() == before)
+}
+
+SearchJob: scoped structure {
+    numbers: readonly List[Int]
+    even: readonly Sync.AtomicInt
+    largest: readonly Sync.Mutex[Int]
+    first: Int
+    last: Int
+
+    run: function (self) nothing {
+        i: Int = self.first
+        loop if i < self.last {
+            number: Int = self.numbers.read(i)
+            if number % 2 == 0 {
+                self.even.increment()
+            }
+            guard: Sync.MutexGuard[Int] = self.largest.lock()
+            if number > guard.value() {
+                guard.value() = number
+            }
+            i += 1
+        }
+    }
+}
+
+test "scoped threads read one list and share a lock and an atomic" {
+    numbers: List[Int] = List[Int].new()
+    i: Int = 0
+    loop if i < 1000 {
+        numbers.add(i * 7 % 1000)
+        i += 1
+    }
+    even: Sync.AtomicInt = Sync.AtomicInt.new(0)
+    largest: Sync.Mutex[Int] = Sync.Mutex[Int].new(0)
+    group: ScopedThreadGroup[SearchJob] = ScopedThreadGroup[SearchJob].new()
+    i = 0
+    loop if i < 8 {
+        group.start(SearchJob {
+            numbers = ref numbers
+            even = ref even
+            largest = ref largest
+            first = i * 125
+            last = (i + 1) * 125
+        })
+        i += 1
+    }
+    // Reading along is fine.
+    expect_equal[Int](numbers.get_count(), 1000)
+    group.join()
+    expect_equal[Int](even.get(), 500)
+    expect_equal[Int](@move(largest).into_inner(), 999)
+    numbers.add(1)
+}
+
+FillJob: scoped structure {
+    list: ref List[Int]
+    count: Int
+
+    run: function (self) nothing {
+        i: Int = 0
+        loop if i < self.count {
+            self.list.add(i)
+            i += 1
+        }
+    }
+}
+
+Halves: structure {
+    left: List[Int]
+    right: List[Int]
+}
+
+test "scoped threads each fill a field of one structure" {
+    halves: Halves = Halves { left = List[Int].new(), right = List[Int].new() }
+    left: ScopedThread[FillJob] = ScopedThread[FillJob].start(FillJob { list = ref halves.left, count = 1000 })
+    right: ScopedThread[FillJob] = ScopedThread[FillJob].start(FillJob { list = ref halves.right, count = 500 })
+    left.join()
+    right.join()
+    expect_equal[Int](halves.left.get_count(), 1000)
+    expect_equal[Int](halves.right.get_count(), 500)
+}
+
+IdJob: structure {
+    id: Optional[ThreadId]
+
+    run: function (self) nothing {
+        self.id = .Some(current_id())
+    }
+}
+
+test "threads have identities, and there is at least one processor" {
+    expect(current_id() == current_id())
+    job: IdJob = Thread[IdJob].start(IdJob { id = .None }).join()
+    if job.id.get() -> id: ThreadId {
+        expect(id != current_id())
+        expect(String.new($"{id}").get_count() > 0)
+    }
+    expect(available_parallelism() >= 1)
+    sleep(0)
+    sleep(-5)
+}

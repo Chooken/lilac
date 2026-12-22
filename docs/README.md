@@ -21,7 +21,7 @@ disagrees with `SPEC.md` or `AGENTS.md`, the plan is out of date.
 | [Roadmap](roadmap.md) | in progress | it says itself |
 | [Strings](string-plan.md), [how](string-implementation.md) | phases 0 to 5, and case mapping | character properties, UTF-16, speed |
 | [Memory safety](memory-safety-plan.md) | agreed | all of it: the roadmap's stage 9 |
-| [Threads](threads-plan.md) | phases 1 and 2 | sendable and shareable types, `Standard.Threads`, scoped threads; the roadmap's stage 9 has it |
+| [Threads](threads-plan.md) | phases 1 to 3 | sendable and shareable types, `Standard.Threads`, scoped threads; the roadmap's stage 9 has it |
 | [Math](math-plan.md) | phases 0 to 6; `Random` came with the roadmap (2.9) | choosing the CPU, linear algebra, SIMD |
 | [Math speed](math-speed-plan.md) | not started | all of it |
 | [iOS](ios-plan.md) | built | it has never run on a Mac: the roadmap's 1.5 |

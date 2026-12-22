@@ -1,0 +1,189 @@
+// Threads that run a job: a structure with the data the thread needs in
+// its fields and a `run` that does the work. `Thread` and `ThreadGroup`
+// own their jobs, so they may go anywhere; `ScopedThread` and
+// `ScopedThreadGroup` (`scoped.lilac`) let a job borrow.
+//
+// The compiler checks that a job may cross to another thread
+// (`@require_sendable`), so two threads never change one value unless a
+// lock or an atomic is between them.
+
+using Standard
+using Standard.Collections
+using Standard.Os as Os
+
+/// A thread running a job: a structure with a `run: function (self)
+/// nothing`. `join` waits for it and hands the job back, with whatever
+/// results `run` left in its fields.
+///
+///     SumJob: structure {
+///         last: Int
+///         total: Int
+///
+///         run: function (self) nothing {
+///             n: Int = 1
+///             loop if n <= self.last {
+///                 self.total += n
+///                 n += 1
+///             }
+///         }
+///     }
+///
+///     thread: Thread[SumJob] = Thread[SumJob].start(SumJob { last = 100, total = 0 })
+///     total: Int = thread.join().total
+///
+/// Dropping a `Thread` joins it too, so no thread is left behind by
+/// mistake; `detach` lets one go on alone. For many threads of one job,
+/// use a `ThreadGroup`.
+Thread[T]: structure {
+
+    private {
+        /// The address of its `JobBlock`.
+        block: @bit_native
+    }
+
+    /// It is one handle to one job, which moves where the job may.
+    @sendable: function () yes: @bit8 => @is_sendable(T)
+    @shareable: function () yes: @bit8 => @is_sendable(T)
+
+    /// Starts a thread running `job.run()`. Panics if the system cannot
+    /// start one; `try_start` fails instead.
+    start: function (job: T) thread: Thread[T] {
+        thread = try_start(job, ThreadOptions.DEFAULT) else -> why: Os.Error {
+            @panic($"cannot start a thread: {why}")
+        }
+    }
+
+    /// `start` with `options`, failing with the system's reason when no
+    /// thread can start. The job is dropped then.
+    try_start: function (job: T, options: ThreadOptions) thread: Thread[T] else why: Os.Error {
+        if @is_scoped(T) {
+            @compile_error("a `Thread` may outlive what its job borrows, so its job cannot be a scoped structure: use a `ScopedThread`")
+        }
+        block: @bit_native = start_job[T](job, options) else -> reason: Os.Error {
+            why = reason
+            fail
+        }
+        thread = Thread[T] { block = block }
+    }
+
+    /// Waits for the thread to finish, and hands its job back.
+    join: function (self: Thread[T]) job: T {
+        @discard(self)
+        job = finish_job[T](self.block)
+    }
+
+    /// Whether `run` has returned, so `join` would not wait.
+    is_finished: function (self: readonly Thread[T]) Bool => has_finished(self.block)
+
+    /// Lets the thread go on alone. Its job is dropped when `run` returns,
+    /// and the program does not wait for it: it stops when `main` returns.
+    detach: function (self: Thread[T]) nothing {
+        @discard(self)
+        detach_job[T](self.block)
+    }
+
+    @on_drop: function (self) nothing {
+        drop_job[T](self.block)
+    }
+}
+
+/// Threads that each run a job of one type, joined together: `start` as
+/// many as there is work for, then `join` hands every job back, in the
+/// order they started.
+///
+///     group: ThreadGroup[SumJob] = ThreadGroup[SumJob].new()
+///     i: Int = 1
+///     loop if i <= 4 {
+///         group.start(SumJob { last = i * 100, total = 0 })
+///         i += 1
+///     }
+///     jobs: List[SumJob] = group.join()
+///
+/// Dropping a group joins it. A job that moves only cannot go in the
+/// `List` that `join` gives, so a group of those is dropped, not joined.
+ThreadGroup[T]: structure {
+
+    private {
+        blocks: JobBlocks
+    }
+
+    /// It is one handle to its jobs, which moves where they may.
+    @sendable: function () yes: @bit8 => @is_sendable(T)
+
+    /// No threads yet.
+    new: function () ThreadGroup[T] => ThreadGroup[T] { blocks = JobBlocks.new() }
+
+    /// Starts a thread running `job.run()`. Panics if the system cannot
+    /// start one.
+    start: function (self, job: T) nothing {
+        if @is_scoped(T) {
+            @compile_error("a `ThreadGroup` may outlive what its jobs borrow, so they cannot be scoped structures: use a `ScopedThreadGroup`")
+        }
+        self.blocks.start[T](job)
+    }
+
+    /// How many threads it has started.
+    get_count: function (self: readonly ThreadGroup[T]) Int => self.blocks.get_count()
+
+    /// Waits for every thread to finish, and hands their jobs back in the
+    /// order they started.
+    join: function (self: ThreadGroup[T]) jobs: List[T] {
+        @discard(self)
+        jobs = List[T].new()
+        blocks: JobBlocks = @move(self.blocks)
+        i: Int = 0
+        loop if i < blocks.get_count() {
+            jobs.add(finish_job[T](blocks.get(i)))
+            i += 1
+        }
+    }
+
+    @on_drop: function (self) nothing {
+        self.blocks.drop_all[T]()
+    }
+}
+
+/// How a thread is started (`Thread.try_start`).
+ThreadOptions: structure {
+
+    /// The size of the thread's stack in bytes, rounded up. It is
+    /// reserved, not used: a thread that calls no deeper costs no more.
+    stack_size: Int
+
+    /// What `Thread.start` uses: 8 MiB of stack (2 MiB on a 32-bit
+    /// target), so a function that works on the main thread works on this
+    /// one.
+    DEFAULT: ThreadOptions => ThreadOptions { stack_size = Os.default_stack_size }
+
+    /// The default options with a stack of `bytes`.
+    with_stack_size: function (bytes: Int) ThreadOptions => ThreadOptions { stack_size = bytes }
+}
+
+/// A running thread's identity: no two threads running at once share one.
+ThreadId: structure {
+
+    private {
+        value: @bit64
+    }
+
+    @format: function (self: readonly ThreadId, out: ref Formatter) nothing {
+        out.write($"{self.value as Uint64}")
+    }
+}
+
+/// The thread that calls it.
+current_id: function () id: ThreadId {
+    id = ThreadId { value = Os.current_thread_id() }
+}
+
+/// Pauses this thread for at least `milliseconds`; not at all for 0 or
+/// less.
+sleep: function (milliseconds: Int) nothing {
+    if milliseconds > 0 {
+        Os.sleep(@i_mul_64(milliseconds as Int64 as @bit64, 0xF4240))
+    }
+}
+
+/// How many threads can run at once here: a good number of workers for
+/// work that never waits. At least 1.
+available_parallelism: function () Int => Os.available_parallelism()

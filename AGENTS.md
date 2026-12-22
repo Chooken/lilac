@@ -212,6 +212,32 @@
   their words through a private `cell()` (a cast through `ref unknown`).
   `Shared[T]` asks `T` for the constant `IS_SYNCHRONIZED` until
   `docs/roadmap.md` 9.11.
+- Exclusive values (`lilac-typeck/src/places/loans.rs`, SPEC "Threads and
+  sharing", `E101`): a scoped type whose `@exclusive` hook says so (read
+  like `@sendable`, `is_read_hook`; `Checker::note_exclusive` when the type
+  is laid out) has what it borrows to itself while a value of it lives.
+  `Flow::loans` keeps, per local that may hold an address, the places it
+  may point into, field by field and through `ref` locals and parameters
+  (`loans::root`), each with whether it may change them; unlike
+  `Flow::sources`, which only `E080` reads. Every use of a place says how
+  (`Access`, passed down in `Pass::access`) and goes to `Pass::touch`. One
+  with no local yet is in `Pass::pending` for the rest of its call. One reached
+  through a reference is found by `Pass::keepers`, and what it is given
+  is in `Flow::behind`. All of
+  it is off in a body with no exclusive value (`Pass::lends`).
+  `crates/lilac-cli/tests/loans.rs` is the table of cases: add new ones
+  there. Globals are not followed.
+- `Standard.Threads` (`docs/threads-plan.md` phase 3): `Thread[T]` and
+  `ThreadGroup[T]` own their jobs; `ScopedThread[T]` and
+  `ScopedThreadGroup[T]` are exclusive scoped structures whose jobs may
+  borrow. All go through `job.lilac` (private): one block per thread
+  holding a `JobBlock` (state, `Os.Thread`, allocator) and the job after
+  it, addressed as bits, since no structure may hold a scoped job; it is
+  put there by `@write(address as ref unknown, job)`
+  (`Checker::check_untyped_write`). `detach` puts the block in
+  `detached_blocks`, the thread drops its own job, and `join_finished`
+  (in every `start` and `detach`, and `@disconnect`) joins the finished
+  ones, since a thread cannot free its own stack.
 - Reflection tests (`lilac-typeck/src/reflect.rs`, `docs/reflection-plan.md`):
   `@has_field`/`@has_method`/`@has_function`/`@has_constant`
   (`T, name, type`), `@has_variant` (`T, Name`, then the payload type

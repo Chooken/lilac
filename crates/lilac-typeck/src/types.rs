@@ -587,6 +587,7 @@ impl Checker<'_> {
         if !args.is_empty() {
             self.register_instance_hooks(def, args, span);
         }
+        self.note_exclusive(ty);
         Ok(())
     }
 

@@ -1,0 +1,25 @@
+// expect-error: E101
+// expect-stderr: error[E101]: `list` may change while `thread` reads it
+// What a running job reads, the others may only read too.
+
+using Standard
+using Standard.Collections
+using Standard.Threads
+
+CountJob: scoped structure {
+    list: readonly List[Int]
+    count: Int
+
+    run: function (self) nothing {
+        self.count = self.list.get_count()
+    }
+}
+
+main: function () nothing {
+    list: List[Int] = List[Int].new()
+    thread: ScopedThread[CountJob] = ScopedThread[CountJob].start(CountJob { list = ref list, count = 0 })
+    // Reading along is fine.
+    count: Int = list.get_count()
+    list.add(count)
+    thread.join()
+}

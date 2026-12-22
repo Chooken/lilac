@@ -325,3 +325,20 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   take turns, and the error has to say how.
 - **Tests.** `tests/standard`'s `Sync.thread_safety`, `tests/language`'s
   `thread_safety`, `tests/run/FAILS_send_*` and `FAILS_thread_hook_shape`.
+
+
+## `Standard.Threads`
+
+- **What.** A new namespace: `Thread[T]`, `ThreadGroup[T]`,
+  `ScopedThread[T]`, `ScopedThreadGroup[T]`, `ThreadOptions`, `ThreadId`,
+  `current_id`, `sleep` (in milliseconds), `available_parallelism` and
+  `join_finished`. A thread runs a job, a structure with a `run`, and
+  `join` hands it back. Unloading a shared library first joins its
+  detached threads that have finished.
+- **Why.** `Os.spawn` takes a `ref unknown` and checks nothing
+  (`docs/roadmap.md` 9.6). The two groups are beside the plan: a scoped
+  handle cannot go in a `List`, so many borrowing threads need one, and
+  the owning one is its twin.
+- **Tests.** `tests/standard`'s `Threads`; `tests/run/FAILS_thread_*`;
+  `crates/lilac-cli/tests/loans.rs`; `sync_link.rs` on all six native
+  targets; the book's chapter 16.

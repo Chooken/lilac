@@ -574,7 +574,7 @@ Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@
 | **`@format_args_hole`** | `(args, index, out)` | Writes hole `index` (`0..holes`) into `out: ref W` through its `@format` hook. Out of bounds panics. |
 | **`@compile_error`** | `(message)` | Creates a compile-time error if the compiler hits it logging the message. |
 | **`@move`** | `(place)` | Moves an owned place out, whatever its type, without its copy hook (§1). |
-| **`@write`** | `(ref T, value: T)` | Moves `value` into the slot at the address, which must be empty: nothing there is dropped. |
+| **`@write`** | `(ref T, value: T)` | Moves `value` into the slot at the address, which must be empty: nothing there is dropped. Through a cast, `@write(address as ref unknown, value)`, the slot takes whatever `value` is, a scoped value too, and nothing checks how long it stays there. |
 | **`@read`** | `(ref T): T` | Moves the `T` at the address out, bit for bit (no copy hook), leaving the slot empty. |
 | **`@drop`** | `(ref T)` | Drops the `T` at the address, leaving the slot empty. |
 | **`@needs_drop`** | `(T)` or `(value)` | Whether dropping a `T` does anything (its own `@on_drop`, or a field or payload that needs a drop), as a `@bit8` constant. |
@@ -2262,6 +2262,41 @@ A requirement that fails is `E100`, naming the part in the way and what
 to do about it. In a generic function it is a requirement of the type
 argument, `E042` at the use that chose it. Globals are not covered: two
 threads reach one with no value crossing.
+
+A scoped value that goes on using what it borrows while the function runs
+on, as a handle to a running thread does, says so with a third hook,
+`@exclusive`, of the same shape (`E022` in a type that is not scoped; a
+scoped structure that holds an exclusive value is exclusive too, unless
+its own hook says otherwise):
+
+```lilac
+ScopedThread[T]: scoped structure {
+    /// Join the thread first: `join` waits for it and gives back what its job borrows.
+    @exclusive: function () yes: @bit8 => 0x1
+}
+```
+
+From when an exclusive value is made until it moves or drops, what it
+borrows is its own (`E101`):
+
+- a place it borrows by `ref` is not used at all;
+- a place it borrows by `readonly` is only read: not assigned, not moved,
+  and not given to a `ref` or bare `self` parameter.
+
+The rule follows places, so two exclusive values may borrow two fields of
+one structure. A place reached another way counts as well: through an
+earlier `ref` to it, a view of it, or a `ref` parameter. What a call hands
+back borrows what its arguments do. Within one call, an exclusive argument
+has what it borrows from the other arguments too. A value that may have
+moved on some path is still there on the others. A borrowed global is not
+followed.
+
+An exclusive value reached through a reference, as in a function that
+takes a `ref` to a group of threads and starts one more, lives on after the
+call. So it may only be given what outlives the function: a variable of the
+function's own is `E080`, and what a `ref` parameter points at is `E101` to
+use for the rest of the function (the caller then sees it borrowed). One
+part of a structure cannot be given another part of the same one (`E080`).
 
 ### Platform hooks
 

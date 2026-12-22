@@ -1,0 +1,24 @@
+// expect-error: E080
+// expect-stderr: error[E080]: `thread` cannot borrow `list`, which drops when the function returns
+// The thread would go on filling a list that is gone.
+
+using Standard
+using Standard.Collections
+using Standard.Threads
+
+FillJob: scoped structure {
+    list: ref List[Int]
+
+    run: function (self) nothing {
+        self.list.add(1)
+    }
+}
+
+begin: function () thread: ScopedThread[FillJob] {
+    list: List[Int] = List[Int].new()
+    thread = ScopedThread[FillJob].start(FillJob { list = ref list })
+}
+
+main: function () nothing {
+    begin().join()
+}
