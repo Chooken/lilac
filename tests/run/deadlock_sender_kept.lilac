@@ -1,0 +1,29 @@
+// build-arg: --stack-traces=off
+// expect-exit: 101
+// expect-stdout: 1
+// expect-stderr: panic: deadlock: every thread waits for another one, and one of them for a thread to finish (a channel's receiver goes on once every sender is closed)
+// expect-stderr:   at Standard.Os.report_deadlock (Standard/Os/deadlock.lilac:84:13)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// `thread` is joined at the end of `main`, before `sender` drops, so each
+// waits for the other. A Debug build says so.
+
+using Standard
+using Standard.Io
+using Standard.Sync as Sync
+using Standard.Threads
+
+PrintJob: structure {
+    numbers: Sync.Receiver[Int]
+
+    run: function (self) nothing {
+        loop if self.numbers.receive() -> number: Int {
+            print_line($"{number}")
+        }
+    }
+}
+
+main: function () nothing {
+    sender: Sync.Sender[Int], receiver: Sync.Receiver[Int] = Sync.Channel[Int].new()
+    thread: Thread[PrintJob] = Thread[PrintJob].start(PrintJob { numbers = receiver })
+    sender.send(1)
+}

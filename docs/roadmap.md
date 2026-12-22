@@ -1707,9 +1707,12 @@ What else it found:
 
 - **A deadlock beginners will write.** A `Thread` declared after the sender
   it receives from is joined before that sender drops, so both wait
-  forever. It is documented. Proposed for 9.14: count, in Debug, the
-  threads asleep with no time limit (`receive`, `join`, `Condvar.wait`, a
-  lock), and panic when that is all of them, as Go does.
+  forever. No design rules it out (any thread may hold a sender), so a
+  Debug build now panics when every thread has waited for another for two
+  seconds, as Go does (`lib/Standard/Os/deadlock.lilac`). It is off in a
+  program with an `export`, through which a thread it did not start could
+  come and end a wait (`@builtin.Build.export_count`), so in Waffle too,
+  while SDL_mixer's bindings bring theirs.
 - **`E080` for a borrow nobody keeps.** `pass.draw(ref mesh.read())` is
   refused when `mesh` is declared after `pass`, since `draw` might store
   it. 9.10's summaries should say that it does not.

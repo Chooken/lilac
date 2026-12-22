@@ -452,6 +452,7 @@ user code. Its names are always written qualified:
 
 @builtin.Build.mode: Mode
 @builtin.Build.fingerprint: @bit64        // a hash of the compiler's version, the target, libc, the mode and every mounted library's sources
+@builtin.Build.export_count: @bit_native  // how many `export`s the program and its libraries declare, in every arm
 ```
 
 `fingerprint` tells apart two builds that could not share values: a

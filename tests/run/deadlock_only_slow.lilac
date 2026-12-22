@@ -1,0 +1,39 @@
+// expect-stdout: 7
+// expect-stdout: done
+// Waiting long is no deadlock: one thread sleeps, well past the two
+// seconds a deadlock takes to be noticed, while the others wait for it.
+
+using Standard
+using Standard.Io
+using Standard.Sync as Sync
+using Standard.Threads
+
+PrintJob: structure {
+    numbers: Sync.Receiver[Int]
+
+    run: function (self) nothing {
+        loop if self.numbers.receive() -> number: Int {
+            print_line($"{number}")
+        }
+    }
+}
+
+SlowJob: structure {
+    numbers: Sync.Sender[Int]
+
+    run: function (self) nothing {
+        sleep(3000)
+        self.numbers.send(7)
+    }
+}
+
+main: function () nothing {
+    sender: Sync.Sender[Int], receiver: Sync.Receiver[Int] = Sync.Channel[Int].new()
+    printer: Thread[PrintJob] = Thread[PrintJob].start(PrintJob { numbers = receiver })
+    slow: Thread[SlowJob] = Thread[SlowJob].start(SlowJob { numbers = sender })
+    sender.close()
+    // Its job holds a sender until it is joined.
+    slow.join()
+    printer.join()
+    print_line("done")
+}

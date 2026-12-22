@@ -48,9 +48,15 @@ spawn: function (entry: ref ThreadEntry, argument: ref unknown) result: Result[T
 /// `stack_size` bytes (rounded up to a multiple of 64 KiB, and at least
 /// 128 KiB). `.InvalidInput` when that size does not fit in an address.
 spawn_with: function (entry: ref ThreadEntry, argument: ref unknown, stack_size: @bit_native) result: Result[Thread, Error] {
+    if CAN_CHECK {
+        // Counted before it runs, since it may end at once.
+        @atomic_add_native(ref live_threads, 0x1)
+    }
     result = start_thread(entry, argument, stack_size)
     if result.is_ok() {
         @atomic_add_native(ref unjoined_threads, 0x1)
+    } else if CAN_CHECK {
+        @atomic_sub_native(ref live_threads, 0x1)
     }
 }
 
@@ -106,6 +112,10 @@ private {
 
 /// Waits for `thread` to finish, then releases it.
 join: function (thread: Thread) error: Optional[Error] {
+    if CAN_CHECK {
+        @atomic_add_native(ref joining_threads, 0x1)
+        begin_wait()
+    }
     error = .None
     match PLATFORM {
         .Windows => {
@@ -139,6 +149,10 @@ join: function (thread: Thread) error: Optional[Error] {
         }
     } else {
         error = .Some(.Unsupported)
+    }
+    if CAN_CHECK {
+        end_wait()
+        @atomic_sub_native(ref joining_threads, 0x1)
     }
     if error.is_none() {
         @atomic_sub_native(ref unjoined_threads, 0x1)
@@ -237,6 +251,9 @@ private {
     thread_start: export "lilac_thread_start" function (start: ref unknown) result: ref unknown {
         block: ref StartBlock = start as ref StartBlock
         block.entry(block.argument)
+        if CAN_CHECK {
+            @atomic_sub_native(ref live_threads, 0x1)
+        }
         result = null()
     }
 

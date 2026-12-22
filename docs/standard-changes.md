@@ -368,3 +368,14 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Tests.** `tests/standard`'s `Heap.general_allocator_handoff` (memory
   freed on another thread is used again) and `general_allocator_threads`;
   `bench/threads` measures it.
+
+
+## A Debug build notices a deadlock
+
+- **What.** When every thread waits for another with no time limit, for two
+  seconds, a Debug build panics. `Os.expect_outside_threads` turns it off
+  for a program whose waits a foreign thread may end; one with an `export`
+  has it off already.
+- **Why.** Joining a thread that waits for your own channel sender hangs,
+  silently, and is easy to write (`docs/roadmap.md` 9.8).
+- **Tests.** `tests/run/deadlock_*`.

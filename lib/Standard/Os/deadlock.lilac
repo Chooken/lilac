@@ -1,0 +1,88 @@
+// Noticing a deadlock, in Debug builds: every thread asleep with no time
+// limit, each until another does something, so none ever will. A program
+// that hangs says nothing; one that panics says where.
+//
+// It counts the threads there are and those waiting, and a waiting thread
+// wakes four times a second to look. A thread that was just woken still
+// counts as waiting until it runs, so all of them waiting means nothing
+// yet: only when nobody has begun or ended a wait for two seconds is it a
+// deadlock.
+//
+// A thread this program did not start, such as a sound library's, could
+// still end a wait. Only an `export` lets one in, so a program with any (but
+// `thread_start`) is not checked, nor one that shares its threads with a
+// loaded library.
+
+/// Says that threads this program did not start with `spawn` may wake its
+/// own, so that all of those waiting is no deadlock.
+expect_outside_threads: function () nothing {
+    if CAN_CHECK {
+        @atomic_store_32(ref has_outside_threads, 0x1)
+    }
+}
+
+private {
+    /// Whether a deadlock can be told: `thread_start` is the one export.
+    CAN_CHECK: @bit8 => @builtin.Build.mode == .Debug and @builtin.Build.export_count == 0x1
+
+    has_outside_threads: @bit32 = 0x0
+    /// Threads that have started and not finished, the main one too.
+    live_threads: @bit_native = 0x1
+    /// Those waiting with no time limit, and those of them that wait for
+    /// another thread to finish.
+    waiting_threads: @bit_native = 0x0
+    joining_threads: @bit_native = 0x0
+    /// How many waits have begun or ended.
+    wait_changes: @bit_native = 0x0
+    /// Set by the thread that reports it.
+    is_reported: @bit32 = 0x0
+
+    look_interval: @bit64 => 0xEE6B280
+    quiet_looks: @bit32 => 0x8
+
+    begin_wait: function () nothing {
+        @atomic_add_native(ref wait_changes, 0x1)
+        @atomic_add_native(ref waiting_threads, 0x1)
+    }
+
+    end_wait: function () nothing {
+        @atomic_sub_native(ref waiting_threads, 0x1)
+        @atomic_add_native(ref wait_changes, 0x1)
+    }
+
+    /// `wait_on_address` that panics in a deadlock.
+    wait_checked: function (word: readonly @bit32, expected: @bit32) nothing {
+        begin_wait()
+        seen: @bit_native = @atomic_load_native(ref wait_changes)
+        quiet: @bit32 = 0x0
+        loop if @atomic_load_32(ref word) == expected {
+            wait_word(ref word, expected, look_interval, true)
+            changes: @bit_native = @atomic_load_native(ref wait_changes)
+            waiting: @bit_native = @atomic_load_native(ref waiting_threads)
+            if changes != seen or waiting != @atomic_load_native(ref live_threads) or @atomic_load_32(ref has_outside_threads) != 0x0 {
+                seen = changes
+                quiet = 0x0
+                continue
+            }
+            quiet = @i_add_32(quiet, 0x1)
+            if quiet == quiet_looks {
+                report_deadlock(waiting)
+            }
+        }
+        end_wait()
+    }
+
+    report_deadlock: function (waiting: @bit_native) nothing {
+        if @atomic_compare_swap_32(ref is_reported, 0x0, 0x1) != 0x0 {
+            // Another thread is ending the program.
+            return
+        }
+        if waiting == 0x1 {
+            @panic("deadlock: this thread waits for another one, and there is none left to end the wait")
+        }
+        if @atomic_load_native(ref joining_threads) != 0x0 {
+            @panic("deadlock: every thread waits for another one, and one of them for a thread to finish (a channel's receiver goes on once every sender is closed)")
+        }
+        @panic("deadlock: every thread waits for another one, so none will go on")
+    }
+}

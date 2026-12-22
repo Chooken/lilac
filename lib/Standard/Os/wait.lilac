@@ -11,7 +11,13 @@ using Standard.Os.MacOs as MacOs
 /// Sleeps while `word` holds `expected`, until a `wake_one` or `wake_all`
 /// of it. It may also return early (spuriously, or on a signal), so the
 /// caller always reads `word` again and decides whether to wait more.
+/// A Debug build panics when no thread is left that could wake it
+/// (`deadlock.lilac`).
 wait_on_address: function (word: readonly @bit32, expected: @bit32) nothing {
+    if CAN_CHECK {
+        wait_checked(ref word, expected)
+        return
+    }
     wait_word(ref word, expected, 0x0, false)
 }
 

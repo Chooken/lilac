@@ -1,0 +1,19 @@
+// build-arg: --stack-traces=off
+// expect-exit: 101
+// expect-stderr: panic: deadlock: this thread waits for another one, and there is none left to end the wait
+// expect-stderr:   at Standard.Os.report_deadlock (Standard/Os/deadlock.lilac:81:13)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// The only thread waits for an item only it could send.
+
+using Standard
+using Standard.Io
+using Standard.Sync as Sync
+using Standard.Threads
+
+main: function () nothing {
+    sender: Sync.Sender[Int], receiver: Sync.Receiver[Int] = Sync.Channel[Int].new()
+    if receiver.receive() -> number: Int {
+        print_line($"{number}")
+    }
+    sender.close()
+}

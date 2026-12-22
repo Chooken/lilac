@@ -292,7 +292,12 @@ send something.
 The same goes when `main` sends and the thread receives. The thread is
 joined at the end of the block, *before* the sender declared above it drops,
 so it would wait for a sender that waits for it. Close the sender when you
-have sent everything.
+have sent everything. And if one thread sends to another, join the sending
+one first: its job, sender and all, is kept for you until then.
+
+If you get this wrong, a debug build notices. When every thread has been
+waiting for another for two seconds, the program stops with a `deadlock`
+panic that says where, instead of hanging.
 
 Copies make bigger arrangements easy. Give a copy of the sender to four
 threads and all their results arrive in one place; give a copy of the
@@ -396,7 +401,8 @@ panic: deadlock: this thread already holds the lock
 ```
 
 Two threads that each hold one lock and wait for the other's can deadlock
-too, and that can't be caught. Keep locks held briefly, and when you need
+too. A debug build catches that once no other thread is running either; in
+a program with other busy threads it can't tell. Keep locks held briefly, and when you need
 two, always take them in the same order.
 
 Notice `counter` is a **global**: `Mutex[Int].new(0)` can be worked out

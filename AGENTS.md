@@ -227,6 +227,13 @@
   it is off in a body with no exclusive value (`Pass::lends`).
   `crates/lilac-cli/tests/loans.rs` is the table of cases: add new ones
   there. Globals are not followed.
+- Deadlocks (`Os/deadlock.lilac`): in Debug, `Os.wait_on_address` with no
+  time limit and `Os.join` count the thread as waiting, and a waiter looks
+  four times a second: all live threads waiting and no wait begun or ended
+  for two seconds is a panic. Only where `CAN_CHECK`: the one `export` in
+  the program is `thread_start` (`@builtin.Build.export_count`, counted
+  over every arm by the driver), since a foreign thread could end a wait;
+  loading a library turns it off (`expect_outside_threads`).
 - `Sync.Channel` (`channel.lilac`): a `Shared` state of one `Mutex`ed
   queue (`ChannelItems`, a ring over `Memory`, so `T` may only move),
   counts of the ends (kept by their `@on_copy`/`@on_drop`) and of the

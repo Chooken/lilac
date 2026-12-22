@@ -140,6 +140,8 @@ LoadError: either {
 /// differently is refused; any other library just loads.
 load: function (path: Format) library: Library else error: LoadError {
     text: String = String.new(path)
+    // The library's threads may work with this program's.
+    Os.expect_outside_threads()
     handle: Os.LibraryHandle = Os.load_library(text.bytes().unsafe_slice()) else {
         error = .NotLoaded
         fail
@@ -163,6 +165,7 @@ load: function (path: Format) library: Library else error: LoadError {
 @connect: function (host: ref unknown) connected: @bit8 {
     connected = 0x0
     given: ref Host = host as ref Host
+    Os.expect_outside_threads()
     if given.fingerprint != @builtin.Build.fingerprint {
         return
     }

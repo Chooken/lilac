@@ -600,6 +600,7 @@ impl Session {
                 &project,
                 &self.source_map,
             ),
+            export_count: builtin::export_count(&project),
         };
         builtin::add_builtin(&mut project, facts, &mut self.source_map);
         self.report(Stage::Resolve, StageEvent::Begin);
@@ -1099,6 +1100,7 @@ mod tests {
             entry,
             mode,
             fingerprint: 0x1234,
+            export_count: 2,
         };
         let [(_, types), (_, target), (_, build)] = builtin::sources(facts(
             "x86_64-pc-windows-msvc",
@@ -1120,6 +1122,10 @@ mod tests {
         assert!(target.contains("libc: @bit8 => 0x0\n"), "{target}");
         assert!(build.contains("mode: Mode => .Release\n"), "{build}");
         assert!(build.contains("fingerprint: @bit64 => 0x1234\n"), "{build}");
+        assert!(
+            build.contains("export_count: @bit_native => 0x2\n"),
+            "{build}"
+        );
 
         let [_, (_, target), (_, build)] = builtin::sources(facts(
             "aarch64-apple-darwin",
@@ -2371,6 +2377,7 @@ main: function () nothing {
             entry: session.config.entry,
             mode: session.config.optimize,
             fingerprint: 0,
+            export_count: 0,
         };
         assert_eq!(
             lilac_lex::runs() - before,

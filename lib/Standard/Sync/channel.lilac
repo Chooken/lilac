@@ -25,7 +25,10 @@ using Standard.Os as Os
 /// That needs *every* sender to be gone, the one you kept too: `close` it
 /// when you have nothing more to send, or the loop waits forever. A thread
 /// that receives from you is joined before a sender you declared ahead of it
-/// drops, so `close` that one before the end of the block too.
+/// drops, so `close` that one before the end of the block too. A thread's
+/// job keeps its senders until the thread is joined, so join the ones that
+/// send before the ones that receive. A Debug build panics when all threads
+/// wait for each other like this.
 Channel[T]: structure {
 
     /// A channel that holds any number of values, so `send` never waits.
