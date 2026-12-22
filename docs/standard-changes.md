@@ -355,3 +355,16 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Tests.** `tests/standard`'s `Sync.channel`, `Sync.once`, `Sync.groups`
   and `Sync.atomics`; `crates/lilac-cli/tests/channel_model.rs`;
   `sync_link.rs`; the book's chapter 16.
+
+
+## `GeneralAllocator` in shards
+
+- **What.** In Release it is 16 shards, each with a lock and size classes
+  of its own; a thread uses one no other does while there is one. Its
+  functions are unchanged. Debug keeps one shard and every check. Memory
+  is zeroed outside the locks.
+- **Why.** `docs/roadmap.md` 9.8: threads that allocated at once spent
+  their time waiting for its one lock.
+- **Tests.** `tests/standard`'s `Heap.general_allocator_handoff` (memory
+  freed on another thread is used again) and `general_allocator_threads`;
+  `bench/threads` measures it.

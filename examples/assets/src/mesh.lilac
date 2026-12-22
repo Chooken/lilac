@@ -1,0 +1,42 @@
+using Standard
+using Standard.Collections
+using Standard.Heap
+
+Point: structure {
+    x: Int
+    y: Int
+    z: Int
+}
+
+/// What a mesh file becomes once it is loaded.
+Mesh: structure {
+    points: List[Point]
+
+    /// Reads a mesh from lines of `x y z`. What it only needs on the way
+    /// comes from `scratch`; the mesh itself does not.
+    parse: function (text: readonly String, scratch: Allocator) mesh: Mesh else line: Int {
+        mesh = Mesh { points = List[Point].new() }
+        numbers: List[Int] = List[Int].new_using(scratch)
+        lines: List[String] = text.lines()
+        i: Int = 0
+        loop if i < lines.get_count() {
+            words: List[String] = lines.read(i).split(" ")
+            numbers.clear()
+            w: Int = 0
+            loop if w < words.get_count() {
+                number: Int = Int.parse($"{words.read(w)}") else {
+                    line = i + 1
+                    fail
+                }
+                numbers.add(number)
+                w += 1
+            }
+            if numbers.get_count() != 3 {
+                line = i + 1
+                fail
+            }
+            mesh.points.add(Point { x = numbers.read(0), y = numbers.read(1), z = numbers.read(2) })
+            i += 1
+        }
+    }
+}

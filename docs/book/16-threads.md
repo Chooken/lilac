@@ -289,6 +289,11 @@ two senders: the one in the job, which goes when the job does, and the one
 loop waits forever**, since for all the channel knows, `main` might still
 send something.
 
+The same goes when `main` sends and the thread receives. The thread is
+joined at the end of the block, *before* the sender declared above it drops,
+so it would wait for a sender that waits for it. Close the sender when you
+have sent everything.
+
 Copies make bigger arrangements easy. Give a copy of the sender to four
 threads and all their results arrive in one place; give a copy of the
 receiver to four threads and they share out the work, each item going to

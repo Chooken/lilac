@@ -1,0 +1,9 @@
+# Loading assets on worker threads while frames go on: the shape a game
+# engine has (docs/roadmap.md 9.8).
+
+[project]
+name = "assets"
+root = "src"
+
+[libraries]
+Standard = "../../lib/Standard"

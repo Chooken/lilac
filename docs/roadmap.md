@@ -76,7 +76,7 @@ Done since the three plans were written:
 As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
 a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
 commits have been pushed since; 0.3 is done once a run on GitHub
-passes. **Stage 9 is under way**: 9.1 to 9.7 are done, and 9.8 is
+passes. **Stage 9 is under way**: 9.1 to 9.8 are done, and 9.9 is
 next.
 
 ## What merging changed
@@ -1693,6 +1693,28 @@ Workers load assets, with an arena each, and share them. The main
 thread looks them up by `String`, and a render pass is left early. If
 it shows workers waiting on `GeneralAllocator`'s one lock, per-thread
 caches of its size classes come next.
+
+**Done** (2026-12-22). `examples/assets` is the program, and
+`bench/threads` the measurement. The one lock was a wall: with 16 threads
+an allocation took 2,400 ns against 38 on one, and loading 512 text
+assets went from 730 ms on one thread to 330 on four and back up to 400 on
+sixteen. `GeneralAllocator` now has 16 shards, each with a lock, rather than
+per-thread caches, which would need 9.14's thread-locals. On the same
+machine 16 threads load the assets in under 60 ms, and one thread is as
+fast as before.
+
+What else it found:
+
+- **A deadlock beginners will write.** A `Thread` declared after the sender
+  it receives from is joined before that sender drops, so both wait
+  forever. It is documented. Proposed for 9.14: count, in Debug, the
+  threads asleep with no time limit (`receive`, `join`, `Condvar.wait`, a
+  lock), and panic when that is all of them, as Go does.
+- **`E080` for a borrow nobody keeps.** `pass.draw(ref mesh.read())` is
+  refused when `mesh` is declared after `pass`, since `draw` might store
+  it. 9.10's summaries should say that it does not.
+- `String.lines` and `split` have no form that takes an allocator, so a
+  parser's scratch strings cannot come from its arena.
 
 ### 9.9 Every reference is tracked (L) [memory safety 2]
 

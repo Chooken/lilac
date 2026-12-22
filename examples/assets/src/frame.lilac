@@ -1,0 +1,40 @@
+using Standard
+
+/// Stands in for a graphics device: it counts, and like a real one it
+/// refuses to go on when a pass was never ended.
+Device: structure {
+    is_in_pass: Bool
+    passes: Int
+    /// Drawn in the newest pass.
+    points: Int
+
+    new: function () Device => Device { is_in_pass = false, passes = 0, points = 0 }
+
+    begin_pass: function (self) pass: RenderPass {
+        if self.is_in_pass {
+            @panic("the last render pass was never ended")
+        }
+        self.is_in_pass = true
+        self.points = 0
+        pass = RenderPass { device = ref self }
+    }
+}
+
+/// A pass being recorded. It ends when it drops, so however a function
+/// leaves, the pass does not stay open.
+RenderPass: scoped structure {
+    private {
+        device: ref Device
+    }
+
+    /// Owns a share of the mesh while it draws, so it may be dropped from
+    /// the assets at any time.
+    draw: function (self, mesh: Shared[Mesh]) nothing {
+        self.device.points += mesh.read().points.get_count()
+    }
+
+    @on_drop: function (self) nothing {
+        self.device.is_in_pass = false
+        self.device.passes += 1
+    }
+}

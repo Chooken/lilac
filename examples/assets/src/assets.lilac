@@ -1,0 +1,144 @@
+using Standard
+using Standard.Collections
+using Standard.Heap
+using Standard.Sync as Sync
+using Standard.Threads
+
+/// What a worker sends back.
+Loaded: structure {
+    name: String
+    result: Result[Mesh, String]
+}
+
+/// Loads the meshes asked for until nobody can ask any more.
+LoadJob: structure {
+    requests: Sync.Receiver[String]
+    results: Sync.Sender[Loaded]
+
+    run: function (self) nothing {
+        // This worker's own, for what a load needs only while it runs.
+        scratch: ArenaAllocator = ArenaAllocator.new()
+        loop if self.requests.receive() -> name: String {
+            self.results.send(load(name, scratch.allocator()))
+            // Panics if anything a load made from it is still alive.
+            scratch.reset()
+        }
+    }
+}
+
+load: function (name: String, scratch: Allocator) loaded: Loaded {
+    text: String = read_file(name) else {
+        loaded = Loaded { name = name, result = .Error(String.new("no such file")) }
+        return
+    }
+    if Mesh.parse(text, scratch) -> mesh: Mesh {
+        loaded = Loaded { name = name, result = .Ok(mesh) }
+    } else -> line: Int {
+        loaded = Loaded { name = name, result = .Error(String.new($"line {line} is not three numbers")) }
+    }
+}
+
+/// An asset, by where it is on its way.
+Asset: either {
+    Loading
+    Ready: Shared[Mesh]
+    Failed: String
+}
+
+/// Every asset by name. The main thread owns it, and workers only ever
+/// see the channels, so looking one up takes no lock.
+Assets: structure {
+    private {
+        // Before `workers`: fields drop in order, and the workers, which
+        // are joined as they drop, stop once this is gone.
+        requests: Sync.Sender[String]
+        results: Sync.Receiver[Loaded]
+        workers: ThreadGroup[LoadJob]
+        table: Map[String, Asset]
+        loading: Int
+    }
+
+    new: function (worker_count: Int) assets: Assets {
+        requests: Sync.Sender[String], waiting: Sync.Receiver[String] = Sync.Channel[String].new()
+        finished: Sync.Sender[Loaded], results: Sync.Receiver[Loaded] = Sync.Channel[Loaded].new()
+        workers: ThreadGroup[LoadJob] = ThreadGroup[LoadJob].new()
+        i: Int = 0
+        loop if i < worker_count {
+            workers.start(LoadJob { requests = waiting, results = finished })
+            i += 1
+        }
+        assets = Assets {
+            requests = requests
+            results = results
+            workers = @move(workers)
+            table = Map[String, Asset].new()
+            loading = 0
+        }
+    }
+
+    /// Starts loading `name`, unless it was asked for before.
+    request: function (self, name: String) nothing {
+        if self.table.contains(name) {
+            return
+        }
+        self.table.add(name, .Loading)
+        self.loading += 1
+        self.requests.send(name)
+    }
+
+    /// Takes in what the workers have finished, without waiting: once a
+    /// frame.
+    update: function (self) nothing {
+        loop if self.results.try_receive() -> loaded: Loaded {
+            self.take(loaded)
+        }
+    }
+
+    /// Waits until everything asked for is here, for a loading screen.
+    wait: function (self) nothing {
+        loop if self.loading > 0 {
+            loaded: Loaded = self.results.receive() else {
+                return
+            }
+            self.take(loaded)
+        }
+    }
+
+    /// The mesh `name`, once it is ready.
+    get_mesh: function (self: readonly Assets, name: String) mesh: Shared[Mesh] else nothing {
+        asset: readonly Asset = self.table.read(name) else fail
+        match asset {
+            .Ready -> ready: readonly Shared[Mesh] {
+                mesh = ready
+                return
+            }
+        }
+        fail
+    }
+
+    /// Why `name` could not be loaded.
+    get_problem: function (self: readonly Assets, name: String) problem: String else nothing {
+        asset: readonly Asset = self.table.read(name) else fail
+        match asset {
+            .Failed -> why: readonly String {
+                problem = why
+                return
+            }
+        }
+        fail
+    }
+
+    private {
+        take: function (self, loaded: Loaded) nothing {
+            self.loading -= 1
+            match loaded.result {
+                .Ok -> mesh: Mesh {
+                    self.table.add(loaded.name, .Ready(Shared[Mesh].new(mesh)))
+                }
+                .Error -> why: String {
+                    self.table.add(loaded.name, .Failed(why))
+                }
+            }
+        }
+    }
+}

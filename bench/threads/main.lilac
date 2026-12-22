@@ -1,0 +1,165 @@
+// What `GeneralAllocator`'s one lock costs threads that allocate at once
+// (roadmap 9.8), against an arena per thread, and what that does to real
+// work: reading text assets, which allocates strings and lists. Hand-run,
+// not a gate:
+//
+//     lilac build bench/threads --release --lib=Standard=lib/Standard
+//     build/release/threads.exe
+//
+// Each line is the best of three runs. Allocations are nanoseconds of
+// wall-clock time per allocation and free on each thread: with no waiting
+// the number stays the same as threads are added. Assets are the time to
+// load them all: with no waiting it halves as the threads double, up to
+// the processor's real cores.
+
+using Standard
+using Standard.Io
+using Standard.Collections
+using Standard.Heap as Heap
+using Standard.Os as Os
+using Standard.Sync as Sync
+using Standard.Threads
+
+ALLOCATIONS: Int => 1000000
+ASSETS: Int => 512
+LINES: Int => 400
+
+/// Allocates and frees small blocks, sixteen alive at a time.
+ChurnJob: structure {
+    line: Shared[Sync.Barrier]
+    own_arena: Bool
+
+    run: function (self) nothing {
+        if self.own_arena {
+            arena: Heap.ArenaAllocator = Heap.ArenaAllocator.new()
+            self.line.read().wait()
+            round: Int = 0
+            loop if round < 100 {
+                churn(arena.allocator(), ALLOCATIONS / 100)
+                arena.reset()
+                round += 1
+            }
+        } else {
+            self.line.read().wait()
+            churn(Heap.get_default_allocator(), ALLOCATIONS)
+        }
+    }
+}
+
+churn: function (allocator: Heap.Allocator, count: Int) nothing {
+    held: @array(@bit_native, 16) = @array(@bit_native, 16) {}
+    i: Int = 0
+    loop if i < count {
+        slot: ref @bit_native = ref @array_at(ref held, (i % 16) as @bit_native)
+        size: Int = 16 + i % 16 * 8
+        if slot != 0x0 {
+            allocator.free_raw(@address_to_ptr(slot), size, 8)
+        }
+        slot = @ptr_to_address(allocator.allocate_raw(size, 8))
+        i += 1
+    }
+    i = 0
+    loop if i < 16 {
+        allocator.free_raw(@address_to_ptr(@array_at(ref held, i as @bit_native)), 16 + i * 8, 8)
+        i += 1
+    }
+}
+
+/// Loads assets until none are left.
+LoadJob: structure {
+    line: Shared[Sync.Barrier]
+    next: Shared[Sync.AtomicInt]
+    text: String
+    total: Int
+
+    run: function (self) nothing {
+        self.line.read().wait()
+        loop if self.next.read().increment() < ASSETS {
+            self.total += load(self.text)
+        }
+    }
+}
+
+/// Reads "name x y z" lines into a list, as a mesh loader does.
+load: function (text: readonly String) total: Int {
+    points: List[Int] = List[Int].new()
+    lines: List[String] = text.lines()
+    i: Int = 0
+    loop if i < lines.get_count() {
+        words: List[String] = lines.read(i).split(" ")
+        w: Int = 1
+        loop if w < words.get_count() {
+            if Int.parse($"{words.read(w)}") -> number: Int {
+                points.add(number)
+            }
+            w += 1
+        }
+        i += 1
+    }
+    total = 0
+    i = 0
+    loop if i < points.get_count() {
+        total += points.read(i)
+        i += 1
+    }
+}
+
+mesh_text: function () text: String {
+    text = String.new("")
+    i: Int = 0
+    loop if i < LINES {
+        text.add($"a_vertex_with_a_long_name_{i} {i} {i * 7} {i * 13}\n")
+        i += 1
+    }
+}
+
+now: function () Int => (Os.monotonic_nanos() as Uint64).to_int_wrapping()
+
+time_churn: function (threads: Int, own_arena: Bool) nanos: Int {
+    line: Shared[Sync.Barrier] = Shared[Sync.Barrier].new(Sync.Barrier.new(threads + 1))
+    group: ThreadGroup[ChurnJob] = ThreadGroup[ChurnJob].new()
+    i: Int = 0
+    loop if i < threads {
+        group.start(ChurnJob { line = line, own_arena = own_arena })
+        i += 1
+    }
+    line.read().wait()
+    start: Int = now()
+    done: List[ChurnJob] = @move(group).join()
+    nanos = now() - start
+}
+
+time_load: function (threads: Int, text: readonly String) nanos: Int {
+    line: Shared[Sync.Barrier] = Shared[Sync.Barrier].new(Sync.Barrier.new(threads + 1))
+    next: Shared[Sync.AtomicInt] = Shared[Sync.AtomicInt].new(Sync.AtomicInt.new(0))
+    group: ThreadGroup[LoadJob] = ThreadGroup[LoadJob].new()
+    i: Int = 0
+    loop if i < threads {
+        group.start(LoadJob { line = line, next = next, text = text, total = 0 })
+        i += 1
+    }
+    line.read().wait()
+    start: Int = now()
+    done: List[LoadJob] = @move(group).join()
+    nanos = now() - start
+}
+
+main: function () nothing {
+    text: String = mesh_text()
+    print_line("threads  general ns  arena ns  assets ms")
+    threads: Int = 1
+    loop if threads <= 16 {
+        general: Int = Int.MAX
+        arena: Int = Int.MAX
+        assets: Int = Int.MAX
+        trial: Int = 0
+        loop if trial < 3 {
+            general = general.min(time_churn(threads, false))
+            arena = arena.min(time_churn(threads, true))
+            assets = assets.min(time_load(threads, text))
+            trial += 1
+        }
+        print_line($"{threads}  {general / ALLOCATIONS}  {arena / ALLOCATIONS}  {assets / 1000000}")
+        threads *= 2
+    }
+}

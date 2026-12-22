@@ -1,0 +1,70 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Threads
+
+names: function () names: List[String] {
+    names = String.new("tree.mesh rock.mesh house.mesh old_bridge.mesh river.mesh").split(" ")
+}
+
+/// Records one frame. A frame whose meshes are not all here yet leaves in
+/// the middle of its pass.
+draw_scene: function (device: ref Device, assets: readonly Assets, scene: readonly List[String]) nothing else missing: String {
+    pass: RenderPass = device.begin_pass()
+    i: Int = 0
+    loop if i < scene.get_count() {
+        mesh: Shared[Mesh] = assets.get_mesh(scene.read(i)) else {
+            missing = scene.read(i)
+            fail
+        }
+        pass.draw(mesh)
+        i += 1
+    }
+}
+
+main: function () nothing {
+    assets: Assets = Assets.new(available_parallelism().min(4))
+    device: Device = Device.new()
+    scene: List[String] = names()
+
+    // Asked for in the first frame, so that one always comes too early.
+    if draw_scene(ref device, assets, scene) {
+    } else -> missing: String {
+        print_line($"frame 1 left early: {missing} is not here yet")
+    }
+    i: Int = 0
+    loop if i < scene.get_count() {
+        assets.request(scene.read(i))
+        i += 1
+    }
+    assets.request(String.new("broken.mesh"))
+    assets.request(String.new("missing.mesh"))
+
+    // The frames go on while the workers load.
+    frames: Int = 1
+    early: Int = 1
+    loop {
+        frames += 1
+        assets.update()
+        if draw_scene(ref device, assets, scene) {
+            break
+        } else {
+            early += 1
+        }
+        sleep(1)
+    }
+    print_line($"the first whole frame drew {device.points} points")
+    if frames != early + 1 or device.passes != frames {
+        @panic($"{frames} frames, {early} left early, {device.passes} passes ended")
+    }
+    print_line("every pass ended")
+
+    assets.wait()
+    if assets.get_problem(String.new("broken.mesh")) -> why: String {
+        print_line($"broken.mesh: {why}")
+    }
+    if assets.get_problem(String.new("missing.mesh")) -> why: String {
+        print_line($"missing.mesh: {why}")
+    }
+    // Drops the assets: the workers stop, and are joined.
+}

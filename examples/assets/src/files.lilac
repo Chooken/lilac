@@ -1,0 +1,23 @@
+using Standard
+
+/// The "files" of this example, made up so that it needs none: a mesh of a
+/// size its name decides, one with a mistake in it, and one that is not
+/// there.
+read_file: function (name: readonly String) text: String else nothing {
+    if name == "missing.mesh" {
+        fail
+    }
+    text = String.new("")
+    count: Int = name.get_count() * 40
+    i: Int = 0
+    loop if i < count {
+        if i > 0 {
+            text.add("\n")
+        }
+        text.add($"{i} {i * 2} {count - i}")
+        i += 1
+    }
+    if name == "broken.mesh" {
+        text.add("\n1 two 3")
+    }
+}
