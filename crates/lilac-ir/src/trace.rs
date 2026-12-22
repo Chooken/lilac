@@ -8,7 +8,7 @@
 //! panic handler (`.lilac.panic`, see [`crate::panic_runtime`]) only copies
 //! bytes when it walks the list.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use lilac_span::{SourceMap, Span};
 
@@ -39,14 +39,16 @@ pub fn site_text(func: &str, location: Option<&str>) -> String {
 /// - **Prologue** (entry block, after its leading `alloca`s, so every
 ///   `alloca` stays static): the frame and head places, `call @trace_head`,
 ///   `frame.prev ← *head`, `*head ← addr frame`.
-/// - **Before each call** (not to a leaf builtin, which cannot panic):
+/// - **Before each call** (not to a leaf builtin or a [`silent`] function,
+///   which cannot panic):
 ///   `frame.site ← !site`, the call's [`site_text`] as a data constant,
 ///   deduplicated, written field by field through `frame.site`'s address
 ///   (a `#byte_buffer` is an aggregate, so it never passes through a
 ///   register).
 /// - **Before each `return`**: `*head ← frame.prev`.
 ///
-/// `.lilac.*` runtime functions and `extern`s are skipped. `names` maps a
+/// `.lilac.*` runtime functions, `extern`s and [`silent`] functions are
+/// skipped. `names` maps a
 /// LIR symbol to its source name (`lilac_lower::Lowered::names`); a missing
 /// one prints as the symbol. Run it after DCE.
 pub fn instrument<S: std::hash::BuildHasher>(
@@ -54,18 +56,60 @@ pub fn instrument<S: std::hash::BuildHasher>(
     sources: &SourceMap,
     names: &HashMap<String, String, S>,
 ) {
+    let silent = silent(module);
     let mut sites = Sites::new(&module.data);
     for func in &mut module.funcs {
-        if func.is_extern || func.is_hidden() || func.blocks.is_empty() {
+        if func.is_extern
+            || func.is_hidden()
+            || func.blocks.is_empty()
+            || silent.contains(&func.name)
+        {
             continue;
         }
         let name = names
             .get(func.name.as_str())
             .cloned()
             .unwrap_or_else(|| func.name.as_str().to_owned());
-        instrument_func(func, &name, sources, &mut sites);
+        instrument_func(func, &name, sources, &silent, &mut sites);
     }
     module.data.extend(sites.added);
+}
+
+/// The functions during which nothing can read the trace: all they call is
+/// leaf builtins and each other. A small operator such as `Float32`'s `+` is
+/// one, and is worth no frame. A runtime function may be the reader, and an
+/// `extern` or a function value may call anything, so those never are, nor is
+/// a function that calls one.
+fn silent(module: &LirModule) -> HashSet<Symbol> {
+    let mut callers: HashMap<&Symbol, Vec<&Symbol>> = HashMap::new();
+    let mut heard: Vec<&Symbol> = Vec::new();
+    for func in &module.funcs {
+        if func.is_extern || func.is_hidden() || func.blocks.is_empty() {
+            heard.push(&func.name);
+            continue;
+        }
+        for inst in func.blocks.iter().flat_map(|block| &block.insts) {
+            match inst {
+                LirInst::Call {
+                    func: LirCallee::Func(callee),
+                    ..
+                } => callers.entry(callee).or_default().push(&func.name),
+                LirInst::Call {
+                    func: LirCallee::Builtin(_),
+                    ..
+                } => {}
+                LirInst::Call { .. } => heard.push(&func.name),
+                _ => {}
+            }
+        }
+    }
+    let mut silent: HashSet<&Symbol> = module.funcs.iter().map(|func| &func.name).collect();
+    while let Some(name) = heard.pop() {
+        if silent.remove(name) {
+            heard.extend(callers.remove(name).unwrap_or_default());
+        }
+    }
+    silent.into_iter().cloned().collect()
 }
 
 /// Site data constants: existing ones are reused by content, new ones are
@@ -177,7 +221,13 @@ fn prologue(top: Reg, me: Reg, site: Reg, span: Span) -> [LirInst; 10] {
     ]
 }
 
-fn instrument_func(func: &mut LirFunc, name: &str, sources: &SourceMap, sites: &mut Sites) {
+fn instrument_func(
+    func: &mut LirFunc,
+    name: &str,
+    sources: &SourceMap,
+    silent: &HashSet<Symbol>,
+    sites: &mut Sites,
+) {
     let frame_ref = LirTy::trace_frame().to_ref();
     let mut regs = 0_u32;
     let mut reg = || {
@@ -201,7 +251,12 @@ fn instrument_func(func: &mut LirFunc, name: &str, sources: &SourceMap, sites: &
                 ..
             } = &inst
             {
-                if !matches!(callee, LirCallee::Builtin(_)) {
+                let is_silent = match callee {
+                    LirCallee::Builtin(_) => true,
+                    LirCallee::Func(name) => silent.contains(name),
+                    _ => false,
+                };
+                if !is_silent {
                     let location = sources.location(*call_span);
                     let (data, len) = sites.intern(site_text(name, location.as_deref()));
                     insts.extend(fill_byte_buffer(
@@ -291,7 +346,7 @@ mod tests {
     }
 
     /// `f` (a branch on its parameter to two returns, two calls at one span, a call in between),
-    /// `g`, the runtime function `.lilac.x` and the `extern` `e`.
+    /// `g` (which calls `e`), the runtime function `.lilac.x` and the `extern` `e`.
     fn module(sources: &mut SourceMap) -> LirModule {
         let file = sources.add_file("m.lilac", "f()\n  g()\n");
         let at = Span::new(6, 9, file);
@@ -332,7 +387,7 @@ mod tests {
         });
         module
             .funcs
-            .push(func("g", vec![block("entry", Vec::new(), ret())]));
+            .push(func("g", vec![block("entry", vec![call("e", at)], ret())]));
         module.funcs.push(func(
             ".lilac.x",
             vec![block("entry", vec![call("g", at)], ret())],
@@ -416,7 +471,7 @@ mod tests {
         let site: Vec<&LirData> = module
             .data
             .iter()
-            .filter(|datum| datum.name.as_str().starts_with(".lilac.site."))
+            .filter(|datum| datum.bytes.starts_with(b"  at F "))
             .collect();
         // Both calls at the same span share one constant.
         assert_eq!(site.len(), 1);
@@ -439,6 +494,51 @@ mod tests {
             "{:?}\n{}",
             diags.diagnostics(),
             module.to_text()
+        );
+    }
+
+    #[test]
+    fn leaves_silent_functions_alone() {
+        let mut sources = SourceMap::new();
+        let mut module = module(&mut sources);
+        let at = Span::dummy();
+        let one = |name: &str, callee: &str| {
+            func(name, vec![block("entry", vec![call(callee, at)], ret())])
+        };
+        // `quiet` and `nested` call nothing that reads the trace, nor does the
+        // loop `ping` and `pong` make; `heard` calls a runtime function.
+        module
+            .funcs
+            .push(func("quiet", vec![block("entry", Vec::new(), ret())]));
+        module.funcs.push(one("nested", "quiet"));
+        module.funcs.push(one("ping", "pong"));
+        module.funcs.push(one("pong", "ping"));
+        module.funcs.push(one("heard", ".lilac.x"));
+        module.funcs.push(func(
+            "caller",
+            vec![block(
+                "entry",
+                vec![call("nested", at), call("heard", at)],
+                ret(),
+            )],
+        ));
+        instrument(&mut module, &sources, &HashMap::new());
+
+        let insts = |name: &str| {
+            let func = module.funcs.iter().find(|func| func.name == *name);
+            &func.expect("function kept").blocks[0].insts
+        };
+        for name in ["quiet", "nested", "ping", "pong"] {
+            assert!(!insts(name).iter().any(calls_trace_head), "{name}");
+        }
+        assert!(insts("heard").iter().any(calls_trace_head));
+
+        // Only the call that can be traced has its site stored.
+        let stored = |inst: &LirInst| matches!(inst, LirInst::StoreField { obj, .. } if obj == ".lilac.site");
+        assert!(insts("caller").iter().any(calls_trace_head));
+        assert_eq!(
+            insts("caller").iter().filter(|inst| stored(inst)).count(),
+            2
         );
     }
 }

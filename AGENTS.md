@@ -2306,11 +2306,12 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   message` and exits 101, a third traps.
 - Stack traces are a shadow stack, not native unwinding:
   `lilac_ir::trace::instrument` runs after DCE when `Config::stack_traces` is
-  set and links a `#.lilac.frame` record per user function call (the head
-  slot comes from `@trace_head`, the only backend leaf it adds; the frame is
-  a builtin layout). `lilac build` turns it on in debug and
-  `--stack-traces=on|off` overrides; `check`/`emit-*` leave it off unless
-  asked, so IR dumps stay readable.
+  set and links a `#.lilac.frame` record per user function call (but not in
+  a function during which nothing can read the trace, or for a call to one:
+  `trace.rs`'s `silent`; the head slot comes from `@trace_head`, the only
+  backend leaf it adds; the frame is a builtin layout). `lilac build` turns
+  it on in debug and `--stack-traces=on|off` overrides; `check`/`emit-*`
+  leave it off unless asked, so IR dumps stay readable.
 - `E031`, `E035` and `E078` carry a compile-time trace: `Diagnostic::trace`, a
   `TraceFrame` tree of every call site that reaches the error, built by
   `lilac_ir::CallGraph::trace` from the module after DCE (so only live
