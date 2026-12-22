@@ -41,7 +41,7 @@ BufferedWriter: structure {
 
     /// A writer over this buffer. It holds the buffer's address, so keep
     /// the buffer where it lies while the writer is in use.
-    writer: function (self: ref BufferedWriter) Writer => Writer.over[BufferedWriter](
+    writer: function (self) Writer => Writer.over[BufferedWriter](
         ref self,
         ref buffered_writer_table
     )

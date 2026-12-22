@@ -40,12 +40,12 @@ Set[K]: structure {
 
     /// Walks the items, a copy of each, in no particular order. Adding or
     /// removing items during a walk may skip some or give one twice.
-    iterator: function (self: ref Set[K]) Iterator[K] => Iterator[K].from[Set[K]](ref self, ref Set[K].next_item)
+    iterator: function (self) Iterator[K] => Iterator[K].from[Set[K]](ref self, ref Set[K].next_item)
 
     private {
 
         /// `Iterator`'s step: the pair the map's walk gives, its key copied.
-        next_item: function (self: ref Set[K], index: Int) next_index: Int, item: Optional[K] {
+        next_item: function (self, index: Int) next_index: Int, item: Optional[K] {
 
             pair_index: Int, pair: Optional[KeyValue[K, Empty]] = self.map.next_pair(index)
             next_index = pair_index

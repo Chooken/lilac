@@ -21,7 +21,6 @@ chapter that explains each.
 | `self` | the value a method was called on | 5 |
 | `ref` | a reference: `ref T` the type, `ref x` the value; a `ref` variable stands for what it points at, so `ref r` passes it on | 4 |
 | `readonly` | before a parameter's type: a reference the function only reads, passed without `ref`; on an out or local, a reference bound with `ref` that is only read | 4 |
-| `lent` | before a parameter's type: a `ref` the function may change through but not keep, as a plain `self` is | 5 |
 | `unknown` | `ref unknown`, a reference whose type is forgotten | 16, 18 |
 | `if`, `else` | a branch | 3 |
 | `then` | an `if` value: `if c then a else b` | 3 |

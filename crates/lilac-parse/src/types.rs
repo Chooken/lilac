@@ -145,8 +145,8 @@ impl Parser {
     }
 
     /// `readonly T` or `lent T` after the contextual word `word` (at
-    /// `start`): a reference the function only reads, or one it may
-    /// change through but never keeps. Its type is a value type: not a
+    /// `start`): a reference the function only reads, or the old
+    /// name for a `ref T` (every `ref` parameter lends for the call only). Its type is a value type: not a
     /// `ref`, another `readonly` or `lent`, or a function type.
     fn parse_reference_type(
         &mut self,

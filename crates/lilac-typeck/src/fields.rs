@@ -226,10 +226,6 @@ impl Checker<'_> {
                 self.readonly_operand(argument, "@field", noun, span);
                 return None;
             }
-            if crate::lent::is_lent_value(argument) && !param.is_readonly && !param.is_lent {
-                self.lent_operand(argument, "@field", noun, span);
-                return None;
-            }
         }
         let name = HirExpr::new(
             Builtin::ByteBuffer.value(),

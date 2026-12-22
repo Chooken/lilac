@@ -163,7 +163,7 @@ private {
         }
 
         /// A formatter whose sink is `push`.
-        formatter: function (self: ref WriterFormatter) Formatter => Formatter.over_terminal[WriterFormatter](ref self, ref WriterFormatter.push, self.writer.terminal_support())
+        formatter: function (self) Formatter => Formatter.over_terminal[WriterFormatter](ref self, ref WriterFormatter.push, self.writer.terminal_support())
 
         /// The sink: writes `bytes` unless a write already failed, and
         /// keeps the error when this one does.

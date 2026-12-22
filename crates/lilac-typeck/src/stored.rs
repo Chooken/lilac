@@ -3,7 +3,7 @@
 //! field, an either's payload and a global hold no `ref` (`E072`), since
 //! it could outlive what it points at; `unsafe ref T` is how code that
 //! manages memory itself stores a pointer. `ref unknown` and function
-//! references are never checked, and `readonly`/`lent` there are already
+//! references are never checked, and `readonly` there is already
 //! `E082`/`E084`.
 
 use lilac_ast::Type as AstType;
@@ -34,9 +34,7 @@ impl Checker<'_> {
             || !ty.is_ref
             || syntax.is_unsafe
             || ty.is_readonly
-            || ty.is_lent
             || syntax.is_readonly
-            || syntax.is_lent
             || self.types.is_opaque_ref(ty)
             || !self.layouts.stored_refs.insert(syntax.span)
         {

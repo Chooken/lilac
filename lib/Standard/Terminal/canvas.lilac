@@ -257,7 +257,7 @@ Canvas: structure {
     /// takes the new size first, keeping what fits from the top left, and
     /// draws it all again, so a program that reads `get_width()` and
     /// `get_height()` each frame follows the window.
-    show: function (self: ref Canvas) nothing {
+    show: function (self) nothing {
         if self.raw.is_none() {
             self.output.clear()
             out: Formatter = Formatter.over[String](ref self.output, ref add_output)
@@ -277,7 +277,7 @@ Canvas: structure {
     /// Writes what changed since the last frame to `writer`, as escape
     /// sequences for what it shows (`Writer.terminal_support`), in one
     /// write, then flushes it. `show` is this to standard output.
-    show_to: function (self: ref Canvas, writer: Io.Writer) nothing else error: Io.Error {
+    show_to: function (self, writer: Io.Writer) nothing else error: Io.Error {
         self.output.clear()
         out: Formatter = Formatter.over_terminal[String](ref self.output, ref add_output, writer.terminal_support())
         self.render(ref out)

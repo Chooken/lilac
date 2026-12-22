@@ -29,7 +29,7 @@ ByteListWriter: scoped structure {
     }
 
     /// A `Writer` that appends to the list through this one.
-    writer: function (self: ref ByteListWriter) Writer => Writer.over[ByteListWriter](ref self, ref byte_list_table)
+    writer: function (self) Writer => Writer.over[ByteListWriter](ref self, ref byte_list_table)
 
     /// Appends all of `bytes`; the list grows as it needs to, so it never
     /// fails.
@@ -82,7 +82,7 @@ StringWriter: scoped structure {
     }
 
     /// A `Writer` that appends to the string through this one.
-    writer: function (self: ref StringWriter) Writer => Writer.over[StringWriter](ref self, ref string_writer_table)
+    writer: function (self) Writer => Writer.over[StringWriter](ref self, ref string_writer_table)
 
     /// Appends what is held: a sequence the last write ended inside
     /// becomes U+FFFD.
@@ -213,7 +213,7 @@ ByteReader: structure {
     }
 
     /// A `Reader` over the bytes through this one.
-    reader: function (self: ref ByteReader) Reader => Reader.over[ByteReader](ref self, ref byte_reader_table)
+    reader: function (self) Reader => Reader.over[ByteReader](ref self, ref byte_reader_table)
 
     /// Copies as many of the unread bytes as fit into `into`; never fails.
     read: function (self, into: UnsafeSlice[Byte]) result: Result[Int, Error] {

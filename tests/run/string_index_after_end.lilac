@@ -1,7 +1,7 @@
 // build-arg: --stack-traces=off
 // expect-exit: 101
 // expect-stderr: panic: Index 2 is the end of the string: nothing comes after it.
-// expect-stderr:   at Standard.String.index_after (Standard/string.lilac:141:13)
+// expect-stderr:   at Standard.String.index_after (Standard/string.lilac:139:13)
 // expect-stderr:   (stack trace disabled; build with --stack-traces=on)
 // Stepping past the end panics.
 

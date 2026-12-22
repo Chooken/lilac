@@ -379,3 +379,13 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** Joining a thread that waits for your own channel sender hangs,
   silently, and is easy to write (`docs/roadmap.md` 9.8).
 - **Tests.** `tests/run/deadlock_*`.
+
+
+## `lent` is `ref`
+
+- **What.** `iterator`, `writer`, `reader`, `allocator` and the other methods
+  written `self: ref T` take the bare `self`, which now means the same. No
+  signature takes `lent`. Calls are unchanged.
+- **Why.** `docs/roadmap.md` 9.9: every `ref` parameter lends for the call.
+- **Tests.** `crates/lilac-cli/tests/references.rs`;
+  `tests/language`'s `ref_parameters`.

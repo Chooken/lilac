@@ -99,7 +99,7 @@ GeneralAllocator: structure {
 
     /// This allocator as an `Allocator`. It must stay in place while the
     /// handle is used.
-    allocator: function (self: ref GeneralAllocator) Allocator => Allocator.from[GeneralAllocator](ref self)
+    allocator: function (self) Allocator => Allocator.from[GeneralAllocator](ref self)
 
     /// A new allocation holding `value`, moved in. Free it with `unsafe_destroy`.
     unsafe_create[T]: function (self, value: T) allocation: ref T {

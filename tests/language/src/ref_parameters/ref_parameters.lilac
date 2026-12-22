@@ -1,10 +1,8 @@
-// A bare `self` is lent to its method: the method may read and change
-// the receiver, but keeps no reference to it, so the caller's variable is
-// borrowed only while the call runs. After it, the variable moves on its
-// last use with no `@move`. A `lent` parameter is the same for any
-// argument, and a `readonly` one too when the call hands no reference
-// back. A reference into a lent value, held by a local or a capture, is
-// lent too: it is used in the method, never kept.
+// A `ref` parameter, and the bare `self`, borrow what they are given for
+// the call only: after it the caller's variable moves on its last use with
+// no `@move`, unless the call handed back something that points into it. A
+// `ref` parameter goes on to other `ref` parameters freely, and may be held
+// by a local or a capture.
 
 using Standard
 using Transcript
@@ -34,9 +32,13 @@ Upload: structure {
     }
 }
 
-add_twice: function (mapping: lent Mapping, word: Int) nothing {
+add_once: function (mapping: ref Mapping, word: Int) nothing {
     mapping.write(word)
-    mapping.write(word)
+}
+
+add_twice: function (mapping: ref Mapping, word: Int) nothing {
+    add_once(ref mapping, word)
+    add_once(ref mapping, word)
 }
 
 /// Copyable through a hook: a copy that is not needed does not run it.
@@ -66,14 +68,13 @@ Cell: structure {
     slot: Slot
     spare: Int
 
-    /// Changes the payload in place, through a capture of the lent `self`.
+    /// Changes the payload in place, through a capture of `self`.
     bump: function (self) nothing {
         match self.slot {
             .Full -> value: ref Int {
                 value += 1
             }
         }
-        // A `ref` variable into `self` is lent too.
         spare: ref Int = ref self.spare
         spare += 10
     }
@@ -101,6 +102,16 @@ program: function () nothing {
     upload.unmap(mapping)
     print_line($"{upload.total}")
 
+    // Borrowed until its last use, not to the end of the block.
+    second: Mapping = Mapping {
+        sum = 5
+        writes = 0
+    }
+    held: ref Mapping = ref second
+    held.write(1)
+    upload.unmap(second)
+    print_line($"{upload.total}")
+
     tally: Tally = Tally { count = 0 }
     tally.add()
     tally.add()
@@ -119,7 +130,7 @@ program: function () nothing {
     }
 }
 
-test "lent_parameters" {
+test "ref_parameters" {
     program()
-    Transcript.expect_printed("6 drop 26\n2\n2 15\n")
+    Transcript.expect_printed("6 drop 26\ndrop 32\n2\n2 15\n")
 }

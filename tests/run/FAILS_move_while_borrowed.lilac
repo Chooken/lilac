@@ -1,7 +1,7 @@
 // expect-error: E079
-// expect-stderr: error[E079]: cannot move `a` implicitly: a reference to `a` was taken
-// Once a `ref` to a value that cannot be copied is taken, using the value
-// by value would move it out from under the reference: only `@move` may.
+// expect-stderr: error[E079]: cannot move `a` implicitly: `first` points into it and is used after
+// Using a value that cannot be copied by value moves it. While a `ref` to
+// it is still going to be used, only `@move` may.
 
 Handle: structure {
     id: @bit32
@@ -17,4 +17,5 @@ main: function () nothing {
     a: Handle = Handle { id = 0x1 }
     first: ref Handle = ref a
     keep(a)
+    first.id = 0x2
 }

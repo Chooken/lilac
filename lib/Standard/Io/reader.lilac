@@ -150,7 +150,7 @@ BufferedReader: structure {
     /// A reader over this buffer: buffered bytes first, then the inner
     /// reader. It holds the buffer's address, so keep the buffer where it
     /// lies while the reader is in use.
-    reader: function (self: ref BufferedReader) Reader => Reader.over[BufferedReader](
+    reader: function (self) Reader => Reader.over[BufferedReader](
         ref self,
         ref buffered_reader_table
     )

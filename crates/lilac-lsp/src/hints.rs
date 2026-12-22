@@ -9,11 +9,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use lilac_ast::{Param, TypeShape};
 use lilac_error::Level;
 use lilac_hir::LocalKind;
 use lilac_resolve::{DefKind, Visibility};
 use lilac_span::Span;
-use lsp_types::{Diagnostic as LspDiagnostic, DiagnosticSeverity, DiagnosticTag};
+use lsp_types::{Diagnostic as LspDiagnostic, DiagnosticSeverity, DiagnosticTag, TextEdit};
 
 use crate::convert::span_range;
 use crate::docs;
@@ -26,6 +27,8 @@ pub struct Hint {
     pub span: Span,
     /// The hover text.
     pub message: String,
+    /// What to write in its place, offered as a quick fix.
+    pub replacement: Option<&'static str>,
 }
 
 /// Every hint of `retained`'s compile, in source order.
@@ -82,6 +85,7 @@ pub fn hints(retained: &Retained) -> Vec<Hint> {
         hints.push(Hint {
             span: site.decl,
             message: format!("{what} `{name}` is never used"),
+            replacement: None,
         });
     }
 
@@ -95,12 +99,14 @@ pub fn hints(retained: &Retained) -> Vec<Hint> {
             hints.push(Hint {
                 span: decl,
                 message: format!("alias `{}` is never used", text(decl)),
+                replacement: None,
             });
         }
     }
 
     unused_private_items(retained, &mut hints);
     unresolved_doc_links(retained, &mut hints);
+    old_reference_words(retained, &mut hints);
 
     // The rest of a block after `return`, `break`, `continue`, `@panic` or
     // `@trap`.
@@ -109,6 +115,7 @@ pub fn hints(retained: &Retained) -> Vec<Hint> {
             hints.push(Hint {
                 span,
                 message: "unreachable code".to_owned(),
+                replacement: None,
             });
         }
     }
@@ -123,6 +130,7 @@ pub fn hints(retained: &Retained) -> Vec<Hint> {
             hints.push(Hint {
                 span,
                 message: "this value is never used".to_owned(),
+                replacement: None,
             });
         }
     }
@@ -159,6 +167,37 @@ fn unused_private_items(retained: &Retained, hints: &mut Vec<Hint>) {
             hints.push(Hint {
                 span: def.name_span,
                 message: format!("`{}` is never used", def.name),
+                replacement: None,
+            });
+        }
+    }
+}
+
+/// `lent T` in a function's slots: the old name for `ref T`, which still
+/// means the same.
+fn old_reference_words(retained: &Retained, hints: &mut Vec<Hint>) {
+    let Some(analysis) = retained.session.analysis() else {
+        return;
+    };
+    let mut slots: Vec<&Param> = Vec::new();
+    for id in analysis.resolved.ids() {
+        if let Some(func) = analysis.resolved.def(id).func() {
+            slots.extend(&func.params);
+            slots.extend(&func.returns);
+        }
+    }
+    while let Some(slot) = slots.pop() {
+        if let TypeShape::Function(func) = &slot.ty.shape {
+            slots.extend(&func.params);
+            slots.extend(&func.returns);
+        }
+        let at = slot.ty.span;
+        if slot.ty.is_lent && !at.is_dummy() {
+            hints.push(Hint {
+                span: Span::new(at.lo.0, at.lo.0 + 4, at.file),
+                message: "`lent` is the old name for `ref`: a `ref` parameter lends for the call"
+                    .to_owned(),
+                replacement: Some("ref"),
             });
         }
     }
@@ -186,6 +225,7 @@ fn unresolved_doc_links(retained: &Retained, hints: &mut Vec<Hint>) {
                 hints.push(Hint {
                     span,
                     message: format!("`{}` names nothing", link.path),
+                    replacement: None,
                 });
             }
         }
@@ -195,8 +235,16 @@ fn unresolved_doc_links(retained: &Retained, hints: &mut Vec<Hint>) {
 /// `hint` as a faded LSP diagnostic, or `None` when its file is unknown.
 #[must_use]
 pub fn to_lsp_hint(retained: &Retained, hint: &Hint) -> Option<LspDiagnostic> {
+    let range = span_range(&retained.session.source_map, hint.span)?;
+    // What `textDocument/codeAction` reads (`convert::fixes`).
+    let data = hint.replacement.and_then(|text| {
+        let uri = retained.file_uris.get(&hint.span.file)?;
+        let edit = TextEdit::new(range, text.to_owned());
+        Some(serde_json::json!({ "fixes": [{ "uri": uri, "edit": edit }] }))
+    });
     Some(LspDiagnostic {
-        range: span_range(&retained.session.source_map, hint.span)?,
+        range,
+        data,
         severity: Some(DiagnosticSeverity::HINT),
         source: Some("lilac".to_owned()),
         message: hint.message.clone(),

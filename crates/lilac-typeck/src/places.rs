@@ -16,14 +16,10 @@
 //!   place is `E063`, which says why an implicit move happened
 //!   ([`Pass::moved_here`]); moving out through a `ref`, out of a global or a
 //!   temporary, or out of a type with its own `@on_drop` is `E064`.
-//! - Taking a `ref` to a local (or a field of it) borrows it for the rest
-//!   of its scope, on the paths that took it ([`Flow::borrowed`]); a
-//!   borrowed local moves only by `@move`, and an implicit move of one is
-//!   `E079` (`docs/moves-plan.md`). A `ref` given to a `lent` or
-//!   `readonly` parameter (the bare `self` is lent) borrows it for the
-//!   call only when the call hands back no reference or scoped value: a
-//!   lent or readonly one leaves a call no other way (`lent.rs`), so
-//!   nothing points at it after ([`Pass::lent_params`]).
+//! - Taking a `ref` to a local (or a field of it) borrows it until the
+//!   last use of what holds the reference: an implicit move before that is
+//!   `E079` (`borrows.rs`). A `ref` given to a call lasts for the call,
+//!   when the call hands back nothing that may hold it.
 //! - A scoped value (a view) tracks the owned locals it borrows
 //!   ([`Flow::sources`]), and may not outlive them: returned, stored
 //!   through a `ref`, set into a scoped local that outlives one, or used
@@ -41,6 +37,7 @@
 //!   the end of the body, failure outs at every `fail` (`E065`); an out of
 //!   the other side that is full there drops.
 
+mod borrows;
 mod loans;
 
 use std::collections::{HashMap, HashSet};
@@ -197,10 +194,19 @@ enum Summary {
 struct Flow {
     /// Each tracked local's [`Own`].
     owns: HashMap<LocalId, Own>,
-    /// The locals a `ref` was taken to (to them or a field), each with
-    /// where the first was: never moved but by `@move` (`E079`). A `ref`
-    /// has no lifetime, so a local stays borrowed until its scope ends.
+    /// The locals a `ref` that outlived its call was taken to (to them or a
+    /// field), each with where the first was: a last use of one copies
+    /// ([`Pass::last_use`]) until its scope ends.
     borrowed: HashMap<LocalId, Span>,
+    /// The variables each local may point into (`borrows.rs`): wider than
+    /// `sources`, for `E079`.
+    held: HashMap<LocalId, Sources>,
+    /// The locals pointing into one that moved implicitly: a use of one is
+    /// `E079`.
+    dangling: HashMap<LocalId, borrows::ImplicitMove>,
+    /// The locals an address of which was stored where nothing follows it:
+    /// they never move implicitly again.
+    kept: Sources,
     /// What each scoped local may borrow ([`Pass::sources`]): the owned
     /// locals whose address it may hold, each with where it was taken.
     sources: HashMap<LocalId, Sources>,
@@ -237,6 +243,9 @@ impl Flow {
     fn forget(&mut self, local: LocalId) {
         self.owns.remove(&local);
         self.borrowed.remove(&local);
+        self.held.remove(&local);
+        self.dangling.remove(&local);
+        self.kept.remove(&local);
         self.sources.remove(&local);
         self.stale.remove(&local);
         self.loans.remove(&local);
@@ -321,6 +330,8 @@ impl Checker<'_> {
             expressions,
             access: None,
             hands_back_self,
+            waiting: Vec::new(),
+            handles: std::cell::RefCell::default(),
         };
         pass.seed_params(&func.params);
         let mut stmts = Vec::new();
@@ -358,6 +369,44 @@ impl Checker<'_> {
             .is_some_and(lilac_ast::Param::is_receiver)
             && !decl.returns.iter().any(|out| own(&out.ty))
             && !decl.failures.iter().flatten().any(|out| own(&out.ty))
+    }
+
+    /// Whether a value of `ty` is a handle: it holds an address in its own
+    /// bytes (an `unsafe ref` or a `ref unknown`) that no hook of its own
+    /// manages, so it may point at something another value owns (a
+    /// writer over a file). A part with an `@on_drop` or `@on_copy` owns
+    /// what it points at.
+    fn is_handle(&self, ty: TypeId) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut stack = vec![ty];
+        while let Some(ty) = stack.pop() {
+            if !seen.insert(ty)
+                || self.raii_hook("@on_drop", ty).is_some()
+                || self.raii_hook("@on_copy", ty).is_some()
+            {
+                continue;
+            }
+            // An array's element holds no hook, but may hold an address.
+            if let TypeKind::Array { elem, .. } = self.types.kind(ty) {
+                stack.push(*elem);
+                continue;
+            }
+            let slots: Vec<TypeRef> = match (self.fields_of(ty), self.variants_of(ty)) {
+                (Some(fields), _) => fields.into_iter().map(|(_, slot)| slot).collect(),
+                (None, Some(variants)) => {
+                    variants.into_iter().filter_map(|(_, slot)| slot).collect()
+                }
+                (None, None) => Vec::new(),
+            };
+            for slot in slots {
+                if !slot.is_ref {
+                    stack.push(slot.id);
+                } else if !self.types.is_func(slot.id) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     /// Whether reading a place of type `ty` copies it (else it moves): its
@@ -543,6 +592,11 @@ struct Pass<'p, 'a> {
     access: Option<Access>,
     /// [`Checker::hands_back_self`] of the body's function.
     hands_back_self: bool,
+    /// What the values walked for the calls and literals being walked
+    /// point into (`borrows.rs`).
+    waiting: Vec<Sources>,
+    /// [`Pass::may_hold`] of each by-value type met, so far.
+    handles: std::cell::RefCell<HashMap<TypeId, bool>>,
 }
 
 impl Pass<'_, '_> {
@@ -585,6 +639,7 @@ impl Pass<'_, '_> {
                 self.expr(&mut value, true);
                 self.init(local, Own::Full);
                 self.bind_sources(local, &value);
+                self.bind_held(local, &value);
                 self.bind_loans(local, &value, true);
                 out.push(HirStmt::Let { local, value });
             }
@@ -600,6 +655,7 @@ impl Pass<'_, '_> {
                 self.expr(&mut value, true);
                 self.check_old_drop(&place);
                 self.store_sources(&place, &value);
+                self.store_held(&place, &value);
                 self.assign_loans(&place, &value);
                 let old = self.assign(&mut place);
                 out.push(HirStmt::Assign { place, value, old });
@@ -754,6 +810,9 @@ impl Pass<'_, '_> {
             };
             self.init(*local, own);
             self.bind_sources(*local, value);
+            if self.may_hold(self.local_ty(*local)) {
+                self.bind_held(*local, value);
+            }
             self.bind_loans(*local, value, true);
         }
     }
@@ -873,6 +932,8 @@ impl Pass<'_, '_> {
         for index in 0..self.locals.len() {
             let ty = self.locals[index].ty;
             let mut rises = height(self.c, &mut self.heights, ty).saturating_add(2);
+            // It may point into one more local, dangle, or be kept.
+            rises = rises.saturating_add(self.locals.len()).saturating_add(3);
             if self.points(LocalId(u32::try_from(index).unwrap_or(u32::MAX))) {
                 // Its sources grow a local at a time, or what one was given
                 // points at, and it turns stale.
@@ -1015,7 +1076,11 @@ impl Pass<'_, '_> {
                 continue;
             };
             let (what, label) = match own.summary() {
-                Summary::Full => continue,
+                Summary::Full => {
+                    // The caller gets what it points at.
+                    self.check_dangling(out, span);
+                    continue;
+                }
                 Summary::Empty(_) => ("is not set", "not set"),
                 Summary::Maybe(_) | Summary::Partly(_) | Summary::Discarded(_) => {
                     ("may not be set", "not set on every path")
@@ -1072,7 +1137,7 @@ impl Pass<'_, '_> {
             self.use_place(expr, access, consume);
             self.access = None;
             if consume && !self.c.is_copyable(expr.ty) {
-                self.unborrowed(&path, expr.span, expr.ty, None);
+                self.move_borrowed(&path, expr.span, expr.ty, None);
                 self.move_path(&path, expr.span, Some(expr.ty));
                 let inner = std::mem::replace(expr, HirExpr::poison(expr.span));
                 *expr = HirExpr::new(inner.ty, inner.span, HirExprKind::Move(Box::new(inner)));
@@ -1109,6 +1174,7 @@ impl Pass<'_, '_> {
             }
             HirExprKind::Struct(values) => {
                 let fields = self.c.field_types(ty);
+                let waiting = self.waiting.len();
                 let pending = self.pending.len();
                 for index in 0..values.len() {
                     if fields.get(index).is_some_and(|field| field.is_readonly) {
@@ -1116,13 +1182,16 @@ impl Pass<'_, '_> {
                     }
                     self.expr(&mut values[index], true);
                     self.hold_pending(values, index);
+                    self.wait(&values[index]);
                 }
+                self.waiting.truncate(waiting);
                 self.release_pending(pending);
             }
             // A hole borrows its value: it is read, never moved. A hook
-            // hands nothing back, so a `readonly` or `lent` one keeps no
-            // borrow past the format, which holds its holes' sources.
+            // hands nothing back, so it keeps no borrow past the format,
+            // which holds its holes' sources.
             HirExprKind::Format(format) => {
+                let waiting = self.waiting.len();
                 for hole in &mut format.holes {
                     let lends = self
                         .lent_params(&hole.format, false)
@@ -1138,7 +1207,9 @@ impl Pass<'_, '_> {
                         }
                         _ => self.expr(&mut hole.value, false),
                     }
+                    self.wait(&hole.value);
                 }
+                self.waiting.truncate(waiting);
             }
             HirExprKind::Variant { payload, .. } | HirExprKind::AssumedVariant { payload, .. } => {
                 if let Some(payload) = payload {
@@ -1159,10 +1230,11 @@ impl Pass<'_, '_> {
                 if let HirCallee::Value(callee) = callee {
                     self.expr(callee, true);
                 }
-                let hands_back = self.borrows(ty) || rest.iter().any(|out| self.borrows(*out));
+                let hands_back = self.may_hold(ty) || rest.iter().any(|out| self.may_hold(*out));
                 let lent = self.lent_params(callee, hands_back);
                 // An element or a field of what is read is only read.
                 let part = matches!(callee, HirCallee::Intrinsic(Intrinsic::ArrayAt));
+                let waiting = self.waiting.len();
                 let pending = self.pending.len();
                 for index in 0..args.len() {
                     let arg = &mut args[index];
@@ -1183,9 +1255,12 @@ impl Pass<'_, '_> {
                         _ => self.expr(arg, true),
                     }
                     self.hold_pending(args, index);
+                    self.wait(&args[index]);
                 }
+                self.waiting.truncate(waiting);
                 self.release_pending(pending);
                 self.call_stores(callee, args);
+                self.call_keeps(callee, args);
                 self.call_lends(callee, args);
             }
             HirExprKind::RefOf(inner) => {
@@ -1337,23 +1412,25 @@ impl Pass<'_, '_> {
                 .state
                 .as_ref()
                 .is_some_and(|state| state.borrowed.contains_key(&path.local))
+            && self.waits_on(path.local).is_none()
             && (self.c.needs_copy(ty) || self.c.needs_drop(ty))
     }
 
     /// For each parameter of `callee`, whether what it is given is
-    /// borrowed for the call only: it is `lent` or `readonly`, which keeps
-    /// nothing, and the call hands back no reference or scoped value
-    /// (`hands_back`), the one way such a parameter leaves it. Empty for an
+    /// borrowed for the call only: it is a reference, and the call hands
+    /// back nothing that may hold it (`hands_back`), the one tracked way
+    /// out of a call. C may keep what it is given as `ref`. Empty for an
     /// intrinsic, whose `ref` arguments borrow as any `ref` does.
     fn lent_params(&self, callee: &HirCallee, hands_back: bool) -> Vec<bool> {
         if hands_back {
             return Vec::new();
         }
+        let is_c = self.is_c(callee);
         self.callee_params(callee)
             .map(|params| {
                 params
                     .iter()
-                    .map(|param| param.is_ref && (param.is_lent || param.is_readonly))
+                    .map(|param| param.is_ref && (param.is_readonly || !is_c))
                     .collect()
             })
             .unwrap_or_default()
@@ -1968,8 +2045,10 @@ impl Pass<'_, '_> {
             }
             self.capture_loans(scrutinee, capture);
             self.capture_sources(scrutinee, capture);
+            self.capture_held(scrutinee, capture, true);
             return false;
         }
+        self.capture_held(scrutinee, capture, false);
         let moves = self.capture(scrutinee, path, capture);
         if let (true, Some(path)) = (moves, path) {
             self.touch(path, Access::Change, scrutinee.span);
@@ -1982,62 +2061,6 @@ impl Pass<'_, '_> {
         if let Some(state) = &mut self.state {
             state.borrowed.entry(local).or_insert(at);
         }
-    }
-
-    /// `E079` when the owned place `path`, about to move implicitly at
-    /// `span` (a `ty` that does not copy), is borrowed: a `ref` may still
-    /// point at it. `scrutinee` is the matched value's span when a capture
-    /// moves a payload out of it. It still moves after, so one mistake is
-    /// one error.
-    fn unborrowed(&mut self, path: &HirPath, span: Span, ty: TypeRef, scrutinee: Option<Span>) {
-        let local = &self.locals[path.local.0 as usize];
-        // A hidden local is the compiler's: it never moves while borrowed.
-        if local.name.is_empty() {
-            return;
-        }
-        let local_name = local.name.clone();
-        let Some(at) = self
-            .state
-            .as_ref()
-            .and_then(|state| state.borrowed.get(&path.local))
-            .copied()
-        else {
-            return;
-        };
-        let name = self.path_name(path);
-        let shown = self.c.show(ty);
-        let mut diagnostic = Diagnostic::error(
-            codes::E079,
-            format!("cannot move `{name}` implicitly: a reference to `{local_name}` was taken"),
-        )
-        .label(
-            at,
-            false,
-            format!("a reference to `{local_name}` is taken here"),
-        )
-        .note(format!(
-            "a `ref` may still point at `{local_name}`, so it moves only by `@move`"
-        ));
-        diagnostic = match scrutinee {
-            None => diagnostic
-                .label(
-                    span,
-                    true,
-                    format!("`{shown}` cannot be copied, so this would move `{name}`"),
-                )
-                .fix(
-                    span,
-                    format!("@move({name})"),
-                    format!("write `@move({name})` if no reference to `{local_name}` is used after this"),
-                ),
-            Some(matched) => diagnostic
-                .label(span, true, format!("`{shown}` cannot be copied, so this capture would move it out"))
-                .label(matched, false, format!("out of `{name}`"))
-                .help(format!(
-                    "capture it by reference (`ref {shown}`), or match on `@move({name})` if no reference to `{local_name}` is used after this"
-                )),
-        };
-        self.report(diagnostic);
     }
 
     /// Binds `capture` from the payload of `scrutinee` (the owned place
@@ -2070,7 +2093,7 @@ impl Pass<'_, '_> {
         }
         match path {
             Some(path) => {
-                self.unborrowed(path, span, ty, Some(scrutinee.span));
+                self.move_borrowed(path, span, ty, Some(scrutinee.span));
                 let moved = Moved {
                     at: span,
                     implicit: Some(ty),
@@ -2221,6 +2244,7 @@ impl Pass<'_, '_> {
     /// Requires the owned place `path` to be full at a read (`E063`).
     fn require_full(&mut self, path: &HirPath, span: Span) {
         self.check_stale(path.local, span);
+        self.check_dangling(path.local, span);
         let Some(own) = self.own_at(path) else {
             return;
         };
@@ -2309,6 +2333,9 @@ impl Pass<'_, '_> {
                 self.drops_of(path, ty, &own, &mut drops);
                 if drops[first..].iter().any(|drop| self.drop_reads(drop.ty)) {
                     self.check_stale_drop(local, span);
+                }
+                if drops.len() > first {
+                    self.check_dangling_drop(local, span);
                 }
             }
         }
@@ -2587,6 +2614,18 @@ fn merge_states(c: &impl FieldTypes, locals: &[HirLocal], a: State, b: State) ->
             for (id, at) in b.borrowed {
                 a.borrowed.entry(id).or_insert(at);
             }
+            for (id, held) in b.held {
+                let mine = a.held.entry(id).or_default();
+                for (source, at) in held {
+                    mine.entry(source).or_insert(at);
+                }
+            }
+            for (id, moved) in b.dangling {
+                a.dangling.entry(id).or_insert(moved);
+            }
+            for (id, at) in b.kept {
+                a.kept.entry(id).or_insert(at);
+            }
             // A source on either path is a source.
             for (id, sources) in b.sources {
                 let mine = a.sources.entry(id).or_default();
@@ -2608,6 +2647,17 @@ fn merge_states(c: &impl FieldTypes, locals: &[HirLocal], a: State, b: State) ->
     }
 }
 
+/// Whether two maps of sources say the same, spans aside.
+fn same_sources(a: &HashMap<LocalId, Sources>, b: &HashMap<LocalId, Sources>) -> bool {
+    a.len() == b.len()
+        && a.iter().all(|(id, sources)| {
+            b.get(id).is_some_and(|other| {
+                sources.len() == other.len()
+                    && sources.keys().all(|source| other.contains_key(source))
+            })
+        })
+}
+
 /// Whether two states say the same, spans aside.
 fn same_states(a: &State, b: &State) -> bool {
     match (a, b) {
@@ -2619,13 +2669,12 @@ fn same_states(a: &State, b: &State) -> bool {
                     .all(|(id, own)| b.owns.get(id).is_some_and(|other| own.same(other)))
                 && a.borrowed.len() == b.borrowed.len()
                 && a.borrowed.keys().all(|id| b.borrowed.contains_key(id))
-                && a.sources.len() == b.sources.len()
-                && a.sources.iter().all(|(id, sources)| {
-                    b.sources.get(id).is_some_and(|other| {
-                        sources.len() == other.len()
-                            && sources.keys().all(|source| other.contains_key(source))
-                    })
-                })
+                && same_sources(&a.sources, &b.sources)
+                && same_sources(&a.held, &b.held)
+                && a.dangling.len() == b.dangling.len()
+                && a.dangling.keys().all(|id| b.dangling.contains_key(id))
+                && a.kept.len() == b.kept.len()
+                && a.kept.keys().all(|id| b.kept.contains_key(id))
                 && a.stale.len() == b.stale.len()
                 && a.stale.keys().all(|id| b.stale.contains_key(id))
                 && loans::same(&a.loans, &b.loans)
@@ -2727,21 +2776,18 @@ mod tests {
         id: TypeId(100),
         is_ref: false,
         is_readonly: false,
-        is_lent: false,
     };
     /// `structure { a: Leaf  b: Leaf }`.
     const PAIR: TypeRef = TypeRef {
         id: TypeId(101),
         is_ref: false,
         is_readonly: false,
-        is_lent: false,
     };
     /// `structure { a: Leaf  b: Pair }`.
     const OUTER: TypeRef = TypeRef {
         id: TypeId(102),
         is_ref: false,
         is_readonly: false,
-        is_lent: false,
     };
 
     struct Table;

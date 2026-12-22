@@ -13,7 +13,6 @@ use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
 use crate::body::FnCx;
-use crate::lent::is_lent_value;
 use crate::readonly::is_readonly_value;
 use crate::sigs::{EQL_HOOK, NEGATE_HOOK};
 use crate::{Checker, Hook};
@@ -122,7 +121,6 @@ impl Checker<'_> {
                 id: ty,
                 is_ref: false,
                 is_readonly: false,
-                is_lent: false,
             },
             span,
             HirExprKind::Int(value),
@@ -135,7 +133,6 @@ impl Checker<'_> {
                 id: ty,
                 is_ref: false,
                 is_readonly: false,
-                is_lent: false,
             },
             span,
             HirExprKind::Float(bits),
@@ -376,8 +373,7 @@ impl Checker<'_> {
             );
             return HirPattern::Int(0);
         }
-        let reference = TypeRef::reference_of(id, is_readonly_value(scrutinee))
-            .with_lent(is_lent_value(scrutinee));
+        let reference = TypeRef::reference_of(id, is_readonly_value(scrutinee));
         let subject = fcx.hidden(reference, scrutinee.span);
         let value = HirExpr::new(
             TypeRef::value(id),

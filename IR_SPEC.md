@@ -273,8 +273,8 @@ backref = "B" number
 | `j` | `@bit_native` | | | | |
 
 - A structure or either is its path: `N <parent> <name>` from the root, so
-  `A.B.Holder` is `NN1A1B6Holder`. `R` is `ref`, `O` `readonly` and `L`
-  `lent` (references too, which only typeck tells apart); `I` an instance (its
+  `A.B.Holder` is `NN1A1B6Holder`. `R` is `ref` and `O` `readonly` (a
+  reference too, which only typeck tells apart); `I` an instance (its
   generic type, its arguments, `E`); `A` an array (its element, its
   length); `w` an `@format_args` (its writer); `F` a function type
   (parameters, `E`, results, `E`), `FKC` an

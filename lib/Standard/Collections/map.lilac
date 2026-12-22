@@ -193,7 +193,7 @@ Map[K, V]: structure {
     ///     print_line($"{pair.key}: {pair.value}")
     /// }
     /// ```
-    iterator: function (self: ref Map[K, V]) Iterator[KeyValue[K, V]] => Iterator[KeyValue[K, V]].from[Map[K, V]](ref self, ref Map[K, V].next_pair)
+    iterator: function (self) Iterator[KeyValue[K, V]] => Iterator[KeyValue[K, V]].from[Map[K, V]](ref self, ref Map[K, V].next_pair)
 
     @on_copy: function (self) to: Map[K, V] {
 
@@ -344,7 +344,7 @@ Map[K, V]: structure {
 
         /// `Iterator`'s step: the pair in the first occupied bucket from
         /// `index` on.
-        next_pair: function (self: ref Map[K, V], index: Int) next_index: Int, item: Optional[KeyValue[K, V]] {
+        next_pair: function (self, index: Int) next_index: Int, item: Optional[KeyValue[K, V]] {
 
             next_index = index
             item = .None

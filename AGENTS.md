@@ -1992,16 +1992,20 @@ Where things live:
   decides a drop itself; it only drops statement temporaries.
   `Checker::is_copyable`/`needs_drop` are the copy and drop rules
   (`Param` copies, so templates rarely fail). The state (`Flow`) also
-  holds the borrowed locals: a `RefOf` of an owned path (so a `self`
-  receiver and an f-string hole too) or a by-reference capture borrows
-  its local for the rest of its scope on that path (merged as a union),
-  except a `RefOf` given to a `lent` or `readonly` parameter (or hole
-  hook) of a call that hands back no reference or scoped value, which
-  borrows for the call only (`Pass::lent_params`, from the callee's
-  signature; an intrinsic's always borrows),
-  and an implicit move of a borrowed local, a by-value read or a
-  moving capture, is `E079` with a `@move` fix (`Pass::unborrowed`;
-  `docs/moves-plan.md`). An emptied place's `Moved` says whether
+  holds what may be pointed at (`places/borrows.rs`): `Flow::held`, the
+  variables each local may point into, wider than `sources` (it follows
+  `ref unknown`s and handles, `Checker::is_handle`: an address in no part
+  with an RAII hook). An implicit move, a by-value read or a moving capture
+  (`Pass::move_borrowed`), marks the holders of the local `Flow::dangling`,
+  and a later use of one (`check_dangling`, from `require_full`, a drop that
+  runs its own `@on_drop`, and a full out at a return) is `E079` with a
+  `@move` fix, so no liveness is computed. Two holders are no local: an
+  argument waiting for its call (`Pass::waiting`) and what a global or C
+  keeps (`Flow::kept`); both are `E079` at once. A scoped holder tracked by
+  `sources` is left to `E080`. `crates/lilac-cli/tests/references.rs` has
+  the cases. `Flow::borrowed` (a `RefOf` but one lent for the call,
+  `Pass::lent_params`) only keeps a last use copying to the end of the
+  scope. An emptied place's `Moved` says whether
   the move was implicit, so `E063` says why one happened: the type that
   stopped the copy (`Checker::copy_blocker`, `Pass::moved_here`). A
   copyable local's last by-value use moves instead of copying when it is
@@ -2101,7 +2105,7 @@ Where things live:
   outs, locals, captures, function types' slots, a scoped structure's
   fields); `resolve_syntax` elsewhere (an ordinary field, a payload, a
   global) is `E082` (`readonly_misplaced`), and on an opaque `ref`
-  too. The bare `self` is lent (below); a reading method opts in with
+  too. The bare `self` is a `ref`; a reading method opts in with
   `self: readonly T`. Only a parameter takes its argument with no
   `ref` (`readonly_arg`): a `ref` of the type passes as it is, a place
   is borrowed in place and any other value becomes a statement
@@ -2145,35 +2149,11 @@ Where things live:
   its parameter's type. `fit_args` then converts them as for a written
   call. `E044` for one no argument says, `E010` for two answers. Function
   values and a type's own arguments are never inferred.
-- Lent references (`lilac-typeck/src/lent.rs`, SPEC §5 "Lent
-  parameters", `E084`): `lent T` (a contextual word beside `readonly`,
-  `Parser::parse_reference_type`; `AstType::is_lent`) is
-  `TypeRef::is_lent`, always with `is_ref`: a pointer, `L` for `R` in
-  symbols. It is written only on a parameter
-  (`resolve_param_syntax`: a function's, from `sig_of`, or a function
-  type's, from `resolve_function`); `resolve_syntax` elsewhere is
-  `lent_misplaced`. The bare `self` is `TypeRef::lent` of the owner
-  (`sigs.rs`), so `@on_drop` and the other hooks' too; `self: ref T`
-  keeps it. A lent parameter is given what a `ref` one is (`lent_arg`;
-  a readonly value is `E082`). A place is lent when reached through one
-  (`is_lent_place`: fields and the `Deref` of a lent reference, not
-  what a `ref` field points at), `ref` of it is lent (`check_ref_of`,
-  `borrow`, `@array_at`), and a call's `ref` result is lent when an
-  argument is lent and holds the result's type by value
-  (`hands_back_lent`, `holds_by_value` over `fields_of`/`variants_of`;
-  `call_value`), so `self.items.get(i)` is not. `is_lent_value` reads a
-  reference's flag, or a place's reach. A lent value may go to a `lent`
-  or `readonly` parameter, a bare-`self` or readonly method, an
-  intrinsic, a `ref` local or capture (which become lent: `Stmt::Let`,
-  `check_capture`), a scoped structure's field and an out (`hold` with
-  `Slot::Out` lends the slot). `E084` sinks: `hold` into a field or a
-  rebound variable (`lent_kept`), a `ref` parameter (`lent_as_ref`, in
-  `check_args`/`check_exact_args`), a `self: ref T` method
-  (`lent_receiver`), a `ref` hook operand or hole (`lent_operand`), a
-  cast to its own `ref` type, and `coerce` into a plain `ref`; each
-  names the lent parameter (`lent_origin`). `slots_fit` lets a `lent`
-  parameter stand for a stated `ref` one, and a `readonly` for a
-  stated `lent`. Lowering, LIR and the backends never see it.
+- `lent T` is the old name for a `ref T` parameter (every one lends for the
+  call): the parser still reads it (`AstType::is_lent`, beside `is_ref`),
+  nothing after the parser tells it apart, and the editor's hint offers
+  `ref` (`hints.rs`, `old_reference_words`, `Hint::replacement`). `E084` is
+  retired; its page says what replaced it.
 
 Run tests live in `tests/run/` (a file, or a folder with `main.lilac`):
 the programs whose checks a `test` cannot make (diagnostics, stderr,

@@ -251,3 +251,27 @@ main: function () nothing {
         ]
     );
 }
+
+/// `lent T`, the old name for a `ref T` parameter, still checks, and its
+/// hint carries the fix.
+#[test]
+fn the_old_word_lent_offers_ref() {
+    let uri = Url::parse("file:///c:/hints/main.lilac").expect("uri");
+    let text = "add_one: function (n: lent @bit32) nothing {\n    n = 0x1\n}\n\n\
+                main: function () nothing {\n    n: @bit32 = 0x0\n    add_one(ref n)\n}\n";
+    let published = published(None, &uri, text);
+    let [diagnostic] = published.diagnostics.as_slice() else {
+        panic!("one hint: {:?}", published.diagnostics);
+    };
+    assert_eq!(
+        hints(&published),
+        [(
+            0,
+            "`lent` is the old name for `ref`: a `ref` parameter lends for the call".to_owned()
+        )]
+    );
+    let edit = &diagnostic.data.as_ref().expect("a fix")["fixes"][0]["edit"];
+    assert_eq!(edit["newText"], "ref");
+    assert_eq!(edit["range"]["start"]["character"], 22);
+    assert_eq!(edit["range"]["end"]["character"], 26);
+}

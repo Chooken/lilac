@@ -172,7 +172,7 @@ private {
             }
         }
 
-        reader: function (self: ref InputSource) Reader => Reader.over[InputSource](ref self, ref input_source_table)
+        reader: function (self) Reader => Reader.over[InputSource](ref self, ref input_source_table)
 
         /// The table's `read`: one system call, or converted console
         /// input.

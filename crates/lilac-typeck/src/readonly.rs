@@ -19,7 +19,6 @@ use lilac_span::Span;
 use lilac_ty::{TypeKind, TypeRef};
 
 use crate::body::FnCx;
-use crate::lent::{is_lent_place, kept};
 use crate::Checker;
 
 /// Whether `place` is reached through a readonly reference: it is read
@@ -131,17 +130,6 @@ impl Checker<'_> {
         if value.ty.is_error() || want.is_error() {
             return self.coerce(value, want, want_span);
         }
-        // An out hands a lent reference back to the caller, which keeps
-        // what it gave borrowed (`places.rs`); anything else would keep it.
-        let want = if kept(&value, want) && !self.types.is_opaque_ref(want) {
-            if !matches!(slot, Slot::Out) {
-                self.lent_kept(None, &value, want_span, slot.kept_in());
-                return HirExpr::poison(value.span);
-            }
-            want.with_lent(true)
-        } else {
-            want
-        };
         if !want.is_ref || self.types.is_opaque_ref(want) || value.ty.is_ref {
             return self.coerce(value, want, want_span);
         }
@@ -179,7 +167,7 @@ impl Checker<'_> {
     }
 
     /// `value` passed to the readonly slot `want`: a reference of its type
-    /// passes as it is (keeping whether it is readonly, and lent); anything
+    /// passes as it is (keeping whether it is readonly); anything
     /// else is converted to the value type and borrowed: a place where it
     /// is, any other value as a statement temporary.
     pub(crate) fn readonly_arg(
@@ -237,26 +225,18 @@ impl Checker<'_> {
         }
     }
 
-    /// `E082` for the readonly `value` passed to the `ref` or `lent`
-    /// parameter `param` (`want_span`), which may change it.
+    /// `E082` for the readonly `value` passed to a `ref` parameter
+    /// (`want_span`), which may change it.
     pub(crate) fn readonly_as_ref(
         &mut self,
         fcx: &FnCx,
         value: &HirExpr,
-        param: TypeRef,
         want_span: Span,
     ) -> ErrorGuaranteed {
-        let kind = if param.is_lent { "lent" } else { "ref" };
-        let diagnostic = Diagnostic::error(
-            codes::E082,
-            format!("a readonly value cannot be passed as `{kind}`"),
-        )
-        .label(value.span, true, "this is readonly")
-        .label(
-            want_span,
-            false,
-            format!("a `{kind}` may change what it is given"),
-        );
+        let diagnostic =
+            Diagnostic::error(codes::E082, "a readonly value cannot be passed as `ref`")
+                .label(value.span, true, "this is readonly")
+                .label(want_span, false, "a `ref` may change what it is given");
         let diagnostic = self
             .readonly_origin(Some(fcx), value, diagnostic)
             .help("if the function called only reads it, declare its parameter `readonly`");
@@ -453,14 +433,6 @@ pub(crate) enum Slot {
 }
 
 impl Slot {
-    /// What [`Checker::lent_kept`] says a lent reference is kept in.
-    fn kept_in(self) -> &'static str {
-        match self {
-            Self::Variable | Self::Out => "this variable",
-            Self::Field => "a field",
-        }
-    }
-
     fn noun(self) -> &'static str {
         match self {
             Self::Variable => "variable",
@@ -473,20 +445,14 @@ impl Slot {
 /// A `ref` of `value` for a readonly slot: the place itself, or a
 /// statement temporary of any other value. A place read through a
 /// reference (a `ref` variable named, `*r`) is the reference it holds.
-/// It is readonly when the place is reached through a readonly reference,
-/// and lent when through a lent one.
+/// It is readonly when the place is reached through a readonly reference.
 pub(crate) fn borrow(value: HirExpr) -> HirExpr {
     let readonly = is_readonly_place(&value);
-    let lent = is_lent_place(&value);
     if let HirExprKind::Deref(inner) = value.kind {
-        return HirExpr::new(
-            inner.ty.with_readonly(readonly).with_lent(lent),
-            value.span,
-            inner.kind,
-        );
+        return HirExpr::new(inner.ty.with_readonly(readonly), value.span, inner.kind);
     }
     HirExpr::new(
-        TypeRef::reference_of(value.ty.id, readonly).with_lent(lent),
+        TypeRef::reference_of(value.ty.id, readonly),
         value.span,
         HirExprKind::RefOf(Box::new(value)),
     )
@@ -507,9 +473,8 @@ pub(crate) fn outs_fit(found: &[TypeRef], stated: &[TypeRef]) -> bool {
 }
 
 /// Whether a function's parameters `found` are the `stated` ones, a
-/// `readonly T` or `lent T` standing for a stated `ref T`, or a
-/// `readonly T` for a stated `lent T`: it takes whatever the stated one
-/// does and keeps no more, so a use checked against the stated slot is a
+/// `readonly T` standing for a stated `ref T`: it takes whatever the
+/// stated one does, so a use checked against the stated slot is a
 /// valid call.
 pub(crate) fn slots_fit(found: &[TypeRef], stated: &[TypeRef]) -> bool {
     found.len() == stated.len()
@@ -518,6 +483,6 @@ pub(crate) fn slots_fit(found: &[TypeRef], stated: &[TypeRef]) -> bool {
                 || (found.id == stated.id
                     && stated.is_ref
                     && !stated.is_readonly
-                    && (found.is_readonly || (found.is_lent && !stated.is_lent)))
+                    && found.is_readonly)
         })
 }

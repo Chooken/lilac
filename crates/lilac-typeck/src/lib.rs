@@ -31,7 +31,6 @@ mod infer;
 mod layout;
 mod leaves;
 mod lengths;
-mod lent;
 mod literals;
 mod liveness;
 mod memory;

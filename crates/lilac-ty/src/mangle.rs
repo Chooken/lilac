@@ -119,13 +119,7 @@ impl<'t> Region<'t> {
         }
         let start = self.out.len();
         if ty.is_ref {
-            self.out.push(if ty.is_readonly {
-                'O'
-            } else if ty.is_lent {
-                'L'
-            } else {
-                'R'
-            });
+            self.out.push(if ty.is_readonly { 'O' } else { 'R' });
             self.ty(TypeRef::value(ty.id));
         } else {
             match kind {
@@ -597,10 +591,6 @@ impl<'s> Parsed<'s> {
                 out.push("readonly ");
                 tasks.push(Task::Type(at + 1));
             }
-            b'L' => {
-                out.push("lent ");
-                tasks.push(Task::Type(at + 1));
-            }
             b'I' => {
                 tasks.push(Task::Text("]"));
                 tasks.push(Task::List(self.end(at + 1), true));
@@ -742,8 +732,8 @@ impl Parser<'_> {
         match tag {
             b'0'..=b'9' | b'u' | b'N' => steps.push(Step::Path),
             b'B' => self.backref(&[What::Type, What::Path])?,
-            // A `ref`, a `readonly`, a `lent` or a format: one type follows.
-            b'R' | b'O' | b'L' | b'w' => {
+            // A `ref`, a `readonly` or a format: one type follows.
+            b'R' | b'O' | b'w' => {
                 self.pos += 1;
                 steps.push(Step::EndType(at));
                 steps.push(Step::Type);
@@ -1161,17 +1151,6 @@ mod tests {
         assert_eq!(
             demangle("Number.describe(O6NumberE)").as_deref(),
             Some("Number.describe(readonly Number)")
-        );
-        // A lent one (the bare `self`) is `L`.
-        let lends = types.intern_func(vec![TypeRef::lent(number.id)], Vec::new());
-        assert_eq!(types.mangle(lends), "[FL6NumberEE]");
-        assert_eq!(
-            demangle(&types.mangle(lends)).as_deref(),
-            Some("[function (lent Number) nothing]")
-        );
-        assert_eq!(
-            demangle("P[6Number].@on_drop(LI1P6NumberEE)").as_deref(),
-            Some("P[Number].@on_drop(lent P[Number])")
         );
         // A failing one flags `KF` and adds its `else` outs as a third list.
         let failing = types.intern_function(

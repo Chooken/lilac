@@ -6,7 +6,7 @@ using Standard.Memory
 /// other way (it has an `@eql`, or holds something that does, such as a
 /// `String`) has to say how it hashes.
 hash_of[T]: function (value: readonly T) hash: @bit64 {
-    if @has_method(T, hash, function (value: lent T) @bit64) {
+    if @has_method(T, hash, function (value: ref T) @bit64) {
         // A `hash` written with the bare `self` reads it too: the cast
         // takes the `readonly` off.
         hash = (ref value as ref unknown as ref T).hash()

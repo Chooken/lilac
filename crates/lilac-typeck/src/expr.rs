@@ -21,7 +21,6 @@ use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 use crate::body::FnCx;
 use crate::calls::Called;
 use crate::failure::{bound, Head};
-use crate::lent::{is_lent_place, is_lent_value};
 use crate::literals::is_foldable_literal;
 use crate::paths::{path_expr, path_tail, shadowed_alias_note};
 use crate::readonly::{is_readonly_place, is_through_readonly, Slot};
@@ -211,12 +210,8 @@ impl Checker<'_> {
             );
             return HirExpr::poison(span);
         };
-        // A reference it hands back may point into one it was given as
-        // `lent` or `readonly` (none goes to a plain `ref`): when that one
-        // is lent, and holds what comes back, so is what comes back.
-        let lent = args.iter().any(|arg| self.hands_back_lent(arg.ty, first));
         HirExpr::new(
-            first.with_lent(lent),
+            first,
             span,
             HirExprKind::Call {
                 callee,
@@ -254,17 +249,10 @@ impl Checker<'_> {
         if want.is_readonly {
             return self.readonly_arg(expr, want, want_span);
         }
-        if want.is_lent {
-            return self.lent_arg(expr, want, want_span);
-        }
         if want.is_ref {
             if expr.ty.is_ref && expr.ty.id == want.id {
                 if expr.ty.is_readonly {
                     self.readonly_into_ref(&expr, want_span);
-                    return HirExpr::poison(expr.span);
-                }
-                if is_lent_value(&expr) {
-                    self.lent_kept(None, &expr, want_span, "a `ref`");
                     return HirExpr::poison(expr.span);
                 }
                 return expr;
@@ -1302,8 +1290,7 @@ impl Checker<'_> {
             return HirExpr::poison(span);
         }
         HirExpr::new(
-            TypeRef::reference_of(place.ty.id, is_readonly_place(&place))
-                .with_lent(is_lent_place(&place)),
+            TypeRef::reference_of(place.ty.id, is_readonly_place(&place)),
             span,
             HirExprKind::RefOf(Box::new(place)),
         )
@@ -1542,11 +1529,6 @@ impl Checker<'_> {
                     self.readonly_into_ref(&value, target_ty.span);
                     return HirExpr::poison(span);
                 }
-                // Nor is a lent one: a `ref` may be kept.
-                if is_lent_value(&value) && value.ty.id == target.id {
-                    self.lent_kept(Some(fcx), &value, target_ty.span, "a `ref`");
-                    return HirExpr::poison(span);
-                }
                 return HirExpr::new(target, span, HirExprKind::Retype(Box::new(value)));
             }
             if value.ty.is_ref && self.types.is_func(value.ty.id) && self.types.is_func(target.id) {
@@ -1728,15 +1710,6 @@ impl Checker<'_> {
             .find(|(param, arg)| param.is_ref && !param.is_readonly && arg.ty.is_readonly);
         if let Some((_, operand)) = changed {
             self.readonly_operand(operand, hook, "operand", span);
-            return Ok(HirExpr::poison(span));
-        }
-        // And a plain `ref` one may be kept: a lent one needs a hook that
-        // declares it `lent` or `readonly`.
-        let kept = sig.params.iter().zip(&args).find(|(param, arg)| {
-            param.is_ref && !param.is_readonly && !param.is_lent && is_lent_value(arg)
-        });
-        if let Some((_, operand)) = kept {
-            self.lent_operand(operand, hook, "operand", span);
             return Ok(HirExpr::poison(span));
         }
         Ok(HirExpr::new(
@@ -2322,7 +2295,6 @@ impl Checker<'_> {
             return self.struct_lit_failed(fcx, fields, span);
         };
         let owner = self.type_parts(object.id).map(|(def, _)| def);
-        let scoped = self.is_scoped(object.id);
         let mut values: Vec<Option<HirExpr>> = vec![None; layout.len()];
         let mut seen = HashSet::new();
         let mut failed = false;
@@ -2382,14 +2354,6 @@ impl Checker<'_> {
             }
             let want = layout[index].1;
             let value = self.check_expr(fcx, &field.value, Some(want.id));
-            // A scoped structure's field may hold a lent reference: the
-            // ownership pass keeps the structure from leaving the function
-            // (`E080`). Any other field would keep it (`E084`).
-            let want = if scoped && want.is_ref && value.ty.is_ref && is_lent_value(&value) {
-                want.with_lent(true)
-            } else {
-                want
-            };
             // A scoped structure's `readonly` field takes a reference or a
             // place; a `ref` one never takes a readonly reference.
             let value = self.hold(value, want, field.span, Slot::Field);

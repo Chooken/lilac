@@ -1,5 +1,6 @@
 //! References point somewhere, and never at what is gone (`E080`; rule 2 of
-//! `docs/memory-safety-plan.md`): each case is one function, checked
+//! `docs/memory-safety-plan.md`), and a value never moves by itself out
+//! from under one that is still used (`E079`): each case is one function, checked
 //! against `Standard`, and the error it must give, or none.
 
 mod support;
@@ -29,6 +30,33 @@ find: function (items: ref List[Item]) item: ref Item else nothing {
     item = ref items.get(0)
 }
 total: Int = 0
+Handle: structure {
+    id: Int
+    name: String
+    bump: function (self) nothing { self.id += 1 }
+    kept: function (self: ref Handle) nothing { self.id += 1 }
+    id_ref: function (self) id: ref Int { id = ref self.id }
+    pointer: function (self) Pointer => Pointer { at = ref self }
+    raw: function (self) ref unknown => ref self as ref unknown
+    @on_drop: function (self) nothing {}
+}
+Pointer: structure {
+    at: unsafe ref Handle
+    get_id: function (self) Int => self.at.id
+}
+Watcher: structure {
+    at: unsafe ref Handle
+    @on_drop: function (self) nothing {}
+}
+Spot: scoped structure { at: ref Handle }
+Maybe: either { None Some: Handle }
+open_handle: function () handle: Handle { handle = Handle { id = 1, name = String.new("h") } }
+keep: function (handle: Handle) nothing {}
+change: function (handle: ref Handle) nothing { handle.id = 2 }
+both: function (a: ref Handle, b: Handle) nothing {}
+use_id: function (id: Int) nothing {}
+Reg: structure { at: unsafe ref Handle }
+registry: Optional[Reg] = .None
 main: function () nothing {}
 "#;
 
@@ -446,6 +474,400 @@ case: function (chooser: ref Chooser) out: ref Int {
 }
 ",
         "E080",
+    ),
+    (
+        "move: moved after a lone use",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    r: ref Handle = ref a
+    r.id = 2
+    keep(a)
+}
+",
+        "",
+    ),
+    (
+        "move: moved, never used",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    r: ref Handle = ref a
+    keep(a)
+}
+",
+        "",
+    ),
+    (
+        "move: used after the move",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    r: ref Handle = ref a
+    keep(a)
+    r.id = 2
+}
+",
+        "E079",
+    ),
+    (
+        "move: used after `@move`",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    r: ref Handle = ref a
+    keep(@move(a))
+    r.id = 2
+}
+",
+        "",
+    ),
+    (
+        "move: a field's reference used after",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    r: ref Int = ref a.id
+    keep(a)
+    r = 2
+}
+",
+        "E079",
+    ),
+    (
+        "move: through a second reference",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    r: ref Handle = ref a
+    s: ref Handle = ref r
+    keep(a)
+    use_id(s.id)
+}
+",
+        "E079",
+    ),
+    (
+        "move: pointed elsewhere first",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    b: Handle = open_handle()
+    r: ref Handle = ref a
+    r = ref b
+    keep(a)
+    r.id = 2
+}
+",
+        "",
+    ),
+    (
+        "move: pointed elsewhere after",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    b: Handle = open_handle()
+    r: ref Handle = ref a
+    keep(a)
+    r = ref b
+    r.id = 2
+}
+",
+        "",
+    ),
+    (
+        "move: from a method, used after",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    r: ref Int = ref a.id_ref()
+    keep(a)
+    r = 2
+}
+",
+        "E079",
+    ),
+    (
+        "move: from a method, not used",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    r: ref Int = ref a.id_ref()
+    r = 2
+    keep(a)
+}
+",
+        "",
+    ),
+    (
+        "move: a `ref` parameter lends for the call",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    change(ref a)
+    keep(a)
+}
+",
+        "",
+    ),
+    (
+        "move: a `self: ref T` method does too",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    a.kept()
+    a.bump()
+    keep(a)
+}
+",
+        "",
+    ),
+    (
+        "move: a handle used after",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    p: Pointer = a.pointer()
+    keep(a)
+    use_id(p.get_id())
+}
+",
+        "E079",
+    ),
+    (
+        "move: a handle not used after",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    p: Pointer = a.pointer()
+    use_id(p.get_id())
+    keep(a)
+}
+",
+        "",
+    ),
+    (
+        "move: a handle written out, used after",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    p: Pointer = Pointer { at = ref a }
+    keep(a)
+    use_id(p.get_id())
+}
+",
+        "E079",
+    ),
+    (
+        "move: a handle set by field, used after",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    b: Handle = open_handle()
+    p: Pointer = Pointer { at = ref b }
+    p.at = ref a
+    keep(a)
+    use_id(p.get_id())
+}
+",
+        "E079",
+    ),
+    (
+        "move: a copy of a handle used after",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    p: Pointer = a.pointer()
+    q: Pointer = p
+    keep(a)
+    use_id(q.get_id())
+}
+",
+        "E079",
+    ),
+    (
+        "move: one whose drop reads it",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    w: Watcher = Watcher { at = ref a }
+    keep(a)
+}
+",
+        "E079",
+    ),
+    (
+        "move: one whose drop came first",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    if yes() {
+        w: Watcher = Watcher { at = ref a }
+    }
+    keep(a)
+}
+",
+        "",
+    ),
+    (
+        "move: an address used after",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    p: ref unknown = a.raw()
+    keep(a)
+    q: ref unknown = p
+}
+",
+        "E079",
+    ),
+    (
+        "move: a scoped value used after",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    s: Spot = Spot { at = ref a }
+    keep(a)
+    use_id(s.at.id)
+}
+",
+        "E080",
+    ),
+    (
+        "move: a scoped value not used after",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    s: Spot = Spot { at = ref a }
+    use_id(s.at.id)
+    keep(a)
+}
+",
+        "",
+    ),
+    (
+        "move: kept in a global",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    registry = .Some(Reg { at = ref a })
+    keep(a)
+}
+",
+        "E079",
+    ),
+    (
+        "move: two arguments of one call",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    both(ref a, a)
+}
+",
+        "E079",
+    ),
+    (
+        "move: on one path, used after",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    b: Handle = open_handle()
+    r: ref Handle = ref b
+    if yes() {
+        r = ref a
+    }
+    keep(a)
+    r.id = 2
+}
+",
+        "E079",
+    ),
+    (
+        "move: moved on one path, used after",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    r: ref Handle = ref a
+    if yes() {
+        keep(a)
+    }
+    r.id = 2
+}
+",
+        "E079",
+    ),
+    (
+        "move: moved on a path that ends",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    r: ref Handle = ref a
+    if yes() {
+        keep(a)
+        return
+    }
+    r.id = 2
+}
+",
+        "",
+    ),
+    (
+        "move: moved in a loop, used next time round",
+        r"
+case: function () nothing {
+    a: Handle = open_handle()
+    r: ref Handle = ref a
+    loop {
+        r.id = 2
+        if yes() {
+            keep(a)
+            a = open_handle()
+        }
+    }
+}
+",
+        "E079",
+    ),
+    (
+        "move: a capture used after",
+        r"
+case: function () nothing {
+    m: Maybe = .Some(open_handle())
+    match m {
+        .Some -> h: ref Handle {
+            n: Maybe = m
+            h.id = 2
+        }
+    }
+}
+",
+        "E079",
+    ),
+    (
+        "move: a capture not used after",
+        r"
+case: function () nothing {
+    m: Maybe = .Some(open_handle())
+    match m {
+        .Some -> h: ref Handle {
+            h.id = 2
+            n: Maybe = m
+        }
+    }
+}
+",
+        "",
+    ),
+    (
+        "move: an f-string is done with it",
+        r#"
+case: function () nothing {
+    a: Handle = open_handle()
+    text: String = String.new($"{a.id} {a.name}")
+    keep(a)
+}
+"#,
+        "",
     ),
 ];
 

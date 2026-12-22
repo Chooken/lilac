@@ -104,14 +104,10 @@ impl Checker<'_> {
         if ty.is_readonly {
             self.readonly_misplaced(ty);
         }
-        if ty.is_lent {
-            self.lent_misplaced(ty);
-        }
         self.resolve_shape(ty)
     }
 
-    /// [`Checker::resolve_syntax`] without its checks of `readonly` and
-    /// `lent`.
+    /// [`Checker::resolve_syntax`] without its check of `readonly`.
     pub(crate) fn resolve_shape(&mut self, ty: &AstType) -> TypeRef {
         match &ty.shape {
             // The parser already reported it.
@@ -139,7 +135,7 @@ impl Checker<'_> {
         let params = func
             .params
             .iter()
-            .map(|slot| self.resolve_param_syntax(&slot.ty))
+            .map(|slot| self.resolve_slot_syntax(&slot.ty))
             .collect();
         let mut slots = |slots: &[lilac_ast::Param]| -> Vec<TypeRef> {
             slots
@@ -250,7 +246,6 @@ impl Checker<'_> {
             id: target.id,
             is_ref: ty.is_ref || target.is_ref || bare,
             is_readonly: false,
-            is_lent: false,
         };
         self.function_value(ty, value)
     }
@@ -300,7 +295,6 @@ impl Checker<'_> {
                 id,
                 is_ref: ty.is_ref,
                 is_readonly: false,
-                is_lent: false,
             };
         }
         let Ok(found) = self.lookup_item(name, ty.name_span) else {

@@ -41,13 +41,13 @@ which may walk it in turn with `@fields`. With it comes `@type_name(T)`,
 - **`ref` fields** pass the reference they hold: an overload for a
   `ref X` field takes `value: ref X`, so it reaches what the field points
   at. An opaque one (`ref unknown`, a function reference) passes as itself.
-- **Readonly and lent.** The arguments follow the hook-operand rules of
+- **Readonly.** The arguments follow the hook-operand rules of
   `@format` holes: a readonly value needs overloads taking
-  `readonly F`, a lent one `readonly` or `lent`, else `E082`/`E084`.
+  `readonly F`, else `E082`.
 - **Operands.** Each is a place, or a `ref` of one. A call the place reads
   through (`ref list.get(i)`) runs once, before the first field; the place
   is not bound to a hidden reference, so the value is borrowed only for
-  each call (a `readonly` or `lent` parameter) and may move afterwards.
+  each call (a `readonly` or `ref` parameter) and may move afterwards.
 - **Generics.** In a template nothing is walked; each instance expands
   for its type, and a missing overload folds into `E042` at the use.
 

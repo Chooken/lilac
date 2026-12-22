@@ -255,7 +255,7 @@ else (`loud = ref other`), and assigning a value writes where it points:
 
 ### References keep values in place
 
-While a reference to a variable exists, Lilac won't move that variable
+While something still points at a variable, Lilac won't move that variable
 behind your back, since the reference would be left pointing at nothing:
 
 ```lilac,fails
@@ -271,23 +271,27 @@ main: function () nothing {
     b: Box[Int] = Box[Int].new(1)
     r: ref Box[Int] = ref b
     keep(b)
+    print_line($"{r.value()}")
 }
 ```
 
 ```text
-error[E079]: cannot move `b` implicitly: a reference to `b` was taken
+error[E079]: cannot move `b` implicitly: `r` points into it and is used after
   --> main.lilac:12:10
    |
 11 |     r: ref Box[Int] = ref b
    |                       ----- a reference to `b` is taken here
 12 |     keep(b)
    |          ^ `Standard.Box[Standard.Int]` cannot be copied, so this would move `b`
+13 |     print_line($"{r.value()}")
+   |                   - `r` is used here
    |
-   = note: a `ref` may still point at `b`, so it moves only by `@move`
-   = help: write `@move(b)` if no reference to `b` is used after this
+   = help: finish with `r` first, or write `@move(b)` if what it points at stays where it is
 ```
 
-If you know the reference isn't used any more, `@move(b)` says so.
+The order is what matters. A reference counts only until it's used for the
+last time, so printing first and calling `keep(b)` after compiles. If
+you're sure that the move is fine as it is, `@move(b)` says so.
 
 ### References never outlive their value
 

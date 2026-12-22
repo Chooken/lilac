@@ -47,9 +47,7 @@ String: structure {
 
     add: function (self, format: Format) nothing {
         start: Int = self.count()
-        // The formatter lasts only for this statement, so it may point at
-        // the lent `self` (through `ref unknown`: `formatter` keeps it).
-        Formatter.over[String](ref self as ref unknown as ref String, ref String.append_raw).write(format)
+        Formatter.over[String](ref self, ref String.append_raw).write(format)
         self.repair_from(start)
     }
 
@@ -1026,7 +1024,7 @@ String: structure {
             }
         }
 
-        formatter: function (self: ref String) result: Formatter {
+        formatter: function (self) result: Formatter {
             result = Formatter.over[String](ref self, ref String.append_raw)
         }
 

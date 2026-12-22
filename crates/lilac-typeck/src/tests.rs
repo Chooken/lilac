@@ -3040,11 +3040,10 @@ fn a_generic_that_moves_its_argument_twice_fails_as_e042() {
     );
 }
 
-/// A value that cannot be copied does not move implicitly once a `ref` to
-/// it, or to a field, was taken on a path that reaches the use (`E079`):
-/// `ref`, a `self` receiver, a by-reference capture, and a `ref` taken
-/// later in a loop's body all borrow. `@move`, a copyable type and a
-/// borrow on another branch do not stop it.
+/// A value that cannot be copied does not move implicitly while a `ref` to
+/// it, or to a field, is used after on some path (`E079`; the rest of the
+/// cases are `lilac-cli`'s `references.rs`). `@move`, a copyable type, a
+/// borrow on another branch and one with no use left do not stop it.
 #[test]
 fn borrowed_values_move_only_by_move() {
     let prefix = format!(
@@ -3054,29 +3053,32 @@ fn borrowed_values_move_only_by_move() {
     );
     let a = "    a: Handle = Handle { id = 0x1 }\n";
     for (body, code) in [
-        ("    r: ref Handle = ref a\n    take(a)\n", Some("E079")),
-        ("    peek(ref a)\n    b: Handle = a\n", Some("E079")),
+        ("    r: ref Handle = ref a\n    take(a)\n    peek(ref r)\n", Some("E079")),
+        ("    r: ref Handle = ref a\n    take(a)\n", None),
+        ("    peek(ref a)\n    b: Handle = a\n", None),
         (
-            "    p: Pair = Pair { h = a }\n    r: ref Handle = ref p.h\n    q: Pair = p\n",
+            "    p: Pair = Pair { h = a }\n    r: ref Handle = ref p.h\n    q: Pair = p\n    peek(ref r)\n",
             Some("E079"),
         ),
         (
-            "    p: Pair = Pair { h = a }\n    r: ref Pair = ref p\n    h: Handle = p.h\n",
+            "    p: Pair = Pair { h = a }\n    r: ref Pair = ref p\n    h: Handle = p.h\n    peek(ref r.h)\n",
             Some("E079"),
         ),
         (
-            "    loop if c {\n        take(a)\n        a = Handle { id = 0x2 }\n        \
-             r: ref Handle = ref a\n    } else break\n",
+            "    b: Handle = Handle { id = 0x3 }\n    r: ref Handle = ref b\n    \
+             loop if c {\n        take(a)\n        peek(ref r)\n        \
+             a = Handle { id = 0x2 }\n        r = ref a\n    } else break\n",
             Some("E079"),
         ),
         (
             "    s: Slot = .Full(a)\n    r: ref Slot = ref s\n    \
-             match s {\n        .Full -> h: Handle {\n            take(h)\n        }\n    } else {}\n",
+             match s {\n        .Full -> h: Handle {\n            take(h)\n        }\n    } else {}\n    \
+             t: ref Slot = ref r\n",
             Some("E079"),
         ),
         (
-            "    s: Slot = .Full(a)\n    match s {\n        .Full -> h: ref Handle {\n        }\n    } else {}\n    \
-             take2: Slot = s\n",
+            "    s: Slot = .Full(a)\n    match s {\n        .Full -> h: ref Handle {\n            \
+             t: Slot = s\n            peek(ref h)\n        }\n    } else {}\n",
             Some("E079"),
         ),
         ("    r: ref Handle = ref a\n    take(@move(a))\n", None),
@@ -3102,18 +3104,18 @@ fn borrowed_values_move_only_by_move() {
     }
 }
 
-/// `E079` names the `ref` and offers `@move` as a fix.
+/// `E079` names the `ref`, where it is used, and offers `@move` as a fix.
 #[test]
 fn borrowed_move_points_at_the_ref_and_offers_move() {
     let diags = check_src(&format!(
         "{HANDLE}main: function () nothing {{\n    a: Handle = Handle {{ id = 0x1 }}\n    \
-         r: ref Handle = ref a\n    take(a)\n}}\n"
+         r: ref Handle = ref a\n    take(a)\n    r.id = 0x2\n}}\n"
     ));
     let [diagnostic] = diags.diagnostics() else {
         panic!("{:?}", messages(&diags));
     };
     assert_eq!(diagnostic.code, "E079");
-    assert_eq!(diagnostic.labels.len(), 2);
+    assert_eq!(diagnostic.labels.len(), 3);
     let fixes: Vec<&str> = diagnostic
         .suggestions()
         .map(|fix| fix.replacement.as_str())

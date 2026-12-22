@@ -1,8 +1,7 @@
 // expect-error: E079
-// expect-stderr: error[E079]: cannot move `handle` implicitly: a reference to `handle` was taken
-// A method that hands back a reference into its lent `self` keeps the
-// caller's variable borrowed while that reference may be held, so the
-// variable moves after only by `@move`.
+// expect-stderr: error[E079]: cannot move `handle` implicitly: `id` points into it and is used after
+// A method that hands back a reference into its receiver keeps the
+// caller's variable borrowed until that reference's last use.
 
 Handle: structure {
     id: @bit32
@@ -22,4 +21,5 @@ main: function () nothing {
     handle: Handle = Handle { id = 0x1 }
     id: ref @bit32 = ref handle.id_ref()
     keep(handle)
+    id = 0x2
 }

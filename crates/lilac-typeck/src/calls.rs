@@ -15,7 +15,6 @@ use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
 use crate::body::FnCx;
 use crate::expr::{tail_span, Receiver};
-use crate::lent::is_lent_value;
 use crate::literals::is_foldable_literal;
 use crate::paths::shadowed_alias_note;
 use crate::readonly::borrow;
@@ -700,11 +699,8 @@ impl Checker<'_> {
             return Err(self.callee_failed(fcx, args, error));
         }
         // A bare `self` may change the receiver; `self: readonly T` only
-        // reads it, so a readonly one may be passed. The bare `self` is
-        // lent, and only `self: ref T` may keep it, so a lent receiver
-        // goes to any other.
+        // reads it, so a readonly one may be passed.
         let reads = first.is_some_and(|first| first.is_readonly);
-        let lends = first.is_some_and(|first| first.is_lent);
         let receiver = if takes_value {
             self.auto_deref(receiver)
         } else if receiver.ty.is_ref {
@@ -727,13 +723,6 @@ impl Checker<'_> {
             let error = self.readonly_receiver(fcx, &receiver, field, &owner, name_span);
             return Err(self.callee_failed(fcx, args, error));
         }
-        if !takes_value && !reads && !lends && is_lent_value(&receiver) {
-            let owner = owner(self);
-            let name_span = tail_span(member_span, field);
-            let error = self.lent_receiver(fcx, &receiver, field, &owner, name_span);
-            return Err(self.callee_failed(fcx, args, error));
-        }
-
         self.func_call(
             fcx,
             member,
@@ -1177,13 +1166,7 @@ impl Checker<'_> {
                     continue;
                 }
                 if value.ty.is_readonly && value.ty.id == param.id {
-                    self.readonly_as_ref(fcx, &value, *param, span);
-                    failed = true;
-                    continue;
-                }
-                // A plain `ref` parameter may keep what it is given.
-                if !param.is_lent && is_lent_value(&value) && value.ty.id == param.id {
-                    self.lent_as_ref(fcx, &value, span);
+                    self.readonly_as_ref(fcx, &value, span);
                     failed = true;
                     continue;
                 }
@@ -1237,13 +1220,7 @@ impl Checker<'_> {
                 self.readonly_arg(value, *param, span)
             } else if param.is_ref {
                 if value.ty.is_readonly {
-                    self.readonly_as_ref(fcx, &value, *param, span);
-                    failed = true;
-                    continue;
-                }
-                // A plain `ref` parameter may keep what it is given.
-                if !param.is_lent && is_lent_value(&value) {
-                    self.lent_as_ref(fcx, &value, span);
+                    self.readonly_as_ref(fcx, &value, span);
                     failed = true;
                     continue;
                 }

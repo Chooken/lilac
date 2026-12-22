@@ -265,7 +265,7 @@ pub struct Param {
 }
 
 impl Param {
-    /// Whether this is the bare `self` receiver (`lent Self`).
+    /// Whether this is the bare `self` receiver (`ref Self`).
     #[must_use]
     pub fn is_ref_self(&self) -> bool {
         self.name.is_empty() && self.ty.is_self()
@@ -291,13 +291,13 @@ pub struct Type {
     /// path), excluding a leading `ref` and any generic arguments.
     pub name_span: Span,
     /// `ref T` (a type can never be doubly flagged). Also set for
-    /// `readonly T` and `lent T`, which are references too.
+    /// `readonly T`, which is a reference too, and the old `lent T`.
     pub is_ref: bool,
     /// `readonly T`: a reference the function only reads, which the
     /// caller passes without `ref` (only a parameter's type may be one).
     pub is_readonly: bool,
-    /// `lent T`: a reference the function may change through but never
-    /// keeps (only a parameter's type may be one; the bare `self` is one).
+    /// Whether it was written `lent T`, the old name for a `ref T`
+    /// parameter: only the editor cares, to offer the new one.
     pub is_lent: bool,
     /// `unsafe ref T`: a reference the compiler does not track, which may
     /// be stored anywhere a type goes (`is_ref` is set too).

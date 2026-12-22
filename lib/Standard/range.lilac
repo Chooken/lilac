@@ -31,7 +31,7 @@ Range: structure {
 
     private {
         /// `Iterator`'s step: the integer `index` places past the first.
-        next_integer: function (self: ref Range, index: Int) next_index: Int, item: Optional[Int] {
+        next_integer: function (self, index: Int) next_index: Int, item: Optional[Int] {
             next_index = index + 1
             item = if index < self.length() then .Some(self.min() + index) else .None
         }

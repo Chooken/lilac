@@ -451,7 +451,7 @@ private {
     }
 
     /// Swaps elements `at - 1` and `at` of `array`.
-    swap_at[T]: function (array: lent @array(T, 36), at: Int) nothing {
+    swap_at[T]: function (array: ref @array(T, 36), at: Int) nothing {
         before: T = @array_at(ref array, (at - 1) as @bit_native)
         @array_at(ref array, (at - 1) as @bit_native) = @array_at(ref array, at as @bit_native)
         @array_at(ref array, at as @bit_native) = before

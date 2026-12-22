@@ -42,7 +42,6 @@ impl Checker<'_> {
             id: self.types.intern_array(elem.id, len),
             is_ref: ty.is_ref,
             is_readonly: false,
-            is_lent: false,
         }
     }
 
@@ -66,8 +65,7 @@ impl Checker<'_> {
 
     /// `@array_at(ref array, index)`: a `ref` to the element, bounds
     /// checked at run time. An element of a readonly array is reached
-    /// through it, so its `ref` is readonly too, as a field's is, and an
-    /// element of a lent one is lent.
+    /// through it, so its `ref` is readonly too, as a field's is.
     pub(crate) fn check_array_at(
         &mut self,
         fcx: &mut FnCx,
@@ -118,11 +116,10 @@ impl Checker<'_> {
             )
             .ok_or_else(|| self.diags.already_reported())?;
         let readonly = array.ty.is_readonly;
-        let lent = array.ty.is_lent;
         Ok(Called::Call {
             callee: HirCallee::Intrinsic(Intrinsic::ArrayAt),
             args: vec![array, index],
-            outs: vec![TypeRef::reference_of(elem, readonly).with_lent(lent)],
+            outs: vec![TypeRef::reference_of(elem, readonly)],
         })
     }
 

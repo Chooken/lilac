@@ -442,8 +442,6 @@ pub fn type_text(ty: &Type) -> String {
     };
     if ty.is_readonly {
         format!("readonly {shape}")
-    } else if ty.is_lent {
-        format!("lent {shape}")
     } else if ty.is_unsafe {
         format!("unsafe ref {shape}")
     } else if ty.is_ref {

@@ -107,9 +107,7 @@ File: structure {
 
     /// Writes all of `bytes`, as they are.
     write_bytes: function (self, bytes: UnsafeSlice[Byte]) nothing else error: Error {
-        // The writer lasts only for this statement, so it may point at
-        // the lent `self` (through `ref unknown`: `writer` keeps it).
-        Writer.from[File](ref self as ref unknown as ref File).write_bytes(bytes) else -> write_error: Error {
+        Writer.from[File](ref self).write_bytes(bytes) else -> write_error: Error {
             error = write_error
             fail
         }
@@ -118,9 +116,7 @@ File: structure {
     /// Writes `text`'s text. Each piece of it is a system call: for many,
     /// write through a `BufferedWriter`.
     write: function (self, text: Format) nothing else error: Error {
-        // The writer lasts only for this statement, so it may point at
-        // the lent `self` (through `ref unknown`: `writer` keeps it).
-        Writer.from[File](ref self as ref unknown as ref File).write(text) else -> write_error: Error {
+        Writer.from[File](ref self).write(text) else -> write_error: Error {
             error = write_error
             fail
         }
@@ -128,9 +124,7 @@ File: structure {
 
     /// Writes `text`'s text, then a newline.
     write_line: function (self, text: Format) nothing else error: Error {
-        // The writer lasts only for this statement, so it may point at
-        // the lent `self` (through `ref unknown`: `writer` keeps it).
-        Writer.from[File](ref self as ref unknown as ref File).write_line(text) else -> write_error: Error {
+        Writer.from[File](ref self).write_line(text) else -> write_error: Error {
             error = write_error
             fail
         }
@@ -157,11 +151,11 @@ File: structure {
 
     /// A reader over this file, unbuffered. It holds the file's address,
     /// so keep the file where it lies while the reader is in use.
-    reader: function (self: ref File) Reader => Reader.from[File](ref self)
+    reader: function (self) Reader => Reader.from[File](ref self)
 
     /// A writer over this file, unbuffered. It holds the file's address,
     /// so keep the file where it lies while the writer is in use.
-    writer: function (self: ref File) Writer => Writer.from[File](ref self)
+    writer: function (self) Writer => Writer.from[File](ref self)
 
     is_terminal: function (self: readonly File) Bool => Os.is_terminal(self.handle)
 
@@ -252,7 +246,7 @@ private {
 
         /// Formats `path` into the buffer: `.InvalidInput` when it is too
         /// long, or holds a zero byte, where the system would end it.
-        format: function (self: ref PathBuffer, path: Format) nothing else error: Error {
+        format: function (self, path: Format) nothing else error: Error {
 
             out: Formatter = Formatter.over[PathBuffer](ref self, ref PathBuffer.push)
             out.write(path)

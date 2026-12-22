@@ -76,8 +76,8 @@ Done since the three plans were written:
 As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
 a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
 commits have been pushed since; 0.3 is done once a run on GitHub
-passes. **Stage 9 is under way**: 9.1 to 9.8 are done, and
-the first part of 9.9.
+passes. **Stage 9 is under way**: 9.1 to 9.9 are done, and 9.10 is
+next.
 
 ## What merging changed
 
@@ -1737,13 +1737,25 @@ instead of at the end of its scope.
 capture is tracked, and one that outlives its value is `E080`, returned from
 a function or left behind by a block. Nothing in `Standard`, Waffle or the
 games was refused but `Random.pick`, whose result is the list's: a method's
-out of its own type parameter may point into its other arguments. Left:
+out of its own type parameter may point into its other arguments.
 
-- **Part 2**: `lent` and `E084` retire.
-- **Part 3**: a borrow ends at its last use (`E079`).
-- The stored-view hole above. Telling `writer.write(ref text)`, which keeps
-  nothing, from `keep.set(ref text)` takes 9.10's summaries, so it moves
-  there.
+**Parts 2 and 3 done** (2026-12-22), together, since the first without the
+second refused good code:
+
+- `lent` and `E084` retired. `lent T` reads as `ref T`, and the editor offers
+  the change. The bare `self` and `self: ref T` are one thing.
+- A borrow ends at the last use of what holds it (`E079`). An implicit move
+  marks its holders, and using a marked one is the error. A `ref` stored in
+  a global or given to C counts as kept.
+- The plan had a call keep nothing but what it hands back as a reference. A
+  *handle* counts too (`file.writer()`): a value holding an address that no
+  hook manages. Otherwise dropping `lent` would have lost the check on every
+  writer, reader and allocator.
+- One call taking both `ref a` and `a` moved is `E079`; it was missed.
+
+Moved to 9.10: the stored-view hole above. Telling `writer.write(ref text)`,
+which keeps nothing, from `keep.set(ref text)` takes its summaries. So does
+an owner that keeps an `unsafe ref` it was given (`list.add(file.writer())`).
 
 ### 9.10 A reference keeps its place (XL) [memory safety 3]
 

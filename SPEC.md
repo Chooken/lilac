@@ -106,25 +106,26 @@ through the function:
   with no `@on_drop` of its own; the structure can then not be used whole,
   its other fields can, and those still full drop with it. Setting the
   field again makes the structure whole.
-* **A borrowed place moves only by `@move`.** Once a `ref` to a local, or
-  to a field of it, is taken (`ref a`, a method call whose receiver is
-  `self: ref T`, a `ref` argument, an f-string hole of a hook that takes a
-  `ref`, a by-reference capture), a use that would move it implicitly is
-  `E079`: the reference could still point at it. `@move(a)` moves it
-  anyway, for code that knows no reference is used again. A `ref` has no
-  lifetime, so the local stays borrowed to the end of its scope, even
-  after it is set again; only paths that took the `ref` count. A type
+* **A value still pointed at moves only by `@move`.** While something that
+  points into a local is used later on some path, a use that would move the
+  local implicitly is `E079`. What points into it: a `ref` or `readonly`
+  variable or capture (of it, a field of it, or handed back by a call given
+  either), a scoped value, an f-string, and a **handle**: a value holding an
+  address (an `unsafe ref` or `ref unknown`, by value, in a field or
+  payload) in no part with an `@on_drop` or `@on_copy` of its own, such as a
+  writer over a file. A drop that runs the holder's own `@on_drop` is a use.
+  The borrow ends at the holder's last use, or when it is set to something
+  else; only paths that made it count. `@move(a)` moves it anyway, for code
+  that knows what the reference points at does not move with `a`. A type
   that copies is unaffected.
-* **A lent place is borrowed for the call.** Given to a `lent` or
-  `readonly` parameter (the bare `self` is lent, §5), a place is borrowed
-  only while the call runs, since such a parameter is never kept: when
-  the call hands back no reference and no scoped value, nothing points at
-  it after, and it moves on its last use with no `@move`. A call that
-  hands one back keeps it borrowed as a `ref` does: what it hands back
-  may point into it.
+* **A call borrows for the call.** A place given by `ref` or `readonly`, or
+  as a receiver, is borrowed while the call runs, and after it only by what
+  the call hands back, if that may point into it. So one call may not take
+  both `ref a` and `a` moved (`E079`). A reference stored in a global, and
+  one a C function was given as `ref`, are taken to be kept for good.
 * **A last use moves.** A by-value read of a whole local of a type that
   copies moves it instead when no path from there reads the local again
-  (before setting it again) and it is not borrowed: its `@on_copy`
+  (before setting it again) and no `ref` to it outlived its call: its `@on_copy`
   does not run, and it drops once, where it moved to. A read in a loop
   that can come round to another read copies. This is the same in every
   build, so code may not count on `@on_copy` running where no copy is
@@ -1218,10 +1219,8 @@ it moves it on. A `ref T` parameter borrows: the caller keeps ownership,
 and nothing behind the reference moves out (`E064`). Both are passed by
 address; only ownership differs.
 
-The bare `self` receiver is `self: lent T` (below): the method may read
-and change it, but keeps no reference to it. A method that keeps its
-receiver (one that builds a guard or a handle over it) writes `self: ref
-T`; one that only reads it writes `self: readonly T`. A method that
+The bare `self` receiver is `self: ref T`: the method may read and change
+it. One that only reads it writes `self: readonly T`. A method that
 consumes its receiver writes `self: T` (`get: function (self:
 Optional[T]) value: T else nothing`), so `found.get()` moves `found` at
 the call site. `@on_drop`, `@on_copy` and the other hooks keep the bare
@@ -1238,7 +1237,7 @@ value (a literal, a call's result, an operator's) is converted to `T`
 if needed and kept in a statement temporary, so `String.words("a b")`
 and `area(rectangle)` copy nothing. A `ref T` or `readonly T` value
 passes as it is. A method opts in with `self: readonly T`; the bare
-`self` is lent, which may change it.
+`self` is a `ref`, which may change it.
 
 Nothing is readonly unless it is written so. `readonly T` may be
 declared wherever a reference is: a parameter, an out, a local, a
@@ -1267,7 +1266,7 @@ takes the bare `self` and hands back a `ref T` to change in place, and
 `read` takes `self: readonly …` and hands back a `readonly T`.
 
 Changing a readonly value is `E082`: assigning it or anything inside it;
-giving it to anything declared `ref` or `lent` (a `ref` or `lent`
+giving it to anything declared `ref` (a `ref`
 parameter, a `ref` out, local, capture or scoped field, the receiver of a
 bare-`self` method, the operand of a hook whose parameter is a `ref`, a
 cast to its own `ref` type); and `@write`, `@read`, `@drop` or a
@@ -1283,46 +1282,13 @@ slot (a `ref function (ref T) Bool` parameter, a reflection test's
 stated type), since it takes whatever a `ref` takes, and one whose out
 is a `ref T` fits a stated `readonly T` out. The reverse does not hold.
 
-### Lent parameters
+### What a `ref` parameter may do
 
-A `lent T` parameter (`fill: function (buffer: lent Buffer, byte: Byte)`)
-is a reference the function may read and change through, but never
-keeps: it is lent for the call and given back when the call returns.
-The bare `self` is one. It is passed by address like a `ref T` (`L` in
-place of `R` in a symbol), and is given what a `ref T` is: `fill(ref
-buffer, 0)`, a `ref` variable (`fill(ref held, 0)`), or the receiver of
-a method call, which is borrowed unasked. A readonly value is not
-(`E082`).
-
-What is reached through a lent reference is lent: its fields and the
-elements of its arrays, but not what a `ref` field inside it points at,
-which is not part of it. A `ref` of such a place is lent, and so is a
-reference a call hands back after being given a lent one (as `lent` or
-`readonly`) whose type the lent value holds by value: `ref
-@array_at(ref self.bytes, i)` and `self.slot.get_ref()` are lent,
-`self.items.get(i)` (a reference into the list's memory) is not. A `ref`
-variable or a by-reference capture set from a lent reference is lent
-too.
-
-None of these is kept past the call. A lent reference may be read and
-written through; given to a `lent` or `readonly` parameter, or to a
-method whose receiver is the bare `self` or `self: readonly T`; held by
-a `ref` variable or a capture (which is then lent) or a scoped
-structure's field; and handed back through an out, as a `readonly` one
-may, which keeps the caller's argument borrowed (§1). Anything else is
-`E084`: holding it in an ordinary structure's field or a global,
-rebinding a `ref` variable that is not lent to it, giving it to a `ref`
-parameter (which may keep it), to a method whose receiver is `self: ref
-T`, or to a hook operand declared `ref`, and casting it to its own `ref`
-type. `lent` is written only on a parameter, a function's or a function
-type's (`E084` anywhere else, and on `ref unknown` or a function
-reference); `lent ref T`, `lent lent T`, `lent readonly T` and `lent
-function (…)` are parse errors (`E001`). A cast through `ref unknown`
-forgets lent, as it forgets readonly: it is the explicit way out.
-
-In return, the caller's variable is borrowed only for the call (§1): a
-method called on it that hands back no reference leaves it free to move
-on its last use.
+A `ref T` parameter is lent for the call: the function reads and changes
+what it points at, passes it on to other functions, and may hand back a
+reference into it. It cannot keep it, since nowhere it could be kept takes a
+plain `ref` ("Where a reference may live", below). So the caller's variable
+is free again after the call (§1):
 
 ```lilac
 Mapping: structure {
@@ -1342,13 +1308,15 @@ unmap: function (mapping: Mapping) nothing {
 main: function () nothing {
     mapping: Mapping = Mapping { sum = 0 }
     mapping.write(1)
-    unmap(mapping)   // moves: `write` kept nothing
+    unmap(mapping)   // moves: `write` handed nothing back
 }
 ```
 
-A function value whose parameter is `lent T` fits a stated `ref T` slot,
-and one whose parameter is `readonly T` a stated `lent T` slot: each
-takes whatever the stated one takes, and keeps no more.
+Code that does keep the address, in an `unsafe ref` field, promises that
+what it points at outlives it. When it hands back a value with that field,
+the caller's variable is still borrowed until the value's last use.
+
+`lent T` is the old name for `ref T` in a parameter, and means the same.
 
 ### References & Auto-Dereferencing
 
@@ -1450,7 +1418,7 @@ variable is not set to what is declared in a block inside its own.
 
 ### Where a reference may live; `unsafe ref`
 
-A `ref T` (and a `readonly T` or `lent T`) is a local, a parameter, an
+A `ref T` (and a `readonly T`) is a local, a parameter, an
 out, or a field of a scoped structure. An ordinary structure's field, an
 either's payload and a global holding one is `E072`: it could outlive
 what it points at. A `ref` array element is `E087`, and so is a `ref`
@@ -2055,7 +2023,7 @@ without them only the explicit intrinsic form works:
 
 **Equality (`==`) is `@eql(lhs, rhs)`, and goes part by part without one.** Like the other operators, `lhs == rhs` calls the `@eql` overload of exactly the operand types (two parameters and one out, else `E022`), but unlike them a miss is not `E043`: two values of one type are compared by what is in them, and values of different types are `E010`. A literal operand takes the other operand's type as any literal does (§2); when no `@eql` takes it so, and exactly one compares the other operand with a type the literal can be, it takes that type (`version == 2` with an `@eql` of a `Version` and an `Int`). A type with no `@eql` anywhere in it is compared bit for bit (`@mem_eql`). When a part of it has one, at any depth, each part is compared by its own `==`, as a copy copies part by part: a structure's fields in declaration order, an either's variant and then the payload it holds, an array's elements, stopping at the first that differs. So a structure holding a `String` compares the text, not where the text is kept. A `ref` field compares addresses, and a `tagless either`, which does not know what it holds, its bits. The parts are read in place, so a part whose `@eql` takes its operands by value must be copyable (`E064`). `@compares_bits(T)` says which of the two a type does. Because universal zero-initialization guarantees that unused memory and struct padding are always zeroed (and an either's payload area past its live payload, since a variant is built whole in a zeroed structure), bitwise comparison is 100% deterministic. An `@eql` body that means bit equality writes `@mem_eql(lhs, rhs)`, since `lhs == rhs` there calls itself. Bit-equality reads both sides in place; an `@eql` takes each by value or by `ref`, like any operator hook (below). `!=` is its negation, `not (lhs == rhs)`: an `@eql` out that is not a `@bit8` needs a `@conversion` to `@bit8`, as a condition does. On the raw `@fbitW` containers `==` compares the bit patterns directly: `0.0 == -0.0` is `0x0` (their sign bits differ) and two `NaN`s with identical bits are `0x1`. `Standard`'s float types have an `@eql` that is IEEE 754 equality: there `0.0 == -0.0` is true and a `NaN` equals nothing, itself included (`@mem_eql` compares their bits, `approximately_equals` takes a tolerance and `total_compare` is `totalOrder`, for sorting).
 
-**An operator hook takes each operand by value or by `ref`.** Each parameter of an operator's hook (every one in the table below that is not built in) says how it takes its operand: `lhs: T` reads it (a copy, or a move on a last use, §1), and `lhs: ref T` borrows it, as a method borrows its receiver, so `a == b` on a type whose copies run a hook (a `List`) copies nothing when its `@eql` takes `ref`s. A temporary operand is borrowed in place, and an operand that is already a `ref` is passed on. A `ref` operand's borrow lasts the rest of its scope, as a `self: ref T` receiver's does, so a later implicit move of it is `E079`; a `lent` or `readonly` one's ends with the call (§1). Overloads are told apart by their operand types alone: two of one name whose parameters differ only in `ref` (or whose outs differ) are `E020`. A `=>` hook that takes a `ref` does not fold as a constant (a constant has no address), so `Standard`'s numeric hooks take their operands by value. Only the operator borrows: a direct `@add(a, b)` call is an ordinary call, whose `ref` parameter takes a `ref` argument (`@add(ref a, ref b)`); `-x` is `@negate(x)`, the operator, either way.
+**An operator hook takes each operand by value or by `ref`.** Each parameter of an operator's hook (every one in the table below that is not built in) says how it takes its operand: `lhs: T` reads it (a copy, or a move on a last use, §1), and `lhs: ref T` borrows it, as a method borrows its receiver, so `a == b` on a type whose copies run a hook (a `List`) copies nothing when its `@eql` takes `ref`s. A temporary operand is borrowed in place, and an operand that is already a `ref` is passed on. The borrow ends with the call (§1). Overloads are told apart by their operand types alone: two of one name whose parameters differ only in `ref` (or whose outs differ) are `E020`. A `=>` hook that takes a `ref` does not fold as a constant (a constant has no address), so `Standard`'s numeric hooks take their operands by value. Only the operator borrows: a direct `@add(a, b)` call is an ordinary call, whose `ref` parameter takes a `ref` argument (`@add(ref a, ref b)`); `-x` is `@negate(x)`, the operator, either way.
 
 List of operators:
 | op | function |
@@ -2192,7 +2160,7 @@ writer `W` (§2, "Formatted strings"). Both parameters are `ref`s and it has
 no outs; any other shape is `E022`. The value may be `readonly T`
 (`self: readonly T` in a type's body), which formats readonly values too
 (§5, "Readonly parameters"); a hook whose value is a plain `ref` given a
-readonly one is `E082`, and given a lent one `E084`. It is indexed by its exact signature
+readonly one is `E082`. It is indexed by its exact signature
 like every hook, so one type may have a hook per writer, and a writer is
 any type: the compiler never looks inside `W`. A top-level hook may name a
 type the library does not own (`@format(value: ref @bit32, out: ref
