@@ -13,6 +13,7 @@ use lilac_resolve::{DefId, DefKind};
 use lilac_span::Span;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeRef};
 
+use crate::threads::Property;
 use crate::{Checker, Hook};
 
 /// The binary operators' hooks (`+` to `>=`).
@@ -149,6 +150,9 @@ impl Checker<'_> {
 
     fn collect_hooks_of(&mut self, hooks: &[DefId]) {
         for &def in hooks {
+            if Property::of_hook(&self.res.def(def).name).is_some() {
+                self.check_thread_hook(def);
+            }
             let d = self.res.def(def);
             let generic_owner = d
                 .parent
@@ -180,6 +184,10 @@ impl Checker<'_> {
         let def = self.res.def(key.def);
         let name = def.name.clone();
         let span = def.span;
+        // Read, never called or overloaded (`threads.rs`).
+        if Property::of_hook(&name).is_some() {
+            return;
+        }
         if !self.hook_shape_ok(&name, key, &sig) {
             return;
         }

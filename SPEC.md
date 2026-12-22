@@ -588,6 +588,11 @@ Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@
 | **`@is_copyable`** | `(T)` or `(value)` | Whether a by-value use of a `T` copies (§1), as a `@bit8` constant. |
 | **`@compares_bits`** | `(T)` or `(value)` | Whether `==` on two `T`s compares their bits: neither `T` nor a part of it has an `@eql`, as a `@bit8` constant. |
 | **`@is_same`** | `(T, U)` | Whether `T` and `U` are one type (aliases are their types; `ref` counts), as a `@bit8` constant. |
+| **`@is_sendable`** | `(T)` or `(value)` | Whether a `T` may move to another thread ([Threads and sharing](#threads-and-sharing)), as a `@bit8` constant. |
+| **`@is_shareable`** | `(T)` or `(value)` | Whether several threads may use a `readonly` reference to one `T` at once, as a `@bit8` constant. |
+| **`@is_scoped`** | `(T)` or `(value)` | Whether `T` is a scoped structure or a format, as a `@bit8` constant. |
+| **`@require_sendable`** | `(T)` or `(value)`, a statement | `E100` unless `@is_sendable(T)`, naming the part of `T` in the way. Runs nothing. |
+| **`@require_shareable`** | `(T)` or `(value)`, a statement | `E100` unless `@is_shareable(T)`, likewise. |
 | **`@mem_eql`** | `(left: T, right: T): @bit8` | Bit equality of two values of one type: what `==` does for a type with no `@eql` hook in it, whatever hooks it has (so an `@eql` body can use it). Neither side is moved or copied; different types are `E010`. |
 | **`@test_count`** | `(): @bit_native` | How many tests the program runs (its own `test` blocks, not a mounted library's; [Tests](#tests)), as a constant. |
 | **`@test_name`** | `(index: @bit_native): @byte_buffer` | The name of test `index`, counting from 0 in declaration order. Past the last traps. |
@@ -672,7 +677,8 @@ old value); `@write` is for an empty one. They need a `ref` to a known type
 is a constant, so `if @needs_drop(T)` lowers only the live arm.
 
 The reflection tests (`@has_field`, `@has_method`, `@has_function`,
-`@has_constant`, `@has_variant`, `@has_hook`, `@is_copyable`, `@compares_bits`, `@is_same`) let a generic body ask what
+`@has_constant`, `@has_variant`, `@has_hook`, `@is_copyable`, `@compares_bits`, `@is_same`,
+`@is_sendable`, `@is_shareable`, `@is_scoped`) let a generic body ask what
 its type arguments have. Each is a `@bit8` constant per instance, true
 only on an exact match of what a use would find there: the member is
 named by its identifier (`E022` otherwise), looked up through a `ref`
@@ -715,7 +721,8 @@ so nothing assumed is ever run. Own names (a bare `NAME` in the type's
 own body) and a member's address (`ref T.name`) are never assumed.
 Where an `@is_copyable(T)` test holds and is not known true, `T`
 copies: a by-value use there copies instead of moving, so the arm it
-rules out may use a move-only `T` twice.
+rules out may use a move-only `T` twice. Where an `@is_sendable(T)` or
+`@is_shareable(T)` test holds, a requirement of `T` does too.
 
 `@size_of` and `@align_of` are computed during lowering and are always
 constants. The `@layout_*` intrinsics answer per instance, like the
@@ -2202,6 +2209,59 @@ Buffer: structure {
     }
 }
 ```
+
+### Threads and sharing
+
+Two properties say what a type may do across threads. Each is decided
+when it is asked for, and nothing is checked until something asks:
+`@require_sendable(T)` and `@require_shareable(T)`, which a library that
+starts threads puts where a value crosses.
+
+- **Sendable**: a value of the type may move to another thread.
+- **Shareable**: several threads may use a `readonly` reference to one
+  value at once.
+
+| Type | Sendable | Shareable |
+| :--- | :--- | :--- |
+| a bit container, a float | yes | yes |
+| a function reference | yes | yes |
+| a structure, an either, an array | when every field, payload or element is | when every one is |
+| `ref X` in a scoped structure | when `X` is | when `X` is |
+| `readonly X` in a scoped structure | when `X` is shareable | when `X` is |
+| `unsafe ref X`, `ref unknown` | no | no |
+| `@byte_buffer`, a format | no | no |
+
+Plain data is shareable because nothing changes it through a `readonly`.
+A type that reaches itself is decided by its other parts.
+
+What the compiler does not check, it does not trust, so a type holding
+an `unsafe ref` says what it is itself, with a member hook, and its
+author answers for it:
+
+```lilac
+Box[T]: structure {
+    private {
+        data: unsafe ref T
+    }
+
+    /// It owns its value, so it is as safe across threads as the value is.
+    @sendable: function () yes: @bit8 => @is_sendable(T)
+    @shareable: function () yes: @bit8 => @is_shareable(T)
+}
+```
+
+`@sendable` and `@shareable` replace the table's answer for their type,
+in either direction. They are read when the type is asked about, never
+called: no parameters, one `@bit8` out, and a `=>` body made of `@bit8`
+literals, reflection tests, `not`, `and` and `or` (`E022` otherwise), at
+most once each per type (`E020`). One that asks about ever larger types
+of its own is `E051`. When a hook says no, the error quotes
+the first paragraph of its `///`, so write there what to do instead.
+
+A requirement that fails is `E100`, naming the part in the way and what
+to do about it. In a generic function it is a requirement of the type
+argument, `E042` at the use that chose it. Globals are not covered: two
+threads reach one with no value crossing.
 
 ### Platform hooks
 

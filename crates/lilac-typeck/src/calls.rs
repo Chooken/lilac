@@ -1433,6 +1433,9 @@ impl Checker<'_> {
                 self.check_format_consumer(fcx, intrinsic, name, args, span)
             }
             _ if intrinsic.is_reflection() => self.check_reflect(fcx, intrinsic, name, args, span),
+            _ if intrinsic.is_requirement() => {
+                self.check_requirement(fcx, intrinsic, name, args, span)
+            }
             _ if intrinsic.is_memory() => {
                 self.check_memory(fcx, intrinsic, name, args, span, expected)
             }

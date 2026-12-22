@@ -21,6 +21,11 @@ private {
 
         block_size: Int
 
+        // It owns its blocks, and nothing changes them through a
+        // `readonly`.
+        @sendable: function () yes: @bit8 => 0x1
+        @shareable: function () yes: @bit8 => 0x1
+
         /// Blocks of at least `default_block_size` bytes (rounded up to
         /// whole pages). The first block is mapped now, keeping its first
         /// `kept` bytes past the header for its owner (`kept_bytes`).

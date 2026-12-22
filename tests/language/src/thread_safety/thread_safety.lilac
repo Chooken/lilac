@@ -1,0 +1,165 @@
+// What may move to another thread (`@is_sendable`) and what several may
+// read at once (`@is_shareable`), decided part by part (SPEC, "Threads and
+// sharing").
+
+Point: structure {
+    x: @bit32
+    y: @fbit64
+}
+
+Choice: either {
+    Empty
+    Held: Point
+}
+
+Pointer: structure {
+    to: unsafe ref Point
+}
+
+Anything: structure {
+    any: ref unknown
+}
+
+Code: structure {
+    run: ref function () nothing
+}
+
+// Its author answers for the pointer; the rest is up to `T`.
+Owner[T]: structure {
+    to: unsafe ref T
+
+    @sendable: function () yes: @bit8 => @is_sendable(T)
+    @shareable: function () yes: @bit8 => @is_shareable(T)
+}
+
+// Moves between threads, but only one may use it at a time.
+Single: structure {
+    to: unsafe ref Point
+
+    @sendable: function () yes: @bit8 => 0x1
+}
+
+// A lock: what it holds takes turns, so it need not be shareable.
+Lock[T]: structure {
+    data: T
+
+    @shareable: function () yes: @bit8 => @is_sendable(T)
+}
+
+// Reaches itself through its owner: the other fields decide.
+Node: structure {
+    next: Owner[Node]
+    value: @bit32
+}
+
+BadNode: structure {
+    next: Owner[BadNode]
+    any: ref unknown
+}
+
+// A scoped structure's `ref` moves the access with it; a `readonly` may
+// be one of many.
+Borrow[T]: scoped structure {
+    to: ref T
+}
+
+Read[T]: scoped structure {
+    to: readonly T
+}
+
+Loose: scoped structure {
+    to: unsafe ref Point
+}
+
+Mixed: structure {
+    // Neither both nor either: `or`, `and` and `not` over the tests.
+    @sendable: function () yes: @bit8 => @is_sendable(Pointer) or not @is_shareable(Pointer) and @is_copyable(Point)
+    @shareable: function () yes: @bit8 => @has_field(Point, x, @bit32) and not @is_same(Point, Choice)
+}
+
+// Bit 0: sendable; bit 1: shareable.
+both[T]: function () bits: @bit32 {
+    bits = 0x0
+    if @is_sendable(T) { bits = 0x1 }
+    if @is_shareable(T) { bits = @i_add_32(bits, 0x2) }
+}
+
+test "thread_safety: plain data, code and what is made of them" {
+    Transcript.expect_code(both[@bit8](), 0x3)
+    Transcript.expect_code(both[Point](), 0x3)
+    Transcript.expect_code(both[Choice](), 0x3)
+    Transcript.expect_code(both[@array(Point, 4)](), 0x3)
+    Transcript.expect_code(both[Code](), 0x3)
+}
+
+test "thread_safety: what the compiler cannot see through" {
+    Transcript.expect_code(both[Pointer](), 0x0)
+    Transcript.expect_code(both[Anything](), 0x0)
+    Transcript.expect_code(both[@byte_buffer](), 0x0)
+    Transcript.expect_code(both[@array(Pointer, 2)](), 0x0)
+}
+
+test "thread_safety: hooks" {
+    Transcript.expect_code(both[Owner[Point]](), 0x3)
+    Transcript.expect_code(both[Owner[Pointer]](), 0x0)
+    Transcript.expect_code(both[Owner[Single]](), 0x1)
+    Transcript.expect_code(both[Single](), 0x1)
+    Transcript.expect_code(both[Lock[Single]](), 0x3)
+    Transcript.expect_code(both[Lock[Pointer]](), 0x0)
+    Transcript.expect_code(both[Mixed](), 0x3)
+}
+
+test "thread_safety: a type that reaches itself" {
+    Transcript.expect_code(both[Node](), 0x3)
+    Transcript.expect_code(both[Owner[Node]](), 0x3)
+    Transcript.expect_code(both[BadNode](), 0x0)
+    Transcript.expect_code(both[Owner[BadNode]](), 0x0)
+}
+
+test "thread_safety: scoped structures" {
+    Transcript.expect_code(both[Borrow[Point]](), 0x3)
+    Transcript.expect_code(both[Borrow[Single]](), 0x1)
+    Transcript.expect_code(both[Read[Point]](), 0x3)
+    Transcript.expect_code(both[Read[Single]](), 0x0)
+    Transcript.expect_code(both[Loose](), 0x0)
+}
+
+test "thread_safety: references themselves" {
+    code: @bit32 = 0x0
+    if @is_sendable(ref Single) { code = 0x1 }
+    Transcript.expect_code(code, 0x1)
+}
+
+test "thread_safety: scoped types" {
+    code: @bit32 = 0x0
+    if @is_scoped(Loose) { code = 0x1 }
+    if @is_scoped(Point) { code = 0x2 }
+    if @is_scoped(ref Loose) { code = 0x4 }
+    Transcript.expect_code(code, 0x1)
+}
+
+send[T]: function (_value: readonly T) sent: @bit32 {
+    @require_sendable(T)
+    sent = 0x1
+}
+
+// A requirement holds where a test says so, in every instance.
+send_if[T]: function (value: readonly T) sent: @bit32 {
+    sent = 0x0
+    if @is_sendable(T) {
+        @require_sendable(T)
+        @require_sendable(Owner[T])
+        sent = 0x1
+    }
+    if not @is_shareable(T) {
+        return
+    }
+}
+
+test "thread_safety: requirements" {
+    point: Point = Point { x = 0x1, y = 2.0 }
+    pointer: Pointer = Pointer { to = ref point }
+    Transcript.expect_code(send[Point](point), 0x1)
+    Transcript.expect_code(send_if[Point](point), 0x1)
+    Transcript.expect_code(send_if[Pointer](pointer), 0x0)
+}

@@ -76,7 +76,7 @@ Done since the three plans were written:
 As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
 a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
 commits have been pushed since; 0.3 is done once a run on GitHub
-passes. **Stage 9 is under way**: 9.1 to 9.4 are done, and 9.5 is
+passes. **Stage 9 is under way**: 9.1 to 9.5 are done, and 9.6 is
 next.
 
 ## What merging changed
@@ -1630,7 +1630,7 @@ Before its phases 2 and 3 are built:
 - The sync types' changing methods take `self: readonly`, so a scoped
   job can lock a `Mutex` it borrows by `readonly`.
 - `Shared[T]` is sendable only over a type that synchronizes itself
-  (its own `@shareable` hook) until 9.11 makes overlapping changes
+  until 9.11 makes overlapping changes
   through two handles panic, atomically; then it widens to any
   shareable `T`.
 
@@ -1642,6 +1642,21 @@ member hooks (`@sendable`, `@shareable`) for the exceptions, so
 `@is_shareable`, and `E100`, which names the field in the way, with a
 fix by kind. `Standard`'s types say what they are, and the sync types'
 changing methods take `self: readonly` (the refreshed plan's phase 2).
+
+**Done** (2026-12-22). `docs/threads-plan.md`'s phase 2 says what was
+built. What changed from the refreshed plan:
+
+- `Shared[T]` asks `T` for a constant, `IS_SYNCHRONIZED`, not for its
+  own `@shareable` hook: `List` needs that hook for its `unsafe ref`, so
+  the plan's rule would have let `Shared[List[Int]]` through. 9.11
+  removes the constant.
+- `Writer` and `Reader` are not sendable: they borrow their targets.
+- A hook's reason in the error is its own `///`, so the compiler names no
+  library type.
+- `@exclusive` waits for 9.6, which gives it its meaning.
+
+Nothing requires either property yet, so no program changes: 9.6's
+`Thread.start` is the first to ask.
 
 ### 9.6 `Standard.Threads` (M) [threads phase 3, friction 25]
 

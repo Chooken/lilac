@@ -245,7 +245,10 @@ impl Lower<'_> {
                 LirOperand::Reg(Reg::default())
             }
             // The ownership pass already turned its fields into places.
-            Intrinsic::Discard => LirOperand::Reg(Reg::default()),
+            // A requirement was typeck's to check: it runs nothing.
+            Intrinsic::Discard | Intrinsic::RequireSendable | Intrinsic::RequireShareable => {
+                LirOperand::Reg(Reg::default())
+            }
             _ => {
                 let Some(symbol) = intrinsic.runtime_symbol() else {
                     lilac_error::bug!(span, "intrinsic `{intrinsic:?}` has no lowering");

@@ -747,6 +747,14 @@ raw addresses require explicit conversion to `@bit_native`).
 | `Channel[T]` | MPMC/SPSC queue | `new(capacity)`, `send(v)`, `recv() Option[T]`, `try_send`, `try_recv`, `close` |
 | `ThreadError` | `either { SpawnFailed; Poisoned }` | |
 
+Which types may cross threads is checked where a thread starts
+(`@require_sendable`, SPEC "Threads and sharing"). `String`, `List`,
+`Map`, `Set` and `Box` can be sent when what they hold can. A `Shared[T]`
+can when `T` synchronizes itself: a `Mutex`, an atomic, or a type of your
+own with `IS_SYNCHRONIZED: Bool => true`. Pointers (`UnsafeSlice`,
+`CPointer`), handles that borrow (`Writer`, `Reader`) and a lock's guard
+cannot. Locks and atomics work through a `readonly`.
+
 Atomics live in `Standard.C` (`Atomic[T]`); `Arc[T]` in `Standard.Memory`
 becomes fully thread-safe through them.
 

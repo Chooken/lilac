@@ -4,8 +4,9 @@
 > 9.4) for `readonly`, scoped structures, `unsafe ref` and the
 > memory-safety plan. Phase 1 is done (guard pages, the default stack
 > size, `spawn_with`, `available_parallelism`); the native Linux thread
-> changes are cross-linked but have not yet run on Linux. Phases 2 to 6
-> are the roadmap's 9.5, 9.6, 9.7, 9.14 and 9.15.
+> changes are cross-linked but have not yet run on Linux. Phase 2
+> is done (9.5). Phases 3 to 6 are the roadmap's 9.6, 9.7, 9.14 and
+> 9.15.
 >
 > Goal: starting a thread, handing it work, and getting the result back
 > are each one obvious call, a program that shares data between threads
@@ -235,6 +236,8 @@ Phase 1 fixed 1 to 3 and 5; 4 is phases 2 and 3.
 
 ## Phase 2: thread safety in the type system (compiler)
 
+Done (2026-12-22). `SPEC.md`, "Threads and sharing", is what was built.
+
 Two properties, decided per type like `Checker::is_copyable`, after
 Rust's `Send` and `Sync`:
 
@@ -281,12 +284,10 @@ unsafe to share safe to share is the mutex's job. Sendable is still
 needed because the lock hands the value to whichever thread holds it,
 one after another.
 
-- **Hook shape** (`sigs::hook_shape_ok`, `E022`): no parameters, one
-  `@bit8` out, and a `=>` body made only of `@bit8` literals,
-  `@is_sendable(X)`, `@is_shareable(X)`, `not`, `and` and `or`. Typeck
-  decides it with no constant evaluator. It is a member hook, so a
-  generic instance answers for its own arguments. `@exclusive`
-  (decision 6) has the same shape.
+- **Hook shape** (`Checker::check_thread_hook`, `E022`): no parameters,
+  one `@bit8` out, and a `=>` body made only of `@bit8` literals,
+  reflection tests, `not`, `and` and `or`. Typeck reads it with no
+  constant evaluator. `@exclusive` (decision 6) comes with phase 3.
 - **Reflection tests** `@is_sendable(T)` and `@is_shareable(T)`
   (`Intrinsic::is_reflection`, `reflect.rs`) fold to `@bit8` per
   instance, like `@is_copyable`. In a template the answer is
@@ -300,34 +301,36 @@ one after another.
   `emit_requirement`. A failed instance folds into `E042` traced to the
   user's `start` call, and the template case is `dependent`. The
   diagnostic walks to the first field that blocks it
-  (`Checker::send_blocker`, like `copy_blocker`) and suggests by kind:
-  a `Shared` of data that changes gets `Shared[Sync.Mutex[…]]`, a
-  counter gets `Sync.AtomicInt`, and `ref unknown` or an `unsafe ref`
-  says the type has to declare it. The `E100` page has a worked example
-  of each, and of writing a hook.
+  (`Checker::blocker`) and says what to do by kind. When a hook said no,
+  it quotes the first paragraph of the hook's `///`, so `Shared` itself
+  suggests `Shared[Sync.Mutex[T]]` and the compiler names no library
+  type.
 - **`Standard` annotations**:
-  - both: `AtomicBool`, `AtomicInt`, `RawMutex`, `Condvar`; their
-    changing methods take `self: readonly` (`lock`, `increment`,
-    `notify_one`, ...), since they synchronize, so a scoped job that
-    holds a `readonly` of one can use it;
-  - `Mutex[T]`: both when `T` is sendable;
+  - `AtomicBool`, `AtomicInt`, `RawMutex`, `Condvar`: both, by
+    structure; their changing methods take `self: readonly` (`lock`,
+    `increment`, `notify_one`, ...), since they synchronize, so a scoped
+    job that holds a `readonly` of one can use it;
+  - `Mutex[T]`, `ReentrantMutex[T]`: both when `T` is sendable. Their
+    guards are never sendable, and shareable when `T` is;
   - `Shared[T]`/`Weak[T]`: both when `T` is sendable and shareable,
     once 9.11 makes a change through one handle that overlaps an
     access through another panic, atomically. Until then two threads
-    could change one value through two handles, so in 9.5 the hook
-    asks `T` to synchronize itself (`T`'s own `@shareable` hook, not
-    the structural rule): `Shared[Sync.Mutex[List[Int]]]` and
-    `Shared[Sync.AtomicInt]` are sendable, `Shared[List[Int]]` is not.
-    9.11 widens it;
-  - sendable when `T` is, shareable when `T` is (they own their
-    memory through an `unsafe ref`): `Box`, `List`, `Map`, `Set`,
-    `Memory`, `String`;
-  - `Allocator`, `Writer`, `Reader`: both, since every table made for
-    one must be safe to call from any thread (`ArenaAllocator` takes a
-    lock; `LocalArena` has no table);
-  - `UnsafeSlice` stays structurally unsendable (its `unsafe ref`
-    borrows), and so does `KeyValue`: right, since both point into
-    something else.
+    could change one value through two handles, so the hook also asks
+    `T` for the constant `IS_SYNCHRONIZED`, which the locks and atomics
+    have (and a user's type may). `T`'s own `@shareable` hook would not
+    do, as this plan first had it: `List` needs one too, for its
+    `unsafe ref`, and does not synchronize;
+  - `Box` and `Memory`: each when `T` is (they own their memory). `List`,
+    `Map`, `Set` and `String` follow by structure;
+  - `Allocator`: both, since every table made for one must be safe to
+    call from any thread. `ArenaAllocator` and `GeneralAllocator` lock;
+    `LocalArena` owns its blocks;
+  - `Writer` and `Reader` are neither (this plan first said both): they
+    borrow what they write to, such as a `StringWriter`, which is not
+    safe on two threads;
+  - `UnsafeSlice`, `KeyValue` and the C pointers are neither, by
+    structure: they point into something else. A `MemoryView` only
+    reads, so it is both.
 - **What it does not cover**: casts through `ref unknown` (the
   deliberate escape hatch; library code that casts must check itself),
   and globals, which no reference reaches. Globals are phase 6.

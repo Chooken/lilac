@@ -1,0 +1,29 @@
+// expect-error: E022
+// expect-stderr: error[E022]: `@sendable` must be declared in a type
+// expect-stderr: error[E022]: `@sendable` must be `@sendable: function () yes: @bit8 => condition`
+// expect-stderr: error[E022]: `@shareable` must be `@shareable: function () yes: @bit8 => condition`
+// expect-stderr: error[E020]: duplicate definition of `@sendable`
+// `@sendable` and `@shareable` are read, not called: a condition over the
+// type's parameters, once per type.
+
+@sendable: function () yes: @bit8 => 0x1
+
+Asks: structure {
+    data: @bit8
+
+    @sendable: function (self) yes: @bit8 => 0x1
+    @shareable: function () yes: @bit8 {
+        yes = 0x1
+    }
+}
+
+Computes[T]: structure {
+    data: @bit8
+
+    @sendable: function () yes: @bit8 => @is_sendable(T)
+    @sendable: function () yes: @bit8 => 0x1
+    @shareable: function () yes: @bit8 => @i_less_than_u_8(0x1, 0x2)
+}
+
+main: function () nothing {
+}

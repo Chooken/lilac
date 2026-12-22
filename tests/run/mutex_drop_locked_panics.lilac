@@ -1,7 +1,7 @@
 // build-arg: --stack-traces=off
 // expect-exit: 101
 // expect-stderr: panic: dropped a mutex while it is locked
-// expect-stderr:   at Standard.Sync.Mutex[Standard.Int].@on_drop (Standard/Sync/mutex.lilac:78:17)
+// expect-stderr:   at Standard.Sync.Mutex[Standard.Int].@on_drop (Standard/Sync/mutex.lilac:85:17)
 // expect-stderr:   (stack trace disabled; build with --stack-traces=on)
 // A Debug `Sync.Mutex` panics when it is dropped while it is locked. A
 // guard cannot outlive its mutex (`FAILS_guard_outlives_mutex`), so only

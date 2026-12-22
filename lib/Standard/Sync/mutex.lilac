@@ -30,19 +30,26 @@ Mutex[T]: structure {
         data: T
     }
 
+    /// It synchronizes itself: threads may change one through a `ref`
+    /// each, so a `Shared` of it may be sent (`Shared`).
+    IS_SYNCHRONIZED: Bool => true
+
+    /// Threads take turns with the value, so it need only be sendable.
+    @shareable: function () yes: @bit8 => @is_sendable(T)
+
     /// An unlocked mutex holding `value`.
     new: function (value: T) Mutex[T] => Mutex[T] { raw = RawMutex.UNLOCKED, data = value }
 
     /// Waits until no other thread holds the mutex, then holds it until
     /// the guard drops.
-    lock: function (self: ref Mutex[T]) guard: MutexGuard[T] {
+    lock: function (self: readonly Mutex[T]) guard: MutexGuard[T] {
         self.raw.lock()
         guard = MutexGuard[T] { mutex = ref self }
     }
 
     /// Holds the mutex if no thread does, without waiting; fails when it
     /// is held (by this thread too).
-    try_lock: function (self: ref Mutex[T]) guard: MutexGuard[T] else nothing {
+    try_lock: function (self: readonly Mutex[T]) guard: MutexGuard[T] else nothing {
         if self.raw.try_lock() {
             guard = MutexGuard[T] { mutex = ref self }
             return
@@ -52,7 +59,7 @@ Mutex[T]: structure {
 
     /// Like `lock`, but fails once about `nanos` nanoseconds have passed
     /// without getting the mutex.
-    lock_timeout: function (self: ref Mutex[T], nanos: @bit64) guard: MutexGuard[T] else nothing {
+    lock_timeout: function (self: readonly Mutex[T], nanos: @bit64) guard: MutexGuard[T] else nothing {
         if self.raw.lock_timeout(nanos) {
             guard = MutexGuard[T] { mutex = ref self }
             return
@@ -91,12 +98,18 @@ Mutex[T]: structure {
 MutexGuard[T]: scoped structure {
 
     private {
-        mutex: ref Mutex[T]
+        mutex: readonly Mutex[T]
     }
+
+    /// The thread that took a lock is the one that undoes it.
+    @sendable: function () yes: @bit8 => 0x0
+
+    @shareable: function () yes: @bit8 => @is_shareable(T)
 
     /// The guarded value. Writes through it change the mutex's value.
     value: function (self) value: ref T {
-        value = ref self.mutex.data
+        // The lock is held, so this thread alone reaches the value.
+        value = ref self.mutex.data as ref unknown as ref T
     }
 
     /// Unlocks the mutex now, before the guard's scope ends. Once `value`
@@ -109,7 +122,7 @@ MutexGuard[T]: scoped structure {
     /// Unlocks the mutex, sleeps until a notify of `condvar` (or
     /// spuriously), then locks it again and hands back the guard; see
     /// `Condvar`.
-    wait: function (self: MutexGuard[T], condvar: ref Condvar) guard: MutexGuard[T] {
+    wait: function (self: MutexGuard[T], condvar: readonly Condvar) guard: MutexGuard[T] {
         // The mutex stays this thread's across the wait, so the guard
         // carries over rather than dropping (and unlocking twice).
         @discard(self)
@@ -120,7 +133,7 @@ MutexGuard[T]: scoped structure {
     /// Like `wait`, but returns once about `nanos` nanoseconds have
     /// passed: `timed_out` says whether they have. The guard holds the
     /// mutex either way.
-    wait_timeout: function (self: MutexGuard[T], condvar: ref Condvar, nanos: @bit64) (guard: MutexGuard[T], timed_out: Bool) {
+    wait_timeout: function (self: MutexGuard[T], condvar: readonly Condvar, nanos: @bit64) (guard: MutexGuard[T], timed_out: Bool) {
         @discard(self)
         timed_out = condvar.wait_raw_timeout(ref self.mutex.raw, nanos)
         guard = MutexGuard[T] { mutex = ref self.mutex }

@@ -4,7 +4,15 @@ AtomicInt: structure {
 
     private {
         data: @bit_native
+
+        // The value, to change through a `readonly`: atomics are how
+        // several threads change one.
+        cell: function (self: readonly AtomicInt) ref @bit_native => ref self.data as ref unknown as ref @bit_native
     }
+
+    /// It synchronizes itself: threads may change one through a `ref`
+    /// each, so a `Shared` of it may be sent (`Shared`).
+    IS_SYNCHRONIZED: Bool => true
 
     new: function (value: Int) AtomicInt => AtomicInt { data = value }
 
@@ -12,40 +20,40 @@ AtomicInt: structure {
         result = @atomic_load_native(ref self.data)
     }
 
-    set: function (self, value: Int) nothing {
-        @atomic_store_native(ref self.data, value as @bit_native)
+    set: function (self: readonly AtomicInt, value: Int) nothing {
+        @atomic_store_native(ref self.cell(), value as @bit_native)
     }
 
-    increment: function (self) old_value: Int {
-        old_value = @atomic_add_native(ref self.data, 0x1)
+    increment: function (self: readonly AtomicInt) old_value: Int {
+        old_value = @atomic_add_native(ref self.cell(), 0x1)
     }
 
-    decrement: function (self) old_value: Int {
-        old_value = @atomic_sub_native(ref self.data, 0x1)
+    decrement: function (self: readonly AtomicInt) old_value: Int {
+        old_value = @atomic_sub_native(ref self.cell(), 0x1)
     }
 
-    get_then_add: function (self, amount: Int) old_value: Int {
-        old_value = @atomic_add_native(ref self.data, amount as @bit_native)
+    get_then_add: function (self: readonly AtomicInt, amount: Int) old_value: Int {
+        old_value = @atomic_add_native(ref self.cell(), amount as @bit_native)
     }
 
-    get_then_subtract: function (self, amount: Int) old_value: Int {
-        old_value = @atomic_sub_native(ref self.data, amount as @bit_native)
+    get_then_subtract: function (self: readonly AtomicInt, amount: Int) old_value: Int {
+        old_value = @atomic_sub_native(ref self.cell(), amount as @bit_native)
     }
 
-    get_then_min: function (self, value: Int) old_value: Int {
-        old_value = @atomic_min_native(ref self.data, value as @bit_native)
+    get_then_min: function (self: readonly AtomicInt, value: Int) old_value: Int {
+        old_value = @atomic_min_native(ref self.cell(), value as @bit_native)
     }
 
-    get_then_max: function (self, value: Int) old_value: Int {
-        old_value = @atomic_max_native(ref self.data, value as @bit_native)
+    get_then_max: function (self: readonly AtomicInt, value: Int) old_value: Int {
+        old_value = @atomic_max_native(ref self.cell(), value as @bit_native)
     }
 
-    get_then_swap: function (self, value: Int) old_value: Int {
-        old_value = @atomic_swap_native(ref self.data, value as @bit_native)
+    get_then_swap: function (self: readonly AtomicInt, value: Int) old_value: Int {
+        old_value = @atomic_swap_native(ref self.cell(), value as @bit_native)
     }
 
-    compare_and_swap: function (self, current_value: Int, new_value: Int) nothing else old_value: Int {
-        old_value = @atomic_compare_swap_native(ref self.data, current_value as @bit_native, new_value as @bit_native)
+    compare_and_swap: function (self: readonly AtomicInt, current_value: Int, new_value: Int) nothing else old_value: Int {
+        old_value = @atomic_compare_swap_native(ref self.cell(), current_value as @bit_native, new_value as @bit_native)
         if current_value != old_value {
             fail
         }

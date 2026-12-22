@@ -28,12 +28,16 @@ RawReentrantMutex: structure {
         depth: Int
     }
 
+    /// It synchronizes itself: threads may change one through a `ref`
+    /// each, so a `Shared` of it may be sent (`Shared`).
+    IS_SYNCHRONIZED: Bool => true
+
     /// A free lock (the zero value).
     UNLOCKED: RawReentrantMutex => RawReentrantMutex { raw = RawMutex.UNLOCKED, owner = 0x0, depth = 0 }
 
     /// Holds the lock: at once when this thread already does, else once
     /// no other thread does.
-    lock: function (self) nothing {
+    lock: function (self: readonly RawReentrantMutex) nothing {
         me: @bit64 = Os.current_thread_id()
         if self.relock(me) {
             return
@@ -44,7 +48,7 @@ RawReentrantMutex: structure {
 
     /// Holds the lock if no other thread does, without waiting: `true`
     /// when this thread already holds it.
-    try_lock: function (self) acquired: Bool {
+    try_lock: function (self: readonly RawReentrantMutex) acquired: Bool {
         me: @bit64 = Os.current_thread_id()
         acquired = true
         if self.relock(me) {
@@ -58,7 +62,7 @@ RawReentrantMutex: structure {
 
     /// Like `lock`, but gives up once about `nanos` nanoseconds have
     /// passed: `false` when it did not get the lock.
-    lock_timeout: function (self, nanos: @bit64) acquired: Bool {
+    lock_timeout: function (self: readonly RawReentrantMutex, nanos: @bit64) acquired: Bool {
         me: @bit64 = Os.current_thread_id()
         acquired = true
         if self.relock(me) {
@@ -72,15 +76,15 @@ RawReentrantMutex: structure {
 
     /// Undoes one `lock`; the last one frees the lock, waking a waiting
     /// thread if there is one. The calling thread must hold it.
-    unlock: function (self) nothing {
+    unlock: function (self: readonly RawReentrantMutex) nothing {
         if @builtin.Build.mode == .Debug {
             if @atomic_load_relaxed_64(ref self.owner) != Os.current_thread_id() {
                 @panic("unlocked a lock this thread does not hold")
             }
         }
-        self.depth -= 1
+        self.depth_cell() -= 1
         if self.depth == 0 {
-            @atomic_store_relaxed_64(ref self.owner, 0x0)
+            @atomic_store_relaxed_64(ref self.owner_cell(), 0x0)
             self.raw.unlock()
         }
     }
@@ -93,18 +97,22 @@ RawReentrantMutex: structure {
 
     private {
 
+        // What only the holder changes, reached through a `readonly`.
+        owner_cell: function (self: readonly RawReentrantMutex) ref @bit64 => ref self.owner as ref unknown as ref @bit64
+        depth_cell: function (self: readonly RawReentrantMutex) ref Int => ref self.depth as ref unknown as ref Int
+
         /// Counts one more `lock` when `me` already holds the lock.
-        relock: function (self, me: @bit64) held: Bool {
+        relock: function (self: readonly RawReentrantMutex, me: @bit64) held: Bool {
             held = @atomic_load_relaxed_64(ref self.owner) == me
             if held {
-                self.depth += 1
+                self.depth_cell() += 1
             }
         }
 
         /// Records `me` as the holder of the lock it just took.
-        take: function (self, me: @bit64) nothing {
-            @atomic_store_relaxed_64(ref self.owner, me)
-            self.depth = 1
+        take: function (self: readonly RawReentrantMutex, me: @bit64) nothing {
+            @atomic_store_relaxed_64(ref self.owner_cell(), me)
+            self.depth_cell() = 1
         }
     }
 }
@@ -137,19 +145,26 @@ ReentrantMutex[T]: structure {
         data: T
     }
 
+    /// It synchronizes itself: threads may change one through a `ref`
+    /// each, so a `Shared` of it may be sent (`Shared`).
+    IS_SYNCHRONIZED: Bool => true
+
+    /// Threads take turns with the value, so it need only be sendable.
+    @shareable: function () yes: @bit8 => @is_sendable(T)
+
     /// An unlocked mutex holding `value`.
     new: function (value: T) ReentrantMutex[T] => ReentrantMutex[T] { raw = RawReentrantMutex.UNLOCKED, data = value }
 
     /// Holds the mutex until the guard drops: at once when this thread
     /// already holds it, else once no other thread does.
-    lock: function (self: ref ReentrantMutex[T]) guard: ReentrantMutexGuard[T] {
+    lock: function (self: readonly ReentrantMutex[T]) guard: ReentrantMutexGuard[T] {
         self.raw.lock()
         guard = ReentrantMutexGuard[T] { mutex = ref self }
     }
 
     /// Holds the mutex if no other thread does, without waiting; fails
     /// when another thread holds it.
-    try_lock: function (self: ref ReentrantMutex[T]) guard: ReentrantMutexGuard[T] else nothing {
+    try_lock: function (self: readonly ReentrantMutex[T]) guard: ReentrantMutexGuard[T] else nothing {
         if self.raw.try_lock() {
             guard = ReentrantMutexGuard[T] { mutex = ref self }
             return
@@ -159,7 +174,7 @@ ReentrantMutex[T]: structure {
 
     /// Like `lock`, but fails once about `nanos` nanoseconds have passed
     /// without getting the mutex.
-    lock_timeout: function (self: ref ReentrantMutex[T], nanos: @bit64) guard: ReentrantMutexGuard[T] else nothing {
+    lock_timeout: function (self: readonly ReentrantMutex[T], nanos: @bit64) guard: ReentrantMutexGuard[T] else nothing {
         if self.raw.lock_timeout(nanos) {
             guard = ReentrantMutexGuard[T] { mutex = ref self }
             return
@@ -197,12 +212,18 @@ ReentrantMutex[T]: structure {
 ReentrantMutexGuard[T]: scoped structure {
 
     private {
-        mutex: ref ReentrantMutex[T]
+        mutex: readonly ReentrantMutex[T]
     }
+
+    /// The thread that took a lock is the one that undoes it.
+    @sendable: function () yes: @bit8 => 0x0
+
+    @shareable: function () yes: @bit8 => @is_shareable(T)
 
     /// The guarded value, the same one every guard of the mutex reaches.
     value: function (self) value: ref T {
-        value = ref self.mutex.data
+        // The lock is held, so this thread alone reaches the value.
+        value = ref self.mutex.data as ref unknown as ref T
     }
 
     /// Undoes this guard's lock now, before its scope ends. Once `value`

@@ -38,6 +38,10 @@ GeneralAllocator: structure {
         mutex: Sync.RawMutex
     }
 
+    /// Its lock guards every call.
+    @sendable: function () yes: @bit8 => 0x1
+    @shareable: function () yes: @bit8 => 0x1
+
     ALLOCATOR_TABLE: ref AllocatorTable[GeneralAllocator] => ref general_allocator_table
 
     /// The largest request a size class takes: 16 KiB.

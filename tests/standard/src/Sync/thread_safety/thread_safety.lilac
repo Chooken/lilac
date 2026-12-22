@@ -1,0 +1,99 @@
+// What `Standard`'s types are across threads (`@is_sendable`,
+// `@is_shareable`), and the sync types used through a `readonly`.
+
+using Standard
+using Standard.Collections
+using Standard.Heap as Heap
+using Standard.Io
+using Standard.Memory
+using Standard.Sync as Sync
+using Standard.Testing
+
+Counters: structure {
+    hits: Sync.AtomicInt
+    misses: Sync.AtomicInt
+
+    IS_SYNCHRONIZED: Bool => true
+}
+
+check[T]: function (sendable: Bool, shareable: Bool) nothing {
+    expect_with(@is_sendable(T) as Bool == sendable, $"{@type_name(T)} sendable")
+    expect_with(@is_shareable(T) as Bool == shareable, $"{@type_name(T)} shareable")
+}
+
+test "values and owners" {
+    check[Int](true, true)
+    check[Float64](true, true)
+    check[String](true, true)
+    check[List[String]](true, true)
+    check[Map[String, List[Int]]](true, true)
+    check[Set[Int]](true, true)
+    check[Box[List[Int]]](true, true)
+    check[Optional[String]](true, true)
+    check[Memory[Int]](true, true)
+}
+
+test "owners of what cannot cross" {
+    check[List[UnsafeSlice[Int]]](false, false)
+    check[Box[KeyValue[Int, Int]]](false, false)
+    check[Map[Int, Shared[Int]]](false, false)
+    check[Optional[UnsafeSlice[Int]]](false, false)
+}
+
+test "locks and atomics" {
+    check[Sync.AtomicInt](true, true)
+    check[Sync.AtomicBool](true, true)
+    check[Sync.RawMutex](true, true)
+    check[Sync.Condvar](true, true)
+    check[Sync.Mutex[List[Int]]](true, true)
+    check[Sync.ReentrantMutex[Int]](true, true)
+    check[Sync.Mutex[Shared[Int]]](false, false)
+    check[Sync.MutexGuard[Int]](false, true)
+    check[Sync.ReentrantMutexGuard[Int]](false, true)
+}
+
+test "shared values" {
+    check[Shared[Int]](false, false)
+    check[Shared[List[Int]]](false, false)
+    check[Shared[Sync.AtomicInt]](true, true)
+    check[Shared[Sync.Mutex[List[Int]]]](true, true)
+    check[Shared[Sync.Mutex[UnsafeSlice[Int]]]](false, false)
+    check[Shared[Counters]](true, true)
+    check[Weak[Sync.Mutex[Int]]](true, true)
+    check[Weak[Int]](false, false)
+}
+
+test "allocators, and handles that borrow" {
+    check[Heap.Allocator](true, true)
+    check[Heap.ArenaAllocator](true, true)
+    check[Heap.LocalArena](true, true)
+    check[Heap.GeneralAllocator](true, true)
+    check[Heap.PageAllocator](true, true)
+    check[Writer](false, false)
+    check[Reader](false, false)
+    // A view only reads, so a scoped thread may take one.
+    check[MemoryView[Int]](true, true)
+}
+
+add_twice: function (count: readonly Sync.AtomicInt, total: readonly Sync.Mutex[Int]) nothing {
+    count.increment()
+    count.get_then_add(1)
+    guard: Sync.MutexGuard[Int] = total.lock()
+    guard.value() += 2
+}
+
+test "a readonly lock locks" {
+    count: Sync.AtomicInt = Sync.AtomicInt.new(0)
+    total: Sync.Mutex[Int] = Sync.Mutex[Int].new(0)
+    add_twice(count, total)
+    add_twice(count, total)
+    expect_equal[Int](count.get(), 4)
+    expect_equal[Int](total.into_inner(), 4)
+
+    nested: Sync.ReentrantMutex[Int] = Sync.ReentrantMutex[Int].new(1)
+    view: readonly Sync.ReentrantMutex[Int] = ref nested
+    outer: Sync.ReentrantMutexGuard[Int] = view.lock()
+    inner: Sync.ReentrantMutexGuard[Int] = view.lock()
+    inner.value() += 1
+    expect_equal[Int](outer.value(), 2)
+}

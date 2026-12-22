@@ -1,0 +1,32 @@
+// expect-error: E100
+// expect-stderr: error[E100]: `Handle` cannot be sent to another thread
+// expect-stderr:    = note: field `memory` of `Handle` is `ref unknown`
+// expect-stderr:    = note: field `spare` of `Job` is `Pointer`
+// expect-stderr:    = note: field `to` of `Pointer` is `unsafe ref @bit32`
+// expect-stderr: error[E100]: `Named` cannot be shared between threads
+// expect-stderr:    = note: field `name` of `Named` is `@byte_buffer`
+// Pointers the compiler does not check are neither sendable nor
+// shareable, however deep in a type they are.
+
+Handle: structure {
+    memory: ref unknown
+}
+
+Pointer: structure {
+    to: unsafe ref @bit32
+}
+
+Job: structure {
+    count: @bit32
+    spare: Pointer
+}
+
+Named: structure {
+    name: @byte_buffer
+}
+
+main: function () nothing {
+    @require_sendable(Handle)
+    @require_sendable(Job)
+    @require_shareable(Named)
+}

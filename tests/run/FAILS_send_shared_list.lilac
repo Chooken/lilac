@@ -1,0 +1,17 @@
+// expect-error: E100
+// expect-stderr: error[E100]: `Job` cannot be sent to another thread
+// expect-stderr:    = note: field `counts` of `Job` is `Standard.Shared[Standard.Collections.List[Standard.Int]]`
+// expect-stderr:    = note: `Standard.Shared[Standard.Collections.List[Standard.Int]]` cannot be sent to another thread. Every owner reaches one value, and two threads could change it at the same time. Put a lock around it (`Shared[Sync.Mutex[T]]`), or make it an atomic.
+// A `Shared` value has many owners, so one that does not synchronize
+// itself cannot go to another thread; the hook's own `///` says why.
+
+using Standard
+using Standard.Collections
+
+Job: structure {
+    counts: Shared[List[Int]]
+}
+
+main: function () nothing {
+    @require_sendable(Job)
+}

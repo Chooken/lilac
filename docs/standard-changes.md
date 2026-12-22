@@ -305,3 +305,23 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Tests.** The whole `tests/standard` project; `tests/run/FAILS_stored_ref`
   and `tests/language`'s `unsafe_refs` for the rule.
 
+
+## `Standard` says what may cross threads
+
+- **What.** `Box`, `Memory` (so `List`, `Map`, `Set` and `String`),
+  `Shared`, `Weak`, `Allocator`, `ArenaAllocator`, `LocalArena` and
+  `GeneralAllocator` declare `@sendable` and `@shareable`; a `Mutex[T]`
+  and a `ReentrantMutex[T]` are shareable when `T` is sendable, and their
+  guards are never sendable. `Shared[T]` can be sent only over a type
+  that synchronizes itself, which says so with the constant
+  `IS_SYNCHRONIZED: Bool => true` (the locks, `Condvar` and the atomics
+  do). `lock`, `try_lock`, `lock_timeout`, `unlock`, the atomics' changes,
+  `Condvar`'s waits and wakes and `Os`'s `wait_on_address`/`wake_*` take
+  `readonly`, so a lock or an atomic reached through a `readonly` can be
+  used. Nothing that compiled stops compiling: only
+  `@require_sendable`/`@require_shareable` refuse a type, and `Standard`
+  calls neither before `Standard.Threads` (`docs/roadmap.md` 9.6).
+- **Why.** `docs/roadmap.md` 9.5: two threads that change one value must
+  take turns, and the error has to say how.
+- **Tests.** `tests/standard`'s `Sync.thread_safety`, `tests/language`'s
+  `thread_safety`, `tests/run/FAILS_send_*` and `FAILS_thread_hook_shape`.

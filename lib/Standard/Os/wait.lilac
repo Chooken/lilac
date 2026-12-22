@@ -11,19 +11,19 @@ using Standard.Os.MacOs as MacOs
 /// Sleeps while `word` holds `expected`, until a `wake_one` or `wake_all`
 /// of it. It may also return early (spuriously, or on a signal), so the
 /// caller always reads `word` again and decides whether to wait more.
-wait_on_address: function (word: lent @bit32, expected: @bit32) nothing {
+wait_on_address: function (word: readonly @bit32, expected: @bit32) nothing {
     wait_word(ref word, expected, 0x0, false)
 }
 
 /// Like `wait_on_address`, but returns once about `nanos` nanoseconds
 /// have passed. The caller keeps its own deadline: an early return does
 /// not say how much time is left.
-wait_on_address_timeout: function (word: lent @bit32, expected: @bit32, nanos: @bit64) nothing {
+wait_on_address_timeout: function (word: readonly @bit32, expected: @bit32, nanos: @bit64) nothing {
     wait_word(ref word, expected, nanos, true)
 }
 
 /// Wakes at most one thread waiting on `word`.
-wake_one: function (word: lent @bit32) nothing {
+wake_one: function (word: readonly @bit32) nothing {
     match PLATFORM {
         .Windows => {
             Windows.Synchronization.WakeByAddressSingle(ref word as ref unknown)
@@ -38,7 +38,7 @@ wake_one: function (word: lent @bit32) nothing {
 }
 
 /// Wakes every thread waiting on `word`.
-wake_all: function (word: lent @bit32) nothing {
+wake_all: function (word: readonly @bit32) nothing {
     match PLATFORM {
         .Windows => {
             Windows.Synchronization.WakeByAddressAll(ref word as ref unknown)
@@ -75,7 +75,7 @@ current_thread_id: function () id: @bit64 {
 private {
     /// One wait, forever unless `timed`. Every failure (a changed word, a
     /// signal, a timeout) is an early return the caller handles.
-    wait_word: function (word: lent @bit32, expected: @bit32, nanos: @bit64, timed: Bool) nothing {
+    wait_word: function (word: readonly @bit32, expected: @bit32, nanos: @bit64, timed: Bool) nothing {
         match PLATFORM {
             .Windows => {
                 millis: @bit32 = Windows.INFINITE

@@ -9,6 +9,10 @@ Box[T]: structure {
         allocator: Heap.Allocator
     }
 
+    /// It owns its value, so it is as safe across threads as the value is.
+    @sendable: function () yes: @bit8 => @is_sendable(T)
+    @shareable: function () yes: @bit8 => @is_shareable(T)
+
     /// A box holding `data`, moved onto the heap from
     /// `Heap.default_allocator`.
     new: function(data: T) box: Box[T] {

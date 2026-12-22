@@ -588,6 +588,17 @@ pub enum Intrinsic {
     ComparesBits,
     /// `@is_same(T, U)`: whether `T` and `U` are one type.
     IsSame,
+    /// `@is_sendable(T)`: whether a `T` may move to another thread.
+    IsSendable,
+    /// `@is_shareable(T)`: whether several threads may use a `readonly`
+    /// reference to one `T` at once.
+    IsShareable,
+    /// `@is_scoped(T)`: whether `T` is a scoped structure or a format.
+    IsScoped,
+    /// `@require_sendable(T)`: `E100` unless `@is_sendable(T)`.
+    RequireSendable,
+    /// `@require_shareable(T)`: `E100` unless `@is_shareable(T)`.
+    RequireShareable,
     /// `@mem_eql(left, right)`: bit equality of two values of one type,
     /// what `==` does without an `@eql` hook (a `@bit8`).
     MemEql,
@@ -727,7 +738,7 @@ impl Signature {
 
 impl Intrinsic {
     /// The intrinsics with a fixed name.
-    const PLAIN: [(&'static str, Self); 62] = [
+    const PLAIN: [(&'static str, Self); 67] = [
         ("@truncate", Self::Truncate),
         ("@extend_zero", Self::ExtendZero),
         ("@extend_sign", Self::ExtendSign),
@@ -779,6 +790,11 @@ impl Intrinsic {
         ("@is_copyable", Self::IsCopyable),
         ("@compares_bits", Self::ComparesBits),
         ("@is_same", Self::IsSame),
+        ("@is_sendable", Self::IsSendable),
+        ("@is_shareable", Self::IsShareable),
+        ("@is_scoped", Self::IsScoped),
+        ("@require_sendable", Self::RequireSendable),
+        ("@require_shareable", Self::RequireShareable),
         ("@mem_eql", Self::MemEql),
         ("@test_count", Self::TestCount),
         ("@test_name", Self::TestName),
@@ -805,7 +821,8 @@ impl Intrinsic {
 
     /// Whether this is a reflection test: `@has_field`, `@has_method`,
     /// `@has_function`, `@has_constant`, `@has_variant`, `@has_hook`,
-    /// `@is_copyable`, `@compares_bits` or `@is_same` (checked specially, by typeck's
+    /// `@is_copyable`, `@compares_bits`, `@is_same`, `@is_sendable`,
+    /// `@is_shareable` or `@is_scoped` (checked specially, by typeck's
     /// `reflect.rs`).
     #[must_use]
     pub fn is_reflection(self) -> bool {
@@ -820,7 +837,18 @@ impl Intrinsic {
                 | Self::IsCopyable
                 | Self::ComparesBits
                 | Self::IsSame
+                | Self::IsSendable
+                | Self::IsShareable
+                | Self::IsScoped
         )
+    }
+
+    /// Whether this requires a type to be safe across threads:
+    /// `@require_sendable` or `@require_shareable` (checked by typeck's
+    /// `threads.rs`; they run nothing).
+    #[must_use]
+    pub fn is_requirement(self) -> bool {
+        matches!(self, Self::RequireSendable | Self::RequireShareable)
     }
 
     /// Whether this reads a type's layout leaves: `@layout_count`,
@@ -1013,6 +1041,7 @@ impl Intrinsic {
     pub fn is_special(self) -> bool {
         self.is_memory()
             || self.is_reflection()
+            || self.is_requirement()
             || matches!(
                 self,
                 Self::SizeOf
@@ -1090,9 +1119,13 @@ impl Intrinsic {
                 &[("array", RefArray), ("index", native)],
                 Some(RefParam("T")),
             ),
-            Self::NeedsDrop | Self::IsCopyable | Self::ComparesBits => {
-                sig(&[("type", Type)], Some(Builtin(Ty::Bit8)))
-            }
+            Self::NeedsDrop
+            | Self::IsCopyable
+            | Self::ComparesBits
+            | Self::IsSendable
+            | Self::IsShareable
+            | Self::IsScoped => sig(&[("type", Type)], Some(Builtin(Ty::Bit8))),
+            Self::RequireSendable | Self::RequireShareable => sig(&[("type", Type)], None),
             Self::CompileError => sig(&[("message", StringLiteral)], None),
             Self::Panic => sig(&[("message", Message)], None),
             Self::Move => sig(&[("place", Slot::Param("T"))], Some(Slot::Param("T"))),
@@ -1405,6 +1438,11 @@ impl Intrinsic {
             Self::IsCopyable => "Whether a by-value use of a `type` copies: a constant `@bit8`.",
             Self::ComparesBits => "Whether `==` on two values of `type` compares their bits: neither it nor a part of it has an `@eql`. A constant `@bit8`.",
             Self::IsSame => "Whether `first` and `second` are one type: a constant `@bit8`.",
+            Self::IsSendable => "Whether a `type` may move to another thread: every part of it may, or its `@sendable` hook says so. A constant `@bit8`.",
+            Self::IsShareable => "Whether several threads may use a `readonly` reference to one `type` at once: every part of it may be, or its `@shareable` hook says so. A constant `@bit8`.",
+            Self::IsScoped => "Whether `type` is a scoped structure or a format, which only locals, parameters and outs hold: a constant `@bit8`.",
+            Self::RequireSendable => "Refuses to compile (`E100`) unless a `type` may move to another thread, naming the part of it that may not. Runs nothing.",
+            Self::RequireShareable => "Refuses to compile (`E100`) unless several threads may use a `readonly` reference to one `type` at once, naming the part of it that stops them. Runs nothing.",
             Self::MemEql => {
                 "Whether `left` and `right`, two values of one type, have the same bits: what `==` does for a type with no `@eql` hook in it. Neither is moved or copied."
             }
@@ -1652,6 +1690,10 @@ mod tests {
         assert_eq!(Intrinsic::lookup("@needs_drop"), Some(Intrinsic::NeedsDrop));
         assert_eq!(Intrinsic::lookup("@has_method"), Some(Intrinsic::HasMethod));
         assert_eq!(Intrinsic::lookup("@is_same"), Some(Intrinsic::IsSame));
+        assert_eq!(
+            Intrinsic::lookup("@is_sendable"),
+            Some(Intrinsic::IsSendable)
+        );
         assert_eq!(Intrinsic::lookup("@mem_eql"), Some(Intrinsic::MemEql));
         assert_eq!(
             Intrinsic::lookup("@test_function"),

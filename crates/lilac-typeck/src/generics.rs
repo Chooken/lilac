@@ -550,6 +550,7 @@ impl Checker<'_> {
                 Requirement::Arity { expected, found } => helps.push(format!(
                     "the call takes {expected} arguments, but {found} were supplied"
                 )),
+                Requirement::Threads { help: Some(help) } => helps.push(help.clone()),
                 Requirement::Mismatch { expected_ref: true } => {
                     helps.push("try passing a reference: `ref <value>`".to_owned());
                 }
@@ -643,7 +644,9 @@ fn phrase(diagnostic: &Diagnostic, requirement: &Requirement) -> String {
             let kind = if *method { "method" } else { "member" };
             format!("missing {kind} `{name}` on `{owner}`")
         }
-        Requirement::Arity { .. } | Requirement::Field => diagnostic.msg.to_string(),
+        Requirement::Arity { .. } | Requirement::Field | Requirement::Threads { .. } => {
+            diagnostic.msg.to_string()
+        }
         _ => diagnostic
             .labels
             .iter()

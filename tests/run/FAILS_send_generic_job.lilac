@@ -1,0 +1,26 @@
+// expect-error: E042
+// expect-stderr: error[E042]: type `Job` does not satisfy `start[T]` requirements
+// expect-stderr:              at start[Job] (FAILS_send_generic_job.lilac:25:5)
+// expect-stderr:    = note: field `memory` of `Job` is `ref unknown`
+// expect-stderr:    = help: a type that keeps its `ref unknown` safe across threads says so: `@sendable: function () yes: @bit8 => 0x1`
+// A requirement a generic function makes of its type fails where the
+// program called it with one that does not hold.
+
+Job: structure {
+    memory: ref unknown
+}
+
+Fine: structure {
+    count: @bit32
+}
+
+start[T]: function (_job: T) nothing {
+    @require_sendable(T)
+}
+
+main: function () nothing {
+    fine: Fine = Fine { count = 0x1 }
+    start[Fine](fine)
+    job: Job = Job { memory = @address_to_ptr(0x0) }
+    start[Job](job)
+}

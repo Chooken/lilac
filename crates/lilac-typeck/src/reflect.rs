@@ -110,7 +110,8 @@ fn common(left: Vec<Assumption>, right: &[Assumption]) -> Vec<Assumption> {
     left.into_iter().filter(|a| right.contains(a)).collect()
 }
 
-/// Whether `expr` is a member test itself (not one inside it).
+/// Whether `expr` is itself (not one inside it) a test whose answer the
+/// code it guards may assume: a member's, a hook's or a thread test.
 pub(crate) fn is_member_test(expr: &Expr) -> bool {
     let Expr::Call { callee, .. } = expr else {
         return false;
@@ -127,6 +128,8 @@ pub(crate) fn is_member_test(expr: &Expr) -> bool {
                 | Intrinsic::HasConstant
                 | Intrinsic::HasVariant
                 | Intrinsic::HasHook
+                | Intrinsic::IsSendable
+                | Intrinsic::IsShareable
         )
     )
 }
@@ -447,7 +450,11 @@ impl Checker<'_> {
         span: Span,
     ) -> Result<Called, ErrorGuaranteed> {
         let arity = match intrinsic {
-            Intrinsic::IsCopyable | Intrinsic::ComparesBits => 1,
+            Intrinsic::IsCopyable
+            | Intrinsic::ComparesBits
+            | Intrinsic::IsSendable
+            | Intrinsic::IsShareable
+            | Intrinsic::IsScoped => 1,
             Intrinsic::IsSame | Intrinsic::HasHook => 2,
             Intrinsic::HasVariant if args.len() == 2 => 2,
             _ => 3,
@@ -469,6 +476,9 @@ impl Checker<'_> {
             Intrinsic::ComparesBits => {
                 let ty = self.test_type(fcx, &args[0])?;
                 self.compares_bits(ty)
+            }
+            Intrinsic::IsScoped | Intrinsic::IsSendable | Intrinsic::IsShareable => {
+                self.check_thread_test(fcx, intrinsic, &args[0])?
             }
             Intrinsic::IsSame => {
                 let first = self.test_type(fcx, &args[0]);
@@ -548,7 +558,11 @@ impl Checker<'_> {
     /// A test's type operand: a type, a value standing for its type
     /// ([`Self::size_of_operand`]), or a function type, which may fail and
     /// needs no `ref` (it states a member's type, like an alias's target).
-    fn test_type(&mut self, fcx: &mut FnCx, arg: &Expr) -> Result<TypeRef, ErrorGuaranteed> {
+    pub(crate) fn test_type(
+        &mut self,
+        fcx: &mut FnCx,
+        arg: &Expr,
+    ) -> Result<TypeRef, ErrorGuaranteed> {
         let function = |expr: &Expr| match expr {
             Expr::TypeApp(ty) => match &ty.shape {
                 TypeShape::Function(func) => Some((ty.clone(), func.clone())),

@@ -1,7 +1,7 @@
 // build-arg: --stack-traces=off
 // expect-exit: 101
 // expect-stderr: panic: unlocked a lock this thread does not hold
-// expect-stderr:   at Standard.Sync.RawMutex.unlock (Standard/Sync/raw_mutex.lilac:68:17)
+// expect-stderr:   at Standard.Sync.RawMutex.unlock (Standard/Sync/raw_mutex.lilac:72:17)
 // expect-stderr:   (stack trace disabled; build with --stack-traces=on)
 // A Debug `Sync.RawMutex` panics when a thread unlocks a lock another
 // thread holds.

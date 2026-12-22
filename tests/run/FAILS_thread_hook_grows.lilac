@@ -1,0 +1,13 @@
+// expect-error: E051
+// expect-stderr: error[E051]: whether a `Wrap` may cross threads depends on ever larger types
+// A hook that asks about a larger type of its own each time never ends.
+
+Wrap[T]: structure {
+    data: T
+
+    @sendable: function () yes: @bit8 => @is_sendable(Wrap[Wrap[T]]) and @is_sendable(Wrap[Wrap[Wrap[T]]])
+}
+
+main: function () nothing {
+    @require_sendable(Wrap[@bit8])
+}

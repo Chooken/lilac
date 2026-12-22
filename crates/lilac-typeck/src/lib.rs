@@ -47,6 +47,7 @@ mod stored;
 mod suggest;
 mod tags;
 mod testing;
+mod threads;
 mod types;
 
 #[cfg(test)]
@@ -289,6 +290,11 @@ pub(crate) enum Requirement {
     Size,
     /// A hole has no `@format` for its type and the format's `W` (`E071`).
     Format,
+    /// A type may not be sent to or shared between threads (`E100`).
+    Threads {
+        /// What to do about it, which the `E042` repeats.
+        help: Option<String>,
+    },
     /// `@fields` met a type it cannot walk, or a field the visitor has no
     /// `@field` for (`E098`).
     Field,
@@ -312,6 +318,8 @@ pub(crate) struct Checker<'a> {
     pub layouts: TypeLayouts,
     /// What computed array lengths need (`lengths.rs`).
     pub lengths: Lengths,
+    /// What is known of each type across threads (`threads.rs`).
+    pub threads: threads::Threads,
     /// What `E042` is made from (`generics.rs`): who asked for each instance, and
     /// which failed.
     pub generics: GenericErrors,
@@ -365,6 +373,7 @@ impl<'a> Checker<'a> {
             work: Worklist::default(),
             layouts: TypeLayouts::default(),
             lengths: Lengths::default(),
+            threads: threads::Threads::default(),
             generics: GenericErrors::default(),
             assumed: Assumed::default(),
             bad_constants: Vec::new(),

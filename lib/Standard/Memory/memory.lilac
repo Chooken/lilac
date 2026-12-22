@@ -15,6 +15,10 @@ Memory[T]: structure {
         count: Int
     }
 
+    /// It owns its elements' room, so it is as safe across threads as they are.
+    @sendable: function () yes: @bit8 => @is_sendable(T)
+    @shareable: function () yes: @bit8 => @is_shareable(T)
+
     /// No elements, over the default allocator. Nothing is allocated, and
     /// the allocator is looked up, when it first grows (`resize`), so a
     /// global may start as one.

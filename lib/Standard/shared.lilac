@@ -16,6 +16,13 @@ Shared[T]: structure {
         ptr: unsafe ref SharedData[T]
     }
 
+    /// Every owner reaches one value, and two threads could change it at
+    /// the same time. Put a lock around it (`Shared[Sync.Mutex[T]]`), or
+    /// make it an atomic.
+    @sendable: function () yes: @bit8 => @is_sendable(T) and @is_shareable(T) and @has_constant(T, IS_SYNCHRONIZED, Bool)
+    /// As with `@sendable`: put a lock around the value.
+    @shareable: function () yes: @bit8 => @is_sendable(T) and @is_shareable(T) and @has_constant(T, IS_SYNCHRONIZED, Bool)
+
     /// A first owner of `value`, moved onto the heap from
     /// `Heap.default_allocator`.
     new: function (value: T) result: Shared[T] {
@@ -80,6 +87,13 @@ Weak[T]: structure {
     private {
         ptr: unsafe ref SharedData[T]
     }
+
+    /// Every owner reaches one value, and two threads could change it at
+    /// the same time. Put a lock around it (`Shared[Sync.Mutex[T]]`), or
+    /// make it an atomic.
+    @sendable: function () yes: @bit8 => @is_sendable(T) and @is_shareable(T) and @has_constant(T, IS_SYNCHRONIZED, Bool)
+    /// As with `@sendable`: put a lock around the value.
+    @shareable: function () yes: @bit8 => @is_sendable(T) and @is_shareable(T) and @has_constant(T, IS_SYNCHRONIZED, Bool)
 
     /// A new owner of the value, if it is still alive; fails once the last
     /// `Shared` of it has been dropped.

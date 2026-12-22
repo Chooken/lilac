@@ -191,6 +191,27 @@
   `*p`, and `@drop(p)` as the drop routine on `*p`. `@discard(x)` (`E066`:
   an owned structure, in a function of its type, `Env::owner`) lowers to
   nothing; the ownership pass gives it its meaning.
+- Thread safety (`lilac-typeck/src/threads.rs`, SPEC "Threads and
+  sharing", `docs/threads-plan.md` phase 2): `@is_sendable(T)` and
+  `@is_shareable(T)` fold like the reflection tests;
+  `@require_sendable`/`@require_shareable` (`Intrinsic::is_requirement`)
+  are `E100` through `emit_requirement` (`Requirement::Threads`) and
+  lower to nothing. `Checker::value_is` decides by structure from
+  `out.layouts` (a reference in an ordinary type is an `unsafe ref`; in a
+  scoped one the field's syntax says, `holds_unsafe`), memoized in
+  `Checker::threads` unless the answer hangs on a type still being
+  decided (`depends_on`) or on an assumption. A type's `@sendable` and
+  `@shareable` hooks are read from their syntax (`condition_holds`, each
+  test through `check_reflect` in the type's environment), so they never
+  enter the hook table (`add_hook` returns early); `check_thread_hook`
+  checks their shape. `blocker` finds the part in the way and quotes the
+  hook's `///`: the compiler names no library type. In `Standard`,
+  `Memory`, `Box`, `Shared`, `Weak`, `Allocator`, the arenas and
+  `GeneralAllocator` declare theirs, and the rest follows by structure.
+  The sync types' changing methods take `self: readonly` and change
+  their words through a private `cell()` (a cast through `ref unknown`).
+  `Shared[T]` asks `T` for the constant `IS_SYNCHRONIZED` until
+  `docs/roadmap.md` 9.11.
 - Reflection tests (`lilac-typeck/src/reflect.rs`, `docs/reflection-plan.md`):
   `@has_field`/`@has_method`/`@has_function`/`@has_constant`
   (`T, name, type`), `@has_variant` (`T, Name`, then the payload type

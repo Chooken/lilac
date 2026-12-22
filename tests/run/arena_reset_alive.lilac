@@ -1,14 +1,14 @@
 // expect-exit: 101
 // expect-stderr: panic: this arena still has 1 allocation alive at `reset`
 // expect-stderr: allocation 1 was made:
-// expect-stderr:   at Standard.Heap.Allocator.allocate_raw (Standard/Heap/allocator.lilac:155:22)
-// expect-stderr:   at Standard.Memory.Memory[Standard.Int].new_using (Standard/Memory/memory.lilac:40:36)
+// expect-stderr:   at Standard.Heap.Allocator.allocate_raw (Standard/Heap/allocator.lilac:160:22)
+// expect-stderr:   at Standard.Memory.Memory[Standard.Int].new_using (Standard/Memory/memory.lilac:44:36)
 // expect-stderr:   at Standard.Collections.List[Standard.Int].new_using (Standard/Collections/list.lilac:40:20)
 // expect-stderr:   at fill (arena_reset_alive.lilac:22:13)
 // expect-stderr:   at main (arena_reset_alive.lilac:28:24)
 // expect-stderr: `reset` was called:
-// expect-stderr:   at Standard.Heap.ArenaState.check_none_alive (Standard/Heap/arena_allocator.lilac:340:13)
-// expect-stderr:   at Standard.Heap.ArenaAllocator.reset (Standard/Heap/arena_allocator.lilac:136:9)
+// expect-stderr:   at Standard.Heap.ArenaState.check_none_alive (Standard/Heap/arena_allocator.lilac:344:13)
+// expect-stderr:   at Standard.Heap.ArenaAllocator.reset (Standard/Heap/arena_allocator.lilac:140:9)
 // expect-stderr:   at main (arena_reset_alive.lilac:29:5)
 // A Debug `Heap.ArenaAllocator` reset while a list made from it is alive
 // panics, saying where the list's memory was made and where the reset was.

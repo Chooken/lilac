@@ -24,7 +24,14 @@ Condvar: structure {
         /// Bumped by every notify, so a waiter that read it before
         /// unlocking does not sleep through a notify after.
         sequence: @bit32
+
+        // The counter, to change through a `readonly`.
+        cell: function (self: readonly Condvar) ref @bit32 => ref self.sequence as ref unknown as ref @bit32
     }
+
+    /// It synchronizes itself: threads may change one through a `ref`
+    /// each, so a `Shared` of it may be sent (`Shared`).
+    IS_SYNCHRONIZED: Bool => true
 
     /// A condition variable with no waiters (the zero value).
     NEW: Condvar => Condvar { sequence = 0x0 }
@@ -32,7 +39,7 @@ Condvar: structure {
     /// Unlocks `mutex`, which the calling thread holds, sleeps until a
     /// notify (or spuriously), then locks it again. `MutexGuard.wait` is
     /// this for a `Mutex`.
-    wait_raw: function (self, mutex: ref RawMutex) nothing {
+    wait_raw: function (self: readonly Condvar, mutex: readonly RawMutex) nothing {
         sequence: @bit32 = @atomic_load_relaxed_32(ref self.sequence)
         mutex.unlock()
         Os.wait_on_address(ref self.sequence, sequence)
@@ -43,7 +50,7 @@ Condvar: structure {
     /// passed: `timed_out` says whether they have. `mutex` is held again
     /// either way. The OS wait may return early, so this one keeps the
     /// deadline: it returns before it only once notified.
-    wait_raw_timeout: function (self, mutex: ref RawMutex, nanos: @bit64) timed_out: Bool {
+    wait_raw_timeout: function (self: readonly Condvar, mutex: readonly RawMutex, nanos: @bit64) timed_out: Bool {
         start: @bit64 = Os.monotonic_nanos()
         sequence: @bit32 = @atomic_load_relaxed_32(ref self.sequence)
         mutex.unlock()
@@ -63,16 +70,16 @@ Condvar: structure {
     }
 
     /// Wakes one thread waiting here, if any.
-    notify_one: function (self) nothing {
+    notify_one: function (self: readonly Condvar) nothing {
         // Relaxed: the mutex orders the change being announced, and the
         // kernel's check of the word orders the wake against the sleep.
-        @atomic_add_relaxed_32(ref self.sequence, 0x1)
+        @atomic_add_relaxed_32(ref self.cell(), 0x1)
         Os.wake_one(ref self.sequence)
     }
 
     /// Wakes every thread waiting here.
-    notify_all: function (self) nothing {
-        @atomic_add_relaxed_32(ref self.sequence, 0x1)
+    notify_all: function (self: readonly Condvar) nothing {
+        @atomic_add_relaxed_32(ref self.cell(), 0x1)
         Os.wake_all(ref self.sequence)
     }
 }
