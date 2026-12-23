@@ -85,6 +85,24 @@ Window: structure {
         }
     }
 
+    /// Starts taking text: what is typed comes as `Events.Event.TextInput`,
+    /// and a device without a keyboard shows one. Windows don't take text
+    /// until this is called.
+    start_text_input: function (self: readonly Window) nothing else error: Error {
+        if not C.SDL_StartTextInput(ref self.raw()) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// Stops taking text.
+    stop_text_input: function (self: readonly Window) nothing else error: Error {
+        if not C.SDL_StopTextInput(ref self.raw()) {
+            error = Error.current()
+            fail
+        }
+    }
+
     /// The `SDL_Window`, for a call to SDL itself: the escape hatch to
     /// SDL's own API. It stays valid while this `Window` lives.
     raw: function (self: readonly Window) ref C.SDL_Window =>

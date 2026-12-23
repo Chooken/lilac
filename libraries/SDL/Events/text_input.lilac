@@ -1,0 +1,10 @@
+using Standard
+
+/// Text a person typed, as their keyboard and input method make it: a letter
+/// with its accent, or a whole word. It only comes while a window takes text
+/// (`Video.Window.start_text_input`).
+TextInput: structure {
+    text: String
+    /// The id of the window with keyboard focus.
+    window: Uint32
+}

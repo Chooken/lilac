@@ -26,6 +26,8 @@ Event: either {
     WindowResized: WindowResize
     KeyDown: KeyEvent
     KeyUp: KeyEvent
+    /// Text was typed into a window that takes it.
+    TextInput: TextInput
     MouseMotion: MouseMotion
     MouseButtonDown: MouseButtonEvent
     MouseButtonUp: MouseButtonEvent
@@ -54,6 +56,8 @@ Event: either {
             event = .KeyDown(key_of(raw.key))
         } else if kind == event_type(C.SDL_EVENT_KEY_UP) {
             event = .KeyUp(key_of(raw.key))
+        } else if kind == event_type(C.SDL_EVENT_TEXT_INPUT) {
+            event = .TextInput(TextInput { text = $"{raw.text.text}", window = raw.text.windowID })
         } else if kind == event_type(C.SDL_EVENT_MOUSE_MOTION) {
             event = .MouseMotion(MouseMotion {
                 x = raw.motion.x

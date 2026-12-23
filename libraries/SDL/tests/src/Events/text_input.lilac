@@ -1,0 +1,24 @@
+using Standard
+using Standard.C
+using Standard.Testing
+using SDL.Events
+using SDL.C as C
+
+test "typed text comes with its window" {
+    raw: C.SDL_Event = C.SDL_Event.text(C.SDL_TextInputEvent {
+        type = C.SDL_EVENT_TEXT_INPUT
+        reserved = 0
+        timestamp = 0
+        windowID = 7
+        text = CString.literal("h\u{E9}")
+    })
+
+    match Event.from_c(raw) {
+        .TextInput -> typed: TextInput => {
+            expect_equal[String](typed.text, "h\u{E9}")
+            expect_equal[Uint32](typed.window, 7)
+        }
+    } else {
+        fail_with("it is another event")
+    }
+}
