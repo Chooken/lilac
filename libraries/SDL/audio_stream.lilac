@@ -1,0 +1,83 @@
+using Standard
+using Standard.C
+using Standard.Collections
+
+private {
+    /// The one owner of an `SDL_AudioStream`, destroyed with the last
+    /// `AudioStream` copy. That closes its device too.
+    AudioStreamContainer: structure {
+        handle: unsafe ref C.SDL_AudioStream
+        audio: AudioSystem
+
+        @on_drop: function (self) nothing {
+            C.SDL_DestroyAudioStream(ref self.handle)
+        }
+    }
+}
+
+/// Samples on their way to the default sound device
+/// (`SDL_OpenAudioDeviceStream`), which plays them in the order they are
+/// given. SDL converts them to what the device takes. Copying one shares it.
+///
+/// ```
+/// stream: AudioStream = AudioStream.open(audio, 48000, 2) else -> error: Error { ... }
+/// stream.put(samples) else -> error: Error { ... }
+/// ```
+AudioStream: structure {
+    private {
+        container: Shared[AudioStreamContainer]
+        channels: Int
+    }
+
+    /// Opens the default device for `rate` frames a second of `channels`
+    /// samples each, and starts it.
+    open: function (audio: AudioSystem, rate: Int, channels: Int) stream: AudioStream else error: Error {
+        spec: C.SDL_AudioSpec = C.SDL_AudioSpec {
+            format = C.SDL_AUDIO_F32
+            channels = channels.to_int32_wrapping() as CInt
+            freq = rate.to_int32_wrapping() as CInt
+        }
+        handle: CPointer[C.SDL_AudioStream] = CPointer[C.SDL_AudioStream].new(ref C.SDL_OpenAudioDeviceStream(
+            C.SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
+            ref spec,
+            @address_to_ptr(0x0) as ref C.SDL_AudioStreamCallback,
+            @address_to_ptr(0x0)
+        ))
+        if handle.is_null() {
+            error = Error.current()
+            fail
+        }
+        stream = AudioStream {
+            container = Shared[AudioStreamContainer].new(AudioStreamContainer { handle = ref handle.address, audio = audio })
+            channels = channels
+        }
+
+        // The device starts paused.
+        if not C.SDL_ResumeAudioStreamDevice(ref stream.raw()) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// Adds `samples` to what waits to be played, one for each channel in
+    /// turn (`SDL_PutAudioStreamData`). SDL copies them.
+    put: function (self: readonly AudioStream, samples: readonly List[Float32]) nothing else error: Error {
+        count: Int = samples.get_count()
+        if count == 0 {
+            return
+        }
+        bytes: CInt = (count * 4).to_int32_wrapping() as CInt
+        if not C.SDL_PutAudioStreamData(ref self.raw(), ref samples.read(0) as ref unknown, bytes) {
+            error = Error.current()
+            fail
+        }
+    }
+
+    /// How many frames still wait to be played (`SDL_GetAudioStreamQueued`).
+    queued_frames: function (self: readonly AudioStream) Int =>
+        (C.SDL_GetAudioStreamQueued(ref self.raw()) as Int).max(0) / (4 * self.channels)
+
+    /// The `SDL_AudioStream`, for a call to SDL itself: the escape hatch.
+    raw: function (self: readonly AudioStream) ref C.SDL_AudioStream =>
+        ref self.container.read().handle as ref unknown as ref C.SDL_AudioStream
+}
