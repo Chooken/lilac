@@ -1,0 +1,162 @@
+using Standard
+using Standard.C
+using Standard.Heap
+using Standard.Sync as Sync
+
+/// What a person did with a `FileDialog`.
+FileAnswer: either {
+    /// Nothing yet: it is still open.
+    Waiting
+    /// They chose the file at this path. One to save to may not be there yet.
+    Chosen: String
+    /// They closed it without choosing.
+    Cancelled
+    /// The system couldn't show it, and why.
+    Failed: String
+}
+
+/// The files a `FileDialog` shows.
+FileFilter: structure {
+    /// What a person reads, such as `Characters`.
+    name: String
+    /// How their names end, without the dot: `character`, or `png;jpg` for either.
+    extensions: String
+}
+
+/// The system's own window for choosing a file. The program goes on while it is
+/// open: ask for the `answer` every frame. Open one on the thread that started SDL, and
+/// go on reading events meanwhile.
+///
+/// ```
+/// filter: FileFilter = FileFilter { name = "Characters", extensions = "character" }
+/// dialog: FileDialog = FileDialog.open(window, filter, "assets/characters")
+///
+/// // Each frame:
+/// match dialog.answer() {
+///     .Chosen -> path: String => { ... }
+/// } else {}
+/// ```
+///
+/// Dropping it doesn't close the window, but nobody gets the answer then.
+FileDialog: structure {
+    private {
+        answers: Sync.Receiver[FileAnswer]
+    }
+
+    /// Asks for a file that is there. `location` is the folder or the file it starts
+    /// at, or empty for one the system picks.
+    open: function (
+        window: readonly Window,
+        filter: FileFilter,
+        location: String
+    ) dialog: FileDialog {
+        question: ref FileQuestion, answers: Sync.Receiver[FileAnswer] = ask(filter, location)
+        dialog = FileDialog { answers = answers }
+        C.SDL_ShowOpenFileDialog(
+            ref sdl_file_dialog_answer,
+            ref question as ref unknown,
+            ref window.raw(),
+            ref question.filter,
+            1,
+            question.start(),
+            false
+        )
+    }
+
+    /// Asks where to save a file. The system asks before one that is there is taken.
+    save: function (
+        window: readonly Window,
+        filter: FileFilter,
+        location: String
+    ) dialog: FileDialog {
+        question: ref FileQuestion, answers: Sync.Receiver[FileAnswer] = ask(filter, location)
+        dialog = FileDialog { answers = answers }
+        C.SDL_ShowSaveFileDialog(
+            ref sdl_file_dialog_answer,
+            ref question as ref unknown,
+            ref window.raw(),
+            ref question.filter,
+            1,
+            question.start()
+        )
+    }
+
+    /// What the person did, once. After that it is `Cancelled`.
+    answer: function (self: readonly FileDialog) answer: FileAnswer {
+        answer = if self.answers.is_finished() then FileAnswer.Cancelled else FileAnswer.Waiting
+
+        if self.answers.try_receive() -> given: FileAnswer {
+            answer = given
+        }
+    }
+}
+
+private {
+    /// What SDL needs until the person has answered, in a place of its own: they may
+    /// take longer than the program does.
+    FileQuestion: structure {
+        name: String
+        extensions: String
+        location: String
+        filter: C.SDL_DialogFileFilter
+        answers: Sync.Sender[FileAnswer]
+        /// Says why there was no window. The callback is in every program that has this
+        /// library, so it calls SDL only through here.
+        reason: ref function () String
+
+        /// Where it starts, or C's null for anywhere.
+        start: function (self: readonly FileQuestion) start: CString {
+            start = self.location
+
+            if self.location == "" {
+                start = CString { data = @address_to_ptr(0x0) as ref CChar }
+            }
+        }
+    }
+
+    last_error: function () String => $"{Error.current()}"
+
+    ask: function (
+        filter: FileFilter,
+        location: String
+    ) (question: ref FileQuestion, answers: Sync.Receiver[FileAnswer]) {
+        sender: Sync.Sender[FileAnswer], receiver: Sync.Receiver[FileAnswer] =
+            Sync.Channel[FileAnswer].new()
+        answers = receiver
+
+        question = ref get_default_allocator().unsafe_create[FileQuestion](FileQuestion {
+            name = filter.name
+            extensions = filter.extensions
+            location = location
+            filter = C.SDL_DialogFileFilter {
+                name = CString.literal("")
+                pattern = CString.literal("")
+            }
+            answers = sender
+            reason = ref last_error
+        })
+
+        // A short text is kept in the string itself, so they are only in place now.
+        question.filter.name = question.name
+        question.filter.pattern = question.extensions
+    }
+
+    /// SDL's callback, which may come on another thread.
+    sdl_file_dialog_answer: export function (
+        userdata: ref unknown,
+        filelist: ref CString,
+        filter: CInt
+    ) nothing {
+        question: ref FileQuestion = userdata as ref FileQuestion
+        answer: FileAnswer = .Cancelled
+
+        if CPointer[CString].new(ref filelist).is_null() {
+            answer = .Failed(question.reason())
+        } else if not filelist.is_null() {
+            answer = .Chosen($"{filelist}")
+        }
+
+        question.answers.send(answer)
+        get_default_allocator().unsafe_destroy[FileQuestion](ref question)
+    }
+}

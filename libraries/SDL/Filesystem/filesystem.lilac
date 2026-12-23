@@ -45,6 +45,19 @@ create_directory: function (path: Format) nothing else error: Error {
     }
 }
 
+/// The folder where a program may keep files of its own for this person, ending in a
+/// slash (`SDL_GetPrefPath`). It is made when it isn't there. Always use the same two
+/// names, and only letters, digits, spaces, `-` and `_` in them.
+user_folder: function (organization: String, program: String) path: String else error: Error {
+    raw: CString = C.SDL_GetPrefPath(organization, program)
+    if raw.is_null() {
+        error = Error.current()
+        fail
+    }
+    path = $"{raw}"
+    C.SDL_free(ref raw.data as ref unknown)
+}
+
 /// Removes the file or empty directory at `path` (`SDL_RemovePath`).
 remove_path: function (path: Format) nothing else error: Error {
     text: String = String.new(path)
