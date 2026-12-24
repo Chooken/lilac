@@ -428,14 +428,55 @@ Int64: structure {
     @conversion: function (from: @bit64) Int64 => Int64 { data = from }
     @conversion: function (from: Int64) @bit64 => from.data
 
-    // `as` from every integer type whose values all fit.
+    // From every integer type whose values all fit.
+
+    /// Exact: every `Int8` is one of these.
     @conversion: function (from: Int8) Int64 => Int64 { data = @extend_sign(from as @bit8) }
+
+    /// Exact: every `Int16` is one of these.
     @conversion: function (from: Int16) Int64 => Int64 { data = @extend_sign(from as @bit16) }
+
+    /// Exact: every `Int32` is one of these.
     @conversion: function (from: Int32) Int64 => Int64 { data = @extend_sign(from as @bit32) }
+
+    /// Exact: every `Int` is one of these.
     @conversion: function (from: Int) Int64 => Int64 { data = @extend_sign(from as @bit_native) }
+
+    /// Exact: every `Uint8` is one of these.
     @conversion: function (from: Uint8) Int64 => Int64 { data = @extend_zero(from as @bit8) }
+
+    /// Exact: every `Uint16` is one of these.
     @conversion: function (from: Uint16) Int64 => Int64 { data = @extend_zero(from as @bit16) }
+
+    /// Exact: every `Uint32` is one of these.
     @conversion: function (from: Uint32) Int64 => Int64 { data = @extend_zero(from as @bit32) }
+
+    // From every other number type, only by `as`.
+
+    /// Keeps the bits, so a `Uint64` past `Int64.MAX` is negative:
+    /// `18446744073709551615` is `-1`.
+    /// The same as [Uint64.to_int64_wrapping].
+    @cast: function (from: Uint64) Int64 => from.to_int64_wrapping()
+
+    /// Keeps the bits, so a `Uint` past `Int64.MAX` is negative:
+    /// `18446744073709551615` is `-1`.
+    /// The same as [Uint.to_int64_wrapping].
+    @cast: function (from: Uint) Int64 => from.to_int64_wrapping()
+
+    /// Drops the fraction: `3.9` is `3`, and `-3.9` is `-3`. Past the ends it is
+    /// `Int64.MIN` or `Int64.MAX`, and NaN is `0`.
+    /// The same as [Float16.to_int64_truncated].
+    @cast: function (from: Float16) Int64 => from.to_int64_truncated()
+
+    /// Drops the fraction: `3.9` is `3`, and `-3.9` is `-3`. Past the ends it is
+    /// `Int64.MIN` or `Int64.MAX`, and NaN is `0`.
+    /// The same as [Float32.to_int64_truncated].
+    @cast: function (from: Float32) Int64 => from.to_int64_truncated()
+
+    /// Drops the fraction: `3.9` is `3`, and `-3.9` is `-3`. Past the ends it is
+    /// `Int64.MIN` or `Int64.MAX`, and NaN is `0`.
+    /// The same as [Float64.to_int64_truncated].
+    @cast: function (from: Float64) Int64 => from.to_int64_truncated()
 
     /// This value as an `Int8`; fails when it is out of `Int8`'s range.
     to_int8: function (self: Int64) value: Int8 else nothing {

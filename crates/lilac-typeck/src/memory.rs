@@ -88,7 +88,7 @@ impl Checker<'_> {
         args: &[Expr],
         span: Span,
     ) -> Option<Result<Called, ErrorGuaranteed>> {
-        let Expr::Cast(_, target) = &args[0] else {
+        let Expr::Cast(_, target, _) = &args[0] else {
             return None;
         };
         if !target.is_ref || target.name() != Some("unknown") {

@@ -389,11 +389,61 @@ Uint64: structure {
     @conversion: function (from: @bit64) Uint64 => Uint64 { data = from }
     @conversion: function (from: Uint64) @bit64 => from.data
 
-    // `as` from every integer type whose values all fit.
+    // From every integer type whose values all fit.
+
+    /// Exact: every `Uint8` is one of these.
     @conversion: function (from: Uint8) Uint64 => Uint64 { data = @extend_zero(from as @bit8) }
+
+    /// Exact: every `Uint16` is one of these.
     @conversion: function (from: Uint16) Uint64 => Uint64 { data = @extend_zero(from as @bit16) }
+
+    /// Exact: every `Uint32` is one of these.
     @conversion: function (from: Uint32) Uint64 => Uint64 { data = @extend_zero(from as @bit32) }
+
+    /// Exact: every `Uint` is one of these.
     @conversion: function (from: Uint) Uint64 => Uint64 { data = @extend_zero(from as @bit_native) }
+
+    // From every other number type, only by `as`.
+
+    /// Keeps the bits, so a negative `Int8` is a large `Uint64`: `-1` is
+    /// `18446744073709551615`.
+    /// The same as [Int8.to_uint64_wrapping].
+    @cast: function (from: Int8) Uint64 => from.to_uint64_wrapping()
+
+    /// Keeps the bits, so a negative `Int16` is a large `Uint64`: `-1` is
+    /// `18446744073709551615`.
+    /// The same as [Int16.to_uint64_wrapping].
+    @cast: function (from: Int16) Uint64 => from.to_uint64_wrapping()
+
+    /// Keeps the bits, so a negative `Int32` is a large `Uint64`: `-1` is
+    /// `18446744073709551615`.
+    /// The same as [Int32.to_uint64_wrapping].
+    @cast: function (from: Int32) Uint64 => from.to_uint64_wrapping()
+
+    /// Keeps the bits, so a negative `Int64` is a large `Uint64`: `-1` is
+    /// `18446744073709551615`.
+    /// The same as [Int64.to_uint64_wrapping].
+    @cast: function (from: Int64) Uint64 => from.to_uint64_wrapping()
+
+    /// Keeps the bits, so a negative `Int` is a large `Uint64`: `-1` is
+    /// `18446744073709551615`.
+    /// The same as [Int.to_uint64_wrapping].
+    @cast: function (from: Int) Uint64 => from.to_uint64_wrapping()
+
+    /// Drops the fraction: `3.9` is `3`, and `-3.9` is `0`. Past the ends it is
+    /// `Uint64.MIN` or `Uint64.MAX`, and NaN is `0`.
+    /// The same as [Float16.to_uint64_truncated].
+    @cast: function (from: Float16) Uint64 => from.to_uint64_truncated()
+
+    /// Drops the fraction: `3.9` is `3`, and `-3.9` is `0`. Past the ends it is
+    /// `Uint64.MIN` or `Uint64.MAX`, and NaN is `0`.
+    /// The same as [Float32.to_uint64_truncated].
+    @cast: function (from: Float32) Uint64 => from.to_uint64_truncated()
+
+    /// Drops the fraction: `3.9` is `3`, and `-3.9` is `0`. Past the ends it is
+    /// `Uint64.MIN` or `Uint64.MAX`, and NaN is `0`.
+    /// The same as [Float64.to_uint64_truncated].
+    @cast: function (from: Float64) Uint64 => from.to_uint64_truncated()
 
     /// This value as an `Int8`; fails when it is out of `Int8`'s range.
     to_int8: function (self: Uint64) value: Int8 else nothing {

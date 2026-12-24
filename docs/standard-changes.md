@@ -476,3 +476,15 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** `docs/roadmap.md` stage 12: the compiler favours no operating system.
 - **Tests.** Every run test on Linux; `tests/standard`'s `Sync` and
   `Threads.thread_locals`; `crates/lilac-cli/tests/sync_link.rs`.
+
+
+## `as` between any two number types
+
+- **What.** 113 `@cast` hooks, one for each pair of number types with no exact
+  `@conversion`: `count as Uint8`, `price as Int`, `x as Float32`. Each is the
+  method it calls (`to_uint8_wrapping`, `to_int_truncated`,
+  `to_float32_rounded`), which all stay. Every conversion between numbers has
+  a doc, which the editor shows on `as`.
+- **Why.** `docs/roadmap.md` 13.7: whoever writes a cast expects to lose
+  something.
+- **Tests.** `tests/standard`'s `Numbers.casts`, one check per cast.

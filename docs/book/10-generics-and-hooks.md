@@ -323,8 +323,8 @@ keep the text, turn it into a `String` with `String.new(message)`.
 
 ### Conversions and `as`
 
-`as` converts a value to another type by calling a `@conversion` hook.
-Declare it on the type you convert *to*, taking the value you convert
+`as` converts a value to another type by calling a hook, usually
+`@conversion`. Declare it on the type you convert *to*, taking the value you convert
 *from*:
 
 ```lilac
@@ -356,9 +356,42 @@ main: function () nothing {
 
 A conversion is also used without `as` where a value of the target type is
 expected, such as an argument. That's how a string literal becomes a
-`String` when you pass it to a `String` parameter. Keep conversions for
-changes that lose nothing and can't fail; for anything else, a method
-(like `to_int8()`) is clearer.
+`String` when you pass it to a `String` parameter. So keep `@conversion` for
+changes that lose nothing and can't fail.
+
+When something may be lost, write a `@cast` instead. It looks the same, but
+only a written `as` runs it:
+
+```lilac
+using Standard
+using Standard.Io
+
+Seconds: structure {
+    value: Float64
+}
+
+Minutes: structure {
+    value: Int
+
+    /// Whole minutes: the seconds left over are dropped.
+    @cast: function (time: Seconds) Minutes => Minutes { value = (time.value / 60.0) as Int }
+}
+
+main: function () nothing {
+    song: Seconds { value = 200.0 }
+    shown: Minutes = song as Minutes
+    print_line($"about {shown.value} minutes")
+}
+```
+
+```text
+about 3 minutes
+```
+
+`shown: Minutes = song` is an error there, whose fix writes the `as`. Say what
+is lost in the hook's `///`: the editor shows it when you point at an `as`.
+Two types have one or the other, not both. For a change that can fail, write a
+method (like `to_int8()`).
 
 ### Other hooks
 
@@ -375,4 +408,4 @@ type copies or moves.
 - Operators call hooks (`@add`, `@less_than`, `@eql`, ...), found by the
   exact operand types.
 - `@format` prints a type; `Format` is "text to be written"; `@conversion`
-  powers `as`.
+  and `@cast` power `as`, and only `@conversion` also runs without it.

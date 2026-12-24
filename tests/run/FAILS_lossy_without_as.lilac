@@ -1,0 +1,14 @@
+// expect-error: E043
+// expect-stderr:    = help: write `as Float64` to convert it, which may lose something
+// expect-stderr:    = help: `Standard.Int64` converts to `Standard.Float64` with a method: `to_float64_rounded()`
+// A number goes into another type by itself only where every value fits
+// exactly, and a 64-bit integer does not fit a `Float64`'s significand. The
+// rest have a `@cast`, which only a written `as` runs.
+
+using Standard
+
+main: function () nothing {
+    count: Int64 = 5
+    written: Float64 = count as Float64
+    ratio: Float64 = count
+}

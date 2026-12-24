@@ -2381,7 +2381,10 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   `ParseError`, over a stack 64-limb big integer)
   and `compare` (`Ordering` in `ordering.lilac`) take `self` by
   value so the `=>` ones fold as constants, and `Standard` code that
-  means to wrap (address arithmetic in `Heap`) uses `wrapping_*`. `as` exists only where exact; other conversions
+  means to wrap (address arithmetic in `Heap`) uses `wrapping_*`. A `@conversion` exists only where exact,
+  and every other pair of number types has a `@cast` (`cast_hook` in the
+  script, each with a doc whose example `tests/standard`'s
+  `Numbers/casts.lilac` checks); the methods
   are `to_X()` (fails), `to_X_wrapping()`, `to_X_truncated()` and
   `to_floatN_rounded()`. Typeck's `E043` for a missing conversion lists
   such methods (`Checker::conversion_methods`: public, only `self`, one

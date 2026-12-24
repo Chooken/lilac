@@ -77,7 +77,7 @@ impl Parser {
                     }
                 } else {
                     let ty = p.parse_type(diags);
-                    Expr::Cast(Box::new(expr), Box::new(ty))
+                    Expr::Cast(Box::new(expr), Box::new(ty), op.span)
                 };
                 expr = p.link(diags, chain, op.span, wrapped);
             }

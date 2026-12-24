@@ -691,7 +691,7 @@ fn expr_text(expr: &Expr, depth: usize, out: &mut Value) {
             out.push_str("not ");
             operand(value, CAST_POWER, depth, out);
         }
-        Expr::Cast(value, ty) => {
+        Expr::Cast(value, ty, _) => {
             operand(value, CAST_POWER - 1, depth, out);
             out.push_str(" as ");
             out.push_str(&type_text(ty));

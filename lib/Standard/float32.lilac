@@ -634,12 +634,59 @@ Float32: structure {
     @conversion: function (from: @fbit32) Float32 => Float32 { data = from }
     @conversion: function (from: Float32) @fbit32 => from.data
 
-    // `as` from every type whose values all fit.
+    // From every type whose values all fit.
+
+    /// Exact: every `Float16` is one of these.
     @conversion: function (from: Float16) Float32 => Float32 { data = @float_convert(from as @fbit16) }
+
+    /// Exact: every `Int8` is one of these.
     @conversion: function (from: Int8) Float32 => Float32 { data = @int_to_float(from as @bit8) }
+
+    /// Exact: every `Int16` is one of these.
     @conversion: function (from: Int16) Float32 => Float32 { data = @int_to_float(from as @bit16) }
+
+    /// Exact: every `Uint8` is one of these.
     @conversion: function (from: Uint8) Float32 => Float32 { data = @uint_to_float(from as @bit8) }
+
+    /// Exact: every `Uint16` is one of these.
     @conversion: function (from: Uint16) Float32 => Float32 { data = @uint_to_float(from as @bit16) }
+
+    // From every other number type, only by `as`.
+
+    /// Rounds to the nearest `Float32`: `16777217.0` is `16777216.0`.
+    /// Past `Float32.MAX` it is an infinity, and NaN stays NaN.
+    /// The same as [Float64.to_float32_rounded].
+    @cast: function (from: Float64) Float32 => from.to_float32_rounded()
+
+    /// Rounds to the nearest `Float32`, and to the even one of two as near:
+    /// `16777217` is `16777216`.
+    /// The same as [Int32.to_float32_rounded].
+    @cast: function (from: Int32) Float32 => from.to_float32_rounded()
+
+    /// Rounds to the nearest `Float32`, and to the even one of two as near:
+    /// `16777217` is `16777216`.
+    /// The same as [Int64.to_float32_rounded].
+    @cast: function (from: Int64) Float32 => from.to_float32_rounded()
+
+    /// Rounds to the nearest `Float32`, and to the even one of two as near:
+    /// `16777217` is `16777216`.
+    /// The same as [Int.to_float32_rounded].
+    @cast: function (from: Int) Float32 => from.to_float32_rounded()
+
+    /// Rounds to the nearest `Float32`, and to the even one of two as near:
+    /// `16777217` is `16777216`.
+    /// The same as [Uint32.to_float32_rounded].
+    @cast: function (from: Uint32) Float32 => from.to_float32_rounded()
+
+    /// Rounds to the nearest `Float32`, and to the even one of two as near:
+    /// `16777217` is `16777216`.
+    /// The same as [Uint64.to_float32_rounded].
+    @cast: function (from: Uint64) Float32 => from.to_float32_rounded()
+
+    /// Rounds to the nearest `Float32`, and to the even one of two as near:
+    /// `16777217` is `16777216`.
+    /// The same as [Uint.to_float32_rounded].
+    @cast: function (from: Uint) Float32 => from.to_float32_rounded()
 
     /// This value as a `Float16`, rounded to the nearest (ties to even);
     /// past `Float16`'s largest finite value it is an infinity.

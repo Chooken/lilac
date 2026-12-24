@@ -634,9 +634,72 @@ Float16: structure {
     @conversion: function (from: @fbit16) Float16 => Float16 { data = from }
     @conversion: function (from: Float16) @fbit16 => from.data
 
-    // `as` from every type whose values all fit.
+    // From every type whose values all fit.
+
+    /// Exact: every `Int8` is one of these.
     @conversion: function (from: Int8) Float16 => Float16 { data = @int_to_float(from as @bit8) }
+
+    /// Exact: every `Uint8` is one of these.
     @conversion: function (from: Uint8) Float16 => Float16 { data = @uint_to_float(from as @bit8) }
+
+    // From every other number type, only by `as`.
+
+    /// Rounds to the nearest `Float16`: `1000.3` is `1000.5`.
+    /// Past `Float16.MAX` it is an infinity, and NaN stays NaN.
+    /// The same as [Float32.to_float16_rounded].
+    @cast: function (from: Float32) Float16 => from.to_float16_rounded()
+
+    /// Rounds to the nearest `Float16`: `1000.3` is `1000.5`.
+    /// Past `Float16.MAX` it is an infinity, and NaN stays NaN.
+    /// The same as [Float64.to_float16_rounded].
+    @cast: function (from: Float64) Float16 => from.to_float16_rounded()
+
+    /// Rounds to the nearest `Float16`, and to the even one of two as near:
+    /// `2049` is `2048`.
+    /// The same as [Int16.to_float16_rounded].
+    @cast: function (from: Int16) Float16 => from.to_float16_rounded()
+
+    /// Rounds to the nearest `Float16`, and to the even one of two as near:
+    /// `2049` is `2048`.
+    /// From `65520` on it is an infinity: `Float16.MAX` is 65504.
+    /// The same as [Int32.to_float16_rounded].
+    @cast: function (from: Int32) Float16 => from.to_float16_rounded()
+
+    /// Rounds to the nearest `Float16`, and to the even one of two as near:
+    /// `2049` is `2048`.
+    /// From `65520` on it is an infinity: `Float16.MAX` is 65504.
+    /// The same as [Int64.to_float16_rounded].
+    @cast: function (from: Int64) Float16 => from.to_float16_rounded()
+
+    /// Rounds to the nearest `Float16`, and to the even one of two as near:
+    /// `2049` is `2048`.
+    /// From `65520` on it is an infinity: `Float16.MAX` is 65504.
+    /// The same as [Int.to_float16_rounded].
+    @cast: function (from: Int) Float16 => from.to_float16_rounded()
+
+    /// Rounds to the nearest `Float16`, and to the even one of two as near:
+    /// `2049` is `2048`.
+    /// From `65520` on it is an infinity: `Float16.MAX` is 65504.
+    /// The same as [Uint16.to_float16_rounded].
+    @cast: function (from: Uint16) Float16 => from.to_float16_rounded()
+
+    /// Rounds to the nearest `Float16`, and to the even one of two as near:
+    /// `2049` is `2048`.
+    /// From `65520` on it is an infinity: `Float16.MAX` is 65504.
+    /// The same as [Uint32.to_float16_rounded].
+    @cast: function (from: Uint32) Float16 => from.to_float16_rounded()
+
+    /// Rounds to the nearest `Float16`, and to the even one of two as near:
+    /// `2049` is `2048`.
+    /// From `65520` on it is an infinity: `Float16.MAX` is 65504.
+    /// The same as [Uint64.to_float16_rounded].
+    @cast: function (from: Uint64) Float16 => from.to_float16_rounded()
+
+    /// Rounds to the nearest `Float16`, and to the even one of two as near:
+    /// `2049` is `2048`.
+    /// From `65520` on it is an infinity: `Float16.MAX` is 65504.
+    /// The same as [Uint.to_float16_rounded].
+    @cast: function (from: Uint) Float16 => from.to_float16_rounded()
 
     /// This value as an `Int8`, rounded toward zero; past `Int8`'s range
     /// it is `Int8.MIN` or `Int8.MAX`, and NaN is 0.

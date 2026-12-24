@@ -140,7 +140,7 @@ impl Checker<'_> {
                 .then(|| (name.clone(), *span)),
             Expr::Member { obj, .. } => self.local_in(obj),
             Expr::BinOp { lhs, rhs, .. } => self.local_in(lhs).or_else(|| self.local_in(rhs)),
-            Expr::Cast(value, _) => self.local_in(value),
+            Expr::Cast(value, ..) => self.local_in(value),
             Expr::Call { callee, args, .. } => self
                 .local_in(callee)
                 .or_else(|| args.iter().find_map(|arg| self.local_in(arg))),

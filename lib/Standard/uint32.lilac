@@ -389,9 +389,65 @@ Uint32: structure {
     @conversion: function (from: @bit32) Uint32 => Uint32 { data = from }
     @conversion: function (from: Uint32) @bit32 => from.data
 
-    // `as` from every integer type whose values all fit.
+    // From every integer type whose values all fit.
+
+    /// Exact: every `Uint8` is one of these.
     @conversion: function (from: Uint8) Uint32 => Uint32 { data = @extend_zero(from as @bit8) }
+
+    /// Exact: every `Uint16` is one of these.
     @conversion: function (from: Uint16) Uint32 => Uint32 { data = @extend_zero(from as @bit16) }
+
+    // From every other number type, only by `as`.
+
+    /// Keeps the bits, so a negative `Int8` is a large `Uint32`: `-1` is
+    /// `4294967295`.
+    /// The same as [Int8.to_uint32_wrapping].
+    @cast: function (from: Int8) Uint32 => from.to_uint32_wrapping()
+
+    /// Keeps the bits, so a negative `Int16` is a large `Uint32`: `-1` is
+    /// `4294967295`.
+    /// The same as [Int16.to_uint32_wrapping].
+    @cast: function (from: Int16) Uint32 => from.to_uint32_wrapping()
+
+    /// Keeps the bits, so a negative `Int32` is a large `Uint32`: `-1` is
+    /// `4294967295`.
+    /// The same as [Int32.to_uint32_wrapping].
+    @cast: function (from: Int32) Uint32 => from.to_uint32_wrapping()
+
+    /// Keeps the low 32 bits, so an `Int64` past the ends of `Uint32` wraps
+    /// around: `4294967340` is `44`.
+    /// The same as [Int64.to_uint32_wrapping].
+    @cast: function (from: Int64) Uint32 => from.to_uint32_wrapping()
+
+    /// Keeps the low 32 bits, so an `Int` past the ends of `Uint32` wraps
+    /// around: `4294967340` is `44`.
+    /// The same as [Int.to_uint32_wrapping].
+    @cast: function (from: Int) Uint32 => from.to_uint32_wrapping()
+
+    /// Keeps the low 32 bits, so a `Uint64` past the ends of `Uint32` wraps
+    /// around: `4294967340` is `44`.
+    /// The same as [Uint64.to_uint32_wrapping].
+    @cast: function (from: Uint64) Uint32 => from.to_uint32_wrapping()
+
+    /// Keeps the low 32 bits, so a `Uint` past the ends of `Uint32` wraps
+    /// around: `4294967340` is `44`.
+    /// The same as [Uint.to_uint32_wrapping].
+    @cast: function (from: Uint) Uint32 => from.to_uint32_wrapping()
+
+    /// Drops the fraction: `3.9` is `3`, and `-3.9` is `0`. Past the ends it is
+    /// `Uint32.MIN` or `Uint32.MAX`, and NaN is `0`.
+    /// The same as [Float16.to_uint32_truncated].
+    @cast: function (from: Float16) Uint32 => from.to_uint32_truncated()
+
+    /// Drops the fraction: `3.9` is `3`, and `-3.9` is `0`. Past the ends it is
+    /// `Uint32.MIN` or `Uint32.MAX`, and NaN is `0`.
+    /// The same as [Float32.to_uint32_truncated].
+    @cast: function (from: Float32) Uint32 => from.to_uint32_truncated()
+
+    /// Drops the fraction: `3.9` is `3`, and `-3.9` is `0`. Past the ends it is
+    /// `Uint32.MIN` or `Uint32.MAX`, and NaN is `0`.
+    /// The same as [Float64.to_uint32_truncated].
+    @cast: function (from: Float64) Uint32 => from.to_uint32_truncated()
 
     /// This value as an `Int8`; fails when it is out of `Int8`'s range.
     to_int8: function (self: Uint32) value: Int8 else nothing {

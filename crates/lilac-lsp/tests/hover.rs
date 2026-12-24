@@ -517,3 +517,49 @@ fn hover_shows_what_a_function_does_to_its_parameters() {
     shutdown(&client);
     handle.join().expect("server thread");
 }
+
+/// `as` hovers with the hook it runs, a `@conversion` or a `@cast`, and that
+/// hook's doc, and goes to its definition.
+#[test]
+fn as_hovers_with_the_conversion_it_runs() {
+    let (client, handle) = start_server();
+    initialize(&client);
+    let uri = Url::parse("file:///c:/main.lilac").expect("uri");
+    let text = "\
+Metres: structure {
+    value: @bit16
+}
+Feet: structure {
+    value: @bit8
+
+    /// Keeps the low bits.
+    @cast: function (from: Metres) Feet => Feet { value = 0x0 }
+}
+main: function () nothing {
+    height: Metres = Metres { value = 0x1 }
+    shown: Feet = height as Feet
+    plain: @bit8 = 0x1 as @bit8
+}
+";
+    did_open(&client, &uri, text);
+    let _ = publish_for(&client, &uri);
+
+    let hover = hover_at(&client, &uri, 11, 26).expect("hover on `as`");
+    let HoverContents::Markup(markup) = hover.contents else {
+        panic!("markup: {hover:?}");
+    };
+    assert!(
+        markup.value.contains("@cast: function (from: Metres)"),
+        "{}",
+        markup.value
+    );
+    assert!(
+        markup.value.contains("Keeps the low bits."),
+        "{}",
+        markup.value
+    );
+    assert!(hover_at(&client, &uri, 12, 24).is_none());
+
+    shutdown(&client);
+    handle.join().expect("server thread");
+}

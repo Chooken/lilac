@@ -37,6 +37,86 @@ sub parse_text {
 }
 sub method_name { lc $_[0] }    # Int32 -> int32
 
+# The doc of a conversion that loses nothing.
+sub exact_doc {
+    my ($from) = @_;
+    return "    /// Exact: every `$from` is one of these.\n";
+}
+
+# A `@cast` that calls `$method`, with `$what` as its doc.
+sub cast_hook {
+    my ($from, $to, $method, @what) = @_;
+    my $doc = join '', map { "    /// $_\n" } @what, "The same as [$from.$method].";
+    return $doc . "    \@cast: function (from: $from) $to => from.$method()\n\n";
+}
+
+# The largest value of an unsigned integer of $bits bits, as text.
+my %largest = (8 => '255', 16 => '65535', 32 => '4294967295', 64 => '18446744073709551615');
+# 2^bits + 44, which is 44 with $bits bits.
+my %past = (8 => '300', 16 => '65580', 32 => '4294967340');
+
+# An integer type to a narrower one, or one of the other sign: the low bits.
+sub int_cast {
+    my ($f, $t) = @_;
+    my ($from, $from_bits, $from_signed) = @$f;
+    my ($to, $to_bits, $to_signed) = @$t;
+    my $a_from = ($from =~ /^I/ ? 'an' : 'a') . " `$from`";
+    my @what;
+    if (maxb($from_bits) > maxb($to_bits)) {
+        @what = ("Keeps the low $to_bits bits, so $a_from past the ends of `$to` wraps",
+                 "around: `$past{$to_bits}` is `44`.");
+    } elsif ($from_signed && !$to_signed) {
+        my $all = $to_bits eq 'native' ? "$to.MAX" : $largest{$to_bits};
+        @what = ("Keeps the bits, so a negative `$from` is a large `$to`: `-1` is",
+                 "`$all`.");
+    } elsif ($to_bits eq 'native' && $from_bits ne 'native' && $from_bits < 64) {
+        @what = ("Keeps the low bits: every `$from` fits where addresses have 64, and one",
+                 "past `$to.MAX` is negative where they have 32.");
+    } elsif (!$from_signed && $to_signed) {
+        my $all = $largest{maxb($from_bits)};
+        @what = ("Keeps the bits, so a `$from` past `$to.MAX` is negative:",
+                 "`$all` is `-1`.");
+    } else {
+        @what = ("Keeps the low bits, which is every one where an address is as wide.");
+    }
+    return cast_hook($from, $to, 'to_' . method_name($to) . '_wrapping', @what);
+}
+
+# A float to an integer: the fraction goes.
+sub truncating_cast {
+    my ($f, $t) = @_;
+    my ($to, undef, $signed) = @$t;
+    my $below = $signed ? 'and `-3.9` is `-3`' : 'and `-3.9` is `0`';
+    return cast_hook($f->[0], $to, 'to_' . method_name($to) . '_truncated',
+        "Drops the fraction: `3.9` is `3`, $below. Past the ends it is",
+        "`$to.MIN` or `$to.MAX`, and NaN is `0`.");
+}
+
+# An integer to a float that cannot hold each of its values.
+sub rounding_cast {
+    my ($t, $f) = @_;
+    my ($to, $to_bits) = @$f;
+    my %example = (16 => ['2049', '2048'], 32 => ['16777217', '16777216'],
+                   64 => ['9007199254740993', '9007199254740992']);
+    my ($value, $rounded) = @{ $example{$to_bits} };
+    my @what = ("Rounds to the nearest `$to`, and to the even one of two as near:",
+                "`$value` is `$rounded`.");
+    if ($to_bits == 16 && maxb($t->[1]) >= 16 && !($t->[1] eq '16' && $t->[2])) {
+        push @what, "From `65520` on it is an infinity: `Float16.MAX` is 65504.";
+    }
+    return cast_hook($t->[0], $to, 'to_' . method_name($to) . '_rounded', @what);
+}
+
+# A float to a narrower one.
+sub narrowing_cast {
+    my ($f, $t) = @_;
+    my ($to, $to_bits) = @$t;
+    my %example = (16 => '`1000.3` is `1000.5`', 32 => '`16777217.0` is `16777216.0`');
+    return cast_hook($f->[0], $to, 'to_' . method_name($to) . '_rounded',
+        "Rounds to the nearest `$to`: $example{$to_bits}.",
+        "Past `$to.MAX` it is an infinity, and NaN stays NaN.");
+}
+
 # Whether every value of integer type $t is a value of integer type $u.
 sub int_exact {
     my ($t, $u) = @_;
@@ -555,12 +635,19 @@ sub int_file {
     $text .= "    \@conversion: function (from: $name) $c => from.data\n\n";
     my @exact_from = grep { int_exact($_, $t) } @ints;
     if (@exact_from) {
-        $text .= "    // `as` from every integer type whose values all fit.\n";
+        $text .= "    // From every integer type whose values all fit.\n\n";
         for my $f (@exact_from) {
             my $from = resize("from as " . container($f->[1]), $f->[1], $f->[2], $bits);
-            $text .= "    \@conversion: function (from: $f->[0]) $name => $name { data = $from }\n";
+            $text .= exact_doc($f->[0]);
+            $text .= "    \@conversion: function (from: $f->[0]) $name => $name { data = $from }\n\n";
         }
-        $text .= "\n";
+    }
+    $text .= "    // From every other number type, only by `as`.\n\n";
+    for my $f (grep { $_->[0] ne $name && !int_exact($_, $t) } @ints) {
+        $text .= int_cast($f, $t);
+    }
+    for my $f (@floats) {
+        $text .= truncating_cast($f, $t);
     }
     for my $v (grep { $_->[0] ne $name && !int_exact($t, $_) } @ints) {
         my ($vname, $vbits, $vsigned) = @$v;
@@ -1076,15 +1163,25 @@ sub float_file {
 
     my @exact_floats = grep { $_->[1] < $bits } @floats;
     my @exact_ints = grep { float_exact($_, $f) } @ints;
-    $text .= "    // `as` from every type whose values all fit.\n";
+    $text .= "    // From every type whose values all fit.\n\n";
     for my $g (@exact_floats) {
-        $text .= "    \@conversion: function (from: $g->[0]) $name => $name { data = \@float_convert(from as \@fbit$g->[1]) }\n";
+        $text .= exact_doc($g->[0]);
+        $text .= "    \@conversion: function (from: $g->[0]) $name => $name { data = \@float_convert(from as \@fbit$g->[1]) }\n\n";
     }
     for my $t (@exact_ints) {
+        $text .= exact_doc($t->[0]);
         my $conv = $t->[2] ? '@int_to_float' : '@uint_to_float';
-        $text .= "    \@conversion: function (from: $t->[0]) $name => $name { data = $conv(from as " . container($t->[1]) . ") }\n";
+        $text .= "    \@conversion: function (from: $t->[0]) $name => $name { data = $conv(from as " . container($t->[1]) . ") }\n\n";
     }
-    $text .= "\n";
+    if ($bits < 64 or grep { !float_exact($_, $f) } @ints) {
+        $text .= "    // From every other number type, only by `as`.\n\n";
+    }
+    for my $g (grep { $_->[1] > $bits } @floats) {
+        $text .= narrowing_cast($g, $f);
+    }
+    for my $t (grep { !float_exact($_, $f) } @ints) {
+        $text .= rounding_cast($t, $f);
+    }
     for my $g (grep { $_->[1] < $bits } @floats) {
         my $m = method_name($g->[0]);
         $text .= "    /// This value as a `$g->[0]`, rounded to the nearest (ties to even);\n";

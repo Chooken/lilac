@@ -428,6 +428,68 @@ Int8: structure {
     @conversion: function (from: @bit8) Int8 => Int8 { data = from }
     @conversion: function (from: Int8) @bit8 => from.data
 
+    // From every other number type, only by `as`.
+
+    /// Keeps the low 8 bits, so an `Int16` past the ends of `Int8` wraps
+    /// around: `300` is `44`.
+    /// The same as [Int16.to_int8_wrapping].
+    @cast: function (from: Int16) Int8 => from.to_int8_wrapping()
+
+    /// Keeps the low 8 bits, so an `Int32` past the ends of `Int8` wraps
+    /// around: `300` is `44`.
+    /// The same as [Int32.to_int8_wrapping].
+    @cast: function (from: Int32) Int8 => from.to_int8_wrapping()
+
+    /// Keeps the low 8 bits, so an `Int64` past the ends of `Int8` wraps
+    /// around: `300` is `44`.
+    /// The same as [Int64.to_int8_wrapping].
+    @cast: function (from: Int64) Int8 => from.to_int8_wrapping()
+
+    /// Keeps the low 8 bits, so an `Int` past the ends of `Int8` wraps
+    /// around: `300` is `44`.
+    /// The same as [Int.to_int8_wrapping].
+    @cast: function (from: Int) Int8 => from.to_int8_wrapping()
+
+    /// Keeps the bits, so a `Uint8` past `Int8.MAX` is negative:
+    /// `255` is `-1`.
+    /// The same as [Uint8.to_int8_wrapping].
+    @cast: function (from: Uint8) Int8 => from.to_int8_wrapping()
+
+    /// Keeps the low 8 bits, so a `Uint16` past the ends of `Int8` wraps
+    /// around: `300` is `44`.
+    /// The same as [Uint16.to_int8_wrapping].
+    @cast: function (from: Uint16) Int8 => from.to_int8_wrapping()
+
+    /// Keeps the low 8 bits, so a `Uint32` past the ends of `Int8` wraps
+    /// around: `300` is `44`.
+    /// The same as [Uint32.to_int8_wrapping].
+    @cast: function (from: Uint32) Int8 => from.to_int8_wrapping()
+
+    /// Keeps the low 8 bits, so a `Uint64` past the ends of `Int8` wraps
+    /// around: `300` is `44`.
+    /// The same as [Uint64.to_int8_wrapping].
+    @cast: function (from: Uint64) Int8 => from.to_int8_wrapping()
+
+    /// Keeps the low 8 bits, so a `Uint` past the ends of `Int8` wraps
+    /// around: `300` is `44`.
+    /// The same as [Uint.to_int8_wrapping].
+    @cast: function (from: Uint) Int8 => from.to_int8_wrapping()
+
+    /// Drops the fraction: `3.9` is `3`, and `-3.9` is `-3`. Past the ends it is
+    /// `Int8.MIN` or `Int8.MAX`, and NaN is `0`.
+    /// The same as [Float16.to_int8_truncated].
+    @cast: function (from: Float16) Int8 => from.to_int8_truncated()
+
+    /// Drops the fraction: `3.9` is `3`, and `-3.9` is `-3`. Past the ends it is
+    /// `Int8.MIN` or `Int8.MAX`, and NaN is `0`.
+    /// The same as [Float32.to_int8_truncated].
+    @cast: function (from: Float32) Int8 => from.to_int8_truncated()
+
+    /// Drops the fraction: `3.9` is `3`, and `-3.9` is `-3`. Past the ends it is
+    /// `Int8.MIN` or `Int8.MAX`, and NaN is `0`.
+    /// The same as [Float64.to_int8_truncated].
+    @cast: function (from: Float64) Int8 => from.to_int8_truncated()
+
     /// This value as a `Uint8`; fails when it is out of `Uint8`'s range.
     to_uint8: function (self: Int8) value: Uint8 else nothing {
         bits: @bit8 = self.data

@@ -342,6 +342,10 @@ pub fn semantic_tokens(retained: &Retained, uri: &Url) -> SemanticTokens {
         let Some(info) = retained.index.defs.get(&site.def) else {
             continue;
         };
+        // An `as` uses the hook it runs, but is a word of the language.
+        if sources.span_text(site.span) == Some("as") {
+            continue;
+        }
         if let Some(token) = colored(sources, site.span, info.kind) {
             raw.push(token);
         }

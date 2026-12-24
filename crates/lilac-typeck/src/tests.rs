@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use lilac_const::{BadKind, ConstantPanic};
-use lilac_error::Diags;
+use lilac_error::{Diagnostic, Diags};
 use lilac_hir::{HirExprKind, HirProgram, HirStmt};
 use lilac_span::SourceMap;
 use lilac_ty::Types;
@@ -1061,6 +1061,91 @@ fn as_cast_without_conversion_is_e043() {
         "main: function () nothing {\n    a: @bit8 = 0x1\n    b: @bit16 = a as @bit16\n}\n",
     );
     assert!(has_code(&diags, "E043"), "{diags:?}");
+}
+
+/// A `@cast` is a conversion only `as` runs. Elsewhere it is `E043`, with a
+/// fix that writes the `as` where no parentheses are needed.
+#[test]
+fn only_as_runs_a_cast() {
+    let types = "Wide: structure { value: @bit16 }
+Narrow: structure {
+    value: @bit8
+    @cast: function (from: Wide) Narrow => Narrow { value = @truncate(from.value) }
+    @add: function (left: Wide, right: Wide) Wide => left
+}
+take: function (narrow: Narrow) nothing {}
+read: function () Wide => Wide { value = 0x1 }
+";
+    let check = |body: &str| {
+        check_src(&format!(
+            "{types}main: function () nothing {{\n    wide: Wide = read()\n    {body}\n}}\n"
+        ))
+    };
+    let fixes = |diags: &Diags| -> Vec<String> {
+        let suggestions = diags.diagnostics().iter().flat_map(Diagnostic::suggestions);
+        suggestions.map(|fix| fix.replacement.clone()).collect()
+    };
+
+    assert_eq!(codes_of(&check("narrow: Narrow = wide as Narrow")), [""; 0]);
+    assert_eq!(codes_of(&check("take((wide + wide) as Narrow)")), [""; 0]);
+    for (body, fix) in [
+        ("narrow: Narrow = wide", " as Narrow"),
+        ("take(wide)", " as Narrow"),
+        ("take(read())", " as Narrow"),
+    ] {
+        let diags = check(body);
+        assert_eq!(codes_of(&diags), ["E043"], "{body}");
+        assert_eq!(fixes(&diags), [fix], "{body}");
+    }
+    let sum = check("take(wide + wide)");
+    assert_eq!(codes_of(&sum), ["E043"]);
+    assert_eq!(fixes(&sum), [""; 0]);
+}
+
+/// One pair of types has a `@conversion` or a `@cast`, not both, and a
+/// `@cast` has a conversion's shape.
+#[test]
+fn a_cast_stands_alone_and_has_a_conversions_shape() {
+    let both = "A: structure { value: @bit16 }
+B: structure {
+    value: @bit8
+    @cast: function (from: A) B => B { value = 0x0 }
+    @conversion: function (from: readonly A) B => B { value = 0x0 }
+}
+main: function () nothing {}
+";
+    assert_eq!(codes_of(&check_src(both)), ["E020"]);
+
+    let two = "A: structure { value: @bit16 }
+@cast: function (from: A, other: A) A => from
+main: function () nothing {}
+";
+    assert_eq!(codes_of(&check_src(two)), ["E022"]);
+}
+
+/// A generic body may cast to its parameter where a type gives it a
+/// `@cast`, and a `@has_hook` finds one.
+#[test]
+fn a_generic_casts_where_the_hook_exists() {
+    let source = "Wide: structure { value: @bit16 }
+Narrow: structure {
+    value: @bit8
+    @cast: function (from: Wide) Narrow => Narrow { value = 0x0 }
+}
+shrink[T]: function (from: Wide) to: T {
+    if @has_hook(@cast, function (Wide) T) {
+        to = from as T
+    } else {
+        @trap()
+    }
+}
+main: function () nothing {
+    narrow: Narrow = shrink[Narrow](Wide { value = 0x1 })
+    same: @bit8 = shrink[@bit8](Wide { value = 0x1 })
+}
+";
+    let diags = check_src(source);
+    assert_eq!(codes_of(&diags), [""; 0], "{diags:?}");
 }
 
 #[test]

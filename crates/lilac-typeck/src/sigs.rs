@@ -34,6 +34,12 @@ pub(crate) const BINARY_HOOKS: [&str; 9] = [
 /// one compares bits (`@mem_eql`).
 pub(crate) const EQL_HOOK: &str = "@eql";
 
+/// The conversion that runs wherever its type is expected.
+pub(crate) const CONVERSION_HOOK: &str = "@conversion";
+
+/// The conversion that only `as` runs, which may lose something.
+pub(crate) const CAST_HOOK: &str = "@cast";
+
 /// `-x`'s hook.
 pub(crate) const NEGATE_HOOK: &str = "@negate";
 
@@ -227,11 +233,42 @@ impl Checker<'_> {
             self.diags.emit(diagnostic);
             return;
         }
+        self.check_one_conversion(&name, &sig, span);
+        let overloads = self.decls.hooks.entry(name).or_default();
         overloads.push(Hook {
             key: key.clone(),
             sig,
             span,
         });
+    }
+
+    /// `E020` when one pair of types has both a `@conversion` and a `@cast`:
+    /// `as` would never run the second.
+    fn check_one_conversion(&mut self, name: &str, sig: &FuncSig, span: Span) {
+        let other = match name {
+            CONVERSION_HOOK => CAST_HOOK,
+            CAST_HOOK => CONVERSION_HOOK,
+            _ => return,
+        };
+        let (from, to) = (sig.params[0].id, sig.returns[0].id);
+        let Some(previous) = self
+            .overloads(other)
+            .into_iter()
+            .find(|hook| hook.sig.params[0].id == from && hook.sig.returns[0].id == to)
+        else {
+            return;
+        };
+        let (from, to) = (self.show_id(from), self.show_id(to));
+
+        self.diags.emit(
+            Diagnostic::error(
+                codes::E020,
+                format!("`{from}` converts to `{to}` with a `@conversion` and a `@cast`"),
+            )
+            .label(span, true, "defined again here")
+            .label(previous.span, false, format!("the `{other}` is here"))
+            .note("`as` runs either, so one is enough: `@conversion` also runs without `as`"),
+        );
     }
 
     /// Checks the fixed shapes of `@conversion`, `@format`, `@eql` and the
@@ -452,13 +489,13 @@ impl Checker<'_> {
 fn signature_shape_problem(name: &str, sig: &FuncSig) -> Option<(&'static str, &'static str)> {
     let by_value = |ty: &TypeRef| !ty.is_ref;
     let (shaped, problem) = match name {
-        "@conversion" => (
+        CONVERSION_HOOK | CAST_HOOK => (
             sig.params.len() == 1
                 && sig.returns.len() == 1
                 && (by_value(&sig.params[0]) || sig.params[0].is_readonly)
                 && by_value(&sig.returns[0]),
             (
-                "`@conversion` needs exactly one parameter, by value or `readonly`, and one by-value return",
+                "a conversion needs exactly one parameter, by value or `readonly`, and one by-value return",
                 "bad conversion shape",
             ),
         ),

@@ -640,15 +640,53 @@ Float64: structure {
     @conversion: function (from: @fbit64) Float64 => Float64 { data = from }
     @conversion: function (from: Float64) @fbit64 => from.data
 
-    // `as` from every type whose values all fit.
+    // From every type whose values all fit.
+
+    /// Exact: every `Float16` is one of these.
     @conversion: function (from: Float16) Float64 => Float64 { data = @float_convert(from as @fbit16) }
+
+    /// Exact: every `Float32` is one of these.
     @conversion: function (from: Float32) Float64 => Float64 { data = @float_convert(from as @fbit32) }
+
+    /// Exact: every `Int8` is one of these.
     @conversion: function (from: Int8) Float64 => Float64 { data = @int_to_float(from as @bit8) }
+
+    /// Exact: every `Int16` is one of these.
     @conversion: function (from: Int16) Float64 => Float64 { data = @int_to_float(from as @bit16) }
+
+    /// Exact: every `Int32` is one of these.
     @conversion: function (from: Int32) Float64 => Float64 { data = @int_to_float(from as @bit32) }
+
+    /// Exact: every `Uint8` is one of these.
     @conversion: function (from: Uint8) Float64 => Float64 { data = @uint_to_float(from as @bit8) }
+
+    /// Exact: every `Uint16` is one of these.
     @conversion: function (from: Uint16) Float64 => Float64 { data = @uint_to_float(from as @bit16) }
+
+    /// Exact: every `Uint32` is one of these.
     @conversion: function (from: Uint32) Float64 => Float64 { data = @uint_to_float(from as @bit32) }
+
+    // From every other number type, only by `as`.
+
+    /// Rounds to the nearest `Float64`, and to the even one of two as near:
+    /// `9007199254740993` is `9007199254740992`.
+    /// The same as [Int64.to_float64_rounded].
+    @cast: function (from: Int64) Float64 => from.to_float64_rounded()
+
+    /// Rounds to the nearest `Float64`, and to the even one of two as near:
+    /// `9007199254740993` is `9007199254740992`.
+    /// The same as [Int.to_float64_rounded].
+    @cast: function (from: Int) Float64 => from.to_float64_rounded()
+
+    /// Rounds to the nearest `Float64`, and to the even one of two as near:
+    /// `9007199254740993` is `9007199254740992`.
+    /// The same as [Uint64.to_float64_rounded].
+    @cast: function (from: Uint64) Float64 => from.to_float64_rounded()
+
+    /// Rounds to the nearest `Float64`, and to the even one of two as near:
+    /// `9007199254740993` is `9007199254740992`.
+    /// The same as [Uint.to_float64_rounded].
+    @cast: function (from: Uint) Float64 => from.to_float64_rounded()
 
     /// This value as a `Float16`, rounded to the nearest (ties to even);
     /// past `Float16`'s largest finite value it is an infinity.

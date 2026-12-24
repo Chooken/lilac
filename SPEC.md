@@ -2209,8 +2209,8 @@ Resolution order (normative):
 
 ### Explicit casts with `as`
 
-`expr as T` is a postfix cast, the explicit form of the one-step `@conversion`
-path, usable in any expression position (including an operator operand, where
+`expr as T` is a postfix cast: one step by a `@conversion`, or by a `@cast`,
+which nothing else runs. It is usable in any expression position (including an operator operand, where
 the implicit path does not apply). `as` is a **reserved keyword** and cannot be
 an identifier. It is left-associative, binds tighter than binary operators and
 looser than `.`/call/index: `a.b as T` is `(a.b) as T`, `f(x) as T` is
@@ -2223,8 +2223,30 @@ exact-match rule as the implicit path applies:
 - a **literal** operand pins/grows to `T` with no conversion (`0x1 as @bit16`
   is `@bit16`; `5 as Int8` grows then converts; `3.14 as @fbit32` pins);
 - a **typed** operand already exactly `T` is an identity no-op;
-- otherwise exactly one `@conversion` from the operand's type to `T` is
-  resolved (never a chain); a miss is `E043`.
+- otherwise exactly one hook from the operand's type to `T` is resolved
+  (never a chain): a `@conversion`, else a `@cast`; a miss is `E043`.
+
+**`@cast` is a conversion that has to be written.** It is declared like a
+`@conversion` (one parameter, by value or `readonly`, and one by-value out,
+else `E022`), and only `as` looks for it: no assignment, argument, operator,
+condition or `match` does, and there the `E043` offers the `as`. It is for a
+change that may lose something, and like a `@conversion` it cannot fail. One
+pair of types has a `@conversion` or a `@cast`, not both (`E020`). `@has_hook`
+finds either.
+
+In `Standard`, `as` goes between any two number types. One that holds every
+value of the other is a `@conversion`; the rest are `@cast`s:
+
+- an integer to an integer keeps the low bits (300 as `Uint8` is 44, -1 as
+  `Uint8` is 255);
+- a float to an integer truncates toward zero and saturates at the range, and
+  NaN is 0;
+- an integer to a float, and a float to a narrower one, round to nearest even,
+  with infinity past the largest.
+
+A literal is never cast: `300 as Uint8` is `E060`. A number that could be
+*invalid* as the other type, and not only inexact, has no cast (a number to a
+`Scalar`, or to an either).
 
 The single builtin exception is the **`ref unknown` ↔ any `ref T`** cast, in
 both directions: it is a no-op pointer retype with no `@conversion`.

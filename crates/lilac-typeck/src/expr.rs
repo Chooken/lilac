@@ -25,7 +25,7 @@ use crate::literals::is_foldable_literal;
 use crate::paths::{path_expr, path_tail, shadowed_alias_note};
 use crate::readonly::{is_readonly_place, is_through_readonly, Slot};
 use crate::reflect::{stand_in_field, Assumption, Facts};
-use crate::sigs::{BINARY_HOOKS, EQL_HOOK, NEGATE_HOOK};
+use crate::sigs::{BINARY_HOOKS, CAST_HOOK, CONVERSION_HOOK, EQL_HOOK, NEGATE_HOOK};
 use crate::stored::Holder;
 use crate::{Checker, Env, Requirement};
 
@@ -69,6 +69,16 @@ impl Naming<'_> {
     };
 }
 
+/// An `as` being checked.
+#[derive(Clone, Copy)]
+struct Cast {
+    /// The word itself.
+    keyword: Span,
+    /// The `as T` after a postfix operand, which a conversion method's call
+    /// may replace.
+    replaceable: Option<Span>,
+}
+
 impl Checker<'_> {
     /// Checks an expression; `expected` guides literals, tags and generic
     /// argument inference (it never converts by itself: see `coerce`). A
@@ -110,7 +120,7 @@ impl Checker<'_> {
                 let bits = self.check_condition(fcx, expr, "not").0;
                 self.condition_value(bits, expected)
             }
-            Expr::Cast(operand, target) => self.check_cast(fcx, operand, target),
+            Expr::Cast(operand, target, keyword) => self.check_cast(fcx, operand, target, *keyword),
             Expr::Member { obj, field, span } => {
                 if let Some((name, span)) = self.qualified_name(fcx, expr) {
                     return self.check_ident(fcx, &name, span);
@@ -234,14 +244,13 @@ impl Checker<'_> {
         self.coerce_or_fix(expr, want, want_span, None)
     }
 
-    /// [`Checker::coerce`]; `cast` is the span of an `as T` after a postfix
-    /// operand, which a conversion method's call may replace.
+    /// [`Checker::coerce`], where `cast` may run a `@cast` too.
     fn coerce_or_fix(
         &mut self,
         expr: HirExpr,
         want: TypeRef,
         want_span: Span,
-        cast: Option<Span>,
+        cast: Option<Cast>,
     ) -> HirExpr {
         if expr.ty.is_error() || want.is_error() {
             return expr;
@@ -281,7 +290,14 @@ impl Checker<'_> {
             return expr;
         }
         if let Some(converted) = self.try_convert(expr.clone(), want.id) {
+            self.record_cast(cast, &converted);
             return converted;
+        }
+        if cast.is_some() {
+            if let Some(converted) = self.convert_with(CAST_HOOK, expr.clone(), want.id) {
+                self.record_cast(cast, &converted);
+                return converted;
+            }
         }
         let from = self.show_id(expr.ty.id);
         let target = self.show_id(want.id);
@@ -292,7 +308,9 @@ impl Checker<'_> {
         )
         .label(want_span, false, format!("expected `{target}` here"))
         .label(expr.span, true, "conversion attempted here");
-        let diagnostic = self.conversion_methods(diagnostic, source, want.id, cast);
+        let diagnostic = self.offer_cast(diagnostic, &expr, want.id);
+        let replaced = cast.and_then(|cast| cast.replaceable);
+        let diagnostic = self.conversion_methods(diagnostic, source, want.id, replaced);
         self.emit_requirement(
             diagnostic,
             Requirement::Conversion { from: source },
@@ -397,10 +415,74 @@ impl Checker<'_> {
         diagnostic
     }
 
+    /// Records the hook an `as` runs, so the editor shows it there.
+    fn record_cast(&mut self, cast: Option<Cast>, converted: &HirExpr) {
+        let (Some(cast), HirExprKind::Call { callee, .. }) = (cast, &converted.kind) else {
+            return;
+        };
+        if let HirCallee::Func(key) = callee {
+            self.record_use(cast.keyword, key.def);
+        }
+    }
+
+    /// Says that `as` converts `expr` to `to`, when a `@cast` does, with a
+    /// fix where nothing has to be put in parentheses.
+    fn offer_cast(&self, diagnostic: Diagnostic, expr: &HirExpr, to: TypeId) -> Diagnostic {
+        let (from, to) = (TypeRef::value(expr.ty.id), TypeRef::value(to));
+        let casts = |hook: &crate::Hook| {
+            hook.sig.params.iter().map(|param| param.id).eq([from.id]) && hook.sig.returns == [to]
+        };
+        if !self.overloads(CAST_HOOK).iter().any(casts) {
+            return diagnostic;
+        }
+
+        let name = self.name_in(expr.span.file, to.id);
+        let is_operator = match &expr.kind {
+            HirExprKind::Call {
+                callee: HirCallee::Func(key),
+                ..
+            } => matches!(self.res.def(key.def).kind, DefKind::Hook(_)),
+            _ => false,
+        };
+        if is_operator {
+            return diagnostic.help(format!(
+                "`(…) as {name}` converts it, and may lose something: see `lilac explain E043`"
+            ));
+        }
+
+        let end = Span::new(expr.span.hi.0, expr.span.hi.0, expr.span.file);
+        diagnostic.fix(
+            end,
+            format!(" as {name}"),
+            format!("write `as {name}` to convert it, which may lose something"),
+        )
+    }
+
+    /// How `file` names `ty`: by its own name where that is enough.
+    fn name_in(&self, file: lilac_span::FileId, ty: TypeId) -> String {
+        let shown = self.show_id(ty);
+        let Some((def, _)) = self.type_parts(ty) else {
+            return shown;
+        };
+        let name = &self.res.def(def).name;
+        let is_visible = matches!(self.res.lookup(file, name), Some(lilac_resolve::Lookup::One(found)) if *found == def);
+        if is_visible && !shown.contains('[') {
+            return name.clone();
+        }
+
+        shown
+    }
+
     /// Wraps a by-value `expr` in its `@conversion` to `to`, if one exists.
     pub(crate) fn try_convert(&mut self, expr: HirExpr, to: TypeId) -> Option<HirExpr> {
+        self.convert_with(CONVERSION_HOOK, expr, to)
+    }
+
+    /// Wraps a by-value `expr` in the `hook` that makes a `to` of it, if one
+    /// exists.
+    fn convert_with(&mut self, hook: &str, expr: HirExpr, to: TypeId) -> Option<HirExpr> {
         let (from, to) = (TypeRef::value(expr.ty.id), TypeRef::value(to));
-        let found = self.find_hook("@conversion", expr.span, |sig| {
+        let found = self.find_hook(hook, expr.span, |sig| {
             sig.params == [from] && sig.returns == [to]
         });
         let (callee, arg) = if let Some((callee, _)) = found {
@@ -409,7 +491,7 @@ impl Checker<'_> {
             // One that only reads its source borrows it, as a `readonly`
             // parameter does.
             let reads = TypeRef::reference_of(from.id, true);
-            let (callee, _) = self.find_hook("@conversion", expr.span, |sig| {
+            let (callee, _) = self.find_hook(hook, expr.span, |sig| {
                 sig.params == [reads] && sig.returns == [to]
             })?;
             (callee, crate::readonly::borrow(expr))
@@ -1503,10 +1585,17 @@ impl Checker<'_> {
         ))
     }
 
-    /// `operand as T`: one conversion (or a literal pinned to `T`). A cast
+    /// `operand as T`: one `@conversion` or `@cast` (or a literal pinned to
+    /// `T`). A cast
     /// between `ref unknown` and any `ref T` (a function reference too) is
     /// a pure retype; any other cast between two `ref` types is `E010`.
-    fn check_cast(&mut self, fcx: &mut FnCx, operand: &Expr, target_ty: &AstType) -> HirExpr {
+    fn check_cast(
+        &mut self,
+        fcx: &mut FnCx,
+        operand: &Expr,
+        target_ty: &AstType,
+        keyword: Span,
+    ) -> HirExpr {
         let target = self.resolve_type(target_ty);
         let span = operand.span();
         if target.is_error() {
@@ -1569,12 +1658,16 @@ impl Checker<'_> {
             return HirExpr::poison(span);
         }
         // A method call can replace `as T` only after a postfix operand.
-        let cast = matches!(
+        let replaceable = matches!(
             operand,
             Expr::Ident(..) | Expr::Call { .. } | Expr::Member { .. }
         )
         .then(|| Span::new(span.hi.0, target_ty.span.hi.0, span.file));
-        self.coerce_or_fix(value, target, target_ty.span, cast)
+        let cast = Cast {
+            keyword,
+            replaceable,
+        };
+        self.coerce_or_fix(value, target, target_ty.span, Some(cast))
     }
 
     // ---- operators --------------------------------------------------------

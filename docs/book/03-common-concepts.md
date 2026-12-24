@@ -229,8 +229,7 @@ Strings get a full chapter of their own (chapter 8).
 
 ### Converting between number types
 
-`as` converts a value to another type, but only when no information can be
-lost:
+A number goes into a type that can hold every value of its own by itself:
 
 ```lilac
 using Standard
@@ -238,21 +237,78 @@ using Standard.Io
 
 main: function () nothing {
     small: Int8 = 100
-    bigger: Int64 = small as Int64
+    bigger: Int64 = small
     print_line($"{bigger}")
 }
 ```
 
-Converting the other way could lose information, since an `Int64` can hold
-numbers an `Int8` can't. Those conversions are methods with a name that
-says what happens when the number doesn't fit:
+```text
+100
+```
 
-- `to_int8()` fails (see chapter 9),
-- `to_int8_wrapping()` keeps the low bits,
-- and for floats, `to_int_truncated()` drops the fraction.
+The other way could lose something, so you have to ask for it, with `as`:
 
-If you try an `as` that isn't allowed, the error lists the methods you can
-use instead.
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    count: Int = 300
+    price: Float64 = 3.9
+    many: Int = 16777217
+
+    // Too big for the type: the low bits stay.
+    print_line($"{count as Uint8} {-1 as Int as Uint8}")
+
+    // A fraction, going into an integer: it is dropped.
+    print_line($"{price as Int} {(0.0 - price) as Int}")
+
+    // A number a float can't hold exactly: the nearest one it can.
+    print_line($"{many as Float32}")
+}
+```
+
+```text
+44 255
+3 -3
+16777216
+```
+
+Leave the `as` out and the error offers to write it for you. What each `as`
+does:
+
+| From | To | What happens | Same as |
+| --- | --- | --- | --- |
+| an integer | an integer it may not fit in | keeps the low bits, so 300 as a `Uint8` is 300 - 256 = 44 | `to_uint8_wrapping()` |
+| a float | an integer | drops the fraction; past either end it is the nearest end, and NaN is 0 | `to_int_truncated()` |
+| an integer | a float | rounds to the nearest | `to_float32_rounded()` |
+| a float | a smaller float | rounds to the nearest | `to_float32_rounded()` |
+
+An `as` never fails and never complains, so use it when you know the number
+fits, or don't mind. For a number from outside (a file, a player), use the
+method that **fails** when it doesn't fit, such as `to_uint8()`. Chapter 9
+shows how to handle that:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    count: Int = 300
+    if count.to_uint8() -> small: Uint8 {
+        print_line($"{small}")
+    } else {
+        print_line($"{count} doesn't fit")
+    }
+}
+```
+
+```text
+300 doesn't fit
+```
+
+A literal that doesn't fit is an error either way: `300 as Uint8` can only be
+a mistake. Appendix A lists every case.
 
 ## Functions
 
@@ -452,8 +508,8 @@ Chapter 8 shows how to walk through a list, and a shorter way to count.
 
 - Variables: `name: Type = value`, or `=>` for one that never changes.
   Constants: `NAME: Type => value` at the top level.
-- Numbers are `Int` (and friends) or `Float64` (and friends); convert
-  safely with `as` and otherwise with `to_...` methods.
+- Numbers are `Int` (and friends) or `Float64` (and friends). `as` converts
+  between them and may lose something; `to_...` methods that fail don't.
 - Functions declare their parameters and named outs; `=>` for one-liners.
 - `if`/`else if`/`else`, `if ... then ... else ...` as a value, `loop` and
   `loop if`, with `break` and `continue`.

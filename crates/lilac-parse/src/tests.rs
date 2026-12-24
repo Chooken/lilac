@@ -1362,7 +1362,7 @@ fn as_cast_parses_postfix_left_associative() {
     let Stmt::Let { value, .. } = &stmts[0] else {
         panic!("expected let, got {:?}", stmts[0]);
     };
-    let Expr::Cast(inner, ty) = value else {
+    let Expr::Cast(inner, ty, _) = value else {
         panic!("expected cast, got {value:?}");
     };
     assert!(matches!(**inner, Expr::Ident(ref name, _) if name == "x"));
@@ -1373,7 +1373,7 @@ fn as_cast_parses_postfix_left_associative() {
     let Stmt::Let { value, .. } = &stmts[1] else {
         panic!("expected let, got {:?}", stmts[1]);
     };
-    let Expr::Cast(inner, ty) = value else {
+    let Expr::Cast(inner, ty, _) = value else {
         panic!("expected cast, got {value:?}");
     };
     let Expr::Member { obj, field, .. } = &**inner else {
@@ -1393,7 +1393,7 @@ fn as_cast_parses_postfix_left_associative() {
     };
     assert_eq!(*op, BinOp::Add);
     assert!(matches!(**lhs, Expr::Ident(ref name, _) if name == "p"));
-    let Expr::Cast(inner, ty) = &**rhs else {
+    let Expr::Cast(inner, ty, _) = &**rhs else {
         panic!("expected cast on the right, got {rhs:?}");
     };
     assert!(matches!(**inner, Expr::Ident(ref name, _) if name == "q"));
@@ -1403,11 +1403,11 @@ fn as_cast_parses_postfix_left_associative() {
     let Stmt::Let { value, .. } = &stmts[3] else {
         panic!("expected let, got {:?}", stmts[3]);
     };
-    let Expr::Cast(outer_inner, outer_ty) = value else {
+    let Expr::Cast(outer_inner, outer_ty, _) = value else {
         panic!("expected cast, got {value:?}");
     };
     assert_eq!(outer_ty.head(), "B");
-    let Expr::Cast(inner_inner, inner_ty) = &**outer_inner else {
+    let Expr::Cast(inner_inner, inner_ty, _) = &**outer_inner else {
         panic!("expected nested cast, got {outer_inner:?}");
     };
     assert_eq!(inner_ty.head(), "A");
@@ -1417,7 +1417,7 @@ fn as_cast_parses_postfix_left_associative() {
     let Stmt::Let { value, .. } = &stmts[4] else {
         panic!("expected let, got {:?}", stmts[4]);
     };
-    let Expr::Cast(inner, ty) = value else {
+    let Expr::Cast(inner, ty, _) = value else {
         panic!("expected cast, got {value:?}");
     };
     assert!(ty.is_ref);
@@ -1428,7 +1428,7 @@ fn as_cast_parses_postfix_left_associative() {
     let Stmt::Let { value, .. } = &stmts[5] else {
         panic!("expected let, got {:?}", stmts[5]);
     };
-    let Expr::Cast(inner, ty) = value else {
+    let Expr::Cast(inner, ty, _) = value else {
         panic!("expected cast, got {value:?}");
     };
     let Expr::Call { callee, args, .. } = &**inner else {
@@ -1444,7 +1444,7 @@ fn as_cast_parses_postfix_left_associative() {
     let Stmt::Let { value, .. } = &stmts[6] else {
         panic!("expected let, got {:?}", stmts[6]);
     };
-    let Expr::Cast(inner, ty) = value else {
+    let Expr::Cast(inner, ty, _) = value else {
         panic!("expected cast, got {value:?}");
     };
     assert_eq!(ty.head(), "T");
@@ -1868,7 +1868,7 @@ fn grouping(expr: &Expr) -> String {
         Expr::BinOp { lhs, op, rhs, .. } => {
             format!("({} {op:?} {})", grouping(lhs), grouping(rhs))
         }
-        Expr::Cast(value, ty) => format!("({} as {})", grouping(value), ty.head()),
+        Expr::Cast(value, ty, _) => format!("({} as {})", grouping(value), ty.head()),
         Expr::RefOf { value, .. } => format!("(ref {})", grouping(value)),
         Expr::Not { value, .. } => format!("(not {})", grouping(value)),
         Expr::Member { obj, field, .. } => format!("{}.{field}", grouping(obj)),

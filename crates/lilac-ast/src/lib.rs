@@ -729,7 +729,7 @@ pub enum Expr {
         span: Span,
     },
     /// `expr as T` (postfix cast; `T` is the operand's expected type).
-    Cast(Box<Expr>, Box<Type>),
+    Cast(Box<Expr>, Box<Type>, Span),
     /// `Name[args]` in expression position: the receiver of a static member
     /// (`Box[@bit32].make()`, `Optional[T].Some(x)`).
     TypeApp(Box<Type>),
@@ -852,7 +852,7 @@ impl Expr {
             | Self::FString { span, .. }
             | Self::Error { span } => *span,
             Self::TypeApp(ty) => ty.span,
-            Self::Cast(operand, ty) => {
+            Self::Cast(operand, ty, _) => {
                 let start = operand.span();
                 Span::new(start.lo.0, ty.span.hi.0, start.file)
             }

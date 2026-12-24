@@ -1016,7 +1016,7 @@ impl Checker<'_> {
     /// about `involved` types pass. A mismatch passes only when the two
     /// types can become one, and a conversion also when either is a bare
     /// parameter (any type, any `@conversion`) or a registered
-    /// `@conversion` could fit both. `Memory[T]` is never `UnsafeSlice[T]`,
+    /// `@conversion` or `@cast` could fit both. `Memory[T]` is never `UnsafeSlice[T]`,
     /// whatever `T` is. Any other requirement may.
     fn could_vary(&self, requirement: &Requirement, involved: &[TypeId]) -> bool {
         let [a, b] = involved else {
@@ -1032,6 +1032,7 @@ impl Checker<'_> {
                     || self
                         .conversion_pairs()
                         .into_iter()
+                        .chain(self.hook_pairs(sigs::CAST_HOOK))
                         .any(|(from, to)| self.could_match(from, *a) && self.could_match(to, *b))
             }
             _ => true,
@@ -1321,9 +1322,14 @@ impl Checker<'_> {
 
     /// Every concrete `@conversion` as `(from, to)`.
     pub(crate) fn conversion_pairs(&self) -> Vec<(TypeId, TypeId)> {
+        self.hook_pairs(sigs::CONVERSION_HOOK)
+    }
+
+    /// Every concrete `hook`, a conversion, as `(from, to)`.
+    fn hook_pairs(&self, hook: &str) -> Vec<(TypeId, TypeId)> {
         self.decls
             .hooks
-            .get("@conversion")
+            .get(hook)
             .map(|hooks| {
                 hooks
                     .iter()

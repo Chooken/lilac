@@ -30,7 +30,7 @@ chapter that explains each.
 | `return` | leave the function; its outs are as last set | 3 |
 | `fail` | leave a function that can fail, through its failure outs | 9 |
 | `and`, `or`, `not` | combine conditions, left to right, stopping early | 3 |
-| `as` | converts a value with a `@conversion` hook | 10 |
+| `as` | converts a value with a `@conversion` or `@cast` hook | 3, 10 |
 | `extern` | a function written in C: `extern function` | 18 |
 | `export` | a Lilac function C can call: `export function` | 18 |
 | `assembly` | a function in the target's assembly: `assembly function` (a word only there) | 18 |
@@ -94,7 +94,7 @@ loop if view.next() -> item: T { }  // loop while something is found
 | `a == b` | equal | `@eql`, else compares the contents |
 | `a != b` | not equal | `not (a == b)` |
 | `a and b`, `a or b`, `not a` | conditions | none |
-| `a as T` | convert | `@conversion` |
+| `a as T` | convert | `@conversion`, else `@cast` |
 | `x += e` (and `-=`, `*=`, `/=`, `%=`) | `x = x + e` | the operator's |
 | `a.b` | a field, method, variant or namespace member | |
 | `.Name` | an either's variant, when the type is known | |
@@ -118,6 +118,27 @@ methods instead of operators (chapter 18):
 | `a.rotate_left(n)`, `a.rotate_right(n)` | rotations |
 | `a.count_ones()`, `a.leading_zeros()`, `a.trailing_zeros()`, ... | counts, as `Int` |
 | `n.to_bits()`, `a.to_uint8()`, `a.to_int8()` | to and from numbers |
+
+### What `as` does to a number
+
+| From | To | Result |
+| --- | --- | --- |
+| any | a type that holds every value of its own | the same number (`as` isn't needed) |
+| an integer | a narrower one | the low bits: 300 as `Uint8` is 44, 200 as `Int8` is -56 |
+| a negative integer | an unsigned one | the bits, or the low ones: -1 is the type's `MAX` |
+| an unsigned integer past the signed type's `MAX` | a signed one as wide | the bits: 255 as `Int8` is -1 |
+| an integer | a float | the nearest one, and of two as near the even one: 16777217 as `Float32` is 16777216 |
+| 65520 or more | `Float16` | infinity (-65520 or less: minus infinity) |
+| a float | an integer | the fraction dropped: 3.9 is 3, -3.9 is -3 |
+| a float past an integer's end | that integer | its `MAX`, or its `MIN` (0 for an unsigned one) |
+| infinity, minus infinity | an integer | its `MAX`, its `MIN` |
+| NaN | an integer | 0 |
+| `-0.0` | an integer | 0 |
+| a float | a narrower one | the nearest one, and infinity past its largest; `-0.0` and NaN stay so |
+
+`as` runs the same code as the methods `to_uint8_wrapping()`,
+`to_int_truncated()` and `to_float32_rounded()`. The plain ones, `to_uint8()`,
+fail when the number doesn't fit. A literal that doesn't fit is an error.
 
 ## Literals
 

@@ -348,7 +348,7 @@ Tests:
 - `integer_overflow_release.lilac` (`// build-arg: --release`, wraps).
 - `tests/standard/src/Integers/wrapping.lilac`: the `wrapping_*`
   methods wrap in Debug.
-- `FAILS_lossy_as.lilac` (`E043` for `Int64 as Float64` that names the
+- `FAILS_lossy_without_as.lilac` (`E043` for `Int64 as Float64` that names the
   method to use, through a fix-it if the conversion search can suggest
   one).
 - Landed with it: `@panic` and `@trap` are values of any expected type

@@ -428,9 +428,65 @@ Int16: structure {
     @conversion: function (from: @bit16) Int16 => Int16 { data = from }
     @conversion: function (from: Int16) @bit16 => from.data
 
-    // `as` from every integer type whose values all fit.
+    // From every integer type whose values all fit.
+
+    /// Exact: every `Int8` is one of these.
     @conversion: function (from: Int8) Int16 => Int16 { data = @extend_sign(from as @bit8) }
+
+    /// Exact: every `Uint8` is one of these.
     @conversion: function (from: Uint8) Int16 => Int16 { data = @extend_zero(from as @bit8) }
+
+    // From every other number type, only by `as`.
+
+    /// Keeps the low 16 bits, so an `Int32` past the ends of `Int16` wraps
+    /// around: `65580` is `44`.
+    /// The same as [Int32.to_int16_wrapping].
+    @cast: function (from: Int32) Int16 => from.to_int16_wrapping()
+
+    /// Keeps the low 16 bits, so an `Int64` past the ends of `Int16` wraps
+    /// around: `65580` is `44`.
+    /// The same as [Int64.to_int16_wrapping].
+    @cast: function (from: Int64) Int16 => from.to_int16_wrapping()
+
+    /// Keeps the low 16 bits, so an `Int` past the ends of `Int16` wraps
+    /// around: `65580` is `44`.
+    /// The same as [Int.to_int16_wrapping].
+    @cast: function (from: Int) Int16 => from.to_int16_wrapping()
+
+    /// Keeps the bits, so a `Uint16` past `Int16.MAX` is negative:
+    /// `65535` is `-1`.
+    /// The same as [Uint16.to_int16_wrapping].
+    @cast: function (from: Uint16) Int16 => from.to_int16_wrapping()
+
+    /// Keeps the low 16 bits, so a `Uint32` past the ends of `Int16` wraps
+    /// around: `65580` is `44`.
+    /// The same as [Uint32.to_int16_wrapping].
+    @cast: function (from: Uint32) Int16 => from.to_int16_wrapping()
+
+    /// Keeps the low 16 bits, so a `Uint64` past the ends of `Int16` wraps
+    /// around: `65580` is `44`.
+    /// The same as [Uint64.to_int16_wrapping].
+    @cast: function (from: Uint64) Int16 => from.to_int16_wrapping()
+
+    /// Keeps the low 16 bits, so a `Uint` past the ends of `Int16` wraps
+    /// around: `65580` is `44`.
+    /// The same as [Uint.to_int16_wrapping].
+    @cast: function (from: Uint) Int16 => from.to_int16_wrapping()
+
+    /// Drops the fraction: `3.9` is `3`, and `-3.9` is `-3`. Past the ends it is
+    /// `Int16.MIN` or `Int16.MAX`, and NaN is `0`.
+    /// The same as [Float16.to_int16_truncated].
+    @cast: function (from: Float16) Int16 => from.to_int16_truncated()
+
+    /// Drops the fraction: `3.9` is `3`, and `-3.9` is `-3`. Past the ends it is
+    /// `Int16.MIN` or `Int16.MAX`, and NaN is `0`.
+    /// The same as [Float32.to_int16_truncated].
+    @cast: function (from: Float32) Int16 => from.to_int16_truncated()
+
+    /// Drops the fraction: `3.9` is `3`, and `-3.9` is `-3`. Past the ends it is
+    /// `Int16.MIN` or `Int16.MAX`, and NaN is `0`.
+    /// The same as [Float64.to_int16_truncated].
+    @cast: function (from: Float64) Int16 => from.to_int16_truncated()
 
     /// This value as an `Int8`; fails when it is out of `Int8`'s range.
     to_int8: function (self: Int16) value: Int8 else nothing {
