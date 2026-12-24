@@ -235,13 +235,23 @@ small: Float32 = big               // E043, and the fix adds `as Float32`
   `readonly`, and cannot fail. Declaring both for one pair of types is an
   error.
 - `@has_hook(@cast, …)` finds one, like any hook.
-- **In `Standard`:** the conversions that keep the number and may round its
-  last digits. Those are a wider integer to a float, and a float to a
-  narrower one. The `to_floatN_rounded` methods stay, for code that wants
-  to say so.
-- **Not** the ones that can give a different number: `to_int_truncated`
-  drops the fraction, and `to_uint8_wrapping` turns 300 into 44. Their names
-  say what happens, and `as` would hide it.
+- **In `Standard`, `as` goes between any two number types.** Agreed on
+  2026-12-24: whoever writes a cast expects to lose something, so each does
+  the usual thing:
+
+  | Cast | What it does | The same as |
+  |---|---|---|
+  | integer to float, or to a narrower float | rounds to the nearest | `to_floatN_rounded` |
+  | float to integer | drops the fraction: `3.9` is 3, `-3.9` is -3. Past the ends it gives the nearest end, and NaN gives 0 | `to_intN_truncated` |
+  | integer to a narrower one, or one of the other sign | keeps the low bits: 300 as `Uint8` is 44 | `to_intN_wrapping` |
+
+- The methods stay: the long names for code that wants to say what happens,
+  and `to_uint8()`, which fails when the number doesn't fit. `E043` on a
+  plain assignment offers `as` first, then those.
+- A literal that doesn't fit is still an error: `300 as Uint8` is a mistake,
+  not a cast of a value.
+- **Not** where a value could be invalid rather than inexact: a number to a
+  `Scalar` or to an either still goes through the function that can fail.
 - `@cast` is a working name.
 
 ---
@@ -693,8 +703,9 @@ before it becomes a step.
 - **15.1 changes what every Release program looks like.** Panic traces have to
   keep naming functions, and exports have to stay visible.
 - **15.2 breaks callers.** The compiler finds them all.
-- **A cast that rounds is easy to stop noticing.** 13.7 keeps to conversions
-  that give the same number to within rounding.
+- **A cast can hide a wrong number.** `as` in 13.7 may give a different one
+  (300 becomes 44). It is only ever written out, and the methods that fail
+  are there for numbers from outside.
 - **Vectors touch every layer**: types, layouts, C calls, LIR and the
   backend. 16.1 is the test of whether the design holds.
 - **Apple could remove StoreKit 1.** Games only see `Mobile.Store`, so the
