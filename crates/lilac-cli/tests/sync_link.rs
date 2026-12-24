@@ -105,6 +105,10 @@ talk: function () nothing {
     group.wait()
     line: Sync.Barrier = Sync.Barrier.new(1)
     line.wait()
+    shared: Sync.RwLock[Int] = Sync.RwLock[Int].new(1)
+    shared.write().value() += 1
+    places: Sync.Semaphore = Sync.Semaphore.new(shared.read().value())
+    pass: Sync.SemaphorePass = places.enter()
 }
 
 atomics: function () nothing {

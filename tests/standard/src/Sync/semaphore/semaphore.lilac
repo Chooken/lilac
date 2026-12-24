@@ -1,0 +1,69 @@
+// `Sync.Semaphore` on real threads. `crates/lilac-cli/tests/lock_models.rs`
+// walks every order its steps can come in.
+
+using Standard
+using Standard.Sync as Sync
+using Standard.Testing
+using Standard.Threads
+
+limited: Sync.Semaphore = Sync.Semaphore.new(2)
+
+EnterJob: scoped structure {
+    places: readonly Sync.Semaphore
+    inside: readonly Sync.AtomicInt
+    most: readonly Sync.AtomicInt
+
+    run: function (self) nothing {
+
+        round: Int = 0
+
+        loop if round < 500 {
+            pass: Sync.SemaphorePass = self.places.enter()
+            self.most.get_then_max(self.inside.get_then_add(1) + 1)
+
+            if round % 16 == 0 {
+                sleep(0)
+            }
+
+            self.inside.get_then_add(-1)
+            round += 1
+        }
+    }
+}
+
+test "never more are inside than there are places, and all get in" {
+    places: Sync.Semaphore = Sync.Semaphore.new(3)
+    inside: Sync.AtomicInt = Sync.AtomicInt.new(0)
+    most: Sync.AtomicInt = Sync.AtomicInt.new(0)
+    threads: ScopedThreadGroup[EnterJob] = ScopedThreadGroup[EnterJob].new()
+    index: Int = 0
+
+    loop if index < 8 {
+        threads.start(EnterJob { places = ref places, inside = ref inside, most = ref most })
+        index += 1
+    }
+
+    threads.join()
+    expect_with(most.get() <= 3, $"{most.get()} were inside at once")
+    expect_equal(places.get_available(), 3)
+}
+
+test "trying fails when it is full, and leaving makes a place" {
+    first: Sync.SemaphorePass = limited.enter()
+    second: Sync.SemaphorePass = limited.enter()
+    expect_equal(limited.get_available(), 0)
+
+    if limited.try_enter() -> third: Sync.SemaphorePass {
+        fail_with("three were let in by two")
+    }
+
+    second.leave()
+
+    if limited.try_enter() -> third: Sync.SemaphorePass {
+        expect_equal(limited.get_available(), 0)
+    } else {
+        fail_with("a free place was not given")
+    }
+
+    expect_equal(limited.get_available(), 1)
+}

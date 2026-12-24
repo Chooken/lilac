@@ -1,0 +1,165 @@
+// `Sync.RwLock` on real threads. `crates/lilac-cli/tests/lock_models.rs` walks
+// every order its steps can come in.
+
+using Standard
+using Standard.Collections
+using Standard.Sync as Sync
+using Standard.Testing
+using Standard.Threads
+
+/// Two numbers a writer always changes together.
+Pair: structure {
+    first: Int
+    second: Int
+}
+
+shared: Sync.RwLock[Pair] = Sync.RwLock[Pair].new(Pair { first = 0, second = 0 })
+
+WriteJob: scoped structure {
+    lock: readonly Sync.RwLock[Pair]
+    times: Int
+
+    run: function (self) nothing {
+
+        round: Int = 0
+
+        loop if round < self.times {
+            guard: Sync.WriteGuard[Pair] = self.lock.write()
+            guard.value().first += 1
+
+            // Room for a reader that should not be here.
+            if round % 64 == 0 {
+                yield_now()
+            }
+
+            guard.value().second += 1
+            round += 1
+        }
+    }
+}
+
+ReadJob: scoped structure {
+    lock: readonly Sync.RwLock[Pair]
+    times: Int
+
+    /// How many readers are inside, and the most there ever were.
+    inside: readonly Sync.AtomicInt
+    most: readonly Sync.AtomicInt
+
+    run: function (self) nothing {
+
+        round: Int = 0
+
+        loop if round < self.times {
+            guard: Sync.ReadGuard[Pair] = self.lock.read()
+            self.most.get_then_max(self.inside.get_then_add(1) + 1)
+
+            before: Int = guard.value().first
+
+            if round % 64 == 0 {
+                yield_now()
+            }
+
+            expect_equal(guard.value().first, before)
+            expect_equal(guard.value().second, before)
+
+            self.inside.get_then_add(-1)
+            round += 1
+        }
+    }
+}
+
+/// Lets another thread run.
+yield_now: function () nothing {
+    sleep(0)
+}
+
+test "writers are alone, and readers see whole changes" {
+    lock: Sync.RwLock[Pair] = Sync.RwLock[Pair].new(Pair { first = 0, second = 0 })
+    inside: Sync.AtomicInt = Sync.AtomicInt.new(0)
+    most: Sync.AtomicInt = Sync.AtomicInt.new(0)
+
+    writers: ScopedThreadGroup[WriteJob] = ScopedThreadGroup[WriteJob].new()
+    readers: ScopedThreadGroup[ReadJob] = ScopedThreadGroup[ReadJob].new()
+    index: Int = 0
+
+    loop if index < 4 {
+        writers.start(WriteJob { lock = ref lock, times = 5000 })
+        readers.start(ReadJob { lock = ref lock, times = 5000, inside = ref inside, most = ref most })
+        index += 1
+    }
+
+    writers.join()
+    readers.join()
+
+    guard: Sync.ReadGuard[Pair] = lock.read()
+    expect_equal(guard.value().first, 20000)
+    expect_equal(guard.value().second, 20000)
+}
+
+MeetJob: scoped structure {
+    lock: readonly Sync.RwLock[Int]
+    line: readonly Sync.Barrier
+
+    run: function (self) nothing {
+        guard: Sync.ReadGuard[Int] = self.lock.read()
+
+        // Everyone gets here only when all of them read at once.
+        self.line.wait()
+        expect_equal(guard.value(), 7)
+    }
+}
+
+test "readers read at once" {
+    lock: Sync.RwLock[Int] = Sync.RwLock[Int].new(7)
+    line: Sync.Barrier = Sync.Barrier.new(4)
+    threads: ScopedThreadGroup[MeetJob] = ScopedThreadGroup[MeetJob].new()
+    index: Int = 0
+
+    loop if index < 4 {
+        threads.start(MeetJob { lock = ref lock, line = ref line })
+        index += 1
+    }
+
+    threads.join()
+}
+
+test "trying fails instead of waiting" {
+    lock: Sync.RwLock[Int] = Sync.RwLock[Int].new(1)
+    reader: Sync.ReadGuard[Int] = lock.read()
+
+    if lock.try_read() -> other: Sync.ReadGuard[Int] {
+        expect_equal(other.value(), 1)
+    } else {
+        fail_with("a second reader was kept out")
+    }
+
+    if lock.try_write() -> writer: Sync.WriteGuard[Int] {
+        fail_with("a writer came in beside a reader")
+    }
+
+    @move(reader).unlock()
+
+    writer: Sync.WriteGuard[Int] = lock.try_write() else {
+        fail_with("a free lock was not taken")
+        return
+    }
+
+    writer.value() = 2
+
+    if lock.try_read() -> other: Sync.ReadGuard[Int] {
+        fail_with("a reader came in beside a writer")
+    }
+
+    @move(writer).unlock()
+    expect_equal(lock.into_inner(), 2)
+}
+
+test "one may be a global, and hold what cannot be copied" {
+    shared.write().value().first = 3
+    expect_equal(shared.read().value().first, 3)
+
+    names: Sync.RwLock[List[String]] = Sync.RwLock[List[String]].new(List[String].new())
+    names.write().value().add("a")
+    expect_equal(names.read().value().get_count(), 1)
+}

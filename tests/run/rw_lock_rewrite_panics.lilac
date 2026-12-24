@@ -1,0 +1,17 @@
+// build-arg: --stack-traces=off
+// expect-exit: 101
+// expect-stderr: panic: deadlock: this thread already writes to the RwLock
+// expect-stderr:   at Standard.Sync.RawRwLock.check_not_writer (Standard/Sync/rw_lock.lilac:415:17)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// A Debug `Sync.RwLock` panics when the thread that writes to it locks it again,
+// which would otherwise wait forever.
+
+using Standard
+using Standard.Sync as Sync
+
+counter: Sync.RwLock[Int] = Sync.RwLock[Int].new(0)
+
+main: function () nothing {
+    first: Sync.WriteGuard[Int] = counter.write()
+    second: Sync.ReadGuard[Int] = counter.read()
+}

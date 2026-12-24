@@ -1,0 +1,444 @@
+using Standard.Os as Os
+
+/// A value shared between threads that many may read at once, and one at a time
+/// may change: `read` waits until no thread changes it, `write` until no other
+/// thread is at it at all. Each hands back a guard, the only way to the value,
+/// which unlocks when it drops.
+///
+///     settings: Sync.RwLock[Settings] = Sync.RwLock[Settings].new(Settings.DEFAULT)
+///
+///     volume: function () level: Int {
+///         guard: Sync.ReadGuard[Settings] = settings.read()
+///         level = guard.value().volume
+///     }
+///
+/// It pays when several threads read at the same time. When they seldom do, a
+/// `Mutex` does as well and is simpler.
+///
+/// A thread waiting to write goes before readers that come after it, so readers
+/// never keep it out. That is why a thread must not `read` again while it holds
+/// a guard: with a writer waiting between the two, both would wait forever.
+///
+/// It moves and is shared as a [Mutex] does. Debug builds panic when a thread
+/// locks it while writing to it, and when it is dropped while locked.
+RwLock[T]: structure {
+
+    private {
+        raw: RawRwLock
+        data: T
+    }
+
+    /// It synchronizes itself: threads may change one through a `ref`
+    /// each, so a `Shared` of it may be sent (`Shared`).
+    IS_SYNCHRONIZED: Bool => true
+
+    /// Threads take turns to change the value, but read it at once.
+    @shareable: function () yes: @bit8 => @is_sendable(T) and @is_shareable(T)
+
+    /// An unlocked lock holding `value`.
+    new: function (value: T) RwLock[T] => RwLock[T] { raw = RawRwLock.UNLOCKED, data = value }
+
+    /// Waits until no thread writes, then reads beside any others until the
+    /// guard drops.
+    read: function (self: readonly RwLock[T]) guard: ReadGuard[T] {
+        self.raw.read()
+        guard = ReadGuard[T] { lock = ref self }
+    }
+
+    /// Reads if no thread writes or waits to, without waiting itself.
+    try_read: function (self: readonly RwLock[T]) guard: ReadGuard[T] else nothing {
+
+        if not self.raw.try_read() {
+            fail
+        }
+
+        guard = ReadGuard[T] { lock = ref self }
+    }
+
+    /// Waits until no other thread reads or writes, then holds the lock alone
+    /// until the guard drops.
+    write: function (self: readonly RwLock[T]) guard: WriteGuard[T] {
+        self.raw.write()
+        guard = WriteGuard[T] { lock = ref self }
+    }
+
+    /// Holds the lock alone if no thread has it, without waiting.
+    try_write: function (self: readonly RwLock[T]) guard: WriteGuard[T] else nothing {
+
+        if not self.raw.try_write() {
+            fail
+        }
+
+        guard = WriteGuard[T] { lock = ref self }
+    }
+
+    /// The value, with no lock taken: only for a lock no other thread can
+    /// reach yet (or any more), such as while it is being set up.
+    get_unlocked: function (self) value: ref T {
+        value = ref self.data
+    }
+
+    /// The value, moved out; the lock is gone.
+    into_inner: function (self: RwLock[T]) value: T {
+        @discard(self)
+        value = @move(self.data)
+    }
+
+    @on_drop: function (self) nothing {
+
+        if @builtin.Build.mode == .Debug and self.raw.is_locked() {
+            @panic("dropped an RwLock while it is locked")
+        }
+    }
+}
+
+/// An `RwLock` held to read, beside any other readers. It unlocks when it drops,
+/// or early through `unlock`.
+ReadGuard[T]: scoped structure {
+
+    private {
+        lock: readonly RwLock[T]
+    }
+
+    /// The thread that took a lock is the one that undoes it.
+    @sendable: function () yes: @bit8 => 0x0
+
+    @shareable: function () yes: @bit8 => @is_shareable(T)
+
+    /// The value, to read.
+    value: function (self: readonly ReadGuard[T]) value: readonly T {
+        value = ref self.lock.data
+    }
+
+    /// Unlocks now, before the guard's scope ends.
+    unlock: function (self: ReadGuard[T]) nothing {
+        // Dropping the guard here unlocks it.
+    }
+
+    @on_drop: function (self) nothing {
+        self.lock.raw.unlock_read()
+    }
+}
+
+/// An `RwLock` held to write, alone. It unlocks when it drops, or early through
+/// `unlock`.
+WriteGuard[T]: scoped structure {
+
+    private {
+        lock: readonly RwLock[T]
+    }
+
+    /// The thread that took a lock is the one that undoes it.
+    @sendable: function () yes: @bit8 => 0x0
+
+    @shareable: function () yes: @bit8 => @is_shareable(T)
+
+    /// The value. Writes through it change the lock's.
+    value: function (self) value: ref T {
+        // The lock is held, so this thread alone reaches the value.
+        value = ref self.lock.data as ref unknown as ref T
+    }
+
+    /// Unlocks now, before the guard's scope ends.
+    unlock: function (self: WriteGuard[T]) nothing {
+        // Dropping the guard here unlocks it.
+    }
+
+    @on_drop: function (self) nothing {
+        self.lock.raw.unlock_write()
+    }
+}
+
+private {
+
+    /// The state's low bits: how many threads read, or `WRITE_LOCKED`.
+    COUNT_BITS: @bit32 => 0x3FFFFFFF
+    WRITE_LOCKED: @bit32 => 0x3FFFFFFF
+
+    /// The most threads that may read at once.
+    MOST_READERS: @bit32 => 0x3FFFFFFE
+
+    /// Set while a thread may be asleep to read, on the state itself.
+    READERS_WAITING: @bit32 => 0x40000000
+
+    /// Set while a thread may be asleep to write, on `writer_wakes`.
+    WRITERS_WAITING: @bit32 => 0x80000000
+
+    BOTH_WAITING: @bit32 => 0xC0000000
+
+    /// The lock of an `RwLock`, after the one in Rust's standard library.
+    /// `crates/lilac-cli/tests/lock_models.rs` models it over every order its
+    /// steps can come in: change both together.
+    RawRwLock: structure {
+
+        state: @bit32
+
+        /// How many times a writer was woken: what writers sleep on, so waking
+        /// one never wakes a reader instead.
+        writer_wakes: @bit32
+
+        /// Debug only: the writer's thread id (its low 32 bits), 0 when none.
+        writer: @bit32
+
+        UNLOCKED: RawRwLock => RawRwLock { state = 0x0, writer_wakes = 0x0, writer = 0x0 }
+
+        read: function (self: readonly RawRwLock) nothing {
+
+            self.check_not_writer()
+
+            if self.try_read() {
+                return
+            }
+
+            seen: @bit32 = self.spin_for_read()
+
+            loop {
+                if is_readable(seen) {
+                    found: @bit32 = @atomic_compare_swap_acquire_32(ref self.state_cell(), seen, @i_add_32(seen, 0x1))
+
+                    if found == seen {
+                        return
+                    }
+
+                    seen = found
+                    continue
+                }
+
+                if @bit_and_32(seen, COUNT_BITS) == MOST_READERS {
+                    @panic("too many threads read an RwLock at once")
+                }
+
+                // Say that a reader waits, so whoever unlocks wakes it.
+                expected: @bit32 = @bit_or_32(seen, READERS_WAITING)
+
+                if seen != expected {
+                    found: @bit32 = @atomic_compare_swap_relaxed_32(ref self.state_cell(), seen, expected)
+
+                    if found != seen {
+                        seen = found
+                        continue
+                    }
+                }
+
+                Os.wait_on_address(ref self.state, expected)
+                seen = self.spin_for_read()
+            }
+        }
+
+        try_read: function (self: readonly RawRwLock) acquired: Bool {
+
+            acquired = false
+            seen: @bit32 = @atomic_load_relaxed_32(ref self.state)
+
+            loop if is_readable(seen) {
+                found: @bit32 = @atomic_compare_swap_acquire_32(ref self.state_cell(), seen, @i_add_32(seen, 0x1))
+
+                if found == seen {
+                    acquired = true
+                    return
+                }
+
+                seen = found
+            }
+        }
+
+        unlock_read: function (self: readonly RawRwLock) nothing {
+
+            left: @bit32 = @i_sub_32(@atomic_sub_release_32(ref self.state_cell(), 0x1), 0x1)
+
+            // Readers wait only behind a writer, so without one nobody does.
+            if is_unlocked(left) and has(left, WRITERS_WAITING) {
+                self.wake_waiting(left)
+            }
+        }
+
+        write: function (self: readonly RawRwLock) nothing {
+
+            self.check_not_writer()
+
+            if not self.try_write() {
+                self.write_contended()
+                self.set_writer(writer_id())
+            }
+        }
+
+        try_write: function (self: readonly RawRwLock) acquired: Bool {
+
+            acquired = @atomic_compare_swap_acquire_32(ref self.state_cell(), 0x0, WRITE_LOCKED) == 0x0
+
+            if acquired {
+                self.set_writer(writer_id())
+            }
+        }
+
+        unlock_write: function (self: readonly RawRwLock) nothing {
+
+            self.set_writer(0x0)
+            left: @bit32 = @i_sub_32(@atomic_sub_release_32(ref self.state_cell(), WRITE_LOCKED), WRITE_LOCKED)
+
+            if left != 0x0 {
+                self.wake_waiting(left)
+            }
+        }
+
+        is_locked: function (self: readonly RawRwLock) Bool => not is_unlocked(@atomic_load_relaxed_32(ref self.state))
+
+        /// The slow half of `write`: spin briefly, then sleep until the lock is
+        /// free.
+        write_contended: function (self: readonly RawRwLock) nothing {
+
+            seen: @bit32 = self.spin_for_write()
+
+            // `WRITERS_WAITING` once this thread has slept: others may sleep
+            // still, so the mark stays when it takes the lock.
+            others: @bit32 = 0x0
+
+            loop {
+                if is_unlocked(seen) {
+                    held: @bit32 = @bit_or_32(@bit_or_32(seen, WRITE_LOCKED), others)
+                    found: @bit32 = @atomic_compare_swap_acquire_32(ref self.state_cell(), seen, held)
+
+                    if found == seen {
+                        return
+                    }
+
+                    seen = found
+                    continue
+                }
+
+                // Say that a writer waits, so whoever unlocks wakes it.
+                if not has(seen, WRITERS_WAITING) {
+                    found: @bit32 = @atomic_compare_swap_relaxed_32(ref self.state_cell(), seen, @bit_or_32(seen, WRITERS_WAITING))
+
+                    if found != seen {
+                        seen = found
+                        continue
+                    }
+                }
+
+                others = WRITERS_WAITING
+
+                // The count first, then the state once more: an unlock after
+                // that look counts up, and then the sleep below doesn't begin.
+                wakes: @bit32 = @atomic_load_acquire_32(ref self.writer_wakes)
+                seen = @atomic_load_relaxed_32(ref self.state)
+
+                if is_unlocked(seen) or not has(seen, WRITERS_WAITING) {
+                    continue
+                }
+
+                Os.wait_on_address(ref self.writer_wakes, wakes)
+                seen = self.spin_for_write()
+            }
+        }
+
+        /// Wakes who waits, after an unlock that left `state`: a writer first.
+        /// Whoever takes the lock before the marks are off does it at its own
+        /// unlock.
+        wake_waiting: function (self: readonly RawRwLock, state: @bit32) nothing {
+
+            seen: @bit32 = state
+
+            if seen == WRITERS_WAITING {
+                found: @bit32 = @atomic_compare_swap_relaxed_32(ref self.state_cell(), seen, 0x0)
+
+                if found == seen {
+                    self.wake_writer()
+                    return
+                }
+
+                // A reader began to wait meanwhile, or the lock is taken.
+                seen = found
+            }
+
+            if seen == BOTH_WAITING {
+
+                if @atomic_compare_swap_relaxed_32(ref self.state_cell(), seen, READERS_WAITING) != seen {
+                    return
+                }
+
+                // No system says for sure whether a writer was there to wake,
+                // so the readers are woken too.
+                self.wake_writer()
+                seen = READERS_WAITING
+            }
+
+            if seen == READERS_WAITING and @atomic_compare_swap_relaxed_32(ref self.state_cell(), seen, 0x0) == seen {
+                Os.wake_all(ref self.state)
+            }
+        }
+
+        wake_writer: function (self: readonly RawRwLock) nothing {
+            @atomic_add_release_32(ref self.wakes_cell(), 0x1)
+            Os.wake_one(ref self.writer_wakes)
+        }
+
+        /// Spins while a writer holds the lock with nobody waiting (it is likely
+        /// about to give it up): the state last read.
+        spin_for_read: function (self: readonly RawRwLock) state: @bit32 {
+
+            count: @bit32 = 0x0
+
+            loop {
+                state = @atomic_load_relaxed_32(ref self.state)
+
+                if state != WRITE_LOCKED or count == spin_limit {
+                    return
+                }
+
+                @spin_hint()
+                count = @i_add_32(count, 0x1)
+            }
+        }
+
+        /// Spins while the lock is held with no writer waiting.
+        spin_for_write: function (self: readonly RawRwLock) state: @bit32 {
+
+            count: @bit32 = 0x0
+
+            loop {
+                state = @atomic_load_relaxed_32(ref self.state)
+
+                if is_unlocked(state) or has(state, WRITERS_WAITING) or count == spin_limit {
+                    return
+                }
+
+                @spin_hint()
+                count = @i_add_32(count, 0x1)
+            }
+        }
+
+        /// Debug only: panics when the calling thread writes already.
+        check_not_writer: function (self: readonly RawRwLock) nothing {
+
+            if @builtin.Build.mode == .Debug and @atomic_load_relaxed_32(ref self.writer) == thread_id() {
+                @panic("deadlock: this thread already writes to the RwLock")
+            }
+        }
+
+        /// Debug only: records the thread `id` as the writer.
+        set_writer: function (self: readonly RawRwLock, id: @bit32) nothing {
+
+            if @builtin.Build.mode == .Debug {
+                @atomic_store_relaxed_32(ref self.writer_cell(), id)
+            }
+        }
+
+        // The words, to change through a `readonly`: a lock is how several
+        // threads take turns.
+        state_cell: function (self: readonly RawRwLock) ref @bit32 => ref self.state as ref unknown as ref @bit32
+        wakes_cell: function (self: readonly RawRwLock) ref @bit32 => ref self.writer_wakes as ref unknown as ref @bit32
+        writer_cell: function (self: readonly RawRwLock) ref @bit32 => ref self.writer as ref unknown as ref @bit32
+    }
+
+    is_unlocked: function (state: @bit32) Bool => @bit_and_32(state, COUNT_BITS) == 0x0
+
+    has: function (state: @bit32, mark: @bit32) Bool => @bit_and_32(state, mark) != 0x0
+
+    /// Whether another thread may read: none writes, and none waits. A state
+    /// with no mark is only its count.
+    is_readable: function (state: @bit32) Bool => @i_less_than_u_32(state, MOST_READERS)
+
+    /// Debug only: the calling thread's id; 0 in Release.
+    writer_id: function () @bit32 => if @builtin.Build.mode == .Debug then thread_id() else 0x0
+}

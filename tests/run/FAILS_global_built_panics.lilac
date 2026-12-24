@@ -1,0 +1,16 @@
+// expect-error: E085
+// expect-stderr: error[E085]: Semaphore.new needs at least one place
+// expect-stderr:   --> FAILS_global_built_panics.lilac:11:24
+// A global whose value a `=>` function builds in place takes the side its `if`
+// value picks. When that side panics, the panic is the error.
+
+using Standard
+using Standard.Sync as Sync
+
+some: Sync.Semaphore = Sync.Semaphore.new(2)
+none: Sync.Semaphore = Sync.Semaphore.new(0)
+
+main: function () nothing {
+    first: Sync.SemaphorePass = some.enter()
+    second: Sync.SemaphorePass = none.enter()
+}

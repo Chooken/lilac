@@ -787,6 +787,11 @@
   id (atomic, read before locking) and a depth, so every lock calls
   `Os.current_thread_id`. Each guard undoes one lock, and they reach one
   value (no `wait`: it would free a lock an outer guard counts on).
+  `RwLock[T]` (`rw_lock.lilac`) is a futex protocol of its own over the
+  private `RawRwLock` (a count of readers and two marks for who waits, and a
+  second word writers sleep on), and `Semaphore` a `Mutex[Int]` and a
+  `Condvar`. `crates/lilac-cli/tests/lock_models.rs` models both over every
+  interleaving: change them together.
   Standard output's lock is one, so a `@format` hook may print
   (`Sync/reentrant_mutex`, `tests/run/reentrant_mutex_foreign_unlock`).
 - Elementary functions (math plan phase 5): the `Float16/32/64` methods

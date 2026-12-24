@@ -8,7 +8,7 @@ waits in the kernel rather than spinning, is one zeroed word plus `T`
 
 ## Status
 
-Phases 1–6 are done: `Os.wait_on_address`/`_timeout`, `wake_one`/
+Phases 1 to 6 are done: `Os.wait_on_address`/`_timeout`, `wake_one`/
 `wake_all` and `current_thread_id` (`lib/Standard/Os/wait.lilac`),
 `@spin_hint`, `Sync.RawMutex`, `Sync.Mutex[T]`/`MutexGuard[T]`,
 `Sync.Condvar`, and `GeneralAllocator` on `RawMutex`. Where the build
@@ -276,10 +276,10 @@ Replace its `lock: @bit32` with `lock: Sync.RawMutex`, and `acquire`/
 
 ### 7. Later, separately
 
-- **`RwLock`.** One `@bit32`: a reader count plus writer-waiting and
-  reader-waiting bits, with two wait words.
+- **`RwLock`** (done, 2026-12-24). One `@bit32`: a reader count plus
+  writer-waiting and reader-waiting bits, with two wait words.
 - **`Once` / `Lazy[T]`.** Global initialization.
-- **`Barrier` and `Semaphore`.**
+- **`Barrier` and `Semaphore`** (done).
 - **A typed or scoped `spawn`.** This would let a thread borrow a stack
   `Mutex` without `ref unknown`. It is its own plan, but it is what makes
   sharing a mutex ergonomic.

@@ -313,6 +313,9 @@ A UTF-16 view, `from_utf16`, and `String` to and from C text
 Many readers or one writer, and a counted limit (`docs/mutex-plan.md`, 7).
 Each gets a model that tries every interleaving, as the channel has.
 
+**Done** (2026-12-24). A global may now also be built by a `=>` function whose
+body is an `if` value, so `Semaphore.new(0)` is an error at compile time.
+
 ### 14.5 Work spread over threads (M)
 
 A thread pool, and `parallel_for` over chunks of a list

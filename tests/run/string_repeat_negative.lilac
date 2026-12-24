@@ -1,7 +1,7 @@
 // build-arg: --stack-traces=off
 // expect-exit: 101
 // expect-stderr: panic: Tried to repeat text -1 times.
-// expect-stderr:   at Standard.String.repeat (Standard/string.lilac:64:13)
+// expect-stderr:   at Standard.String.repeat (Standard/string.lilac:102:13)
 // expect-stderr:   (stack trace disabled; build with --stack-traces=on)
 // A negative count is a mistake, not an empty string.
 

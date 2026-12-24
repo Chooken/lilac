@@ -365,6 +365,10 @@ Without the mutex, two threads adding to the list at once could both
 write into the same slot, or one could move the list's items while the
 other is still writing.
 
+When threads mostly read a value, a `Sync.RwLock[T]` lets them all read at once:
+`read()` gives a guard to read through, and `write()` waits until it is alone and
+gives one to change through.
+
 ### Sharing with threads that go anywhere
 
 A `Thread`'s job can't borrow, but it can *own a share*:
@@ -646,6 +650,9 @@ channel, or `join`, is usually the way. `Standard.Sync` has three more:
 
 - **`WaitGroup`** counts things that are under way: `add(3)`, then `done()`
   as each ends, and `wait()` sleeps until all are.
+- **`Semaphore`** lets a number of threads in at once, say four downloads:
+  `enter()` waits for a place and gives a pass, which gives the place back when
+  it drops.
 - **`Barrier`** is a line that threads wait at until all of them have
   arrived, for work done in steps.
 - **`Condvar`** is what the others are made of: it lets a thread that holds

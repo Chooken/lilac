@@ -62,6 +62,17 @@ pub struct Evaluator<'a, F: Facts> {
     parts: RefCell<HashMap<TypeId, bool>>,
 }
 
+/// Whether `expr` is a `@panic(…)`.
+fn is_panic(expr: &HirExpr) -> bool {
+    matches!(
+        expr.kind,
+        HirExprKind::Call {
+            callee: HirCallee::Intrinsic(Intrinsic::Panic),
+            ..
+        }
+    )
+}
+
 impl<'a, F: Facts> Evaluator<'a, F> {
     /// An evaluator over `facts`.
     pub fn new(facts: &'a F) -> Self {
@@ -177,6 +188,16 @@ impl<'a, F: Facts> Evaluator<'a, F> {
                 HirExprKind::Local(id) => eval.frames.last_mut()?.remove(&id),
                 _ => self.eval(eval, expr),
             },
+            // An `if` value builds the side it takes
+            // (`if n < 1 then @panic(…) else Semaphore { … }`).
+            HirExprKind::If { cond, then, els } if !expr.ty.is_ref => {
+                let taken = if self.eval(eval, cond)?.truthy()? {
+                    then
+                } else {
+                    els
+                };
+                self.eval_built(eval, taken)
+            }
             _ => self.eval(eval, expr),
         }
     }
@@ -394,8 +415,8 @@ impl<'a, F: Facts> Evaluator<'a, F> {
             return self.eval_address(eval, expr);
         }
         // A value with a drop or copy hook is never constant: skipping its
-        // lowering would skip the hook.
-        if expr.ty.is_ref || self.has_hooks(expr.ty) {
+        // lowering would skip the hook. A panic makes no value.
+        if expr.ty.is_ref || (self.has_hooks(expr.ty) && !is_panic(expr)) {
             return None;
         }
         match &expr.kind {

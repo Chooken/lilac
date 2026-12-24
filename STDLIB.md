@@ -165,6 +165,8 @@ change (`E103`).
 |---|---|
 | `Mutex[T]` | a value one thread reaches at a time, through a `MutexGuard` |
 | `ReentrantMutex[T]` | one its holder may lock again (`ReentrantMutexGuard`) |
+| `RwLock[T]` | a value many threads read at once, through a `ReadGuard`, and one changes, through a `WriteGuard` |
+| `Semaphore` | lets a number of threads in at once, each with a `SemaphorePass` |
 | `Condvar` | waits until something under a `Mutex` changes |
 | `Channel[T]` | sends values between threads: a `Sender` and a `Receiver` |
 | `Barrier`, `WaitGroup` | wait for all, or for a number of things to be done |

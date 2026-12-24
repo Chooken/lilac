@@ -521,3 +521,14 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   `utf16_length`. `CString.to_string()` copies C's text into a `String`.
 - **Why.** `docs/roadmap.md` 14.3, `docs/string-plan.md` phase 7.
 - **Tests.** `tests/standard`'s `Strings.utf16`, every scalar both ways.
+
+
+## `Sync.RwLock` and `Sync.Semaphore`
+
+- **What.** `RwLock[T]` has `read`, `write`, `try_read` and `try_write`, whose
+  `ReadGuard` and `WriteGuard` unlock when they drop. `Semaphore` has `enter` and
+  `try_enter`, whose `SemaphorePass` gives the place back when it drops.
+- **Why.** `docs/roadmap.md` 14.4. Eight threads reading at once took a third of
+  the time of a `Mutex` or less.
+- **Tests.** `tests/standard`'s `Sync.rw_lock` and `Sync.semaphore`, and models
+  over every interleaving in `crates/lilac-cli/tests/lock_models.rs`.

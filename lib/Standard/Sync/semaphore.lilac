@@ -1,0 +1,82 @@
+/// Lets a number of threads in at once, and has the rest wait: to have at most
+/// four downloads at a time, say. `enter` waits for a place and hands back a
+/// [SemaphorePass], which gives the place back when it drops.
+///
+///     downloads: Sync.Semaphore = Sync.Semaphore.new(4)
+///
+///     download: function (address: String) nothing {
+///         pass: Sync.SemaphorePass = downloads.enter()
+///         fetch(address)
+///     }   // the next one may start
+///
+/// For one thread at a time, a `Mutex` also holds what they take turns with.
+Semaphore: structure {
+
+    private {
+        available: Mutex[Int]
+        has_place: Condvar
+    }
+
+    /// It synchronizes itself: threads may change one through a `ref`
+    /// each, so a `Shared` of it may be sent (`Shared`).
+    IS_SYNCHRONIZED: Bool => true
+
+    /// One with `places` places. Panics below 1, which would let nobody in.
+    new: function (places: Int) Semaphore =>
+        if places < 1 then @panic("Semaphore.new needs at least one place") else Semaphore { available = Mutex[Int].new(places), has_place = Condvar.NEW }
+
+    /// Waits for a place, then has it until the pass drops.
+    enter: function (self: readonly Semaphore) pass: SemaphorePass {
+
+        guard: MutexGuard[Int] = self.available.lock()
+
+        loop if guard.value() == 0 {
+            guard = @move(guard).wait(ref self.has_place)
+        }
+
+        guard.value() -= 1
+        pass = SemaphorePass { semaphore = ref self }
+    }
+
+    /// Has a place if one is free, without waiting.
+    try_enter: function (self: readonly Semaphore) pass: SemaphorePass else nothing {
+
+        guard: MutexGuard[Int] = self.available.lock()
+
+        if guard.value() == 0 {
+            fail
+        }
+
+        guard.value() -= 1
+        pass = SemaphorePass { semaphore = ref self }
+    }
+
+    /// How many places are free right now. Only a hint: it may change before
+    /// the caller looks at the answer.
+    get_available: function (self: readonly Semaphore) count: Int {
+        count = self.available.lock().value()
+    }
+}
+
+/// A place in a [Semaphore], given back when this drops or by `leave`.
+SemaphorePass: scoped structure {
+
+    private {
+        semaphore: readonly Semaphore
+    }
+
+    /// Gives the place back now, before the scope ends.
+    leave: function (self: SemaphorePass) nothing {
+        // Dropping the pass here gives it back.
+    }
+
+    @on_drop: function (self) nothing {
+
+        guard: MutexGuard[Int] = self.semaphore.available.lock()
+        guard.value() += 1
+
+        // Under the lock: once it is free, the thread let in may drop the
+        // semaphore.
+        self.semaphore.has_place.notify_one()
+    }
+}
