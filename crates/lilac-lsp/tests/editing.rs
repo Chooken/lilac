@@ -1311,8 +1311,8 @@ fn bare_function_fix_inserts_ref() {
 add_one: function (value: @bit8) result: @bit8 {
     result = @i_add_8(value, 0x1)
 }
+make: function () f: function (@bit8) @bit8 { f = ref add_one }
 main: function () nothing {
-    f: function (@bit8) @bit8 = ref add_one
     g: ref function (@bit8) @bit8 = add_one
 }
 ";
@@ -1357,7 +1357,7 @@ main: function () nothing {
     assert_eq!(
         inserted,
         [
-            (lsp_types::Position::new(4, 7), "ref ".to_owned()),
+            (lsp_types::Position::new(3, 21), "ref ".to_owned()),
             (lsp_types::Position::new(5, 36), "ref ".to_owned()),
         ]
     );

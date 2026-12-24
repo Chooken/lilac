@@ -419,6 +419,9 @@ changes meaning. `ref function` stays the address of one plain function.
 `Standard`'s `sort_by`, `parallel` and `ThreadPool.start` take these instead of a
 structure with a `run`.
 
+**Done** (2026-12-24): SPEC.md §4, "Closures"; `closures.rs` in `lilac-typeck`. `Once.run`
+takes one too. `for_each`'s index is a method of its own, `for_each_with_index`.
+
 ### 20.2 Closures that borrow (XL)
 
 `function (…) outs => value` or `{ … }` as a value. Parameter types and outs may
@@ -427,11 +430,17 @@ checks for `E072`, `E080`, `E099`, `E100`, `E101` and `E103` have to see its
 captures as they see a scoped structure's fields. Each gets a test that fails
 without it.
 
+**Done** (2026-12-24): a closure *is* a scoped structure, with a field for each variable, so
+no check needed changing; `crates/lilac-cli/tests/closures.rs` has the cases.
+Also `name: function (…) … { … }` in a function, a closure with a name.
+
 ### 20.3 Closures that own what they use (L)
 
 For a job that outlives the function that made it. A value that only moves is
 gone afterwards, and using it is `E063`, which names the closure that took it.
 The editor shows on hover what a closure borrows and what it takes.
+
+**Done** (2026-12-24). What only borrows (`self`, a `ref`) cannot be kept: `E106`.
 
 ### 20.4 Warnings that can be turned off (M)
 
@@ -445,10 +454,18 @@ So first a short plan: which few things deserve a warning, and how a program say
 silence is worse than none, and so is one that prints many. Until it is done the
 editor's hint says it.
 
+**Done** (2026-12-24): `docs/warnings-plan.md`. The rule is that a warning is never wrong, or
+the code has a plain way to say "this is meant", so there is nothing to turn off.
+`W001`, the only one, is a closure that sets its copy and never reads it. A
+counter reads its copy, which is the sign that it is meant.
+
 ### 20.5 The book (M)
 
 A chapter after function values, and shorter listings where a structure with a
 `run` was only there to be passed on.
+
+**Done** (2026-12-24): in chapter 13 itself, which now starts from closures and leaves
+`ref function` for what is stored.
 
 **Left out for now:** a list of different closures, which needs each one on the
 heap behind a common shape.

@@ -314,7 +314,8 @@ fn function(resolved: &Resolved, def: DefId, decl: &FuncDecl, skip_receiver: boo
         out.push(&generic_name(&owner.name, &owner.generic_params));
         out.push(".");
     }
-    out.push(&generic_name(&data.name, &data.generic_params));
+    let written = &decl.generic_params[..decl.written_generics()];
+    out.push(&generic_name(&data.name, written));
     out.push(": ");
     if decl.assembly.is_some() {
         out.push("assembly ");
@@ -429,7 +430,8 @@ pub fn type_text(ty: &Type) -> String {
         TypeShape::Function(func) => {
             let params: Vec<String> = func.params.iter().map(slot_text).collect();
             let mut text = format!(
-                "{}function ({}) {}",
+                "{}{}function ({}) {}",
+                if func.is_scoped { "scoped " } else { "" },
                 if func.is_export { "export " } else { "" },
                 params.join(", "),
                 type_outs_text(&func.returns)
@@ -448,7 +450,7 @@ pub fn type_text(ty: &Type) -> String {
         }
         TypeShape::FormatArgs { writer } => format!("@format_args({})", type_text(writer)),
         TypeShape::SelfType => "self".to_owned(),
-        TypeShape::Error => "…".to_owned(),
+        TypeShape::Omitted | TypeShape::Error => "…".to_owned(),
     };
     if ty.is_readonly {
         format!("readonly {shape}")
@@ -715,6 +717,7 @@ fn expr_text(expr: &Expr, depth: usize, out: &mut Value) {
             out.push(')');
         }
         Expr::FString { .. } => out.push_str("$\"…\""),
+        Expr::Closure(_) => out.push_str("function (…) …"),
         Expr::MatchValue { .. } | Expr::Error { .. } => out.push('…'),
     }
 }

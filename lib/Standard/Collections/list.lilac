@@ -358,7 +358,7 @@ List[T]: structure {
     /// Sorts the elements from the smallest to the largest, by their `<`.
     /// Equal elements keep their order.
     sort: function (self) nothing {
-        self.sort_by(ref List[T].is_less)
+        self.sort_by(is_less)
     }
 
     /// Sorts the elements so that `is_before(a, b)` holds for no later `a`
@@ -366,11 +366,9 @@ List[T]: structure {
     /// keep their order.
     ///
     /// ```
-    /// by_age: function (a: readonly Person, b: readonly Person) Bool => a.age < b.age
-    ///
-    /// people.sort_by(ref by_age)
+    /// people.sort_by(function (a, b) => a.age < b.age)
     /// ```
-    sort_by: function (self, is_before: ref function (a: readonly T, b: readonly T) Bool) nothing {
+    sort_by: function (self, is_before: scoped function (a: readonly T, b: readonly T) Bool) nothing {
 
         // Short runs are sorted in place by insertion, then neighboring
         // runs are merged, each pass from one memory into the other.
@@ -380,7 +378,7 @@ List[T]: structure {
             end: Int = (start + run).min(self.count)
             index: Int = start + 1
             loop if index < end {
-                self.sink(index, start, is_before)
+                self.sink(index, start, ref is_before)
                 index += 1
             }
             start = end
@@ -401,7 +399,7 @@ List[T]: structure {
             loop if start < self.count {
                 middle: Int = (start + run).min(self.count)
                 end: Int = (middle + run).min(self.count)
-                merge(source, target, start, middle, end, is_before)
+                merge(source, target, start, middle, end, ref is_before)
                 start = end
             }
             held: UnsafeSlice[T] = source
@@ -424,7 +422,7 @@ List[T]: structure {
 
         /// Moves the element at `index` down to its place in the sorted
         /// run that starts at `start` and ends before it.
-        sink: function (self, index: Int, start: Int, is_before: ref function (a: readonly T, b: readonly T) Bool) nothing {
+        sink[F]: function (self, index: Int, start: Int, is_before: ref F) nothing {
             place: Int = index
             loop if place > start and is_before(self.data.read(index), self.data.read(place - 1)) {
                 place -= 1
@@ -440,13 +438,13 @@ List[T]: structure {
 
         /// Merges the sorted runs `start..middle` and `middle..end` of
         /// `source` into the same place of `target`, moving the elements.
-        merge: function (
+        merge[F]: function (
             source: UnsafeSlice[T],
             target: UnsafeSlice[T],
             start: Int,
             middle: Int,
             end: Int,
-            is_before: ref function (a: readonly T, b: readonly T) Bool
+            is_before: ref F
         ) nothing {
             left: Int = start
             right: Int = middle

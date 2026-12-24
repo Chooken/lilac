@@ -175,6 +175,7 @@ impl Checker<'_> {
                 generic_args,
                 span,
             } => self.check_instance_value(fcx, callee, generic_args, *span, false),
+            Expr::Closure(closure) => self.closure_out_of_place(closure, expected),
             Expr::Error { span } => HirExpr::poison(*span),
         }
     }
@@ -669,6 +670,17 @@ impl Checker<'_> {
             );
             return HirExpr::poison(span);
         }
+        let implicit = self.implicit_count(def);
+        if implicit > 0 {
+            let message = format!("`{name}` takes any function, so it has no one address");
+            let diagnostic = Diagnostic::error(codes::E044, message)
+                .label(span, true, "compiled for each function it is given")
+                .help(format!(
+                    "write a function that calls `{name}` with the one meant, and use that"
+                ));
+            self.diags.emit(diagnostic);
+            return HirExpr::poison(span);
+        }
         let own = self.res.def(def).generic_params.len();
         let given = naming.generic_args;
         if given.len() != own {
@@ -699,7 +711,8 @@ impl Checker<'_> {
             }
             args.push(arg);
         }
-        if !naming.behind_ref {
+        let taken = |arg: &Span| arg.lo.0 <= span.lo.0 && span.hi.0 <= arg.hi.0;
+        if !naming.behind_ref && !self.bare_function.as_ref().is_some_and(taken) {
             self.diags.emit(
                 Diagnostic::error(
                     codes::E077,

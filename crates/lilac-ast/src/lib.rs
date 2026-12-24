@@ -7,6 +7,8 @@
 
 #![forbid(unsafe_code)]
 
+use std::sync::Arc;
+
 use lilac_span::{Doc, Span};
 
 /// A whole file: one namespace unit (folders share namespaces, see `SPEC.md` §6).
@@ -129,6 +131,8 @@ pub enum ItemKind {
         name_span: Span,
         /// The body.
         body: Block,
+        /// The closures written in it, nested ones too.
+        closures: Vec<Closure>,
     },
     /// An item that failed to parse; its `span` covers the consumed tokens.
     /// Its `name` is the declared name when the parser read the header
@@ -238,6 +242,57 @@ pub struct FuncDecl {
     /// An `assembly` function's lines (`{ "ret" }`): the function is an
     /// `extern` (`is_extern`) whose definition is this text.
     pub assembly: Option<Vec<AssemblyLine>>,
+    /// How many of `generic_params`, the last ones, nobody wrote: one for
+    /// each parameter that takes any function ([`FuncDecl::add_implicit`]).
+    pub implicit: usize,
+    /// The closures written in the body, nested ones too.
+    pub closures: Vec<Closure>,
+}
+
+impl FuncDecl {
+    /// Gives each parameter that takes any function (`work: function (Int)
+    /// nothing`, with no `ref`) a generic parameter of its own, for what the
+    /// caller passes.
+    pub fn add_implicit(&mut self) {
+        for param in &self.params {
+            if param.ty.takes_any_function() {
+                self.generic_params.push(implicit_name(&param.name));
+                self.generic_spans.push(param.span);
+                self.implicit += 1;
+            }
+        }
+    }
+
+    /// How many generic arguments a call may write.
+    #[must_use]
+    pub fn written_generics(&self) -> usize {
+        self.generic_params.len() - self.implicit
+    }
+}
+
+/// The name of the generic parameter behind the parameter `param`, which no
+/// program can write.
+#[must_use]
+pub fn implicit_name(param: &str) -> String {
+    format!(".{param}")
+}
+
+/// A function written where a value is: `function (a, b) => a + b`.
+#[derive(Clone, Debug)]
+pub struct Closure {
+    /// Its parameters, outs and body. A parameter with no type has
+    /// [`TypeShape::Omitted`].
+    pub decl: Arc<FuncDecl>,
+    /// Whether it says its outs (`nothing` too), or takes them from where
+    /// it is used.
+    pub writes_outs: bool,
+    /// Every name in it, sorted, once each: what it uses from around it is
+    /// among them.
+    pub names: Arc<Vec<String>>,
+    /// The word `function`.
+    pub keyword: Span,
+    /// The whole closure.
+    pub span: Span,
 }
 
 /// One line of an `assembly` function: a string literal's text.
@@ -339,11 +394,21 @@ pub enum TypeShape {
     },
     /// `self`: the enclosing type.
     SelfType,
+    /// No type at all: a closure's parameter, whose type comes from where
+    /// the closure is used.
+    Omitted,
     /// A type the parser could not read; it already reported why.
     Error,
 }
 
 impl Type {
+    /// Whether it is a function type that is no address (`function (…)`,
+    /// with no `ref`): a slot of it takes any function.
+    #[must_use]
+    pub fn takes_any_function(&self) -> bool {
+        !self.is_ref && matches!(&self.shape, TypeShape::Function(func) if !func.is_export)
+    }
+
     /// The name of a named type.
     #[must_use]
     pub fn name(&self) -> Option<&str> {
@@ -372,7 +437,7 @@ impl Type {
             TypeShape::Array { .. } => "@array",
             TypeShape::FormatArgs { .. } => "@format_args",
             TypeShape::SelfType => "self",
-            TypeShape::Error => "",
+            TypeShape::Omitted | TypeShape::Error => "",
         }
     }
 
@@ -404,6 +469,9 @@ pub struct FuncType {
     /// `export function (…)`: a C function's address, called with the C
     /// ABI.
     pub is_export: bool,
+    /// `scoped function (…)`: what is given may borrow, so it is only
+    /// called while the one who gave it waits.
+    pub is_scoped: bool,
 }
 
 /// A `{ ... }` statement sequence.
@@ -670,6 +738,8 @@ pub enum Expr {
         /// Whole-expression span.
         span: Span,
     },
+    /// `function (a, b) => a + b`: a function written as a value.
+    Closure(Box<Closure>),
     /// `if cond then x else y` used as a value.
     IfValue {
         /// Condition.
@@ -852,6 +922,7 @@ impl Expr {
             | Self::FString { span, .. }
             | Self::Error { span } => *span,
             Self::TypeApp(ty) => ty.span,
+            Self::Closure(closure) => closure.span,
             Self::Cast(operand, ty, _) => {
                 let start = operand.span();
                 Span::new(start.lo.0, ty.span.hi.0, start.file)

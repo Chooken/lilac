@@ -55,7 +55,7 @@
         { "match": "\\b(structure|function|either|alias|extern|export)\\b", "name": "storage.type.lilac" },
         { "match": "(?<=:\\s)\\s*thread_local(?=\\s+[@A-Za-z_])", "name": "storage.modifier.lilac" },
         { "match": "\\bexclusive(?=\\s+scoped\\s+structure\\b)", "name": "storage.modifier.lilac" },
-        { "match": "\\bscoped(?=\\s+structure\\b)", "name": "storage.modifier.lilac" },
+        { "match": "\\bscoped(?=\\s+(?:structure|function)\\b)", "name": "storage.modifier.lilac" },
         { "match": "\\btagless(?=\\s+either\\b)", "name": "storage.modifier.lilac" },
         { "match": "\\bassembly(?=\\s+function\\b)", "name": "storage.type.lilac" },
         { "match": "^\\s*(test)(?=\\s*\")", "captures": { "1": { "name": "storage.type.lilac" } } },

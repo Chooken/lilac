@@ -14,6 +14,7 @@ use lilac_span::Span;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeRef};
 
 use crate::accesses::ACCESS_HOOKS;
+use crate::closures::CALL_HOOK;
 use crate::threads::is_read_hook;
 use crate::{Checker, Hook};
 
@@ -100,7 +101,9 @@ impl Checker<'_> {
                 let is_self = param.name.is_empty() && param.ty.is_self();
                 let ty = match (is_self, parent) {
                     (true, Some(owner)) => TypeRef::reference(c.template_of(owner).id),
-                    _ => c.resolve_slot_syntax(&param.ty),
+                    _ => c
+                        .implicit_param(def, param)
+                        .unwrap_or_else(|| c.resolve_slot_syntax(&param.ty)),
                 };
                 ok &= !ty.is_error();
                 ty
@@ -344,6 +347,10 @@ impl Checker<'_> {
                     let label = format!("bad `{name}` shape");
                     return fail(self, msg, &label);
                 }
+            }
+            CALL_HOOK if !self.call_hook_ok(key, sig) => {
+                let msg = "`@call` is a structure's own hook, its only one, and takes `self` first";
+                return fail(self, msg, "bad `@call` shape");
             }
             name if ACCESS_HOOKS.contains(&name) => {
                 let is_self = |ty: &TypeRef| ty.is_ref && owner.is_some_and(|own| own.id == ty.id);

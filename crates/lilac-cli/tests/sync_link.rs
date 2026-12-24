@@ -54,6 +54,8 @@ work: function (argument: ref unknown) nothing {
 Job: structure {
     count: Int
 
+    @call: function (self) nothing { self.run() }
+
     run: function (self) nothing {
         Threads.set_name($\"job {self.count}\")
         uses += 1
@@ -72,7 +74,7 @@ Borrow: scoped structure {
 }
 
 Raise: structure {
-    run: function (self: readonly Raise, item: ref Int) nothing {
+    @call: function (self: readonly Raise, item: ref Int) nothing {
         item += 1
     }
 }

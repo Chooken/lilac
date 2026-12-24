@@ -128,22 +128,15 @@ using Standard.Io
 using Standard.Collections
 using Standard.Threads
 
-Brighten: structure {
-    amount: Int
-
-    run: function (self: readonly Brighten, light: ref Int) nothing {
-        light += self.amount
-    }
-}
-
 main: function () nothing {
     lights: List[Int] = List[Int].new()
+    amount: Int = 5
 
     loop if lights.get_count() < 1000 {
         lights.add(lights.get_count())
     }
 
-    parallel(ref lights).for_each(Brighten { amount = 5 })
+    parallel(ref lights).for_each(function (light) { light += amount })
     print_line($"{lights.read(0)} {lights.read(999)}")
 }
 ```
@@ -152,9 +145,11 @@ main: function () nothing {
 5 1004
 ```
 
-`run` gets one item at a time, and `for_each` returns when all are done. All the
-threads share the one `Brighten`, so `run` takes it as `readonly`. If you also
-want to know where in the list the item is, add an `index: Int` after it.
+The function gets one item at a time, and `for_each` returns when all are done. All
+the threads use the same function, so it can read variables such as `amount`, but
+not change them: two threads could change one at the same time, and Lilac says so
+(`E100`). If you also want to know where in the list the item is, use
+`for_each_with_index`, whose function gets the index after the item.
 
 Starting threads takes about half a millisecond, so this is for work that
 takes a good deal longer. If you do it often, such as in every frame of a game,
@@ -162,11 +157,12 @@ keep a `ThreadPool`, whose threads stay ready between uses:
 
 ```lilac,ignore
 pool: ThreadPool = ThreadPool.new()
-parallel(ref lights).for_each_on(pool, Brighten { amount = 5 })
+parallel(ref lights).for_each_on(pool, function (light) { light += amount })
 ```
 
-A pool also runs a single job with `pool.start(job)`. When the pool drops it
-finishes what was started, then ends its threads.
+A pool also runs a single job: `pool.start(function () { save(copy) })`. That
+returns at once, so the job owns what it uses (chapter 13, "Lent or kept"). When
+the pool drops it finishes what was started, then ends its threads.
 
 ## Lending data to a thread
 

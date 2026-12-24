@@ -377,7 +377,7 @@ impl Checker<'_> {
 
     /// Names the readonly parameter or local `value` is reached through,
     /// when one is.
-    fn readonly_origin(
+    pub(crate) fn readonly_origin(
         &self,
         fcx: Option<&FnCx>,
         value: &HirExpr,

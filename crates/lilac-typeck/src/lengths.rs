@@ -261,7 +261,7 @@ pub(crate) fn needs_length(ty: &AstType, late: &HashSet<String>) -> bool {
             .chain(func.failures.iter().flatten())
             .any(|slot| needs_length(&slot.ty, late)),
         TypeShape::FormatArgs { writer } => needs_length(writer, late),
-        TypeShape::SelfType | TypeShape::Error => false,
+        TypeShape::SelfType | TypeShape::Omitted | TypeShape::Error => false,
     }
 }
 

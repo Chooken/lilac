@@ -16,17 +16,16 @@ zeros: function (count: Int) list: List[Int] {
     }
 }
 
-/// Makes each item its index and 1 more than it was.
-Count: structure {
-    run: function (self: readonly Count, item: ref Int, index: Int) nothing {
-        item += index + 1
-    }
+/// Makes the item its index and 1 more than it was.
+count_up: function (item: ref Int, index: Int) nothing {
+    item += index + 1
 }
 
+/// A structure a pool can use as a function.
 Multiply: structure {
     by: Int
 
-    run: function (self: readonly Multiply, item: ref Int) nothing {
+    @call: function (self: readonly Multiply, item: ref Int) nothing {
         item = item * self.by
     }
 }
@@ -48,10 +47,12 @@ test "each item is worked on once, whatever the count" {
 
     loop if count < 200 {
         list: List[Int] = zeros(count)
-        parallel(ref list).for_each_on(pool, Count {})
+        parallel(ref list).for_each_with_index_on(pool, count_up)
         expect_counted(list, 1)
         parallel(ref list).for_each_on(pool, Multiply { by = 3 })
         expect_counted(list, 3)
+        parallel(ref list).for_each_on(pool, function (item) { item += item * count })
+        expect_counted(list, 3 + 3 * count)
         count += 1
     }
 }
@@ -66,18 +67,10 @@ test "threads of its own do as well as a pool" {
 
     loop if view.next() -> count: Int {
         list: List[Int] = zeros(count)
-        parallel(ref list).for_each(Count {})
+        parallel(ref list).for_each_with_index(count_up)
         expect_counted(list, 1)
-    }
-}
-
-Meet: scoped structure {
-    line: readonly Sync.Barrier
-
-    run: function (self: readonly Meet, item: ref Int) nothing {
-        // Nobody gets past until three threads are here at once.
-        self.line.wait()
-        item = 1
+        parallel(ref list).for_each(function (item) { item *= 2 })
+        expect_counted(list, 2)
     }
 }
 
@@ -85,17 +78,14 @@ test "the items are worked on at the same time, by this thread too" {
     pool: ThreadPool = ThreadPool.with_count(2)
     line: Sync.Barrier = Sync.Barrier.new(3)
     list: List[Int] = zeros(3)
-    parallel(ref list).for_each_on(pool, Meet { line = ref line })
+
+    parallel(ref list).for_each_on(pool, function (item) {
+        // Nobody gets past until three threads are here at once.
+        line.wait()
+        item = 1
+    })
+
     expect_equal(list.get(0) + list.get(1) + list.get(2), 3)
-}
-
-Tally: structure {
-    sender: Sync.Sender[Int]
-    value: Int
-
-    run: function (self) nothing {
-        self.sender.send(self.value)
-    }
 }
 
 test "a pool runs every job it was given, and gives results by a channel" {
@@ -104,7 +94,7 @@ test "a pool runs every job it was given, and gives results by a channel" {
     value: Int = 1
 
     loop if value <= 1000 {
-        pool.start(Tally { sender = sender, value = value })
+        pool.start(function () { sender.send(value) })
         value += 1
     }
 
@@ -118,15 +108,6 @@ test "a pool runs every job it was given, and gives results by a channel" {
     expect_equal(total, 500500)
 }
 
-Slow: structure {
-    done: Shared[Sync.AtomicInt]
-
-    run: function (self) nothing {
-        sleep(1)
-        self.done.read().increment()
-    }
-}
-
 test "a pool that drops finishes what was started" {
     done: Shared[Sync.AtomicInt] = Shared[Sync.AtomicInt].new(Sync.AtomicInt.new(0))
 
@@ -135,21 +116,16 @@ test "a pool that drops finishes what was started" {
         started: Int = 0
 
         loop if started < 20 {
-            pool.start(Slow { done = done })
+            pool.start(function () {
+                sleep(1)
+                done.read().increment()
+            })
+
             started += 1
         }
     }
 
     expect_equal(done.read().get(), 20)
-}
-
-/// Work that shares out work of its own, on the same pool.
-Nested: scoped structure {
-    pool: readonly ThreadPool
-
-    run: function (self: readonly Nested, row: ref List[Int]) nothing {
-        parallel(ref row).for_each_on(self.pool, Count {})
-    }
 }
 
 test "work on a pool may share out more on the same pool" {
@@ -160,7 +136,10 @@ test "work on a pool may share out more on the same pool" {
         rows.add(zeros(50))
     }
 
-    parallel(ref rows).for_each_on(pool, Nested { pool = ref pool })
+    parallel(ref rows).for_each_on(pool, function (row) {
+        parallel(ref row).for_each_with_index_on(pool, count_up)
+    })
+
     view: MemoryView[List[Int]] = rows.view()
 
     loop if view.next() -> row: List[Int] {

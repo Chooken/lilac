@@ -7,26 +7,16 @@ using Standard.Sync as Sync
 
 Pixel: structure {
     light: Int
+
+    move: function (self) nothing {}
 }
 
-LoadJob: structure {
-    path: String
-    loaded: Sync.Sender[Int]
-
-    run: function (self) nothing {
-        self.loaded.send(1)
-    }
-}
-
-Move: structure {
-    seconds: Float32
-
-    run: function (self: readonly Move, particle: ref Pixel) nothing {}
-}
+load_image: function (path: String) Int => path.get_count()
 
 main: function () nothing {
     particles: List[Pixel] = List[Pixel].new()
     pixels: List[Pixel] = List[Pixel].new()
     loaded: Sync.Sender[Int], _received: Sync.Receiver[Int] = Sync.Channel[Int].new()
+    amount: Int = 1
     // example
 }

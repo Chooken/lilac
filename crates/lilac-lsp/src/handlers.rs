@@ -55,6 +55,7 @@ pub fn hover(retained: &Retained, uri: &Url, position: Position) -> Option<Hover
         .or_else(|| alias_hover(retained, file, byte))
         .or_else(item)
         .or_else(|| hole_hover(retained, file, byte))
+        .or_else(|| closure_hover(retained, file, byte))
         .or_else(|| expr_hover(retained, file, byte))?;
 
     Some(Hover {
@@ -227,6 +228,37 @@ fn hole_hover(retained: &Retained, file: FileId, byte: usize) -> Option<(Range, 
         })
         .collect();
     Some((range, parts.join("\n\n---\n\n")))
+}
+
+/// Renders a hover for a closure's `function`: what it does with the
+/// variables around it.
+fn closure_hover(retained: &Retained, file: FileId, byte: usize) -> Option<(Range, String)> {
+    let closures = &retained.session.analysis()?.hir.closures;
+    let at =
+        |span: Span| span.file == file && span.lo.0 as usize <= byte && byte < span.hi.0 as usize;
+    let site = closures.iter().find(|site| at(site.keyword))?;
+    let range = span_range(&retained.session.source_map, site.keyword)?;
+    let names = |changed: bool| {
+        let uses = site.uses.iter().filter(|(_, changes)| *changes == changed);
+        let names: Vec<String> = uses.map(|(name, _)| format!("`{name}`")).collect();
+        names.join(", ")
+    };
+
+    let mut lines = vec!["```lilac\nclosure\n```".to_owned()];
+    let (reads, changes) = if site.borrows {
+        ("Reads", "Changes")
+    } else {
+        ("Has its own copy of", "Has and changes its own copy of")
+    };
+    for (what, names) in [(reads, names(false)), (changes, names(true))] {
+        if !names.is_empty() {
+            lines.push(format!("{what} {names}."));
+        }
+    }
+    if site.uses.is_empty() {
+        lines.push("Uses nothing around it.".to_owned());
+    }
+    Some((range, lines.join("\n\n")))
 }
 
 /// Renders a hover for a `using … as` alias (a use or its declaration): the

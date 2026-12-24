@@ -14,7 +14,7 @@ using Standard
 using Standard.Io
 using Standard.Collections
 
-keep[T]: function (items: readonly List[T], test: ref function (readonly T) Bool) kept: List[T] {
+keep[T]: function (items: readonly List[T], test: scoped function (readonly T) Bool) kept: List[T] {
     kept = List[T].new()
     view: MemoryView[T] = items.view()
     loop if view.next() -> item: T {
@@ -25,7 +25,6 @@ keep[T]: function (items: readonly List[T], test: ref function (readonly T) Bool
 }
 
 is_even: function (n: readonly Int) Bool => n % 2 == 0
-is_big: function (n: readonly Int) Bool => n > 100
 
 main: function () nothing {
     numbers: List[Int] = List[Int].new()
@@ -35,8 +34,8 @@ main: function () nothing {
     numbers.add(3)
     numbers.add(204)
 
-    evens: List[Int] = keep(numbers, ref is_even)
-    big: List[Int] = keep(numbers, ref is_big)
+    evens: List[Int] = keep(numbers, is_even)
+    big: List[Int] = keep(numbers, function (n) => n > 100)
     print_line($"{evens.get_count()} even numbers, {big.get_count()} big ones")
 }
 ```
@@ -45,26 +44,95 @@ main: function () nothing {
 3 even numbers, 2 big ones
 ```
 
-The parameter's type, `ref function (readonly T) Bool`, reads: "a
-reference to a function that takes a `readonly T` and gives back a
-`Bool`". You call it like any function: `test(item)`.
+The parameter's type, `scoped function (readonly T) Bool`, reads: "a function
+that takes a `readonly T` and gives back a `Bool`". You call it like any
+function: `test(item)`. We'll get to the word `scoped` in a moment.
 
-To pass a function, write `ref` before its name: `ref is_even`. A function
-value *is* a reference to the function's code, and the `ref` says so.
-Leave it out and Lilac tells you:
+There are two ways to pass one. `is_even` is a function with a name of its own.
+The other is written right where it's needed: `function (n) => n > 100`. Lilac
+already knows from `keep` what `n` is and what comes back, so you can leave the
+types out.
 
-```text
-error[E077]: `is_even` is a function, a value only behind `ref`
-  --> main.lilac:27:38
-   |
-27 |     evens: List[Int] = keep(numbers, is_even)
-   |                                      ^^^^^^^ write `ref` before it
-   |
-   = help: a function value is a reference to its code: add `ref`
+## Using the variables around it
+
+A function written inside another can use the variables around it. That makes it
+a **closure**:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+
+each[T]: function (items: readonly List[T], work: scoped function (readonly T) nothing) nothing {
+    view: MemoryView[T] = items.view()
+    loop if view.next() -> item: T {
+        work(item)
+    }
+}
+
+main: function () nothing {
+    sentence: String = "the quick brown fox jumps over a lazy dog"
+    words: List[String] = sentence.words()
+    limit: Int = 4
+    long: Int = 0
+
+    each(words, function (word) {
+        if word.get_count() > limit {
+            print_line(word)
+            long += 1
+        }
+    })
+
+    print_line($"{long} long words")
+}
 ```
 
-A function value's type lists the parameter types, without names, and the
-outs: `ref function (Int, Int) Int`, `ref function () nothing`.
+```text
+quick
+brown
+jumps
+3 long words
+```
+
+The closure reads `limit` and changes `long`, and `main` sees the change. A
+closure with more than one line has a block, like any function, and `return` in
+it leaves the closure, not `main`.
+
+If the closure gives something back from a block, name its out, as always:
+
+```lilac,ignore
+keep(words, function (word) long: Bool {
+    count: Int = word.get_count()
+    long = count > limit
+})
+```
+
+You can also give a closure a name. Then it's a small function that only this
+one can use:
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    indent: Int = 0
+
+    write: function (text: String) nothing {
+        print_line($"{String.repeat(" ", indent)}{text}")
+    }
+
+    write("a list")
+    indent = 2
+    write("its first item")
+    write("its second item")
+}
+```
+
+```text
+a list
+  its first item
+  its second item
+```
 
 ## Sorting with a comparison
 
@@ -78,7 +146,7 @@ using Standard
 using Standard.Io
 using Standard.Collections
 
-sort_by[T]: function (items: ref List[T], less: ref function (readonly T, readonly T) Bool) nothing {
+sort_by[T]: function (items: ref List[T], less: scoped function (readonly T, readonly T) Bool) nothing {
     i: Int = 1
     loop if i < items.get_count() {
         j: Int = i
@@ -92,17 +160,14 @@ sort_by[T]: function (items: ref List[T], less: ref function (readonly T, readon
     }
 }
 
-shorter: function (a: readonly String, b: readonly String) Bool => a.get_count() < b.get_count()
-alphabetical: function (a: readonly String, b: readonly String) Bool => a < b
-
 main: function () nothing {
     sentence: String = "the quick brown fox jumps over a lazy dog"
     words: List[String] = sentence.words()
 
-    sort_by(ref words, ref shorter)
+    sort_by(ref words, function (a, b) => a.get_count() < b.get_count())
     print_line(String.join(words, " "))
 
-    sort_by(ref words, ref alphabetical)
+    sort_by(ref words, function (a, b) => a < b)
     print_line(String.join(words, " "))
 }
 ```
@@ -117,7 +182,60 @@ and `less` takes it `readonly`, so it reads the item in place. The
 swap copies: `items.get(j - 1) = items.get(j)` writes one item's value
 over the other's.
 
+## Lent or kept
+
+What does `scoped` mean? `keep` and `each` call your function and are done with
+it when they return. So the closure can work on your variables directly, as a
+`ref` parameter does. It only *borrows* them.
+
+Some functions hold on to what you give them. A thread pool (chapter 16) runs a
+job later, when the function that made it may be long gone. Its parameter has no
+`scoped`, and a closure you pass there gets **its own copy** of each variable it
+uses:
+
+```lilac
+using Standard
+using Standard.Io
+
+/// Calls `work` twice. It has no `scoped`, so it could also keep it.
+twice: function (work: function () nothing) nothing {
+    work()
+    work()
+}
+
+main: function () nothing {
+    count: Int = 10
+
+    twice(function () {
+        count += 1
+        print_line($"the closure has {count}")
+    })
+
+    print_line($"main still has {count}")
+}
+```
+
+```text
+the closure has 11
+the closure has 12
+main still has 10
+```
+
+So when you write a function that takes a function, ask: do I only call it before
+I return? Then say `scoped`, and your callers' closures can use everything. If you
+keep it, leave `scoped` out, and Lilac makes sure nobody hands you a closure
+whose variables could disappear.
+
+A copy needs something to copy. A closure that is kept can't use a `ref`
+variable or `self`, which only point at somebody else's value (`E106`). Copy what
+it needs into a variable first.
+
 ## Storing functions
+
+To keep functions in a structure or a list, all of one kind, use a *reference* to a
+function: `ref function (Int, Int) Int`, and `ref add` for the function `add`. It's
+the address of the function's code, so it's for functions with a name of their own,
+not closures.
 
 A function value is an ordinary value, so it can be a structure's field or
 a list's item. Here's a tiny calculator that keeps its operations in a
@@ -169,48 +287,8 @@ Lilac doesn't allow it.)
 Function values also compare: `f == ref add` is true when `f` refers to
 `add`.
 
-## Functions don't capture
-
-If you've used other languages, you may expect to write a function inside
-another, using the outer function's variables (a *closure*). Lilac has no
-closures: a function value refers only to a top-level function or method,
-and it can only see its own parameters.
-
-So how would we keep the words longer than some `limit` that the user
-chose? Pass the extra value along, as a *context*:
-
-```lilac
-using Standard
-using Standard.Io
-using Standard.Collections
-
-keep_with[T, C]: function (items: readonly List[T], context: readonly C, test: ref function (readonly T, readonly C) Bool) kept: List[T] {
-    kept = List[T].new()
-    view: MemoryView[T] = items.view()
-    loop if view.next() -> item: T {
-        if test(item, context) {
-            kept.add(item)
-        }
-    }
-}
-
-longer_than: function (word: readonly String, limit: readonly Int) Bool => word.get_count() > limit
-
-main: function () nothing {
-    sentence: String = "the quick brown fox jumps over a lazy dog"
-    words: List[String] = sentence.words()
-    limit: Int = 4
-    long: List[String] = keep_with(words, limit, ref longer_than)
-    print_line(String.join(long, ", "))
-}
-```
-
-```text
-quick, brown, jumps
-```
-
-`keep_with` hands `context` to `test` along with each item. The context
-can be any type, so to pass several values, put them in a structure.
+A parameter can be a `ref function` too, but then its callers can't pass closures.
+Leave the `ref` out unless you need to store the function.
 
 ## Generic functions as values
 
@@ -242,9 +320,13 @@ main: function () nothing {
 
 ## Summary
 
-- `ref name` is a function value; its type is `ref function (types) outs`.
-- Call one like a function: `test(item)`, `op.apply(3, 4)`.
-- Function values can be stored in variables, fields and lists, and
-  compared with `==`.
-- There are no closures; pass extra values as a context parameter.
-- A generic function's value names its type: `ref twice[Int]`.
+- A parameter of type `function (types) outs` takes any function: one with a name,
+  or a closure.
+- `function (a, b) => value` or `function (a) { … }` is a closure. It uses the
+  variables around it by name.
+- With `scoped` the function is only called, and closures work on your variables.
+  Without it the function may be kept, and closures get their own copies.
+- `name: function (…) … { … }` inside a function is a closure with a name.
+- `ref name` is the address of a function, of type `ref function (types) outs`. It
+  can be stored in fields and lists, and compared with `==`.
+- A generic function's address names its type: `ref twice[Int]`.

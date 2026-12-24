@@ -19,7 +19,7 @@ mod conditions;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use lilac_ast::{Conditional, Expr, FuncDecl, Item, ItemKind, Type as AstType};
+use lilac_ast::{Closure, Conditional, Expr, FuncDecl, Item, ItemKind, Type as AstType};
 use lilac_error::{codes, Diagnostic, Diags};
 pub use lilac_module::Origin;
 use lilac_module::{Project, Using};
@@ -145,6 +145,26 @@ pub struct Def {
     /// The arm of a top-level conditional it is declared in: it exists only
     /// when that is live ([`Resolved::arm_is_live`]).
     pub arm: Option<ArmId>,
+    /// Whether no declaration is behind it, so nothing that looks at what a
+    /// program declares sees it: a closure's ([`ClosureIds`]), and
+    /// [`Resolved::plain_function`].
+    pub synthetic: bool,
+}
+
+/// The name of every closure's type and function.
+pub const CLOSURE: &str = "closure";
+
+/// What the resolver defines for a closure.
+#[derive(Clone, Copy, Debug)]
+pub struct ClosureIds {
+    /// Its place among the program's closures.
+    pub index: usize,
+    /// Its type when it owns what it uses.
+    pub owning: DefId,
+    /// Its type when it borrows what it uses, a scoped structure.
+    pub scoped: DefId,
+    /// Its function, whose first parameter is the closure itself.
+    pub call: DefId,
 }
 
 impl Def {
@@ -355,6 +375,11 @@ pub struct Resolved {
     arms: Vec<Arm>,
     /// What the files declare, live or not.
     declared: Declared,
+    /// What is defined for each closure, by the closure's span.
+    closures: HashMap<Span, ClosureIds>,
+    /// The closure each of those definitions belongs to.
+    closure_ids: HashMap<DefId, ClosureIds>,
+    plain_function: Option<DefId>,
 }
 
 /// What the files declare, in every arm of their conditionals:
@@ -405,8 +430,28 @@ impl Resolved {
         self.defs
             .iter()
             .enumerate()
-            .filter(|(_, def)| self.arm_is_live(def.arm))
+            .filter(|(_, def)| !def.synthetic && self.arm_is_live(def.arm))
             .map(|(index, _)| DefId(u32::try_from(index).unwrap_or(u32::MAX)))
+    }
+
+    /// What is defined for the closure written at `span`.
+    #[must_use]
+    pub fn closure(&self, span: Span) -> Option<ClosureIds> {
+        self.closures.get(&span).copied()
+    }
+
+    /// The closure `def`, one of its types or its function, belongs to.
+    #[must_use]
+    pub fn closure_of(&self, def: DefId) -> Option<ClosureIds> {
+        self.closure_ids.get(&def).copied()
+    }
+
+    /// The type a plain function has as a value that is no address
+    /// (`list.sort_by(by_age)`): a structure over its function type, of one
+    /// field, the function's address.
+    #[must_use]
+    pub fn plain_function(&self) -> Option<DefId> {
+        self.plain_function
     }
 
     /// The binding `name` denotes in `file`, if any.
@@ -545,6 +590,12 @@ impl Resolved {
     #[must_use]
     pub fn qualified_name(&self, id: DefId) -> String {
         let def = self.def(id);
+        if let Some(closure) = self.closure_of(id) {
+            // Many have the one name, so each has its number: `A.closure.3`.
+            let path = self.namespace_path(def.ns);
+            let dot = if path.is_empty() { "" } else { "." };
+            return format!("{path}{dot}{CLOSURE}.{}", closure.index);
+        }
         let prefix = match def.parent {
             Some(parent) => self.qualified_name(parent),
             None => self.namespace_path(def.ns).to_owned(),
@@ -659,6 +710,26 @@ pub fn resolve(project: &Project, diags: &mut Diags) -> Resolved {
             usings,
             using_site: UsingSite::of(&unit.program.items),
         });
+    }
+    if let Some(unit) = project.files.first() {
+        let mut collector = Collector {
+            usings: Vec::new(),
+            resolved: &mut resolved,
+            diags,
+            ns: ns_id(unit.ns),
+            file: unit.file,
+            arm: None,
+        };
+        let kind = DefKind::Object {
+            scoped: false,
+            exclusive: false,
+            body: TypeBody::default(),
+        };
+        let mut def = collector.new_def("function", kind, Span::dummy(), Visibility::Private);
+        def.name_span = Span::dummy();
+        def.synthetic = true;
+        let id = collector.push(def);
+        resolved.plain_function = Some(id);
     }
     resolved.settle(diags);
     resolved
@@ -880,6 +951,7 @@ impl Collector<'_> {
             generic_spans: Vec::new(),
             doc: None,
             arm: self.arm,
+            synthetic: false,
         }
     }
 
@@ -891,8 +963,13 @@ impl Collector<'_> {
                 self.top_level(items, Visibility::Private);
                 continue;
             }
-            if let ItemKind::Test { name_span, body } = &item.kind {
-                self.test(item, *name_span, body);
+            if let ItemKind::Test {
+                name_span,
+                body,
+                closures,
+            } = &item.kind
+            {
+                self.test(item, *name_span, body, closures);
                 continue;
             }
             if let ItemKind::Conditional(conditional) = &item.kind {
@@ -949,7 +1026,13 @@ impl Collector<'_> {
     }
 
     /// Collects a test: a function definition no namespace names.
-    fn test(&mut self, item: &Item, name_span: Span, body: &lilac_ast::Block) {
+    fn test(
+        &mut self,
+        item: &Item,
+        name_span: Span,
+        body: &lilac_ast::Block,
+        closures: &[Closure],
+    ) {
         let decl = FuncDecl {
             generic_params: Vec::new(),
             generic_spans: Vec::new(),
@@ -963,6 +1046,8 @@ impl Collector<'_> {
             link_name: None,
             variadic: false,
             assembly: None,
+            implicit: 0,
+            closures: closures.to_vec(),
         };
         let name = format!("test \"{}\"", item.name);
         let mut def = self.new_def(
@@ -974,6 +1059,7 @@ impl Collector<'_> {
         def.name_span = name_span;
         def.doc.clone_from(&item.doc);
         let id = self.push(def);
+        self.closures(id);
         self.resolved.declared.tests.push(Test {
             def: id,
             name: item.name.clone(),
@@ -1041,6 +1127,7 @@ impl Collector<'_> {
             _ => (Vec::new(), Vec::new()),
         };
         let id = self.push(def);
+        self.closures(id);
         match &item.kind {
             ItemKind::Object { members, .. } => self.members(id, members, Visibility::Public),
             ItemKind::Enum {
@@ -1068,6 +1155,49 @@ impl Collector<'_> {
             _ => {}
         }
         Some(id)
+    }
+
+    /// Defines the types and the functions of the closures written in the
+    /// function `def`.
+    fn closures(&mut self, def: DefId) {
+        let owner = &self.resolved.defs[def.0 as usize];
+        let Some(decl) = owner.func().filter(|decl| !decl.closures.is_empty()) else {
+            return;
+        };
+        let decl = decl.clone();
+        let mut generic_params = Vec::new();
+        for owner in owner.parent.into_iter().chain([def]) {
+            let owner = &self.resolved.defs[owner.0 as usize];
+            generic_params.extend(owner.generic_params.iter().cloned());
+        }
+        for closure in &decl.closures {
+            let mut define = |kind: DefKind| {
+                let mut def = self.new_def(CLOSURE, kind, closure.span, Visibility::Private);
+                def.name_span = closure.keyword;
+                def.generic_params.clone_from(&generic_params);
+                def.synthetic = true;
+                self.push(def)
+            };
+            let mut structure = |scoped: bool| {
+                define(DefKind::Object {
+                    scoped,
+                    exclusive: false,
+                    body: TypeBody::default(),
+                })
+            };
+            let (owning, scoped) = (structure(false), structure(true));
+            let call = define(DefKind::Func(closure.decl.clone()));
+            let ids = ClosureIds {
+                index: self.resolved.closures.len(),
+                owning,
+                scoped,
+                call,
+            };
+            self.resolved.closures.insert(closure.span, ids);
+            for id in [owning, scoped, call] {
+                self.resolved.closure_ids.insert(id, ids);
+            }
+        }
     }
 
     /// Collects a type's members, flattening `private { }` blocks.

@@ -2,8 +2,8 @@
 //! blocks, and function signatures.
 
 use lilac_ast::{
-    ArmTest, AssemblyLine, Conditional, EnumVariant, Expr, FuncBody, FuncDecl, Item, ItemArm,
-    ItemKind, MatchPattern, Param, Type,
+    ArmTest, AssemblyLine, Closure, Conditional, EnumVariant, Expr, FuncBody, FuncDecl, Item,
+    ItemArm, ItemKind, MatchPattern, Param, Type,
 };
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_lex::{Token, TokenKind};
@@ -78,7 +78,8 @@ impl Parser {
                 ));
             }
         };
-        let body = self.parse_block(diags)?;
+        let (body, closures) = self.with_closures(|p| p.parse_block(diags));
+        let body = body?;
         Ok(Item {
             doc: None,
             span: join_spans(keyword.span, body.span),
@@ -86,6 +87,7 @@ impl Parser {
             kind: ItemKind::Test {
                 name_span: literal.span,
                 body,
+                closures,
             },
         })
     }
@@ -136,7 +138,18 @@ impl Parser {
                 ..
             }) => *spans = generic_spans,
             Ok(_) => {}
-            Err(_) => self.failed_header = Some((name, function)),
+            Err(_) => self.failed_header = Some((name.clone(), function)),
+        }
+        if let Ok(Item {
+            kind: ItemKind::Func(decl),
+            ..
+        }) = &mut item
+        {
+            // A hook is found by its types, so it takes none it has to find
+            // out, and C knows no such parameter.
+            if !name.starts_with('@') && !decl.is_extern && !decl.is_export {
+                decl.add_implicit();
+            }
         }
         item
     }
@@ -987,10 +1000,11 @@ impl Parser {
         } else {
             self.parse_returns(diags)?
         };
-        let (body, assembly) = if form == Form::Assembly {
-            (None, Some(self.parse_assembly_lines(diags)?))
+        let (body, assembly, closures) = if form == Form::Assembly {
+            (None, Some(self.parse_assembly_lines(diags)?), Vec::new())
         } else {
-            (self.parse_func_body(diags, is_extern)?, None)
+            let (body, closures) = self.with_closures(|p| p.parse_func_body(diags, is_extern));
+            (body?, None, closures)
         };
         Ok(FuncDecl {
             generic_params,
@@ -1005,7 +1019,16 @@ impl Parser {
             link_name: None,
             variadic,
             assembly,
+            implicit: 0,
+            closures,
         })
+    }
+
+    /// What `parse`, which reads a body, gives, with the closures in it.
+    fn with_closures<T>(&mut self, parse: impl FnOnce(&mut Self) -> T) -> (T, Vec<Closure>) {
+        let outer = std::mem::take(&mut self.closures);
+        let parsed = parse(self);
+        (parsed, std::mem::replace(&mut self.closures, outer))
     }
 
     /// An `assembly` function's body: `{`, one string literal per line,

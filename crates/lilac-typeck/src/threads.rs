@@ -99,6 +99,11 @@ pub(crate) struct Threads {
     limited: bool,
     /// The exclusive types laid out ([`Checker::note_exclusive`]).
     exclusive: HashSet<TypeId>,
+    /// The closures that change a variable they use, and one each changes.
+    pub changes: HashMap<TypeId, String>,
+    /// The types already refused, so what follows from that is not reported
+    /// too.
+    pub refused: HashSet<TypeId>,
 }
 
 /// A part of the type `holder`: a field, a payload or an array's element.
@@ -126,6 +131,8 @@ enum Reason {
     UnknownRef,
     Bytes,
     Format,
+    /// A closure that changes this variable.
+    Changes(String),
     /// Its hook says no; the first paragraph of the hook's `///`, if any.
     Hook(Option<String>),
 }
@@ -177,6 +184,9 @@ impl Checker<'_> {
         if let Some(depth) = self.threads.active.iter().position(|on| *on == key) {
             self.threads.depends_on = self.threads.depends_on.min(depth);
             return true;
+        }
+        if property == Property::Shareable && self.threads.changes.contains_key(&id) {
+            return false;
         }
         if self.ensure_type(TypeRef::value(id), span).is_err() {
             // Reported where its layout failed.
@@ -477,7 +487,9 @@ impl Checker<'_> {
         };
         self.threads.assumed.clear();
         if let Some(blocker) = blocker {
-            return Err(self.report_blocker(ty, property, blocker, args[0].span()));
+            let error = self.report_blocker(ty, property, blocker, args[0].span());
+            self.threads.refused.insert(ty.id);
+            return Err(error);
         }
         Ok(Called::Call {
             callee: HirCallee::Intrinsic(intrinsic),
@@ -523,6 +535,10 @@ impl Checker<'_> {
             return None;
         }
         seen.push((ty.id, property));
+        let changed = self.threads.changes.get(&ty.id);
+        if let Some(name) = changed.filter(|_| property == Property::Shareable) {
+            return found(value, property, Reason::Changes(name.clone()));
+        }
         if let Some((hook, args)) = self.thread_hook(ty.id, property) {
             let asked = self.hook_condition(hook).and_then(|condition| {
                 let env = self.env_of(hook, args, None);
@@ -634,6 +650,13 @@ impl Checker<'_> {
                 "a format points at the values in its holes, which belong to this thread"
                     .to_owned(),
                 Some("write it to a string first, and send that".to_owned()),
+            ),
+            Reason::Changes(name) => (
+                format!("the closure changes `{name}`, and several threads would at once"),
+                Some(format!(
+                    "keep `{name}` in a `Sync.Mutex` or an atomic, or have each thread find a \
+                     part of it"
+                )),
             ),
             Reason::Hook(why) => (
                 match why {

@@ -73,6 +73,8 @@ that type: read from the bottom to find your own call.
 | `E102` | a thread-local with something to drop | a `thread_local` `List` | 16 |
 | `E101` | a running thread has this | using what a `ScopedThread`'s job borrows before `join` | 16 |
 | `E104` | a file cannot be embedded | `@embed_file("logo.png")` with no such file beside the source | 14 |
+| `E105` | nothing says what a closure is | `n: Int = function () => 1`, or a parameter whose type nothing says | 13 |
+| `E106` | a closure cannot use a variable this way | a closure that is kept using `self` or a `ref` variable | 13 |
 | `E103` | a global changes while a thread may be using it | `level = 3` after starting a thread that reads `level` | 16 |
 
 ## Errors from the build, not the code

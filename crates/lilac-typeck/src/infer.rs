@@ -14,6 +14,7 @@ use lilac_span::Span;
 use lilac_ty::TypeRef;
 
 use crate::body::FnCx;
+use crate::closures::{fits_wanted, Bound, Wanted};
 use crate::expr::takes_expected_type;
 use crate::Checker;
 
@@ -47,9 +48,14 @@ struct Found {
 }
 
 impl Checker<'_> {
-    /// The generic arguments of a call of `def` written without any, after
-    /// the `type_args` of the type it is in, with its `args` checked. Its
-    /// first `skip` parameters are the receiver's.
+    /// The generic arguments of a call of `def`, with its `args` checked.
+    /// What is known are those of the type it is in, then the last `written`
+    /// ones, which the call says. Its first `skip` parameters are the
+    /// receiver's.
+    ///
+    /// A parameter that takes any function (`closures.rs`) is checked once
+    /// the others said what they can, and says the rest: `map(names,
+    /// function (name) => name.get_count())`.
     ///
     /// A parameter no argument gives a type is `E044`; an argument that
     /// gives one another type than an earlier argument did is `E010`.
@@ -57,7 +63,7 @@ impl Checker<'_> {
         &mut self,
         fcx: &mut FnCx,
         def: DefId,
-        type_args: &[TypeRef],
+        (type_args, written): (&[TypeRef], usize),
         args: &[Expr],
         span: Span,
         skip: usize,
@@ -68,17 +74,21 @@ impl Checker<'_> {
         if let Err(error) = self.arity(params.len(), args.len(), span) {
             return Err(self.callee_failed(fcx, args, error));
         }
-        let count = type_args.len() + self.res.def(def).generic_params.len();
+        let owned = type_args.len() - written;
+        let count = owned + self.res.def(def).generic_params.len();
         let mut found = Found {
             known: type_args.iter().copied().map(Some).collect(),
             from: vec![None; count],
-            owned: type_args.len(),
+            owned,
         };
         found.known.resize(count, None);
 
         let mut values: Vec<Option<HirExpr>> = vec![None; args.len()];
         let mut failed = false;
         for ((arg, param), value) in args.iter().zip(&params).zip(&mut values) {
+            if self.bound_of(param.id).is_some() {
+                continue;
+            }
             let expected = self.known_type(*param, &found);
             let waiting = waits(arg);
             if waiting && expected.is_none() {
@@ -89,6 +99,14 @@ impl Checker<'_> {
             if !waiting && !checked.ty.is_error() {
                 failed |= self.learn(def, *param, &checked, &mut found).is_err();
             }
+            *value = Some(checked);
+        }
+        for ((arg, param), value) in args.iter().zip(&params).zip(&mut values) {
+            let Some(bound) = self.bound_of(param.id) else {
+                continue;
+            };
+            let checked = self.function_argument(fcx, arg, *param, bound, &mut found);
+            failed |= checked.ty.is_error();
             *value = Some(checked);
         }
         let mut left = Vec::new();
@@ -114,6 +132,60 @@ impl Checker<'_> {
             return Err(self.callee_failed(fcx, &left, error));
         };
         Ok((known, values.into_iter().flatten().collect()))
+    }
+
+    /// `arg`, given to `param`, which takes any function as `bound` says:
+    /// its type is `param`'s argument, and its slots say what the bound's
+    /// name.
+    fn function_argument(
+        &mut self,
+        fcx: &mut FnCx,
+        arg: &Expr,
+        param: TypeRef,
+        bound: Bound,
+        found: &mut Found,
+    ) -> HirExpr {
+        let Some(stated) = self.function_slots(bound.function) else {
+            return HirExpr::poison(arg.span());
+        };
+        let params = stated.params.iter();
+        let wanted = Wanted {
+            params: params.map(|ty| self.known_type(*ty, found)).collect(),
+            outs: stated
+                .returns
+                .iter()
+                .map(|ty| self.known_type(*ty, found))
+                .collect(),
+            scoped: bound.scoped,
+        };
+        let value = self.check_function(fcx, arg, &wanted);
+        if value.ty.is_error() {
+            return value;
+        }
+
+        let _ = self.types.unify(param.id, value.ty.id, &mut found.known);
+        if let Some(actual) = self.called_slots(value.ty.id, value.span) {
+            let stated = stated.params.iter().chain(&stated.returns);
+            for (stated, actual) in stated.zip(actual.params.iter().chain(&actual.returns)) {
+                let _ = self.types.unify(stated.id, actual.id, &mut found.known);
+            }
+            // What it just said must hold for all of it.
+            let function = TypeRef::value(bound.function);
+            let whole = self.known_type(function, found);
+            let slots = whole.and_then(|whole| self.function_slots(whole.id));
+            if let Some(slots) = slots {
+                let wanted = Wanted {
+                    params: slots.params.into_iter().map(Some).collect(),
+                    outs: Some(slots.returns),
+                    scoped: bound.scoped,
+                };
+                if !fits_wanted(&actual, &wanted) {
+                    self.wrong_function(&actual, &wanted, value.span);
+                    return HirExpr::poison(value.span);
+                }
+            }
+        }
+        value
     }
 
     /// `param` at the arguments `found` so far; none while it names one
@@ -199,7 +271,8 @@ impl Checker<'_> {
         let own = &found.known[found.owned..];
         let missing = own.iter().position(Option::is_none).unwrap_or(0);
         let name = &names[missing];
-        let written: Vec<String> = names
+        let count = names.len() - self.implicit_count(def);
+        let written: Vec<String> = names[..count]
             .iter()
             .zip(own)
             .map(|(name, known)| known.map_or_else(|| name.clone(), |known| self.show(known)))

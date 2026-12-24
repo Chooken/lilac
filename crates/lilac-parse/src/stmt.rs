@@ -530,6 +530,16 @@ impl Parser {
                 }
                 return Err(diags.already_reported());
             }
+            if let [only] = bindings.as_mut_slice() {
+                // `name: function (…) … { … }`: a function of this one, which
+                // may use its variables.
+                let opens = matches!(self.peek().kind, TokenKind::FatArrow | TokenKind::LBrace);
+                if opens && only.ty.takes_any_function() {
+                    let value = self.parse_local_function(diags, &mut only.ty)?;
+                    only.fixed = true;
+                    return self.finish_let(diags, bindings, value);
+                }
+            }
             if self.peek().kind == TokenKind::FatArrow {
                 // `name: Type => value`: set once.
                 self.bump();

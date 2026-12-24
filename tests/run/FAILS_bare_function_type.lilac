@@ -1,8 +1,14 @@
 // expect-error: E077
 // expect-stderr: error[E077]: a function type is a value only behind `ref`
-// A function value is a reference to its code: its type is written
-// `ref function (…)`.
+// What a function gives back is a value, so a function there is a reference to
+// its code: `ref function (…)`. (A parameter or a local takes any function.)
+
+double: function (value: @bit32) @bit32 => @i_mul_32(value, 0x2)
+
+pick: function () picked: function (@bit32) @bit32 {
+    picked = ref double
+}
 
 main: function () nothing {
-    f: function (@bit32) @bit32 = @address_to_ptr(0x0) as ref function (@bit32) @bit32
+    x: @bit32 = pick()(0x1)
 }

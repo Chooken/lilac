@@ -373,7 +373,11 @@ impl Lower<'_> {
         } else {
             format!("{owner}.{}", def.name)
         };
-        format!("{name}{}", generics(own))
+        if self.res.closure_of(func.key.def).is_some() {
+            return name;
+        }
+        let written = own.len() - def.func().map_or(0, |decl| decl.implicit);
+        format!("{name}{}", generics(&own[..written]))
     }
 
     /// The LIR symbol of a function instance: namespace or owning type
@@ -391,6 +395,14 @@ impl Lower<'_> {
         if let Some(index) = self.res.test_index(func.key.def) {
             let prefix = namespace_prefix(self.res.namespace_path(def.ns));
             return format!("{prefix}.test.{index}");
+        }
+        if let Some(closure) = self.res.closure_of(func.key.def) {
+            let prefix = namespace_prefix(self.res.namespace_path(def.ns));
+            let mut name = format!("{prefix}.closure.{}", closure.index);
+            if !func.key.args.is_empty() {
+                name.push_str(&self.types.mangle_args(&func.key.args));
+            }
+            return name;
         }
         let is_hook = matches!(def.kind, DefKind::Hook(_));
         if let (true, None, Some(symbol)) = (

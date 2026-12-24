@@ -1,6 +1,8 @@
 //! Types: names with generic arguments, `ref`, arrays and function types.
 
-use lilac_ast::{FuncType, Param, Type, TypeShape};
+use std::sync::Arc;
+
+use lilac_ast::{Closure, Expr, FuncDecl, FuncType, Param, Type, TypeShape};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_lex::{Token, TokenKind};
 use lilac_span::Span;
@@ -56,6 +58,9 @@ impl Parser {
         }
         if first.kind == TokenKind::KwFunction {
             return self.parse_func_type(diags, start, start, false);
+        }
+        if first.text == "scoped" && self.peek().kind == TokenKind::KwFunction {
+            return self.parse_scoped_func_type(diags, start);
         }
         if first.kind == TokenKind::KwExport {
             return self.parse_export_func_type(diags, start, false);
@@ -142,6 +147,21 @@ impl Parser {
             is_ref,
             join_spans(start, end),
         ))
+    }
+
+    /// `function (…) …` after the contextual word `scoped` (at `start`).
+    fn parse_scoped_func_type(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+        start: Span,
+    ) -> Result<Type, ErrorGuaranteed> {
+        let keyword = self.bump().span;
+        let start = join_spans(start, keyword);
+        let mut ty = self.parse_func_type(diags, start, keyword, false)?;
+        if let TypeShape::Function(func) = &mut ty.shape {
+            func.is_scoped = true;
+        }
+        Ok(ty)
     }
 
     /// `readonly T` or `lent T` after the contextual word `word` (at
@@ -359,6 +379,36 @@ impl Parser {
         name_span: Span,
         is_ref: bool,
     ) -> Result<Type, ErrorGuaranteed> {
+        let params = self.parse_func_type_params(diags)?;
+        // As in a declaration, `function () else nothing` omits the outs.
+        let returns = if self.peek().kind == TokenKind::KwElse {
+            Vec::new()
+        } else {
+            self.parse_type_outs(diags)?
+        };
+        let failures = if self.peek().kind == TokenKind::KwElse {
+            self.bump();
+            Some(self.parse_type_outs(diags)?)
+        } else {
+            None
+        };
+        let end = self.prev_span();
+        let func = FuncType {
+            params,
+            returns,
+            failures,
+            is_export: false,
+            is_scoped: false,
+        };
+        let shape = TypeShape::Function(func);
+        Ok(plain_type(shape, name_span, is_ref, join_spans(start, end)))
+    }
+
+    /// `(params)` after the word `function` of a type or a closure.
+    pub(crate) fn parse_func_type_params(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+    ) -> Result<Vec<Param>, ErrorGuaranteed> {
         self.expect(
             diags,
             TokenKind::LParen,
@@ -386,7 +436,26 @@ impl Parser {
             }
         }
         self.bump();
-        // As in a declaration, `function () else nothing` omits the outs.
+        Ok(params)
+    }
+
+    /// What follows the word `function` (at `start`) where a value is: a
+    /// closure, or a function type, the operand of a reflection test
+    /// (`@has_method(T, f, function (ref T) @bit8)`). Only a closure has a
+    /// body.
+    pub(crate) fn parse_function_value(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+        start: Span,
+    ) -> Result<Expr, ErrorGuaranteed> {
+        let first = self.pos;
+        let params = self.parse_func_type_params(diags)?;
+        let has_body = |p: &Self| matches!(p.peek().kind, TokenKind::LBrace | TokenKind::FatArrow);
+        if has_body(self) {
+            let func = function_type(params, Vec::new(), None);
+            return self.parse_closure(diags, start, first, func, false);
+        }
+
         let returns = if self.peek().kind == TokenKind::KwElse {
             Vec::new()
         } else {
@@ -398,21 +467,81 @@ impl Parser {
         } else {
             None
         };
-        let end = self.prev_span();
-        Ok(Type {
-            shape: TypeShape::Function(FuncType {
-                params,
-                returns,
-                failures,
-                is_export: false,
-            }),
-            name_span,
-            is_ref,
-            is_readonly: false,
-            is_lent: false,
-            is_unsafe: false,
-            span: join_spans(start, end),
-        })
+        let func = function_type(params, returns, failures);
+        if has_body(self) {
+            return self.parse_closure(diags, start, first, func, true);
+        }
+        let span = join_spans(start, self.prev_span());
+        let shape = TypeShape::Function(func);
+        Ok(Expr::TypeApp(Box::new(plain_type(
+            shape, start, false, span,
+        ))))
+    }
+
+    /// The body of `name: function (…) … { … }` in a function, whose type
+    /// `ty` was read: a closure, which only lives here, so it borrows.
+    pub(crate) fn parse_local_function(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+        ty: &mut Type,
+    ) -> Result<Expr, ErrorGuaranteed> {
+        let TypeShape::Function(func) = &mut ty.shape else {
+            return self.parse_expr(diags);
+        };
+        func.is_scoped = true;
+        let func = func.clone();
+        let mut first = self.pos;
+        while first > 0 && self.tokens[first - 1].span.lo.0 >= ty.span.lo.0 {
+            first -= 1;
+        }
+        self.parse_closure(diags, ty.name_span, first, func, true)
+    }
+
+    /// A closure's body, after its parameters and outs, `func`; its tokens
+    /// start at `first`.
+    fn parse_closure(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+        keyword: Span,
+        first: usize,
+        func: FuncType,
+        writes_outs: bool,
+    ) -> Result<Expr, ErrorGuaranteed> {
+        let body = self.with_struct_lit(true, |p| p.parse_func_body(diags, false))?;
+        let span = join_spans(keyword, self.prev_span());
+        let is_name = |token: &&Token| matches!(token.kind, TokenKind::Ident | TokenKind::KwSelf);
+        let mut names: Vec<String> = self.tokens[first..self.pos]
+            .iter()
+            .filter(is_name)
+            .map(|token| token.text.clone())
+            .collect();
+        names.sort();
+        names.dedup();
+        let decl = FuncDecl {
+            generic_params: Vec::new(),
+            generic_spans: Vec::new(),
+            params: func.params.into_iter().map(closure_param).collect(),
+            returns: func.returns,
+            failures: func.failures,
+            never: false,
+            body,
+            is_extern: false,
+            is_export: false,
+            link_name: None,
+            variadic: false,
+            assembly: None,
+            implicit: 0,
+            closures: Vec::new(),
+        };
+        let closure = Closure {
+            decl: Arc::new(decl),
+            writes_outs,
+            names: Arc::new(names),
+            keyword,
+            span,
+        };
+        self.closures.push(closure.clone());
+        Ok(Expr::Closure(Box::new(closure)))
     }
 
     pub(crate) fn parse_type_name(
@@ -466,8 +595,39 @@ impl Parser {
     }
 }
 
+/// `function (params) returns else failures`.
+fn function_type(
+    params: Vec<Param>,
+    returns: Vec<Param>,
+    failures: Option<Vec<Param>>,
+) -> FuncType {
+    FuncType {
+        params,
+        returns,
+        failures,
+        is_export: false,
+        is_scoped: false,
+    }
+}
+
+/// A slot of a function type as a closure's parameter: a lone name is the
+/// parameter's, not a type's.
+fn closure_param(mut slot: Param) -> Param {
+    if !slot.name.is_empty() || slot.ty.is_ref {
+        return slot;
+    }
+    match &slot.ty.shape {
+        TypeShape::Named { name, args } if args.is_empty() && !name.contains(['.', '@']) => {
+            slot.name.clone_from(name);
+            slot.ty.shape = TypeShape::Omitted;
+        }
+        _ => {}
+    }
+    slot
+}
+
 /// A type with no reference word but, when `is_ref`, `ref`.
-fn plain_type(shape: TypeShape, name_span: Span, is_ref: bool, span: Span) -> Type {
+pub(crate) fn plain_type(shape: TypeShape, name_span: Span, is_ref: bool, span: Span) -> Type {
     Type {
         shape,
         name_span,

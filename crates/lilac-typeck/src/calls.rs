@@ -320,6 +320,9 @@ impl Checker<'_> {
             None
         };
         let Some((params, returns)) = function else {
+            if let Some(called) = self.call_function_value(fcx, &callee, what, args, span) {
+                return called;
+            }
             let shown = self.show(callee.ty);
             let error = self.emit_involving(
                 Diagnostic::error(
@@ -382,8 +385,10 @@ impl Checker<'_> {
         receiver: Option<HirExpr>,
     ) -> Result<Called, ErrorGuaranteed> {
         let own = self.res.def(def).generic_params.len();
-        let infers = generic_args.is_empty() && own > 0;
-        if generic_args.len() != own && !infers {
+        let implicit = self.implicit_count(def);
+        let own = own - implicit;
+        let infers = implicit > 0 || (generic_args.is_empty() && own > 0);
+        if generic_args.len() != own && !(generic_args.is_empty() && own > 0) {
             let name = self.function_name(def);
             let error = self.generic_arity(span, &name, own, generic_args.len());
             return Err(self.callee_failed(fcx, args, error));
@@ -402,7 +407,9 @@ impl Checker<'_> {
         // arguments.
         let mut inferred = None;
         if infers {
-            let (known, values) = self.infer_arguments(fcx, def, &key_args, args, span, skip)?;
+            let written = generic_args.len();
+            let (known, values) =
+                self.infer_arguments(fcx, def, (&key_args, written), args, span, skip)?;
             key_args = known;
             inferred = Some(values);
         }
@@ -465,6 +472,12 @@ impl Checker<'_> {
             args: hir_args,
             outs: sig.returns,
         })
+    }
+
+    /// How many of the function `def`'s generic parameters nobody wrote
+    /// (`FuncDecl::implicit`).
+    pub(crate) fn implicit_count(&self, def: DefId) -> usize {
+        self.res.def(def).func().map_or(0, |decl| decl.implicit)
     }
 
     /// `Type.member(...)`: a static function, or a variant with a payload.

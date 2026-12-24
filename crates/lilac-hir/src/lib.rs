@@ -120,6 +120,9 @@ pub struct HirProgram {
     /// definition and references). A hole in a generic body is listed
     /// once per instance.
     pub holes: Vec<HoleSite>,
+    /// Every closure, with what it uses (editor hover), once per instance of
+    /// a generic function around it.
+    pub closures: Vec<ClosureSite>,
     /// Statements no path reaches: the rest of a block after a `return`,
     /// `break`, `continue`, `@panic` or `@trap`, one span per block (an
     /// editor hint; they are still checked and lowered).
@@ -423,6 +426,17 @@ pub struct MatchSite {
     pub span: Span,
     /// The variants with no arm, in declaration order.
     pub missing: Vec<String>,
+}
+
+/// One closure and the variables around it that it uses.
+#[derive(Clone, Debug)]
+pub struct ClosureSite {
+    /// Its word `function`.
+    pub keyword: Span,
+    /// Whether it borrows them; else it owns a copy of each.
+    pub borrows: bool,
+    /// Each variable's name, and whether it changes it.
+    pub uses: Vec<(String, bool)>,
 }
 
 /// One f-string hole and the `@format` hook that formats it.

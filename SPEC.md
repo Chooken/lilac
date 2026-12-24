@@ -937,6 +937,60 @@ when it is a field, decided per instance in a generic body.
 The callee is evaluated first, then the arguments left to right, so a field
 callee is read before an argument can move or reassign its structure.
 
+### Closures
+
+A parameter whose type is a function type with no `ref` takes **any
+function**:
+
+```lilac
+apply: function (value: Int, change: scoped function (Int) Int) Int => change(value)
+
+apply(4, double)                          // a plain function, by its name
+apply(4, function (value) => value + step) // a closure
+apply(4, Adder { by = 3 })                // a structure with a `@call` hook
+```
+
+- The function is generic without saying so: it is compiled for each function
+  it is given, so a call through the parameter is a direct one. It has no one
+  address (`ref apply` is `E044`), and only what is no hook, `extern` or `export`
+  may take one (`E077`).
+- `scoped function (…) …` takes one that may **borrow**: it is only called, or
+  passed on to another such parameter, while the caller waits. A plain
+  `function (…) …` may be **kept**, so what is given owns what it uses; one that
+  borrows is `E072` there.
+- What is given fits when it takes and gives what the type says, else `E010`. A
+  `readonly T` parameter fits a stated `ref T`, as for a function value.
+- A local may have such a type too. It holds the one function it was given.
+- `@call: function (self, …) …` makes a structure callable: `value(x)`. It is the
+  structure's only one and takes `self` by reference (`E022`).
+
+**A closure** is a function written as a value: `function (a, b) => a + b`, or
+with a block. Parameter types may be left out where the place says them, and so
+may the outs with `=>`; what nothing says is `E105`. A block sets its outs by
+name, so it writes them. `return` leaves the closure. A closure cannot fail
+(`E057`).
+
+In a function's body `name: function (…) … { … }`, or with `=>`, is a closure
+with a name, one that borrows.
+
+**The variables around it** are used by their names. Nothing lists them. A
+closure is a structure with a field for each variable it uses:
+
+- One that borrows is a scoped structure of references, `readonly` for each
+  variable it only reads. It sees and makes changes, and every rule for scoped
+  structures and their fields holds for it: what it borrows may not move, drop
+  or be replaced before its last use (`E080`, `E099`), and threads may share it
+  only if it changes nothing (`E100`).
+- One that is kept has a copy of each, made where the closure is written: the
+  last use of a value moves it, and so does any use of one that cannot be
+  copied (`E063` after). Changing one changes the closure's copy, which stays
+  from call to call. A `ref`, a `self` or a scoped value cannot be kept
+  (`E106`).
+- Neither may point a variable of the function around it elsewhere (`E106`).
+
+A closure allocates nothing. Its type has no name, so it is held by locals,
+parameters and what is generic, never by a declared field or out.
+
 ### Control Flow
 
 A condition (`if`, value `if`, `and`/`or` operands) is a `@bit8` tested for

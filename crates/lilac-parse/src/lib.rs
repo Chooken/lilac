@@ -54,6 +54,9 @@ pub struct Parser {
     /// reading it: the name, and whether it declared a function. The
     /// recovered [`ItemKind::Error`] keeps both.
     failed_header: Option<(String, bool)>,
+    /// The closures read in the function being parsed
+    /// ([`lilac_ast::FuncDecl::closures`]).
+    closures: Vec<lilac_ast::Closure>,
 }
 
 /// A chain being built left to right in a loop (`a + b + c`, `a.b().c`,
@@ -86,6 +89,7 @@ impl Parser {
             depth: 0,
             too_deep_reported: false,
             failed_header: None,
+            closures: Vec::new(),
         }
     }
 

@@ -2339,7 +2339,10 @@ fn test_blocks_parse() {
     assert!(!diags.has_errors(), "{diags:?}");
     assert_eq!(program.items.len(), 2);
     let item = &program.items[0];
-    let ItemKind::Test { name_span, body } = &item.kind else {
+    let ItemKind::Test {
+        name_span, body, ..
+    } = &item.kind
+    else {
         panic!("expected a test");
     };
     assert_eq!(item.name, "adds two numbers");
@@ -2630,4 +2633,27 @@ last: Int = 2
         })
         .collect();
     assert_eq!(marks, [true, true, false, false, false]);
+}
+
+/// A function written as a value: with a body it is a closure, listed in its
+/// function with the names in it; without one it is a type.
+#[test]
+fn closures_are_values_with_a_body() {
+    let (program, diags, _) = parse(
+        "f: function (work: scoped function (@bit8) nothing) nothing {\n    g(function (a, b: @bit8) => a)\n    g(function () x: @bit8 { x = y })\n    h: function (n: @bit8) @bit8 => g(function (m) => n)\n    @has_method(T, f, function (ref T) @bit8)\n}\n",
+    );
+    assert!(!diags.has_errors());
+    let ItemKind::Func(decl) = &program.items[0].kind else {
+        panic!("a function");
+    };
+    assert_eq!((decl.implicit, decl.generic_params.len()), (1, 1));
+    assert_eq!(decl.closures.len(), 4, "{:?}", decl.closures);
+    let first = &decl.closures[0];
+    assert!(!first.writes_outs);
+    assert!(matches!(first.decl.params[0].ty.shape, TypeShape::Omitted));
+    assert_eq!(first.names.as_slice(), ["a", "b", "bit8"]);
+    assert!(decl.closures[1].writes_outs);
+    // The inner one ends first.
+    assert_eq!(decl.closures[2].decl.params[0].name, "m");
+    assert_eq!(decl.closures[3].decl.params[0].name, "n");
 }

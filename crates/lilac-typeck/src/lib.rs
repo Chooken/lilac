@@ -19,6 +19,7 @@ mod aliases;
 mod arrays;
 mod body;
 mod calls;
+mod closures;
 mod condition_type;
 mod conditions;
 mod constants;
@@ -356,6 +357,9 @@ pub(crate) struct Checker<'a> {
     /// How many tags and members with no name (a `.` mid-edit, which the
     /// parser reported) were met; a selector that meets one is not decided.
     pub empty_names: usize,
+    /// The argument of a parameter that takes any function, when it is a
+    /// name: a function's there needs no `ref`.
+    pub(crate) bare_function: Option<Span>,
 }
 
 /// How many times one generic definition may appear on an instantiation
@@ -403,6 +407,7 @@ impl<'a> Checker<'a> {
             out: HirProgram::default(),
             env: Env::default(),
             empty_names: 0,
+            bare_function: None,
         }
     }
 }
@@ -1261,7 +1266,7 @@ impl Checker<'_> {
             self.out.locals.push(lilac_hir::LocalSite {
                 span,
                 decl,
-                ty: fcx.ty(local),
+                ty: fcx.captured.get(&local).copied().unwrap_or(fcx.ty(local)),
                 scope: fcx.scope_of(local),
                 kind: fcx.kind_of(local),
             });

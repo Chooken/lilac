@@ -20,6 +20,7 @@ use lilac_span::Span;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeRef};
 
 use crate::calls::Called;
+use crate::closures::Bound;
 use crate::failure::GuardElse;
 use crate::readonly::{is_readonly_place, is_readonly_value, Slot};
 use crate::reflect::Assumption;
@@ -63,6 +64,12 @@ pub(crate) struct FnCx {
     /// The assumption of the member test just checked, when its answer
     /// is not known true (`Checker::check_condition` takes it).
     pub tested: Option<Assumption>,
+    /// What each local declared with a function type (`function (…) …`, no
+    /// `ref`) is taken as, whatever function it holds.
+    pub stated: HashMap<LocalId, Bound>,
+    /// In a closure, what stands for the variables around it, and the type
+    /// each has there.
+    pub captured: HashMap<LocalId, TypeRef>,
 }
 
 impl FnCx {
@@ -83,6 +90,8 @@ impl FnCx {
             implicit_break: false,
             assumed: Vec::new(),
             tested: None,
+            stated: HashMap::new(),
+            captured: HashMap::new(),
         }
     }
 
@@ -306,6 +315,9 @@ impl Checker<'_> {
             .zip(&sig.returns)
             .map(|(param, ty)| slot(self, &mut fcx, param, *ty, false))
             .collect();
+        for (param, id) in decl.params.iter().zip(&params) {
+            self.note_function_param(&mut fcx, *id, param);
+        }
         let failure = match (&decl.failures, sig.returns.get(returns.len())) {
             (Some(_), Some(ty)) => {
                 let flag = fcx.hidden(*ty, span);
@@ -359,7 +371,12 @@ impl Checker<'_> {
     }
 
     /// `=> expr` is `{ out = expr }` over the single return slot.
-    fn check_inline_body(&mut self, fcx: &mut FnCx, expr: &Expr, returns: &[LocalId]) -> HirBlock {
+    pub(crate) fn check_inline_body(
+        &mut self,
+        fcx: &mut FnCx,
+        expr: &Expr,
+        returns: &[LocalId],
+    ) -> HirBlock {
         let span = expr.span();
         let [out] = returns else {
             self.diags.emit(
@@ -406,7 +423,7 @@ impl Checker<'_> {
     /// Checks a block's statements in order. The rest of the block after a
     /// statement that never finishes is still checked, and recorded as
     /// unreachable (`HirProgram::unreachable`).
-    fn check_stmts(&mut self, fcx: &mut FnCx, stmts: &[Stmt], out: &mut Vec<HirStmt>) {
+    pub(crate) fn check_stmts(&mut self, fcx: &mut FnCx, stmts: &[Stmt], out: &mut Vec<HirStmt>) {
         let mut reached = true;
         for (index, stmt) in stmts.iter().enumerate() {
             self.check_stmt(fcx, stmt, out);
@@ -500,6 +517,14 @@ impl Checker<'_> {
                 value,
                 span,
             } => {
+                if let Some((stated, value)) = self.check_function_local(fcx, ty, value) {
+                    let local = self.declare(fcx, name, value.ty, *span);
+                    // Not in `fixed`: calling it may change what it borrows,
+                    // and nothing else has its type to set it to.
+                    fcx.stated.insert(local, stated);
+                    out.push(HirStmt::Let { local, value });
+                    return;
+                }
                 let declared = match value {
                     Expr::Construct { function, .. } => self.construct_type(ty, function),
                     _ => self.resolve_slot_type(ty),
@@ -794,6 +819,9 @@ impl Checker<'_> {
             kind => HirExpr { kind, ..place },
         };
         let through = !value_hir.ty.is_ref && !self.types.is_opaque_ref(place.ty);
+        if !through && self.repoints_capture(fcx, &place, span).is_err() {
+            return;
+        }
         let (place, want) = if place.ty.is_ref && through {
             let ty = place.ty.deref();
             (
@@ -831,7 +859,7 @@ impl Checker<'_> {
     /// An expression statement. A call's outs are dropped at its end, and a
     /// value with no effect is recorded for the editor
     /// (`HirProgram::no_effect`).
-    fn check_expr_stmt(&mut self, fcx: &mut FnCx, expr: &Expr, out: &mut Vec<HirStmt>) {
+    pub(crate) fn check_expr_stmt(&mut self, fcx: &mut FnCx, expr: &Expr, out: &mut Vec<HirStmt>) {
         let Expr::Call {
             callee,
             generic_args,

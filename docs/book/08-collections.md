@@ -173,8 +173,6 @@ Player: structure {
     score: Int
 }
 
-by_score: function (a: readonly Player, b: readonly Player) Bool => a.score > b.score
-
 main: function () nothing {
     numbers: List[Int] = List[Int].new()
     numbers.add(5)
@@ -187,7 +185,7 @@ main: function () nothing {
     players: List[Player] = List[Player].new()
     players.add(Player { name = "Ada" score = 12 })
     players.add(Player { name = "Grace" score = 30 })
-    players.sort_by(ref by_score)
+    players.sort_by(function (a, b) => a.score > b.score)
     if players.first() -> best: Player {
         print_line($"{best.name} leads with {best.score}")
     }
@@ -201,8 +199,8 @@ Grace leads with 30
 ```
 
 `sort` uses the items' own `<`. `sort_by` takes a function that says
-whether one item comes before another (chapter 13 is about passing
-functions), and items that tie keep their order. `index_of`, `reverse`,
+whether one item comes before another, here one written on the spot (chapter 13
+is about passing functions), and items that tie keep their order. `index_of`, `reverse`,
 `last` and `clear` do what they say.
 
 ### Lists copy

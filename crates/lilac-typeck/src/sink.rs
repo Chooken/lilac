@@ -74,6 +74,13 @@ impl<'a> Sink<'a> {
         self.diags.emit(diagnostic)
     }
 
+    /// Reports a warning, which says nothing about whether the body around
+    /// it holds. One at the same place is reported once, however many types
+    /// the function is compiled for.
+    pub(crate) fn warn(&mut self, warning: Diagnostic) {
+        self.diags.emit(warning);
+    }
+
     /// How many errors were reported (held ones not included).
     pub(crate) fn error_count(&self) -> usize {
         self.diags.error_count()

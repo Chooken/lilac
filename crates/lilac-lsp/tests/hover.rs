@@ -563,3 +563,38 @@ main: function () nothing {
     shutdown(&client);
     handle.join().expect("server thread");
 }
+
+/// A closure's `function` hovers with what it does with the variables around
+/// it.
+#[test]
+fn hover_on_a_closure_says_what_it_uses() {
+    let (client, handle) = start_server();
+    initialize(&client);
+    let uri = Url::parse("file:///c:/main.lilac").expect("uri");
+    let text = "\
+run: function (work: scoped function (@bit8) @bit8) nothing { work(0x1) }
+keep: function (work: function (@bit8) @bit8) nothing { work(0x1) }
+main: function () nothing {
+    last: @bit8 = 0x0
+    step: @bit8 = 0x2
+    run(function (n) next: @bit8 { next = @i_add_8(n, step) last = next })
+    keep(function (n) => @i_add_8(n, step))
+    run(function (n) => n)
+}
+";
+    did_open(&client, &uri, text);
+    let _ = publish_for(&client, &uri);
+    let at = |line: u32| {
+        let hover = hover_at(&client, &uri, line, 9).expect("hover");
+        let HoverContents::Markup(markup) = hover.contents else {
+            panic!("markup: {hover:?}");
+        };
+        markup.value.replace("```lilac\nclosure\n```\n\n", "")
+    };
+    assert_eq!(at(5), "Reads `step`.\n\nChanges `last`.");
+    assert_eq!(at(6), "Has its own copy of `step`.");
+    assert_eq!(at(7), "Uses nothing around it.");
+
+    shutdown(&client);
+    handle.join().expect("server thread");
+}

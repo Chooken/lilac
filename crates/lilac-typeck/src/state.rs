@@ -8,6 +8,7 @@ use lilac_resolve::{ArmId, DefId};
 use lilac_span::Span;
 use lilac_ty::{FuncSig, TypeId, TypeRef};
 
+use crate::closures::Bound;
 use crate::{aliases, generics, reflect, Hook, Instance, TypeState};
 
 /// What the program declares, as it is resolved.
@@ -15,6 +16,10 @@ use crate::{aliases, generics, reflect, Hook, Instance, TypeState};
 pub(crate) struct Declarations {
     /// Declared signatures by definition (templates for generic ones).
     pub sigs: HashMap<DefId, FuncSig>,
+    /// What each parameter that takes any function says of it, by the
+    /// function and its hidden generic parameter's index
+    /// (`closures.rs`).
+    pub bounds: HashMap<(DefId, usize), Bound>,
     /// Definitions whose signature failed (callers stay silent).
     pub failed_sigs: HashSet<DefId>,
     /// The concrete hook table: name to overloads.

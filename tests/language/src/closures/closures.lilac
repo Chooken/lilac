@@ -1,0 +1,277 @@
+// Closures, and parameters that take any function: what each gives, and what
+// is copied, changed and dropped on the way.
+
+using Standard
+using Standard.Collections
+using Standard.Testing
+
+apply: function (value: Int, change: scoped function (Int) Int) Int => change(value)
+
+each[T]: function (list: ref List[T], work: scoped function (item: ref T) nothing) nothing {
+    index: Int = 0
+
+    loop if index < list.get_count() {
+        work(ref list.get(index))
+        index += 1
+    }
+}
+
+convert[T, U]: function (list: readonly List[T], change: scoped function (item: readonly T) U) changed: List[U] {
+    changed = List[U].new()
+    index: Int = 0
+
+    loop if index < list.get_count() {
+        changed.add(change(list.read(index)))
+        index += 1
+    }
+}
+
+one_to: function (last: Int) list: List[Int] {
+    list = List[Int].new()
+
+    loop if list.get_count() < last {
+        list.add(list.get_count() + 1)
+    }
+}
+
+double: function (value: Int) Int => value * 2
+
+largest_of[T]: function (a: T, b: T) T => if a < b then b else a
+
+Adder: structure {
+    by: Int
+
+    @call: function (self: readonly Adder, value: Int) Int => value + self.by
+}
+
+test "a parameter takes a plain function, its address, a closure and a structure with `@call`" {
+    expect_equal(apply(4, double), 8)
+    expect_equal(apply(4, ref double), 8)
+    expect_equal(apply(4, function (value) => value - 1), 3)
+    expect_equal(apply(4, function (value: Int) Int => value - 1), 3)
+    expect_equal(apply(4, Adder { by = 5 }), 9)
+
+    address: ref function (Int) Int = ref double
+    expect_equal(apply(4, address), 8)
+
+    adder: Adder = Adder { by = 1 }
+    expect_equal(apply(4, adder), 5)
+    expect_equal(adder(7), 8)
+}
+
+test "a closure reads and changes the variables around it" {
+    list: List[Int] = one_to(4)
+    total: Int = 0
+    scale: Int => 10
+
+    each(ref list, function (item) {
+        total += item
+        item = item * scale
+    })
+
+    expect_equal(total, 10)
+    expect_equal(list.get(3), 40)
+}
+
+test "the types a closure gives say a function's generic arguments" {
+    texts: List[String] = convert(one_to(3), function (item) => $"<{item}>" as String)
+    expect_text($"{texts.get(0)}{texts.get(2)}", "<1><3>")
+
+    whole: List[Int] = convert(texts, function (text) => text.get_count())
+    expect_equal(whole.get(1), 3)
+
+    // Written, where it takes more than one line.
+    even: List[Bool] = convert(one_to(2), function (item) result: Bool {
+        rest: Int = item % 2
+        result = rest == 0
+    })
+
+    expect(not even.get(0) and even.get(1))
+}
+
+test "a closure with a name, and one that uses it" {
+    offset: Int = 1
+    add: function (a: Int, b: Int) Int => a + b + offset
+    twice: function (value: Int) result: Int { result = add(value, value) }
+
+    offset = 100
+    expect_equal(add(1, 2), 103)
+    expect_equal(twice(4), 108)
+    expect_equal(apply(4, twice), 108)
+}
+
+test "a local of a function type holds any function" {
+    kept: function (Int) Int = double
+    lent: scoped function (Int) Int = function (value) => value + 1
+    expect_equal(kept(3), 6)
+    expect_equal(lent(3), 4)
+}
+
+test "closures in closures reach every variable" {
+    total: Int = 0
+    rows: List[Int] = one_to(3)
+    columns: List[Int] = one_to(2)
+
+    each(ref rows, function (row) {
+        each(ref columns, function (column) { total += row * column })
+    })
+
+    expect_equal(total, 18)
+}
+
+/// Counts its copies and drops.
+Counted: structure {
+    copies: ref function () nothing
+
+    @on_copy: function (self) copy: Counted {
+        copies += 1
+        copy = Counted { copies = self.copies }
+    }
+
+    @on_drop: function (self) nothing {
+        drops += 1
+    }
+}
+
+copies: Int = 0
+drops: Int = 0
+
+nothing_more: function () nothing {}
+
+/// Calls what it keeps twice.
+call_twice: function (work: function () Int) Int => work() + work()
+
+test "a kept closure owns a copy, and drops it once" {
+    copies = 0
+    drops = 0
+
+    if true {
+        counted: Counted = Counted { copies = ref nothing_more }
+        seen: Int = 0
+
+        found: Int = call_twice(function () result: Int {
+            counted.copies()
+            seen += 1
+            result = seen
+        })
+
+        // The closure has a `seen` of its own.
+        expect_equal(found, 3)
+        expect_equal(seen, 0)
+        counted.copies()
+        expect_equal(copies, 1)
+        expect_equal(drops, 1)
+    }
+
+    expect_equal(drops, 2)
+}
+
+test "the last use of a value moves it into the closure" {
+    copies = 0
+    drops = 0
+
+    if true {
+        counted: Counted = Counted { copies = ref nothing_more }
+
+        call_twice(function () result: Int {
+            counted.copies()
+            result = 1
+        })
+    }
+
+    expect_equal(copies, 0)
+    expect_equal(drops, 1)
+}
+
+test "a value that only moves goes into the closure" {
+    box: Box[Int] = Box[Int].new(20)
+    expect_equal(call_twice(function () => box.read() + 1), 42)
+}
+
+test "a borrowing closure copies nothing" {
+    copies = 0
+    drops = 0
+    counted: Counted = Counted { copies = ref nothing_more }
+
+    apply(1, function (value) result: Int {
+        counted.copies()
+        result = value
+    })
+
+    counted.copies()
+    expect_equal(copies, 0)
+    expect_equal(drops, 0)
+}
+
+Tally[T]: structure {
+    items: List[T]
+    seen: Int
+
+    /// How many items are `wanted`, which `seen` counts too.
+    count: function (self, wanted: T) found: Int {
+        found = 0
+
+        each(ref self.items, function (item) {
+
+            if item == wanted {
+                found += 1
+                self.seen += 1
+            }
+        })
+    }
+}
+
+test "a method's closure uses `self`, its parameters and its outs, for each type" {
+    numbers: Tally[Int] = Tally[Int] { items = one_to(3), seen = 0 }
+    expect_equal(numbers.count(2), 1)
+    expect_equal(numbers.count(9), 0)
+    expect_equal(numbers.seen, 1)
+
+    names: Tally[String] = Tally[String] { items = List[String].new(), seen = 0 }
+    names.items.add("a")
+    names.items.add("b")
+    names.items.add("a")
+    expect_equal(names.count("a"), 2)
+}
+
+test "a reference changes what it points at, through a closure" {
+    list: List[Int] = one_to(3)
+    middle: ref Int = ref list.get(1)
+    set: function (value: Int) nothing { middle = value }
+    set(50)
+    expect_equal(list.get(1), 50)
+}
+
+test "`return` leaves the closure, not the function around it" {
+    seen: Int = 0
+    list: List[Int] = one_to(5)
+
+    each(ref list, function (item) {
+
+        if item > 3 {
+            return
+        }
+
+        seen += 1
+    })
+
+    expect_equal(seen, 3)
+}
+
+test "a parameter of a closure hides a variable of that name" {
+    value: Int = 1
+    expect_equal(apply(5, function (value) => value * 10), 50)
+    expect_equal(value, 1)
+}
+
+test "sorting by a closure" {
+    list: List[Int] = one_to(20)
+    center: Int = 10
+
+    list.sort_by(function (a, b) => (a - center).abs() < (b - center).abs())
+
+    expect_equal(list.get(0), 10)
+    expect_equal(list.get(1), 9)
+    expect_equal(list.get(2), 11)
+    expect_equal(list.get(19), 20)
+}

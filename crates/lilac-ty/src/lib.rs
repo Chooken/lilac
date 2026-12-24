@@ -331,6 +331,9 @@ pub struct Types {
     has_param: Vec<bool>,
     objects: HashMap<DefId, TypeId>,
     object_names: HashMap<DefId, String>,
+    /// What to call a type no declaration names, in place of its name and
+    /// arguments ([`Types::set_display_name`]).
+    display_names: HashMap<DefId, &'static str>,
     /// Each type alias, by its definition: the type it names.
     aliases: HashMap<DefId, TypeId>,
     /// The name a type displays as: the one alias that names it, `None`
@@ -614,6 +617,12 @@ impl Types {
         self.object_names.insert(def, name.to_owned());
     }
 
+    /// Has the types of `def`, which no program can name, displayed as
+    /// `name`.
+    pub fn set_display_name(&mut self, def: DefId, name: &'static str) {
+        self.display_names.insert(def, name);
+    }
+
     /// Reads back a kind. Total: `TypeId::ERROR` (which is never interned)
     /// maps to `Error` instead of panicking, so poison is always cheap.
     pub fn kind(&self, id: TypeId) -> &TypeKind {
@@ -715,7 +724,14 @@ impl Types {
             }
         };
         match self.kind(ty.id) {
+            TypeKind::Object(def) | TypeKind::Instance { base: def, .. }
+                if self.display_names.contains_key(def) =>
+            {
+                out.push_str(self.display_names[def]);
+            }
             TypeKind::Object(def) => out.push_str(&self.object_name(*def)),
+            // A parameter nobody wrote is one that takes any function.
+            TypeKind::Param { name, .. } if name.starts_with('.') => out.push_str("function"),
             TypeKind::Param { name, .. } => out.push_str(name),
             TypeKind::Instance { base, args } => {
                 out.push_str(&self.object_name(*base));

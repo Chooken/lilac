@@ -52,7 +52,7 @@ list_folder: function (path: Format) entries: List[FolderEntry] else error: Erro
         fail
     }
 
-    found.sort_by(ref comes_first)
+    found.sort_by(comes_first)
     entries = found
 }
 

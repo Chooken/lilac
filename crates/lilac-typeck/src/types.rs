@@ -111,8 +111,8 @@ impl Checker<'_> {
     /// [`Checker::resolve_syntax`] without its check of `readonly`.
     pub(crate) fn resolve_shape(&mut self, ty: &AstType) -> TypeRef {
         match &ty.shape {
-            // The parser already reported it.
-            TypeShape::Error => TypeRef::ERROR,
+            // The parser reported the one; a closure takes the other from its place.
+            TypeShape::Omitted | TypeShape::Error => TypeRef::ERROR,
             TypeShape::Function(func) => {
                 if !ty.is_ref {
                     self.bare_function_type(ty);

@@ -4,7 +4,7 @@
 ///     setup: Sync.Once = Sync.Once.NEW
 ///
 ///     ask: function () nothing {
-///         setup.run(ref open_log)
+///         setup.run(open_log)
 ///         // The log is open here, on every thread.
 ///     }
 ///
@@ -29,7 +29,7 @@ Once: structure {
     NEW: Once => Once { raw = RawMutex.UNLOCKED, done = 0x0 }
 
     /// Runs `action` if nothing has run yet, and returns once it has.
-    run: function (self: readonly Once, action: ref function () nothing) nothing {
+    run: function (self: readonly Once, action: scoped function () nothing) nothing {
         if self.is_done() {
             return
         }

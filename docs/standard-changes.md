@@ -558,3 +558,15 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Tests.** `tests/standard`'s `Memory.byte_functions`, `tests/language`'s
   `memory_routines`, `tests/run/native_memory_compare`, and every scalar in
   `crates/lilac-cli/tests/unicode.rs`.
+
+## Functions that take closures
+
+- **What.** `List.sort_by`, `Sync.Once.run`, `ThreadPool.start` and
+  `parallel(…).for_each`, `for_each_on` take any function (`function (…) …` or
+  `scoped function (…) …`). `ref name` still works. New: `for_each_with_index` and
+  `for_each_with_index_on`, in place of a `run` with an `index`.
+- **What breaks.** `ThreadPool.start` and `for_each` took a structure with a `run`.
+  Give them a closure, or name its method `@call`.
+- **Why.** `docs/roadmap.md`, stage 20.
+- **Tests.** `tests/language`'s `closures`, `crates/lilac-cli/tests/closures.rs`,
+  and `tests/standard`'s `Threads.pool`.

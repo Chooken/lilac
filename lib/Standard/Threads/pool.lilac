@@ -7,8 +7,8 @@ using Standard.Sync as Sync
 /// nothing: a new thread takes about as long to start as a small job to do.
 ///
 ///     pool: ThreadPool = ThreadPool.new()
-///     pool.start(LoadJob { path = "sky.png", loaded = loaded })
-///     Threads.parallel(ref particles).for_each_on(pool, Move { seconds = 0.016 })
+///     pool.start(function () { loaded.send(load_image("sky.png")) })
+///     Threads.parallel(ref particles).for_each_on(pool, function (particle) { particle.move() })
 ///
 /// It is an ordinary value: when it drops it finishes what was started, then ends
 /// its threads. Several threads may use one, through a `Shared` or a reference.
@@ -39,17 +39,11 @@ ThreadPool: structure {
         pool = ThreadPool { tasks = tasks, threads = @move(threads) }
     }
 
-    /// Has a thread of the pool run `job`, a structure with a
-    /// `run: function (self) nothing`, once one is free. The job drops when it is
-    /// done; to get something back, give it the `Sender` of a `Sync.Channel`.
-    start[T]: function (self: readonly ThreadPool, job: T) nothing {
-        @require_sendable(T)
-        allocator: Heap.Allocator = Heap.get_default_allocator()
-        kept: OwnedJob[T] = OwnedJob[T] { job = job, allocator = allocator }
-        owned: ref OwnedJob[T] = ref allocator.unsafe_create(@move(kept))
-        data: ref unknown = ref owned as ref unknown
-
-        self.tasks.read().add(PoolTask { run = ref run_owned_job[T], data = data })
+    /// Has a thread of the pool run `job` once one is free. The job owns what it
+    /// uses, since this returns at once, and drops when it is done. To get
+    /// something back, use the `Sender` of a `Sync.Channel` in it.
+    start: function (self: readonly ThreadPool, job: function () nothing) nothing {
+        add_owned_job(self.tasks.read(), job)
     }
 
     /// How many threads it has.
@@ -63,15 +57,7 @@ ThreadPool: structure {
 
 /// `list`, for several threads to work on at once: `for_each` says at what.
 ///
-///     Brighten: structure {
-///         amount: Int
-///
-///         run: function (self: readonly Brighten, pixel: ref Pixel) nothing {
-///             pixel.light += self.amount
-///         }
-///     }
-///
-///     Threads.parallel(ref pixels).for_each(Brighten { amount = 3 })
+///     Threads.parallel(ref pixels).for_each(function (pixel) { pixel.light += amount })
 ///
 /// Until it is done the threads have the list to themselves, so work that also
 /// holds a reference to it is an error (`E101`).
@@ -89,33 +75,38 @@ ParallelItems[E]: exclusive scoped structure {
     /// Runs `work` on each item, spread over as many threads as run at once,
     /// this one too, and returns when all are done. In which order is not said.
     ///
-    /// `work` needs a `run` that takes itself as `readonly`, since every thread
-    /// uses the same one, and an item: `run: function (self: readonly Work,
-    /// item: ref Item) nothing`. A second parameter, `index: Int`, is where the
-    /// item is in the list. What the threads find together, such as a sum, goes in
-    /// an atomic or behind a `Mutex`.
+    /// Every thread uses the same `work`, so it can read the variables around it
+    /// but change none of them (`E100`). What the threads find together, such as a
+    /// sum, goes in an atomic or behind a `Mutex`.
     ///
     /// It starts threads for this alone. When it is called often, as in each
     /// frame of a game, keep a `ThreadPool` and use `for_each_on`.
-    for_each[W]: function (self: ParallelItems[E], work: readonly W) nothing {
+    for_each: function (self: ParallelItems[E], work: scoped function (item: ref E) nothing) nothing {
+        share_out_alone(ref self.list, function (item, index) => work(ref item))
+    }
 
-        // One item, or none, is no work to share.
-        if self.list.get_count() < 2 {
-            region: PoolRegion = PoolRegion.over(ref self.list, work)
-            run_region[E, W](ref region)
-            return
-        }
-
-        others: Int = (available_parallelism() - 1).min(self.list.get_count() - 1)
-        pool: ThreadPool = ThreadPool.with_count(others)
-        share_out(pool, ref self.list, work)
+    /// `for_each`, where `work` also gets where the item is in the list.
+    for_each_with_index: function (
+        self: ParallelItems[E],
+        work: scoped function (item: ref E, index: Int) nothing
+    ) nothing {
+        share_out_alone(ref self.list, work)
     }
 
     /// `for_each` on the threads of `pool`, and this one.
-    for_each_on[W]: function (
+    for_each_on: function (
         self: ParallelItems[E],
         pool: readonly ThreadPool,
-        work: readonly W
+        work: scoped function (item: ref E) nothing
+    ) nothing {
+        share_out(pool, ref self.list, function (item, index) => work(ref item))
+    }
+
+    /// `for_each_with_index` on the threads of `pool`, and this one.
+    for_each_with_index_on: function (
+        self: ParallelItems[E],
+        pool: readonly ThreadPool,
+        work: scoped function (item: ref E, index: Int) nothing
     ) nothing {
         share_out(pool, ref self.list, work)
     }
@@ -248,15 +239,21 @@ private {
         allocator: Heap.Allocator
     }
 
+    add_owned_job[T]: function (tasks: readonly PoolTasks, job: T) nothing {
+
+        @require_sendable(T)
+        allocator: Heap.Allocator = Heap.get_default_allocator()
+        kept: OwnedJob[T] = OwnedJob[T] { job = job, allocator = allocator }
+        owned: ref OwnedJob[T] = ref allocator.unsafe_create(@move(kept))
+        data: ref unknown = ref owned as ref unknown
+
+        tasks.add(PoolTask { run = ref run_owned_job[T], data = data })
+    }
+
     run_owned_job[T]: function (data: ref unknown) nothing {
 
         owned: ref OwnedJob[T] = data as ref OwnedJob[T]
-
-        if @has_method(T, run, function (ref T) nothing) {
-            owned.job.run()
-        } else {
-            @compile_error("a pool's job needs a `run: function (self) nothing`, which does its work")
-        }
+        owned.job()
 
         allocator: Heap.Allocator = owned.allocator
         allocator.unsafe_destroy(ref owned)
@@ -288,8 +285,35 @@ private {
         }
     }
 
+    /// Runs `work` on each item of `list`, on threads started for it and this
+    /// one.
+    share_out_alone[E]: function (
+        list: ref List[E],
+        work: scoped function (item: ref E, index: Int) nothing
+    ) nothing {
+
+        others: Int = (available_parallelism() - 1).min(list.get_count() - 1).max(0)
+
+        // One item is no work to share.
+        if others == 0 and list.get_count() == 1 {
+            work(ref list.get(0), 0)
+            return
+        }
+
+        pool: ThreadPool = ThreadPool.with_count(others)
+        share_out(pool, ref list, work)
+    }
+
     /// Runs `work` on each item of `list`, on the threads of `pool` and this one.
-    share_out[E, W]: function (
+    share_out[E]: function (
+        pool: readonly ThreadPool,
+        list: ref List[E],
+        work: scoped function (item: ref E, index: Int) nothing
+    ) nothing {
+        share_region(pool, ref list, work)
+    }
+
+    share_region[E, W]: function (
         pool: readonly ThreadPool,
         list: ref List[E],
         work: readonly W
@@ -348,20 +372,10 @@ private {
             }
 
             loop if index < end {
-                run_on(work, ref items.get(index), index)
+                work(ref items.get(index), index)
                 index += 1
             }
         }
     }
 
-    run_on[E, W]: function (work: readonly W, item: ref E, index: Int) nothing {
-
-        if @has_method(W, run, function (readonly W, ref E) nothing) {
-            work.run(ref item)
-        } else if @has_method(W, run, function (readonly W, ref E, Int) nothing) {
-            work.run(ref item, index)
-        } else {
-            @compile_error("the work of `for_each` needs a `run: function (self: readonly Work, item: ref Item) nothing`, or one with an `index: Int` after the item")
-        }
-    }
 }

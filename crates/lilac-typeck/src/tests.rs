@@ -4013,7 +4013,7 @@ fn function_references_rebind_and_compare() {
 #[test]
 fn bare_function_type_reports_once() {
     let src = format!(
-        "{ADD_ONE}Callback: alias function (@bit32) @bit32\nmain: function () nothing {{\n    f: function (@bit32) @bit32 = ref add_one\n    x: @bit32 = f(0x1)\n    g: Callback = ref add_one\n    y: @bit32 = g(x)\n    h: ref function (@bit32) @bit32 = add_one\n    z: @bit32 = h(y)\n}}\n"
+        "{ADD_ONE}Callback: alias function (@bit32) @bit32\nmake: function () f: function (@bit32) @bit32 {{ f = ref add_one }}\nmain: function () nothing {{\n    x: @bit32 = 0x1\n    g: Callback = ref add_one\n    y: @bit32 = g(x)\n    h: ref function (@bit32) @bit32 = add_one\n    z: @bit32 = h(y)\n}}\n"
     );
     assert_eq!(
         codes_of(&check_src(&src)),

@@ -1280,6 +1280,26 @@
   `E010`). `lir_ty` makes a bare function type an ICE. Addresses are
   identities: the backend never sets `unnamed_addr` on a function
   (`codegen.rs`'s `functions_keep_their_addresses`).
+- Any function, and closures (SPEC §4 "Closures"; `lilac-typeck/src/closures.rs`):
+  a parameter typed `function (…) …` with no `ref` has a hidden generic
+  parameter (`FuncDecl::add_implicit`, named `.param`; `FuncDecl::implicit`
+  counts them, `written_generics` the others), and `Declarations::bounds` keeps
+  what it says (`Bound`). `infer_arguments` checks such an argument last
+  (`function_argument`, `Checker::check_function`), and `FnCx::stated` has the body
+  call it as declared. What it may be: a closure, a structure with a `@call` hook,
+  or `Resolved::plain_function` (a synthetic structure over a function's address).
+  The parser lists each `Expr::Closure` in its function (`FuncDecl::closures`,
+  with every name in it), and the resolver defines three synthetic items for it
+  (`ClosureIds`: an owning type, a scoped one and the function), which
+  `Resolved::ids` leaves out. `check_closure` checks the body in an `FnCx` of its
+  own, inside the function around it and with its generic arguments; each variable
+  it names is a hidden `ref` local of that name, bound to a field of the closure
+  (`Captured::binds`). One it never changes is `readonly` (`Uses`), and a closure
+  that changes any takes itself by `ref` and is not shareable (`Threads::changes`).
+  So the ownership pass, `E080`, `E099` to `E103` see an ordinary scoped structure.
+  `crates/lilac-cli/tests/closures.rs` is the table of cases: add new ones there.
+- Warnings (`docs/warnings-plan.md`): only what is never wrong, or can say in
+  the code that it is meant. `Sink::warn` reports one, `W001` is the only one.
 - Assembly functions (`name: assembly function (…) … { "line" … }`;
   `assembly` is contextual, only before `function`; `FuncDecl::assembly`,
   `parse_assembly_lines`, `Form::Assembly`): an `extern` (`is_extern`, so
