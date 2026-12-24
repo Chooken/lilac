@@ -229,7 +229,8 @@ fn is_shared_library(arg: &str) -> bool {
 
 /// The arguments for a `--libc` link through a C compiler driver. `cross` is
 /// the target triple when it differs from the host; `libs` are the
-/// target's `LinkInfo::libc_libs`, passed as `-l`.
+/// target's `LinkInfo::libc_libs`, passed as `-l` last, since a static
+/// library in `link_args` may need them.
 pub fn libc_args(
     objects: &[PathBuf],
     exe: &Path,
@@ -242,8 +243,8 @@ pub fn libc_args(
     if let Some(triple) = cross {
         args.push(format!("--target={triple}").into());
     }
-    args.extend(libs.iter().map(|lib| OsString::from(format!("-l{lib}"))));
     args.extend(link_args.iter().map(OsString::from));
+    args.extend(libs.iter().map(|lib| OsString::from(format!("-l{lib}"))));
     args
 }
 
@@ -618,12 +619,19 @@ mod tests {
             &[PathBuf::from("o.o")],
             Path::new("o"),
             Some("x86_64-unknown-linux-gnu"),
-            &[],
-            &["-lm".to_owned()],
+            &["m"],
+            &["libphysics.a".to_owned()],
         );
         assert_eq!(
             strings(&cross),
-            ["o.o", "-o", "o", "--target=x86_64-unknown-linux-gnu", "-lm"]
+            [
+                "o.o",
+                "-o",
+                "o",
+                "--target=x86_64-unknown-linux-gnu",
+                "libphysics.a",
+                "-lm"
+            ]
         );
     }
 

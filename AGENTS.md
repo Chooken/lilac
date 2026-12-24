@@ -1626,7 +1626,7 @@
   else `cc`/`clang` on `PATH`) with a C `main(argc, argv, envp)`
   (`Entry::CMain`) that calls `.lilac.start`; `@builtin.Target.libc` is then set, so `Standard.Os`
   takes its exit from the C library and `CAllocator` works; it also
-  links `LinkInfo::libc_libs` (`-lsynchronization` on Windows, which no
+  links `LinkInfo::libc_libs` (`-lsynchronization` on Windows, `-lm` on Linux, which no
   C runtime brings). It is the
   permanent opt-in for static C libraries that need a C runtime (a
   freestanding one links natively), and how code using `Standard.C`

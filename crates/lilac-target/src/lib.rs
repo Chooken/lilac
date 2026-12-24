@@ -536,7 +536,7 @@ impl Target {
                 obj_suffix: ".o",
                 entry_symbol: ".lilac.native_entry",
                 runtime_imports: &[],
-                libc_libs: &[],
+                libc_libs: &["m"],
                 library: Some(("lib", ".so")),
                 dynamic_linker: Some(if self.arch == Arch::X86_64 {
                     "/lib64/ld-linux-x86-64.so.2"
@@ -803,7 +803,8 @@ pub struct LinkInfo {
     pub runtime_imports: &'static [(&'static str, &'static [&'static str])],
     /// The libraries a `--libc` link adds (`-l` to the C compiler
     /// driver) that its C library does not bring: on Windows,
-    /// `synchronization` (`WaitOnAddress`).
+    /// `synchronization` (`WaitOnAddress`); on Linux, `m`, where C's math
+    /// functions (`sqrt`) are.
     pub libc_libs: &'static [&'static str],
     /// The program loader an ELF executable names when it links a shared
     /// library (a static executable needs none). glibc's path.

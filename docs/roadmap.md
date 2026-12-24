@@ -86,6 +86,7 @@ causes, each fixed since:
 - GNU `ld` read the `@` of a hook's symbol as a version, so nothing linked
   through a C compiler on Linux. ELF objects spell it `$` now.
 - Native Linux programs in Release lacked `bcmp`, which the optimizer calls.
+- `--libc` programs on Linux didn't link C's math library.
 - SDL's frameworks for iOS lacked CoreMedia.
 - The rest were tests that assumed Windows, this machine's line endings, or a
   quick computer. The two macOS crashes were a test taking memory that macOS
