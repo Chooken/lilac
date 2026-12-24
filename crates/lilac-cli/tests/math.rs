@@ -14,8 +14,10 @@
 mod support;
 
 use std::fmt::Write as _;
+use std::num::NonZero;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 
 /// A function under test: its table name, and how many arguments it takes
 /// (`x`, and `y` for a second).
@@ -323,13 +325,13 @@ fn run_family(label: &str, tables: &[Table], data: &[[&'static str; 3]]) {
     let source = program(tables, data);
     std::fs::write(dir.join("math.lilac"), &source).expect("writes the program");
     let standard = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/Standard");
-    let failures = support::parallel(&["debug", "release"], |mode| {
+    let failures = support::parallel(&["debug", "release", "native"], |mode| {
         let mut failures = Vec::new();
         let exe = dir.join(format!("math-{mode}{}", std::env::consts::EXE_SUFFIX));
         let build = Command::new(env!("CARGO_BIN_EXE_lilac"))
             .args(["build", "-q"])
             .arg(format!("--lib=Standard={}", standard.display()))
-            .arg(format!("--mode={mode}"))
+            .args(support::mode_flags(mode))
             .arg(format!(
                 "--build-dir={}",
                 dir.join(format!("build-{mode}")).display()
@@ -419,6 +421,7 @@ const EXHAUSTIVE: &[&str] = &[
 fn exhaustive_program(stride: u64) -> String {
     let mut text = String::from(
         r#"using Standard
+using Standard.Collections
 using Standard.Io
 using Standard.Process
 
@@ -463,12 +466,17 @@ sweep_{name}: function () bad: @bit_native {{
 }}
 "#
         );
-        let _ = writeln!(calls, "    bad = @i_add_native(bad, sweep_{name}())");
+        let _ = writeln!(
+            calls,
+            "    if name == \"{name}\" {{ bad = sweep_{name}() }}"
+        );
     }
     let _ = write!(
         text,
         r#"
 main: function () nothing {{
+    given: List[String] = arguments()
+    name: String = given.get(0)
     bad: @bit_native = 0x0
 {calls}    print_line($"mismatches: {{bad}}")
     if bad != 0x0 {{ exit(0x1) }}
@@ -478,11 +486,11 @@ main: function () nothing {{
     text
 }
 
-/// Every `Float32` input of every unary method: `cargo test --release
-/// -p lilac-cli --test math -- --ignored` (hours). Set `LILAC_MATH_STRIDE`
-/// to sample every n-th pattern instead.
+/// Every `Float32` input of every unary function: `cargo test --release
+/// -p lilac-cli --test math -- --ignored` (25 minutes on 16
+/// cores). Set `LILAC_MATH_STRIDE` to sample every n-th pattern instead.
 #[test]
-#[ignore = "runs 2^32 inputs per function: hours"]
+#[ignore = "runs 2^32 inputs per function: many minutes on every core"]
 fn float32_agrees_with_the_float64_path_on_every_input() {
     let Some(sysroot) = support::sysroot() else {
         eprintln!("skipping: no lld");
@@ -514,42 +522,84 @@ fn float32_agrees_with_the_float64_path_on_every_input() {
         "build failed:\n{}",
         String::from_utf8_lossy(&build.stderr)
     );
-    let run = Command::new(&exe).output().expect("runs the sweep");
-    let output = String::from_utf8_lossy(&run.stdout);
+
+    // One process per function, one per core at a time.
+    let waiting = Mutex::new(EXHAUSTIVE.to_vec());
+    let failures = Mutex::new(String::new());
+    let cores = std::thread::available_parallelism().map_or(1, NonZero::get);
+    std::thread::scope(|scope| {
+        for _ in 0..cores {
+            scope.spawn(|| loop {
+                let Some(name) = waiting.lock().expect("not poisoned").pop() else {
+                    break;
+                };
+                let run = Command::new(&exe).arg(name).output();
+                let run = run.expect("runs the sweep");
+                if !run.status.success() {
+                    let output = String::from_utf8_lossy(&run.stdout);
+                    failures.lock().expect("not poisoned").push_str(&output);
+                }
+            });
+        }
+    });
     let _ = std::fs::remove_dir_all(&dir);
-    assert!(run.status.success(), "disagreements:\n{output}");
+    let failures = failures.into_inner().expect("not poisoned");
+    assert!(failures.is_empty(), "disagreements:\n{failures}");
 }
 
-/// The quick tier's tables are what `gen_quick.py` writes. Skipped without Python.
+/// `Standard`'s tables are what their generators write. Skipped without Python.
 #[test]
-fn quick_tables_match_their_generator() {
+fn library_tables_match_their_generators() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("math-quick");
     std::fs::create_dir_all(&out).expect("creates the folder");
-    let output = Command::new("python")
-        .arg(root.join("tools/math-reference/gen_quick.py"))
-        .arg(&out)
-        .output();
-    let output = match output {
-        Ok(output) => output,
-        Err(error) => {
-            eprintln!("skipping: no Python ({error})");
-            return;
-        }
-    };
-    let errors = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{errors}");
+    for (script, target) in [
+        ("gen_quick.py", out.clone()),
+        ("gen_kernels.py", out.join("float_tables.lilac")),
+    ] {
+        let output = Command::new("python")
+            .arg(root.join("tools/math-reference").join(script))
+            .arg(target)
+            .output();
+        let output = match output {
+            Ok(output) => output,
+            Err(error) => {
+                eprintln!("skipping: no Python ({error})");
+                return;
+            }
+        };
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{errors}");
+    }
 
     let read = |path: PathBuf| {
         std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
             .replace("\r\n", "\n")
     };
-    let file = "float_single_tables.lilac";
-    assert!(
-        read(out.join(file)) == read(root.join("lib/Standard").join(file)),
-        "{file} is stale: run gen_quick.py lib/Standard"
-    );
+    let library = root.join("lib/Standard");
+    for file in [
+        "float_tables.lilac",
+        "float_single_tables.lilac",
+        "float_fast_tables.lilac",
+    ] {
+        assert!(
+            read(out.join(file)) == read(library.join(file)),
+            "{file} is stale: run gen_quick.py and gen_kernels.py"
+        );
+    }
+
+    let tables = std::fs::read_dir(out.join("tables")).expect("wrote the tables");
+    for table in tables {
+        let table = table.expect("reads the folder");
+        let bytes = |path: PathBuf| std::fs::read(&path).expect("reads a table");
+        let ours = library.join("tables").join(table.file_name());
+        assert!(
+            bytes(table.path()) == bytes(ours),
+            "{} is stale: run gen_quick.py and gen_kernels.py",
+            table.path().display()
+        );
+    }
 }
 
 /// The checked-in tables are what the generator writes: a few of them,

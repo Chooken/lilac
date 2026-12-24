@@ -27,6 +27,7 @@ mod assembly;
 mod debug;
 mod elf;
 mod float;
+mod inlining;
 mod library;
 mod lower;
 mod native;
@@ -238,6 +239,12 @@ impl LlvmBackend {
         if private && self.optimize != OptLevel::O0 {
             keep_private(&module, lir);
         }
+        if self.optimize != OptLevel::O0 {
+            inlining::set_aside_unlikely(context, &module, lir);
+        }
+        if private && matches!(self.optimize, OptLevel::O2 | OptLevel::O3) {
+            inlining::inline_small_passers(context, &module, lir);
+        }
         let pipeline = self.optimize_settings().1;
         on_step(CodegenStep::Optimize);
         module
@@ -275,7 +282,8 @@ impl LlvmBackend {
     ) -> Result<(Module<'ctx>, TargetMachine), String> {
         let (module, machine) = self.prepare_module(context, reloc)?;
         let first = part.as_ref().is_none_or(parts::Part::is_first);
-        let mut lower = lower::Lower::new(context, module, lir, self.target);
+        let mut lower = lower::Lower::new(context, module, lir, self.target)
+            .with_features(self.cpu.features(self.target.arch));
         if self.optimize == OptLevel::O0 {
             lower = lower.zero_with_stores();
         }

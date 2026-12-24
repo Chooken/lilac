@@ -4,15 +4,15 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 target triple = "x86_64-unknown-none"
 
 @c0 = private unnamed_addr constant [3 x i8] c"xy\00"
-@c1 = private unnamed_addr constant [33 x i8] c"format piece index out of bounds\00"
-@c2 = private unnamed_addr constant [41 x i8] c"  at main (format_args_use.lilac:14:27)\0A\00"
-@c3 = private unnamed_addr constant [32 x i8] c"format hole index out of bounds\00"
-@c4 = private unnamed_addr constant [40 x i8] c"  at main (format_args_use.lilac:15:5)\0A\00"
+@c1 = private unnamed_addr constant [33 x i8] c"format piece index out of bounds\00", align 16
+@c2 = private unnamed_addr constant [41 x i8] c"  at main (format_args_use.lilac:14:27)\0A\00", align 16
+@c3 = private unnamed_addr constant [32 x i8] c"format hole index out of bounds\00", align 16
+@c4 = private unnamed_addr constant [40 x i8] c"  at main (format_args_use.lilac:15:5)\0A\00", align 16
 @.lilac.panic.head = private unnamed_addr constant [8 x i8] c"panic: \00"
 @.lilac.panic.newline = private unnamed_addr constant [2 x i8] c"\0A\00"
 @.lilac.panic.elided = private unnamed_addr constant [7 x i8] c"  ...\0A\00"
-@.lilac.panic.no_trace = private unnamed_addr constant [56 x i8] c"  (stack trace disabled; build with --stack-traces=on)\0A\00"
-@.lilac.panic.nested = private unnamed_addr constant [38 x i8] c"\0Apanic while writing a panic message\0A\00"
+@.lilac.panic.no_trace = private unnamed_addr constant [56 x i8] c"  (stack trace disabled; build with --stack-traces=on)\0A\00", align 16
+@.lilac.panic.nested = private unnamed_addr constant [38 x i8] c"\0Apanic while writing a panic message\0A\00", align 16
 @.lilac.trace_head.slot = internal global ptr null
 @.lilac.panic_depth.slot = internal global i64 0
 @0 = private unnamed_addr constant [1 x i8] c"a"

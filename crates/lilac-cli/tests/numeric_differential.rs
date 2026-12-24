@@ -907,13 +907,13 @@ fn numeric_operations_match_rust() {
     std::fs::create_dir_all(&dir).expect("creates scratch dir");
     std::fs::write(dir.join("numeric.lilac"), program()).expect("writes the program");
     let standard = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/Standard");
-    let failures = support::parallel(&["debug", "release"], |mode| {
+    let failures = support::parallel(&["debug", "release", "native"], |mode| {
         let mut failures = Vec::new();
         let exe = dir.join(format!("numeric-{mode}{}", std::env::consts::EXE_SUFFIX));
         let build = Command::new(env!("CARGO_BIN_EXE_lilac"))
             .args(["build", "-q"])
             .arg(format!("--lib=Standard={}", standard.display()))
-            .arg(format!("--mode={mode}"))
+            .args(support::mode_flags(mode))
             .arg(format!(
                 "--build-dir={}",
                 dir.join(format!("build-{mode}")).display()

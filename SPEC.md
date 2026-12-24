@@ -625,7 +625,7 @@ Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@
 | **`@layout_size`** | `(T, index: @bit_native): @bit_native` | Leaf `index`'s size in bytes. Past the last traps. |
 | **`@layout_scalar`** | `(T, index: @bit_native): @byte_buffer` | Leaf `index`'s type as written (`"@fbit32"`, `"ref Node"`). Past the last traps. |
 | **`@fields`** | `(value, visitor)`, a statement | For each field of the structure `value` the call can see, in order, calls the hook `@field(visitor, name: @byte_buffer, ref field)`: the overload whose parameters are exactly the visitor's type, `@byte_buffer` and the field's type (a `ref` field passes the reference it holds). Each operand is a place or a `ref` of one; a call it reads through runs once. A field with no overload, a value that is not a structure, and `@fields` as a value are `E098`. |
-| **`@embed_file`** | `(path): @byte_buffer` | The bytes of the file at `path`, a constant. `path` is a string literal, relative to the folder of the source file it is written in; a file that cannot be read is `E104` where the call is checked. |
+| **`@embed_file`** | `(path): @byte_buffer` | The bytes of the file at `path`, a constant. `path` is a string literal, relative to the folder of the source file it is written in; a file that cannot be read is `E104` where the call is checked. The bytes of one with 16 or more start at an address that is a multiple of 16, so it may hold a table of numbers. |
 | **`@type_name`** | `(T): @byte_buffer` | `T` as written, with its namespace and generic arguments (`"Standard.Collections.List[Standard.Int]"`), a constant. |
 
 Atomics are sequentially consistent unless the name carries an ordering

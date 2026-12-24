@@ -36,7 +36,7 @@ use lilac_ir::{
     LirLayoutKind, LirModule, LirOperand, LirTerm, LirTy, PlaceName, Reg, RmwOp, Symbol,
 };
 use lilac_span::Span;
-use lilac_target::{Arch, Os, Scalar, Target};
+use lilac_target::{Arch, Features, Os, Scalar, Target};
 
 /// The most scalars an aggregate is copied part by part for
 /// ([`Lower::small_parts`]).
@@ -82,6 +82,8 @@ pub(crate) struct Lower<'ctx, 'a> {
     lir: &'a LirModule,
     native: IntType<'ctx>,
     target: Target,
+    /// The instructions the module may use ([`Self::with_features`]).
+    features: Features,
     /// The span of the LIR instruction or terminator being lowered, which
     /// an ICE points at; `Span::dummy()` outside one (declarations, and
     /// glue the backend writes itself).
@@ -124,6 +126,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             lir,
             native,
             target,
+            features: Features::baseline(target.arch),
             at: Cell::new(Span::dummy()),
             exports: lir
                 .funcs
@@ -137,6 +140,12 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             part: None,
             debug: None,
         }
+    }
+
+    /// Uses the instructions of `features` too, beyond the baseline's.
+    pub(crate) fn with_features(mut self, features: Features) -> Self {
+        self.features = features;
+        self
     }
 
     /// Writes debug information for the program's functions from
@@ -722,7 +731,8 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         for datum in &self.lir.data {
             let i8_ty = self.context.i8_type();
             // A zero byte follows the bytes, outside the literal's length,
-            // so a literal can be read as a C string.
+            // so a literal can be read as a C string. One long enough to be
+            // an embedded table is aligned for any number in it.
             let values: Vec<_> = datum
                 .bytes
                 .iter()
@@ -736,6 +746,9 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             global.set_constant(true);
             global.set_unnamed_addr(true);
             global.set_initializer(&init);
+            if datum.bytes.len() >= 16 {
+                global.set_alignment(16);
+            }
         }
     }
 
@@ -2464,18 +2477,9 @@ impl<'ctx> Lower<'ctx, '_> {
 
 /// The blocks of `func` that say they seldom run.
 fn unlikely_blocks(func: &LirFunc) -> HashSet<Label> {
-    let says_so = |inst: &LirInst| {
-        matches!(
-            inst,
-            LirInst::Call {
-                func: LirCallee::Builtin(Leaf::Unlikely),
-                ..
-            }
-        )
-    };
     let blocks = func.blocks.iter();
     blocks
-        .filter(|block| block.insts.iter().any(says_so))
+        .filter(|block| crate::inlining::is_unlikely(block))
         .map(|block| block.label.clone())
         .collect()
 }

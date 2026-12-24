@@ -117,6 +117,16 @@ fn place(src: &Path, dest: &Path) -> Option<()> {
     Some(())
 }
 
+/// The flags of a build called `mode`: `native` is a Release one for this
+/// machine's processor.
+pub fn mode_flags(mode: &str) -> Vec<String> {
+    if mode == "native" {
+        vec!["--release".to_owned(), "--cpu=native".to_owned()]
+    } else {
+        vec![format!("--mode={mode}")]
+    }
+}
+
 /// Runs `work` on every item, on as many threads as the machine has
 /// cores, and returns the results in the items' order. Most of the
 /// integration tests' time is `lilac build`s and runs, which are

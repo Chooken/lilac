@@ -1,0 +1,962 @@
+// The quick tier of `Float64`'s elementary functions.
+//
+// Each gives its result as a pair (`Dd`) within 2^-63 of the exact value,
+// relative: a table and exact sums and products for the leading terms, and a
+// short polynomial in plain `Float64`s for the rest, which is too small for
+// their rounding to show. `quick64` rounds the pair when every value within
+// 1.5 2^-63 of it rounds alike, which fails about once in a thousand, and says NaN
+// otherwise. A NaN also marks what a function leaves to the kernel behind it:
+// special values, results outside the normal range, and arguments so large or
+// small that a product of two could leave it. So the results are the kernels',
+// bit for bit. `float_fast_tables.lilac` has the tables and polynomials.
+
+private {
+    // Pairs. These do without the range checks of `Dd`'s operators, and take
+    // the shortest way that keeps 2^-100.
+
+    /// What a function gives for an argument it leaves to its kernel.
+    FAST_NONE: Scaled => Scaled { v = Dd { hi = Float64.NAN, lo = 0.0 }, k = 0 }
+
+    /// `x` cut to its first 26 bits; the rest is `x - fast_head(x)`, exactly.
+    fast_head: function (x: Float64) head: Float64 {
+        shifted: Float64 = 134217729.0 * x
+        head = shifted - (shifted - x)
+    }
+
+    /// `a b` exactly, for factors between 2^-500 and 2^500 or so.
+    fast_product: function (a: Float64, b: Float64) d: Dd {
+        p: Float64 = a * b
+
+        if HAS_MULTIPLY_ADD {
+            d = Dd { hi = p, lo = a.multiply_add(b, -p) }
+        } else {
+            a1: Float64 = fast_head(a)
+            a2: Float64 = a - a1
+            b1: Float64 = fast_head(b)
+            b2: Float64 = b - b1
+            d = Dd { hi = p, lo = ((a1 * b1 - p) + a1 * b2 + a2 * b1) + a2 * b2 }
+        }
+    }
+
+    /// `x y`.
+    fast_times: function (x: Dd, y: Dd) d: Dd {
+        p: Dd = fast_product(x.hi, y.hi)
+        d = Dd.fast_two_sum(p.hi, p.lo + (x.hi * y.lo + x.lo * y.hi))
+    }
+
+    /// `x + y`, when little of the two cancels.
+    fast_plus: function (x: Dd, y: Dd) d: Dd {
+        s: Dd = Dd.two_sum(x.hi, y.hi)
+        d = Dd.fast_two_sum(s.hi, s.lo + (x.lo + y.lo))
+    }
+
+    /// `x / y`.
+    fast_over: function (x: Dd, y: Dd) d: Dd {
+        inverse: Float64 = 1.0 / y.hi
+        q: Float64 = x.hi * inverse
+        p: Dd = fast_product(q, y.hi)
+        rest: Float64 = ((x.hi - p.hi) - p.lo) + (x.lo - q * y.lo)
+        d = Dd.fast_two_sum(q, rest * inverse)
+    }
+
+    /// The square root of a positive `x`.
+    fast_sqrt: function (x: Dd) d: Dd {
+        root: Float64 = Float64.sqrt(x.hi)
+        p: Dd = fast_product(root, root)
+        rest: Float64 = ((x.hi - p.hi) - p.lo) + x.lo
+        d = Dd.fast_two_sum(root, rest / (2.0 * root))
+    }
+
+    /// `2^k` for `-1022 <= k <= 1023`.
+    fast_power_of_two: function (k: Int32) Float64 =>
+        single_from_bits(
+            @bit_shift_left_64((k as Int64 + 1023).to_uint64_wrapping() as @bit64, 0x34)
+        )
+
+    /// `d 2^k`.
+    fast_scaled: function (d: Dd, k: Int32) scaled: Dd {
+        scale: Float64 = fast_power_of_two(k)
+        scaled = Dd { hi = d.hi * scale, lo = d.lo * scale }
+    }
+
+    /// `d` with the sign of `x`, for a `d` that is not negative.
+    fast_signed: function (d: Dd, x: Float64) Dd => if x < 0.0 then d.neg() else d
+
+    /// An odd function near 0, `x + x^3 rest`: `rest` is given at `x^2`.
+    fast_odd: function (x: Float64, square: Float64, rest: Float64) Scaled =>
+        fast_signed_zero(x, Dd.fast_two_sum(x, x * square * rest))
+
+    /// `d`, or `x` for a zero, whose sign an addition loses.
+    fast_signed_zero: function (x: Float64, d: Dd) Scaled =>
+        Scaled { v = Dd { hi = if x == 0.0 then x else d.hi, lo = d.lo }, k = 0 }
+
+    // Exponentials: `e^x = 2^k 2^(j / 128) e^r` with `|r| <= ln 2 / 256`.
+
+    /// `e^r` times `2^(steps / 128)`, where `steps` is the low 32 bits less
+    /// `1023 * 128`.
+    fast_power: function (steps: @bit64, r: Dd) result: Scaled {
+        low: @bit64 = @bit_and_64(steps, 0xFFFFFFFF)
+        j: Int32 = (@bit_and_64(low, 0x7F) as Uint64).to_int32_wrapping()
+        k: Int32 = (@bit_shift_right_u_64(low, 0x7) as Uint64).to_int32_wrapping() - 1023
+        rest: Float64 = r.hi * r.hi * exp_fast_poly(r.hi) + r.lo
+        a: Float64, b: Float64, c: Float64 = exp_table_entry(j)
+
+        // `near` is `r.hi` to a multiple of 2^-35 (27 bits), so `a near` is exact.
+        near: Float64 = (r.hi + 196608.0) - 196608.0
+        high: Dd = Dd.fast_two_sum(a + b, a * near)
+        low_part: Float64 = b * near + ((a + b) * ((r.hi - near) + rest) + (c + c * r.hi))
+        result = Scaled { v = Dd.fast_two_sum(high.hi, high.lo + low_part), k = k }
+    }
+
+    /// Added to a small number, this leaves the nearest integer, plus
+    /// `1023 * 128`, in the low bits of the sum.
+    FAST_STEPS: Float64 => 6755399441186688.0
+
+    /// `e^x`, where that is a normal `Float64`.
+    fast_exp_pair: function (x: Dd) result: Scaled {
+        if not (x.hi > -708.4 and x.hi < 709.8) {
+            result = FAST_NONE
+            return
+        }
+
+        shifted: Float64 = x.hi * EXP_FAST_SCALE + FAST_STEPS
+        steps: Float64 = shifted - FAST_STEPS
+
+        // `steps EXP_FAST_L1` is exact, and so is `x.hi` less it (Sterbenz).
+        near: Float64 = x.hi - steps * EXP_FAST_L1
+        r: Dd = Dd.two_sum(near, x.lo - steps * EXP_FAST_L2)
+        result = fast_power(single_bits(shifted), r)
+    }
+
+    /// `e^x`.
+    fast_exp: function (x: Float64) Scaled => fast_exp_pair(Dd { hi = x, lo = 0.0 })
+
+    /// `2^x`, whose reduction is exact.
+    fast_exp2: function (x: Float64) result: Scaled {
+        if not (x.abs() < 1021.9) {
+            result = FAST_NONE
+            return
+        }
+
+        shifted: Float64 = x * 128.0 + FAST_STEPS
+        rest: Float64 = x - (shifted - FAST_STEPS) * 0.0078125
+        r: Dd = fast_product(rest, LN_2.hi)
+        result = fast_power(
+            single_bits(shifted),
+            Dd.fast_two_sum(r.hi, r.lo + rest * LN_2.lo)
+        )
+    }
+
+    /// `10^x`.
+    fast_exp10: function (x: Float64) result: Scaled {
+        if not (x.abs() < 307.6) {
+            result = FAST_NONE
+            return
+        }
+
+        product: Dd = fast_product(x, LN_10.hi)
+        result = fast_exp_pair(Dd { hi = product.hi, lo = product.lo + x * LN_10.lo })
+    }
+
+    /// `e^x - 1` for `|x| >= 1/32`, up to the largest result.
+    fast_exp_m1_pair: function (x: Float64) d: Dd {
+        // Far below 0, it is -1 to a `Float64` and more.
+        if x < -50.0 {
+            d = Dd { hi = -1.0, lo = 1e-22 }
+            return
+        }
+
+        grown: Scaled = fast_exp(x)
+        value: Dd = fast_scaled(grown.v, grown.k)
+        s: Dd = Dd.two_sum(value.hi, -1.0)
+        d = Dd.fast_two_sum(s.hi, s.lo + value.lo)
+    }
+
+    /// `e^x - 1`.
+    fast_exp_m1: function (x: Float64) result: Scaled {
+        if x.abs() < 0.03125 {
+            square: Dd = fast_product(x, x)
+            s: Dd = Dd.fast_two_sum(x, square.hi * 0.5)
+            rest: Float64 = x * square.hi * fast_exp_m1_rest(x)
+            sum: Dd = Dd.fast_two_sum(s.hi, s.lo + (square.lo * 0.5 + rest))
+            result = fast_signed_zero(x, sum)
+        } else if x < 709.7 {
+            result = Scaled.plain(fast_exp_m1_pair(x))
+        } else {
+            result = FAST_NONE
+        }
+    }
+
+    // Logarithms: `x = 2^e m`, and `m R = 1 + z` with `R` and `T = -ln R` from
+    // the table.
+
+    /// A positive normal number taken apart: `ln x = whole + ln(1 + z)`.
+    FastLog: structure {
+        whole: Dd
+        z: Dd
+    }
+
+    /// Takes `x + low` apart, for a `low` that rounds away.
+    fast_log_parts: function (x: Float64, low: Float64) parts: FastLog {
+        bits: @bit64 = single_bits(x)
+        exponent: Int32 = (@bit_shift_right_u_64(bits, 0x34) as Uint64).to_int32_wrapping() - 1023
+        index: Int32 = (
+            @bit_and_64(@bit_shift_right_u_64(bits, 0x2D), 0x7F) as Uint64
+        ).to_int32_wrapping()
+        fraction: @bit64 = @bit_and_64(bits, 0xFFFFFFFFFFFFF)
+        mantissa: Float64 = single_from_bits(@bit_or_64(fraction, 0x3FF0000000000000))
+        scale: Float64 = single_from_bits(
+            @i_sub_64(0x7FE0000000000000, @bit_and_64(bits, 0x7FF0000000000000))
+        )
+        near: Float64, shift: Dd = ln_table_entry(index)
+
+        if index >= LN_FAST_SPLIT {
+            exponent += 1
+        }
+
+        // The mantissa in 27 and 26 bits, and `near` has 26, so both products
+        // are exact, and so is the first less 1 (Sterbenz).
+        head: Float64 = single_from_bits(
+            @bit_and_64(single_bits(mantissa), 0xFFFFFFFFFC000000)
+        )
+        z: Dd = Dd.two_sum(head * near - 1.0, (mantissa - head) * near)
+
+        // `count LN_2_HIGH42` is exact.
+        count: Float64 = exponent as Float64
+        whole: Dd = Dd.two_sum(count * LN_2_HIGH42, shift.hi)
+        parts = FastLog {
+            whole = Dd { hi = whole.hi, lo = whole.lo + (count * LN_2_LOW42 + shift.lo) },
+            z = Dd.fast_two_sum(z.hi, z.lo + low * scale * near)
+        }
+    }
+
+    /// Whether `x` is positive, normal and finite.
+    fast_is_plain: function (x: Float64) Bool =>
+        @i_less_than_u_64(@i_sub_64(single_bits(x), 0x10000000000000), 0x7FE0000000000000)
+
+    /// `ln(x + low)`, for a `low` that rounds away; NaN for an `x` that is
+    /// not positive, normal and finite.
+    fast_ln_pair: function (x: Float64, low: Float64) d: Dd {
+        if not fast_is_plain(x) {
+            d = FAST_NONE.v
+            return
+        }
+
+        parts: FastLog = fast_log_parts(x, low)
+        z: Dd = parts.z
+        square: Dd = fast_product(z.hi, z.hi)
+        first: Dd = Dd.two_sum(parts.whole.hi, z.hi)
+        second: Dd = Dd.two_sum(first.hi, -(square.hi * 0.5))
+        tail: Float64 = z.lo - square.lo * 0.5 - z.hi * z.lo
+            + z.hi * square.hi * ln_fast_poly(z.hi)
+        d = Dd.fast_two_sum(second.hi, first.lo + second.lo + (parts.whole.lo + tail))
+    }
+
+    /// `ln x` within 2^-74, for powers, which multiply its error by up to 2^9;
+    /// for an `x` that is positive, normal and finite.
+    fast_ln_close: function (x: Float64) d: Dd {
+        parts: FastLog = fast_log_parts(x, 0.0)
+        z: Dd = parts.z
+        square: Dd = fast_times(z, z)
+        third: Dd = fast_times(fast_times(square, z), FAST_THIRD)
+        first: Dd = Dd.two_sum(parts.whole.hi, z.hi)
+        second: Dd = Dd.two_sum(first.hi, -(square.hi * 0.5))
+        sum: Dd = Dd.two_sum(second.hi, third.hi)
+        tail: Float64 = (z.lo - square.lo * 0.5)
+            + (third.lo + square.hi * square.hi * fast_ln_rest(z.hi))
+        d = Dd.fast_two_sum(
+            sum.hi,
+            ((first.lo + second.lo) + sum.lo) + (parts.whole.lo + tail)
+        )
+    }
+
+    /// `ln x`.
+    fast_ln: function (x: Float64) Scaled => Scaled.plain(fast_ln_pair(x, 0.0))
+
+    /// `log2 x`.
+    fast_log2: function (x: Float64) Scaled =>
+        Scaled.plain(fast_times(fast_ln_pair(x, 0.0), LOG2_E))
+
+    /// `log10 x`.
+    fast_log10: function (x: Float64) Scaled =>
+        Scaled.plain(fast_times(fast_ln_pair(x, 0.0), LOG10_E))
+
+    /// `ln x / ln base`.
+    fast_log: function (x: Float64, base: Float64) result: Scaled {
+        // 0 has the sign of `ln base`.
+        if x == 1.0 {
+            result = FAST_NONE
+            return
+        }
+
+        result = Scaled.plain(fast_over(fast_ln_pair(x, 0.0), fast_ln_pair(base, 0.0)))
+    }
+
+    /// `ln(1 + x)`.
+    fast_ln_1p_pair: function (x: Dd) d: Dd {
+        above: Dd = Dd.two_sum(1.0, x.hi)
+        d = fast_ln_pair(above.hi, above.lo + x.lo)
+    }
+
+    /// `ln(1 + x)`.
+    fast_ln_1p: function (x: Float64) result: Scaled {
+        // A zero keeps its sign.
+        if x == 0.0 {
+            result = Scaled.exact(x)
+            return
+        }
+
+        result = Scaled.plain(fast_ln_1p_pair(Dd { hi = x, lo = 0.0 }))
+    }
+
+    // Hyperbolic functions, from the exponential and the logarithm.
+
+    /// `(e^size - e^-size) / 2`, or their sum's half when `adds`, for a `size`
+    /// from 0 to 709.7.
+    fast_half_sum: function (size: Float64, adds: Bool) d: Dd {
+        grown: Scaled = fast_exp(size)
+        d = fast_scaled(grown.v, grown.k - 1)
+
+        // `e^-size` is nothing beside it from there on.
+        if size < 40.0 {
+            inverse: Dd = fast_scaled(
+                fast_over(Dd { hi = 1.0, lo = 0.0 }, grown.v),
+                    -grown.k - 1
+            )
+            d = fast_plus(d, if adds then inverse else inverse.neg())
+        }
+    }
+
+    /// `sinh x`.
+    fast_sinh: function (x: Float64) result: Scaled {
+        size: Float64 = x.abs()
+
+        if size < 0.03125 {
+            result = fast_odd(x, x * x, fast_sinh_rest(x * x))
+        } else if size < 709.7 {
+            result = Scaled.plain(fast_signed(fast_half_sum(size, false), x))
+        } else {
+            result = FAST_NONE
+        }
+    }
+
+    /// `cosh x`.
+    fast_cosh: function (x: Float64) result: Scaled {
+        size: Float64 = x.abs()
+
+        if size < 709.7 {
+            result = Scaled.plain(fast_half_sum(size, true))
+        } else {
+            result = FAST_NONE
+        }
+    }
+
+    /// `tanh x`.
+    fast_tanh: function (x: Float64) result: Scaled {
+        size: Float64 = x.abs()
+
+        if size < 0.015625 {
+            result = fast_odd(x, x * x, fast_tanh_rest(x * x))
+        } else if size < 22.0 {
+            grown: Dd = fast_exp_m1_pair(size * 2.0)
+            above: Dd = fast_plus(grown, Dd { hi = 2.0, lo = 0.0 })
+            result = Scaled.plain(fast_signed(fast_over(grown, above), x))
+        } else if x.is_nan() {
+            result = FAST_NONE
+        } else {
+            result = Scaled.plain(fast_signed(Dd { hi = 1.0, lo = -1e-19 }, x))
+        }
+    }
+
+    /// `asinh x`, as `ln(x + sqrt(x^2 + 1))`.
+    fast_asinh: function (x: Float64) result: Scaled {
+        size: Float64 = x.abs()
+
+        if size < 0.015625 {
+            result = fast_odd(x, x * x, fast_asinh_rest(x * x))
+            return
+        }
+
+        if not (size < 1e300) {
+            result = FAST_NONE
+            return
+        }
+
+        root: Dd = Dd { hi = size, lo = 0.5 / size }
+
+        if size < 1e9 {
+            square: Dd = fast_product(size, size)
+            root = fast_sqrt(fast_plus(square, Dd { hi = 1.0, lo = 0.0 }))
+        }
+
+        sum: Dd = fast_plus(root, Dd { hi = size, lo = 0.0 })
+        result = Scaled.plain(fast_signed(fast_ln_pair(sum.hi, sum.lo), x))
+    }
+
+    /// `acosh x`, as `ln(1 + t + sqrt(t (t + 2)))` with `t = x - 1`.
+    fast_acosh: function (x: Float64) result: Scaled {
+        if not (x > 1.0 and x < 1e300) {
+            result = FAST_NONE
+            return
+        }
+
+        if x > 1e9 {
+            result = Scaled.plain(fast_ln_pair(x * 2.0, -0.5 / x))
+            return
+        }
+
+        above: Float64 = x - 1.0
+        product: Dd = fast_times(Dd { hi = above, lo = 0.0 }, Dd.two_sum(above, 2.0))
+        sum: Dd = fast_plus(fast_sqrt(product), Dd { hi = above, lo = 0.0 })
+        result = Scaled.plain(fast_ln_1p_pair(sum))
+    }
+
+    /// `atanh x`, as `ln((1 + x) / (1 - x)) / 2`.
+    fast_atanh: function (x: Float64) result: Scaled {
+        size: Float64 = x.abs()
+
+        if size < 0.015625 {
+            result = fast_odd(x, x * x, fast_atanh_rest(x * x))
+            return
+        }
+
+        if not (size < 1.0) {
+            result = FAST_NONE
+            return
+        }
+
+        ratio: Dd = fast_over(Dd.two_sum(1.0, size), Dd.two_sum(1.0, -size))
+        twice: Dd = fast_ln_pair(ratio.hi, ratio.lo)
+        half: Dd = Dd { hi = twice.hi * 0.5, lo = twice.lo * 0.5 }
+        result = Scaled.plain(fast_signed(half, x))
+    }
+
+    // Trigonometry: an angle is `k / 256` of a turn and at most half a 256th.
+
+    /// The nearest 256th of a turn (its low eight bits are what count), and the
+    /// angle from there.
+    FastAngle: structure {
+        step: @bit64
+        rest: Dd
+    }
+
+    /// An angle left to the kernel.
+    FAST_NO_ANGLE: FastAngle => FastAngle { step = 0x0, rest = FAST_NONE.v }
+
+    /// The angle `x`.
+    fast_angle: function (x: Float64) angle: FastAngle {
+        size: Float64 = x.abs()
+
+        if size < 16384.0 {
+            shifted: Float64 = x * FAST_TURN_SCALE + ROUNDER
+            steps: Float64 = shifted - ROUNDER
+
+            // The first two products are exact, and so is the first difference.
+            near: Dd = Dd.two_sum(x - steps * FAST_STEP_1, -(steps * FAST_STEP_2))
+            rest: Dd = Dd.fast_two_sum(near.hi, near.lo - steps * FAST_STEP_3)
+            angle = FastAngle { step = single_bits(shifted), rest = rest }
+
+            // So near a multiple, too few bits of the angle are left.
+            if near.hi.abs() < 9.094947017729282e-13 and steps != 0.0 {
+                angle = FAST_NO_ANGLE
+            }
+        } else if size < Float64.INFINITY {
+            angle = fast_large_angle(x)
+        } else {
+            angle = FAST_NO_ANGLE
+        }
+    }
+
+    /// 64 bits of `2 / π` with 64 zeros before it, from bit `from`.
+    fast_window: function (from: @bit64) bits: @bit64 {
+        word: @bit_native = @truncate(@bit_shift_right_u_64(from, 0x6))
+        offset: @bit64 = @bit_and_64(from, 0x3F)
+        bits = if word == 0x0 then 0x0 else two_over_pi_word(@i_sub_native(word, 0x1))
+
+        if offset != 0x0 {
+            next: @bit64 = two_over_pi_word(word)
+            bits = @bit_or_64(
+                @bit_shift_left_64(bits, offset),
+                @bit_shift_right_u_64(next, @i_sub_64(0x40, offset))
+            )
+        }
+    }
+
+    /// The angle `x`, for a finite one of at least 2^14: `x` is `m 2^q`, and the
+    /// bits of `2 / π` before its bit `q - 2` only add whole turns.
+    fast_large_angle: function (x: Float64) angle: FastAngle {
+        bits: @bit64 = single_bits(x)
+        mantissa: @bit64 = @bit_or_64(@bit_and_64(bits, 0xFFFFFFFFFFFFF), 0x10000000000000)
+        exponent: @bit64 = @bit_and_64(@bit_shift_right_u_64(bits, 0x34), 0x7FF)
+
+        // The first 128 bits of the product after them: a turn is 2^128.
+        from: @bit64 = @i_sub_64(exponent, 0x3F5)
+        first: @bit64 = fast_window(from)
+        second: @bit64 = fast_window(@i_add_64(from, 0x40))
+        third: @bit64 = fast_window(@i_add_64(from, 0x80))
+        high_2: Uint64, low_2: Uint64 = (second as Uint64).widening_multiply(mantissa as Uint64)
+        high_3: Uint64, _low_3: Uint64 = (third as Uint64).widening_multiply(mantissa as Uint64)
+        low: @bit64 = @i_add_64(low_2 as @bit64, high_3 as @bit64)
+        carry: @bit64 = if @i_less_than_u_64(low, low_2 as @bit64) then 0x1 else 0x0
+        top: @bit64 = @i_add_64(
+            @i_add_64(@i_mul_64(first, mantissa), high_2 as @bit64),
+            carry
+        )
+
+        // The nearest 256th, and what is left as a signed number.
+        step: @bit64 = @bit_shift_right_u_64(@i_add_64(top, 0x80000000000000), 0x38)
+        left: Int64 = (@i_sub_64(top, @bit_shift_left_64(step, 0x38)) as Uint64).to_int64_wrapping()
+        near: Float64 = left.to_float64_rounded()
+        missed: Float64 = left.wrapping_subtract(near.to_int64_truncated()).to_float64_rounded()
+        below: Float64 = missed + (low as Uint64).to_float64_rounded() * 5.421010862427522e-20
+        turns: Dd = Dd.two_sum(near, below)
+
+        // `2 π / 2^64`.
+        rest: Dd = fast_times(
+            turns,
+            Dd { hi = PI.hi * 1.0842021724855044e-19, lo = PI.lo * 1.0842021724855044e-19 }
+        )
+
+        if near.abs() < 4194304.0 {
+            angle = FAST_NO_ANGLE
+        } else if x < 0.0 {
+            angle = FastAngle { step = @i_sub_64(0x0, step), rest = rest.neg() }
+        } else {
+            angle = FastAngle { step = step, rest = rest }
+        }
+    }
+
+    /// The sine of an angle, by `sin(a + t) = sin a cos t + cos a sin t`.
+    fast_sine: function (angle: FastAngle) d: Dd {
+        row: @bit_native = @i_mul_native(@bit_and_native(@truncate(angle.step), 0xFF), 0x2)
+        s: Float64 = fast_sines_at(row)
+        s_low: Float64 = fast_sines_at(@i_add_native(row, 0x1))
+        c: Float64 = fast_sines_at(@i_add_native(row, 0x80))
+        c_low: Float64 = fast_sines_at(@i_add_native(row, 0x81))
+
+        // `c` has 26 bits, so its product with the head of `t` is exact.
+        t: Float64 = angle.rest.hi
+        head: Float64 = fast_head(t)
+        square: Float64 = t * t
+        sine_rest: Float64 = t * square * fast_sin_rest(square) + angle.rest.lo
+        cosine_rest: Float64 = square * (square * fast_cos_rest(square) - 0.5) - t * angle.rest.lo
+
+        // It is below any `s` but 0.
+        sum: Dd = Dd.fast_two_sum(s, c * head)
+        small: Float64 = c * (t - head) + c_low * t + (c + c_low) * sine_rest
+        rest: Float64 = small + (s + s_low) * cosine_rest
+        d = Dd.fast_two_sum(sum.hi, sum.lo + (s_low + rest))
+    }
+
+    /// The cosine of an angle.
+    fast_cosine: function (angle: FastAngle) Dd =>
+        fast_sine(FastAngle { step = @i_add_64(angle.step, 0x40), rest = angle.rest })
+
+    /// `sin x`.
+    fast_sin: function (x: Float64) result: Scaled {
+        // A zero keeps its sign.
+        if x == 0.0 {
+            result = Scaled.exact(x)
+            return
+        }
+
+        result = Scaled.plain(fast_sine(fast_angle(x)))
+    }
+
+    /// `cos x`.
+    fast_cos: function (x: Float64) Scaled => Scaled.plain(fast_cosine(fast_angle(x)))
+
+    /// `tan x`.
+    fast_tan: function (x: Float64) result: Scaled {
+        if x == 0.0 {
+            result = Scaled.exact(x)
+            return
+        }
+
+        angle: FastAngle = fast_angle(x)
+        result = Scaled.plain(fast_over(fast_sine(angle), fast_cosine(angle)))
+    }
+
+    /// `sin x` and `cos x`.
+    fast_sin_cos: function (x: Float64) (sine: Scaled, cosine: Scaled) {
+        angle: FastAngle = fast_angle(x)
+        sine = if x == 0.0 then Scaled.exact(x) else Scaled.plain(fast_sine(angle))
+        cosine = Scaled.plain(fast_cosine(angle))
+    }
+
+    /// The angle of `x` half turns; NaN at the multiples of 1/2, where the
+    /// sine or the cosine is a zero with a sign of its own.
+    fast_angle_pi: function (x: Float64) angle: FastAngle {
+        size: Float64 = x.abs()
+
+        if not (size > 1e-280 and size < 8796093022208.0) {
+            angle = FAST_NO_ANGLE
+            return
+        }
+
+        shifted: Float64 = x * 128.0 + ROUNDER
+        near: Float64 = x - (shifted - ROUNDER) * 0.0078125
+        step: @bit64 = single_bits(shifted)
+
+        if near == 0.0 and @bit_and_64(step, 0x3F) == 0x0 {
+            angle = FAST_NO_ANGLE
+            return
+        }
+
+        product: Dd = fast_product(near, PI.hi)
+        angle = FastAngle {
+            step = step,
+            rest = Dd.fast_two_sum(product.hi, product.lo + near * PI.lo)
+        }
+    }
+
+    /// `sin(π x)`.
+    fast_sin_pi: function (x: Float64) Scaled => Scaled.plain(fast_sine(fast_angle_pi(x)))
+
+    /// `cos(π x)`.
+    fast_cos_pi: function (x: Float64) Scaled => Scaled.plain(fast_cosine(fast_angle_pi(x)))
+
+    /// `tan(π x)`.
+    fast_tan_pi: function (x: Float64) result: Scaled {
+        angle: FastAngle = fast_angle_pi(x)
+        result = Scaled.plain(fast_over(fast_sine(angle), fast_cosine(angle)))
+    }
+
+    // Inverse trigonometry: `atan u = atan c + atan((u - c) / (1 + u c))`, with
+    // `c` a 64th.
+
+    /// `atan(small / large)`, for `0 <= small <= large`.
+    fast_atan_ratio: function (small: Dd, large: Dd) d: Dd {
+        near: Float64 = (small.hi / large.hi * 64.0 + ROUNDER) - ROUNDER
+        c: Float64 = near * 0.015625
+        across: Dd = fast_product(c, large.hi)
+        up: Dd = fast_product(c, small.hi)
+        above: Dd = fast_plus(small, Dd { hi = -across.hi, lo = -(across.lo + c * large.lo) })
+        below: Dd = fast_plus(large, Dd { hi = up.hi, lo = up.lo + c * small.lo })
+        t: Dd = fast_over(above, below)
+        square: Float64 = t.hi * t.hi
+        base: Dd = atan_table_entry(near.to_int32_truncated())
+        sum: Dd = Dd.fast_two_sum(base.hi, t.hi)
+        rest: Float64 = t.lo + t.hi * square * fast_atan_rest(square)
+        d = Dd.fast_two_sum(sum.hi, sum.lo + (base.lo + rest))
+    }
+
+    /// The angle of the point `(across, up)`, both of them at least 0.
+    fast_quarter_angle: function (up: Dd, across: Dd) d: Dd {
+        if up.hi <= across.hi {
+            d = fast_atan_ratio(up, across)
+        } else {
+            d = fast_plus(PI_2, fast_atan_ratio(across, up).neg())
+        }
+    }
+
+    /// `atan x`.
+    fast_atan: function (x: Float64) result: Scaled {
+        size: Float64 = x.abs()
+
+        if x == 0.0 {
+            result = Scaled.exact(x)
+        } else if size < 1e290 {
+            angle: Dd = fast_quarter_angle(Dd { hi = size, lo = 0.0 }, Dd { hi = 1.0, lo = 0.0 })
+            result = Scaled.plain(fast_signed(angle, x))
+        } else {
+            result = FAST_NONE
+        }
+    }
+
+    /// The angle of the point `(x, y)`.
+    fast_atan2: function (y: Float64, x: Float64) result: Scaled {
+        up: Float64 = y.abs()
+        across: Float64 = x.abs()
+
+        if not (up > 1e-140 and up < 1e140 and across > 1e-140 and across < 1e140) {
+            result = FAST_NONE
+            return
+        }
+
+        angle: Dd = fast_quarter_angle(Dd { hi = up, lo = 0.0 }, Dd { hi = across, lo = 0.0 })
+
+        if x < 0.0 {
+            angle = fast_plus(PI, angle.neg())
+        }
+
+        result = Scaled.plain(fast_signed(angle, y))
+    }
+
+    /// `sqrt(1 - size^2)`; NaN from 1 on.
+    fast_other_side: function (size: Float64) d: Dd {
+        square: Dd = fast_product(size, size)
+        rest: Dd = Dd.two_sum(1.0, -square.hi)
+        d = fast_sqrt(Dd.fast_two_sum(rest.hi, rest.lo - square.lo))
+    }
+
+    /// `asin x`.
+    fast_asin: function (x: Float64) result: Scaled {
+        size: Float64 = x.abs()
+
+        if size < 0.015625 {
+            result = fast_odd(x, x * x, fast_asin_rest(x * x))
+            return
+        }
+
+        angle: Dd = fast_quarter_angle(Dd { hi = size, lo = 0.0 }, fast_other_side(size))
+        result = Scaled.plain(fast_signed(angle, x))
+    }
+
+    /// `acos x`.
+    fast_acos: function (x: Float64) result: Scaled {
+        size: Float64 = x.abs()
+        angle: Dd = fast_quarter_angle(fast_other_side(size), Dd { hi = size, lo = 0.0 })
+        result = Scaled.plain(if x < 0.0 then fast_plus(PI, angle.neg()) else angle)
+    }
+
+    // Powers and roots.
+
+    /// `x^y`: for a negative `x`, of the size of `x`, with the sign an integer
+    /// `y` gives it.
+    fast_pow: function (x: Float64, y: Float64) result: Scaled {
+        size: Float64 = x.abs()
+
+        if not fast_is_plain(size) or not (y.abs() < 1e18) or (x < 0.0 and not is_integer(y)) {
+            result = FAST_NONE
+            return
+        }
+
+        logarithm: Dd = fast_ln_close(size)
+        product: Dd = fast_product(logarithm.hi, y)
+        result = fast_exp_pair(
+            Dd.fast_two_sum(product.hi, product.lo + logarithm.lo * y)
+        )
+
+        if x < 0.0 and is_odd_integer(y) {
+            result = Scaled { v = result.v.neg(), k = result.k }
+        }
+    }
+
+    /// The `n`-th root of a positive `x`.
+    fast_root: function (x: Float64, n: Int32) result: Scaled {
+        if not fast_is_plain(x) or n == 0 {
+            result = FAST_NONE
+            return
+        }
+
+        result = fast_exp_pair(
+            fast_over(fast_ln_close(x), Dd { hi = n as Float64, lo = 0.0 })
+        )
+    }
+
+    /// The cube root: `single_cbrt`'s, and a step of Newton's in pairs.
+    fast_cbrt: function (x: Float64) result: Scaled {
+        size: Float64 = x.abs()
+
+        if not (size > 1e-290 and size < 1e290) {
+            result = FAST_NONE
+            return
+        }
+
+        near: Float64 = single_cbrt(x)
+        square: Dd = fast_product(near, near)
+        cube: Dd = fast_product(square.hi, near)
+        rest: Float64 = (x - cube.hi) - (cube.lo + square.lo * near)
+        result = Scaled.plain(Dd.fast_two_sum(near, rest / (3.0 * square.hi)))
+    }
+
+    /// `sqrt(x^2 + y^2)`.
+    fast_hypot: function (x: Float64, y: Float64) result: Scaled {
+        a: Float64 = x.abs()
+        b: Float64 = y.abs()
+
+        if not (a > 1e-140 and a < 1e140 and b > 1e-140 and b < 1e140) {
+            result = FAST_NONE
+            return
+        }
+
+        result = Scaled.plain(fast_sqrt(fast_plus(fast_product(a, a), fast_product(b, b))))
+    }
+
+    // `erf` and `gamma`: rows of coefficients around the middle of each 32nd of
+    // a power of two. A row starts with its first two as pairs (the second's
+    // first part has 26 bits); the others follow.
+
+    /// Number `index` of `row`.
+    fast_cell: function (row: readonly @array(@fbit64, 13), index: @bit_native) Float64 =>
+        @array_at(ref row, index) as Float64
+
+    /// Numbers `index` and the next of `row`, as `a + b t`.
+    fast_cells: function (
+        row: readonly @array(@fbit64, 13),
+        index: @bit_native,
+        t: Float64
+    ) Float64 => fast_cell(ref row, index) + fast_cell(ref row, @i_add_native(index, 0x1)) * t
+
+    /// The polynomial of `row` at `t`.
+    fast_row_value: function (row: readonly @array(@fbit64, 13), t: Dd) d: Dd {
+        slope: Float64 = fast_cell(ref row, 0x2)
+        bend: Float64 = fast_cell(ref row, 0x4)
+        twist: Float64 = fast_cell(ref row, 0x5)
+
+        // `slope head` and `head head` are exact.
+        head: Float64 = fast_head(t.hi)
+        below: Float64 = t.hi - head
+        square: Float64 = t.hi * t.hi
+        first: Float64 = fast_cells(ref row, 0x5, t.hi) + square * fast_cells(ref row, 0x7, t.hi)
+        last: Float64 = fast_cells(ref row, 0x9, t.hi) + square * fast_cells(ref row, 0xB, t.hi)
+        rest: Float64 = t.hi * square * (first + square * square * last)
+        curve: Float64 = head * head * bend + (below * (t.hi + head) * bend + rest)
+
+        // `t.lo` moves it by the slope there.
+        moved: Float64 = t.lo * (slope + t.hi * (2.0 * bend + 3.0 * t.hi * twist))
+        sum: Dd = Dd.fast_two_sum(fast_cell(ref row, 0x0), slope * head)
+        small: Float64 = slope * below + fast_cell(ref row, 0x3) * t.hi + moved
+        d = Dd.fast_two_sum(sum.hi, sum.lo + (fast_cell(ref row, 0x1) + (small + curve)))
+    }
+
+    /// Which 32nd of a power of two `x` is in, counted from
+    /// `2^(first - 1023)`.
+    fast_place: function (x: Float64, first: @bit64) @bit_native =>
+        @truncate(
+            @i_sub_64(
+                @bit_shift_right_u_64(single_bits(x), 0x2F),
+                @bit_shift_left_64(first, 0x5)
+            )
+        )
+
+    /// How far `x` is from the middle of its 32nd of a power of two.
+    fast_offset: function (x: Float64) Float64 =>
+        x - single_from_bits(
+            @bit_or_64(@bit_and_64(single_bits(x), 0xFFFF800000000000), 0x400000000000)
+        )
+
+    /// `erf size`, for `size >= 0`.
+    fast_erf_pair: function (size: Float64) d: Dd {
+        if size < 0.015625 {
+            product: Dd = fast_product(size, TWO_OVER_SQRT_PI.hi)
+            square: Float64 = size * size
+            rest: Float64 = size * TWO_OVER_SQRT_PI.lo + product.hi * square * fast_erf_rest(square)
+            d = Dd.fast_two_sum(product.hi, product.lo + rest)
+        } else if size < 6.0 {
+            row: readonly @array(@fbit64, 13) = ref fast_erf_row(fast_place(size, 0x3F9))
+            d = fast_row_value(ref row, Dd { hi = fast_offset(size), lo = 0.0 })
+        } else {
+            d = Dd { hi = 1.0, lo = -1e-17 }
+        }
+    }
+
+    /// `erf x`.
+    fast_erf: function (x: Float64) result: Scaled {
+        size: Float64 = x.abs()
+
+        if size > 1e-280 {
+            result = Scaled.plain(fast_signed(fast_erf_pair(size), x))
+        } else {
+            result = FAST_NONE
+        }
+    }
+
+    /// `erfc x`, from 1/2 on as `e^(-x^2)` times a row.
+    fast_erfc: function (x: Float64) result: Scaled {
+        if x >= 0.5 and x < 26.5 {
+            square: Dd = fast_product(x, x)
+            grown: Scaled = fast_exp_pair(square.neg())
+            row: readonly @array(@fbit64, 13) = ref fast_erfc_row(fast_place(x, 0x3FE))
+            value: Dd = fast_row_value(ref row, Dd { hi = fast_offset(x), lo = 0.0 })
+            result = Scaled { v = fast_times(grown.v, value), k = grown.k }
+        } else if x < 0.5 and x.abs() > 1e-280 {
+            near: Dd = fast_erf_pair(x.abs())
+            one: Dd = Dd { hi = 1.0, lo = 0.0 }
+            result = Scaled.plain(fast_plus(one, if x < 0.0 then near else near.neg()))
+        } else {
+            result = FAST_NONE
+        }
+    }
+
+    /// `ln gamma(x)` for `x >= 8`, by Stirling's series, less `x`, with the
+    /// `ln x` it is given.
+    fast_stirling: function (x: Float64, logarithm: Dd) d: Dd {
+        inverse: Float64 = 1.0 / x
+        square: Float64 = inverse * inverse
+        correction: Dd = fast_over(FAST_TWELFTH, Dd { hi = x, lo = 0.0 })
+        rest: Float64 = correction.lo + square * inverse * fast_stirling_rest(square)
+        product: Dd = fast_times(logarithm, Dd.two_sum(x, -0.5))
+        sum: Dd = fast_plus(product, Dd { hi = -x, lo = 0.0 })
+        d = fast_plus(fast_plus(sum, HALF_LN_2PI), Dd { hi = correction.hi, lo = rest })
+    }
+
+    /// `gamma x` for a positive `x`: by `gamma(x + 1) = x gamma(x)` from
+    /// between 2 and 3 for a small one.
+    fast_gamma: function (x: Float64) result: Scaled {
+        if not (x > 1e-280 and x < 171.6) {
+            result = FAST_NONE
+            return
+        }
+
+        if x >= 20.0 {
+            result = fast_exp_pair(fast_stirling(x, fast_ln_close(x)))
+            return
+        }
+
+        at: Dd = Dd { hi = x, lo = 0.0 }
+        above: Dd = Dd { hi = 1.0, lo = 0.0 }
+        below: Dd = above
+
+        loop if at.hi >= 3.0 {
+            at = Dd { hi = at.hi - 1.0, lo = 0.0 }
+            above = fast_times(above, at)
+        }
+
+        loop if at.hi < 2.0 {
+            below = fast_times(below, at)
+            next: Dd = Dd.two_sum(at.hi, 1.0)
+            at = Dd.fast_two_sum(next.hi, next.lo + at.lo)
+        }
+
+        // The last row ends at 3, which a number just below it may round to.
+        place: Float64 = ((at.hi - 2.0) * 32.0).floor().min(31.0)
+        middle: Float64 = 2.0 + (place + 0.5) * 0.03125
+        row: readonly @array(@fbit64, 13) =
+            ref fast_gamma_row(@truncate(place.to_int64_truncated().to_uint64_wrapping() as @bit64))
+        value: Dd = fast_row_value(ref row, Dd { hi = at.hi - middle, lo = at.lo })
+
+        if x >= 3.0 {
+            value = fast_times(value, above)
+        } else if x < 2.0 {
+            value = fast_over(value, below)
+        }
+
+        result = Scaled.plain(value)
+    }
+
+    /// `ln gamma(x)` for a positive `x`; below 8 it is a row times
+    /// `(x - 1) (x - 2)`, which has its zeros.
+    fast_ln_gamma: function (x: Float64) result: Scaled {
+        if not (x > 1e-280 and x < 1e290) {
+            result = FAST_NONE
+            return
+        }
+
+        if x >= 8.0 {
+            result = Scaled.plain(fast_stirling(x, fast_ln_pair(x, 0.0)))
+            return
+        }
+
+        if x == 1.0 or x == 2.0 {
+            result = Scaled.exact(0.0)
+            return
+        }
+
+        // Below 1/2, `ln gamma(x + 1) - ln x`.
+        is_small: Bool = x < 0.5
+        at: Dd = if is_small then Dd.two_sum(1.0, x) else Dd { hi = x, lo = 0.0 }
+        from_one: Dd = if is_small then Dd { hi = x, lo = 0.0 } else Dd.two_sum(x, -1.0)
+        from_two: Dd = Dd.two_sum(x, if is_small then -1.0 else -2.0)
+        row: readonly @array(@fbit64, 13) = ref fast_ln_gamma_row(fast_place(at.hi, 0x3FE))
+        value: Dd = fast_row_value(ref row, Dd { hi = fast_offset(at.hi), lo = at.lo })
+        value = fast_times(value, fast_times(from_one, from_two))
+
+        if is_small {
+            value = fast_plus(value, fast_ln_pair(x, 0.0).neg())
+        }
+
+        result = Scaled.plain(value)
+    }
+}

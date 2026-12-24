@@ -6,8 +6,8 @@
 //! Integer operations are LLVM intrinsics, which every target expands
 //! inline. Float ones must not become C library calls (`floor`, `fma`,
 //! `fmin`), which a native program does not link: aarch64 has an
-//! instruction for each, and elsewhere (x86-64's baseline has no SSE4.1 or
-//! FMA) the backend calls its own internal routines, IR text in [`MATH`]
+//! instruction for each, x86 for some with SSE4.1 and FMA (`build.cpu`), and
+//! elsewhere the backend calls its own internal routines, IR text in [`MATH`]
 //! and [`FUSED`]. A 16-bit float operation runs at 32 bits between exact
 //! conversions, except the fused multiply-add, which rounds to odd at 53
 //! and then 24 bits so the last rounding is the only one that counts.
@@ -24,16 +24,23 @@ use inkwell::values::{
 
 use lilac_error::bug;
 use lilac_ir::{ArithOp, ConvertOp, LirTy, Reg, UnaryOp};
-use lilac_target::Arch;
+use lilac_target::{Arch, Feature};
 
 use super::{FnState, Lower};
 use crate::threads::append_ir;
 
 impl<'ctx> Lower<'ctx, '_> {
-    /// Whether the target's baseline has the float rounding, fused
-    /// multiply-add and IEEE `minimum`/`maximum` instructions.
+    /// Whether the target has instructions for every rounding and for IEEE
+    /// `minimum` and `maximum`.
     fn float_instructions(&self) -> bool {
         self.target.arch == Arch::Aarch64
+    }
+
+    /// Whether the build may use an instruction for `op`, a rounding: x86's
+    /// (SSE4.1) does not round halves away from zero.
+    fn rounds_with_instruction(&self, op: UnaryOp) -> bool {
+        let some = self.features.has(Feature::Sse41) && op != UnaryOp::FRound;
+        some || self.float_instructions()
     }
 
     /// Calls LLVM intrinsic `name` overloaded at `types`.
@@ -263,7 +270,7 @@ impl<'ctx> Lower<'ctx, '_> {
             UnaryOp::FRound => "round",
             _ => "roundeven",
         };
-        let result = if op == UnaryOp::FSqrt || self.float_instructions() {
+        let result = if op == UnaryOp::FSqrt || self.rounds_with_instruction(op) {
             self.intrinsic(
                 &format!("llvm.{routine}"),
                 &[wide.get_type().into()],
@@ -289,7 +296,7 @@ impl<'ctx> Lower<'ctx, '_> {
     ) -> BasicValueEnum<'ctx> {
         let [a, b, c] = [a, b, c].map(|reg| self.reg_float(reg, state));
         let bits = self.float_width(a);
-        if bits > 16 && self.float_instructions() {
+        if bits > 16 && self.features.has(Feature::Fma) {
             return self.intrinsic(
                 "llvm.fma",
                 &[a.get_type().into()],

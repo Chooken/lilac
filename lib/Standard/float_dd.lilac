@@ -12,6 +12,10 @@
 // the second rounding cannot be a double rounding.
 
 private {
+    /// Whether the processor has an instruction for `multiply_add`, which gives
+    /// the error of a product at once.
+    HAS_MULTIPLY_ADD: Bool => @builtin.Target.Features.fma
+
     Dd: structure {
         hi: Float64
         lo: Float64
@@ -40,7 +44,9 @@ private {
         /// `a * b` exactly (barring underflow), as the rounded product and its error.
         two_prod: function (a: Float64, b: Float64) d: Dd {
             p: Float64 = a * b
-            if a.abs() < 6.7e299 and b.abs() < 6.7e299 {
+            if HAS_MULTIPLY_ADD {
+                d = Dd { hi = p, lo = a.multiply_add(b, -p) }
+            } else if a.abs() < 6.7e299 and b.abs() < 6.7e299 {
                 // Dekker's product: splits each factor into 26-bit halves,
                 // so no fused multiply-add is needed (a target without the
                 // instruction would run a slow software one).
@@ -291,12 +297,12 @@ private {
         Float64.from_bits(@bit_shift_left_64((n + 1023).to_uint64_wrapping() as @bit64, 0x34) as Uint64)
 
     /// The fast tier's rounding test: `(s.v.hi + s.v.lo) 2^s.k` rounded once,
-    /// when every value within 2^-63 relative of it rounds the same (a fast
-    /// tier's error is below 2^-66) and the result is normal or `s` a zero,
+    /// when every value within 1.5 2^-63 relative of it rounds the same (a fast
+    /// tier's error is below 2^-63) and the result is normal or `s` a zero,
     /// else NaN (as it is for a NaN `s.v.hi`).
     quick64: function (s: Scaled) r: Float64 {
         h: Float64 = s.v.hi
-        e: Float64 = h.abs() * 1.0842021724855044e-19
+        e: Float64 = h.abs() * 1.6263032587282567e-19
         a: Float64 = h + (s.v.lo - e)
         b: Float64 = h + (s.v.lo + e)
         bits: @bit64 = a.to_bits() as @bit64
@@ -308,7 +314,8 @@ private {
             step: @bit64 = @bit_shift_left_64((s.k as Int64).to_uint64_wrapping() as @bit64, 0x34)
             r = Float64.from_bits(@i_add_64(bits, step) as Uint64)
         } else if a.is_zero() and s.k == 0 {
-            r = a
+            // `h`, since adding to -0.0 lost its sign.
+            r = h
         } else {
             r = Float64.NAN
         }

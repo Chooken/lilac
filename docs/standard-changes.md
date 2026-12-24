@@ -581,10 +581,10 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** `docs/roadmap.md`, 15.2.
 - **Tests.** `crates/lilac-cli/tests/math.rs`, `tests/standard`'s `Floats`.
 
-## Quick `Float32` and `Float16` math
+## Quick math
 
-- **What.** No names or results changed. `Float32.sin(x)` and the rest are 20 to
-  600 times quicker: each tries plain `Float64`s first, and falls back on the exact
-  way when the last digit is in doubt.
-- **Why.** `docs/roadmap.md`, 15.5.
+- **What.** No names or results changed. `Float.sin(x)` and the rest are 10 to 130
+  times quicker, and `Float32`'s 20 to 600: each tries a short way first, and falls
+  back on the exact one when the last digit is in doubt.
+- **Why.** `docs/roadmap.md`, 15.5 and 15.6.
 - **Tests.** `crates/lilac-cli/tests/math.rs`, `bench/math`.

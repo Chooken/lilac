@@ -9,6 +9,9 @@
 # Shell scripts run under bash, which reads a CR as part of the line.
 *.sh text eol=lf
 
+# Tables of numbers (`tools/math-reference/gen_quick.py`).
+*.bin binary
+
 # The compiler holds these pages (`lilac explain`), so it is built from the
 # same bytes everywhere.
 docs/errors/*.md text eol=lf

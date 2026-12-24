@@ -2404,8 +2404,8 @@ impl Checker<'_> {
         let mut values: Vec<Option<HirExpr>> = vec![None; layout.len()];
         let mut seen = HashSet::new();
         let mut failed = false;
-        for field in fields {
-            if !seen.insert(field.name.clone()) {
+        for (place, field) in fields.iter().enumerate() {
+            if !seen.insert(field.name.as_str()) {
                 self.diags.emit(
                     Diagnostic::error(
                         codes::E020,
@@ -2416,7 +2416,17 @@ impl Checker<'_> {
                 failed = true;
                 continue;
             }
-            let Some(index) = layout.iter().position(|(name, _)| *name == field.name) else {
+            // Most literals write their fields in order, and a table has
+            // thousands.
+            let in_order = layout
+                .get(place)
+                .is_some_and(|(name, _)| *name == field.name);
+            let index = if in_order {
+                Some(place)
+            } else {
+                layout.iter().position(|(name, _)| *name == field.name)
+            };
+            let Some(index) = index else {
                 let is_member = owner
                     .and_then(|owner| self.res.member(owner, &field.name))
                     .is_some();

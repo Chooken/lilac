@@ -542,10 +542,9 @@ next two.
 About 100 times quicker, as quick as C. Each is checked on all 2^32 inputs.
 Games use these most, so they come before `Float64`.
 
-**Done** (2026-12-24), but for the check on every input: it compares with
-`Float64`, so it waits for 15.6, when it takes minutes instead of 10 hours.
-Until then: every 1,021st input, the reference tables, and each function's worst
-error over 3 million inputs, at least 8 times below the margin it is rounded with.
+**Done** (2026-12-24). Each function's worst error over 3 million inputs is at
+least 8 times below the margin it is rounded with; every input was checked once
+15.6 made that quick enough.
 
 - Most take 4 to 9 ns, where they took 100 to 3,800. The C library, which does not
   round exactly, takes 2 to 9: it picks code with fused multiply-add while running
@@ -560,11 +559,40 @@ Exponentials, logarithms, hyperbolics, trigonometry, inverse trigonometry,
 powers and roots, then `erf` and `gamma`. A commit each, within 1.5 times C
 on the usual ranges.
 
+**Done** (2026-12-24), all families in one commit, since they share their tables
+and pair arithmetic. The target is not met:
+
+- They take 8 to 60 ns on any processor, where they took 125 to 3,800: 10 to 130 times quicker.
+- That is 2 to 4 times C for most, and 6 to 11 for `atan`, `asin`, `acos` and
+  `log10`. C is off in the last digit now and then, so it needs no pairs, and it
+  uses fused multiply-add (15.7). `cbrt`, `gamma` and `ln_gamma` are near C or
+  ahead.
+- Each function's error was measured over 6 million inputs: at most 2^-63.3, with
+  a margin of 2^-62.4. 4,000 fresh rows each agree with the reference.
+- `Float32` on every input (15.5) agrees with it, for all 28 functions of one
+  number: 25 minutes on 16 cores, `cargo test --release -p lilac-cli --test math
+  -- --ignored`.
+- **For every program:** a Release build inlines more of the functions that pass a
+  small structure. `bench/string` is 10 to 20% faster, for 6% more code and 14%
+  more build time.
+
 ### 15.7 Fused multiply-add (M) [speed 5]
 
 Used where 15.3 says the CPU has it, with the same results bit for bit.
 
+**Done** (2026-12-24). `Float64`'s functions are 1.5 to 2 times quicker with
+`--cpu=native` (`gamma`, `cbrt` and `tan` more), most within 2 to 4 times C.
+`x.multiply_add(a, b)`, `floor`, `ceil`, `trunc` and `round_even` are one
+instruction there. The tests of numbers run a third time that way.
+
 ### 15.8 A setting for fast math (S–M)
+
+**Measured, and not built** (2026-12-24). Rounding a quick result without the
+check saves 1 to 2 ns: 10% of a `Float64` function and a quarter of a `Float32`
+one. (`erf` would gain more, 26 to 11 ns, since its slow way is very slow.) That is
+too little for a setting that changes results. Being as quick as C would take a
+second set of functions, less exact by design, and `Float32` is already close.
+What follows is the plan it had, in case vectors (16.4) change the answer.
 
 `build.math = "precise"` (the default) or `"fast"`, with a flag and a
 constant in `@builtin.Build` for libraries to read. Fast skips the check that

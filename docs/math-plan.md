@@ -575,13 +575,12 @@ How it is built (`lib/Standard`, all `private` except the methods):
 Correct rounding (`float_mp.lilac`, `float_accurate.lilac`): each method
 rounds in up to three tiers and takes the next only when the one before
 cannot be sure.
-1. **Fast tier** (`Float64` `exp` and `ln` only; `exp_fast`, `ln_fast` in
-   `float_exponential.lilac`): plain doubles, a 128-entry table
-   (`ExpTable`, `LnTable`) and a short polynomial give a pair with relative
-   error below 2^-66; `quick64` rounds it when every value within 2^-63
-   relative rounds alike, and is NaN otherwise (about one argument in a
-   thousand, a subnormal or overflowing result, or an argument outside the
-   fast range).
+1. **Fast tier** (`float_fast.lilac`; `float_single.lilac` for `Float32`
+   and `Float16`): plain doubles, a table and a short polynomial give a pair
+   with relative error below 2^-63; `quick64` rounds it when every value
+   within 1.5 2^-63 relative rounds alike, and is NaN otherwise (about one
+   argument in 700, a subnormal or overflowing result, or an argument outside
+   the fast range).
 2. **Kernel tier**: the double-double kernel (error below 2^-90 relative:
    measured 2^-105 for the logarithm, about 2^-94 for `pow` and `exp10` at
    the extremes) is rounded when `Scaled.sure64`/`sure32`/`sure16` finds

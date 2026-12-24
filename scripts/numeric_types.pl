@@ -753,9 +753,8 @@ my @math_functions = (
 # `$correct`: the function has a correctly rounded fallback (`%accurate` below).
 sub accuracy_text {
     my ($name, $bits, $correct) = @_;
-    return 'Correctly rounded (to nearest, ties to even): the kernel\'s result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).' if $correct;
-    return 'Within 1 ulp, and almost always correctly rounded: the kernel\'s result (error below 2^-90 relative) is rounded once, with no correctly rounded fallback, so it is off by one ulp only when the exact value lies within 2^-60 ulp of a rounding boundary.' if $bits != 64;
-    return 'Within 1 ulp, and almost always correctly rounded: the kernel\'s result (error below 2^-90 relative) is rounded once, with no correctly rounded fallback, so it is off by one ulp only when the exact value lies within 2^-37 ulp of a rounding boundary; exact results are exact.';
+    return "Correctly rounded: the `$name` nearest to the exact result (ties to even), on every machine." if $correct;
+    return 'Within 1 ulp, and almost always correctly rounded; the same on every machine.';
 }
 
 # The functions with a correctly rounded fallback (`float_accurate.lilac`):
@@ -768,27 +767,34 @@ my %accurate = map { $_ => "${_}_accurate" } qw(
 
 # A method that rounds `$fast` (a `Scaled`) when that is sure, else `$slow` (an `Mp`).
 #
-# The `Float64` functions in `%quick` first try a fast tier in plain doubles
-# (a `Scaled` function of the same argument): its pair is rounded when `quick64`
-# says that is sure, and `quick64` is NaN otherwise. Every `Float32` and `Float16`
-# function does the same with its `single_*` function (`float_single.lilac`),
-# which gives a `Float64`.
-my %quick = (exp => 'exp_fast', ln => 'ln_fast');
+# It tries `$quick` first, a tier in plain doubles of the same arguments, and
+# rounds that when `quick*` says that is sure; `quick*` is NaN otherwise. For a
+# `Float64` it is a `fast_*` function (`float_fast.lilac`), which gives a `Scaled`,
+# else a `single_*` one (`float_single.lilac`), which gives a `Float64`.
+#
+# The rest is a function of its own (`$slow_text`, all of them `private`), so
+# that its memory costs the quick way nothing.
+my $slow_text = '';
 
 sub correct_method {
     my ($m, $params, $name, $bits, $fast, $slow, $quick) = @_;
+    $slow_text .= "        ${m}_slow: function ($params) r: $name {\n";
+    $slow_text .= "            s: Scaled = $fast\n";
+    $slow_text .= "            r = if s.sure$bits() then s.round$bits() else mp_round$bits($slow)\n";
+    $slow_text .= "        }\n\n";
+    return quick_method($m, $params, $name, $bits, $quick);
+}
+
+# A method that takes `$quick` when that is sure, else `${m}_slow`.
+sub quick_method {
+    my ($m, $params, $name, $bits, $quick) = @_;
+    my $arguments = join ', ', $params =~ /(\w+):/g;
     my $text = "    $m: function ($params) r: $name {\n";
-    if (defined $quick) {
-        $text .= "        r = quick$bits($quick)\n";
-        $text .= "        if r.is_nan() {\n";
-        $text .= "            \@unlikely()\n";
-        $text .= "            s: Scaled = $fast\n";
-        $text .= "            r = if s.sure$bits() then s.round$bits() else mp_round$bits($slow)\n";
-        $text .= "        }\n";
-    } else {
-        $text .= "        s: Scaled = $fast\n";
-        $text .= "        r = if s.sure$bits() then s.round$bits() else mp_round$bits($slow)\n";
-    }
+    $text .= "        r = quick$bits($quick)\n\n";
+    $text .= "        if r.is_nan() {\n";
+    $text .= "            \@unlikely()\n";
+    $text .= "            r = $name.${m}_slow($arguments)\n";
+    $text .= "        }\n";
     $text .= "    }\n\n";
     return $text;
 }
@@ -797,28 +803,25 @@ sub math_methods {
     my ($name, $bits) = @_;
     my $round = "round$bits";
     my $arg = $bits == 64 ? 'x' : 'x as Float64';
+    my $tier = $bits == 64 ? 'fast' : 'single';
     my $text = '';
     for my $f (@math_functions) {
         my ($m, $kernel, $doc) = @$f;
         $text .= "    /// $doc\n";
         $text .= "    ///\n";
         my $accuracy = accuracy_text($name, $bits, exists $accurate{$m});
-        $accuracy .= ' Near the zeros between the negative integers only the absolute error is that small (see above).' if $m eq 'ln_gamma';
+        $accuracy .= ' Near the zeros between the negative integers only the absolute error is that small.' if $m eq 'ln_gamma';
         $text .= "    /// $accuracy\n";
         if (exists $accurate{$m}) {
-            my $quick = $bits != 64 ? "single_$m($arg)" : exists $quick{$m} ? "$quick{$m}($arg)" : undef;
-            $text .= correct_method($m, "x: $name", $name, $bits, "$kernel($arg)", "$accurate{$m}($arg)", $quick);
-        } elsif ($bits != 64) {
-            $text .= "    $m: function (x: $name) r: $name {\n";
-            $text .= "        r = quick$bits(single_$m($arg))\n";
-            $text .= "        if r.is_nan() {\n            \@unlikely()\n            r = $kernel($arg).$round()\n        }\n    }\n\n";
+            $text .= correct_method($m, "x: $name", $name, $bits, "$kernel($arg)", "$accurate{$m}($arg)", "${tier}_$m($arg)");
         } else {
-            $text .= "    $m: function (x: $name) $name => $kernel($arg).$round()\n\n";
+            $slow_text .= "        ${m}_slow: function (x: $name) $name => $kernel($arg).$round()\n\n";
+            $text .= quick_method($m, "x: $name", $name, $bits, "${tier}_$m($arg)");
         }
     }
     my $base = $bits == 64 ? 'base' : 'base as Float64';
     my $y = $bits == 64 ? 'y' : 'y as Float64';
-    my $quick = sub { $bits == 64 ? undef : "single_$_[0]($_[1])" };
+    my $quick = sub { "${tier}_$_[0]($_[1])" };
     my $acc = accuracy_text($name, $bits, 1);
     $text .= "    /// The logarithm of `x` to `base`, `ln(x) / ln(base)`. NaN when\n";
     $text .= "    /// `x` is negative or `base` is not positive or is `1.0`.\n";
@@ -830,16 +833,15 @@ sub math_methods {
     $text .= "    ///\n";
     $text .= "    /// $acc\n";
     $text .= "    sin_cos: function (x: $name) (sine: $name, cosine: $name) {\n";
-    if ($bits != 64) {
-        $text .= "        quick_sine: Float64, quick_cosine: Float64 = single_sin_cos($arg)\n";
-        $text .= "        sine = quick$bits(quick_sine)\n";
-        $text .= "        cosine = quick$bits(quick_cosine)\n";
-        $text .= "        if not (sine.is_nan() or cosine.is_nan()) {\n            return\n        }\n\n";
-        $text .= "        \@unlikely()\n";
-    }
-    $text .= "        s: Scaled, c: Scaled = sin_cos_kernel($arg)\n";
-    $text .= "        sine = if s.sure$bits() then s.$round() else mp_round$bits(sin_accurate($arg))\n";
-    $text .= "        cosine = if c.sure$bits() then c.$round() else mp_round$bits(cos_accurate($arg))\n";
+    my $pair = $bits == 64 ? 'Scaled' : 'Float64';
+    $text .= "        quick_sine: $pair, quick_cosine: $pair = ${tier}_sin_cos($arg)\n";
+    $text .= "        sine = quick$bits(quick_sine)\n";
+    $text .= "        cosine = quick$bits(quick_cosine)\n\n";
+    $text .= "        if sine.is_nan() or cosine.is_nan() {\n";
+    $text .= "            \@unlikely()\n";
+    $text .= "            sine = $name.sin_slow(x)\n";
+    $text .= "            cosine = $name.cos_slow(x)\n";
+    $text .= "        }\n";
     $text .= "    }\n\n";
     $text .= "    /// The angle of the point `(x, y)`, whose `y` comes first as in C, in\n";
     $text .= "    /// `[-pi, pi]`, with C's `atan2` special values: `atan2(+-0.0, -0.0)` is `+-pi`,\n";
@@ -860,7 +862,10 @@ sub math_methods {
     $text .= correct_method('hypot', "x: $name, y: $name", $name, $bits, "hypot_kernel($arg, $y)", "hypot_accurate($arg, $y)", $quick->('hypot', "$arg, $y"));
     $text .= "    /// The `n`-th root of `x`: negative values have odd roots only, `n = 0` is NaN,\n";
     $text .= "    /// and a negative `n` is the reciprocal root.\n    ///\n    /// $acc\n";
-    $text .= correct_method('root', "x: $name, n: Int32", $name, $bits, "root_kernel($arg, n)", "root_accurate($arg, n)", $quick->('root', "$arg, n as Float64"));
+    $text .= correct_method('root', "x: $name, n: Int32", $name, $bits, "root_kernel($arg, n)", "root_accurate($arg, n)", $quick->('root', $bits == 64 ? "$arg, n" : "$arg, n as Float64"));
+    $slow_text =~ s/\n\n\z/\n/;
+    $text .= "    private {\n$slow_text    }\n\n";
+    $slow_text = '';
     return $text;
 }
 

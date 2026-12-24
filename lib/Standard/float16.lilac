@@ -359,366 +359,368 @@ Float16: structure {
 
     /// `e^x`. Overflows to `+inf` and underflows to `+0.0`; `exp(-inf)` is `0.0`; a NaN gives NaN.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     exp: function (x: Float16) r: Float16 {
         r = quick16(single_exp(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = exp_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(exp_accurate(x as Float64))
+            r = Float16.exp_slow(x)
         }
     }
 
     /// `2^x`. Overflows to `+inf` and underflows to `+0.0`; exact for integer `x`.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     exp2: function (x: Float16) r: Float16 {
         r = quick16(single_exp2(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = exp2_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(exp2_accurate(x as Float64))
+            r = Float16.exp2_slow(x)
         }
     }
 
     /// `10^x`. Overflows to `+inf` and underflows to `+0.0`; exact when `10^x` is representable.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     exp10: function (x: Float16) r: Float16 {
         r = quick16(single_exp10(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = exp10_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(exp10_accurate(x as Float64))
+            r = Float16.exp10_slow(x)
         }
     }
 
     /// `e^x - 1`, accurate for `x` near zero. `exp_m1(-inf)` is `-1.0`; overflows to `+inf`; `-0.0` stays `-0.0`.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     exp_m1: function (x: Float16) r: Float16 {
         r = quick16(single_exp_m1(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = expm1_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(exp_m1_accurate(x as Float64))
+            r = Float16.exp_m1_slow(x)
         }
     }
 
     /// The natural logarithm. `ln(+-0.0)` is `-inf`, `ln(1.0)` is `+0.0`, `ln(+inf)` is `+inf`, and a negative value or NaN gives NaN.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     ln: function (x: Float16) r: Float16 {
         r = quick16(single_ln(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = ln_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(ln_accurate(x as Float64))
+            r = Float16.ln_slow(x)
         }
     }
 
     /// The base-2 logarithm (exact for powers of two). `log2(+-0.0)` is `-inf`; a negative value or NaN gives NaN.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     log2: function (x: Float16) r: Float16 {
         r = quick16(single_log2(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = log2_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(log2_accurate(x as Float64))
+            r = Float16.log2_slow(x)
         }
     }
 
     /// The base-10 logarithm. `log10(+-0.0)` is `-inf`; a negative value or NaN gives NaN.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     log10: function (x: Float16) r: Float16 {
         r = quick16(single_log10(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = log10_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(log10_accurate(x as Float64))
+            r = Float16.log10_slow(x)
         }
     }
 
     /// `ln(1 + x)`, accurate for `x` near zero. `ln_1p(-1.0)` is `-inf`, below `-1.0` it is NaN, and `-0.0` stays `-0.0`.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     ln_1p: function (x: Float16) r: Float16 {
         r = quick16(single_ln_1p(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = ln_1p_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(ln_1p_accurate(x as Float64))
+            r = Float16.ln_1p_slow(x)
         }
     }
 
     /// The error function `2/sqrt(pi) * integral of e^-t^2 from 0 to x`, in `[-1, 1]`; `erf(+-inf)` is `+-1.0` and `-0.0` stays `-0.0`.
     ///
-    /// Within 1 ulp, and almost always correctly rounded: the kernel's result (error below 2^-90 relative) is rounded once, with no correctly rounded fallback, so it is off by one ulp only when the exact value lies within 2^-60 ulp of a rounding boundary.
+    /// Within 1 ulp, and almost always correctly rounded; the same on every machine.
     erf: function (x: Float16) r: Float16 {
         r = quick16(single_erf(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            r = erf_kernel(x as Float64).round16()
+            r = Float16.erf_slow(x)
         }
     }
 
     /// The complementary error function `1 - erf(x)`, in `[0, 2]`, accurate where it is tiny; `erfc(+inf)` is `0.0` and `erfc(-inf)` is `2.0`.
     ///
-    /// Within 1 ulp, and almost always correctly rounded: the kernel's result (error below 2^-90 relative) is rounded once, with no correctly rounded fallback, so it is off by one ulp only when the exact value lies within 2^-60 ulp of a rounding boundary.
+    /// Within 1 ulp, and almost always correctly rounded; the same on every machine.
     erfc: function (x: Float16) r: Float16 {
         r = quick16(single_erfc(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            r = erfc_kernel(x as Float64).round16()
+            r = Float16.erfc_slow(x)
         }
     }
 
     /// The gamma function (`gamma(n + 1) = n!`). NaN at the negative integers and `-inf`; `gamma(+-0.0)` is `+-inf`; overflows to `+inf` past 171.62.
     ///
-    /// Within 1 ulp, and almost always correctly rounded: the kernel's result (error below 2^-90 relative) is rounded once, with no correctly rounded fallback, so it is off by one ulp only when the exact value lies within 2^-60 ulp of a rounding boundary.
+    /// Within 1 ulp, and almost always correctly rounded; the same on every machine.
     gamma: function (x: Float16) r: Float16 {
         r = quick16(single_gamma(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            r = gamma_kernel(x as Float64).round16()
+            r = Float16.gamma_slow(x)
         }
     }
 
     /// The natural logarithm of the absolute value of the gamma function; `+inf` at zero and the negative integers, and `ln_gamma(1.0)` and `ln_gamma(2.0)` are `+0.0`. Series around 1 and 2 keep it accurate there; at the zeros between the negative integers the absolute error stays below 2^-95, so the relative error grows to about 2^-45 for an argument within one ulp of a zero.
     ///
-    /// Within 1 ulp, and almost always correctly rounded: the kernel's result (error below 2^-90 relative) is rounded once, with no correctly rounded fallback, so it is off by one ulp only when the exact value lies within 2^-60 ulp of a rounding boundary. Near the zeros between the negative integers only the absolute error is that small (see above).
+    /// Within 1 ulp, and almost always correctly rounded; the same on every machine. Near the zeros between the negative integers only the absolute error is that small.
     ln_gamma: function (x: Float16) r: Float16 {
         r = quick16(single_ln_gamma(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            r = lgamma_kernel(x as Float64).round16()
+            r = Float16.ln_gamma_slow(x)
         }
     }
 
     /// The hyperbolic sine. Overflows to `+-inf`; `-0.0` stays `-0.0`.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     sinh: function (x: Float16) r: Float16 {
         r = quick16(single_sinh(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = sinh_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(sinh_accurate(x as Float64))
+            r = Float16.sinh_slow(x)
         }
     }
 
     /// The hyperbolic cosine. Overflows to `+inf`; `cosh(+-inf)` is `+inf`.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     cosh: function (x: Float16) r: Float16 {
         r = quick16(single_cosh(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = cosh_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(cosh_accurate(x as Float64))
+            r = Float16.cosh_slow(x)
         }
     }
 
     /// The hyperbolic tangent, in `[-1, 1]`; `tanh(+-inf)` is `+-1.0` and `-0.0` stays `-0.0`.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     tanh: function (x: Float16) r: Float16 {
         r = quick16(single_tanh(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = tanh_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(tanh_accurate(x as Float64))
+            r = Float16.tanh_slow(x)
         }
     }
 
     /// The inverse hyperbolic sine; `asinh(+-inf)` is `+-inf` and `-0.0` stays `-0.0`.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     asinh: function (x: Float16) r: Float16 {
         r = quick16(single_asinh(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = asinh_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(asinh_accurate(x as Float64))
+            r = Float16.asinh_slow(x)
         }
     }
 
     /// The inverse hyperbolic cosine, for `x >= 1.0`; `acosh(1.0)` is `+0.0`, below `1.0` it is NaN.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     acosh: function (x: Float16) r: Float16 {
         r = quick16(single_acosh(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = acosh_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(acosh_accurate(x as Float64))
+            r = Float16.acosh_slow(x)
         }
     }
 
     /// The inverse hyperbolic tangent, for `|x| <= 1.0`; `atanh(+-1.0)` is `+-inf`, beyond it NaN.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     atanh: function (x: Float16) r: Float16 {
         r = quick16(single_atanh(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = atanh_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(atanh_accurate(x as Float64))
+            r = Float16.atanh_slow(x)
         }
     }
 
     /// The arctangent, in `[-pi/2, pi/2]`. `atan(+-inf)` is `+-pi/2`; `-0.0` stays `-0.0`.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     atan: function (x: Float16) r: Float16 {
         r = quick16(single_atan(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = atan_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(atan_accurate(x as Float64))
+            r = Float16.atan_slow(x)
         }
     }
 
     /// The arcsine, in `[-pi/2, pi/2]`. NaN outside `[-1, 1]`; `-0.0` stays `-0.0`.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     asin: function (x: Float16) r: Float16 {
         r = quick16(single_asin(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = asin_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(asin_accurate(x as Float64))
+            r = Float16.asin_slow(x)
         }
     }
 
     /// The arccosine, in `[0, pi]`. NaN outside `[-1, 1]`; `acos(1.0)` is `+0.0`.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     acos: function (x: Float16) r: Float16 {
         r = quick16(single_acos(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = acos_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(acos_accurate(x as Float64))
+            r = Float16.acos_slow(x)
         }
     }
 
     /// The sine of an angle in radians; any finite argument is reduced exactly (`sin(1e300)` is right). `sin(+-0.0)` keeps its sign; an infinity or NaN gives NaN.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     sin: function (x: Float16) r: Float16 {
         r = quick16(single_sin(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = sin_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(sin_accurate(x as Float64))
+            r = Float16.sin_slow(x)
         }
     }
 
     /// The cosine of an angle in radians; any finite argument is reduced exactly. An infinity or NaN gives NaN.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     cos: function (x: Float16) r: Float16 {
         r = quick16(single_cos(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = cos_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(cos_accurate(x as Float64))
+            r = Float16.cos_slow(x)
         }
     }
 
     /// The tangent of an angle in radians; any finite argument is reduced exactly. `tan(+-0.0)` keeps its sign; an infinity or NaN gives NaN.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     tan: function (x: Float16) r: Float16 {
         r = quick16(single_tan(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = tan_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(tan_accurate(x as Float64))
+            r = Float16.tan_slow(x)
         }
     }
 
     /// `sin(pi * x)`, with the argument reduced exactly: `sin_pi(n)` is a zero with the sign of `x`, `sin_pi(0.5)` is `1.0`. An infinity or NaN gives NaN.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     sin_pi: function (x: Float16) r: Float16 {
         r = quick16(single_sin_pi(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = sin_pi_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(sin_pi_accurate(x as Float64))
+            r = Float16.sin_pi_slow(x)
         }
     }
 
     /// `cos(pi * x)`, with the argument reduced exactly: `cos_pi(0.5)` is `+0.0`, `cos_pi(1.0)` is `-1.0`. An infinity or NaN gives NaN.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     cos_pi: function (x: Float16) r: Float16 {
         r = quick16(single_cos_pi(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = cos_pi_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(cos_pi_accurate(x as Float64))
+            r = Float16.cos_pi_slow(x)
         }
     }
 
     /// `tan(pi * x)`: `tan_pi(n)` is a zero with the sign of `x`, and at the half-integers (the poles) it is an infinity with the sign of `x`. An infinity or NaN gives NaN.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     tan_pi: function (x: Float16) r: Float16 {
         r = quick16(single_tan_pi(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = tan_pi_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(tan_pi_accurate(x as Float64))
+            r = Float16.tan_pi_slow(x)
         }
     }
 
     /// The logarithm of `x` to `base`, `ln(x) / ln(base)`. NaN when
     /// `x` is negative or `base` is not positive or is `1.0`.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     log: function (x: Float16, base: Float16) r: Float16 {
         r = quick16(single_log(x as Float64, base as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = log_base_kernel(x as Float64, base as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(log_base_accurate(x as Float64, base as Float64))
+            r = Float16.log_slow(x, base)
         }
     }
 
     /// The sine and cosine of an angle in radians, as `(sine, cosine)`; each is
     /// exactly what `sin` and `cos` return.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     sin_cos: function (x: Float16) (sine: Float16, cosine: Float16) {
         quick_sine: Float64, quick_cosine: Float64 = single_sin_cos(x as Float64)
         sine = quick16(quick_sine)
         cosine = quick16(quick_cosine)
-        if not (sine.is_nan() or cosine.is_nan()) {
-            return
-        }
 
-        @unlikely()
-        s: Scaled, c: Scaled = sin_cos_kernel(x as Float64)
-        sine = if s.sure16() then s.round16() else mp_round16(sin_accurate(x as Float64))
-        cosine = if c.sure16() then c.round16() else mp_round16(cos_accurate(x as Float64))
+        if sine.is_nan() or cosine.is_nan() {
+            @unlikely()
+            sine = Float16.sin_slow(x)
+            cosine = Float16.cos_slow(x)
+        }
     }
 
     /// The angle of the point `(x, y)`, whose `y` comes first as in C, in
     /// `[-pi, pi]`, with C's `atan2` special values: `atan2(+-0.0, -0.0)` is `+-pi`,
     /// `atan2(+-0.0, +0.0)` is `+-0.0`, and infinities give multiples of `pi/4`.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     atan2: function (y: Float16, x: Float16) r: Float16 {
         r = quick16(single_atan2(y as Float64, x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = atan2_kernel(y as Float64, x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(atan2_accurate(y as Float64, x as Float64))
+            r = Float16.atan2_slow(y, x)
         }
     }
 
@@ -727,60 +729,220 @@ Float16: structure {
     /// exponent is NaN; `pow(+-0.0, y)` is an infinity for negative `y`; `pow(-1.0, +-inf)` is `1.0`.
     /// Exact when the result is representable (`pow(3.0, 2.0)`).
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     pow: function (x: Float16, y: Float16) r: Float16 {
         r = quick16(single_pow(x as Float64, y as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = pow_kernel(x as Float64, y as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(pow_accurate(x as Float64, y as Float64))
+            r = Float16.pow_slow(x, y)
         }
     }
 
     /// `x` raised to the integer power `n` (`pow` with an exact exponent).
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     pow_int: function (x: Float16, n: Int32) r: Float16 {
         r = quick16(single_pow(x as Float64, n as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = pow_kernel(x as Float64, n as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(pow_accurate(x as Float64, n as Float64))
+            r = Float16.pow_int_slow(x, n)
         }
     }
 
     /// The cube root (defined for negative values; exact for cubes).
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     cbrt: function (x: Float16) r: Float16 {
         r = quick16(single_cbrt(x as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = cbrt_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(cbrt_accurate(x as Float64))
+            r = Float16.cbrt_slow(x)
         }
     }
 
     /// `sqrt(x^2 + y^2)` without intermediate overflow; an infinity wins over NaN.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     hypot: function (x: Float16, y: Float16) r: Float16 {
         r = quick16(single_hypot(x as Float64, y as Float64))
+
         if r.is_nan() {
             @unlikely()
-            s: Scaled = hypot_kernel(x as Float64, y as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(hypot_accurate(x as Float64, y as Float64))
+            r = Float16.hypot_slow(x, y)
         }
     }
 
     /// The `n`-th root of `x`: negative values have odd roots only, `n = 0` is NaN,
     /// and a negative `n` is the reciprocal root.
     ///
-    /// Correctly rounded (to nearest, ties to even): the kernel's result (error below 2^-90 relative) is rounded when every value within 2^-70 relative of it rounds alike, and otherwise a 384-bit evaluation decides, which takes a value within 2^-240 relative of a midpoint for the midpoint (the hardest cases known, other than exact midpoints, come no closer than 2^-150; `atan2` steps past the window itself when its quotient is a subnormal midpoint).
+    /// Correctly rounded: the `Float16` nearest to the exact result (ties to even), on every machine.
     root: function (x: Float16, n: Int32) r: Float16 {
         r = quick16(single_root(x as Float64, n as Float64))
+
         if r.is_nan() {
             @unlikely()
+            r = Float16.root_slow(x, n)
+        }
+    }
+
+    private {
+        exp_slow: function (x: Float16) r: Float16 {
+            s: Scaled = exp_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(exp_accurate(x as Float64))
+        }
+
+        exp2_slow: function (x: Float16) r: Float16 {
+            s: Scaled = exp2_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(exp2_accurate(x as Float64))
+        }
+
+        exp10_slow: function (x: Float16) r: Float16 {
+            s: Scaled = exp10_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(exp10_accurate(x as Float64))
+        }
+
+        exp_m1_slow: function (x: Float16) r: Float16 {
+            s: Scaled = expm1_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(exp_m1_accurate(x as Float64))
+        }
+
+        ln_slow: function (x: Float16) r: Float16 {
+            s: Scaled = ln_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(ln_accurate(x as Float64))
+        }
+
+        log2_slow: function (x: Float16) r: Float16 {
+            s: Scaled = log2_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(log2_accurate(x as Float64))
+        }
+
+        log10_slow: function (x: Float16) r: Float16 {
+            s: Scaled = log10_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(log10_accurate(x as Float64))
+        }
+
+        ln_1p_slow: function (x: Float16) r: Float16 {
+            s: Scaled = ln_1p_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(ln_1p_accurate(x as Float64))
+        }
+
+        erf_slow: function (x: Float16) Float16 => erf_kernel(x as Float64).round16()
+
+        erfc_slow: function (x: Float16) Float16 => erfc_kernel(x as Float64).round16()
+
+        gamma_slow: function (x: Float16) Float16 => gamma_kernel(x as Float64).round16()
+
+        ln_gamma_slow: function (x: Float16) Float16 => lgamma_kernel(x as Float64).round16()
+
+        sinh_slow: function (x: Float16) r: Float16 {
+            s: Scaled = sinh_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(sinh_accurate(x as Float64))
+        }
+
+        cosh_slow: function (x: Float16) r: Float16 {
+            s: Scaled = cosh_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(cosh_accurate(x as Float64))
+        }
+
+        tanh_slow: function (x: Float16) r: Float16 {
+            s: Scaled = tanh_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(tanh_accurate(x as Float64))
+        }
+
+        asinh_slow: function (x: Float16) r: Float16 {
+            s: Scaled = asinh_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(asinh_accurate(x as Float64))
+        }
+
+        acosh_slow: function (x: Float16) r: Float16 {
+            s: Scaled = acosh_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(acosh_accurate(x as Float64))
+        }
+
+        atanh_slow: function (x: Float16) r: Float16 {
+            s: Scaled = atanh_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(atanh_accurate(x as Float64))
+        }
+
+        atan_slow: function (x: Float16) r: Float16 {
+            s: Scaled = atan_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(atan_accurate(x as Float64))
+        }
+
+        asin_slow: function (x: Float16) r: Float16 {
+            s: Scaled = asin_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(asin_accurate(x as Float64))
+        }
+
+        acos_slow: function (x: Float16) r: Float16 {
+            s: Scaled = acos_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(acos_accurate(x as Float64))
+        }
+
+        sin_slow: function (x: Float16) r: Float16 {
+            s: Scaled = sin_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(sin_accurate(x as Float64))
+        }
+
+        cos_slow: function (x: Float16) r: Float16 {
+            s: Scaled = cos_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(cos_accurate(x as Float64))
+        }
+
+        tan_slow: function (x: Float16) r: Float16 {
+            s: Scaled = tan_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(tan_accurate(x as Float64))
+        }
+
+        sin_pi_slow: function (x: Float16) r: Float16 {
+            s: Scaled = sin_pi_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(sin_pi_accurate(x as Float64))
+        }
+
+        cos_pi_slow: function (x: Float16) r: Float16 {
+            s: Scaled = cos_pi_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(cos_pi_accurate(x as Float64))
+        }
+
+        tan_pi_slow: function (x: Float16) r: Float16 {
+            s: Scaled = tan_pi_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(tan_pi_accurate(x as Float64))
+        }
+
+        log_slow: function (x: Float16, base: Float16) r: Float16 {
+            s: Scaled = log_base_kernel(x as Float64, base as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(log_base_accurate(x as Float64, base as Float64))
+        }
+
+        atan2_slow: function (y: Float16, x: Float16) r: Float16 {
+            s: Scaled = atan2_kernel(y as Float64, x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(atan2_accurate(y as Float64, x as Float64))
+        }
+
+        pow_slow: function (x: Float16, y: Float16) r: Float16 {
+            s: Scaled = pow_kernel(x as Float64, y as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(pow_accurate(x as Float64, y as Float64))
+        }
+
+        pow_int_slow: function (x: Float16, n: Int32) r: Float16 {
+            s: Scaled = pow_kernel(x as Float64, n as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(pow_accurate(x as Float64, n as Float64))
+        }
+
+        cbrt_slow: function (x: Float16) r: Float16 {
+            s: Scaled = cbrt_kernel(x as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(cbrt_accurate(x as Float64))
+        }
+
+        hypot_slow: function (x: Float16, y: Float16) r: Float16 {
+            s: Scaled = hypot_kernel(x as Float64, y as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(hypot_accurate(x as Float64, y as Float64))
+        }
+
+        root_slow: function (x: Float16, n: Int32) r: Float16 {
             s: Scaled = root_kernel(x as Float64, n)
             r = if s.sure16() then s.round16() else mp_round16(root_accurate(x as Float64, n))
         }

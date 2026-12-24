@@ -8,8 +8,11 @@ module (see reference.py), split into double-double (hi, lo) pairs, and
 printed as a shortest round-trip literal, so the Lilac compiler reads back
 exactly the same doubles. The polynomial evaluators are unrolled Horner
 schemes whose low-order tail (the terms too small to need double-double)
-runs in plain `Float64`.
+runs in plain `Float64`. The larger tables go in files of their own beside it,
+`tables/*.bin`: numbers of 64 bits, the low byte first.
 """
+import os
+import struct
 import sys
 from decimal import Decimal, localcontext
 from fractions import Fraction
@@ -29,6 +32,19 @@ def lit(x):
     if s in ('inf', '-inf', 'nan'):
         raise ValueError(s)
     return s
+
+
+def view_of(name, rows):
+    """Writes `rows` of doubles to a file, and returns the statement that binds
+    them, one after another, to `view`."""
+    values = [float(value) for row in rows for value in row]
+    folder = os.path.join(os.path.dirname(sys.argv[1]), 'tables')
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, f'{name}.bin'), 'wb') as file:
+        file.write(struct.pack(f'<{len(values)}d', *values))
+    array = f'@array(@fbit64, {len(values)})'
+    start = f'ref @byte_buffer_ptr(@embed_file("tables/{name}.bin"))'
+    return f'view: readonly {array} = {start} as ref unknown as ref {array}'
 
 
 def to_frac(d):
@@ -224,26 +240,13 @@ for j in range(LOG_FIRST, LOG_LAST + 1):
     t = Fraction(t)
     th, tl = split(t, 2)
     rows.append((float(c), th, tl))
-emit("    /// The log table: for `m` near `j / 64`, the entries `c`, `-ln c` high and `-ln c` low")
-emit("    /// of entry `j - 45`, with `c` a multiple of 2^-7 near `64 / j`.")
-emit("    LogTable: structure {")
-for i, (c, th, tl) in enumerate(rows):
-    emit(f"        c{i}: Float64")
-    emit(f"        h{i}: Float64")
-    emit(f"        l{i}: Float64")
-emit("    }")
-emit()
-emit("    log_table: LogTable = LogTable {")
-for i, (c, th, tl) in enumerate(rows):
-    emit(f"        c{i} = {lit(c)}, h{i} = {lit(th)}, l{i} = {lit(tl)}" + ("," if i + 1 < len(rows) else ""))
-emit("    }")
-emit()
 emit(f"    LOG_TABLE_FIRST: Int32 => {LOG_FIRST}")
 emit(f"    LOG_TABLE_LAST: Int32 => {LOG_LAST}")
 emit()
-emit("    /// Entry `index` (0-based) of the log table: `c`, then `-ln c` as a `Dd`.")
+emit("    /// Entry `index` of the log table: for `m` near `j / 64` with `j = index + 45`, a")
+emit("    /// `c` near `64 / j`, a multiple of 2^-7, and `-ln c`.")
 emit("    log_table_entry: function (index: Int32) (c: Float64, t: Dd) {")
-emit("        view: ref @array(@fbit64, " + str(3 * len(rows)) + ") = (ref log_table) as ref unknown as ref @array(@fbit64, " + str(3 * len(rows)) + ")")
+emit("        " + view_of("log", rows))
 emit("        base: @bit_native = (index * 3).to_uint_wrapping() as @bit_native")
 emit("        raw_c: @fbit64 = @array_at(ref view, base)")
 emit("        raw_h: @fbit64 = @array_at(ref view, @i_add_native(base, 0x1))")
@@ -252,23 +255,6 @@ emit("        c = raw_c as Float64")
 emit("        t = Dd.new(raw_h as Float64, raw_l as Float64)")
 emit("    }")
 emit()
-
-
-def table(type_name, global_name, doc, rows, fields):
-    """Emits a table of `Float64` rows as a structure global, row-major."""
-    emit(f"    /// {doc}")
-    emit(f"    {type_name}: structure {{")
-    for i in range(len(rows)):
-        for f in fields:
-            emit(f"        {f}{i}: Float64")
-    emit("    }")
-    emit()
-    emit(f"    {global_name}: {type_name} = {type_name} {{")
-    for i, row in enumerate(rows):
-        cells = ", ".join(f"{f}{i} = {lit(v)}" for f, v in zip(fields, row))
-        emit(f"        {cells}" + ("," if i + 1 < len(rows) else ""))
-    emit("    }")
-    emit()
 
 
 # ---- the fast tier (plain doubles): exp by 2^(j/128), ln by 1/c --------------------
@@ -289,10 +275,9 @@ for j in range(128):
     head = Fraction(math.floor(Fraction(h) * 2 ** 25), 2 ** 25)
     assert bits_of(head) <= 26
     rows.append((float(head), float(Fraction(h) - head), l))
-table('ExpTable', 'exp_table', "`2^(j / 128)` for `j` = 0 to 127: the high double's 26-bit head and the rest of it, and the low double.", rows, ['a', 'b', 'l'])
 emit("    /// Entry `j` of the exp table: `2^(j / 128) = a + b + l`, with `a` 26 bits and `a + b` a double.")
 emit("    exp_table_entry: function (j: Int32) (a: Float64, b: Float64, l: Float64) {")
-emit("        view: ref @array(@fbit64, 384) = (ref exp_table) as ref unknown as ref @array(@fbit64, 384)")
+emit("        " + view_of("exp", rows))
 emit("        base: @bit_native = (j * 3).to_uint_wrapping() as @bit_native")
 emit("        raw_a: @fbit64 = @array_at(ref view, base)")
 emit("        raw_b: @fbit64 = @array_at(ref view, @i_add_native(base, 0x1))")
@@ -344,12 +329,10 @@ ln2h = Fraction(round(L2 * 2 ** 42), 2 ** 42)
 assert bits_of(ln2h) <= 42
 fconst('LN_2_HIGH42', ln2h, "`ln 2` in 42 bits, so that an exponent times it is exact ...")
 fconst('LN_2_LOW42', L2 - ln2h, "... and the rest of it.")
-table('LnTable', 'ln_table',
-      f"For `m` in `[1 + j/128, 1 + (j+1)/128)`: `R` (26 bits) near `1 / m` (from `j` = {LN_SPLIT}, near `1 / (2 m)`), and `-ln R` (from {LN_SPLIT}, `-ln (2 R)`) as a pair.",
-      rows, ['r', 'h', 'l'])
-emit("    /// Entry `j` of the ln table: `R`, then `-ln R` (or `-ln 2R`) as a `Dd`.")
+emit("    /// Entry `j` of the ln table, for `m` in `[1 + j/128, 1 + (j+1)/128)`: `R`, of 26 bits,")
+emit(f"    /// near `1 / m` (from {LN_SPLIT} on, near `1 / (2 m)`), and `-ln R` (`-ln (2 R)`).")
 emit("    ln_table_entry: function (j: Int32) (r: Float64, t: Dd) {")
-emit("        view: ref @array(@fbit64, 384) = (ref ln_table) as ref unknown as ref @array(@fbit64, 384)")
+emit("        " + view_of("ln", rows))
 emit("        base: @bit_native = (j * 3).to_uint_wrapping() as @bit_native")
 emit("        raw_r: @fbit64 = @array_at(ref view, base)")
 emit("        raw_h: @fbit64 = @array_at(ref view, @i_add_native(base, 0x1))")
@@ -452,21 +435,9 @@ rows = []
 for j in range(0, 65):
     v = Fraction(R.atan_(Fraction(j, 64))) if j else Fraction(0)
     rows.append(split(v, 2))
-emit("    /// `atan(j / 64)` for `j` in 0..=64, as (high, low) pairs.")
-emit("    AtanTable: structure {")
-for i in range(len(rows)):
-    emit(f"        h{i}: Float64")
-    emit(f"        l{i}: Float64")
-emit("    }")
-emit()
-emit("    atan_table: AtanTable = AtanTable {")
-for i, (h, l) in enumerate(rows):
-    emit(f"        h{i} = {lit(h)}, l{i} = {lit(l)}" + ("," if i + 1 < len(rows) else ""))
-emit("    }")
-emit()
 emit("    /// `atan(j / 64)`.")
 emit("    atan_table_entry: function (j: Int32) res: Dd {")
-emit(f"        view: ref @array(@fbit64, {2 * len(rows)}) = (ref atan_table) as ref unknown as ref @array(@fbit64, {2 * len(rows)})")
+emit("        " + view_of("atan", rows))
 emit("        base: @bit_native = (j * 2).to_uint_wrapping() as @bit_native")
 emit("        raw_h: @fbit64 = @array_at(ref view, base)")
 emit("        raw_l: @fbit64 = @array_at(ref view, @i_add_native(base, 0x1))")

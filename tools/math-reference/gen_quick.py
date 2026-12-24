@@ -1,13 +1,17 @@
-"""Generates the tables and short polynomials of the quick tier of `Standard`'s
+"""Generates the tables and short polynomials of the quick tiers of `Standard`'s
 elementary functions.
 
     python tools/math-reference/gen_quick.py lib/Standard
 
 It writes `float_single_tables.lilac` (`Float32`'s and `Float16`'s tier, whose
-functions are in `float_single.lilac`). Each polynomial is the shortest
-`minimax.py` finds for the error asked, and its `///` says the bound found for it.
+functions are in `float_single.lilac`) and `float_fast_tables.lilac` (`Float64`'s,
+in `float_fast.lilac`), with the tables in `tables/*.bin`: numbers of 64 bits, the
+low byte first, which cost a compile nothing to read. Each polynomial is the
+shortest `minimax.py` finds for the error asked, and its `///` says the bound
+found for it.
 """
 import math
+import os
 import struct
 import sys
 from decimal import Decimal, localcontext
@@ -17,7 +21,9 @@ import minimax
 import reference as R
 
 factorial = math.factorial
+FOLDER = f'{sys.argv[1]}/tables'
 lines = []
+os.makedirs(FOLDER, exist_ok=True)
 
 
 def emit(text=''):
@@ -69,30 +75,27 @@ def polynomial(name, doc, found):
     emit()
 
 
-def table(name, doc, values, raw=False):
-    """A table of `Float64`s (`@bit64`s when `raw`), and the function that
-    reads one."""
+def table(name, doc, values, raw=False, width=None):
+    """A table of `Float64`s (`@bit64`s when `raw`) in a file of its own, and the
+    function that reads one, or gives a whole row of `width`."""
     kind = '@bit64' if raw else 'Float64'
     cell = '@bit64' if raw else '@fbit64'
-    show = (lambda v: f'0x{v:016X}') if raw else literal
-    title = ''.join(part.capitalize() for part in name.split('_'))
     count = len(values)
-    emit(f'{title}: structure {{')
-    for i in range(count):
-        emit(f'    v{i}: {kind}')
-    emit('}')
-    emit()
-    emit(f'{name}: {title} = {title} {{')
-    for i in range(0, count, 4):
-        row = ', '.join(f'v{k} = {show(values[k])}' for k in range(i, min(i + 4, count)))
-        emit(f'    {row}' + (',' if i + 4 < count else ''))
-    emit('}')
-    emit()
+    with open(f'{FOLDER}/{name}.bin', 'wb') as file:
+        file.write(struct.pack(f'<{count}{"Q" if raw else "d"}', *values))
+    start = f'ref @byte_buffer_ptr(@embed_file("tables/{name}.bin")) as ref unknown'
     emit(f'/// {doc}')
-    emit(f'{name}_at: function (index: @bit_native) value: {kind} {{')
-    emit(f'    view: ref @array({cell}, {count}) = '
-         f'(ref {name}) as ref unknown as ref @array({cell}, {count})')
-    emit(f'    value = @array_at(ref view, index)' + ('' if raw else ' as Float64'))
+    if width:
+        view = f'@array({cell}, {width})'
+        emit(f'{name}_row: function (index: @bit_native) row: readonly {view} {{')
+        emit(f'    start: ref unknown = {start}')
+        emit(f'    offset: @bit_native = @i_mul_native(index, 0x{8 * width:X})')
+        emit(f'    row = @ptr_add(start, offset) as ref {view}')
+    else:
+        view = f'@array({cell}, {count})'
+        emit(f'{name}_at: function (index: @bit_native) value: {kind} {{')
+        emit(f'    view: readonly {view} = {start} as ref {view}')
+        emit(f'    value = @array_at(ref view, index)' + ('' if raw else ' as Float64'))
     emit('}')
     emit()
 
@@ -204,7 +207,6 @@ def pieces(name, doc, function, start, width, count, wanted):
         worst = max(worst, error)
         values += found
     table(name, f'{doc}, within 2^{math.log2(worst):.1f}: {wanted} coefficients to a row.', values)
-    print(name, count, wanted, math.log2(worst), file=sys.stderr)
 
 
 def erf_slope(x):
@@ -266,3 +268,123 @@ private {{
 
 
 write('float_single_tables.lilac', 'The tables and polynomials of `float_single.lilac`.')
+
+# ---- the tier of `Float64`: pairs within 2^-64 or so --------------------------------
+
+
+def odd(name, function, series, reach, error=2 ** -66):
+    """The rest of an odd function, `(f(t) - t) / t^3`, near 0."""
+    polynomial(name, f'`({function} t - t) / t^3` for `|t| <= {reach}`, where `x = t^2`',
+               minimax.shortest(series, 0, reach ** 2, error, 1))
+
+
+NEAR = Fraction(1, 64)
+polynomial('fast_exp_m1_rest', '`(e^x - 1 - x - x^2 / 2) / x^3` for `|x| <= 1 / 32`',
+           minimax.shortest([Fraction(1, factorial(i + 3)) for i in range(24)],
+                            -2 * NEAR, 2 * NEAR, 2 ** -66, 2, Fraction(98, 100)))
+odd('fast_sinh_rest', 'sinh', [Fraction(1, factorial(2 * i + 3)) for i in range(14)], 2 * NEAR)
+odd('fast_asin_rest', 'asin', arcsine[:24], NEAR)
+odd('fast_asinh_rest', 'asinh', [(-1) ** (i + 1) * c for i, c in enumerate(arcsine[:24])], NEAR)
+polynomial('fast_ln_rest', '`(ln(1 + x) - x + x^2 / 2 - x^3 / 3) / x^4` for `|x| <= 2^-7`',
+           minimax.shortest([Fraction((-1) ** (i + 1), i + 4) for i in range(24)],
+                            -Fraction(1, 128), Fraction(1, 128), 2 ** -75, 3))
+odd('fast_atanh_rest', 'atanh', [Fraction(1, 2 * i + 3) for i in range(24)], NEAR)
+tangent = []
+for i in range(1, 26):
+    n = 2 * i + 2
+    tangent.append(Fraction(R.bernoulli(n)) * 2 ** n * (2 ** n - 1) / factorial(n))
+odd('fast_tanh_rest', 'tanh', tangent, NEAR)
+odd('fast_atan_rest', 'atan', [Fraction((-1) ** (i + 1), 2 * i + 3) for i in range(20)],
+    Fraction(1, 120))
+
+
+
+def pair(name, value, doc):
+    high = float(value)
+    emit(f'/// {doc}')
+    emit(f'{name}: Dd => Dd.new({literal(high)}, {literal(float(value - Fraction(high)))})')
+    emit()
+
+
+pair('FAST_THIRD', Fraction(1, 3), '`1 / 3`.')
+pair('FAST_TWELFTH', Fraction(1, 12), '`1 / 12`, the first term of Stirling\'s series.')
+TURN = 256
+constant('FAST_TURN_SCALE', TURN / 2 / PI, '`128 / π`: an angle in 256ths of a turn.')
+rest = PI / 128
+for part, says in [(1, '`π / 128` in 33 bits, so that `n` times it is exact for `n < 2^20`, ...'),
+                   (2, '... the next 33 bits ...')]:
+    head, rest = split_bits(rest, 33)
+    constant(f'FAST_STEP_{part}', head, says)
+constant('FAST_STEP_3', rest, '... and the rest.')
+sines = []
+for k in range(TURN + TURN // 4):
+    sine = Fraction(R.sinpi_(Fraction(k, TURN // 2)))
+    if sine == 0:
+        sines += [0.0, 0.0]
+        continue
+    head = split_bits(abs(sine), 26)[0] * (1 if sine > 0 else -1)
+    sines += [float(head), float(sine - head)]
+table('fast_sines', '`sin(k π / 128)` as 26 bits and a double; its cosine is 64 rows on.',
+      sines)
+reach = Fraction(1228, 100000)
+odd('fast_sin_rest', 'sin', [Fraction((-1) ** (i + 1), factorial(2 * i + 3)) for i in range(12)], reach)
+polynomial('fast_cos_rest', '`(cos t - 1 + t^2 / 2) / t^4` for `|t| <= π / 256`, where `x = t^2`',
+           minimax.shortest([Fraction((-1) ** i, factorial(2 * i + 4)) for i in range(12)],
+                            0, reach ** 2, 2 ** -70, 2))
+
+
+ROW = 13
+
+
+def fast_rows(name, doc, function, centers):
+    """A row for each `(center, reach)`: the first coefficient as a pair, the
+    second as 26 bits and a double, and the others."""
+    wanted = ROW - 4
+    worst, values = 0.0, []
+    for center, reach in centers:
+        series = minimax.sampled(lambda t: function(center + t), reach, 34)
+        value = abs(series[0]) * Fraction(9, 10)
+        found, error = minimax.fit(series[2:], -reach, reach, wanted - 1, 2, value)
+        worst = max(worst, error)
+        first = float(series[0])
+        head = float(split_bits(abs(series[1]), 26)[0] * (1 if series[1] > 0 else -1))
+        values += [first, float(series[0] - Fraction(first)), head,
+                   float(series[1] - Fraction(head))] + found
+    table(name, f'{doc}, within 2^{math.log2(worst):.1f}: {ROW} numbers to a row.', values,
+          width=ROW)
+
+
+def by_size(first, last):
+    """The middles of the 32nds of each power of two from `2^first` to `last`."""
+    centers, power = [], Fraction(2) ** first
+    while power < last:
+        for k in range(32):
+            if power * (1 + Fraction(k, 32)) < last:
+                centers.append((power * (1 + Fraction(2 * k + 1, 64)), power / 64))
+        power *= 2
+    return centers
+
+
+def ln_gamma_quotient(x):
+    with localcontext() as context:
+        context.prec = 90
+        return Fraction(R.dec(Fraction(R.gamma_(x))).ln()) / ((x - 1) * (x - 2))
+
+
+polynomial('fast_erf_rest', '`(erf(t) √π / (2 t) - 1) / t^2` for `|t| <= 1 / 64`, where `x = t^2`',
+           minimax.shortest([Fraction((-1) ** (i + 1), factorial(i + 1) * (2 * i + 3)) for i in range(14)],
+                            0, NEAR ** 2, 2 ** -66, 1))
+fast_rows('fast_erf', '`erf` around the middle of each 32nd of a power of two from 1/64 to 6',
+          lambda x: Fraction(R.erf_(x)), by_size(-6, 6))
+fast_rows('fast_erfc', '`erfc(x) e^(x^2)` around the middle of each 32nd of a power of two from '
+          '1/2 to 27', erfc_scaled, by_size(-1, 27))
+fast_rows('fast_gamma', '`gamma` around the middle of each 32nd of `[2, 3]`',
+          lambda x: Fraction(R.gamma_(x)),
+          [(2 + Fraction(2 * k + 1, 64), Fraction(1, 64)) for k in range(32)])
+fast_rows('fast_ln_gamma', '`ln gamma(x) / ((x - 1) (x - 2))` around the middle of each 32nd of a '
+          'power of two from 1/2 to 8', ln_gamma_quotient, by_size(-1, 8))
+polynomial('fast_stirling_rest', '`((ln gamma(z) - (z - 1/2) ln z + z - ln(2 π) / 2) z - 1 / 12) / x` for '
+           '`z >= 8`, where `x = 1 / z^2`',
+           minimax.shortest(stirling[1:], 0, Fraction(1, 64), 2 ** -66, 1))
+
+write('float_fast_tables.lilac', 'The tables and polynomials of `float_fast.lilac`.')

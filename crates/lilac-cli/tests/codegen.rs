@@ -390,3 +390,36 @@ f: export function (n: @bit32) r: @bit32 {
         "{text}"
     );
 }
+
+/// A function that only seldom-run code calls stays out of line.
+#[test]
+fn a_function_called_only_unlikely_is_set_aside() {
+    let source = "\
+rare: function (n: @bit32) r: @bit32 {
+    r = @i_mul_32(n, n)
+}
+
+usual: function (n: @bit32) r: @bit32 {
+    r = @i_add_32(n, n)
+}
+
+f: export function (n: @bit32) r: @bit32 {
+    r = usual(n)
+
+    if n == 0x7 {
+        @unlikely()
+        r = @i_add_32(usual(r), rare(n))
+    }
+}
+";
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("set_aside.lilac");
+    std::fs::write(&file, source).expect("writes");
+    let output = lilac()
+        .args(["emit-llvm", "--mode=release"])
+        .arg(&file)
+        .output()
+        .expect("runs");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("call void @.root.rare"), "{text}");
+    assert!(!text.contains("call void @.root.usual"), "{text}");
+}
