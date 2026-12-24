@@ -25,6 +25,7 @@ disagrees with `SPEC.md` or `AGENTS.md`, the plan is out of date.
 | [Memory safety](memory-safety-plan.md) | done, phases 0 to 7 | checked builds: the roadmap's stage 19 |
 | [Threads](threads-plan.md) | done, phases 1 to 6 | a thread pool, `RwLock`: the roadmap's stage 14; async |
 | [Math](math-plan.md) | phases 0 to 6; `Random` came with the roadmap (2.9) | choosing the CPU, linear algebra, SIMD: the roadmap's stages 15 and 16 |
+| [Vectors, matrices and shapes](math-types-plan.md) | not started | all of it: the roadmap's 16.5 |
 | [Math speed](math-speed-plan.md) | not started | all of it: the roadmap's stage 15 |
 | [iOS](ios-plan.md) | built | it has never run on a Mac: the roadmap's stage 17 |
 | [Moves](moves-plan.md) | phases 1 to 4 | phase 5, only if it is needed |

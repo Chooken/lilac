@@ -797,6 +797,8 @@ Tests:
 
 ## Phase 9: linear algebra (`Standard.Math`)
 
+*(Replaced 2026-12-25 by `docs/math-types-plan.md`: plain types, not generic ones.)*
+
 For games, graphics and simulations; generic over the scalar.
 
 - `Vector2[T]`, `Vector3[T]`, `Vector4[T]` (fields `x y z w`):

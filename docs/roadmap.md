@@ -677,11 +677,12 @@ would gain little on a processor with 16-byte registers.
 
 ### 16.5 Vectors and matrices for games (M) [math 9]
 
-`Vector2` to `Vector4`, `Matrix3`, `Matrix4` and `Quaternion` in `Standard`.
+Waffle's vectors move to `Standard.Math`, with matrices, rotations, transforms and
+shapes beside them, all at once. The plan is `docs/math-types-plan.md`.
 
-- **To settle first:** Waffle has its own (`src/Waffle/Math`), so this is
-  only worth it if they move here rather than exist twice.
-- It needs neither 16.1 nor the rest, so it can come forward.
+- **Settled** (2026-12-25): the vectors move here rather than exist twice.
+- **Waits** for the go-ahead. The last step changes Waffle, The Lost Grammar and the
+  guide, so nobody else may be working in them then. The first six don't.
 
 ---
 
