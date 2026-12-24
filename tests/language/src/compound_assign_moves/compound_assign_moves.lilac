@@ -1,0 +1,46 @@
+// `x += e` on a local moves `x` into the operator instead of copying it,
+// also once a method has borrowed it: adding to a string in a loop costs
+// what it adds, not what is there.
+
+using Standard
+using Standard.Testing
+
+copies: Int = 0
+
+Text: structure {
+    size: Int
+
+    @on_copy: function (self) result: Text {
+        copies += 1
+        result = Text { size = self.size }
+    }
+
+    @on_drop: function (self) nothing {
+    }
+
+    get_size: function (self: readonly Text) Int => self.size
+
+    @add: function (left: Text, right: Int) result: Text {
+        left.size += right
+        result = @move(left)
+    }
+}
+
+add_in_a_loop: function (times: Int) total: Int {
+    text: Text = Text { size = 0 }
+    total = text.get_size()
+    i: Int = 0
+
+    loop if i < times {
+        text += i
+        total = text.get_size()
+        i += 1
+    }
+}
+
+test "adding to a local in a loop copies nothing" {
+    copies = 0
+
+    expect_equal(add_in_a_loop(5), 10)
+    expect_equal(copies, 0)
+}

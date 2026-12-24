@@ -209,9 +209,17 @@ is never at fault.
 
 ### 13.6 `s += x` in a loop (S)
 
-`docs/string-plan.md` says it copies the whole string each time once `s` has
-been borrowed. Borrows have ended at their last use since 9.10, so this may
-be fixed. Measure it, and fix it if not.
+**Measured** (2026-12-24). A local is fixed: ten additions copy nothing, also
+with method calls between them. A **field, a global and a `ref` parameter still
+copy each time**, so `self.text += line` in a loop is slow.
+`self.text.add(line)` is not.
+
+**Needs a yes.** `SPEC.md` says there are no separate in-place hooks, and this
+would add them: an optional `@add_assign: function (self, other: T) nothing`
+(and one each for `-=`, `*=`, `/=` and `%=`), which `+=` calls where there is
+one, and `x = x + e` where not. `String` would have it, and Waffle's vectors
+wouldn't need it. Moving the text out of the field and back needs no hook, but
+goes wrong when both sides are the same string.
 
 ### 13.7 Conversions that have to be asked for (M)
 

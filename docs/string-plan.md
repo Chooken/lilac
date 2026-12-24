@@ -452,15 +452,16 @@ strings friendlier:
 
 - **`s += x` on a borrowed string copies.** `x += e` is `x = x + e`.
   When `s` is unborrowed there, the last-use rule moves it into `@add`,
-  which appends in place: amortized O(1). But any earlier method call
-  on `s` borrows it for the rest of the scope, so `s += x` in a loop
-  copies the string every time, O(n²). Until this is fixed, the docs
-  teach `s.add(x)` for appending.
+  which appends in place: amortized O(1). *(2026-12-24: a borrow ends at
+  its last use since 9.10, so this is every local, unless a `ref` to it is
+  used later. A field, a global and a `ref` parameter still copy the
+  string every time, O(n²): `s.add(x)` does not.)*
   - The fix is a small plan of its own: compound assignment moves its
     target into the operator once `e` is evaluated, since the place is
     written again right after.
   - That is only safe if no hook can observe the empty place, which
-    needs settling first.
+    needs settling first. *(It can: in `self.text += other`, `other` may be
+    `self.text`. The roadmap's 13.6 has the alternative.)*
 - **`for c in s.characters() { … }`**: sugar over the
   `next() T else nothing` shape every view already has. It is the
   biggest win for beginners across all collections.
