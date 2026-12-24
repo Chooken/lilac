@@ -1290,12 +1290,12 @@ main: function () nothing {
         assert!(names.contains(&".root.main"), "{names:?}");
     }
 
-    /// A live `@linux_syscall` off Linux x86-64/aarch64 is `E035`, with the call
+    /// A live `@linux_tls_size` off Linux x86-64/aarch64 is `E035`, with the call
     /// chain; an unreachable one, or one on Linux, is fine.
     #[test]
     fn syscall_needs_linux() {
         let src = "call: function () r: @bit_native {
-    r = @linux_syscall(0x27, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0)
+    r = @linux_tls_size()
 }
 main: function () nothing {
     r: @bit_native = call()
@@ -1310,7 +1310,7 @@ main: function () nothing {
         let text = session.render_diagnostics();
         assert!(
             text.contains(
-                "error[E035]: `@linux_syscall` is not available on `x86_64-pc-windows-msvc`"
+                "error[E035]: `@linux_tls_size` is not available on `x86_64-pc-windows-msvc`"
             ),
             "{text}"
         );
@@ -1327,7 +1327,7 @@ main: function () nothing {
         }
 
         let dead = "call: function () r: @bit_native {
-    r = @linux_syscall(0x27, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0)
+    r = @linux_tls_size()
 }
 main: function () nothing {}
 ";

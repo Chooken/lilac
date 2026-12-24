@@ -36,8 +36,7 @@
   once as ordinary LIR in `lilac-ir::runtime` and shared by all backends. It
   makes no OS call: the compiler has no OS layer. Backends hand-write only
   the leaf intrinsics (`@ptr_add`, `@memcpy`, `@memmove`, `@memset`,
-  `@memcmp`, `@lilac_abort`, `@linux_syscall`: the Linux system-call
-  instruction, `@trace_head` and `@panic_depth`: thread-local slots,
+  `@memcmp`, `@lilac_abort`, `@trace_head` and `@panic_depth`: thread-local slots,
   `@spin_hint`: x86 `pause`, aarch64 `yield`, else nothing, and the
   thread leaves below). `IR_SPEC.md`, "What a backend writes itself",
   lists every hand-written routine with the test that pins it. Write no
@@ -45,11 +44,11 @@
   `lilac_ir::runtime` as LIR, where any backend gets it.
 - Instruction builtins (lowering's `leaf_of`, to a `lilac_ir::Leaf`, the
   enum `LirCallee::Builtin` holds, with its signature, `Leaf::sig`): `@memcpy`/
-  `@memmove`/`@memset`/`@linux_syscall`/`@spin_hint` call their leaf, `@ptr_add`
+  `@memmove`/`@memset`/`@spin_hint` call their leaf, `@ptr_add`
   is a `getelementptr i8` in place (wrapping, not `inbounds`), `@trap` calls
   `@lilac_abort` then ends the block `unreachable`, and `@ptr_to_address`/
   `@address_to_ptr` lower inline to `bitcast`s. `@align_of` is a constant like `@size_of`. A reachable user
-  `@linux_syscall` or `@linux_thread_clone` off Linux x86-64/aarch64
+  `@linux_tls_size` or `@linux_thread_clone` off Linux x86-64/aarch64
   (`Target::has_syscall`) is `E035`, checked after DCE like `E031`
   (`lilac_ir::check_live_syscalls`). So is `@fbit128` arithmetic, negation
   or ordering, which no target has instructions for and nothing links the
@@ -427,7 +426,8 @@
   or in a library every `Program` function. `lib/Standard/Runtime` defines the hooks
   over `Standard.Os`.
 - `Standard.Os` is two levels. The raw namespaces `Os.Windows` (kernel32
-  `extern`s), `Os.Linux` (`@linux_syscall` wrappers, the calls x86-64 and Arm
+  `extern`s), `Os.Linux` (wrappers of `system_call`, an `assembly function` per
+  processor, for the calls x86-64 and Arm
   share) and `Os.MacOs` (libSystem `extern`s) mirror the platform exactly:
   its names, argument orders, constant values and failure convention
   (`GetLastError`, raw `-errno` with `is_error`/`errno_of`, `errno()`).

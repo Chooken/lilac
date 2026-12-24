@@ -1,4 +1,4 @@
-// Linux system calls, made directly with `@linux_syscall`: no C library, also
+// Linux system calls, made directly with `system_call`: no C library, also
 // under `--libc`. Names, argument orders and constants are the kernel's,
 // so the man pages document them. Only calls both x86-64 and 64-bit Arm
 // have are here: `openat`, not `open`; `pipe2`, not `pipe`.
@@ -6,6 +6,45 @@
 // A call returns the kernel's raw result: a value, or `-errno` on failure
 // (`is_error`, `errno_of`). C `int` is `@bit32`; `long`, `size_t`, `off_t`
 // and addresses are `@bit_native`; `void *` is `ref unknown`.
+
+/// Asks the kernel for system call `number` with up to six arguments, 0 for
+/// the ones it has no use for. The answer is the kernel's raw result
+/// (`is_error`).
+system_call: function (number: @bit_native, a: @bit_native, b: @bit_native, c: @bit_native, d: @bit_native, e: @bit_native, f: @bit_native) result: @bit_native => lilac_system_call(number, a, b, c, d, e, f)
+
+private {
+    // The arguments arrive where C puts them and leave where the kernel
+    // wants them. The kernel keeps every other register.
+    if @builtin.Target.os == .Linux and @builtin.Target.arch == .X86_64 {
+        lilac_system_call: assembly function (number: @bit_native, a: @bit_native, b: @bit_native, c: @bit_native, d: @bit_native, e: @bit_native, f: @bit_native) result: @bit_native {
+            "movq %rdi, %rax"
+            "movq %rsi, %rdi"
+            "movq %rdx, %rsi"
+            "movq %rcx, %rdx"
+            "movq %r8, %r10"
+            "movq %r9, %r8"
+            "movq 8(%rsp), %r9"
+            "syscall"
+            "retq"
+        }
+    } else if @builtin.Target.os == .Linux and @builtin.Target.arch == .Aarch64 {
+        lilac_system_call: assembly function (number: @bit_native, a: @bit_native, b: @bit_native, c: @bit_native, d: @bit_native, e: @bit_native, f: @bit_native) result: @bit_native {
+            "mov x8, x0"
+            "mov x0, x1"
+            "mov x1, x2"
+            "mov x2, x3"
+            "mov x3, x4"
+            "mov x4, x5"
+            "mov x5, x6"
+            "svc #0"
+            "ret"
+        }
+    } else {
+        lilac_system_call: function (number: @bit_native, a: @bit_native, b: @bit_native, c: @bit_native, d: @bit_native, e: @bit_native, f: @bit_native) result: @bit_native {
+            @compile_error("Standard.Os.Linux needs Linux on x86-64 or 64-bit Arm; pick another system's code with `@builtin.Target.os`")
+        }
+    }
+}
 
 /// The system-call number: `x86` on x86-64, `arm` on 64-bit Arm.
 call_number: function (x86: @bit_native, arm: @bit_native) number: @bit_native {

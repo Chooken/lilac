@@ -7,8 +7,7 @@
 //! (`llvm.memcpy`), `@memmove`/`@memset` (`llvm.memmove`/`llvm.memset`),
 //! `@memcmp` (C's `memcmp`),
 //! `@lilac_abort` (`llvm.trap` + `unreachable`), `@spin_hint` (`pause` or
-//! `yield`), `@linux_syscall` (the Linux
-//! system-call instruction, as inline assembly), `@trace_head` (the
+//! `yield`), `@trace_head` (the
 //! address of the shadow-stack head global) and `@panic_depth` (the address
 //! of the panic depth). Each uses the value ABI from
 //! `lilac_ir::Leaf::sig`.
@@ -16,7 +15,7 @@
 use inkwell::builder::Builder;
 use inkwell::module::Linkage;
 use inkwell::types::{BasicMetadataTypeEnum, BasicTypeEnum};
-use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FunctionValue, ValueKind};
+use inkwell::values::{BasicValueEnum, FunctionValue};
 use inkwell::ThreadLocalMode;
 
 use lilac_error::bug;
@@ -48,9 +47,6 @@ pub(crate) fn emit_runtime(lower: &Lower<'_, '_>) {
     }
     if used.contains(&Leaf::Abort) {
         abort(lower);
-    }
-    if used.contains(&Leaf::LinuxSyscall) {
-        syscall(lower);
     }
     if used.contains(&Leaf::SpinHint) {
         spin_hint(lower);
@@ -263,49 +259,4 @@ fn spin_hint(lower: &Lower<'_, '_>) {
 "
     );
     append_ir(lower.module(), ".lilac.spin_hint", &text);
-}
-
-/// `@linux_syscall(n, a0..a5) -> iNative`: the Linux system-call instruction, with
-/// the number and six arguments in the kernel's registers and the result
-/// (or `-errno`) in the first. Only 64-bit x86 and Arm have one.
-fn syscall(lower: &Lower<'_, '_>) {
-    let (assembly, constraints) = match lower.arch() {
-        Arch::X86_64 => (
-            "syscall",
-            "={rax},{rax},{rdi},{rsi},{rdx},{r10},{r8},{r9},~{rcx},~{r11},~{memory}",
-        ),
-        Arch::Aarch64 => (
-            "svc #0",
-            "={x0},{x8},{x0},{x1},{x2},{x3},{x4},{x5},~{memory}",
-        ),
-        other => bug!(
-            Span::dummy(),
-            "`@linux_syscall` has no instruction for {other:?}"
-        ),
-    };
-    let native = lower.native_int();
-    let params = [BasicMetadataTypeEnum::from(native); 7];
-    let fn_type = native.fn_type(&params, false);
-    let function = lower.runtime_fn(".lilac.linux_syscall", fn_type);
-    let builder = entry(lower, function);
-    let instruction = lower.context().create_inline_asm(
-        fn_type,
-        assembly.to_owned(),
-        constraints.to_owned(),
-        true,
-        false,
-        None,
-        false,
-    );
-    let args: Vec<BasicMetadataValueEnum<'_>> = (0..7)
-        .map(|index| param(function, index, "syscall").into())
-        .collect();
-    let call = checked(
-        builder.build_indirect_call(fn_type, instruction, &args, "result"),
-        "syscall",
-    );
-    let ValueKind::Basic(result) = call.try_as_basic_value() else {
-        bug!(Span::dummy(), "`@linux_syscall` returned void");
-    };
-    checked(builder.build_return(Some(&result)), "return syscall");
 }

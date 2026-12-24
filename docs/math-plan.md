@@ -778,8 +778,9 @@ The default stays portable: x86-64-v1 (SSE2), `pentium4` on i686 and
   today. The generated `@builtin` changes only for programs that name
   it.
 - **Runtime dispatch is deferred.** That is one binary, several kernels
-  picked at entry. It needs a CPU query intrinsic (`@x86_cpuid`,
-  `E035` off x86 like `@linux_syscall`) and then follows the
+  picked at entry. It needs an assembly function for `cpuid` (an
+  intrinsic is an operation every processor has, and only x86 has this
+  one) and then follows the
   `default_allocator` pattern: a global function value filled at entry.
 
 Tests:

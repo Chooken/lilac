@@ -2434,36 +2434,16 @@ mod tests {
         assert!(linux.contains("define weak ptr @memcpy("), "{linux}");
     }
 
-    /// `@linux_syscall` reaches the kernel through `.lilac.linux_syscall`, the
-    /// architecture's system-call instruction, and the process is entered
-    /// through the assembly `.lilac.native_entry`, which calls
-    /// `.lilac.native_main` with the arguments from the stack.
+    /// A Linux process is entered through the assembly
+    /// `.lilac.native_entry`, which calls `.lilac.native_main` with the
+    /// arguments from the stack.
     #[test]
-    fn linux_system_calls_and_entry() {
-        for (triple, instruction, entry) in [
-            (
-                "x86_64-unknown-linux-gnu",
-                "asm sideeffect \"syscall\"",
-                "leaq 16(%rsp,%rdi,8), %rdx",
-            ),
-            (
-                "aarch64-unknown-linux-gnu",
-                "asm sideeffect \"svc #0\"",
-                "add x2, x1, x0, lsl #3",
-            ),
+    fn linux_entry() {
+        for (triple, entry) in [
+            ("x86_64-unknown-linux-gnu", "leaq 16(%rsp,%rdi,8), %rdx"),
+            ("aarch64-unknown-linux-gnu", "add x2, x1, x0, lsl #3"),
         ] {
-            let mut insts = Vec::new();
-            let args = ["n", "a0", "a1", "a2", "a3", "a4", "a5"];
-            for place in args.iter().chain(&["r"]) {
-                alloca(&mut insts, place, "#bit_native");
-            }
-            call(
-                &mut insts,
-                LirCallee::Builtin(Leaf::LinuxSyscall),
-                &args,
-                &["r"],
-            );
-            let module = executable_module(triple, insts);
+            let module = executable_module(triple, Vec::new());
             let backend = lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O0);
             let context = inkwell::context::Context::create();
             let (built, _) = backend
@@ -2476,8 +2456,6 @@ mod tests {
                 )
                 .expect("builds");
             let text = built.print_to_string().to_string();
-            assert!(text.contains("define i64 @.lilac.linux_syscall("), "{text}");
-            assert!(text.contains(instruction), "{triple}: {text}");
             assert!(text.contains(entry), "{triple}: {text}");
             assert!(
                 text.contains("define void @.lilac.native_main(i64"),

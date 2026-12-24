@@ -1302,8 +1302,6 @@ pub enum Leaf {
     Abort,
     /// `@spin_hint()`: x86 `pause`, aarch64 `yield`, else nothing.
     SpinHint,
-    /// `@linux_syscall(number, six arguments)`: the system-call instruction.
-    LinuxSyscall,
     /// `@linux_thread_clone(...)`: Linux's own thread.
     LinuxThreadClone,
     /// `@linux_tls_size()`: the bytes a thread's thread-local block needs.
@@ -1316,7 +1314,7 @@ pub enum Leaf {
 
 impl Leaf {
     /// Every leaf.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 11] = [
         Self::Memcpy,
         Self::Memmove,
         Self::Memset,
@@ -1324,7 +1322,6 @@ impl Leaf {
         Self::PtrAdd,
         Self::Abort,
         Self::SpinHint,
-        Self::LinuxSyscall,
         Self::LinuxThreadClone,
         Self::LinuxTlsSize,
         Self::TraceHead,
@@ -1342,7 +1339,6 @@ impl Leaf {
             Self::PtrAdd => "@ptr_add",
             Self::Abort => "@lilac_abort",
             Self::SpinHint => "@spin_hint",
-            Self::LinuxSyscall => "@linux_syscall",
             Self::LinuxThreadClone => "@linux_thread_clone",
             Self::LinuxTlsSize => "@linux_tls_size",
             Self::TraceHead => "@trace_head",
@@ -1360,10 +1356,7 @@ impl Leaf {
     /// [`Target::has_syscall`] targets have (`E035`).
     #[must_use]
     pub fn is_system_call(self) -> bool {
-        matches!(
-            self,
-            Self::LinuxSyscall | Self::LinuxThreadClone | Self::LinuxTlsSize
-        )
+        matches!(self, Self::LinuxThreadClone | Self::LinuxTlsSize)
     }
 
     /// Its input and output place types.
@@ -1387,7 +1380,6 @@ impl Leaf {
                 vec![LirTy::byte_ref()],
             ),
             Self::Abort | Self::SpinHint => (vec![], vec![]),
-            Self::LinuxSyscall => (vec![LirTy::BitNative; 7], vec![LirTy::BitNative]),
             Self::LinuxThreadClone => (
                 vec![
                     LirTy::BitNative,

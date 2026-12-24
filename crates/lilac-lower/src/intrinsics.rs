@@ -176,7 +176,6 @@ impl Lower<'_> {
             | Intrinsic::Memcpy
             | Intrinsic::Memmove
             | Intrinsic::Memset
-            | Intrinsic::LinuxSyscall
             | Intrinsic::LinuxThreadClone
             | Intrinsic::LinuxTlsSize
             | Intrinsic::SpinHint => {
@@ -755,7 +754,6 @@ fn leaf_of(intrinsic: Intrinsic) -> Option<Leaf> {
         Intrinsic::Memmove => Leaf::Memmove,
         Intrinsic::Memset => Leaf::Memset,
         Intrinsic::PtrAdd => Leaf::PtrAdd,
-        Intrinsic::LinuxSyscall => Leaf::LinuxSyscall,
         Intrinsic::LinuxThreadClone => Leaf::LinuxThreadClone,
         Intrinsic::LinuxTlsSize => Leaf::LinuxTlsSize,
         Intrinsic::Trap => Leaf::Abort,

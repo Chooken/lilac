@@ -127,24 +127,20 @@ the object format, how the system starts a program, and the main thread's
 `thread_local` memory, which has to exist before any Lilac code runs. Every
 system has its own version of that.
 
-### 12.1 Unused assembly functions are left out (S)
+### 12.1 Unused assembly functions are left out
 
-Every assembly function in a program is written into it, called or not.
-Ones that nothing reaches are removed like any other function. Otherwise
-12.2 puts them in every Linux program, and each build assembles them.
-
-- **Test:** a program that calls one of two has only that one.
+**Turned down** (2026-12-24). Something other than Lilac code may use one: the
+linker enters `examples/bare` at its `boot`, and C or a linker script can name
+one too. Dropping what Lilac doesn't call would break those. Keeping them costs a
+few dozen bytes in a Linux program, and 40 ms in a build that has any, which is
+assembling them once to report mistakes.
 
 ### 12.2 System calls (S–M)
 
-`@linux_syscall` becomes an assembly function in `Os.Linux`, one for x86-64
-and one for AArch64. On any other processor, the same function is a
-`@compile_error`, so the library writes the message.
-
-- It is called by C's rules. On x86-64 the seventh argument comes on the
-  stack, and `rcx` becomes `r10`.
-- `tests/libs/TinyRuntime` and `FormatRuntime` get one of their own.
-- **Measure** a cheap call (`getpid`) before and after.
+**Done** (2026-12-24). `@linux_syscall` is `Os.Linux.system_call`, an assembly
+function for x86-64 and one for AArch64. Anywhere else it is a `@compile_error`
+that `Standard` words, with the calls that led to it. The two small runtimes in
+`tests/libs` have their own.
 
 ### 12.3 `thread_local` memory, for any system (M–L)
 

@@ -11,16 +11,7 @@
 @exit: function (code: @bit32) nothing {
     match @builtin.Target.os {
         .Windows => ExitProcess(code)
-        .Linux => match @builtin.Target.arch {
-            .X86_64 => {
-                result: @bit_native = @linux_syscall(0xe7, @extend_zero(code), 0x0, 0x0, 0x0, 0x0, 0x0)
-            }
-            .Aarch64 => {
-                result: @bit_native = @linux_syscall(0x5e, @extend_zero(code), 0x0, 0x0, 0x0, 0x0, 0x0)
-            }
-        } else {
-            exit(code)
-        }
+        .Linux => format_exit(code)
         .MacOs => exit(code)
         .None => exit(code)
     }
@@ -69,15 +60,8 @@ private {
                 written: @bit32 = 0x0
                 ok: @bit32 = WriteFile(GetStdHandle(0xFFFFFFF4), data, @truncate(length), ref written, @address_to_ptr(0x0))
             }
-            .Linux => match @builtin.Target.arch {
-                .X86_64 => {
-                    result: @bit_native = @linux_syscall(0x1, 0x2, @ptr_to_address(data), length, 0x0, 0x0, 0x0)
-                }
-                .Aarch64 => {
-                    result: @bit_native = @linux_syscall(0x40, 0x2, @ptr_to_address(data), length, 0x0, 0x0, 0x0)
-                }
-            } else {
-                result: @bit_native = write(0x2, data, length)
+            .Linux => {
+                result: @bit_native = format_write(0x2, data, length)
             }
             .MacOs => {
                 result: @bit_native = write(0x2, data, length)
@@ -86,6 +70,36 @@ private {
                 result: @bit_native = write(0x2, data, length)
             }
         }
+    }
+
+    // Linux system calls: `exit_group` and `write`.
+    if @builtin.Target.os == .Linux and @builtin.Target.arch == .X86_64 {
+        format_exit: assembly function (code: @bit32) nothing {
+            "movl $231, %eax"
+            "syscall"
+            "ud2"
+        }
+
+        format_write: assembly function (fildes: @bit32, buf: ref unknown, nbyte: @bit_native) result: @bit_native {
+            "movl $1, %eax"
+            "syscall"
+            "retq"
+        }
+    } else if @builtin.Target.os == .Linux and @builtin.Target.arch == .Aarch64 {
+        format_exit: assembly function (code: @bit32) nothing {
+            "mov x8, #94"
+            "svc #0"
+            "brk #0"
+        }
+
+        format_write: assembly function (fildes: @bit32, buf: ref unknown, nbyte: @bit_native) result: @bit_native {
+            "mov x8, #64"
+            "svc #0"
+            "ret"
+        }
+    } else {
+        format_exit: extern "exit" function (code: @bit32) nothing
+        format_write: extern "write" function (fildes: @bit32, buf: ref unknown, nbyte: @bit_native) result: @bit_native
     }
 
     ExitProcess: extern function (code: @bit32) nothing

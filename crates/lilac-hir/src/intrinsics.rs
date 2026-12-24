@@ -494,9 +494,6 @@ pub enum Intrinsic {
     PtrToAddress,
     /// `@address_to_ptr(address)`: an integer address as a reference.
     AddressToPtr,
-    /// `@linux_syscall(number, a0, a1, a2, a3, a4, a5)`: the Linux system-call
-    /// instruction (`E035` on other targets).
-    LinuxSyscall,
     /// `@linux_thread_clone(flags, stack, parent_tid, child_tid, tls_area,
     /// tls_size, entry, argument)`: Linux `clone` of a thread that calls the
     /// C function `entry(argument)` on `stack`, then exits. With
@@ -746,7 +743,7 @@ impl Signature {
 
 impl Intrinsic {
     /// The intrinsics with a fixed name.
-    const PLAIN: [(&'static str, Self); 70] = [
+    const PLAIN: [(&'static str, Self); 69] = [
         ("@truncate", Self::Truncate),
         ("@extend_zero", Self::ExtendZero),
         ("@extend_sign", Self::ExtendSign),
@@ -765,7 +762,6 @@ impl Intrinsic {
         ("@ptr_add", Self::PtrAdd),
         ("@ptr_to_address", Self::PtrToAddress),
         ("@address_to_ptr", Self::AddressToPtr),
-        ("@linux_syscall", Self::LinuxSyscall),
         ("@linux_thread_clone", Self::LinuxThreadClone),
         ("@linux_tls_size", Self::LinuxTlsSize),
         ("@starts_thread", Self::StartsThread),
@@ -1245,18 +1241,6 @@ impl Intrinsic {
             ),
             Self::PtrToAddress => sig(&[("pointer", Ref(Ty::Unknown))], Some(native)),
             Self::AddressToPtr => sig(&[("address", native)], Some(Ref(Ty::Unknown))),
-            Self::LinuxSyscall => sig(
-                &[
-                    ("number", native),
-                    ("a0", native),
-                    ("a1", native),
-                    ("a2", native),
-                    ("a3", native),
-                    ("a4", native),
-                    ("a5", native),
-                ],
-                Some(native),
-            ),
             Self::StartsThread => sig(&[("entry", Ref(Ty::Unknown))], None),
             Self::LinuxThreadClone => {
                 let opaque = Ref(Ty::Unknown);
@@ -1371,9 +1355,6 @@ impl Intrinsic {
             Self::PtrAdd => "The address `offset` bytes past `pointer`.",
             Self::PtrToAddress => "A reference's address as an integer.",
             Self::AddressToPtr => "An integer address as a reference.",
-            Self::LinuxSyscall => {
-                "The Linux system-call instruction: system call `number` with six arguments, returning its raw result (a negative errno on failure). Only on Linux x86-64 and aarch64 (`E035` elsewhere)."
-            }
             Self::LinuxThreadClone => {
                 "Linux `clone` of a thread that calls the C function `entry(argument)` on `stack`, then exits. With `CLONE_SETTLS`, its thread-local storage is built in the zeroed `tls_area` of `tls_size` bytes. Only on Linux x86-64 and aarch64 (`E035` elsewhere)."
             }
@@ -1905,12 +1886,6 @@ mod tests {
             Intrinsic::AddressToPtr.signature().result,
             Some(Slot::Ref(Ty::Unknown))
         );
-        let sig = Intrinsic::LinuxSyscall.signature();
-        assert_eq!(
-            sig.slots().collect::<Vec<_>>(),
-            vec![Slot::Builtin(Ty::BitNative); 7]
-        );
-        assert_eq!(sig.result, Some(Slot::Builtin(Ty::BitNative)));
         assert_eq!(
             slots("@memset"),
             vec![

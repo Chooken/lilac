@@ -2380,7 +2380,6 @@ fn builtin_symbol(leaf: Leaf) -> &'static str {
         Leaf::PtrAdd => ".lilac.ptr_add",
         Leaf::Abort => ".lilac.abort",
         Leaf::SpinHint => ".lilac.spin_hint",
-        Leaf::LinuxSyscall => ".lilac.linux_syscall",
         Leaf::TraceHead => ".lilac.trace_head",
         Leaf::PanicDepth => ".lilac.panic_depth",
         Leaf::LinuxThreadClone => ".lilac.linux_thread_clone",

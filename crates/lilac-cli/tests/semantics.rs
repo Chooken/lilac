@@ -492,7 +492,7 @@ through: function () nothing {
 }
 wide: function (x: @fbit128) r: @fbit128 => @f_add_128(x, x)
 call: function () r: @bit_native {
-    r = @linux_syscall(0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0)
+    r = @linux_tls_size()
 }
 fine: function () r: @bit8 => 0x1
 ";

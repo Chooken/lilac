@@ -36,16 +36,7 @@
 @exit: function (code: @bit32) nothing {
     match @builtin.Target.os {
         .Windows => ExitProcess(code)
-        .Linux => match @builtin.Target.arch {
-            .X86_64 => {
-                result: @bit_native = @linux_syscall(0xe7, @extend_zero(code), 0x0, 0x0, 0x0, 0x0, 0x0)
-            }
-            .Aarch64 => {
-                result: @bit_native = @linux_syscall(0x5e, @extend_zero(code), 0x0, 0x0, 0x0, 0x0, 0x0)
-            }
-        } else {
-            exit(code)
-        }
+        .Linux => tiny_exit(code)
         .MacOs => exit(code)
         .None => exit(code)
     }
@@ -118,6 +109,23 @@ private {
     }
 
     GetEnvironmentVariableW: extern function (name: ref @bit16, buffer: ref @bit16, size: @bit32) count: @bit32
+    // Linux system calls: `exit_group`.
+    if @builtin.Target.os == .Linux and @builtin.Target.arch == .X86_64 {
+        tiny_exit: assembly function (code: @bit32) nothing {
+            "movl $231, %eax"
+            "syscall"
+            "ud2"
+        }
+    } else if @builtin.Target.os == .Linux and @builtin.Target.arch == .Aarch64 {
+        tiny_exit: assembly function (code: @bit32) nothing {
+            "mov x8, #94"
+            "svc #0"
+            "brk #0"
+        }
+    } else {
+        tiny_exit: extern "exit" function (code: @bit32) nothing
+    }
+
     ExitProcess: extern function (code: @bit32) nothing
     exit: extern function (code: @bit32) nothing
 }
