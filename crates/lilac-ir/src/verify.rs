@@ -13,7 +13,7 @@ use crate::{
     builtin_fields, fields_of, format_template_layout, is_c_abi_type, is_variadic_arg_type,
     size_align, AddressTarget, ArithOp, AtomicOrdering, CallGraph, LirBlock, LirCallee, LirConst,
     LirExport, LirFunc, LirInst, LirLayout, LirModule, LirOperand, LirTerm, LirTy, PlaceName, Reg,
-    Symbol, UnaryOp, LILAC_IR_VERSION,
+    Symbol, UnaryOp, VectorOp, LILAC_IR_VERSION,
 };
 
 /// Reports every `@compile_error` site in `module` as `E031`. Run after DCE:
@@ -184,6 +184,7 @@ fn defined_reg(inst: &LirInst) -> Option<(&Reg, &LirTy)> {
         | LirInst::AtomicLoad { dst, ty, .. }
         | LirInst::AtomicRmw { dst, ty, .. }
         | LirInst::CmpXchg { dst, ty, .. } => Some((dst, ty)),
+        LirInst::Vector { dst, ty, .. } => dst.as_ref().map(|dst| (dst, ty)),
         _ => None,
     }
 }
@@ -578,6 +579,7 @@ impl Verifier<'_> {
         match ty {
             LirTy::Bit(_) | LirTy::BitNative | LirTy::FBit(_) => true,
             LirTy::Ref(inner) => inner.name() == Some("unknown") || self.valid_type(inner),
+            LirTy::Vector(..) => ty.is_valid_vector(),
             LirTy::Array(elem, _) => {
                 self.valid_type(elem)
                     && size_align(&self.module.layouts, ty, &self.module.target).is_some()
@@ -844,6 +846,30 @@ impl Verifier<'_> {
                 }
                 self.check_operands_are("f.mul.add", &[a, b, c], ty, regs, *span);
                 self.define_reg(regs, dst, ty, false, *span, func);
+            }
+            LirInst::Vector {
+                op,
+                args,
+                dst,
+                ty,
+                span,
+            } => {
+                for reg in args.iter().filter(|reg| !regs.contains_key(reg.as_str())) {
+                    self.error(format!("use of undefined register `{reg}`"), *span);
+                }
+                let types: Vec<&LirTy> = args
+                    .iter()
+                    .filter_map(|reg| regs.get(reg.as_str()).map(|def| def.ty))
+                    .collect();
+                if let Some(problem) = op.problem(&types, ty) {
+                    self.error(problem, *span);
+                }
+                if dst.is_none() != (*op == VectorOp::Store) {
+                    self.error("only a vector's store has no result".to_owned(), *span);
+                }
+                if let Some(dst) = dst {
+                    self.define_reg(regs, dst, ty, false, *span, func);
+                }
             }
             LirInst::CompileError { call_span, .. } => {
                 lilac_error::bug!(*call_span, "`@compile_error` reached verify");

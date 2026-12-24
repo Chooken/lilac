@@ -1,4 +1,5 @@
-//! An array's length (`@array(T, N)`): a number literal, or any constant
+//! An array's length (`@array(T, N)`), and the other numbers the compiler has
+//! to know (a vector's length, a shuffle's lanes): a literal, or any constant
 //! expression (`@array(Int, WIDTH * HEIGHT)`).
 //!
 //! A length is needed while the type holding it is resolved, before the
@@ -24,16 +25,41 @@ impl Checker<'_> {
     /// The length `len` spells, from 1 to `u32::MAX` (LLVM's array limit);
     /// `None` after an error. Each is worked out once.
     pub(crate) fn array_length(&mut self, len: &Expr) -> Option<u64> {
-        if let Expr::Number(text, span) = len {
-            return self.length_in_range(integer_magnitude(text), *span);
+        let number = self.constant_number(len)?;
+        self.length_in_range(number, len.span())
+    }
+
+    /// The lane `lane` names in a `@vector_shuffle` of `count` lanes in all;
+    /// `None` after an error.
+    pub(crate) fn lane_number(&mut self, lane: &Expr, count: u64) -> Option<u64> {
+        let number = self.constant_number(lane)?;
+        if let Some(lane) = number.filter(|lane| *lane < u128::from(count)) {
+            return u64::try_from(lane).ok();
+        }
+        self.diags.emit(
+            Diagnostic::error(
+                codes::E060,
+                format!("the two vectors have {count} lanes, numbered from 0"),
+            )
+            .label(lane.span(), true, "no such lane"),
+        );
+        None
+    }
+
+    /// The integer `len` spells (`Some(None)` for a literal too large);
+    /// `None` after an error. Each is worked out once.
+    #[allow(clippy::option_option)]
+    fn constant_number(&mut self, len: &Expr) -> Option<Option<u128>> {
+        if let Expr::Number(text, _) = len {
+            return Some(integer_magnitude(text));
         }
         let span = len.span();
         if let Some(known) = self.lengths.known.get(&span) {
-            return *known;
+            return known.map(|known| Some(known.into()));
         }
-        let known = self.computed_length(len);
+        let known = self.computed_number(len);
         self.lengths.known.insert(span, known);
-        known
+        known.map(|known| Some(known.into()))
     }
 
     fn length_in_range(&mut self, len: Option<u128>, span: Span) -> Option<u64> {
@@ -49,7 +75,7 @@ impl Checker<'_> {
         len.map(u64::from)
     }
 
-    fn computed_length(&mut self, len: &Expr) -> Option<u64> {
+    fn computed_number(&mut self, len: &Expr) -> Option<u64> {
         let span = len.span();
         if let Some((name, at)) = self.local_in(len) {
             self.diags.emit(
@@ -92,7 +118,7 @@ impl Checker<'_> {
             }
         };
         if let Some(bits) = integer(&value) {
-            return self.length_in_range(Some(u128::from(bits)), span);
+            return Some(bits);
         }
         let found = self.show(hir.ty);
         self.diags.emit(
@@ -247,7 +273,7 @@ fn signature_needs(decl: &FuncDecl, late: &HashSet<String>) -> bool {
 /// Whether `ty` is written with a computed array length, or a `late` type.
 pub(crate) fn needs_length(ty: &AstType, late: &HashSet<String>) -> bool {
     match &ty.shape {
-        TypeShape::Array { element, len } => {
+        TypeShape::Array { element, len } | TypeShape::Vector { element, len } => {
             !matches!(**len, Expr::Number(..)) || needs_length(element, late)
         }
         TypeShape::Named { name, args } => {

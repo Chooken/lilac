@@ -624,9 +624,18 @@ that needs 4 lanes runs everywhere, only slower where the CPU lacks them.
 The type, its layout (the same as C's), how it is passed to C, arithmetic,
 comparisons and masks, and loads and stores.
 
+**Done** (2026-12-24), but for passing one to C by value, which is `E028`: C
+passes a vector in a register or in memory by the features a file is compiled
+with, so there is no one rule to follow. A `ref` crosses.
+
 ### 16.2 Moving lanes (M)
 
 Shuffle, select, insert and extract, conversions, and adding a vector up.
+
+**Done** (2026-12-24). A shuffle's lanes are constants after the two vectors:
+`@vector_shuffle(a, b, 0, 4, 1, 5)`. The conversions are the scalars'
+(`@int_to_float`), and `@vector_reinterpret` reads the same bytes as another
+vector. Every operation is compared with the scalar one on generated inputs.
 
 ### 16.3 `Standard.Math.Simd` (L)
 

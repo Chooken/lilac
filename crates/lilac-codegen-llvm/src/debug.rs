@@ -224,7 +224,8 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
                     )
                     .as_type()
             }
-            LirTy::Array(element, count) => {
+            // A debugger shows a vector's lanes as it does an array's elements.
+            LirTy::Array(element, count) | LirTy::Vector(element, count) => {
                 let element = self.ty(element);
                 let (bits, align) = size.map_or((0, 8), |size| {
                     (Self::bits(size.size), Self::align_bits(size.align))

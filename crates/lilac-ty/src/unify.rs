@@ -57,6 +57,7 @@ impl Types {
                 },
             ) if base == found_base => self.unify_slots(args, found_args, known, done),
             (TypeKind::Array { elem, .. }, TypeKind::Array { elem: found, .. })
+            | (TypeKind::Vector { elem, .. }, TypeKind::Vector { elem: found, .. })
             | (TypeKind::FormatArgs { writer: elem }, TypeKind::FormatArgs { writer: found }) => {
                 self.unify_in(*elem, *found, known, done)
             }
@@ -107,7 +108,9 @@ impl Types {
                     params.insert(*index as usize);
                 }
                 TypeKind::Instance { args, .. } => waiting.extend(args.iter().map(|arg| arg.id)),
-                TypeKind::Array { elem, .. } => waiting.push(*elem),
+                TypeKind::Array { elem, .. } | TypeKind::Vector { elem, .. } => {
+                    waiting.push(*elem);
+                }
                 TypeKind::FormatArgs { writer } => waiting.push(*writer),
                 TypeKind::Func {
                     params,

@@ -18,6 +18,8 @@ pub enum LirTy {
     Ref(Box<LirTy>),
     /// `[N x T]`: `N` elements of `T` in a row.
     Array(Box<LirTy>, u64),
+    /// `<N x T>`: `N` numbers in one register of the processor.
+    Vector(Box<LirTy>, u64),
     /// Any other `#name`, stored without the `#`: a module layout
     /// (`#Object`), a builtin aggregate (`#byte_buffer`, `#format_args`), or
     /// `#unknown` (only valid behind a `ref`).
@@ -108,34 +110,62 @@ impl LirTy {
     }
 
     /// The width in bits of a scalar (`ptr_bits` for `#bit_native` and
-    /// pointers); `None` for aggregates.
+    /// pointers); `None` for aggregates and vectors.
     #[must_use]
     pub fn bits(&self, ptr_bits: u32) -> Option<u32> {
         match self {
             Self::Bit(bits) | Self::FBit(bits) => Some(u32::from(*bits)),
             Self::BitNative | Self::Ref(_) => Some(ptr_bits),
-            Self::Named(_) | Self::Array(..) => None,
+            Self::Named(_) | Self::Array(..) | Self::Vector(..) => None,
         }
     }
 
     /// The C ABI scalar a scalar type is laid out as (`#bit_native` as a
-    /// pointer, `uintptr_t`); `None` for aggregates.
+    /// pointer, `uintptr_t`); `None` for aggregates and vectors.
     #[must_use]
     pub fn scalar(&self) -> Option<Scalar> {
         match self {
             Self::Bit(bits) => Scalar::bit(u32::from(*bits)),
             Self::FBit(bits) => Scalar::float(u32::from(*bits)),
             Self::BitNative | Self::Ref(_) => Some(Scalar::Pointer),
-            Self::Named(_) | Self::Array(..) => None,
+            Self::Named(_) | Self::Array(..) | Self::Vector(..) => None,
         }
     }
 
     /// Whether a register may hold this type: a `#bit`, `#fbit`,
-    /// `#bit_native` or `ref`. Aggregates (a named layout or an array) live
-    /// in places.
+    /// `#bit_native`, `ref` or a vector. Aggregates (a named layout or an
+    /// array) live in places.
     #[must_use]
     pub fn is_scalar(&self) -> bool {
+        self.scalar().is_some() || self.lanes().is_some()
+    }
+
+    /// Whether one comparison of two registers says two of these are equal. A
+    /// vector's gives an answer for each lane, so it is compared as bytes.
+    #[must_use]
+    pub fn compares_as_one(&self) -> bool {
         self.scalar().is_some()
+    }
+
+    /// A vector's lane type and how many it has.
+    #[must_use]
+    pub fn lanes(&self) -> Option<(&LirTy, u64)> {
+        match self {
+            Self::Vector(lane, len) => Some((lane, *len)),
+            _ => None,
+        }
+    }
+
+    /// What a comparison of two vectors like this one gives: integers as wide
+    /// as its lanes, every bit of a lane set where the answer is yes.
+    #[must_use]
+    pub fn mask(&self) -> Option<LirTy> {
+        let (lane, len) = self.lanes()?;
+        let bits = match lane {
+            Self::Bit(bits) | Self::FBit(bits) => *bits,
+            _ => return None,
+        };
+        Some(Self::Vector(Box::new(Self::Bit(bits)), len))
     }
 
     /// The layout name of a `Named` type (without `#`).
@@ -147,17 +177,26 @@ impl LirTy {
         }
     }
 
-    /// Parses a type spelling (`#bit32`, `ref #Object`, `[4 x #bit8]`).
-    /// `None` when it does not start with `#`, `ref ` or `[`.
+    /// Parses a type spelling (`#bit32`, `ref #Object`, `[4 x #bit8]`,
+    /// `<4 x #fbit32>`). `None` when it does not start with `#`, `ref `, `[`
+    /// or `<`.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         if let Some(inner) = text.strip_prefix("ref ") {
             return Self::parse(inner).map(Self::to_ref);
         }
-        if let Some(inner) = text.strip_prefix('[') {
-            let (len, elem) = inner.strip_suffix(']')?.split_once(" x ")?;
+        let row = |inner: &str| {
+            let (len, elem) = inner.split_once(" x ")?;
             let len = len.parse::<u64>().ok().filter(|n| *n.to_string() == *len)?;
-            return Some(Self::Array(Box::new(Self::parse(elem)?), len));
+            Some((Box::new(Self::parse(elem)?), len))
+        };
+        if let Some(inner) = text.strip_prefix('[') {
+            let (elem, len) = row(inner.strip_suffix(']')?)?;
+            return Some(Self::Array(elem, len));
+        }
+        if let Some(inner) = text.strip_prefix('<') {
+            let (lane, len) = row(inner.strip_suffix('>')?)?;
+            return Some(Self::Vector(lane, len));
         }
         let name = text.strip_prefix('#')?;
         let width = |digits: &str, allowed: &[u16]| {
@@ -193,6 +232,7 @@ impl fmt::Display for LirTy {
             Self::FBit(bits) => write!(f, "#fbit{bits}"),
             Self::Ref(inner) => write!(f, "ref {inner}"),
             Self::Array(elem, len) => write!(f, "[{len} x {elem}]"),
+            Self::Vector(lane, len) => write!(f, "<{len} x {lane}>"),
             Self::Named(name) => write!(f, "#{name}"),
         }
     }

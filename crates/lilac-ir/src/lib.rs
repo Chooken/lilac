@@ -26,6 +26,7 @@ mod print;
 pub mod runtime;
 pub mod trace;
 mod ty;
+mod vectors;
 mod verify;
 
 pub use dce::{drop_unused_failures, prune_unreachable, reach, CallGraph, Edge, EdgeKind, Reach};
@@ -36,6 +37,7 @@ pub use runtime::{
     PanicMessage, PanicRuntime, THREAD_LOCAL_SETUP,
 };
 pub use ty::LirTy;
+pub use vectors::{LaneOp, VectorOp};
 pub use verify::{check_live_compile_errors, check_live_wide_floats, verify};
 
 /// IR version header; bump on any normative IR change.
@@ -913,6 +915,19 @@ pub enum LirInst {
         /// Instruction span.
         span: Span,
     },
+    /// `&d: #t = vector.op &a, &b`: an operation on vectors.
+    Vector {
+        /// Operator.
+        op: VectorOp,
+        /// Operand registers.
+        args: Vec<Reg>,
+        /// Destination register; a store has none.
+        dst: Option<Reg>,
+        /// The result's type, or what a store writes.
+        ty: LirTy,
+        /// Instruction span.
+        span: Span,
+    },
     /// `@compile_error` site. Lowering never emits one in the dead arm of a
     /// constant condition; [`check_live_compile_errors`] reports every site
     /// that survives DCE as `E031`, so reaching `verify` is an internal error.
@@ -1394,7 +1409,8 @@ impl fmt::Display for Leaf {
 /// or an aggregate by value (a C struct: an object, an enum's tagged union
 /// or a builtin layout), which each backend passes by its target's rules.
 /// An array is not one, since C passes no array by value, and neither is
-/// `#unknown`, which has no size.
+/// `#unknown`, which has no size, or a vector, which C's ABIs pass in ways
+/// that hang on the processor's features.
 ///
 /// This is the single source of truth for the `extern` accept-set, shared by
 /// the `E028` frontend validation (`lilac-lower`) and the LLVM signature
@@ -1403,7 +1419,7 @@ impl fmt::Display for Leaf {
 #[must_use]
 pub fn is_c_abi_type(ty: &LirTy) -> bool {
     match ty {
-        LirTy::Array(..) => false,
+        LirTy::Array(..) | LirTy::Vector(..) => false,
         LirTy::Named(name) => name != "unknown",
         _ => true,
     }
@@ -1535,6 +1551,10 @@ pub fn size_align<S: std::hash::BuildHasher>(
         LirTy::Array(elem, len) => {
             let elem = size_align(layouts, elem, target)?;
             lilac_layout::array_layout(target, elem, *len).ok()
+        }
+        LirTy::Vector(lane, len) => {
+            let lane = size_align(layouts, lane, target)?;
+            Some(lilac_layout::vector_layout(target, lane, *len))
         }
         LirTy::Named(name) => match layouts.get(name) {
             Some(layout) => Some(SizeAlign {

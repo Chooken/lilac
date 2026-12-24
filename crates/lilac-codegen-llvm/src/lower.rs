@@ -10,6 +10,7 @@
 
 mod c_call;
 mod math;
+mod vectors;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -465,6 +466,15 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             LirTy::FBit(32) => self.context.f32_type().into(),
             LirTy::FBit(64) => self.context.f64_type().into(),
             LirTy::FBit(128) => self.context.f128_type().into(),
+            LirTy::Vector(lane, count) => {
+                let count = u32::try_from(*count)
+                    .unwrap_or_else(|_| bug!(self.at(), "`{ty}` has too many lanes"));
+                match self.lir_type(lane) {
+                    BasicTypeEnum::IntType(lane) => lane.vec_type(count).into(),
+                    BasicTypeEnum::FloatType(lane) => lane.vec_type(count).into(),
+                    _ => bug!(self.at(), "`{ty}` has lanes of no number"),
+                }
+            }
             LirTy::Named(_) | LirTy::Array(..) => {
                 match lilac_ir::size_align(&self.lir.layouts, ty, &self.lir.target) {
                     Some(sized) => self.bytes_type(sized.size),
@@ -519,7 +529,17 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// The alignment of a scalar LLVM type: its C scalar's on the target
     /// (`lilac_target::Target::scalar_layout`), the table every layout is
     /// built from.
+    /// A vector's hangs on its size.
     fn scalar_align(&self, ty: BasicTypeEnum<'ctx>) -> u32 {
+        if let BasicTypeEnum::VectorType(vector) = ty {
+            let lane = match vector.get_element_type() {
+                BasicTypeEnum::IntType(lane) => lane.get_bit_width() / 8,
+                BasicTypeEnum::FloatType(lane) if lane == self.context.f64_type() => 8,
+                _ => 4,
+            };
+            let size = u64::from(vector.get_size() * lane);
+            return u32::try_from(self.lir.target.vector_align(size)).unwrap_or(1);
+        }
         let scalar = match ty {
             BasicTypeEnum::IntType(int) => Scalar::bit(int.get_bit_width()),
             BasicTypeEnum::FloatType(float) => [
@@ -628,7 +648,11 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             return Some(());
         }
         match ty {
-            LirTy::Bit(_) | LirTy::BitNative | LirTy::FBit(32 | 64) | LirTy::Ref(_) => {
+            LirTy::Bit(_)
+            | LirTy::BitNative
+            | LirTy::FBit(32 | 64)
+            | LirTy::Ref(_)
+            | LirTy::Vector(..) => {
                 parts.push((offset, ty.clone()));
                 (parts.len() <= MOST_COPIED_PARTS).then_some(())
             }
@@ -1145,6 +1169,9 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
                 let value = self.lower_unary(*op, src, builder, state);
                 state.regs.insert(dst.clone(), value);
             }
+            LirInst::Vector {
+                op, args, dst, ty, ..
+            } => self.lower_vector(op, args, dst.as_ref(), ty, builder, state),
             LirInst::MulAdd { a, b, c, dst, .. } => {
                 let value = self.lower_mul_add([a, b, c], builder, state);
                 state.regs.insert(dst.clone(), value);

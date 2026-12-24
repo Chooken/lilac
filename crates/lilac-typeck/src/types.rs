@@ -122,6 +122,7 @@ impl Checker<'_> {
                 self.function_value(ty, TypeRef::reference(id))
             }
             TypeShape::Array { element, len } => self.resolve_array(ty, element, len),
+            TypeShape::Vector { element, len } => self.resolve_vector(ty, element, len),
             TypeShape::FormatArgs { writer } => self.resolve_format_args(ty, writer),
             // Outside a method's receiver, `self` names no type.
             TypeShape::SelfType => self.resolve_named(ty, "self", &[], false),
@@ -473,6 +474,7 @@ impl Checker<'_> {
                 self.layouts.ensured.insert(ty.id);
                 return Ok(());
             }
+            TypeKind::Vector { .. } => return self.check_vector_type(ty.id, span),
             TypeKind::FormatArgs { writer } => {
                 return self.ensure_type(TypeRef::value(writer), span);
             }

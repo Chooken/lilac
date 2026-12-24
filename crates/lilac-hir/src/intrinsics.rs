@@ -6,6 +6,10 @@
 
 use lilac_ty::Builtin as Ty;
 
+mod vectors;
+
+pub use vectors::Lanes;
+
 /// Integer container width named by a `_W` suffix.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum IntWidth {
@@ -202,6 +206,12 @@ pub enum NumOp {
     Min,
     /// `max` (floats only): IEEE 754-2019 `maximum`.
     Max,
+    /// `min_u` (vectors only).
+    MinU,
+    /// `max_u` (vectors only).
+    MaxU,
+    /// `equal` (vectors only): whether the lanes are the same number.
+    Equal,
 }
 
 impl NumOp {
@@ -338,6 +348,7 @@ impl NumOp {
                 | Self::SubOverflowsU
                 | Self::MulOverflows
                 | Self::MulOverflowsU
+                | Self::Equal
         )
     }
 }
@@ -453,6 +464,31 @@ pub enum Intrinsic {
     Int(NumOp, IntWidth),
     /// `@f_<op>_W`.
     Float(NumOp, FloatWidth),
+    /// `@i_<op>_WxN`, `@f_<op>_WxN` and `@bit_<op>_WxN`: the operation in
+    /// every lane of vectors.
+    Lanes(NumOp, Lanes),
+    /// `@vector_splat(value)`: `value` in every lane.
+    VectorSplat,
+    /// `@vector_extract(vector, index)`: a lane, `index` taken modulo the
+    /// count.
+    VectorExtract,
+    /// `@vector_insert(vector, index, value)`: `vector` with that lane
+    /// replaced.
+    VectorInsert,
+    /// `@vector_shuffle(left, right, lane...)`: a vector of the lanes the
+    /// constants pick.
+    VectorShuffle,
+    /// `@vector_select(mask, left, right)`: each lane of `left` where the
+    /// mask's is not zero, else of `right`.
+    VectorSelect,
+    /// `@vector_reinterpret(vector)`: its bytes as another vector.
+    VectorReinterpret,
+    /// `@vector_reduce_<op>(vector)`: its lanes combined into one value.
+    VectorReduce(NumOp),
+    /// `@vector_load(address)`: reads a vector from any address.
+    VectorLoad,
+    /// `@vector_store(address, vector)`: writes one to any address.
+    VectorStore,
     /// `@fbit_to_bits_W` (same-width reinterpret).
     FbitToBits(FloatWidth),
     /// `@bits_to_fbit_W` (same-width reinterpret).
@@ -644,6 +680,8 @@ pub enum Slot {
     Builtin(Ty),
     /// `ref` of a builtin container.
     Ref(Ty),
+    /// `@vector(T, N)` of a builtin container.
+    Vector(Ty, u8),
     /// Any bit container (`@truncate`/`@extend_zero` operand).
     AnyBit,
     /// The expected bit type (`@truncate`/`@extend_zero` result).
@@ -660,6 +698,12 @@ pub enum Slot {
     RefParam(&'static str),
     /// `ref` of an array (`@array_at`).
     RefArray,
+    /// Any vector (`@vector_extract`).
+    AnyVector,
+    /// The mask of a vector `V`: integers as wide as its lanes.
+    Mask,
+    /// Constants that each name a lane (`@vector_shuffle`).
+    LaneNumbers,
     /// A format of any writer `W` (`@format_args(W)`).
     FormatArgs,
     /// A string literal (`@compile_error`).
@@ -686,6 +730,7 @@ impl Slot {
             self,
             Self::Builtin(_)
                 | Self::Ref(_)
+                | Self::Vector(..)
                 | Self::AnyBit
                 | Self::ExpectedBit
                 | Self::AnyFloat
@@ -700,6 +745,10 @@ impl std::fmt::Display for Slot {
         match self {
             Self::Builtin(ty) => f.write_str(ty.name()),
             Self::Ref(ty) => write!(f, "ref {}", ty.name()),
+            Self::Vector(ty, count) => write!(f, "@vector({}, {count})", ty.name()),
+            Self::AnyVector => f.write_str("@vector(T, N)"),
+            Self::Mask => f.write_str("Mask"),
+            Self::LaneNumbers => f.write_str("@bit_native..."),
             Self::AnyBit | Self::ExpectedBit => f.write_str("@bitN"),
             Self::AnyFloat | Self::ExpectedFloat => f.write_str("@fbitN"),
             Self::Type => f.write_str("Type"),
@@ -744,7 +793,23 @@ impl Signature {
 
 impl Intrinsic {
     /// The intrinsics with a fixed name.
-    const PLAIN: [(&'static str, Self); 71] = [
+    const PLAIN: [(&'static str, Self); 87] = [
+        ("@vector_splat", Self::VectorSplat),
+        ("@vector_extract", Self::VectorExtract),
+        ("@vector_insert", Self::VectorInsert),
+        ("@vector_shuffle", Self::VectorShuffle),
+        ("@vector_select", Self::VectorSelect),
+        ("@vector_reinterpret", Self::VectorReinterpret),
+        ("@vector_reduce_add", Self::VectorReduce(NumOp::Add)),
+        ("@vector_reduce_min", Self::VectorReduce(NumOp::Min)),
+        ("@vector_reduce_min_u", Self::VectorReduce(NumOp::MinU)),
+        ("@vector_reduce_max", Self::VectorReduce(NumOp::Max)),
+        ("@vector_reduce_max_u", Self::VectorReduce(NumOp::MaxU)),
+        ("@vector_reduce_and", Self::VectorReduce(NumOp::And)),
+        ("@vector_reduce_or", Self::VectorReduce(NumOp::Or)),
+        ("@vector_reduce_xor", Self::VectorReduce(NumOp::Xor)),
+        ("@vector_load", Self::VectorLoad),
+        ("@vector_store", Self::VectorStore),
         ("@truncate", Self::Truncate),
         ("@extend_zero", Self::ExtendZero),
         ("@extend_sign", Self::ExtendSign),
@@ -880,6 +945,12 @@ impl Intrinsic {
     /// Looks an intrinsic up by `@`-name.
     #[must_use]
     pub fn lookup(name: &str) -> Option<Self> {
+        for prefix in ["@i_", "@f_", "@bit_"] {
+            let lanes = name.strip_prefix(prefix);
+            if let Some((op, lanes)) = lanes.and_then(|rest| vectors::parse(prefix, rest)) {
+                return Some(Self::Lanes(op, lanes));
+            }
+        }
         if let Some(rest) = name.strip_prefix("@i_") {
             let (op, width) = rest.rsplit_once('_')?;
             return Some(Self::Int(NumOp::parse(op, false)?, IntWidth::parse(width)?));
@@ -941,6 +1012,7 @@ impl Intrinsic {
     }
 
     /// Every intrinsic name, for editor completion.
+    #[allow(clippy::too_many_lines)]
     #[must_use]
     pub fn names() -> Vec<String> {
         const INT_WIDTHS: [&str; 5] = ["8", "16", "32", "64", "native"];
@@ -1002,6 +1074,7 @@ impl Intrinsic {
             "swap_bytes",
             "reverse",
         ];
+        const LANE_OPS: [&str; 3] = ["equal", "min_u", "max_u"];
         const ORDERINGS: [&str; 5] = ["", "_relaxed", "_acquire", "_release", "_acq_rel"];
         let mut names: Vec<String> = Self::PLAIN
             .iter()
@@ -1013,6 +1086,25 @@ impl Intrinsic {
         }
         for op in BIT_OPS {
             names.extend(INT_WIDTHS.iter().map(|width| format!("@bit_{op}_{width}")));
+        }
+        for op in NUM_OPS.iter().chain(&LANE_OPS) {
+            names.extend(
+                vectors::LISTED
+                    .iter()
+                    .map(|lanes| format!("@i_{op}_{lanes}")),
+            );
+            names.extend(
+                vectors::LISTED
+                    .iter()
+                    .map(|lanes| format!("@f_{op}_{lanes}")),
+            );
+        }
+        for op in BIT_OPS {
+            names.extend(
+                vectors::LISTED
+                    .iter()
+                    .map(|lanes| format!("@bit_{op}_{lanes}")),
+            );
         }
         for (op, _) in AtomicOp::NAMES {
             for ordering in ORDERINGS {
@@ -1079,6 +1171,15 @@ impl Intrinsic {
                     | Self::IsTag
                     | Self::Fields
                     | Self::TypeName
+                    | Self::VectorSplat
+                    | Self::VectorExtract
+                    | Self::VectorInsert
+                    | Self::VectorShuffle
+                    | Self::VectorSelect
+                    | Self::VectorReinterpret
+                    | Self::VectorReduce(_)
+                    | Self::VectorLoad
+                    | Self::VectorStore
             )
     }
 
@@ -1109,6 +1210,52 @@ impl Intrinsic {
                 let ty = Builtin(width.builtin());
                 Self::numeric(op, ty)
             }
+            Self::Lanes(op, lanes) => {
+                let mut signature = Self::numeric(op, lanes.slot());
+                if op.is_comparison() {
+                    signature.result = Some(lanes.mask().slot());
+                }
+                signature
+            }
+            Self::VectorSplat => sig(&[("value", Slot::Param("T"))], Some(Slot::AnyVector)),
+            Self::VectorExtract => sig(
+                &[("vector", Slot::AnyVector), ("index", native)],
+                Some(Slot::Param("T")),
+            ),
+            Self::VectorInsert => sig(
+                &[
+                    ("vector", Slot::AnyVector),
+                    ("index", native),
+                    ("value", Slot::Param("T")),
+                ],
+                Some(Slot::AnyVector),
+            ),
+            Self::VectorShuffle => sig(
+                &[
+                    ("left", Slot::AnyVector),
+                    ("right", Slot::AnyVector),
+                    ("lanes", Slot::LaneNumbers),
+                ],
+                Some(Slot::AnyVector),
+            ),
+            Self::VectorSelect => sig(
+                &[
+                    ("mask", Slot::Mask),
+                    ("left", Slot::AnyVector),
+                    ("right", Slot::AnyVector),
+                ],
+                Some(Slot::AnyVector),
+            ),
+            Self::VectorReinterpret => sig(&[("vector", Slot::AnyVector)], Some(Slot::AnyVector)),
+            Self::VectorReduce(_) => sig(&[("vector", Slot::AnyVector)], Some(Slot::Param("T"))),
+            Self::VectorLoad => sig(&[("address", RefParam("unknown"))], Some(Slot::AnyVector)),
+            Self::VectorStore => sig(
+                &[
+                    ("address", RefParam("unknown")),
+                    ("vector", Slot::AnyVector),
+                ],
+                None,
+            ),
             Self::FbitToBits(width) => sig(
                 &[("value", Builtin(width.builtin()))],
                 Some(Builtin(width.bits().unwrap_or(Ty::Bit64))),
@@ -1304,6 +1451,33 @@ impl Intrinsic {
         let text = match self {
             Self::Int(op, _) => return Self::numeric_doc(op, false),
             Self::Float(op, _) => return Self::numeric_doc(op, true),
+            Self::Lanes(op, lanes) => return Self::lanes_doc(op, lanes),
+            Self::VectorSplat => "A vector with `value` in every lane.",
+            Self::VectorExtract => {
+                "Lane `index` of `vector`, the index taken modulo the number of lanes."
+            }
+            Self::VectorInsert => {
+                "`vector` with `value` in lane `index`, taken modulo the number of lanes."
+            }
+            Self::VectorShuffle => {
+                "A vector with one lane for each number after `left` and `right`: that lane of `left`, or, counting on past its end, of `right`. The numbers are constants."
+            }
+            Self::VectorSelect => {
+                "Each lane of `left` where the lane of `mask` is not zero, and of `right` where it is."
+            }
+            Self::VectorReinterpret => {
+                "The bytes of `vector` as the expected vector type, which must have the same size."
+            }
+            Self::VectorReduce(NumOp::Add) => {
+                "The sum of the lanes, wrapping. The first half is added to the second until one lane is left, so a float sum is the same on every machine."
+            }
+            Self::VectorReduce(_) => {
+                "The lanes combined into one value: the first half with the second, until one is left."
+            }
+            Self::VectorLoad => {
+                "Reads the expected vector type from `address`, which needs no alignment."
+            }
+            Self::VectorStore => "Writes `vector` to `address`, which needs no alignment.",
             Self::FbitToBits(_) => "The float's bits as an integer of the same width.",
             Self::BitsToFbit(_) => "The integer's bits as a float of the same width.",
             Self::Truncate => {
@@ -1480,6 +1654,24 @@ impl Intrinsic {
     }
 
     /// The doc of an `@i_`, `@bit_` or `@f_` operation.
+    /// The doc of an operation on every lane.
+    fn lanes_doc(op: NumOp, lanes: Lanes) -> String {
+        let one = match op {
+            _ if op.is_comparison() => {
+                let doc = Self::numeric_doc(op, lanes.is_float());
+                doc.replace(": `0x1` or `0x0`", "")
+            }
+            NumOp::Min if !lanes.is_float() => {
+                "The lesser of `left` and `right` (signed).".to_owned()
+            }
+            NumOp::Max if !lanes.is_float() => {
+                "The greater of `left` and `right` (signed).".to_owned()
+            }
+            _ => Self::numeric_doc(op, lanes.is_float()),
+        };
+        format!("{one} {}", vectors::doc(op)).trim().to_owned()
+    }
+
     fn numeric_doc(op: NumOp, float: bool) -> String {
         let signed = if float { "" } else { " (signed)" };
         match op {

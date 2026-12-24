@@ -747,7 +747,8 @@ impl Walk<'_, '_, '_> {
             | Intrinsic::Drop
             | Intrinsic::Memcpy
             | Intrinsic::Memmove
-            | Intrinsic::Memset => {
+            | Intrinsic::Memset
+            | Intrinsic::VectorStore => {
                 if let Some(target) = args.first() {
                     let roots = self.value(target, 0);
                     self.change(roots, expr.span);

@@ -132,8 +132,9 @@ impl<'t> Region<'t> {
                     }
                     self.out.push('E');
                 }
-                TypeKind::Array { elem, len } => {
-                    self.out.push('A');
+                TypeKind::Array { elem, len } | TypeKind::Vector { elem, len } => {
+                    let is_vector = matches!(kind, TypeKind::Vector { .. });
+                    self.out.push(if is_vector { 'V' } else { 'A' });
                     self.ty(TypeRef::value(*elem));
                     push_base62(&mut self.out, *len);
                 }
@@ -607,8 +608,8 @@ impl<'s> Parsed<'s> {
                 tasks.push(Task::Text("["));
                 tasks.push(Task::Path(at + 1));
             }
-            b'A' => {
-                out.push("@array(");
+            b'A' | b'V' => {
+                out.push(if tag == b'V' { "@vector(" } else { "@array(" });
                 tasks.push(Task::Text(")"));
                 tasks.push(Task::Number(self.end(at + 1)));
                 tasks.push(Task::Text(", "));
@@ -754,7 +755,7 @@ impl Parser<'_> {
                 steps.push(Step::Types(b'E'));
                 steps.push(Step::Path);
             }
-            b'A' => {
+            b'A' | b'V' => {
                 self.pos += 1;
                 steps.push(Step::EndType(at));
                 steps.push(Step::Number);

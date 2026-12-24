@@ -1,0 +1,176 @@
+using Transcript
+
+// `@vector(T, N)`: making one, moving its lanes, masks, reductions, and where
+// one may live: structures, arrays, globals, parameters and generics.
+
+// C: `struct { uint8_t tag; v4sf lanes; }` is 32 bytes, aligned 16.
+Tagged: structure {
+    tag: @bit8
+    lanes: @vector(@fbit32, 4)
+}
+
+Holder[T]: structure {
+    value: T
+}
+
+ZEROED: @vector(@bit32, 4) = @vector(@bit32, 4) {}
+
+numbers: @vector(@bit32, 4)
+
+// 1, 2, 3, 4.
+counting: function () vector: @vector(@bit32, 4) {
+    vector = @vector_splat(0x1)
+    vector = @vector_insert(vector, 0x1, 0x2)
+    vector = @vector_insert(vector, 0x2, 0x3)
+    vector = @vector_insert(vector, 0x3, 0x4)
+}
+
+// The lanes as digits, the first one highest.
+digits: function (vector: @vector(@bit32, 4)) number: @bit32 {
+    number = 0x0
+    i: @bit_native = 0x0
+
+    loop if @i_less_than_native(i, 0x4) {
+        shifted: @bit32 = @bit_shift_left_32(number, 0x4)
+        number = @bit_or_32(shifted, @vector_extract(vector, i))
+        i = @i_add_native(i, 0x1)
+    }
+}
+
+double[T]: function (vector: @vector(T, 4)) doubled: @vector(T, 4) {
+    doubled = @vector_shuffle(vector, vector, 0x0, 0x0, 0x1, 0x1)
+}
+
+FIRST: @bit_native => 0x4
+
+TwoBytes: alias @vector(@bit8, 2)
+
+moving_lanes: function () nothing {
+    one: @vector(@bit32, 4) = counting()
+    ten: @vector(@bit32, 4) = @i_add_32x4(one, @vector(@bit32, 4) {})
+    ten = @bit_shift_left_32x4(ten, @i_negate_32x4(@i_negate_32x4(one)))
+
+    if digits(one) != 0x1234 {
+        Transcript.fail_with(0x1)
+    }
+    // Lanes past the first vector's end are the second's.
+    if digits(@vector_shuffle(one, @bit_not_32x4(@bit_not_32x4(one)), 0x3, FIRST, 0x2, 0x5)) != 0x4132 {
+        Transcript.fail_with(0x2)
+    }
+    if digits(double(one)) != 0x1122 {
+        Transcript.fail_with(0x3)
+    }
+    // An index is taken modulo the number of lanes.
+    if @vector_extract(one, 0x6) != 0x3 {
+        Transcript.fail_with(0x4)
+    }
+
+    half: @vector(@bit32, 2) = @vector_shuffle(one, one, 0x1, 0x2)
+    if @vector_reduce_add(half) != 0x5 {
+        Transcript.fail_with(0x5)
+    }
+}
+
+masks: function () nothing {
+    one: @vector(@bit32, 4) = counting()
+    three: @vector(@bit32, 4) = @vector_splat(0x3)
+    is_small: @vector(@bit32, 4) = @i_less_than_32x4(one, three)
+
+    if @vector_extract(is_small, 0x0) != 0xffffffff {
+        Transcript.fail_with(0x10)
+    }
+    if digits(@vector_select(is_small, one, @vector(@bit32, 4) {})) != 0x1200 {
+        Transcript.fail_with(0x11)
+    }
+    if @vector_reduce_and(is_small) != 0x0 {
+        Transcript.fail_with(0x12)
+    }
+    if @vector_reduce_or(is_small) == 0x0 {
+        Transcript.fail_with(0x13)
+    }
+    if one != counting() {
+        Transcript.fail_with(0x14)
+    }
+    if one == three {
+        Transcript.fail_with(0x15)
+    }
+}
+
+reductions: function () nothing {
+    one: @vector(@bit32, 4) = counting()
+    signed: @vector(@bit32, 4) = @vector_insert(one, 0x1, 0xffffffff)
+
+    if @vector_reduce_min(signed) != 0xffffffff {
+        Transcript.fail_with(0x20)
+    }
+    if @vector_reduce_min_u(signed) != 0x1 {
+        Transcript.fail_with(0x21)
+    }
+    if @vector_reduce_max(signed) != 0x4 {
+        Transcript.fail_with(0x22)
+    }
+
+    floats: @vector(@fbit32, 4) = @int_to_float(one)
+    half: @vector(@fbit32, 4) = @vector_splat(0.5)
+    total: @fbit32 = @vector_reduce_add(@f_multiply_add_32x4(floats, half, half))
+    if @fbit_to_bits_32(total) != 0x40e00000 {
+        Transcript.fail_with(0x23)
+    }
+
+    // The low byte of each lane first.
+    bytes: @vector(@bit8, 16) = @vector_reinterpret(one)
+    if @vector_extract(bytes, 0x4) != 0x2 {
+        Transcript.fail_with(0x24)
+    }
+}
+
+places: function () nothing {
+    if @size_of(Tagged) != 0x20 {
+        Transcript.fail_with(0x30)
+    }
+    if @align_of(TwoBytes) != 0x2 {
+        Transcript.fail_with(0x31)
+    }
+
+    numbers = counting()
+    kept: ref @vector(@bit32, 4) = ref numbers
+    kept = @i_add_32x4(kept, kept)
+    if digits(numbers) != 0x2468 {
+        Transcript.fail_with(0x32)
+    }
+    if @vector_reduce_or(ZEROED) != 0x0 {
+        Transcript.fail_with(0x33)
+    }
+
+    tagged: Tagged = Tagged { tag = 0x7, lanes = @vector_splat(1.5) }
+    copy: Tagged = tagged
+    if copy != tagged {
+        Transcript.fail_with(0x34)
+    }
+
+    row: @array(Holder[@vector(@bit32, 4)], 3) {}
+    @array_at(ref row, 0x1).value = numbers
+    if digits(@array_at(ref row, 0x1).value) != 0x2468 {
+        Transcript.fail_with(0x35)
+    }
+
+    // At an address that is a multiple of nothing.
+    bytes: @array(@bit8, 24) {}
+    inside: ref unknown = @ptr_add(ref bytes as ref unknown, 0x5)
+    @vector_store(inside, numbers)
+    loaded: @vector(@bit32, 4) = @vector_load(inside)
+    if digits(loaded) != 0x2468 {
+        Transcript.fail_with(0x36)
+    }
+}
+
+program: function () nothing {
+    moving_lanes()
+    masks()
+    reductions()
+    places()
+}
+
+test "vectors" {
+    program()
+}

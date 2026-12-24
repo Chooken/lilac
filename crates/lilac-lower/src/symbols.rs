@@ -141,6 +141,12 @@ fn c_slot_problem(
             "C passes no array by value; pass a `ref` to it, or wrap it in a structure".to_owned(),
         ));
     }
+    if lower.holds_vector(ty) {
+        return Some((
+            "a vector",
+            "C's rules for vectors change with the processor; pass a `ref` to it".to_owned(),
+        ));
+    }
     if !lilac_ir::is_c_abi_type(&lir) {
         return Some((
             "not a C ABI type",
@@ -185,6 +191,29 @@ impl Lower<'_> {
                 }
                 _ => false,
             },
+        }
+    }
+}
+
+impl Lower<'_> {
+    /// Whether a `ty` is a vector or holds one by value.
+    fn holds_vector(&self, ty: TypeRef) -> bool {
+        if ty.is_ref {
+            return false;
+        }
+        match (self.types.kind(ty.id), self.hir.layouts.get(&ty.id)) {
+            (TypeKind::Vector { .. }, _) => true,
+            (TypeKind::Array { elem, .. }, _) => self.holds_vector(TypeRef::value(*elem)),
+            (_, Some(lilac_hir::Layout::Object { fields })) => {
+                fields.iter().any(|(_, field)| self.holds_vector(*field))
+            }
+            (_, Some(lilac_hir::Layout::Union { variants })) => variants
+                .iter()
+                .any(|(_, member)| self.holds_vector(*member)),
+            (_, Some(lilac_hir::Layout::Enum { variants, .. })) => variants
+                .iter()
+                .any(|(_, payload)| payload.is_some_and(|payload| self.holds_vector(payload))),
+            _ => false,
         }
     }
 }

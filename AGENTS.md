@@ -76,6 +76,23 @@
   bit: add new operations to it. `Lower::features` (from `build.cpu`) lets
   the fused multiply-add and the roundings be instructions on x86; the test
   runs with `--cpu=native` too.
+- Vectors (`@vector(T, N)`, `TypeKind::Vector`, `LirTy::Vector`, spelled
+  `<N x #t>`; SPEC §1, `docs/roadmap.md` stage 16): a scalar to LIR
+  (`LirTy::is_scalar`: a register holds one), but compared as bytes
+  (`compares_as_one`). `lilac_ty::lane_bytes` and `is_vector_length` say
+  which there are (`E107`, `lilac-typeck/src/vectors.rs`), and
+  `Target::vector_align` how C aligns them. A lane operation is the scalar's
+  name with `WxN` (`Intrinsic::Lanes`, `lilac-hir/src/intrinsics/vectors.rs`);
+  those only vectors have are `Intrinsic::Vector*`; the conversions are the
+  scalars' own, where a vector is expected (`check_vector_convert`). All
+  become the one instruction `LirInst::Vector` (`lilac-ir/src/vectors.rs`:
+  `VectorOp`, its printing and its types). In LLVM
+  (`lower/vectors.rs`) one that LLVM would make a call of the C library
+  (`llvm.fma`, `llvm.floor`) runs lane by lane through the scalar's way
+  unless `Lower::features` has the instruction. None crosses to C by value.
+  `crates/lilac-cli/tests/vectors.rs` compares every operation with the
+  scalar one on generated inputs and links them for the six targets: add new
+  ones there.
 - Threads: a thread starts in a C function, `Standard.Os`'s
   `thread_start` (an `export`, symbol `lilac_thread_start`), which runs the
   start block's `entry(argument)`; `CreateThread`, `pthread_create` and
@@ -958,7 +975,8 @@
   inline. Each part is lowered (`Lower::for_part`), checked, inlined
   (`always-inline,globaldce`, which drops the private literals and
   routines it does not use) and written on its own thread in its own
-  `Context`, meeting at a `Barrier` after each step so `--timings` times
+  `Context`, meeting at a `Barrier` after each step
+  (`parts::Steps`, which a part that panics meets too) so `--timings` times
   the steps. Part 0 defines what there is one of (`Lower::defines_shared`):
   the globals (external there, declared elsewhere), the thread-slot and
   thread-clone leaves (`declare_leaf` elsewhere), `native::define`, the
@@ -980,6 +998,7 @@
   function: `struct_layout`, `array_layout` and `tagged_layout` compose
   from `SizeAlign`s, `layout` does a whole `Shape` tree, and all
   arithmetic is checked (`TooLarge`, never a wrap).
+- **Vectors are C's `vector_size` ones** (`vector_layout`).
 - **Eithers are tagged unions**: the C `struct { uintN_t tag; union { P0
   p0; … } payload; }` (`tagged_layout`), the union one member per payload
   variant, none when no variant has a payload; no niche layouts.

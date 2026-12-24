@@ -1,0 +1,16 @@
+// expect-error: E028
+// expect-stderr: error[E028]: `extern` parameter `lanes` has unsupported C type `<4 x #fbit32>`
+// expect-stderr: error[E028]: `extern` parameter `pair` has unsupported C type `#Pair`
+Pair: structure {
+    count: @bit32
+    lanes: @vector(@fbit32, 4)
+}
+
+takes_vector: extern function (lanes: @vector(@fbit32, 4)) nothing
+takes_pair: extern function (pair: Pair) nothing
+
+main: function () nothing {
+    pair: Pair = Pair { count = 0x1, lanes = @vector_splat(1.0) }
+    takes_vector(pair.lanes)
+    takes_pair(pair)
+}

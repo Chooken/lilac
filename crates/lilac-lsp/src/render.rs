@@ -442,11 +442,11 @@ pub fn type_text(ty: &Type) -> String {
             }
             text
         }
-        TypeShape::Array { element, len } => {
+        TypeShape::Array { element, len } | TypeShape::Vector { element, len } => {
             let mut text = Value::default();
             expr_text(len, 0, &mut text);
             let len = if text.cut { "…" } else { &text.text };
-            format!("@array({}, {len})", type_text(element))
+            format!("{}({}, {len})", ty.head(), type_text(element))
         }
         TypeShape::FormatArgs { writer } => format!("@format_args({})", type_text(writer)),
         TypeShape::SelfType => "self".to_owned(),

@@ -280,6 +280,25 @@ view: String = s.slice(0x0, 0x2) // new {Size, Buffer} view, no copy
 Fixed-size storage is the builtin `@array(T, N)` (§1), reached through
 `@array_at`/`@array_len`, not `T[N]` syntax.
 
+* **`@vector(T, N)`**: `N` numbers that the processor works on at once, in one
+  register where it has one so large. `T` is `@bit8`, `@bit16`, `@bit32`,
+  `@bit64`, `@fbit32` or `@fbit64`, and `N` is 2, 4, 8, 16, 32 or 64, with at
+  most 64 bytes in all (`E107`).
+* A vector is laid out like a C one (GCC's and Clang's `vector_size`): its size
+  is the lanes', and its alignment that size, up to 16 on 64-bit Arm and on
+  Apple's systems and 8 on 32-bit Arm.
+* `@vector(T, N) {}` is zero in every lane. Every program with a vector runs on
+  every processor; one with smaller registers takes more steps.
+* A vector passes as one value, copies and compares with `==` (every bit of
+  every lane) like any other. It cannot cross to C by value (`E028`), since C's
+  rules for that change with the processor's features: pass a `ref`.
+
+```lilac
+prices: @vector(@fbit32, 4) = @vector_splat(2.5)
+counts: @vector(@fbit32, 4) = @vector_load(address)
+total: @fbit32 = @vector_reduce_add(@f_mul_32x4(prices, counts))
+```
+
 ### Formatted strings
 
 An f-string (`$"Hello {name}!"`) is data, not text: an `@format_args(W)`,
@@ -587,6 +606,19 @@ Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@
 | **`@atomic_fence`** | `()` | A memory fence. |
 | **`@array_at`** | `(ref @array(T, N), index: @bit_native): ref T` | A reference to element `index`. An index of `N` or more panics, saying the index and the length (`index 4 is out of bounds: the length is 4`; only `index out of bounds` where no `@format` writes a `@bit_native` into a panic's message); a constant index in bounds is not checked at run time, and a constant index out of bounds is `E037`, in every function, called or not (an arm a constant condition rules out is not checked). |
 | **`@array_len`** | `(T)` or `(value)` | The length `N` of an array type, or of a value's array type, as a `@bit_native` constant. |
+| **`@i_add_32x4`**, **`@f_mul_64x2`**, **`@bit_xor_8x16`**, ... | as the scalar one, of `@vector(T, N)`s | A numeric operation in every lane of vectors: the scalar's name with `WxN` for its width. Each lane gives exactly what the scalar operation gives. There are none for `native`, `16`-bit and `128`-bit floats, integer `div` and `mod`, the overflow tests and float `mod`. A comparison gives a mask: a vector of integers as wide as the lanes, with every bit of a lane set for yes and none for no. A shift takes an amount for each lane. |
+| **`@i_equal_WxN`**, **`@f_equal_WxN`** | `(left, right): mask` | Whether the lanes are the same number: for floats, NaN equals nothing and `-0` is `0`. |
+| **`@i_min_WxN`**, **`@i_max_WxN`**, `_u` forms | `(left, right)` | The lesser or greater integer in each lane, signed or unsigned. |
+| **`@truncate`**, **`@extend_zero`**, **`@extend_sign`**, **`@int_to_float`**, **`@uint_to_float`**, **`@float_to_int`**, **`@float_to_uint`**, **`@float_convert`** of a vector | `(vector)` | The conversion in every lane, to the expected vector type, which has as many lanes. |
+| **`@vector_splat`** | `(value)` | The expected vector type with `value` in every lane. |
+| **`@vector_extract`** | `(vector, index: @bit_native): T` | One lane. The index is taken modulo the number of lanes, so it is always one of them. |
+| **`@vector_insert`** | `(vector, index: @bit_native, value: T)` | The vector with that lane replaced. |
+| **`@vector_shuffle`** | `(left, right, lane...)` | A vector with one lane for each `lane`, a constant: that lane of `left`, or counting on past its end, of `right`. |
+| **`@vector_select`** | `(mask, left, right)` | Each lane of `left` where the mask's is not zero, else of `right`. |
+| **`@vector_reinterpret`** | `(vector)` | The same bytes as the expected vector type, of the same size. |
+| **`@vector_reduce_add`**, `_min`, `_max`, `_min_u`, `_max_u`, `_and`, `_or`, `_xor` | `(vector): T` | The lanes combined into one value: the first half with the second, until one is left. So a sum of floats is the same on every machine, and may differ from adding them one after another. Floats have `_add`, `_min` and `_max`. |
+| **`@vector_load`** | `(address: ref unknown)` | Reads the expected vector type from any address, aligned or not. |
+| **`@vector_store`** | `(address: ref unknown, vector)` | Writes a vector to any address. |
 | **`@byte_buffer_ptr`** | `(buffer)` | Returns the `ref @bit8` pointer to the first byte of a `@byte_buffer`. |
 | **`@byte_buffer_len`** | `(buffer)` | Returns a `@byte_buffer` length as `@bit_native`. |
 | **`@byte_buffer_from`** | `(ptr, len)` | Builds a borrowing `@byte_buffer` view over `ref @bit8` plus `@bit_native` length. Same lifetime caveat as any `ref`. |

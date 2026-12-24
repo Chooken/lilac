@@ -387,6 +387,13 @@ pub enum TypeShape {
         /// The length: a number literal, or any constant expression.
         len: Box<Expr>,
     },
+    /// `@vector(T, N)`.
+    Vector {
+        /// The type of a lane.
+        element: Box<Type>,
+        /// How many lanes, as an array's length.
+        len: Box<Expr>,
+    },
     /// `@format_args(W)`: an f-string formatted into a `W`.
     FormatArgs {
         /// The type its formatters write into.
@@ -435,6 +442,7 @@ impl Type {
             TypeShape::Named { name, .. } => name,
             TypeShape::Function(_) => "function",
             TypeShape::Array { .. } => "@array",
+            TypeShape::Vector { .. } => "@vector",
             TypeShape::FormatArgs { .. } => "@format_args",
             TypeShape::SelfType => "self",
             TypeShape::Omitted | TypeShape::Error => "",

@@ -85,8 +85,8 @@ impl<'ctx> Lower<'ctx, '_> {
                 };
                 self.layout_shape(&layout)
             }
-            #[allow(unreachable_patterns, reason = "future LIR types")]
-            other => bug!(self.at(), "`{other}` is not a C type"),
+            // Refused in every C slot (`E028`).
+            other @ LirTy::Vector(..) => bug!(self.at(), "`{other}` is not a C type"),
         }
     }
 

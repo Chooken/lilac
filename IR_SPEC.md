@@ -11,8 +11,8 @@
 * % = mutable place (allocad variable)
 * $ = Label (block)
 * & = SSA register value within a block (`&n: #type`, defined once before use).
-  A register holds a scalar only: a bit or float container, `#bit_native` or
-  a `ref`. Aggregates (`#Name`, arrays, the builtin layouts) live in places
+  A register holds a scalar only: a bit or float container, `#bit_native`, a
+  `ref` or a vector. Aggregates (`#Name`, arrays, the builtin layouts) live in places
   and move between them with `copy`; an aggregate register is a
   verification error.
 * `addr` / `addr.func` / `load` = explicit address and dereference operations.
@@ -170,6 +170,11 @@ aggregate, to LLVM bytes. Its elements are addressed with `elem.addr`
 (the base plus the index times the element's size, an `inbounds` byte
 offset).
 
+A vector type is spelled `<N x #t>`: `N` lanes of `#t` (`#bit8` to `#bit64`,
+`#fbit32` or `#fbit64`), a power of two of them in at most 64 bytes. It is a
+scalar to everything here: a register holds one, and it is loaded, stored and
+copied whole. It lowers to LLVM's vector.
+
 Functions can be declared as:
 ```lilac-ir
 lilac_ir = "0.5"
@@ -261,7 +266,7 @@ Inside a region only `[A-Za-z0-9_]` appears:
 
 ```
 type    = basic | path | "R" type | "O" type | "I" path {type} "E"
-        | "A" type number | "w" type | "F" ["KC"] {type} "E" {type} "E"
+        | "A" type number | "V" type number | "w" type | "F" ["KC"] {type} "E" {type} "E"
         | "p" number ident | backref
 path    = ident | "N" path ident | backref
 ident   = decimal ["_"] bytes | "u" decimal ["_"] escaped
@@ -281,7 +286,7 @@ backref = "B" number
   `A.B.Holder` is `NN1A1B6Holder`. `R` is `ref` and `O` `readonly` (a
   reference too, which only typeck tells apart); `I` an instance (its
   generic type, its arguments, `E`); `A` an array (its element, its
-  length); `w` an `@format_args` (its writer); `F` a function type
+  length) and `V` a vector (its lane, how many); `w` an `@format_args` (its writer); `F` a function type
   (parameters, `E`, results, `E`), `FKC` an
   `export function`; `p` a generic parameter (index and name: templates
   only, never in verified IR).
@@ -783,6 +788,24 @@ one.
 * `&r: #bitW = bit.count.ones &a` / `bit.leading.zeros` /
   `bit.trailing.zeros` (the width for zero) / `bit.swap.bytes` (not at
   `#bit8`) / `bit.reverse`.
+
+## Vector Operations
+`&r: #t = vector.op &a, &b` (`LirInst::Vector`), where `#t` is the result's type:
+
+* `vector.i.add`, `vector.f.sqrt`, `vector.f.mul.add`, `vector.i.to.f`, ...: the
+  operation above in every lane. A comparison gives a mask, `<N x #bitW>` with
+  lanes as wide as its operands', all ones or zero. There is no integer
+  division, overflow test or `f.mod`.
+* `vector.equal` (floats by value), `vector.i.min`, `vector.i.max` and their
+  `.u` forms, which scalars do not have.
+* `vector.splat &x`; `vector.extract &v, &i` and `vector.insert &v, &i, &x`,
+  with a `#bit_native` index taken modulo `N`.
+* `vector.shuffle &a, &b [0, 5, 2, 7]`: a lane of the two for each number.
+* `vector.select &mask, &a, &b`: `&a`'s lane where the mask's is not zero.
+* `vector.reduce.i.add &v`: the first half combined with the second until one
+  lane is left.
+* `vector.reinterpret &v`: the same bytes as another vector.
+* `vector.load &p` and `vector.store &p, &v`, at any alignment.
 
 ## Literals (canonical text)
 * Ints: `&1: #bit32 = const 0x2a`: lowercase hex, no leading zeros, the

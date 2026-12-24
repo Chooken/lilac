@@ -643,6 +643,22 @@ impl Target {
         (size, align)
     }
 
+    /// The alignment C gives a vector of `size` bytes, a power of two (GCC's
+    /// and Clang's `vector_size`): its size, up to the largest the target's
+    /// C asks for.
+    #[must_use]
+    pub fn vector_align(&self, size: u64) -> u64 {
+        let old_arm = self.os != Os::Windows && self.abi == Abi::Gnu;
+        let most = match self.arch {
+            Arch::Aarch64 => 16,
+            Arch::X86 | Arch::X86_64 if self.os.is_apple() => 16,
+            // All but the old Linux ABI, whose triple ends in `gnu`.
+            Arch::Arm if !self.os.is_apple() && !old_arm => 8,
+            _ => size,
+        };
+        size.min(most)
+    }
+
     /// Whether the C ABI aligns 8-byte integers and doubles to 4 bytes:
     /// 32-bit x86 except on Windows, and 32-bit Arm on macOS.
     fn aligns_8_byte_scalars_to_4(self) -> bool {

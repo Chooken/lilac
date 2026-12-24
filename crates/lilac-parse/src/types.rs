@@ -104,7 +104,8 @@ impl Parser {
                 return Err(Self::expected(diags, &first, "a type"));
             }
         };
-        if name_token.text == "@array" && self.peek().kind == TokenKind::LParen {
+        let takes_length = matches!(name_token.text.as_str(), "@array" | "@vector");
+        if takes_length && self.peek().kind == TokenKind::LParen {
             let mut ty = self.parse_array_type(diags, &name_token)?;
             ty.is_ref = is_ref;
             ty.span = join_spans(start, ty.span);
@@ -262,23 +263,31 @@ impl Parser {
         }
     }
 
-    /// Parses `(Type, length)` after `@array`; the length is an
-    /// expression.
+    /// Parses `(Type, length)` after `name`, `@array` or `@vector`; the
+    /// length is an expression.
     pub(crate) fn parse_array_type(
         &mut self,
         diags: &mut lilac_error::Diags,
         name: &Token,
     ) -> Result<Type, ErrorGuaranteed> {
-        self.expect(diags, TokenKind::LParen, "`(` after `@array`")?;
+        let kind = &name.text;
+        self.expect(diags, TokenKind::LParen, &format!("`(` after `{kind}`"))?;
         let elem = self.parse_type_inner(diags)?;
-        self.expect(diags, TokenKind::Comma, "`,` before the array length")?;
+        self.expect(
+            diags,
+            TokenKind::Comma,
+            &format!("`,` before the `{kind}`'s length"),
+        )?;
         let len = self.parse_expr(diags)?;
-        let close = self.expect(diags, TokenKind::RParen, "`)` to close `@array`")?;
+        let close = self.expect(diags, TokenKind::RParen, &format!("`)` to close `{kind}`"))?;
+        let (element, len) = (Box::new(elem), Box::new(len));
+        let shape = if kind == "@vector" {
+            TypeShape::Vector { element, len }
+        } else {
+            TypeShape::Array { element, len }
+        };
         Ok(Type {
-            shape: TypeShape::Array {
-                element: Box::new(elem),
-                len: Box::new(len),
-            },
+            shape,
             name_span: name.span,
             is_ref: false,
             is_readonly: false,

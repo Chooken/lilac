@@ -32,19 +32,19 @@ use crate::threads::append_ir;
 impl<'ctx> Lower<'ctx, '_> {
     /// Whether the target has instructions for every rounding and for IEEE
     /// `minimum` and `maximum`.
-    fn float_instructions(&self) -> bool {
+    pub(super) fn float_instructions(&self) -> bool {
         self.target.arch == Arch::Aarch64
     }
 
     /// Whether the build may use an instruction for `op`, a rounding: x86's
     /// (SSE4.1) does not round halves away from zero.
-    fn rounds_with_instruction(&self, op: UnaryOp) -> bool {
+    pub(super) fn rounds_with_instruction(&self, op: UnaryOp) -> bool {
         let some = self.features.has(Feature::Sse41) && op != UnaryOp::FRound;
         some || self.float_instructions()
     }
 
     /// Calls LLVM intrinsic `name` overloaded at `types`.
-    fn intrinsic(
+    pub(super) fn intrinsic(
         &self,
         name: &str,
         types: &[BasicTypeEnum<'ctx>],
@@ -75,7 +75,7 @@ impl<'ctx> Lower<'ctx, '_> {
     }
 
     /// The integer type of `bits` bits (8 to 128).
-    fn int_of(&self, bits: u32) -> IntType<'ctx> {
+    pub(super) fn int_of(&self, bits: u32) -> IntType<'ctx> {
         match bits {
             8 => self.context.i8_type(),
             16 => self.context.i16_type(),
@@ -251,7 +251,16 @@ impl<'ctx> Lower<'ctx, '_> {
             };
             return self.intrinsic(name, &types, &args, builder);
         }
-        let value = self.reg_float(src, state);
+        self.float_unary(op, self.reg_float(src, state), builder)
+    }
+
+    /// The float operation `op` on `value`.
+    pub(super) fn float_unary(
+        &self,
+        op: UnaryOp,
+        value: FloatValue<'ctx>,
+        builder: &Builder<'ctx>,
+    ) -> BasicValueEnum<'ctx> {
         if op == UnaryOp::FAbs {
             return self
                 .float_bits_op(value, builder, |raw, bits| {
@@ -290,11 +299,19 @@ impl<'ctx> Lower<'ctx, '_> {
     /// Lowers `f.mul.add`: `a * b + c` rounded once.
     pub(super) fn lower_mul_add(
         &self,
-        [a, b, c]: [&Reg; 3],
+        operands: [&Reg; 3],
         builder: &Builder<'ctx>,
         state: &FnState<'ctx>,
     ) -> BasicValueEnum<'ctx> {
-        let [a, b, c] = [a, b, c].map(|reg| self.reg_float(reg, state));
+        self.float_mul_add(operands.map(|reg| self.reg_float(reg, state)), builder)
+    }
+
+    /// `a * b + c` rounded once.
+    pub(super) fn float_mul_add(
+        &self,
+        [a, b, c]: [FloatValue<'ctx>; 3],
+        builder: &Builder<'ctx>,
+    ) -> BasicValueEnum<'ctx> {
         let bits = self.float_width(a);
         if bits > 16 && self.features.has(Feature::Fma) {
             return self.intrinsic(

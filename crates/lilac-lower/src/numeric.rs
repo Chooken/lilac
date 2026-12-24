@@ -1,7 +1,8 @@
 //! The IR operation each numeric intrinsic is.
 
 use lilac_hir::intrinsics::NumOp;
-use lilac_ir::{ArithOp, UnaryOp};
+use lilac_ir::{ArithOp, LaneOp, UnaryOp};
+use lilac_span::Span;
 
 /// The IR operation of a binary numeric intrinsic (`None` for `negate`, or an
 /// unsigned operation on floats).
@@ -56,6 +57,21 @@ pub(crate) fn arith_op(op: NumOp, float: bool) -> Option<ArithOp> {
         (NumOp::Ge, true) => ArithOp::FGe,
         _ => return None,
     })
+}
+
+/// The operation of a binary numeric intrinsic on two vectors.
+pub(crate) fn lane_op(op: NumOp, float: bool, span: Span) -> LaneOp {
+    match (op, float) {
+        (NumOp::Equal, _) => LaneOp::Equal,
+        (NumOp::Min, false) => LaneOp::Min,
+        (NumOp::MinU, false) => LaneOp::MinU,
+        (NumOp::Max, false) => LaneOp::Max,
+        (NumOp::MaxU, false) => LaneOp::MaxU,
+        _ => match arith_op(op, float) {
+            Some(op) => LaneOp::Arith(op),
+            None => lilac_error::bug!(span, "`{op:?}` is no operation of a vector"),
+        },
+    }
 }
 
 /// The IR operation of a one-operand numeric intrinsic other than

@@ -83,6 +83,7 @@ impl Facts for Checker<'_> {
                 TypeKind::Object(_) | TypeKind::Instance { .. } | TypeKind::Array { .. } => {
                     self.layouts.sizes.contains_key(&ty.id)
                 }
+                TypeKind::Vector { .. } => !self.types.contains_param(ty.id),
                 TypeKind::Unknown | TypeKind::Param { .. } | TypeKind::Error => false,
                 _ => true,
             };

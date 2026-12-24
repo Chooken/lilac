@@ -303,10 +303,12 @@ impl Parser {
             TokenKind::At => {
                 let ident = self.expect(diags, TokenKind::Ident, "name after `@`")?;
                 let span = join_spans(token.span, ident.span);
-                if ident.text == "array" && self.peek().kind == TokenKind::LParen {
-                    return self.parse_array_value(diags, span);
+                let name = format!("@{}", ident.text);
+                let takes_length = matches!(name.as_str(), "@array" | "@vector");
+                if takes_length && self.peek().kind == TokenKind::LParen {
+                    return self.parse_array_value(diags, &name, span);
                 }
-                Ok(Expr::Ident(format!("@{}", ident.text), span))
+                Ok(Expr::Ident(name, span))
             }
             TokenKind::LParen => {
                 let expr = self.with_struct_lit(true, |p| p.parse_expr(diags))?;
@@ -336,25 +338,27 @@ impl Parser {
         }
     }
 
-    /// Parses the array value `@array(T, N) {}` after `@array`.
+    /// Parses the value `@array(T, N) {}` or `@vector(T, N) {}` after its
+    /// `name`.
     pub(crate) fn parse_array_value(
         &mut self,
         diags: &mut lilac_error::Diags,
+        name: &str,
         span: Span,
     ) -> Result<Expr, ErrorGuaranteed> {
-        let name = Token::new(
+        let token = Token::new(
             TokenKind::Ident,
-            "@array",
+            name,
             span.lo.0 as usize,
             span.hi.0 as usize,
             self.file,
         );
-        let ty = self.parse_array_type(diags, &name)?;
+        let ty = self.parse_array_type(diags, &token)?;
         if self.peek().kind != TokenKind::LBrace {
             return Err(Self::err(
                 diags,
                 ty.span,
-                "an array value is written `@array(T, N) {}`",
+                &format!("a value of this type is written `{name}(T, N) {{}}`"),
             ));
         }
         self.parse_struct_lit(diags, ty)

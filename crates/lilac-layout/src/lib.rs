@@ -110,6 +110,8 @@ pub enum Shape {
     Scalar(Scalar),
     /// `len` elements in a row (a C array).
     Array(Box<Shape>, u64),
+    /// `len` numbers of one register (GCC's and Clang's `vector_size`).
+    Vector(Scalar, u64),
     /// A C struct of these fields, in order.
     Struct(Vec<Shape>),
     /// A tagged union: the C
@@ -140,6 +142,15 @@ pub fn layout(target: &Target, shape: &Shape) -> Result<Layout, TooLarge> {
         Shape::Array(elem, len) => {
             let elem = layout(target, elem)?.size_align();
             let SizeAlign { size, align } = array_layout(target, elem, *len)?;
+            Ok(Layout {
+                size,
+                align,
+                fields: Vec::new(),
+            })
+        }
+        Shape::Vector(lane, len) => {
+            let SizeAlign { size, align } =
+                vector_layout(target, SizeAlign::scalar(target, *lane), *len);
             Ok(Layout {
                 size,
                 align,
@@ -202,6 +213,16 @@ pub fn array_layout(target: &Target, elem: SizeAlign, len: u64) -> Result<SizeAl
         size: narrow(size),
         align: elem.align,
     })
+}
+
+/// The C vector of `len` numbers laid out as `lane`, at most 64 bytes.
+#[must_use]
+pub fn vector_layout(target: &Target, lane: SizeAlign, len: u64) -> SizeAlign {
+    let size = lane.size * len;
+    SizeAlign {
+        size,
+        align: target.vector_align(size),
+    }
 }
 
 /// The tagged union of a `tag` and `payloads`: the C

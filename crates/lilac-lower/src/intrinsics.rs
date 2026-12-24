@@ -134,6 +134,18 @@ impl Lower<'_> {
                 });
                 LirOperand::Reg(reg)
             }
+            Intrinsic::Lanes(op, lanes) => {
+                self.lower_lanes(state, func, (op, lanes), args, lir, span)
+            }
+            Intrinsic::VectorSplat
+            | Intrinsic::VectorExtract
+            | Intrinsic::VectorInsert
+            | Intrinsic::VectorShuffle
+            | Intrinsic::VectorSelect
+            | Intrinsic::VectorReinterpret
+            | Intrinsic::VectorReduce(_)
+            | Intrinsic::VectorLoad
+            | Intrinsic::VectorStore => self.lower_vector(state, func, intrinsic, args, lir, span),
             Intrinsic::FbitToBits(_)
             | Intrinsic::BitsToFbit(_)
             | Intrinsic::Truncate
@@ -155,6 +167,9 @@ impl Lower<'_> {
                     Intrinsic::FloatConvert => ConvertOp::FloatConvert,
                     _ => ConvertOp::Bitcast,
                 };
+                if lir.lanes().is_some() {
+                    return self.lower_vector_convert(state, func, op, args, lir, span);
+                }
                 let src = self.value_reg(state, func, &args[0]);
                 let reg = state.reg();
                 state.emit(LirInst::Convert {

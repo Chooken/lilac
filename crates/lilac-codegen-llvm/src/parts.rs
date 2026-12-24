@@ -16,6 +16,7 @@
 //!   copies of the routines that hold no state.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Barrier;
 
 use lilac_ir::{LirCallee, LirFunc, LirInst, LirModule};
 
@@ -25,6 +26,39 @@ const INSTRUCTIONS_PER_PART: usize = 40_000;
 
 /// The most parts a module is split into without being asked.
 const MOST_PARTS: usize = 8;
+
+/// How often the threads meet: after lowering, checking and the passes.
+const MEETINGS: usize = 3;
+
+/// One thread's meetings with the others. A thread that ends early, by a
+/// panic too, still counts at those left, so the others never wait for it.
+pub(crate) struct Steps<'a> {
+    barrier: &'a Barrier,
+    left: usize,
+}
+
+impl<'a> Steps<'a> {
+    pub(crate) fn new(barrier: &'a Barrier) -> Self {
+        Self {
+            barrier,
+            left: MEETINGS,
+        }
+    }
+
+    /// Waits until every thread is done with this step.
+    pub(crate) fn meet(&mut self) {
+        self.left -= 1;
+        self.barrier.wait();
+    }
+}
+
+impl Drop for Steps<'_> {
+    fn drop(&mut self) {
+        while self.left > 0 {
+            self.meet();
+        }
+    }
+}
 
 /// One part of a split module.
 #[derive(Debug)]
@@ -113,4 +147,29 @@ fn callees(func: &LirFunc) -> impl Iterator<Item = &str> {
             } => Some(name.as_str()),
             _ => None,
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Barrier;
+
+    use super::{Steps, MEETINGS};
+
+    /// A compiler bug in one part has to end the build, not hang it.
+    #[test]
+    fn a_part_that_panics_keeps_no_other_waiting() {
+        let barrier = Barrier::new(2);
+        std::thread::scope(|scope| {
+            let broken = scope.spawn(|| {
+                let mut steps = Steps::new(&barrier);
+                steps.meet();
+                panic!("a compiler bug");
+            });
+            let mut steps = Steps::new(&barrier);
+            for _ in 0..MEETINGS {
+                steps.meet();
+            }
+            assert!(broken.join().is_err());
+        });
+    }
 }

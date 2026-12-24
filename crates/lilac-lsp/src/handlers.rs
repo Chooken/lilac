@@ -281,8 +281,12 @@ fn alias_hover(retained: &Retained, file: FileId, byte: usize) -> Option<(Range,
 
 /// The builtin types that take operands, with their shapes (completion and
 /// hover).
-pub(crate) const TYPE_CONSTRUCTORS: [(&str, &str); 2] = [
+pub(crate) const TYPE_CONSTRUCTORS: [(&str, &str); 3] = [
     ("@array", "@array(T, N): `N` values of `T`, in place"),
+    (
+        "@vector",
+        "@vector(T, N): `N` numbers the processor works on at once",
+    ),
     (
         "@format_args",
         "@format_args(W): an f-string waiting to be written into a `W`",

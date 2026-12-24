@@ -52,6 +52,7 @@ mod tags;
 mod testing;
 mod threads;
 mod types;
+mod vectors;
 
 #[cfg(test)]
 mod tests;
@@ -1083,6 +1084,13 @@ impl Checker<'_> {
             (
                 TypeKind::Array { elem, len },
                 TypeKind::Array {
+                    elem: other,
+                    len: other_len,
+                },
+            )
+            | (
+                TypeKind::Vector { elem, len },
+                TypeKind::Vector {
                     elem: other,
                     len: other_len,
                 },

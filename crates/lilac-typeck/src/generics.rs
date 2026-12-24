@@ -340,7 +340,7 @@ impl Checker<'_> {
             }
             match self.types.kind(ty) {
                 TypeKind::Instance { args, .. } => stack.extend(args.iter().map(|arg| arg.id)),
-                TypeKind::Array { elem, .. } => stack.push(*elem),
+                TypeKind::Array { elem, .. } | TypeKind::Vector { elem, .. } => stack.push(*elem),
                 TypeKind::Func {
                     params,
                     returns,

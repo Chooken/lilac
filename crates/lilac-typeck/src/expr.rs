@@ -2376,6 +2376,9 @@ impl Checker<'_> {
         if matches!(self.types.kind(object.id), TypeKind::Array { .. }) {
             return self.array_literal(object, fields, span);
         }
+        if self.is_vector(object.id) {
+            return self.vector_literal(object, fields, span);
+        }
         let display = self.show_id(object.id);
         if self.is_union(object.id) {
             self.diags.emit(

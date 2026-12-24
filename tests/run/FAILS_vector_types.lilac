@@ -1,0 +1,20 @@
+// expect-error: E107
+// expect-stderr: error[E107]: a vector cannot have 3 lanes of `@fbit32`
+// expect-stderr: error[E107]: a vector cannot have lanes of `Standard.Int`
+// expect-stderr: error[E107]: a vector cannot have 16 lanes of `@fbit64`
+// expect-stderr: error[E087]: a vector's lane cannot be a `ref`
+using Standard
+
+Sixteen: alias @vector(@fbit64, 16)
+
+Row[T]: structure {
+    lanes: @vector(T, 4)
+}
+
+main: function () nothing {
+    three: @vector(@fbit32, 3) {}
+    ints: @vector(Int, 4) {}
+    large: Sixteen {}
+    row: Row[Int] = Row[Int] { lanes = @vector(Int, 4) {} }
+    reference: @vector(ref @bit32, 4) {}
+}

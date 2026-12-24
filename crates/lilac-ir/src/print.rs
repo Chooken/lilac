@@ -358,6 +358,9 @@ pub(crate) fn print_inst(inst: &LirInst) -> String {
         LirInst::MulAdd {
             a, b, c, dst, ty, ..
         } => format!("{dst}: {ty} = f.mul.add {a}, {b}, {c}"),
+        LirInst::Vector {
+            op, args, dst, ty, ..
+        } => op.print(args, dst.as_ref(), ty),
         LirInst::FieldAddr { .. } | LirInst::ElemAddr { .. } => print_addr(inst),
         LirInst::Alloca { ty, place, .. } => format!("alloca {ty} {place} : zeroed"),
         LirInst::Drop { place, .. } => format!("drop {place}"),
@@ -506,6 +509,7 @@ pub(crate) fn inst_span(inst: &LirInst) -> Span {
         | LirInst::Arith { span, .. }
         | LirInst::Unary { span, .. }
         | LirInst::MulAdd { span, .. }
+        | LirInst::Vector { span, .. }
         | LirInst::Zero { span, .. }
         | LirInst::AtomicLoad { span, .. }
         | LirInst::AtomicStore { span, .. }

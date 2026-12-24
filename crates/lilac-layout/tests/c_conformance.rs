@@ -129,7 +129,9 @@ impl Corpus<'_> {
     /// Whether every scalar of `shape` exists in the target's C.
     fn expressible(&self, shape: &Shape) -> bool {
         match shape {
-            Shape::Scalar(scalar) => self.scalar(*scalar, false).is_some(),
+            Shape::Scalar(scalar) | Shape::Vector(scalar, _) => {
+                self.scalar(*scalar, false).is_some()
+            }
             Shape::Array(elem, _) => self.expressible(elem),
             Shape::Struct(fields) => {
                 (self.empty_structs || !fields.is_empty())
@@ -174,6 +176,16 @@ impl Corpus<'_> {
                 let elem = self.declare(elem);
                 let name = self.fresh("A");
                 let _ = writeln!(self.text, "typedef {elem} {name}[{len}];");
+                name
+            }
+            Shape::Vector(lane, _) => {
+                let lane = self.scalar(*lane, false).expect("expressible");
+                let name = self.fresh("V");
+                let size = layout.size;
+                let _ = writeln!(
+                    self.text,
+                    "typedef {lane} {name} __attribute__((vector_size({size})));"
+                );
                 name
             }
             Shape::Struct(fields) => {
@@ -359,6 +371,31 @@ fn corpus() -> Vec<Shape> {
         ]),
     ]);
     shapes.extend(enums());
+    shapes.extend(vectors());
+    shapes
+}
+
+/// Every size of `@vector` with every lane, alone and after a byte.
+fn vectors() -> Vec<Shape> {
+    let lanes = [
+        Scalar::Bit8,
+        Scalar::Bit16,
+        Scalar::Bit32,
+        Scalar::Bit64,
+        Scalar::Float32,
+        Scalar::Float64,
+    ];
+    let mut shapes = Vec::new();
+    for lane in lanes {
+        for len in [2, 4, 8, 16, 32, 64] {
+            let vector = Shape::Vector(lane, len);
+            let size = layout(&Target::supported()[0], &vector).map(|layout| layout.size);
+            if size.is_ok_and(|size| size <= 64) {
+                shapes.push(object(vec![s(Scalar::Bit8), vector.clone()]));
+                shapes.push(array(vector, 3));
+            }
+        }
+    }
     shapes
 }
 

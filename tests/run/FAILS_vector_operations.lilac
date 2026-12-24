@@ -1,0 +1,27 @@
+// expect-error: E010
+// expect-stderr: error[E024]: `@vector_splat` needs an expected vector type
+// expect-stderr: error[E010]: mismatched types: expected a vector, found `@bit32`
+// expect-stderr: error[E060]: the two vectors have 8 lanes, numbered from 0
+// expect-stderr: error[E107]: a vector cannot have 3 lanes of `@bit32`
+// expect-stderr: error[E010]: a `@vector(@bit32, 4)` is no mask of a `@vector(@bit64, 2)`
+// expect-stderr: error[E010]: `@vector_reduce_or` needs a vector of integers, found `@vector(@fbit32, 4)`
+// expect-stderr: error[E010]: `@int_to_float` gives no `@vector(@fbit64, 4)` from a `@vector(@bit32, 2)`
+// expect-stderr: error[E010]: `@vector_reinterpret` gives no `@vector(@bit64, 4)` from a `@vector(@bit32, 4)`
+// expect-stderr: error[E010]: mismatched types: expected @vector(@bit32, 4), found @vector(@fbit32, 4)
+main: function () nothing {
+    ints: @vector(@bit32, 4) {}
+    pair: @vector(@bit32, 2) {}
+    longs: @vector(@bit64, 2) {}
+    floats: @vector(@fbit32, 4) {}
+    lane: @bit32 = 0x1
+
+    @vector_splat(lane)
+    lane = @vector_extract(lane, 0x0)
+    ints = @vector_shuffle(ints, ints, 0x0, 0x1, 0x2, 0x8)
+    ints = @vector_shuffle(ints, ints, 0x0, 0x1, 0x2)
+    longs = @vector_select(ints, longs, longs)
+    bits: @fbit32 = @vector_reduce_or(floats)
+    doubles: @vector(@fbit64, 4) = @int_to_float(pair)
+    wide: @vector(@bit64, 4) = @vector_reinterpret(ints)
+    ints = @i_add_32x4(ints, floats)
+}

@@ -1339,6 +1339,20 @@ impl Checker<'_> {
         span: Span,
         expected: Option<TypeId>,
     ) -> Result<Called, ErrorGuaranteed> {
+        let is_conversion = matches!(
+            intrinsic,
+            Intrinsic::Truncate
+                | Intrinsic::ExtendZero
+                | Intrinsic::ExtendSign
+                | Intrinsic::IntToFloat
+                | Intrinsic::UintToFloat
+                | Intrinsic::FloatToInt
+                | Intrinsic::FloatToUint
+                | Intrinsic::FloatConvert
+        );
+        if let Some(vector) = expected.filter(|id| is_conversion && self.is_vector(*id)) {
+            return self.check_vector_convert(fcx, intrinsic, name, args, span, vector);
+        }
         if intrinsic.is_special() {
             return self.check_special_intrinsic(fcx, intrinsic, name, args, span, expected);
         }
@@ -1349,6 +1363,7 @@ impl Checker<'_> {
             intrinsic,
             Intrinsic::Int(..)
                 | Intrinsic::Float(..)
+                | Intrinsic::Lanes(..)
                 | Intrinsic::FbitToBits(_)
                 | Intrinsic::BitsToFbit(_)
                 | Intrinsic::Atomic(..)
@@ -1374,6 +1389,10 @@ impl Checker<'_> {
             None => Vec::new(),
             Some(Slot::Builtin(ty)) => vec![ty.value()],
             Some(Slot::Ref(ty)) => vec![TypeRef::reference(ty.id())],
+            Some(Slot::Vector(ty, count)) => {
+                let id = self.types.intern_vector(ty.id(), count.into());
+                vec![TypeRef::value(id)]
+            }
             Some(Slot::ExpectedBit | Slot::AnyBit) => match expected {
                 Some(want) if self.is_bit(want) => vec![TypeRef::value(want)],
                 _ => {
@@ -1440,6 +1459,17 @@ impl Checker<'_> {
             }
             Intrinsic::ArrayAt => self.check_array_at(fcx, args, span),
             Intrinsic::TypeName => self.check_type_name(fcx, args, span),
+            Intrinsic::VectorSplat
+            | Intrinsic::VectorExtract
+            | Intrinsic::VectorInsert
+            | Intrinsic::VectorShuffle
+            | Intrinsic::VectorSelect
+            | Intrinsic::VectorReinterpret
+            | Intrinsic::VectorReduce(_)
+            | Intrinsic::VectorLoad
+            | Intrinsic::VectorStore => {
+                self.check_vector_call(fcx, intrinsic, name, args, span, expected)
+            }
             Intrinsic::EmbedFile => self.check_embed_file(name, args, span),
             Intrinsic::Fields => {
                 let error = self.fields_as_value(span);
@@ -1600,32 +1630,19 @@ impl Checker<'_> {
         match slot {
             Slot::Builtin(ty) => {
                 let id = ty.id();
+                if exact {
+                    return self.exact_arg(fcx, arg, id);
+                }
                 let value = self.check_expr(fcx, arg, Some(id));
                 if value.ty.is_error() {
                     return None;
                 }
-                if !exact {
-                    let value = self.coerce(value, TypeRef::value(id), arg.span());
-                    return (!value.ty.is_error()).then_some(value);
-                }
-                let value = self.auto_deref(value);
-                if value.ty.id != id {
-                    let diagnostic = Diagnostic::error(
-                        codes::E010,
-                        format!(
-                            "mismatched types: expected {}, found {}",
-                            self.show_id(id),
-                            self.show_id(value.ty.id)
-                        ),
-                    )
-                    .label(arg.span(), true, "wrong operand type here");
-                    let requirement = Requirement::Mismatch {
-                        expected_ref: false,
-                    };
-                    self.emit_requirement(diagnostic, requirement, &[value.ty.id]);
-                    return None;
-                }
-                Some(value)
+                let value = self.coerce(value, TypeRef::value(id), arg.span());
+                (!value.ty.is_error()).then_some(value)
+            }
+            Slot::Vector(ty, count) => {
+                let id = self.types.intern_vector(ty.id(), count.into());
+                self.exact_arg(fcx, arg, id)
             }
             Slot::Ref(ty) => {
                 let id = ty.id();
@@ -1693,6 +1710,33 @@ impl Checker<'_> {
             }
             _ => lilac_error::bug!(span, "slot `{slot}` is checked specially"),
         }
+    }
+
+    /// An operand of exactly the type `id`, which converts nothing; `None`
+    /// after an error.
+    pub(crate) fn exact_arg(&mut self, fcx: &mut FnCx, arg: &Expr, id: TypeId) -> Option<HirExpr> {
+        let value = self.check_expr(fcx, arg, Some(id));
+        if value.ty.is_error() {
+            return None;
+        }
+        let value = self.auto_deref(value);
+        if value.ty.id == id {
+            return Some(value);
+        }
+        let diagnostic = Diagnostic::error(
+            codes::E010,
+            format!(
+                "mismatched types: expected {}, found {}",
+                self.show_id(id),
+                self.show_id(value.ty.id)
+            ),
+        )
+        .label(arg.span(), true, "wrong operand type here");
+        let requirement = Requirement::Mismatch {
+            expected_ref: false,
+        };
+        self.emit_requirement(diagnostic, requirement, &[value.ty.id, id]);
+        None
     }
 
     /// `@size_of`'s and `@align_of`'s operand: a type (`@bit32`, `T`, `Box[T]`, `ref T`) or a

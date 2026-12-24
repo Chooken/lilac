@@ -325,19 +325,21 @@ impl LlvmBackend {
         on_step: &mut dyn FnMut(CodegenStep),
     ) -> Result<Vec<Vec<u8>>, String> {
         let barrier = Barrier::new(count + 1);
+        let steps = || parts::Steps::new(&barrier);
         std::thread::scope(|scope| {
             on_step(CodegenStep::Lower);
             let threads: Vec<_> = parts::plan(lir, count)
                 .into_iter()
-                .map(|part| scope.spawn(|| self.emit_part(lir, entry, part, &barrier)))
+                .map(|part| scope.spawn(|| self.emit_part(lir, entry, part, steps())))
                 .collect();
-            barrier.wait();
+            let mut steps = steps();
+            steps.meet();
             if self.verify {
                 on_step(CodegenStep::Verify);
             }
-            barrier.wait();
+            steps.meet();
             on_step(CodegenStep::Optimize);
-            barrier.wait();
+            steps.meet();
             on_step(CodegenStep::Emit);
             threads
                 .into_iter()
@@ -350,25 +352,25 @@ impl LlvmBackend {
         })
     }
 
-    /// One part's object, meeting the other threads at `barrier` after
-    /// lowering, checking and the passes, even after an error.
+    /// One part's object, meeting the other threads after lowering, checking
+    /// and the passes ([`parts::Steps`]), even after an error.
     fn emit_part(
         &self,
         lir: &LirModule,
         entry: Entry,
         part: parts::Part<'_>,
-        barrier: &Barrier,
+        mut steps: parts::Steps<'_>,
     ) -> Result<Vec<u8>, String> {
         let context = Context::create();
         let built = self.lowered(&context, lir, self.object_reloc(), entry, Some(part));
-        barrier.wait();
+        steps.meet();
         let built = built.and_then(|(module, machine)| {
             if self.verify {
                 verified(&module)?;
             }
             Ok((module, machine))
         });
-        barrier.wait();
+        steps.meet();
         let built = built.and_then(|(module, machine)| {
             // Each part keeps copies of the literals and routines it may
             // use; `globaldce` drops the ones it does not.
@@ -378,7 +380,7 @@ impl LlvmBackend {
                 .map_err(|e| format!("optimization pipeline `{pipeline}` failed: {e}"))?;
             Ok((module, machine))
         });
-        barrier.wait();
+        steps.meet();
         let (module, machine) = built?;
         elf::spell_symbols(&module, lir, self.target);
         machine

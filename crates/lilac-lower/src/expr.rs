@@ -275,7 +275,7 @@ impl Lower<'_> {
                 LirOperand::Reg(reg)
             }
             HirExprKind::PartsEq(lhs, rhs) => self.parts_eq(state, func, lhs, rhs, span),
-            HirExprKind::Eq(lhs, rhs) if !self.lir_ty(lhs.ty).is_scalar() => {
+            HirExprKind::Eq(lhs, rhs) if !self.lir_ty(lhs.ty).compares_as_one() => {
                 self.aggregate_eq(state, func, lhs, rhs, span)
             }
             HirExprKind::Eq(lhs, rhs) => {

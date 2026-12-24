@@ -175,6 +175,13 @@ pub enum TypeKind {
         /// Element count.
         len: u64,
     },
+    /// `@vector(elem, len)`: `len` numbers the processor works on at once.
+    Vector {
+        /// The type of a lane, one [`lane_bytes`] knows.
+        elem: TypeId,
+        /// How many lanes: a power of two.
+        len: u64,
+    },
     /// `function (params) returns` value type.
     Func {
         /// Parameter types in order.
@@ -191,6 +198,29 @@ pub enum TypeKind {
     },
     /// Poison for error recovery; never a real type.
     Error,
+}
+
+/// The most bytes a `@vector` holds: no processor's register is larger.
+pub const MAX_VECTOR_BYTES: u64 = 64;
+
+/// The bytes of a `@vector`'s lane of type `kind`, or `None` for a type that
+/// cannot be one. `@bit_native` is none, so a vector has one size everywhere,
+/// and no processor of the baseline works on 16-bit floats.
+#[must_use]
+pub fn lane_bytes(kind: &TypeKind) -> Option<u64> {
+    Some(match kind {
+        TypeKind::Bit8 => 1,
+        TypeKind::Bit16 => 2,
+        TypeKind::Bit32 | TypeKind::FBit32 => 4,
+        TypeKind::Bit64 | TypeKind::FBit64 => 8,
+        _ => return None,
+    })
+}
+
+/// Whether a `@vector` may have `len` lanes of `lane` bytes.
+#[must_use]
+pub fn is_vector_length(lane: u64, len: u64) -> bool {
+    len >= 2 && len.is_power_of_two() && len <= MAX_VECTOR_BYTES / lane
 }
 
 /// A builtin type. Each is interned first, in this order, in every type
@@ -343,6 +373,7 @@ pub struct Types {
     params: HashMap<(DefId, u32), TypeId>,
     instances: HashMap<(DefId, Vec<TypeRef>), TypeId>,
     arrays: HashMap<(TypeId, u64), TypeId>,
+    vectors: HashMap<(TypeId, u64), TypeId>,
     format_args: HashMap<TypeId, TypeId>,
 }
 
@@ -362,7 +393,9 @@ impl Types {
         let has_param = match &kind {
             TypeKind::Param { .. } => true,
             TypeKind::Instance { args, .. } => args.iter().any(|arg| self.contains_param(arg.id)),
-            TypeKind::Array { elem, .. } => self.contains_param(*elem),
+            TypeKind::Array { elem, .. } | TypeKind::Vector { elem, .. } => {
+                self.contains_param(*elem)
+            }
             TypeKind::FormatArgs { writer } => self.contains_param(*writer),
             TypeKind::Func {
                 params,
@@ -438,6 +471,16 @@ impl Types {
         id
     }
 
+    /// Interns (or finds) `@vector(elem, len)`.
+    pub fn intern_vector(&mut self, elem: TypeId, len: u64) -> TypeId {
+        if let Some(&id) = self.vectors.get(&(elem, len)) {
+            return id;
+        }
+        let id = self.push(TypeKind::Vector { elem, len });
+        self.vectors.insert((elem, len), id);
+        id
+    }
+
     /// Interns (or finds) `@format_args(writer)`.
     pub fn intern_format_args(&mut self, writer: TypeId) -> TypeId {
         if let Some(&id) = self.format_args.get(&writer) {
@@ -489,6 +532,10 @@ impl Types {
                 TypeKind::Array { elem, len } => {
                     let elem = self.substitute_in(TypeRef::value(elem), args, done);
                     TypeRef::value(self.intern_array(elem.id, len))
+                }
+                TypeKind::Vector { elem, len } => {
+                    let elem = self.substitute_in(TypeRef::value(elem), args, done);
+                    TypeRef::value(self.intern_vector(elem.id, len))
                 }
                 TypeKind::FormatArgs { writer } => {
                     let writer = self.substitute_in(TypeRef::value(writer), args, done);
@@ -595,6 +642,7 @@ impl Types {
             self.kind(id),
             TypeKind::Instance { .. }
                 | TypeKind::Array { .. }
+                | TypeKind::Vector { .. }
                 | TypeKind::Func { .. }
                 | TypeKind::FormatArgs { .. }
         );
@@ -739,8 +787,9 @@ impl Types {
                 list(self, args, out);
                 out.push(']');
             }
-            TypeKind::Array { elem, len } => {
-                out.push_str("@array(");
+            kind @ (TypeKind::Array { elem, len } | TypeKind::Vector { elem, len }) => {
+                let is_vector = matches!(kind, TypeKind::Vector { .. });
+                out.push_str(if is_vector { "@vector(" } else { "@array(" });
                 self.write_type(TypeRef::value(*elem), out, limit);
                 // Writing to a `String` cannot fail.
                 let _ = write!(out, ", {len})");

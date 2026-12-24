@@ -158,6 +158,7 @@ impl Checker<'_> {
                 let pointer = scalar(Scalar::Pointer);
                 self.builtin_struct(&[pointer, pointer])
             }
+            TypeKind::Vector { elem, len } => self.vector_size(*elem, *len),
             TypeKind::Object(_) | TypeKind::Instance { .. } | TypeKind::Array { .. } => {
                 match self.layouts.sizes.get(&ty.id) {
                     Some(sized) => *sized,

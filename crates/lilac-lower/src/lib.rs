@@ -33,6 +33,7 @@ mod ownership;
 mod symbols;
 mod tables;
 mod tags;
+mod vectors;
 
 pub use symbols::check_extern_signatures;
 use symbols::extern_symbol;
@@ -636,6 +637,9 @@ impl Lower<'_> {
             TypeKind::Object(_) | TypeKind::Instance { .. } => LirTy::Named(self.type_name(ty.id)),
             TypeKind::Array { elem, len } => {
                 LirTy::Array(Box::new(self.lir_ty(TypeRef::value(*elem))), *len)
+            }
+            TypeKind::Vector { elem, len } => {
+                LirTy::Vector(Box::new(self.lir_ty(TypeRef::value(*elem))), *len)
             }
             TypeKind::Param { .. } | TypeKind::Error => LirTy::Named("error".to_owned()),
         };

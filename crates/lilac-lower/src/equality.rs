@@ -86,7 +86,7 @@ impl Lower<'_> {
             }
         }
         let lir = self.lir_ty(ty);
-        if !lir.is_scalar() {
+        if !lir.compares_as_one() {
             let left = self.ref_place(state, left, ty, span);
             let right = self.ref_place(state, right, ty, span);
             return self.bytes_equal(state, left, right, ty, span);
