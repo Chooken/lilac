@@ -101,6 +101,8 @@ test "StoreOp tags" {
 test "Filter tags" {
     expect(@tag(Filter.Nearest) == SDL.C.SDL_GPU_FILTER_NEAREST)
     expect(@tag(Filter.Linear) == SDL.C.SDL_GPU_FILTER_LINEAR)
+    expect(@tag(IndexSize.Bits16) == SDL.C.SDL_GPU_INDEXELEMENTSIZE_16BIT)
+    expect(@tag(IndexSize.Bits32) == SDL.C.SDL_GPU_INDEXELEMENTSIZE_32BIT)
 }
 
 test "MipmapMode tags" {

@@ -91,6 +91,33 @@ RenderPass: structure {
         )
     }
 
+    /// Binds the numbers that `draw_indexed` reads, from the byte `offset` of
+    /// `buffer` on. It has to be made with `BufferUsage.INDEX`
+    /// (`SDL_BindGPUIndexBuffer`).
+    bind_index_buffer: function (self, buffer: readonly Buffer, offset: Int, size: IndexSize) nothing {
+        binding: C.SDL_GPUBufferBinding = C.SDL_GPUBufferBinding {
+            buffer = ref buffer.raw()
+            offset = offset.to_uint32_wrapping()
+        }
+        C.SDL_BindGPUIndexBuffer(ref self.handle, ref binding, @tag(size))
+    }
+
+    /// Draws `instances` instances of `indices` vertices, whose numbers are in
+    /// the bound index buffer from `first_index` on. `vertex_offset` is added to
+    /// each. A vertex that several triangles share can be worked out once, so
+    /// this is faster than `draw` for most meshes
+    /// (`SDL_DrawGPUIndexedPrimitives`).
+    draw_indexed: function (self, indices: Int, instances: Int, first_index: Int, vertex_offset: Int, first_instance: Int) nothing {
+        C.SDL_DrawGPUIndexedPrimitives(
+            ref self.handle,
+            indices.to_uint32_wrapping(),
+            instances.to_uint32_wrapping(),
+            first_index.to_uint32_wrapping(),
+            vertex_offset.to_int32_wrapping(),
+            first_instance.to_uint32_wrapping()
+        )
+    }
+
     /// The `SDL_GPURenderPass`, for a call to SDL itself: the escape hatch
     /// to SDL's own API. It stays valid until the pass ends.
     raw: function (self: readonly RenderPass) ref C.SDL_GPURenderPass =>

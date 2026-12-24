@@ -1,0 +1,12 @@
+using Standard.C
+
+/// How large the numbers in an index buffer are
+/// (`SDL_GPUIndexElementSize`).
+///
+/// `@tag` gives the C value; `@from_tag(IndexSize, value)` reads one back.
+IndexSize: either(CInt) {
+    /// 16 bits, for up to 65,536 vertices.
+    Bits16 = 0
+    /// 32 bits.
+    Bits32 = 1
+}
