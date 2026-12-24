@@ -499,7 +499,7 @@ private {
         }
         one: Mp = mp_one()
         // Newton's iteration for 1 / sqrt(m).
-        y: Mp = mp_of_float(1.0 / mp_approx(m).sqrt())
+        y: Mp = mp_of_float(1.0 / Float64.sqrt(mp_approx(m)))
         i: Int = 0
         loop {
             if i >= 3 {

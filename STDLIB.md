@@ -46,9 +46,12 @@ checks). What changed and why is in
 - `as` to every other number type, and `to_uint8()`, which fails when the
   number doesn't fit.
 
-Floats have `floor`, `round`, `sqrt`, `lerp`, `is_nan`, `classify` (a
-`FloatClass`), `fixed(2)` (a `Fixed`), `scientific(4)` (a `Scientific`), and the
-elementary functions: `sin`, `exp`, `ln`, `pow`, `atan2`, `erf`, `gamma` and the
+`Float` is `Float64` under a shorter name, the one to use unless size matters.
+
+Floats have `floor`, `round`, `abs`, `lerp`, `is_nan`, `classify` (a
+`FloatClass`), `fixed(2)` (a `Fixed`), `scientific(4)` (a `Scientific`). What
+math writes as a function belongs to the type: `Float.sin(x)`, `Float.sqrt(x)`,
+`Float.pow(x, y)`, `Float.atan2(y, x)`, and `exp`, `ln`, `erf`, `gamma` and the
 rest, almost all exactly rounded.
 
 **Bits.** `Bits8`, `Bits16`, `Bits32` and `Bits64`, for flags and masks: `union`,

@@ -7,7 +7,7 @@
 using Standard
 using Standard.Testing
 
-const_sqrt2: Float64 = (2.0 as Float64).sqrt()
+const_sqrt2: Float64 = Float64.sqrt(2.0 as Float64)
 const_fma: Float64 = (2.0 as Float64).multiply_add(3.0, 1.0)
 
 test "abs and copy_sign" {
@@ -29,7 +29,7 @@ test "sqrt, multiply_add, recip and angles" {
     nine: Float64 = 9.0
     four: Float64 = 4.0
     deg180: Float64 = 180.0
-    expect_text($"{nine.sqrt().hex()} {(2.0 as Float64).multiply_add(3.0, 1.0).hex()} {four.recip().hex()} {deg180.to_radians().hex()} {Float64.PI.to_degrees().hex()}", "4008000000000000 401c000000000000 3fd0000000000000 400921fb54442d18 4066800000000000")
+    expect_text($"{Float64.sqrt(nine).hex()} {(2.0 as Float64).multiply_add(3.0, 1.0).hex()} {four.recip().hex()} {deg180.to_radians().hex()} {Float64.PI.to_degrees().hex()}", "4008000000000000 401c000000000000 3fd0000000000000 400921fb54442d18 4066800000000000")
 }
 
 test "min and max" {

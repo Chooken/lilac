@@ -178,10 +178,10 @@ private {
         /// The square root of a non-negative `Dd`.
         sqrt: function (self: Dd) d: Dd {
             if self.hi <= 0.0 {
-                d = Dd.of(self.hi.sqrt())
+                d = Dd.of(Float64.sqrt(self.hi))
                 return
             }
-            r: Float64 = self.hi.sqrt()
+            r: Float64 = Float64.sqrt(self.hi)
             p: Dd = Dd.two_prod(r, r)
             e: Dd = (self - p)
             c: Float64 = e.hi / (2.0 * r)

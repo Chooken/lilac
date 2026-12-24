@@ -114,7 +114,7 @@ curve_min: function (c: readonly CurveData, axis: Int) Float32 =>
     component(c.p0, axis).min(component(c.p1, axis)).min(component(c.p2, axis))
 
 point_on: function (center: Vector2, radius: Float32, angle: Float32) Vector2 =>
-    Vector2.new(center.x + radius * angle.cos(), center.y + radius * angle.sin())
+    Vector2.new(center.x + radius * Float32.cos(angle), center.y + radius * Float32.sin(angle))
 
 //# book
 /// Every loaded outline, cooked for the shaders.
@@ -175,7 +175,7 @@ ShapeBook: structure {
     /// A circle as eight quadratics; `direction` -1 winds it the other way.
     circle: function (self, center: Vector2, radius: Float32, direction: Float32) nothing {
         step: Float32 = direction * 0.785398163
-        control: Float32 = radius / (step * 0.5).abs().cos()
+        control: Float32 = radius / Float32.cos((step * 0.5).abs())
         i: Int = 0
         loop if i < 8 {
             a: Float32 = i.to_float32_rounded() * step

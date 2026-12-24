@@ -721,33 +721,33 @@ sub int_file {
 # that is rounded once to this type.
 # name, kernel, doc
 my @math_functions = (
-    ['exp', 'exp_kernel', '`e^self`. Overflows to `+inf` and underflows to `+0.0`; `exp(-inf)` is `0.0`; a NaN gives NaN.'],
-    ['exp2', 'exp2_kernel', '`2^self`. Overflows to `+inf` and underflows to `+0.0`; exact for integer `self`.'],
-    ['exp10', 'exp10_kernel', '`10^self`. Overflows to `+inf` and underflows to `+0.0`; exact when `10^self` is representable.'],
-    ['exp_m1', 'expm1_kernel', '`e^self - 1`, accurate for `self` near zero. `exp_m1(-inf)` is `-1.0`; overflows to `+inf`; `-0.0` stays `-0.0`.'],
+    ['exp', 'exp_kernel', '`e^x`. Overflows to `+inf` and underflows to `+0.0`; `exp(-inf)` is `0.0`; a NaN gives NaN.'],
+    ['exp2', 'exp2_kernel', '`2^x`. Overflows to `+inf` and underflows to `+0.0`; exact for integer `x`.'],
+    ['exp10', 'exp10_kernel', '`10^x`. Overflows to `+inf` and underflows to `+0.0`; exact when `10^x` is representable.'],
+    ['exp_m1', 'expm1_kernel', '`e^x - 1`, accurate for `x` near zero. `exp_m1(-inf)` is `-1.0`; overflows to `+inf`; `-0.0` stays `-0.0`.'],
     ['ln', 'ln_kernel', 'The natural logarithm. `ln(+-0.0)` is `-inf`, `ln(1.0)` is `+0.0`, `ln(+inf)` is `+inf`, and a negative value or NaN gives NaN.'],
     ['log2', 'log2_kernel', 'The base-2 logarithm (exact for powers of two). `log2(+-0.0)` is `-inf`; a negative value or NaN gives NaN.'],
     ['log10', 'log10_kernel', 'The base-10 logarithm. `log10(+-0.0)` is `-inf`; a negative value or NaN gives NaN.'],
-    ['ln_1p', 'ln_1p_kernel', '`ln(1 + self)`, accurate for `self` near zero. `ln_1p(-1.0)` is `-inf`, below `-1.0` it is NaN, and `-0.0` stays `-0.0`.'],
-    ['erf', 'erf_kernel', 'The error function `2/sqrt(pi) * integral of e^-t^2 from 0 to self`, in `[-1, 1]`; `erf(+-inf)` is `+-1.0` and `-0.0` stays `-0.0`.'],
-    ['erfc', 'erfc_kernel', 'The complementary error function `1 - erf(self)`, in `[0, 2]`, accurate where it is tiny; `erfc(+inf)` is `0.0` and `erfc(-inf)` is `2.0`.'],
+    ['ln_1p', 'ln_1p_kernel', '`ln(1 + x)`, accurate for `x` near zero. `ln_1p(-1.0)` is `-inf`, below `-1.0` it is NaN, and `-0.0` stays `-0.0`.'],
+    ['erf', 'erf_kernel', 'The error function `2/sqrt(pi) * integral of e^-t^2 from 0 to x`, in `[-1, 1]`; `erf(+-inf)` is `+-1.0` and `-0.0` stays `-0.0`.'],
+    ['erfc', 'erfc_kernel', 'The complementary error function `1 - erf(x)`, in `[0, 2]`, accurate where it is tiny; `erfc(+inf)` is `0.0` and `erfc(-inf)` is `2.0`.'],
     ['gamma', 'gamma_kernel', 'The gamma function (`gamma(n + 1) = n!`). NaN at the negative integers and `-inf`; `gamma(+-0.0)` is `+-inf`; overflows to `+inf` past 171.62.'],
     ['ln_gamma', 'lgamma_kernel', 'The natural logarithm of the absolute value of the gamma function; `+inf` at zero and the negative integers, and `ln_gamma(1.0)` and `ln_gamma(2.0)` are `+0.0`. Series around 1 and 2 keep it accurate there; at the zeros between the negative integers the absolute error stays below 2^-95, so the relative error grows to about 2^-45 for an argument within one ulp of a zero.'],
     ['sinh', 'sinh_kernel', 'The hyperbolic sine. Overflows to `+-inf`; `-0.0` stays `-0.0`.'],
     ['cosh', 'cosh_kernel', 'The hyperbolic cosine. Overflows to `+inf`; `cosh(+-inf)` is `+inf`.'],
     ['tanh', 'tanh_kernel', 'The hyperbolic tangent, in `[-1, 1]`; `tanh(+-inf)` is `+-1.0` and `-0.0` stays `-0.0`.'],
     ['asinh', 'asinh_kernel', 'The inverse hyperbolic sine; `asinh(+-inf)` is `+-inf` and `-0.0` stays `-0.0`.'],
-    ['acosh', 'acosh_kernel', 'The inverse hyperbolic cosine, for `self >= 1.0`; `acosh(1.0)` is `+0.0`, below `1.0` it is NaN.'],
-    ['atanh', 'atanh_kernel', 'The inverse hyperbolic tangent, for `|self| <= 1.0`; `atanh(+-1.0)` is `+-inf`, beyond it NaN.'],
+    ['acosh', 'acosh_kernel', 'The inverse hyperbolic cosine, for `x >= 1.0`; `acosh(1.0)` is `+0.0`, below `1.0` it is NaN.'],
+    ['atanh', 'atanh_kernel', 'The inverse hyperbolic tangent, for `|x| <= 1.0`; `atanh(+-1.0)` is `+-inf`, beyond it NaN.'],
     ['atan', 'atan_kernel', 'The arctangent, in `[-pi/2, pi/2]`. `atan(+-inf)` is `+-pi/2`; `-0.0` stays `-0.0`.'],
     ['asin', 'asin_kernel', 'The arcsine, in `[-pi/2, pi/2]`. NaN outside `[-1, 1]`; `-0.0` stays `-0.0`.'],
     ['acos', 'acos_kernel', 'The arccosine, in `[0, pi]`. NaN outside `[-1, 1]`; `acos(1.0)` is `+0.0`.'],
-    ['sin', 'sin_kernel', 'The sine of an angle in radians; any finite argument is reduced exactly (`(1e300).sin()` is right). `sin(+-0.0)` keeps its sign; an infinity or NaN gives NaN.'],
+    ['sin', 'sin_kernel', 'The sine of an angle in radians; any finite argument is reduced exactly (`sin(1e300)` is right). `sin(+-0.0)` keeps its sign; an infinity or NaN gives NaN.'],
     ['cos', 'cos_kernel', 'The cosine of an angle in radians; any finite argument is reduced exactly. An infinity or NaN gives NaN.'],
     ['tan', 'tan_kernel', 'The tangent of an angle in radians; any finite argument is reduced exactly. `tan(+-0.0)` keeps its sign; an infinity or NaN gives NaN.'],
-    ['sin_pi', 'sin_pi_kernel', '`sin(pi * self)`, with the argument reduced exactly: `sin_pi(n)` is a zero with the sign of `self`, `sin_pi(0.5)` is `1.0`. An infinity or NaN gives NaN.'],
-    ['cos_pi', 'cos_pi_kernel', '`cos(pi * self)`, with the argument reduced exactly: `cos_pi(0.5)` is `+0.0`, `cos_pi(1.0)` is `-1.0`. An infinity or NaN gives NaN.'],
-    ['tan_pi', 'tan_pi_kernel', '`tan(pi * self)`: `tan_pi(n)` is a zero with the sign of `self`, and at the half-integers (the poles) it is an infinity with the sign of `self`. An infinity or NaN gives NaN.'],
+    ['sin_pi', 'sin_pi_kernel', '`sin(pi * x)`, with the argument reduced exactly: `sin_pi(n)` is a zero with the sign of `x`, `sin_pi(0.5)` is `1.0`. An infinity or NaN gives NaN.'],
+    ['cos_pi', 'cos_pi_kernel', '`cos(pi * x)`, with the argument reduced exactly: `cos_pi(0.5)` is `+0.0`, `cos_pi(1.0)` is `-1.0`. An infinity or NaN gives NaN.'],
+    ['tan_pi', 'tan_pi_kernel', '`tan(pi * x)`: `tan_pi(n)` is a zero with the sign of `x`, and at the half-integers (the poles) it is an infinity with the sign of `x`. An infinity or NaN gives NaN.'],
 );
 
 # `$correct`: the function has a correctly rounded fallback (`%accurate` below).
@@ -793,7 +793,7 @@ sub correct_method {
 sub math_methods {
     my ($name, $bits) = @_;
     my $round = "round$bits";
-    my $arg = $bits == 64 ? 'self' : 'self as Float64';
+    my $arg = $bits == 64 ? 'x' : 'x as Float64';
     my $text = '';
     for my $f (@math_functions) {
         my ($m, $kernel, $doc) = @$f;
@@ -804,48 +804,48 @@ sub math_methods {
         $text .= "    /// $accuracy\n";
         if (exists $accurate{$m}) {
             my $quick = $bits == 64 && exists $quick{$m} ? "$quick{$m}($arg)" : undef;
-            $text .= correct_method($m, "self: $name", $name, $bits, "$kernel($arg)", "$accurate{$m}($arg)", $quick);
+            $text .= correct_method($m, "x: $name", $name, $bits, "$kernel($arg)", "$accurate{$m}($arg)", $quick);
         } else {
-            $text .= "    $m: function (self: $name) $name => $kernel($arg).$round()\n\n";
+            $text .= "    $m: function (x: $name) $name => $kernel($arg).$round()\n\n";
         }
     }
     my $base = $bits == 64 ? 'base' : 'base as Float64';
-    my $other = $bits == 64 ? 'other' : 'other as Float64';
+    my $y = $bits == 64 ? 'y' : 'y as Float64';
     my $acc = accuracy_text($name, $bits, 1);
-    $text .= "    /// The logarithm of `self` to `base`, `ln(self) / ln(base)`. NaN when\n";
-    $text .= "    /// `self` is negative or `base` is not positive or is `1.0`.\n";
+    $text .= "    /// The logarithm of `x` to `base`, `ln(x) / ln(base)`. NaN when\n";
+    $text .= "    /// `x` is negative or `base` is not positive or is `1.0`.\n";
     $text .= "    ///\n";
     $text .= "    /// $acc\n";
-    $text .= correct_method('log', "self: $name, base: $name", $name, $bits, "log_base_kernel($arg, $base)", "log_base_accurate($arg, $base)");
+    $text .= correct_method('log', "x: $name, base: $name", $name, $bits, "log_base_kernel($arg, $base)", "log_base_accurate($arg, $base)");
     $text .= "    /// The sine and cosine of an angle in radians, as `(sine, cosine)`; each is\n";
     $text .= "    /// exactly what `sin` and `cos` return.\n";
     $text .= "    ///\n";
     $text .= "    /// $acc\n";
-    $text .= "    sin_cos: function (self: $name) (sine: $name, cosine: $name) {\n";
+    $text .= "    sin_cos: function (x: $name) (sine: $name, cosine: $name) {\n";
     $text .= "        s: Scaled, c: Scaled = sin_cos_kernel($arg)\n";
     $text .= "        sine = if s.sure$bits() then s.$round() else mp_round$bits(sin_accurate($arg))\n";
     $text .= "        cosine = if c.sure$bits() then c.$round() else mp_round$bits(cos_accurate($arg))\n";
     $text .= "    }\n\n";
-    $text .= "    /// The angle of the point `(other, self)` (`self` is y, `other` is x), in\n";
+    $text .= "    /// The angle of the point `(x, y)`, whose `y` comes first as in C, in\n";
     $text .= "    /// `[-pi, pi]`, with C's `atan2` special values: `atan2(+-0.0, -0.0)` is `+-pi`,\n";
     $text .= "    /// `atan2(+-0.0, +0.0)` is `+-0.0`, and infinities give multiples of `pi/4`.\n";
     $text .= "    ///\n";
     $text .= "    /// $acc\n";
-    $text .= correct_method('atan2', "self: $name, other: $name", $name, $bits, "atan2_kernel($arg, $other)", "atan2_accurate($arg, $other)");
-    $text .= "    /// `self` raised to the power `other`, with C's special values: `pow(x, +-0.0)` and\n";
+    $text .= correct_method('atan2', "y: $name, x: $name", $name, $bits, "atan2_kernel($y, $arg)", "atan2_accurate($y, $arg)");
+    $text .= "    /// `x` raised to the power `y`, with C's special values: `pow(x, +-0.0)` and\n";
     $text .= "    /// `pow(1.0, y)` are `1.0` even for NaN; a negative base with a non-integer\n";
     $text .= "    /// exponent is NaN; `pow(+-0.0, y)` is an infinity for negative `y`; `pow(-1.0, +-inf)` is `1.0`.\n";
     $text .= "    /// Exact when the result is representable (`pow(3.0, 2.0)`).\n    ///\n    /// $acc\n";
-    $text .= correct_method('pow', "self: $name, other: $name", $name, $bits, "pow_kernel($arg, $other)", "pow_accurate($arg, $other)");
-    $text .= "    /// `self` raised to the integer power `n` (`pow` with an exact exponent).\n    ///\n    /// $acc\n";
-    $text .= correct_method('pow_int', "self: $name, n: Int32", $name, $bits, "pow_kernel($arg, n as Float64)", "pow_accurate($arg, n as Float64)");
+    $text .= correct_method('pow', "x: $name, y: $name", $name, $bits, "pow_kernel($arg, $y)", "pow_accurate($arg, $y)");
+    $text .= "    /// `x` raised to the integer power `n` (`pow` with an exact exponent).\n    ///\n    /// $acc\n";
+    $text .= correct_method('pow_int', "x: $name, n: Int32", $name, $bits, "pow_kernel($arg, n as Float64)", "pow_accurate($arg, n as Float64)");
     $text .= "    /// The cube root (defined for negative values; exact for cubes).\n    ///\n    /// $acc\n";
-    $text .= correct_method('cbrt', "self: $name", $name, $bits, "cbrt_kernel($arg)", "cbrt_accurate($arg)");
-    $text .= "    /// `sqrt(self^2 + other^2)` without intermediate overflow; an infinity wins over NaN.\n    ///\n    /// $acc\n";
-    $text .= correct_method('hypot', "self: $name, other: $name", $name, $bits, "hypot_kernel($arg, $other)", "hypot_accurate($arg, $other)");
-    $text .= "    /// The `n`-th root of `self`: negative values have odd roots only, `n = 0` is NaN,\n";
+    $text .= correct_method('cbrt', "x: $name", $name, $bits, "cbrt_kernel($arg)", "cbrt_accurate($arg)");
+    $text .= "    /// `sqrt(x^2 + y^2)` without intermediate overflow; an infinity wins over NaN.\n    ///\n    /// $acc\n";
+    $text .= correct_method('hypot', "x: $name, y: $name", $name, $bits, "hypot_kernel($arg, $y)", "hypot_accurate($arg, $y)");
+    $text .= "    /// The `n`-th root of `x`: negative values have odd roots only, `n = 0` is NaN,\n";
     $text .= "    /// and a negative `n` is the reciprocal root.\n    ///\n    /// $acc\n";
-    $text .= correct_method('root', "self: $name, n: Int32", $name, $bits, "root_kernel($arg, n)", "root_accurate($arg, n)");
+    $text .= correct_method('root', "x: $name, n: Int32", $name, $bits, "root_kernel($arg, n)", "root_accurate($arg, n)");
     return $text;
 }
 
@@ -881,11 +881,20 @@ sub float_file {
             '0x3CB0000000000000', '0xFFF0000000000000', '4503599627370496.0', '0x3CA0000000000000', '0x3FE0000000000000',
         );
     my $ctype = { 16 => '`_Float16`', 32 => "C's `float`", 64 => "C's `double`" }->{$bits};
-    my $text = "/// A $bits-bit IEEE 754 binary floating-point number ($ctype).\n";
+    my $text = '';
+    if ($bits == 64) {
+        $text .= "/// The number with a fraction to use unless something else is needed:\n";
+        $text .= "/// a `Float64`, on every system. Name `Float32` where size matters, as for\n";
+        $text .= "/// many of them in memory or on a graphics card.\n";
+        $text .= "Float: alias Float64\n\n";
+    }
+    $text .= "/// A $bits-bit IEEE 754 binary floating-point number ($ctype).\n";
     $text .= "///\n/// Arithmetic is IEEE's, rounded to nearest (ties to even); `%` is C's\n";
     $text .= "/// `fmod`. `==` is IEEE's too: `0.0 == -0.0`, and a `NaN` equals nothing,\n";
     $text .= "/// itself included (`is_nan` finds one). Use `approximately_equals` for a\n";
     $text .= "/// tolerance, `total_compare` for sorting and `\@mem_eql` for the bits.\n";
+    $text .= "///\n/// What math writes as a function is one of the type's: `$name.sin(x)`,\n";
+    $text .= "/// `$name.sqrt(x)`. What adjusts a number is a method: `x.abs()`, `x.round()`.\n";
     $text .= "$name: structure {\n\n    private {\n        data: $c\n    }\n\n";
 
     # Constants.
@@ -1008,8 +1017,8 @@ sub float_file {
     $text .= "    /// Fractional part of `self` (`self - self.trunc()`).\n";
     $text .= "    fract: function (self: $name) $name => $name { data = \@f_sub_$s(self.data, \@f_trunc_$s(self.data)) }\n\n";
 
-    $text .= "    /// `√self`, correctly rounded (`NaN` when `self < -0.0`).\n";
-    $text .= "    sqrt: function (self: $name) $name => $name { data = \@f_sqrt_$s(self.data) }\n\n";
+    $text .= "    /// `√x`, correctly rounded (`NaN` when `x < -0.0`).\n";
+    $text .= "    sqrt: function (x: $name) $name => $name { data = \@f_sqrt_$s(x.data) }\n\n";
 
     $text .= "    /// `self * b + c` rounded once (fused multiply-add).\n";
     $text .= "    multiply_add: function (self: $name, b: $name, c: $name) $name => $name { data = \@f_multiply_add_$s(self.data, b.data, c.data) }\n\n";

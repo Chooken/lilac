@@ -2065,8 +2065,11 @@ shown: function () nothing {}
         let mut diags = Diags::new();
         assert!(project.report_syntax(&mut diags, false));
         let resolved = resolve(&project, &mut diags);
-        assert_eq!(resolved.defs.len(), 1);
-        assert_eq!(resolved.defs[0].name, "ok");
+        let names: Vec<&str> = resolved
+            .ids()
+            .map(|id| resolved.def(id).name.as_str())
+            .collect();
+        assert_eq!(names, ["ok"]);
     }
 
     #[test]

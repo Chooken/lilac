@@ -170,8 +170,8 @@ type after the variant's name:
 
 ```lilac
 Shape: either {
-    Circle: Float64
-    Square: Float64
+    Circle: Float
+    Square: Float
     Point
 }
 ```
@@ -187,14 +187,14 @@ using Standard
 using Standard.Io
 
 Shape: either {
-    Circle: Float64
-    Square: Float64
+    Circle: Float
+    Square: Float
     Point
 
-    area: function (self: readonly Shape) result: Float64 {
+    area: function (self: readonly Shape) result: Float {
         match self {
-            .Circle -> radius: Float64 => result = 3.14159 * radius * radius
-            .Square -> side: Float64 => result = side * side
+            .Circle -> radius: Float => result = 3.14159 * radius * radius
+            .Square -> side: Float => result = side * side
             .Point => result = 0.0
         }
     }
@@ -218,8 +218,8 @@ structure for them:
 
 ```lilac
 Point: structure {
-    x: Float64
-    y: Float64
+    x: Float
+    y: Float
 }
 
 Message: either {
@@ -231,7 +231,7 @@ Message: either {
 
 ### Changing a payload in place
 
-A capture like `-> radius: Float64` is a copy. To change the payload inside
+A capture like `-> radius: Float` is a copy. To change the payload inside
 the value, capture a reference with `ref`:
 
 ```lilac
@@ -239,17 +239,17 @@ using Standard
 using Standard.Io
 
 Shape: either {
-    Circle: Float64
-    Square: Float64
+    Circle: Float
+    Square: Float
 }
 
 main: function () nothing {
     shape: Shape = .Circle(1.0)
     match shape {
-        .Circle -> radius: ref Float64 => radius = radius * 10.0
+        .Circle -> radius: ref Float => radius = radius * 10.0
     }
     match shape {
-        .Circle -> radius: Float64 => print_line($"radius is now {radius}")
+        .Circle -> radius: Float => print_line($"radius is now {radius}")
     }
 }
 ```

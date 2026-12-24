@@ -163,11 +163,11 @@ it doesn't float on an uneven surface.
                 return
             }
             size: Float32 = random.between(rule.scale_low, rule.scale_high)
-            angle: Float32 = slope.atan() + random.between(0.0 - rule.lean, rule.lean)
+            angle: Float32 = Float32.atan(slope) + random.between(0.0 - rule.lean, rule.lean)
             mix: Float32 = random.next()
             item: InstanceData = props.instance(rule.shape, rule.material, 0, lerp4(rule.color_low, rule.color_high, mix))
-            item.axis_x = Vector2.new(angle.cos() * size, angle.sin() * size)
-            item.axis_y = Vector2.new(0.0 - angle.sin() * size, angle.cos() * size)
+            item.axis_x = Vector2.new(Float32.cos(angle) * size, Float32.sin(angle) * size)
+            item.axis_y = Vector2.new(0.0 - Float32.sin(angle) * size, Float32.cos(angle) * size)
             item.translate = Vector2.new(position.x, position.y + rule.sink)
             item.z0 = random.between(rule.z_low, rule.z_high)
             out.add(item)

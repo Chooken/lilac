@@ -199,7 +199,7 @@ curve_min: function (c: readonly CurveData, axis: Int) Float32 =>
     component(c.p0, axis).min(component(c.p1, axis)).min(component(c.p2, axis))
 
 point_on: function (center: Vector2, radius: Float32, angle: Float32) Vector2 =>
-    Vector2.new(center.x + radius * angle.cos(), center.y + radius * angle.sin())
+    Vector2.new(center.x + radius * Float32.cos(angle), center.y + radius * Float32.sin(angle))
 ```
 
 The next chapter is all about `NormalStyle`. For now it's parameters.
@@ -278,7 +278,7 @@ that's why `circle` takes a direction.
     /// A circle as eight quadratics; `direction` -1 winds it the other way.
     circle: function (self, center: Vector2, radius: Float32, direction: Float32) nothing {
         step: Float32 = direction * 0.785398163
-        control: Float32 = radius / (step * 0.5).abs().cos()
+        control: Float32 = radius / Float32.cos((step * 0.5).abs())
         i: Int = 0
         loop if i < 8 {
             a: Float32 = i.to_float32_rounded() * step
@@ -779,7 +779,7 @@ winding_at: function (curves: readonly List[CurveData], first: Int, count: Int, 
                 t1 = p1.y * 0.5 / b.y
                 t2 = t1
             } else {
-                d: Float32 = (b.y * b.y - a.y * p1.y).max(0.0).sqrt()
+                d: Float32 = Float32.sqrt((b.y * b.y - a.y * p1.y).max(0.0))
                 t1 = (b.y - d) / a.y
                 t2 = (b.y + d) / a.y
             }

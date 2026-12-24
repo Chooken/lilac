@@ -21,33 +21,33 @@ next: function (state: ref @bit64) value: Float64 {
 same: function (a: Float64, b: Float64) Bool => a == b or (a.is_nan() and b.is_nan())
 
 check_odd: function (x: Float64, code: @bit32) nothing {
-    if not same(x.sin(), -((-x).sin())) { failed(code) }
-    if not same(x.tan(), -((-x).tan())) { failed(@i_add_32(code, 0x1)) }
-    if not same(x.atan(), -((-x).atan())) { failed(@i_add_32(code, 0x2)) }
-    if not same(x.sinh(), -((-x).sinh())) { failed(@i_add_32(code, 0x3)) }
-    if not same(x.tanh(), -((-x).tanh())) { failed(@i_add_32(code, 0x4)) }
-    if not same(x.asinh(), -((-x).asinh())) { failed(@i_add_32(code, 0x5)) }
-    if not same(x.erf(), -((-x).erf())) { failed(@i_add_32(code, 0x6)) }
-    if not same(x.cbrt(), -((-x).cbrt())) { failed(@i_add_32(code, 0x7)) }
-    if not same(x.cos(), (-x).cos()) { failed(@i_add_32(code, 0x8)) }
-    if not same(x.cosh(), (-x).cosh()) { failed(@i_add_32(code, 0x9)) }
-    s: Float64, c: Float64 = x.sin_cos()
-    if not same(s, x.sin()) or not same(c, x.cos()) { failed(@i_add_32(code, 0xA)) }
-    if not same(x.sin_pi(), -((-x).sin_pi())) { failed(@i_add_32(code, 0xB)) }
-    if not same(x.cos_pi(), (-x).cos_pi()) { failed(@i_add_32(code, 0xC)) }
+    if not same(Float64.sin(x), -(Float64.sin(-x))) { failed(code) }
+    if not same(Float64.tan(x), -(Float64.tan(-x))) { failed(@i_add_32(code, 0x1)) }
+    if not same(Float64.atan(x), -(Float64.atan(-x))) { failed(@i_add_32(code, 0x2)) }
+    if not same(Float64.sinh(x), -(Float64.sinh(-x))) { failed(@i_add_32(code, 0x3)) }
+    if not same(Float64.tanh(x), -(Float64.tanh(-x))) { failed(@i_add_32(code, 0x4)) }
+    if not same(Float64.asinh(x), -(Float64.asinh(-x))) { failed(@i_add_32(code, 0x5)) }
+    if not same(Float64.erf(x), -(Float64.erf(-x))) { failed(@i_add_32(code, 0x6)) }
+    if not same(Float64.cbrt(x), -(Float64.cbrt(-x))) { failed(@i_add_32(code, 0x7)) }
+    if not same(Float64.cos(x), Float64.cos(-x)) { failed(@i_add_32(code, 0x8)) }
+    if not same(Float64.cosh(x), Float64.cosh(-x)) { failed(@i_add_32(code, 0x9)) }
+    s: Float64, c: Float64 = Float64.sin_cos(x)
+    if not same(s, Float64.sin(x)) or not same(c, Float64.cos(x)) { failed(@i_add_32(code, 0xA)) }
+    if not same(Float64.sin_pi(x), -(Float64.sin_pi(-x))) { failed(@i_add_32(code, 0xB)) }
+    if not same(Float64.cos_pi(x), Float64.cos_pi(-x)) { failed(@i_add_32(code, 0xC)) }
 }
 
 check_positive: function (x: Float64, code: @bit32) nothing {
-    if not same(x.pow(0.5), x.sqrt()) { failed(code) }
-    if (x.ln().exp() - x).abs() > x * 1.2e-15 { failed(@i_add_32(code, 0x1)) }
-    if (x.log2().exp2() - x).abs() > x * 1.2e-15 { failed(@i_add_32(code, 0x2)) }
-    if (x.log10().exp10() - x).abs() > x * 1.2e-15 { failed(@i_add_32(code, 0x3)) }
-    cube: Float64 = x.cbrt()
+    if not same(Float64.pow(x, 0.5), Float64.sqrt(x)) { failed(code) }
+    if (Float64.exp(Float64.ln(x)) - x).abs() > x * 1.2e-15 { failed(@i_add_32(code, 0x1)) }
+    if (Float64.exp2(Float64.log2(x)) - x).abs() > x * 1.2e-15 { failed(@i_add_32(code, 0x2)) }
+    if (Float64.exp10(Float64.log10(x)) - x).abs() > x * 1.2e-15 { failed(@i_add_32(code, 0x3)) }
+    cube: Float64 = Float64.cbrt(x)
     if (cube * cube * cube - x).abs() > x * 1.2e-15 { failed(@i_add_32(code, 0x4)) }
-    if not same(x.hypot(0.0), x) { failed(@i_add_32(code, 0x5)) }
-    if not same(x.pow(2.0), x * x) { failed(@i_add_32(code, 0x6)) }
-    if (x.exp_m1() + 1.0 - x.exp()).abs() > x.exp() * 1.2e-15 { failed(@i_add_32(code, 0x7)) }
-    if (x.ln_1p() - (1.0 + x).ln()).abs() > (1.0 + x).ln() * 1.2e-15 { failed(@i_add_32(code, 0x8)) }
+    if not same(Float64.hypot(x, 0.0), x) { failed(@i_add_32(code, 0x5)) }
+    if not same(Float64.pow(x, 2.0), x * x) { failed(@i_add_32(code, 0x6)) }
+    if (Float64.exp_m1(x) + 1.0 - Float64.exp(x)).abs() > Float64.exp(x) * 1.2e-15 { failed(@i_add_32(code, 0x7)) }
+    if (Float64.ln_1p(x) - Float64.ln(1.0 + x)).abs() > Float64.ln(1.0 + x) * 1.2e-15 { failed(@i_add_32(code, 0x8)) }
 }
 
 // Each function is non-decreasing over the 600 doubles around `at`.
@@ -59,22 +59,22 @@ check_monotone: function (at: Float64, code: @bit32) nothing {
         x = x.next_down()
         i = i + 1
     }
-    prev_exp: Float64 = x.exp()
-    prev_ln: Float64 = x.abs().ln()
-    prev_atan: Float64 = x.atan()
-    prev_sin: Float64 = x.sin()
-    prev_erf: Float64 = x.erf()
-    prev_sinh: Float64 = x.sinh()
+    prev_exp: Float64 = Float64.exp(x)
+    prev_ln: Float64 = Float64.ln(x.abs())
+    prev_atan: Float64 = Float64.atan(x)
+    prev_sin: Float64 = Float64.sin(x)
+    prev_erf: Float64 = Float64.erf(x)
+    prev_sinh: Float64 = Float64.sinh(x)
     i = 0
     loop {
         if i >= 600 as Int32 { break }
         x = x.next_up()
-        e: Float64 = x.exp()
-        l: Float64 = x.abs().ln()
-        a: Float64 = x.atan()
-        s: Float64 = x.sin()
-        f: Float64 = x.erf()
-        h: Float64 = x.sinh()
+        e: Float64 = Float64.exp(x)
+        l: Float64 = Float64.ln(x.abs())
+        a: Float64 = Float64.atan(x)
+        s: Float64 = Float64.sin(x)
+        f: Float64 = Float64.erf(x)
+        h: Float64 = Float64.sinh(x)
         if e < prev_exp { failed(code) }
         if x > 0.0 and l < prev_ln { failed(@i_add_32(code, 0x1)) }
         if a < prev_atan { failed(@i_add_32(code, 0x2)) }
@@ -114,21 +114,21 @@ program: function () nothing {
 
     // exact results
     two: Float64 = 2.0
-    if not same(two.pow(10.0), 1024.0) { failed(0x70) }
-    if not same((1024.0 as Float64).log2(), 10.0) { failed(0x71) }
-    if not same((27.0 as Float64).cbrt(), 3.0) { failed(0x72) }
-    if not same((3.0 as Float64).hypot(4.0), 5.0) { failed(0x73) }
-    if not same((10.0 as Float64).pow_int(3), 1000.0) { failed(0x74) }
-    if not same((8.0 as Float64).root(3), 2.0) { failed(0x75) }
-    if not same((0.5 as Float64).sin_pi(), 1.0) { failed(0x76) }
-    if not same((0.5 as Float64).cos_pi(), 0.0) { failed(0x77) }
-    if not same((1.0 as Float64).sin_pi(), 0.0) { failed(0x78) }
-    if not same((5.0 as Float64).gamma(), 24.0) { failed(0x7A) }
-    if not same((1.0 as Float64).ln_gamma(), 0.0) { failed(0x7B) }
-    if not same((0.0 as Float64).erf(), 0.0) { failed(0x7C) }
-    if not same((1.0 as Float64).exp().ln(), 1.0) { failed(0x7D) }
+    if not same(Float64.pow(two, 10.0), 1024.0) { failed(0x70) }
+    if not same(Float64.log2(1024.0 as Float64), 10.0) { failed(0x71) }
+    if not same(Float64.cbrt(27.0 as Float64), 3.0) { failed(0x72) }
+    if not same(Float64.hypot(3.0 as Float64, 4.0), 5.0) { failed(0x73) }
+    if not same(Float64.pow_int(10.0 as Float64, 3), 1000.0) { failed(0x74) }
+    if not same(Float64.root(8.0 as Float64, 3), 2.0) { failed(0x75) }
+    if not same(Float64.sin_pi(0.5 as Float64), 1.0) { failed(0x76) }
+    if not same(Float64.cos_pi(0.5 as Float64), 0.0) { failed(0x77) }
+    if not same(Float64.sin_pi(1.0 as Float64), 0.0) { failed(0x78) }
+    if not same(Float64.gamma(5.0 as Float64), 24.0) { failed(0x7A) }
+    if not same(Float64.ln_gamma(1.0 as Float64), 0.0) { failed(0x7B) }
+    if not same(Float64.erf(0.0 as Float64), 0.0) { failed(0x7C) }
+    if not same(Float64.ln(Float64.exp(1.0 as Float64)), 1.0) { failed(0x7D) }
     neg_zero: Float64 = -0.0
-    if not same(neg_zero.sin(), neg_zero) { failed(0x79) }
+    if not same(Float64.sin(neg_zero), neg_zero) { failed(0x79) }
 }
 
 test "math_identities" {

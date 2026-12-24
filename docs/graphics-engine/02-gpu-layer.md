@@ -151,7 +151,7 @@ Vector2: structure {
     
     squared_length: function (self: Vector2) Float32 => Vector2.dot(self, self)
     
-    length: function (self: Vector2) Float32 => self.squared_length().sqrt()
+    length: function (self: Vector2) Float32 => Float32.sqrt(self.squared_length())
 }
 ```
 
@@ -275,7 +275,7 @@ Vector4: structure {
     
     squared_length: function (self: Vector4) Float32 => Vector4.dot(self, self)
     
-    length: function (self: Vector4) Float32 => self.squared_length().sqrt()
+    length: function (self: Vector4) Float32 => Float32.sqrt(self.squared_length())
 }
 ```
 
@@ -393,7 +393,7 @@ Vector3: structure {
     
     squared_length: function (self: Vector3) Float32 => Vector3.dot(self, self)
     
-    length: function (self: Vector3) Float32 => self.squared_length().sqrt()
+    length: function (self: Vector3) Float32 => Float32.sqrt(self.squared_length())
 }
 ```
 
@@ -479,7 +479,7 @@ Vector2Int: structure {
     
     squared_length: function (self: Vector2Int) Int32 => Vector2Int.dot(self, self)
     
-    length: function (self: Vector2Int) Float32 => self.squared_length().to_float32_rounded().sqrt()
+    length: function (self: Vector2Int) Float32 => Float32.sqrt(self.squared_length().to_float32_rounded())
 }
 ```
 
@@ -582,7 +582,7 @@ Vector3Int: structure {
     
     squared_length: function (self: Vector3Int) Int32 => Vector3Int.dot(self, self)
     
-    length: function (self: Vector3Int) Float32 => self.squared_length().to_float32_rounded().sqrt()
+    length: function (self: Vector3Int) Float32 => Float32.sqrt(self.squared_length().to_float32_rounded())
 }
 ```
 
@@ -700,7 +700,7 @@ Vector4Int: structure {
     
     squared_length: function (self: Vector4Int) Int32 => Vector4Int.dot(self, self)
     
-    length: function (self: Vector4Int) Float32 => self.squared_length().to_float32_rounded().sqrt()
+    length: function (self: Vector4Int) Float32 => Float32.sqrt(self.squared_length().to_float32_rounded())
 }
 ```
 
@@ -786,7 +786,7 @@ Vector2Uint: structure {
     
     squared_length: function (self: Vector2Uint) Uint32 => Vector2Uint.dot(self, self)
     
-    length: function (self: Vector2Uint) Float32 => self.squared_length().to_float32_rounded().sqrt()
+    length: function (self: Vector2Uint) Float32 => Float32.sqrt(self.squared_length().to_float32_rounded())
 }
 ```
 
@@ -889,7 +889,7 @@ Vector3Uint: structure {
     
     squared_length: function (self: Vector3Uint) Uint32 => Vector3Uint.dot(self, self)
     
-    length: function (self: Vector3Uint) Float32 => self.squared_length().to_float32_rounded().sqrt()
+    length: function (self: Vector3Uint) Float32 => Float32.sqrt(self.squared_length().to_float32_rounded())
 }
 ```
 
@@ -1007,7 +1007,7 @@ Vector4Uint: structure {
     
     squared_length: function (self: Vector4Uint) Uint32 => Vector4Uint.dot(self, self)
     
-    length: function (self: Vector4Uint) Float32 => self.squared_length().to_float32_rounded().sqrt()
+    length: function (self: Vector4Uint) Float32 => Float32.sqrt(self.squared_length().to_float32_rounded())
 }
 ```
 

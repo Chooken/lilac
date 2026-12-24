@@ -149,16 +149,16 @@ smoothstep: function (low: Float32, high: Float32, x: Float32) value: Float32 {
 
 /// The ground: rolling, with a pond dug into it.
 terrain_y: function (x: Float32) y: Float32 {
-    base: Float32 = 60.0 + 18.0 * (0.031 * x).sin() + 6.0 * (0.13 * x).sin()
+    base: Float32 = 60.0 + 18.0 * Float32.sin(0.031 * x) + 6.0 * Float32.sin(0.13 * x)
     bank: Float32 = smoothstep(-40.0, 0.0, x) * (1.0 - smoothstep(280.0, 320.0, x))
     level: Float32 = base + (62.0 - base) * bank
     dip: Float32 = smoothstep(20.0, 60.0, x) * (1.0 - smoothstep(220.0, 260.0, x))
     y = level + (190.0 - level) * dip
 }
 
-far_hills_y: function (x: Float32) Float32 => 40.0 * (0.0071 * x).sin() + 18.0 * (0.019 * x + 1.3).sin() - 20.0
-middle_hills_y: function (x: Float32) Float32 => 24.0 + 26.0 * (0.013 * x + 2.0).sin() + 9.0 * (0.041 * x).sin()
-near_bushes_y: function (x: Float32) Float32 => 96.0 + 12.0 * (0.05 * x).sin() + 7.0 * (0.17 * x + 1.0).sin()
+far_hills_y: function (x: Float32) Float32 => 40.0 * Float32.sin(0.0071 * x) + 18.0 * Float32.sin(0.019 * x + 1.3) - 20.0
+middle_hills_y: function (x: Float32) Float32 => 24.0 + 26.0 * Float32.sin(0.013 * x + 2.0) + 9.0 * Float32.sin(0.041 * x)
+near_bushes_y: function (x: Float32) Float32 => 96.0 + 12.0 * Float32.sin(0.05 * x) + 7.0 * Float32.sin(0.17 * x + 1.0)
 ```
 
 ```lilac

@@ -911,7 +911,7 @@ mod tests {
             ..EmitterHuman::new()
         }
         .render(&diagnostic, &sm);
-        assert!(colored.contains("\x1b[1;33mwarning[W001]"), "{colored}");
+        assert!(colored.contains("\x1b[1;33mwarning[W999]"), "{colored}");
         let mut stripped = String::new();
         let mut rest = colored.as_str();
         while let Some(at) = rest.find('\x1b') {

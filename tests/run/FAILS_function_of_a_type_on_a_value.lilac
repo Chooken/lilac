@@ -1,0 +1,11 @@
+// expect-error: E022
+// expect-stderr: error[E022]: `sin` is a function of the type `Standard.Float32`, not of a value
+// expect-stderr:    = help: write `Float32.sin(…)`, with the value as its first argument
+// A function whose first parameter is not `self` is called on the type.
+
+using Standard
+
+main: function () nothing {
+    angle: Float32 = 0.5
+    height: Float32 = angle.sin()
+}

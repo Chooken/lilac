@@ -7,7 +7,7 @@
 // bits of `2 / pi` gives `a 2/pi = n + f` with `|f| <= 1/2`, computed on
 // 64-bit limbs to 192 bits after the point, so that even an argument whose
 // `f` is 2^-62 (the closest a double comes to a multiple of `pi / 2`) keeps
-// more than 128 significant bits, and `(1e300).sin()` is right. The angle
+// more than 128 significant bits, and `sin(1e300)` is right. The angle
 // `t = f pi / 2` then goes through the Taylor series in double-double.
 // `sin_pi` and friends reduce exactly instead (`x % 2` and a half-integer
 // are exact), so they never need `pi` until the final multiplication.

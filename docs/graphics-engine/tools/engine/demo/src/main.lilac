@@ -37,7 +37,7 @@ Demo: structure {
     /// One frame of play.
     play: function (self: ref Demo, engine: ref Engine) nothing {
         time: Float32 = engine.seconds()
-        camera: Vector2 = Vector2.new(120.0 + time * 13.3, 20.0 + 30.0 * (time * 0.7).sin())
+        camera: Vector2 = Vector2.new(120.0 + time * 13.3, 20.0 + 30.0 * Float32.sin(time * 0.7))
         frame: Frame = engine.begin(ref self.scene)
         self.upload_bones(ref frame, time)
         engine.show(@move(frame), camera, time, self.lighting, self.water)

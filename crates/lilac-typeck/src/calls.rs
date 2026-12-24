@@ -612,6 +612,34 @@ impl Checker<'_> {
         diagnostic.note(self.required_method_note(field, Some(receiver.ty), &probed, expected))
     }
 
+    /// `E022` for `value.name(…)` where `name` is a function of the value's
+    /// type `ty`, which is called on the type: `Float.sin(x)`. `takes_value`
+    /// says that its first parameter is such a value.
+    fn not_a_method(
+        &self,
+        ty: TypeRef,
+        name: &str,
+        takes_value: bool,
+        member_span: Span,
+    ) -> Diagnostic {
+        let owner = self.show_id(ty.id);
+        // As the program most likely names it: with no namespace.
+        let path = owner.find('[').unwrap_or(owner.len());
+        let short = &owner[owner[..path].rfind('.').map_or(0, |dot| dot + 1)..];
+        let first = if takes_value {
+            ", with the value as its first argument"
+        } else {
+            ""
+        };
+        let help = format!("write `{short}.{name}(…)`{first}");
+        Diagnostic::error(
+            codes::E022,
+            format!("`{name}` is a function of the type `{owner}`, not of a value"),
+        )
+        .label(member_span, true, "called on a value")
+        .help(help)
+    }
+
     /// `value.method(...)`: the receiver is passed as `ref Self`.
     #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     fn method_call(
@@ -704,11 +732,9 @@ impl Checker<'_> {
                 .and_then(|decl| decl.params.first())
                 .is_some_and(|param| param.name == "self");
         if !takes_ref && !takes_value {
-            let error =
-                self.diags.emit(
-                    Diagnostic::error(codes::E022, format!("method `{field}` takes no `self`"))
-                        .label(member_span, true, "first parameter must be `self`"),
-                );
+            let takes_owner = first.is_some_and(|first| of_owner(self, first));
+            let diagnostic = self.not_a_method(base, field, takes_owner, member_span);
+            let error = self.diags.emit(diagnostic);
             return Err(self.callee_failed(fcx, args, error));
         }
         // A bare `self` may change the receiver; `self: readonly T` only

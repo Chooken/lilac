@@ -110,5 +110,5 @@ Vector4Uint: structure {
     
     squared_length: function (self: Vector4Uint) Uint32 => Vector4Uint.dot(self, self)
     
-    length: function (self: Vector4Uint) Float32 => self.squared_length().to_float32_rounded().sqrt()
+    length: function (self: Vector4Uint) Float32 => Float32.sqrt(self.squared_length().to_float32_rounded())
 }

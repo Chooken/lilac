@@ -37,7 +37,7 @@ winding_at: function (curves: readonly List[CurveData], first: Int, count: Int, 
                 t1 = p1.y * 0.5 / b.y
                 t2 = t1
             } else {
-                d: Float32 = (b.y * b.y - a.y * p1.y).max(0.0).sqrt()
+                d: Float32 = Float32.sqrt((b.y * b.y - a.y * p1.y).max(0.0))
                 t1 = (b.y - d) / a.y
                 t2 = (b.y + d) / a.y
             }

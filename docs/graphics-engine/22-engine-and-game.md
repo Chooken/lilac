@@ -171,9 +171,9 @@ build_test_scene: function () scene: TestScene {
         slope: Float32 = (terrain_y(x + 2.0) - terrain_y(x - 2.0)) / 4.0
         if slope.abs() < 0.6 {
             scale: Float32 = random.between(0.6, 1.3)
-            angle: Float32 = random.between(-0.35, 0.35) + slope.atan()
-            c: Float32 = angle.cos() * scale
-            s: Float32 = angle.sin() * scale
+            angle: Float32 = random.between(-0.35, 0.35) + Float32.atan(slope)
+            c: Float32 = Float32.cos(angle) * scale
+            s: Float32 = Float32.sin(angle) * scale
             item: InstanceData = book.instance(blade, MATERIAL_LEAF, 0, rgb(random.between(0.2, 0.35), random.between(0.42, 0.6), random.between(0.12, 0.22)))
             item.axis_x = Vector2.new(c, s)
             item.axis_y = Vector2.new(-s, c)
@@ -197,8 +197,8 @@ through the frame.
 pose_arm: function (time: Float32) poses: List[BonePose] {
     poses = List[BonePose].new()
     root: Vector2 = Vector2.new(100.0, -10.0)
-    shoulder: Float32 = 0.5 + 0.35 * (time * 1.7).sin()
-    elbow: Float32 = 1.1 + 0.5 * (time * 2.3).sin()
+    shoulder: Float32 = 0.5 + 0.35 * Float32.sin(time * 1.7)
+    elbow: Float32 = 1.1 + 0.5 * Float32.sin(time * 2.3)
     upper: BonePose = BonePose.about(Vector2.new(0.0, 0.0), root, shoulder)
     joint: Vector2 = Vector2.new(30.0, 0.0)
     lower: BonePose = BonePose.about(joint, upper.apply(joint), shoulder + elbow)
@@ -251,7 +251,7 @@ Demo: structure {
     /// One frame of play.
     play: function (self: ref Demo, engine: ref Engine) nothing {
         time: Float32 = engine.seconds()
-        camera: Vector2 = Vector2.new(120.0 + time * 13.3, 20.0 + 30.0 * (time * 0.7).sin())
+        camera: Vector2 = Vector2.new(120.0 + time * 13.3, 20.0 + 30.0 * Float32.sin(time * 0.7))
         frame: Frame = engine.begin(ref self.scene)
         self.upload_bones(ref frame, time)
         engine.show(@move(frame), camera, time, self.lighting, self.water)

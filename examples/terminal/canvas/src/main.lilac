@@ -71,7 +71,7 @@ plasma: function (canvas: ref Canvas, time: Float64) nothing {
         loop if x < canvas.get_pixel_width() {
             fx: Float64 = x.to_float64_rounded() * 0.1
             fy: Float64 = y.to_float64_rounded() * 0.1
-            value: Float64 = (fx + time).sin() + (fy - time).cos() + (fx + fy + time).sin()
+            value: Float64 = Float64.sin(fx + time) + Float64.cos(fy - time) + Float64.sin(fx + fy + time)
             canvas.set_pixel(x, y, Color.rgb(level(value), level(value + 2.0), level(value + 4.0)))
             x += 1
         }
@@ -80,7 +80,7 @@ plasma: function (canvas: ref Canvas, time: Float64) nothing {
 }
 
 // 0 to 255 from a sine of `value`.
-level: function (value: Float64) Uint8 => ((value.sin() + 1.0) * 127.5).to_uint8_truncated()
+level: function (value: Float64) Uint8 => ((Float64.sin(value) + 1.0) * 127.5).to_uint8_truncated()
 
 // The Game of Life in pixels, one cell a pixel.
 Life: structure {

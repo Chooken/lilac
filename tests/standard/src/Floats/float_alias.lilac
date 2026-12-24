@@ -1,0 +1,25 @@
+// `Float`, and the functions a float type has (`Float.sin(x)`).
+
+using Standard
+using Standard.Testing
+
+half_of: function (x: Float64) Float64 => x / 2.0
+
+ROOT: Float => Float.sqrt(16.0)
+
+test "Float is Float64" {
+    x: Float = 3.0
+    expect_equal(half_of(x), 1.5)
+    expect(@is_same(Float, Float64))
+    expect(Float.PI == Float64.PI)
+}
+
+test "a function of the type takes its values in order" {
+    expect_equal(Float.pow(2.0, 3.0), 8.0)
+    expect_equal(Float.root(8.0, 3), 2.0)
+    expect_equal(Float.hypot(3.0, 4.0), 5.0)
+    expect(Float.atan2(1.0, 0.0) == Float.PI / 2.0)
+    expect(Float.atan2(0.0, -1.0) == Float.PI)
+    expect((Float.log(8.0, 2.0) - 3.0).abs() < 0.000001)
+    expect(ROOT == 4.0)
+}

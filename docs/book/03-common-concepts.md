@@ -153,24 +153,32 @@ wrong answer. Chapter 14 shows how release builds treat this.
 
 ### Floating-point numbers
 
-`Float64` (and the smaller `Float32` and `Float16`) hold numbers with a
-fractional part, like `2.5`. A float literal always has a `.`: write
-`2.0`, not `2`. Floats come with many maths functions as methods:
+`Float` holds numbers with a fractional part, like `2.5`. A float literal
+always has a `.`: write `2.0`, not `2`. The type comes with the maths functions
+you'd expect:
 
 ```lilac
 using Standard
 using Standard.Io
 
 main: function () nothing {
-    radius: Float64 = 2.5
-    area: Float64 = Float64.PI * radius * radius
-    print_line($"area {area}, square root of the radius: {radius.sqrt()}")
+    radius: Float = 2.5
+    area: Float = Float.PI * radius * radius
+    print_line($"area {area}, square root of the radius: {Float.sqrt(radius)}")
 }
 ```
 
 ```text
 area 19.634954084936208, square root of the radius: 1.5811388300841898
 ```
+
+You write `Float.sqrt(x)` as in maths, and likewise `Float.sin(x)` or
+`Float.pow(x, 3.0)`. What adjusts a number you have is a method: `x.abs()`,
+`x.round()`.
+
+`Float` is another name for `Float64`, which takes 64 bits. You'll see that name
+in error messages. There are also the smaller `Float32`, which games and graphics
+use a lot, and `Float16`.
 
 Floats are rounded to fit, so two ways of working out the same number can
 differ in the last digit: `0.1 + 0.2 == 0.3` is `false`. To ask whether
@@ -254,7 +262,7 @@ using Standard.Io
 
 main: function () nothing {
     count: Int = 300
-    price: Float64 = 3.9
+    price: Float = 3.9
     many: Int = 16777217
 
     // Too big for the type: the low bits stay.
@@ -362,7 +370,7 @@ using Standard
 using Standard.Io
 
 double: function (n: Int) Int => n * 2
-celsius_of: function (fahrenheit: Float64) Float64 => (fahrenheit - 32.0) * 5.0 / 9.0
+celsius_of: function (fahrenheit: Float) Float => (fahrenheit - 32.0) * 5.0 / 9.0
 
 main: function () nothing {
     print_line($"{double(21)} {celsius_of(212.0)}")
@@ -508,7 +516,7 @@ Chapter 8 shows how to walk through a list, and a shorter way to count.
 
 - Variables: `name: Type = value`, or `=>` for one that never changes.
   Constants: `NAME: Type => value` at the top level.
-- Numbers are `Int` (and friends) or `Float64` (and friends). `as` converts
+- Numbers are `Int` (and friends) or `Float` (and friends). `as` converts
   between them and may lose something; `to_...` methods that fail don't.
 - Functions declare their parameters and named outs; `=>` for one-liners.
 - `if`/`else if`/`else`, `if ... then ... else ...` as a value, `loop` and

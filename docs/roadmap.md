@@ -517,6 +517,9 @@ Agreed on 2026-12-24:
 in Waffle and The Lost Grammar, so it is one sitting. The old spelling's
 error names the new one.
 
+**Done** (2026-12-24). Integers keep `n.pow(3)`, since their `checked_pow` and
+its family are methods too.
+
 ### 15.3 Choosing the CPU (M) [math 8]
 
 `build.cpu` and `--cpu=` (`baseline` by default, `native`, or a name), and

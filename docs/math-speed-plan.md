@@ -62,6 +62,8 @@ nanoseconds per call:
 
 ## Step 0: the surface, `Float64.sin(x)` and `Float`
 
+**Done** (2026-12-24).
+
 The elementary functions become static functions of their type, and
 `Float` names `Float64` for code that does not care about widths. This
 replaces `math-plan.md`'s decision that methods are the main surface for

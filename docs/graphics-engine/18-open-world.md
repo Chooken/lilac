@@ -100,7 +100,7 @@ add_crossings: function (c: CurveData, axis: Int, value: Float32, cuts: lent Lis
     if discriminant < 0.0 {
         return
     }
-    root: Float32 = discriminant.sqrt()
+    root: Float32 = Float32.sqrt(discriminant)
     // The form that does not subtract nearly equal numbers.
     q: Float32 = if b < 0.0 then (root - b) * 0.5 else (0.0 - b - root) * 0.5
     add_cut(ref cuts, q / a)
@@ -285,7 +285,7 @@ thousands of random points.
 
 ```lilac
 // file: src/Waffle/World/clip.lilac
-wobble: function (x: Float32) Float32 => 30.0 * (x * 0.05).sin() + 11.0 * (x * 0.21).sin()
+wobble: function (x: Float32) Float32 => 30.0 * Float32.sin(x * 0.05) + 11.0 * Float32.sin(x * 0.21)
 
 /// Whole shapes and their clipped versions agree at many random points.
 expect_clip_agrees: function (book: ref ShapeBook, count: Int, box: Rect, seed: Uint32) nothing {

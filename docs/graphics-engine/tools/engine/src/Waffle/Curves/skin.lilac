@@ -21,8 +21,8 @@ BonePose: structure {
 
     /// Rest space turned by `angle` about `rest_joint`, which lands on `world_joint`.
     about: function (rest_joint: Vector2, world_joint: Vector2, angle: Float32) pose: BonePose {
-        c: Float32 = angle.cos()
-        s: Float32 = angle.sin()
+        c: Float32 = Float32.cos(angle)
+        s: Float32 = Float32.sin(angle)
         axis_x: Vector2 = Vector2.new(c, s)
         axis_y: Vector2 = Vector2.new(0.0 - s, c)
         pose = BonePose {

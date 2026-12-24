@@ -5,7 +5,7 @@
 //! width, rows of argument bit patterns and the correctly rounded
 //! result's, in hexadecimal. This test builds one Lilac program per family
 //! that embeds those tables as string literals, checks every row against
-//! the `Standard` method (a NaN expectation accepts any NaN), and prints
+//! the `Standard` function (a NaN expectation accepts any NaN), and prints
 //! one line per failing row. The program runs in Debug and in Release.
 //!
 //! Regenerate a table with
@@ -17,11 +17,10 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
 
-/// A function under test: its table name, how a row's arguments reach it
-/// (`x`, and `y` for two arguments), and the family program it belongs to.
+/// A function under test: its table name, and how many arguments it takes
+/// (`x`, and `y` for a second).
 struct Table {
     name: &'static str,
-    call: &'static str,
     arity: u32,
     /// The second argument is an `Int32` (eight digits), not a float.
     int_second: bool,
@@ -52,34 +51,32 @@ macro_rules! data {
     };
 }
 
-const fn t(name: &'static str, call: &'static str, arity: u32) -> Table {
+const fn t(name: &'static str, arity: u32) -> Table {
     Table {
         name,
-        call,
         arity,
         int_second: false,
     }
 }
 
-const fn ti(name: &'static str, call: &'static str) -> Table {
+const fn ti(name: &'static str) -> Table {
     Table {
         name,
-        call,
         arity: 2,
         int_second: true,
     }
 }
 
 const EXPONENTIAL: &[Table] = &[
-    t("exp", "x.exp()", 1),
-    t("exp2", "x.exp2()", 1),
-    t("exp10", "x.exp10()", 1),
-    t("exp_m1", "x.exp_m1()", 1),
-    t("ln", "x.ln()", 1),
-    t("log2", "x.log2()", 1),
-    t("log10", "x.log10()", 1),
-    t("ln_1p", "x.ln_1p()", 1),
-    t("log", "x.log(y)", 2),
+    t("exp", 1),
+    t("exp2", 1),
+    t("exp10", 1),
+    t("exp_m1", 1),
+    t("ln", 1),
+    t("log2", 1),
+    t("log10", 1),
+    t("ln_1p", 1),
+    t("log", 2),
 ];
 
 fn exponential_data() -> Vec<[&'static str; 3]> {
@@ -97,11 +94,11 @@ fn exponential_data() -> Vec<[&'static str; 3]> {
 }
 
 const POWER: &[Table] = &[
-    t("pow", "x.pow(y)", 2),
-    ti("pow_int", "x.pow_int(y)"),
-    t("cbrt", "x.cbrt()", 1),
-    t("hypot", "x.hypot(y)", 2),
-    ti("root", "x.root(y)"),
+    t("pow", 2),
+    ti("pow_int"),
+    t("cbrt", 1),
+    t("hypot", 2),
+    ti("root"),
 ];
 
 fn power_data() -> Vec<[&'static str; 3]> {
@@ -115,12 +112,12 @@ fn power_data() -> Vec<[&'static str; 3]> {
 }
 
 const TRIGONOMETRY: &[Table] = &[
-    t("sin", "x.sin()", 1),
-    t("cos", "x.cos()", 1),
-    t("tan", "x.tan()", 1),
-    t("sin_pi", "x.sin_pi()", 1),
-    t("cos_pi", "x.cos_pi()", 1),
-    t("tan_pi", "x.tan_pi()", 1),
+    t("sin", 1),
+    t("cos", 1),
+    t("tan", 1),
+    t("sin_pi", 1),
+    t("cos_pi", 1),
+    t("tan_pi", 1),
 ];
 
 fn trigonometry_data() -> Vec<[&'static str; 3]> {
@@ -134,24 +131,19 @@ fn trigonometry_data() -> Vec<[&'static str; 3]> {
     ]
 }
 
-const INVERSE: &[Table] = &[
-    t("atan", "x.atan()", 1),
-    t("asin", "x.asin()", 1),
-    t("acos", "x.acos()", 1),
-    t("atan2", "x.atan2(y)", 2),
-];
+const INVERSE: &[Table] = &[t("atan", 1), t("asin", 1), t("acos", 1), t("atan2", 2)];
 
 fn inverse_data() -> Vec<[&'static str; 3]> {
     vec![data!("atan"), data!("asin"), data!("acos"), data!("atan2")]
 }
 
 const HYPERBOLIC: &[Table] = &[
-    t("sinh", "x.sinh()", 1),
-    t("cosh", "x.cosh()", 1),
-    t("tanh", "x.tanh()", 1),
-    t("asinh", "x.asinh()", 1),
-    t("acosh", "x.acosh()", 1),
-    t("atanh", "x.atanh()", 1),
+    t("sinh", 1),
+    t("cosh", 1),
+    t("tanh", 1),
+    t("asinh", 1),
+    t("acosh", 1),
+    t("atanh", 1),
 ];
 
 fn hyperbolic_data() -> Vec<[&'static str; 3]> {
@@ -165,12 +157,7 @@ fn hyperbolic_data() -> Vec<[&'static str; 3]> {
     ]
 }
 
-const SPECIAL: &[Table] = &[
-    t("erf", "x.erf()", 1),
-    t("erfc", "x.erfc()", 1),
-    t("gamma", "x.gamma()", 1),
-    t("ln_gamma", "x.ln_gamma()", 1),
-];
+const SPECIAL: &[Table] = &[t("erf", 1), t("erfc", 1), t("gamma", 1), t("ln_gamma", 1)];
 
 fn special_data() -> Vec<[&'static str; 3]> {
     vec![
@@ -244,7 +231,7 @@ check_{name}_{bits}: function () bad: @bit_native {{
 {inputs}        wb: @bit64 = hex(data, @i_add_native(at, 0x{result_at:X}), 0x{digits:X})
         wt: {container} = {want_truncate}
         want: {float} = {float}.from_bits(wt as {uint})
-        got: {float} = {call}
+        got: {float} = {float}.{name}({arguments})
         gb: {uint} = got.to_bits()
         if gb != (wt as {uint}) and not (got.is_nan() and want.is_nan()) {{
             bad = @i_add_native(bad, 0x1)
@@ -266,7 +253,7 @@ check_{name}_{bits}: function () bad: @bit_native {{
                 want_truncate = truncate("wb", *bits),
                 float = float,
                 uint = uint,
-                call = table.call,
+                arguments = if table.arity == 1 { "x" } else { "x, y" },
             );
             let _ = writeln!(
                 calls,
@@ -458,9 +445,9 @@ sweep_{name}: function () bad: @bit_native {{
         if @i_greater_than_or_equal_u_64(i, 0x100000000) {{ break }}
         raw: @bit32 = @truncate(i)
         x: Float32 = Float32.from_bits(raw as Uint32)
-        got: Float32 = x.{name}()
+        got: Float32 = Float32.{name}(x)
         wide: Float64 = x as Float64
-        exact: Float64 = wide.{name}()
+        exact: Float64 = Float64.{name}(wide)
         want: Float32 = exact.to_float32_rounded()
         if got != want and not (got.is_nan() and want.is_nan()) {{
             // accept the other neighbour when `exact` is exactly half way

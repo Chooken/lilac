@@ -341,7 +341,7 @@ hex_digit: function (c: Int) value: Float32 {
 channel_at: function (bytes: readonly StringByteView, at: Int) value: Float32 {
     high: Float32 = hex_digit((bytes.get(at) as Uint).to_int_wrapping())
     low: Float32 = hex_digit((bytes.get(at + 1) as Uint).to_int_wrapping())
-    value = ((high * 16.0 + low) / 255.0).pow(2.2)
+    value = Float32.pow((high * 16.0 + low) / 255.0, 2.2)
 }
 
 /// `fill:#rrggbb` in a style attribute; white without one.

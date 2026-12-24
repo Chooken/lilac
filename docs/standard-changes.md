@@ -570,3 +570,13 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** `docs/roadmap.md`, stage 20.
 - **Tests.** `tests/language`'s `closures`, `crates/lilac-cli/tests/closures.rs`,
   and `tests/standard`'s `Threads.pool`.
+
+## `Float`, and `Float.sin(x)`
+
+- **What.** `Float` is an alias of `Float64`. What math writes as a function is one
+  of the type's: `Float.sin(x)`, `Float32.sqrt(x)`, `Float.pow(x, y)`,
+  `Float.atan2(y, x)`, `Float.log(x, base)`. What adjusts a number is still a
+  method: `x.abs()`, `x.round()`, `x.min(y)`.
+- **What breaks.** `x.sin()` and the rest are `E022`, which names the new spelling.
+- **Why.** `docs/roadmap.md`, 15.2.
+- **Tests.** `crates/lilac-cli/tests/math.rs`, `tests/standard`'s `Floats`.

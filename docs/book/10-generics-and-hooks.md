@@ -21,7 +21,7 @@ largest_int: function (items: readonly List[Int]) result: Int {
 }
 ```
 
-If we also wanted the largest `Float64` or the "largest" `String`, we'd
+If we also wanted the largest `Float` or the "largest" `String`, we'd
 have to write it again with only the type changed. Instead, we can give
 the function a **type parameter**:
 
@@ -181,8 +181,8 @@ using Standard
 using Standard.Io
 
 Point: structure {
-    x: Float64
-    y: Float64
+    x: Float
+    y: Float
 
     @format: function (self: readonly Point, out: ref Formatter) nothing {
         out.write($"({self.x}, {self.y})")
@@ -224,8 +224,8 @@ where it is instead of copying it. That matters for big values like
 strings.
 
 A hook is found by the **exact** types of the operands. `@add` for
-`(Point, Point)` doesn't cover `Point + Float64`; for that, write another
-`@add` with parameters `(a: Point, b: Float64)`. Lilac never converts an
+`(Point, Point)` doesn't cover `Point + Float`; for that, write another
+`@add` with parameters `(a: Point, b: Float)`. Lilac never converts an
 operand to make an operator fit.
 
 `==` is special in one way: a type with no `@eql` still has `==`, which
@@ -282,7 +282,7 @@ a format string:
 
 ```lilac
 Temperature: structure {
-    degrees: Float64
+    degrees: Float
 
     @format: function (self: readonly Temperature, out: ref Formatter) nothing {
         out.write($"{self.degrees}°C")
@@ -332,11 +332,11 @@ using Standard
 using Standard.Io
 
 Feet: structure {
-    value: Float64
+    value: Float
 }
 
 Meters: structure {
-    value: Float64
+    value: Float
 
     @conversion: function (feet: Feet) meters: Meters {
         meters = Meters { value = feet.value * 0.3048 }
@@ -367,7 +367,7 @@ using Standard
 using Standard.Io
 
 Seconds: structure {
-    value: Float64
+    value: Float
 }
 
 Minutes: structure {

@@ -88,7 +88,7 @@ SoundField: structure {
             }
             i += 1
         }
-        amount = 1.0 - (0.0 - to_f32(inside) * 0.12).exp()
+        amount = 1.0 - Float32.exp(0.0 - to_f32(inside) * 0.12)
     }
 
     /// How closed in `at` is, 0 to 1: the share of 16 directions that meet
@@ -100,7 +100,7 @@ SoundField: structure {
             angle: Float32 = to_f32(d) * 0.392699
             r: Float32 = 8.0
             loop if r < 200.0 {
-                if self.is_solid(at + Vector2.new(angle.cos() * r, angle.sin() * r)) {
+                if self.is_solid(at + Vector2.new(Float32.cos(angle) * r, Float32.sin(angle) * r)) {
                     hits += 1
                     break
                 }
@@ -132,7 +132,7 @@ pointer SDL_mixer wants.
 /// The share of the difference a one-pole low-pass closes each sample, as
 /// 1/65536ths, so that it crosses threads in an atomic.
 one_pole: function (cutoff_hz: Float32, rate: Float32) step: Int =>
-    ((1.0 - (0.0 - cutoff_hz * 6.283185 / rate).exp()) * 65536.0).to_int_truncated()
+    ((1.0 - Float32.exp(0.0 - cutoff_hz * 6.283185 / rate)) * 65536.0).to_int_truncated()
 
 /// A voice's low-pass. `step` is set by the game; the rest belongs to the
 /// audio thread.
@@ -442,7 +442,7 @@ behind something.
             voice.filter.step.set(one_pole(cutoff, self.rate))
             set_gain(voice.track, voice.gain * falloff * (1.0 - occlusion * 0.6))
             pan: Float32 = (delta.x / 300.0).clamp(-1.0, 1.0) * 0.5 + 0.5
-            voice.track.set_stereo((pan * 1.5707963).cos(), (pan * 1.5707963).sin()) else -> error: SDL.Error {
+            voice.track.set_stereo(Float32.cos(pan * 1.5707963), Float32.sin(pan * 1.5707963)) else -> error: SDL.Error {
                 @panic($"panning a voice: {error}")
             }
         }

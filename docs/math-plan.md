@@ -5,14 +5,18 @@
 > see "Phase 5 status").
 >
 > Goal: a production-grade math library that feels like Lilac and serves
-> two kinds of user. A beginner should be able to write `x.sqrt()`,
-> `angle.sin()`, `Float64.PI` and `rng.between(1, 6)` and get the right
+> two kinds of user. A beginner should be able to write `Float.sqrt(x)`,
+> `Float.sin(angle)`, `Float.PI` and `rng.between(1, 6)` and get the right
 > answer, with errors that explain themselves. An expert should be able
 > to reach every instruction the hardware has: fused multiply-add, the
 > bit-counting instructions, overflow flags, wide multiplies, SIMD lanes
 > and a chosen CPU, with nothing hidden in between.
 >
 > Decisions (all agreed):
+> - **Changed on 2026-12-24:** what math writes as a function is one of the
+>   type's, `Float.sin(x)`, and what adjusts a number stays a method,
+>   `x.abs()` (`math-speed-plan.md`, step 0). The rest of this plan is as it
+>   was written.
 > - **Methods on the numeric types are the main surface.** Lilac has no
 >   function overloading and no type-argument inference (SPEC §7), so a
 >   free `sqrt` could serve only one width, and a generic `sqrt[T]`

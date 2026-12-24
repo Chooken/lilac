@@ -102,7 +102,7 @@ const FLOAT_COMPARE: [&str; 4] = [
     "greater_than_or_equal",
 ];
 
-/// Phase 5's methods (`Standard`'s elementary functions): written in Lilac
+/// `Standard`'s elementary functions: written in Lilac
 /// on the operations above, so they must link wherever those do.
 const MATH_UNARY: [&str; 28] = [
     "exp", "exp2", "exp10", "exp_m1", "ln", "log2", "log10", "ln_1p", "sin", "cos", "tan",
@@ -236,7 +236,7 @@ fn program() -> String {
                 text,
                 "probe_math_{name}_{float}_{index}: export function (a: @bit{bits}) r: @bit{bits} {{
     x: {float} = {float}.from_bits(a as Uint{bits})
-    r = x.{name}().to_bits() as @bit{bits}
+    r = {float}.{name}(x).to_bits() as @bit{bits}
 }}
 "
             )
@@ -248,7 +248,7 @@ fn program() -> String {
                 "probe_math_{name}_{float}_{index}: export function (a: @bit{bits}, b: @bit{bits}) r: @bit{bits} {{
     x: {float} = {float}.from_bits(a as Uint{bits})
     y: {float} = {float}.from_bits(b as Uint{bits})
-    r = x.{name}(y).to_bits() as @bit{bits}
+    r = {float}.{name}(x, y).to_bits() as @bit{bits}
 }}
 "
             )
@@ -258,13 +258,13 @@ fn program() -> String {
             text,
             "probe_math_sin_cos_{float}: export function (a: @bit{bits}) r: @bit{bits} {{
     x: {float} = {float}.from_bits(a as Uint{bits})
-    s: {float}, c: {float} = x.sin_cos()
+    s: {float}, c: {float} = {float}.sin_cos(x)
     r = (s + c).to_bits() as @bit{bits}
 }}
 
 probe_math_ints_{float}: export function (a: @bit{bits}, n: @bit32) r: @bit{bits} {{
     x: {float} = {float}.from_bits(a as Uint{bits})
-    r = (x.pow_int(n as Int32) + x.root(n as Int32)).to_bits() as @bit{bits}
+    r = ({float}.pow_int(x, n as Int32) + {float}.root(x, n as Int32)).to_bits() as @bit{bits}
 }}
 "
         )
