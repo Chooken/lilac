@@ -9,6 +9,8 @@
 //! constants) is checked in this build with its condition turned over.
 //! Nothing is lowered. Only errors inside the arms being checked are
 //! reported: the rest of the program may be written for this system alone.
+//! The exception is a global used across threads, which is a mistake of the
+//! whole program in that build, wherever its parts are.
 
 use std::fmt::Write as _;
 
@@ -104,7 +106,12 @@ impl Session {
         }
         check.left = left;
         let built = &check.builds[0].1;
-        let errors = self.errors_in(&resolved, built, (types, diags), options, &picked);
+        let mut errors = self.errors_in(&resolved, built, (types, diags), options, &picked);
+        if errors.is_empty() && !self.cancelled() {
+            // The arms may use the program's globals from a thread, or change
+            // one, which only the whole program shows.
+            errors = lilac_typeck::check_globals(&resolved, self.options_for(facts));
+        }
         check.builds.push((facts, resolved));
         for error in errors {
             self.report_once(error.note(described(facts, this)));

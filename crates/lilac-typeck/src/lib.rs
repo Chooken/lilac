@@ -119,20 +119,7 @@ impl Options {
 /// included (as templates).
 pub fn check(res: &Resolved, types: &mut Types, diags: &mut Diags, options: Options) -> Checked {
     let mut checker = Checker::new(res, types, diags, options);
-    checker.run();
-    if !checker.cancelled() {
-        if checker.diags.error_count() == 0 && checker.generics.failures.is_empty() {
-            checker.check_stays();
-        }
-        checker.check_constants();
-        // Last, so an arm a constant rules out is not walked.
-        if checker.diags.error_count() == 0
-            && checker.generics.failures.is_empty()
-            && checker.bad_constants.is_empty()
-        {
-            checker.check_races();
-        }
-    }
+    checker.check_program();
     let templates = checker.check_templates();
     checker.emit_failures();
     let sigs = checker.decls.sigs.clone();
@@ -141,6 +128,21 @@ pub fn check(res: &Resolved, types: &mut Types, diags: &mut Diags, options: Opti
         sigs,
         templates,
         bad_constants: std::mem::take(&mut checker.bad_constants),
+    }
+}
+
+/// Checks `res` as a whole for what only a whole program shows: globals
+/// across threads (`E103`) and calls that use what is lent (`E101`). It
+/// reports those alone, and none when the program has any other error.
+pub fn check_globals(res: &Resolved, options: Options) -> Vec<Diagnostic> {
+    let mut types = Types::new();
+    let mut diags = Diags::new();
+    let mut checker = Checker::new(res, &mut types, &mut diags, options);
+
+    if checker.check_program() {
+        diags.diagnostics().to_vec()
+    } else {
+        Vec::new()
     }
 }
 
@@ -416,6 +418,30 @@ impl Checker<'_> {
             })
         };
         self.res.ids().filter(wanted).collect()
+    }
+
+    /// Checks everything but the generics nothing uses. Whether the check
+    /// for races ran, last: a program with another error gets none, and an
+    /// arm a constant rules out is not walked.
+    fn check_program(&mut self) -> bool {
+        self.run();
+        if self.cancelled() {
+            return false;
+        }
+
+        if self.diags.error_count() == 0 && self.generics.failures.is_empty() {
+            self.check_stays();
+        }
+        self.check_constants();
+
+        let is_sound = self.diags.error_count() == 0
+            && self.generics.failures.is_empty()
+            && self.bad_constants.is_empty();
+        if is_sound {
+            self.check_races();
+        }
+
+        is_sound
     }
 
     fn run(&mut self) {

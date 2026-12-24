@@ -261,7 +261,8 @@
   (`loans::global_of`) for `E101`, and notes the calls made while one is lent
   (`Checker::lent`), which `races.rs` checks (`broken_loans`).
   `crates/lilac-cli/tests/globals.rs` is the table of cases: add new ones
-  there. Other builds' arms are not checked.
+  there. `lilac check` runs it over each other build that picks an arm of
+  the project's own too (`lilac_typeck::check_globals`).
 - Deadlocks (`Os/deadlock.lilac`): in Debug, `Os.wait_on_address` with no
   time limit and `Os.join` count the thread as waiting, and a waiter looks
   four times a second: all live threads waiting and no wait begun or ended

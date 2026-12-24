@@ -165,7 +165,10 @@ arranges its own turns says so there. `Standard` would need it once, in
 - An address made from a number, or kept as `ref unknown`.
 - Order between two threads: "set by the loader before it signals" is an
   error, though the program may be right. A `Channel` or `Lazy` says it.
-- A generic nothing uses, until something does.
+- Code nothing calls, a generic or not: the check starts from what enters
+  the program.
+- Another system's code behind an `if` inside a function. Behind a top-level
+  one, `lilac check` finds it (since 2026-12-24).
 
 ## Building it
 

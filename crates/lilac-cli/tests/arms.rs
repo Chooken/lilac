@@ -205,3 +205,63 @@ fn libraries_and_other_commands_are_left_alone() {
     let emitted = errors("emit-ir", &dir.join("wrong"), &[]);
     assert!(!emitted.contains("error"), "{emitted}");
 }
+
+/// Two builds of one program: `prepare` changes the global the thread reads,
+/// which only one of them does.
+const THREAD_AND_ARM: &str = "using Standard
+using Standard.Threads
+
+score: Int = 0
+
+Job: structure {
+    run: function (self) nothing {
+        seen: Int = score
+    }
+}
+
+main: function () nothing {
+    thread: Thread[Job] = Thread[Job].start(Job {})
+    prepare()
+    thread.join()
+}
+
+if @builtin.Target.os == .Linux {
+    prepare: function () nothing {
+        LINUX
+    }
+} else {
+    prepare: function () nothing {
+        WINDOWS
+    }
+}
+";
+
+/// A global changed while a thread may use it is found in another system's
+/// code too, and once when both do it.
+#[test]
+fn globals_across_threads_are_checked_in_other_builds() {
+    let standard = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/Standard");
+    let flags = [format!("--lib=Standard={}", standard.display())];
+    let check = |name: &str, linux: &str, windows: &str| {
+        let source = THREAD_AND_ARM
+            .replace("LINUX", linux)
+            .replace("WINDOWS", windows);
+        let dir = folder(name, &[("main.lilac", &source)]);
+
+        found(&errors("check", &dir.join("main.lilac"), &flags))
+    };
+    let changes = "error[E103]: `score` changes while a thread may be using it".to_owned();
+
+    assert_eq!(check("arms_globals_none", "return", "return"), []);
+    assert_eq!(
+        check("arms_globals_linux", "score = 1", "return"),
+        [(
+            changes.clone(),
+            "= note: when built for `x86_64-unknown-linux-gnu`".to_owned()
+        )]
+    );
+    assert_eq!(
+        check("arms_globals_windows", "return", "score = 1"),
+        [(changes, String::new())]
+    );
+}

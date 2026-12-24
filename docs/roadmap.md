@@ -202,8 +202,10 @@ once, which has only been tried in WinDbg.
 
 ### 13.5 Globals across threads, everywhere (S–M)
 
-`E103` doesn't look at code for other systems (`Config::check_arms`), or at
-a generic that nothing uses. Every other check does.
+**Done** (2026-12-24). `lilac check` looks for `E103` in each other build that
+picks a top-level arm of the project's own. A generic nothing uses needed
+nothing: the check starts from what enters the program, so code nothing calls
+is never at fault.
 
 ### 13.6 `s += x` in a loop (S)
 
