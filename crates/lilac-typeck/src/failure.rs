@@ -22,6 +22,15 @@ use crate::readonly::Slot;
 use crate::reflect::{is_member_test, Facts};
 use crate::Checker;
 
+/// Whether an `else` is `break` and nothing more.
+fn only_breaks(els: &Stmt) -> bool {
+    match els {
+        Stmt::Break { .. } => true,
+        Stmt::Block(block) => matches!(block.stmts.as_slice(), [Stmt::Break { .. }]),
+        _ => false,
+    }
+}
+
 /// The checked call of a guard or capture `if`.
 pub(crate) enum Subject {
     /// A call of a function that can fail.
@@ -234,6 +243,14 @@ impl Checker<'_> {
         // sees it, and given back to the `else` only when it continues the
         // chain.
         let implicit = std::mem::take(&mut fcx.implicit_break);
+        if let Some(els) =
+            els.filter(|els| implicit && else_captures.is_empty() && only_breaks(els))
+        {
+            let end = els.span().hi.0;
+            self.out
+                .needless_breaks
+                .push(Span::new(then.span.hi.0, end, then.span.file));
+        }
         let implicit =
             (implicit && matches!(els, None | Some(Stmt::If { .. }))).then(|| cond.span());
         let first_capture = captures.first().or(else_captures.first());

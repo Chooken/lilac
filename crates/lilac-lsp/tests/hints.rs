@@ -275,3 +275,44 @@ fn the_old_word_lent_offers_ref() {
     assert_eq!(edit["range"]["start"]["character"], 22);
     assert_eq!(edit["range"]["end"]["character"], 26);
 }
+
+/// An `else break` that ends a `loop if` chain does nothing, and its hint
+/// removes it. One of an `if` inside a loop is needed, and so is a comment.
+#[test]
+fn an_else_break_after_loop_if_is_faded() {
+    let uri = Url::parse("file:///c:/hints/main.lilac").expect("uri");
+    let text = "\
+main: function () nothing {
+    n: @bit32 = 0x0
+    loop if @i_less_than_u_32(n, 0x3) {
+        n = @i_add_32(n, 0x1)
+    } else break
+    loop if @i_less_than_u_32(n, 0x4) {
+        n = @i_add_32(n, 0x1)
+    } else if @i_less_than_u_32(n, 0x5) {
+        n = @i_add_32(n, 0x2)
+    } else {
+        break
+    }
+    loop {
+        if @i_less_than_u_32(n, 0x9) {
+            n = @i_add_32(n, 0x1)
+        } else break
+    }
+    loop if @i_less_than_u_32(n, 0xA) {
+        n = @i_add_32(n, 0x1)
+    } else {
+        // done
+        break
+    }
+}
+";
+    let published = published(None, &uri, text);
+    let message = "`loop if` ends when its condition is false, so this is not needed".to_owned();
+    assert_eq!(hints(&published), [(4, message.clone()), (9, message)]);
+
+    let edit = &published.diagnostics[0].data.as_ref().expect("a fix")["fixes"][0]["edit"];
+    assert_eq!(edit["newText"], "");
+    assert_eq!(edit["range"]["start"]["character"], 5);
+    assert_eq!(edit["range"]["end"]["character"], 16);
+}

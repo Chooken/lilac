@@ -421,6 +421,7 @@ impl Checker<'_> {
     fn run(&mut self) {
         self.collect_hooks();
         self.out.panic_message = self.panic_hook_message();
+        self.out.index_format = self.panic_index_format();
         self.check_condition_type();
         self.check_types();
         self.check_consts();

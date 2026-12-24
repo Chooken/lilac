@@ -434,6 +434,53 @@ impl Lower<'_> {
         place
     }
 
+    /// The panic message of an `index` past an array's `len` elements. It
+    /// says both where the program can write a `@bit_native`
+    /// (`HirProgram::index_format`).
+    fn bounds_text(
+        &mut self,
+        state: &mut FnState,
+        index: &PlaceName,
+        len: u64,
+        span: Span,
+    ) -> PlaceName {
+        let (Some(message), Some(format)) = (self.hir.panic_message, &self.hir.index_format) else {
+            return self.panic_text(state, b"index out of bounds", span);
+        };
+        let pieces = [
+            b"index ".to_vec(),
+            format!(" is out of bounds: the length is {len}").into_bytes(),
+        ];
+        let format = self.symbol(format);
+        let template = self.intern_template(&pieces, vec![format], span);
+
+        // A copy, so that only this path takes an address and the index can
+        // stay in a register on the other.
+        let shown = state.tmp_lir(LirTy::BitNative, span);
+        state.emit(LirInst::CopyPlace {
+            src: LirOperand::Place(index.clone()),
+            dst: shown.clone(),
+            span,
+        });
+        let hole = state.reg();
+        state.emit(LirInst::Addr {
+            place: shown,
+            dst: hole.clone(),
+            ty: LirTy::BitNative.to_ref(),
+            span,
+        });
+
+        let place = self.tmp(state, TypeRef::value(message), span);
+        state.emit(LirInst::Format {
+            template,
+            holes: vec![hole],
+            dst: place.clone(),
+            span,
+        });
+
+        place
+    }
+
     /// A fresh `#byte_buffer` place over the data constant `bytes`.
     pub(crate) fn byte_buffer_place(
         &mut self,
@@ -452,7 +499,7 @@ impl Lower<'_> {
     }
 
     /// Lowers `@array_at(ref array, index)`: an unsigned bounds check that
-    /// panics with "index out of bounds", then, on the in-bounds path, the
+    /// panics ([`Self::bounds_text`]), then, on the in-bounds path, the
     /// element address. A constant index in bounds needs no check.
     pub(crate) fn lower_array_at(
         &mut self,
@@ -518,7 +565,7 @@ impl Lower<'_> {
             span,
         });
         state.at(fail);
-        let msg = self.panic_text(state, b"index out of bounds", span);
+        let msg = self.bounds_text(state, &index, len, span);
         self.panic_with(state, func, msg, span);
         state.at(ok);
         let (array_reg, index_reg) = (state.reg(), state.reg());

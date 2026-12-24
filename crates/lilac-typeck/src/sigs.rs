@@ -423,6 +423,24 @@ impl Checker<'_> {
         hook.sig.params.first().map(|param| param.id)
     }
 
+    /// The `@format` hook that writes a `@bit_native` into a panic's
+    /// message (`HirProgram::index_format`).
+    pub(crate) fn panic_index_format(&self) -> Option<FuncKey> {
+        let message = self.panic_hook_message()?;
+        let lilac_ty::TypeKind::FormatArgs { writer } = *self.types.kind(message) else {
+            return None;
+        };
+        let writes_index = |hook: &Hook| match hook.sig.params.as_slice() {
+            [value, out] => value.id == Builtin::BitNative.id() && out.id == writer,
+            _ => false,
+        };
+
+        self.overloads("@format")
+            .into_iter()
+            .find(writes_index)
+            .map(|hook| hook.key)
+    }
+
     /// The overloads of hook `name` (empty when none exist).
     pub(crate) fn overloads(&self, name: &str) -> Vec<Hook> {
         self.decls.hooks.get(name).cloned().unwrap_or_default()

@@ -1,6 +1,6 @@
 # Loop If Plan
 
-> Status: phases 1 and 2 done, 2026-10-26; phase 3 open.
+> Status: done. Phases 1 and 2 on 2026-10-26, phase 3 on 2026-12-24.
 >
 > Goal: `loop if c { … }` ends when `c` is false, without writing
 > `else break`. Today `loop` repeats any one statement, and `loop if`

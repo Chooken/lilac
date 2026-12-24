@@ -185,15 +185,13 @@ move anything still wanted here.
 
 ### 13.2 Bounds panics say the index and the length (S)
 
-"index out of bounds" becomes "index 7 is out of bounds: the length is 5".
-Formats allow it now (`docs/fstring-plan.md`). The runtime needs a `@format`
-for `@bit_native`, and without one the message stays as it is.
+**Done** (2026-12-24). "index out of bounds" is "index 7 is out of bounds: the
+length is 5". A runtime with no `@format` for `@bit_native` keeps the old words.
 
 ### 13.3 An editor hint for `else break` (S)
 
-`loop if` ends by itself when its condition is false, so an `else break`
-after one is faded, with a fix that removes it (`docs/loop-if-plan.md`,
-phase 3).
+**Done** (2026-12-24). An `else break` after a `loop if` is faded, and a quick
+fix removes it.
 
 ### 13.4 Readable values in lldb (S–M)
 

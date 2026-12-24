@@ -107,6 +107,7 @@ pub fn hints(retained: &Retained) -> Vec<Hint> {
     unused_private_items(retained, &mut hints);
     unresolved_doc_links(retained, &mut hints);
     old_reference_words(retained, &mut hints);
+    needless_breaks(retained, &mut hints);
 
     // The rest of a block after `return`, `break`, `continue`, `@panic` or
     // `@trap`.
@@ -200,6 +201,30 @@ fn old_reference_words(retained: &Retained, hints: &mut Vec<Hint>) {
                 replacement: Some("ref"),
             });
         }
+    }
+}
+
+/// An `else break` after a `loop if`, which ends by itself. One with a
+/// comment is left alone: the fix would delete it.
+fn needless_breaks(retained: &Retained, hints: &mut Vec<Hint>) {
+    let Some(analysis) = retained.session.analysis() else {
+        return;
+    };
+    // A generic's body is checked once per instance.
+    let spans: HashSet<Span> = analysis.hir.needless_breaks.iter().copied().collect();
+    let sources = &retained.session.source_map;
+
+    for span in spans {
+        let text = sources.span_text(span).unwrap_or_default();
+        if text.contains("//") {
+            continue;
+        }
+
+        hints.push(Hint {
+            span,
+            message: "`loop if` ends when its condition is false, so this is not needed".to_owned(),
+            replacement: Some(""),
+        });
     }
 }
 

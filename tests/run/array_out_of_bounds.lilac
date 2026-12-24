@@ -1,5 +1,5 @@
 // expect-exit: 101
-// expect-stderr: panic: index out of bounds
+// expect-stderr: panic: index 4 is out of bounds: the length is 4
 // expect-stderr:   at read (array_out_of_bounds.lilac:9:13)
 // expect-stderr:   at main (array_out_of_bounds.lilac:15:10)
 

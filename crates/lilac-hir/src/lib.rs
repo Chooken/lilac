@@ -124,6 +124,10 @@ pub struct HirProgram {
     /// `break`, `continue`, `@panic` or `@trap`, one span per block (an
     /// editor hint; they are still checked and lowered).
     pub unreachable: Vec<Span>,
+    /// Each `else break` that ends a `loop`'s `if` chain, from the end of
+    /// the block before it: the loop ends there without one (an editor
+    /// hint).
+    pub needless_breaks: Vec<Span>,
     /// Expression statements whose value has no effect (no call anywhere
     /// in them, like `5 + 5`): an editor hint; they are still lowered.
     pub no_effect: Vec<Span>,
@@ -141,6 +145,9 @@ pub struct HirProgram {
     /// (`@byte_buffer` or an `@format_args(W)`), `None` (a `@byte_buffer`)
     /// when the program defines no hook.
     pub panic_message: Option<TypeId>,
+    /// The `@format` hook that writes a `@bit_native` into a panic's
+    /// message, where there is one: a bounds panic says the index with it.
+    pub index_format: Option<FuncKey>,
     /// What the top-level `@entry` calls through `@root` (the program's
     /// `main`): the compile's roots when nothing else is.
     pub roots: Vec<DefId>,

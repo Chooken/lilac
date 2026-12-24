@@ -184,7 +184,9 @@
   with `type_stack` set aside. It may call hooks, so `collect_hooks` takes
   hooks and aliases over a type with such a length after every other one
   (`computed_length_types`, by name, from the syntax).
-  `@array_at` lowers to an unsigned bounds check that panics, then, in
+  `@array_at` lowers to an unsigned bounds check that panics (saying the
+  index with `HirProgram::index_format`, the `@format` of a `@bit_native`
+  into the panic's writer, where there is one), then, in
   the in-bounds block only (the array and index cross the check in
   places, since a register lives in its block), the
   `elem.addr` instruction (LLVM: the index times the element size through
@@ -1852,7 +1854,9 @@
   (`HirProgram::unreachable`: the rest of a block after `return`, `break`,
   `continue`, `@panic`, `@trap` or `@compile_error`, recorded by
   typeck's `check_stmts`),
-  and statements whose value has no effect (`HirProgram::no_effect`, from
+  an `else break` ending a `loop if` (`HirProgram::needless_breaks`, with
+  a fix that removes it), and statements whose value has no effect
+  (`HirProgram::no_effect`, from
   `HirExpr::has_no_effect`: nothing in them is a call, so `5 + 5` but not
   `a + b`, which calls an operator hook). A scope with an error gets none.
   Discarded call results are never flagged, and nothing here is an error.
