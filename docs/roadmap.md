@@ -342,6 +342,10 @@ could stop the compiler instead of being an error.
 A `lilac` block in a `///` comment is built and run like the book's
 listings, with the same tags (`docs/c-interop-plan.md`).
 
+**Done** (2026-12-24), a little differently: the 59 examples are pieces of
+programs, so each is compiled inside a small program that has what it uses, and
+none is run. Two showed code that no longer compiled.
+
 ### 14.7 String speed (M)
 
 `bench/string` first, against Rust and Swift where they are installed, then

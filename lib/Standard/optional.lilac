@@ -33,7 +33,7 @@ Optional[T]: either {
     /// to take a value that cannot be copied out of a field, which cannot
     /// be moved out of whole. A `None` gives `None`.
     ///
-    ///     open: Optional[Mapping] = self.mapping.take()
+    ///     letter: Optional[Letter] = desk.letter.take()
     take: function (self) value: Optional[T] {
         value = @read(ref self)
         // The value has moved out, so the optional must not drop it again.

@@ -1,0 +1,10 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+
+main: function () nothing {
+    path: String = String.new("notes.txt")
+    file: File = File.open(path) else { return }
+    count: Int = 3
+    // example
+}

@@ -24,9 +24,14 @@ hash_of[T]: function (value: readonly T) hash: @bit64 {
 /// parts hashes.
 ///
 /// ```
-/// hash: function (self: readonly Player) result: @bit64 {
-///     result = Hash.hash_of[String](self.name)
-///     result = Hash.mix(result, Hash.hash_of[Int](self.number))
+/// Player: structure {
+///     name: String
+///     number: Int
+///
+///     hash: function (self: readonly Player) result: @bit64 {
+///         result = Hash.hash_of[String](self.name)
+///         result = Hash.mix(result, Hash.hash_of[Int](self.number))
+///     }
 /// }
 /// ```
 mix: function (hash: @bit64, next: @bit64) result: @bit64 {

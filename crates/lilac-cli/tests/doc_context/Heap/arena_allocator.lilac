@@ -1,0 +1,11 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Heap
+
+run_frame: function (arena: ref ArenaAllocator) nothing {}
+
+main: function () nothing {
+    frame_arena: ArenaAllocator = ArenaAllocator.new()
+    // example
+}

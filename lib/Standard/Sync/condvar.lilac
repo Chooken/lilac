@@ -9,7 +9,7 @@ using Standard.Os as Os
 ///
 /// ```lilac
 /// guard: Sync.MutexGuard[List[Int]] = jobs.lock()
-/// loop if guard.value().is_empty() {
+/// loop if guard.value().get_count() == 0 {
 ///     guard = @move(guard).wait(ref ready)
 /// }
 /// ```

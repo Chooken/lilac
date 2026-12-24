@@ -1,0 +1,10 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Sync as Sync
+
+open_log: function () nothing {}
+
+main: function () nothing {
+    // example
+}

@@ -1,0 +1,11 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+
+render: function (writer: Writer) nothing else error: Error {}
+
+main: function () nothing {
+    text: String = String.new("")
+    count: Int = 3
+    // example
+}

@@ -1,0 +1,19 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Testing
+
+Page: structure {
+    text: String
+}
+
+turn_to_first: function (pages: readonly List[Page]) nothing {
+
+    if pages.get_count() == 0 {
+        @panic("there are no pages")
+    }
+}
+
+main: function () nothing {
+    // example
+}

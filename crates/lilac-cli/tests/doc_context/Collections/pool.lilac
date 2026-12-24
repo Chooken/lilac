@@ -1,0 +1,18 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+
+Player: structure {
+    name: String
+    number: Int
+    score: Int
+
+    new: function (name: Format) player: Player {
+        player = Player { name = String.new(name), number = 0, score = 0 }
+    }
+}
+
+main: function () nothing {
+    players: Pool[Player] = Pool[Player].new()
+    // example
+}

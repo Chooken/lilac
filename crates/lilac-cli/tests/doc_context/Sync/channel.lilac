@@ -1,0 +1,14 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Sync as Sync
+
+open: function () receiver: Sync.Receiver[Int] {
+    _sender: Sync.Sender[Int], made: Sync.Receiver[Int] = Sync.Channel[Int].new()
+    receiver = made
+}
+
+main: function () nothing {
+    receiver: Sync.Receiver[Int] = open()
+    // example
+}

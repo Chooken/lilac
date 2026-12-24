@@ -1,0 +1,14 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Sync as Sync
+
+Settings: structure {
+    volume: Int
+
+    DEFAULT: Settings => Settings { volume = 5 }
+}
+
+main: function () nothing {
+    // example
+}

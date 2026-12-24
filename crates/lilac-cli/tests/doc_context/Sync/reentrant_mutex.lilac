@@ -1,0 +1,12 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Sync as Sync
+
+add: function (amount: Int) nothing {
+    total.lock().value() += amount
+}
+
+main: function () nothing {
+    // example
+}

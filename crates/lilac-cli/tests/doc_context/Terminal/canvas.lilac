@@ -1,0 +1,9 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Terminal
+
+main: function () nothing {
+    canvas: Canvas = Canvas.new(10, 10)
+    // example
+}

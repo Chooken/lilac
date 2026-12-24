@@ -1,0 +1,11 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Sync as Sync
+
+jobs: Sync.Mutex[List[Int]] = Sync.Mutex[List[Int]].new(List[Int].new())
+ready: Sync.Condvar = Sync.Condvar.NEW
+
+main: function () nothing {
+    // example
+}

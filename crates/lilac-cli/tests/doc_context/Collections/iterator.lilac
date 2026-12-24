@@ -1,0 +1,8 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+
+main: function () nothing {
+    ages: Map[String, Int] = Map[String, Int].new()
+    // example
+}

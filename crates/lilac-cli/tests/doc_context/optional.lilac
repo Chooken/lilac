@@ -1,0 +1,16 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+
+Letter: structure {
+    text: String
+}
+
+Desk: structure {
+    letter: Optional[Letter]
+}
+
+main: function () nothing {
+    desk: Desk = Desk { letter = .None }
+    // example
+}

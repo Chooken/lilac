@@ -1,0 +1,24 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+
+Pipe: structure {
+    write: function (pipe: ref Pipe, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
+        result = .Ok(0)
+    }
+    flush: function (pipe: ref Pipe) result: Result[Empty, Error] {
+        result = .Ok(Empty {})
+    }
+}
+
+pipe_table: WriterTable[Pipe] = WriterTable[Pipe] {
+    write = ref Pipe.write
+    flush = ref Pipe.flush
+    support = ref plain_support[Pipe]
+}
+
+main: function () nothing {
+    text: String = String.new("")
+    count: Int = 3
+    // example
+}

@@ -1,0 +1,8 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Sync as Sync
+
+main: function () nothing {
+    // example
+}

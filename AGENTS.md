@@ -2310,6 +2310,10 @@ directives. The harness runs `lilac` in `tests/run` with the program's bare
 name, so source locations are machine-independent. Add a run test for every
 bug fix that changes generated code.
 
+The examples in `Standard`'s `///` docs are compiled
+(`crates/lilac-cli/tests/doc_examples.rs`); what one uses without declaring it
+goes in `tests/doc_context/<the library's file>`.
+
 The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
 `docs/book/` with a `main:` is built and run, and compared with the
 ` ```text ` block after it. Its fence says what to expect (`lilac`,

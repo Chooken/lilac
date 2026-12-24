@@ -1,0 +1,20 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Threads
+using Standard.Threads as Threads
+
+SearchJob: scoped structure {
+    text: readonly String
+    found: readonly List[Int]
+    part: Int
+
+    run: function (self) nothing {}
+}
+
+main: function () nothing {
+    numbers: List[Int] = List[Int].new()
+    text: String = String.new("")
+    found: List[Int] = List[Int].new()
+    // example
+}

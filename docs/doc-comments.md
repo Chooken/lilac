@@ -32,6 +32,17 @@ It should make sense alone: it is what a reader skimming a list sees.
   same way.
 - Names in prose go in backticks: `` `count` ``, `` `List[T]` ``.
 
+### Examples in `Standard` are compiled
+
+`crates/lilac-cli/tests/doc_examples.rs` checks each one, fenced or indented.
+An example is a piece of a program, and need not be a whole one:
+
+- Its declarations go at the top level, and its statements in `main`.
+- `{ ... }` stands for code left out.
+- What it uses without declaring it (`file`, `players`) comes from a small
+  program in `crates/lilac-cli/tests/doc_context/`, named as the library's file
+  is. Add the name there, not to the example.
+
 ## Links
 
 `[Name]` or ``[`Name`]`` links to a declaration: the editor turns it into
@@ -75,7 +86,4 @@ fences.
 
 ## Not yet
 
-- Fenced Lilac in `Standard`'s docs is not built and checked yet; it will
-  be, by the same harness as the book's listings, with the same `fails`
-  and `ignore` tags.
 - `lilac doc`, an HTML site of the docs, is its own later plan.

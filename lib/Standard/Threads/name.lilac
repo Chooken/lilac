@@ -58,9 +58,12 @@ ThreadName: structure {
 /// thread "worker 3": …`. A job can name its own thread first thing in
 /// `run`, in a `ThreadGroup` and a `ScopedThread` too.
 ///
-///     run: function (self) nothing {
-///         set_name($"worker {self.index}")
-///         ...
+///     Worker: structure {
+///         index: Int
+///
+///         run: function (self) nothing {
+///             set_name($"worker {self.index}")
+///         }
 ///     }
 set_name: function (name: Format) nothing {
     thread_name = ThreadName.of(name)

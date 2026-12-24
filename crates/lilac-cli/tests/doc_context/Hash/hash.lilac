@@ -1,0 +1,6 @@
+using Standard
+using Standard.Hash as Hash
+
+main: function () nothing {
+    // example
+}

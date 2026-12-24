@@ -1,0 +1,9 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+
+main: function () nothing {
+    folder: String = String.new("saves")
+    count: Int = 3
+    // example
+}

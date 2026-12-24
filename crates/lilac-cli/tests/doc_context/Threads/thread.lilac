@@ -1,0 +1,16 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Threads
+using Standard.Threads as Threads
+
+SumJob: structure {
+    last: Int
+    total: Int
+
+    run: function (self) nothing {}
+}
+
+main: function () nothing {
+    // example
+}

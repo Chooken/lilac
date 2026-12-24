@@ -1,0 +1,8 @@
+using Standard
+using Standard.Io as Io
+using Standard.Terminal
+
+main: function () nothing {
+    n: Int = 3
+    // example
+}

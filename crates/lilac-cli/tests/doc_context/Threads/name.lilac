@@ -1,0 +1,10 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Threads
+using Standard.Threads as Threads
+
+main: function () nothing {
+    i: Int = 1
+    // example
+}

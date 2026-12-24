@@ -1,0 +1,9 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+
+main: function () nothing {
+    character: Character = 53 as Scalar
+    total: Int = 0
+    // example
+}

@@ -1,0 +1,13 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+
+Person: structure {
+    name: String
+    age: Int
+}
+
+main: function () nothing {
+    people: List[Person] = List[Person].new()
+    // example
+}

@@ -76,7 +76,13 @@ using Standard.Testing as Testing
 ///         print_line($"cannot load the game: {error}")
 ///         return
 ///     }
-///     update: ref export function (frame: Int) nothing = plugin.find("update").get() as ref export function (frame: Int) nothing
+///
+///     found: ref unknown = plugin.find("update") else {
+///         print_line("the game has no `update`")
+///         return
+///     }
+///
+///     update: ref export function (frame: Int) nothing = found as ref export function (frame: Int) nothing
 ///     update(frame)
 Library: structure {
     private {

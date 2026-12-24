@@ -1,0 +1,20 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+
+Pipe: structure {
+    read: function (pipe: ref Pipe, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
+        result = .Ok(0)
+    }
+}
+
+pipe_table: ReaderTable[Pipe] = ReaderTable[Pipe] { read = ref Pipe.read }
+
+main: function () nothing {
+    path: String = String.new("notes.txt")
+    file: File = File.open(path) else { return }
+    count: Int = 3
+    bytes: List[Byte] = List[Byte].new()
+    chunk: UnsafeSlice[Byte] = bytes.get_unsafe_slice()
+    // example
+}

@@ -1,0 +1,9 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Runtime as Runtime
+
+main: function () nothing {
+    frame: Int = 1
+    // example
+}

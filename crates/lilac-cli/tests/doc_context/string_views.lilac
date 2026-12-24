@@ -1,0 +1,8 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+
+main: function () nothing {
+    text: String = String.new("text")
+    // example
+}

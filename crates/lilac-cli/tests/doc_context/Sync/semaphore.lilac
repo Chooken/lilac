@@ -1,0 +1,10 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Sync as Sync
+
+fetch: function (address: String) nothing {}
+
+main: function () nothing {
+    // example
+}
