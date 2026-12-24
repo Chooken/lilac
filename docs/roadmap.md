@@ -20,7 +20,7 @@ The goals behind it:
 
 | Stage | What | Needs | Size |
 |---|---|---|---|
-| 11 | CI passes on every system | you to push, and the logs | M |
+| 11 | CI passes on every system | one more run | M |
 | 12 | The compiler favours no operating system | 11 | L |
 | 13 | Loose ends | nothing | mostly S |
 | 14 | Gaps in `Standard` | nothing (14.4 and 14.5 are better after 11) | L |
@@ -32,9 +32,9 @@ The goals behind it:
 
 Sizes (S, M, L, XL) compare steps with each other.
 
-**11, then 12.** They go first because code for Linux and macOS is written
-on Windows and has not been seen working, and 12 changes the riskiest part
-of it.
+**11, then 12.** They go first because code for Linux and macOS is written on
+Windows, so only CI shows it working, and 12 changes the riskiest part of
+it.
 
 **After that, nothing is forced.** 13 fits in anywhere. Three steps are worth
 doing early. 15.1 speeds up every program. 13.7 and 15.2 change how number
@@ -95,20 +95,20 @@ causes, each fixed since:
 CI also names the failing tests on the run's page now, where no sign-in is
 needed, and uses actions that run on Node.js 24.
 
-The steps after the tests have never run either, because the tests fail
-first: "Nothing was skipped", and booting `examples/bare` in QEMU.
+The run of `eaf738ad` passed on Windows, Linux and iOS, with nothing skipped on
+the first two. On macOS one test program failed, since it expected the words of
+Intel's assembler. That is fixed, and waits for the next run.
 
 **Done when** one run is green on every job.
 
 ### 11.2 What that run has to show (S)
 
-These were written on Windows and only linked for the other systems. A green
-run should include a test that runs each one. Add the test where there is
-none.
+**Done** (2026-12-24), by the run of `eaf738ad`. These were written on Windows
+and had only been linked for the other systems. Each has a test that runs it:
 
-| What | Where it matters |
+| What | Where it ran |
 |---|---|
-| Threads, and `thread_local` globals, in a native program | Linux |
+| Threads, and `thread_local` globals, in a native program | Linux and macOS |
 | Loading, swapping and unloading a shared library | Linux and macOS |
 | Waiting on an address (`__ulock_wait2`) | macOS |
 | `examples/bare` boots | Linux, in QEMU |
@@ -715,8 +715,6 @@ before it becomes a step.
 
 ## Risks
 
-- **The Linux and macOS code is unproven** until 11.1. Until then, "it
-  links" is all that is known.
 - **12.3 and 12.4 fail badly when wrong**: a crash before `main`, or in a
   new thread, with no stack trace. That is why 11 comes first.
 - **15.1 changes what every Release program looks like.** Panic traces have to
