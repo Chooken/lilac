@@ -358,6 +358,64 @@ Strings also compare the way a reader would: two strings are `==` when
 they show the same text, even if one spells `é` as one scalar and the
 other as `e` plus an accent.
 
+A character can tell you what kind it is. Here is a check for a new password:
+
+```lilac
+using Standard
+using Standard.Io
+
+is_strong: function (password: String) strong: Bool {
+    has_letter: Bool = false
+    has_digit: Bool = false
+    characters: StringCharacterView = password.characters()
+
+    loop if characters.next() -> character: Character {
+        if character.is_letter() {
+            has_letter = true
+        } else if character.is_digit() {
+            has_digit = true
+        }
+    }
+
+    strong = has_letter and has_digit and password.get_count() >= 8
+}
+
+main: function () nothing {
+    print_line($"{is_strong("tiger")} {is_strong("tiger 2 tiger")}")
+}
+```
+
+```text
+false true
+```
+
+The others are `is_uppercase`, `is_lowercase`, `is_number`, `is_whitespace`,
+`is_punctuation` and `is_symbol`, and `digit_value()` gives a digit's number.
+They know every script: `字` is a letter, and `٧` is a digit, a 7.
+
+### Ignoring case
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    answer: String = "Yes"
+    print_line($"{answer.equals_ignoring_case("YES")}")
+
+    address: String = "12 Main Street"
+    print_line($"{address.contains_ignoring_case("street")}")
+}
+```
+
+```text
+true
+true
+```
+
+`find_ignoring_case` says where the text is. `lowercased` and `uppercased` give
+a string in one case, to show it.
+
 ## Maps
 
 A `Map[K, V]` stores values of type `V`, each under a key of type `K`.

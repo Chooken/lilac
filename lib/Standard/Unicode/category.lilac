@@ -1,0 +1,140 @@
+// What kind of character a scalar is (Unicode 18): General_Category and the
+// Alphabetic, Uppercase and Lowercase properties, one byte each in
+// `tables.lilac`. `Scalar` and `Character` have these as methods.
+
+/// Unicode's General_Category: the one kind each scalar is of. Its two-letter
+/// name is in each variant's doc.
+GeneralCategory: either {
+    /// `Lu`: `A`.
+    UppercaseLetter
+    /// `Ll`: `a`.
+    LowercaseLetter
+    /// `Lt`: a capital joined to a small letter, `ǅ`.
+    TitlecaseLetter
+    /// `Lm`: a letter that changes another, `ʰ`.
+    ModifierLetter
+    /// `Lo`: a letter with no case, `字`.
+    OtherLetter
+    /// `Mn`: a mark that takes no room, such as an accent.
+    NonspacingMark
+    /// `Mc`: a mark with a width of its own.
+    SpacingMark
+    /// `Me`: a mark around what is before it.
+    EnclosingMark
+    /// `Nd`: a digit from 0 to 9.
+    DecimalNumber
+    /// `Nl`: a letter used as a number, `Ⅷ`.
+    LetterNumber
+    /// `No`: another number, `½`.
+    OtherNumber
+    /// `Pc`: `_`.
+    ConnectorPunctuation
+    /// `Pd`: `-`.
+    DashPunctuation
+    /// `Ps`: `(`.
+    OpenPunctuation
+    /// `Pe`: `)`.
+    ClosePunctuation
+    /// `Pi`: `«`.
+    InitialPunctuation
+    /// `Pf`: `»`.
+    FinalPunctuation
+    /// `Po`: `.`.
+    OtherPunctuation
+    /// `Sm`: `+`.
+    MathSymbol
+    /// `Sc`: `$`.
+    CurrencySymbol
+    /// `Sk`: a mark standing alone, `^`.
+    ModifierSymbol
+    /// `So`: `©`, and most emoji.
+    OtherSymbol
+    /// `Zs`: a space.
+    SpaceSeparator
+    /// `Zl`: U+2028 alone.
+    LineSeparator
+    /// `Zp`: U+2029 alone.
+    ParagraphSeparator
+    /// `Cc`: a control code, such as a tab or a line feed.
+    Control
+    /// `Cf`: a character that shapes the text around it and shows nothing.
+    Format
+    /// `Cs`: half of a UTF-16 pair, which no scalar is.
+    Surrogate
+    /// `Co`: one whose meaning is left to private agreement.
+    PrivateUse
+    /// `Cn`: one with no meaning yet.
+    Unassigned
+}
+
+/// What kind of character the scalar `value` is. `value` must be at most
+/// U+10FFFF, as for every function here.
+general_category: function (value: Uint32) GeneralCategory =>
+    @from_tag(GeneralCategory, @bit_and_8(character_property(value), CATEGORY_BITS))
+
+/// Whether `value` is a letter of any script (Alphabetic).
+is_letter: function (value: Uint32) Bool => has_flag(value, ALPHABETIC)
+
+/// Whether `value` is a capital letter (Uppercase).
+is_uppercase: function (value: Uint32) Bool => has_flag(value, UPPERCASE)
+
+/// Whether `value` is a small letter (Lowercase).
+is_lowercase: function (value: Uint32) Bool => has_flag(value, LOWERCASE)
+
+/// Whether `value` is a digit from 0 to 9 in any script.
+is_digit: function (value: Uint32) Bool => general_category(value) == .DecimalNumber
+
+/// Which digit `value` is, 0 to 9; fails for one that is no digit.
+digit_value: function (value: Uint32) digit: Int else nothing {
+
+    if not is_digit(value) {
+        fail
+    }
+
+    // Each script has its ten digits in order. Several such runs may follow
+    // each other, but nothing comes between, so the first of them is a 0.
+    start: Uint32 = value
+
+    loop if is_digit(start - 1) {
+        start -= 1
+    }
+
+    digit = ((value - start) % 10) as Int
+}
+
+/// Whether `value` stands for a number: a digit, `½`, `Ⅷ`.
+is_number: function (value: Uint32) Bool => match general_category(value) {
+    .DecimalNumber => true
+    .LetterNumber => true
+    .OtherNumber => true
+} else false
+
+/// Whether `value` is punctuation.
+is_punctuation: function (value: Uint32) Bool => match general_category(value) {
+    .ConnectorPunctuation => true
+    .DashPunctuation => true
+    .OpenPunctuation => true
+    .ClosePunctuation => true
+    .InitialPunctuation => true
+    .FinalPunctuation => true
+    .OtherPunctuation => true
+} else false
+
+/// Whether `value` is a symbol.
+is_symbol: function (value: Uint32) Bool => match general_category(value) {
+    .MathSymbol => true
+    .CurrencySymbol => true
+    .ModifierSymbol => true
+    .OtherSymbol => true
+} else false
+
+private {
+
+    // The bits of a `character_property`.
+    CATEGORY_BITS: @bit8 => 0x1F
+    ALPHABETIC: @bit8 => 0x20
+    UPPERCASE: @bit8 => 0x40
+    LOWERCASE: @bit8 => 0x80
+
+    has_flag: function (value: Uint32, flag: @bit8) Bool => @bit_and_8(character_property(value), flag) != 0x0
+}

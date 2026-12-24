@@ -500,3 +500,15 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   before.
 - **Tests.** `tests/standard`'s `Io` folder tests, and the search tool in the
   book's chapter 12.
+
+
+## What kind of character it is, and text without regard to case
+
+- **What.** `Scalar` and `Character` have `is_letter`, `is_digit`, `digit_value`,
+  `is_number`, `is_whitespace`, `is_punctuation`, `is_symbol`, `is_uppercase` and
+  `is_lowercase`; `Scalar` a `general_category` (`Unicode.GeneralCategory`);
+  `Character` an `uppercased` and `lowercased`. `String` has
+  `equals_ignoring_case`, `contains_ignoring_case` and `find_ignoring_case`.
+- **Why.** `docs/roadmap.md` 14.2, `docs/string-plan.md` phase 6.
+- **Tests.** `tests/standard`'s `Strings.properties`, and every scalar in
+  `crates/lilac-cli/tests/unicode.rs`.

@@ -47,6 +47,41 @@ Scalar: structure {
         else if @i_less_than_u_32(self.bits, 0x10000) then 3
         else 4
 
+    /// What kind of character it is, as Unicode sorts them: `'a'` is a
+    /// `.LowercaseLetter` and `'$'` a `.CurrencySymbol`.
+    general_category: function (self: Scalar) Unicode.GeneralCategory => Unicode.general_category(self.bits)
+
+    /// Whether it is a letter of any script: `'a'`, `'é'`, `'ñ'`, `'字'`.
+    is_letter: function (self: Scalar) Bool => Unicode.is_letter(self.bits)
+
+    /// Whether it is a digit from 0 to 9 in any script: `'7'`, and `'٧'`. For
+    /// only `0` to `9`, ask [Scalar.is_ascii] too.
+    is_digit: function (self: Scalar) Bool => Unicode.is_digit(self.bits)
+
+    /// Which digit it is, 0 to 9; fails for one that is no digit.
+    digit_value: function (self: Scalar) value: Int else nothing {
+        value = Unicode.digit_value(self.bits) else fail
+    }
+
+    /// Whether it stands for a number: a digit, or one such as `'½'` or `'Ⅷ'`.
+    is_number: function (self: Scalar) Bool => Unicode.is_number(self.bits)
+
+    /// Whether it is whitespace: a space, a tab, a line break.
+    is_whitespace: function (self: Scalar) Bool => Unicode.is_white_space(self.bits)
+
+    /// Whether it is punctuation: `'.'`, `'('`, `'«'`. `'$'` and `'+'` are
+    /// symbols.
+    is_punctuation: function (self: Scalar) Bool => Unicode.is_punctuation(self.bits)
+
+    /// Whether it is a symbol: `'+'`, `'$'`, `'©'`, most emoji.
+    is_symbol: function (self: Scalar) Bool => Unicode.is_symbol(self.bits)
+
+    /// Whether it is a capital letter.
+    is_uppercase: function (self: Scalar) Bool => Unicode.is_uppercase(self.bits)
+
+    /// Whether it is a small letter.
+    is_lowercase: function (self: Scalar) Bool => Unicode.is_lowercase(self.bits)
+
     /// Whether it is ASCII (below U+0080).
     is_ascii: function (self: Scalar) Bool => @i_less_than_u_32(self.bits, 0x80)
 

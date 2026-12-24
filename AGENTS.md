@@ -570,6 +570,9 @@
   U+034F after 30 marks in a row (Stream-Safe Text Format);
   `String.normalized(form)`/`is_normalized` use it. `unicode.rs` also
   checks every `NormalizationTest.txt` row and every unlisted scalar.
+  What kind of character one is (`Unicode/category.lilac`: the
+  `GeneralCategory`, `is_letter`, `digit_value`, ...) is one byte per code
+  point (`character_values` in the generator).
   Case mapping (`Unicode/case.lilac`) reads one row per code point from
   `CASE_ROWS` (`case_row`, the generator's `case_mapping` has the
   layout): the simple mappings as sums, the full ones that differ as

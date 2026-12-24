@@ -1,0 +1,162 @@
+// What kind of character one is, and comparing and searching while ignoring
+// case. `crates/lilac-cli/tests/unicode.rs` checks every scalar's properties
+// against Unicode's own files.
+
+using Standard
+using Standard.Testing
+using Standard.Unicode as Unicode
+
+/// The names of the tests `character` passes, in one fixed order.
+kinds: function (character: Character) text: String {
+
+    text = ""
+
+    if character.is_letter() {
+        text.add("letter ")
+    }
+
+    if character.is_uppercase() {
+        text.add("upper ")
+    }
+
+    if character.is_lowercase() {
+        text.add("lower ")
+    }
+
+    if character.is_digit() {
+        text.add("digit ")
+    }
+
+    if character.is_number() {
+        text.add("number ")
+    }
+
+    if character.is_whitespace() {
+        text.add("space ")
+    }
+
+    if character.is_punctuation() {
+        text.add("punctuation ")
+    }
+
+    if character.is_symbol() {
+        text.add("symbol ")
+    }
+}
+
+/// The one character of `text`.
+only: function (text: String) character: Character {
+
+    expect_equal(text.get_count(), 1)
+
+    character = text.first() else {
+        @panic("no character")
+    }
+}
+
+/// Which digit `text` is, or -1.
+digit_of: function (text: String) Int => if only(text).digit_value() -> digit: Int then digit else -1
+
+test "each character is of its kind" {
+    expect_equal(kinds('a'), "letter lower ")
+    expect_equal(kinds('Z'), "letter upper ")
+    expect_equal(kinds('7'), "digit number ")
+    expect_equal(kinds(' '), "space ")
+    expect_equal(kinds('\n'), "space ")
+    expect_equal(kinds('.'), "punctuation ")
+    expect_equal(kinds('_'), "punctuation ")
+    expect_equal(kinds('$'), "symbol ")
+    expect_equal(kinds('+'), "symbol ")
+    expect_equal(kinds('\x00'), "")
+}
+
+test "other scripts have letters, digits and numbers" {
+    expect_equal(kinds('é'), "letter lower ")
+    expect_equal(kinds('字'), "letter ")
+    expect_equal(kinds('Ж'), "letter upper ")
+    expect_equal(kinds('٧'), "digit number ")
+    expect_equal(kinds('½'), "number ")
+    expect_equal(kinds('«'), "punctuation ")
+    expect_equal(kinds('€'), "symbol ")
+    expect_equal(kinds('😀'), "symbol ")
+}
+
+test "a mark counts with its letter, but a marked digit is no digit" {
+    expect_equal(kinds(only("e\u{301}")), "letter lower ")
+    expect_equal(kinds(only("7\u{FE0F}\u{20E3}")), "number ")
+    expect_equal(digit_of("7\u{FE0F}\u{20E3}"), -1)
+}
+
+test "digits have their value in every script" {
+    expect_equal(digit_of("0"), 0)
+    expect_equal(digit_of("9"), 9)
+    expect_equal(digit_of("٧"), 7)
+    expect_equal(digit_of("९"), 9)
+    // The third of five runs of digits in a row: the sans-serif 8.
+    expect_equal(digit_of("\u{1D7EA}"), 8)
+    expect_equal(digit_of("a"), -1)
+    expect_equal(digit_of("½"), -1)
+}
+
+test "a scalar says its category" {
+    letter: Scalar = 'a'
+    dollar: Scalar = '$'
+    unused: Scalar = 0xE0001 - 1
+
+    expect(letter.general_category() == .LowercaseLetter)
+    expect(dollar.general_category() == .CurrencySymbol)
+    expect(Scalar.MAX.general_category() == .Unassigned)
+    expect(unused.general_category() == .Unassigned)
+}
+
+test "one character's case may take several" {
+    expect_equal(only("ß").uppercased(), "SS")
+    expect_equal(only("É").lowercased(), "é")
+}
+
+test "comparing ignores case and how a letter is written" {
+    street: String = "Straße"
+
+    expect(street.equals_ignoring_case("STRASSE"))
+    expect(street.equals_ignoring_case("straße"))
+    expect(not street.equals_ignoring_case("strase"))
+    expect(String.new("CAF\u{C9}").equals_ignoring_case("cafe\u{301}"))
+    expect(String.new("").equals_ignoring_case(""))
+    expect(String.new("Σίσυφος").equals_ignoring_case("ΣΊΣΥΦΟΣ"))
+}
+
+/// What of `text` `find_ignoring_case(wanted)` finds, between brackets.
+found: function (text: String, wanted: String) result: String {
+
+    range: StringRange = text.find_ignoring_case(wanted) else {
+        expect(not text.contains_ignoring_case(wanted))
+        result = "nothing"
+        return
+    }
+
+    expect(text.contains_ignoring_case(wanted))
+    result = $"[{text.slice(range)}]"
+}
+
+test "searching ignores case and gives what is really there" {
+    expect_equal(found("Main Street", "STREET"), "[Street]")
+    expect_equal(found("aAaB", "aab"), "[AaB]")
+    expect_equal(found("Main Street", "road"), "nothing")
+    expect_equal(found("", "a"), "nothing")
+    expect_equal(found("abc", ""), "[]")
+    expect_equal(found("", ""), "[]")
+    expect_equal(found("one\r\nTWO", "e\r\nt"), "[e\r\nT]")
+}
+
+test "a match may be longer or shorter than what was asked for" {
+    expect_equal(found("Hauptstraße 7", "STRASSE"), "[straße]")
+    expect_equal(found("HAUPTSTRASSE 7", "straße"), "[STRASSE]")
+    expect_equal(found("un CAFE\u{301}!", "caf\u{E9}"), "[CAFE\u{301}]")
+}
+
+test "a match never splits a character" {
+    // One `s` is half of what `ß` folds to, and `e` part of `é`.
+    expect_equal(found("ß", "s"), "nothing")
+    expect_equal(found("e\u{301}", "E"), "nothing")
+    expect_equal(found("one\r\n", "\r"), "nothing")
+}

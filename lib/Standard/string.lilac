@@ -604,6 +604,50 @@ String: structure {
         folded = map_case(composed.byte_slice(), .Fold)
     }
 
+    /// Whether the string and `text` are the same but for case:
+    /// `"Straße".equals_ignoring_case("STRASSE")`. To compare one text with
+    /// many, fold each once with [String.case_folded].
+    equals_ignoring_case: function (self: readonly String, text: Format) equal: Bool {
+        other: Gathered = gather(text)
+        equal = self.case_folded() == of_valid(other.bytes()).case_folded()
+    }
+
+    /// Whether `text` is in the string as whole characters, whatever the case
+    /// of either: `"Main Street".contains_ignoring_case("STREET")`.
+    contains_ignoring_case: function (self: readonly String, text: Format) found: Bool {
+
+        found = false
+
+        if self.find_ignoring_case(text) -> range: StringRange {
+            found = true
+        }
+    }
+
+    /// Where `text` first is in the string as whole characters, whatever the
+    /// case of either; fails when it is not. What is there may be longer or
+    /// shorter than `text`: `"ss"` finds `"ß"`. The empty text is found at the
+    /// start.
+    find_ignoring_case: function (self: readonly String, text: Format) range: StringRange else nothing {
+
+        given: Gathered = gather(text)
+        needle: String = of_valid(given.bytes()).case_folded()
+        bytes: UnsafeSlice[Byte] = self.byte_slice()
+        start: Int = 0
+
+        loop {
+            if end_of_folded(bytes, start, needle.byte_slice()) -> end: Int {
+                range = range_of(start, end)
+                return
+            }
+
+            if start == bytes.get_count() {
+                fail
+            }
+
+            start = Unicode.next_grapheme_boundary(bytes, start)
+        }
+    }
+
     /// Whether the string is in normal form `form` already.
     is_normalized: function (self: readonly String, form: Unicode.NormalForm) Bool => Unicode.is_normalized(self.byte_slice(), form)
 
@@ -782,6 +826,51 @@ String: structure {
                     }
                 }
                 at += length
+            }
+        }
+
+        /// Where the characters of `bytes` from byte `start` on end that fold to
+        /// exactly `needle`, which is folded; fails when they fold to something
+        /// else.
+        end_of_folded: function (bytes: UnsafeSlice[Byte], start: Int, needle: UnsafeSlice[Byte]) end: Int else nothing {
+
+            end = start
+            matched: Int = 0
+
+            loop if matched < needle.get_count() {
+
+                if end == bytes.get_count() {
+                    fail
+                }
+
+                // An ASCII character with another after it, or nothing, stands
+                // alone, and folding it needs no table. (Not a control: `\r\n`
+                // is one character.)
+                byte: Byte = bytes.get(end)
+                next: Int = end + 1
+
+                if byte >= 0x20 and byte < 0x80 and (next == bytes.get_count() or bytes.get(next) < 0x80) {
+                    folded_byte: Byte = if byte >= 0x41 and byte <= 0x5A then byte + 0x20 else byte
+
+                    if needle.get(matched) != folded_byte {
+                        fail
+                    }
+
+                    matched += 1
+                    end = next
+                    continue
+                }
+
+                next = Unicode.next_grapheme_boundary(bytes, end)
+                folded: String = of_valid(bytes.slice(Range.of(end, next))).case_folded()
+                after: Int = matched + folded.count()
+
+                if after > needle.get_count() or not Memory.equal_bytes(needle.slice(Range.of(matched, after)), folded.byte_slice()) {
+                    fail
+                }
+
+                matched = after
+                end = next
             }
         }
 

@@ -37,6 +37,60 @@ Character: structure {
         }
     }
 
+    /// Whether it is a letter of any script: `a`, `é`, `ñ`, `字`. An accent
+    /// counts with its letter.
+    is_letter: function (self: readonly Character) Bool => Unicode.is_letter(self.first_scalar())
+
+    /// Whether it is a digit from 0 to 9 in any script: `7`, and `٧`. For only
+    /// `0` to `9`, ask [Character.is_ascii] too. A digit with a mark on it, such
+    /// as the emoji `7️⃣`, is none.
+    is_digit: function (self: readonly Character) digit: Bool {
+
+        digit = false
+
+        if self.digit_value() -> value: Int {
+            digit = true
+        }
+    }
+
+    /// Which digit it is, 0 to 9; fails for one that is no digit.
+    ///
+    ///     if character.digit_value() -> digit: Int {
+    ///         total = total * 10 + digit
+    ///     }
+    digit_value: function (self: readonly Character) value: Int else nothing {
+
+        bytes: UnsafeSlice[Byte] = self.text.byte_slice()
+        scalar: Uint32, length: Int = Unicode.decode_valid(bytes, 0)
+
+        if length != bytes.get_count() {
+            fail
+        }
+
+        value = Unicode.digit_value(scalar) else fail
+    }
+
+    /// Whether it stands for a number: a digit, or one such as `½` or `Ⅷ`.
+    is_number: function (self: readonly Character) Bool => Unicode.is_number(self.first_scalar())
+
+    /// Whether it is punctuation: `.`, `(`, `«`. `$` and `+` are symbols.
+    is_punctuation: function (self: readonly Character) Bool => Unicode.is_punctuation(self.first_scalar())
+
+    /// Whether it is a symbol: `+`, `$`, `©`, most emoji.
+    is_symbol: function (self: readonly Character) Bool => Unicode.is_symbol(self.first_scalar())
+
+    /// Whether it is a capital letter.
+    is_uppercase: function (self: readonly Character) Bool => Unicode.is_uppercase(self.first_scalar())
+
+    /// Whether it is a small letter.
+    is_lowercase: function (self: readonly Character) Bool => Unicode.is_lowercase(self.first_scalar())
+
+    /// It in capitals, which may be more than one character: `ß` gives `SS`.
+    uppercased: function (self: readonly Character) String => self.text.uppercased()
+
+    /// It in small letters.
+    lowercased: function (self: readonly Character) String => self.text.lowercased()
+
     /// Whether it is whitespace: its first scalar has Unicode's
     /// White_Space property (a space, a tab, a line break, U+00A0, ...).
     is_whitespace: function (self: readonly Character) Bool => Unicode.is_white_space(self.first_scalar())

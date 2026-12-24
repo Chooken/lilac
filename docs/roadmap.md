@@ -298,6 +298,8 @@ something else.
 `Character`, `digit_value`, and comparing and searching text without regard
 to case (`docs/string-plan.md`, phase 6).
 
+**Done** (2026-12-24). Every scalar is checked against Unicode's own files.
+
 ### 14.3 UTF-16 and C strings (M)
 
 A UTF-16 view, `from_utf16`, and `String` to and from C text

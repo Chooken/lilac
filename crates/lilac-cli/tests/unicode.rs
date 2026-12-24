@@ -29,6 +29,11 @@
 //! `is_cased` and `is_case_ignorable` are checked for every scalar, from
 //! ranges of 7 bytes: both ends and the two answers.
 //!
+//! Kinds: the `General_Category`, the Alphabetic, Uppercase and Lowercase
+//! properties and the digit value of every scalar, from ranges of 9 bytes:
+//! both ends, the category's number, the three answers as bits, and the
+//! digit plus 1 (0 for none).
+//!
 //! Update the data with the Unicode release's files (`tools/unicode/ucd`),
 //! then rerun `tools/unicode/gen_tables.py`.
 
@@ -581,6 +586,173 @@ check: function (scalar: Scalar, columns: ref List[String]) ok: Bool {{
     (source, rows)
 }
 
+/// `Unicode.GeneralCategory`'s variants, by Unicode's names for them.
+const CATEGORIES: [(&str, &str); 30] = [
+    ("Lu", "UppercaseLetter"),
+    ("Ll", "LowercaseLetter"),
+    ("Lt", "TitlecaseLetter"),
+    ("Lm", "ModifierLetter"),
+    ("Lo", "OtherLetter"),
+    ("Mn", "NonspacingMark"),
+    ("Mc", "SpacingMark"),
+    ("Me", "EnclosingMark"),
+    ("Nd", "DecimalNumber"),
+    ("Nl", "LetterNumber"),
+    ("No", "OtherNumber"),
+    ("Pc", "ConnectorPunctuation"),
+    ("Pd", "DashPunctuation"),
+    ("Ps", "OpenPunctuation"),
+    ("Pe", "ClosePunctuation"),
+    ("Pi", "InitialPunctuation"),
+    ("Pf", "FinalPunctuation"),
+    ("Po", "OtherPunctuation"),
+    ("Sm", "MathSymbol"),
+    ("Sc", "CurrencySymbol"),
+    ("Sk", "ModifierSymbol"),
+    ("So", "OtherSymbol"),
+    ("Zs", "SpaceSeparator"),
+    ("Zl", "LineSeparator"),
+    ("Zp", "ParagraphSeparator"),
+    ("Cc", "Control"),
+    ("Cf", "Format"),
+    ("Cs", "Surrogate"),
+    ("Co", "PrivateUse"),
+    ("Cn", "Unassigned"),
+];
+
+/// The ranges of scalars of one kind (see the module comment).
+fn packed_kinds() -> Vec<u8> {
+    const UNICODE_DATA: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/unicode/ucd/UnicodeData.txt"
+    ));
+    const CORE_PROPERTIES: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/unicode/ucd/DerivedCoreProperties.txt"
+    ));
+    let end = |text: &str| usize::from_str_radix(text, 16).expect("a code point");
+    let number = |name: &str| {
+        let at = CATEGORIES.iter().position(|(short, _)| *short == name);
+        u8::try_from(at.expect("a category")).expect("few categories")
+    };
+
+    let mut kinds = vec![[number("Cn"), 0, 0]; 0x11_0000];
+    let mut block = None;
+    for line in UNICODE_DATA.lines() {
+        let fields: Vec<&str> = line.split(';').collect();
+        let last = end(fields[0]);
+        if fields[1].ends_with("First>") {
+            block = Some(last);
+            continue;
+        }
+        let digit = fields[6].parse::<u8>().map_or(0, |digit| digit + 1);
+        for kind in &mut kinds[block.take().unwrap_or(last)..=last] {
+            *kind = [number(fields[2]), 0, digit];
+        }
+    }
+    for line in CORE_PROPERTIES.lines() {
+        let line = line.split('#').next().unwrap_or("");
+        let Some((points, property)) = line.split_once(';') else {
+            continue;
+        };
+        let flag = match property.trim() {
+            "Alphabetic" => 1,
+            "Uppercase" => 2,
+            "Lowercase" => 4,
+            _ => continue,
+        };
+        let points = points.trim();
+        let (first, last) = points.split_once("..").unwrap_or((points, points));
+        for kind in &mut kinds[end(first)..=end(last)] {
+            kind[1] |= flag;
+        }
+    }
+
+    let mut ranges = Vec::new();
+    for (from, to) in [(0, 0xD800), (0xE000, 0x11_0000_usize)] {
+        let mut first = from;
+        for next in from + 1..=to {
+            if next < to && kinds[next] == kinds[first] {
+                continue;
+            }
+            for end in [first, next - 1] {
+                ranges.extend_from_slice(&end.to_le_bytes()[..3]);
+            }
+            ranges.extend_from_slice(&kinds[first]);
+            first = next;
+        }
+    }
+    ranges
+}
+
+fn kinds_program() -> String {
+    let ranges = escaped(&packed_kinds());
+    let mut names = String::new();
+    for (number, (_, name)) in CATEGORIES.iter().enumerate() {
+        writeln!(names, "    {number} => .{name}").expect("a string takes any text");
+    }
+    format!(
+        r#"using Standard
+using Standard.Io
+using Standard.Unicode as Unicode
+
+KINDS: @byte_buffer => "{ranges}"
+
+main: function () nothing {{
+    kinds: UnsafeSlice[Byte] = KINDS
+    at: Int = 0
+    scalars: Int = 0
+    failed: Int = 0
+
+    loop if at < kinds.get_count() {{
+        value: Uint32 = read3(kinds, at)
+        last: Uint32 = read3(kinds, at + 3)
+
+        loop if value <= last {{
+            scalar: Scalar = Scalar.from(value) else {{
+                print_line($"FAIL {{value}} is no scalar")
+                break
+            }}
+
+            if not is_kind(scalar, kinds.get(at + 6), kinds.get(at + 7), kinds.get(at + 8)) {{
+                print_line($"FAIL {{value.hex()}} is of another kind")
+                failed += 1
+            }}
+
+            scalars += 1
+            value += 1
+        }}
+
+        at += 9
+    }}
+
+    print_line($"checked {{scalars}} scalars, {{failed}} failed")
+}}
+
+/// The 3 bytes from byte `at` of `bytes`, little-endian.
+read3: function (bytes: UnsafeSlice[Byte], at: Int) Uint32 =>
+    bytes.get(at) as Uint32 + bytes.get(at + 1) as Uint32 * 0x100 + bytes.get(at + 2) as Uint32 * 0x10000
+
+/// The category Unicode's files name `number`th.
+category: function (number: Byte) Unicode.GeneralCategory => match number {{
+{names}}} else @panic("no such category")
+
+/// Whether bit `bit` of `flags` is set.
+has: function (flags: Byte, bit: Byte) Bool => flags / bit % 2 == 1
+
+is_kind: function (scalar: Scalar, number: Byte, flags: Byte, digit: Byte) same: Bool {{
+    same = scalar.general_category() == category(number)
+    same = same and scalar.is_letter() == has(flags, 1)
+    same = same and scalar.is_uppercase() == has(flags, 2)
+    same = same and scalar.is_lowercase() == has(flags, 4)
+    same = same and scalar.is_digit() == (digit != 0)
+    found: Int = if scalar.digit_value() -> value: Int then value + 1 else 0
+    same = same and found == digit as Int
+}}
+"#
+    )
+}
+
 /// Builds `source` as `name` in Debug and Release, runs it, and returns
 /// each failure: its `FAIL` lines, or not printing `finished`.
 fn run_both_modes(name: &str, source: &str, finished: &str) -> Vec<String> {
@@ -658,5 +830,12 @@ fn case_mapping_matches_the_unicode_data_files() {
     let (source, rows) = case_program();
     let finished = format!("checked {rows} rows and 1112064 scalars");
     let failures = run_both_modes("case", &source, &finished);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn every_scalar_is_of_its_kind() {
+    let finished = "checked 1112064 scalars, 0 failed";
+    let failures = run_both_modes("kinds", &kinds_program(), finished);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
