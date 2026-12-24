@@ -252,6 +252,19 @@ small: Float32 = big               // E043, and the fix adds `as Float32`
   not a cast of a value.
 - **Not** where a value could be invalid rather than inexact: a number to a
   `Scalar` or to an either still goes through the function that can fail.
+- **People can find out exactly what a cast does.** The step isn't done
+  without all of these:
+  - the book's chapter 3 teaches it: the table above, an example of each row
+    with its output (which the book's test runs), and when to use a method
+    that can fail instead;
+  - appendix A has the full table, for looking up: every pair of kinds, the
+    ends of each range, NaN, the infinities and `-0.0`;
+  - every `@cast` in `Standard` has a `///` doc saying what is lost, with an
+    example;
+  - hovering `as` in the editor shows the conversion it runs and that doc,
+    for your own types too. Today it shows nothing;
+  - the `E043` page explains `@conversion` and `@cast` side by side, and
+    `SPEC.md` has the rules.
 - `@cast` is a working name.
 
 ---
