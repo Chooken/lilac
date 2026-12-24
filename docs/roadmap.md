@@ -80,14 +80,19 @@ Waffle waits for nothing here.
 Windows, Linux and macOS, and the iOS job failed at "Link for a device".
 Formatting and clippy passed.
 
-The Windows failure is notable, since the same tests pass on the
-development machine, so something there depends on that machine.
+**Started** (2026-12-24). Of the 42 failures in that run, most came from a few
+causes, each fixed since:
 
-- Push `ai`. It is more than 20 commits ahead.
-- Read the logs. GitHub shows them only to someone signed in with access to
-  the repository.
-- Fix what fails, one commit per cause, with the test that shows it.
-- Update the actions that ask for Node.js 20, which GitHub has deprecated.
+- GNU `ld` read the `@` of a hook's symbol as a version, so nothing linked
+  through a C compiler on Linux. ELF objects spell it `$` now.
+- Native Linux programs in Release lacked `bcmp`, which the optimizer calls.
+- SDL's frameworks for iOS lacked CoreMedia.
+- The rest were tests that assumed Windows, this machine's line endings, or a
+  quick computer. The two macOS crashes were a test taking memory that macOS
+  still used.
+
+CI also names the failing tests on the run's page now, where no sign-in is
+needed, and uses actions that run on Node.js 24.
 
 The steps after the tests have never run either, because the tests fail
 first: "Nothing was skipped", and booting `examples/bare` in QEMU.
