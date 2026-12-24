@@ -358,7 +358,7 @@ main: function () nothing {
 }
 ```
 
-```text
+```text,varies
 built for Windows
 on a 64-bit Intel or AMD processor
 ```

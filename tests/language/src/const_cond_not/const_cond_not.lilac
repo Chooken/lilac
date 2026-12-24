@@ -7,7 +7,7 @@ using Standard
 DEBUG: @bit8 => 0x0
 LEVEL: @bit32 => 0x3
 
-if not @builtin.Target.libc {
+if not DEBUG {
     picked: function () n: @bit32 => 0x2
 } else {
     picked: function () n: @bit32 => 0x40
