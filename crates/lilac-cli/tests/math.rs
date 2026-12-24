@@ -582,6 +582,7 @@ fn library_tables_match_their_generators() {
         "float_tables.lilac",
         "float_single_tables.lilac",
         "float_fast_tables.lilac",
+        "Simd/function_tables.lilac",
     ] {
         assert!(
             read(out.join(file)) == read(library.join(file)),

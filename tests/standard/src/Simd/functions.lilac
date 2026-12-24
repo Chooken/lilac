@@ -1,0 +1,95 @@
+// The elementary functions of the vectors: each lane is what the `Float32`
+// function gives, bit for bit. `bench/simd` compares every `Float32` there is.
+
+using Standard
+using Standard.Collections
+using Standard.Simd
+using Standard.Testing
+
+One: alias function (Float32) Float32
+Lanes: alias function (Float32x4) Float32x4
+
+/// How far apart the compared numbers are, of the 2^32 there are.
+STRIDE: Int64 => 524287
+EVERY_FLOAT32: Int64 => 4294967296
+
+/// The `Float32` whose bits are `bits`.
+number: function (bits: Int64) Float32 => Float32.from_bits(bits.to_uint32_wrapping())
+
+is_same: function (a: Float32, b: Float32) Bool =>
+    a.to_bits() == b.to_bits() or (a.is_nan() and b.is_nan())
+
+expect_same: function (lanes: ref Lanes, one: ref One, x: Float32x4) nothing {
+    given: Float32x4 = lanes(x)
+    lane: Int = 0
+
+    loop if lane < Float32x4.LANES {
+        wanted: Float32 = one(x.get(lane))
+        expect_with(is_same(given.get(lane), wanted), $"{x.get(lane)}: {given.get(lane)}, not {wanted}")
+        lane += 1
+    }
+}
+
+/// Numbers of every size, and the ones with rules of their own.
+expect_same_everywhere: function (lanes: ref Lanes, one: ref One) nothing {
+    expect_same(lanes, one, Float32x4.new(0.0, -0.0, 1.0, -1.0))
+    expect_same(lanes, one, Float32x4.new(Float32.INFINITY, Float32.NEG_INFINITY, Float32.NAN, 0.5))
+    expect_same(lanes, one, Float32x4.new(Float32.MAX, Float32.MIN_POSITIVE, 1e-45, 2.0))
+    bits: Int64 = 0
+
+    loop if bits + STRIDE * 3 < EVERY_FLOAT32 {
+        expect_same(lanes, one, Float32x4.new(
+            number(bits),
+            number(bits + STRIDE),
+            number(bits + STRIDE * 2),
+            number(bits + STRIDE * 3)
+        ))
+        bits += STRIDE * 4
+    }
+}
+
+test "exponentials and logarithms" {
+    expect_same_everywhere(ref Float32x4.exp, ref Float32.exp)
+    expect_same_everywhere(ref Float32x4.exp2, ref Float32.exp2)
+    expect_same_everywhere(ref Float32x4.ln, ref Float32.ln)
+}
+
+test "angles" {
+    expect_same_everywhere(ref Float32x4.sin, ref Float32.sin)
+    expect_same_everywhere(ref Float32x4.cos, ref Float32.cos)
+    expect_same_everywhere(ref Float32x4.tan, ref Float32.tan)
+    expect_same_everywhere(ref Float32x4.asin, ref Float32.asin)
+    expect_same_everywhere(ref Float32x4.acos, ref Float32.acos)
+    expect_same_everywhere(ref Float32x4.atan, ref Float32.atan)
+}
+
+test "two numbers" {
+    sizes: Float32x4 = Float32x4.new(0.0, -0.0, 1.5, Float32.INFINITY)
+    step: Int = -24
+
+    loop if step < 24 {
+        other: Float32 = step as Float32 / 8.0
+        others: Float32x4 = Float32x4.splat(other)
+        angles: Float32x4 = Float32x4.atan2(others, sizes)
+        powers: Float32x4 = Float32x4.pow(sizes, others)
+        lane: Int = 0
+
+        loop if lane < Float32x4.LANES {
+            size: Float32 = sizes.get(lane)
+            expect_with(is_same(angles.get(lane), Float32.atan2(other, size)), $"atan2({other}, {size})")
+            expect_with(is_same(powers.get(lane), Float32.pow(size, other)), $"pow({size}, {other})")
+            lane += 1
+        }
+
+        step += 1
+    }
+}
+
+test "eight at once" {
+    x: Float32x8 = Float32x8.new(0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8)
+    sine: Float32x8, cosine: Float32x8 = Float32x8.sin_cos(x)
+    expect(sine == Float32x8.sin(x))
+    expect(cosine == Float32x8.cos(x))
+    expect(sine.get(6) == Float32.sin(0.7))
+    expect(Float32x8.pow(x, sine).get(5) == Float32.pow(0.6, Float32.sin(0.6)))
+}

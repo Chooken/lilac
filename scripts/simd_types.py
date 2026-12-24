@@ -2,7 +2,7 @@
 
     python scripts/simd_types.py lib/Standard/Simd
 
-Every file there but `wide.lilac` is this script's output: change the script and
+Every file there but `wide.lilac`, `functions.lilac` and `function_tables.lilac` is this script's output: change the script and
 rerun it rather than editing them.
 """
 import os
@@ -22,6 +22,21 @@ TYPES = [
 ]
 
 LETTERS = 'abcdefgh'
+
+# The elementary functions of the `Float32` vectors: their parameters and docs.
+FUNCTIONS = [
+    ('exp', ['x'], '`e^x`:'),
+    ('exp2', ['x'], '`2^x`:'),
+    ('ln', ['x'], 'The natural logarithm:'),
+    ('sin', ['x'], 'The sine of an angle in radians:'),
+    ('cos', ['x'], 'The cosine of an angle in radians:'),
+    ('tan', ['x'], 'The tangent of an angle in radians:'),
+    ('asin', ['x'], 'The angle whose sine is `x`:'),
+    ('acos', ['x'], 'The angle whose cosine is `x`:'),
+    ('atan', ['x'], 'The angle whose tangent is `x`:'),
+    ('atan2', ['y', 'x'], 'The angle of the point `(x, y)`:'),
+    ('pow', ['x', 'y'], '`x^y`:'),
+]
 
 
 def numbers(values):
@@ -204,6 +219,8 @@ with_lane: function (self: readonly {self.name}, index: Int, value: {self.scalar
         self.emit(f'''/// The square root of each lane; `NaN` below 0.
 sqrt: function (x: {self.name}) {self.name} =>
     {self.value(self.intrinsic('sqrt', 'x.lanes'))}''')
+        if self.scalar == 'Float32':
+            self.functions()
         for name, op, doc in [
             ('floor', 'floor', 'Each lane rounded down to a whole number.'),
             ('ceil', 'ceil', 'Each lane rounded up to a whole number.'),
@@ -211,6 +228,33 @@ sqrt: function (x: {self.name}) {self.name} =>
             ('round', 'round', 'Each lane rounded to the nearest whole number, halves away from 0.'),
         ]:
             self.method(doc, name, [], self.intrinsic(op, 'self.lanes'))
+
+    def functions(self):
+        """The elementary functions, whose lanes `functions.lilac` works out."""
+        self.emit('''// The functions of the numbers themselves, on every lane at once. Each lane is
+// exactly what the `Float32` function gives.''')
+        for name, args, doc in FUNCTIONS:
+            params = ', '.join(f'{arg}: {self.name}' for arg in args)
+            if self.count == 4:
+                rounded = 'rounded' if len(args) == 1 else 'rounded_of_two'
+                lanes = ', '.join(f'widened({arg})' for arg in args)
+                value = f'{rounded}(lanes_{name}({lanes}), {", ".join(args)}, ref Float32.{name})'
+            else:
+                halves = [', '.join(f'{arg}.{half}()' for arg in args) for half in ('low', 'high')]
+                value = f'{self.name}.from_halves(Float32x4.{name}({halves[0]}), Float32x4.{name}({halves[1]}))'
+            self.emit(f'''/// {doc} `Float32.{name}` of each lane.
+{name}: function ({params}) {self.name} =>
+    {value}''')
+        self.emit(f'''/// The sine and the cosine of each angle, in little more time than one of them.
+sin_cos: function (x: {self.name}) (sine: {self.name}, cosine: {self.name}) {{
+''' + ('''    near_sine: Float64x4, near_cosine: Float64x4 = lanes_sin_cos(widened(x))
+    sine = rounded(near_sine, x, ref Float32.sin)
+    cosine = rounded(near_cosine, x, ref Float32.cos)
+}''' if self.count == 4 else f'''    low_sine: Float32x4, low_cosine: Float32x4 = Float32x4.sin_cos(x.low())
+    high_sine: Float32x4, high_cosine: Float32x4 = Float32x4.sin_cos(x.high())
+    sine = {self.name}.from_halves(low_sine, high_sine)
+    cosine = {self.name}.from_halves(low_cosine, high_cosine)
+}}'''))
 
     def comparisons(self):
         for name, op, doc in [

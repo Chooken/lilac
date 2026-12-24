@@ -11,7 +11,7 @@ use std::collections::HashSet;
 
 use lilac_ast::TypeShape;
 use lilac_error::{codes, Diagnostic};
-use lilac_resolve::{DefId, DefKind};
+use lilac_resolve::{DefId, DefKind, Origin, Visibility};
 use lilac_span::Span;
 use lilac_ty::TypeRef;
 
@@ -76,11 +76,18 @@ impl Checker<'_> {
             _ => resolved,
         };
         self.decls.aliases.insert(def, AliasState::Done(ty));
-        if !ty.is_error() {
+        if !ty.is_error() && !self.is_inside_a_library(def) {
             let name = self.res.qualified_name(def);
             self.types.add_alias(def, &name, ty.id);
         }
         ty
+    }
+
+    /// Whether `def` is `private` in a mounted library: the program cannot
+    /// name it, so its types are not shown by it.
+    fn is_inside_a_library(&self, def: DefId) -> bool {
+        let def = self.res.def(def);
+        def.vis == Visibility::Private && self.res.origin(def.ns) == Origin::Library
     }
 
     /// `E074`: resolving `def` needs `def`. Every alias on the loop fails

@@ -668,6 +668,15 @@ since one that needs the slow path holds up the others.
 - It needs neither 16.1 nor the rest, so it can come forward.
 
 ---
+**Done** (2026-12-25) for the `Float32` vectors: `exp`, `exp2`, `ln`, `sin`, `cos`,
+`sin_cos`, `tan`, `asin`, `acos`, `atan`, `atan2` and `pow`, each lane the same bits as
+the `Float32` function. `bench/simd every` compared all 4,294,967,296 `Float32`s, and
+over a billion pairs for the last two. They are 1.4 to 2 times quicker a number
+than one at a time, and 2 to 4 times with `--cpu=native`. They need no table, which
+lanes read one by one. The other functions, and those of the `Float64` vectors,
+wait until something needs them: `Float64`'s work in pairs of numbers, so lanes
+would gain little on a processor with 16-byte registers.
+
 
 ## Stage 17: iPhone
 

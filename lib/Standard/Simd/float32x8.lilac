@@ -107,6 +107,61 @@ Float32x8: structure {
     sqrt: function (x: Float32x8) Float32x8 =>
         Float32x8 { lanes = @f_sqrt_32x8(x.lanes) }
 
+    // The functions of the numbers themselves, on every lane at once. Each lane is
+    // exactly what the `Float32` function gives.
+
+    /// `e^x`: `Float32.exp` of each lane.
+    exp: function (x: Float32x8) Float32x8 =>
+        Float32x8.from_halves(Float32x4.exp(x.low()), Float32x4.exp(x.high()))
+
+    /// `2^x`: `Float32.exp2` of each lane.
+    exp2: function (x: Float32x8) Float32x8 =>
+        Float32x8.from_halves(Float32x4.exp2(x.low()), Float32x4.exp2(x.high()))
+
+    /// The natural logarithm: `Float32.ln` of each lane.
+    ln: function (x: Float32x8) Float32x8 =>
+        Float32x8.from_halves(Float32x4.ln(x.low()), Float32x4.ln(x.high()))
+
+    /// The sine of an angle in radians: `Float32.sin` of each lane.
+    sin: function (x: Float32x8) Float32x8 =>
+        Float32x8.from_halves(Float32x4.sin(x.low()), Float32x4.sin(x.high()))
+
+    /// The cosine of an angle in radians: `Float32.cos` of each lane.
+    cos: function (x: Float32x8) Float32x8 =>
+        Float32x8.from_halves(Float32x4.cos(x.low()), Float32x4.cos(x.high()))
+
+    /// The tangent of an angle in radians: `Float32.tan` of each lane.
+    tan: function (x: Float32x8) Float32x8 =>
+        Float32x8.from_halves(Float32x4.tan(x.low()), Float32x4.tan(x.high()))
+
+    /// The angle whose sine is `x`: `Float32.asin` of each lane.
+    asin: function (x: Float32x8) Float32x8 =>
+        Float32x8.from_halves(Float32x4.asin(x.low()), Float32x4.asin(x.high()))
+
+    /// The angle whose cosine is `x`: `Float32.acos` of each lane.
+    acos: function (x: Float32x8) Float32x8 =>
+        Float32x8.from_halves(Float32x4.acos(x.low()), Float32x4.acos(x.high()))
+
+    /// The angle whose tangent is `x`: `Float32.atan` of each lane.
+    atan: function (x: Float32x8) Float32x8 =>
+        Float32x8.from_halves(Float32x4.atan(x.low()), Float32x4.atan(x.high()))
+
+    /// The angle of the point `(x, y)`: `Float32.atan2` of each lane.
+    atan2: function (y: Float32x8, x: Float32x8) Float32x8 =>
+        Float32x8.from_halves(Float32x4.atan2(y.low(), x.low()), Float32x4.atan2(y.high(), x.high()))
+
+    /// `x^y`: `Float32.pow` of each lane.
+    pow: function (x: Float32x8, y: Float32x8) Float32x8 =>
+        Float32x8.from_halves(Float32x4.pow(x.low(), y.low()), Float32x4.pow(x.high(), y.high()))
+
+    /// The sine and the cosine of each angle, in little more time than one of them.
+    sin_cos: function (x: Float32x8) (sine: Float32x8, cosine: Float32x8) {
+        low_sine: Float32x4, low_cosine: Float32x4 = Float32x4.sin_cos(x.low())
+        high_sine: Float32x4, high_cosine: Float32x4 = Float32x4.sin_cos(x.high())
+        sine = Float32x8.from_halves(low_sine, high_sine)
+        cosine = Float32x8.from_halves(low_cosine, high_cosine)
+    }
+
     /// Each lane rounded down to a whole number.
     floor: function (self: Float32x8) Float32x8 =>
         Float32x8 { lanes = @f_floor_32x8(self.lanes) }

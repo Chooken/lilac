@@ -107,7 +107,9 @@ Several numbers worked on at once, for the few loops where it matters:
 `a * b + c` works on every lane. `load` and `store` read and write a list's
 numbers and check that they are there; `sum`, `least` and `greatest` combine the
 lanes. `WideFloat32` (and `WideFloat64`, `WideInt32`, `WideUint8`) is the one that
-fills the registers of the processor the build is for, `LANES` numbers.
+fills the registers of the processor the build is for, `LANES` numbers. The
+`Float32` ones have `sin`, `cos`, `exp`, `ln`, `pow`, `atan2` and more, with exactly
+the results of `Float32.sin(x)` and the others.
 
 Comparing gives a mask (`Mask32x4`, `Mask32x8`, `Mask64x2`, `Mask64x4`, `Mask8x16`,
 `Mask8x32`) with `any`, `all` and `count`, and `select` picks lanes by one. They

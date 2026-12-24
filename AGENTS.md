@@ -310,7 +310,11 @@
   channel each way, a lock-free table on the main thread.
 - `Standard.Simd`: the vector types and their masks, each a structure over one
   `@vector`, are written by `python scripts/simd_types.py lib/Standard/Simd`
-  (all but `wide.lilac`): change the script and rerun it. `vectors.rs` checks
+  (all but `wide.lilac`, and `functions.lilac` with its polynomials,
+  `function_tables.lilac`, which `gen_quick.py` writes): change the script and
+  rerun it. The elementary functions of the `Float32` vectors work in
+  `Float64x4`s, and a lane in doubt goes to the `Float32` function: run
+  `bench/simd every` after changing them (every `Float32` there is). `vectors.rs` checks
   that the files are its output; `tests/standard/src/Simd` has the tests.
 - `Standard.Threads` (`docs/threads-plan.md` phase 3): `Thread[T]` and
   `ThreadGroup[T]` own their jobs; `ScopedThread[T]` and

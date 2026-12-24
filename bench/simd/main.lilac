@@ -1,0 +1,259 @@
+// `Float32x4`'s elementary functions beside `Float32`'s, by hand:
+//
+//     lilac build bench/simd/main.lilac --release --lib=Standard=lib/Standard -o simd.exe
+//     simd            how long each takes for one number
+//     simd every      whether each gives the same for every `Float32` there is
+//
+// The second takes a minute or two, and has to be run after every change to
+// `lib/Standard/Simd/functions.lilac`. `atan2` and `pow` get random pairs.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Os as Os
+using Standard.Process as Process
+using Standard.Random
+using Standard.Simd
+using Standard.Threads
+
+One: alias function (Float32) Float32
+Lanes: alias function (Float32x4) Float32x4
+OnePair: alias function (Float32, Float32) Float32
+LanePairs: alias function (Float32x4, Float32x4) Float32x4
+
+THREADS: Int => 12
+EVERY_FLOAT32: Int64 => 4294967296
+PAIRS_PER_THREAD: Int => 50000000
+COUNT: Int => 4096
+ROUNDS: Int => 1000
+
+main: function () nothing {
+    arguments: List[String] = Process.arguments()
+
+    if arguments.contains("every") {
+        check_functions()
+        check_pairs("atan2", ref Float32x4.atan2, ref Float32.atan2)
+        check_pairs("pow", ref Float32x4.pow, ref Float32.pow)
+    } else {
+        time_functions()
+    }
+}
+
+check_functions: function () nothing {
+    check("exp", ref Float32x4.exp, ref Float32.exp)
+    check("exp2", ref Float32x4.exp2, ref Float32.exp2)
+    check("ln", ref Float32x4.ln, ref Float32.ln)
+    check("sin", ref Float32x4.sin, ref Float32.sin)
+    check("cos", ref Float32x4.cos, ref Float32.cos)
+    check("tan", ref Float32x4.tan, ref Float32.tan)
+    check("asin", ref Float32x4.asin, ref Float32.asin)
+    check("acos", ref Float32x4.acos, ref Float32.acos)
+    check("atan", ref Float32x4.atan, ref Float32.atan)
+}
+
+/// Whether two results are the same: the same bits, or both NaN.
+is_same: function (a: Float32, b: Float32) Bool =>
+    a.to_bits() == b.to_bits() or (a.is_nan() and b.is_nan())
+
+/// Every `THREADS`th run of four `Float32`s, from the `first` one on.
+Share: structure {
+    lanes: ref Lanes
+    one: ref One
+    first: Int64
+    wrong: Int
+
+    run: function (self) nothing {
+        start: Int64 = self.first * 4
+
+        loop if start < EVERY_FLOAT32 {
+            self.check_four(Float32x4.new(
+                number(start),
+                number(start + 1),
+                number(start + 2),
+                number(start + 3)
+            ))
+            start += (THREADS as Int64) * 4
+        }
+    }
+
+    check_four: function (self, x: Float32x4) nothing {
+        lanes: ref Lanes = self.lanes
+        one: ref One = self.one
+        given: Float32x4 = lanes(x)
+        lane: Int = 0
+
+        loop if lane < 4 {
+            wanted: Float32 = one(x.get(lane))
+
+            if not is_same(given.get(lane), wanted) {
+                self.wrong += 1
+                print_line($"  {x.get(lane)}: {given.get(lane)}, not {wanted}")
+            }
+
+            lane += 1
+        }
+    }
+}
+
+/// The `Float32` whose bits are `bits`.
+number: function (bits: Int64) Float32 => Float32.from_bits(bits.to_uint32_wrapping())
+
+check: function (name: Format, lanes: ref Lanes, one: ref One) nothing {
+    group: ThreadGroup[Share] = ThreadGroup[Share].new()
+    first: Int = 0
+
+    loop if first < THREADS {
+        group.start(Share { lanes = lanes, one = one, first = first, wrong = 0 })
+        first += 1
+    }
+
+    wrong: Int = 0
+    shares: List[Share] = group.join()
+    view: MemoryView[Share] = shares.view()
+
+    loop if view.next() -> share: Share {
+        wrong += share.wrong
+    }
+
+    print_line($"{name}: {wrong} wrong of {EVERY_FLOAT32}")
+}
+
+/// Random pairs: a quarter of them any bits at all, the others of common sizes.
+PairShare: structure {
+    lanes: ref LanePairs
+    one: ref OnePair
+    random: Random
+    wrong: Int
+
+    run: function (self) nothing {
+        round: Int = 0
+
+        loop if round < PAIRS_PER_THREAD / 4 {
+            is_wild: Bool = round % 4 == 0
+            a: Float32x4 = self.four(is_wild, -30.0, 30.0)
+            b: Float32x4 = self.four(is_wild, -30.0, 30.0)
+            self.check_four(a, b)
+            self.check_four(a.abs(), b)
+            round += 1
+        }
+    }
+
+    four: function (self, is_wild: Bool, low: Float32, high: Float32) Float32x4 =>
+        Float32x4.new(
+            self.one_of(is_wild, low, high),
+            self.one_of(is_wild, low, high),
+            self.one_of(is_wild, low, high),
+            self.one_of(is_wild, low, high)
+        )
+
+    one_of: function (self, is_wild: Bool, low: Float32, high: Float32) value: Float32 {
+
+        if is_wild {
+            value = number(self.random.int_in(Range.of(0, EVERY_FLOAT32 as Int)))
+        } else {
+            part: Int = self.random.int_in(Range.of(0, 16777216))
+            value = low + (high - low) * (part as Float32 / 16777216.0)
+        }
+    }
+
+    check_four: function (self, a: Float32x4, b: Float32x4) nothing {
+        lanes: ref LanePairs = self.lanes
+        one: ref OnePair = self.one
+        given: Float32x4 = lanes(a, b)
+        lane: Int = 0
+
+        loop if lane < 4 {
+            wanted: Float32 = one(a.get(lane), b.get(lane))
+
+            if not is_same(given.get(lane), wanted) {
+                self.wrong += 1
+                print_line($"  {a.get(lane)}, {b.get(lane)}: {given.get(lane)}, not {wanted}")
+            }
+
+            lane += 1
+        }
+    }
+}
+
+check_pairs: function (name: Format, lanes: ref LanePairs, one: ref OnePair) nothing {
+    group: ThreadGroup[PairShare] = ThreadGroup[PairShare].new()
+    seed: Int = 0
+
+    loop if seed < THREADS {
+        group.start(PairShare { lanes = lanes, one = one, random = Random.seeded(seed), wrong = 0 })
+        seed += 1
+    }
+
+    wrong: Int = 0
+    shares: List[PairShare] = group.join()
+    view: MemoryView[PairShare] = shares.view()
+
+    loop if view.next() -> share: PairShare {
+        wrong += share.wrong
+    }
+
+    print_line($"{name}: {wrong} wrong of {PAIRS_PER_THREAD * THREADS * 2} pairs")
+}
+
+time_functions: function () nothing {
+    print_line("function  one at a time  in fours  (ns a number)")
+    time("exp", -20.0, 20.0, ref Float32x4.exp, ref Float32.exp)
+    time("exp2", -20.0, 20.0, ref Float32x4.exp2, ref Float32.exp2)
+    time("ln", 0.001, 100.0, ref Float32x4.ln, ref Float32.ln)
+    time("sin", -100.0, 100.0, ref Float32x4.sin, ref Float32.sin)
+    time("cos", -100.0, 100.0, ref Float32x4.cos, ref Float32.cos)
+    time("tan", -100.0, 100.0, ref Float32x4.tan, ref Float32.tan)
+    time("asin", -1.0, 1.0, ref Float32x4.asin, ref Float32.asin)
+    time("acos", -1.0, 1.0, ref Float32x4.acos, ref Float32.acos)
+    time("atan", -10.0, 10.0, ref Float32x4.atan, ref Float32.atan)
+}
+
+time: function (name: Format, low: Float32, high: Float32, lanes: ref Lanes, one: ref One) nothing {
+    numbers: List[Float32] = List[Float32].new()
+    index: Int = 0
+
+    loop if index < COUNT {
+        part: Float32 = ((index * 7919) % COUNT) as Float32 / (COUNT as Float32)
+        numbers.add(low + (high - low) * part)
+        index += 1
+    }
+
+    view: MemoryView[Float32] = numbers.view()
+    start: @bit64 = Os.monotonic_nanos()
+    sum: Float32 = 0.0
+    round: Int = 0
+
+    loop if round < ROUNDS {
+        index = 0
+
+        loop if index < COUNT {
+            sum += one(view.read(index))
+            index += 1
+        }
+
+        round += 1
+    }
+
+    alone: Float64 = nanos_each(start)
+    start = Os.monotonic_nanos()
+    sums: Float32x4 = Float32x4.ZERO
+    round = 0
+
+    loop if round < ROUNDS {
+        index = 0
+
+        loop if index < COUNT {
+            sums += lanes(Float32x4.load(view, index))
+            index += Float32x4.LANES
+        }
+
+        round += 1
+    }
+
+    together: Float64 = nanos_each(start)
+    print_line($"{name}  {alone.fixed(2)}  {together.fixed(2)}  (sums {sum} and {sums.sum()})")
+}
+
+/// The time since `start` for each number.
+nanos_each: function (start: @bit64) Float64 =>
+    (@i_sub_64(Os.monotonic_nanos(), start) as Uint64) as Float64 / ((COUNT * ROUNDS) as Float64)

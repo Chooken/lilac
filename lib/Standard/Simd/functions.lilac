@@ -1,0 +1,251 @@
+// The elementary functions of `Float32x4`: every lane at once, in `Float64x4`s.
+//
+// Each comes within 2^-43 of the exact value with a polynomial alone (no table,
+// which every lane would have to read by itself). `rounded` then does what the
+// `quick32` of one `Float32` does: a lane whose neighbours that close would round
+// to another number, about one in 2^18, is worked out again by the `Float32`
+// function. So is one marked with NaN, which is how these leave the points they do
+// not handle. The results are those of the `Float32` functions, bit for bit.
+
+using Standard
+
+private {
+    /// The lanes as `Float64`s, which loses nothing.
+    widened: function (x: Float32x4) Float64x4 => Float64x4 { lanes = @float_convert(x.lanes) }
+
+    /// `values` as `Float32`s, and in which lanes all values within 2^-42 of it
+    /// (relative) round to the same one.
+    round_quickly: function (values: Float64x4) (rounded: Float32x4, is_sure: Mask32x4) {
+        margin: Float64x4 = values * 2.2737367544323206e-13
+        low: Float32x4 = Float32x4 { lanes = @float_convert((values - margin).lanes) }
+        rounded = Float32x4 { lanes = @float_convert((values + margin).lanes) }
+        is_sure = low.equal_to(rounded)
+    }
+
+    /// `values`, the results of `function_of_one` for `x`, as `Float32`s.
+    rounded: function (values: Float64x4, x: Float32x4, function_of_one: ref function (Float32) Float32) results: Float32x4 {
+        quick: Float32x4, is_sure: Mask32x4 = round_quickly(values)
+        results = quick
+
+        if not is_sure.all() {
+            @unlikely()
+            results = one_by_one(quick, is_sure, x, function_of_one)
+        }
+    }
+
+    /// `values`, the results of `function_of_two` for `x` and `y`, as `Float32`s.
+    rounded_of_two: function (values: Float64x4, x: Float32x4, y: Float32x4, function_of_two: ref function (Float32, Float32) Float32) results: Float32x4 {
+        quick: Float32x4, is_sure: Mask32x4 = round_quickly(values)
+        results = quick
+
+        if not is_sure.all() {
+            @unlikely()
+            results = two_by_two(quick, is_sure, x, y, function_of_two)
+        }
+    }
+
+    /// `quick`, with the lanes that are not sure worked out again.
+    one_by_one: function (quick: Float32x4, is_sure: Mask32x4, x: Float32x4, function_of_one: ref function (Float32) Float32) results: Float32x4 {
+        results = quick
+        lane: Int = 0
+
+        loop if lane < Float32x4.LANES {
+
+            if not is_sure.get(lane) {
+                results = results.with_lane(lane, function_of_one(x.get(lane)))
+            }
+
+            lane += 1
+        }
+    }
+
+    /// `quick`, with the lanes that are not sure worked out again.
+    two_by_two: function (quick: Float32x4, is_sure: Mask32x4, x: Float32x4, y: Float32x4, function_of_two: ref function (Float32, Float32) Float32) results: Float32x4 {
+        results = quick
+        lane: Int = 0
+
+        loop if lane < Float32x4.LANES {
+
+            if not is_sure.get(lane) {
+                results = results.with_lane(lane, function_of_two(x.get(lane), y.get(lane)))
+            }
+
+            lane += 1
+        }
+    }
+
+    /// The bits of four `Float64`s.
+    LaneBits: alias @vector(@bit64, 4)
+
+    /// Added to a number up to 2^51, this leaves the nearest whole number in the
+    /// low bits of the sum.
+    ROUNDER: Float64x4 => Float64x4.splat(6755399441055744.0)
+
+    bits_of: function (x: Float64x4) LaneBits => @vector_reinterpret(x.lanes)
+
+    from_bits: function (bits: LaneBits) Float64x4 => Float64x4 { lanes = @vector_reinterpret(bits) }
+
+    /// `x`, or NaN in the lanes where `mask` is not set.
+    only_where: function (mask: Mask64x4, x: Float64x4) Float64x4 =>
+        Float64x4.select(mask, x, Float64x4.splat(Float64.NAN))
+
+    /// `size`, which is not below 0, with the signs of `sign`.
+    with_sign: function (size: Float64x4, sign: Float64x4) Float64x4 =>
+        from_bits(@bit_or_64x4(bits_of(size), sign_bits(sign)))
+
+    sign_bits: function (x: Float64x4) LaneBits =>
+        @bit_and_64x4(bits_of(x), @vector_splat(0x8000000000000000))
+
+    // Exponentials: `e^x = 2^n e^r` with `|r| <= ln 2 / 2`.
+
+    /// `2^n e^r`, where `shifted` is `n + ROUNDER` and `|n| <= 1022`.
+    lanes_power: function (shifted: Float64x4, r: Float64x4) result: Float64x4 {
+        exponent: LaneBits = @i_add_64x4(bits_of(shifted), @vector_splat(0x3FF))
+        scale: Float64x4 = from_bits(@bit_shift_left_64x4(exponent, @vector_splat(0x34)))
+        result = scale + scale * (r + r * r * lanes_exp_rest(r))
+    }
+
+    /// `e^x`. Beyond 700 it is no `Float32` any more, and `e^700` stands for it.
+    lanes_exp: function (x: Float64x4) result: Float64x4 {
+        held: Float64x4 = x.clamp(Float64x4.splat(-700.0), Float64x4.splat(700.0))
+        shifted: Float64x4 = held * 1.4426950408889634 + ROUNDER
+        steps: Float64x4 = shifted - ROUNDER
+        result = lanes_power(shifted, (held - steps * LANES_LN_2_HIGH) - steps * LANES_LN_2_LOW)
+    }
+
+    /// `2^x`, whose reduction is exact.
+    lanes_exp2: function (x: Float64x4) result: Float64x4 {
+        held: Float64x4 = x.clamp(Float64x4.splat(-1000.0), Float64x4.splat(1000.0))
+        shifted: Float64x4 = held + ROUNDER
+        steps: Float64x4 = shifted - ROUNDER
+        result = lanes_power(shifted, (held - steps) * 0.6931471805599453)
+    }
+
+    // Logarithms: `x = 2^e m` with `m` from `√(1/2)` to `√2`, and
+    // `ln m = 2 atanh z` for `z = (m - 1) / (m + 1)`.
+
+    /// `ln x`, for a finite `x` above 0, else NaN.
+    lanes_ln: function (x: Float64x4) result: Float64x4 {
+        // The bits of `√(1/2)` taken off, the exponent changes at `√2`.
+        above: LaneBits = @i_sub_64x4(bits_of(x), @vector_splat(0x3FE6A09E667F3BCD))
+        biased: LaneBits = @bit_shift_right_u_64x4(
+            @i_add_64x4(above, @vector_splat(0x3FF0000000000000)),
+            @vector_splat(0x34)
+        )
+        raised: LaneBits = @bit_shift_left_64x4(
+            @i_sub_64x4(biased, @vector_splat(0x3FF)),
+            @vector_splat(0x34)
+        )
+        mantissa: Float64x4 = from_bits(@i_sub_64x4(bits_of(x), raised))
+
+        // The low bits of 2^52 hold a whole number.
+        exponent: Float64x4 = from_bits(
+            @bit_or_64x4(biased, @vector_splat(0x4330000000000000))
+        ) - 4503599627371519.0
+
+        z: Float64x4 = (mantissa - 1.0) / (mantissa + 1.0)
+        square: Float64x4 = z * z
+        near: Float64x4 = z * 2.0 + z * square * lanes_ln_rest(square)
+        is_inside: Mask64x4 = x.greater_than(Float64x4.ZERO).intersection(
+            x.less_than(Float64x4.splat(Float64.INFINITY))
+        )
+        result = only_where(is_inside, exponent * 0.6931471805599453 + near)
+    }
+
+    // Trigonometry: an angle is `n` quarter turns and at most half of one.
+
+    /// The sine and cosine of `x` radians, for a size below 2^25, else NaN.
+    lanes_sin_cos: function (x: Float64x4) (sine: Float64x4, cosine: Float64x4) {
+        shifted: Float64x4 = x * 0.6366197723675814 + ROUNDER
+        steps: Float64x4 = shifted - ROUNDER
+        near: Float64x4 = (x - steps * LANES_QUARTER_1) - steps * LANES_QUARTER_2
+        rest: Float64x4 = near - steps * LANES_QUARTER_3
+        square: Float64x4 = rest * rest
+        // As a product, it keeps the sign of `-0.0`.
+        near_sine: Float64x4 = rest * (1.0 + square * lanes_sin_rest(square))
+        near_cosine: Float64x4 = 1.0 + square * lanes_cos_rest(square)
+
+        // After an odd number of quarter turns they trade places.
+        quarters: LaneBits = bits_of(shifted)
+        odd: LaneBits = @bit_and_64x4(quarters, @vector_splat(0x1))
+        is_even: Mask64x4 = Mask64x4 { lanes = @i_equal_64x4(odd, @vector_splat(0x0)) }
+        sine_size: Float64x4 = Float64x4.select(is_even, near_sine, near_cosine)
+        cosine_size: Float64x4 = Float64x4.select(is_even, near_cosine, near_sine)
+
+        is_small: Mask64x4 = x.abs().less_than(Float64x4.splat(33554432.0))
+        sine = only_where(is_small, turned(sine_size, quarters))
+        cosine = only_where(is_small, turned(cosine_size, @i_add_64x4(quarters, @vector_splat(0x1))))
+    }
+
+    /// `x` with its sign changed where bit 1 of `quarters` is set.
+    turned: function (x: Float64x4, quarters: LaneBits) turned_value: Float64x4 {
+        halves: LaneBits = @bit_and_64x4(quarters, @vector_splat(0x2))
+        signs: LaneBits = @bit_shift_left_64x4(halves, @vector_splat(0x3E))
+        turned_value = from_bits(@bit_xor_64x4(bits_of(x), signs))
+    }
+
+    lanes_sin: function (x: Float64x4) result: Float64x4 {
+        sine: Float64x4, _cosine: Float64x4 = lanes_sin_cos(x)
+        result = sine
+    }
+
+    lanes_cos: function (x: Float64x4) result: Float64x4 {
+        _sine: Float64x4, cosine: Float64x4 = lanes_sin_cos(x)
+        result = cosine
+    }
+
+    lanes_tan: function (x: Float64x4) result: Float64x4 {
+        sine: Float64x4, cosine: Float64x4 = lanes_sin_cos(x)
+        result = sine / cosine
+    }
+
+    /// The angle of the point `(x, y)`; NaN for `(0, 0)` and for two infinities.
+    lanes_atan2: function (y: Float64x4, x: Float64x4) result: Float64x4 {
+        up: Float64x4 = y.abs()
+        across: Float64x4 = x.abs()
+        small: Float64x4 = up.min(across)
+        large: Float64x4 = up.max(across)
+
+        // Past `tan(π / 8)` the angle is measured from `π / 4`.
+        is_wide: Mask64x4 = small.greater_than(large * 0.41421356237309503)
+        t: Float64x4 = Float64x4.select(is_wide, small - large, small)
+            / Float64x4.select(is_wide, small + large, large)
+        square: Float64x4 = t * t
+        start: Float64x4 = Float64x4.select(is_wide, Float64x4.splat(0.7853981633974483), Float64x4.ZERO)
+        angle: Float64x4 = start + (t + t * square * lanes_atan_rest(square))
+
+        angle = Float64x4.select(up.greater_than(across), 1.5707963267948966 - angle, angle)
+        angle = Float64x4.select(x.less_than(Float64x4.ZERO), 3.141592653589793 - angle, angle)
+        result = with_sign(angle, y)
+    }
+
+    lanes_atan: function (x: Float64x4) Float64x4 => lanes_atan2(x, Float64x4.splat(1.0))
+
+    /// `asin` of the size of `x`, or, where `is_far` (past `1 / 2`), what is left
+    /// of it to `π / 2`.
+    lanes_asin_size: function (x: Float64x4) (size: Float64x4, is_far: Mask64x4) {
+        whole: Float64x4 = x.abs()
+        is_far = whole.greater_than(Float64x4.splat(0.5))
+        square: Float64x4 = Float64x4.select(is_far, (1.0 - whole) * 0.5, whole * whole)
+        t: Float64x4 = Float64x4.select(is_far, Float64x4.sqrt(square), whole)
+        near: Float64x4 = t + t * square * lanes_asin_rest(square)
+        size = Float64x4.select(is_far, near * 2.0, near)
+    }
+
+    /// `asin x`; NaN outside `[-1, 1]`.
+    lanes_asin: function (x: Float64x4) result: Float64x4 {
+        size: Float64x4, is_far: Mask64x4 = lanes_asin_size(x)
+        result = with_sign(Float64x4.select(is_far, 1.5707963267948966 - size, size), x)
+    }
+
+    /// `acos x`; NaN outside `[-1, 1]`.
+    lanes_acos: function (x: Float64x4) result: Float64x4 {
+        size: Float64x4, is_far: Mask64x4 = lanes_asin_size(x)
+        near: Float64x4 = 1.5707963267948966 - with_sign(size, x)
+        far: Float64x4 = Float64x4.select(x.less_than(Float64x4.ZERO), 3.141592653589793 - size, size)
+        result = Float64x4.select(is_far, far, near)
+    }
+
+    /// `x^y`, for a finite `x` above 0, else NaN.
+    lanes_pow: function (x: Float64x4, y: Float64x4) Float64x4 => lanes_exp(y * lanes_ln(x))
+}

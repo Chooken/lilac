@@ -2090,7 +2090,8 @@ Callback: alias function (Event) nothing
 * **Diagnostics** show a type written with arguments (an instance, an
   array or a function type) by its alias when exactly one alias names it:
   `no conversion from Bytes to @bit32`. A plain name (`@bit8`, `Point`)
-  is always shown as itself, so `Byte` never renames `@bit8` elsewhere.
+  is always shown as itself, so `Byte` never renames `@bit8` elsewhere. A
+  library's `private` alias names no type for the program using it.
 
 ## 7. Generics & Inline Declarations
 
