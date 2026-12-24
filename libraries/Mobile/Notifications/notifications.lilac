@@ -1,0 +1,74 @@
+// Notifications the phone shows by itself, also while the game is closed.
+
+using Standard
+using Standard.Collections
+
+/// The most that can be scheduled at once. An iPhone drops the later ones
+/// without a word.
+LIMIT: Int => 64
+
+/// Asks the player whether notifications may be shown. The answer is
+/// `.NotificationPermission`. The phone asks only once, so ask when the player
+/// can see what it is for.
+request_permission: function () nothing {
+    Desktop.request_permission()
+}
+
+/// Looks up what the player answered, without asking. The answer is
+/// `.NotificationPermission`.
+check_permission: function () nothing {
+    Desktop.check_permission()
+}
+
+/// Shows `notification` when `trigger` says. One with the same `id` is replaced.
+///
+/// ```
+/// notification: Notification = Notification.new("Energy is full", "Time to play")
+/// Notifications.schedule("energy", notification, .After(3600.0)) else ->
+/// error: NotificationError {
+///     print_line($"{error}")
+///     return
+/// }
+/// ```
+schedule: function (
+    id: Format,
+    notification: Notification,
+    trigger: Trigger
+) nothing else error: NotificationError {
+    Desktop.schedule(String.new(id), notification, trigger) else fail
+}
+
+/// Takes back the notification `id`, scheduled or shown.
+cancel: function (id: Format) nothing {
+    Desktop.cancel(String.new(id))
+}
+
+/// Takes back all of them.
+cancel_all: function () nothing {
+    Desktop.cancel_all()
+}
+
+/// Puts `count` on the app's icon; 0 takes the number away.
+set_badge: function (count: Int) nothing {
+    Desktop.set_badge(count)
+}
+
+/// Whether notifications also show while the game is on screen. They do until
+/// this says no.
+show_in_foreground: function (is_shown: Bool) nothing {
+    Desktop.show_in_foreground(is_shown)
+}
+
+/// The ids of the ones that are scheduled, on the simulated phone.
+pending: function () List[String] => Desktop.pending()
+
+/// Taps the scheduled notification `id` on the simulated phone.
+simulate_open: function (id: Format) nothing {
+    Desktop.open_notification(String.new(id))
+}
+
+/// What the player answers on the simulated phone: `.Granted` until this says
+/// otherwise.
+simulate_permission: function (answer: Permission) nothing {
+    Desktop.answer_permission(answer)
+}

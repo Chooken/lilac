@@ -1,0 +1,67 @@
+// What a phone offers a game beyond a window and sound: notifications, a store,
+// haptics, sharing. The same calls run everywhere. Where there is no phone, a
+// simulated one answers, so a game's store and notification code runs and is
+// tested on a PC.
+//
+// What fails at once says so (`else error`). Everything a phone answers later
+// comes out of `poll`, called once a frame.
+
+using Standard
+using Standard.Collections
+using Standard.Sync
+
+/// Starts the services. Call it first in `main`, before `SDL.run_app`: a phone
+/// hands over the purchases and the tapped notification that were waiting while
+/// the app starts. Purchases that were never finished arrive again.
+start: function () nothing {
+    Desktop.start()
+}
+
+/// The next thing that happened, or a failure when there is no more for now:
+///
+/// ```
+/// loop if Mobile.poll() -> event: Mobile.Event {
+///     match event {
+///         .Purchased -> purchase: Mobile.Purchase {
+///             save.grant(purchase.product)
+///             Store.finish(purchase)
+///         }
+///     } else {
+///     }
+/// }
+/// ```
+poll: function () event: Event else nothing {
+    Desktop.update()
+
+    waiting: MutexGuard[List[Event]] = events.lock()
+    queue: ref List[Event] = ref waiting.value()
+
+    if queue.get_count() == 0 {
+        fail
+    }
+
+    event = queue.get(0)
+    queue.remove(0)
+}
+
+/// Shows the app's page in the phone's settings, where a player who said no to
+/// notifications can change their mind.
+open_settings: function () nothing {
+    Desktop.open_settings()
+}
+
+/// Stops the simulated phone from printing what a real one would show.
+quiet: function () nothing {
+    Desktop.set_quiet()
+}
+
+private {
+    /// What happened and has not been polled. A phone answers on threads of its
+    /// own, so it is locked.
+    events: Mutex[List[Event]] = Mutex[List[Event]].new(List[Event].new())
+
+    push: function (event: Event) nothing {
+        waiting: MutexGuard[List[Event]] = events.lock()
+        waiting.value().add(event)
+    }
+}

@@ -1,0 +1,9 @@
+# The tests of `ObjC`, which run on a Mac: `lilac test` here.
+
+[project]
+name = "objc-tests"
+root = "src"
+
+[libraries]
+Standard = "../../../lib/Standard"
+ObjC = ".."

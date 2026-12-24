@@ -1,0 +1,11 @@
+// `main` does what the tests do, so that building for a Mac or an iPhone anywhere
+// links all of it.
+
+using Standard
+
+main: function () nothing {
+    round_trip()
+    call_back()
+    walk_with_a_block()
+    read_a_constant()
+}

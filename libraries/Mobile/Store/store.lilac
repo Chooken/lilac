@@ -1,0 +1,64 @@
+// Buying things through the phone's store.
+//
+// Add the products, `fetch` them, and show their prices. `buy` answers with
+// `.Purchased`: grant it, save the game, and only then `finish` it. A purchase
+// that is not finished arrives again the next time the game starts, so a crash
+// in between loses nothing.
+
+using Standard
+
+/// Tells the store about a product to sell. Do it before `fetch`.
+add_product: function (id: Format, kind: ProductKind) nothing {
+    Desktop.add_product(String.new(id), kind)
+}
+
+/// Looks the products up. The answer is `.Products` or `.ProductsFailed`.
+fetch: function () nothing {
+    Desktop.fetch()
+}
+
+/// Whether this player may buy at all.
+can_pay: function () Bool => Desktop.can_pay()
+
+/// Shows the payment sheet for a product that `fetch` found. The answer is
+/// `.Purchased`, `.PurchasePending`, `.PurchaseCancelled` or `.PurchaseFailed`.
+buy: function (product: Format) nothing {
+    Desktop.buy(String.new(product))
+}
+
+/// Tells the store that the purchase is granted and saved. Android gives the
+/// money back after three days without this.
+finish: function (purchase: Purchase) nothing {
+    Desktop.finish(purchase)
+}
+
+/// Brings back what the player owns, such as on a new phone: `.Restored` for
+/// each product that is kept, then `.RestoreFinished`, or `.RestoreFailed`.
+/// Apple requires a button for it.
+restore: function () nothing {
+    Desktop.restore()
+}
+
+/// What the simulated store does from now on.
+Outcome: either {
+    /// Every purchase works.
+    Succeed
+    /// The player closes the payment sheet.
+    Cancel
+    /// The payment is refused.
+    Fail
+    /// The purchase waits for somebody's agreement (`simulate_approval`).
+    Pending
+    /// The store cannot be reached, for anything.
+    Offline
+}
+
+/// Picks what the simulated store does. It starts as `.Succeed`.
+simulate: function (outcome: Outcome) nothing {
+    Desktop.set_outcome(outcome)
+}
+
+/// Agrees to the purchases that are pending on the simulated phone.
+simulate_approval: function () nothing {
+    Desktop.approve_pending()
+}

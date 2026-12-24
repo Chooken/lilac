@@ -1,0 +1,183 @@
+using Standard
+using Standard.Collections
+using Standard.Os as Os
+
+private {
+    NANOS_PER_SECOND: Uint64 => 1000000000
+
+    Scheduled: structure {
+        id: String
+        notification: Notification
+        /// When it is shown, in nanoseconds since 1970, or `None` for one that
+        /// comes every day: this phone does not know the local time.
+        due: Optional[Uint64]
+    }
+
+    scheduled: List[Scheduled] = List[Scheduled].new()
+    permission: Permission = .NotAsked
+    next_answer: Permission = .Granted
+    is_shown_in_foreground: Bool = true
+
+    now: function () Uint64 => Os.wall_clock_nanos() as Uint64
+
+    is_time: function (time: TimeOfDay) Bool =>
+        time.hour >= 0 and time.hour <= 23 and time.minute >= 0 and time.minute <= 59
+
+    /// When `trigger` comes, `None` for every day.
+    due_time: function (trigger: Trigger) due: Optional[Uint64] else error: NotificationError {
+        error = .BadTrigger
+
+        match trigger {
+            .After -> seconds: Float64 {
+                if not (seconds >= 0.0) {
+                    fail
+                }
+
+                due = .Some(now().saturating_add((seconds * 1.0e9) as Uint64))
+            }
+            .At -> seconds: Int64 {
+                if seconds < 0 {
+                    fail
+                }
+
+                due = .Some((seconds as Uint64).saturating_multiply(NANOS_PER_SECOND))
+            }
+            .Daily -> time: TimeOfDay {
+                if not is_time(time) {
+                    fail
+                }
+
+                due = .None
+            }
+        }
+    }
+
+    index_of_notification: function (id: readonly String) index: Int else nothing {
+        index = 0
+
+        loop if index < scheduled.get_count() {
+            if scheduled.read(index).id == id {
+                return
+            }
+
+            index += 1
+        }
+
+        fail
+    }
+
+    is_due: function (entry: readonly Scheduled) due_now: Bool {
+        due_now = false
+
+        if entry.due.get() -> due: Uint64 {
+            due_now = due <= now()
+        }
+    }
+
+    show: function (notification: readonly Notification) nothing {
+        if permission == .Granted and is_shown_in_foreground {
+            log($"notification: {notification.title}: {notification.body}")
+        }
+    }
+}
+
+/// Shows the notifications whose time has come.
+show_due_notifications: function () nothing {
+    index: Int = 0
+    loop if index < scheduled.get_count() {
+        if is_due(scheduled.read(index)) {
+            show(scheduled.read(index).notification)
+            scheduled.remove(index)
+        } else {
+            index += 1
+        }
+    }
+}
+
+/// Asks the player, who answers what `answer_permission` said.
+request_permission: function () nothing {
+    if permission == .NotAsked {
+        permission = next_answer
+        log("asks whether notifications may be shown")
+    }
+
+    check_permission()
+}
+
+/// Says what the player answered.
+check_permission: function () nothing {
+    push(.NotificationPermission(permission))
+}
+
+/// What the player answers when asked, from now on.
+answer_permission: function (answer: Permission) nothing {
+    permission = .NotAsked
+    next_answer = answer
+}
+
+/// Schedules a notification, in place of one with its id.
+schedule: function (
+    id: String,
+    notification: Notification,
+    trigger: Trigger
+) nothing else error: NotificationError {
+    due: Optional[Uint64] = due_time(trigger) else fail
+    cancel(id)
+
+    if scheduled.get_count() >= Notifications.LIMIT {
+        error = .TooMany
+        fail
+    }
+
+    scheduled.add(Scheduled {
+        id = id
+        notification = notification
+        due = due
+    })
+}
+
+/// Takes a notification back.
+cancel: function (id: String) nothing {
+    if index_of_notification(id) -> index: Int {
+        scheduled.remove(index)
+    }
+}
+
+/// Takes all of them back.
+cancel_all: function () nothing {
+    scheduled.clear()
+}
+
+/// Puts a number on the app's icon.
+set_badge: function (count: Int) nothing {
+    log($"the icon says {count}")
+}
+
+/// Whether they show while the game is on screen.
+show_in_foreground: function (is_shown: Bool) nothing {
+    is_shown_in_foreground = is_shown
+}
+
+/// The ids of the scheduled ones, the oldest first.
+pending: function () ids: List[String] {
+    ids = List[String].new()
+
+    view: MemoryView[Scheduled] = scheduled.view()
+    loop if view.next() -> entry: Scheduled {
+        ids.add(entry.id)
+    }
+}
+
+/// Taps a scheduled notification, which is then done unless it comes daily.
+open_notification: function (id: String) nothing {
+    index: Int = index_of_notification(id) else {
+        @panic($"no notification \"{id}\" is scheduled")
+    }
+
+    entry: Scheduled = scheduled.read(index)
+    push(.NotificationOpened(OpenedNotification { id = entry.id, data = entry.notification.data }))
+
+    if entry.due.is_some() {
+        scheduled.remove(index)
+    }
+}

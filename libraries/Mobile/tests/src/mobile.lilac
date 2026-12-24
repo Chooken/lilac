@@ -1,0 +1,261 @@
+// Each test runs in a program of its own, so each starts with a new phone.
+
+using Standard
+using Standard.Collections
+using Standard.Testing
+using Mobile
+using Mobile.Notifications as Notifications
+using Mobile.SecureStorage as SecureStorage
+using Mobile.Share as Share
+using Mobile.Store as Store
+
+/// Every event so far in one line: `name detail; name detail`.
+drain: function () line: String {
+    line = ""
+
+    loop if Mobile.poll() -> event: Event {
+        if line != "" {
+            line.add("; ")
+        }
+
+        line.add($"{describe(event)}")
+    }
+}
+
+describe: function (event: readonly Event) line: String {
+    match event {
+        .NotificationPermission -> answer: Permission => line = describe_permission(answer)
+        .NotificationOpened -> opened: OpenedNotification => line =
+            String.new($"opened {opened.id} {opened.data}")
+        .Products -> found: ProductList => line =
+            String.new($"{found.products.get_count()} products")
+        .ProductsFailed -> error: StoreError => line = String.new($"no products: {error}")
+        .Purchased -> purchase: Purchase => line =
+            String.new($"purchased {purchase.product} {purchase.transaction}")
+        .PurchasePending -> product: String => line = String.new($"pending {product}")
+        .PurchaseCancelled -> product: String => line = String.new($"cancelled {product}")
+        .PurchaseFailed -> failed: FailedPurchase => line =
+            String.new($"failed {failed.product}: {failed.error}")
+        .Restored -> purchase: Purchase => line = String.new($"restored {purchase.product}")
+        .RestoreFinished => line = "restored all"
+        .RestoreFailed -> error: StoreError => line = String.new($"not restored: {error}")
+        .ShareFinished -> is_shared: Bool => line = String.new($"shared {is_shared}")
+    }
+}
+
+describe_permission: function (answer: Permission) line: String {
+    match answer {
+        .Granted => line = "granted"
+        .Denied => line = "denied"
+        .NotAsked => line = "not asked"
+    }
+}
+
+open_shop: function () nothing {
+    Mobile.quiet()
+    Mobile.start()
+    Store.add_product("coins", .Consumable)
+    Store.add_product("full_game", .NonConsumable)
+    Store.fetch()
+    expect(drain() == "2 products")
+}
+
+test "a purchase arrives again until it is finished" {
+    open_shop()
+    Store.buy("coins")
+    bought: Event = Mobile.poll() else {
+        @panic("nothing was bought")
+    }
+
+    expect(describe(bought) == "purchased coins simulated-1")
+
+    // The game starts again without having finished it.
+    Mobile.start()
+    expect(drain() == "purchased coins simulated-1")
+
+    match bought {
+        .Purchased -> purchase: Purchase => Store.finish(purchase)
+    } else {
+        @panic("not bought")
+    }
+
+    Mobile.start()
+    expect(drain() == "")
+}
+
+test "what is kept is bought once and comes back" {
+    open_shop()
+    Store.buy("coins")
+    Store.buy("coins")
+    expect(drain() == "purchased coins simulated-1; purchased coins simulated-2")
+
+    Store.buy("full_game")
+    Store.buy("full_game")
+    expect(drain() == "purchased full_game simulated-3; failed full_game: this is already bought")
+
+    Store.restore()
+    expect(drain() == "restored full_game; restored all")
+}
+
+test "a purchase that does not work" {
+    open_shop()
+    Store.simulate(.Cancel)
+    Store.buy("coins")
+    expect(drain() == "cancelled coins")
+
+    Store.simulate(.Fail)
+    Store.buy("coins")
+    expect(drain() == "failed coins: the payment was refused")
+}
+
+test "a store that cannot be reached" {
+    open_shop()
+    Store.simulate(.Offline)
+    Store.buy("coins")
+    expect(drain() == "failed coins: the store could not be reached")
+
+    Store.fetch()
+    expect(drain() == "no products: the store could not be reached")
+
+    Store.restore()
+    expect(drain() == "not restored: the store could not be reached")
+}
+
+test "a purchase that waits for somebody" {
+    open_shop()
+    Store.simulate(.Pending)
+    Store.buy("coins")
+    expect(drain() == "pending coins")
+
+    Store.simulate_approval()
+    expect(drain() == "purchased coins simulated-1")
+
+    Store.simulate_approval()
+    expect(drain() == "")
+}
+
+test "a product has to be fetched" {
+    Mobile.quiet()
+    Store.add_product("coins", .Consumable)
+    Store.buy("coins")
+    expect(drain() == "failed coins: the store does not know this product")
+
+    Store.buy("gems")
+    expect(drain() == "failed gems: the store does not know this product")
+}
+
+test "prices" {
+    Mobile.quiet()
+    Store.add_product("coins", .Consumable)
+    Store.add_product("full_game", .NonConsumable)
+    Store.fetch()
+    answer: Event = Mobile.poll() else {
+        @panic("no answer")
+    }
+
+    match answer {
+        .Products -> found: ProductList {
+            second: Product = found.products.read(1)
+            expect_text(
+                $"{second.id} {second.price} {second.price_micros} {second.currency}",
+                "full_game $1.99 1990000 USD"
+            )
+        }
+    } else {
+        @panic("no products")
+    }
+}
+
+test "permission is asked for once" {
+    Mobile.quiet()
+    Notifications.check_permission()
+    expect(drain() == "not asked")
+
+    Notifications.simulate_permission(.Denied)
+    Notifications.request_permission()
+    Notifications.request_permission()
+    expect(drain() == "denied; denied")
+}
+
+schedule: function (id: Format, notification: Notification, trigger: Trigger) nothing {
+    Notifications.schedule(id, notification, trigger) else -> error: NotificationError {
+        @panic($"{error}")
+    }
+}
+
+test "scheduled notifications" {
+    Mobile.quiet()
+    note: Notification = Notification.new("Energy is full", "Time to play")
+    note.data = "farm"
+    schedule("energy", note, .After(3600.0))
+    schedule("daily", note, .Daily(TimeOfDay { hour = 9, minute = 30 }))
+    schedule("energy", note, .After(7200.0))
+    expect_text($"{Notifications.pending().view()}", "[daily, energy]")
+
+    Notifications.simulate_open("energy")
+    Notifications.simulate_open("daily")
+    expect(drain() == "opened energy farm; opened daily farm")
+    expect_text($"{Notifications.pending().view()}", "[daily]")
+
+    Notifications.cancel("daily")
+    Notifications.cancel("daily")
+    expect(Notifications.pending().get_count() == 0)
+}
+
+test "the next poll shows what is due" {
+    Mobile.quiet()
+    note: Notification = Notification.new("Title", "Body")
+    schedule("now", note, .After(0.0))
+    schedule("long ago", note, .At(1000))
+    schedule("later", note, .After(60.0))
+    expect(drain() == "")
+    expect_text($"{Notifications.pending().view()}", "[later]")
+}
+
+is_refused: function (trigger: Trigger) refused: Bool {
+    refused = false
+    note: Notification = Notification.new("Title", "Body")
+    Notifications.schedule("refused", note, trigger) else {
+        refused = true
+        return
+    }
+}
+
+test "notifications that cannot be scheduled" {
+    Mobile.quiet()
+    expect(is_refused(.After(-1.0)))
+    expect(is_refused(.After(Float64.NAN)))
+    expect(is_refused(.At(-1)))
+    expect(is_refused(.Daily(TimeOfDay { hour = 24, minute = 0 })))
+    note: Notification = Notification.new("Title", "Body")
+
+    count: Int = 0
+    loop if count < Notifications.LIMIT {
+        schedule($"{count}", note, .After(60.0))
+        count += 1
+    }
+
+    expect(is_refused(.After(60.0)))
+    Notifications.cancel_all()
+    expect(not is_refused(.After(60.0)))
+}
+
+test "sharing and secrets" {
+    Mobile.quiet()
+    Share.text("I won")
+    expect(drain() == "shared true")
+
+    SecureStorage.save("token", "abc")
+    SecureStorage.save("token", "def")
+    expect(secret("token") == "def")
+
+    SecureStorage.remove("token")
+    expect(secret("token") == "nothing")
+}
+
+secret: function (name: Format) text: String {
+    text = SecureStorage.load(name) else {
+        text = "nothing"
+        return
+    }
+}

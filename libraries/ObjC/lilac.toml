@@ -1,0 +1,7 @@
+# The Objective-C runtime, which every Apple system has. A framework's classes
+# need the framework too: `ObjC.load_framework` on macOS, `[ios] frameworks` on
+# an iPhone.
+
+[imports]
+"/usr/lib/libobjc.A.dylib" = ["Raw"]
+"/usr/lib/libSystem.B.dylib" = ["Raw.System"]

@@ -1,0 +1,21 @@
+// Small texts kept apart from the game's files, such as a sign-in token. A phone
+// encrypts them and keeps them when the game is deleted.
+//
+// The simulated phone keeps them until the program ends, and encrypts nothing.
+
+using Standard
+
+/// Keeps `text` under `name`, in place of what was there.
+save: function (name: Format, text: Format) nothing {
+    Desktop.save_secret(String.new(name), String.new(text))
+}
+
+/// The text kept under `name`.
+load: function (name: Format) text: String else nothing {
+    text = Desktop.load_secret(String.new(name)) else fail
+}
+
+/// Forgets what is kept under `name`.
+remove: function (name: Format) nothing {
+    Desktop.remove_secret(String.new(name))
+}

@@ -1,0 +1,46 @@
+// Short vibrations that go with what happens on screen.
+
+using Standard
+
+/// How hard something hits.
+Strength: either {
+    /// A light tap.
+    Light
+    /// Between the two.
+    Medium
+    /// A heavy blow.
+    Heavy
+}
+
+/// How something went.
+Outcome: either {
+    /// It worked.
+    Success
+    /// It worked, but look out.
+    Warning
+    /// It did not work.
+    Failure
+}
+
+/// Something hit something.
+impact: function (strength: Strength) nothing {
+    match strength {
+        .Light => Desktop.log("a light tap")
+        .Medium => Desktop.log("a tap")
+        .Heavy => Desktop.log("a heavy tap")
+    }
+}
+
+/// The choice in a list or on a wheel moved by one.
+selection: function () nothing {
+    Desktop.log("a tick")
+}
+
+/// Something the player started came out well or badly.
+notify: function (outcome: Outcome) nothing {
+    match outcome {
+        .Success => Desktop.log("two light taps")
+        .Warning => Desktop.log("two slow taps")
+        .Failure => Desktop.log("three quick taps")
+    }
+}

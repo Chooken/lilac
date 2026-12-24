@@ -1,0 +1,53 @@
+// The Objective-C runtime's own functions (`objc/runtime.h`, `objc/message.h`),
+// as they are.
+
+using Standard.C
+
+/// The class with this name, or null.
+objc_getClass: extern function (name: CString) ref unknown
+
+/// The selector with this name, made if it is new.
+sel_registerName: extern function (name: CString) ref unknown
+
+/// Sends a message. It takes and gives what the method does, so it is only called
+/// through its address, as the method's own type.
+objc_msgSend: extern function () nothing
+
+/// Adds an owner to an object, and gives the object back.
+objc_retain: extern function (object: ref unknown) ref unknown
+
+/// Takes an owner from an object.
+objc_release: extern function (object: ref unknown) nothing
+
+/// Starts an autorelease pool.
+objc_autoreleasePoolPush: extern function () ref unknown
+
+/// Ends it, and releases what was put in it.
+objc_autoreleasePoolPop: extern function (pool: ref unknown) nothing
+
+/// Starts a class, or gives null when the name is taken.
+objc_allocateClassPair: extern function (
+    superclass: ref unknown,
+    name: CString,
+    extra_bytes: @bit_native
+) ref unknown
+
+/// Makes a started class usable.
+objc_registerClassPair: extern function (class: ref unknown) nothing
+
+/// Throws a started class away.
+objc_disposeClassPair: extern function (class: ref unknown) nothing
+
+/// Adds a method to a class; 0 when it has one of that name.
+class_addMethod: extern function (
+    class: ref unknown,
+    selector: ref unknown,
+    method: ref unknown,
+    types: CString
+) @bit8
+
+/// Says that a class follows a protocol; 0 when it did already.
+class_addProtocol: extern function (class: ref unknown, protocol: ref unknown) @bit8
+
+/// The protocol with this name, or null.
+objc_getProtocol: extern function (name: CString) ref unknown

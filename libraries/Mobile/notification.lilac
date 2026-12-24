@@ -1,0 +1,87 @@
+using Standard
+
+/// What a notification shows and carries. Start from `new` and set the rest.
+///
+/// ```
+/// reminder: Notification = Notification.new("Your crops are ready", "Come and see")
+/// reminder.data = "farm"
+/// ```
+Notification: structure {
+    /// The bold first line.
+    title: String
+    /// The text below it.
+    body: String
+    /// Whether it makes a sound.
+    has_sound: Bool
+    /// The number to put on the app's icon, or `None` to leave it.
+    badge: Optional[Int]
+    /// Text of the game's own, handed back when the player taps it.
+    data: String
+    /// The group a player can turn off by itself (Android only).
+    channel: String
+
+    /// A notification with a sound and nothing special.
+    new: function (title: Format, body: Format) notification: Notification {
+        notification = Notification {
+            title = String.new(title)
+            body = String.new(body)
+            has_sound = true
+            badge = .None
+            data = ""
+            channel = "default"
+        }
+    }
+}
+
+/// When a notification is shown.
+Trigger: either {
+    /// This many seconds from now, 0 or more.
+    After: Float64
+    /// At this time, in seconds since 1970-01-01 00:00 UTC.
+    At: Int64
+    /// Every day at this time, by the phone's clock.
+    Daily: TimeOfDay
+}
+
+/// A time by the phone's clock.
+TimeOfDay: structure {
+    /// From 0 to 23.
+    hour: Int
+    /// From 0 to 59.
+    minute: Int
+}
+
+/// Whether the player lets the game send notifications.
+Permission: either {
+    /// They may be shown.
+    Granted
+    /// They may not, until the player changes it in the settings
+    /// (`Mobile.open_settings`).
+    Denied
+    /// The player has not been asked.
+    NotAsked
+}
+
+/// A notification the player tapped.
+OpenedNotification: structure {
+    /// The id it was scheduled with.
+    id: String
+    /// Its `Notification.data`.
+    data: String
+}
+
+/// Why a notification could not be scheduled.
+NotificationError: either {
+    /// The trigger is no time: seconds below 0, or an hour or minute out of
+    /// range.
+    BadTrigger
+    /// `Notifications.LIMIT` are scheduled already.
+    TooMany
+
+    @format: function (self: readonly NotificationError, out: ref Formatter) nothing {
+        match self {
+            .BadTrigger => out.write("the trigger is no time")
+            .TooMany => out.write("too many notifications are scheduled")
+        }
+    }
+}

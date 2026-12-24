@@ -668,15 +668,6 @@ that uses none of it compiles about 8% slower.
 results, or quicker ones under 15.8's setting. Lanes gain the most from it,
 since one that needs the slow path holds up the others.
 
-### 16.5 Vectors and matrices for games (M) [math 9]
-
-`Vector2` to `Vector4`, `Matrix3`, `Matrix4` and `Quaternion` in `Standard`.
-
-- **To settle first:** Waffle has its own (`src/Waffle/Math`), so this is
-  only worth it if they move here rather than exist twice.
-- It needs neither 16.1 nor the rest, so it can come forward.
-
----
 **Done** (2026-12-25) for the `Float32` vectors: `exp`, `exp2`, `ln`, `sin`, `cos`,
 `sin_cos`, `tan`, `asin`, `acos`, `atan`, `atan2` and `pow`, each lane the same bits as
 the `Float32` function. `bench/simd every` compared all 4,294,967,296 `Float32`s, and
@@ -686,6 +677,15 @@ lanes read one by one. The other functions, and those of the `Float64` vectors,
 wait until something needs them: `Float64`'s work in pairs of numbers, so lanes
 would gain little on a processor with 16-byte registers.
 
+### 16.5 Vectors and matrices for games (M) [math 9]
+
+`Vector2` to `Vector4`, `Matrix3`, `Matrix4` and `Quaternion` in `Standard`.
+
+- **To settle first:** Waffle has its own (`src/Waffle/Math`), so this is
+  only worth it if they move here rather than exist twice.
+- It needs neither 16.1 nor the rest, so it can come forward.
+
+---
 
 ## Stage 17: iPhone
 
@@ -725,6 +725,11 @@ inside an `SDL_AddEventWatch` callback, so that wrapper is
 
 ### 17.2 `ObjC` (M)
 
+**Written** (2026-12-25), and links for both Macs from Windows. It has not run yet:
+its tests need a Mac, which CI has. Two things differ from the list below. A class
+is an `ObjC.Object` like any other, and messages go by names such as `ask_int` and
+`tell_object`. On macOS it needs no C library, since `[imports]` names `libobjc`.
+
 - **`Object`** is an owned `id`: `@on_copy` retains and `@on_drop`
   releases, so Lilac's ownership does the reference counting.
   `Object.owned(raw)` takes a +1 result and `Object.borrowed(raw)`
@@ -748,6 +753,12 @@ inside an `SDL_AddEventWatch` callback, so that wrapper is
   `enumerateObjectsUsingBlock:`.
 
 ### 17.3 `Mobile` and its desktop backend (S)
+
+**Done** (2026-12-25), with the whole surface of 17.4, 17.5 and 17.6 on the
+simulated phone. Their iPhone parts are not written: how the store's and the
+notifications' delegates get in before the app has launched has to be tried on
+a Mac first. No environment variable picks what the store does (`Store.simulate`
+does), and nothing checks the thread while running: `E103` does it while compiling.
 
 Rules of the surface:
 

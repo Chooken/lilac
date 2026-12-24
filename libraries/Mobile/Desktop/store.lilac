@@ -1,0 +1,195 @@
+using Standard
+using Standard.Collections
+
+private {
+    /// The first product costs 0.99, and each after it a dollar more.
+    FIRST_PRICE_CENTS: Int => 99
+    MICROS_PER_CENT: Int64 => 10000
+
+    ShelfItem: structure {
+        id: String
+        kind: ProductKind
+        is_fetched: Bool
+        is_owned: Bool
+    }
+
+    shelf: List[ShelfItem] = List[ShelfItem].new()
+    unfinished: List[Purchase] = List[Purchase].new()
+    waiting: List[String] = List[String].new()
+    outcome: Store.Outcome = .Succeed
+    transactions: Int = 0
+
+    index_of_product: function (id: readonly String) index: Int else nothing {
+        index = 0
+
+        loop if index < shelf.get_count() {
+            if shelf.read(index).id == id {
+                return
+            }
+
+            index += 1
+        }
+
+        fail
+    }
+
+    refuse: function (product: String, error: StoreError) nothing {
+        push(.PurchaseFailed(FailedPurchase { product = product, error = error }))
+    }
+
+    next_purchase: function (product: String) purchase: Purchase {
+        transactions += 1
+        purchase = Purchase {
+            product = product
+            transaction = String.new($"simulated-{transactions}")
+        }
+    }
+
+    /// Charges for the product at `index` and hands the purchase over.
+    charge: function (index: Int) nothing {
+        shelf.get(index).is_owned = shelf.read(index).kind != .Consumable
+
+        purchase: Purchase = next_purchase(shelf.read(index).id)
+        unfinished.add(purchase)
+        push(.Purchased(purchase))
+    }
+
+    made_up_product: function (index: Int) product: Product {
+        cents: Int = FIRST_PRICE_CENTS + index * 100
+        id: String = shelf.read(index).id
+        product = Product {
+            id = id
+            title = id
+            description = String.new($"The simulated product {id}")
+            price = String.new($"${cents / 100}.{cents % 100}")
+            price_micros = (cents as Int64) * MICROS_PER_CENT
+            currency = "USD"
+        }
+    }
+}
+
+/// Puts a product on the shelf.
+add_product: function (id: String, kind: ProductKind) nothing {
+    if index_of_product(id) -> index: Int {
+        shelf.get(index).kind = kind
+        return
+    }
+
+    shelf.add(ShelfItem {
+        id = id
+        kind = kind
+        is_fetched = false
+        is_owned = false
+    })
+}
+
+/// Finds every product that was added, at a made-up price.
+fetch: function () nothing {
+    if outcome == .Offline {
+        push(.ProductsFailed(.Network))
+        return
+    }
+
+    products: List[Product] = List[Product].new()
+
+    index: Int = 0
+    loop if index < shelf.get_count() {
+        shelf.get(index).is_fetched = true
+        products.add(made_up_product(index))
+        index += 1
+    }
+
+    push(.Products(ProductList { products = products, not_found = List[String].new() }))
+}
+
+/// Everybody may buy here.
+can_pay: function () Bool => true
+
+/// Buys a product, or does what `set_outcome` said instead.
+buy: function (id: String) nothing {
+    index: Int = index_of_product(id) else {
+        refuse(id, .UnknownProduct)
+        return
+    }
+
+    // A real store sells nothing it has not been asked about.
+    if not shelf.read(index).is_fetched {
+        refuse(id, .UnknownProduct)
+        return
+    }
+
+    if shelf.read(index).is_owned {
+        refuse(id, .AlreadyOwned)
+        return
+    }
+
+    match outcome {
+        .Succeed {
+            log($"buys {id}")
+            charge(index)
+        }
+        .Cancel => push(.PurchaseCancelled(id))
+        .Fail => refuse(id, .Other("the payment was refused"))
+        .Offline => refuse(id, .Network)
+        .Pending {
+            waiting.add(id)
+            push(.PurchasePending(id))
+        }
+    }
+}
+
+/// Forgets a purchase the game has saved.
+finish: function (purchase: Purchase) nothing {
+    index: Int = 0
+    loop if index < unfinished.get_count() {
+        if unfinished.read(index).transaction == purchase.transaction {
+            unfinished.remove(index)
+            return
+        }
+
+        index += 1
+    }
+}
+
+/// Hands the purchases over again that the game has not finished.
+deliver_unfinished: function () nothing {
+    view: MemoryView[Purchase] = unfinished.view()
+    loop if view.next() -> purchase: Purchase {
+        push(.Purchased(purchase))
+    }
+}
+
+/// Brings back what is owned.
+restore: function () nothing {
+    if outcome == .Offline {
+        push(.RestoreFailed(.Network))
+        return
+    }
+
+    view: MemoryView[ShelfItem] = shelf.view()
+    loop if view.next() -> item: ShelfItem {
+        if item.is_owned {
+            push(.Restored(next_purchase(item.id)))
+        }
+    }
+
+    push(.RestoreFinished)
+}
+
+/// What the store does from now on.
+set_outcome: function (next: Store.Outcome) nothing {
+    outcome = next
+}
+
+/// Agrees to the purchases that wait for it.
+approve_pending: function () nothing {
+    approved: List[String] = waiting
+    waiting.clear()
+
+    view: MemoryView[String] = approved.view()
+    loop if view.next() -> id: String {
+        if index_of_product(id) -> index: Int {
+            charge(index)
+        }
+    }
+}

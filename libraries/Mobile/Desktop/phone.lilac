@@ -1,0 +1,60 @@
+// The simulated phone. A game names only `Mobile`; everything here answers for a
+// real one, and prints what that would show.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+
+private {
+    is_quiet: Bool = false
+    secrets: Map[String, String] = Map[String, String].new()
+}
+
+/// Starts the phone, which hands over what was waiting.
+start: function () nothing {
+    deliver_unfinished()
+}
+
+/// Does what is due: shows the notifications whose time has come.
+update: function () nothing {
+    show_due_notifications()
+}
+
+/// Prints what a phone would show or do.
+log: function (what: Format) nothing {
+    if not is_quiet {
+        print_line($"[phone] {what}")
+    }
+}
+
+/// Prints no more of it.
+set_quiet: function () nothing {
+    is_quiet = true
+}
+
+/// Shows the app's page in the settings.
+open_settings: function () nothing {
+    log("opens the settings")
+}
+
+/// Shows the share sheet, where the player shares it.
+share: function (what: Format) nothing {
+    log($"shares {what}")
+    push(.ShareFinished(true))
+}
+
+/// Keeps `text` until the program ends.
+save_secret: function (name: String, text: String) nothing {
+    secrets.add(name, text)
+}
+
+/// The text kept under `name`.
+load_secret: function (name: String) text: String else nothing {
+    kept: readonly String = secrets.read(name) else fail
+    text = kept
+}
+
+/// Forgets it.
+remove_secret: function (name: String) nothing {
+    secrets.remove(name)
+}

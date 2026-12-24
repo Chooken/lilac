@@ -1,0 +1,78 @@
+// Apple's Objective-C runtime, from Lilac: what every service of iOS and macOS
+// that has no C functions is reached through.
+//
+// Objects that methods answer go into the thread's autorelease pool too, which a
+// game's main loop never empties. Open an `AutoreleasePool` in every function
+// that talks to Apple's classes.
+
+using Standard
+using Standard.C
+using Standard.Os as Os
+
+/// The class `name`, itself an object: `ObjC.class("NSDate").ask("date")`.
+/// Panics when there is none, which means its framework is missing.
+class: function (name: Format) class: Object {
+    text: String = String.new(name)
+    class = Object.borrowed(Raw.objc_getClass(text)) else {
+        @panic(
+            $"no Objective-C class {text}: add its framework to `frameworks` under `[ios]` in lilac.toml, or load it with `ObjC.load_framework` on macOS"
+        )
+    }
+}
+
+/// A new object of the class `name`, by its `init`.
+create: function (name: Format) object: Object {
+    allocate: ref Ask = sender() as ref Ask
+    id: ref unknown = allocate(class(name).raw(), selector("alloc"))
+    object = Object.owned(allocate(id, selector("init"))) else {
+        @panic($"cannot make a {name}")
+    }
+}
+
+/// An `NSString` with this text.
+string: function (text: Format) object: Object {
+    copy: String = String.new(text)
+    make: ref MakeString = sender() as ref MakeString
+    id: ref unknown = make(class("NSString").raw(), selector("stringWithUTF8String:"), copy)
+    object = Object.borrowed(id) else {
+        @panic("cannot make an NSString")
+    }
+}
+
+/// The object an exported constant holds, such as `NSCalendarIdentifierGregorian`.
+/// Fails when no loaded framework has it.
+constant: function (name: Format) object: Object else nothing {
+    text: String = String.new(name)
+
+    // `RTLD_DEFAULT`: anything the program has loaded.
+    address: ref unknown = Raw.System.dlsym(@address_to_ptr(@i_negate_native(0x2)), text)
+
+    if is_null(address) {
+        fail
+    }
+
+    held: ref ConstantSlot = address as ref ConstantSlot
+    object = Object.borrowed(held.id) else fail
+}
+
+/// Loads a framework on macOS, such as `Foundation`. An iPhone's app links them
+/// (`[ios] frameworks`), so this does nothing there.
+load_framework: function (name: Format) nothing {
+    if @builtin.Target.os == .MacOs {
+        path: String = String.new($"/System/Library/Frameworks/{name}.framework/{name}")
+
+        // It stays loaded, as a linked one would.
+        _library: Os.LibraryHandle = Os.load_library(path.bytes().unsafe_slice()) else {
+            @panic($"no framework {name}")
+        }
+    }
+}
+
+private {
+    MakeString: alias export function (ref unknown, ref unknown, CString) ref unknown
+
+    /// What an exported object constant is: a pointer to the object.
+    ConstantSlot: structure {
+        id: ref unknown
+    }
+}

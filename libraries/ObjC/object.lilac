@@ -1,0 +1,182 @@
+using Standard
+using Standard.C
+
+/// An Objective-C object. A copy is one more owner of the same object, which goes
+/// when the last owner does, so nothing here calls `retain` or `release`.
+///
+/// A message is named as Objective-C names it, and the method says which function
+/// sends it: `tell` for one that answers nothing, `ask` for one that answers an
+/// object, with what it is given after the `_`.
+///
+/// ```
+/// text: ObjC.Object = ObjC.string("hello")
+/// length: Int = text.ask_int("length")
+/// ```
+///
+/// Nothing checks that the object has such a method: the system ends the program
+/// when it does not.
+Object: structure {
+    private {
+        /// The address of the object, which is never 0.
+        address: @bit_native
+    }
+
+    /// Most of Apple's classes may only be used on one thread.
+    @sendable: function () yes: @bit8 => 0x0
+
+    /// As with `@sendable`.
+    @shareable: function () yes: @bit8 => 0x0
+
+    /// The object `id`, which came with an owner for us: from `alloc`, `new`,
+    /// `copy` or `mutableCopy`. Fails for null.
+    owned: function (id: ref unknown) object: Object else nothing {
+        if is_null(id) {
+            fail
+        }
+
+        object = Object { address = @ptr_to_address(id) }
+    }
+
+    /// The object `id`, which somebody else owns: from any other method, or a
+    /// parameter. It gets one more owner. Fails for null.
+    borrowed: function (id: ref unknown) object: Object else nothing {
+        if is_null(id) {
+            fail
+        }
+
+        object = Object { address = @ptr_to_address(Raw.objc_retain(id)) }
+    }
+
+    /// The `id` itself, for a function of Apple's. It lasts while this does.
+    raw: function (self: readonly Object) ref unknown => @address_to_ptr(self.address)
+
+    @on_copy: function (self) copy: Object {
+        copy = Object { address = @ptr_to_address(Raw.objc_retain(self.raw())) }
+    }
+
+    @on_drop: function (self) nothing {
+        Raw.objc_release(self.raw())
+    }
+
+    // Messages that answer nothing.
+
+    /// Sends a message that takes nothing.
+    tell: function (self: readonly Object, message: Format) nothing {
+        send: ref Tell = sender() as ref Tell
+        send(self.raw(), selector(message))
+    }
+
+    /// Sends a message that takes an object.
+    tell_object: function (
+        self: readonly Object,
+        message: Format,
+        argument: readonly Object
+    ) nothing {
+        send: ref TellAddress = sender() as ref TellAddress
+        send(self.raw(), selector(message), argument.raw())
+    }
+
+    /// Sends a message that takes an `NSInteger` or an `NSUInteger`.
+    tell_int: function (self: readonly Object, message: Format, argument: Int) nothing {
+        send: ref TellInt = sender() as ref TellInt
+        send(self.raw(), selector(message), argument as @bit_native)
+    }
+
+    /// Sends a message that takes a `BOOL`.
+    tell_bool: function (self: readonly Object, message: Format, argument: Bool) nothing {
+        send: ref TellBool = sender() as ref TellBool
+        send(self.raw(), selector(message), if argument then 0x1 else 0x0)
+    }
+
+    /// Sends a message that takes a block, which has to last until the method is
+    /// done with it. One that keeps the block copies it.
+    tell_block: function (self: readonly Object, message: Format, argument: ref Block) nothing {
+        send: ref TellAddress = sender() as ref TellAddress
+        send(self.raw(), selector(message), ref argument as ref unknown)
+    }
+
+    // Messages that answer something. An object that comes back gets an owner.
+
+    /// Asks for an object. Fails when the answer is `nil`.
+    ask: function (self: readonly Object, message: Format) answer: Object else nothing {
+        send: ref Ask = sender() as ref Ask
+        answer = borrowed(send(self.raw(), selector(message))) else fail
+    }
+
+    /// Asks for an object with an object. Fails when the answer is `nil`.
+    ask_object: function (
+        self: readonly Object,
+        message: Format,
+        argument: readonly Object
+    ) answer: Object else nothing {
+        send: ref AskAddress = sender() as ref AskAddress
+        answer = borrowed(send(self.raw(), selector(message), argument.raw())) else fail
+    }
+
+    /// Asks for an object with an `NSInteger` or an `NSUInteger`, such as
+    /// `objectAtIndex:`. Fails when the answer is `nil`.
+    ask_at: function (
+        self: readonly Object,
+        message: Format,
+        argument: Int
+    ) answer: Object else nothing {
+        send: ref AskAt = sender() as ref AskAt
+        answer = borrowed(send(self.raw(), selector(message), argument as @bit_native)) else fail
+    }
+
+    /// Asks for an `NSInteger` or an `NSUInteger`.
+    ask_int: function (self: readonly Object, message: Format) answer: Int {
+        send: ref AskInt = sender() as ref AskInt
+        answer = send(self.raw(), selector(message)) as Int
+    }
+
+    /// Asks for a `BOOL`.
+    ask_bool: function (self: readonly Object, message: Format) answer: Bool {
+        send: ref AskBool = sender() as ref AskBool
+        answer = send(self.raw(), selector(message)) != 0x0
+    }
+
+    /// Asks for a `double`.
+    ask_float: function (self: readonly Object, message: Format) answer: Float64 {
+        send: ref AskFloat = sender() as ref AskFloat
+        answer = send(self.raw(), selector(message)) as Float64
+    }
+
+    /// The text of an `NSString`.
+    text: function (self: readonly Object) text: String {
+        send: ref AskText = sender() as ref AskText
+        text = String.new($"{send(self.raw(), selector("UTF8String"))}")
+    }
+
+    /// What the object says it is (its `description`), for a log.
+    @format: function (self: readonly Object, out: ref Formatter) nothing {
+        if self.ask("description") -> description: Object {
+            out.write($"{description.text()}")
+        }
+    }
+}
+
+private {
+    // `objc_msgSend` as each kind of method has it: the object, the selector, and
+    // the method's own parameters.
+    Tell: alias export function (ref unknown, ref unknown) nothing
+    TellAddress: alias export function (ref unknown, ref unknown, ref unknown) nothing
+    TellInt: alias export function (ref unknown, ref unknown, @bit_native) nothing
+    TellBool: alias export function (ref unknown, ref unknown, @bit8) nothing
+    Ask: alias export function (ref unknown, ref unknown) ref unknown
+    AskAddress: alias export function (ref unknown, ref unknown, ref unknown) ref unknown
+    AskAt: alias export function (ref unknown, ref unknown, @bit_native) ref unknown
+    AskText: alias export function (ref unknown, ref unknown) CString
+    AskInt: alias export function (ref unknown, ref unknown) @bit_native
+    AskBool: alias export function (ref unknown, ref unknown) @bit8
+    AskFloat: alias export function (ref unknown, ref unknown) @fbit64
+
+    sender: function () ref unknown => ref Raw.objc_msgSend as ref unknown
+
+    is_null: function (address: ref unknown) Bool => @ptr_to_address(address) == 0x0
+
+    selector: function (message: Format) address: ref unknown {
+        name: String = String.new(message)
+        address = Raw.sel_registerName(name)
+    }
+}

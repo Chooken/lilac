@@ -1,0 +1,14 @@
+// The phone's own sheet for sending something to somebody. When it closes,
+// `Mobile.poll` gives `.ShareFinished`.
+
+using Standard
+
+/// Offers to share `message`.
+text: function (message: Format) nothing {
+    Desktop.share($"\"{message}\"")
+}
+
+/// Offers to share the web page at `url`, with `message` beside it.
+link: function (url: Format, message: Format) nothing {
+    Desktop.share($"\"{message}\" and {url}")
+}

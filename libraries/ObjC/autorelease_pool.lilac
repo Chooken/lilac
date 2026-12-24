@@ -1,0 +1,22 @@
+using Standard
+
+/// Releases what Objective-C methods answered, when it goes. Keep one in a local
+/// while a function talks to Apple's classes:
+///
+/// ```
+/// _pool: ObjC.AutoreleasePool = ObjC.AutoreleasePool.new()
+/// ```
+AutoreleasePool: structure {
+    private {
+        pool: ref unknown
+    }
+
+    /// Starts a pool inside the one there is.
+    new: function () pool: AutoreleasePool {
+        pool = AutoreleasePool { pool = Raw.objc_autoreleasePoolPush() }
+    }
+
+    @on_drop: function (self) nothing {
+        Raw.objc_autoreleasePoolPop(self.pool)
+    }
+}

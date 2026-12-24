@@ -1,0 +1,6 @@
+// What `ObjC` needs of the C library.
+
+using Standard.C
+
+/// The address of an exported symbol, or null.
+dlsym: extern function (handle: ref unknown, symbol: CString) ref unknown

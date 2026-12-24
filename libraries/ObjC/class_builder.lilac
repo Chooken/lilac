@@ -1,0 +1,67 @@
+using Standard
+
+/// Makes a class at run time, for the objects Apple's classes call back
+/// (delegates). Its methods are `export`s, which take the object, the selector and
+/// then the method's own parameters. What such an object knows is in the
+/// program's globals.
+///
+/// ```
+/// on_done: export function (_self: ref unknown, _selector: ref unknown,
+/// sender: ref unknown) nothing {
+///     finished = true
+/// }
+///
+/// builder: ObjC.ClassBuilder = ObjC.ClassBuilder.new("GameDelegate", "NSObject")
+/// builder.add_method("done:", ref on_done as ref unknown, "v@:@")
+/// builder.register()
+/// delegate: ObjC.Object = ObjC.create("GameDelegate")
+/// ```
+ClassBuilder: structure {
+    private {
+        class: ref unknown
+    }
+
+    /// Starts the class `name`. Panics when there is one already.
+    new: function (name: Format, superclass: Format) builder: ClassBuilder {
+        text: String = String.new(name)
+        parent: Object = class(superclass)
+        builder = ClassBuilder { class = Raw.objc_allocateClassPair(parent.raw(), text, 0x0) }
+
+        if is_null(builder.class) {
+            @panic($"there is an Objective-C class {text} already")
+        }
+    }
+
+    /// Adds a method: its selector, its `export` as `ref unknown`, and its types
+    /// as Objective-C writes them (`v@:@`: nothing out, the object, the selector, an
+    /// object in).
+    add_method: function (self, message: Format, method: ref unknown, types: Format) nothing {
+        text: String = String.new(types)
+
+        if Raw.class_addMethod(self.class, selector(message), method, text) == 0x0 {
+            @panic($"the class has a method {message} already")
+        }
+    }
+
+    /// Says that the class follows a protocol. One that the program does not know is
+    /// left out: the runtime only keeps those that some code uses.
+    add_protocol: function (self, name: Format) nothing {
+        text: String = String.new(name)
+        protocol: ref unknown = Raw.objc_getProtocol(text)
+
+        if not is_null(protocol) {
+            _was_new: @bit8 = Raw.class_addProtocol(self.class, protocol)
+        }
+    }
+
+    /// Finishes the class: `ObjC.create` makes objects of it from now on.
+    register: function (self: ClassBuilder) nothing {
+        Raw.objc_registerClassPair(self.class)
+        @discard(self)
+    }
+
+    /// Never registered, so it is thrown away.
+    @on_drop: function (self) nothing {
+        Raw.objc_disposeClassPair(self.class)
+    }
+}

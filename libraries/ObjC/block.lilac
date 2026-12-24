@@ -1,0 +1,54 @@
+using Standard
+using Standard.C
+
+/// An Objective-C block: a function with something to go with it, for the methods
+/// that take one. The function is an `export` that gets the block first, then what
+/// the method hands a block.
+///
+/// ```
+/// add: export function (block: ref ObjC.Block, number: ref unknown) nothing {
+///     total: ref Int = block.context as ref Int
+///     ...
+/// }
+///
+/// total: Int = 0
+/// block: ObjC.Block = ObjC.Block.new(ref add as ref unknown, ref total as ref unknown)
+/// ```
+///
+/// A method that keeps the block copies it, and with it the address of `context`,
+/// which then has to stay where it is.
+Block: structure {
+    private {
+        // The layout every block has; what follows `descriptor` is its own.
+        isa: ref unknown
+        flags: @bit32
+        reserved: @bit32
+        invoke: ref unknown
+        descriptor: unsafe ref BlockDescriptor
+    }
+
+    /// What was given to `new`.
+    context: ref unknown
+
+    /// The block that calls `function` and holds `context`.
+    new: function (function_address: ref unknown, context: ref unknown) block: Block {
+        kind: CString = CString.literal("_NSConcreteStackBlock")
+        block = Block {
+            isa = Raw.System.dlsym(@address_to_ptr(@i_negate_native(0x2)), kind)
+            flags = 0x0
+            reserved = 0x0
+            invoke = function_address
+            descriptor = ref DESCRIPTOR
+            context = context
+        }
+    }
+}
+
+private {
+    BlockDescriptor: structure {
+        reserved: @bit_native
+        size: @bit_native
+    }
+
+    DESCRIPTOR: BlockDescriptor = BlockDescriptor { reserved = 0x0, size = @size_of(Block) }
+}

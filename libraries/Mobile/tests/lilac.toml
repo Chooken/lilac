@@ -1,0 +1,9 @@
+# The tests of `Mobile`, on its simulated phone: `lilac test` here.
+
+[project]
+name = "mobile-tests"
+root = "src"
+
+[libraries]
+Standard = "../../../lib/Standard"
+Mobile = ".."

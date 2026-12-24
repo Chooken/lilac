@@ -1,0 +1,80 @@
+using Standard
+using Standard.Collections
+
+/// How a product is bought.
+ProductKind: either {
+    /// Used up and bought again, such as coins.
+    Consumable
+    /// Bought once and kept, such as the full game.
+    NonConsumable
+    /// Paid for as long as it is used.
+    Subscription
+}
+
+/// Something the store sells, in the player's own language and currency.
+Product: structure {
+    /// The id it has in the store and in `Store.add_product`.
+    id: String
+    /// Its name.
+    title: String
+    /// What it is.
+    description: String
+    /// The price to show, such as `4,99 €`.
+    price: String
+    /// The price in millionths of the currency, for sums: 4990000.
+    price_micros: Int64
+    /// The currency's code, such as `EUR`.
+    currency: String
+}
+
+/// The answer to `Store.fetch`.
+ProductList: structure {
+    /// The products that can be bought.
+    products: List[Product]
+    /// Ids the store does not know: a misspelling, or a product that has not
+    /// been approved.
+    not_found: List[String]
+}
+
+/// A purchase the store has charged for.
+Purchase: structure {
+    /// The product's id.
+    product: String
+    /// The store's own number for this purchase.
+    transaction: String
+}
+
+/// A purchase that went wrong.
+FailedPurchase: structure {
+    /// The product's id.
+    product: String
+    /// Why.
+    error: StoreError
+}
+
+/// Why the store could not do something.
+StoreError: either {
+    /// This player may not buy, such as a child on a family's phone.
+    NotAllowed
+    /// The store could not be reached.
+    Network
+    /// `Store.fetch` has not found this product.
+    UnknownProduct
+    /// The player has it already: offer `Store.restore`.
+    AlreadyOwned
+    /// There is no store here.
+    Unavailable
+    /// Anything else, in the store's words.
+    Other: String
+
+    @format: function (self: readonly StoreError, out: ref Formatter) nothing {
+        match self {
+            .NotAllowed => out.write("purchases are not allowed on this device")
+            .Network => out.write("the store could not be reached")
+            .UnknownProduct => out.write("the store does not know this product")
+            .AlreadyOwned => out.write("this is already bought")
+            .Unavailable => out.write("there is no store")
+            .Other -> message: String => out.write($"{message}")
+        }
+    }
+}

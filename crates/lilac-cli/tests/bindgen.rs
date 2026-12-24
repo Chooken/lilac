@@ -21,6 +21,16 @@ const NATIVE: &[&str] = &[
     "aarch64-apple-darwin",
 ];
 
+const NATIVE_AND_IOS: &[&str] = &[
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-simulator",
+    "x86_64-apple-ios-simulator",
+];
+
 /// Each layout-test project, from the repository root, and the targets
 /// its `bindings.toml` names.
 const PROJECTS: &[(&str, &[&str])] = &[
@@ -35,7 +45,12 @@ const PROJECTS: &[(&str, &[&str])] = &[
     // SDL's own layout tests and its add-ons' (`src/Image`, ...).
     ("libraries/SDL/tests", NATIVE),
     ("libraries/Slang/tests", NATIVE),
+    // Hand-written, and the same everywhere.
+    ("libraries/Mobile/tests", NATIVE_AND_IOS),
 ];
+
+/// `ObjC`'s tests, which only a Mac can run.
+const OBJC: &str = "libraries/ObjC/tests";
 
 fn project_dir(project: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -49,7 +64,7 @@ fn text(bytes: &[u8]) -> String {
 
 #[test]
 fn bindings_check_on_every_target() {
-    for (project, targets) in PROJECTS {
+    for (project, targets) in PROJECTS.iter().chain([&(OBJC, NATIVE_AND_IOS)]) {
         let dir = project_dir(project);
         for target in *targets {
             let out = Command::new(env!("CARGO_BIN_EXE_lilac"))
@@ -82,7 +97,8 @@ fn layout_tests_pass_on_the_host() {
     } else {
         None
     };
-    for (project, _) in PROJECTS {
+    let objc = cfg!(target_os = "macos").then_some(&(OBJC, NATIVE_AND_IOS));
+    for (project, _) in PROJECTS.iter().chain(objc) {
         let build = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
             .join("bindgen")
             .join(project);

@@ -1,0 +1,33 @@
+using Standard
+
+/// Something a phone told the game, from `Mobile.poll`.
+Event: either {
+    /// The player's answer to `Notifications.request_permission`, or the
+    /// answer to `check_permission`.
+    NotificationPermission: Permission
+    /// The player tapped a notification, perhaps to start the app.
+    NotificationOpened: OpenedNotification
+
+    /// The answer to `Store.fetch`.
+    Products: ProductList
+    /// `Store.fetch` got no answer.
+    ProductsFailed: StoreError
+    /// A purchase to grant, save, and then `Store.finish`.
+    Purchased: Purchase
+    /// The product is bought once somebody else agrees, such as a parent. It
+    /// may arrive days later.
+    PurchasePending: String
+    /// The player closed the payment sheet of this product.
+    PurchaseCancelled: String
+    /// A purchase went wrong.
+    PurchaseFailed: FailedPurchase
+    /// Something the player already owns, after `Store.restore`.
+    Restored: Purchase
+    /// `Store.restore` has told everything.
+    RestoreFinished
+    /// `Store.restore` got no answer.
+    RestoreFailed: StoreError
+
+    /// The share sheet closed, and whether something was shared.
+    ShareFinished: Bool
+}

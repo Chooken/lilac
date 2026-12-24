@@ -1,0 +1,4 @@
+// The tests are beside this; `main` gives `lilac check` a root.
+
+main: function () nothing {
+}

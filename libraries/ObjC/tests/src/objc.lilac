@@ -1,0 +1,119 @@
+using Standard
+using Standard.Testing
+using ObjC
+
+test "text goes there and back" {
+    round_trip()
+}
+
+test "a class made here is called back" {
+    call_back()
+}
+
+test "a block is run" {
+    walk_with_a_block()
+}
+
+test "a framework's constant" {
+    read_a_constant()
+}
+
+test "a class there is none of" {
+    expect_panic(
+        "no Objective-C class NoSuchClass: add its framework to `frameworks` under `[ios]` in lilac.toml, or load it with `ObjC.load_framework` on macOS"
+    )
+    ObjC.class("NoSuchClass")
+}
+
+round_trip: function () nothing {
+    ObjC.load_framework("Foundation")
+    _pool: AutoreleasePool = AutoreleasePool.new()
+    word: Object = ObjC.string("héllo")
+    expect(word.text() == "héllo")
+    expect(word.ask_int("length") == 5)
+
+    // A copy is one more owner, so the text lasts as long as either.
+    kept: Object = word
+    louder: Object = kept.ask("uppercaseString") else {
+        @panic("no answer")
+    }
+
+    expect_text($"{louder}", "HÉLLO")
+
+    both: Object = kept.ask_object("stringByAppendingString:", louder) else {
+        @panic("no answer")
+    }
+
+    expect(both.text() == "hélloHÉLLO")
+}
+
+private {
+    calls: Int = 0
+}
+
+on_done: export function (
+    _object: ref unknown,
+    _selector: ref unknown,
+    sender: ref unknown
+) nothing {
+    who: Object = Object.borrowed(sender) else {
+        return
+    }
+
+    if who.text() == "me" {
+        calls += 1
+    }
+}
+
+call_back: function () nothing {
+    ObjC.load_framework("Foundation")
+    _pool: AutoreleasePool = AutoreleasePool.new()
+    builder: ClassBuilder = ClassBuilder.new("LilacTestDelegate", "NSObject")
+    builder.add_method("done:", ref on_done as ref unknown, "v@:@")
+    builder.add_protocol("NSCopying")
+    builder.register()
+
+    delegate: Object = ObjC.create("LilacTestDelegate")
+    calls = 0
+    delegate.tell_object("done:", ObjC.string("me"))
+    delegate.tell_object("done:", ObjC.string("you"))
+    expect(calls == 1)
+}
+
+add_length: export function (
+    block: ref Block,
+    item: ref unknown,
+    _index: @bit_native,
+    _stop: ref unknown
+) nothing {
+    word: Object = Object.borrowed(item) else {
+        return
+    }
+
+    total: ref Int = block.context as ref Int
+    total += word.ask_int("length")
+}
+
+walk_with_a_block: function () nothing {
+    ObjC.load_framework("Foundation")
+    _pool: AutoreleasePool = AutoreleasePool.new()
+    words: Object = ObjC.create("NSMutableArray")
+    words.tell_object("addObject:", ObjC.string("one"))
+    words.tell_object("addObject:", ObjC.string("three"))
+    expect(words.ask_int("count") == 2)
+
+    total: Int = 0
+    block: Block = Block.new(ref add_length as ref unknown, ref total as ref unknown)
+    words.tell_block("enumerateObjectsUsingBlock:", ref block)
+    expect(total == 8)
+}
+
+read_a_constant: function () nothing {
+    ObjC.load_framework("Foundation")
+    _pool: AutoreleasePool = AutoreleasePool.new()
+    calendar: Object = ObjC.constant("NSCalendarIdentifierGregorian") else {
+        @panic("Foundation has no such constant")
+    }
+
+    expect(calendar.text() == "gregorian")
+}

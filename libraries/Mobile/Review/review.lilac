@@ -1,0 +1,10 @@
+// Asking for a rating.
+
+using Standard
+
+/// Asks the player to rate the game, in the phone's own window. The phone shows
+/// it a few times a year at most and does not say whether it did, so ask after a
+/// good moment and never from a button.
+request: function () nothing {
+    Desktop.log("asks for a rating")
+}
