@@ -1,0 +1,555 @@
+// The quick tier of `Float32`'s and `Float16`'s elementary functions.
+//
+// Each works in plain `Float64`s, which carry 29 bits more than a `Float32`:
+// enough to come within 2^-43 of the exact value with a small table and a short
+// polynomial (`float_single_tables.lilac`). `quick32` rounds that when every
+// value so near rounds alike, which fails about once in 2^18, and says NaN
+// otherwise. A NaN also marks what a function leaves to the kernel behind it:
+// NaNs, infinities where they mean something special, and points outside its
+// domain. So the results are the kernels', bit for bit.
+
+private {
+    /// `value` as a `Float32`, when all values within 2^-42 of it (relative)
+    /// round to the same one, else NaN.
+    quick32: function (value: Float64) result: Float32 {
+        margin: Float64 = value * 2.2737367544323206e-13
+        low: Float32 = (value - margin).to_float32_rounded()
+        high: Float32 = (value + margin).to_float32_rounded()
+        result = if low == high then high else Float32.NAN
+    }
+
+    /// `value` as a `Float16`, as `quick32` does.
+    quick16: function (value: Float64) result: Float16 {
+        margin: Float64 = value * 2.2737367544323206e-13
+        low: Float16 = (value - margin).to_float16_rounded()
+        high: Float16 = (value + margin).to_float16_rounded()
+        result = if low == high then high else Float16.NAN
+    }
+
+    /// Added to a number up to 2^51, this leaves the nearest integer in the
+    /// low bits of the sum.
+    ROUNDER: Float64 => 6755399441055744.0
+
+    single_bits: function (x: Float64) @bit64 => x.to_bits() as @bit64
+
+    single_from_bits: function (bits: @bit64) Float64 => Float64.from_bits(bits as Uint64)
+
+    // Exponentials: `e^x = 2^(N / 128) e^r` with `|r| <= ln 2 / 256`.
+
+    /// `2^(N / 128) e^r`, where `shifted` is `N + ROUNDER`.
+    single_power: function (shifted: Float64, r: Float64) result: Float64 {
+        steps: @bit64 = single_bits(shifted)
+        index: @bit_native = @bit_and_native(@truncate(steps), 0x7F)
+        scale: Float64 = single_from_bits(
+            @i_add_64(single_powers_at(index), @bit_shift_left_64(steps, 0x2D))
+        )
+        result = scale + scale * (r + r * r * single_exp_rest(r))
+    }
+
+    /// Beyond every `Float32`, so it rounds to infinity.
+    SINGLE_HUGE: Float64 => 1e300
+
+    /// `e^x`; `SINGLE_HUGE` or 0 where that is far outside a `Float32`.
+    single_exp: function (x: Float64) result: Float64 {
+        if x.abs() >= 700.0 {
+            result = if x > 0.0 then SINGLE_HUGE else 0.0
+            return
+        }
+
+        shifted: Float64 = x * EXP_FAST_SCALE + ROUNDER
+        steps: Float64 = shifted - ROUNDER
+        result = single_power(shifted, (x - steps * EXP_FAST_L1) - steps * EXP_FAST_L2)
+    }
+
+    /// `2^x`, whose reduction is exact.
+    single_exp2: function (x: Float64) result: Float64 {
+        if x.abs() >= 1000.0 {
+            result = if x > 0.0 then SINGLE_HUGE else 0.0
+            return
+        }
+
+        shifted: Float64 = x * 128.0 + ROUNDER
+        steps: Float64 = shifted - ROUNDER
+        result = single_power(shifted, (x - steps * 0.0078125) * LN_2_PART_1)
+    }
+
+    /// `10^x`.
+    single_exp10: function (x: Float64) Float64 => single_exp(x * 2.302585092994046)
+
+    /// `e^x - 1`.
+    single_exp_m1: function (x: Float64) Float64 =>
+        if x.abs() <= 0.5 then x * (1.0 + x * single_exp_m1_rest(x)) else single_exp(x) - 1.0
+
+    // Logarithms: `x = 2^e m`, and `m R = 1 + z` with `R` from the table.
+
+    /// `ln x`, for a positive finite `x` that is no subnormal, else NaN.
+    single_ln: function (x: Float64) result: Float64 {
+        bits: @bit64 = single_bits(x)
+
+        // In one test: the bits of those are from `MIN_POSITIVE`'s up to infinity's.
+        if @i_greater_than_or_equal_u_64(@i_sub_64(bits, 0x10000000000000), 0x7FE0000000000000) {
+            result = Float64.NAN
+            return
+        }
+
+        place: @bit64 = @bit_and_64(@bit_shift_right_u_64(bits, 0x2D), 0x7F)
+        index: Int32 = (place as Uint64).to_int32_wrapping()
+        mantissa: Float64 = single_from_bits(
+            @bit_or_64(@bit_and_64(bits, 0xFFFFFFFFFFFFF), 0x3FF0000000000000)
+        )
+        exponent: Int32 = (@bit_shift_right_u_64(bits, 0x34) as Uint64).to_int32_wrapping() - 1023
+
+        near: Float64, shift: Dd = ln_table_entry(index)
+
+        if index >= LN_FAST_SPLIT {
+            exponent += 1
+        }
+
+        z: Float64 = mantissa * near - 1.0
+        whole: Float64 = (exponent as Float64) * LN_2_HIGH42 + shift.hi
+        rest: Float64 = (exponent as Float64) * LN_2_LOW42 + shift.lo
+        result = whole + (z + (rest + z * z * single_ln_rest(z)))
+    }
+
+    /// `log2 x`.
+    single_log2: function (x: Float64) Float64 => single_ln(x) * 1.4426950408889634
+
+    /// `log10 x`.
+    single_log10: function (x: Float64) Float64 => single_ln(x) * 0.4342944819032518
+
+    /// `ln(1 + x)`.
+    single_ln_1p: function (x: Float64) Float64 =>
+        if x.abs() <= 0.015625 then x * (1.0 + x * single_ln_1p_rest(x)) else single_ln(1.0 + x)
+
+    /// `ln x / ln base`.
+    single_log: function (x: Float64, base: Float64) Float64 => single_ln(x) / single_ln(base)
+
+    // Trigonometry: an angle is `k / 64` of a turn and at most half a 64th.
+
+    /// The nearest 64th of a turn (its low six bits are what count), and the
+    /// angle from there.
+    SingleAngle: structure {
+        step: @bit64
+        rest: Float64
+    }
+
+    /// The angle `x`, for a `Float32` below 2^25.
+    single_angle: function (x: Float64) angle: SingleAngle {
+        shifted: Float64 = x * SINGLE_TURN_SCALE + ROUNDER
+        steps: Float64 = shifted - ROUNDER
+        near: Float64 = (x - steps * SINGLE_STEP_1) - steps * SINGLE_STEP_2
+        rest: Float64 = near - steps * SINGLE_STEP_3
+        angle = SingleAngle { step = single_bits(shifted), rest = rest }
+    }
+
+    /// The angle `x`, for a finite `Float32` of at least 2^25: `x` is `m 2^e`,
+    /// and the bits of `2 / π` before its bit `e - 2` only add whole turns.
+    single_large_angle: function (x: Float64) angle: SingleAngle {
+        bits: @bit64 = single_bits(x)
+        mantissa: @bit64 = @bit_or_64(
+            @bit_shift_right_u_64(@bit_and_64(bits, 0xFFFFFFFFFFFFF), 0x1D),
+            0x800000
+        )
+        exponent: @bit64 = @bit_and_64(@bit_shift_right_u_64(bits, 0x34), 0x7FF)
+
+        // The 128 bits from there on: a turn is 2^128.
+        from: @bit64 = @i_sub_64(exponent, 0x418)
+        word: @bit_native = @truncate(@bit_shift_right_u_64(from, 0x6))
+        offset: @bit64 = @bit_and_64(from, 0x3F)
+        high: @bit64 = single_window(word, offset)
+        low: @bit64 = single_window(@i_add_native(word, 0x1), offset)
+
+        carried: Uint64, low_part: Uint64 = (low as Uint64).widening_multiply(mantissa as Uint64)
+        top: @bit64 = @i_add_64(@i_mul_64(high, mantissa), carried as @bit64)
+
+        // The nearest 64th, and what is left as a signed number.
+        step: @bit64 = @bit_shift_right_u_64(@i_add_64(top, 0x200000000000000), 0x3A)
+        left: Int64 = (@i_sub_64(top, @bit_shift_left_64(step, 0x3A)) as Uint64).to_int64_wrapping()
+        turns: Float64 = left.to_float64_rounded() * 5.421010862427522e-20
+            + low_part.to_float64_rounded() * 2.938735877055719e-39
+        rest: Float64 = turns * 6.283185307179586
+
+        angle = SingleAngle { step = step, rest = rest }
+
+        if x < 0.0 {
+            angle = SingleAngle { step = @i_sub_64(0x0, step), rest = -rest }
+        }
+    }
+
+    /// 64 bits of `2 / π`, from bit `offset` of word `word`.
+    single_window: function (word: @bit_native, offset: @bit64) bits: @bit64 {
+        bits = two_over_pi_word(word)
+
+        if offset != 0x0 {
+            next: @bit64 = two_over_pi_word(@i_add_native(word, 0x1))
+            bits = @bit_or_64(
+                @bit_shift_left_64(bits, offset),
+                @bit_shift_right_u_64(next, @i_sub_64(0x40, offset))
+            )
+        }
+    }
+
+    /// The sine and cosine of an angle.
+    single_sine_cosine: function (angle: SingleAngle) (sine: Float64, cosine: Float64) {
+        index: @bit_native = @bit_and_native(@truncate(angle.step), 0x3F)
+        s: Float64 = single_sines_at(index)
+        c: Float64 = single_sines_at(@i_add_native(index, 0x10))
+        t: Float64 = angle.rest
+        square: Float64 = t * t
+        near_sine: Float64 = t + t * square * single_sin_rest(square)
+        near_cosine: Float64 = square * single_cos_rest(square)
+
+        sine = s + (s * near_cosine + c * near_sine)
+        cosine = c + (c * near_cosine - s * near_sine)
+    }
+
+    /// The sine and cosine of `x` radians.
+    single_sin_cos: function (x: Float64) (sine: Float64, cosine: Float64) {
+        size: Float64 = x.abs()
+
+        if not (size < Float64.INFINITY) {
+            sine = Float64.NAN
+            cosine = Float64.NAN
+            return
+        }
+
+        angle: SingleAngle =
+            if size < 33554432.0 then single_angle(x) else single_large_angle(x)
+        s: Float64, c: Float64 = single_sine_cosine(angle)
+
+        // `-0.0` keeps its sign.
+        sine = if x == 0.0 then x else s
+        cosine = c
+    }
+
+    /// `sin x`.
+    single_sin: function (x: Float64) result: Float64 {
+        sine: Float64, _cosine: Float64 = single_sin_cos(x)
+        result = sine
+    }
+
+    /// `cos x`.
+    single_cos: function (x: Float64) result: Float64 {
+        _sine: Float64, cosine: Float64 = single_sin_cos(x)
+        result = cosine
+    }
+
+    /// `tan x`.
+    single_tan: function (x: Float64) result: Float64 {
+        sine: Float64, cosine: Float64 = single_sin_cos(x)
+        result = sine / cosine
+    }
+
+    /// The sine and cosine of `x` half turns; NaN at the multiples of 1/2,
+    /// where one is a zero with a sign of its own.
+    single_sin_cos_pi: function (x: Float64) (sine: Float64, cosine: Float64) {
+        if not (x.abs() < 4194304.0) {
+            sine = Float64.NAN
+            cosine = Float64.NAN
+            return
+        }
+
+        shifted: Float64 = x * 32.0 + ROUNDER
+        rest: Float64 = x - (shifted - ROUNDER) * 0.03125
+        step: @bit64 = single_bits(shifted)
+
+        if rest == 0.0 and @bit_and_64(step, 0xF) == 0x0 {
+            rest = Float64.NAN
+        }
+
+        s: Float64, c: Float64 =
+            single_sine_cosine(SingleAngle { step = step, rest = rest * SINGLE_PI })
+        sine = s
+        cosine = c
+    }
+
+    /// `sin(π x)`.
+    single_sin_pi: function (x: Float64) result: Float64 {
+        sine: Float64, _cosine: Float64 = single_sin_cos_pi(x)
+        result = sine
+    }
+
+    /// `cos(π x)`.
+    single_cos_pi: function (x: Float64) result: Float64 {
+        _sine: Float64, cosine: Float64 = single_sin_cos_pi(x)
+        result = cosine
+    }
+
+    /// `tan(π x)`.
+    single_tan_pi: function (x: Float64) result: Float64 {
+        sine: Float64, cosine: Float64 = single_sin_cos_pi(x)
+        result = sine / cosine
+    }
+
+    // Inverse trigonometry: `atan u = atan c + atan((u - c) / (1 + u c))`.
+
+    /// `atan(small / large)`, for `0 <= small <= large`.
+    single_atan_ratio: function (small: Float64, large: Float64) result: Float64 {
+        shifted: Float64 = small / large * 64.0 + ROUNDER
+        index: @bit_native = @bit_and_native(@truncate(single_bits(shifted)), 0x7F)
+        near: Float64 = (shifted - ROUNDER) * 0.015625
+        t: Float64 = (small - near * large) / (large + near * small)
+        square: Float64 = t * t
+        result = single_angles_at(index) + (t + t * square * single_atan_rest(square))
+    }
+
+    /// `atan x`.
+    single_atan: function (x: Float64) result: Float64 {
+        size: Float64 = x.abs()
+
+        if size <= 1.0 {
+            result = single_atan_ratio(size, 1.0)
+        } else {
+            result = SINGLE_HALF_PI - single_atan_ratio(1.0, size)
+        }
+
+        result = result.copy_sign(x)
+    }
+
+    /// The angle of the point `(x, y)`; NaN for a zero or an infinity.
+    single_atan2: function (y: Float64, x: Float64) result: Float64 {
+        up: Float64 = y.abs()
+        across: Float64 = x.abs()
+
+        if not (up > 0.0 and across > 0.0 and up < Float64.INFINITY and across < Float64.INFINITY) {
+            result = Float64.NAN
+            return
+        }
+
+        if up <= across {
+            result = single_atan_ratio(up, across)
+        } else {
+            result = SINGLE_HALF_PI - single_atan_ratio(across, up)
+        }
+
+        if x < 0.0 {
+            result = SINGLE_PI - result
+        }
+
+        result = result.copy_sign(y)
+    }
+
+    /// `asin t` for `0 <= t <= 1/2`.
+    single_asin_near: function (t: Float64, square: Float64) Float64 =>
+        t + t * square * single_asin_rest(square)
+
+    /// `asin x`.
+    single_asin: function (x: Float64) result: Float64 {
+        size: Float64 = x.abs()
+
+        if size <= 0.5 {
+            result = single_asin_near(x, x * x)
+            return
+        }
+
+        square: Float64 = (1.0 - size) * 0.5
+        half: Float64 = single_asin_near(Float64.sqrt(square), square)
+        result = (SINGLE_HALF_PI - 2.0 * half).copy_sign(x)
+    }
+
+    /// `acos x`.
+    single_acos: function (x: Float64) result: Float64 {
+        size: Float64 = x.abs()
+
+        if size <= 0.5 {
+            result = SINGLE_HALF_PI - single_asin_near(x, x * x)
+            return
+        }
+
+        square: Float64 = (1.0 - size) * 0.5
+        result = 2.0 * single_asin_near(Float64.sqrt(square), square)
+
+        if x < 0.0 {
+            result = SINGLE_PI - result
+        }
+    }
+
+    // Hyperbolic functions, from the exponential and the logarithm.
+
+    /// `sinh x`.
+    single_sinh: function (x: Float64) result: Float64 {
+        grown: Float64 = single_exp_m1(x.abs())
+        result = ((grown + grown / (grown + 1.0)) * 0.5).copy_sign(x)
+    }
+
+    /// `cosh x`.
+    single_cosh: function (x: Float64) result: Float64 {
+        grown: Float64 = single_exp(x.abs())
+        result = (grown + 1.0 / grown) * 0.5
+    }
+
+    /// `tanh x`, which is 1 to a `Float32` long before 20.
+    single_tanh: function (x: Float64) result: Float64 {
+        grown: Float64 = single_exp_m1(x.abs().min(20.0) * 2.0)
+        result = (grown / (grown + 2.0)).copy_sign(x)
+    }
+
+    /// `asinh x`.
+    single_asinh: function (x: Float64) result: Float64 {
+        size: Float64 = x.abs()
+        square: Float64 = size * size
+        result = single_ln_1p(size + square / (1.0 + Float64.sqrt(square + 1.0))).copy_sign(x)
+    }
+
+    /// `acosh x`.
+    single_acosh: function (x: Float64) result: Float64 {
+        above: Float64 = x - 1.0
+
+        if not (above >= 0.0) {
+            result = Float64.NAN
+            return
+        }
+
+        result = single_ln_1p(above + Float64.sqrt(above * (above + 2.0)))
+    }
+
+    /// `atanh x`.
+    single_atanh: function (x: Float64) result: Float64 {
+        size: Float64 = x.abs()
+        result = (0.5 * single_ln_1p(2.0 * size / (1.0 - size))).copy_sign(x)
+    }
+
+    // Powers and roots.
+
+    /// `x^y`, for a positive `x`.
+    single_pow: function (x: Float64, y: Float64) Float64 => single_exp(y * single_ln(x))
+
+    /// The `n`-th root of a positive `x`.
+    single_root: function (x: Float64, n: Float64) Float64 =>
+        if n == 0.0 then Float64.NAN else single_exp(single_ln(x) / n)
+
+    /// The cube root: a guess from the bits, a polynomial, a step of Newton's.
+    single_cbrt: function (x: Float64) result: Float64 {
+        size: Float64 = x.abs()
+
+        if not (size > 0.0 and size < Float64.INFINITY) {
+            result = Float64.NAN
+            return
+        }
+
+        third: @bit64 = @i_div_u_64(single_bits(size), 0x3)
+        guess: Float64 = single_from_bits(@i_add_64(third, SINGLE_CUBE_ROOT_BITS))
+        inverse: Float64 = 1.0 / size
+        near: Float64 = guess * single_cube_root_fix(guess * guess * guess * inverse - 1.0)
+        result = (
+            near - near * (near * near * near * inverse - 1.0) * 0.3333333333333333
+        ).copy_sign(x)
+    }
+
+    /// `sqrt(x^2 + y^2)`: neither square leaves a `Float64`'s range.
+    single_hypot: function (x: Float64, y: Float64) Float64 => Float64.sqrt(x * x + y * y)
+
+    // `erf` and `gamma`.
+
+    /// `erf(size)` for `0 <= size < 4`.
+    single_erf_near: function (size: Float64) result: Float64 {
+        shifted: Float64 = (size * 16.0 - 0.5) + ROUNDER
+        row: @bit_native = @truncate(@bit_and_64(single_bits(shifted), 0x3F))
+        t: Float64 = size - ((shifted - ROUNDER) + 0.5) * 0.0625
+        at: @bit_native = @i_mul_native(row, 0x7)
+        square: Float64 = t * t
+        low: Float64 = single_erf_pair(at, t)
+        middle: Float64 = single_erf_pair(@i_add_native(at, 0x2), t)
+        high: Float64 = single_erf_pair(@i_add_native(at, 0x4), t)
+        top: Float64 = single_erf_rows_at(@i_add_native(at, 0x6))
+        result = size * (low + square * (middle + square * (high + square * top)))
+    }
+
+    /// Two neighbouring coefficients of `single_erf_rows`, as `a + b t`.
+    single_erf_pair: function (at: @bit_native, t: Float64) Float64 =>
+        single_erf_rows_at(at) + t * single_erf_rows_at(@i_add_native(at, 0x1))
+
+    /// The same of `single_erfc_rows`.
+    single_erfc_pair: function (at: @bit_native, t: Float64) Float64 =>
+        single_erfc_rows_at(at) + t * single_erfc_rows_at(@i_add_native(at, 0x1))
+
+    /// `erf x`, which is 1 to a `Float32` from 4 on.
+    single_erf: function (x: Float64) result: Float64 {
+        size: Float64 = x.abs()
+        result = if size < 4.0 then single_erf_near(size) else 1.0
+        result = if x.is_nan() then x else result.copy_sign(x)
+    }
+
+    /// `erfc x`.
+    single_erfc: function (x: Float64) result: Float64 {
+        if x < 0.5 {
+            result = 1.0 - single_erf(x)
+            return
+        }
+
+        if not (x < 10.5) {
+            result = if x.is_nan() then x else 0.0
+            return
+        }
+
+        shifted: Float64 = (x * 8.0 - 4.5) + ROUNDER
+        row: @bit_native = @truncate(@bit_and_64(single_bits(shifted), 0x7F))
+        t: Float64 = x - ((shifted - ROUNDER) + 4.5) * 0.125
+        at: @bit_native = @i_mul_native(row, 0x8)
+        square: Float64 = t * t
+        first: Float64 = single_erfc_pair(at, t)
+        second: Float64 = single_erfc_pair(@i_add_native(at, 0x2), t)
+        third: Float64 = single_erfc_pair(@i_add_native(at, 0x4), t)
+        fourth: Float64 = single_erfc_pair(@i_add_native(at, 0x6), t)
+        result = single_exp(-(x * x))
+            * ((first + square * second) + square * square * (third + square * fourth))
+    }
+
+    /// `gamma x` for `-45 < x < 37`, by `gamma(x + 1) = x gamma(x)` from
+    /// between 2 and 3; NaN elsewhere and at 0, -1, -2 and so on.
+    single_gamma: function (x: Float64) result: Float64 {
+        if not (x > -45.0 and x < 37.0) or (x <= 0.0 and x.floor() == x) {
+            result = Float64.NAN
+            return
+        }
+
+        at: Float64 = x
+        above: Float64 = 1.0
+
+        loop if at >= 3.0 {
+            at -= 1.0
+            above *= at
+        }
+
+        below: Float64 = 1.0
+
+        loop if at < 2.0 {
+            below *= at
+            at += 1.0
+        }
+
+        result = single_gamma_unit(at - 2.5) * above / below
+    }
+
+    /// `ln |gamma x|` for `x > -40`; NaN below and near the zeros between the
+    /// negative integers.
+    single_ln_gamma: function (x: Float64) result: Float64 {
+        if x >= 8.0 {
+            result = (x - 0.5) * single_ln(x) - x + (
+                SINGLE_HALF_LN_2PI + single_stirling(1.0 / (x * x)) / x
+            )
+            return
+        }
+
+        from_one: Float64 = x - 1.0
+
+        if from_one.abs() <= 0.25 {
+            // Adding 0 makes the zero at 1 a positive one.
+            result = from_one * single_ln_gamma_one(from_one) + 0.0
+            return
+        }
+
+        from_two: Float64 = x - 2.0
+
+        if from_two.abs() <= 0.25 {
+            result = from_two * single_ln_gamma_two(from_two) + 0.0
+            return
+        }
+
+        result = if x > -40.0 then single_ln(single_gamma(x).abs()) else Float64.NAN
+
+        if result.abs() < 0.0625 {
+            result = Float64.NAN
+        }
+    }
+}

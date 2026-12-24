@@ -60,6 +60,37 @@ run: function (name: @byte_buffer, f: ref Unary, low: Float64, high: Float64) no
     print_line($"{name} {ns.fixed(1)} ns")
 }
 
+SingleUnary: alias function (x: Float32) Float32
+
+singles: @array(Float32, 4096)
+
+run_single: function (name: @byte_buffer, f: ref SingleUnary, low: Float64, high: Float64) nothing {
+    fill(low, high)
+    i: Int = 0
+    loop if i < COUNT {
+        slot: ref Float32 = ref @array_at(ref singles, i as @bit_native)
+        slot = @array_at(ref inputs, i as @bit_native).to_float32_rounded()
+        i += 1
+    }
+
+    total: Float32 = 0.0
+    start: @bit64 = Os.monotonic_nanos()
+    round: Int = 0
+    loop if round < ROUNDS {
+        i = 0
+        loop if i < COUNT {
+            total += f(@array_at(ref singles, i as @bit_native))
+            i += 1
+        }
+        round += 1
+    }
+    elapsed: @bit64 = @i_sub_64(Os.monotonic_nanos(), start)
+
+    sink += total as Float64
+    ns: Float64 = (elapsed as Uint64).to_float64_rounded() / (COUNT * ROUNDS).to_float64_rounded()
+    print_line($"{name} {ns.fixed(1)} ns")
+}
+
 // The loop and call alone, for scale.
 square: function (x: Float64) Float64 => x * x
 
@@ -83,5 +114,43 @@ main: function () nothing {
     run("cbrt", ref Float64.cbrt, -1000.0, 1000.0)
     run("erf", ref Float64.erf, -3.0, 3.0)
     run("gamma", ref Float64.gamma, 0.5, 20.0)
+    // More functions of both widths.
+    run("exp2", ref Float64.exp2, -100.0, 100.0)
+    run("exp10", ref Float64.exp10, -30.0, 30.0)
+    run("log10", ref Float64.log10, 0.001, 1000.0)
+    run("acos", ref Float64.acos, -1.0, 1.0)
+    run("cosh", ref Float64.cosh, -5.0, 5.0)
+    run("acosh", ref Float64.acosh, 1.0, 50.0)
+    run("atanh", ref Float64.atanh, -1.0, 1.0)
+    run("erfc", ref Float64.erfc, -3.0, 5.0)
+    run("ln_gamma", ref Float64.ln_gamma, 0.5, 100.0)
+    // `Float32`, on ranges its results stay in.
+    run_single("f32 exp", ref Float32.exp, -80.0, 80.0)
+    run_single("f32 exp_m1", ref Float32.exp_m1, -1.0, 1.0)
+    run_single("f32 ln", ref Float32.ln, 1e-30, 1e30)
+    run_single("f32 ln_1p", ref Float32.ln_1p, -0.5, 1.0)
+    run_single("f32 log2", ref Float32.log2, 0.001, 1000.0)
+    run_single("f32 sin", ref Float32.sin, -6.0, 6.0)
+    run_single("f32 sin_big", ref Float32.sin, 1e3, 1e6)
+    run_single("f32 sin_huge", ref Float32.sin, 1e20, 1e38)
+    run_single("f32 cos", ref Float32.cos, -6.0, 6.0)
+    run_single("f32 tan", ref Float32.tan, -1.5, 1.5)
+    run_single("f32 atan", ref Float32.atan, -10.0, 10.0)
+    run_single("f32 asin", ref Float32.asin, -1.0, 1.0)
+    run_single("f32 sinh", ref Float32.sinh, -5.0, 5.0)
+    run_single("f32 tanh", ref Float32.tanh, -5.0, 5.0)
+    run_single("f32 asinh", ref Float32.asinh, -5.0, 5.0)
+    run_single("f32 cbrt", ref Float32.cbrt, -1000.0, 1000.0)
+    run_single("f32 erf", ref Float32.erf, -3.0, 3.0)
+    run_single("f32 gamma", ref Float32.gamma, 0.5, 20.0)
+    run_single("f32 exp2", ref Float32.exp2, -100.0, 100.0)
+    run_single("f32 exp10", ref Float32.exp10, -30.0, 30.0)
+    run_single("f32 log10", ref Float32.log10, 0.001, 1000.0)
+    run_single("f32 acos", ref Float32.acos, -1.0, 1.0)
+    run_single("f32 cosh", ref Float32.cosh, -5.0, 5.0)
+    run_single("f32 acosh", ref Float32.acosh, 1.0, 50.0)
+    run_single("f32 atanh", ref Float32.atanh, -1.0, 1.0)
+    run_single("f32 erfc", ref Float32.erfc, -3.0, 5.0)
+    run_single("f32 ln_gamma", ref Float32.ln_gamma, 0.5, 100.0)
     print_line($"(checksum {sink})")
 }

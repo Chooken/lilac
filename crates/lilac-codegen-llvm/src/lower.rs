@@ -32,8 +32,8 @@ use lilac_codegen::Entry;
 use lilac_error::{bug, codes, Diagnostic};
 use lilac_ir::{
     builtin_layout, format_template_layout, AddressTarget, ArithOp, AtomicOrdering, ConvertOp,
-    FloatWidth, Leaf, LirCallee, LirConst, LirFunc, LirGlobal, LirInst, LirLayout, LirLayoutKind,
-    LirModule, LirOperand, LirTerm, LirTy, PlaceName, Reg, RmwOp, Symbol,
+    FloatWidth, Label, Leaf, LirCallee, LirConst, LirFunc, LirGlobal, LirInst, LirLayout,
+    LirLayoutKind, LirModule, LirOperand, LirTerm, LirTy, PlaceName, Reg, RmwOp, Symbol,
 };
 use lilac_span::Span;
 use lilac_target::{Arch, Os, Scalar, Target};
@@ -71,6 +71,8 @@ struct FnState<'ctx> {
     places: HashMap<PlaceName, PointerValue<'ctx>>,
     place_types: HashMap<PlaceName, LirTy>,
     regs: HashMap<Reg, BasicValueEnum<'ctx>>,
+    /// The blocks that seldom run (`@unlikely`).
+    unlikely: HashSet<Label>,
 }
 
 /// One lowering context: an LLVM module plus the LIR being lowered into it.
@@ -965,6 +967,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             places: HashMap::new(),
             place_types: HashMap::new(),
             regs: HashMap::new(),
+            unlikely: unlikely_blocks(func),
         };
         for (index, (place, ty)) in func.ins.iter().enumerate() {
             if let Some(value) = params.get(index).copied() {
@@ -1599,6 +1602,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             LirCallee::Func(name) => self.lower_direct_call(name, ins, outs, builder, state),
             LirCallee::Reg(reg) => self.lower_indirect_call(reg, ins, outs, builder, state),
             LirCallee::CReg(reg) => self.lower_c_indirect_call(reg, ins, outs, builder, state),
+            LirCallee::Builtin(Leaf::Unlikely) => {}
             LirCallee::Builtin(leaf) => self.lower_builtin_call(*leaf, ins, outs, builder, state),
         }
     }
@@ -2249,6 +2253,21 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         }
     }
 
+    /// Says how often a branch goes each way, which LLVM lays out the code
+    /// and chooses what to inline by.
+    fn weigh(&self, branch: InstructionValue<'ctx>, taken: u64, not_taken: u64) {
+        let number = |weight| self.context.i32_type().const_int(weight, false);
+        let weights = self.context.metadata_node(&[
+            self.context.metadata_string("branch_weights").into(),
+            number(taken).into(),
+            number(not_taken).into(),
+        ]);
+        let kind = self.context.get_kind_id("prof");
+        if branch.set_metadata(weights, kind).is_err() {
+            bug!(self.at(), "a branch takes no weights");
+        }
+    }
+
     /// Lowers a block terminator. `return` → `ret void`; `branch` → `br`;
     /// `branch.if` → `br i1` (the false edge is the next block in layout order
     /// when `els` is absent); `unreachable` → `unreachable`.
@@ -2286,10 +2305,18 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
                     },
                 };
                 let condition = self.cond_value(cond, builder, state);
-                self.checked(
+                let branch = self.checked(
                     builder.build_conditional_branch(condition, then_block, else_block),
                     "branch.if",
                 );
+                let seldom = |label: Option<&Label>| {
+                    label.is_some_and(|label| state.unlikely.contains(label))
+                };
+                match (seldom(Some(then)), seldom(els.as_ref())) {
+                    (true, false) => self.weigh(branch, 1, 2000),
+                    (false, true) => self.weigh(branch, 2000, 1),
+                    _ => {}
+                }
             }
         }
     }
@@ -2435,6 +2462,24 @@ impl<'ctx> Lower<'ctx, '_> {
     }
 }
 
+/// The blocks of `func` that say they seldom run.
+fn unlikely_blocks(func: &LirFunc) -> HashSet<Label> {
+    let says_so = |inst: &LirInst| {
+        matches!(
+            inst,
+            LirInst::Call {
+                func: LirCallee::Builtin(Leaf::Unlikely),
+                ..
+            }
+        )
+    };
+    let blocks = func.blocks.iter();
+    blocks
+        .filter(|block| block.insts.iter().any(says_so))
+        .map(|block| block.label.clone())
+        .collect()
+}
+
 /// The LLVM symbol a `@`-prefixed leaf LIR builtin emits under. `@memcpy`
 /// becomes `.lilac.memcpy` so its in-module definition cannot collide with the
 /// host C library's `memcpy`; the others map to
@@ -2451,6 +2496,7 @@ fn builtin_symbol(leaf: Leaf) -> &'static str {
         Leaf::PtrAdd => ".lilac.ptr_add",
         Leaf::Abort => ".lilac.abort",
         Leaf::SpinHint => ".lilac.spin_hint",
+        Leaf::Unlikely => ".lilac.unlikely",
         Leaf::TraceHead => ".lilac.trace_head",
         Leaf::PanicDepth => ".lilac.panic_depth",
         Leaf::ImageHeader => ".lilac.image_header",

@@ -577,6 +577,7 @@ Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@
 | **`@starts_thread`** | `(entry: ref unknown)` | Says that a thread is about to run the function `entry` (`ref f as ref unknown`), for the check of globals (`E103`, §8). Runs nothing. |
 | **`@trap()`** | `()` |
  Stops the program at once with the target's trap instruction (an abnormal end, not an exit code). Does not return. As a value it is of whatever type is expected (`if c then x else @trap()`). |
+| **`@unlikely`** | `()` | Says that the arm it is in seldom runs, so a release build keeps that code, and what only it calls, out of the way of the rest. Changes no result. |
 | **`@panic`** | `(message: M)` | Writes `panic: <message>` and the stack trace through `@compiler_print`, then exits with code 101. `M` is the type `@compiler_print` takes (`@byte_buffer` without one), with the slot rules of §2: when it is an `@format_args(W)`, a literal, an f-string or one value is a message. Does not return (see §8, "Platform hooks"). As a value it is of whatever type is expected (`if c then @panic("bad") else x`). |
 | **`@atomic_load_W`** | `(ref @bitW): @bitW` | Atomic load. |
 | **`@atomic_store_W`** | `(ref @bitW, @bitW)` | Atomic store. |

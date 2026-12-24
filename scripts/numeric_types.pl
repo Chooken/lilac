@@ -770,15 +770,18 @@ my %accurate = map { $_ => "${_}_accurate" } qw(
 #
 # The `Float64` functions in `%quick` first try a fast tier in plain doubles
 # (a `Scaled` function of the same argument): its pair is rounded when `quick64`
-# says that is sure, and `quick64` is NaN otherwise.
+# says that is sure, and `quick64` is NaN otherwise. Every `Float32` and `Float16`
+# function does the same with its `single_*` function (`float_single.lilac`),
+# which gives a `Float64`.
 my %quick = (exp => 'exp_fast', ln => 'ln_fast');
 
 sub correct_method {
     my ($m, $params, $name, $bits, $fast, $slow, $quick) = @_;
     my $text = "    $m: function ($params) r: $name {\n";
     if (defined $quick) {
-        $text .= "        r = quick64($quick)\n";
+        $text .= "        r = quick$bits($quick)\n";
         $text .= "        if r.is_nan() {\n";
+        $text .= "            \@unlikely()\n";
         $text .= "            s: Scaled = $fast\n";
         $text .= "            r = if s.sure$bits() then s.round$bits() else mp_round$bits($slow)\n";
         $text .= "        }\n";
@@ -803,25 +806,37 @@ sub math_methods {
         $accuracy .= ' Near the zeros between the negative integers only the absolute error is that small (see above).' if $m eq 'ln_gamma';
         $text .= "    /// $accuracy\n";
         if (exists $accurate{$m}) {
-            my $quick = $bits == 64 && exists $quick{$m} ? "$quick{$m}($arg)" : undef;
+            my $quick = $bits != 64 ? "single_$m($arg)" : exists $quick{$m} ? "$quick{$m}($arg)" : undef;
             $text .= correct_method($m, "x: $name", $name, $bits, "$kernel($arg)", "$accurate{$m}($arg)", $quick);
+        } elsif ($bits != 64) {
+            $text .= "    $m: function (x: $name) r: $name {\n";
+            $text .= "        r = quick$bits(single_$m($arg))\n";
+            $text .= "        if r.is_nan() {\n            \@unlikely()\n            r = $kernel($arg).$round()\n        }\n    }\n\n";
         } else {
             $text .= "    $m: function (x: $name) $name => $kernel($arg).$round()\n\n";
         }
     }
     my $base = $bits == 64 ? 'base' : 'base as Float64';
     my $y = $bits == 64 ? 'y' : 'y as Float64';
+    my $quick = sub { $bits == 64 ? undef : "single_$_[0]($_[1])" };
     my $acc = accuracy_text($name, $bits, 1);
     $text .= "    /// The logarithm of `x` to `base`, `ln(x) / ln(base)`. NaN when\n";
     $text .= "    /// `x` is negative or `base` is not positive or is `1.0`.\n";
     $text .= "    ///\n";
     $text .= "    /// $acc\n";
-    $text .= correct_method('log', "x: $name, base: $name", $name, $bits, "log_base_kernel($arg, $base)", "log_base_accurate($arg, $base)");
+    $text .= correct_method('log', "x: $name, base: $name", $name, $bits, "log_base_kernel($arg, $base)", "log_base_accurate($arg, $base)", $quick->('log', "$arg, $base"));
     $text .= "    /// The sine and cosine of an angle in radians, as `(sine, cosine)`; each is\n";
     $text .= "    /// exactly what `sin` and `cos` return.\n";
     $text .= "    ///\n";
     $text .= "    /// $acc\n";
     $text .= "    sin_cos: function (x: $name) (sine: $name, cosine: $name) {\n";
+    if ($bits != 64) {
+        $text .= "        quick_sine: Float64, quick_cosine: Float64 = single_sin_cos($arg)\n";
+        $text .= "        sine = quick$bits(quick_sine)\n";
+        $text .= "        cosine = quick$bits(quick_cosine)\n";
+        $text .= "        if not (sine.is_nan() or cosine.is_nan()) {\n            return\n        }\n\n";
+        $text .= "        \@unlikely()\n";
+    }
     $text .= "        s: Scaled, c: Scaled = sin_cos_kernel($arg)\n";
     $text .= "        sine = if s.sure$bits() then s.$round() else mp_round$bits(sin_accurate($arg))\n";
     $text .= "        cosine = if c.sure$bits() then c.$round() else mp_round$bits(cos_accurate($arg))\n";
@@ -831,21 +846,21 @@ sub math_methods {
     $text .= "    /// `atan2(+-0.0, +0.0)` is `+-0.0`, and infinities give multiples of `pi/4`.\n";
     $text .= "    ///\n";
     $text .= "    /// $acc\n";
-    $text .= correct_method('atan2', "y: $name, x: $name", $name, $bits, "atan2_kernel($y, $arg)", "atan2_accurate($y, $arg)");
+    $text .= correct_method('atan2', "y: $name, x: $name", $name, $bits, "atan2_kernel($y, $arg)", "atan2_accurate($y, $arg)", $quick->('atan2', "$y, $arg"));
     $text .= "    /// `x` raised to the power `y`, with C's special values: `pow(x, +-0.0)` and\n";
     $text .= "    /// `pow(1.0, y)` are `1.0` even for NaN; a negative base with a non-integer\n";
     $text .= "    /// exponent is NaN; `pow(+-0.0, y)` is an infinity for negative `y`; `pow(-1.0, +-inf)` is `1.0`.\n";
     $text .= "    /// Exact when the result is representable (`pow(3.0, 2.0)`).\n    ///\n    /// $acc\n";
-    $text .= correct_method('pow', "x: $name, y: $name", $name, $bits, "pow_kernel($arg, $y)", "pow_accurate($arg, $y)");
+    $text .= correct_method('pow', "x: $name, y: $name", $name, $bits, "pow_kernel($arg, $y)", "pow_accurate($arg, $y)", $quick->('pow', "$arg, $y"));
     $text .= "    /// `x` raised to the integer power `n` (`pow` with an exact exponent).\n    ///\n    /// $acc\n";
-    $text .= correct_method('pow_int', "x: $name, n: Int32", $name, $bits, "pow_kernel($arg, n as Float64)", "pow_accurate($arg, n as Float64)");
+    $text .= correct_method('pow_int', "x: $name, n: Int32", $name, $bits, "pow_kernel($arg, n as Float64)", "pow_accurate($arg, n as Float64)", $quick->('pow', "$arg, n as Float64"));
     $text .= "    /// The cube root (defined for negative values; exact for cubes).\n    ///\n    /// $acc\n";
-    $text .= correct_method('cbrt', "x: $name", $name, $bits, "cbrt_kernel($arg)", "cbrt_accurate($arg)");
+    $text .= correct_method('cbrt', "x: $name", $name, $bits, "cbrt_kernel($arg)", "cbrt_accurate($arg)", $quick->('cbrt', $arg));
     $text .= "    /// `sqrt(x^2 + y^2)` without intermediate overflow; an infinity wins over NaN.\n    ///\n    /// $acc\n";
-    $text .= correct_method('hypot', "x: $name, y: $name", $name, $bits, "hypot_kernel($arg, $y)", "hypot_accurate($arg, $y)");
+    $text .= correct_method('hypot', "x: $name, y: $name", $name, $bits, "hypot_kernel($arg, $y)", "hypot_accurate($arg, $y)", $quick->('hypot', "$arg, $y"));
     $text .= "    /// The `n`-th root of `x`: negative values have odd roots only, `n = 0` is NaN,\n";
     $text .= "    /// and a negative `n` is the reciprocal root.\n    ///\n    /// $acc\n";
-    $text .= correct_method('root', "x: $name, n: Int32", $name, $bits, "root_kernel($arg, n)", "root_accurate($arg, n)");
+    $text .= correct_method('root', "x: $name, n: Int32", $name, $bits, "root_kernel($arg, n)", "root_accurate($arg, n)", $quick->('root', "$arg, n as Float64"));
     return $text;
 }
 

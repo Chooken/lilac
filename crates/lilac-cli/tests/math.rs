@@ -14,7 +14,7 @@
 mod support;
 
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// A function under test: its table name, and how many arguments it takes
@@ -518,6 +518,38 @@ fn float32_agrees_with_the_float64_path_on_every_input() {
     let output = String::from_utf8_lossy(&run.stdout);
     let _ = std::fs::remove_dir_all(&dir);
     assert!(run.status.success(), "disagreements:\n{output}");
+}
+
+/// The quick tier's tables are what `gen_quick.py` writes. Skipped without Python.
+#[test]
+fn quick_tables_match_their_generator() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("math-quick");
+    std::fs::create_dir_all(&out).expect("creates the folder");
+    let output = Command::new("python")
+        .arg(root.join("tools/math-reference/gen_quick.py"))
+        .arg(&out)
+        .output();
+    let output = match output {
+        Ok(output) => output,
+        Err(error) => {
+            eprintln!("skipping: no Python ({error})");
+            return;
+        }
+    };
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+
+    let read = |path: PathBuf| {
+        std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+            .replace("\r\n", "\n")
+    };
+    let file = "float_single_tables.lilac";
+    assert!(
+        read(out.join(file)) == read(root.join("lib/Standard").join(file)),
+        "{file} is stale: run gen_quick.py lib/Standard"
+    );
 }
 
 /// The checked-in tables are what the generator writes: a few of them,

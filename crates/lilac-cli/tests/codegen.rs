@@ -361,3 +361,32 @@ fn global_addresses_are_pointers_in_the_constant() {
         }
     }
 }
+
+/// `@unlikely()` is no code: it weighs the branch that leads to it.
+#[test]
+fn an_unlikely_block_weighs_its_branch() {
+    let source = "\
+f: export function (n: @bit32) r: @bit32 {
+    r = 0x1
+
+    if n == 0x7 {
+        @unlikely()
+        r = 0x2
+    }
+}
+";
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("unlikely.lilac");
+    std::fs::write(&file, source).expect("writes");
+    let output = lilac().arg("emit-llvm").arg(&file).output().expect("runs");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let branch = text.lines().find(|line| line.contains("br i1"));
+    assert!(
+        branch.is_some_and(|line| line.contains("!prof")),
+        "no weights in\n{text}"
+    );
+    assert!(!text.contains("unlikely"), "{text}");
+    assert!(
+        text.contains(r#"!{!"branch_weights", i32 1, i32 2000}"#),
+        "{text}"
+    );
+}

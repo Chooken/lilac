@@ -4,8 +4,9 @@
 
 Draws `rows` fresh random inputs from the function's test domain, computes
 the reference results, builds a release program that checks the Standard
-method on each, and prints the mismatches. Needs a built `target/debug/lilac`
-and `LILAC_SYSROOT` (the test harness assembles one under `target/tmp`).
+function on each, and prints the mismatches. Needs a built `target/debug/lilac`
+(or `LILAC`, another one's path) and `LILAC_SYSROOT` (the test harness assembles
+one under `target/tmp`).
 """
 import os
 import random
@@ -17,11 +18,10 @@ import gen_tests as G
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 
-CALL = {}
 
 
-def call_for(spec):
-    return CALL.get(spec.name) or ('x.' + spec.name + '()' if spec.arity == 1 else 'x.' + spec.name + '(y)')
+def call_for(spec, float_type):
+    return f"{float_type}.{spec.name}({'x' if spec.arity == 1 else 'x, y'})"
 
 
 def main():
@@ -56,12 +56,12 @@ using Standard.Io
 using Standard.Process
 
 hex: function (data: @byte_buffer, at: @bit_native, count: @bit_native) value: @bit64 {{
-    ptr: ref @bit8 = @byte_buffer_ptr(data)
+    ptr: ref @bit8 = ref @byte_buffer_ptr(data)
     value = 0x0
     i: @bit_native = 0x0
     loop {{
         if i == count {{ break }}
-        c: @bit8 = @load_u8(ptr, @i_add_native(at, i))
+        c: @bit8 = @load_u8(ref ptr, @i_add_native(at, i))
         d: @bit8 = if @i_less_than_u_8(c, 0x3A) then @i_sub_8(c, 0x30) else @i_sub_8(c, 0x57)
         value = @bit_or_64(@bit_shift_left_64(value, 0x4), @extend_zero(d))
         i = @i_add_native(i, 0x1)
@@ -78,7 +78,7 @@ main: function () nothing {{
 {inputs}        wb: @bit64 = hex(data, @i_add_native(at, 0x{arity * digits:X}), 0x{digits:X})
         wt: @bit{width} = {want_t}
         want: {float_t} = {float_t}.from_bits(wt as {uint_t})
-        got: {float_t} = {call_for(spec)}
+        got: {float_t} = {call_for(spec, float_t)}
         gb: {uint_t} = got.to_bits()
         if gb != (wt as {uint_t}) and not (got.is_nan() and want.is_nan()) {{
             bad = @i_add_native(bad, 0x1)
@@ -95,7 +95,8 @@ main: function () nothing {{
     env = dict(os.environ)
     env.setdefault('LILAC_SYSROOT', os.path.join(ROOT, 'target', 'tmp', 'sysroot'))
     exe = os.path.join(tmp, 's.exe')
-    subprocess.run([os.path.join(ROOT, 'target', 'debug', 'lilac.exe'), 'build', '-q',
+    lilac = os.environ.get('LILAC', os.path.join(ROOT, 'target', 'debug', 'lilac'))
+    subprocess.run([lilac, 'build', '-q',
                     f"--lib=Standard={os.path.join(ROOT, 'lib', 'Standard')}", '--mode=release',
                     '-o', exe, path], check=True, env=env)
     out = subprocess.run([exe], capture_output=True, text=True).stdout

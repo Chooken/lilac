@@ -368,6 +368,7 @@ Float64: structure {
     exp: function (x: Float64) r: Float64 {
         r = quick64(exp_fast(x))
         if r.is_nan() {
+            @unlikely()
             s: Scaled = exp_kernel(x)
             r = if s.sure64() then s.round64() else mp_round64(exp_accurate(x))
         }
@@ -403,6 +404,7 @@ Float64: structure {
     ln: function (x: Float64) r: Float64 {
         r = quick64(ln_fast(x))
         if r.is_nan() {
+            @unlikely()
             s: Scaled = ln_kernel(x)
             r = if s.sure64() then s.round64() else mp_round64(ln_accurate(x))
         }

@@ -508,6 +508,8 @@ pub enum Intrinsic {
     /// `@spin_hint()`: tells the processor the thread is spinning on a
     /// value (x86 `pause`, Arm `yield`); nothing elsewhere.
     SpinHint,
+    /// `@unlikely()`: says that the block it is in seldom runs.
+    Unlikely,
     /// `@trace_site(depth)`: a line of the stack trace, as a panic writes
     /// it (`.lilac.trace_site`).
     TraceSite,
@@ -742,7 +744,7 @@ impl Signature {
 
 impl Intrinsic {
     /// The intrinsics with a fixed name.
-    const PLAIN: [(&'static str, Self); 70] = [
+    const PLAIN: [(&'static str, Self); 71] = [
         ("@truncate", Self::Truncate),
         ("@extend_zero", Self::ExtendZero),
         ("@extend_sign", Self::ExtendSign),
@@ -766,6 +768,7 @@ impl Intrinsic {
         ("@starts_thread", Self::StartsThread),
         ("@trap", Self::Trap),
         ("@spin_hint", Self::SpinHint),
+        ("@unlikely", Self::Unlikely),
         ("@trace_site", Self::TraceSite),
         ("@byte_buffer_ptr", Self::ByteBufferPtr),
         ("@byte_buffer_len", Self::ByteBufferLen),
@@ -1195,7 +1198,7 @@ impl Intrinsic {
             ),
             Self::Read => sig(&[("address", RefParam("T"))], Some(Slot::Param("T"))),
             Self::Drop => sig(&[("address", RefParam("T"))], None),
-            Self::Trap | Self::SpinHint | Self::Fence(_) => sig(&[], None),
+            Self::Trap | Self::SpinHint | Self::Unlikely | Self::Fence(_) => sig(&[], None),
             Self::Atomic(op, _, width) => {
                 let ty = width.builtin();
                 let address = ("address", Ref(ty));
@@ -1357,6 +1360,9 @@ impl Intrinsic {
             Self::Trap => "Stops the program at once with a trap instruction.",
             Self::SpinHint => {
                 "Tells the processor this thread is waiting in a spin loop (x86 `pause`, Arm `yield`), which saves power and frees a shared core; does nothing on other targets. Use one in each turn of a loop that rereads a value another thread will change."
+            }
+            Self::Unlikely => {
+                "Says that the arm it is in seldom runs, so a release build keeps that code, and the functions only it calls, out of the way of what does. It changes no result."
             }
             Self::TraceSite => {
                 "Line `depth` of the stack trace a panic here would write (0 is this call's own: `  at f (file:line:column)` and a newline), or an empty buffer past the last frame or without stack traces. The text lives as long as the program."

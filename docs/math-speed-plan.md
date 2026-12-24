@@ -1,7 +1,8 @@
 # Math speed plan
 
-> Status: not started. `Float64`'s `exp` and `ln` have a fast tier from
-> before it.
+> Status: steps 1 to 3 are done (`docs/roadmap.md`, 15.1, 15.4 and 15.5).
+> `Float64`'s `exp` and `ln` have a fast tier from before the plan; the
+> branch weights of step 1 are `@unlikely()`.
 
 Make `Standard`'s elementary functions about as fast as the C library's
 while keeping them correctly rounded (`math-plan.md`, phase 5).

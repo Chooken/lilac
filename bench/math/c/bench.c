@@ -46,6 +46,20 @@ static void run(const char *name, double (*f)(double), double low, double high) 
     printf("%-10s %8.1f ns\n", name, (end - start) * 1e9 / (COUNT * ROUNDS));
 }
 
+static float singles[COUNT];
+
+static void run_single(const char *name, float (*f)(float), double low, double high) {
+    fill(low, high);
+    for (int i = 0; i < COUNT; i++) singles[i] = (float)inputs[i];
+    float total = 0.0f;
+    double start = seconds();
+    for (int r = 0; r < ROUNDS; r++)
+        for (int i = 0; i < COUNT; i++) total += f(singles[i]);
+    double end = seconds();
+    sink = total;
+    printf("f32 %-10s %8.1f ns\n", name, (end - start) * 1e9 / (COUNT * ROUNDS));
+}
+
 int main(void) {
     run("exp", exp, -700, 700);
     run("exp_m1", expm1, -1, 1);
@@ -65,5 +79,39 @@ int main(void) {
     run("cbrt", cbrt, -1000, 1000);
     run("erf", erf, -3, 3);
     run("gamma", tgamma, 0.5, 20);
+    run("exp2", exp2, -100.0, 100.0);
+    run("log10", log10, 0.001, 1000.0);
+    run("acos", acos, -1.0, 1.0);
+    run("cosh", cosh, -5.0, 5.0);
+    run("acosh", acosh, 1.0, 50.0);
+    run("atanh", atanh, -1.0, 1.0);
+    run("erfc", erfc, -3.0, 5.0);
+    run("ln_gamma", lgamma, 0.5, 100.0);
+    run_single("exp", expf, -80, 80);
+    run_single("exp_m1", expm1f, -1, 1);
+    run_single("ln", logf, 1e-30, 1e30);
+    run_single("ln_1p", log1pf, -0.5, 1);
+    run_single("log2", log2f, 0.001, 1000);
+    run_single("sin", sinf, -6, 6);
+    run_single("sin_big", sinf, 1e3, 1e6);
+    run_single("sin_huge", sinf, 1e20, 1e38);
+    run_single("cos", cosf, -6, 6);
+    run_single("tan", tanf, -1.5, 1.5);
+    run_single("atan", atanf, -10, 10);
+    run_single("asin", asinf, -1, 1);
+    run_single("sinh", sinhf, -5, 5);
+    run_single("tanh", tanhf, -5, 5);
+    run_single("asinh", asinhf, -5, 5);
+    run_single("cbrt", cbrtf, -1000, 1000);
+    run_single("erf", erff, -3, 3);
+    run_single("gamma", tgammaf, 0.5, 20);
+    run_single("exp2", exp2f, -100.0, 100.0);
+    run_single("log10", log10f, 0.001, 1000.0);
+    run_single("acos", acosf, -1.0, 1.0);
+    run_single("cosh", coshf, -5.0, 5.0);
+    run_single("acosh", acoshf, 1.0, 50.0);
+    run_single("atanh", atanhf, -1.0, 1.0);
+    run_single("erfc", erfcf, -3.0, 5.0);
+    run_single("ln_gamma", lgammaf, 0.5, 100.0);
     return 0;
 }

@@ -580,3 +580,11 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **What breaks.** `x.sin()` and the rest are `E022`, which names the new spelling.
 - **Why.** `docs/roadmap.md`, 15.2.
 - **Tests.** `crates/lilac-cli/tests/math.rs`, `tests/standard`'s `Floats`.
+
+## Quick `Float32` and `Float16` math
+
+- **What.** No names or results changed. `Float32.sin(x)` and the rest are 20 to
+  600 times quicker: each tries plain `Float64`s first, and falls back on the exact
+  way when the last digit is in doubt.
+- **Why.** `docs/roadmap.md`, 15.5.
+- **Tests.** `crates/lilac-cli/tests/math.rs`, `bench/math`.

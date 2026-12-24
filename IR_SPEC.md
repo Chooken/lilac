@@ -815,6 +815,7 @@ join it: it is written once, as LIR, in `lilac_ir::runtime`.
 | `.lilac.image_header` | Linux: the address of the ELF header | `tests/standard/src/Sync` and `Threads/thread_locals` on Linux |
 | `_tls_used`, `_tls_index` | Windows: the thread-local directory | `tests/standard/src/Sync` on Windows; its text, `windows_thread_locals` |
 | `.lilac.spin_hint` | `pause`, `yield`, or nothing | `sync_link.rs` (every native target builds it) |
+| `@unlikely` (no routine) | nothing: a backend may weigh the branches to the block it is in | `codegen.rs`, `an_unlikely_block_weighs_its_branch` |
 | `.lilac.trace_head`, `.lilac.panic_depth` | a thread-local slot's address | the panic and stack-trace run tests |
 | `.lilac.abort` | `llvm.trap` | `lilac_abort_builtin_calls_runtime_definition` |
 | the C entry of an `export`, the entry wrapper | an ABI shim | `c_abi.rs`, `tests/run/c_abi_objects`, `tests/run/entry_arguments` |

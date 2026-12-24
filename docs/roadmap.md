@@ -535,10 +535,24 @@ what each can do come from Clang (`tools/cpu-table/gen.py`).
 The generator fits minimax polynomials with a certified error. Needed by the
 next two.
 
+**Done** (2026-12-24), in `tools/math-reference/minimax.py`.
+
 ### 15.5 `Float32`, every function (M) [speed 3]
 
 About 100 times quicker, as quick as C. Each is checked on all 2^32 inputs.
 Games use these most, so they come before `Float64`.
+
+**Done** (2026-12-24), but for the check on every input: it compares with
+`Float64`, so it waits for 15.6, when it takes minutes instead of 10 hours.
+Until then: every 1,021st input, the reference tables, and each function's worst
+error over 3 million inputs, at least 8 times below the margin it is rounded with.
+
+- Most take 4 to 9 ns, where they took 100 to 3,800. The C library, which does not
+  round exactly, takes 2 to 9: it picks code with fused multiply-add while running
+  (15.7), and Lilac's baseline cannot.
+- `gamma`, `ln_gamma`, `erfc` and `cbrt` are quicker than C's.
+- **`@unlikely()`** is new: it marks an arm that seldom runs, so that the slow path
+  stays out of the quick one.
 
 ### 15.6 `Float64`, one family at a time (L) [speed 4]
 

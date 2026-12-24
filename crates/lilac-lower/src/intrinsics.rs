@@ -176,7 +176,8 @@ impl Lower<'_> {
             | Intrinsic::Memcpy
             | Intrinsic::Memmove
             | Intrinsic::Memset
-            | Intrinsic::SpinHint => {
+            | Intrinsic::SpinHint
+            | Intrinsic::Unlikely => {
                 let Some(name) = leaf_of(intrinsic) else {
                     lilac_error::bug!(span, "intrinsic `{intrinsic:?}` has no leaf");
                 };
@@ -801,6 +802,7 @@ fn leaf_of(intrinsic: Intrinsic) -> Option<Leaf> {
         Intrinsic::PtrAdd => Leaf::PtrAdd,
         Intrinsic::Trap => Leaf::Abort,
         Intrinsic::SpinHint => Leaf::SpinHint,
+        Intrinsic::Unlikely => Leaf::Unlikely,
         _ => return None,
     })
 }

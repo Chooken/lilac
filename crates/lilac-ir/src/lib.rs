@@ -1302,6 +1302,9 @@ pub enum Leaf {
     Abort,
     /// `@spin_hint()`: x86 `pause`, aarch64 `yield`, else nothing.
     SpinHint,
+    /// `@unlikely()`: nothing, but the block it is in seldom runs, which a
+    /// backend may use.
+    Unlikely,
     /// `@image_header()`: where the program's own ELF header is in memory,
     /// for the runtime (`runtime::thread_locals`).
     ImageHeader,
@@ -1313,7 +1316,7 @@ pub enum Leaf {
 
 impl Leaf {
     /// Every leaf.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Memcpy,
         Self::Memmove,
         Self::Memset,
@@ -1321,6 +1324,7 @@ impl Leaf {
         Self::PtrAdd,
         Self::Abort,
         Self::SpinHint,
+        Self::Unlikely,
         Self::ImageHeader,
         Self::TraceHead,
         Self::PanicDepth,
@@ -1337,6 +1341,7 @@ impl Leaf {
             Self::PtrAdd => "@ptr_add",
             Self::Abort => "@lilac_abort",
             Self::SpinHint => "@spin_hint",
+            Self::Unlikely => "@unlikely",
             Self::ImageHeader => "@image_header",
             Self::TraceHead => "@trace_head",
             Self::PanicDepth => "@panic_depth",
@@ -1369,7 +1374,7 @@ impl Leaf {
                 vec![LirTy::byte_ref(), LirTy::BitNative],
                 vec![LirTy::byte_ref()],
             ),
-            Self::Abort | Self::SpinHint => (vec![], vec![]),
+            Self::Abort | Self::SpinHint | Self::Unlikely => (vec![], vec![]),
             Self::ImageHeader => (vec![], vec![LirTy::opaque_ref()]),
             Self::TraceHead => (vec![], vec![LirTy::trace_frame().to_ref().to_ref()]),
             Self::PanicDepth => (vec![], vec![LirTy::BitNative.to_ref()]),
