@@ -36,9 +36,10 @@ Sizes (S, M, L, XL) compare steps with each other.
 on Windows and has not been seen working, and 12 changes the riskiest part
 of it.
 
-**After that, nothing is forced.** 13 fits in anywhere. 15.1 and 15.2 are
-small and worth doing early: 15.1 speeds up every program, and 15.2 renames
-functions, which costs more the longer it waits. The rest of 14 and 15, and
+**After that, nothing is forced.** 13 fits in anywhere. Three steps are worth
+doing early. 15.1 speeds up every program. 13.7 and 15.2 change how number
+code is written, which costs more the longer it waits, so they go together,
+13.7 first. The rest of 14 and 15, and
 all of 16, go best when a game asks. 17 and 18 wait for hardware.
 
 Waffle waits for nothing here.
@@ -215,6 +216,34 @@ a generic that nothing uses. Every other check does.
 been borrowed. Borrows have ended at their last use since 9.10, so this may
 be fixed. Measure it, and fix it if not.
 
+### 13.7 Conversions that have to be asked for (M)
+
+A `@conversion` runs by itself wherever the type is expected, and `as` is
+the same thing written out. So a type can't offer a conversion that only
+`as` may use. A second hook does that:
+
+```lilac
+@cast: function (from: Float64) Float32 => from.to_float32_rounded()
+
+small: Float32 = big as Float32    // runs it
+small: Float32 = big               // E043, and the fix adds `as Float32`
+```
+
+- `as` looks for a `@conversion`, then a `@cast`. Nothing else looks for a
+  `@cast`: not assignments, arguments, operators or `match`.
+- It is one step like a `@conversion`, takes its source by value or
+  `readonly`, and cannot fail. Declaring both for one pair of types is an
+  error.
+- `@has_hook(@cast, …)` finds one, like any hook.
+- **In `Standard`:** the conversions that keep the number and may round its
+  last digits. Those are a wider integer to a float, and a float to a
+  narrower one. The `to_floatN_rounded` methods stay, for code that wants
+  to say so.
+- **Not** the ones that can give a different number: `to_int_truncated`
+  drops the fraction, and `to_uint8_wrapping` turns 300 into 44. Their names
+  say what happens, and `as` would hide it.
+- `@cast` is a working name.
+
 ---
 
 ## Stage 14: Gaps in `Standard`
@@ -279,11 +308,24 @@ Marking functions internal let it inline across the program and made `exp`
 - **Measure** Waffle's demo and The Lost Grammar too, and the time a Release
   build takes.
 
-### 15.2 `Float64.sin(x)`, and `Float` (S–M) [speed 0]
+### 15.2 `Float.sin(x)` (S–M) [speed 0]
 
-The elementary functions become static functions, as math writes them, and
-`Float` is an alias for `Float64`. This renames calls in `Standard`, Waffle
-and the games, so it is one sitting.
+Agreed on 2026-12-24:
+
+- **`Float` is an alias for `Float64`**, on every target and in every
+  project. It is not a setting: a library written for one size could fail to
+  compile, or be laid out differently, under the other. Games write `Float32`
+  where size matters.
+- **What math writes as a function is one of the type's.** `sin(x)` is a new
+  value made from `x`, not something `x` has: `Float.sin(x)`,
+  `Float.sqrt(x)`, `Float.pow(x, y)`, `Float.atan2(y, x)`.
+- **Adjusting a number you have stays a method**, so it reads in a chain:
+  `speed.abs().min(limit)`. That is `abs`, `floor`, `round`, `min`, `max`,
+  `clamp` and `lerp`, with the questions (`is_nan`) and the conversions.
+
+`math-speed-plan.md`, step 0, has the whole list. It renames about 130 calls
+in Waffle and The Lost Grammar, so it is one sitting. The old spelling's
+error names the new one.
 
 ### 15.3 Choosing the CPU (M) [math 8]
 
@@ -311,6 +353,25 @@ on the usual ranges.
 
 Used where 15.3 says the CPU has it, with the same results bit for bit.
 
+### 15.8 A setting for fast math (S–M)
+
+`build.math = "precise"` (the default) or `"fast"`, with a flag and a
+constant in `@builtin.Build` for libraries to read. Fast skips the check that
+a result is exactly rounded, and the slow path behind it, so the last digit
+may differ. Each function's docs give its error in both.
+
+- **After 15.5 and 15.6**, whose quick paths it uses. Until then there is
+  nothing to skip to.
+- **Measured first, and only built if it is worth it.** `Float32` may be as
+  quick as C while exact, and then only `Float64` and vectors gain.
+- **It covers the functions of 15.2 only.** `+`, `*` and comparisons never
+  change. Letting the compiler rearrange arithmetic, as C's `-ffast-math`
+  does, breaks checks for NaN and gives different answers on different
+  machines.
+- A constant worked out while compiling gives what the program would. A
+  shared library and its program have to agree on the setting, so it goes in
+  the fingerprint.
+
 ---
 
 ## Stage 16: Vector instructions
@@ -336,7 +397,8 @@ and never sees an intrinsic.
 ### 16.4 Math on vectors (L)
 
 `sqrt`, `sin`, `exp` and the rest on every lane at once, with the same exact
-results.
+results, or quicker ones under 15.8's setting. Lanes gain the most from it,
+since one that needs the slow path holds up the others.
 
 ### 16.5 Vectors and matrices for games (M) [math 9]
 
@@ -615,6 +677,7 @@ before it becomes a step.
 ## Not planned
 
 - **`for` loops and `return` with a value.** Declined.
+- **C's `-ffast-math`**, or any setting that changes plain arithmetic (15.8).
 - **Going on after a panic.** A panic ends the program.
 - **Bitwise operators on `Int`.** They belong to the `Bits` types.
 - **A compile cache**, until compile times hurt.
@@ -630,6 +693,8 @@ before it becomes a step.
 - **15.1 changes what every Release program looks like.** Panic traces have to
   keep naming functions, and exports have to stay visible.
 - **15.2 breaks callers.** The compiler finds them all.
+- **A cast that rounds is easy to stop noticing.** 13.7 keeps to conversions
+  that give the same number to within rounding.
 - **Vectors touch every layer**: types, layouts, C calls, LIR and the
   backend. 16.1 is the test of whether the design holds.
 - **Apple could remove StoreKit 1.** Games only see `Mobile.Store`, so the
