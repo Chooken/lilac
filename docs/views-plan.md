@@ -202,7 +202,7 @@ Decisions (implemented):
 ## Later
 
 - **`MutexGuard` as a scoped structure.** Done (2026-12-22,
-  `docs/roadmap.md` 9.3): `MutexGuard` and `ReentrantMutexGuard` are
+  `docs/roadmap-done.md` 9.3): `MutexGuard` and `ReentrantMutexGuard` are
   scoped structures.
 - **Exclusivity.** `f(ref list, list.get(0))`, where `f` grows `list`
   and then reads the element, needs a law of exclusivity (Swift, Hylo).

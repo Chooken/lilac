@@ -9,7 +9,9 @@ guide](graphics-engine/README.md) builds an engine with it.
 to write them, and [`AGENTS.md`](../AGENTS.md) how the compiler and
 `Standard` work inside.
 
-**What comes next** is in [the roadmap](roadmap.md), and nowhere else. The
+**What comes next** is in [the roadmap](roadmap.md), and nowhere else.
+[Its finished stages](roadmap-done.md) keep their numbers, which code
+comments use. The
 plans below are the reasons behind work that is mostly done. Where one
 disagrees with `SPEC.md` or `AGENTS.md`, the plan is out of date.
 [Standard changes](standard-changes.md) lists what changed in the library.
@@ -18,15 +20,15 @@ disagrees with `SPEC.md` or `AGENTS.md`, the plan is out of date.
 
 | Plan | Status | Still open |
 |---|---|---|
-| [Roadmap](roadmap.md) | in progress | it says itself |
-| [Strings](string-plan.md), [how](string-implementation.md) | phases 0 to 5, and case mapping | character properties, UTF-16, speed |
-| [Memory safety](memory-safety-plan.md) | agreed | all of it: the roadmap's stage 9 |
-| [Threads](threads-plan.md) | phases 1 to 4 | sendable and shareable types, `Standard.Threads`, scoped threads; the roadmap's stage 9 has it |
-| [Math](math-plan.md) | phases 0 to 6; `Random` came with the roadmap (2.9) | choosing the CPU, linear algebra, SIMD |
-| [Math speed](math-speed-plan.md) | not started | all of it |
-| [iOS](ios-plan.md) | built | it has never run on a Mac: the roadmap's 1.5 |
+| [Roadmap](roadmap.md) | stages 0 to 10 [done](roadmap-done.md) | stages 11 to 19 |
+| [Strings](string-plan.md), [how](string-implementation.md) | phases 0 to 5, and case mapping | character properties, UTF-16, speed: the roadmap's stage 14 |
+| [Memory safety](memory-safety-plan.md) | done, phases 0 to 7 | checked builds: the roadmap's stage 19 |
+| [Threads](threads-plan.md) | done, phases 1 to 6 | a thread pool, `RwLock`: the roadmap's stage 14; async |
+| [Math](math-plan.md) | phases 0 to 6; `Random` came with the roadmap (2.9) | choosing the CPU, linear algebra, SIMD: the roadmap's stages 15 and 16 |
+| [Math speed](math-speed-plan.md) | not started | all of it: the roadmap's stage 15 |
+| [iOS](ios-plan.md) | built | it has never run on a Mac: the roadmap's stage 17 |
 | [Moves](moves-plan.md) | phases 1 to 4 | phase 5, only if it is needed |
-| [Loop if](loop-if-plan.md) | phases 1 and 2 | phase 3, an optional editor hint |
+| [Loop if](loop-if-plan.md) | phases 1 and 2 | phase 3, an editor hint: the roadmap's 13.3 |
 
 ## Finished plans
 

@@ -3,7 +3,7 @@
 > Status: agreed, 2026-12-22 ("Decisions", at the end). "Allocators
 > and arenas" was decided on 2026-12-21. It replaces "references are
 > sharp" (2026-11-02), which left dangling references unchecked, and
-> the moves plan's "`@move` is a promise". `docs/roadmap.md`'s stage 9
+> the moves plan's "`@move` is a promise". `docs/roadmap-done.md`'s stage 9
 > builds it.
 >
 > Goal: a program that never writes `unsafe` cannot reach freed memory
@@ -373,7 +373,7 @@ This is the one place to check at run time, and it is library code:
 ## Allocators and arenas
 
 > Decided 2026-12-21. It needs none of rules 1-3, so it can land first:
-> `docs/roadmap.md`'s 9.2.
+> `docs/roadmap-done.md`'s 9.2.
 
 ### Every allocator is safe on any thread
 
@@ -600,10 +600,10 @@ corruption while testing.
 ## Phases
 
 Each phase can ship on its own, and each removes one of the examples
-above. `docs/roadmap.md`'s stage 9 orders them with the threads plan's
+above. `docs/roadmap-done.md`'s stage 9 orders them with the threads plan's
 phases.
 
-0. **Allocators and arenas** (done 2026-12-22, `docs/roadmap.md` 9.2;
+0. **Allocators and arenas** (done 2026-12-22, `docs/roadmap-done.md` 9.2;
    "Allocators and arenas"). The
    arena's lock, its state on its own pages and its live count with the
    `reset`/drop panic (Debug allocation sites, `unsafe_reset`), with
@@ -613,7 +613,7 @@ phases.
    work, whose proof program uses an arena per worker.
 
 1. **`unsafe ref`, and no `ref` in ordinary structures** (rule 1; done
-   2026-12-22, `docs/roadmap.md` 9.3). Add
+   2026-12-22, `docs/roadmap-done.md` 9.3). Add
    the type modifier (parser, `TypeRef`, symbols, editor). Move
    `Standard`'s stored references by the table above, make
    `lilac-bindgen` emit `unsafe ref` for pointer fields (regenerate
@@ -621,27 +621,27 @@ phases.
    wrappers and tests the same way. Then make a `ref` field,
    payload, element or global `E072`. Closes example 4.
 2. **Every reference is tracked** (rule 2; done 2026-12-22,
-   `docs/roadmap.md` 9.9, with handles added). Give `ref` and `readonly`
+   `docs/roadmap-done.md` 9.9, with handles added). Give `ref` and `readonly`
    locals and outs sources, like scoped locals. Apply the receiver
    rule. Retire `lent` and `E084` (keep `lent` as an alias with a fix
    for a while), and end borrows at their last use. Closes example 1.
 3. **A reference keeps its place** (rule 3; done 2026-12-22,
-   `docs/roadmap.md` 9.10). Track live ranges of
+   `docs/roadmap-done.md` 9.10). Track live ranges of
    references, add the replace and move checks with `E099`, infer call
    summaries, check the arguments of one call against each other, and
    show summaries on hover. `E079` becomes the move case. Closes
    examples 2 and 3 and the views plan's exclusivity item.
 4. **`Shared` checks its accesses, and `Pool`** (done 2026-12-22,
-   `docs/roadmap.md` 9.11). Add the access hooks
+   `docs/roadmap-done.md` 9.11). Add the access hooks
    (or guards), the atomic state in `SharedData`, `Weak` through the
    same path, and `Pool[T]`/`Handle[T]` with tests in
    `tests/standard`. Closes example 5.
-5. **Globals** (done 2026-12-22, `docs/roadmap.md` 9.12). A reference into a global is tracked like one into a
+5. **Globals** (done 2026-12-22, `docs/roadmap-done.md` 9.12). A reference into a global is tracked like one into a
    local. Summaries also record the globals a function may replace, so
    holding a reference into `G` across a call that may replace `G` is
    `E099`. Locking a `Mutex` global changes no structure, so standard
    output's lock is unaffected.
-6. **Handles over local state** (done 2026-12-22, `docs/roadmap.md`
+6. **Handles over local state** (done 2026-12-22, `docs/roadmap-done.md`
    9.13). `Allocator.from`, `Writer.from` and
    `Reader.from` over a local hide an `unsafe ref` behind a safe-looking
    call. Safe constructors take a global, a stateless type or a
@@ -653,7 +653,7 @@ phases.
    and `Shared`'s atomic access state stops races on shared values. A
    scoped thread's job may borrow, and while it runs what it borrows is
    its own (`docs/threads-plan.md`, decisions 5 and 6).
-   Globals (done 2026-12-22, `docs/roadmap.md` 9.15): one that a thread's
+   Globals (done 2026-12-22, `docs/roadmap-done.md` 9.15): one that a thread's
    code uses may not change once a thread may run (`E103`), unless its type
    has threads take turns.
 8. **Later, if wanted: checked builds** ("Checked builds"): a
@@ -668,7 +668,7 @@ The documentation follows each phase: `SPEC.md` §1 (ownership) and §5
 
 ## Decisions
 
-The open questions were settled on 2026-12-22 (`docs/roadmap.md`'s 9.1):
+The open questions were settled on 2026-12-22 (`docs/roadmap-done.md`'s 9.1):
 
 1. **A stored pointer is `unsafe ref T`**, a modifier in the `readonly`
    family. Setting one from a tracked reference writes nothing more:
@@ -677,7 +677,7 @@ The open questions were settled on 2026-12-22 (`docs/roadmap.md`'s 9.1):
 2. **`Shared` checks its accesses with access hooks**
    (`@on_borrow`/`@on_borrow_end`), so code that uses it reads as it
    does today. Guards and one static region per type were turned down.
-   Built narrower (2026-12-22, `docs/roadmap.md` 9.11): only a reference
+   Built narrower (2026-12-22, `docs/roadmap-done.md` 9.11): only a reference
    that another handle's change could break is counted, `@on_change` asks
    before such a change, and threads are not covered.
 3. **Summaries are inferred from bodies**, exact per instance, and the

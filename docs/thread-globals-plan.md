@@ -1,6 +1,6 @@
 # Globals across threads
 
-`docs/roadmap.md` 9.15. **Done** 2026-12-22, with the three
+`docs/roadmap-done.md` 9.15. **Done** 2026-12-22, with the three
 recommendations at the end agreed. "As built" says where it differs.
 
 ## The hole

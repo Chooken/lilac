@@ -1,4 +1,4 @@
-//! What a native link imports (`[imports]`, `docs/roadmap.md` 6.5): each
+//! What a native link imports (`[imports]`, `docs/roadmap-done.md` 6.5): each
 //! mounted library's `lilac.toml` names the system libraries its
 //! namespaces' `extern`s come from, and after dead-code elimination the
 //! `extern`s still in use say which symbols the link needs from each. The

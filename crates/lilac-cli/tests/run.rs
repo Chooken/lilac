@@ -6,7 +6,7 @@
 //! `support::sysroot`). Elsewhere, and for `// libc` programs, they
 //! build with `--libc`, linking through the toolchain `clang` (as
 //! `LILAC_LINKER`). Every program is written in three parts
-//! (`LILAC_CODEGEN_PARTS`, `docs/roadmap.md` 7.4), so the split the
+//! (`LILAC_CODEGEN_PARTS`, `docs/roadmap-done.md` 7.4), so the split the
 //! backend makes of a large program is tested on small ones; the book and
 //! the test projects keep the one-part path.
 //!

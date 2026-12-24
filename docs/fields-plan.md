@@ -1,6 +1,6 @@
 # Walking a structure's fields
 
-`docs/roadmap.md` 8.3, for Waffle's inspector, saves, reloads and undo,
+`docs/roadmap-done.md` 8.3, for Waffle's inspector, saves, reloads and undo,
 which all go through a value field by field. Decided on 2026-12-21: an
 overloaded hook, like `@format`.
 

@@ -1,4 +1,4 @@
-//! Writing machine code on several threads (`docs/roadmap.md` 7.4): a
+//! Writing machine code on several threads (`docs/roadmap-done.md` 7.4): a
 //! module is split by function into parts, each lowered, inlined and
 //! written in an LLVM context of its own, and the objects are linked
 //! together.

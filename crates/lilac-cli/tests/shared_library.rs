@@ -1,5 +1,5 @@
 //! `build.emit = "library"`: a program loads a shared library, calls it,
-//! unloads it and loads a changed one (`docs/roadmap.md` 7.1), a value
+//! unloads it and loads a changed one (`docs/roadmap-done.md` 7.1), a value
 //! the old one made outlives it (7.2), and a library uses the program's
 //! runtime (7.3).
 //!
@@ -769,7 +769,7 @@ fn a_library_needs_an_export_and_its_hooks() {
 }
 
 /// A debugger keeps a loaded library's PDB open, which must not stop the
-/// next build (`docs/roadmap.md` 10.3).
+/// next build (`docs/roadmap-done.md` 10.3).
 #[cfg(windows)]
 #[test]
 fn a_held_pdb_does_not_stop_a_rebuild() {

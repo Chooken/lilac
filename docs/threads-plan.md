@@ -1,6 +1,6 @@
 # Threads Plan
 
-> Status: proposed 2026-10-27, refreshed 2026-12-22 (`docs/roadmap.md`
+> Status: proposed 2026-10-27, refreshed 2026-12-22 (`docs/roadmap-done.md`
 > 9.4) for `readonly`, scoped structures, `unsafe ref` and the
 > memory-safety plan. Phase 1 is done (guard pages, the default stack
 > size, `spawn_with`, `available_parallelism`); the native Linux thread
@@ -70,7 +70,7 @@
   `Shared[Sync.Mutex[T]]` is the shared, locked form.
 - **Allocation**: `Heap.default_allocator` is a `GeneralAllocator`,
   which is locked, so allocating from any thread is safe.
-  `ArenaAllocator` takes a lock too (`docs/roadmap.md`'s 9.2: every
+  `ArenaAllocator` takes a lock too (`docs/roadmap-done.md`'s 9.2: every
   allocator safe on any thread; `LocalArena`, the unlocked one, never
   becomes an `Allocator`).
 - **Panics** abort the process from any thread (exit 101), with that
@@ -81,7 +81,7 @@
   (read only through this reference), `lent T` (a parameter not kept),
   scoped structures (live in locals, parameters and outs, never longer
   than what they borrow, `E080`), and `docs/memory-safety-plan.md`'s
-  rule 1 (`docs/roadmap.md` 9.3): an ordinary structure, either or
+  rule 1 (`docs/roadmap-done.md` 9.3): an ordinary structure, either or
   global holds no `ref`, only an `unsafe ref`, which the compiler does
   not check.
 - **Free error numbers**: this plan's first draft used `E080` and
@@ -463,7 +463,7 @@ Done (2026-12-22). What differs from the text below:
 
 ## Phase 5: thread-locals and better failures (compiler and library)
 
-**Done** 2026-12-22 (`docs/roadmap.md` 9.14), but the stack overflow message.
+**Done** 2026-12-22 (`docs/roadmap-done.md` 9.14), but the stack overflow message.
 
 - **Thread-local globals**: `name: thread_local T = constant`, lowered
   to LLVM `thread_local` (local-exec on Linux, as `@trace_head` is now).
@@ -484,7 +484,7 @@ Done (2026-12-22). What differs from the text below:
 
 ## Phase 6: globals across threads (compiler)
 
-**Done** 2026-12-22 (`docs/roadmap.md` 9.15), as `docs/thread-globals-plan.md`
+**Done** 2026-12-22 (`docs/roadmap-done.md` 9.15), as `docs/thread-globals-plan.md`
 has it rather than as below.
 
 A global of a non-shareable type that both a thread's job and other

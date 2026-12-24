@@ -1,139 +1,47 @@
 # Lilac roadmap
 
-> Status: agreed and started, 2026-12-16. One plan in place of three:
-> `architecture-review-plan.md`, `book-friction-plan.md` (with
-> `book-friction-implementation.md`) and `mobile-plan.md`. Everything
-> still open in them is here, checked against the tree on 2026-12-16.
-> What is finished or declined is left out. The appendix says where each
-> old item went. The old files are in git's history.
->
-> Steps marked [review] were added on 2026-12-20 from an outside review of
-> the language at commit `7296993`. Each claim was checked against the tree
-> first. The appendix says what was taken and what wasn't.
->
-> Stage 7 was added on 2026-12-21, for Waffle. What was stage 7 is now
-> stage 8.
->
-> Stages 9 and 10 were added on 2026-12-22: everything left that can be
-> built on Windows, in order. Stage 8 is now the three steps done for
-> Waffle's editor. The rest of what it held is in "Later", at the end,
-> with what waits for a Mac or a phone.
+> Rewritten on 2026-12-24. This is everything still to do, and nothing
+> that is done. Stages 0 to 10 are finished: [their
+> record](roadmap-done.md) keeps the old step numbers, so new stages start
+> at 11.
 
-The goals behind them:
+The goals behind it:
 
 - **A beginner's first programs need no apologies.** The book
   (`docs/book/`) explains nothing away.
-- **The language is separate from the standard library.** Someone can
-  write another one: smaller, for one architecture, or for an operating
-  system of their own.
-- **A phone game can be written in Lilac**, with notifications and
-  purchases, and Android can be added later without changing games.
-- **The compiler works each fact out once**, in one place, in the
-  earliest pass that can.
+- **The compiler favours no library and no operating system.** Someone
+  can write another standard library, or an operating system of their own.
+- **It is quick where games need it**, without asking a beginner to know
+  why.
+- **A phone game can be written in Lilac**, and Android can be added later
+  without changing games.
 
 ## The order
 
 | Stage | What | Needs | Size |
 |---|---|---|---|
-| 0 | A safety net: land the tree, CI, the book as a test | nothing | M |
-| 1 | Fix what is wrong today: C calls, `Map`, views of temporaries, slow debug builds, iOS on a Mac, guards that outlive their value, equality | 0 | M |
-| 2 | Library and first-chapter friction | 0 | L |
-| 3 | Phone services: notifications and purchases | 1.1, 1.5, 2.12, a Mac | L |
-| 4 | Compiler groundwork | 0 | XL |
-| 5 | Language features | 4 | L |
-| 6 | A second standard library can be written | 0, and 1.1 for 6.4 | XL |
-| 7 | Code that changes while it runs | 6.1 | L |
-| 8 | For Waffle's editor: debug information, walking fields | nothing | M |
-| 9 | Memory safety and threads | nothing | XL |
-| 10 | Small steps, fitted in between stage 9's | nothing | S each |
-| Later | A Mac or a phone, compile time, checked builds, other plans | varies | |
+| 11 | CI passes on every system | you to push, and the logs | M |
+| 12 | The compiler favours no operating system | 11 | L |
+| 13 | Loose ends | nothing | mostly S |
+| 14 | Gaps in `Standard` | nothing (14.4 and 14.5 are better after 11) | L |
+| 15 | Speed: every program, then math | nothing | XL |
+| 16 | Vector instructions | 15.3 | XL |
+| 17 | iPhone: notifications and purchases | a Mac and a phone | L |
+| 18 | Android | 17's surface | XL |
+| 19 | Checked builds | nothing | L |
 
 Sizes (S, M, L, XL) compare steps with each other.
 
-After stage 1, stages 2, 3, 4 and 6 don't depend on each other, apart
-from the one step stage 3 takes from stage 2. The recommended order is 0,
-1, 2, 4, 5, 6, 7, with 3 fitted in when a Mac and a phone are at hand and a
-game is close to needing it (Waffle's roadmap puts phones last, at its
-M7). Stage 7 has to be done before Waffle's M5 (its phase 6). Of stage 6 it
-needs only 6.1, so it can come forward if Waffle gets there first.
+**11, then 12.** They go first because code for Linux and macOS is written
+on Windows and has not been seen working, and 12 changes the riskiest part
+of it.
 
-Then 8 and 9, in order. Stage 10's steps go in between stage 9's when
-something asks for one. "Later" waits for a Mac, a phone, or a program
-that needs it.
+**After that, nothing is forced.** 13 fits in anywhere. 15.1 and 15.2 are
+small and worth doing early: 15.1 speeds up every program, and 15.2 renames
+functions, which costs more the longer it waits. The rest of 14 and 15, and
+all of 16, go best when a game asks. 17 and 18 wait for hardware.
 
-## Where things stand
-
-Done since the three plans were written:
-
-- Bits types, `ref` variables that always read through, and readonly
-  parameters (friction 36, 38 and 23). 23's rename came in 2.1.
-- `lilac run` (friction 26), built with the iOS work.
-- The iOS target, `[ios]`, bundling, signing and `SDL.run_app`
-  (`docs/ios-plan.md`). It has never run on a Mac.
-- `GetCommandLineW` is bound and in the `kernel32` stub, which was the
-  awkward part of command-line arguments (friction 6).
-
-As of 2026-12-22, stages 0 to 8 are done, apart from what needs a Mac or
-a phone: the rest of 1.5, and stage 3. CI (0.3) is written and the
-commits have been pushed since; 0.3 is done once a run on GitHub
-passes. **Stage 9 is done too**: all of 9.1 to 9.15 are
-done, and stage 10's steps are fitted in as they are asked for.
-
-## What merging changed
-
-Where the plans overlapped or disagreed, this one picks:
-
-| Topic | Before | Now |
-|---|---|---|
-| Checking top-level arms that aren't built | Friction 5.1 re-ran the compiler from `conditional.rs`. Architecture phase 5 deletes that file | Only the second: guards (4.6), then the check on top (4.7) |
-| Walking a map or a range | Friction planned `MapView` and `RangeView`. The tree has a new `Iterator[T]` | `Iterator[T]` for both, made scoped (1.2, 2.5) |
-| Conditions as `Bool` | Early, taught to each of the places that fold constants | After there is one evaluator (4.5), so it is taught once (5.2) |
-| Functions that never return | On its own | After the three "does this end the path" tests become one (4.3) |
-| Inferring generic arguments | On its own | After a type parameter knows its owner (4.3). Today the caller's `T` and the callee's `T` are one type |
-| New error messages | Added to `E010` | After `E010` and `E060` are split (4.4), where a step would add to them |
-| What keeps a library's function alive | "A function named `main`" | `@root` (6.1), written so a shared library's `export`s can be roots too (7.1). Android and Waffle's reloadable game module both need that |
-| The frameworks a phone library needs | Every game lists them | The same at first. Once libraries have manifests (6.5), `Mobile` lists its own |
-| Testing on a Mac | By hand | CI's macOS machine has Xcode, so linking, bundling, the Simulator and `ObjC` are tested there (0.3) |
-
-## Decisions
-
-Made on 2026-12-16:
-
-- **`Iterator[T]` is scoped, and its entries hold `ref`s** (1.2). An
-  iterator that copies each key and value is slow for `String` keys, and
-  changing `pair.value` would change a copy. An unscoped one can outlive
-  its map.
-- **An arm that isn't built is checked as part of a build that picks
-  it** (4.7). An arm for Linux is checked as the Linux program, so it
-  sees what it would see there.
-
-Made on 2026-12-20:
-
-- **`==` on a structure compares field by field** when a field has its own
-  `@eql` (1.7).
-- **Float `==` is IEEE equality** (1.8).
-- **`match` takes any literal the value has an `@eql` for**: numbers,
-  characters, text and floats (5.1). It came forward, after 1.8.
-
-Made earlier:
-
-- **Friction:** `for` loops, dangling-`ref` checks, default types for
-  literals and `return` with a value are declined. Items the review had
-  no comment on count as approved.
-- **Debug inlining** first, then one audited `unsafe` module (1.4, 4.3).
-- **"Live" has one meaning** (4.5): an error about a constant operand
-  always reports. An error about reaching a function needs a root.
-- **`main` leaves the compiler** (6.1). `@entry` stays the entry point,
-  and `main` is only what `Standard` calls.
-- **A second backend** stays possible and isn't planned.
-- **The math reference tables are checked in** (0.2).
-- **`E010` and `E060` are split** by what the user has to do (4.4).
-- **A custom operating system must be possible** (stage 6).
-- **The store is StoreKit's Objective-C API.** It is deprecated since iOS
-  18 but works, needs no Swift in the build, and can be replaced later
-  without changing a game.
-- **The first phone cut** is notifications and purchases.
-- **C calls: sizes in the compiler, signs in the bindings** (1.1).
+Waffle waits for nothing here.
 
 ## Ground rules
 
@@ -147,430 +55,310 @@ Made earlier:
   `examples/`, Waffle, and the guide's engine
   (`docs/graphics-engine/tools/engine`), which is Waffle's copy.
 - Snapshots (`tests/ui/*.lir`, `*.ll`) stay byte-identical except where a
-  step says otherwise (1.1, 1.4, 4.3 and 6.1). A re-bless is its
-  own commit.
+  step says otherwise. A re-bless is its own commit.
 - A step that claims a speed-up is measured before and after
   (`lilac check --timings`, release compiler, `Standard` mounted).
 - The compiler names no library type, function or convention.
 - No new warnings. Optional advice is a faded editor hint.
 - A plan never picks an error number. The step that adds the error takes
-  the next free one in `lilac_error::codes`. The threads plan picked
-  `E080` and `E081`, and both have since been used for other things.
+  the next free one in `lilac_error::codes`.
+- An intrinsic is one operation that every processor has its own
+  instruction for (arithmetic, atomics, vectors), or something only the
+  compiler knows (sizes, layouts, reflection). What belongs to one
+  operating system or one processor goes in a library, as an `extern` or
+  an assembly function.
 
 ---
 
-## Stage 0: A safety net
+## Stage 11: CI passes on every system
 
-### 0.1 Land the working tree (S)
+### 11.1 One passing run (M)
 
-**Done** (2026-12-16).
+`.github/workflows/ci.yml` has run five times, last on 2026-12-22 at commit
+`a40e15b5`, and has never passed. In that run, `cargo test` failed on
+Windows, Linux and macOS, and the iOS job failed at "Link for a device".
+Formatting and clippy passed.
 
-Commit what is there, in pieces, since every later step is its own
-commit: the iOS work, the guide and engine documents, and the map work
-(after 1.2).
+The Windows failure is notable, since the same tests pass on the
+development machine, so something there depends on that machine.
 
-### 0.2 The gates pass on a fresh clone (S)
+- Push `ai`. It is more than 20 commits ahead.
+- Read the logs. GitHub shows them only to someone signed in with access to
+  the repository.
+- Fix what fails, one commit per cause, with the test that shows it.
+- Update the actions that ask for Node.js 20, which GitHub has deprecated.
 
-**Done** (2026-12-16).
+The steps after the tests have never run either, because the tests fail
+first: "Nothing was skipped", and booting `examples/bare` in QEMU.
 
-`crates/lilac-cli/tests/math.rs` reads `tools/math-reference/data/` with
-`include_str!`, and `.gitignore` lists that folder. So tests and clippy
-don't compile on a clone until someone runs `gen_tests.py`.
+**Done when** one run is green on every job.
 
-- Check the tables in (102 files, 1 MB) and drop the ignore line.
-- Add a test that regenerates one small table and compares it, skipped
-  without Python.
-- Delete the empty, tracked `SPEC.md.new`.
-- Rename `m0.rs` to `m6.rs` and `m4_regressions.rs` by area.
+### 11.2 What that run has to show (S)
 
-### 0.3 CI (M)
+These were written on Windows and only linked for the other systems. A green
+run should include a test that runs each one. Add the test where there is
+none.
 
-**Written** (2026-12-16), in `.github/workflows/ci.yml`. It hasn't run yet,
-since nothing has been pushed.
-
-One GitHub workflow runs the three gates on Windows, Linux and macOS.
-
-- LLVM 18.1.8 is installed as `AGENTS.md` describes. On Windows that
-  includes making the `libxml2s.lib` stub, which the official release
-  lacks.
-- Clang, libclang and `lld` are present, and the job fails when a test
-  prints `skipping:`, so a missing tool is never a silent pass.
-- The macOS job also builds SDL for the Simulator (cached), builds
-  `examples/ios` against the real SDK, and starts it in the Simulator.
-
-### 0.4 The book is a test (S) [friction step 0]
-
-**Done** (2026-12-16).
-
-`crates/lilac-cli/tests/book.rs` builds and runs every ` ```lilac `
-block in `docs/book/*.md` that declares `main:`, with `Standard` mounted
-and empty input.
-
-- Fence tags say what to expect: `lilac` builds and exits 0,
-  `lilac,fails` doesn't compile, `lilac,panics` exits 101, and
-  `lilac,ignore` is skipped (C examples, projects of several files).
-- A ` ```text ` block straight after it, whose first line isn't a `$`
-  command, is the expected output.
-- A program that reads input carries a `<!-- stdin: … -->` comment.
+| What | Where it matters |
+|---|---|
+| Threads, and `thread_local` globals, in a native program | Linux |
+| Loading, swapping and unloading a shared library | Linux and macOS |
+| Waiting on an address (`__ulock_wait2`) | macOS |
+| `examples/bare` boots | Linux, in QEMU |
+| `examples/ios` starts in the Simulator | macOS |
 
 ---
 
-## Stage 1: Fix what is wrong today
+## Stage 12: The compiler favours no operating system
 
-### 1.1 Small values in C calls (M) [mobile phase 0]
+Linux is the only system with intrinsics of its own. Windows and macOS are
+reached through ordinary `extern`s in `Standard`. This moves Linux's out,
+as assembly functions (6.4 in the finished stages).
 
-**Done** (2026-12-16).
+What stays in the compiler is what it has to know to write a program at all:
+the object format, how the system starts a program, and the main thread's
+`thread_local` memory, which has to exist before any Lilac code runs. Every
+system has its own version of that.
 
-C passes 8- and 16-bit arguments in 32-bit registers, and on most targets
-the callee trusts the caller to have filled the upper bits. Lilac fills
-nothing, so a `bool` or `Uint8` can reach SDL with junk in it. It works
-today only because those bits happen to be zero. Objective-C passes
-`BOOL` everywhere, so stage 3 can't start without this.
+### 12.1 Unused assembly functions are left out (S)
 
-- Clang widens on x86-64 Linux and macOS, 32-bit x86 and Arm, RISC-V,
-  Apple arm64 and WebAssembly. x86-64 Windows widens only `bool`. AArch64
-  Linux and Windows widen nothing. No target widens inside a structure.
-- **The compiler zero-fills** every 8- and 16-bit scalar it hands to C,
-  on every target: a call's arguments and an `export`'s result, where
-  the slot is a bare `@bitN` or a structure wrapping exactly one
-  (`abi_slot`). `CSignature` adds `zeroext` there. RISC-V 64 also needs
-  every 32-bit integer sign-extended.
-- **It assumes nothing about what it receives**: an `export`'s
-  parameters or a call's result.
-- **Bindings carry the sign.** `lilac-bindgen` declares a signed 8- or
-  16-bit parameter as `CInt`, and the caller converts with `as`, which
-  sign-fills. Five functions in all of `libraries/` change:
-  `SDL_SetJoystickVirtualAxis`, `SDL_SetJoystickVirtualBall`,
-  `SDL_WriteS8`, `SDL_WriteS16LE` and `SDL_WriteS16BE`. Hand-written
-  `extern`s follow the same rule, stated in `AGENTS.md`.
-- One exception: Apple arm64 packs stack arguments by size, so past the
-  eighth integer argument the binding keeps the small type, and
-  `SKIPPED.md` says why. None of the five comes near it.
-- **Test:** `c_abi.rs` stops filtering out `zeroext` and `signext`, and
-  checks that Lilac widens every argument clang does. The `.ll`
-  snapshots with small C arguments are re-blessed.
+Every assembly function in a program is written into it, called or not.
+Ones that nothing reaches are removed like any other function. Otherwise
+12.2 puts them in every Linux program, and each build assembles them.
 
-### 1.2 `Map`: finish the iterator and the hashing (M) [friction 7]
+- **Test:** a program that calls one of two has only that one.
 
-**Done** (2026-12-16). Two things came out differently. There is no
-`keys()` or `values()`, since `iterator()` gives both. `Set.iterator()`
-copies each item, because `Iterator[K]` can't hold references. The missing
-`hash` is `E031`, traced to the user's call.
+### 12.2 System calls (S–M)
 
-Two bugs in the code as it stands in the tree, both reproduced:
+`@linux_syscall` becomes an assembly function in `Os.Linux`, one for x86-64
+and one for AArch64. On any other processor, the same function is a
+`@compile_error`, so the library writes the message.
 
-- **Walking a map corrupts it.** `key_value_iterator_next` has
-  `bucket = self.data.get(new_index)`. A `ref` variable writes through,
-  so this copies the next bucket over an empty one, and a second walk
-  finds entries twice. It should be `bucket = ref self.data.get(…)`.
-- **A key with its own `@eql` and no `hash` is lost.** It hashes by its
-  bytes, so two equal keys with different bytes land apart and `get`
-  doesn't find the entry. Make it a `@compile_error` ("`K` has `@eql`
-  but no `hash`"), which the user sees as `E042` at their `Map[…]`. Test
-  for the hook with `@has_hook` in both forms, operands by value and by
-  `ref`, since it matches exact signatures.
+- It is called by C's rules. On x86-64 the seventh argument comes on the
+  stack, and `rcx` becomes `r10`.
+- `tests/libs/TinyRuntime` and `FormatRuntime` get one of their own.
+- **Measure** a cheap call (`getpid`) before and after.
 
-Then finish it:
+### 12.3 `thread_local` memory, for any system (M–L)
 
-- `Iterator[T]` becomes `scoped`, and `KeyValue[K, V]` holds `key: ref K`
-  and `value: ref V`. Document that adding to a map during
-  a walk may skip or repeat entries, and may leave a held entry pointing
-  at freed memory.
-- `keys()` and `values()` on `Map`, and `iterator()` on `Set`.
-- `MAX_OCCUPENCY` and `get_occupency` are spelled "occupancy", and the
-  assert says "Maps can only reserve".
-- `E042` prints the instance (`Map[Int, Empty]`), not its argument list
-  (`instance_failure`).
-- Tests: `Int`, `Scalar` and plain structures as keys; two walks giving
-  the same entries; writing through `pair.value`; run tests for the two
-  errors. Book ch. 8 drops its "limits" section.
+`@linux_tls_size`, and the layout hidden inside `@linux_thread_clone`,
+become two intrinsics that name no system. Working names:
+`@thread_local_size()` says how many bytes a thread needs, and
+`@thread_local_setup(area, size)` lays them out and returns the thread
+pointer. Someone's own operating system can then have thread-locals too.
 
-### 1.3 A view of a temporary (S–M) [new]
+- About 150 lines of LLVM text in `threads.rs` become LIR in
+  `lilac_ir::runtime`, which any backend gets.
+- **To settle first:** how LIR names `__ehdr_start`, a symbol the linker
+  makes, and what the two mean where the system's loader does this job
+  (Windows, macOS, and Linux through a C library).
 
-**Done** (2026-12-16). The error is `E072`, as it already was for formats,
-not `E080`.
+### 12.4 Starting a thread (M)
 
-Found while checking this plan. `view: MemoryView[Int] = make_list().view()`
-compiles, but the list is a temporary, dropped at the end of the
-statement, so the view reads freed memory. A list view panics in Debug
-with a message about something else. A map's iterator finds nothing.
+`@linux_thread_clone` becomes an assembly function in `Os.Linux`: the
+`clone` call, and the new thread's first few instructions, since it starts
+on an empty stack. `Os.spawn` calls 12.3's setup first.
 
-`E080` already stops a view outliving a local, and a new local that holds
-a format already keeps the format's temporaries alive (`extend_holes`).
-Do the same here: a new local of a scoped type keeps the temporaries it
-borrows until its block ends. Assigned to an existing local, it is
-`E080`. Then `Range.of(0, 10).iterator()` (2.5) is safe by rule, not by
-luck.
+- **Test:** the thread tests of 11.2, in Debug and Release, on both
+  processors if CI has them.
 
-### 1.4 Debug builds inline what the IR says is inline (S) [architecture 1.1]
+### 12.5 Tidy up (S)
 
-**Done** (2026-12-16). Inlining alone changed nothing: without
-optimizations LLVM called `memset` for every zeroed temporary, even one
-byte, and that hid everything else. Debug builds now zero small places
-with stores as well. Together, loops run 6 times faster and `bench/math`
-11 times. Executables grow from about 300 to 530 KB. It also showed that
-`arm-pc-windows-msvc` never built, which is fixed.
-
-At `O0` the backend runs no passes, so `alwaysinline` does nothing. Every
-field address, every `@ptr_add` and every `=>` function is a real call in
-a debug build, on top of overflow checks and stack traces.
-
-- `LlvmBackend::optimize_settings` gives `O0` a pipeline of the
-  always-inline pass alone. `emit-llvm` runs the same one.
-- **Test:** an `O0` module has no call of `.lilac.offset`,
-  `.lilac.ptr_add` or a `=>` function. Run tests give the same output in
-  Debug. The `.ll` snapshots are re-blessed once. Measure a debug build
-  of `bench/math`.
-
-### 1.5 iOS on a Mac (S–M) [mobile phase 0]
-
-**`[ios] info` is done** (2026-12-16). The rest needs a Mac, a phone and
-the App Store, so it is still open.
-
-- Run `examples/ios` in the Simulator and on a phone, and fix what that
-  finds.
-- Add `[ios] info`: extra `Info.plist` keys (text, booleans, lists of
-  text), for usage strings and `UIBackgroundModes`. A key the build
-  writes itself is `E076`.
-- Check the question App Review may ask about: `__ulock_wait2` is a
-  private `libSystem` symbol. Its public replacement needs iOS 17.4.
-
-### 1.6 A drop counts as a use (S) [review 3.4]
-
-**Done** (2026-12-20).
-
-A guard can run its `@on_drop` on a value that is already gone. This
-compiles, and the guard reads a freed list:
-
-```lilac
-guard: Guard = Guard { list = ref list }    // scoped, with an @on_drop
-take(@move(list))
-```
-
-`E080` checks a stale scoped local where it is read, not where it drops.
-Reproduced at the end of a block, at an early `return`, at a `break` and
-when the guard is assigned again. Nothing in `Standard` has such a hook
-yet, but Waffle's editor documents will.
-
-- In the ownership pass, a drop of a scoped local whose type runs an
-  `@on_drop` reads it, so a stale one is `E080`. The error is at the move,
-  with the place it drops as the second label. A scoped value with no hook
-  to run, such as a `MemoryView`, is as free as today.
-- **Tests:** each exit: the end of the block, `return`, `fail`, `break`,
-  `continue`, a reassignment, and a move on only one path. One that must
-  still compile: the guard's block ends before the move.
-
-### 1.7 Equality goes through the fields (M) [review 3.1, and new]
-
-**Done** (2026-12-20). `Map`'s hashing moved to `Hash.hash_of`, beside
-`Hash.mix` for a `hash` of several parts. A `hash` taking `self: Key` now
-works instead of being called missing.
-
-Two wrong answers, both reproduced:
-
-- **A structure that holds a `String` isn't equal to its twin.** With no
-  `@eql`, `==` compares bytes, so it compares where the text is kept.
-  `Key { name }` works in a test with a short name, which is stored inline,
-  and fails with one past 22 bytes. `Optional[String]` does the same, two
-  `List`s with the same items are never equal, and `List.contains` and a
-  `Map` key follow.
-- **`Map` misses an equal key whose `@eql` mixes its operands.** It looks
-  for the hook by exact signature, and `(Key, readonly Key)` is none of the
-  four it tries, so it hashes the bytes. This is what is left of 1.2.
-
-**`==` compares the way a copy copies.** A type with no `@eql`
-and no field that has one compares its bytes, as now, so its code doesn't
-change. One that does have such a field compares field by field, each with
-its own `==`. An either compares its tag, then the live payload. Like the
-copy and drop glue, this names no library type. The alternative is an error
-asking for an `@eql`, which is less work but makes every structure with a
-name in it need one.
-
-- A reflection test says whether `==` on `T` compares bytes. `Map` hashes
-  by bytes only when it does, replacing its list of signatures, and
-  otherwise needs a `hash`. `@mem_eql` still always compares bytes.
-- `List` gets an `@eql` over its items, and a `hash`. `Map` and `Set` get an
-  `@eql`. `Shared` and `Box` keep comparing which object they hold.
-- The message for a `hash` of the wrong shape says what it found. Today a
-  `hash` that takes `self: Key` is called missing.
-- **Tests:** long and short text, in a field, an `Optional`, a `List` and a
-  `Map` key; text that is equal in two Unicode forms; an `@eql` by value, by
-  `ref`, by `readonly` and mixed. `SPEC.md`'s equality paragraph changes.
-
-### 1.8 Float `==` is IEEE equality (S) [review 4]
-
-**Done** (2026-12-20).
-
-`x == 0.0` is false when `x` is `-0.0`, which a game gets from `-speed` at
-rest. `x <= 0.0` and `x >= 0.0` are both true. The book doesn't mention it.
-
-- `Standard`'s floats get an `@eql` that is today's `equals`, in both mixed
-  forms too, and constants fold the same way. `@mem_eql` compares bits.
-  `equals` goes.
-- A `NaN` is then not equal to itself, so `List.index_of` can't find one.
-- With 1.7, a float key in a `Map` needs a `hash`: `0.0` and `-0.0` hash
-  alike. `NaN` as a key panics in Debug, since it could never be found.
-- The book's numbers chapter gets a short "comparing floats" note.
-
-Do it straight after 1.7, since every `==` that changes is checked once.
+- `E035` is retired, and its page says what replaced it.
+  `Target::has_syscall` goes.
+- `@spin_hint` stays: it is one operation that each processor has its own
+  instruction for.
+- `SPEC.md` states the rule for what an intrinsic is.
+- `docs/math-plan.md` plans an `@x86_cpuid` intrinsic. By the same rule it
+  is an assembly function.
 
 ---
 
-## Stage 2: Library and first-chapter friction
+## Stage 13: Loose ends
 
-Each step stands alone. Numbers in brackets are friction items.
+None needs another.
 
-### 2.1 Cleanups (S) [9, 10, 13, 23, 27]
+### 13.1 `STDLIB.md` describes what exists (M)
 
-**Done** (2026-12-16).
+It calls itself "design inventory, not implemented". It lists types that
+don't exist (`RwLock`, `Unique`, `Rc`, `Arc`), and its "known language gaps"
+were mostly closed long ago. Make it a map of the library as it is, and
+move anything still wanted here.
 
-- `Optional`'s and `Result`'s `unwrap_or…` methods become `get_or…`, to
-  match `get` (`get_or_panic`, `get_or`, `get_or_default`).
-  `Result.error` becomes `get_error`, and `Result` gets `is_error`.
-- `List.pop` fails like `get` (`value: T else nothing`) instead of giving
-  an `Optional`. Waffle calls it twice.
-- `String.repeating` becomes `String.repeat`.
-- `Debug.assert(condition, message)` loses its `expected` argument.
-- "struct literal" in messages becomes "structure literal". Look for
-  other leftover `struct`, `enum` and `object` wording.
-- `examples/terminal/canvas` writes `-self.dx`, not `0 - self.dx`.
+### 13.2 Bounds panics say the index and the length (S)
 
-### 2.2 `==` takes a literal (S) [1]
+"index out of bounds" becomes "index 7 is out of bounds: the length is 5".
+Formats allow it now (`docs/fstring-plan.md`). The runtime needs a `@format`
+for `@bit_native`, and without one the message stays as it is.
 
-**Done** (2026-12-16).
+### 13.3 An editor hint for `else break` (S)
 
-`n % 2 == 0` on an `Int` is an error today. `scripts/numeric_types.pl`
-emits `@eql` for `(T, @bitN)` and `(@bitN, T)` beside the mixed
-arithmetic hooks, for every integer and float type. `!=` follows. Remove
-`== 0 as Int` from `lib`, `tests`, the book and Waffle.
+`loop if` ends by itself when its condition is false, so an `else break`
+after one is faded, with a fix that removes it (`docs/loop-if-plan.md`,
+phase 3).
 
-### 2.3 The project template has `using`s (S) [16]
+### 13.4 Readable values in lldb (S–M)
 
-**Done** (2026-12-16).
+On Linux and macOS a debugger still shows `Int` as `{data = 9}`. `Standard`
+gets lldb formatters like its `.natvis`. It needs a working lldb, so a Linux
+or macOS machine, or CI. Also open `Standard`'s `.natvis` in Visual Studio
+once, which has only been tried in WinDbg.
 
-`templates/project/lilac.toml` sets `usings = ["Standard",
-"Standard.Io", "Standard.Collections"]`. Book ch. 1 shows a `main.lilac`
-with none, and ch. 7 explains the line.
+### 13.5 Globals across threads, everywhere (S–M)
 
-### 2.4 Small additions (M) [3, 5, 17, 24, 29, 30]
+`E103` doesn't look at code for other systems (`Config::check_arms`), or at
+a generic that nothing uses. Every other check does.
 
-**Done** (2026-12-16). `fail` is a keyword, so the test helper is
-`Testing.fail_with`.
+### 13.6 `s += x` in a loop (S)
 
-- **Parsing text:** `Int.parse(line)` takes a `Format`, through
-  `gathered.lilac`. The byte form stays as `parse_bytes`.
-- **Exit code:** `Process.exit(code: Int32)`, so `Process.exit(1)` works.
-- **`Box`:** `value() ref T`, `read()` and `set`.
-- **`Character`:** a conversion from `Scalar`, so `'z'` fits a
-  `Character` slot.
-- **`List`:** `clear`, `reverse`, `first`, `last`, `contains`,
-  `index_of`, `sort` (a stable merge sort over `<`) and `sort_by`.
-- **Tests:** `Testing.fail(message)`.
-
-### 2.5 Walking lists and ranges (S) [8]
-
-**Done** (2026-12-16).
-
-- `Range.iterator()` gives an `Iterator[Int]`, so a counting loop is
-  `numbers: Iterator[Int] = Range.of(0, 10).iterator()` and then
-  `loop if numbers.next() -> i: Int`. It needs 1.3.
-- `MemoryView` moves to `Standard`'s root, so walking a list doesn't need
-  `using Standard.Memory`. `List.view` stays the checked, readonly way to
-  walk a list.
-
-### 2.6 String escapes (S) [35]
-
-**Done** (2026-12-20).
-
-`\t`, `\r`, `\0`, `\'` and `\u{…}` (one to six hex digits) in strings and
-character literals (`Lexer::escape`). A surrogate, or a value past
-U+10FFFF, is `E000`.
-
-### 2.7 Two better syntax errors (S) [14, 37]
-
-**Done** (2026-12-20).
-
-- `Point { x: 1 }` is a cascade of errors today. `parse_struct_lit`
-  reports "a field's value is written `x = 1`" with a fix, then reads the
-  value as if `=` were there.
-- The help for `return x` shows the two ways to hand back a value: a
-  named out, and a `=>` body.
-
-### 2.8 A missing `using` is named (S) [15]
-
-**Done** (2026-12-20).
-
-Before a did-you-mean, look the name up in every loaded namespace:
-"`List` is in `Standard.Collections`", with a fix that adds the `using`
-after the file's last one. It works in the editor too.
-
-### 2.9 `Random` (M) [4]
-
-**Done** (2026-12-20). It is in its own namespace, `Standard.Random`, since
-a program may well have a `Random` of its own (Waffle does). `Random.int`
-includes both ends, like a die.
-
-A wyrand generator seeded from `Os.fill_random`: `new`, `seeded(seed)`,
-`int_in(range)` (unbiased), `float`, `bool`, `shuffle`, `pick`, and
-`Random.int(from, to)` over a program-wide one. `seeded` gives fixed
-sequences, which Waffle's match-3 board needs for its tests.
-
-### 2.10 Command-line arguments (M) [6]
-
-**Done** (2026-12-20). The list leaves out the program's name, which
-`Process.program_name()` gives. The run directive is `// arg:`, one
-argument a line.
-
-`Process.arguments() -> List[String]`. Windows splits `GetCommandLineW`
-by `CommandLineToArgvW`'s rules, in Lilac, as a pure function tested as a
-table. Elsewhere it reads `Os.argument_vector`. Run tests get an
-`// args:` directive. Book ch. 12's tool takes its arguments.
-
-### 2.11 Case mapping (M) [28]
-
-**Done** (2026-12-20). `case_folded` composes the text first when it isn't
-NFC, so strings that are `==` fold to strings that are `==`.
-
-`gen_tables.py` adds simple mappings, `SpecialCasing.txt` and
-`CaseFolding.txt`. `Scalar.to_lowercase`/`to_uppercase` are simple, and
-`String.lowercased`/`uppercased`/`case_folded` are full. `unicode.rs`
-checks every scalar.
-
-### 2.12 `List.new()` in a global (M) [32]
-
-**Done** (2026-12-20). The `Optional[Allocator]` is in the header of
-`Memory`'s block, so a list is no larger: every `Memory` that has
-allocated nothing shares one constant block. `Set` and `String.EMPTY` are
-constant too.
-
-`List`, `String`'s heap form and `Map` hold an `Optional[Allocator]`,
-where `.None` means the default allocator, looked up at the first
-allocation. `new` becomes `=>`, so `Sync.Mutex[List[T]].new(List[T].new())`
-is constant. `Mobile`'s event queue (3.2) is one of these.
-
-### 2.13 Tests that expect a panic, and `lilac run` in the book (S) [26, 30]
-
-**Done** (2026-12-20). `lilac build` stays in the book where it is about the
-build itself (chapter 14).
-
-- `Testing.expect_panic(message)` writes a marker to standard error, and
-  `lilac test` passes a test that wrote it and panicked with that
-  message. It already runs each test in its own process.
-- The book's 18 uses of `lilac build` become `lilac run` where the
-  program is then run.
-
-### 2.14 An index of the plans (S) [review 2]
-
-**Done** (2026-12-20).
-
-`docs/` has over twenty plans, and several say "proposed" for work that has
-shipped (`c-interop-plan.md`, `manifest-plan.md`). `docs/README.md` lists
-each with its status, what is still open, and whether this file has taken
-it over. The status lines at the top of the plans are corrected.
+`docs/string-plan.md` says it copies the whole string each time once `s` has
+been borrowed. Borrows have ended at their last use since 9.10, so this may
+be fixed. Measure it, and fix it if not.
 
 ---
 
-## Stage 3: Phone services
+## Stage 14: Gaps in `Standard`
+
+### 14.1 Files and folders (M)
+
+List a folder, create, rename and remove one, and ask a file's size and
+times. Waffle gets these from SDL today. `docs/io-plan.md` left them for a
+plan of their own, so start with a short one.
+
+### 14.2 What kind of character is this? (M)
+
+`is_letter`, `is_digit`, `is_whitespace` and the rest on `Scalar` and
+`Character`, `digit_value`, and comparing and searching text without regard
+to case (`docs/string-plan.md`, phase 6).
+
+### 14.3 UTF-16 and C strings (M)
+
+A UTF-16 view, `from_utf16`, and `String` to and from C text
+(`docs/string-plan.md`, phase 7). `Os.Windows` then converts in one place.
+
+### 14.4 `RwLock` and `Semaphore` (S–M)
+
+Many readers or one writer, and a counted limit (`docs/mutex-plan.md`, 7).
+Each gets a model that tries every interleaving, as the channel has.
+
+### 14.5 Work spread over threads (M)
+
+A thread pool, and `parallel_for` over chunks of a list
+(`docs/threads-plan.md`, "Later"). Scoped threads exist, so the work may
+borrow the list. The pool is an ordinary value that ends its threads when it
+drops: nothing to set up or shut down.
+
+### 14.6 Examples in the docs are tested (S–M)
+
+A `lilac` block in a `///` comment is built and run like the book's
+listings, with the same tags (`docs/c-interop-plan.md`).
+
+### 14.7 String speed (M)
+
+`bench/string` first, against Rust and Swift where they are installed, then
+only what it shows (`docs/string-plan.md`, phase 8).
+
+---
+
+## Stage 15: Speed
+
+15.1 and 15.2 are small and help everyone. The rest makes `sin`, `exp` and
+the others as quick as C's while still exactly rounded. Today `Float64.sin`
+takes about 300 ns, against 3.5 ns in C. The design is in
+[`math-speed-plan.md`](math-speed-plan.md), and the CPU setting in
+[`math-plan.md`](math-plan.md), phase 8.
+
+### 15.1 Functions are private to the program (S) [speed 1]
+
+LLVM keeps every call, because it assumes something outside could make it.
+Marking functions internal let it inline across the program and made `exp`
+40% quicker in a trial.
+
+- Modules are now written in parts at `O0`, which need their functions
+  visible to each other. Only a whole module can do this.
+- **Measure** Waffle's demo and The Lost Grammar too, and the time a Release
+  build takes.
+
+### 15.2 `Float64.sin(x)`, and `Float` (S–M) [speed 0]
+
+The elementary functions become static functions, as math writes them, and
+`Float` is an alias for `Float64`. This renames calls in `Standard`, Waffle
+and the games, so it is one sitting.
+
+### 15.3 Choosing the CPU (M) [math 8]
+
+`build.cpu` and `--cpu=` (`baseline` by default, `native`, or a name), and
+`@builtin.Target.Features`, so a library can use an instruction only where
+the CPU has it. Needed by 15.7 and stage 16.
+
+### 15.4 Shorter polynomials (S–M) [speed 2]
+
+The generator fits minimax polynomials with a certified error. Needed by the
+next two.
+
+### 15.5 `Float32`, every function (M) [speed 3]
+
+About 100 times quicker, as quick as C. Each is checked on all 2^32 inputs.
+Games use these most, so they come before `Float64`.
+
+### 15.6 `Float64`, one family at a time (L) [speed 4]
+
+Exponentials, logarithms, hyperbolics, trigonometry, inverse trigonometry,
+powers and roots, then `erf` and `gamma`. A commit each, within 1.5 times C
+on the usual ranges.
+
+### 15.7 Fused multiply-add (M) [speed 5]
+
+Used where 15.3 says the CPU has it, with the same results bit for bit.
+
+---
+
+## Stage 16: Vector instructions
+
+What an intrinsic is for: one operation, and each processor's own
+instruction for it. The design is `docs/math-plan.md`, phase 10. A program
+that needs 4 lanes runs everywhere, only slower where the CPU lacks them.
+
+### 16.1 `@vector(T, N)` (L)
+
+The type, its layout (the same as C's), how it is passed to C, arithmetic,
+comparisons and masks, and loads and stores.
+
+### 16.2 Moving lanes (M)
+
+Shuffle, select, insert and extract, conversions, and adding a vector up.
+
+### 16.3 `Standard.Math.Simd` (L)
+
+`Float32x4` and the others, with operators, so a beginner writes `a * b + c`
+and never sees an intrinsic.
+
+### 16.4 Math on vectors (L)
+
+`sqrt`, `sin`, `exp` and the rest on every lane at once, with the same exact
+results.
+
+### 16.5 Vectors and matrices for games (M) [math 9]
+
+`Vector2` to `Vector4`, `Matrix3`, `Matrix4` and `Quaternion` in `Standard`.
+
+- **To settle first:** Waffle has its own (`src/Waffle/Math`), so this is
+  only worth it if they move here rather than exist twice.
+- It needs neither 16.1 nor the rest, so it can come forward.
+
+---
+
+## Stage 17: iPhone
+
+The iOS build is written (`docs/ios-plan.md`) but has never run on a Mac or a
+phone. 11.1 covers what CI can show. The rest needs the hardware.
+
+### 17.1 A phone runs a program (S–M) [was 1.5]
+
+- Run `examples/ios` in the Simulator by hand, then on a phone, and fix what
+  that finds.
+- Check the question App Review may ask: `__ulock_wait2` is a private
+  `libSystem` symbol. Its public replacement needs iOS 17.4.
 
 Moderate work, and almost none of it in the compiler: the Objective-C
 runtime is a C API, so `extern`s, function values and `export`s reach
@@ -596,7 +384,7 @@ screen on, the keyboard and tablet detection. Those get wrappers in
 inside an `SDL_AddEventWatch` callback, so that wrapper is
 `SDL.on_lifecycle(ref handler)`.
 
-### 3.1 `ObjC` (M)
+### 17.2 `ObjC` (M)
 
 - **`Object`** is an owned `id`: `@on_copy` retains and `@on_drop`
   releases, so Lilac's ownership does the reference counting.
@@ -620,7 +408,7 @@ inside an `SDL_AddEventWatch` callback, so that wrapper is
   `NSString` round trip, a built class called back, and a block run by
   `enumerateObjectsUsingBlock:`.
 
-### 3.2 `Mobile` and its desktop backend (S)
+### 17.3 `Mobile` and its desktop backend (S)
 
 Rules of the surface:
 
@@ -672,7 +460,7 @@ one line unless `Mobile.quiet()`.
 and the notification bookkeeping. `ios_link.rs` links a program using
 `Mobile` for the three iOS targets.
 
-### 3.3 Notifications (S–M)
+### 17.4 Notifications (S–M)
 
 The surface:
 
@@ -691,7 +479,7 @@ On iOS this is `UNUserNotificationCenter`, with a `ClassBuilder`
 delegate. Its completion handlers run on a background queue, which is
 why the event queue is locked. The badge is `setBadgeCount:` from iOS 16.
 
-### 3.4 The store (L)
+### 17.5 The store (L)
 
 The surface:
 
@@ -724,1310 +512,36 @@ payment observer may be set before `UIApplicationMain` runs. If not,
 `start` moves into SDL's `didFinishLaunching`, through a method added to
 its delegate class.
 
----
+### 17.6 The small services (S)
 
-## Stage 4: Compiler groundwork
+`Haptics` (`impact`, `selection`, `notify`),
+`Share` (`text`, `link`, answering `.ShareFinished`),
+`Review.request()`, `Mobile.open_settings()`, and `SecureStorage`
+(`save`, `load`, `remove`, over the Keychain). On iPad the share sheet
+needs a popover anchor, or UIKit raises an exception.
 
-No step changes what a correct program does, except where 4.5 and 4.7
-say.
+### 17.7 Games (M)
 
-### 4.1 Load and parse each file once (M) [architecture 2]
+`sign_in`, `submit_score`, `unlock`, `progress`,
+`show_leaderboard` and `show_achievements`, over GameKit. It comes with
+`[ios] capabilities = ["push", "game-center"]`, which checks the
+profile's entitlements before signing and says what to turn on.
 
-**Done** (2026-12-20). `--timings` now counts parsing under `load`; what
-is left of the old `parse` line is `conditions`.
+### 17.8 Push (S)
 
-The loader parses every file to find its `using`s and throws the tree
-away. Then every file is parsed again, and the whole project is cloned to
-add `@builtin`.
-
-- `FileUnit` keeps the parsed tree and its held diagnostics, and loses
-  `src` (readers use the `SourceMap`).
-- `with_builtin` adds its three namespaces to the project it is given.
-- `Namespace` records its `origin` (project, library or builtin), which
-  replaces `FileUnit::global_usings` and the name tests in
-  `select_tests`.
-- **Done when** a test counts one lexer run per file.
-
-### 4.2 HIR nodes have ids (M) [architecture 3]
-
-**Done** (2026-12-20), but the implicit-move table went instead of taking
-ids: an emptied place now says itself how it was moved.
-
-Last-use analysis, the implicit-move table and `copyable_tests` are keyed
-by span, and desugarings already make nodes that share one. Stage 5 adds
-more desugarings, so this comes first.
-
-- `HirExpr` gets an `id`, given by one numbering walk over the finished
-  body, before `liveness::last_uses`.
-- `last_uses` and `Pass::implicit` use ids. A folded reflection test
-  keeps its tested type on the node, replacing `copyable_tests`.
-- `template_errors` and the editor's hints stay keyed by span, with a
-  comment saying why.
-- **Test:** a compound assignment on a type with `@on_copy` still gets
-  its last-use move.
-
-### 4.3 Small pieces later steps stand on (M) [architecture 1.2, 8, 9.5, 9.6]
-
-**Done** (2026-12-20). The list of hand-written routines is in
-`IR_SPEC.md`, "What a backend writes itself".
-
-- **One "ends the path" rule** on `HirExpr`, in place of the three tests
-  for `@panic`, `@trap` and `@compile_error` (one compares the name's
-  text). 5.3 adds to it.
-- **A type parameter knows its owner.** `TypeKind::Param` is interned by
-  `(index, name)`, so every generic's first `T` is the same type. Add the
-  owning `DefId`. 5.8 relies on it. Also drop one of `TypeRef::plain` and
-  `writable`, which have the same body.
-- **A safe pointer-offset wrapper:** one module with
-  `#![allow(unsafe_code)]` holding one function. The workspace lint
-  becomes `deny`, every other crate states `forbid`, and a test checks
-  that. `.lilac.offset` and `.lilac.ptr_add` go, and the `.ll` snapshots
-  are re-blessed.
-- **The backend's hand-written IR:** list each routine with the test that
-  pins it, and write the missing tests. That list is what a second
-  backend would owe. No new float or memory routine is written as LLVM
-  text: it goes in `lilac_ir::runtime` as LIR, and `AGENTS.md` says so.
-- **The `Backend` trait** loses `build_exe_and_run`, and takes a `Target`
-  instead of parsing the triple again.
-
-### 4.4 Split `E010` and `E060` (S–M) [architecture 9.7]
-
-About 50 sites report `E010` for unrelated mistakes, so `lilac explain
-E010` explains none of them. `E060` covers both literal ranges and
-constant panics. Split each by what the user has to do, with a page for
-each new code. The next free code is `E085`.
-
-**Done** (2026-12-20). `E010` is now one type where another was expected,
-and `E060` a value its type cannot hold. The rest are `E085` (a constant
-expression panics), `E086` (not a place), `E087` (a reference where there
-can be none), `E088` (a tagless either has no tag), `E089` (hooks where
-only plain data goes), `E090` (a literal pattern that can never match),
-`E091` (an either's tag) and `E092` (the wrong kind of type). A few sites
-went to codes that already said it: `E022`, `E064` and `E077`. The next
-free code was `E093`.
-
-### 4.5 One constant evaluator (L) [architecture 4]
-
-The evaluator belongs to lowering, so `literals.rs`, `indices.rs`,
-reflection and the driver each fold constants their own way.
-`@array(T, N)` takes only a literal, and "does this program check" needs
-lowering to answer.
-
-1. **Extract it** to a crate, `lilac-const`, over the HIR. What it needs
-   from its caller is a small trait: a type's layout, a function's body,
-   a constant's value, an either's tag numbers. `Lower` implements it
-   first, and nothing changes.
-2. **Typeck implements the trait**, and the literal folder calls the same
-   kernels.
-3. **Report in typeck:** `E037`, `E038` and `E085` are found after each
-   body is checked. Each constant condition's answer is recorded on the
-   HIR, and lowering reads it. `indices.rs` goes. The driver still adds
-   the caller traces after lowering.
-4. **One meaning of "live":** `E037` and `E085` always report. `E031`,
-   `E035` and `E078` need a root, so a library checked alone reports
-   none. Write it in `SPEC.md`.
-5. **Constant array lengths:** `@array(T, SIZE)`, with a cycle reported
-   like `E074`.
-
-**Done** (2026-12-20). The evaluator is `lilac-const`, and typeck runs it:
-lowering reads the answers off the HIR and evaluates nothing. So constant
-mistakes now show beside a program's other errors. Array lengths are
-any constant expression, `E093` when they are not. The literal folder keeps
-its own integers, which have no width until they are used, and shares the
-panic messages. A library checked alone used to report `E031` for functions
-nothing calls; it no longer does. The next free code is `E094`.
-
-**Done when** `lilac-lower` holds no evaluator, and a test evaluates one
-list of expressions as a global, as a constant condition and at run time,
-with the same values and errors each way [review 6].
-
-### 4.6 Top-level conditionals are decided once (L) [architecture 5]
-
-`conditional.rs` resolves the whole program again in every round, with a
-new type table, checker and `Lower`.
-
-- The resolver defines the items of every arm, each with a guard
-  (undecided, live or dead). Lookup sees an item only when its guard is
-  live. Two arms may declare one name.
-- Typeck decides the guards before it collects hooks, using 4.5's
-  evaluator. A selector that fails waits for another to be decided, as
-  now, then reports, or is `E039`.
-- `conditional.rs`, `check_selectors` and `evaluate_selectors` go. The
-  editor's sites inside conditions become ordinary ones.
-- **Done when** a compile calls `lilac_resolve::resolve` once.
-
-**Done** (2026-12-20). Checking `tests/standard` spends about 70 ms deciding
-conditions, down from 360 ms or more, since a round checks only what the
-conditions use. Go to definition and hover now work inside a condition.
-
-### 4.7 Arms that aren't built are checked (M) [friction 34]
-
-A typo in a Windows-only top-level arm is found today only on Windows.
-
-- For each dead arm, find a build that picks it: this architecture with
-  each other OS, then the modes, then `libc` on and off. Arms that share
-  a build share one check, so the cost is one extra type check per build,
-  not per arm. Nearly every arm today tests only the OS.
-- That check decides the guards again for that build and type checks with
-  its `Target`, since layouts differ. Nothing is lowered.
-- An arm no build picks (a program's own constant) is checked with this
-  build and that one guard turned over.
-- Errors already reported are dropped. The others say "when built for
-  `x86_64-unknown-linux-gnu`".
-- It runs in `lilac check`, `lilac test` and the editor, never in
-  `build`. Measure it on `Standard` first.
-
-**Done** (2026-12-20). Only errors inside the arms are reported, since the
-rest of a program may be for one system, and a mounted library's arms are
-left to the library. Only what the arms declare and use is checked: about
-0.2 s a build in an unoptimized compiler. `Standard`'s own arms check for
-Linux, macOS and iOS (`tests/standard` with `--target=`).
-
-### 4.8 When the code is open anyway (S each) [architecture 9.1–9.4]
-
-- Split `lilac-toml` out of `lilac-manifest`, so bindgen stops building
-  the whole frontend, and move `Settings::apply` to the driver.
-- Split `Session` into its configuration and its results, and make stage
-  names an enum.
-- Move `Def`'s kind-specific fields into `DefKind`.
-- Group `Checker`'s fifty or so fields by what owns them.
-
-**Done** (2026-12-20). `OptimizeMode` moved to `lilac-target` with the first,
-so the manifest no longer needs the driver. `Session::configure` is what
-`Settings::apply` was, and `Checker`'s groups are in `state.rs`.
+`.PushToken`, by adding a method to SDL's app delegate at
+run time. Sending a push needs a server and is out of scope.
 
 ---
 
-## Stage 5: Language features
+## Stage 18: Android
 
-In this order. Each is one commit, with a `tests/language` program, run
-tests for its errors, and its book chapters.
-
-### 5.1 Any literal in `match` (M) [2]
-
-**Done** (2026-12-20).
-
-```lilac
-match command {
-    "quit" => running = false
-    "help" => show_help()
-} else {
-    print_line($"unknown command: {command}")
-}
-```
-
-A literal pattern matches a value of any type with an `@eql` for that
-literal: `3` and `-1` on an `Int`, `'a'` on a `Scalar` or `Character`,
-`"quit"` on a `String`, `0.5` on a `Float32`, and a type of your own. It is
-the hook `value == literal` calls, found the same way, so a literal that
-doesn't fit the type gives the same error.
-
-- It is `HirPattern::Eql`, and lowers to an `if` chain in arm order. A raw
-  `@bitN` value keeps its switch. The value is read once.
-- It is never exhaustive, so a `match` value needs an `else`.
-- Comes forward: done straight after 1.8, since 1.7 and 1.8 settle what
-  `==` means. It waited for one constant evaluator (4.5), so until then a
-  `match` on a constant has to fold in today's one too.
-
-### 5.2 Conditions are `Bool` (M) [22]
-
-`$"{not x}"` prints `1` today, and `$"{x}"` prints `true`.
-`Standard` declares `@condition: alias Bool`, found and checked like a
-platform hook: one definition, over one `@bit8`. Then `not`, `and`, `or`
-and `!=` give that type. Without it they stay `@bit8`, so programs with
-no library lower exactly as now.
-
-**Done** (2026-12-20), for a built-in `==` too. No conversion runs: the
-value is a `Bool` literal over the test, and a test of it is the bits
-again. A `Bool` made so is always 1 or 0 (`raw and 0x4` was 4).
-
-### 5.3 Functions that never return (M) [31]
-
-`exit: function (code: Int32) never`. A call is a value of any expected
-type, and ends the path through 4.3's rule. A body that can reach its end
-is an error. `Os.exit`, `Process.exit`, `Testing.fail` and the `@exit`
-hook use it, and `return` after `exit` disappears from the book.
-
-**Done** (2026-12-20). `Testing.fail_with` is the testing one, `E094` the
-error, and the platforms' own `exit`s have it too.
-
-### 5.4 Guards on assignments, captures in `if` values (M) [20]
-
-`x = f() else { … }` with the same must-leave rule as a declaration, and
-`n: Int = if Int.parse(text) -> v: Int then v else 0`.
-
-**Done** (2026-12-20). The failure outs are captured with `else -> e: E =>
-value`. A `match` value's arm could hand on a view of its own capture,
-which is `E080` now.
-
-### 5.5 `else fail` (S) [19]
-
-A guard's whole `else`, when the call's failure outs have the same types
-as the function's. Otherwise it is `E062`, showing both lists.
-
-**Done** (2026-12-20).
-
-### 5.6 A `match` value that names every variant (S) [21]
-
-It needs no `else`. When variants are missing, the error lists them. For
-a statement `match`, the editor offers "add the missing arms", with no
-warning.
-
-**Done** (2026-12-20): `E095`.
-
-### 5.7 Fixed locals (S) [12]
-
-`limit: Int => 4` inside a body. Assigning to it, or lending it where it
-could be written, is an error. Lending it to a `readonly` parameter is
-fine.
-
-**Done** (2026-12-20), as `E082`. Moving one out is allowed, and so is
-writing through a `ref` it holds.
-
-### 5.8 Generic arguments are inferred (L) [11]
-
-`largest(ref numbers)` in place of `largest[Int](ref numbers)`.
-
-- Only when the brackets are left out, so explicit calls are untouched.
-- Each parameter's declared type is matched with its argument's, left to
-  right, with no conversions (`lilac_ty::unify`). Literals take their
-  type after the other arguments have fixed it.
-- A parameter nothing fixes is `E044`, naming it and showing the call
-  written out. Two answers that disagree are an error at the second
-  argument.
-- Function values and a generic type's static functions keep their
-  brackets.
-
-**Done** (2026-12-20): `E044`, and `E010` for two answers.
-
-Last, because the book's generic chapters are rewritten once for it.
-Then reread the book from chapter 1.
-
----
-
-## Stage 6: A second standard library can be written
-
-### 6.1 `@entry` reaches the program through `@root` (M) [architecture 6]
-
-**Done** (2026-12-21). Under `--libc` the C symbol `main` stays taken,
-since the C library enters through it: an `export` or `extern` of it is
-`E055`/`E028` there only. With no root a compile is a library and keeps
-every function it defines.
-
-Inside `@entry`, any unknown name is taken for the program's. So a
-wrongly shaped `main` is reported inside `Standard`, and a typo in a
-runtime library says nothing under `lilac check`.
-
-- `@root.name` names an item of the program's root namespace. `Standard`
-  writes `@root.main()`, and every other name resolves normally.
-- A missing one is `E032` in an executable. Elsewhere the hook is left
-  out of lowering by a named state, not an unreported error.
-- A shape that doesn't fit is reported at the program's declaration:
-  "`main` must be `function () nothing`", with the runtime's call as the
-  second label.
-- `main` leaves the compiler: it is mangled like any root function, and
-  the two reservations and the backend's rename go.
-- A compile's roots are a list: the entry stub, or what `@entry` names
-  through `@root`. Leave room for a third kind, a shared library's
-  `export`s (7.1).
-- The language server asks the same question instead of looking for
-  `main` (`declares_main`).
-- Snapshots change where they name `main`'s symbol.
-
-### 6.2 LIR states facts instead of spelling them (S–M) [architecture 7.1, 7.2]
-
-**Done** (2026-12-21). Neither the ABI, the origin nor the roots are
-printed, so the LIR text is unchanged.
-
-- `LirCallee::Builtin` holds an enum of leaves, not a `String`.
-- `LirFunc` has an `abi` and an `origin`, in place of tests for a
-  `.lilac.` prefix. `LirModule` holds its roots from 6.1.
-
-### 6.3 Keep it true (S) [architecture 10.1, 10.2]
-
-**Done** (2026-12-21). The fixture is `tests/libs/TinyRuntime`, which
-the run test `custom_runtime` already used; `tests/tiny` is its `lilac
-test` project.
-
-- A fixture library that shares nothing with `Standard`: its own hooks,
-  an entry not called `main`, its own `@test_entry`. One run test and one
-  `lilac test` use it on every host. `LILAC_TEST` is documented as the
-  one agreement between `lilac test` and a runtime.
-- `raw_operator_help` finds a type by its shape instead of suggesting
-  "`Standard`'s `Int32`". `E033` says "a runtime library, such as
-  `Standard`".
-
-### 6.4 Assembly functions (M) [architecture 10.5]
-
-**Done** (2026-12-21). inkwell has no safe way to catch an assembler
-error (its handler setter is private, and `link_in_module` leaves a
-handler installed that writes through a dead stack slot), so `lilac
-build` assembles the lines first in a child process, where LLVM reports
-an error and exits; the build maps its line back to the string (`E096`).
-
-An operating system needs instructions the language has no words for.
-
-```lilac
-if @builtin.Target.arch == .X86_64 {
-    port_write: assembly function (port: @bit16, value: @bit8) nothing {
-        "movw %di, %dx"
-        "movb %sil, %al"
-        "outb %al, %dx"
-        "ret"
-    }
-}
-```
-
-It is `extern` with a body: the C ABI, an unmangled symbol, top-level and
-not generic. Small arguments arrive zero-filled (1.1). The compiler
-checks the signature and nothing inside. First, try getting an assembler
-error back through inkwell as a diagnostic at its line's string.
-
-### 6.5 Libraries say what they link (L) [architecture 10.3]
-
-`toolchain/` lists by hand exactly the functions `Standard.Os` declares,
-so another library calling one more `kernel32` function doesn't link.
-
-- A mounted library may have a `lilac.toml` with `[imports]`, mapping a
-  system library to the namespaces whose `extern`s it provides:
-  `"kernel32.dll" = ["Os.Windows"]`.
-- At link time the compiler writes the stubs itself from the `extern`s
-  still in use: an import library per DLL, a `.tbd` per dylib.
-- `Standard`'s Windows `extern`s are regrouped, one namespace per DLL.
-  `toolchain/`, `LinkInfo::system_libs` and `tests/toolchain.rs` go.
-- The same manifest may carry `[ios] frameworks`, so `Mobile` and `SDL`
-  name their own and a game lists none.
-- **Try first:** that `lld-link` takes an import library written without
-  LLVM's writer. If it doesn't, the library ships `.def` and `.tbd` text,
-  and packaging builds the stub.
-
-**Done** (2026-12-21). `lld-link` takes an import library of short
-import objects written by hand (`lilac-cli/src/stubs.rs`, a few hundred
-bytes per DLL), so no LLVM writer or shipped text is needed. Namespaces
-are relative to the manifest's folder, and `"."` names the folder's own
-namespace (TinyRuntime declares its `extern`s at its root). The kind
-of a key is its extension, so a namespace may be in a DLL and a dylib,
-each target reading its own. A mounted library's `lilac.toml` that says
-more than a library does is a project's and is not read, and the editor passes over a library's when it looks for a file's
-project. The `Os` namespace imports from `libSystem` too, for the
-POSIX thread functions macOS shares with a Linux C library.
-`tests/run/library_imports` links a library calling functions Standard
-does not declare.
-
-### 6.6 Build for a machine with no OS (M) [architecture 10.4, 10.6]
-
-- `lilac build --target=x86_64-unknown-none` links a static ELF with the
-  sysroot's `lld`. The entry is `.lilac.native_entry`, taking nothing and
-  assuming a stack.
-- New settings, with flags and template lines: `link.script`,
-  `link.entry` and `build.code-model`. `--emit=object` stops at the
-  object file. 7.1 adds a shared library to the same setting.
-- x86-64 with no OS has no red zone, since an interrupt would overwrite
-  it.
-- Written down as the library's duties: turning SSE on and saving it in
-  interrupts. Stack traces are one per program there, so a library that
-  starts threads or cores turns them off.
-
-**Done** (2026-12-21). x86-64 and AArch64 link; RISC-V waits for a
-choice of float ABI (its baseline has no float unit, and the soft-float
-routines are not linked), so it stops at `--emit=object` for now. The
-flags are `--code-model=`, `--emit=`, `--link-script=` and
-`--link-entry=`. A linker script is refused on a target that is not
-ELF. `lilac test` always links an executable. The duties are in SPEC,
-"A machine with no OS".
-
-### 6.7 Proof: `examples/bare` (S–M) [architecture 10.7]
-
-A program with its own three hooks and no library that boots in QEMU's
-`virt` machine (aarch64 or riscv64) and writes a line to the serial port.
-Its README says what a library for a new system has to provide.
-
-**Done** (2026-12-21). It boots aarch64: the library `Machine` is the
-boot code (`boot`, an `assembly function` named by `link.entry`: the
-stack from the linker script, the FP unit, then `.lilac.native_entry`),
-the three hooks, the PL011 at 0x09000000 written from assembly so no
-store is dropped, and PSCI `SYSTEM_OFF` as `@exit`, which ends QEMU.
-`tests/build.rs` links it and checks the ELF, and CI boots it in QEMU
-on Linux. Booted by hand in QEMU 11.2 on Windows, Debug and Release:
-both print the line and power off.
-
----
-
-## Stage 7: Code that changes while it runs
-
-Waffle keeps its window open while a game's code changes. The program that
-stays up (the host) loads the game as a shared library. When the code
-changes, it builds the library again and swaps it, and the game's state
-lives on. `../Waffle/docs/roadmap.md`, phase 6, has Waffle's half: watching
-the files, carrying the state over, and what the engine may keep. This stage
-is Lilac's half. It knows nothing of Waffle or of games, so a plugin for any
-program works the same way.
-
-**It was tried by hand on 2026-12-21**, with the compiler as it was at
-`36c0f1f`. The object files of two versions of a small library were linked
-into `.dll`s with the sysroot's `lld`. A Lilac program loaded the first,
-unloaded it and loaded the second, over one list of strings. What that
-showed:
-
-| Question | Answer |
-|---|---|
-| Does swapping work on Windows? | Yes, in Debug and Release, with nothing changed in the compiler |
-| Does state made by the old code survive? | Yes, when the library allocates through the host's allocator, with one exception: an empty `List` (7.2) |
-| What does a panic in the library do? | It prints its message and the library's part of the trace, then ends the program with 101. The host's exit hooks don't run (7.3) |
-| Linux? | It doesn't link. The linker reads the `@` in a name like `Standard.Int.@add` as a version, and the thread slots use a model that only a program may (7.1) |
-| macOS? | It links, with only the chosen names visible. Nobody has loaded it yet |
-
-### 7.1 `lilac build` writes a shared library (L) [Waffle 1]
-
-- `build.emit = "program" | "library" | "object"`, and `--emit=` for one
-  run. The same project can be built both ways: Waffle ships a game as a
-  program and develops it as a library. The file is `name.dll`, `libname.so`
-  or `libname.dylib`.
-- Its roots are its `export`s, through 6.1's list. It has no entry stub, it
-  needs no `@entry` and no `main`, and `@exit` and `@compiler_print` stay
-  required, since it can panic. A project with no `export` is an error that
-  says so.
-- **Only the project's own `export`s can be seen from outside.** Everything
-  else is hidden, which also gets rid of the `@` problem. A mounted
-  library's `export`, such as `Standard.Os`'s `lilac_thread_start`, stays
-  inside. Otherwise Linux may bind the library's threads to the host's copy
-  of it.
-- **Linux** goes through the C library, in the host and in the library,
-  because loading one needs the C library's loader. `Standard.Os` starts its
-  threads with `pthread_create` there already. The thread slots
-  (`.lilac.trace_head`, `.lilac.panic_depth`) need the general model instead
-  of local-exec. Programs keep the one they have.
-- **Windows** needs no entry for a library. It also writes the import
-  library, so that another program can link to it.
-- **macOS** hides all but the exports, and `lld` signs arm64 libraries as it
-  signs programs.
-- `LinkInfo` gets the names and the flags. Programs and their snapshots stay
-  byte-identical.
-- **Test**, on all three systems: a program loads a library, calls it,
-  unloads it and loads a changed one.
-
-**Done** (2026-12-21). `build.emit` takes `"program"` (once
-`"executable"`), `"library"` and `"object"`. The roots are the project's
-own exports (`E097` with none), and `library::hide` in the backend leaves
-only them visible. Hiding alone does not fix Linux: `lld` reads the `@`
-in a hidden name as a version too, so on ELF every other definition is
-made local instead. A Linux library always takes the C library's side of
-`Standard` (`libc` on, whatever the setting says) but still links with
-`lld`, leaving its C calls to the loading program; that needs no Linux C
-library on the building machine, so every system's library links from
-any machine. The import library on Windows is lld's own `name.lib`.
-`tests/shared_library.rs` swaps two libraries in Debug and Release; it
-passes on Windows here, and Linux and macOS run it in CI only. A library
-cannot allocate yet: its `Standard`'s default allocator is unset, since no
-`@entry` runs (7.3).
-
-### 7.2 An empty list points at nothing (S) [new]
-
-A `Memory` that has allocated nothing points at `empty_block`, a global in
-the code that made it. When that code is a library and is unloaded, the
-pointer dangles. In the trial, the new version added to an empty `List` the
-old one had made. That worked when the new library landed at the same
-address, and crashed when it didn't.
-
-- An empty `Memory` says so by itself (a private `Link`, as
-  `GeneralAllocator` uses) and points at no global. `List.new`, `Map.new`
-  and `Set.new` stay constant.
-- Measure `List.get`, `add` and the views before and after. None of them may
-  get slower.
-- Then look for others: no value in `Standard` that a program may keep can
-  hold an address in the code that made it, unless its doc says so. An
-  `Allocator`, a `Writer` and a `Reader` do, since they carry a table of
-  functions.
-- **Test**: 7.1's, with the old library's addresses kept occupied, so that
-  the new one has to land elsewhere. Without that, the bug passes by luck.
-
-**Done** (2026-12-21). `Memory`'s block is a tagless either of an
-address and a reference, address 0 when nothing is allocated, rather than
-a `Link`: a tag would have made `Memory` 8 bytes bigger, and `List` and
-`String` with it. The elements sit at the block plus the header's size,
-so an empty `Memory` gets a dangling, aligned address and `get` needs no
-branch: one load where it took two. `bench/list` (Release, the best of
-five, ns per operation): `add` 4.93 → 4.84, `get` 2.21 → 2.19, `read`
-2.21 → 2.18, view 2.38 → 2.35. The others: `Terminal.Control` kept a
-literal as its final byte and now keeps the byte; the function tables
-(`Allocator`, `Writer`, `Reader`, `Formatter`) and literals (`Gathered`,
-`CString.literal`) say so in their docs. The test reserves the old
-library's whole image (the PE header's size, the ELF program headers,
-the Mach-O segments) after unloading it; with the old `Memory` it ends in
-an access violation every time.
-
-### 7.3 A library uses the program's runtime (M) [Waffle 2]
-
-A library has its own copy of `Standard`, with its own default allocator,
-standard output and exit hooks. Setting `Heap.default_allocator` by hand
-works, and the rest needs a way in.
-
-- The host hands over a structure of function references, made by
-  `Standard.Runtime`: its default allocator, writing to standard output and
-  error, adding an exit hook, and exiting. The library connects to it before
-  anything else. Then:
-  - both print through one lock and one buffer, so lines from two threads
-    don't mix;
-  - a panic in the library runs the host's exit hooks and writes out its
-    output, so a terminal or a window is given back.
-- **Disconnecting**, before it is unloaded, takes back the library's exit
-  hooks and writes out what is buffered. It panics if a thread the library
-  started is still running, because that thread's code is about to go.
-- **The two have to match.** Connecting compares a fingerprint and refuses
-  with a message, instead of crashing later. It covers the compiler, the
-  target, the mode, and the sources of the libraries both mount. The
-  compiler knows those, so it is a constant in `@builtin.Build`.
-- All of this is `Standard`'s own design. The compiler names none of it, and
-  another standard library can do it differently.
-- The trace of a panic stops where the host called the library. Going on
-  past that means joining the two shadow stacks. Do it only if it is missed.
-
-**Done** (2026-12-21). Nothing has to remember to connect.
-`Standard.Runtime.load(path)` gives a move-only `Library` (`find`,
-`unload`, and dropping it unloads). The library's half is two optional
-platform hooks, `@connect` and `@disconnect`, which `Standard.Runtime`
-defines and a library build exports as `lilac_connect` and
-`lilac_disconnect`; loading calls the first, unloading the second. So the
-compiler names none of it, and a library built with another runtime
-defines its own hooks or none (a library with no `lilac_connect` just
-loads). What `load` hands over is private: the fingerprint, the default
-allocator and `Io.SharedStreams` (print, the standard output writer,
-flush, and adding, removing and running exit hooks). There is no exit
-function: once the hooks and the output are the program's, the library's
-own exit does the same thing. "Still running" means spawned and not yet
-joined (`Os.thread_count`), since only `join` knows a thread has left its
-code. The fingerprint is FNV-1a over the compiler's version, the target,
-libc, the mode and the sources of every library the build mounts, so the
-program and the library must mount the same ones; one per library can
-come if Waffle needs it. `find` returns a bare address, and the cast to
-the export's function type is the one unchecked step. Standard input and
-the process arguments are still the library's own (its
-`Process.arguments()` is empty off Windows). The tests: a library prints
-into the program's buffer, allocates from its allocator, and has its exit
-hook taken back when it is unloaded, before its addresses are reserved
-(left in place, the hook faults at exit); a panic in it runs the
-program's hook and writes out its buffered text; a Release library is
-refused by a Debug program, and a missing file fails to load; and
-unloading with an unjoined thread panics.
-
-### 7.4 A rebuild is quick (M) [Waffle 5]
-
-Every reload builds the whole library, with everything it uses. With a
-release compiler, on Windows:
-
-| Built whole | Debug | Release |
-|---|---|---|
-| A small program (`Standard` only) | 0.5 s | 0.7 s |
-| The Lost Grammar, with no pictures yet | 3.1 to 3.7 s | 5.5 to 6.7 s |
-| Waffle's demo, before linking | 4.2 s | 7.2 s |
-
-**The goal** is 3 seconds from saving to seeing the change, on a game the
-size of the demo. There is no cache between builds: that decision stands
-until this stage has shown it isn't enough. In the order to try:
-
-- **Checking our own output** (S). The demo's Debug build spends 0.4 s
-  checking the LIR. Another 0.7 s goes to LLVM's check and the inlining pass
-  after it, which `--timings` counts as one, so time them apart first. The
-  checks find the compiler's mistakes and not the user's. They could run in
-  the compiler's own tests and debug builds, and behind a flag elsewhere.
-- **Writing machine code on several threads** (M). It is 1.8 s of the
-  demo's 4.2 s and runs on one. Split the module by function into a few
-  parts, and link them.
-- **Building less** (L). Only if those two don't reach the goal.
-
-**Done** (2026-12-21). The demo's Debug build went from 4.7 s to 1.8 s
-(release compiler, Windows, 8 cores). Timed apart, the LIR check took
-0.35 s and LLVM's check 0.08 s, but the inlining pass, not LLVM's check,
-was the other 0.75 s. Both checks now run only in a compiler built with
-debug assertions (every test) or with `--verify-ir`: 4.3 s. Then a Debug
-module of more than 40,000 LIR instructions is written in up to 8 parts on
-as many threads, each with copies of the `=>` functions it calls so they
-still inline; part 0 keeps the globals, the thread-local slots and the
-entry. The demo goes in 8 parts: lowering 0.43 → 0.14 s, inlining
-0.75 → 0.21 s, writing 2.1 → 0.4 s, and the program is 3% bigger, from
-literals each part keeps. Waffle's tests (6 parts) pass, and every run
-test is built in 3 parts (on Linux and macOS first in CI). Release keeps one module, where splitting would
-stop inlining across parts, and so does a shared library on ELF, whose
-functions are local. Building less was not needed: what is left is
-loading, checking and lowering, about 1.0 s, on one thread.
-
-### 7.5 Proof: `examples/reload` (S)
-
-A host and a small game in a terminal, with no Waffle. You change a line in
-the game, and the running program shows it, with its state kept. CI runs it
-on all three systems with two versions built ahead.
-
-Its README says what a library may leave behind when it is unloaded and what
-it may not: function references, tables of functions, text that points at a
-literal (`@byte_buffer`), and running threads.
-
-**Done** (2026-12-21). `examples/reload`: `game`, a ball and a line of
-text on a `Terminal.Canvas`, built as a library whose `State` the host
-allocates through the shared runtime, and `host`, which compares the
-library's bytes every second and loads a numbered copy of it (Windows
-keeps a loaded DLL's file from being written, and the game's build writes
-it again; a half-written one is refused and loaded once whole). Tried by
-hand on Windows: the greeting changed in the running host and the ball
-went on. Ctrl+C is a key there, so quitting unloads the game and removes
-its copy. `host --check a b` runs three frames of each version over one
-state with no terminal; `shared_library.rs` builds the game and the game
-with its greeting changed and runs it (Linux and macOS first in CI). Its
-README lists what a library may leave behind and what it may not.
-
----
-
-## Stage 8: For Waffle's editor
-
-Waffle's roadmap has the reasons. Live reloading needs none of these.
-Decided on 2026-12-21: these came first after stage 7, in this order.
-
-### 8.1 Debug lines (M) [Waffle 3]
-
-A debugger steps through Lilac code: every function of the program gets
-its name as written and every instruction its line, CodeView on Windows
-(a PDB beside the program), DWARF elsewhere. On in Debug builds, like
-stack traces; `build.debug-info` and `--debug-info=on|off` say otherwise.
-
-**Done** (2026-12-21). The driver keeps `lilac_ir::debug::DebugSources`
-(each file's path and lines, each function's source name) when
-`Config::debug_info` is on, and the backend's `debug.rs` gives each
-function of the program a `DISubprogram` and each instruction its span's
-line and column; one from another file sits in a block of that file, and
-the compiler's own code is line 0. Windows links with `/debug` (`-g`
-through a C driver). The demo's Debug build went from 1.94 s to 2.27 s,
-and its PDB is 5.8 MB. `tests/build.rs` reads it back with
-`llvm-pdbutil`, or `llvm-dwarfdump` elsewhere (Linux and macOS first in
-CI). lldb on the development machine needs a Python it lacks, so no
-debugger has stepped through one yet.
-
-### 8.2 Debug locals and types (M) [Waffle 3]
-
-A debugger shows each local and parameter with its value: structures as
-their fields, eithers as their tag and payload, `ref`s as pointers,
-`String` and `List` as Standard's fields (no pretty printers yet).
-
-**Done** (2026-12-21). Lowering lists each function's named variables
-(`Lowered::variables`: its parameters with their positions, its outs, its
-locals; hidden ones have no name) and each layout's type as written
-(`Lowered::type_names`, `Types::display`), and the backend declares each
-after the entry block's allocations with its type: a scalar as LIR spells
-it, a `ref` as a pointer, a layout from `LirModule::layouts` (an either as
-its tag and a union of its payloads, a tagless either as a union, an array
-as one), and a structure reached again through a `ref` as a forward
-declaration. A parameter or out sits behind its incoming pointer
-(`DW_OP_deref`; CodeView makes it a reference). The demo's PDB grew to
-7.8 MB and writing to 0.9 s from 0.5 s, about 2.95 s in all. What it
-left is in stage 10 (10.1 to 10.3).
-
-### 8.3 Walking a structure's fields (M) [Waffle 4]
-
-Decided on 2026-12-21: an overloaded hook, like `@format`.
-`@fields(ref value, ref visitor)` calls `@field(visitor, name, ref field)`
-once per field, picking the overload by the field's exact type, so a
-visitor writes one overload per kind of leaf it handles (`Float32`,
-`Int`, `Vector2`, ...), and a field with none is a compile error naming
-it. With it comes `@type_name(T)`. `docs/reflection-plan.md` lists
-`@fields(T)` as not planned, so this needs a short design first: private
-fields, eithers, arrays, `ref` fields, and what an editor needs beyond
-the name (range, step, hidden), which can stay the visitor's.
-
-**Done** (2026-12-21). The design is `docs/fields-plan.md`: structures
-only, the fields the call can see, a `ref` field passed as the reference,
-no fallback (a field with no overload is `E098`). Typeck expands
-`@fields` into one hook call per field, so lowering and the ownership
-pass see ordinary calls, and the value is borrowed only per call. Tests:
-`tests/language/src/walk_fields` (nesting, a `ref` field, a generic
-walker, a private field out of reach, `@type_name`), `FAILS_fields` and
-`FAILS_fields_generic`, and the book's listing in chapter 18. Waffle's
-hand-written `describe` methods can become `@field` overloads.
-
-### Not now
-
-- **Going on after a panic in a library** [Waffle 6]. Decided on
-  2026-12-21: a panic stays an abort. Waffle relaunches itself into the
-  same session after a panic in Play, as its plan's first answer says.
-- **Interfaces** [Waffle 7], such as the reflection plan's
-  `@satisfies`, in place of tables of functions written by hand. Nothing
-  waits for them.
-
----
-
-## Stage 9: Memory safety and threads
-
-Two plans in one order, because each changes the other:
-
-- **`docs/memory-safety-plan.md`**: a program that never writes `unsafe`
-  cannot reach freed memory. Agreed on 2026-12-22 (9.1).
-- **`docs/threads-plan.md`**, phases 2 to 6: thread safety in the type
-  system, `Standard.Threads`, and what comes after. Waffle loads its
-  assets on worker threads (its phase 5).
-
-The memory-safety plan's first phases come before threads. Its phase 1
-means no ordinary structure holds a `ref`, so neither does a thread's
-job, and the thread-safety rule (9.5) has much less to check. Built the
-other way round, that rule would be designed around references that are
-about to be forbidden, and every line that stores a `ref` in the
-meantime is one more to move. The two plans' last phases, globals
-across threads, are one design (9.15).
-
-All of it is built and tested on Windows, and Linux and macOS run it in
-CI. Waffle needs 9.6 to 9.8 by its phase 5 and will use `Pool` (9.11).
-Its phases 1 to 4 need nothing more from Lilac.
-
-### 9.1 Settle the memory-safety plan (S) [decision]
-
-**Done** (2026-12-22). Every answer was the recommended one: `unsafe ref
-T`, set from a reference with nothing more written; access hooks for
-`Shared`; summaries inferred from bodies; views keep their check; and
-the plan replaces "references are sharp" and "`@move` is a promise".
-The plan's "Decisions" section has them, and its status says agreed.
-
-The plan is proposed. Every step after 9.2 builds on the answers to its
-open questions:
-
-1. How a stored pointer is spelled: `unsafe ref T` (recommended), a
-   builtin `@pointer(T)`, or `ref unknown` behind a library type. And
-   whether turning a reference into one is written out.
-2. How `Shared` checks its accesses: access hooks (recommended), guards,
-   or one static region per type.
-3. Whether call summaries are inferred or declared.
-4. Whether views keep their per-access check (recommended: keep it).
-5. Whether it replaces "references are sharp" (2026-11-02) and the moves
-   plan's "`@move` is a promise".
-
-The answers go into the plan, which then says it is agreed.
-
-### 9.2 Allocators and arenas (M) [memory safety 0]
-
-Decided on 2026-12-21 (the plan's "Allocators and arenas"). It needs
-none of the plan's rules, so it doesn't wait for 9.1.
-
-**Done** (2026-12-22). As planned, with these choices:
-
-- `ArenaAllocator` has no `ALLOCATOR_TABLE`: `Allocator.from` would
-  point at the handle, which moves. `allocator()` gives the handle over
-  its pages, as `GeneralAllocator.allocator()` already read.
-- Debug's allocation sites come from a new intrinsic, `@trace_site(depth)`
-  (a line of the stack trace, or empty), since `Standard` had no way to
-  read the trace. A Debug arena keeps a header before each allocation:
-  links into its live list and eight trace lines. The panic lists the
-  first three allocations, then "`reset` was called:" and the panic's own
-  trace.
-- Both arenas share the private `ArenaBlocks`. The byte-exact arena test
-  now runs over `LocalArena`, which has no Debug headers; the count's
-  tests are `Heap.arena_counts`.
-- `Memory.free` frees early and empties the memory. `List` and `Map` let
-  their `Memory` field free itself.
-- `bench/arena`: an allocation and its free through an `Allocator` took
-  7.8 ns before and 11.0 ns now; `GeneralAllocator` takes 17.2 ns.
-- Waffle and `examples/reload` call the `unsafe_` names.
-
-- **`ArenaAllocator` takes a `RawMutex`** around each call, as
-  `GeneralAllocator` does. Its lock, count and block lists live on pages
-  it maps, and an `ArenaAllocator` is a handle to them, so moving one
-  moves nothing an `Allocator` points at.
-- **It counts its live allocations**: one more for each allocation,
-  under the lock; one less for each free, atomically; none for a
-  reallocation or a zero-size one. `reset`, and dropping the arena,
-  panic while the count isn't 0. Debug names where each live one was
-  made, from the stack trace it keeps anyway, and Release says how
-  many. `unsafe_reset` skips the check.
-- **`Memory[T]` is move-only and frees its block on drop.** It drops no
-  elements: `List`'s drop drops the ones it holds.
-- **`Allocator`'s typed calls say what they are**: `unsafe_create`,
-  `unsafe_destroy`, `unsafe_allocate`, `unsafe_reallocate` and
-  `unsafe_deallocate`. `AllocatorTable` says that whatever is made into
-  an `Allocator` must be safe to call from any thread.
-- **`LocalArena`**, the unlocked arena, has no `ALLOCATOR_TABLE`, so it
-  never becomes an `Allocator`.
-- **Measure** the arena with its lock and count, against itself before
-  and against `GeneralAllocator`. It has to stay the faster of the two.
-- The book's arena section (chapter 15) shows `reset`, and the shape
-  that works with it: a frame's work in a function of its own.
-- **Tests**: `tests/standard/src/Heap` (the count, `reset`, a moved
-  arena, a free from another thread), and run tests for the panic in
-  Debug and Release.
-
-### 9.3 `unsafe ref`, and no `ref` in ordinary structures (L) [memory safety 1]
-
-Rule 1. It breaks code that stores a `ref`, so the sooner the better.
-
-**Done** (2026-12-22), with these choices:
-
-- `unsafe ref T` is a permission written at the declaration, not a new
-  type: it resolves to the same type as `ref T`, so it reads, passes and
-  compares as one, and symbols and diagnostics say `ref`. A flag on the
-  type was tried first and broke every place that compares field and
-  payload types. Rule 2 (9.9) can read the declaration when it needs to
-  know a reference came from an `unsafe ref`.
-- Reflection's type operands are expressions, which cannot spell
-  `unsafe`; `@has_field(T, data, ref X)` finds an `unsafe ref X` field.
-- An array element stays `E087` for every reference, `unsafe` or not:
-  an array type keeps only its element's type, so a reference element
-  would be laid out as the value. (The first commit allowed `unsafe ref`
-  there by mistake.)
-- `Standard`: the owners, the static tables and the C data hold `unsafe
-  ref`. Of the plan's borrowing helpers, `MutexGuard`,
-  `ReentrantMutexGuard`, `ByteListWriter`, `StringWriter` and `Padded`
-  (and two private ones in `Terminal`) are scoped structures; `KeyValue`
-  holds `unsafe ref`s, since a scoped type cannot be `Iterator`'s
-  argument. The `Formatter`'s sink was already a `ref unknown`.
-- The SDL and Slang wrappers' handles, the tests, Waffle (its
-  `frame.lilac`, `tools.lilac`, `engine.lilac`, `Audio`, `World` and the
-  open-world demo) and the guide's engine copy hold `unsafe ref`.
-
-- The stored pointer, spelled as 9.1 decides, through the parser,
-  `TypeRef`, symbols and the editor.
-- `Standard`'s stored references move to it (the plan's table). So do
-  the hand-written wrappers in `libraries/`, the tests, Waffle and the
-  guide's engine, in the same sitting.
-- `lilac-bindgen` writes it for pointer fields. SDL and its add-ons,
-  Slang and the fixture are generated again.
-- Then a `ref` field, payload, array element or global is `E072`, with
-  fixes.
-
-### 9.4 The threads plan, refreshed (S) [review 3.2, 3.3]
-
-Before its phases 2 and 3 are built:
-
-- **Its error numbers are taken**, and it says Lilac has no readonly
-  references, which it has had since.
-- **A job may not hold a `ref`.** The plan lets a job hold a `ref` to an
-  `AtomicInt`, since an atomic is safe to share. It isn't safe to
-  outlive: a function can return the `Thread`, or `detach` it, and the
-  atomic is gone. An ordinary thread takes values and `Shared` handles
-  only. After 9.3 that is rule 1 anyway.
-- **Scoped threads come forward** from "later", into phase 3. Their
-  jobs are scoped structures, which may hold a `ref`, because the scope
-  joins them before it ends, on every way out. The plan held them back
-  for readonly references.
-- **What the starting thread may do while a scoped job runs.** Rule 3
-  allows writing a plain value under a live reference, which between
-  two threads is a race. One answer is that starting a scoped job
-  counts as a call that may change everything the job refers to.
-- **Allocators are 9.2's.** The plan already says every allocator is
-  safe on any thread.
-
-**Done** (2026-12-22). `docs/threads-plan.md` is refreshed:
-
-- Thread safety's error is `E100`; phase 6 takes the next free number
-  when it is designed.
-- Shareable now means what Rust's `Sync` does: several threads may hold
-  a `readonly` of one value. Plain data is shareable, and only an
-  `unsafe ref` (or a cast) makes a type unshareable unless it says
-  otherwise. A `ref X` field (a scoped job's) is sendable when `X` is,
-  a `readonly X` one when `X` is shareable, an `unsafe ref` never.
-- An ordinary job holds values and `Shared` handles, and `Thread[T]`
-  refuses a scoped job (`@is_scoped`).
-- `ScopedThread[T]` is a scoped structure whose drop joins. A scoped
-  value is never leaked, so it ends its thread on every way out.
-- While it runs, what its job borrows by `ref` is the job's and what it
-  borrows by `readonly` is read only, on the starting thread too: the
-  ownership pass already knows a scoped local's sources, and the handle
-  asks for the rule with a member hook, `@exclusive`. Starting a job
-  also counts as a call that may change what it borrows, once rule 3
-  (9.10) exists.
-- The sync types' changing methods take `self: readonly`, so a scoped
-  job can lock a `Mutex` it borrows by `readonly`.
-- `Shared[T]` is sendable only over a type that synchronizes itself
-  until 9.11 makes overlapping changes
-  through two handles panic, atomically; then it widens to any
-  shareable `T`.
-
-### 9.5 Thread safety in the type system (L) [threads phase 2]
-
-Sendable and shareable, decided per type like `is_copyable`, with
-member hooks (`@sendable`, `@shareable`) for the exceptions, so
-`Standard` isn't special. The reflection tests `@is_sendable` and
-`@is_shareable`, and `E100`, which names the field in the way, with a
-fix by kind. `Standard`'s types say what they are, and the sync types'
-changing methods take `self: readonly` (the refreshed plan's phase 2).
-
-**Done** (2026-12-22). `docs/threads-plan.md`'s phase 2 says what was
-built. What changed from the refreshed plan:
-
-- `Shared[T]` asks `T` for a constant, `IS_SYNCHRONIZED`, not for its
-  own `@shareable` hook: `List` needs that hook for its `unsafe ref`, so
-  the plan's rule would have let `Shared[List[Int]]` through. 9.11
-  removes the constant.
-- `Writer` and `Reader` are not sendable: they borrow their targets.
-- A hook's reason in the error is its own `///`, so the compiler names no
-  library type.
-- `@exclusive` waits for 9.6, which gives it its meaning (since
-  2026-12-22 it is no hook but `exclusive scoped structure`).
-
-Nothing requires either property yet, so no program changes: 9.6's
-`Thread.start` is the first to ask.
-
-### 9.6 `Standard.Threads` (M) [threads phase 3, friction 25]
-
-- `Thread[T].start(job)`, `join`, `detach` and `try_start` with options;
-  dropping an unjoined `Thread` joins it. `sleep`,
-  `available_parallelism` and `current_id`.
-- `ScopedThread[T]` and `@exclusive` (the refreshed plan's decisions 5
-  and 6).
-- The book's chapter 16 is written again over `Thread[Job].start`.
-  Today it teaches `Os.spawn`, a `ref unknown` and its warnings.
-
-**Done** (2026-12-22). As planned, with two groups beside it:
-`ThreadGroup[T]` and `ScopedThreadGroup[T]`, since a scoped handle cannot
-go in a `List` and a loop has to start threads somewhere. The `@exclusive`
-rule is `E101` (`lilac-typeck/src/places/loans.rs`): it follows field
-paths, aliases, views and `ref` parameters, and `tests/loans.rs` holds its
-cases. `docs/threads-plan.md` lists what differs from the plan. Globals
-stay unchecked until its phase 6.
-
-### 9.7 Talking between threads (M) [threads phase 4]
-
-`Channel[T]`, the beginner's main tool; `WaitGroup` and `Barrier`;
-`Once` and `Lazy[T]`; and atomics for every integer width. Chapter 16
-gets a channel.
-
-**Done** (2026-12-22). As planned; `docs/threads-plan.md` lists the small
-differences. A global `Lazy` needed the constant evaluator to follow a
-function's or a global's address through a `=>` function's parameter,
-which it now does.
-
-### 9.8 Proof: a Waffle-shaped program (S)
-
-Workers load assets, with an arena each, and share them. The main
-thread looks them up by `String`, and a render pass is left early. If
-it shows workers waiting on `GeneralAllocator`'s one lock, per-thread
-caches of its size classes come next.
-
-**Done** (2026-12-22). `examples/assets` is the program, and
-`bench/threads` the measurement. The one lock was a wall: with 16 threads
-an allocation took 2,400 ns against 38 on one, and loading 512 text
-assets went from 730 ms on one thread to 330 on four and back up to 400 on
-sixteen. `GeneralAllocator` now has 16 shards, each with a lock, rather than
-per-thread caches, which would need 9.14's thread-locals. On the same
-machine 16 threads load the assets in under 60 ms, and one thread is as
-fast as before.
-
-What else it found:
-
-- **A deadlock beginners will write.** A `Thread` declared after the sender
-  it receives from is joined before that sender drops, so both wait
-  forever. No design rules it out (any thread may hold a sender), so a
-  Debug build now panics when every thread has waited for another for two
-  seconds, as Go does (`lib/Standard/Os/deadlock.lilac`). It is off in a
-  program with an `export`, through which a thread it did not start could
-  come and end a wait (`@builtin.Build.export_count`), so in Waffle too,
-  while SDL_mixer's bindings bring theirs.
-- **`E080` for a borrow nobody keeps.** `pass.draw(ref mesh.read())` is
-  refused when `mesh` is declared after `pass`, since `draw` might store
-  it. 9.10's summaries should say that it does not.
-- `String.lines` and `split` have no form that takes an allocator, so a
-  parser's scratch strings cannot come from its arena.
-
-### 9.9 Every reference is tracked (L) [memory safety 2]
-
-9.6 found a hole this step has to close: a call given a `ref` *parameter*
-or `ref` local of a scoped type may store its other arguments there, and
-`E080` does not see it (`set: function (self, view: MemoryView[Int])`
-called on a `v: ref Keep` with a view of a local list). `E101`'s
-`Pass::keepers` closes it for exclusive values only.
-
-Rule 2. `ref` and `readonly` locals and outs get sources, like scoped
-locals: a method's reference points into its receiver, and a function's
-into its reference parameters. `lent` and `E084` retire (`lent` stays a
-while, as an alias with a fix), and a borrow ends at its last use
-instead of at the end of its scope.
-
-**Part 1 done** (2026-12-22): every `ref` and `readonly` local, out and
-capture is tracked, and one that outlives its value is `E080`, returned from
-a function or left behind by a block. Nothing in `Standard`, Waffle or the
-games was refused but `Random.pick`, whose result is the list's: a method's
-out of its own type parameter may point into its other arguments.
-
-**Parts 2 and 3 done** (2026-12-22), together, since the first without the
-second refused good code:
-
-- `lent` and `E084` retired. `lent T` reads as `ref T`, and the editor offers
-  the change. The bare `self` and `self: ref T` are one thing.
-- A borrow ends at the last use of what holds it (`E079`). An implicit move
-  marks its holders, and using a marked one is the error. A `ref` stored in
-  a global or given to C counts as kept.
-- The plan had a call keep nothing but what it hands back as a reference. A
-  *handle* counts too (`file.writer()`): a value holding an address that no
-  hook manages. Otherwise dropping `lent` would have lost the check on every
-  writer, reader and allocator.
-- One call taking both `ref a` and `a` moved is `E079`; it was missed.
-
-Moved to 9.10: the stored-view hole above. Telling `writer.write(ref text)`,
-which keeps nothing, from `keep.set(ref text)` takes its summaries. So does
-an owner that keeps an `unsafe ref` it was given (`list.add(file.writer())`).
-
-### 9.10 A reference keeps its place (XL) [memory safety 3]
-
-Rule 3. While a reference will still be used, moving or replacing what
-it points into is `E099`, except through it. Call summaries (inferred
-or declared, as 9.1 decides), the arguments of one call checked against
-each other, and the summaries shown on hover. `E079` becomes the move
-case, and the book's "A word of warning" becomes "References keep their
-place".
-
-**Done** (2026-12-22), as a pass of its own over the checked program
-(`stays.rs`). Summaries are inferred per instance; the plan's `List` example
-is an error with its message, and nothing in `Standard`, Waffle or the games
-was refused. The stored-view hole from 9.9 is closed (`E080`), and
-`pass.draw(ref mesh.read())` is accepted, since `draw` stores nothing.
-`@move` under a tracked reference is `E099`. It adds about a fifth to the
-check of the largest project.
-
-Not covered: globals (9.12), `Shared` aliases (9.11), generics that nothing
-instantiates, whose parameters could own anything, and a handle put in a
-container (`list.add(file.writer())`), which stays its programmer's promise.
-
-### 9.11 `Shared` checks its accesses, and `Pool` (M) [memory safety 4]
-
-- `Shared` counts its accesses atomically, through access hooks or
-  guards as 9.1 decides, and `Weak` goes the same way. A change that
-  overlaps another access panics and names the conflict.
-- `Pool[T]` and `Handle[T]` (`Standard.Collections`) hand out handles
-  with generation numbers. `Pool` needs nothing from the steps before
-  it, so it comes forward if Waffle wants it first. **Done**
-  (2026-12-22): `lib/Standard/Collections/pool.lilac`, chapter 8 of the
-  book.
-
-**Done** (2026-12-22). The hooks are narrower than 9.1 had them. Counting
-every `value()` as a change until its last use would panic on
-`$"{p.value().x} {p.value().y}"`, so the count is kept only where the
-compiler sees that another handle's change could break a reference in use,
-and a third hook, `@on_change`, asks before such a change. Most accesses cost
-nothing. It is no protection between threads, so `Shared[T]` across threads
-still needs a `T` that synchronizes itself, and `IS_SYNCHRONIZED` stays.
-`Weak` needs none: its value is reached through `to_shared`. Waffle's and
-The Lost Grammar's tests pass unchanged.
-
-Not covered: a reference that a function hands back from inside a `Shared`
-(Waffle's `Components.get`), whose access ends with the function.
-
-### 9.12 Globals (M) [memory safety 5]
-
-A reference into a global is tracked like one into a local, and the
-summaries say which globals a function may replace.
-
-**Done** (2026-12-22). A global is a root like a local, in every
-function's summary, so `grow_numbers()` under `ref NUMBERS.get(0)` is
-`E099`, and a reference a function hands back from a global is followed.
-Nothing in `Standard`, Waffle or the games was refused (none of the games
-has a global).
-
-Not covered: a function value whose type was cast away (the tables of
-`Allocator`, `Writer` and `Reader`), a global a running `ScopedThread`
-borrows (`E101`), and a global that two threads change.
-
-### 9.13 Handles over local state (M) [memory safety 6]
-
-`Allocator.from`, `Writer.from` and `Reader.from` over a local hide a
-stored pointer behind a safe-looking call. Decide per type, with the
-uses in `Standard` and Waffle in hand: a safe constructor takes a
-global, a stateless type or a `Shared`, and over a local it is
-`unsafe_from`, or the handle is scoped. `ArenaAllocator` is settled by
-9.2.
-
-**Done** (2026-12-22):
-
-- `Writer`, `Reader`, `BufferedWriter`, `BufferedReader` and `Formatter` are
-  scoped structures, so none outlives what it writes to or reads from, and
-  none is stored. The buffers are plain structures handed the writer on each
-  call (`WriteBuffer`, `ReadBuffer`), which is how standard output and input
-  keep theirs in globals.
-- `GeneralAllocator` is a handle to its state on its own pages, as
-  `ArenaAllocator` is: it may move while lists made from it are alive, and
-  dropping it panics while anything it gave out is in use.
-  `keep_forever` is for one that lives as long as the program, which the
-  runtime's default allocator now is.
-- `Allocator.from`, `over` and `from_raw` are `unsafe_from`, `unsafe_over`
-  and `unsafe_from_raw`: an allocator has to be stored, so whoever writes one
-  answers for where it is.
-
-No game or example changed. A structure that wants a buffered log open keeps
-the `File` and makes a writer per use; a type that owns both waits until
-something needs it.
-
-### 9.14 Thread-locals and named panics (M) [threads phase 5]
-
-`name: thread_local T = constant`, a thread's name in its panic
-message, and `RawMutex`'s Debug thread id kept in a thread-local.
-
-**Done** (2026-12-22):
-
-- `thread_local` globals of any type with nothing to drop (`E102`). A
-  reference into one is no constant (`E038`) and is never kept where a
-  parameter points (`E080`), since a scoped job outlives its thread.
-- On native Linux a thread's mapping is sized by `@linux_tls_size`, a new
-  leaf, and the main thread's area by what the program declares.
-- `Threads.set_name`, `current_name` and `ThreadOptions.with_name`. The
-  message is the runtime's: the optional platform hook `@panic_head` writes
-  its start, so the compiler knows nothing of names.
-- The thread's id is asked of the system once per thread
-  (`Os.current_thread_id`), which `RawMutex`'s Debug check and
-  `ReentrantMutex` both use.
-
-Left for 9.15: a `thread_local` lent by `ref` to a scoped thread is a
-global two threads change, which nothing checks yet.
-
-### 9.15 Globals across threads (M–L) [memory safety 7, threads phase 6]
-
-A global that code reached from two threads replaces has to be a
-`Mutex`, an atomic or a `Lazy`. What each thread's start reaches comes
-from the call graph, as for `E031`. Both plans leave it for a design of
-its own, and that design also decides what `@entry` may write before
-the first thread starts, such as `Heap.default_allocator`.
-
-**Done** (2026-12-22, `docs/thread-globals-plan.md`):
-
-- `E103`: a global that a thread's code uses may not change once a thread
-  may run. Setting globals up first needs no lock; the compiler works out
-  where setup ends.
-- `@starts_thread(entry)` says what a thread runs. `Os.spawn_with` and
-  `SDL.Mixer`'s filters say it, so the compiler knows no library.
-- `E101` covers a global or `thread_local` lent to a scoped thread, used here
-  or by a function called meanwhile.
-- `Standard`'s exit hooks had a race, which the check found.
-- No game or example needed a change. It adds about 5% to a check of The Lost
-  Grammar.
-
-Left out: the arms other builds pick (`Config::check_arms`) are not checked
-for it, and nor is a generic nothing uses.
-
----
-
-## Stage 10: Small steps, fitted in
-
-None of these needs another, and none waits for stage 9. Each goes in
-between two of stage 9's steps once Waffle or someone's program asks
-for it.
-
-### 10.1 Debug scopes (S) [8.2]
-
-Every variable is in its function's scope, so two locals of one name in
-different blocks both show. Each block gets a scope of its own.
-
-**Done** (2026-12-22): each block that holds variables is a lexical block, and
-an instruction belongs to the innermost one around it.
-
-### 10.2 Pretty printers (S) [8.2]
-
-`Int` shows as `{data = 9}`. A `.natvis` file (and lldb formatters)
-belongs to `Standard`, not the compiler, which knows no library type: a
-library's `lilac.toml` names it, and linking puts it in the PDB
-(`lld-link /natvis:`).
-
-**Done** (2026-12-22) for Windows, with every type in
-`lib/Standard/standard.natvis` checked in WinDbg (Visual Studio reads the
-same file, but was not tried). `link.natvis` names a file, a library's or a
-project's. The compiler writes one itself for eithers, whose variants it
-knows, and types in a PDB are spelled as C++, the only names a `.natvis` can
-match. Not done: lldb formatters, since the lldb here cannot run them.
-
-### 10.3 A reloaded library's debug file (S) [8.2]
-
-A DLL names its PDB by its whole path, so a debugger attached to the
-host locks the game's own `.pdb`, and the game's next build cannot
-write it. Copying the PDB with the copy does not change the name the
-DLL holds; a library build may need a PDB named per build. Without a
-debugger attached, nothing locks it.
-
-**Done** (2026-12-22): while something keeps `game.pdb` open, the build writes
-`game.1.pdb` (or the next free number), which the new DLL names. Later builds
-remove those nothing holds.
-
-### 10.4 `@embed_file(path)` (S) [review 5]
-
-A file's bytes as a constant, for shaders and fonts in small programs.
-Nothing is cached between builds, so there is nothing to go stale.
-
-**Done** (2026-12-22): a constant `@byte_buffer`, from a path relative to the
-source file (`E104` when it cannot be read). The loader reads it.
-
-### 10.5 What calls this? (S–M) [review 5]
-
-A command that prints every path from one function to another, such as
-from a game's `draw` to an allocation. The call graph and its
-`reached from:` printer exist. It takes the target by name, so the
-compiler knows no allocator, and it lists calls through function values
-as unknown. A report only, never a promise that a path doesn't allocate.
-
-**Done** (2026-12-22): `lilac calls <from> <to> [<file-or-dir>]`, a tree from
-`to` back to `from`. A name may be the end of a path (`List.add`), and stands
-for every instance of a generic.
-
-### 10.6 `--timings` says what was slow (S) [review 5]
-
-Instances per generic and code size per function. Worth it when compile
-time starts to hurt.
-
-**Done** (2026-12-22): it lists the ten generics with the most code over their
-instances and the ten biggest functions, counted in LIR instructions, not
-bytes: that is known without reading the object back, for `check` too.
-
-### 10.7 Zeroing in Release (S) [review 4]
-
-Measure big buffers that are written straight after. Do something only
-if LLVM leaves the zeroing in.
-
-**Measured** (2026-12-22), nothing to build. LLVM leaves it in for a buffer a
-loop fills. Zeroing 64 KB costs about 0.7 µs, and filling it 1.0 µs. In The
-Lost Grammar's release build the zeroings of a known size of 1 KB or more
-are in setup, rare events and I/O, but for two of 1 KB a frame (about 10 ns
-each). A hot path that needs a big
-buffer already has two that are not zeroed each time: `Memory[T]`, and one
-kept in a structure or global.
-
-### 10.9 Constants have a color of their own (S)
-
-`true`, `false` and other constants look like variables in the editor.
-
-**Done** (2026-12-22): the language server marks a constant `readonly`, and
-the VS Code extension (0.12.0) gives it the theme's color for constants. The
-grammar names no constant, since `true` is one of `Standard`'s.
-
-### 10.8 Tables for `@test_*` and `@layout_*` (S) [architecture 4.6]
-
-The test and layout intrinsics fold to a table each, in place of a
-generated `match`.
-
-**Done** (2026-12-22), in lowering, so typeck still makes the `match` and
-every check reads it: any `match` value over a `@bit_native` whose four or
-more arms are the constants for 0, 1, 2, … is one bounds check and one read.
-
----
-
-## Later
-
-Nothing here is in order. Each part waits for a Mac or a phone, or for
-a program that needs it.
-
-### Waiting for a Mac or a phone
-
-- **The rest of 1.5**: `examples/ios` in the Simulator and on a phone,
-  and `__ulock_wait2`.
-- **Stage 3.** 3.2's desktop backend could be written on Windows, but
-  nothing needs it before the phone work does.
-
-### Phone services after the first cut [mobile phases 5–7]
-
-- **Small ones (S):** `Haptics` (`impact`, `selection`, `notify`),
-  `Share` (`text`, `link`, answering `.ShareFinished`),
-  `Review.request()`, `Mobile.open_settings()`, and `SecureStorage`
-  (`save`, `load`, `remove`, over the Keychain). On iPad the share sheet
-  needs a popover anchor, or UIKit raises an exception.
-- **Games (M):** `sign_in`, `submit_score`, `unlock`, `progress`,
-  `show_leaderboard` and `show_achievements`, over GameKit. It comes with
-  `[ios] capabilities = ["push", "game-center"]`, which checks the
-  profile's entitlements before signing and says what to turn on.
-- **Push (S):** `.PushToken`, by adding a method to SDL's app delegate at
-  run time. Sending a push needs a server and is out of scope.
-
-### Android (its own plan, bigger than iOS was)
+Its own plan, bigger than iOS was. It starts with a document.
 
 - The targets `aarch64-linux-android` and `x86_64-linux-android`, the
   NDK's sysroot, and a check that Android allows the system calls
   `Standard` makes.
-- A shared library, from 7.1: SDL's Java activity loads `libmain.so` and
+- A shared library, which `lilac build` already writes: SDL's Java activity loads `libmain.so` and
   calls its `SDL_main`.
 - A generated Gradle project, since Play Billing and Play Games come from
   Maven, plus a keystore for signing and `adb` for `lilac run`.
@@ -2047,170 +561,76 @@ a program that needs it.
 | `SecureStorage` | Keychain | Android Keystore |
 | push | APNs | needs Firebase, so deferred |
 
-### When compile time or a second backend asks
+---
 
-- **LIR by index** (L) [architecture 7.3]: registers, places, labels,
-  symbols and layouts become indices into tables that keep the names for
-  printing. Snapshots prove it. Worth doing when compile time matters.
-- **Linux's leaves move to `Standard`** (M) [architecture 10.8]:
-  `@linux_syscall`, `@linux_thread_clone` and `@spin_hint` as assembly
-  functions, once 6.4 has been used in anger. `E035` goes with them.
-- **The pure float and memory routines move out of LLVM text** (L)
-  [architecture 8.2]. This is a second backend's first step, not work to
-  do ahead of it.
+## Stage 19: Checked builds
 
-### Checked builds [memory safety 8]
+The compiler checks ordinary references. This is for the unsafe tier:
+`unsafe ref`, C's memory, and the allocators themselves. In a checked build,
+freed memory is held back for a while and marked, and touching it panics
+instead of corrupting something else. It costs about twice the run time, and
+only there. The design is in `docs/memory-safety-plan.md`, "Checked builds".
 
-A quarantine and a shadow table of freed memory, checked at each access
-through an `unsafe ref`, so the unsafe tier panics instead of
-corrupting memory while testing (the plan's "Checked builds").
+- The checks go in LIR, so any backend gets them.
+- Two intrinsics mark memory as freed and live, so the compiler names no
+  allocator.
 
-### Open in other plans
-
-Each can be built on Windows, and waits until something needs it.
-
-- **Strings** (`docs/string-plan.md`): character properties (the rest
-  of phase 6), UTF-16 and C (phase 7), and speed (phase 8).
-- **Math** (`docs/math-plan.md`): choosing the CPU (phase 8), linear
-  algebra (phase 9) and SIMD (phase 10).
-- **Math speed** (`docs/math-speed-plan.md`): all of it.
-- **Moves** (`docs/moves-plan.md`), phase 5: only if beginners still
-  trip over moves.
-- **Loop if** (`docs/loop-if-plan.md`), phase 3: an editor hint.
-
-### Not planned
-
-A control-flow graph between HIR and LIR. Three passes encode loops and
-early exits, and nothing is broken. Revisit it if a fourth is needed or
-the ownership rules grow.
+Do it when a bug in unsafe code costs real time.
 
 ---
 
+## Waiting for a reason
+
+Agreed as worth having, or left possible. Each says what would start it.
+
+| What | Starts when |
+|---|---|
+| **LIR by index** (L): numbers in place of names inside the compiler | compile time hurts |
+| **A second backend.** Its first step is moving the pure float and memory routines out of LLVM text (L); 12.3 does part of that | someone wants one |
+| **Async input and output**, as tasks with their own stacks, not `async`/`await` (`docs/threads-plan.md`) | a server with tens of thousands of connections |
+| **"stack overflow in thread …"** in place of a plain crash | the crash confuses someone |
+| **A build with a data-race detector** | a race that `E100` to `E103` miss |
+| **`@on_drop` needs `@on_copy`, or a word for neither** (`docs/moves-plan.md`, phase 5) | beginners still trip over moves |
+| **Interfaces**: a named set of `@has_…` tests | tables of functions written by hand hurt |
+| **Choosing CPU code while running** | baseline builds are too slow after 15.6 |
+| **Networking, JSON, regular expressions, compression** | a program needs one |
+
+## Ideas nobody has agreed to
+
+Found in the older plans, and listed so they aren't lost. Each needs a yes
+before it becomes a step.
+
+- **Tools:** a formatter (editor fixes that insert code wait for one), a
+  `lilac doc` site, errors and completion inside `lilac.toml`, and lines for
+  `//!` docs of a whole namespace.
+- **Projects:** package dependencies with versions, several projects in one
+  workspace, settings per mode or target, several targets in one build, and
+  static libraries.
+- **Language:** a number as a generic argument (`Matrix[T, 4, 4]`), slices,
+  closures, constants on a generic type that can use its `T`, and a literal
+  of several scalars as a `Character`.
+- **Numbers:** `Complex`, big integers, `Decimal`, fixed point, and
+  arithmetic on `Float128`.
+
+## Not planned
+
+- **`for` loops and `return` with a value.** Declined.
+- **Going on after a panic.** A panic ends the program.
+- **Bitwise operators on `Int`.** They belong to the `Bits` types.
+- **A compile cache**, until compile times hurt.
+- **A control-flow graph between HIR and LIR.** Nothing is broken. Revisit it
+  if a fourth pass has to encode loops and early exits.
+
 ## Risks
 
-- **The iOS work has never met a Mac.** Stage 3 sits on it. 0.3 and 1.5
-  come first for that reason.
-- **StoreKit 1 could be removed.** Games only see `Mobile.Store`, so the
-  backend can move to StoreKit 2 through a small Swift file without
-  changing them.
-- **2.1 breaks callers** through renames and `List.pop`. The compiler
-  finds every one, but Waffle and the guide's engine must change in the
-  same sitting.
-- **4.6 touches name lookup for every program.** The fixtures where one
-  conditional waits on another are the ones to watch.
-- **4.7 adds a type check per extra OS.** It stays out of `build`, and it
-  is measured before it is on by default.
-- **5.2 touches every condition.** `Bool` has to stay one `@bit8`, and
-  the no-library snapshots have to stay identical.
-- **7.1 is tried only on Windows.** Linux needs the thread slots in another
-  model, and nobody has loaded a macOS library. CI's machines have to show
-  both.
-- **A pointer into unloaded code may work by luck**, when the new library
-  lands where the old one was. 7.2's test forces it elsewhere.
-- **The arena's count costs every program that uses an arena**, in
-  Release too. 9.2 measures it, and the arena has to stay faster than
-  the general allocator.
-- **9.3 changes every stored reference**: in `Standard`, the bindings,
-  the wrappers, Waffle and the guide's engine. `lilac-bindgen`
-  regenerates its part and the compiler finds the rest, but it is one
-  sitting.
-- **9.10 will refuse some programs that work.** The memory-safety plan's
-  "Costs" says which. Each error has to name the call and the reference,
-  and say how to fix it, copying first.
-
-## Appendix: where each old item went
-
-**Architecture review**
-
-| Item | Here |
-|---|---|
-| 0.1, 0.3; 0.2 | 0.2; 0.3 |
-| 1.1; 1.2 | 1.4; 4.3 |
-| 2 | 4.1 |
-| 3 | 4.2 |
-| 4.1–4.5; 4.6 | 4.5; 10.8 |
-| 5.1–5.3; 5.4 | 4.6; 4.7 |
-| 6 | 6.1 |
-| 7.1, 7.2; 7.3 | 6.2; Later |
-| 8.1, 8.3, 8.4, 8.5; 8.2 | 4.3; Later |
-| 9.1–9.4; 9.5, 9.6; 9.7 | 4.8; 4.3; 4.4 |
-| 10.1, 10.2; 10.3; 10.4, 10.6 | 6.3; 6.5; 6.6 |
-| 10.5; 10.7; 10.8 | 6.4; 6.7; Later |
-
-**Book friction**
-
-| Item | Here | Item | Here |
-|---|---|---|---|
-| step 0 | 0.4 | 20 | 5.4 |
-| 1 | 2.2 | 21 | 5.6 |
-| 2 | 5.1 | 22 | 5.2 |
-| 3, 5, 17, 24, 29 | 2.4 | 23 | done; rename in 2.1 |
-| 4 | 2.9 | 25 | 9.4 to 9.8 |
-| 6 | 2.10 | 26 | done; book in 2.13 |
-| 7 | 1.2 | 28 | 2.11 |
-| 8 | 2.5; `for` declined | 30 | 2.4, 2.13 |
-| 9, 10, 13, 27 | 2.1 | 31 | 5.3 |
-| 11 | 5.8 | 32 | 2.12 |
-| 12 | 5.7 | 34 | 4.7 |
-| 14 | 2.7 | 35 | 2.6 |
-| 15 | 2.8 | 36, 38 | done |
-| 16 | 2.3 | 37 | declined; its help text in 2.7 |
-| 19 | 5.5 | 18 | declined |
-
-**Phone services**
-
-| Phase | Here |
-|---|---|
-| 0 | 1.1 (C calls), 1.5 (a Mac, `[ios] info`) |
-| 1; 2; 3; 4 | 3.1; 3.2; 3.3; 3.4 |
-| 5, 6, 7 | Later |
-| Android | Later |
-
-**The review of 2026-12-20**
-
-| Point | Here |
-|---|---|
-| 2 an index of the plans | 2.14 |
-| 3.1 hashing and equality | 1.7. The rest of it was fixed in 1.2 |
-| 3.2 thread lifetimes; 3.3 allocators | 9.4; 9.2 |
-| 3.4 destruction is a use | 1.6 |
-| 3.5 error numbers | a ground rule. The registry it asks for exists |
-| 4 float equality | 1.8 |
-| 4 uncovered variants as an editor action | already in 5.6 |
-| 4 zeroing cost; 5 allocations, embedding, build reports | 10.7; 10.5, 10.4, 10.6 |
-| 6 compiler order | already stage 4; its test is now in 4.5 |
-| 1 a hint for an out never set | not needed: it is `E065` |
-| 4 document zeroed against constructed | already in `SPEC.md`, and reading an empty place is an error |
-| 5 layout checks | exists: `@layout_*`, and the C layout tests |
-| 5 the same maths on every target | exists: exact results checked bit for bit, and CI runs it on x86-64 and Arm |
-| 5 SIMD | `docs/math-plan.md`, phase 10: Later |
-
-**Waffle's list** (`../Waffle/docs/roadmap.md`, "What Lilac needs")
-
-| Item | Here |
-|---|---|
-| 1 shared libraries; 2 a hosted runtime | 7.1; 7.3 |
-| 3 debug information; 4 walking fields | 8.1, 8.2 and 10.1 to 10.3; 8.3 |
-| 5 compile time | 4.1 is done; 7.4 |
-| 6 recovering from a panic; 7 interfaces | stage 8, Not now |
-| 8 the scoped-local drop bug | 1.6 |
-
-**The memory-safety plan** (`docs/memory-safety-plan.md`, "Phases")
-
-| Phase | Here |
-|---|---|
-| 0 allocators and arenas | 9.2 |
-| 1 `unsafe ref`; 2 every reference tracked; 3 a reference keeps its place | 9.3; 9.9; 9.10 |
-| 4 `Shared` and `Pool`; 5 globals; 6 handles over local state | 9.11; 9.12; 9.13 |
-| 7 threads | 9.15 |
-| 8 checked builds | Later |
-| open questions | 9.1 |
-
-**The threads plan** (`docs/threads-plan.md`)
-
-| Phase | Here |
-|---|---|
-| 1 the foundation | done |
-| a refresh first | 9.4 |
-| 2 thread safety in types; 3 `Standard.Threads`; 4 channels | 9.5; 9.6; 9.7 |
-| 5 thread-locals; 6 globals across threads | 9.14; 9.15 |
+- **The Linux and macOS code is unproven** until 11.1. Until then, "it
+  links" is all that is known.
+- **12.3 and 12.4 fail badly when wrong**: a crash before `main`, or in a
+  new thread, with no stack trace. That is why 11 comes first.
+- **15.1 changes what every Release program looks like.** Panic traces have to
+  keep naming functions, and exports have to stay visible.
+- **15.2 breaks callers.** The compiler finds them all.
+- **Vectors touch every layer**: types, layouts, C calls, LIR and the
+  backend. 16.1 is the test of whether the design holds.
+- **Apple could remove StoreKit 1.** Games only see `Mobile.Store`, so the
+  backend can move to StoreKit 2 without changing them.

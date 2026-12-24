@@ -148,7 +148,7 @@ fn check_takes_timings_and_quiet() {
 }
 
 /// `lilac calls` prints the ways one function reaches another, and says
-/// which calls it cannot follow (`docs/roadmap.md` 10.5); `--timings` says
+/// which calls it cannot follow (`docs/roadmap-done.md` 10.5); `--timings` says
 /// which functions are big (10.6).
 #[test]
 fn calls_and_weights_say_what_the_program_is_made_of() {

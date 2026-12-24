@@ -447,7 +447,7 @@
   `WaitOnAddress` API set, `Os.Windows.BcryptPrimitives`), which
   `lib/Standard/lilac.toml`'s `[imports]` names, with `libSystem` for
   `Os`, `Os.MacOs` and `C`; nothing else lists them.
-- `thread_local` globals (`docs/roadmap.md` 9.14; `ItemKind::Global`,
+- `thread_local` globals (`docs/roadmap-done.md` 9.14; `ItemKind::Global`,
   `HirGlobal` and `LirGlobal` each say so, `Checker::is_thread_local`):
   lowered like any global, and the backend gives them the trace head's
   thread-local model (`runtime::make_thread_local`; every part of a split
@@ -838,13 +838,13 @@
   `=>` function is no call, and zero a place of up to 64
   bytes with stores (`Lower::zero_with_stores`): without optimizations LLVM
   calls the `memset` function for every `llvm.memset`, even of one byte.
-- Checking the compiler's own output (`docs/roadmap.md` 7.4):
+- Checking the compiler's own output (`docs/roadmap-done.md` 7.4):
   `lilac_ir::verify` and LLVM's `Module::verify` run only under
   `Config::verify_ir` (`LlvmBackend::with_verify`): on in a compiler built
   with debug assertions, so in every test, else with `--verify-ir`. They
   find the compiler's mistakes, never the program's; the live checks
   (`E031`, `E035`, `E078`) always run.
-- Debug information (`docs/roadmap.md` 8.1): under `Config::debug_info`
+- Debug information (`docs/roadmap-done.md` 8.1): under `Config::debug_info`
   (`build.debug-info`, `--debug-info=`, on in Debug like stack traces)
   the driver keeps `lilac_ir::debug::DebugSources` (each `FileId`'s path
   and lines, the functions' source names; `Session::take_debug_sources`,
@@ -1505,7 +1505,7 @@
   macOS). It links with the sysroot's `lld` (the sysroot is
   `LILAC_SYSROOT`, else `<exe dir>/../lib/lilac`; `scripts/package.sh`
   builds that layout, `bin/lld` and nothing else) and import stubs the
-  build writes, no C library. Stubs (`docs/roadmap.md` 6.5): a
+  build writes, no C library. Stubs (`docs/roadmap-done.md` 6.5): a
   `lilac.toml` (a mounted library's, read by the driver as
   `<Name>/lilac.toml`, `imports.rs`; or the project's, `Config::imports`)
   has `[imports]` (`lilac-manifest/src/settings/imports.rs`): a system
@@ -1550,7 +1550,7 @@
   executables) and takes `memcpy`/`memset`/`bzero`/`memcmp` from it, so the backend
   defines none of the C-runtime replacements there.
 - A machine with no OS (`*-unknown-none`, x86-64 and AArch64;
-  `docs/roadmap.md` 6.6) links like Linux without a loader:
+  `docs/roadmap-done.md` 6.6) links like Linux without a loader:
   `LinkInfo` for `Os::None` is a static ELF entered at
   `.lilac.native_entry`, which the backend writes taking nothing, like
   Windows' (`emit_entry_wrapper`); its trace head is a plain global. On
@@ -1568,7 +1568,7 @@
   PSCI power-off) on QEMU's `virt` machine; `tests/build.rs` links it,
   and CI boots it in QEMU on Linux.
 - Shared libraries (`build.emit = "library"`, `Emit::Library`;
-  `docs/roadmap.md` 7.1): `Config::library` makes the roots the
+  `docs/roadmap-done.md` 7.1): `Config::library` makes the roots the
   project's own `export`s (`Session::library_exports`: an export whose
   def's namespace is `Origin::Project`; none is `E097`), adds no entry
   stub and needs `@exit` and `@compiler_print` but no `@entry`
