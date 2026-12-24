@@ -2,7 +2,8 @@
 //!
 //! LLVM lowers `llvm.memcpy`, `llvm.memmove`, `llvm.memset` and large copies
 //! to calls to the C library's `memcpy`, `memmove` and `memset`, and
-//! aggregate `==` calls `memcmp`. On Windows
+//! aggregate `==` calls `memcmp`, which the optimizer turns into `bcmp`
+//! where only equality matters and the system has one. On Windows
 //! it also references `_fltused` from any function that uses floats, and
 //! calls `__chkstk` to probe stack frames larger than a page. With no C
 //! runtime linked, the object defines all of them itself, as Rust's
@@ -171,8 +172,8 @@ pub(crate) fn define<'ctx>(
     }
 }
 
-/// `memcpy`, `memmove`, `memset` and `memcmp`, as C declares them, each a
-/// byte loop. They are marked `no-builtins` so the optimizer cannot turn a
+/// `memcpy`, `memmove`, `memset`, `memcmp` and `bcmp`, as C declares them,
+/// each a byte loop (`bcmp` is `memcmp`). They are marked `no-builtins` so the optimizer cannot turn a
 /// loop back into a call to itself. `INATIVE` stands for the pointer-sized integer.
 const MEMORY: &str = r#"
 define weak ptr @memcpy(ptr %dest, ptr %src, INATIVE %len) #0 {
@@ -264,6 +265,12 @@ differ:
   ret i32 %order
 equal:
   ret i32 0
+}
+
+define weak i32 @bcmp(ptr %left, ptr %right, INATIVE %len) #0 {
+entry:
+  %order = call i32 @memcmp(ptr %left, ptr %right, INATIVE %len)
+  ret i32 %order
 }
 
 attributes #0 = { nounwind "no-builtins" }

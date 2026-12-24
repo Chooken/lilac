@@ -601,6 +601,38 @@ fn native_linux_cross_links() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Where only equality matters, the optimizer turns `memcmp` into `bcmp`,
+/// which a native program has to bring too.
+#[test]
+fn native_linux_compares_large_values() {
+    let Some(sysroot) = support::sysroot() else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    let dir = scratch("native-linux-compares");
+    let program = "using Standard\n\n\
+        Block: structure {\n    bytes: @array(@bit8, 100)\n}\n\n\
+        same_blocks: export function (a: ref Block, b: ref Block) result: @bit8 {\n    \
+            result = a == b\n}\n\n\
+        main: function () nothing {}\n";
+    std::fs::write(dir.join("compare.lilac"), program).expect("writes source");
+
+    for triple in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_lilac"))
+            .arg("build")
+            .arg(standard())
+            .args(["-q", "--release", "-o", triple])
+            .arg(format!("--target={triple}"))
+            .arg("compare.lilac")
+            .current_dir(&dir)
+            .env("LILAC_SYSROOT", &sysroot)
+            .output()
+            .expect("runs lilac");
+        assert!(out.status.success(), "{triple}: {}", stderr(&out));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A program for a machine with no OS: its own hooks, no library.
 const BARE: &str = "counter: @bit64 = 0x0\n\n\
 @entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {\n    @root.main()\n}\n\n\
