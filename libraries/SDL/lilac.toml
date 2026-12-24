@@ -4,7 +4,7 @@
 [ios]
 frameworks = [
     "AVFoundation", "AudioToolbox", "CoreAudio", "CoreBluetooth",
-    "CoreFoundation", "CoreGraphics", "CoreHaptics", "CoreMotion",
-    "CoreVideo", "Foundation", "GameController", "Metal", "OpenGLES",
+    "CoreFoundation", "CoreGraphics", "CoreHaptics", "CoreMedia",
+    "CoreMotion", "CoreVideo", "Foundation", "GameController", "Metal", "OpenGLES",
     "QuartzCore", "UIKit", "UniformTypeIdentifiers",
 ]
