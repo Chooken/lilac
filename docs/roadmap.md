@@ -183,6 +183,10 @@ don't exist (`RwLock`, `Unique`, `Rc`, `Arc`), and its "known language gaps"
 were mostly closed long ago. Make it a map of the library as it is, and
 move anything still wanted here.
 
+**Done** (2026-12-24). It is a map of every namespace, and a test checks that
+it names every public type (`crates/lilac-parse/tests/standard_docs.rs`). What
+it still wanted is at the end of stage 14.
+
 ### 13.2 Bounds panics say the index and the length (S)
 
 **Done** (2026-12-24). "index out of bounds" is "index 7 is out of bounds: the
@@ -222,6 +226,8 @@ wouldn't need it. Moving the text out of the field and back needs no hook, but
 goes wrong when both sides are the same string.
 
 ### 13.7 Conversions that have to be asked for (M)
+
+**Done** (2026-12-24). The hook is `@cast`. What follows is the design as agreed.
 
 A `@conversion` runs by itself wherever the type is expected, and `as` is
 the same thing written out. So a type can't offer a conversion that only
@@ -314,6 +320,13 @@ listings, with the same tags (`docs/c-interop-plan.md`).
 
 `bench/string` first, against Rust and Swift where they are installed, then
 only what it shows (`docs/string-plan.md`, phase 8).
+
+### When something needs it
+
+Wanted by the old `STDLIB.md`, and by no program yet: a queue open at both
+ends, a priority queue, `binary_search` on a list, times and durations as types
+(`Os` counts nanoseconds), reading any environment variable from
+`Standard.Process`, and starting another program.
 
 ---
 

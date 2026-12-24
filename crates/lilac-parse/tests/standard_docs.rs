@@ -1,7 +1,8 @@
 //! Every `///` comment in `lib/Standard` documents a declaration: the
 //! parser gives it to an item, member, field or variant. A `///` it drops
 //! (above a statement, or apart from what follows) would never show in an
-//! editor, so it must be a plain `//`.
+//! editor, so it must be a plain `//`. And `STDLIB.md` names every public
+//! type, so the map of the library stays whole.
 
 use std::path::{Path, PathBuf};
 
@@ -96,4 +97,63 @@ fn every_standard_doc_comment_documents_a_declaration() {
         "`///` documenting nothing:\n{}",
         stray.join("\n")
     );
+}
+
+/// The names of the public types among `items`, and in the arms of a
+/// top-level `if`.
+fn public_types(items: &[Item], names: &mut Vec<String>) {
+    for item in items {
+        match &item.kind {
+            ItemKind::Object { .. } | ItemKind::Enum { .. } | ItemKind::Alias { .. } => {
+                names.push(item.name.clone());
+            }
+            ItemKind::Conditional(conditional) => {
+                for arm in &conditional.arms {
+                    public_types(&arm.items, names);
+                }
+                if let Some(els) = &conditional.els {
+                    public_types(els, names);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether `text` has `name` as a whole word.
+fn names_it(text: &str, name: &str) -> bool {
+    text.split(|c: char| !c.is_alphanumeric() && c != '_')
+        .any(|word| word == name)
+}
+
+#[test]
+fn the_map_names_every_public_type() {
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let map = std::fs::read_to_string(repository.join("STDLIB.md")).expect("read STDLIB.md");
+    let mut files = Vec::new();
+    lilac_files(&repository.join("lib/Standard"), &mut files);
+
+    let mut missing = Vec::new();
+    for path in files {
+        // Each system's own interface has its own documentation.
+        let folder = path.parent().expect("folder");
+        if folder
+            .ancestors()
+            .any(|above| above.ends_with("Standard/Os"))
+            && !folder.ends_with("Os")
+        {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("read file");
+        let tokens: Vec<_> = Lexer::new(&text, FileId(0))
+            .filter_map(Result::ok)
+            .collect();
+        let program = Parser::new(tokens, FileId(0)).parse_program(&mut Diags::new());
+        let mut types = Vec::new();
+        public_types(&program.items, &mut types);
+        // `@condition` is a hook spelled as an alias.
+        types.retain(|name| !name.starts_with('@') && !names_it(&map, name));
+        missing.extend(types);
+    }
+    assert!(missing.is_empty(), "STDLIB.md does not name {missing:?}");
 }
