@@ -114,6 +114,12 @@ extent: function (address: ref unknown) (start: @bit_native, size: @bit_native) 
 /// nothing else is put there and reading them faults; exits when it
 /// cannot.
 reserve: function (start: @bit_native, size: @bit_native) nothing {
+    // macOS keeps a library with `thread_local` memory where it was, so
+    // nothing else can be put there anyway.
+    if @builtin.Target.os == .MacOs and is_loaded(@address_to_ptr(start)) {
+        return
+    }
+
     taken: ref unknown = @address_to_ptr(0x0)
     if @builtin.Target.os == .Windows {
         // MEM_RESERVE, PAGE_NOACCESS.
@@ -127,6 +133,18 @@ reserve: function (start: @bit_native, size: @bit_native) nothing {
         print_line("cannot keep the old library's addresses")
         exit(0x4)
     }
+}
+
+/// Whether a library still holds `address` (macOS and Linux).
+is_loaded: function (address: ref unknown) loaded: @bit8 {
+    info: Unix.DlInfo = Unix.DlInfo {
+        file = @address_to_ptr(0x0)
+        base = @address_to_ptr(0x0)
+        symbol = @address_to_ptr(0x0)
+        address = @address_to_ptr(0x0)
+    }
+
+    loaded = Unix.dladdr(address, ref info) != 0x0
 }
 
 lowest: function (a: @bit_native, b: @bit_native) low: @bit_native {

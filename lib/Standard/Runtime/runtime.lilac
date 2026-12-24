@@ -107,7 +107,9 @@ Library: structure {
 
     /// Unloads the library now, as dropping it does: gives back what it
     /// took of the program's runtime first. Every address found in it is
-    /// gone after this. Nothing happens a second time.
+    /// gone after this. Nothing happens a second time. macOS never takes
+    /// a library with `thread_local` memory out of its memory, which every
+    /// Lilac library has, so load each new version from a file of its own.
     unload: function (self) nothing {
         if not self.loaded {
             return

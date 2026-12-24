@@ -51,6 +51,11 @@ On Windows a debugger attached to the host keeps the game's `game.pdb` open.
 The build then writes `game.1.pdb` instead, so you can change the game while
 you debug it.
 
+On macOS the system never takes an unloaded Lilac library out of its
+memory, since each has `thread_local` memory. Loading the same file again
+would give the old code back, which the numbered copies avoid too, and each
+reload costs the size of the library until the host ends.
+
 ## What a library may leave behind
 
 When a library is unloaded, its code and its constants go. What it made
