@@ -1,7 +1,8 @@
 // expect-build-error: E096
-// expect-stderr: error[E096]: the assembler rejects this line: invalid instruction mnemonic 'frobnicate'
+// expect-stderr:  --> FAILS_assembly_line.lilac:9:5
 // expect-stderr:   |     ^^^^^^^^^^^^ at column 1 of the line
-// The assembler's errors come back at the line's string.
+// The assembler's errors come back at the line's string. Each processor's
+// assembler words its own.
 using Standard.Process
 
 broken: assembly function (value: @bit32) result: @bit32 {
