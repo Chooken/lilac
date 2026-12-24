@@ -1,0 +1,258 @@
+// Folders, and what is at a path (`docs/files-plan.md`).
+
+using Standard.Collections
+using Standard.Os as Os
+
+/// What is at a path: a file, a folder, a link or something else.
+PathKind: alias Os.PathKind
+
+/// What `path_info` found: the kind, the size in bytes, and when it was last
+/// changed and made, in nanoseconds since 1970 began, in UTC.
+PathInfo: alias Os.PathInfo
+
+/// One thing in a folder, from `list_folder`.
+FolderEntry: structure {
+
+    /// Its name in the folder, without the folder's own path. What isn't valid
+    /// text in it shows as U+FFFD, and such a name doesn't open the file.
+    name: String
+
+    /// What it is. A link is a `.Link`, whatever it leads to.
+    kind: PathKind
+}
+
+/// What is in the folder at `path`, in order of name.
+///
+///     entries: List[FolderEntry] = list_folder(folder) else -> error: Error { ... }
+///     view: MemoryView[FolderEntry] = entries.view()
+///
+///     loop if view.next() -> entry: FolderEntry {
+///         print_line($"{folder}/{entry.name}")
+///     }
+list_folder: function (path: Format) entries: List[FolderEntry] else error: Error {
+
+    buffer: PathBuffer = PathBuffer.empty()
+
+    buffer.format(path) else -> path_error: Error {
+        error = path_error
+        fail
+    }
+
+    folder: Os.OpenFolder = Os.open_folder(buffer.text()) else -> open_error: Error {
+        error = open_error
+        fail
+    }
+
+    found: List[FolderEntry] = List[FolderEntry].new()
+    failure: Optional[Error] = add_entries(ref folder, ref found)
+    Os.close_folder(folder)
+
+    if failure.get() -> read_error: Error {
+        error = read_error
+        fail
+    }
+
+    found.sort_by(ref comes_first)
+    entries = found
+}
+
+/// Makes the folder `path`, and any it is in that are missing. One that is
+/// there already is fine; a file there is `.AlreadyExists`.
+create_folder: function (path: Format) nothing else error: Error {
+
+    buffer: PathBuffer = PathBuffer.empty()
+
+    buffer.format(path) else -> path_error: Error {
+        error = path_error
+        fail
+    }
+
+    create_whole_path(buffer.text()) else -> create_error: Error {
+        error = create_error
+        fail
+    }
+}
+
+/// Removes the folder at `path`, which must be empty (`.DirectoryNotEmpty`).
+remove_folder: function (path: Format) nothing else error: Error {
+
+    buffer: PathBuffer = PathBuffer.empty()
+
+    buffer.format(path) else -> path_error: Error {
+        error = path_error
+        fail
+    }
+
+    Os.remove_folder(buffer.text()) else -> remove_error: Error {
+        error = remove_error
+        fail
+    }
+}
+
+/// Renames the file or folder at `from` to `to`, which moves it when `to` is in
+/// another folder. A file at `to` is replaced. Moving to another drive fails, and so
+/// does renaming onto a folder (on Linux and macOS a folder may take an empty
+/// one's place).
+rename: function (from: Format, to: Format) nothing else error: Error {
+
+    source: PathBuffer = PathBuffer.empty()
+    target: PathBuffer = PathBuffer.empty()
+
+    source.format(from) else -> path_error: Error {
+        error = path_error
+        fail
+    }
+
+    target.format(to) else -> path_error: Error {
+        error = path_error
+        fail
+    }
+
+    Os.rename(source.text(), target.text()) else -> rename_error: Error {
+        error = rename_error
+        fail
+    }
+}
+
+/// What is at `path`: its kind, size and times. A link's are those of what it
+/// leads to. Fails with `.NotFound` when nothing is there.
+///
+///     info: PathInfo = path_info("save.txt") else -> error: Error { ... }
+///     print_line($"{info.size} bytes")
+path_info: function (path: Format) info: PathInfo else error: Error {
+
+    buffer: PathBuffer = PathBuffer.empty()
+
+    buffer.format(path) else -> path_error: Error {
+        error = path_error
+        fail
+    }
+
+    info = Os.path_info(buffer.text()) else -> info_error: Error {
+        error = info_error
+        fail
+    }
+}
+
+/// Whether anything is at `path`. Another program may make or remove it at any
+/// moment, so open a file to find out whether it opens.
+exists: function (path: Format) found: Bool {
+
+    found = false
+
+    if path_info(path) -> info: PathInfo {
+        found = true
+    }
+}
+
+private {
+
+    SLASH: Byte => 0x2F
+    BACKSLASH: Byte => 0x5C
+
+    /// Adds what is left in `folder` to `entries`: why it stopped, unless that
+    /// was the end.
+    add_entries: function (folder: ref Os.OpenFolder, entries: ref List[FolderEntry]) failure: Optional[Error] {
+
+        failure = .None
+
+        loop {
+            next: Optional[Os.FoundEntry] = Os.next_entry(ref folder) else -> error: Error {
+                failure = .Some(error)
+                return
+            }
+
+            found: Os.FoundEntry = next.get() else {
+                return
+            }
+
+            entries.add(FolderEntry { name = String.from_bytes_lossy(found.name), kind = found.kind })
+        }
+    }
+
+    comes_first: function (left: readonly FolderEntry, right: readonly FolderEntry) Bool => left.name < right.name
+
+    /// Makes the folder `path`, first the ones it is in when they are missing.
+    create_whole_path: function (path: UnsafeSlice[Byte]) nothing else error: Error {
+
+        first_error: Error = create_one(path).get() else {
+            return
+        }
+
+        // Only a missing folder above it is worth another try.
+        if first_error != .NotFound {
+            error = first_error
+            fail
+        }
+
+        parent: UnsafeSlice[Byte] = parent_of(path) else {
+            error = first_error
+            fail
+        }
+
+        create_whole_path(parent) else -> parent_error: Error {
+            // What is there is a file, and nothing goes in one.
+            error = if parent_error == .AlreadyExists then .NotDirectory else parent_error
+            fail
+        }
+
+        if create_one(path).get() -> second_error: Error {
+            error = second_error
+            fail
+        }
+    }
+
+    /// Makes one folder: why it couldn't, unless it is there. Another program
+    /// may have made it, and Windows says of a drive's own folder that it may
+    /// not be made, so the folder itself is looked for.
+    create_one: function (path: UnsafeSlice[Byte]) failure: Optional[Error] {
+
+        failure = .None
+
+        Os.create_folder(path) else -> error: Error {
+
+            if not is_folder(path) {
+                failure = .Some(error)
+            }
+
+            return
+        }
+    }
+
+    is_folder: function (path: UnsafeSlice[Byte]) found: Bool {
+
+        found = false
+
+        if Os.path_info(path) -> info: PathInfo {
+            found = info.kind == .Folder
+        }
+    }
+
+    /// The path of the folder `path` is in, as far as `path` says: fails for a
+    /// lone name, and for a root.
+    parent_of: function (path: UnsafeSlice[Byte]) parent: UnsafeSlice[Byte] else nothing {
+
+        end: Int = path.get_count()
+
+        // Slashes at the end, then the last name, then the slashes before it.
+        loop if end > 0 and is_slash(path.get(end - 1)) {
+            end -= 1
+        }
+
+        loop if end > 0 and not is_slash(path.get(end - 1)) {
+            end -= 1
+        }
+
+        loop if end > 0 and is_slash(path.get(end - 1)) {
+            end -= 1
+        }
+
+        if end == 0 {
+            fail
+        }
+
+        parent = path.slice(Range.of(0, end))
+    }
+
+    is_slash: function (byte: Byte) Bool => byte == SLASH or (Os.PLATFORM == .Windows and byte == BACKSLASH)
+}

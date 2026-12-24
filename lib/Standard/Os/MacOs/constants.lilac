@@ -16,6 +16,9 @@ O_CREAT: @bit32 => 0x200
 O_TRUNC: @bit32 => 0x400
 O_EXCL: @bit32 => 0x800
 O_DIRECTORY: @bit32 => 0x100000
+
+// `fstatat` flags.
+AT_SYMLINK_NOFOLLOW: @bit32 => 0x20
 O_CLOEXEC: @bit32 => 0x1000000
 
 // `access` modes.

@@ -70,6 +70,7 @@ STATX_TYPE: @bit32 => 0x1
 STATX_MODE: @bit32 => 0x2
 STATX_SIZE: @bit32 => 0x200
 STATX_BASIC_STATS: @bit32 => 0x7FF
+STATX_BTIME: @bit32 => 0x800
 
 // `lseek` whence.
 SEEK_SET: @bit32 => 0x0

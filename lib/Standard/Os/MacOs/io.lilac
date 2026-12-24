@@ -40,6 +40,58 @@ access: extern function (path: ref @bit8, mode: @bit32) result: @bit32
 getcwd: extern function (buf: ref @bit8, size: @bit_native) result: ref @bit8
 chdir: extern function (path: ref @bit8) result: @bit32
 
+// `stat` and `readdir` with 64-bit file numbers, the only ones on Apple's
+// own processors. An Intel Mac has both kinds, and these under names of
+// their own.
+if @builtin.Target.os == .MacOs and @builtin.Target.arch == .X86_64 {
+    stat: extern "stat$INODE64" function (path: ref @bit8, buf: ref FileStatus) result: @bit32
+    fstatat: extern "fstatat$INODE64" function (fd: @bit32, path: ref @bit8, buf: ref FileStatus, flag: @bit32) result: @bit32
+    opendir: extern "opendir$INODE64" function (filename: ref @bit8) dirp: ref unknown
+    readdir: extern "readdir$INODE64" function (dirp: ref unknown) entry: ref dirent
+} else {
+    stat: extern function (path: ref @bit8, buf: ref FileStatus) result: @bit32
+    fstatat: extern function (fd: @bit32, path: ref @bit8, buf: ref FileStatus, flag: @bit32) result: @bit32
+    opendir: extern function (filename: ref @bit8) dirp: ref unknown
+    readdir: extern function (dirp: ref unknown) entry: ref dirent
+}
+
+closedir: extern function (dirp: ref unknown) result: @bit32
+dirfd: extern function (dirp: ref unknown) fildes: @bit32
+
+/// Darwin's `struct stat` with 64-bit file numbers (144 bytes), named apart
+/// from the function `stat`.
+FileStatus: structure {
+    st_dev: @bit32
+    st_mode: @bit16
+    st_nlink: @bit16
+    st_ino: @bit64
+    st_uid: @bit32
+    st_gid: @bit32
+    st_rdev: @bit32
+    st_atimespec: Timespec
+    st_mtimespec: Timespec
+    st_ctimespec: Timespec
+    st_birthtimespec: Timespec
+    st_size: @bit64
+    st_blocks: @bit64
+    st_blksize: @bit32
+    st_flags: @bit32
+    st_gen: @bit32
+    st_lspare: @bit32
+    st_qspare: @array(@bit64, 2)
+}
+
+/// Darwin's `struct dirent` with 64-bit file numbers. The name is
+/// `d_namlen` bytes.
+dirent: structure {
+    d_ino: @bit64
+    d_seekoff: @bit64
+    d_reclen: @bit16
+    d_namlen: @bit16
+    d_type: @bit8
+    d_name: @array(@bit8, 1024)
+}
+
 /// Darwin's `struct termios`: `tcflag_t` and `speed_t` are `unsigned
 /// long`, and `c_cc` has 20 slots (72 bytes on a 64-bit Mac).
 termios: structure {

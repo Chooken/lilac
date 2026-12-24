@@ -1,0 +1,310 @@
+// Folders and what is at a path (`docs/files-plan.md`), each test in a folder of
+// its own in the system's temporary one.
+
+using Standard
+using Standard.Testing
+using Standard.Io
+using Standard.Collections
+using Standard.Os as Os
+
+/// The path of a new folder for a test.
+new_folder: function (name: @byte_buffer) path: String {
+
+    path = temporary_path(name)
+
+    create_folder(path) else -> error: Error {
+        @panic($"create_folder({path}) failed: {error}")
+    }
+}
+
+/// Writes `text` to the file at `path`.
+write: function (path: Format, text: Format) nothing {
+
+    write_file(path, text) else -> error: Error {
+        @panic($"write_file({path}) failed: {error}")
+    }
+}
+
+/// Removes the file at each of `files` in `folder`, then the empty folder.
+clean: function (folder: String, files: List[String]) nothing {
+
+    names: MemoryView[String] = files.view()
+
+    loop if names.next() -> name: String {
+        remove_file($"{folder}/{name}") else -> error: Error {
+            @panic($"remove_file({folder}/{name}) failed: {error}")
+        }
+    }
+
+    remove_folder(folder) else -> error: Error {
+        @panic($"remove_folder({folder}) failed: {error}")
+    }
+}
+
+/// What `list_folder` finds in `folder`: each name, with a slash after a
+/// folder's.
+listing: function (folder: Format) text: String {
+
+    text = ""
+
+    entries: List[FolderEntry] = list_folder(folder) else -> error: Error {
+        @panic($"list_folder({folder}) failed: {error}")
+    }
+
+    view: MemoryView[FolderEntry] = entries.view()
+
+    loop if view.next() -> entry: FolderEntry {
+        mark: @byte_buffer = if entry.kind == .Folder then "/" else ""
+        text.add($"{entry.name}{mark} ")
+    }
+}
+
+/// Fails the test unless `path_info(path)` fails with `expected`.
+expect_no_info: function (path: Format, expected: Error) nothing {
+
+    if path_info(path) -> info: PathInfo {
+        fail_with($"found something of {info.size} bytes at {path}")
+    } else -> error: Error {
+        expect_equal(error, expected)
+    }
+}
+
+test "a folder lists what is in it by name, without the dots" {
+    folder: String = new_folder("listing")
+
+    write($"{folder}/b.txt", "b")
+    write($"{folder}/a.txt", "a")
+    write($"{folder}/été.txt", "c")
+
+    create_folder($"{folder}/c") else {
+        fail_with("a folder in a folder was not made")
+    }
+
+    expect_equal(listing(folder), "a.txt b.txt c/ été.txt ")
+    expect_equal(listing($"{folder}/"), "a.txt b.txt c/ été.txt ")
+    expect_equal(listing($"{folder}/c"), "")
+
+    remove_folder($"{folder}/c") else {
+        fail_with("an empty folder was not removed")
+    }
+
+    names: List[String] = List[String].new()
+    names.add("a.txt")
+    names.add("b.txt")
+    names.add("été.txt")
+    clean(folder, names)
+}
+
+test "more entries than the system hands over at once are all listed" {
+    folder: String = new_folder("many")
+    names: List[String] = List[String].new()
+    index: Int = 100
+
+    loop if index < 900 {
+        name: String = $"a file with quite a long name, number {index}"
+        write($"{folder}/{name}", "")
+        names.add(name)
+        index += 1
+    }
+
+    entries: List[FolderEntry] = list_folder(folder) else {
+        fail_with("the folder was not listed")
+        return
+    }
+
+    expect_equal(entries.get_count(), names.get_count())
+    position: Int = 0
+
+    loop if position < names.get_count() {
+        expect_equal(entries.get(position).name, names.get(position))
+        position += 1
+    }
+
+    clean(folder, names)
+}
+
+test "listing what is no folder fails" {
+    path: String = temporary_path("no-folder")
+    write(path, "text")
+
+    if list_folder(path) -> entries: List[FolderEntry] {
+        fail_with("a file was listed")
+    } else -> error: Error {
+        expect_equal(error, .NotDirectory)
+    }
+
+    remove_file(path) else {
+        fail_with("the file was not removed")
+    }
+
+    if list_folder(path) -> entries: List[FolderEntry] {
+        fail_with("nothing was listed")
+    } else -> error: Error {
+        expect_equal(error, .NotFound)
+    }
+
+    if list_folder("") -> entries: List[FolderEntry] {
+        fail_with("an empty path was listed")
+    } else -> error: Error {
+        expect_equal(error, .NotFound)
+    }
+}
+
+test "create_folder makes the folders above it, and takes one that is there" {
+    folder: String = temporary_path("nested")
+
+    create_folder($"{folder}/one/two/") else -> error: Error {
+        fail_with($"create_folder failed: {error}")
+    }
+
+    create_folder($"{folder}/one/two") else -> error: Error {
+        fail_with($"a folder already there failed: {error}")
+    }
+
+    expect_equal(listing(folder), "one/ ")
+    expect_equal(listing($"{folder}/one"), "two/ ")
+
+    remove_folder($"{folder}/one/two") else {
+        fail_with("two was not removed")
+    }
+
+    remove_folder($"{folder}/one") else {
+        fail_with("one was not removed")
+    }
+
+    remove_folder(folder) else {
+        fail_with("the folder was not removed")
+    }
+
+    expect(not exists(folder))
+}
+
+test "create_folder fails where a file is" {
+    path: String = temporary_path("in-the-way")
+    write(path, "text")
+
+    if create_folder(path) {
+        fail_with("made a folder over a file")
+    } else -> error: Error {
+        expect_equal(error, .AlreadyExists)
+    }
+
+    if create_folder($"{path}/inside") {
+        fail_with("made a folder in a file")
+    } else -> error: Error {
+        expect_equal(error, .NotDirectory)
+    }
+
+    remove_file(path) else {
+        fail_with("the file was not removed")
+    }
+}
+
+test "remove_folder leaves one that has something in it" {
+    folder: String = new_folder("full")
+    write($"{folder}/kept.txt", "text")
+
+    if remove_folder(folder) {
+        fail_with("removed a folder with a file in it")
+    } else -> error: Error {
+        expect_equal(error, .DirectoryNotEmpty)
+    }
+
+    expect(exists($"{folder}/kept.txt"))
+
+    names: List[String] = List[String].new()
+    names.add("kept.txt")
+    clean(folder, names)
+}
+
+test "rename moves files and folders, and replaces a file" {
+    folder: String = new_folder("renames")
+    write($"{folder}/old.txt", "old")
+    write($"{folder}/new.txt", "new")
+
+    create_folder($"{folder}/inside") else {
+        fail_with("the folder was not made")
+    }
+
+    rename($"{folder}/old.txt", $"{folder}/new.txt") else -> error: Error {
+        fail_with($"replacing a file failed: {error}")
+    }
+
+    rename($"{folder}/new.txt", $"{folder}/inside/moved.txt") else -> error: Error {
+        fail_with($"moving a file failed: {error}")
+    }
+
+    rename($"{folder}/inside", $"{folder}/outside") else -> error: Error {
+        fail_with($"renaming a folder failed: {error}")
+    }
+
+    text: String = read_file($"{folder}/outside/moved.txt") else -> error: Error {
+        fail_with($"the moved file does not open: {error}")
+        return
+    }
+
+    expect_equal(text, "old")
+    expect_equal(listing(folder), "outside/ ")
+
+    if rename($"{folder}/gone", $"{folder}/other") {
+        fail_with("renamed nothing")
+    } else -> error: Error {
+        expect_equal(error, .NotFound)
+    }
+
+    names: List[String] = List[String].new()
+    names.add("moved.txt")
+    clean(String.new($"{folder}/outside"), names)
+
+    remove_folder(folder) else {
+        fail_with("the folder was not removed")
+    }
+}
+
+test "path_info gives the kind, the size and the times" {
+    before: Int64 = Os.wall_clock_nanos() as Int64
+    folder: String = new_folder("info")
+    write($"{folder}/five", "12345")
+
+    info: PathInfo = path_info($"{folder}/five") else -> error: Error {
+        fail_with($"path_info failed: {error}")
+        return
+    }
+
+    // A file system may round a time to two seconds, and its clock lag.
+    slack: Int64 = 5000000000
+    after: Int64 = Os.wall_clock_nanos() as Int64
+
+    expect(info.kind == .File)
+    expect_equal(info.size, 5)
+    expect(info.modified > before - slack)
+    expect(info.modified < after + slack)
+
+    if info.created.get() -> created: Int64 {
+        expect(created > before - slack)
+        expect(created < after + slack)
+    }
+
+    above: PathInfo = path_info(folder) else -> error: Error {
+        fail_with($"path_info of a folder failed: {error}")
+        return
+    }
+
+    expect(above.kind == .Folder)
+    expect_no_info($"{folder}/none", .NotFound)
+    expect_no_info($"{folder}/none/deeper", .NotFound)
+    expect_no_info("", .NotFound)
+    expect_no_info("a\x00b", .InvalidInput)
+
+    names: List[String] = List[String].new()
+    names.add("five")
+    clean(folder, names)
+}
+
+test "the raw structures have the sizes C gives them" {
+    expect_equal(@size_of(Os.Windows.BY_HANDLE_FILE_INFORMATION) as Int, 52)
+    expect_equal(@size_of(Os.Windows.WIN32_FIND_DATAW) as Int, 592)
+    expect_equal(@size_of(Os.Linux.Statx) as Int, 256)
+    expect_equal(@size_of(Os.MacOs.FileStatus) as Int, 144)
+    expect_equal(@size_of(Os.MacOs.dirent) as Int, 1048)
+}

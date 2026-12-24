@@ -108,6 +108,9 @@ bit.
 
 - **The console:** `print`, `print_line`, `print_error`, `read_line`, `ask`.
 - **Whole files:** `read_file`, `write_file`, `append_file`, `remove_file`.
+- **Folders:** `list_folder` (a `FolderEntry` each), `create_folder`,
+  `remove_folder`, `rename`, `exists`, and `path_info`, which gives a `PathInfo`:
+  the `PathKind`, size and times.
 - **An open file** is a `File`, opened with an `OpenMode`. It closes when it
   drops. `seek` takes a `SeekFrom`.
 - **Anything bytes go to or come from** is a `Writer` or a `Reader`, whatever is
@@ -216,7 +219,7 @@ How a program starts, ends and reports a panic: the hooks the compiler asks for
 ## `Standard.Os`
 
 One function per thing a system does, the same everywhere: files (`Handle`,
-`OpenMode`, `SeekFrom`), pages of memory, time, randomness, threads (`Thread`,
+`OpenMode`, `SeekFrom`), folders (`OpenFolder`, `FoundEntry`), pages of memory, time, randomness, threads (`Thread`,
 `ThreadEntry`), waiting on an address, the terminal (`TerminalSize`,
 `TerminalMode`), shared libraries (`LibraryHandle`). `Error` names what went
 wrong. Prefer the namespaces above, which are built on it.

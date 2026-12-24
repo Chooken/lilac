@@ -288,6 +288,10 @@ List a folder, create, rename and remove one, and ask a file's size and
 times. Waffle gets these from SDL today. `docs/io-plan.md` left them for a
 plan of their own, so start with a short one.
 
+**Done** (2026-12-24), as `docs/files-plan.md` says. Removing a folder with all
+that is in it is left out: done by path it can be tricked into removing
+something else.
+
 ### 14.2 What kind of character is this? (M)
 
 `is_letter`, `is_digit`, `is_whitespace` and the rest on `Scalar` and

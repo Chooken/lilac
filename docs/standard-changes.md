@@ -488,3 +488,15 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** `docs/roadmap.md` 13.7: whoever writes a cast expects to lose
   something.
 - **Tests.** `tests/standard`'s `Numbers.casts`, one check per cast.
+
+
+## Folders, and what is at a path
+
+- **What.** `Io.list_folder`, `create_folder`, `remove_folder`, `rename`,
+  `path_info` and `exists`, with `FolderEntry`, `PathInfo` and `PathKind`. Below
+  them, `Os.open_folder`, `next_entry` and `close_folder`, and an `Os` function for
+  each of the others.
+- **Why.** `docs/roadmap.md` 14.1, `docs/files-plan.md`. Only SDL gave these
+  before.
+- **Tests.** `tests/standard`'s `Io` folder tests, and the search tool in the
+  book's chapter 12.

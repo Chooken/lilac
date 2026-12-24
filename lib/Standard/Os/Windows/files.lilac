@@ -35,6 +35,7 @@ SetCurrentDirectoryW: extern function (lpPathName: ref @bit16) ok: @bit32
 FindFirstFileW: extern function (lpFileName: ref @bit16, lpFindFileData: ref WIN32_FIND_DATAW) handle: ref unknown
 FindNextFileW: extern function (hFindFile: ref unknown, lpFindFileData: ref WIN32_FIND_DATAW) ok: @bit32
 FindClose: extern function (hFindFile: ref unknown) ok: @bit32
+GetFileInformationByHandle: extern function (hFile: ref unknown, lpFileInformation: ref BY_HANDLE_FILE_INFORMATION) ok: @bit32
 
 GetConsoleMode: extern function (hConsoleHandle: ref unknown, lpMode: ref @bit32) ok: @bit32
 GetConsoleScreenBufferInfo: extern function (hConsoleOutput: ref unknown, lpConsoleScreenBufferInfo: ref CONSOLE_SCREEN_BUFFER_INFO) ok: @bit32
@@ -67,6 +68,19 @@ WIN32_FIND_DATAW: structure {
     dwReserved1: @bit32
     cFileName: @array(@bit16, 260)
     cAlternateFileName: @array(@bit16, 14)
+}
+
+BY_HANDLE_FILE_INFORMATION: structure {
+    dwFileAttributes: @bit32
+    ftCreationTime: FILETIME
+    ftLastAccessTime: FILETIME
+    ftLastWriteTime: FILETIME
+    dwVolumeSerialNumber: @bit32
+    nFileSizeHigh: @bit32
+    nFileSizeLow: @bit32
+    nNumberOfLinks: @bit32
+    nFileIndexHigh: @bit32
+    nFileIndexLow: @bit32
 }
 
 COORD: structure {

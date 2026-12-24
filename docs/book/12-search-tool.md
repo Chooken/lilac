@@ -321,6 +321,68 @@ To tell your name the livelong day
 To an admiring bog!
 ```
 
+## A whole folder
+
+`list_folder` gives what is in a folder, in order of name. Each `FolderEntry`
+has a `name` and a `kind`, so a program can go through every file of a folder:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+
+add_poems: function (folder: String) nothing else error: Error {
+    create_folder($"{folder}/drafts") else fail
+    write_file($"{folder}/bog.txt", "I'm Nobody! Who are you?") else fail
+    write_file($"{folder}/axe.txt", "Hope is the thing") else fail
+}
+
+remove_poems: function (folder: String) nothing else error: Error {
+    remove_file($"{folder}/bog.txt") else fail
+    remove_file($"{folder}/axe.txt") else fail
+    remove_folder($"{folder}/drafts") else fail
+    remove_folder(folder) else fail
+}
+
+show_files: function (folder: String) nothing else error: Error {
+    entries: List[FolderEntry] = list_folder(folder) else fail
+    view: MemoryView[FolderEntry] = entries.view()
+
+    loop if view.next() -> entry: FolderEntry {
+        if entry.kind == .File {
+            text: String = read_file($"{folder}/{entry.name}") else fail
+            print_line($"{entry.name}: {text}")
+        }
+    }
+}
+
+show_poems: function (folder: String) nothing else error: Error {
+    add_poems(folder) else fail
+    show_files(folder) else fail
+    remove_poems(folder) else fail
+}
+
+main: function () nothing {
+    show_poems("poems") else -> why: Error {
+        print_line($"something went wrong: {why}")
+        return
+    }
+}
+```
+
+```text
+axe.txt: Hope is the thing
+bog.txt: I'm Nobody! Who are you?
+```
+
+An entry has only its name, so the path is the folder's and then the name.
+`/` works on Windows too.
+
+`create_folder` also makes the folders above the one you name, and doesn't mind
+one that is there already. `remove_folder` only removes an empty folder, so it
+can't take your files with it. There are also `rename`, `exists`, and
+`path_info`, which gives a file's size and when it last changed.
+
 ## What we did
 
 - `main` only talks to the world outside and decides the exit code.
@@ -330,5 +392,5 @@ To an admiring bog!
   fast, and we wrote them before the code.
 
 Some ideas to try on your own: count the matches and print the count at
-the end; print each match with its line number; take several files and
-search each one.
+the end; print each match with its line number; search every file of a
+folder, and the folders in it.

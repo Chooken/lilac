@@ -654,7 +654,11 @@
   inside a print that panicked; `print`/`print_line` flush per call,
   and `flush_standard` (`try_lock`: skipped while another thread holds
   it) runs from `Standard.Runtime`'s `@exit` and `Process.exit`.
-  Standard error is unbuffered. `File` is an `Os.Handle` and `owned`
+  Standard error is unbuffered. Folders (`folders.lilac`,
+  `docs/files-plan.md`) are functions over `Os/folders.lilac`, where a
+  `SystemPath` is a path as the system wants it and gives its memory back
+  when it drops; on Windows only a symbolic link's or junction's reparse
+  tag is a `.Link`. `File` is an `Os.Handle` and `owned`
   (`open`/`create`/`open_with` own theirs, closed on drop; the standard
   streams do not); written to a Windows console it converts UTF-8 to
   UTF-16 (`write_to_console`, bad sequences U+FFFD). Standard input

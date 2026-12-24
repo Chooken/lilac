@@ -6,7 +6,8 @@
 //! hint shows up as a failed link. Threads link the same way (`clone` and
 //! `mprotect`, `CreateThread`, the `pthread_attr_*` stack size), and so
 //! do the terminal checks (`GetConsoleMode`, the `TCGETS` `ioctl`,
-//! `isatty`) and Windows' `WriteConsoleW`.
+//! `isatty`) and Windows' `WriteConsoleW`, and the folder calls (`statx`,
+//! `FindFirstFileW`, an Intel Mac's `readdir$INODE64`).
 //!
 //! The program uses every lock, wait and wake once, starts and joins a
 //! thread, runs jobs through `Standard.Threads`, uses
@@ -32,6 +33,7 @@ const TARGETS: [&str; 6] = [
 
 const PROGRAM: &str = "\
 using Standard
+using Standard.Collections
 using Standard.Io
 using Standard.Os as Os
 using Standard.Sync as Sync
@@ -136,8 +138,20 @@ atomics: function () nothing {
     }
 }
 
+files: function () nothing else error: Error {
+    create_folder(\"a/b\") else fail
+    rename(\"a/b\", \"a/c\") else fail
+    entries: List[FolderEntry] = list_folder(\"a\") else fail
+    remove_folder(\"a/c\") else fail
+    info: PathInfo = path_info(\"a\") else fail
+    print_line($\"{entries.get_count()} {info.size} {exists(\"a\")}\")
+}
+
 main: function () nothing {
     talk()
+    files() else {
+        return
+    }
     atomics()
     thread: Os.Thread = Os.spawn_with(ref work, ref word as ref unknown, Os.default_stack_size).get() else {
         return
