@@ -2265,7 +2265,24 @@ ordinary assignment. The target is a place (a variable, global or field),
 so naming it twice has no side effects; a place through a call
 (`list.get(i) += 1`) runs the call once, before `rhs`, and reads and
 writes through the `ref` it returned. There are no separate in-place
-hooks.
+hooks, since none are needed: an operator that takes its left side by value
+is given the value in the place itself, and what it returns goes there.
+
+So `self.text += line` copies nothing, wherever the place is: a variable, a
+field, a global, an element, or what a `ref` points at. The same goes for
+`x = x + y` written out. It never changes the result. Where the operator
+could see the place some other way while it works, it is given a copy
+instead, as any by-value parameter is:
+
+- the right side is the same value, or a part of it (`s += s`, checked as it
+  runs);
+- the right side may lie in memory the left side owns, or own the left side,
+  going by their types (a tree and one of its branches);
+- the left side may lead back to a value of its own type (a node with a
+  `Shared` link to another);
+- working out the right side may change the place;
+- the operator reads a global that may hold the place;
+- the type has an `@on_override`, which is given the old value and the new.
 
 #### Operator hooks
 

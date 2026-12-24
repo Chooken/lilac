@@ -584,6 +584,15 @@ pub enum HirOld {
     /// The place is empty, or partly moved: what is left drops, then the
     /// write fills it (no `@on_override`).
     Empty(Vec<HirDrop>),
+    /// The value is an operator's call whose first argument is this same
+    /// place, full: it takes the value there and not a copy, so there is no
+    /// old one left. The second argument is worked out first.
+    Taken {
+        /// Whether the second argument, a reference, may point into the
+        /// place. Where it does, the first is copied as written, and the
+        /// old value drops.
+        may_overlap: bool,
+    },
 }
 
 /// A function that can fail: a hidden `@bit8` out after its other outs,

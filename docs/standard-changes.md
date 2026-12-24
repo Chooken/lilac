@@ -589,6 +589,14 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** `docs/roadmap.md`, 15.5 and 15.6.
 - **Tests.** `crates/lilac-cli/tests/math.rs`, `bench/math`.
 
+## `+=` copies nothing
+
+- **What.** `x += y` works on the value in `x` itself, wherever that is. No names or
+  results changed. `self.text += line` in a loop is no longer slow, so there is no
+  need for `self.text.add(line)` there.
+- **Why.** `docs/roadmap.md`, 13.6.
+- **Tests.** `tests/language`'s `compound_in_place`.
+
 ## `Standard.Simd`
 
 - **What.** `Float32x4` and seven more, vectors of numbers with the operators of the

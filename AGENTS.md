@@ -2366,6 +2366,16 @@ Where things live:
   functions taken as that exact type (`Facts::globals_by_values`), since an
   erased one would be every allocation. Uninstantiated generics are not
   checked.
+- `x += y` in place (`lilac-typeck/src/stays/in_place.rs`, SPEC "Operators"):
+  an assignment whose value is a two-operand hook's call on its own full place
+  is `HirOld::Taken`: the operator gets the value in the place, not a copy, and
+  no old one drops (`Lower::assign_taking`; the right side goes first).
+  `Search` rules out every other way the operator could see the place, from the
+  `Summary`s of `stays.rs` and the globals it reaches; what the types cannot
+  rule out (`s += s`) is `may_overlap`, an address test as it runs. A local's
+  last use was already a move. Marked before `insert_accesses`, which uses up
+  the numbers. `tests/language`'s `compound_in_place` is the table of cases:
+  add new ones there.
 - Access hooks (`lilac-typeck/src/accesses.rs`, SPEC §5 "Values with several
   owners"): `@on_borrow`, `@on_borrow_end` and `@on_change`
   (`ACCESS_HOOKS`, eager like the RAII ones), which `Shared` has. The walk of

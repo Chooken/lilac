@@ -462,8 +462,8 @@ strings friendlier:
     target into the operator once `e` is evaluated, since the place is
     written again right after.
   - That is only safe if no hook can observe the empty place, which
-    needs settling first. *(It can: in `self.text += other`, `other` may be
-    `self.text`. The roadmap's 13.6 has the alternative.)*
+    needs settling first. *(Done 2026-12-25, the roadmap's 13.6: it moves
+    where nothing can see the empty place, and copies elsewhere.)*
 - **`for c in s.characters() { … }`**: sugar over the
   `next() T else nothing` shape every view already has. It is the
   biggest win for beginners across all collections.

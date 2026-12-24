@@ -287,6 +287,10 @@ impl Lower<'_> {
         value: &HirExpr,
         old: &HirOld,
     ) {
+        if let HirOld::Taken { may_overlap } = old {
+            self.assign_taking(state, func, place, value, *may_overlap);
+            return;
+        }
         let ty = place.ty;
         let operand = self.read(state, func, value);
         let operand = if self.branches(place) {
@@ -339,8 +343,148 @@ impl Lower<'_> {
                 state.branch(&join, place.span);
                 state.at(join);
             }
+            HirOld::Taken { .. } => lilac_error::bug!(place.span, "lowered above"),
         }
         Self::mark_expr(state, func, place, true);
+    }
+
+    /// `place = place op right`, where the operator takes the value at the
+    /// place ([`HirOld::Taken`]), but a copy where `right` points into it.
+    fn assign_taking(
+        &mut self,
+        state: &mut FnState,
+        func: &HirFunc,
+        place: &HirExpr,
+        value: &HirExpr,
+        may_overlap: bool,
+    ) {
+        let (ty, span) = (place.ty, value.span);
+        let HirExprKind::Call { callee, args, .. } = &value.kind else {
+            lilac_error::bug!(span, "no operator takes the old value");
+        };
+        let (HirCallee::Func(key), [_, right]) = (callee, args.as_slice()) else {
+            lilac_error::bug!(span, "no operator hook takes the old value");
+        };
+        let right_place = self.arg(state, func, right);
+        let target = self.place_of(state, func, place);
+        let left = self.tmp(state, ty, span);
+        let lir = self.lir_ty(ty);
+
+        let overlaps = may_overlap.then(|| {
+            let test = self.overlap(state, (&target, ty), (&right_place, right.ty), span);
+            let kept = state.tmp_lir(LirTy::Bit(8), span);
+            state.emit(LirInst::CopyPlace {
+                src: LirOperand::Reg(test.clone()),
+                dst: kept.clone(),
+                span,
+            });
+            let (copy, take, join) = (state.label(), state.label(), state.label());
+            state.end(LirTerm::BranchIf {
+                cond: test,
+                then: copy.clone(),
+                els: Some(take.clone()),
+                span,
+            });
+            state.at(copy);
+            let copied = self.copy_out(state, &target, ty, span);
+            state.emit(LirInst::CopyPlace {
+                src: copied,
+                dst: left.clone(),
+                span,
+            });
+            state.branch(&join, span);
+            state.at(take);
+            state.read_into(&target, &lir, &left, span);
+            state.branch(&join, span);
+            state.at(join);
+            kept
+        });
+        if overlaps.is_none() {
+            state.read_into(&target, &lir, &left, span);
+        }
+
+        let new = self.tmp(state, ty, span);
+        let operator = self.symbol(key);
+        state.emit(LirInst::Call {
+            func: LirCallee::Func(operator),
+            ins: vec![left, right_place],
+            outs: vec![new.clone()],
+            span,
+        });
+
+        if let Some(overlaps) = overlaps {
+            let cond = state.reg_of(LirOperand::Place(overlaps), &LirTy::Bit(8), span);
+            let (full, join) = (state.label(), state.label());
+            state.end(LirTerm::BranchIf {
+                cond,
+                then: full.clone(),
+                els: Some(join.clone()),
+                span,
+            });
+            state.at(full);
+            self.drop_place(state, &target, ty, place.span);
+            state.branch(&join, span);
+            state.at(join);
+        }
+        state.write(&target, LirOperand::Place(new), span);
+    }
+
+    /// Whether what the reference in `right` points at shares a byte with
+    /// the value at `target`.
+    fn overlap(
+        &mut self,
+        state: &mut FnState,
+        (target, ty): (&Place, TypeRef),
+        (right, right_ty): (&PlaceName, TypeRef),
+        span: Span,
+    ) -> Reg {
+        let target = self.ref_place(state, target, ty, span);
+        let (pointer, other) = (self.lir_ty(ty).to_ref(), self.lir_ty(right_ty));
+        let target = state.reg_of(LirOperand::Place(target), &pointer, span);
+        let right = state.reg_of(LirOperand::Place(right.clone()), &other, span);
+        let target = state.bitcast(target, LirTy::BitNative, span);
+        let right = state.bitcast(right, LirTy::BitNative, span);
+        let mut arith = |op, lhs: &Reg, rhs: &Reg, ty| {
+            let dst = state.reg();
+            state.emit(LirInst::Arith {
+                op,
+                lhs: lhs.clone(),
+                rhs: rhs.clone(),
+                dst: dst.clone(),
+                ty,
+                span,
+            });
+            dst
+        };
+        if ty.id == right_ty.id {
+            return arith(ArithOp::Eq, &target, &right, LirTy::Bit(8));
+        }
+
+        // One starts inside the other, by a distance that wraps.
+        let after = arith(ArithOp::ISub, &right, &target, LirTy::BitNative);
+        let before = arith(ArithOp::ISub, &target, &right, LirTy::BitNative);
+        let sizes = [ty, right_ty.deref()].map(|ty| {
+            let lir = self.lir_ty(ty);
+            let size = self.lir_size_align(&lir).size;
+            let size = state.constant(LirConst::Int(size), LirTy::BitNative, span);
+            state.reg_of(size, &LirTy::BitNative, span)
+        });
+        let mut less = |lhs: Reg, rhs: Reg, op| {
+            let dst = state.reg();
+            state.emit(LirInst::Arith {
+                op,
+                lhs,
+                rhs,
+                dst: dst.clone(),
+                ty: LirTy::Bit(8),
+                span,
+            });
+            dst
+        };
+        let [size, right_size] = sizes;
+        let inside = less(after, size, ArithOp::ILtU);
+        let around = less(before, right_size, ArithOp::ILtU);
+        less(inside, around, ArithOp::Or)
     }
 
     /// Replaces the full value at `target` with the one at `new`:

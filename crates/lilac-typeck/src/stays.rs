@@ -31,6 +31,7 @@
 //! back or stores ([`Summary::globals`]). Templates are not checked: a type
 //! parameter could own anything.
 
+mod in_place;
 pub(crate) mod walk;
 
 use std::cell::RefCell;
@@ -406,12 +407,13 @@ impl Facts<'_, '_> {
     }
 }
 
-/// The errors, what each function does, and the accesses to insert calls
-/// for, by function.
+/// The errors, what each function does, and by function, the accesses to
+/// insert calls for and the values that assignments take.
 type Found = (
     Vec<Diagnostic>,
     HashMap<DefId, Effects>,
     Vec<(usize, Accesses)>,
+    Vec<(usize, in_place::Taken)>,
 );
 
 impl Checker<'_> {
@@ -421,8 +423,12 @@ impl Checker<'_> {
     pub(crate) fn check_stays(&mut self) {
         let mut funcs = std::mem::take(&mut self.out.funcs);
         let accessing = self.number_accessing(&mut funcs);
-        let (found, effects, accesses) = self.find_stays(&funcs, &accessing);
+        let (found, effects, accesses, taken) = self.find_stays(&funcs, &accessing);
         if found.is_empty() {
+            // First, by the numbers that inserting calls uses up.
+            for (index, taken) in taken {
+                in_place::take(&mut funcs[index], &taken);
+            }
             for (index, accesses) in accesses {
                 self.insert_accesses(&mut funcs[index], &accesses);
             }
@@ -493,7 +499,7 @@ impl Checker<'_> {
         }
         if !accessing.is_empty() {
             facts.by_values = self
-                .functions_taken(funcs)
+                .values_taken(funcs)
                 .iter()
                 .filter_map(|(key, _)| facts.index.get(key))
                 .flat_map(|index| summaries[*index].shared.iter().cloned())
@@ -515,11 +521,24 @@ impl Checker<'_> {
                 }
             }
         }
-        (found, effects(&facts, &summaries), accesses)
+        let search = in_place::Search::new(&facts, &summaries, &self.values_taken(funcs));
+        let taken = funcs.iter().enumerate();
+        let taken = taken.map(|(index, func)| (index, search.find(func)));
+        let taken = taken.filter(|(_, taken)| !taken.is_empty()).collect();
+        (found, effects(&facts, &summaries), accesses, taken)
     }
 }
 
 impl Checker<'_> {
+    /// The functions a call of a function value may reach. A test is none:
+    /// only the test entry has a way to call one.
+    fn values_taken(&self, funcs: &[HirFunc]) -> HashSet<(FuncKey, TypeId)> {
+        let tests: HashSet<DefId> = self.res.tests.iter().map(|test| test.def).collect();
+        let mut taken = self.functions_taken(funcs);
+        taken.retain(|(key, _)| !tests.contains(&key.def));
+        taken
+    }
+
     /// [`Facts::globals_by_values`]: a function value may call others.
     fn globals_by_values(
         &self,
@@ -530,7 +549,7 @@ impl Checker<'_> {
         if summaries.iter().all(|summary| summary.globals.is_empty()) {
             return known;
         }
-        let taken = self.functions_taken(facts.funcs);
+        let taken = self.values_taken(facts.funcs);
         let taken: Vec<(TypeId, &Summary)> = taken
             .iter()
             .filter_map(|(key, ty)| Some((*ty, &summaries[*facts.index.get(key)?])))

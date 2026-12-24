@@ -1,0 +1,241 @@
+// `x += y` hands the operator the value of `x` itself, wherever `x` is, so
+// nothing is copied (`+`). It copies where the operator could see `x` some
+// other way, and the result is the same either way.
+
+using Standard
+using Standard.Collections
+using Standard.Memory
+using Standard.Testing as Testing
+using Transcript
+
+/// Text whose copies show.
+Note: structure {
+    text: String
+
+    @on_copy: function (self) copy: Note {
+        print("+")
+        copy = Note { text = self.text }
+    }
+}
+
+@add: function (left: Note, right: readonly String) result: Note {
+    left.text += right
+    result = @move(left)
+}
+
+@add: function (left: Note, right: readonly Note) result: Note {
+    left.text += "<"
+    left.text += right.text
+    result = @move(left)
+}
+
+@sub: function (left: Note, right: Int) result: Note {
+    left.text.add($"-{right}")
+    result = @move(left)
+}
+
+@mul: function (left: Note, right: Int) result: Note {
+    left.text.add($"*{right}")
+    result = @move(left)
+}
+
+@div: function (left: Note, right: Int) result: Note {
+    left.text.add($"/{right}")
+    result = @move(left)
+}
+
+@mod: function (left: Note, right: Int) result: Note {
+    left.text.add($"%{right}")
+    result = @move(left)
+}
+
+/// Reads the global on its way.
+@add: function (left: Note, right: Bool) result: Note {
+    left.text += kept.text
+    left.text.add($"{right}")
+    result = @move(left)
+}
+
+Page: structure {
+    note: Note
+    line: String
+}
+
+/// Holds others of its own type.
+Tree: structure {
+    name: String
+    children: List[Tree]
+
+    @on_copy: function (self) copy: Tree {
+        print("+")
+        copy = Tree { name = self.name, children = self.children }
+    }
+}
+
+@add: function (left: Tree, right: readonly Tree) result: Tree {
+    left.children.clear()
+    left.name += right.name
+    result = @move(left)
+}
+
+/// May lead back to itself.
+Node: structure {
+    name: String
+    next: List[Shared[Node]]
+
+    @on_copy: function (self) copy: Node {
+        print("+")
+        copy = Node { name = self.name, next = self.next }
+    }
+}
+
+/// Reads the node its left side leads to once it has changed the left side.
+@add: function (left: Node, right: Bool) result: Node {
+    left.name.add($"{right}")
+    left.name += left.next.get(0).read().name
+    result = @move(left)
+}
+
+kept: Note = Note { text = String.EMPTY }
+
+note: function (text: Format) result: Note {
+    result = Note { text = String.new(text) }
+}
+
+show: function (name: Format, text: readonly String) nothing {
+    print_line($" {name} {text}")
+}
+
+add_line: function (into: ref Note, line: readonly String) nothing {
+    into += line
+}
+
+add_note: function (into: ref Note, other: readonly Note) nothing {
+    into += other
+}
+
+/// Changes the global and hands back text.
+change_kept: function () text: String {
+    kept.text = "new"
+    text = "!"
+}
+
+every_operator: function () nothing {
+    page: Page = Page { note = note("a"), line = "b" }
+    page.note += page.line
+    page.note -= 1
+    page.note *= 2
+    page.note /= 3
+    page.note %= 4
+    page.note = page.note + page.line
+    show("field", ref page.note.text)
+}
+
+every_place: function () nothing {
+    kept = note("k")
+    kept += String.new("1")
+    show("global", ref kept.text)
+
+    page: Page = Page { note = note("p"), line = "2" }
+    add_line(ref page.note, page.line)
+    show("reference", ref page.note.text)
+
+    notes: List[Note] = List[Note].new()
+    notes.add(note("l"))
+    notes.get(0) += page.line
+    show("element", ref notes.get(0).text)
+
+    shared: Shared[Note] = Shared[Note].new(note("s"))
+    shared.value() += page.line
+    show("shared", ref shared.value().text)
+}
+
+same_value: function () nothing {
+    page: Page = Page { note = note("a"), line = "x" }
+    page.note += page.note
+    show("itself", ref page.note.text)
+
+    page.note += page.note.text
+    show("its own text", ref page.note.text)
+
+    add_note(ref page.note, page.note)
+    show("two references", ref page.note.text)
+}
+
+/// Text added to itself, first inline and then on the heap.
+double_text: function () result: String {
+    page: Page = Page { note = note("a"), line = "x" }
+    page.line += page.line
+    page.line += " and more than is kept inline, "
+    page.line += page.line
+    result = page.line
+}
+
+another_way: function () nothing {
+    kept = note("k")
+    kept += true
+    show("read", ref kept.text)
+
+    kept = note("old")
+    kept += change_kept()
+    show("changed", ref kept.text)
+
+    root: Tree = Tree { name = "root", children = List[Tree].new() }
+    root.children.add(Tree {
+        name = " and a child on the heap"
+        children = List[Tree].new()
+    })
+    holder: List[Tree] = List[Tree].new()
+    holder.add(@move(root))
+    holder.get(0) += holder.get(0).children.get(0)
+    show("held", ref holder.get(0).name)
+}
+
+/// A node that leads to itself.
+circle: function () nothing {
+    node: Shared[Node] = Shared[Node].new(Node {
+        name = "a name that is long enough for the heap"
+        next = List[Shared[Node]].new()
+    })
+    node.value().next.add(node)
+
+    node.value() += true
+    show("circle", ref node.value().name)
+    node.value().next.clear()
+}
+
+test "a value that leads back to itself is copied first" {
+    circle()
+    Transcript.expect_printed(
+        "+ circle a name that is long enough for the heaptruea name that is long enough for the heap\n",
+    )
+}
+
+test "a compound assignment copies nothing, with every operator" {
+    every_operator()
+    Transcript.expect_printed(" field ab-1*2/3%4b\n")
+}
+
+test "a compound assignment copies nothing, in every place" {
+    every_place()
+    Transcript.expect_printed(
+        " global k1\n reference p2\n element l2\n shared s2\n",
+    )
+}
+
+test "a value added to itself is copied first" {
+    same_value()
+    Transcript.expect_printed(
+        "+ itself a<a\n+ its own text a<aa<a\n+ two references a<aa<a<a<aa<a\n",
+    )
+
+    text: String = double_text()
+    Testing.expect(text == "xx and more than is kept inline, xx and more than is kept inline, ")
+}
+
+test "a value the operator sees another way is copied first" {
+    another_way()
+    Transcript.expect_printed(
+        "+ read kktrue\n+ changed old!\n++ held root and a child on the heap\n",
+    )
+}

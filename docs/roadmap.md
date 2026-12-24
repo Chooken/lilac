@@ -226,17 +226,15 @@ is never at fault.
 
 ### 13.6 `s += x` in a loop (S)
 
-**Measured** (2026-12-24). A local is fixed: ten additions copy nothing, also
-with method calls between them. A **field, a global and a `ref` parameter still
-copy each time**, so `self.text += line` in a loop is slow.
-`self.text.add(line)` is not.
+**Done** (2026-12-25), with no new hook. `x += y` hands the operator the value of
+`x` itself in place of a copy, wherever `x` is, for all five operators and any
+type. So `self.text += line` copies nothing: 20,000 of them onto a field took
+4.45 s, and now take 0.18 s.
 
-**Needs a yes.** `SPEC.md` says there are no separate in-place hooks, and this
-would add them: an optional `@add_assign: function (self, other: T) nothing`
-(and one each for `-=`, `*=`, `/=` and `%=`), which `+=` calls where there is
-one, and `x = x + e` where not. `String` would have it, and Waffle's vectors
-wouldn't need it. Moving the text out of the field and back needs no hook, but
-goes wrong when both sides are the same string.
+It copies as before where the operator could see `x` some other way, so no result
+changes. `s += s` is found as it runs, by the address. The rest goes by what the
+types can hold and by what the operator reaches (`lilac-typeck/src/stays/in_place.rs`,
+SPEC "Operators").
 
 ### 13.7 Conversions that have to be asked for (M)
 
