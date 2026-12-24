@@ -870,6 +870,13 @@
   `Target::baseline_features`: `pentium4` on 32-bit x86 (SSE2; x87 rounds
   twice), `+vfp2` on 32-bit Arm (and Armv7 Thumb on Windows, which runs no
   Arm code), else `generic`.
+- `build.cpu` (`lilac_target::Cpu`: baseline, native or a named one) asks for
+  more. What each can do is `cpu/table.rs`, written by `tools/cpu-table/gen.py`
+  from Clang, so the driver and the editor know it without LLVM
+  (`@builtin.Target.Features`, `builtin::Facts::features`); `native` asks the
+  running processor. `Cpu::fits` is the command's check (`check_cpu`), and
+  `LlvmBackend::with_cpu` the backend's. `builds.rs` checks arms with every
+  feature and with none. Results never depend on it: `tests/cpu.rs`.
 - An optimized build copies an aggregate of up to four scalars with no
   padding scalar by scalar (`Lower::small_parts`): a wide read right after
   narrow writes makes the processor wait.

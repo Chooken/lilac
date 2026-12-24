@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use lilac_error::{closest, codes, Diagnostic, Diags, ErrorGuaranteed};
 use lilac_module::{is_identifier, Fs, Using, MANIFEST_FILE};
 use lilac_span::{SourceMap, Span};
-use lilac_target::{CodeModel, OptimizeMode, Target};
+use lilac_target::{CodeModel, Cpu, OptimizeMode, Target};
 use lilac_toml::{Entry as TomlEntry, Table, Value, ValueKind};
 
 mod imports;
@@ -34,6 +34,8 @@ pub enum Kind {
     Folder,
     /// An optimization mode's name.
     Mode,
+    /// A processor: `"baseline"`, `"native"` or a name.
+    Cpu,
     /// A target triple, or `"host"`.
     Target,
     /// `true` or `false`.
@@ -214,6 +216,14 @@ pub const SETTINGS: &[Setting] = &[
         default: None,
         flag: Some("--code-model="),
         about: "Where code and data may sit: \"small\", \"kernel\", \"medium\" or \"large\". By default, the target's.",
+    },
+    Setting {
+        section: "build",
+        key: "cpu",
+        kind: Kind::Cpu,
+        default: Some("\"baseline\""),
+        flag: Some("--cpu="),
+        about: "The oldest processor the program runs on: \"baseline\" for any, \"native\" for this machine's, or a name such as \"x86-64-v3\".",
     },
     Setting {
         section: "libraries",
@@ -503,6 +513,8 @@ pub struct Manifest {
     pub emit: Option<Spanned<Emit>>,
     /// `build.code-model`.
     pub code_model: Option<Spanned<CodeModel>>,
+    /// `build.cpu`.
+    pub cpu: Option<Spanned<Cpu>>,
     /// `[libraries]`, in the file's order.
     pub libraries: Vec<Library>,
     /// `link.libc`.
@@ -540,6 +552,7 @@ impl Manifest {
             build_dir: None,
             emit: None,
             code_model: None,
+            cpu: None,
             libraries: Vec::new(),
             libc: None,
             linker: None,
@@ -765,6 +778,10 @@ impl Reader<'_> {
                 self.manifest.code_model = read
                     .and_then(|word| CodeModel::parse(&word))
                     .map(|value| Spanned { value, span });
+            }
+            "cpu" => {
+                let read = self.cpu(&name, value);
+                self.manifest.cpu = read.map(|value| Spanned { value, span });
             }
             "script" => {
                 let read = self.file(&name, value);
@@ -1024,6 +1041,26 @@ impl Reader<'_> {
         }
         self.diags.emit(diagnostic);
         None
+    }
+
+    /// `build.cpu`. Whether it is one of the target's is for the command to
+    /// say, once the flags are read ([`Cpu::fits`]).
+    fn cpu(&mut self, setting: &str, value: &Value) -> Option<Cpu> {
+        let name = self.text(setting, value)?;
+        let cpu = Cpu::parse(&name);
+        if cpu.is_none() {
+            let diagnostic = Diagnostic::error(codes::E076, format!("unknown processor `{name}`"))
+                .label(value.span, true, "");
+            let diagnostic = match closest(&name, Cpu::all_names()) {
+                Some(near) => diagnostic.suggest(value.span, format!("\"{near}\"")),
+                None => diagnostic.help(
+                    "write \"baseline\", \"native\" or a processor's name, such as \"x86-64-v3\" \
+                     or \"apple-m1\"",
+                ),
+            };
+            self.diags.emit(diagnostic);
+        }
+        cpu
     }
 
     /// `build.target`.
@@ -1315,6 +1352,8 @@ pub struct Overrides {
     pub emit: Option<Emit>,
     /// `--code-model=`.
     pub code_model: Option<CodeModel>,
+    /// `--cpu=`.
+    pub cpu: Option<Cpu>,
     /// `--link-script=`.
     pub link_script: Option<PathBuf>,
     /// `--link-entry=`.
@@ -1359,6 +1398,8 @@ pub struct Settings {
     pub emit: Emit,
     /// The code model; `None` is the target's default.
     pub code_model: Option<CodeModel>,
+    /// The processor to build for.
+    pub cpu: Cpu,
     /// The linker script.
     pub link_script: Option<PathBuf>,
     /// The project's `.natvis`.
@@ -1389,6 +1430,7 @@ impl Settings {
             build_dir: overrides.build_dir.clone(),
             emit: overrides.emit.unwrap_or_default(),
             code_model: overrides.code_model,
+            cpu: overrides.cpu.unwrap_or_default(),
             link_script: overrides.link_script.clone(),
             natvis: None,
             link_entry: overrides.link_entry.clone(),
@@ -1481,6 +1523,9 @@ impl Settings {
     fn resolve_output(&mut self, manifest: &Manifest, overrides: &Overrides) {
         if overrides.emit.is_none() {
             self.emit = spanned_value(manifest.emit.as_ref()).unwrap_or_default();
+        }
+        if overrides.cpu.is_none() {
+            self.cpu = spanned_value(manifest.cpu.as_ref()).unwrap_or_default();
         }
         self.code_model = self
             .code_model

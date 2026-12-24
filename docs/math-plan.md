@@ -757,6 +757,9 @@ Tests:
 
 ## Phase 8: choosing the CPU
 
+**Done** (2026-12-24), without `--cpu-features` (nothing needs it) and without
+a build folder per processor (a build keeps nothing between runs).
+
 The default stays portable: x86-64-v1 (SSE2), `pentium4` on i686 and
 `armv8-a`. An expert opts in.
 

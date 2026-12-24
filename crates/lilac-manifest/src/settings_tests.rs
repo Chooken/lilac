@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use lilac_error::{Diags, Emitter as _, EmitterHuman};
 use lilac_module::Fs;
 use lilac_span::SourceMap;
-use lilac_target::{CodeModel, OptimizeMode, Target};
+use lilac_target::{CodeModel, Cpu, OptimizeMode, Target};
 
 use crate::settings::{
     bundled_dir, bundled_libraries, default_name, is_program_name, Devices, Emit, ImportKind,
@@ -755,6 +755,7 @@ fn an_empty_manifest_is_the_defaults() {
             link_args: Vec::new(),
             emit: Emit::Program,
             code_model: None,
+            cpu: Cpu::Baseline,
             link_script: None,
             natvis: None,
             link_entry: None,
@@ -850,6 +851,7 @@ fn every_flag_overrides_its_key() {
         device: Some("phone".to_owned()),
         emit: Some(Emit::Program),
         code_model: Some(CodeModel::Large),
+        cpu: None,
         link_script: Some(PathBuf::from("other.ld")),
         link_entry: Some("start".to_owned()),
     };
@@ -1260,4 +1262,19 @@ fn emit_and_code_model_take_their_words() {
     assert!(message.contains("missing.ld"), "{message}");
     let (message, at) = error("[link]\nentry = \"\"\n");
     assert_eq!(at, "\"\"", "{message}");
+}
+
+/// `build.cpu` is a processor's name; the flag replaces it.
+#[test]
+fn a_processor_is_named() {
+    let (message, _) = error("[build]\ncpu = \"x86-64-v9\"\n");
+    assert_eq!(message, "unknown processor `x86-64-v9`");
+    let manifest = manifest("[build]\ncpu = \"x86-64-v3\"\n", &[]);
+    let resolve = |overrides: &Overrides| Settings::resolve(Some(&manifest), overrides, host()).cpu;
+    assert_eq!(resolve(&Overrides::default()).name(), "x86-64-v3");
+    let flag = Overrides {
+        cpu: Some(Cpu::Baseline),
+        ..Overrides::default()
+    };
+    assert_eq!(resolve(&flag), Cpu::Baseline);
 }

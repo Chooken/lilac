@@ -526,6 +526,10 @@ its family are methods too.
 `@builtin.Target.Features`, so a library can use an instruction only where
 the CPU has it. Needed by 15.7 and stage 16.
 
+**Done** (2026-12-24). It covers x86 and 64-bit Arm; the others build for their
+baseline. `lilac check` tries the arms behind a feature both ways. The names and
+what each can do come from Clang (`tools/cpu-table/gen.py`).
+
 ### 15.4 Shorter polynomials (S–M) [speed 2]
 
 The generator fits minimax polynomials with a certified error. Needed by the

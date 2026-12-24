@@ -26,7 +26,7 @@ pub use imports::{import_kind, SystemImport};
 
 pub use lilac_ir::Entry;
 pub use lilac_target::{
-    Arch, CodeModel, LinkFlavor, LinkInfo, OptimizeMode, Os, Target, LIB_SYSTEM,
+    Arch, CodeModel, Cpu, LinkFlavor, LinkInfo, OptimizeMode, Os, Target, LIB_SYSTEM,
 };
 
 /// The stack a compile needs: run [`Session`]s on a thread this big.
@@ -242,6 +242,9 @@ pub struct Config {
     pub opts: Opts,
     /// Optimization level (read by the LLVM backend).
     pub optimize: OptimizeMode,
+    /// The processor to build for, which says what
+    /// `@builtin.Target.Features` holds.
+    pub cpu: Cpu,
     /// How the program enters: [`Entry::Native`] (`lilac build` without
     /// `--libc`) enters at `.lilac.start`; [`Entry::CMain`] has the C
     /// `main` call it, and sets `@builtin.Target.libc`.
@@ -314,6 +317,7 @@ impl Default for Config {
             target: Target::default(),
             opts: Opts::default(),
             optimize: OptimizeMode::default(),
+            cpu: Cpu::default(),
             entry: Entry::CMain,
             stack_traces: false,
             verify_ir: cfg!(debug_assertions),
@@ -593,10 +597,11 @@ impl Session {
         let strict = self.config.keep_analysis != Keep::Partial;
         let facts = builtin::Facts {
             target: self.config.target,
+            features: self.config.cpu.features(self.config.target.arch),
             entry: self.config.entry,
             mode: self.config.optimize,
             fingerprint: builtin::fingerprint(
-                self.config.target,
+                (self.config.target, self.config.cpu),
                 self.config.entry,
                 self.config.optimize,
                 &project,
@@ -1110,12 +1115,13 @@ mod tests {
     fn builtin_sources_follow_the_target() {
         let facts = |triple: &str, entry, mode| builtin::Facts {
             target: Target::parse(triple).expect("triple"),
+            features: lilac_target::Features::NONE.with(lilac_target::Feature::Avx2),
             entry,
             mode,
             fingerprint: 0x1234,
             export_count: 2,
         };
-        let [(_, types), (_, target), (_, build)] = builtin::sources(facts(
+        let [(_, types), (_, target), (_, features), (_, build)] = builtin::sources(facts(
             "x86_64-pc-windows-msvc",
             Entry::Native,
             OptimizeMode::Release,
@@ -1133,6 +1139,8 @@ mod tests {
             "{target}"
         );
         assert!(target.contains("libc: @bit8 => 0x0\n"), "{target}");
+        assert!(features.contains("avx2: @bit8 => 0x1\n"), "{features}");
+        assert!(features.contains("neon: @bit8 => 0x0\n"), "{features}");
         assert!(build.contains("mode: Mode => .Release\n"), "{build}");
         assert!(build.contains("fingerprint: @bit64 => 0x1234\n"), "{build}");
         assert!(
@@ -1140,7 +1148,7 @@ mod tests {
             "{build}"
         );
 
-        let [_, (_, target), (_, build)] = builtin::sources(facts(
+        let [_, (_, target), _, (_, build)] = builtin::sources(facts(
             "aarch64-apple-darwin",
             Entry::Native,
             OptimizeMode::Debug,
@@ -1153,14 +1161,14 @@ mod tests {
         assert!(target.contains("libc: @bit8 => 0x1\n"), "{target}");
         assert!(build.contains("mode: Mode => .Debug\n"), "{build}");
 
-        let [_, (_, target), _] = builtin::sources(facts(
+        let [_, (_, target), _, _] = builtin::sources(facts(
             "x86_64-unknown-linux-gnu",
             Entry::CMain,
             OptimizeMode::Debug,
         ));
         assert!(target.contains("libc: @bit8 => 0x1\n"), "{target}");
 
-        let [_, (_, target), _] = builtin::sources(facts(
+        let [_, (_, target), _, _] = builtin::sources(facts(
             "riscv32-unknown-none",
             Entry::Native,
             OptimizeMode::Debug,
@@ -2337,6 +2345,7 @@ main: function () nothing {
             .unwrap_or_else(|_| panic!("{}", session.render_diagnostics()));
         let facts = builtin::Facts {
             target: session.config.target,
+            features: lilac_target::Features::NONE,
             entry: session.config.entry,
             mode: session.config.optimize,
             fingerprint: 0,

@@ -20,7 +20,7 @@ use lilac_ir::Entry;
 use lilac_module::{FileUnit, Origin};
 use lilac_resolve::{ArmId, Resolved};
 use lilac_span::{SourceMap, Span};
-use lilac_target::{Os, Target};
+use lilac_target::{Features, Os, Target};
 
 use crate::builtin::{self, Facts};
 use crate::{OptimizeMode, Session};
@@ -235,13 +235,24 @@ fn other_systems(facts: Facts) -> Vec<Facts> {
             on(facts.target.arch).or_else(|| supported.iter().rfind(|target| target.os == os));
         if let Some(target) = target {
             let target = *target;
-            builds.push(Facts { target, ..facts });
+            let features = if target.arch == facts.target.arch {
+                facts.features
+            } else {
+                Features::baseline(target.arch)
+            };
+            builds.push(Facts {
+                target,
+                features,
+                ..facts
+            });
         }
     }
     builds
 }
 
-/// `facts` in every other mode, then with the C library the other way.
+/// `facts` in every other mode, then with the C library the other way, then
+/// for a processor that can do everything and one that can do nothing more
+/// than the target's baseline.
 fn other_options(facts: Facts) -> Vec<Facts> {
     let modes = [
         OptimizeMode::Debug,
@@ -258,6 +269,12 @@ fn other_options(facts: Facts) -> Vec<Facts> {
         Entry::Native => Entry::CMain,
     };
     builds.push(Facts { entry, ..facts });
+    let baseline = Features::baseline(facts.target.arch);
+    for features in [Features::EVERY, baseline] {
+        if features != facts.features {
+            builds.push(Facts { features, ..facts });
+        }
+    }
     builds
 }
 

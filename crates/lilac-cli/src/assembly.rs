@@ -5,7 +5,7 @@
 use std::io::{Read as _, Write as _};
 use std::process::{Command, ExitCode, Stdio};
 
-use lilac_driver::Session;
+use lilac_driver::{Cpu, Session};
 
 /// Assembles `module`'s `assembly` functions, if any; each line the
 /// assembler rejects is reported through `session` (and rendered, since a
@@ -14,7 +14,7 @@ pub(crate) fn check(module: &lilac_ir::LirModule, session: &mut Session) -> Resu
     if module.assembly.is_empty() {
         return Ok(());
     }
-    let Err(problems) = assemble(module, session.config.target) else {
+    let Err(problems) = assemble(module, session.config.target, session.config.cpu) else {
         return Ok(());
     };
     for problem in problems {
@@ -24,8 +24,8 @@ pub(crate) fn check(module: &lilac_ir::LirModule, session: &mut Session) -> Resu
     Err(())
 }
 
-/// `lilac assemble-check <triple>`: assembles standard input for the
-/// target, on its own. Exits 0 when it assembles; an assembler error is
+/// `lilac assemble-check <triple> <cpu>`: assembles standard input for the
+/// target and processor, on its own. Exits 0 when it assembles; an assembler error is
 /// printed by LLVM, which ends the process with 1 ([`check`]).
 pub(crate) fn cmd_assemble_check(args: &[String]) -> ExitCode {
     let Some(target) = args
@@ -35,11 +35,13 @@ pub(crate) fn cmd_assemble_check(args: &[String]) -> ExitCode {
         eprintln!("assemble-check needs a target triple");
         return ExitCode::from(2);
     };
+    let cpu = args.get(1).and_then(|name| Cpu::parse(name));
     let mut text = String::new();
     if std::io::stdin().read_to_string(&mut text).is_err() {
         return ExitCode::from(2);
     }
-    let backend = lilac_codegen_llvm::LlvmBackend::new(target, lilac_codegen::OptLevel::O0);
+    let backend = lilac_codegen_llvm::LlvmBackend::new(target, lilac_codegen::OptLevel::O0)
+        .with_cpu(cpu.unwrap_or_default());
     match backend.assemble(&text) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
@@ -56,6 +58,7 @@ pub(crate) fn cmd_assemble_check(args: &[String]) -> ExitCode {
 fn assemble(
     module: &lilac_ir::LirModule,
     target: lilac_driver::Target,
+    cpu: Cpu,
 ) -> Result<(), Vec<lilac_error::Diagnostic>> {
     let backend = lilac_codegen_llvm::LlvmBackend::new(target, lilac_codegen::OptLevel::O0);
     let (text, lines) = backend.assembly_text(module);
@@ -69,6 +72,7 @@ fn assemble(
     let mut child = Command::new(exe)
         .arg("assemble-check")
         .arg(target.to_triple())
+        .arg(cpu.name())
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())

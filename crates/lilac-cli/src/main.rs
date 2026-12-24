@@ -17,7 +17,7 @@ mod test;
 mod weights;
 
 use lilac_codegen::Backend as _;
-use lilac_driver::{ErrorFormat, OptimizeMode, Progress, Session, Target};
+use lilac_driver::{Cpu, ErrorFormat, OptimizeMode, Progress, Session, Target};
 use lilac_error::ErrorGuaranteed;
 use lilac_ir::LirModule;
 use lilac_manifest::{Manifest, Overrides, Settings, TargetChoice};
@@ -94,8 +94,8 @@ fn unknown_flag(arg: &str) -> String {
 }
 
 fn usage() -> &'static str {
-    "usage:\n  lilac check [<file-or-dir>] [--error-format=human|json] [--color=auto|always|never] [--target=<triple>|host] [--verbose] [--mode=debug|release|release-small] [--release] [--stack-traces=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-ir [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small] [--release] [--stack-traces=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-llvm [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small] [--release] [--stack-traces=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]
-  lilac build [<file-or-dir>] [-o <path>] [--build-dir=<dir>] [--mode=debug|release|release-small] [--release] [--stack-traces=on|off] [--debug-info=on|off] [--target=<triple>|host] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--linker=<path>] [--link-arg=<arg>]... [--timings] [--verify-ir] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never] [--dump-lir=<dir>]
+    "usage:\n  lilac check [<file-or-dir>] [--error-format=human|json] [--color=auto|always|never] [--target=<triple>|host] [--verbose] [--mode=debug|release|release-small] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-ir [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-llvm [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]
+  lilac build [<file-or-dir>] [-o <path>] [--build-dir=<dir>] [--mode=debug|release|release-small] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--debug-info=on|off] [--target=<triple>|host] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--linker=<path>] [--link-arg=<arg>]... [--timings] [--verify-ir] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never] [--dump-lir=<dir>]
   lilac run [<file-or-dir>] [--device=<id>] and `lilac build`'s options [-- <arguments>...]
   lilac test [<file-or-dir>] [--filter=<text>]... and `lilac build`'s options
   lilac init [<dir>] [-q|--quiet]
@@ -357,6 +357,36 @@ fn parse_target(value: &str) -> Result<TargetChoice, ExitCode> {
         })
 }
 
+/// `--cpu=`: `baseline`, `native` or a processor's name.
+fn parse_cpu(name: &str) -> Result<Cpu, ExitCode> {
+    Cpu::parse(name).ok_or_else(|| {
+        let near = lilac_error::closest(name, Cpu::all_names());
+        let help = near.map_or_else(
+            || "want baseline, native or a name such as x86-64-v3 or apple-m1".to_owned(),
+            |near| format!("did you mean `{near}`?"),
+        );
+        eprintln!("unknown --cpu={name}; {help}");
+        ExitCode::from(2)
+    })
+}
+
+/// Stops a command whose processor (`build.cpu`, `--cpu=`) is none of its
+/// target's.
+fn check_cpu(session: &Session) -> Result<(), ExitCode> {
+    let config = &session.config;
+    if config.cpu.fits(config.target, config.host) {
+        return Ok(());
+    }
+    let target = config.target.to_triple();
+    let why = if config.cpu == Cpu::Native {
+        format!("this machine's processor cannot run code for `{target}`")
+    } else {
+        format!("`{}` is not a processor for `{target}`", config.cpu.name())
+    };
+    eprintln!("error: {why}\n  = help: pick one with `--cpu=`, or any with `--cpu=baseline`");
+    Err(ExitCode::from(1))
+}
+
 /// `--lib=Name=dir`.
 fn parse_library(mount: &str) -> Result<(String, PathBuf), ExitCode> {
     let Some((name, dir)) = mount
@@ -401,6 +431,8 @@ fn parse_setting_flag(arg: &str, overrides: &mut Overrides) -> Result<bool, Exit
         overrides.stack_traces = Some(parse_on_off("--stack-traces", value)?);
     } else if let Some(value) = arg.strip_prefix("--debug-info=") {
         overrides.debug_info = Some(parse_on_off("--debug-info", value)?);
+    } else if let Some(name) = arg.strip_prefix("--cpu=") {
+        overrides.cpu = Some(parse_cpu(name)?);
     } else if arg == "--libc" {
         overrides.libc = Some(true);
     } else if let Some(value) = arg.strip_prefix("--libc=") {
@@ -490,6 +522,7 @@ fn compile_input(
     path: &Path,
     dump_dir: Option<&Path>,
 ) -> Result<(Result<LirModule, ErrorGuaranteed>, Option<String>), ExitCode> {
+    check_cpu(session)?;
     if is_dir(path) {
         Ok(compile_project_with_dumps(session, path, dump_dir))
     } else {
@@ -740,7 +773,8 @@ fn cmd_emit_llvm(args: &[String]) -> ExitCode {
     let backend = lilac_codegen_llvm::LlvmBackend::new(
         session.config.target,
         opt_level(session.config.optimize),
-    );
+    )
+    .with_cpu(session.config.cpu);
     let emitted = match backend.emit_llvm(&module) {
         Ok(emitted) => emitted,
         Err(err) => {

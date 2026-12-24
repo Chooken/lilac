@@ -9,8 +9,10 @@
 
 #![forbid(unsafe_code)]
 
+mod cpu;
 mod mode;
 
+pub use cpu::{Cpu, Feature, Features};
 pub use mode::{CodeModel, OptimizeMode};
 
 /// Instruction-set architecture component of a target triple.

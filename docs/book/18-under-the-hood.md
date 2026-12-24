@@ -331,6 +331,10 @@ namespaces describe the build:
   `.None` (no operating system).
 - `@builtin.Target.arch`: `.X86_64`, `.Aarch64`, `.X86`, `.Arm`, ...
 - `@builtin.Target.pointer_size`, `page_size` and `libc`.
+- `@builtin.Target.Features.avx2` and the like: which instructions the program
+  may use. That depends on `cpu` in `lilac.toml`'s `[build]`: `"baseline"` runs
+  everywhere, and a newer processor, such as `"x86-64-v3"`, is quicker but the
+  program needs one.
 - `@builtin.Build.mode`: `.Debug`, `.Release`, `.ReleaseSmall`.
 - `@builtin.Build.fingerprint`: a number that changes with the compiler,
   the target, the mode and the libraries' sources (chapter 14's shared

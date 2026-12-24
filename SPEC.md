@@ -452,8 +452,10 @@ user code. Its names are always written qualified:
 @builtin.Target.page_size: @bit_native    // 16 KiB on Apple arm64 (macOS, iOS), 64 KiB on wasm, else 4 KiB
 @builtin.Target.libc: @bit8               // 0x1 when the C library is linked (always on macOS and iOS: libSystem)
 
+@builtin.Target.Features.avx2: @bit8      // 0x1 when every processor this build runs on has it; see below
+
 @builtin.Build.mode: Mode
-@builtin.Build.fingerprint: @bit64        // a hash of the compiler's version, the target, libc, the mode and every mounted library's sources
+@builtin.Build.fingerprint: @bit64        // a hash of the compiler's version, the target, the processor, libc, the mode and every mounted library's sources
 @builtin.Build.export_count: @bit_native  // how many `export`s the program and its libraries declare, in every arm
 ```
 
@@ -461,6 +463,15 @@ user code. Its names are always written qualified:
 program and a shared library it loads compare theirs before they share a
 runtime. The project's own sources are not in it, so the two match when
 they mount the same libraries and are built alike.
+
+`Features` says which instructions the program may use. A build runs on any
+processor of its architecture unless `build.cpu` (`--cpu=`) names a newer one,
+and then needs one that can do as much. On x86 there are `sse3`, `ssse3`,
+`sse4_1`, `sse4_2`, `popcnt`, `lzcnt`, `bmi1`, `bmi2`, `avx`, `avx2`, `f16c`,
+`avx512f`, `avx512bw`, `avx512cd`, `avx512dq` and `avx512vl`; on 64-bit Arm
+`neon`, `fp16`, `dotprod`, `lse`, `crc`, `sve` and `sve2`; on both `fma` and `aes`.
+Each is there on every target, `0x0` where it means nothing. 64-bit Arm always
+has `neon` and `fma`.
 
 Every `Target` and `Build` member is an inline constant, so a `match` or
 `if` on one compiles only the live arm (see Constant conditions above). A

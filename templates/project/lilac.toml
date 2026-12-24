@@ -32,6 +32,10 @@ emit = "program"
 # Where code and data may sit: "small", "kernel", "medium" or
 # "large" (--code-model=). By default, the target's.
 # code-model = "kernel"
+# The oldest processor the program runs on (--cpu=): "baseline" for
+# any, "native" for this machine's, or a name such as "x86-64-v3" or
+# "apple-m1". A newer one is quicker, but an older machine can't run it.
+cpu = "baseline"
 
 [libraries]
 # Name = "folder", or Name = { bundled = true } for a library installed

@@ -100,6 +100,7 @@ Common flags:
 | `--release` | Optimized build (`--mode=release`); `--mode=release-small` optimizes for size. |
 | `-o <path>` | Write the executable to `<path>` instead of the build folder. |
 | `--target=<triple>` | Cross-compile, for example `aarch64-apple-darwin` or `x86_64-unknown-linux-gnu`; `host` is this machine. |
+| `--cpu=<name>` | Build for this processor and newer ones, for example `x86-64-v3` or `apple-m1`; `native` is this machine's. |
 | `--lib=<Name>=<dir>` | Mount a library folder as namespace `Name`. |
 | `--link-arg=<arg>` | Pass an argument to the linker, for example a library to link. |
 | `--libc[=on\|off]` | Link through a C compiler and the C library (see below). |
@@ -188,6 +189,7 @@ args = ["-lm", "vendor/libgreet.a"]
 | `build.dir` | where builds go | `"build"` | `--build-dir=` |
 | `build.emit` | `"program"`, `"library"` (a shared library showing only its `export`s), `"object"` | `"program"` | `--emit=` |
 | `build.code-model` | `"small"`, `"kernel"`, `"medium"`, `"large"` | the target's | `--code-model=` |
+| `build.cpu` | the oldest processor it runs on: `"baseline"`, `"native"` or a name such as `"x86-64-v3"` | `"baseline"` | `--cpu=` |
 | `libraries.<Name>` | `"folder"`, `{ path = "folder" }` or `{ bundled = true }` | none | `--lib=Name=dir` |
 | `link.libc` | `true` or `false` | `false` | `--libc[=on\|off]` |
 | `link.linker` | a program on `PATH`, or a path | `LILAC_LINKER`, else `cc` or `clang` | `--linker=` |

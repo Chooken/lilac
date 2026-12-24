@@ -301,6 +301,7 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
     if settings.target.is_none() {
         session.config.target = session.config.host;
     }
+    crate::check_cpu(&session)?;
     let triple = session.config.target.to_triple();
     let (emit, info) = product(&settings, session.config.target, testing)?;
     let reporter = Reporter::new(verbosity, session.config.opts.color);
@@ -551,6 +552,7 @@ fn emit_and_link(
     let natvis = natvis_files(module, session, debug.as_deref(), link)?;
     let mut backend = lilac_codegen_llvm::LlvmBackend::new(session.config.target, opt)
         .with_code_model(link.settings.code_model)
+        .with_cpu(session.config.cpu)
         .with_verify(session.config.verify_ir)
         .with_debug(debug)
         .with_parts(if link.emit == Emit::Object {

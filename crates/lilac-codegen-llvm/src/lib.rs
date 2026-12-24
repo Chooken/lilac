@@ -19,7 +19,7 @@ use inkwell::OptimizationLevel;
 use lilac_codegen::{Backend, CodegenStep, Entry, OptLevel};
 use lilac_error::Emitter;
 use lilac_ir::LirModule;
-use lilac_target::{Os, Target};
+use lilac_target::{Cpu, Os, Target};
 
 mod abi;
 mod address;
@@ -40,6 +40,7 @@ pub struct LlvmBackend {
     target: Target,
     optimize: OptLevel,
     code_model: Option<lilac_target::CodeModel>,
+    cpu: Cpu,
     /// A shared library's visible names (`build.emit = "library"`), its
     /// own `export`s' C symbols; `None` for a program.
     library: Option<Vec<String>>,
@@ -64,6 +65,7 @@ impl LlvmBackend {
             target,
             optimize,
             code_model: None,
+            cpu: Cpu::Baseline,
             library: None,
             verify: true,
             parts: None,
@@ -129,6 +131,33 @@ impl LlvmBackend {
         self
     }
 
+    /// The backend writing code for `cpu` (`build.cpu`), which has to fit the
+    /// target ([`Cpu::fits`]).
+    #[must_use]
+    pub fn with_cpu(mut self, cpu: Cpu) -> Self {
+        self.cpu = cpu;
+        self
+    }
+
+    /// LLVM's name for the processor to write code for, and the features to
+    /// add to it.
+    fn processor(&self) -> (String, String) {
+        let ours = self.target.baseline_features();
+        match self.cpu {
+            Cpu::Baseline => (self.target.arch.baseline_cpu().to_owned(), ours.to_owned()),
+            Cpu::Named(name) => (name.to_owned(), ours.to_owned()),
+            Cpu::Native => {
+                let text = |text: inkwell::support::LLVMString| text.to_string();
+                let name = text(TargetMachine::get_host_cpu_name());
+                let mut features = text(TargetMachine::get_host_cpu_features());
+                if !ours.is_empty() {
+                    features = format!("{features},{ours}");
+                }
+                (name, features)
+            }
+        }
+    }
+
     /// The codegen [`OptLevel`]'s optimization level and new-pass-manager
     /// pipeline, together. `O0` only inlines what is marked `alwaysinline`
     /// (`=>` functions and leaves such as `@spin_hint`); every other level builds LLVM's `default<O*>`
@@ -172,8 +201,7 @@ impl LlvmBackend {
         let llvm = inkwell::targets::Target::from_triple(&triple)
             .map_err(|e| format!("unknown target triple `{}`: {e}", self.target.to_triple()))?;
         let (optimize, _) = self.optimize_settings();
-        let cpu = self.target.arch.baseline_cpu();
-        let features = self.target.baseline_features();
+        let (cpu, features) = self.processor();
         let model = match self.code_model {
             None => CodeModel::Default,
             Some(lilac_target::CodeModel::Small) => CodeModel::Small,
@@ -182,7 +210,7 @@ impl LlvmBackend {
             Some(lilac_target::CodeModel::Large) => CodeModel::Large,
         };
         let machine: TargetMachine = llvm
-            .create_target_machine(&triple, cpu, features, optimize, reloc, model)
+            .create_target_machine(&triple, &cpu, &features, optimize, reloc, model)
             .ok_or_else(|| {
                 let triple = self.target.to_triple();
                 format!("failed to create target machine for `{triple}`")
