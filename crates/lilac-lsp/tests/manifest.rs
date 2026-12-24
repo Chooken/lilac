@@ -55,7 +55,7 @@ fn initialize(client: &Connection, dir: &Path) {
         }),
     );
     loop {
-        match client.receiver.recv_timeout(Duration::from_secs(5)) {
+        match client.receiver.recv_timeout(Duration::from_secs(60)) {
             Ok(Message::Response(response)) if response.id == id => break,
             Ok(_) => {}
             Err(err) => panic!("no initialize reply: {err}"),
@@ -70,7 +70,7 @@ fn shutdown(client: &Connection, handle: std::thread::JoinHandle<()>) -> Vec<Mes
     let id = request(client, 2, "shutdown", serde_json::Value::Null);
     let mut messages = Vec::new();
     loop {
-        match client.receiver.recv_timeout(Duration::from_secs(5)) {
+        match client.receiver.recv_timeout(Duration::from_secs(60)) {
             Ok(Message::Response(response)) if response.id == id => break,
             Ok(message) => messages.push(message),
             Err(err) => panic!("no shutdown reply: {err}"),

@@ -105,7 +105,9 @@ fn disk_case(path: &Path) -> PathBuf {
             continue;
         };
         let found = on_disk.then(|| disk_name(&spelled, name)).flatten();
-        on_disk = found.is_some();
+        // Windows also knows some entries by a short name (`RUNNER~1`),
+        // which no listing has. It stays as written.
+        on_disk = found.is_some() || spelled.join(name).exists();
         spelled.push(found.as_deref().unwrap_or(name));
     }
     spelled

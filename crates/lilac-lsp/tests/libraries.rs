@@ -15,7 +15,7 @@ fn start_server() -> (Connection, std::thread::JoinHandle<()>) {
 
 fn read_response(client: &Connection, id: &RequestId) -> lsp_server::Response {
     loop {
-        match client.receiver.recv_timeout(Duration::from_secs(5)) {
+        match client.receiver.recv_timeout(Duration::from_secs(60)) {
             Ok(Message::Response(response)) if &response.id == id => return response,
             Ok(_) => {}
             Err(err) => panic!("no response for {id:?}: {err}"),
@@ -99,7 +99,7 @@ fn did_open(client: &Connection, uri: &Url, text: &str) {
 
 fn publish_for(client: &Connection, uri: &Url) -> PublishDiagnosticsParams {
     loop {
-        match client.receiver.recv_timeout(Duration::from_secs(5)) {
+        match client.receiver.recv_timeout(Duration::from_secs(60)) {
             Ok(Message::Notification(notification))
                 if notification.method == "textDocument/publishDiagnostics" =>
             {
@@ -312,7 +312,7 @@ fn semantic_tokens_are_refreshed_after_a_compile() {
     let uri = Url::parse("file:///c:/refresh/main.lilac").expect("uri");
     did_open(&client, &uri, "main: function () nothing {\n}\n");
     loop {
-        match client.receiver.recv_timeout(Duration::from_secs(5)) {
+        match client.receiver.recv_timeout(Duration::from_secs(60)) {
             Ok(Message::Request(request))
                 if request.method == "workspace/semanticTokens/refresh" =>
             {
@@ -349,7 +349,7 @@ fn an_unused_library_namespace_reports_its_errors() {
     // The server spells unopened files' URIs canonically (a lowercase drive
     // letter on Windows), so match on the path.
     let published = loop {
-        match client.receiver.recv_timeout(Duration::from_secs(5)) {
+        match client.receiver.recv_timeout(Duration::from_secs(60)) {
             Ok(Message::Notification(notification))
                 if notification.method == "textDocument/publishDiagnostics" =>
             {

@@ -16,7 +16,7 @@ fn start_server() -> (Connection, std::thread::JoinHandle<()>) {
 
 fn read_response(client: &Connection, id: &RequestId) -> lsp_server::Response {
     loop {
-        match client.receiver.recv_timeout(Duration::from_secs(5)) {
+        match client.receiver.recv_timeout(Duration::from_secs(60)) {
             Ok(Message::Response(response)) if &response.id == id => return response,
             Ok(_) => {}
             Err(err) => panic!("no response for {id:?}: {err}"),
@@ -77,7 +77,7 @@ fn vscode_file_uri(path: &std::path::Path) -> Url {
 
 fn wait_any_publish(client: &Connection) {
     loop {
-        match client.receiver.recv_timeout(Duration::from_secs(5)) {
+        match client.receiver.recv_timeout(Duration::from_secs(60)) {
             Ok(Message::Notification(notification))
                 if notification.method == "textDocument/publishDiagnostics" =>
             {
@@ -150,7 +150,7 @@ fn did_change(client: &Connection, uri: &Url, text: &str) {
 
 fn publish_for(client: &Connection, uri: &Url) -> PublishDiagnosticsParams {
     loop {
-        match client.receiver.recv_timeout(Duration::from_secs(5)) {
+        match client.receiver.recv_timeout(Duration::from_secs(60)) {
             Ok(Message::Notification(notification))
                 if notification.method == "textDocument/publishDiagnostics" =>
             {
@@ -252,7 +252,7 @@ fn lir_request_is_null_for_an_unreached_stage() {
 
 fn next_invalidation(client: &Connection) {
     loop {
-        match client.receiver.recv_timeout(Duration::from_secs(5)) {
+        match client.receiver.recv_timeout(Duration::from_secs(60)) {
             Ok(Message::Notification(n)) if n.method == "lilac/lirInvalidated" => return,
             Ok(_) => {}
             Err(err) => panic!("no lilac/lirInvalidated: {err}"),

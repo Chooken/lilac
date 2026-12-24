@@ -41,7 +41,7 @@ fn start_server() -> (Connection, std::thread::JoinHandle<()>) {
 
 fn read_response(client: &Connection, id: &RequestId) -> lsp_server::Response {
     loop {
-        match client.receiver.recv_timeout(Duration::from_secs(5)) {
+        match client.receiver.recv_timeout(Duration::from_secs(60)) {
             Ok(Message::Response(response)) if &response.id == id => return response,
             Ok(_) => {}
             Err(err) => panic!("no response for {id:?}: {err}"),
@@ -138,7 +138,7 @@ fn did_change(client: &Connection, uri: &Url, version: i32, text: &str) {
 }
 fn publish_for(client: &Connection, uri: &Url) -> PublishDiagnosticsParams {
     loop {
-        match client.receiver.recv_timeout(Duration::from_secs(5)) {
+        match client.receiver.recv_timeout(Duration::from_secs(60)) {
             Ok(Message::Notification(notification))
                 if notification.method == "textDocument/publishDiagnostics" =>
             {

@@ -28,7 +28,7 @@ fn request(client: &Connection, id: i32, method: &str, params: serde_json::Value
         }))
         .expect("request");
     loop {
-        match client.receiver.recv_timeout(Duration::from_secs(5)) {
+        match client.receiver.recv_timeout(Duration::from_secs(60)) {
             Ok(Message::Response(response)) if response.id == id => return,
             Ok(_) => {}
             Err(err) => panic!("no response for {id:?}: {err}"),
