@@ -1,0 +1,116 @@
+// The `memmove`, `memcpy` and `memset` under every copy, which take 16 or 32
+// bytes at a time: every length up to 100 and every overlap must do what a
+// loop over single bytes does.
+
+using Standard
+using Standard.Testing
+
+/// The bytes each test works in.
+ROOM: Int => 200
+
+Bytes: structure {
+    all: @array(Uint8, 200)
+
+    /// Bytes that are all different from their neighbours.
+    numbered: function () bytes: Bytes {
+        bytes = Bytes { all = @array(Uint8, 200) {} }
+        index: Int = 0
+
+        loop if index < ROOM {
+            bytes.at(index) = (index * 7 + 3).to_uint8_wrapping()
+            index += 1
+        }
+    }
+
+    at: function (self, index: Int) ref Uint8 => ref @array_at(ref self.all, index as @bit_native)
+
+    address: function (self, index: Int) ref unknown => ref self.at(index) as ref unknown
+}
+
+/// Fails unless `found` is `expected`, naming the length and places tried.
+expect_same: function (found: ref Bytes, expected: ref Bytes, length: Int, to: Int) nothing {
+    index: Int = 0
+
+    loop if index < ROOM {
+        same: Bool = found.at(index) == expected.at(index)
+        expect_with(same, $"{length} bytes to {to}: byte {index} is {found.at(index)}")
+        index += 1
+    }
+}
+
+test "moving bytes over themselves, either way" {
+    from: Int = 50
+    length: Int = 0
+
+    loop if length <= 100 {
+        to: Int = 0
+
+        loop if to <= 100 {
+            start: Bytes = Bytes.numbered()
+            found: Bytes = Bytes.numbered()
+            expected: Bytes = Bytes.numbered()
+            @memmove(found.address(to), found.address(from), length as @bit_native)
+            index: Int = 0
+
+            loop if index < length {
+                expected.at(to + index) = start.at(from + index)
+                index += 1
+            }
+
+            expect_same(ref found, ref expected, length, to)
+            to += 7
+        }
+
+        length += 1
+    }
+}
+
+test "moving bytes by one, which overlaps the most" {
+    length: Int = 0
+
+    loop if length <= 100 {
+        start: Bytes = Bytes.numbered()
+        up: Bytes = Bytes.numbered()
+        down: Bytes = Bytes.numbered()
+        expected_up: Bytes = Bytes.numbered()
+        expected_down: Bytes = Bytes.numbered()
+        @memmove(up.address(51), up.address(50), length as @bit_native)
+        @memmove(down.address(49), down.address(50), length as @bit_native)
+        index: Int = 0
+
+        loop if index < length {
+            expected_up.at(51 + index) = start.at(50 + index)
+            expected_down.at(49 + index) = start.at(50 + index)
+            index += 1
+        }
+
+        expect_same(ref up, ref expected_up, length, 51)
+        expect_same(ref down, ref expected_down, length, 49)
+        length += 1
+    }
+}
+
+test "copying and filling every length" {
+    length: Int = 0
+
+    loop if length <= 150 {
+        start: Bytes = Bytes.numbered()
+        copied: Bytes = Bytes { all = @array(Uint8, 200) {} }
+        filled: Bytes = Bytes.numbered()
+        expected_copy: Bytes = Bytes { all = @array(Uint8, 200) {} }
+        expected_fill: Bytes = Bytes.numbered()
+        @memcpy(copied.address(3), start.address(5), length as @bit_native)
+        @memset(filled.address(9), 0xEE, length as @bit_native)
+        index: Int = 0
+
+        loop if index < length {
+            expected_copy.at(3 + index) = start.at(5 + index)
+            expected_fill.at(9 + index) = 0xEE
+            index += 1
+        }
+
+        expect_same(ref copied, ref expected_copy, length, 3)
+        expect_same(ref filled, ref expected_fill, length, 9)
+        length += 1
+    }
+}

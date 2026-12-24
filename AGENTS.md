@@ -311,7 +311,8 @@
   or nothing; `has_variant` reads `variants_of`), `@has_hook`
   (`@name, function (P…) O`: an exact, non-failing overload of a
   top-level or member hook, `has_hook`), `@is_copyable(T)`,
-  `@compares_bits(T)` (no `@eql` in `T`, `equality.rs`) and
+  `@compares_bits(T)` (no `@eql` in `T`, `equality.rs`),
+  `@copies_bits(T)` (copyable with no `@on_copy` in it, `needs_copy`) and
   `@is_same(T, U)`
   (`Intrinsic::is_reflection`) fold to a `@bit8` literal per instance,
   like `@needs_drop`. A member test answers by the lookup a use takes
@@ -867,6 +868,15 @@
   `Target::baseline_features`: `pentium4` on 32-bit x86 (SSE2; x87 rounds
   twice), `+vfp2` on 32-bit Arm (and Armv7 Thumb on Windows, which runs no
   Arm code), else `generic`.
+- An optimized build copies an aggregate of up to four scalars with no
+  padding scalar by scalar (`Lower::small_parts`): a wide read right after
+  narrow writes makes the processor wait.
+- An optimized object's functions are internal (`keep_private`), so LLVM
+  knows every call; what is called from outside is the backend's own. LLVM's
+  SLP pass is off (`LlvmBackend::pass_options`), and `.lilac.fma.64` is
+  `noinline`: inlined, it makes the small functions around it too big to inline.
+- 64-bit Arm with no OS is `+strict-align`: before a program sets up the
+  memory unit, an unaligned access faults.
 - Debug builds (`O0`) run one pass, `always-inline`, so a
   `=>` function is no call, and zero a place of up to 64
   bytes with stores (`Lower::zero_with_stores`): without optimizations LLVM
@@ -2176,9 +2186,7 @@ Where things live:
   `@byte_buffer` needs no `\x00` (it panics for run-time bytes with none
   after them). A `String` always keeps a zero byte after its text: inline
   it is the byte after `count` (`StringInline.terminate`, so `SIZE` is 22
-  of the 23-byte buffer), and on the heap the last element of `list`
-  (`StringHeap` is the only code that touches `list`), which growing and
-  copying keep. `@conversion: function (from: readonly String) to:
+  of the 23-byte buffer), and on the heap the one after `length` (`StringHeap.terminate`). `@conversion: function (from: readonly String) to:
   CString` points into the string. A `@conversion` may take a `readonly`
   source (`signature_shape_problem`); `try_convert` prefers a by-value
   overload, else borrows the source (`readonly::borrow`).

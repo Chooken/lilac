@@ -1,0 +1,94 @@
+// The byte functions under `String`, which look at words, against what a
+// look at each byte says.
+
+using Standard
+using Standard.Collections
+using Standard.Memory as Memory
+using Standard.Testing
+
+/// `count` bytes `a`.
+letters: function (count: Int) list: List[Byte] {
+    list = List[Byte].new()
+
+    loop if list.get_count() < count {
+        list.add(0x61)
+    }
+}
+
+test "finding a byte, the end of ASCII and the first difference, in every place" {
+    count: Int = 0
+
+    loop if count <= 40 {
+        at: Int = 0
+
+        loop if at < count {
+            plain: List[Byte] = letters(count)
+            marked: List[Byte] = letters(count)
+            marked.get(at) = 0xE1
+            bytes: UnsafeSlice[Byte] = marked.get_unsafe_slice()
+            expect_equal(Memory.first_difference(plain.get_unsafe_slice(), bytes), at)
+            expect_equal(Memory.end_of_ascii(bytes, 0), at)
+            expect(not Memory.equal_bytes(plain.get_unsafe_slice(), bytes))
+            expect(Memory.compare_bytes(plain.get_unsafe_slice(), bytes) == .Less)
+            from: Int = 0
+
+            loop if from <= count {
+
+                if Memory.find_byte(bytes, 0xE1, from) -> found: Int {
+                    expect(from <= at and found == at)
+                } else {
+                    expect(from > at)
+                }
+
+                expected: Int = if from <= at then at else count
+                expect_equal(Memory.end_of_ascii(bytes, from), expected)
+                from += 1
+            }
+
+            at += 1
+        }
+
+        same: List[Byte] = letters(count)
+        again: List[Byte] = letters(count)
+        expect(Memory.equal_bytes(same.get_unsafe_slice(), again.get_unsafe_slice()))
+        expect(Memory.compare_bytes(same.get_unsafe_slice(), again.get_unsafe_slice()) == .Equal)
+        count += 1
+    }
+}
+
+test "a zero byte beside a one is not taken for it" {
+    list: List[Byte] = letters(16)
+    list.get(3) = 0x00
+    list.get(4) = 0x01
+    bytes: UnsafeSlice[Byte] = list.get_unsafe_slice()
+
+    found: Int = Memory.find_byte(bytes, 0x01, 0) else {
+        @panic("the byte was not found")
+    }
+
+    expect_equal(found, 4)
+}
+
+Counted: structure {
+    value: Int
+
+    @on_copy: function (self) copy: Counted {
+        copy = Counted { value = self.value + 1 }
+    }
+}
+
+Holder: structure {
+    counted: Counted
+}
+
+test "`@copies_bits` says which types copy as bytes, and a list's copies follow it" {
+    expect(@copies_bits(Int) and @copies_bits(Optional[Int]) and @copies_bits(Range))
+    expect(not @copies_bits(String) and not @copies_bits(Counted))
+    expect(not @copies_bits(Holder) and not @copies_bits(Memory.Memory[Int]))
+
+    list: List[Counted] = List[Counted].new()
+    list.add(Counted { value = 1 })
+    copy: List[Counted] = list
+    expect_equal(copy.read(0).value, 2)
+    expect_equal(list.read(0).value, 1)
+}

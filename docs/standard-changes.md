@@ -545,3 +545,16 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   It used to unlock first, so additions could be lost.
 - **Tests.** `tests/standard`'s `Threads.pool`, `tests/language`'s
   `kept_temporaries`, and the cases in `crates/lilac-cli/tests/references.rs`.
+
+
+## Faster strings and copies
+
+- **What.** No names changed. `String`'s `<`, `<=`, `>` and `>=` (and
+  `Character`'s) take their operands by `readonly`, so comparing copies nothing.
+  A `String` on the heap keeps its text in a `Memory[Byte]` rather than a `List`.
+- **Why.** `docs/roadmap.md` 14.7, which has the numbers.
+- **Also.** `UnsafeSlice.copy_to`, under every list's copy, is one memory copy
+  when `@copies_bits(T)`. `List.add_slice` grows by doubling.
+- **Tests.** `tests/standard`'s `Memory.byte_functions`, `tests/language`'s
+  `memory_routines`, `tests/run/native_memory_compare`, and every scalar in
+  `crates/lilac-cli/tests/unicode.rs`.

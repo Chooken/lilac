@@ -9,6 +9,19 @@ decode: function (bytes: UnsafeSlice[Byte], at: Int) scalar: Uint32, length: Int
         return
     }
 
+    length = plain_length(bytes, at)
+
+    if length == 2 {
+        scalar = joined(@bit_and_8(lead as @bit8, 0x1F) as Byte, bytes.get(at + 1))
+        return
+    }
+
+    if length == 3 {
+        start: Uint32 = joined(@bit_and_8(lead as @bit8, 0x0F) as Byte, bytes.get(at + 1))
+        scalar = joined(start, bytes.get(at + 2))
+        return
+    }
+
     if lead < 0xC0 {
         error_length = 1
         kind = .UnexpectedContinuation
@@ -143,23 +156,21 @@ validate: function (bytes: UnsafeSlice[Byte]) nothing else error: Utf8Error {
     count: Int = bytes.get_count()
     at: Int = 0
 
-    // Each step takes a whole word of ASCII, one ASCII byte, or one
-    // scalar.
+    // Each step takes what ASCII there is, then one scalar.
     loop if at < count {
 
-        // A word at a time where it can: the fast path for ASCII text.
-        if at + WORD <= count and word_aligned(bytes, at) and word_is_ascii(bytes, at) {
-            at += WORD
-            continue
-        }
-
-        // One ASCII byte, without decoding it.
         if bytes.get(at) < 0x80 {
-            at += 1
+            at = Memory.end_of_ascii(bytes, at)
             continue
         }
 
-        // Anything else is one scalar, or the error.
+        plain: Int = plain_length(bytes, at)
+
+        if plain != 0 {
+            at += plain
+            continue
+        }
+
         _: Uint32, length: Int = decode(bytes, at) else -> _: Int, kind: Utf8ErrorKind {
             error = Utf8Error {
                 offset = at
@@ -173,6 +184,36 @@ validate: function (bytes: UnsafeSlice[Byte]) nothing else error: Utf8Error {
 }
 
 private {
+    /// The length of the scalar at `at`, not ASCII, when it is whole and two
+    /// bytes long, or three with nothing to rule out: most of the world's text.
+    /// 0 leaves it to `decode`.
+    plain_length: function (bytes: UnsafeSlice[Byte], at: Int) length: Int {
+        lead: Byte = bytes.get(at)
+        left: Int = bytes.get_count() - at
+        length = 0
+
+        if lead >= 0xC2 and lead < 0xE0 {
+
+            if left >= 2 and is_continuation(bytes.get(at + 1)) {
+                length = 2
+            }
+        } else if lead > 0xE0 and lead < 0xF0 and lead != 0xED {
+
+            if left >= 3 and is_continuation(bytes.get(at + 1)) and is_continuation(bytes.get(at + 2)) {
+                length = 3
+            }
+        }
+    }
+
+    /// Whether `byte` is one after a scalar's first.
+    is_continuation: function (byte: Byte) Bool => byte >= 0x80 and byte < 0xC0
+
+    /// `value` with the six bits of `continuation` after it.
+    joined: function (value: Uint32, continuation: Byte) Uint32 => @bit_or_32(
+        @bit_shift_left_32(value as @bit32, 0x6),
+        @bit_and_32(continuation as Uint32 as @bit32, 0x3F)
+    ) as Uint32
+
     /// Bytes in a word: the target's pointer size.
     WORD: Int => @builtin.Target.pointer_size as Int
 
@@ -185,14 +226,8 @@ private {
         address: @bit_native = @ptr_to_address(ref bytes.get(at) as ref unknown)
         aligned = @bit_and_native(address, @i_sub_native(@builtin.Target.pointer_size, 0x1)) == 0x0
     }
-
-    /// Whether the word starting at byte `at` is all ASCII. Byte `at`
-    /// must be word-aligned, with a whole word left after it.
-    word_is_ascii: function (bytes: UnsafeSlice[Byte], at: Int) ascii: @bit8 {
-        word: @bit_native = ref bytes.get(at) as ref unknown as ref @bit_native
-        ascii = @bit_and_native(word, HIGH_BITS) == 0x0
-    }
 }
+
 /// Writes `scalar` as UTF-8 at the start of `into`, which needs room for
 /// it (`scalar.utf8_length()` bytes; 4 always do), and returns how many
 /// bytes it wrote.

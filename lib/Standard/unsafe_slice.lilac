@@ -91,6 +91,15 @@ UnsafeSlice[T]: structure {
 
         self.check_fits(slice, offset)
 
+        if @copies_bits(T) {
+            @memcpy(
+                @ptr_add(ref slice.ptr as ref unknown, (@size_of(T) * offset) as @bit_native),
+                ref self.ptr as ref unknown,
+                (@size_of(T) * self.count) as @bit_native
+            )
+            return
+        }
+
         index: Int = 0
 
         loop if index < self.count {

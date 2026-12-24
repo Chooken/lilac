@@ -596,6 +596,7 @@ Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@
 | **`@has_hook`** | `(@name, function (P...) O)` | Whether the hook `@name` has an overload of exactly that function type (an operator, `@format`, `@conversion`, ...), as a `@bit8` constant. |
 | **`@is_copyable`** | `(T)` or `(value)` | Whether a by-value use of a `T` copies (§1), as a `@bit8` constant. |
 | **`@compares_bits`** | `(T)` or `(value)` | Whether `==` on two `T`s compares their bits: neither `T` nor a part of it has an `@eql`, as a `@bit8` constant. |
+| **`@copies_bits`** | `(T)` or `(value)` | Whether copying a `T` only copies its bits: it is copyable, and neither it nor a part of it has an `@on_copy`, as a `@bit8` constant. |
 | **`@is_same`** | `(T, U)` | Whether `T` and `U` are one type (aliases are their types; `ref` counts), as a `@bit8` constant. |
 | **`@is_sendable`** | `(T)` or `(value)` | Whether a `T` may move to another thread ([Threads and sharing](#threads-and-sharing)), as a `@bit8` constant. |
 | **`@is_shareable`** | `(T)` or `(value)` | Whether several threads may use a `readonly` reference to one `T` at once, as a `@bit8` constant. |
@@ -687,7 +688,7 @@ old value); `@write` is for an empty one. They need a `ref` to a known type
 is a constant, so `if @needs_drop(T)` lowers only the live arm.
 
 The reflection tests (`@has_field`, `@has_method`, `@has_function`,
-`@has_constant`, `@has_variant`, `@has_hook`, `@is_copyable`, `@compares_bits`, `@is_same`,
+`@has_constant`, `@has_variant`, `@has_hook`, `@is_copyable`, `@compares_bits`, `@copies_bits`, `@is_same`,
 `@is_sendable`, `@is_shareable`, `@is_scoped`) let a generic body ask what
 its type arguments have. Each is a `@bit8` constant per instance, true
 only on an exact match of what a use would find there: the member is

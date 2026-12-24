@@ -437,6 +437,9 @@ namespace. Panics and their messages go in `tests/run/string_*`.
 
 ### Phase 8: performance
 
+> **Done** (2026-12-24): the roadmap's 14.7 has the numbers and what was
+> changed. Neither copy-on-write nor breadcrumbs.
+
 - Add `bench/string`, hand-run like `bench/math`: build, append, search,
   split, count, compare, and hash, on ASCII, Latin, CJK and emoji text.
 - Where a toolchain is installed, compare against Swift and Rust.

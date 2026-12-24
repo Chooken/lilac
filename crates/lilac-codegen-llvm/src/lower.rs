@@ -32,11 +32,15 @@ use lilac_codegen::Entry;
 use lilac_error::{bug, codes, Diagnostic};
 use lilac_ir::{
     builtin_layout, format_template_layout, AddressTarget, ArithOp, AtomicOrdering, ConvertOp,
-    FloatWidth, Leaf, LirCallee, LirConst, LirFunc, LirGlobal, LirInst, LirLayout, LirModule,
-    LirOperand, LirTerm, LirTy, PlaceName, Reg, RmwOp, Symbol,
+    FloatWidth, Leaf, LirCallee, LirConst, LirFunc, LirGlobal, LirInst, LirLayout, LirLayoutKind,
+    LirModule, LirOperand, LirTerm, LirTy, PlaceName, Reg, RmwOp, Symbol,
 };
 use lilac_span::Span;
 use lilac_target::{Arch, Os, Scalar, Target};
+
+/// The most scalars an aggregate is copied part by part for
+/// ([`Lower::small_parts`]).
+const MOST_COPIED_PARTS: usize = 4;
 
 /// Turns a fallible inkwell builder call in generated glue (which has no
 /// span) into an ICE. Lowering LIR uses [`Lower::checked`].
@@ -551,8 +555,9 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         self.aligned(Some(store), self.scalar_align(value.get_type()), what);
     }
 
-    /// Copies a `ty` from `src` to `dst`: an `llvm.memcpy` of its size, at
-    /// its alignment, so every byte (padding too) arrives.
+    /// Copies a `ty` from `src` to `dst`, padding too: an `llvm.memcpy` of its
+    /// size, at its alignment, or part by part when it is a few scalars
+    /// ([`Self::small_parts`]).
     fn copy_bytes(
         &self,
         builder: &Builder<'ctx>,
@@ -560,9 +565,75 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         src: PointerValue<'ctx>,
         ty: &LirTy,
     ) {
+        if let Some(parts) = self.small_parts(ty) {
+            let part =
+                |base, offset| self.offset_ptr(builder, base, self.native.const_int(offset, false));
+            let values: Vec<_> = parts
+                .iter()
+                .map(|(offset, ty)| self.load(builder, *ty, part(src, *offset), "copied part"))
+                .collect();
+            for ((offset, _), value) in parts.iter().zip(values) {
+                self.store(builder, part(dst, *offset), value, "copied part");
+            }
+            return;
+        }
         let size = self.native.const_int(self.size_align(ty).size, false);
         let align = self.align_of(ty);
         self.checked(builder.build_memcpy(dst, align, src, align, size), "copy");
+    }
+
+    /// The scalars a `ty` is made of, each with its offset, when they are at
+    /// most [`MOST_COPIED_PARTS`] with no padding and an optimized build copies
+    /// it. A function writes such an out scalar by scalar, and a processor
+    /// that then reads it as one larger piece has to wait until the writes
+    /// have reached the cache: about ten cycles, for each call.
+    fn small_parts(&self, ty: &LirTy) -> Option<Vec<(u64, BasicTypeEnum<'ctx>)>> {
+        let size = self.size_align(ty).size;
+        if self.zero_with_stores || ty.is_scalar() || size > MOST_COPIED_PARTS as u64 * 8 {
+            return None;
+        }
+        let mut parts = Vec::new();
+        self.collect_parts(ty, 0, &mut parts)?;
+        let mut end = 0;
+        for (offset, part) in &parts {
+            if *offset != end {
+                return None;
+            }
+            end += self.size_align(part).size;
+        }
+        (end == size).then(|| {
+            parts
+                .iter()
+                .map(|(offset, part)| (*offset, self.lir_type(part)))
+                .collect()
+        })
+    }
+
+    /// Adds the scalars of the `ty` at `offset` to `parts`; `None` when there
+    /// are too many, or a union whose bytes no one type says.
+    fn collect_parts(&self, ty: &LirTy, offset: u64, parts: &mut Vec<(u64, LirTy)>) -> Option<()> {
+        // An empty part has no scalar to stop at, however many it nests.
+        if self.size_align(ty).size == 0 {
+            return Some(());
+        }
+        match ty {
+            LirTy::Bit(_) | LirTy::BitNative | LirTy::FBit(32 | 64) | LirTy::Ref(_) => {
+                parts.push((offset, ty.clone()));
+                (parts.len() <= MOST_COPIED_PARTS).then_some(())
+            }
+            LirTy::Named(name) => {
+                let builtin = || builtin_layout(ty, &self.lir.target);
+                let layout = self.lir.layouts.get(name.as_str()).cloned();
+                let layout = layout.or_else(builtin)?;
+                if layout.kind != LirLayoutKind::Struct {
+                    return None;
+                }
+                layout.fields.iter().try_for_each(|field| {
+                    self.collect_parts(&field.ty, offset + field.offset, parts)
+                })
+            }
+            _ => None,
+        }
     }
 
     /// Zeroes the `ty` at `ptr`: a scalar with one store, an aggregate with

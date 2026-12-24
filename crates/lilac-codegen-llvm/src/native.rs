@@ -172,54 +172,152 @@ pub(crate) fn define<'ctx>(
     }
 }
 
-/// `memcpy`, `memmove`, `memset`, `memcmp` and `bcmp`, as C declares them,
-/// each a byte loop (`bcmp` is `memcmp`). They are marked `no-builtins` so the optimizer cannot turn a
-/// loop back into a call to itself. `INATIVE` stands for the pointer-sized integer.
+/// `memcpy`, `memmove`, `memset`, `memcmp` and `bcmp`, as C declares them.
+/// They are marked `no-builtins` so the optimizer cannot turn a loop back into
+/// a call to itself. `INATIVE` stands for the pointer-sized integer.
+///
+/// Each takes 32 bytes at a time in two halves of 16, which every baseline
+/// CPU has registers for (elsewhere LLVM splits them), and needs no
+/// alignment. A length that is not a multiple ends with one more piece that
+/// overlaps the last, so there is no loop over single bytes:
+///
+/// - `memmove` reads both ends of the range before it writes anything, so an
+///   overlap is no matter below 32 bytes. Above, it goes forward or backward,
+///   whichever reads each byte first, and writes the end it read early last.
+///   `memcpy` is the same function: which way to go is one comparison.
+/// - `memcmp` skips equal pieces of 32 bytes, then finds the first byte that
+///   differs in words of 8, whose bytes it reverses to compare as numbers (every
+///   target is little-endian).
 const MEMORY: &str = r#"
 define weak ptr @memcpy(ptr %dest, ptr %src, INATIVE %len) #0 {
 entry:
-  br label %check
-check:
-  %index = phi INATIVE [ 0, %entry ], [ %next, %step ]
-  %more = icmp ult INATIVE %index, %len
-  br i1 %more, label %step, label %done
-step:
-  %from = getelementptr inbounds i8, ptr %src, INATIVE %index
-  %byte = load i8, ptr %from, align 1
-  %to = getelementptr inbounds i8, ptr %dest, INATIVE %index
-  store i8 %byte, ptr %to, align 1
-  %next = add INATIVE %index, 1
-  br label %check
-done:
+  %out = tail call ptr @.lilac.move(ptr %dest, ptr %src, INATIVE %len)
   ret ptr %dest
 }
 
 define weak ptr @memmove(ptr %dest, ptr %src, INATIVE %len) #0 {
 entry:
-  %below = icmp ult ptr %dest, %src
-  br i1 %below, label %forward, label %backward
-forward:
-  %index = phi INATIVE [ 0, %entry ], [ %next, %forward.step ]
-  %more = icmp ult INATIVE %index, %len
-  br i1 %more, label %forward.step, label %done
-forward.step:
-  %from = getelementptr inbounds i8, ptr %src, INATIVE %index
-  %byte = load i8, ptr %from, align 1
-  %to = getelementptr inbounds i8, ptr %dest, INATIVE %index
-  store i8 %byte, ptr %to, align 1
-  %next = add INATIVE %index, 1
-  br label %forward
-backward:
-  %left = phi INATIVE [ %len, %entry ], [ %last, %backward.step ]
-  %any = icmp ne INATIVE %left, 0
-  br i1 %any, label %backward.step, label %done
-backward.step:
-  %last = sub INATIVE %left, 1
-  %back.from = getelementptr inbounds i8, ptr %src, INATIVE %last
-  %back.byte = load i8, ptr %back.from, align 1
-  %back.to = getelementptr inbounds i8, ptr %dest, INATIVE %last
-  store i8 %back.byte, ptr %back.to, align 1
-  br label %backward
+  %out = tail call ptr @.lilac.move(ptr %dest, ptr %src, INATIVE %len)
+  ret ptr %dest
+}
+
+define internal ptr @.lilac.move(ptr %dest, ptr %src, INATIVE %len) #0 {
+entry:
+  %src.end = getelementptr i8, ptr %src, INATIVE %len
+  %dest.end = getelementptr i8, ptr %dest, INATIVE %len
+  %long = icmp ugt INATIVE %len, 32
+  br i1 %long, label %large, label %small
+
+small:
+  %has16 = icmp uge INATIVE %len, 16
+  br i1 %has16, label %by16, label %under16
+by16:
+  %s16.last = getelementptr i8, ptr %src.end, INATIVE -16
+  %d16.last = getelementptr i8, ptr %dest.end, INATIVE -16
+  %a16 = load <2 x i64>, ptr %src, align 1
+  %b16 = load <2 x i64>, ptr %s16.last, align 1
+  store <2 x i64> %a16, ptr %dest, align 1
+  store <2 x i64> %b16, ptr %d16.last, align 1
+  ret ptr %dest
+under16:
+  %has8 = icmp uge INATIVE %len, 8
+  br i1 %has8, label %by8, label %under8
+by8:
+  %s8.last = getelementptr i8, ptr %src.end, INATIVE -8
+  %d8.last = getelementptr i8, ptr %dest.end, INATIVE -8
+  %a8 = load i64, ptr %src, align 1
+  %b8 = load i64, ptr %s8.last, align 1
+  store i64 %a8, ptr %dest, align 1
+  store i64 %b8, ptr %d8.last, align 1
+  ret ptr %dest
+under8:
+  %has4 = icmp uge INATIVE %len, 4
+  br i1 %has4, label %by4, label %under4
+by4:
+  %s4.last = getelementptr i8, ptr %src.end, INATIVE -4
+  %d4.last = getelementptr i8, ptr %dest.end, INATIVE -4
+  %a4 = load i32, ptr %src, align 1
+  %b4 = load i32, ptr %s4.last, align 1
+  store i32 %a4, ptr %dest, align 1
+  store i32 %b4, ptr %d4.last, align 1
+  ret ptr %dest
+under4:
+  %none = icmp eq INATIVE %len, 0
+  br i1 %none, label %done, label %by1
+by1:
+  ; One to three bytes: the first, the middle and the last.
+  %half = lshr INATIVE %len, 1
+  %s1.middle = getelementptr i8, ptr %src, INATIVE %half
+  %d1.middle = getelementptr i8, ptr %dest, INATIVE %half
+  %s1.last = getelementptr i8, ptr %src.end, INATIVE -1
+  %d1.last = getelementptr i8, ptr %dest.end, INATIVE -1
+  %a1 = load i8, ptr %src, align 1
+  %b1 = load i8, ptr %s1.middle, align 1
+  %c1 = load i8, ptr %s1.last, align 1
+  store i8 %a1, ptr %dest, align 1
+  store i8 %b1, ptr %d1.middle, align 1
+  store i8 %c1, ptr %d1.last, align 1
+  ret ptr %dest
+
+large:
+  %src.at = ptrtoint ptr %src to INATIVE
+  %dest.at = ptrtoint ptr %dest to INATIVE
+  ; Below `src` this wraps to a large number, so it is the forward way too.
+  %ahead = sub INATIVE %dest.at, %src.at
+  %forward = icmp uge INATIVE %ahead, %len
+  br i1 %forward, label %up, label %down
+
+up:
+  %up.s0 = getelementptr i8, ptr %src.end, INATIVE -32
+  %up.s1 = getelementptr i8, ptr %src.end, INATIVE -16
+  %up.tail0 = load <2 x i64>, ptr %up.s0, align 1
+  %up.tail1 = load <2 x i64>, ptr %up.s1, align 1
+  %up.stop = sub INATIVE %len, 32
+  br label %up.step
+up.step:
+  %up.at = phi INATIVE [ 0, %up ], [ %up.next, %up.step ]
+  %up.from0 = getelementptr i8, ptr %src, INATIVE %up.at
+  %up.from1 = getelementptr i8, ptr %up.from0, INATIVE 16
+  %up.to0 = getelementptr i8, ptr %dest, INATIVE %up.at
+  %up.to1 = getelementptr i8, ptr %up.to0, INATIVE 16
+  %up.a = load <2 x i64>, ptr %up.from0, align 1
+  %up.b = load <2 x i64>, ptr %up.from1, align 1
+  store <2 x i64> %up.a, ptr %up.to0, align 1
+  store <2 x i64> %up.b, ptr %up.to1, align 1
+  %up.next = add INATIVE %up.at, 32
+  %up.more = icmp ult INATIVE %up.next, %up.stop
+  br i1 %up.more, label %up.step, label %up.end
+up.end:
+  %up.d0 = getelementptr i8, ptr %dest.end, INATIVE -32
+  %up.d1 = getelementptr i8, ptr %dest.end, INATIVE -16
+  store <2 x i64> %up.tail0, ptr %up.d0, align 1
+  store <2 x i64> %up.tail1, ptr %up.d1, align 1
+  ret ptr %dest
+
+down:
+  %down.s1 = getelementptr i8, ptr %src, INATIVE 16
+  %down.head0 = load <2 x i64>, ptr %src, align 1
+  %down.head1 = load <2 x i64>, ptr %down.s1, align 1
+  br label %down.step
+down.step:
+  %down.left = phi INATIVE [ %len, %down ], [ %down.next, %down.step ]
+  %down.next = sub INATIVE %down.left, 32
+  %down.from0 = getelementptr i8, ptr %src, INATIVE %down.next
+  %down.from1 = getelementptr i8, ptr %down.from0, INATIVE 16
+  %down.to0 = getelementptr i8, ptr %dest, INATIVE %down.next
+  %down.to1 = getelementptr i8, ptr %down.to0, INATIVE 16
+  %down.a = load <2 x i64>, ptr %down.from0, align 1
+  %down.b = load <2 x i64>, ptr %down.from1, align 1
+  store <2 x i64> %down.a, ptr %down.to0, align 1
+  store <2 x i64> %down.b, ptr %down.to1, align 1
+  %down.more = icmp ugt INATIVE %down.next, 32
+  br i1 %down.more, label %down.step, label %down.end
+down.end:
+  %down.d1 = getelementptr i8, ptr %dest, INATIVE 16
+  store <2 x i64> %down.head0, ptr %dest, align 1
+  store <2 x i64> %down.head1, ptr %down.d1, align 1
+  ret ptr %dest
+
 done:
   ret ptr %dest
 }
@@ -227,43 +325,144 @@ done:
 define weak ptr @memset(ptr %dest, i32 %value, INATIVE %len) #0 {
 entry:
   %byte = trunc i32 %value to i8
+  %wide = zext i8 %byte to i64
+  %word = mul i64 %wide, 72340172838076673
+  %one = insertelement <2 x i64> poison, i64 %word, i32 0
+  %pair = insertelement <2 x i64> %one, i64 %word, i32 1
+  %end = getelementptr i8, ptr %dest, INATIVE %len
+  %has16 = icmp uge INATIVE %len, 16
+  br i1 %has16, label %by16, label %under16
+
+by16:
+  ; The last 16 bytes first, then whole pieces up to them.
+  %last16 = getelementptr i8, ptr %end, INATIVE -16
+  store <2 x i64> %pair, ptr %last16, align 1
+  %stop = sub INATIVE %len, 16
   br label %check
 check:
-  %index = phi INATIVE [ 0, %entry ], [ %next, %step ]
-  %more = icmp ult INATIVE %index, %len
+  %at = phi INATIVE [ 0, %by16 ], [ %next, %step ]
+  %more = icmp ult INATIVE %at, %stop
   br i1 %more, label %step, label %done
 step:
-  %to = getelementptr inbounds i8, ptr %dest, INATIVE %index
-  store i8 %byte, ptr %to, align 1
-  %next = add INATIVE %index, 1
+  %to = getelementptr i8, ptr %dest, INATIVE %at
+  store <2 x i64> %pair, ptr %to, align 1
+  %next = add INATIVE %at, 16
   br label %check
+
+under16:
+  %has8 = icmp uge INATIVE %len, 8
+  br i1 %has8, label %by8, label %under8
+by8:
+  %last8 = getelementptr i8, ptr %end, INATIVE -8
+  store i64 %word, ptr %dest, align 1
+  store i64 %word, ptr %last8, align 1
+  ret ptr %dest
+under8:
+  %has4 = icmp uge INATIVE %len, 4
+  br i1 %has4, label %by4, label %under4
+by4:
+  %last4 = getelementptr i8, ptr %end, INATIVE -4
+  %word32 = trunc i64 %word to i32
+  store i32 %word32, ptr %dest, align 1
+  store i32 %word32, ptr %last4, align 1
+  ret ptr %dest
+under4:
+  %none = icmp eq INATIVE %len, 0
+  br i1 %none, label %done, label %by1
+by1:
+  %half = lshr INATIVE %len, 1
+  %middle1 = getelementptr i8, ptr %dest, INATIVE %half
+  %last1 = getelementptr i8, ptr %end, INATIVE -1
+  store i8 %byte, ptr %dest, align 1
+  store i8 %byte, ptr %middle1, align 1
+  store i8 %byte, ptr %last1, align 1
+  ret ptr %dest
+
 done:
   ret ptr %dest
 }
 
 define weak i32 @memcmp(ptr %left, ptr %right, INATIVE %len) #0 {
 entry:
-  br label %check
-check:
-  %index = phi INATIVE [ 0, %entry ], [ %next, %same ]
-  %more = icmp ult INATIVE %index, %len
-  br i1 %more, label %step, label %equal
-step:
-  %left.at = getelementptr inbounds i8, ptr %left, INATIVE %index
-  %left.byte = load i8, ptr %left.at, align 1
-  %right.at = getelementptr inbounds i8, ptr %right, INATIVE %index
-  %right.byte = load i8, ptr %right.at, align 1
-  %match = icmp eq i8 %left.byte, %right.byte
-  br i1 %match, label %same, label %differ
+  br label %skip
+skip:
+  %at = phi INATIVE [ 0, %entry ], [ %skip.next, %skip.same ]
+  %rest = sub INATIVE %len, %at
+  %whole = icmp uge INATIVE %rest, 32
+  br i1 %whole, label %skip.step, label %words
+skip.step:
+  %l0 = getelementptr i8, ptr %left, INATIVE %at
+  %l1 = getelementptr i8, ptr %l0, INATIVE 8
+  %l2 = getelementptr i8, ptr %l0, INATIVE 16
+  %l3 = getelementptr i8, ptr %l0, INATIVE 24
+  %r0 = getelementptr i8, ptr %right, INATIVE %at
+  %r1 = getelementptr i8, ptr %r0, INATIVE 8
+  %r2 = getelementptr i8, ptr %r0, INATIVE 16
+  %r3 = getelementptr i8, ptr %r0, INATIVE 24
+  %lv0 = load i64, ptr %l0, align 1
+  %lv1 = load i64, ptr %l1, align 1
+  %lv2 = load i64, ptr %l2, align 1
+  %lv3 = load i64, ptr %l3, align 1
+  %rv0 = load i64, ptr %r0, align 1
+  %rv1 = load i64, ptr %r1, align 1
+  %rv2 = load i64, ptr %r2, align 1
+  %rv3 = load i64, ptr %r3, align 1
+  %x0 = xor i64 %lv0, %rv0
+  %x1 = xor i64 %lv1, %rv1
+  %x2 = xor i64 %lv2, %rv2
+  %x3 = xor i64 %lv3, %rv3
+  %x01 = or i64 %x0, %x1
+  %x23 = or i64 %x2, %x3
+  %any = or i64 %x01, %x23
+  %equal = icmp eq i64 %any, 0
+  br i1 %equal, label %skip.same, label %words
+skip.same:
+  %skip.next = add INATIVE %at, 32
+  br label %skip
+
+words:
+  %w = phi INATIVE [ %at, %skip ], [ %at, %skip.step ], [ %w.next, %words.same ]
+  %w.rest = sub INATIVE %len, %w
+  %w.whole = icmp uge INATIVE %w.rest, 8
+  br i1 %w.whole, label %words.step, label %bytes
+words.step:
+  %wl = getelementptr i8, ptr %left, INATIVE %w
+  %wr = getelementptr i8, ptr %right, INATIVE %w
+  %wlv = load i64, ptr %wl, align 1
+  %wrv = load i64, ptr %wr, align 1
+  %w.equal = icmp eq i64 %wlv, %wrv
+  br i1 %w.equal, label %words.same, label %words.differ
+words.same:
+  %w.next = add INATIVE %w, 8
+  br label %words
+words.differ:
+  %wl.number = call i64 @llvm.bswap.i64(i64 %wlv)
+  %wr.number = call i64 @llvm.bswap.i64(i64 %wrv)
+  %w.less = icmp ult i64 %wl.number, %wr.number
+  %w.order = select i1 %w.less, i32 -1, i32 1
+  ret i32 %w.order
+
+bytes:
+  %b = phi INATIVE [ %w, %words ], [ %b.next, %bytes.same ]
+  %b.more = icmp ult INATIVE %b, %len
+  br i1 %b.more, label %bytes.step, label %same
+bytes.step:
+  %bl = getelementptr i8, ptr %left, INATIVE %b
+  %br = getelementptr i8, ptr %right, INATIVE %b
+  %blv = load i8, ptr %bl, align 1
+  %brv = load i8, ptr %br, align 1
+  %b.equal = icmp eq i8 %blv, %brv
+  br i1 %b.equal, label %bytes.same, label %bytes.differ
+bytes.same:
+  %b.next = add INATIVE %b, 1
+  br label %bytes
+bytes.differ:
+  %bl.wide = zext i8 %blv to i32
+  %br.wide = zext i8 %brv to i32
+  %b.order = sub i32 %bl.wide, %br.wide
+  ret i32 %b.order
+
 same:
-  %next = add INATIVE %index, 1
-  br label %check
-differ:
-  %left.wide = zext i8 %left.byte to i32
-  %right.wide = zext i8 %right.byte to i32
-  %order = sub i32 %left.wide, %right.wide
-  ret i32 %order
-equal:
   ret i32 0
 }
 
@@ -272,6 +471,8 @@ entry:
   %order = call i32 @memcmp(ptr %left, ptr %right, INATIVE %len)
   ret i32 %order
 }
+
+declare i64 @llvm.bswap.i64(i64)
 
 attributes #0 = { nounwind "no-builtins" }
 "#;

@@ -151,9 +151,9 @@
 
   <Type Name="Standard::String">
     <DisplayString Condition="layout.tag == 0">{(char*)&amp;layout.payload.Inline.buffer,[layout.payload.Inline.count.data]s8}</DisplayString>
-    <DisplayString>{(char*)(layout.payload.Heap.list.data.block.address + 2 * sizeof(void*)),[layout.payload.Heap.list.count.data - 1]s8}</DisplayString>
+    <DisplayString>{(char*)(layout.payload.Heap.memory.block.address + 2 * sizeof(void*)),[layout.payload.Heap.length.data]s8}</DisplayString>
     <StringView Condition="layout.tag == 0">(char*)&amp;layout.payload.Inline.buffer,[layout.payload.Inline.count.data]s8</StringView>
-    <StringView>(char*)(layout.payload.Heap.list.data.block.address + 2 * sizeof(void*)),[layout.payload.Heap.list.count.data - 1]s8</StringView>
+    <StringView>(char*)(layout.payload.Heap.memory.block.address + 2 * sizeof(void*)),[layout.payload.Heap.length.data]s8</StringView>
   </Type>
 
   <Type Name="Standard::Character">

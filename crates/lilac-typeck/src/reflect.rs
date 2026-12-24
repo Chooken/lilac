@@ -1,6 +1,6 @@
 //! The reflection tests: `@has_field`, `@has_method`, `@has_function`,
 //! `@has_constant`, `@has_variant`, `@has_hook`, `@is_copyable`,
-//! `@compares_bits` and `@is_same`. Each
+//! `@compares_bits`, `@copies_bits` and `@is_same`. Each
 //! answers by the lookup a use would take and folds to a `@bit8` literal
 //! per instance (like `@needs_drop`); a template whose answer depends on
 //! its arguments holds `HirExprKind::Unanswered`. A false test is silent:
@@ -440,6 +440,12 @@ impl Checker<'_> {
         })
     }
 
+    /// Whether copying a `ty` only copies its bits. `None` when a type
+    /// parameter decides.
+    fn copies_bits(&mut self, ty: TypeRef) -> Option<bool> {
+        (!self.types.contains_param(ty.id)).then(|| self.is_copyable(ty) && !self.needs_copy(ty))
+    }
+
     /// One of the reflection tests (see the module docs).
     pub(crate) fn check_reflect(
         &mut self,
@@ -452,6 +458,7 @@ impl Checker<'_> {
         let arity = match intrinsic {
             Intrinsic::IsCopyable
             | Intrinsic::ComparesBits
+            | Intrinsic::CopiesBits
             | Intrinsic::IsSendable
             | Intrinsic::IsShareable
             | Intrinsic::IsScoped => 1,
@@ -473,9 +480,12 @@ impl Checker<'_> {
                 copy_test = (answer != Some(true)).then_some(ty.id);
                 answer
             }
-            Intrinsic::ComparesBits => {
+            Intrinsic::ComparesBits | Intrinsic::CopiesBits => {
                 let ty = self.test_type(fcx, &args[0])?;
-                self.compares_bits(ty)
+                match intrinsic {
+                    Intrinsic::CopiesBits => self.copies_bits(ty),
+                    _ => self.compares_bits(ty),
+                }
             }
             Intrinsic::IsScoped | Intrinsic::IsSendable | Intrinsic::IsShareable => {
                 self.check_thread_test(fcx, intrinsic, &args[0])?

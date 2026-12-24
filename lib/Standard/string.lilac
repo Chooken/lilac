@@ -85,6 +85,14 @@ String: structure {
 
     add: function (self, format: Format) nothing {
         start: Int = self.count()
+
+        // Plain text, with nothing to write into it, goes in as it is.
+        if @format_args_holes(format) == 0x0 {
+            self.append_raw(@format_args_piece(format, 0x0))
+            self.repair_from(start)
+            return
+        }
+
         Formatter.over[String](ref self, ref String.append_raw).write(format)
         self.repair_from(start)
     }
@@ -573,8 +581,8 @@ String: structure {
 
         match self.layout {
             .Inline -> inline: ref StringInline {
-                heap: StringHeap = StringHeap.new()
-                heap.reserve(bytes.max(32))
+                allocator: Heap.Allocator = Heap.get_default_allocator()
+                heap: StringHeap = StringHeap.with_room(bytes, allocator)
                 heap.add(inline.get_slice())
                 self.layout = .Heap(heap)
             }
@@ -711,10 +719,10 @@ String: structure {
 
     @eql: function (lhs: @byte_buffer, rhs: readonly String) Bool => equal_literal(rhs.byte_slice(), lhs)
 
-    @less_than: function (lhs: String, rhs: String) Bool => lhs.compare(ref rhs) == .Less
-    @greater_than: function (lhs: String, rhs: String) Bool => lhs.compare(ref rhs) == .Greater
-    @less_than_or_equal: function (lhs: String, rhs: String) Bool => lhs.compare(ref rhs) != .Greater
-    @greater_than_or_equal: function (lhs: String, rhs: String) Bool => lhs.compare(ref rhs) != .Less
+    @less_than: function (lhs: readonly String, rhs: readonly String) Bool => lhs.compare(rhs) == .Less
+    @greater_than: function (lhs: readonly String, rhs: readonly String) Bool => lhs.compare(rhs) == .Greater
+    @less_than_or_equal: function (lhs: readonly String, rhs: readonly String) Bool => lhs.compare(rhs) != .Greater
+    @greater_than_or_equal: function (lhs: readonly String, rhs: readonly String) Bool => lhs.compare(rhs) != .Less
 
     /// `lhs` with `rhs` after it. `lhs` is taken by value, so in
     /// `a + b + c` each step appends to the last one's result.
@@ -808,10 +816,10 @@ String: structure {
                         return
                     }
 
-                    // Too long to stay inline: build the heap list whole.
+                    // Too long to stay inline: build the heap text whole.
                     old: UnsafeSlice[Byte] = inline.get_slice()
-                    heap: StringHeap = StringHeap.new()
-                    heap.reserve(total)
+                    allocator: Heap.Allocator = Heap.get_default_allocator()
+                    heap: StringHeap = StringHeap.with_room(total * 2, allocator)
                     heap.add(old.slice(Range.of(0, range.min())))
                     heap.add(piece)
                     heap.add(old.slice(Range.of(range.max(), count)))
@@ -842,10 +850,7 @@ String: structure {
             result.reserve(count)
             at: Int = 0
             loop if at < count {
-                end: Int = at
-                loop if end < count and bytes.get(end) < 0x80 {
-                    end += 1
-                }
+                end: Int = Memory.end_of_ascii(bytes, at)
                 if end > at {
                     start: Int = result.count()
                     result.append_raw(bytes.slice(Range.of(at, end)))
@@ -920,7 +925,7 @@ String: structure {
         map_ascii: function (bytes: UnsafeSlice[Byte], mapping: Unicode.CaseMapping) nothing {
             // From `a` or from `A`: the two differ by the bit 0x20.
             from: Byte = if mapping == .Upper then 0x61 else 0x41
-            index: Int = 0
+            index: Int = Memory.toggle_letter_case(bytes, from)
             loop if index < bytes.get_count() {
                 byte: Byte = bytes.get(index)
                 if byte >= from and byte < from + 26 {
@@ -1209,7 +1214,8 @@ StringInline: structure {
         if SIZE < self.count as Int + count {
 
             // Spill to the heap: the bytes so far, then the new ones.
-            buffer = StringHeap.new()
+            room: Int = (self.count as Int + count) * 2
+            buffer = StringHeap.with_room(room, Heap.get_default_allocator())
             buffer.add(self.get_slice())
             buffer.add(text)
             fail
@@ -1246,51 +1252,93 @@ StringInline: structure {
     }
 }
 
+/// Text too long to be kept inline: memory of its own, with the text and then a
+/// zero byte, so a `CString` can point at it.
 StringHeap: structure {
 
     private {
-        /// The text, then a zero byte, so a `CString` can point at it.
-        /// Being an element, it stays last through growing and copying.
-        list: List[Byte]
-    }
+        memory: Memory.Memory[Byte]
 
-    new: function () result: StringHeap {
-        result = new_using(Heap.get_default_allocator())
-    }
+        /// How many bytes of text there are, without the zero byte.
+        length: Int
 
-    new_using: function (allocator: Heap.Allocator) result: StringHeap {
-        result = StringHeap {
-            list = List[Uint8].new_using(allocator)
+        /// The most a new one holds before it grows.
+        FIRST_ROOM: Int => 47
+
+        /// Puts the zero byte after the text.
+        terminate: function (self) nothing {
+            self.memory.get(self.length) = 0
         }
-        result.list.add(0)
+
+        /// Makes room for `bytes` bytes of text, and then some when it has to
+        /// grow, so that adding to a text again and again moves it seldom.
+        make_room: function (self, bytes: Int) nothing {
+
+            if bytes > self.capacity() {
+                self.memory.resize(bytes.max(self.capacity() * 2) + 1)
+            }
+        }
+    }
+
+    new_using: function (allocator: Heap.Allocator) StringHeap => with_room(FIRST_ROOM, allocator)
+
+    /// No text yet, with room for `bytes` bytes of it.
+    with_room: function (bytes: Int, allocator: Heap.Allocator) result: StringHeap {
+        result = StringHeap {
+            memory = Memory.Memory[Byte].new_using(bytes + 1, allocator)
+            length = 0
+        }
+        result.terminate()
     }
 
     /// How many bytes of text it holds.
-    count: function (self: readonly StringHeap) Int => self.list.get_count() - 1
+    count: function (self: readonly StringHeap) Int => self.length
 
     /// How many bytes of text fit before it next grows.
-    capacity: function (self: readonly StringHeap) Int => self.list.get_capacity() - 1
+    capacity: function (self: readonly StringHeap) Int => self.memory.get_count() - 1
 
-    /// Makes room for `bytes` bytes of text.
+    /// Makes room for `bytes` bytes of text, exactly when it has to grow.
     reserve: function (self, bytes: Int) nothing {
-        self.list.reserve(bytes + 1)
+
+        if bytes > self.capacity() {
+            self.memory.resize(bytes + 1)
+        }
     }
 
     add: function (self, text: UnsafeSlice[Byte]) nothing {
-        count: Int = self.count()
-        self.list.replace_range(Range.of(count, count), text)
+        self.make_room(self.length + text.get_count())
+        text.copy_to(self.memory.get_slice(), self.length)
+        self.length += text.get_count()
+        self.terminate()
     }
 
-    /// Replaces the bytes `range` covers with `piece`.
+    /// Replaces the bytes `range` covers with `piece`, which must not view
+    /// this text.
     splice: function (self, range: Range, piece: UnsafeSlice[Byte]) nothing {
-        self.list.replace_range(range, piece)
+        total: Int = self.length - range.length() + piece.get_count()
+        self.make_room(total)
+        whole: UnsafeSlice[Byte] = self.memory.get_slice()
+        tail: UnsafeSlice[Byte] = whole.slice(Range.of(range.max(), self.length))
+        tail.move_to(whole, range.min() + piece.get_count())
+        piece.copy_to(whole, range.min())
+        self.length = total
+        self.terminate()
     }
 
     /// Shortens the text to its first `count` bytes.
     truncate: function (self, count: Int) nothing {
-        self.list.remove_range(Range.of(count, self.count()))
+        self.length = count
+        self.terminate()
     }
 
-    get_slice: function (self: readonly StringHeap) UnsafeSlice[Byte] =>
-        self.list.get_unsafe_slice().slice(Range.of(0, self.count()))
+    get_slice: function (self: readonly StringHeap) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
+        ref self.memory.get_slice().base(),
+        self.length
+    )
+
+    /// The same text in memory of its own, from the same allocator.
+    @on_copy: function (self) copy: StringHeap {
+        copy = with_room(self.length, self.memory.get_allocator())
+        copy.add(self.get_slice())
+    }
 }

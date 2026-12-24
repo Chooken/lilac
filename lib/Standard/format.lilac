@@ -97,7 +97,13 @@ Formatter: scoped structure {
         last: @bit_native = @format_args_holes(text)
         index: @bit_native = 0x0
         loop {
-            self.write_bytes(@format_args_piece(text, index))
+            piece: @byte_buffer = @format_args_piece(text, index)
+
+            // There is often nothing between two holes, or before the first.
+            if @byte_buffer_len(piece) != 0x0 {
+                self.write_bytes(piece)
+            }
+
             if index == last { break }
             @format_args_hole(text, index, ref self)
             index = @i_add_native(index, 0x1)
@@ -229,6 +235,13 @@ private {
 
     /// `value` in `base` (2 to 16), most significant digit first.
     write_unsigned: function (out: ref Formatter, value: @bit64, base: @bit64) nothing {
+
+        // Dividing by a number known here is many times faster.
+        if base == 0xA {
+            write_decimal(ref out, value)
+            return
+        }
+
         digits: @array(@bit8, 64) {}
         first: ref @bit8 = ref @array_at(ref digits, 0x0)
         table: ref @bit8 = ref @byte_buffer_ptr("0123456789abcdef")
@@ -243,6 +256,24 @@ private {
         }
         at: ref @bit8 = @ptr_add(ref first as ref unknown, start) as ref @bit8
         out.write_bytes(@byte_buffer_from(ref at, @i_sub_native(0x40, start)))
+    }
+
+    /// `value` in decimal.
+    write_decimal: function (out: ref Formatter, value: @bit64) nothing {
+        digits: @array(@bit8, 20) {}
+        first: ref @bit8 = ref @array_at(ref digits, 0x0)
+        start: @bit_native = 0x14
+        rest: @bit64 = value
+        loop {
+            start = @i_sub_native(start, 0x1)
+            tenth: @bit64 = @i_div_u_64(rest, 0xA)
+            digit: @bit8 = @truncate(@i_sub_64(rest, @i_mul_64(tenth, 0xA)))
+            @store_u8(ref first, start, @i_add_8(digit, 0x30))
+            rest = tenth
+            if rest == 0x0 { break }
+        }
+        at: ref @bit8 = @ptr_add(ref first as ref unknown, start) as ref @bit8
+        out.write_bytes(@byte_buffer_from(ref at, @i_sub_native(0x14, start)))
     }
 
     /// `value` in signed decimal.

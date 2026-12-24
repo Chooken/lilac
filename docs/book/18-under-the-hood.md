@@ -452,7 +452,7 @@ stated type; for `Rock` that arm is left out of the program.
 
 The others are `@has_field`, `@has_function`, `@has_constant`,
 `@has_variant`, `@has_hook`, `@is_copyable(T)`,
-`@compares_bits(T)`, `@is_same(T, U)`, `@is_scoped(T)`, and
+`@compares_bits(T)`, `@copies_bits(T)`, `@is_same(T, U)`, `@is_scoped(T)`, and
 `@is_sendable(T)` and `@is_shareable(T)`, which say whether a value may
 go to another thread or be read by several at once.
 Use them sparingly: a generic function that does something different for

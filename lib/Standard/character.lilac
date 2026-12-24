@@ -122,10 +122,10 @@ Character: structure {
 
     @eql: function (lhs: @bit32, rhs: readonly Character) Bool => (lhs as Character) == rhs
 
-    @less_than: function (lhs: Character, rhs: Character) Bool => lhs.text < rhs.text
-    @greater_than: function (lhs: Character, rhs: Character) Bool => lhs.text > rhs.text
-    @less_than_or_equal: function (lhs: Character, rhs: Character) Bool => lhs.text <= rhs.text
-    @greater_than_or_equal: function (lhs: Character, rhs: Character) Bool => lhs.text >= rhs.text
+    @less_than: function (lhs: readonly Character, rhs: readonly Character) Bool => lhs.text < rhs.text
+    @greater_than: function (lhs: readonly Character, rhs: readonly Character) Bool => lhs.text > rhs.text
+    @less_than_or_equal: function (lhs: readonly Character, rhs: readonly Character) Bool => lhs.text <= rhs.text
+    @greater_than_or_equal: function (lhs: readonly Character, rhs: readonly Character) Bool => lhs.text >= rhs.text
 
     /// Writes the character's text.
     @format: function (self: readonly Character, out: ref Formatter) nothing {

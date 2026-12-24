@@ -803,7 +803,7 @@ join it: it is written once, as LIR, in `lilac_ir::runtime`.
 
 | Routine | What it is | Pinned by |
 | --- | --- | --- |
-| `memcpy`, `memmove`, `memset`, `memcmp` | C's, weak, in a native object (not macOS) | `tests/run/native_memory`, `tests/run/c_own_memory` |
+| `memcpy`, `memmove`, `memset`, `memcmp` | C's, weak, in a native object (not macOS), 16 or 32 bytes at a time | `tests/run/native_memory`, `native_memory_compare` and `c_own_memory`, `tests/language/src/memory_routines` |
 | `__chkstk` | Windows: probes a frame larger than a page | `tests/language/src/aggregate_copy_large` (x86-64); on Arm its text only, `native_entry_defines_its_own_support` |
 | `_fltused` | Windows: a symbol any float use references | any float program run natively |
 | `__extendhfsf2`, `__truncsfhf2` | x86-64: half to single and back | `numeric_differential.rs` (the 16-bit rows) |

@@ -226,7 +226,16 @@ StringScalarView: scoped structure {
             fail
         }
 
-        scalar: Scalar, length: Int = scalar_at(self.bytes(), self.front)
+        bytes: UnsafeSlice[Byte] = self.bytes()
+        lead: Byte = bytes.get(self.front)
+
+        if lead < 0x80 {
+            value = Scalar { bits = @extend_zero(lead as @bit8) }
+            self.front += 1
+            return
+        }
+
+        scalar: Scalar, length: Int = scalar_at(bytes, self.front)
         value = scalar
         self.front += length
     }

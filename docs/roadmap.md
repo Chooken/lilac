@@ -351,6 +351,35 @@ none is run. Two showed code that no longer compiled.
 `bench/string` first, against Rust and Swift where they are installed, then
 only what it shows (`docs/string-plan.md`, phase 8).
 
+**Done** (2026-12-24), with 15.1, since what `bench/string` showed first was not
+about strings. Swift isn't installed, so it compares with Rust. In nanoseconds, a
+byte of 100 kB of English text unless it says otherwise:
+
+| | Before | After | Rust |
+|---|---|---|---|
+| `==` and `compare` | 0.20, 0.46 | 0.03 | 0.01 |
+| copying through a `Format` | 0.99 | 0.22 | |
+| finding text that isn't there | 0.30 | 0.11 | 0.02 |
+| walking scalars | 16 | 1.2 | 0.4 |
+| `uppercased` | 1.6 | 0.31 | 0.03 |
+| `replacing` spaces | 17 | 9 | 1.2 |
+| appending a word (each) | 35 | 21 | 1.9 |
+| making a long string (each) | 247 | 86 | 42 |
+| sorting 100,000 strings (each) | 4,590 | 490 | 77 |
+
+What was behind it, for every program:
+
+- `memcpy` and its like went one byte at a time on Windows and Linux.
+- Copying a slice or list ran a loop over elements even when a copy is only
+  bytes. `@copies_bits(T)` tells.
+- Small structures were copied as one piece right after being written as two,
+  which makes a processor wait.
+- `<` on strings copied both of them.
+
+Text still compares by its characters, not its bytes, which is part of what is
+left. The rest waits for vector instructions (stage 16). Copy-on-write is not
+worth it: a copy of a short string allocates nothing.
+
 ### When something needs it
 
 Wanted by the old `STDLIB.md`, and by no program yet: a queue open at both
@@ -444,6 +473,13 @@ Marking functions internal let it inline across the program and made `exp`
   visible to each other. Only a whole module can do this.
 - **Measure** Waffle's demo and The Lost Grammar too, and the time a Release
   build takes.
+
+**Done** (2026-12-24), with 14.7. `exp` went from 13 to 7.5 ns and `ln` from 16 to
+11. At first the other functions got 15% slower: LLVM had put the big
+software multiply-add inside a small, busy function, so that one is now never
+inlined. With LLVM's joining of scalar operations (SLP) off as well, every
+function is faster, by 14% on average. The demo builds in 8.2 s instead of 9.9 and
+is 12% smaller; The Lost Grammar is 20% smaller.
 
 ### 15.2 `Float.sin(x)` (S–M) [speed 0]
 

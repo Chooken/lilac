@@ -1097,6 +1097,7 @@ impl Checker<'_> {
                                 "wrong either",
                             ),
                         );
+                        self.declare_unmatched(fcx, arm);
                         return poison;
                     }
                 }
@@ -1108,6 +1109,7 @@ impl Checker<'_> {
                         .map(|(index, payload)| (HirPattern::Variant(index), payload)),
                 };
                 let Ok((pattern, payload)) = pattern else {
+                    self.declare_unmatched(fcx, arm);
                     return poison;
                 };
                 let Some(capture) = &arm.capture else {
@@ -1122,6 +1124,15 @@ impl Checker<'_> {
                 None,
                 false,
             ),
+        }
+    }
+
+    /// Declares the capture of an arm whose pattern has an error, as the type
+    /// it states, so the arm's body is checked with no error that isn't its own.
+    fn declare_unmatched(&mut self, fcx: &mut FnCx, arm: &MatchArm) {
+        if let Some(capture) = &arm.capture {
+            let declared = self.resolve_slot_type(&capture.ty);
+            self.declare(fcx, &capture.name, declared, capture.span);
         }
     }
 

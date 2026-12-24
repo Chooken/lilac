@@ -109,6 +109,11 @@ is_grapheme_boundary: function (bytes: UnsafeSlice[Byte], at: Int) boundary: Boo
         return
     }
 
+    // Between two ASCII characters, unless they are a CR and a LF.
+    if bytes.get(at) < 0x80 and bytes.get(at - 1) < 0x80 and bytes.get(at - 1) != 0x0D {
+        return
+    }
+
     start: Int = scalar_start(bytes, at)
     before: @bit8 = property_at(bytes, start)
     after: @bit8 = property_at(bytes, at)

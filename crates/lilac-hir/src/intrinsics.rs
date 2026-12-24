@@ -588,6 +588,8 @@ pub enum Intrinsic {
     IsCopyable,
     /// `@compares_bits(T)`: whether `==` on two `T`s compares their bits.
     ComparesBits,
+    /// `@copies_bits(T)`: whether copying a `T` only copies its bits.
+    CopiesBits,
     /// `@is_same(T, U)`: whether `T` and `U` are one type.
     IsSame,
     /// `@is_sendable(T)`: whether a `T` may move to another thread.
@@ -740,7 +742,7 @@ impl Signature {
 
 impl Intrinsic {
     /// The intrinsics with a fixed name.
-    const PLAIN: [(&'static str, Self); 69] = [
+    const PLAIN: [(&'static str, Self); 70] = [
         ("@truncate", Self::Truncate),
         ("@extend_zero", Self::ExtendZero),
         ("@extend_sign", Self::ExtendSign),
@@ -793,6 +795,7 @@ impl Intrinsic {
         ("@has_hook", Self::HasHook),
         ("@is_copyable", Self::IsCopyable),
         ("@compares_bits", Self::ComparesBits),
+        ("@copies_bits", Self::CopiesBits),
         ("@is_same", Self::IsSame),
         ("@is_sendable", Self::IsSendable),
         ("@is_shareable", Self::IsShareable),
@@ -825,7 +828,7 @@ impl Intrinsic {
 
     /// Whether this is a reflection test: `@has_field`, `@has_method`,
     /// `@has_function`, `@has_constant`, `@has_variant`, `@has_hook`,
-    /// `@is_copyable`, `@compares_bits`, `@is_same`, `@is_sendable`,
+    /// `@is_copyable`, `@compares_bits`, `@copies_bits`, `@is_same`, `@is_sendable`,
     /// `@is_shareable` or `@is_scoped` (checked specially, by typeck's
     /// `reflect.rs`).
     #[must_use]
@@ -840,6 +843,7 @@ impl Intrinsic {
                 | Self::HasHook
                 | Self::IsCopyable
                 | Self::ComparesBits
+                | Self::CopiesBits
                 | Self::IsSame
                 | Self::IsSendable
                 | Self::IsShareable
@@ -1127,6 +1131,7 @@ impl Intrinsic {
             Self::NeedsDrop
             | Self::IsCopyable
             | Self::ComparesBits
+            | Self::CopiesBits
             | Self::IsSendable
             | Self::IsShareable
             | Self::IsScoped => sig(&[("type", Type)], Some(Builtin(Ty::Bit8))),
@@ -1426,6 +1431,7 @@ impl Intrinsic {
             }
             Self::IsCopyable => "Whether a by-value use of a `type` copies: a constant `@bit8`.",
             Self::ComparesBits => "Whether `==` on two values of `type` compares their bits: neither it nor a part of it has an `@eql`. A constant `@bit8`.",
+            Self::CopiesBits => "Whether copying a `type` only copies its bits: it is copyable, and neither it nor a part of it has an `@on_copy`. A constant `@bit8`.",
             Self::IsSame => "Whether `first` and `second` are one type: a constant `@bit8`.",
             Self::IsSendable => "Whether a `type` may move to another thread: every part of it may, or its `@sendable` hook says so. A constant `@bit8`.",
             Self::IsShareable => "Whether several threads may use a `readonly` reference to one `type` at once: every part of it may be, or its `@shareable` hook says so. A constant `@bit8`.",

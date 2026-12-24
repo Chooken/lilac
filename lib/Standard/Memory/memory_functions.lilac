@@ -17,91 +17,186 @@ slice_to_byte_buffer: function (slice: UnsafeSlice[Byte]) @byte_buffer => @byte_
     slice.get_count(),
 )
 
-equal_bytes: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) result: Bool {
-    
-    if a.get_count() != b.get_count() {
-        result = false
+/// Whether `a` and `b` hold the same bytes.
+equal_bytes: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) Bool =>
+    a.get_count() == b.get_count() and first_difference(a, b) == a.get_count()
+
+/// Which of `a` and `b` comes first by their bytes; a start of the other
+/// comes before it.
+compare_bytes: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) Ordering =>
+    compare_at(a, b, first_difference(a, b))
+
+/// `compare_bytes` for two that first differ at `at`.
+compare_at: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte], at: Int) ordering: Ordering {
+
+    if at == a.get_count() or at == b.get_count() {
+        ordering = a.get_count().compare(b.get_count())
         return
     }
 
-    index: Int = 0
-    // We know a and b are the same length so we only test one.
-    loop if index < a.get_count() {
-        a_byte: @bit8 = @load_u8(
-            ref a.base() as ref unknown as ref @bit8,
-            index
-        )
-        b_byte: @bit8 = @load_u8(
-            ref b.base() as ref unknown as ref @bit8,
-            index
-        )
+    ordering = a.get(at).compare(b.get(at))
+}
 
-        if a_byte != b_byte {
-            result = false
+/// Where `a` and `b` first differ: the shorter's count when one starts with
+/// the other.
+first_difference: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) at: Int {
+
+    count: Int = a.get_count().min(b.get_count())
+    at = 0
+
+    // Long texts that agree, four words at a time.
+    loop if at + 4 * WORD <= count {
+        first: @bit64 = @bit_xor_64(word_at(a, at), word_at(b, at))
+        second: @bit64 = @bit_xor_64(word_at(a, at + WORD), word_at(b, at + WORD))
+        third: @bit64 = @bit_xor_64(word_at(a, at + 2 * WORD), word_at(b, at + 2 * WORD))
+        fourth: @bit64 = @bit_xor_64(word_at(a, at + 3 * WORD), word_at(b, at + 3 * WORD))
+
+        if @bit_or_64(@bit_or_64(first, second), @bit_or_64(third, fourth)) != 0x0 {
+            break
+        }
+
+        at += 4 * WORD
+    }
+
+    loop if at + WORD <= count {
+        difference: @bit64 = @bit_xor_64(word_at(a, at), word_at(b, at))
+
+        if difference != 0x0 {
+            at += first_byte_set(difference)
             return
         }
 
-        index += 1
+        at += WORD
     }
 
-    result = true
-}
+    // The rest as a word that starts among bytes already seen.
+    if count >= WORD {
 
-compare_bytes: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) ordering: Ordering {
-    
-    min_length: Int = Int.min(a.get_count(), b.get_count())
-
-    index: Int = 0
-    
-    loop if index < min_length {
-
-        a_byte: @bit8 = @load_u8(
-            ref a.base() as ref unknown as ref @bit8,
-            index
-        )
-        b_byte: @bit8 = @load_u8(
-            ref b.base() as ref unknown as ref @bit8,
-            index
-        )
-
-        if a_byte == b_byte {
-            index += 1
-            continue
+        if at == count {
+            return
         }
 
-        if @i_less_than_u_8(a_byte, b_byte) {
-            ordering = .Less
-        } else {
-            ordering = .Greater
-        }
-
+        at = count - WORD
+        difference: @bit64 = @bit_xor_64(word_at(a, at), word_at(b, at))
+        at = if difference == 0x0 then count else at + first_byte_set(difference)
         return
     }
 
-    if a.get_count() == b.get_count() {
-        ordering = .Equal
-    } else if a.get_count() < b.get_count() {
-        ordering = .Less
-    } else {
-        ordering = .Greater
+    loop if at < count and a.get(at) == b.get(at) {
+        at += 1
     }
 }
 
+/// Where the first byte at or after `from` that is not ASCII is; the count
+/// when all are.
+end_of_ascii: function (bytes: UnsafeSlice[Byte], from: Int) at: Int {
+
+    count: Int = bytes.get_count()
+    at = from
+
+    loop if at + WORD <= count {
+        high_bits: @bit64 = @bit_and_64(word_at(bytes, at), 0x8080808080808080)
+
+        if high_bits != 0x0 {
+            at += first_byte_set(high_bits)
+            return
+        }
+
+        at += WORD
+    }
+
+    // The rest as a word that starts among bytes already seen.
+    if at < count and count - from >= WORD {
+        at = count - WORD
+        high_bits: @bit64 = @bit_and_64(word_at(bytes, at), 0x8080808080808080)
+        at = if high_bits == 0x0 then count else at + first_byte_set(high_bits)
+        return
+    }
+
+    loop if at < count and bytes.get(at) < 0x80 {
+        at += 1
+    }
+}
+
+/// Where the first `byte` at or after `from` is.
 find_byte: function (bytes: UnsafeSlice[Byte], byte: Byte, from: Int) at: Int else nothing {
 
-    index: Int = from
-    // We know a and b are the same length so we only test one.
-    loop if index < bytes.get_count() {
+    count: Int = bytes.get_count()
+    sought: @bit64 = @i_mul_64(@extend_zero(byte as @bit8), 0x0101010101010101)
+    at = from.max(0)
 
-        if bytes.get(index) == byte {
-            at = index
+    loop if at + WORD <= count {
+        // A byte equal to the one sought is zero in `rest`, and the first zero
+        // byte is the lowest one whose top bit `zeros` has.
+        rest: @bit64 = @bit_xor_64(word_at(bytes, at), sought)
+        borrowed: @bit64 = @i_sub_64(rest, 0x0101010101010101)
+        zeros: @bit64 = @bit_and_64(@bit_and_64(borrowed, @bit_not_64(rest)), 0x8080808080808080)
+
+        if zeros != 0x0 {
+            at += first_byte_set(zeros)
             return
         }
 
-        index += 1
+        at += WORD
+    }
+
+    loop if at < count {
+
+        if bytes.get(at) == byte {
+            return
+        }
+
+        at += 1
     }
 
     fail
+}
+
+/// Changes the case of the ASCII letters of `bytes`, all ASCII, from `first`
+/// (`a` or `A`) to 25 after it, in the whole words; how many bytes that is.
+toggle_letter_case: function (bytes: UnsafeSlice[Byte], first: Byte) done: Int {
+
+    // Added to a byte, each sets its top bit from `first` on, and from past
+    // the last letter on. No byte overflows into the next: they are ASCII.
+    ones: @bit64 = 0x0101010101010101
+    to_first: @bit64 = @i_mul_64(@extend_zero((0x80 - first) as @bit8), ones)
+    past_last: @bit64 = @i_sub_64(to_first, @i_mul_64(26, ones))
+    done = 0
+
+    loop if done + WORD <= bytes.get_count() {
+        word: @bit64 = word_at(bytes, done)
+        from_first: @bit64 = @i_add_64(word, to_first)
+        after: @bit64 = @i_add_64(word, past_last)
+        letters: @bit64 = @bit_and_64(@bit_and_64(from_first, @bit_not_64(after)), 0x8080808080808080)
+
+        // The two cases differ by the bit 0x20, two below the top one.
+        changed: @bit64 = @bit_xor_64(word, @bit_shift_right_u_64(letters, 0x2))
+        @memcpy(
+            @ptr_add(ref bytes.base() as ref unknown, done as @bit_native),
+            ref changed as ref unknown,
+            0x8
+        )
+        done += WORD
+    }
+}
+
+private {
+
+    /// Bytes in the words that bytes are compared in.
+    WORD: Int => 8
+
+    /// The 8 bytes from `at`, which must be inside; the first is the lowest.
+    word_at: function (bytes: UnsafeSlice[Byte], at: Int) word: @bit64 {
+        word = 0x0
+        @memcpy(
+            ref word as ref unknown,
+            @ptr_add(ref bytes.base() as ref unknown, at as @bit_native),
+            0x8
+        )
+    }
+
+    /// Which byte of `word`, not zero, is the first with a bit set.
+    first_byte_set: function (word: @bit64) Int => ((@bit_trailing_zeros_64(word) as Uint64).to_int_wrapping()) / 8
 }
 
 /// Where the first copy of `needle` in `haystack` at or after `from`

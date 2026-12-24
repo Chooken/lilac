@@ -161,7 +161,7 @@ List[T]: structure {
     add_slice: function (self, slice: UnsafeSlice[T]) nothing {
 
         if self.get_capacity() - self.count < slice.get_count() {
-            self.reserve(self.count + slice.get_count() + 8)
+            self.reserve((self.count + slice.get_count()).max(self.get_capacity() * 2))
         }
 
         if slice.get_count() == 0 {

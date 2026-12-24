@@ -1176,6 +1176,24 @@ main: function () nothing {
     assert_eq!(codes_of(&check_src(source)), ["E042"]);
 }
 
+/// An arm that names no variant still declares its capture, so its body has
+/// no error of its own.
+#[test]
+fn a_wrong_pattern_still_declares_its_capture() {
+    let source = "
+Choice: either { None Some: @bit32 }
+use: function (choice: Choice) out: @bit32 {
+    out = 0x0
+    match choice {
+        .Sme -> value: @bit32 { out = value }
+    } else {
+    }
+}
+main: function () nothing { use(.None) }
+";
+    assert_eq!(codes_of(&check_src(source)), ["E021"]);
+}
+
 #[test]
 fn as_cast_literal_pins_to_target() {
     assert_eq!(

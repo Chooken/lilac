@@ -928,5 +928,5 @@ declare i128 @llvm.ctlz.i128(i128, i1)
 declare i64 @llvm.umin.i64(i64, i64)
 
 attributes #0 = { nounwind alwaysinline }
-attributes #1 = { nounwind }
+attributes #1 = { nounwind noinline }
 ";

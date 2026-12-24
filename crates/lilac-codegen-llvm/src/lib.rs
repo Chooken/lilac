@@ -143,6 +143,17 @@ impl LlvmBackend {
         }
     }
 
+    /// How the pass pipeline runs. LLVM's pass that joins scalar operations
+    /// into vector ones (SLP) is off: Lilac's functions pass structures in
+    /// memory, where joining the writes of two fields makes the reads after
+    /// them wait. Without it `bench/math` is 8% faster and a 4 by 4 matrix
+    /// product 20% or more. Loops still become vector ones.
+    fn pass_options() -> PassBuilderOptions {
+        let options = PassBuilderOptions::create();
+        options.set_loop_slp_vectorization(false);
+        options
+    }
+
     /// Builds an empty module carrying the target triple and data layout, and
     /// returns it with the target machine the pass pipeline needs. Lowering
     /// populates the module; [`Self::build_module`] verifies and optimizes it.
@@ -183,21 +194,26 @@ impl LlvmBackend {
 
     /// Lowers, verifies and optimizes `lir` into a fresh LLVM module, calling
     /// `on_step` before each step (`Optimize` at `O0` too, which only
-    /// inlines). Shared by [`Backend::emit_llvm`] and
-    /// [`Backend::emit_object`].
+    /// inlines). Shared by [`Backend::emit_llvm`], which shows every function,
+    /// and [`Backend::emit_object`], whose functions are the program's own
+    /// (`private`: [`keep_private`]).
     fn build_module<'ctx>(
         &self,
         context: &'ctx Context,
         lir: &LirModule,
         reloc: RelocMode,
         entry: Entry,
+        private: bool,
         on_step: &mut dyn FnMut(CodegenStep),
     ) -> Result<(Module<'ctx>, TargetMachine), String> {
         let (module, machine) = self.lower_module(context, lir, reloc, entry, on_step)?;
+        if private && self.optimize != OptLevel::O0 {
+            keep_private(&module, lir);
+        }
         let pipeline = self.optimize_settings().1;
         on_step(CodegenStep::Optimize);
         module
-            .run_passes(pipeline, &machine, PassBuilderOptions::create())
+            .run_passes(pipeline, &machine, Self::pass_options())
             .map_err(|e| format!("optimization pipeline `{pipeline}` failed: {e}"))?;
         Ok((module, machine))
     }
@@ -322,7 +338,7 @@ impl LlvmBackend {
             // use; `globaldce` drops the ones it does not.
             let pipeline = format!("{},globaldce", self.optimize_settings().1);
             module
-                .run_passes(&pipeline, &machine, PassBuilderOptions::create())
+                .run_passes(&pipeline, &machine, Self::pass_options())
                 .map_err(|e| format!("optimization pipeline `{pipeline}` failed: {e}"))?;
             Ok((module, machine))
         });
@@ -402,7 +418,7 @@ impl Backend for LlvmBackend {
     ) -> Result<Vec<u8>, String> {
         let context = Context::create();
         let (module, machine) =
-            self.build_module(&context, lir, self.object_reloc(), entry, on_step)?;
+            self.build_module(&context, lir, self.object_reloc(), entry, true, on_step)?;
         on_step(CodegenStep::Emit);
         elf::spell_symbols(&module, lir, self.target);
         let buffer = machine
@@ -425,9 +441,31 @@ impl Backend for LlvmBackend {
 
     fn emit_llvm(&self, lir: &LirModule) -> Result<String, String> {
         let context = Context::create();
-        let (module, _) =
-            self.build_module(&context, lir, RelocMode::Default, Entry::CMain, &mut |_| {})?;
+        let (module, _) = self.build_module(
+            &context,
+            lir,
+            RelocMode::Default,
+            Entry::CMain,
+            false,
+            &mut |_| {},
+        )?;
         Ok(module.print_to_string().to_string())
+    }
+}
+
+/// Makes each function of `lir` that `module` defines internal, so LLVM knows
+/// every call of it: it inlines more, drops arguments nothing reads and
+/// leaves out what nothing calls. What is called from outside is the
+/// backend's own (the entry, an `export`'s C function, `memcpy`) and stays.
+/// Only for a module that is a whole object: parts call each other's.
+fn keep_private(module: &Module<'_>, lir: &LirModule) {
+    for func in &lir.funcs {
+        let defined = module
+            .get_function(func.name.as_str())
+            .filter(|function| function.count_basic_blocks() > 0);
+        if let Some(function) = defined {
+            function.set_linkage(inkwell::module::Linkage::Internal);
+        }
     }
 }
 
@@ -2401,10 +2439,34 @@ mod tests {
                 &main_module(triple),
                 inkwell::targets::RelocMode::Default,
                 Entry::Native,
+                false,
                 &mut |_| {},
             )
             .expect("builds");
         module.print_to_string().to_string()
+    }
+
+    /// An optimized object's functions are its own, so LLVM knows every call,
+    /// but not the entry and what LLVM itself calls.
+    #[test]
+    fn an_optimized_objects_functions_are_internal() {
+        let triple = "x86_64-pc-windows-msvc";
+        let backend = lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O2);
+        let context = inkwell::context::Context::create();
+        let lir = main_module(triple);
+        let reloc = inkwell::targets::RelocMode::Default;
+        let (module, _) = backend
+            .lower_module(&context, &lir, reloc, Entry::Native, &mut |_| {})
+            .expect("builds");
+        super::keep_private(&module, &lir);
+        let visible = |name: &str| {
+            let function = module.get_function(name).expect("is there");
+            function.get_linkage() != inkwell::module::Linkage::Internal
+        };
+        for func in &lir.funcs {
+            assert!(!visible(func.name.as_str()), "{}", func.name);
+        }
+        assert!(visible("memcpy"));
     }
 
     /// A native object has no C `main` wrapper and defines what LLVM may call
@@ -2423,7 +2485,7 @@ mod tests {
         assert!(windows.contains("define weak i32 @memcmp("), "{windows}");
         assert!(windows.contains("\"no-builtins\""), "{windows}");
         assert!(
-            !windows.contains("ptrtoint") && !windows.contains("inttoptr"),
+            !windows.contains("inttoptr"),
             "native support addresses bytes with `getelementptr`:\n{windows}"
         );
         assert!(
@@ -2460,6 +2522,7 @@ mod tests {
                     &module,
                     inkwell::targets::RelocMode::PIC,
                     Entry::Native,
+                    false,
                     &mut |_| {},
                 )
                 .expect("builds");
@@ -2483,6 +2546,7 @@ mod tests {
                 &module,
                 inkwell::targets::RelocMode::PIC,
                 Entry::Native,
+                false,
                 &mut |_| {},
             )
             .expect("builds");
@@ -2603,6 +2667,7 @@ mod tests {
                 &module,
                 inkwell::targets::RelocMode::PIC,
                 Entry::Native,
+                false,
                 &mut |_| {},
             )
             .expect("builds");

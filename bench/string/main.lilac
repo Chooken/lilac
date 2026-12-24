@@ -1,0 +1,258 @@
+// A benchmark of `String`, run by hand:
+//
+//     lilac build bench/string --release --lib=Standard=lib/Standard
+//
+// `rust.rs` beside it does the same work with Rust's `String`:
+//
+//     rustc -O bench/string/rust.rs -o bench-rust && bench-rust
+//
+// Each line is the best of several runs, in nanoseconds for one step.
+
+using Standard
+using Standard.Collections
+using Standard.Hash as Hash
+using Standard.Io
+using Standard.Os as Os
+
+/// How often each measurement runs; the best counts.
+RUNS: Int => 7
+
+/// About how many bytes each text has.
+TEXT_BYTES: Int => 100000
+
+/// What the work computes, so that none of it is left out.
+kept: Int = 0
+
+/// Keeps the best time of several runs.
+Timer: structure {
+    name: String
+    best: Uint64
+    started: Uint64
+
+    new: function (name: Format) timer: Timer {
+        timer = Timer { name = String.new(name), best = Uint64.MAX, started = 0 }
+    }
+
+    start: function (self) nothing {
+        self.started = Os.monotonic_nanos()
+    }
+
+    stop: function (self) nothing {
+        self.best = self.best.min(Os.monotonic_nanos() - self.started)
+    }
+
+    /// Prints the time of each of `steps`.
+    show: function (self: readonly Timer, steps: Int) nothing {
+        each: Float64 = self.best.to_float64_rounded() / steps.to_float64_rounded()
+        print_line($"{self.name}\t{each.fixed(3)}")
+    }
+}
+
+/// `sample` over and over, up to about `TEXT_BYTES`.
+long_text: function (sample: String) text: String {
+
+    text = String.new("")
+
+    loop if text.bytes().get_count() < TEXT_BYTES {
+        text.add(sample)
+    }
+}
+
+/// Everything that depends on what kind of text it is, per byte.
+measure_text: function (kind: String, sample: String) nothing {
+
+    text: String = long_text(sample)
+    same: String = String.new($"{text}")
+    bytes: Int = text.bytes().get_count()
+
+    copy: Timer = Timer.new($"{kind} copy")
+    count: Timer = Timer.new($"{kind} count characters")
+    walk: Timer = Timer.new($"{kind} walk scalars")
+    equal: Timer = Timer.new($"{kind} equal")
+    order: Timer = Timer.new($"{kind} compare")
+    hash: Timer = Timer.new($"{kind} hash")
+    find: Timer = Timer.new($"{kind} find, absent")
+    split: Timer = Timer.new($"{kind} split at spaces")
+    upper: Timer = Timer.new($"{kind} uppercased")
+    replace: Timer = Timer.new($"{kind} replace spaces")
+    check: Timer = Timer.new($"{kind} check bytes")
+
+    run: Int = 0
+
+    loop if run < RUNS {
+        copy.start()
+        copied: String = String.new($"{text}")
+        copy.stop()
+        kept += copied.bytes().get_count()
+
+        count.start()
+        kept += text.get_count()
+        count.stop()
+
+        walk.start()
+        scalars: StringScalarView = text.scalars()
+
+        loop if scalars.next() -> scalar: Scalar {
+            kept += scalar.value() as Int
+        }
+
+        walk.stop()
+
+        equal.start()
+
+        if text == same {
+            kept += 1
+        }
+
+        equal.stop()
+
+        order.start()
+
+        if text.compare(same) == .Equal {
+            kept += 1
+        }
+
+        order.stop()
+
+        hash.start()
+        kept += (text.hash() as Int64) as Int
+        hash.stop()
+
+        find.start()
+
+        if text.contains("quartz?") {
+            kept += 1
+        }
+
+        find.stop()
+
+        split.start()
+        pieces: List[String] = text.split(" ")
+        split.stop()
+        kept += pieces.get_count()
+
+        upper.start()
+        changed: String = text.uppercased()
+        upper.stop()
+        kept += changed.bytes().get_count()
+
+        replace.start()
+        replaced: String = text.replacing(" ", "--")
+        replace.stop()
+        kept += replaced.bytes().get_count()
+
+        check.start()
+        checked: String = String.from_bytes_lossy(text.bytes().unsafe_slice())
+        check.stop()
+        kept += checked.bytes().get_count()
+
+        run += 1
+    }
+
+    copy.show(bytes)
+    count.show(bytes)
+    walk.show(bytes)
+    equal.show(bytes)
+    order.show(bytes)
+    hash.show(bytes)
+    find.show(bytes)
+    split.show(bytes)
+    upper.show(bytes)
+    replace.show(bytes)
+    check.show(bytes)
+}
+
+/// Building strings, per piece added or string made.
+measure_building: function () nothing {
+
+    steps: Int = 100000
+    append: Timer = Timer.new("append a word")
+    format: Timer = Timer.new("append a number")
+    short: Timer = Timer.new("make a short string")
+    long: Timer = Timer.new("make a long string")
+    sort: Timer = Timer.new("sort strings")
+    run: Int = 0
+
+    loop if run < RUNS {
+        text: String = String.new("")
+        i: Int = 0
+        append.start()
+
+        loop if i < steps {
+            text.add("word ")
+            i += 1
+        }
+
+        append.stop()
+        kept += text.bytes().get_count()
+
+        numbers: String = String.new("")
+        i = 0
+        format.start()
+
+        loop if i < steps {
+            numbers.add($"{i}, ")
+            i += 1
+        }
+
+        format.stop()
+        kept += numbers.bytes().get_count()
+
+        i = 0
+        short.start()
+
+        loop if i < steps {
+            made: String = String.new($"item {i}")
+            kept += made.bytes().get_count()
+            i += 1
+        }
+
+        short.stop()
+
+        i = 0
+        long.start()
+
+        loop if i < steps {
+            made: String = String.new($"the item with the number {i}, of many")
+            kept += made.bytes().get_count()
+            i += 1
+        }
+
+        long.stop()
+
+        names: List[String] = List[String].new()
+        seed: Uint32 = 1
+        i = 0
+
+        loop if i < steps {
+            seed = seed.wrapping_multiply(1664525).wrapping_add(1013904223)
+            names.add(String.new($"the item with the number {seed}"))
+            i += 1
+        }
+
+        sort.start()
+        names.sort()
+        sort.stop()
+        kept += names.read(0).bytes().get_count()
+
+        run += 1
+    }
+
+    append.show(steps)
+    format.show(steps)
+    short.show(steps)
+    long.show(steps)
+    sort.show(steps)
+}
+
+main: function () nothing {
+    measure_building()
+    measure_text("ascii", "The quick brown fox jumps over the lazy dog. ")
+    measure_text("latin", "Zwölf große Boxkämpfer jagen Viktor quer über den Deich. ")
+    measure_text("cjk", "色は匂へど 散りぬるを 我が世誰ぞ 常ならむ。 ")
+    measure_text("emoji", "👋🏽 hello 👨‍👩‍👧 world 🇫🇷 again ❤️ ")
+
+    if kept == 0 {
+        print_line("nothing was measured")
+    }
+}

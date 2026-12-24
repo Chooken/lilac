@@ -316,13 +316,16 @@ pub struct Target {
 impl Target {
     /// The LLVM features added to [`Arch::baseline_cpu`]: `VFPv2` on 32-bit
     /// Arm, so floats use the FPU (the C ABI still passes them in integer
-    /// registers), and Armv7 Thumb code on Windows, which runs no other;
-    /// else none.
+    /// registers), and Armv7 Thumb code on Windows, which runs no other.
+    /// Without an operating system, 64-bit Arm reads and writes only aligned
+    /// addresses: until a program sets up the memory unit, all memory is
+    /// device memory, where any other access faults. Else none.
     #[must_use]
     pub fn baseline_features(self) -> &'static str {
         match (self.arch, self.os) {
             (Arch::Arm, Os::Windows) => "+v7,+vfp2,+thumb-mode",
             (Arch::Arm, _) => "+vfp2",
+            (Arch::Aarch64, Os::None) => "+strict-align",
             _ => "",
         }
     }
