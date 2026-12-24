@@ -2,7 +2,7 @@
 // it to finish. Windows uses `CreateThread`, macOS (and Linux under
 // `--libc`) `pthread_create`, and native Linux its own `clone` thread on a
 // mapping that holds its stack and thread-local block
-// (`@linux_thread_clone`). A native Linux program that links a shared C library
+// (`Linux.clone_thread`). A native Linux program that links a shared C library
 // should use `--libc`: a raw `clone` thread has no C-library thread state.
 //
 // Every thread gets the same stack on every OS (`default_stack_size`,
@@ -285,7 +285,7 @@ private {
     /// The header's size, the same for every thread of the program: 16 KiB,
     /// or as many more as its thread-locals need.
     clone_header: function () size: @bit_native {
-        needed: @bit_native = @i_add_native(clone_tls, @linux_tls_size())
+        needed: @bit_native = @i_add_native(clone_tls, @thread_local_size())
         size = @bit_and_native(@i_add_native(needed, 0x3FFF), @bit_not_native(0x3FFF))
     }
 
@@ -316,8 +316,9 @@ private {
         // Shares everything a thread does; the id word is set before
         // `clone` returns and cleared when the thread exits.
         flags: @bit_native = @bit_or_native(@bit_or_native(@bit_or_native(Linux.CLONE_VM, Linux.CLONE_FS), @bit_or_native(Linux.CLONE_FILES, Linux.CLONE_SIGHAND)), @bit_or_native(@bit_or_native(Linux.CLONE_THREAD, Linux.CLONE_SYSVSEM), @bit_or_native(Linux.CLONE_SETTLS, @bit_or_native(Linux.CLONE_PARENT_SETTID, Linux.CLONE_CHILD_CLEARTID))))
+        thread_pointer: ref unknown = @thread_local_setup(@ptr_add(header, clone_tls), @i_sub_native(clone_header(), clone_tls))
         // The stack's top is where the header starts.
-        raw: @bit_native = @linux_thread_clone(flags, header, header, header, @ptr_add(header, clone_tls), @i_sub_native(clone_header(), clone_tls), ref thread_start as ref unknown, start)
+        raw: @bit_native = Linux.clone_thread(flags, header, header, header, thread_pointer, ref thread_start as ref unknown, start)
         if Linux.is_error(raw) {
             why: Error = error_of_errno(Linux.errno_of(raw))
             unmap_pages(mapping, size)

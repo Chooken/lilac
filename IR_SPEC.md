@@ -560,8 +560,7 @@ call c &f (in %a) (out %b)
 | `@lilac_abort` | — | — | `llvm.trap` + `unreachable` (as `.lilac.abort`); `@trap()` lowers to it, then `unreachable` |
 | `@trace_head` | — | `ref ref #.lilac.frame` | address of a zeroed internal pointer global (as `.lilac.trace_head`), `thread_local` on Windows, Linux (local-exec) and macOS |
 | `@panic_depth` | — | `ref #bit_native` | address of the thread's panic depth, a zeroed internal integer global (as `.lilac.panic_depth`), thread-local like `@trace_head`'s |
-| `@linux_tls_size` | — | `#bit_native` | the bytes a thread's thread-local block needs, from `PT_TLS` (as `.lilac.linux_tls_size`; `E035` like `@linux_thread_clone`) |
-| `@linux_thread_clone` | `#bit_native`, `ref #unknown` × 4, `#bit_native`, `ref #unknown` × 2 | `#bit_native` | `.lilac.tls_init` lays out the TLS block from `PT_TLS`, then the `clone` system call in module assembly (`.lilac.clone_raw`), the child calling the C function `entry(argument)` (as `.lilac.linux_thread_clone`; x86-64 and aarch64 Linux only, `E035`) |
+| `@image_header` | — | `ref #unknown` | the address of the program's own ELF header, the linker's `__ehdr_start` (as `.lilac.image_header`; only the runtime calls it, on Linux) |
 
 A native Linux executable with thread-locals calls `.lilac.main_tls` first
 in `.lilac.native_main`: unless a loader already set the thread pointer, it
@@ -569,8 +568,9 @@ builds the main thread's block in a static area: 4 KiB, and what the module's
 `thread_local` globals take. A native Windows one
 defines the TLS directory (`_tls_used`, `_tls_index`) a C runtime would.
 
-The byte-buffer and format-args operations are **not** builtins: they are
-ordinary LIR functions in the `.lilac.` namespace, built once by
+The byte-buffer and format-args operations, and laying out a thread's
+`thread_local` memory (`.lilac.thread_local_size`, `.lilac.thread_local_setup`),
+are **not** builtins: they are ordinary LIR functions in the `.lilac.` namespace, built once by
 `lilac_ir::runtime` and emitted through the normal function path.
 
 | runtime function | in-args | out |
@@ -811,8 +811,8 @@ join it: it is written once, as LIR, in `lilac_ir::runtime`.
 | `.lilac.trunc`, `floor`, `ceil`, `round`, `roundeven`, `fmin`, `fmax` | float rounding, least and greatest, where the target has no instruction | `numeric_differential.rs` |
 | `.lilac.fma.64` (and `.lilac.add.odd`, `.lilac.narrow.odd`) | the fused multiply-add, likewise | `numeric_differential.rs` |
 | `.lilac.native_entry` (assembly) | Linux: reads `argc`, `argv` and `envp` off the stack | `tests/run/entry_arguments` on Linux; its text, `linux_entry` |
-| `.lilac.main_tls`, `.lilac.tls_init`, `.lilac.linux_tls_size` | Linux: a thread's thread-local block, and its size | `tests/standard/src/Sync` and `Threads/thread_locals` on Linux |
-| `.lilac.linux_thread_clone`, `.lilac.clone_raw` (assembly) | Linux: a new thread | `tests/standard/src/Sync` on Linux |
+| `.lilac.main_tls` | Linux: gives the main thread its thread-local block, laid out by the runtime's `.lilac.thread_local_setup` | every run test on Linux; its text, `linux_thread_locals` |
+| `.lilac.image_header` | Linux: the address of the ELF header | `tests/standard/src/Sync` and `Threads/thread_locals` on Linux |
 | `_tls_used`, `_tls_index` | Windows: the thread-local directory | `tests/standard/src/Sync` on Windows; its text, `windows_thread_locals` |
 | `.lilac.spin_hint` | `pause`, `yield`, or nothing | `sync_link.rs` (every native target builds it) |
 | `.lilac.trace_head`, `.lilac.panic_depth` | a thread-local slot's address | the panic and stack-trace run tests |

@@ -597,13 +597,6 @@ impl Target {
         }
     }
 
-    /// Whether `@linux_syscall` has an instruction here: Linux on x86-64 or
-    /// aarch64 (`E035` elsewhere).
-    #[must_use]
-    pub fn has_syscall(&self) -> bool {
-        self.os == Os::Linux && matches!(self.arch, Arch::X86_64 | Arch::Aarch64)
-    }
-
     /// Whether a C function here may take or return an aggregate by value
     /// (`E028` elsewhere): every target but 32-bit Arm on macOS, whose old
     /// APCS rules the backend does not implement.

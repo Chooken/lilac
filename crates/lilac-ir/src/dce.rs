@@ -6,8 +6,8 @@
 //! The frontend lowers every declaration, so a function that nothing calls and a
 //! `!data` const nothing references still survive into `verify`. This pass is
 //! conservative and infallible: with no root it leaves the module untouched.
-//! [`CallGraph`] keeps every edge, for the caller trees of `E031`, `E035`
-//! and `E037`.
+//! [`CallGraph`] keeps every edge, for the caller trees of `E031`, `E037`
+//! and `E078`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::BuildHasher;
@@ -322,17 +322,13 @@ pub fn prune_unreachable(module: &mut LirModule) -> Option<Reach> {
 /// other live checks) and that no `export` in `exports` reaches, with
 /// everything that names it. Nothing runs it, so it is no mistake; a program
 /// that reaches it gets the error.
-pub fn drop_unused_failures<S: BuildHasher>(
-    module: &mut LirModule,
-    exports: &HashSet<String, S>,
-    has_syscall: bool,
-) {
+pub fn drop_unused_failures<S: BuildHasher>(module: &mut LirModule, exports: &HashSet<String, S>) {
     let live = reach(module, exports);
     let is_live = |name: &str| live.as_ref().is_some_and(|live| live.contains(name));
     let mut dropped: HashSet<Symbol> = module
         .funcs
         .iter()
-        .filter(|func| !is_live(func.name.as_str()) && cannot_compile(func, has_syscall))
+        .filter(|func| !is_live(func.name.as_str()) && cannot_compile(func))
         .map(|func| func.name.clone())
         .collect();
     if dropped.is_empty() {

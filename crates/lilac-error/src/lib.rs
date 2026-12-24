@@ -119,7 +119,7 @@ pub struct Diagnostic {
     /// `help: ...` suggestions (e.g. did-you-mean), some with a fix.
     pub helps: Vec<Help>,
     /// Where the failing code is reached from: the innermost frame, with its
-    /// callers (`E031`, `E035`, `E037`). Rendered as `reached from:`. Boxed
+    /// callers (`E031`, `E037`, `E078`). Rendered as `reached from:`. Boxed
     /// to keep `Diagnostic` small (it is many `Result`s' error type).
     pub trace: Option<Box<TraceFrame>>,
 }

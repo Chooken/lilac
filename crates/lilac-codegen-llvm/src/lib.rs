@@ -2266,6 +2266,14 @@ mod tests {
         module.funcs.extend(lilac_ir::hook_externs());
         module.funcs.push(lilac_ir::entry_point());
         module
+            .funcs
+            .extend(lilac_ir::build_runtime(&target(triple)));
+        module.roots = lilac_ir::entry_roots(Entry::Native, target(triple))
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        lilac_ir::prune_unreachable(&mut module);
+        module
     }
 
     /// A COFF x86-64 object starts with the AMD64 machine field, and the
@@ -2481,8 +2489,8 @@ mod tests {
         built.print_to_string().to_string()
     }
 
-    /// The trace head and a thread's start, in `insts`.
-    fn thread_insts(clone: bool) -> Vec<LirInst> {
+    /// A use of the trace head, a thread-local.
+    fn thread_insts() -> Vec<LirInst> {
         let mut insts = Vec::new();
         alloca(&mut insts, "head", "ref ref #.lilac.frame");
         call(
@@ -2491,48 +2499,23 @@ mod tests {
             &[],
             &["head"],
         );
-        if clone {
-            let args = ["f", "s", "p", "c", "a", "n", "e", "st"];
-            for (place, ty) in args.iter().zip([
-                "#bit_native",
-                "ref #unknown",
-                "ref #unknown",
-                "ref #unknown",
-                "ref #unknown",
-                "#bit_native",
-                "ref #unknown",
-                "ref #unknown",
-            ]) {
-                alloca(&mut insts, place, ty);
-            }
-            alloca(&mut insts, "id", "#bit_native");
-            call(
-                &mut insts,
-                LirCallee::Builtin(Leaf::LinuxThreadClone),
-                &args,
-                &["id"],
-            );
-        }
         insts
     }
 
-    /// Linux threads: `.lilac.linux_thread_clone` lays out the TLS block and runs
-    /// the assembly `clone`, whose child calls the entry it is given; the
-    /// trace head is a local-exec thread-local, so `.lilac.native_main`
-    /// first sets up the main thread's block. The entry assembly survives
-    /// the clone assembly being appended.
+    /// Linux thread-locals: the trace head is a local-exec one, so
+    /// `.lilac.native_main` first has the runtime set up the main thread's
+    /// block, from the program's own ELF header.
     #[test]
-    fn linux_threads() {
+    fn linux_thread_locals() {
         for (triple, entry) in [
             ("x86_64-unknown-linux-gnu", "leaq 16(%rsp,%rdi,8), %rdx"),
             ("aarch64-unknown-linux-gnu", "add x2, x1, x0, lsl #3"),
         ] {
-            let text = native_text(triple, thread_insts(true));
+            let text = native_text(triple, thread_insts());
             for want in [
                 "@.lilac.trace_head.slot = internal thread_local(localexec) global ptr null",
-                "define i64 @.lilac.linux_thread_clone(i64",
-                "define ptr @.lilac.tls_init(ptr",
-                "\\22.lilac.clone_raw\\22:",
+                "@__ehdr_start = external hidden global i8",
+                "define void @.lilac.thread_local_setup(ptr",
                 "call void @.lilac.main_tls()",
                 entry,
             ] {
@@ -2545,7 +2528,7 @@ mod tests {
     /// a C runtime would define, beside `__chkstk`.
     #[test]
     fn windows_thread_locals() {
-        let text = native_text("x86_64-pc-windows-msvc", thread_insts(false));
+        let text = native_text("x86_64-pc-windows-msvc", thread_insts());
         for want in [
             "@.lilac.trace_head.slot = internal thread_local global ptr null",
             "@_tls_used = constant",
@@ -2562,7 +2545,7 @@ mod tests {
     /// zone, which an interrupt would overwrite.
     #[test]
     fn no_os_enters_with_nothing() {
-        let text = native_text("x86_64-unknown-none", thread_insts(false));
+        let text = native_text("x86_64-unknown-none", thread_insts());
         for want in [
             "define void @.lilac.native_entry()",
             "@.lilac.trace_head.slot = internal global ptr null",
@@ -2589,7 +2572,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("no attributes: {line}"));
             assert!(attributes.contains("noredzone"), "{line}: {attributes}");
         }
-        let arm = native_text("aarch64-unknown-none", thread_insts(false));
+        let arm = native_text("aarch64-unknown-none", thread_insts());
         assert!(arm.contains("define void @.lilac.native_entry()"), "{arm}");
         assert!(!arm.contains("noredzone"), "{arm}");
     }
@@ -2600,7 +2583,7 @@ mod tests {
         let triple = "x86_64-unknown-none";
         let backend = lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O0)
             .with_code_model(Some(lilac_target::CodeModel::Kernel));
-        let module = executable_module(triple, thread_insts(false));
+        let module = executable_module(triple, thread_insts());
         backend
             .emit_object(&module, Entry::Native, &mut |_| {})
             .expect("a kernel-model object");

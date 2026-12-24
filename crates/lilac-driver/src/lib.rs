@@ -716,12 +716,6 @@ impl Session {
         );
         self.report(Stage::Verify, StageEvent::Begin);
         lilac_ir::check_live_compile_errors(&lir, &lowered.names, &mut self.diags)?;
-        lilac_ir::check_live_syscalls(
-            &lir,
-            self.config.target.has_syscall(),
-            &lowered.names,
-            &mut self.diags,
-        )?;
         lilac_ir::check_live_wide_floats(&lir, &lowered.names, &mut self.diags)?;
         if self.config.stack_traces {
             lilac_ir::trace::instrument(&mut lir, &self.source_map, &lowered.names);
@@ -931,7 +925,8 @@ impl Session {
             let mut roots = exports;
             roots.extend(entry_roots.iter().map(|root| root.as_str().to_owned()));
             if self.config.require_entry {
-                roots.insert(".lilac.start".to_owned());
+                let entry = lilac_ir::entry_roots(self.config.entry, self.config.target);
+                roots.extend(entry.into_iter().map(str::to_owned));
             }
             let mut roots: Vec<String> = roots.into_iter().collect();
             roots.sort();
@@ -940,7 +935,7 @@ impl Session {
         } else {
             // A library: everything it defines is kept, and of the runtime
             // only what that uses.
-            lilac_ir::drop_unused_failures(lir, &exports, self.config.target.has_syscall());
+            lilac_ir::drop_unused_failures(lir, &exports);
             lir.roots = lir
                 .funcs
                 .iter()
@@ -1288,56 +1283,6 @@ main: function () nothing {
         assert!(names.contains(&".root.free"), "{names:?}");
         assert!(names.contains(&"free"), "{names:?}");
         assert!(names.contains(&".root.main"), "{names:?}");
-    }
-
-    /// A live `@linux_tls_size` off Linux x86-64/aarch64 is `E035`, with the call
-    /// chain; an unreachable one, or one on Linux, is fine.
-    #[test]
-    fn syscall_needs_linux() {
-        let src = "call: function () r: @bit_native {
-    r = @linux_tls_size()
-}
-main: function () nothing {
-    r: @bit_native = call()
-}
-@entry: function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing {
-    @root.main()
-}
-";
-        let mut session = Session::new();
-        session.config.target = Target::parse("x86_64-pc-windows-msvc").expect("triple");
-        assert!(session.compile_lir("s.lilac", src).is_err());
-        let text = session.render_diagnostics();
-        assert!(
-            text.contains(
-                "error[E035]: `@linux_tls_size` is not available on `x86_64-pc-windows-msvc`"
-            ),
-            "{text}"
-        );
-        assert!(text.contains("at main (s.lilac:5:22)"), "{text}");
-
-        for triple in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"] {
-            let mut session = Session::new();
-            session.config.target = Target::parse(triple).expect("triple");
-            assert!(
-                session.compile_lir("s.lilac", src).is_ok(),
-                "{}",
-                session.render_diagnostics()
-            );
-        }
-
-        let dead = "call: function () r: @bit_native {
-    r = @linux_tls_size()
-}
-main: function () nothing {}
-";
-        let mut session = Session::new();
-        session.config.target = Target::parse("x86_64-pc-windows-msvc").expect("triple");
-        assert!(
-            session.compile_lir("s.lilac", dead).is_ok(),
-            "{}",
-            session.render_diagnostics()
-        );
     }
 
     /// A program that never names `@builtin` gets none of its types.

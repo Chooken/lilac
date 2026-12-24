@@ -24,7 +24,7 @@ execve: function (pathname: ref @bit8, argv: ref unknown, envp: ref unknown) @bi
 /// The raw `clone`, in x86-64's argument order (64-bit Arm swaps `tls` and
 /// `child_tid`; this does it for you). A child on a new `stack` resumes
 /// here on that stack with no frame to return to, so starting a thread
-/// needs `Standard.Os`'s thread entry; with a null `stack` this is a `fork`.
+/// needs `clone_thread`; with a null `stack` this is a `fork`.
 clone: function (flags: @bit_native, stack: ref unknown, parent_tid: ref unknown, child_tid: ref unknown, tls: @bit_native) result: @bit_native {
     match @builtin.Target.arch {
         .Aarch64 => {

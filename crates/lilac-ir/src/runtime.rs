@@ -17,6 +17,10 @@
 //! block-local in the verifier, so each block re-materializes the values it
 //! uses.
 
+mod thread_locals;
+
+pub use thread_locals::{entry_roots, THREAD_LOCAL_SETUP};
+
 use lilac_span::Span;
 use lilac_target::{Scalar, Target};
 
@@ -44,12 +48,13 @@ pub enum Entry {
 /// `byte_buffer_ptr`, `byte_buffer_len`, `load_u8`, `store_u8`, then the
 /// f-string readers `format_args_holes`, `format_args_piece` and
 /// `format_args_hole`, which find a template's parts at the target's
-/// offsets ([`format_template_layout`]).
+/// offsets ([`format_template_layout`]), the trace reader, and what lays
+/// out a thread's `thread_local` memory (`thread_locals`).
 #[must_use]
 pub fn build_runtime(target: &Target) -> Vec<LirFunc> {
     let shape = TemplateShape::of(*target);
     let (pointer, _) = target.scalar_layout(Scalar::Pointer);
-    vec![
+    let mut functions = vec![
         byte_buffer_from(),
         byte_buffer_ptr(),
         byte_buffer_len(),
@@ -59,7 +64,10 @@ pub fn build_runtime(target: &Target) -> Vec<LirFunc> {
         format_args_piece(shape),
         format_args_hole(shape, pointer),
         trace_site(),
-    ]
+    ];
+    functions.extend(thread_locals::functions(*target));
+
+    functions
 }
 
 /// The process entry stub `.lilac.start(count, arguments, environment)`:
@@ -1103,7 +1111,7 @@ mod tests {
     }
 
     #[test]
-    fn runtime_has_nine_functions_in_order() {
+    fn runtime_functions_are_in_order() {
         let funcs = runtime("x86_64-unknown-none");
         let names: Vec<&str> = funcs.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(
@@ -1118,8 +1126,35 @@ mod tests {
                 ".lilac.format_args_piece",
                 ".lilac.format_args_hole",
                 ".lilac.trace_site",
+                ".lilac.thread_local_size",
+                ".lilac.thread_local_setup",
             ]
         );
+    }
+
+    /// Only a program that lays out its threads' memory itself looks for
+    /// its thread-locals, and keeps the setup for its main thread.
+    #[test]
+    fn thread_locals_are_laid_out_on_linux() {
+        for (triple, is_laid_out) in [
+            ("x86_64-unknown-linux-gnu", true),
+            ("aarch64-unknown-linux-gnu", true),
+            ("x86_64-pc-windows-msvc", false),
+            ("aarch64-apple-darwin", false),
+            ("aarch64-unknown-none", false),
+        ] {
+            let target = lilac_target::Target::parse(triple).expect("triple");
+            let finds_block = runtime(triple)
+                .iter()
+                .any(|func| func.name == ".lilac.thread_local_block");
+            let keeps_setup = super::entry_roots(super::Entry::Native, target)
+                .contains(&super::THREAD_LOCAL_SETUP);
+
+            assert_eq!(finds_block, is_laid_out, "{triple}");
+            assert_eq!(keeps_setup, is_laid_out, "{triple}");
+            assert!(!super::entry_roots(super::Entry::CMain, target)
+                .contains(&super::THREAD_LOCAL_SETUP));
+        }
     }
 
     /// The runtime verifies on every supported target.

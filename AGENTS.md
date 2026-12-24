@@ -37,8 +37,9 @@
   makes no OS call: the compiler has no OS layer. Backends hand-write only
   the leaf intrinsics (`@ptr_add`, `@memcpy`, `@memmove`, `@memset`,
   `@memcmp`, `@lilac_abort`, `@trace_head` and `@panic_depth`: thread-local slots,
-  `@spin_hint`: x86 `pause`, aarch64 `yield`, else nothing, and the
-  thread leaves below). `IR_SPEC.md`, "What a backend writes itself",
+  `@spin_hint`: x86 `pause`, aarch64 `yield`, else nothing, and
+  `@image_header`, the ELF header's address). An intrinsic is an operation
+  processors have, never one system's (SPEC.md §3). `IR_SPEC.md`, "What a backend writes itself",
   lists every hand-written routine with the test that pins it. Write no
   new float or memory routine as LLVM text: it goes in
   `lilac_ir::runtime` as LIR, where any backend gets it.
@@ -47,12 +48,10 @@
   `@memmove`/`@memset`/`@spin_hint` call their leaf, `@ptr_add`
   is a `getelementptr i8` in place (wrapping, not `inbounds`), `@trap` calls
   `@lilac_abort` then ends the block `unreachable`, and `@ptr_to_address`/
-  `@address_to_ptr` lower inline to `bitcast`s. `@align_of` is a constant like `@size_of`. A reachable user
-  `@linux_tls_size` or `@linux_thread_clone` off Linux x86-64/aarch64
-  (`Target::has_syscall`) is `E035`, checked after DCE like `E031`
-  (`lilac_ir::check_live_syscalls`). So is `@fbit128` arithmetic, negation
-  or ordering, which no target has instructions for and nothing links the
-  routines of: `E078` (`check_live_wide_floats`).
+  `@address_to_ptr` lower inline to `bitcast`s. `@align_of` is a constant like `@size_of`. Reachable
+  `@fbit128` arithmetic, negation or ordering, which no target has
+  instructions for and nothing links the routines of, is `E078`, checked
+  after DCE like `E031` (`check_live_wide_floats`).
 - Floats (`lilac-codegen-llvm/src/float.rs`): `f.mod` calls the
   backend's own exact remainder (`.lilac.fmod.32`/`.64`, internal IR
   text after musl; `@fbit16` goes through the 32-bit one), never `fmod`,
@@ -73,20 +72,22 @@
   `crates/lilac-cli/tests/numeric_differential.rs` runs each one on
   generated inputs, debug and release, against Rust's results bit for
   bit: add new operations to it.
-- Threads (`lilac-codegen-llvm/src/threads.rs`): a thread starts in a C
-  function, `Standard.Os`'s `thread_start` (an `export`, symbol
-  `lilac_thread_start`), which runs the start block's `entry(argument)`;
-  `CreateThread`, `pthread_create` and `@linux_thread_clone` get its
-  address. `@linux_thread_clone` is Linux's own thread:
-  `.lilac.tls_init` lays out the child's TLS block from `PT_TLS` (through
-  `__ehdr_start`; variant II on x86-64, I on aarch64), puts the argument
-  and entry on the child's stack, then assembly `clone`s and the child
-  calls the entry. That code is LLVM IR text linked into the module
-  (`append_ir`/`append_assembly`: linking appends module assembly, where
-  `set_inline_assembly` would replace it). The trace head is
-  `thread_local` on Windows, Linux (local-exec) and macOS, so a native
-  Linux `.lilac.native_main` first calls `.lilac.main_tls` (builds the main
-  thread's block unless a loader set the thread pointer), native Windows
+- Threads: a thread starts in a C function, `Standard.Os`'s
+  `thread_start` (an `export`, symbol `lilac_thread_start`), which runs the
+  start block's `entry(argument)`; `CreateThread`, `pthread_create` and
+  `Os.Linux.clone_thread` (an `assembly function` per processor, whose
+  child calls the entry) get its address. Its `thread_local` memory on
+  Linux is `@thread_local_size` and `@thread_local_setup`, LIR in
+  `lilac_ir::runtime::thread_locals`: it reads `PT_TLS` from the program's
+  own ELF header (the leaf `@image_header`, the linker's `__ehdr_start`)
+  and lays the block out as the processor's ABI says (variant II on
+  x86-64, I on aarch64). Where the system does that (Windows, macOS) the
+  size is 0. It may use no thread-local, a panic included.
+  The trace head is `thread_local` on Windows, Linux (local-exec) and
+  macOS, so a native Linux `.lilac.native_main` first calls
+  `.lilac.main_tls` (`lilac-codegen-llvm/src/threads.rs`: the main
+  thread's block, by the same function, which `lilac_ir::entry_roots`
+  keeps from DCE, unless a loader set the thread pointer), native Windows
   defines `_tls_used`/`_tls_index`, and macOS links `__tlv_bootstrap`.
 - Aggregates live in memory: a LIR register holds a scalar only
   (`LirTy::is_scalar`; the verifier rejects an aggregate one), so an
@@ -455,7 +456,7 @@
   `BadKind::ThreadLocal` the `E038` of an address in an initializer, and
   `Walk::report_thread_kept` the `E080` of a reference stored where a
   parameter points. A native Linux thread's block is sized at run time
-  (`@linux_tls_size`), the main thread's from the module
+  (`@thread_local_size`), the main thread's from the module
   (`Lower::thread_local_bytes`). `Standard` keeps two:
   `Os.current_thread_id`'s answer and `Threads`' name.
 - `@panic_head` (optional platform hook, `lilac_hir::PANIC_HEAD_HOOK`)
@@ -846,7 +847,7 @@
   `Config::verify_ir` (`LlvmBackend::with_verify`): on in a compiler built
   with debug assertions, so in every test, else with `--verify-ir`. They
   find the compiler's mistakes, never the program's; the live checks
-  (`E031`, `E035`, `E078`) always run.
+  (`E031`, `E078`) always run.
 - Debug information (`docs/roadmap-done.md` 8.1): under `Config::debug_info`
   (`build.debug-info`, `--debug-info=`, on in Debug like stack traces)
   the driver keeps `lilac_ir::debug::DebugSources` (each `FileId`'s path
@@ -2315,7 +2316,7 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   backend leaf it adds; the frame is a builtin layout). `lilac build` turns
   it on in debug and `--stack-traces=on|off` overrides; `check`/`emit-*`
   leave it off unless asked, so IR dumps stay readable.
-- `E031`, `E035` and `E078` carry a compile-time trace: `Diagnostic::trace`, a
+- `E031` and `E078` carry a compile-time trace: `Diagnostic::trace`, a
   `TraceFrame` tree of every call site that reaches the error, built by
   `lilac_ir::CallGraph::trace` from the module after DCE (so only live
   callers), with the compiler's functions (`LirFunc::is_hidden`) spliced out. Each
@@ -2327,7 +2328,7 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
 - `E037` (a constant `@array_at` index out of bounds) is found by the
   constant walk ("Pipeline") and traced through the full call graph, so it
   fires in functions nothing calls.
-- `E031`, `E035` and `E078` need a root (`main`, the entry, an `export`):
+- `E031` and `E078` need a root (`main`, the entry, an `export`):
   in a library checked alone, `lilac_ir::drop_unused_failures` drops what
   cannot be compiled and no `export` reaches, with everything naming it.
 - Integer division (`@i_div*`/`@i_mod*`) panics: lowering

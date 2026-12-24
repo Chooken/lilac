@@ -8,15 +8,15 @@
 //! `@memcmp` (C's `memcmp`),
 //! `@lilac_abort` (`llvm.trap` + `unreachable`), `@spin_hint` (`pause` or
 //! `yield`), `@trace_head` (the
-//! address of the shadow-stack head global) and `@panic_depth` (the address
-//! of the panic depth). Each uses the value ABI from
+//! address of the shadow-stack head global), `@panic_depth` (the address
+//! of the panic depth) and `@image_header` (the address of the ELF header). Each uses the value ABI from
 //! `lilac_ir::Leaf::sig`.
 
 use inkwell::builder::Builder;
 use inkwell::module::Linkage;
 use inkwell::types::{BasicMetadataTypeEnum, BasicTypeEnum};
 use inkwell::values::{BasicValueEnum, FunctionValue};
-use inkwell::ThreadLocalMode;
+use inkwell::{GlobalVisibility, ThreadLocalMode};
 
 use lilac_error::bug;
 use lilac_ir::Leaf;
@@ -51,14 +51,15 @@ pub(crate) fn emit_runtime(lower: &Lower<'_, '_>) {
     if used.contains(&Leaf::SpinHint) {
         spin_hint(lower);
     }
+    if used.contains(&Leaf::ImageHeader) {
+        image_header(lower);
+    }
     // What there is one of: in a split module, the first part's
     // (`crate::parts`), which the others call.
     let shared = lower.defines_shared();
     for (leaf, define) in [
         (Leaf::TraceHead, trace_head as fn(&Lower<'_, '_>)),
         (Leaf::PanicDepth, panic_depth),
-        (Leaf::LinuxThreadClone, crate::threads::thread_clone),
-        (Leaf::LinuxTlsSize, crate::threads::tls_size),
     ] {
         if used.contains(&leaf) {
             if shared {
@@ -68,6 +69,23 @@ pub(crate) fn emit_runtime(lower: &Lower<'_, '_>) {
             }
         }
     }
+}
+
+/// `@image_header() -> ref #unknown`: where the program's ELF header is,
+/// a symbol the linker makes.
+fn image_header(lower: &Lower<'_, '_>) {
+    let ptr = lower.ptr_type();
+    let header = lower
+        .module()
+        .add_global(lower.context().i8_type(), None, "__ehdr_start");
+    header.set_visibility(GlobalVisibility::Hidden);
+
+    let function = lower.runtime_fn(".lilac.image_header", ptr.fn_type(&[], false));
+    let builder = entry(lower, function);
+    checked(
+        builder.build_return(Some(&header.as_pointer_value())),
+        "return image header",
+    );
 }
 
 /// `@trace_head() -> ref ref #.lilac.frame`: the address of the shadow-stack

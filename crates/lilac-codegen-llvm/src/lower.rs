@@ -100,7 +100,7 @@ const MAX_ZERO_STORES: u64 = 64;
 
 impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// Creates a lowering context over `module` for `target`, which picks
-    /// `iNative` and the `@linux_syscall` instruction.
+    /// `iNative`.
     pub(crate) fn new(
         context: &'ctx Context,
         module: Module<'ctx>,
@@ -2366,8 +2366,8 @@ impl<'ctx> Lower<'ctx, '_> {
 
 /// The LLVM symbol a `@`-prefixed leaf LIR builtin emits under. `@memcpy`
 /// becomes `.lilac.memcpy` so its in-module definition cannot collide with the
-/// host C library's `memcpy`; `@lilac_abort`/`@linux_syscall` map to
-/// their `.lilac.` leaves (`syscall` is also a C library function). `@memcmp`
+/// host C library's `memcpy`; the others map to
+/// their `.lilac.` leaves. `@memcmp`
 /// is C's own `memcmp`, which the optimizer expands inline for a small
 /// constant size and the C library (or, natively, [`crate::native`])
 /// defines.
@@ -2382,8 +2382,7 @@ fn builtin_symbol(leaf: Leaf) -> &'static str {
         Leaf::SpinHint => ".lilac.spin_hint",
         Leaf::TraceHead => ".lilac.trace_head",
         Leaf::PanicDepth => ".lilac.panic_depth",
-        Leaf::LinuxThreadClone => ".lilac.linux_thread_clone",
-        Leaf::LinuxTlsSize => ".lilac.linux_tls_size",
+        Leaf::ImageHeader => ".lilac.image_header",
     }
 }
 

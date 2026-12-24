@@ -637,7 +637,7 @@ exists, else a compile error):
   reserved rather than committed) on every OS, or a size given to
   `spawn_with(entry, argument, stack_size)`, with a guard below it so an
   overflow crashes. Windows uses `CreateThread`, macOS `pthread_create`,
-  and native Linux its own `clone` thread (`@linux_thread_clone`) on a
+  and native Linux its own `clone` thread (`Os.Linux.clone_thread`) on a
   mapping holding a guard, its stack and its thread-local block. Each starts in the
   `export` `thread_start` (C symbol `lilac_thread_start`), which every
   program mounting `Standard` keeps; under `--libc`, Linux

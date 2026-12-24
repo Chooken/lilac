@@ -464,3 +464,15 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   its lock was let go, so an `at_exit` on another thread could change it.
 - **Tests.** `tests/standard`'s `Io.exit_hooks`;
   `crates/lilac-cli/tests/globals.rs`.
+
+
+## Linux's system calls and threads are assembly functions
+
+- **What.** `Os.Linux.system_call(number, a, b, c, d, e, f)` and
+  `Os.Linux.clone_thread(...)` replace the compiler's `@linux_syscall` and
+  `@linux_thread_clone`. `Os.spawn` lays a thread's `thread_local` memory out
+  with `@thread_local_size` and `@thread_local_setup`. Nothing a program using
+  `Os`, `Threads` or `Sync` sees has changed.
+- **Why.** `docs/roadmap.md` stage 12: the compiler favours no operating system.
+- **Tests.** Every run test on Linux; `tests/standard`'s `Sync` and
+  `Threads.thread_locals`; `crates/lilac-cli/tests/sync_link.rs`.

@@ -373,9 +373,9 @@ Two rules decide whether a `@compile_error(msg)` is an error:
    call chain from a root, innermost first, in stack-trace form
    (`at Holder[@bit32].make (main.lilac:5:9)`); compiler glue frames are
    hidden, and a frame that only takes the next function's address is marked
-   `[address taken]`. `E035` and `E078` follow the same rule: a library
-   checked alone, whose only roots are its `export`s, reports none of the
-   three elsewhere. `E037` and `E085` are reported in every function, since
+   `[address taken]`. `E078` follows the same rule: a library
+   checked alone, whose only roots are its `export`s, reports neither
+   elsewhere. `E037` and `E085` are reported in every function, since
    no caller can make them right.
 2. **Constant conditions.** An `if` (statement or value), an `and`/`or`
    operand, or a `match` whose condition or scrutinee is a *constant
@@ -486,6 +486,11 @@ cannot be mounted under an `@` name.
 
 Intrinsics represent the sole mechanisms for raw arithmetic, float manipulation, and bit-level introspection.
 
+An intrinsic names what processors do (arithmetic, atomics, copying memory) or
+what only the compiler knows (sizes, layouts, tests, the stack trace). None names
+an operating system or one processor: what only one of them has is an `extern` or
+an [assembly function](#assembly-functions) in a library.
+
 Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@bit`/`@fbit` container of that width and `_native` selects `@bit_native`. Below, `W` is any suffix valid for that family (integer widths 8/16/32/64/native; float widths 16/32/64/128) and `@bitW`/`@fbitW` the matching container.
 
 | Intrinsic | Signature | Description |
@@ -556,8 +561,8 @@ Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@
 | **`@ptr_add`** | `(ptr, offset)` | The `ref unknown` that is `offset` bytes (`@bit_native`) past `ptr` (`ref unknown`). |
 | **`@ptr_to_address`** | `(ptr)` | The address of `ptr` (`ref unknown`) as a `@bit_native`. |
 | **`@address_to_ptr`** | `(address)` | The `ref unknown` at `address` (`@bit_native`); `@address_to_ptr(0x0)` is null. |
-| **`@linux_thread_clone`** | `(flags, stack, parent_tid, child_tid, tls_area, tls_size, entry, argument)` | A Linux thread from the `clone` system call: `flags` (`@bit_native`) as `clone`'s, the child on `stack` (its top, `ref unknown`), `parent_tid`/`child_tid` as `clone`'s, and its thread-local block laid out in `tls_size` zeroed bytes at `tls_area` (the thread pointer it gets with `CLONE_SETTLS`). The child calls `entry` (a C function's address, `ref unknown`: `ref` of an `export` converted with `as`) with `argument`, then exits. Returns the child's id or `-errno` (`-ENOMEM` when the area is too small). Linux x86-64 and aarch64 only, (`E035` elsewhere). |
-| **`@linux_tls_size`** | `()` | The bytes `@linux_thread_clone` needs at `tls_area` for the program's thread-local storage, wherever the area starts. Linux x86-64 and aarch64 only (`E035`). |
+| **`@thread_local_size`** | `()` | How many bytes a new thread needs for the program's `thread_local` globals, wherever they start: for a library that starts threads itself, as `Standard` does on Linux. `0x0` where the system gives each thread its own (Windows, macOS), and on a machine with no system, where a `thread_local` is one global. |
+| **`@thread_local_setup`** | `(area: ref unknown, bytes: @bit_native)` | Lays those globals out, each with its first value, in the `bytes` zeroed bytes at `area`, and returns the thread pointer (`ref unknown`) to start the thread with. Null when they are too few, and where `@thread_local_size()` is `0x0`. |
 | **`@starts_thread`** | `(entry: ref unknown)` | Says that a thread is about to run the function `entry` (`ref f as ref unknown`), for the check of globals (`E103`, §8). Runs nothing. |
 | **`@trap()`** | `()` |
  Stops the program at once with the target's trap instruction (an abnormal end, not an exit code). Does not return. As a value it is of whatever type is expected (`if c then x else @trap()`). |

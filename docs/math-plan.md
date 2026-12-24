@@ -149,7 +149,7 @@ native target. **Done**, as follows.
    `fma`, `floor` and the rest are not reached by any of today's
    intrinsics. The phase that adds each one defines its routine, and
    the audit makes sure it does.
-3. **`fp128` arithmetic** is `E078`, checked after DCE like `E035`
+3. **`fp128` arithmetic** is `E078`, checked after DCE like `E031`
    (`lilac_ir::check_live_wide_floats`). It covers arithmetic, negation
    and ordered comparisons. Literals (folded exactly), storage, copies,
    `==` and `@fbit_to_bits` still work. Software `fp128` is a later

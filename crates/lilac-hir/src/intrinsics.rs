@@ -494,15 +494,12 @@ pub enum Intrinsic {
     PtrToAddress,
     /// `@address_to_ptr(address)`: an integer address as a reference.
     AddressToPtr,
-    /// `@linux_thread_clone(flags, stack, parent_tid, child_tid, tls_area,
-    /// tls_size, entry, argument)`: Linux `clone` of a thread that calls the
-    /// C function `entry(argument)` on `stack`, then exits. With
-    /// `CLONE_SETTLS`, its thread-local storage is built in the zeroed
-    /// `tls_area` (`E035` off Linux x86-64/aarch64).
-    LinuxThreadClone,
-    /// `@linux_tls_size()`: the bytes `@linux_thread_clone` needs for a
-    /// thread's thread-local block (`E035` off Linux x86-64/aarch64).
-    LinuxTlsSize,
+    /// `@thread_local_size()`: how many bytes a thread's `thread_local`
+    /// memory needs, where the program lays it out itself, else 0.
+    ThreadLocalSize,
+    /// `@thread_local_setup(area, bytes)`: lays that memory out in `area`,
+    /// giving the thread pointer, or null.
+    ThreadLocalSetup,
     /// `@starts_thread(entry)`: says that a thread is about to run `entry`,
     /// for the check of globals (`E103`). It runs nothing.
     StartsThread,
@@ -762,8 +759,8 @@ impl Intrinsic {
         ("@ptr_add", Self::PtrAdd),
         ("@ptr_to_address", Self::PtrToAddress),
         ("@address_to_ptr", Self::AddressToPtr),
-        ("@linux_thread_clone", Self::LinuxThreadClone),
-        ("@linux_tls_size", Self::LinuxTlsSize),
+        ("@thread_local_size", Self::ThreadLocalSize),
+        ("@thread_local_setup", Self::ThreadLocalSetup),
         ("@starts_thread", Self::StartsThread),
         ("@trap", Self::Trap),
         ("@spin_hint", Self::SpinHint),
@@ -1143,7 +1140,7 @@ impl Intrinsic {
                 Some(Builtin(Ty::Bit8)),
             ),
             Self::Discard => sig(&[("place", Slot::Param("T"))], None),
-            Self::TestCount | Self::LinuxTlsSize => sig(&[], Some(native)),
+            Self::TestCount | Self::ThreadLocalSize => sig(&[], Some(native)),
             Self::TestName => sig(&[("index", Slot::TestIndex)], Some(Builtin(Ty::ByteBuffer))),
             Self::TestFunction => sig(&[("index", Slot::TestIndex)], Some(Slot::TestFunction)),
             Self::LayoutPath | Self::LayoutScalar => sig(
@@ -1242,22 +1239,10 @@ impl Intrinsic {
             Self::PtrToAddress => sig(&[("pointer", Ref(Ty::Unknown))], Some(native)),
             Self::AddressToPtr => sig(&[("address", native)], Some(Ref(Ty::Unknown))),
             Self::StartsThread => sig(&[("entry", Ref(Ty::Unknown))], None),
-            Self::LinuxThreadClone => {
-                let opaque = Ref(Ty::Unknown);
-                sig(
-                    &[
-                        ("flags", native),
-                        ("stack", opaque),
-                        ("parent_tid", opaque),
-                        ("child_tid", opaque),
-                        ("tls_area", opaque),
-                        ("tls_size", native),
-                        ("entry", opaque),
-                        ("argument", opaque),
-                    ],
-                    Some(native),
-                )
-            }
+            Self::ThreadLocalSetup => sig(
+                &[("area", Ref(Ty::Unknown)), ("bytes", native)],
+                Some(Ref(Ty::Unknown)),
+            ),
             Self::TraceSite => sig(&[("depth", native)], Some(Builtin(Ty::ByteBuffer))),
             Self::ByteBufferPtr => sig(&[("buffer", Builtin(Ty::ByteBuffer))], Some(Ref(Ty::Bit8))),
             Self::ByteBufferLen => sig(&[("buffer", Builtin(Ty::ByteBuffer))], Some(native)),
@@ -1355,11 +1340,11 @@ impl Intrinsic {
             Self::PtrAdd => "The address `offset` bytes past `pointer`.",
             Self::PtrToAddress => "A reference's address as an integer.",
             Self::AddressToPtr => "An integer address as a reference.",
-            Self::LinuxThreadClone => {
-                "Linux `clone` of a thread that calls the C function `entry(argument)` on `stack`, then exits. With `CLONE_SETTLS`, its thread-local storage is built in the zeroed `tls_area` of `tls_size` bytes. Only on Linux x86-64 and aarch64 (`E035` elsewhere)."
+            Self::ThreadLocalSize => {
+                "How many bytes of memory a new thread needs for the program's `thread_local` globals, wherever that memory starts. 0 where the system gives a thread its own (Windows and macOS) and on a machine with no system. For a library that starts threads itself."
             }
-            Self::LinuxTlsSize => {
-                "How many bytes `@linux_thread_clone` needs at `tls_area` for the program's thread-local storage. Only on Linux x86-64 and aarch64 (`E035` elsewhere)."
+            Self::ThreadLocalSetup => {
+                "Lays out a new thread's `thread_local` globals in the `bytes` zeroed bytes at `area` (`@thread_local_size()` says how many) and gives the thread pointer to start the thread with. Null when they are too few, and where `@thread_local_size()` is 0."
             }
             Self::StartsThread => {
                 "Says that a thread is about to run the function `entry`, so the compiler checks the globals its code uses (`E103`). It runs nothing. For a library that starts threads, or gives C a function to call on one; the last paragraph of the calling function's doc is shown as help."
@@ -1639,6 +1624,8 @@ impl Intrinsic {
             Self::LoadU8 => ".lilac.load_u8",
             Self::StoreU8 => ".lilac.store_u8",
             Self::TraceSite => ".lilac.trace_site",
+            Self::ThreadLocalSize => ".lilac.thread_local_size",
+            Self::ThreadLocalSetup => ".lilac.thread_local_setup",
             Self::ByteBufferPtr => ".lilac.byte_buffer_ptr",
             Self::ByteBufferLen => ".lilac.byte_buffer_len",
             Self::ByteBufferFrom => ".lilac.byte_buffer_from",

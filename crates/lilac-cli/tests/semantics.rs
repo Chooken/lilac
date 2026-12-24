@@ -491,9 +491,6 @@ through: function () nothing {
     table.run()
 }
 wide: function (x: @fbit128) r: @fbit128 => @f_add_128(x, x)
-call: function () r: @bit_native {
-    r = @linux_tls_size()
-}
 fine: function () r: @bit8 => 0x1
 ";
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("library_alone");

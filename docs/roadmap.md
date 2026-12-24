@@ -21,7 +21,7 @@ The goals behind it:
 | Stage | What | Needs | Size |
 |---|---|---|---|
 | 11 | CI passes on every system | one more run | M |
-| 12 | The compiler favours no operating system | 11 | L |
+| 12 | The compiler favours no operating system | one CI run | L |
 | 13 | Loose ends | nothing | mostly S |
 | 14 | Gaps in `Standard` | nothing (14.4 and 14.5 are better after 11) | L |
 | 15 | Speed: every program, then math | nothing | XL |
@@ -144,36 +144,31 @@ that `Standard` words, with the calls that led to it. The two small runtimes in
 
 ### 12.3 `thread_local` memory, for any system (M–L)
 
-`@linux_tls_size`, and the layout hidden inside `@linux_thread_clone`,
-become two intrinsics that name no system. Working names:
-`@thread_local_size()` says how many bytes a thread needs, and
-`@thread_local_setup(area, size)` lays them out and returns the thread
-pointer. Someone's own operating system can then have thread-locals too.
+**Done** (2026-12-24). `@linux_tls_size` and the layout that was hidden inside
+`@linux_thread_clone` are `@thread_local_size()` and
+`@thread_local_setup(area, bytes)`. The layout is LIR now
+(`lilac_ir::runtime::thread_locals`), and a backend writes one function for
+it: `@image_header`, the address of the ELF header.
 
-- About 150 lines of LLVM text in `threads.rs` become LIR in
-  `lilac_ir::runtime`, which any backend gets.
-- **To settle first:** how LIR names `__ehdr_start`, a symbol the linker
-  makes, and what the two mean where the system's loader does this job
-  (Windows, macOS, and Linux through a C library).
+- Where the system lays out a thread's memory, the size is 0 and there is
+  nothing to set up. So it is on a machine with no system, where a
+  `thread_local` is one global: thread-locals on a system of one's own still
+  need the compiler to know how that system's programs are laid out.
+- Both processors' layouts were run on 30,528 made-up program headers and
+  compared with the ABI's rules written in C.
 
 ### 12.4 Starting a thread (M)
 
-`@linux_thread_clone` becomes an assembly function in `Os.Linux`: the
-`clone` call, and the new thread's first few instructions, since it starts
-on an empty stack. `Os.spawn` calls 12.3's setup first.
-
-- **Test:** the thread tests of 11.2, in Debug and Release, on both
-  processors if CI has them.
+**Done** (2026-12-24). `@linux_thread_clone` is `Os.Linux.clone_thread`, an
+assembly function per processor. **Not yet run on Linux:** it needs a green CI
+run, like the rest of this stage.
 
 ### 12.5 Tidy up (S)
 
-- `E035` is retired, and its page says what replaced it.
-  `Target::has_syscall` goes.
-- `@spin_hint` stays: it is one operation that each processor has its own
-  instruction for.
-- `SPEC.md` states the rule for what an intrinsic is.
-- `docs/math-plan.md` plans an `@x86_cpuid` intrinsic. By the same rule it
-  is an assembly function.
+**Done** (2026-12-24). `E035` is retired and its page says what replaced it,
+`Target::has_syscall` is gone, `SPEC.md` §3 says what an intrinsic is, and
+`docs/math-plan.md` plans `cpuid` as an assembly function. `@spin_hint` stays:
+each processor has its own instruction for it.
 
 ---
 

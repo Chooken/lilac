@@ -1,5 +1,5 @@
 //! Checking a module: the verifier, and the checks of what stays live
-//! after dead-code elimination (`@compile_error`, `@linux_syscall`, 128-bit floats).
+//! after dead-code elimination (`@compile_error`, 128-bit floats).
 
 use std::collections::{HashMap, HashSet};
 
@@ -56,62 +56,11 @@ pub fn check_live_compile_errors<S: std::hash::BuildHasher>(
     }
 }
 
-/// `E035` for each `@linux_syscall` or `@linux_thread_clone` a reachable user function
-/// makes when the target has no system-call instruction (`has_syscall` is
-/// false). The
-/// runtime's own `.lilac.*` calls are the compiler's business, not the user's.
-///
-/// # Errors
-///
-/// Returns `Err` after emitting a diagnostic for every such call.
-pub fn check_live_syscalls<S: std::hash::BuildHasher>(
-    module: &LirModule,
-    has_syscall: bool,
-    names: &HashMap<String, String, S>,
-    diags: &mut Diags,
-) -> Result<(), ErrorGuaranteed> {
-    if has_syscall {
-        return Ok(());
-    }
-    let graph = CallGraph::new(module);
-    let mut failed = false;
-    for func in module.funcs.iter().filter(|func| !func.is_hidden()) {
-        for inst in func.blocks.iter().flat_map(|block| &block.insts) {
-            let LirInst::Call {
-                func: LirCallee::Builtin(name),
-                span,
-                ..
-            } = inst
-            else {
-                continue;
-            };
-            if !name.is_system_call() {
-                continue;
-            }
-            failed = true;
-            diags.emit(
-                Diagnostic::error(
-                    codes::E035,
-                    format!("`{name}` is not available on `{}`", module.target),
-                )
-                .label(*span, true, "no system-call instruction on this target".to_owned())
-                .help(format!("`{name}` needs Linux on x86-64 or aarch64; choose another arm with `@builtin.Target`"))
-                .trace(graph.trace(func.name.as_str(), *span, names)),
-            );
-        }
-    }
-    if failed {
-        Err(diags.already_reported())
-    } else {
-        Ok(())
-    }
-}
-
 /// `E078` for each 128-bit float operation (arithmetic, negation, or an
 /// ordered comparison) a reachable user function makes: no supported
 /// target has the instructions, and the software routines LLVM would
 /// call are not linked. Storing, copying and `==` of an `@fbit128` stay
-/// available. Run after DCE, like [`check_live_syscalls`].
+/// available. Run after DCE, like [`check_live_compile_errors`].
 ///
 /// # Errors
 ///
@@ -172,18 +121,14 @@ fn wide_float_operations(func: &LirFunc) -> Vec<Span> {
 
 /// Whether `func` holds something the `check_live_*` checks report: it
 /// cannot be compiled for the module's target.
-pub(crate) fn cannot_compile(func: &LirFunc, has_syscall: bool) -> bool {
-    let hidden = func.is_hidden();
-    let site = |inst: &LirInst| match inst {
-        LirInst::CompileError { .. } => true,
-        LirInst::Call {
-            func: LirCallee::Builtin(name),
-            ..
-        } => !hidden && !has_syscall && name.is_system_call(),
-        _ => false,
-    };
-    func.blocks.iter().flat_map(|block| &block.insts).any(site)
-        || (!hidden && !wide_float_operations(func).is_empty())
+pub(crate) fn cannot_compile(func: &LirFunc) -> bool {
+    let is_error = |inst: &LirInst| matches!(inst, LirInst::CompileError { .. });
+
+    func.blocks
+        .iter()
+        .flat_map(|block| &block.insts)
+        .any(is_error)
+        || (!func.is_hidden() && !wide_float_operations(func).is_empty())
 }
 
 /// The span of `inst` when it is float arithmetic on an `@fbit128`

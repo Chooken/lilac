@@ -32,11 +32,11 @@ pub use dce::{drop_unused_failures, prune_unreachable, reach, CallGraph, Edge, E
 pub use lilac_float::{FloatBits, FloatWidth};
 pub use names::{Label, PlaceName, Reg, Symbol};
 pub use runtime::{
-    build_runtime, entry_point, hook_externs, panic_runtime, test_entry_point, Entry, PanicMessage,
-    PanicRuntime,
+    build_runtime, entry_point, entry_roots, hook_externs, panic_runtime, test_entry_point, Entry,
+    PanicMessage, PanicRuntime, THREAD_LOCAL_SETUP,
 };
 pub use ty::LirTy;
-pub use verify::{check_live_compile_errors, check_live_syscalls, check_live_wide_floats, verify};
+pub use verify::{check_live_compile_errors, check_live_wide_floats, verify};
 
 /// IR version header; bump on any normative IR change.
 pub const LILAC_IR_VERSION: &str = "0.5";
@@ -1302,10 +1302,9 @@ pub enum Leaf {
     Abort,
     /// `@spin_hint()`: x86 `pause`, aarch64 `yield`, else nothing.
     SpinHint,
-    /// `@linux_thread_clone(...)`: Linux's own thread.
-    LinuxThreadClone,
-    /// `@linux_tls_size()`: the bytes a thread's thread-local block needs.
-    LinuxTlsSize,
+    /// `@image_header()`: where the program's own ELF header is in memory,
+    /// for the runtime (`runtime::thread_locals`).
+    ImageHeader,
     /// `@trace_head()`: the thread's stack-trace head slot.
     TraceHead,
     /// `@panic_depth()`: the thread's panic depth slot.
@@ -1314,7 +1313,7 @@ pub enum Leaf {
 
 impl Leaf {
     /// Every leaf.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 10] = [
         Self::Memcpy,
         Self::Memmove,
         Self::Memset,
@@ -1322,8 +1321,7 @@ impl Leaf {
         Self::PtrAdd,
         Self::Abort,
         Self::SpinHint,
-        Self::LinuxThreadClone,
-        Self::LinuxTlsSize,
+        Self::ImageHeader,
         Self::TraceHead,
         Self::PanicDepth,
     ];
@@ -1339,8 +1337,7 @@ impl Leaf {
             Self::PtrAdd => "@ptr_add",
             Self::Abort => "@lilac_abort",
             Self::SpinHint => "@spin_hint",
-            Self::LinuxThreadClone => "@linux_thread_clone",
-            Self::LinuxTlsSize => "@linux_tls_size",
+            Self::ImageHeader => "@image_header",
             Self::TraceHead => "@trace_head",
             Self::PanicDepth => "@panic_depth",
         }
@@ -1350,13 +1347,6 @@ impl Leaf {
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|leaf| leaf.name() == name)
-    }
-
-    /// Whether it is a Linux system call, which only
-    /// [`Target::has_syscall`] targets have (`E035`).
-    #[must_use]
-    pub fn is_system_call(self) -> bool {
-        matches!(self, Self::LinuxThreadClone | Self::LinuxTlsSize)
     }
 
     /// Its input and output place types.
@@ -1380,20 +1370,7 @@ impl Leaf {
                 vec![LirTy::byte_ref()],
             ),
             Self::Abort | Self::SpinHint => (vec![], vec![]),
-            Self::LinuxThreadClone => (
-                vec![
-                    LirTy::BitNative,
-                    LirTy::opaque_ref(),
-                    LirTy::opaque_ref(),
-                    LirTy::opaque_ref(),
-                    LirTy::opaque_ref(),
-                    LirTy::BitNative,
-                    LirTy::opaque_ref(),
-                    LirTy::opaque_ref(),
-                ],
-                vec![LirTy::BitNative],
-            ),
-            Self::LinuxTlsSize => (vec![], vec![LirTy::BitNative]),
+            Self::ImageHeader => (vec![], vec![LirTy::opaque_ref()]),
             Self::TraceHead => (vec![], vec![LirTy::trace_frame().to_ref().to_ref()]),
             Self::PanicDepth => (vec![], vec![LirTy::BitNative.to_ref()]),
         };
