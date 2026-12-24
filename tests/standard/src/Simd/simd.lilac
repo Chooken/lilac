@@ -1,0 +1,107 @@
+// The vectors of `Standard.Simd`: operators, comparisons and masks, lanes, and
+// reading from and writing to lists.
+
+using Standard
+using Standard.Collections
+using Standard.Simd
+using Standard.Testing
+
+ONES: Float32x4 => Float32x4.splat(1.0)
+
+kept: Int32x8 = Int32x8.ZERO
+
+test "arithmetic" {
+    a: Float32x4 = Float32x4.new(1.5, 2.0, -0.5, 4.0)
+    b: Float32x4 = a * 2.0 + ONES
+    expect_text($"{b} {a - b} {a / 0.5} {-a}", "[4, 5, 0, 9] [-2.5, -3, -0.5, -5] [3, 4, -1, 8] [-1.5, -2, 0.5, -4]")
+    expect_text($"{a.min(b)} {a.max(b)} {a.clamp(Float32x4.ZERO, ONES)} {a.abs()}", "[1.5, 2, -0.5, 4] [4, 5, 0, 9] [1, 1, 0, 1] [1.5, 2, 0.5, 4]")
+    expect_text($"{a.multiply_add(b, ONES)} {Float32x4.sqrt(b)}", "[7, 11, 1, 37] [2, 2.236068, 0, 3]")
+    expect_text($"{a.floor()} {a.ceil()} {a.trunc()} {a.round()}", "[1, 2, -1, 4] [2, 2, -0, 4] [1, 2, -0, 4] [2, 2, -1, 4]")
+    expect_text($"{a.sum()} {a.least()} {a.greatest()}", "7 -0.5 4")
+
+    a += ONES
+    a *= 2.0
+    expect(a == Float32x4.new(5.0, 6.0, 1.0, 10.0))
+}
+
+test "comparisons and masks" {
+    a: Int32x4 = Int32x4.new(1, -2, 3, 3)
+    b: Int32x4 = Int32x4.splat(3) - Int32x4.new(0, 1, 0, 5)
+    is_less: Mask32x4 = a.less_than(b)
+    expect_text($"{b} {is_less} {is_less.count()} {is_less.any()} {is_less.all()}", "[3, 2, 3, -2] [true, true, false, false] 2 true false")
+    expect_text($"{a.equal_to(b)} {a.at_most(b)} {a.at_least(b)} {a.greater_than(b)}", "[false, false, true, false] [true, true, true, false] [false, false, true, true] [false, false, false, true]")
+    expect_text($"{Int32x4.select(is_less, a, b)} {is_less.invert()}", "[1, -2, 3, -2] [false, false, true, true]")
+    expect_text($"{is_less.union(is_less.invert()).all()} {is_less.intersection(is_less.invert()).any()} {Mask32x4.NONE.count()}", "true false 0")
+    expect(a != b)
+    expect(is_less.get(1))
+
+    nan: Float64x2 = Float64x2.new(Float64.NAN, 1.0)
+    expect(nan != nan)
+    expect_text($"{nan.equal_to(nan)} {nan.min(Float64x2.ZERO)}", "[false, true] [nan, 0]")
+}
+
+test "lanes and halves" {
+    a: Float32x8 = Float32x8.new(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)
+    expect_text($"{a.reversed()} {a.low()} {a.high()}", "[8, 7, 6, 5, 4, 3, 2, 1] [1, 2, 3, 4] [5, 6, 7, 8]")
+    expect(Float32x8.from_halves(a.low(), a.high()) == a)
+    expect_text($"{a.with_lane(7, 0.5).get(7)} {a.get(0)} {Float32x8.LANES}", "0.5 1 8")
+    expect_text($"{a.to_int32()} {Int32x4.new(-1, 0, 7, 9).to_float32()}", "[1, 2, 3, 4, 5, 6, 7, 8] [-1, 0, 7, 9]")
+    expect_text($"{Float32x4.new(-1.9, 3.0e10, Float32.NAN, 1.9).to_int32()}", "[-1, 2147483647, 0, 1]")
+
+    kept = kept + 5
+    expect_text($"{kept.sum()} {(kept * 3).greatest()}", "40 15")
+}
+
+test "ranges of the integers" {
+    bytes: Uint8x16 = Uint8x16.splat(200)
+    expect_text($"{(bytes + 100).get(3)} {bytes.saturating_add(Uint8x16.splat(100)).get(3)} {bytes.saturating_subtract(Uint8x16.splat(201)).get(3)}", "44 255 0")
+    expect(bytes.greater_than(Uint8x16.splat(100)).count() == 16)
+    expect(Int32x4.splat(Int32.MIN).abs().get(0) == Int32.MIN)
+    expect(Uint8x32.splat(1).equal_to(Uint8x32.splat(1)).count() == 32)
+}
+
+test "lists" {
+    numbers: List[Float32] = List[Float32].new()
+    count: Int = 0
+
+    loop if count < 11 {
+        numbers.add(count as Float32)
+        count += 1
+    }
+
+    // As many at once as the registers hold, then the rest one by one.
+    total: WideFloat32 = WideFloat32.ZERO
+    at: Int = 0
+
+    loop if at + WideFloat32.LANES <= numbers.get_count() {
+        total += WideFloat32.load(numbers.view(), at)
+        at += WideFloat32.LANES
+    }
+
+    sum: Float32 = total.sum()
+
+    loop if at < numbers.get_count() {
+        sum += numbers.read(at)
+        at += 1
+    }
+
+    expect(sum == 55.0)
+
+    Float32x4.splat(9.0).store(ref numbers, 7)
+    expect_text($"{numbers.view()}", "[0, 1, 2, 3, 4, 5, 6, 9, 9, 9, 9]")
+}
+
+test "a vector past a list's end" {
+    expect_panic("Tried to read 4 elements from 1 on when the view only has 4.")
+    numbers: List[Float32] = List[Float32].new()
+    numbers.add(1.0)
+    numbers.add(2.0)
+    numbers.add(3.0)
+    numbers.add(4.0)
+    Float32x4.load(numbers.view(), 1)
+}
+
+test "a lane there is none of" {
+    expect_panic("lane 4 of a vector with 4")
+    Float32x4.ZERO.get(4)
+}

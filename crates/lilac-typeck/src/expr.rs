@@ -1729,7 +1729,25 @@ impl Checker<'_> {
             return HirExpr::poison(span);
         }
         let (left, right) = (self.auto_deref(left), self.auto_deref(right));
+        let (left, right) = self.fit_literals(fcx, hook_name(op), [lhs, rhs], [left, right]);
         self.operator_call(op, left, right, span, None)
+    }
+
+    /// The checked `sides` of an operator, one that is a literal taking the
+    /// type `hook` wants beside the other ([`Self::fit_literal`]).
+    fn fit_literals(
+        &mut self,
+        fcx: &mut FnCx,
+        hook: &str,
+        sides: [&Expr; 2],
+        [mut left, mut right]: [HirExpr; 2],
+    ) -> (HirExpr, HirExpr) {
+        match sides.map(is_literal) {
+            [false, true] => right = self.fit_literal(fcx, hook, &left, sides[1], right, 1),
+            [true, false] => left = self.fit_literal(fcx, hook, &right, sides[0], left, 0),
+            _ => {}
+        }
+        (left, right)
     }
 
     /// `left op right` through the operator's hook ([`Self::operator_hook`];
@@ -1909,22 +1927,20 @@ impl Checker<'_> {
         if left.ty.is_error() || right.ty.is_error() {
             return HirExpr::poison(span);
         }
-        let (mut left, mut right) = (self.auto_deref(left), self.auto_deref(right));
-        match (is_literal(lhs), is_literal(rhs)) {
-            (false, true) => right = self.fit_literal(fcx, &left, rhs, right, 1),
-            (true, false) => left = self.fit_literal(fcx, &right, lhs, left, 0),
-            _ => {}
-        }
+        let (left, right) = (self.auto_deref(left), self.auto_deref(right));
+        let (left, right) = self.fit_literals(fcx, EQL_HOOK, [lhs, rhs], [left, right]);
         self.equality_call(left, right, span, what)
     }
 
-    /// `literal`, operand `at` of an `==` with `value`, already checked as
-    /// `checked`. When no `@eql` takes it as that and exactly one compares
-    /// the value with another type the literal can be, it is that type:
-    /// `version == 2` with an `@eql` of a `Version` and an `Int`.
+    /// `literal`, operand `at` of an operator with `value`, already checked
+    /// as `checked`. When no overload of `hook` takes it as that and exactly
+    /// one takes the value with another type the literal can be, it is that
+    /// type: `version == 2` with an `@eql` of a `Version` and an `Int`, or
+    /// `position * 2.0` with a `@mul` of a `Position` and a `Float32`.
     pub(crate) fn fit_literal(
         &mut self,
         fcx: &mut FnCx,
+        hook: &str,
         value: &HirExpr,
         literal: &Expr,
         checked: HirExpr,
@@ -1935,7 +1951,7 @@ impl Checker<'_> {
             return checked;
         }
         let others: Vec<TypeId> = self
-            .overloads(EQL_HOOK)
+            .overloads(hook)
             .iter()
             .filter(|hook| hook.sig.params.len() == 2 && hook.sig.params[1 - at].id == id)
             .map(|hook| hook.sig.params[at].id)
@@ -2754,7 +2770,7 @@ fn operand_arg(param: TypeRef, operand: HirExpr) -> HirExpr {
 }
 
 /// The hook a binary operator calls.
-fn hook_name(op: BinOp) -> &'static str {
+pub(crate) fn hook_name(op: BinOp) -> &'static str {
     let index = match op {
         BinOp::Add => 0,
         BinOp::Sub => 1,
@@ -2823,7 +2839,7 @@ pub(crate) fn takes_expected_type(expr: &Expr) -> bool {
 
 /// Whether `expr` is one literal: a number (negative too), a character or
 /// a string.
-fn is_literal(expr: &Expr) -> bool {
+pub(crate) fn is_literal(expr: &Expr) -> bool {
     matches!(expr, Expr::Number(..) | Expr::Char(..) | Expr::Str(..)) || is_negative_literal(expr)
 }
 

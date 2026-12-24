@@ -1,0 +1,38 @@
+using Transcript
+using Standard
+
+// A literal beside an operand of another type takes the one type an overload
+// of the operator wants there.
+
+Position: structure {
+    x: Float32
+    y: Float32
+
+    @mul: function (lhs: Position, rhs: Float32) Position => Position { x = lhs.x * rhs, y = lhs.y * rhs }
+    @mul: function (lhs: Float32, rhs: Position) Position => rhs * lhs
+    @sub: function (lhs: Position, rhs: Position) Position => Position { x = lhs.x - rhs.x, y = lhs.y - rhs.y }
+}
+
+Steps: structure {
+    count: Int
+
+    @add: function (lhs: Steps, rhs: Int) Steps => Steps { count = lhs.count + rhs }
+    @greater_than: function (lhs: Steps, rhs: Int) Bool => lhs.count > rhs
+}
+
+program: function () nothing {
+    position: Position = Position { x = 1.5, y = 2.0 } * 2.0
+    position = 0.5 * position
+    position *= 4.0
+    position = -1.0 * position
+    print_line($"{position.x} {position.y}")
+
+    steps: Steps = Steps { count = 3 } + 4
+    steps += 10
+    print_line($"{steps.count} {steps > 16} {steps > 17}")
+}
+
+test "literal_operands" {
+    program()
+    Transcript.expect_printed("-6 -8\n17 true false\n")
+}

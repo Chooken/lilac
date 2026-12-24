@@ -399,7 +399,7 @@ impl Checker<'_> {
         if checked.ty.is_error() {
             return HirPattern::Int(0);
         }
-        let literal = self.fit_literal(fcx, &value, &literal, checked, 1);
+        let literal = self.fit_literal(fcx, EQL_HOOK, &value, &literal, checked, 1);
         let test = self.equality_call(value, literal, span, "==");
         let test = self.cond_of(test, "match");
         if test.ty.is_error() {

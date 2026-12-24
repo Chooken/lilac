@@ -25,6 +25,28 @@ MemoryView[T]: scoped structure {
                 @panic($"The memory changed while a view read it: the view reaches {self.back} but only {live} elements are left.")
             }
         }
+
+        /// Where the `count` elements from `at` on are, all of them checked
+        /// at once: for code that reads several together, such as a vector.
+        run: function (self: readonly MemoryView[T], at: Int, count: Int) address: ref unknown {
+
+            fits: Bool = at >= 0 and at <= self.get_count() - count
+            is_live: Bool = self.back <= self.count and self.back <= self.memory.get_count()
+
+            if not fits or not is_live {
+                @unlikely()
+                self.refuse_run(at, count)
+            }
+
+            first: UnsafeSlice[T] = self.memory.get_slice()
+            address = @ptr_add(ref first.ptr as ref unknown, (self.front + at) * @size_of(T))
+        }
+
+        /// The panic of a `run` that is not all there.
+        refuse_run: function (self: readonly MemoryView[T], at: Int, count: Int) never {
+            self.check()
+            @panic($"Tried to read {count} elements from {at} on when the view only has {self.get_count()}.")
+        }
     }
 
     /// The view of the elements `range` covers in `memory`, whose first

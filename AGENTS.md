@@ -308,6 +308,10 @@
 - `examples/assets` (roadmap 9.8, `tests/assets_example.rs`) is the
   engine-shaped proof of the thread tools: workers with an arena each, a
   channel each way, a lock-free table on the main thread.
+- `Standard.Simd`: the vector types and their masks, each a structure over one
+  `@vector`, are written by `python scripts/simd_types.py lib/Standard/Simd`
+  (all but `wide.lilac`): change the script and rerun it. `vectors.rs` checks
+  that the files are its output; `tests/standard/src/Simd` has the tests.
 - `Standard.Threads` (`docs/threads-plan.md` phase 3): `Thread[T]` and
   `ThreadGroup[T]` own their jobs; `ScopedThread[T]` and
   `ScopedThreadGroup[T]` are exclusive scoped structures whose jobs may

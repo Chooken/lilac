@@ -588,3 +588,14 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   back on the exact one when the last digit is in doubt.
 - **Why.** `docs/roadmap.md`, 15.5 and 15.6.
 - **Tests.** `crates/lilac-cli/tests/math.rs`, `bench/math`.
+
+## `Standard.Simd`
+
+- **What.** `Float32x4` and seven more, vectors of numbers with the operators of the
+  numbers themselves, and their masks (`Mask32x4`). `WideFloat32` is the one that
+  fills this build's registers.
+- **Also.** Beside a value of another type, a number written in the code takes the
+  type an operator wants there: `position * 2.0` needs only a `@mul` of a
+  `Position` and a `Float32`.
+- **Why.** `docs/roadmap.md`, 16.3.
+- **Tests.** `tests/standard`'s `Simd`, `tests/language`'s `literal_operands`.

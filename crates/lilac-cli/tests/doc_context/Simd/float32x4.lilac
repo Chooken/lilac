@@ -1,0 +1,6 @@
+using Standard
+using Standard.Simd
+
+main: function () nothing {
+    // example
+}

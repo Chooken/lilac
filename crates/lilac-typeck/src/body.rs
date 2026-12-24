@@ -21,6 +21,7 @@ use lilac_ty::{Builtin, FuncSig, TypeId, TypeRef};
 
 use crate::calls::Called;
 use crate::closures::Bound;
+use crate::expr::{hook_name, is_literal};
 use crate::failure::GuardElse;
 use crate::readonly::{is_readonly_place, is_readonly_value, Slot};
 use crate::reflect::Assumption;
@@ -734,7 +735,10 @@ impl Checker<'_> {
         if right.ty.is_error() {
             return;
         }
-        let right = self.auto_deref(right);
+        let mut right = self.auto_deref(right);
+        if is_literal(value) {
+            right = self.fit_literal(fcx, hook_name(op), &left, value, right, 1);
+        }
         let result = self.operator_call(op, left, right, span, Some(op_span));
         if result.ty.is_error() {
             return;

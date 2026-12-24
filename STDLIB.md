@@ -99,6 +99,20 @@ that makes a `Formatter` of its own.
 | `Empty` | a type with nothing in it |
 | `Constant[T]` | a value that cannot be changed |
 
+## `Standard.Simd`
+
+Several numbers worked on at once, for the few loops where it matters:
+`Float32x4`, `Float32x8`, `Float64x2`, `Float64x4`, `Int32x4`, `Int32x8`,
+`Uint8x16` and `Uint8x32`, with the operators of the numbers themselves, so
+`a * b + c` works on every lane. `load` and `store` read and write a list's
+numbers and check that they are there; `sum`, `least` and `greatest` combine the
+lanes. `WideFloat32` (and `WideFloat64`, `WideInt32`, `WideUint8`) is the one that
+fills the registers of the processor the build is for, `LANES` numbers.
+
+Comparing gives a mask (`Mask32x4`, `Mask32x8`, `Mask64x2`, `Mask64x4`, `Mask8x16`,
+`Mask8x32`) with `any`, `all` and `count`, and `select` picks lanes by one. They
+are written by `scripts/simd_types.py`.
+
 ## `Standard.Collections`
 
 | Type | What it is |

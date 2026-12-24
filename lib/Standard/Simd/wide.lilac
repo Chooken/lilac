@@ -1,0 +1,28 @@
+// The vectors that fill the registers this build may use, for a loop that takes
+// however many numbers it can at once (`WideFloat32.LANES`).
+
+if @builtin.Target.Features.avx2 {
+    /// The `Float32`s a register of this build holds.
+    WideFloat32: alias Float32x8
+
+    /// The `Float64`s a register of this build holds.
+    WideFloat64: alias Float64x4
+
+    /// The `Int32`s a register of this build holds.
+    WideInt32: alias Int32x8
+
+    /// The `Uint8`s a register of this build holds.
+    WideUint8: alias Uint8x32
+} else {
+    /// The `Float32`s a register of this build holds.
+    WideFloat32: alias Float32x4
+
+    /// The `Float64`s a register of this build holds.
+    WideFloat64: alias Float64x2
+
+    /// The `Int32`s a register of this build holds.
+    WideInt32: alias Int32x4
+
+    /// The `Uint8`s a register of this build holds.
+    WideUint8: alias Uint8x16
+}

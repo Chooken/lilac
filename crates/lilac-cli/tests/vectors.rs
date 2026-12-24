@@ -530,3 +530,40 @@ fn the_check_catches_a_wrong_lane() {
     };
     assert!(output.contains("FAIL @i_sub_32x4"), "{output}");
 }
+
+/// `Standard.Simd` is what its generator writes. Skipped without Python.
+#[test]
+fn the_library_matches_its_generator() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let out = std::env::temp_dir().join(format!("lilac-simd-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let output = Command::new("python")
+        .arg(root.join("scripts/simd_types.py"))
+        .arg(&out)
+        .output();
+    let output = match output {
+        Ok(output) => output,
+        Err(error) => {
+            eprintln!("skipping: no Python ({error})");
+            return;
+        }
+    };
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+
+    let read = |path: &Path| {
+        let text = std::fs::read_to_string(path).expect("reads a file");
+        text.replace("\r\n", "\n")
+    };
+    for file in std::fs::read_dir(&out).expect("wrote the files") {
+        let file = file.expect("reads the folder").path();
+        let name = file.file_name().expect("a file");
+        let ours = root.join("lib/Standard/Simd").join(name);
+        assert!(
+            read(&file) == read(&ours),
+            "{} is stale: run scripts/simd_types.py lib/Standard/Simd",
+            ours.display()
+        );
+    }
+    let _ = std::fs::remove_dir_all(&out);
+}

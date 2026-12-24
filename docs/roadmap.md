@@ -637,10 +637,21 @@ Shuffle, select, insert and extract, conversions, and adding a vector up.
 (`@int_to_float`), and `@vector_reinterpret` reads the same bytes as another
 vector. Every operation is compared with the scalar one on generated inputs.
 
-### 16.3 `Standard.Math.Simd` (L)
+### 16.3 `Standard.Simd` (L)
 
 `Float32x4` and the others, with operators, so a beginner writes `a * b + c`
 and never sees an intrinsic.
+
+**Done** (2026-12-25) for `Float32`, `Float64`, `Int32` and `Uint8`, in one
+register of 16 bytes and of 32 (`Float32x4`, `Float32x8`); the other widths wait
+until something needs them. `WideFloat32` is the one that fills this build's
+registers. `load` and `store` take a list's view and check its end, and a
+comparison gives a `Mask32x4`, which `select` takes. It is `Standard.Simd`, since
+there is no `Standard.Math`. On the way, a literal beside an operand took the
+type an overload wants for `==` only; now it does for every operator
+(`position * 2.0`). A dot product of two lists of 4,096 `Float32`s takes 0.9 µs
+where one number at a time takes 4.3, and 0.5 µs with `--cpu=native`. A program
+that uses none of it compiles about 8% slower.
 
 ### 16.4 Math on vectors (L)
 
