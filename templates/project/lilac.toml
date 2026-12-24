@@ -57,6 +57,9 @@ args = []
 # How Windows debuggers show the types declared here: a .natvis file,
 # put in the PDB.
 # natvis = "types.natvis"
+# How lldb shows the types declared here: a Python file, which the
+# one the build writes loads (`obj/lilac_<name>.py`).
+# lldb = "types_lldb.py"
 # The symbol the program starts at (--link-entry=). By default,
 # Lilac's own entry.
 # entry = "start"

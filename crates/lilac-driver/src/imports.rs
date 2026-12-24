@@ -38,6 +38,8 @@ pub(crate) struct LibraryManifests {
     pub frameworks: Vec<String>,
     /// `link.natvis` of each library, in mount order.
     pub natvis: Vec<PathBuf>,
+    /// `link.lldb` of each library, in mount order.
+    pub lldb: Vec<PathBuf>,
 }
 
 /// The kind of system library `target`'s native link imports from: a DLL
@@ -67,6 +69,7 @@ impl Session {
                 .collect(),
             frameworks: Vec::new(),
             natvis: Vec::new(),
+            lldb: Vec::new(),
         };
         let mut failed = false;
         for (name, dir) in self.config.libraries.clone() {
@@ -98,6 +101,8 @@ impl Session {
             );
             let natvis = manifest.natvis.map(|file| dir.join(file.value));
             found.natvis.extend(natvis);
+            let lldb = manifest.lldb.map(|file| dir.join(file.value));
+            found.lldb.extend(lldb);
             if let Some(frameworks) = manifest.ios.frameworks {
                 found.frameworks.extend(frameworks.value);
             }
@@ -196,5 +201,12 @@ impl Session {
     #[must_use]
     pub fn library_natvis(&self) -> &[PathBuf] {
         &self.output.libraries.natvis
+    }
+
+    /// The Python files the mounted libraries' manifests name (`link.lldb`),
+    /// which show their types in lldb.
+    #[must_use]
+    pub fn library_lldb(&self) -> &[PathBuf] {
+        &self.output.libraries.lldb
     }
 }

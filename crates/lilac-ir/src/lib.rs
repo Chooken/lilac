@@ -20,6 +20,7 @@ use lilac_target::{Scalar, Target};
 
 mod dce;
 pub mod debug;
+pub mod lldb;
 mod names;
 pub mod natvis;
 mod print;

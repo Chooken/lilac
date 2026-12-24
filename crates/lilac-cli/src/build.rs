@@ -550,6 +550,9 @@ fn emit_and_link(
     let opt = crate::opt_level(session.config.optimize);
     let object_name = file_name(&paths.obj);
     let natvis = natvis_files(module, session, debug.as_deref(), link)?;
+    if let Some(debug) = debug.as_deref() {
+        write_lldb_file(module, session, debug, link)?;
+    }
     let mut backend = lilac_codegen_llvm::LlvmBackend::new(session.config.target, opt)
         .with_code_model(link.settings.code_model)
         .with_cpu(session.config.cpu)
@@ -618,6 +621,25 @@ fn natvis_files(
         .chain(named)
         .map(|file| absolute(&file))
         .collect())
+}
+
+/// Writes the Python file that shows the program's values in lldb, beside
+/// the object file. It loads the libraries' and the project's.
+fn write_lldb_file(
+    module: &lilac_ir::LirModule,
+    session: &Session,
+    debug: &lilac_ir::debug::DebugSources,
+    link: &Link<'_>,
+) -> Result<(), String> {
+    let files = session.library_lldb().iter().chain(&link.settings.lldb);
+    let files: Vec<PathBuf> = files.map(|file| absolute(file)).collect();
+    let obj = &link.paths.obj;
+    let name = obj.file_stem().unwrap_or_default().to_string_lossy();
+    let path = obj.with_file_name(lilac_ir::lldb::file_name(&name));
+    write_file(
+        &path,
+        lilac_ir::lldb::text(module, debug, &files).as_bytes(),
+    )
 }
 
 /// The linker program, its arguments, and a short name for the progress

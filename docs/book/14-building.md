@@ -154,8 +154,16 @@ Your own structures show their fields. To show one some other way, write a
 natvis = "types.natvis"
 ```
 
-On Linux and macOS values show their insides for now: an `Int` reads
-`{data = 9}`.
+lldb shows values the same way, with type names as you write them, once it has
+loaded the file a debug build writes beside the program's object file. In lldb,
+or as an `initCommands` entry of VS Code's CodeLLDB:
+
+```text
+command script import build/debug/obj/lilac_<name>.py
+```
+
+To show a type of your own some other way there, write lldb's Python for it and
+name the file as `lldb` in the same place.
 
 Your own code can ask which mode it's built in:
 

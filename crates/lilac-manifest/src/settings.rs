@@ -277,6 +277,14 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         section: "link",
+        key: "lldb",
+        kind: Kind::File,
+        default: None,
+        flag: None,
+        about: "How lldb shows the types declared here: a Python file, loaded by obj/lilac_<name>.py.",
+    },
+    Setting {
+        section: "link",
         key: "entry",
         kind: Kind::Text,
         default: None,
@@ -527,6 +535,8 @@ pub struct Manifest {
     pub link_script: Option<Spanned<PathBuf>>,
     /// `link.natvis`, as written.
     pub natvis: Option<Spanned<PathBuf>>,
+    /// `link.lldb`, as written.
+    pub lldb: Option<Spanned<PathBuf>>,
     /// `link.entry`.
     pub link_entry: Option<Spanned<String>>,
     /// `[imports]`, in the file's order.
@@ -559,6 +569,7 @@ impl Manifest {
             link_args: None,
             link_script: None,
             natvis: None,
+            lldb: None,
             link_entry: None,
             imports: Vec::new(),
             ios: IosManifest::default(),
@@ -566,23 +577,27 @@ impl Manifest {
     }
 
     /// Whether this is a library's manifest: it says only what a library
-    /// says (`[imports]`, `ios.frameworks`, `link.natvis`), and says something. The
-    /// editor takes no such manifest as a project's.
+    /// says (`[imports]`, `ios.frameworks`, `link.natvis`, `link.lldb`), and says
+    /// something. The editor takes no such manifest as a project's.
     #[must_use]
     pub fn is_library(&self) -> bool {
         self.says_only_library()
-            && (!self.imports.is_empty() || self.ios.frameworks.is_some() || self.natvis.is_some())
+            && (!self.imports.is_empty()
+                || self.ios.frameworks.is_some()
+                || self.natvis.is_some()
+                || self.lldb.is_some())
     }
 
     /// Whether it says nothing a library does not say: no setting but
-    /// `[imports]`, `ios.frameworks` and `link.natvis`. A mounted library's manifest that
-    /// says more is a project's, and the build reads none of it.
+    /// `[imports]`, `ios.frameworks`, `link.natvis` and `link.lldb`. A mounted
+    /// library's manifest that says more is a project's, and the build reads none of it.
     #[must_use]
     pub fn says_only_library(&self) -> bool {
         let mut rest = self.clone();
         rest.imports.clear();
         rest.ios.frameworks = None;
         rest.natvis = None;
+        rest.lldb = None;
         rest.path = self.dir.join(MANIFEST_FILE);
         rest == Self::empty(&self.dir)
     }
@@ -790,6 +805,10 @@ impl Reader<'_> {
             "natvis" => {
                 let read = self.file(&name, value);
                 self.manifest.natvis = read.map(|value| Spanned { value, span });
+            }
+            "lldb" => {
+                let read = self.file(&name, value);
+                self.manifest.lldb = read.map(|value| Spanned { value, span });
             }
             "entry" => {
                 let read = self.text(&name, value);
@@ -1404,6 +1423,8 @@ pub struct Settings {
     pub link_script: Option<PathBuf>,
     /// The project's `.natvis`.
     pub natvis: Option<PathBuf>,
+    /// The project's file for lldb.
+    pub lldb: Option<PathBuf>,
     /// The entry symbol; `None` is Lilac's own (`LinkInfo::entry_symbol`).
     pub link_entry: Option<String>,
     /// The project's own `[imports]`.
@@ -1538,6 +1559,8 @@ impl Settings {
         }
         let natvis = manifest.natvis.as_ref();
         self.natvis = natvis.map(|file| manifest.dir.join(&file.value));
+        let lldb = manifest.lldb.as_ref();
+        self.lldb = lldb.map(|file| manifest.dir.join(&file.value));
         if self.link_entry.is_none() {
             self.link_entry = spanned_value(manifest.link_entry.as_ref());
         }

@@ -53,6 +53,8 @@ const UNSIGNED: u32 = 0x07;
 pub(crate) struct FunctionDebug<'ctx> {
     subprogram: DISubprogram<'ctx>,
     file: u32,
+    /// The line it starts at.
+    line: u32,
     others: HashMap<u32, DIScope<'ctx>>,
     /// The blocks inside it that hold variables, the outer ones first.
     blocks: Vec<(Span, DIScope<'ctx>)>,
@@ -513,6 +515,7 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
         let mut scope = FunctionDebug {
             subprogram,
             file: at.file,
+            line: at.line,
             others: HashMap::new(),
             blocks: Vec::new(),
         };
@@ -570,6 +573,14 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
         };
         self.builder
             .create_debug_location(self.context, at.line, at.column, place, None)
+    }
+
+    /// Where a function sets up its memory: its start. At the declaration of
+    /// each local, a breakpoint there would stop before the function has run.
+    pub(crate) fn entry_location(&self, scope: &FunctionDebug<'ctx>) -> DILocation<'ctx> {
+        let own = scope.subprogram.as_debug_info_scope();
+        self.builder
+            .create_debug_location(self.context, scope.line, 0, own, None)
     }
 
     /// Ends the module's debug information, before it is checked.

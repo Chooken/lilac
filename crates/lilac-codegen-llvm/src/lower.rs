@@ -1052,7 +1052,12 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             builder.position_at_end(basic_block);
             for inst in &block.insts {
                 self.at.set(inst.span());
-                locate(inst.span(), &mut scope);
+                match (inst, &self.debug, &scope) {
+                    (LirInst::Alloca { .. }, Some(debug), Some(scope)) => {
+                        builder.set_current_debug_location(debug.entry_location(scope));
+                    }
+                    _ => locate(inst.span(), &mut scope),
+                }
                 self.lower_inst(inst, &builder, &mut state);
             }
             self.at.set(block.term.span());

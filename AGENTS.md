@@ -960,6 +960,10 @@
   project's. `Standard`'s is `standard.natvis`: it reads private fields, so
   change both (`standards_natvis_names_what_is_there`). Try one with `cdb`:
   `dx name`.
+  lldb's counterpart is Python: the build writes `obj/lilac_<name>.py`
+  (`lilac_ir::lldb`, from `lldb.py`) for the eithers, which loads the files of
+  `link.lldb`, such as `standard_lldb.py`. `tests/lldb.rs` runs it live; on Windows
+  set `LILAC_LLDB` to an lldb with Python (a JetBrains IDE has one).
   Variables (8.2): lowering lists each function's named parameters, outs
   and locals (`Lowered::variables`, `lilac_ir::debug::LirVariable`) and
   each layout's type as written (`Lowered::type_names`), and
@@ -1629,8 +1633,8 @@
   namespaces, relative to it (`"."` its own), whose `extern`s it gives.
   Only `extern`s declared directly in one count; a DLL and a dylib may
   share a namespace, since a target links one kind. A mounted library's
-  manifest that says more than `[imports]`, `ios.frameworks` and
-  `link.natvis`
+  manifest that says more than `[imports]`, `ios.frameworks`,
+  `link.natvis` and `link.lldb`
   (`Manifest::says_only_library`) is a project's and is not read, and
   the editor passes over a library's (`Manifest::is_library`) when it
   looks for a file's project. After DCE the driver maps each live

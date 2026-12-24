@@ -9,6 +9,7 @@
 "api-ms-win-core-synch-l1-2-0.dll" = ["Os.Windows.Synchronization"]
 "/usr/lib/libSystem.B.dylib" = ["Os", "Os.MacOs", "C"]
 
-# How Windows debuggers show the types here.
+# How Windows debuggers and lldb show the types here.
 [link]
 natvis = "standard.natvis"
+lldb = "standard_lldb.py"

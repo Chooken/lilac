@@ -758,6 +758,7 @@ fn an_empty_manifest_is_the_defaults() {
             cpu: Cpu::Baseline,
             link_script: None,
             natvis: None,
+            lldb: None,
             link_entry: None,
             imports: Vec::new(),
             ios: Ios::default(),
@@ -1211,6 +1212,10 @@ fn imports_name_system_libraries() {
     assert!(shown.is_library());
     let settings = Settings::resolve(Some(&shown), &Overrides::default(), host());
     assert_eq!(settings.natvis, Some(shown.dir.join("it.natvis")));
+    let shown = manifest("[link]\nlldb = \"it.py\"\n", &["proj/it.py"]);
+    assert!(shown.is_library());
+    let settings = Settings::resolve(Some(&shown), &Overrides::default(), host());
+    assert_eq!(settings.lldb, Some(shown.dir.join("it.py")));
     let project = manifest(
         "[project]\nname = \"game\"\n[imports]\n\"user32.dll\" = [\"Ui\"]\n",
         &[],

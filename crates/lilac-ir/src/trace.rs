@@ -242,7 +242,10 @@ fn instrument_func(
             while let Some(alloca) = old.next_if(|inst| matches!(inst, LirInst::Alloca { .. })) {
                 insts.push(alloca);
             }
-            insts.extend(prologue(reg(), reg(), reg(), span));
+            // At the function's start, for a debugger, not at the `return`.
+            let start = insts.iter().chain(old.peek()).map(LirInst::span);
+            let start = start.chain([span]).find(|span| !span.is_dummy());
+            insts.extend(prologue(reg(), reg(), reg(), start.unwrap_or(span)));
         }
         for inst in old {
             if let LirInst::Call {

@@ -208,6 +208,15 @@ gets lldb formatters like its `.natvis`. It needs a working lldb, so a Linux
 or macOS machine, or CI. Also open `Standard`'s `.natvis` in Visual Studio
 once, which has only been tried in WinDbg.
 
+**Done** (2026-12-25), but for the look in Visual Studio. A build with debug
+information writes `obj/lilac_<name>.py`, which lldb loads with `command script
+import`: it shows the program's eithers, and loads the files libraries name
+(`link.lldb`, `Standard`'s is `standard_lldb.py`). It works with a PDB's names and
+with DWARF's. Tried live on Windows with the lldb inside Rider; Linux and macOS
+run the same test in CI. That test also found that a breakpoint on a local's
+line stopped at the start of the function first, with every value still zero.
+A function's memory is now set up on its first line.
+
 ### 13.5 Globals across threads, everywhere (S–M)
 
 **Done** (2026-12-24). `lilac check` looks for `E103` in each other build that
