@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.1
+
+- `unsafe` (before `ref`), `tagless` (before `either`) and `assembly`
+  (before `function`) are highlighted as keywords.
+
 ## 0.12.0
 
 - Constants (`true`, `false`, `Int.MAX`, and those a program declares with

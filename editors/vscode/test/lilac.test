@@ -159,5 +159,38 @@ n: $"a {f("x")} b"
 //            ^ punctuation.section.interpolation.end.lilac
 //             ^^^ string.interpolated.lilac
 
+// SYNTAX TEST "source.lilac" "words that are keywords only in their place"
+  next: unsafe ref Node
+//      ^^^^^^ storage.type.lilac
+//             ^^^ storage.type.lilac
+
+  nodes: Pair[unsafe ref Node]
+//            ^^^^^^ storage.type.lilac
+
+  unsafe: Int
+//^^^^^^ - storage.type.lilac
+
+  unsafe_free(node)
+//^^^^^^^^^^^ - storage.type.lilac
+
+Word: tagless either {
+// <---- entity.name.type.lilac
+//    ^^^^^^^ storage.type.lilac
+//            ^^^^^^ storage.type.lilac
+
+Cell[T]: tagless either {
+//       ^^^^^^^ storage.modifier.lilac
+
+  tagless = 1
+//^^^^^^^ - storage.modifier.lilac
+
+add_one: assembly function (value: @bit32) result: @bit32 {
+// <------- entity.name.function.lilac
+//       ^^^^^^^^ storage.type.lilac
+//                ^^^^^^^^ storage.type.lilac
+
+  assembly = 1
+//^^^^^^^^ - storage.type.lilac
+
 // SYNTAX TEST "source.lilac" "empty input"
 

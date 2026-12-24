@@ -24,7 +24,7 @@
     "decl-names": {
       "patterns": [
         {
-          "match": "^\\s*(@?[A-Za-z_]\\w*)(\\s*:)(\\s*)((?:extern|export)\\s+)?(function)\\b",
+          "match": "^\\s*(@?[A-Za-z_]\\w*)(\\s*:)(\\s*)((?:extern|export|assembly)\\s+)?(function)\\b",
           "captures": {
             "1": { "name": "entity.name.function.lilac" },
             "2": { "name": "keyword.operator.lilac" },
@@ -33,7 +33,7 @@
           }
         },
         {
-          "match": "^\\s*([A-Za-z_]\\w*)(\\s*:)(\\s*)((?:(?:exclusive\\s+)?scoped\\s+)?structure|either)\\b",
+          "match": "^\\s*([A-Za-z_]\\w*)(\\s*:)(\\s*)((?:(?:exclusive\\s+)?scoped\\s+)?structure|(?:tagless\\s+)?either)\\b",
           "captures": {
             "1": { "name": "entity.name.type.lilac" },
             "2": { "name": "keyword.operator.lilac" },
@@ -56,11 +56,14 @@
         { "match": "(?<=:\\s)\\s*thread_local(?=\\s+[@A-Za-z_])", "name": "storage.modifier.lilac" },
         { "match": "\\bexclusive(?=\\s+scoped\\s+structure\\b)", "name": "storage.modifier.lilac" },
         { "match": "\\bscoped(?=\\s+structure\\b)", "name": "storage.modifier.lilac" },
+        { "match": "\\btagless(?=\\s+either\\b)", "name": "storage.modifier.lilac" },
+        { "match": "\\bassembly(?=\\s+function\\b)", "name": "storage.type.lilac" },
         { "match": "^\\s*(test)(?=\\s*\")", "captures": { "1": { "name": "storage.type.lilac" } } },
         { "match": "\\b(using)\\b", "name": "keyword.control.import.lilac" },
         { "match": "\\b(private)\\b", "name": "storage.modifier.lilac" },
         { "match": "\\b(ref|unknown|nothing|self)\\b", "name": "storage.type.lilac" },
         { "match": "(?<=\\))[ \\t]*\\bnever\\b(?![ \\t]*[:.\\[])", "name": "storage.type.lilac" },
+        { "match": "\\bunsafe(?=[ \\t]+ref\\b)", "name": "storage.type.lilac" },
         { "match": "\\b(readonly|lent)(?=[ \\t]+[A-Za-z_@])", "name": "storage.type.lilac" },
         { "match": "\\b(if|then|else|loop|match|break|continue|return|fail)\\b", "name": "keyword.control.lilac" },
         { "match": "\\b(and|or|not)\\b", "name": "keyword.operator.lilac" },
