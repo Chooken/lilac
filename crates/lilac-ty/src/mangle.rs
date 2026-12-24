@@ -347,7 +347,8 @@ pub fn demangle_bounded(symbol: &str, limit: usize) -> Option<String> {
 /// `text` with every region that follows a symbol character (a name's
 /// last letter, or another region) written as Lilac types, each cut past
 /// [`DEMANGLE_LIMIT`] bytes: the filter `lilac demangle` runs over its
-/// input. Everything else is copied as it is.
+/// input. An ELF object spells a hook's `@` as `$` (`Int.$add(…)`), which is
+/// written as `@` again. Everything else is copied as it is.
 pub fn demangle_text(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
@@ -358,7 +359,16 @@ pub fn demangle_text(text: &str) -> String {
             && at > 0
             && matches!(bytes[at - 1], b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'_' | b'@' | b']' | b')');
         if let Some(region) = opens.then(|| Parsed::parse(&bytes[at..])).flatten() {
-            out.push_str(&text[copied..at]);
+            let readable = &text[copied..at];
+            let word = readable.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+            match word.strip_suffix('$') {
+                Some(before) if bytes[at] == b'(' => {
+                    out.push_str(before);
+                    out.push('@');
+                    out.push_str(&readable[word.len()..]);
+                }
+                _ => out.push_str(readable),
+            }
             let mut shown = Out::new(DEMANGLE_LIMIT);
             region.print(&mut shown);
             out.push_str(&shown.finish());
@@ -1301,6 +1311,7 @@ mod tests {
             "    alloca [4 x #bit32] %a : zeroed\n",
             "define void @\"Q[mm].get\"(ptr %in0) {\n",
             "see x[m] and [m] and f(mEh)\n",
+            "T Standard.Bool.$conversion(mEh) and $conversion(mEh) and $x[m]\n",
         );
         assert_eq!(
             demangle_text(text),
@@ -1309,6 +1320,8 @@ mod tests {
                 "    alloca [4 x #bit32] %a : zeroed\n",
                 "define void @\"Q[@bit32, @bit32].get\"(ptr %in0) {\n",
                 "see x[@bit32] and [m] and f(@bit32) -> @bit8\n",
+                "T Standard.Bool.@conversion(@bit32) -> @bit8 and @conversion(@bit32) -> @bit8 ",
+                "and $x[@bit32]\n",
             )
         );
         assert_eq!(demangle_text("no symbols here"), "no symbols here");

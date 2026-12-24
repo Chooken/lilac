@@ -498,7 +498,7 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
         let subprogram = self.builder.create_function(
             file.as_debug_info_scope(),
             self.sources.name(func.name.as_str()),
-            Some(func.name.as_str()),
+            Some(&crate::elf::symbol(func, self.target)),
             file,
             at.line,
             signature,

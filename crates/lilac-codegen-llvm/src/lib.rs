@@ -25,6 +25,7 @@ mod abi;
 mod address;
 mod assembly;
 mod debug;
+mod elf;
 mod float;
 mod library;
 mod lower;
@@ -91,8 +92,7 @@ impl LlvmBackend {
     /// library on ELF is one: its parts could not name each other's
     /// functions (`library::hide`).
     fn part_count(&self, lir: &LirModule) -> usize {
-        let elf = !(self.target.os == Os::Windows || self.target.os.is_apple());
-        if self.library.is_some() && elf {
+        if self.library.is_some() && elf::is_elf(self.target) {
             return 1;
         }
         match self.parts {
@@ -328,6 +328,7 @@ impl LlvmBackend {
         });
         barrier.wait();
         let (module, machine) = built?;
+        elf::spell_symbols(&module, lir, self.target);
         machine
             .write_to_memory_buffer(&module, FileType::Object)
             .map(|buffer| buffer.as_slice().to_vec())
@@ -403,6 +404,7 @@ impl Backend for LlvmBackend {
         let (module, machine) =
             self.build_module(&context, lir, self.object_reloc(), entry, on_step)?;
         on_step(CodegenStep::Emit);
+        elf::spell_symbols(&module, lir, self.target);
         let buffer = machine
             .write_to_memory_buffer(&module, FileType::Object)
             .map_err(|e| format!("object emission failed: {e}"))?;
@@ -489,6 +491,42 @@ mod tests {
             )
             .expect("emits");
         module.print_to_string().to_string()
+    }
+
+    /// GNU `ld` reads an `@` in a symbol as a version, so an ELF object
+    /// spells a hook's as `$`. A C function's is a version, and stays.
+    #[test]
+    fn elf_objects_spell_hooks_without_an_at_sign() {
+        let mut module = all_leaves_module();
+        module.funcs.push(func(
+            "@add(mmEm)",
+            &[],
+            &[],
+            vec![ret_block("entry", Vec::new())],
+        ));
+        let object = |triple: &str| {
+            lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O0)
+                .emit_object(&module, Entry::CMain, &mut |_| {})
+                .expect("emits")
+        };
+        let holds = |object: &[u8], symbol: &str| {
+            object
+                .windows(symbol.len())
+                .any(|bytes| bytes == symbol.as_bytes())
+        };
+
+        let linux = object("x86_64-unknown-linux-gnu");
+        assert!(holds(&linux, "$add(mmEm)"));
+        assert!(!holds(&linux, "@add(mmEm)"));
+
+        let windows = object("x86_64-pc-windows-msvc");
+        assert!(holds(&windows, "@add(mmEm)"));
+
+        let mut c = func("open@GLIBC_2.2.5", &[], &[], Vec::new());
+        c.is_extern = true;
+        c.abi = LirAbi::C;
+        let linux = target("x86_64-unknown-linux-gnu");
+        assert_eq!(crate::elf::symbol(&c, linux), "open@GLIBC_2.2.5");
     }
 
     /// Debug builds run no optimizations, but a `=>` function is no call.

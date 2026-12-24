@@ -28,7 +28,7 @@ pub(crate) fn hide(
 ) {
     let exports: HashSet<&str> = exports.iter().map(String::as_str).collect();
     let windows = target.os == Os::Windows;
-    let elf = !(windows || target.os.is_apple());
+    let elf = crate::elf::is_elf(target);
     let show = |value: GlobalValue<'_>| {
         if value.is_declaration()
             || matches!(value.get_linkage(), Linkage::Internal | Linkage::Private)

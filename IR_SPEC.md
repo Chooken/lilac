@@ -325,6 +325,11 @@ arbitrarily large; there is no type length limit (`SPEC.md` §3).
 - Compiler-generated names are in `.lilac.` (below), which no user name
   can start; glue is named by its type (`.lilac.drop.<type name>`).
 
+**In an ELF object** a hook's `@` is written `$` (`Standard.Int.$add(…)`): an
+ELF linker reads an `@` as a symbol version. No Lilac name has a `$`, so
+names stay unique, and `lilac demangle` writes it as `@` again. The LIR, the
+LLVM text and the other object formats keep the `@`.
+
 **Demangling.** `lilac_ty::demangle` writes a symbol's regions as Lilac
 types (`GenObject[@bit32].get[@bit64]`, `GenBox[@bit32].@on_drop(ref
 GenBox[@bit32])`, `@conversion(@bit32) -> @bit8`), cut past 4,096 bytes
