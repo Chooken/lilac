@@ -1,0 +1,93 @@
+// Text on its way to the system and back: UTF-16 on Windows, bytes elsewhere,
+// ending at a zero. Every conversion between the two in `Os` is here.
+
+using Standard.Os.Windows as Windows
+
+private {
+
+    /// Text as the system takes it, with a zero after it. It is in pages of its
+    /// own (`Os` has no heap), given back when it drops.
+    SystemText: structure {
+
+        memory: ref unknown
+        size: @bit_native
+
+        /// A path: UTF-16 on Windows, else its bytes. An empty one is
+        /// `.NotFound`.
+        path: function (path: @byte_buffer) text: SystemText else why: Error {
+
+            if @byte_buffer_len(path) == 0x0 {
+                why = .NotFound
+                fail
+            }
+
+            match PLATFORM {
+                .Windows => {
+                    text = SystemText.wide_of(path, "") else fail
+                }
+            } else {
+                text = SystemText.narrow_of(path) else fail
+            }
+        }
+
+        /// `text`'s bytes.
+        narrow_of: function (text: @byte_buffer) copy: SystemText else why: Error {
+
+            length: @bit_native = @byte_buffer_len(text)
+            size: @bit_native = @i_add_native(length, 0x1)
+            memory: ref unknown = map_pages(size) else fail
+
+            @memcpy(memory, ref @byte_buffer_ptr(text) as ref unknown, length)
+            copy = SystemText { memory = memory, size = size }
+        }
+
+        /// `text`, then `suffix`, as UTF-16.
+        wide_of: function (text: @byte_buffer, suffix: @byte_buffer) copy: SystemText else why: Error {
+
+            // At most one unit of two bytes per byte of UTF-8.
+            length: @bit_native = @i_add_native(@byte_buffer_len(text), @byte_buffer_len(suffix))
+            size: @bit_native = @i_mul_native(@i_add_native(length, 0x1), 0x2)
+            memory: ref unknown = map_pages(size) else fail
+
+            units: Int = to_utf16(text, memory)
+            to_utf16(suffix, @ptr_add(memory, (units * 2).data))
+            copy = SystemText { memory = memory, size = size }
+        }
+
+        wide: function (self) ref @bit16 => self.memory as ref @bit16
+
+        narrow: function (self) ref @bit8 => self.memory as ref @bit8
+
+        @on_drop: function (self) nothing {
+            unmap_pages(self.memory, self.size)
+        }
+    }
+
+    /// Writes `text` at `units` as UTF-16, which has room for a unit per byte:
+    /// how many units it took.
+    to_utf16: function (text: @byte_buffer, units: ref unknown) count: Int {
+
+        length: @bit32 = @truncate(@byte_buffer_len(text))
+        written: @bit32 = Windows.MultiByteToWideChar(Windows.CP_UTF8, 0x0, ref @byte_buffer_ptr(text), length, units as ref @bit16, length)
+        count = Int { data = @extend_zero(written) }
+    }
+
+    /// Writes the `count` units at `units` at `buffer` as UTF-8, half a pair as
+    /// U+FFFD: how many bytes it took, or with a `capacity` of 0 how many it
+    /// needs. 0 when they do not fit, and for no units.
+    to_utf8: function (units: ref @bit16, count: Int, buffer: ref @bit8, capacity: Int) length: Int {
+
+        written: @bit32 = Windows.WideCharToMultiByte(Windows.CP_UTF8, 0x0, ref units, @truncate(count.data), ref buffer, @truncate(capacity.data), null(), null())
+        length = Int { data = @extend_zero(written) }
+    }
+
+    /// How many units come before the zero that ends those at `units`.
+    zero_ended_units: function (units: ref @bit16) count: Int {
+
+        count = 0
+
+        loop if (@ptr_add(ref units as ref unknown, (count * 2).data) as ref @bit16) != 0x0 {
+            count += 1
+        }
+    }
+}

@@ -305,6 +305,9 @@ to case (`docs/string-plan.md`, phase 6).
 A UTF-16 view, `from_utf16`, and `String` to and from C text
 (`docs/string-plan.md`, phase 7). `Os.Windows` then converts in one place.
 
+**Done** (2026-12-24). A number out of a string stays `Int.parse(text)`: a
+`to_int` beside it would be a second way to say the same.
+
 ### 14.4 `RwLock` and `Semaphore` (S–M)
 
 Many readers or one writer, and a counted limit (`docs/mutex-plan.md`, 7).

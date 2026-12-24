@@ -399,3 +399,59 @@ StringCharacterView: scoped structure {
         out.write_bytes(self.bytes().slice(Range.of(self.front, self.back)))
     }
 }
+
+/// A view of a string as UTF-16: `text.utf16()`. It owns nothing and walks the
+/// string's scalars, checked as a [`StringScalarView`]'s are.
+///
+///     units: List[Uint16] = List[Uint16].new()
+///     view: StringUtf16View = text.utf16()
+///
+///     loop if view.next() -> unit: Uint16 {
+///         units.add(unit)
+///     }
+StringUtf16View: scoped structure {
+
+    private {
+        scalars: StringScalarView
+
+        /// The second half of a pair whose first was given, or 0.
+        low: Uint16
+    }
+
+    /// The view of all of `string`.
+    of: function (string: readonly String) view: StringUtf16View {
+        view = StringUtf16View { scalars = StringScalarView.of(string), low = 0 }
+    }
+
+    /// How many units are left. It walks them.
+    get_count: function (self: readonly StringUtf16View) count: Int {
+
+        count = if self.low == 0 then 0 else 1
+        rest: StringScalarView = self.scalars
+
+        loop if rest.next() -> scalar: Scalar {
+            count += Unicode.utf16_length(scalar)
+        }
+    }
+
+    /// The first unit, which the view then leaves behind; fails when none are
+    /// left.
+    next: function (self) unit: Uint16 else nothing {
+
+        if self.low != 0 {
+            unit = self.low
+            self.low = 0
+            return
+        }
+
+        scalar: Scalar = self.scalars.next() else fail
+
+        units: @array(Uint16, 2) = @array(Uint16, 2) {}
+        length: Int = Unicode.encode_utf16(scalar, UnsafeSlice[Uint16].new(ref @array_at(ref units, 0x0), 2))
+        unit = @array_at(ref units, 0x0)
+
+        if length == 2 {
+            self.low = @array_at(ref units, 0x1)
+        }
+    }
+}

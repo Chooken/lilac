@@ -18,11 +18,12 @@ LibraryHandle: structure {
 load_library: function (path: @byte_buffer) library: LibraryHandle else nothing {
     match PLATFORM {
         .Windows => {
-            wide: ref @bit16 = wide_path(path) else {
+            text: SystemText = SystemText.path(path) else {
                 fail
             }
-            module: ref unknown = Windows.LoadLibraryW(ref wide)
-            unmap_pages(ref wide as ref unknown, wide_path_size(path))
+
+            module: ref unknown = Windows.LoadLibraryW(ref text.wide())
+
             if @ptr_to_address(module) == 0x0 {
                 fail
             }
@@ -50,24 +51,26 @@ load_library: function (path: @byte_buffer) library: LibraryHandle else nothing 
 /// The address of `name` in `library`; fails when it shows no such name.
 /// The address is good only until the library is unloaded.
 find_symbol: function (library: LibraryHandle, name: @byte_buffer) address: ref unknown else nothing {
-    c: ref @bit8 = c_path(name) else {
+
+    text: SystemText = SystemText.narrow_of(name) else {
         fail
     }
+
     found: ref unknown = null()
     match PLATFORM {
         .Windows => {
-            found = Windows.GetProcAddress(@address_to_ptr(library.value), ref c)
+            found = Windows.GetProcAddress(@address_to_ptr(library.value), ref text.narrow())
         }
         .Linux => {
             if @builtin.Target.libc {
-                found = dlsym(@address_to_ptr(library.value), ref c)
+                found = dlsym(@address_to_ptr(library.value), ref text.narrow())
             }
         }
         .Darwin => {
-            found = dlsym(@address_to_ptr(library.value), ref c)
+            found = dlsym(@address_to_ptr(library.value), ref text.narrow())
         }
     }
-    unmap_pages(ref c as ref unknown, c_path_size(name))
+
     if @ptr_to_address(found) == 0x0 {
         fail
     }
@@ -94,11 +97,13 @@ unload_library: function (library: LibraryHandle) nothing {
 private {
     /// `dlopen` with `RTLD_NOW` (2 on Linux and macOS).
     posix_load: function (path: @byte_buffer) library: LibraryHandle else nothing {
-        c: ref @bit8 = c_path(path) else {
+
+        text: SystemText = SystemText.path(path) else {
             fail
         }
-        handle: ref unknown = dlopen(ref c, 0x2)
-        unmap_pages(ref c as ref unknown, c_path_size(path))
+
+        handle: ref unknown = dlopen(ref text.narrow(), 0x2)
+
         if @ptr_to_address(handle) == 0x0 {
             fail
         }

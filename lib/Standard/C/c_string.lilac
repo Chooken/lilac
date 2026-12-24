@@ -50,6 +50,10 @@ CString: structure {
         bytes = size
     }
 
+    /// Its text, copied, so it stays good when C frees or changes its own. A
+    /// null string is empty, and bytes that are no UTF-8 become U+FFFD.
+    to_string: function (self: readonly CString) String => String.new($"{self}")
+
     /// The bytes before the zero byte, as they are; nothing for a null
     /// string.
     @format: function (self: readonly CString, out: ref Formatter) nothing {

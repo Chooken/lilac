@@ -45,6 +45,44 @@ String: structure {
         result.add_bytes_lossy(bytes)
     }
 
+    /// The string of the UTF-16 `units`, as Windows, Java and JavaScript keep
+    /// text. Fails with where the first surrogate without its other half is.
+    from_utf16: function (units: UnsafeSlice[Uint16]) result: String else at: Int {
+
+        result = String.new("")
+        index: Int = 0
+
+        loop if index < units.get_count() {
+
+            value: Uint32, length: Int = Unicode.decode_utf16(units, index) else {
+                at = index
+                fail
+            }
+
+            result.append_scalar(value)
+            index += length
+        }
+    }
+
+    /// The string of the UTF-16 `units`, with U+FFFD for each surrogate without
+    /// its other half.
+    from_utf16_lossy: function (units: UnsafeSlice[Uint16]) result: String {
+
+        result = String.new("")
+        index: Int = 0
+
+        loop if index < units.get_count() {
+
+            if Unicode.decode_utf16(units, index) -> value: Uint32, length: Int {
+                result.append_scalar(value)
+                index += length
+            } else {
+                result.append_scalar(Scalar.REPLACEMENT.value())
+                index += 1
+            }
+        }
+    }
+
     add: function (self, format: Format) nothing {
         start: Int = self.count()
         Formatter.over[String](ref self, ref String.append_raw).write(format)
@@ -553,6 +591,10 @@ String: structure {
     /// A view of the string's scalars (code points), checked on every
     /// step.
     scalars: function (self: readonly String) StringScalarView => StringScalarView.of(self)
+
+    /// A view of the string as UTF-16, checked on every step, for a system that
+    /// takes that.
+    utf16: function (self: readonly String) StringUtf16View => StringUtf16View.of(self)
 
     /// A view of the string's characters, checked on every step.
     characters: function (self: readonly String) StringCharacterView => StringCharacterView.of(self)

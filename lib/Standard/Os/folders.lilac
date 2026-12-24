@@ -130,7 +130,7 @@ create_folder: function (path: @byte_buffer) nothing else why: Error {
 
     failure: Optional[Error] = .None
 
-    text: SystemPath = SystemPath.new(path) else -> error: Error {
+    text: SystemText = SystemText.path(path) else -> error: Error {
         why = error
         fail
     }
@@ -161,7 +161,7 @@ remove_folder: function (path: @byte_buffer) nothing else why: Error {
 
     failure: Optional[Error] = .None
 
-    text: SystemPath = SystemPath.new(path) else -> error: Error {
+    text: SystemText = SystemText.path(path) else -> error: Error {
         why = error
         fail
     }
@@ -192,12 +192,12 @@ rename: function (from: @byte_buffer, to: @byte_buffer) nothing else why: Error 
 
     failure: Optional[Error] = .None
 
-    source: SystemPath = SystemPath.new(from) else -> error: Error {
+    source: SystemText = SystemText.path(from) else -> error: Error {
         why = error
         fail
     }
 
-    target: SystemPath = SystemPath.new(to) else -> error: Error {
+    target: SystemText = SystemText.path(to) else -> error: Error {
         why = error
         fail
     }
@@ -225,7 +225,7 @@ rename: function (from: @byte_buffer, to: @byte_buffer) nothing else why: Error 
 /// What is at `path`, or at the end of the links there.
 path_info: function (path: @byte_buffer) info: PathInfo else why: Error {
 
-    text: SystemPath = SystemPath.new(path) else -> error: Error {
+    text: SystemText = SystemText.path(path) else -> error: Error {
         why = error
         fail
     }
@@ -287,7 +287,7 @@ private {
     NAME_BUFFER_AT: Int => 1024
 
     /// A name there is at most 260 units of UTF-16, each at most 3 bytes.
-    NAME_BUFFER_BYTES: @bit32 => 0x400
+    NAME_BUFFER_BYTES: Int => 1024
 
     /// A new folder's permissions, less what the user's mask takes (`0777`).
     FOLDER_MODE: @bit32 => 0x1FF
@@ -301,65 +301,6 @@ private {
     FULL_STOP: Byte => 0x2E
 
     NANOS_PER_SECOND: @bit64 => 0x3B9ACA00
-
-    /// A path as the system wants it, with a zero after it: UTF-16 on Windows,
-    /// else its own bytes. In pages of its own, given back when it drops.
-    SystemPath: structure {
-
-        memory: ref unknown
-        size: @bit_native
-
-        new: function (path: @byte_buffer) text: SystemPath else why: Error {
-            text = SystemPath.with_suffix(path, "") else -> error: Error {
-                why = error
-                fail
-            }
-        }
-
-        /// `path`, then `suffix`, which is ASCII.
-        with_suffix: function (path: @byte_buffer, suffix: @byte_buffer) text: SystemPath else why: Error {
-
-            length: @bit_native = @byte_buffer_len(path)
-            suffix_length: @bit_native = @byte_buffer_len(suffix)
-
-            if length == 0x0 {
-                why = .NotFound
-                fail
-            }
-
-            // UTF-16 takes at most one unit of two bytes per byte of UTF-8.
-            size: @bit_native = @i_mul_native(@i_add_native(@i_add_native(length, suffix_length), 0x1), 0x2)
-
-            memory: ref unknown = map_pages(size) else -> error: Error {
-                why = error
-                fail
-            }
-
-            text = SystemPath { memory = memory, size = size }
-
-            match PLATFORM {
-                .Windows => {
-                    units: @bit32 = to_utf16(ref @byte_buffer_ptr(path), @truncate(length), ref text.wide(), @truncate(length))
-                    end: ref unknown = @ptr_add(memory, @i_mul_native(@extend_zero(units), 0x2))
-                    added: @bit32 = to_utf16(ref @byte_buffer_ptr(suffix), @truncate(suffix_length), end as ref @bit16, @truncate(suffix_length))
-                }
-            } else {
-                @memcpy(memory, ref @byte_buffer_ptr(path) as ref unknown, length)
-                @memcpy(@ptr_add(memory, length), ref @byte_buffer_ptr(suffix) as ref unknown, suffix_length)
-            }
-        }
-
-        wide: function (self) ref @bit16 => self.memory as ref @bit16
-
-        narrow: function (self) ref @bit8 => self.memory as ref @bit8
-
-        @on_drop: function (self) nothing {
-            unmap_pages(self.memory, self.size)
-        }
-    }
-
-    to_utf16: function (bytes: ref @bit8, length: @bit32, units: ref @bit16, room: @bit32) @bit32 =>
-        Windows.MultiByteToWideChar(Windows.CP_UTF8, 0x0, ref bytes, length, ref units, room)
 
     /// Why a Windows call that answers a `BOOL` failed, if it did.
     windows_failure: function (ok: @bit32) failure: Optional[Error] {
@@ -397,7 +338,13 @@ private {
 
         match PLATFORM {
             .Windows => {
-                pattern: SystemPath = SystemPath.with_suffix(path, "\\*") else -> error: Error {
+                // `\\*` alone would be the whole drive.
+                if @byte_buffer_len(path) == 0x0 {
+                    why = .NotFound
+                    fail
+                }
+
+                pattern: SystemText = SystemText.wide_of(path, "\\*") else -> error: Error {
                     why = error
                     fail
                 }
@@ -419,7 +366,7 @@ private {
                 }
             }
             .Linux => {
-                text: SystemPath = SystemPath.new(path) else -> error: Error {
+                text: SystemText = SystemText.path(path) else -> error: Error {
                     why = error
                     fail
                 }
@@ -433,7 +380,7 @@ private {
                 }
             }
             .Darwin => {
-                text: SystemPath = SystemPath.new(path) else -> error: Error {
+                text: SystemText = SystemText.path(path) else -> error: Error {
                     why = error
                     fail
                 }
@@ -507,15 +454,7 @@ private {
         name: ref unknown = @ptr_add(folder.buffer, NAME_BUFFER_AT.data)
         units: ref @bit16 = ref @array_at(ref data.cFileName, 0x0)
 
-        // -1 is a name that ends at its zero, which the count then has too.
-        written: @bit32 = Windows.WideCharToMultiByte(Windows.CP_UTF8, 0x0, ref units, 0xFFFFFFFF, name as ref @bit8, NAME_BUFFER_BYTES, null(), null())
-
-        if written == 0x0 {
-            why = error_of_windows(Windows.GetLastError())
-            fail
-        }
-
-        length: Int = Int { data = @extend_zero(written) } - 1
+        length: Int = to_utf8(ref units, zero_ended_units(ref units), name as ref @bit8, NAME_BUFFER_BYTES)
 
         entry = .Some(FoundEntry {
             name = UnsafeSlice[Byte].new(name as ref Byte, length)

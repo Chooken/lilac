@@ -148,13 +148,13 @@ open: function (path: @byte_buffer, mode: OpenMode) result: Result[Handle, Error
                 }
             }
             share: @bit32 = @bit_or_32(@bit_or_32(Windows.FILE_SHARE_READ, Windows.FILE_SHARE_WRITE), Windows.FILE_SHARE_DELETE)
-            wide: ref @bit16 = wide_path(path) else -> why: Error {
+            text: SystemText = SystemText.path(path) else -> why: Error {
                 result = .Error(why)
                 return
             }
-            opened: ref unknown = Windows.CreateFileW(ref wide, access, share, null(), disposition, Windows.FILE_ATTRIBUTE_NORMAL, null())
+
+            opened: ref unknown = Windows.CreateFileW(ref text.wide(), access, share, null(), disposition, Windows.FILE_ATTRIBUTE_NORMAL, null())
             code: @bit32 = Windows.GetLastError()
-            unmap_pages(ref wide as ref unknown, wide_path_size(path))
             if @ptr_to_address(opened) == Windows.INVALID_HANDLE_VALUE {
                 result = .Error(error_of_windows(code))
             } else {
@@ -162,13 +162,13 @@ open: function (path: @byte_buffer, mode: OpenMode) result: Result[Handle, Error
             }
         }
         .Linux => {
-            c: ref @bit8 = c_path(path) else -> why: Error {
+            text: SystemText = SystemText.path(path) else -> why: Error {
                 result = .Error(why)
                 return
             }
+
             flags: @bit32 = @bit_or_32(posix_open_flags(mode, Linux.O_RDONLY, Linux.O_WRONLY, Linux.O_RDWR, Linux.O_CREAT, Linux.O_TRUNC, Linux.O_APPEND), Linux.O_CLOEXEC)
-            opened: @bit_native = Linux.openat(Linux.AT_FDCWD, ref c, flags, 0x1B6)
-            unmap_pages(ref c as ref unknown, c_path_size(path))
+            opened: @bit_native = Linux.openat(Linux.AT_FDCWD, ref text.narrow(), flags, 0x1B6)
             match linux_result(opened) {
                 .Ok -> descriptor: @bit_native {
                     result = .Ok(Handle { value = descriptor })
@@ -179,15 +179,15 @@ open: function (path: @byte_buffer, mode: OpenMode) result: Result[Handle, Error
             }
         }
         .Darwin => {
-            c: ref @bit8 = c_path(path) else -> why: Error {
+            text: SystemText = SystemText.path(path) else -> why: Error {
                 result = .Error(why)
                 return
             }
+
             flags: @bit32 = @bit_or_32(posix_open_flags(mode, MacOs.O_RDONLY, MacOs.O_WRONLY, MacOs.O_RDWR, MacOs.O_CREAT, MacOs.O_TRUNC, MacOs.O_APPEND), MacOs.O_CLOEXEC)
             mode_bits: @bit32 = 0x1B6
-            opened: @bit32 = MacOs.open(ref c, flags, mode_bits)
+            opened: @bit32 = MacOs.open(ref text.narrow(), flags, mode_bits)
             code: @bit32 = MacOs.errno()
-            unmap_pages(ref c as ref unknown, c_path_size(path))
             if opened == 0xFFFFFFFF {
                 result = .Error(error_of_errno(code))
             } else {
@@ -231,36 +231,36 @@ remove_file: function (path: @byte_buffer) error: Optional[Error] {
     error = .None
     match PLATFORM {
         .Windows => {
-            wide: ref @bit16 = wide_path(path) else -> why: Error {
+            text: SystemText = SystemText.path(path) else -> why: Error {
                 error = .Some(why)
                 return
             }
-            ok: @bit32 = Windows.DeleteFileW(ref wide)
+
+            ok: @bit32 = Windows.DeleteFileW(ref text.wide())
             code: @bit32 = Windows.GetLastError()
-            unmap_pages(ref wide as ref unknown, wide_path_size(path))
             if ok == Windows.FALSE {
                 error = .Some(error_of_windows(code))
             }
         }
         .Linux => {
-            c: ref @bit8 = c_path(path) else -> why: Error {
+            text: SystemText = SystemText.path(path) else -> why: Error {
                 error = .Some(why)
                 return
             }
-            result: @bit_native = Linux.unlinkat(Linux.AT_FDCWD, ref c, 0x0)
-            unmap_pages(ref c as ref unknown, c_path_size(path))
+
+            result: @bit_native = Linux.unlinkat(Linux.AT_FDCWD, ref text.narrow(), 0x0)
             if Linux.is_error(result) {
                 error = .Some(error_of_errno(Linux.errno_of(result)))
             }
         }
         .Darwin => {
-            c: ref @bit8 = c_path(path) else -> why: Error {
+            text: SystemText = SystemText.path(path) else -> why: Error {
                 error = .Some(why)
                 return
             }
-            removed: @bit32 = MacOs.unlink(ref c)
+
+            removed: @bit32 = MacOs.unlink(ref text.narrow())
             code: @bit32 = MacOs.errno()
-            unmap_pages(ref c as ref unknown, c_path_size(path))
             if removed == 0xFFFFFFFF {
                 error = .Some(error_of_errno(code))
             }
@@ -450,37 +450,6 @@ private {
     native_of: function (value: @bit64) @bit_native => @truncate(value)
 
     bit64_of: function (native: @bit_native) @bit64 => @extend_zero(native)
-
-    /// `path` as a NUL-terminated byte string, in pages from `map_pages`:
-    /// give them back with `unmap_pages(c, c_path_size(path))`.
-    c_path: function (path: @byte_buffer) c: ref @bit8 else why: Error {
-        length: @bit_native = @byte_buffer_len(path)
-        memory: ref unknown = map_pages(c_path_size(path)) else -> error: Error {
-            why = error
-            fail
-        }
-        @memcpy(memory, ref @byte_buffer_ptr(path) as ref unknown, length)
-        c = memory as ref @bit8
-    }
-
-    c_path_size: function (path: @byte_buffer) @bit_native => @i_add_native(@byte_buffer_len(path), 0x1)
-
-    /// `path` as NUL-terminated UTF-16, in pages from `map_pages`: give
-    /// them back with `unmap_pages(wide, wide_path_size(path))`.
-    wide_path: function (path: @byte_buffer) wide: ref @bit16 else why: Error {
-        length: @bit_native = @byte_buffer_len(path)
-        memory: ref unknown = map_pages(wide_path_size(path)) else -> error: Error {
-            why = error
-            fail
-        }
-        wide = memory as ref @bit16
-        if @i_greater_than_u_native(length, 0x0) {
-            count: @bit32 = Windows.MultiByteToWideChar(Windows.CP_UTF8, 0x0, ref @byte_buffer_ptr(path), @truncate(length), ref wide, @truncate(length))
-        }
-    }
-
-    /// UTF-16 takes at most one unit per byte of UTF-8, then the NUL.
-    wide_path_size: function (path: @byte_buffer) @bit_native => @i_mul_native(@i_add_native(@byte_buffer_len(path), 0x1), 0x2)
 
     /// A bare target's C library still has POSIX `write` in practice.
     bare_write: extern "write" function (fildes: @bit32, buf: ref unknown, nbyte: @bit_native) result: @bit_native

@@ -1,0 +1,76 @@
+// UTF-16: a scalar is one unit of 16 bits, or past U+FFFF two, a high and then
+// a low surrogate. A surrogate without its other half is no text.
+
+/// How many units `scalar` takes, 1 or 2.
+utf16_length: function (scalar: Scalar) Int => if scalar.value() < FIRST_PAIRED then 1 else 2
+
+/// Writes `scalar` as UTF-16 at the start of `into`, which needs room for it:
+/// how many units it took, 1 or 2.
+encode_utf16: function (scalar: Scalar, into: UnsafeSlice[Uint16]) length: Int {
+
+    value: Uint32 = scalar.value()
+
+    if value < FIRST_PAIRED {
+        into.get(0) = value as Uint16
+        length = 1
+        return
+    }
+
+    offset: Uint32 = value - FIRST_PAIRED
+    into.get(0) = (FIRST_HIGH + offset / HALF_VALUES) as Uint16
+    into.get(1) = (FIRST_LOW + offset % HALF_VALUES) as Uint16
+    length = 2
+}
+
+/// The scalar starting at unit `at` (which must be below the count) and its
+/// length in units; fails for a surrogate without its other half, which is one
+/// unit long.
+decode_utf16: function (units: UnsafeSlice[Uint16], at: Int) scalar: Uint32, length: Int else nothing {
+
+    unit: Uint16 = units.get(at)
+
+    if is_low_surrogate(unit) {
+        fail
+    }
+
+    if not is_high_surrogate(unit) {
+        scalar = unit
+        length = 1
+        return
+    }
+
+    if at + 1 == units.get_count() {
+        fail
+    }
+
+    low: Uint16 = units.get(at + 1)
+
+    if not is_low_surrogate(low) {
+        fail
+    }
+
+    scalar = join_surrogates(unit, low)
+    length = 2
+}
+
+/// Whether `unit` is the first half of a pair.
+is_high_surrogate: function (unit: Uint16) Bool => unit >= 0xD800 and unit <= 0xDBFF
+
+/// Whether `unit` is the second half of a pair.
+is_low_surrogate: function (unit: Uint16) Bool => unit >= 0xDC00 and unit <= 0xDFFF
+
+/// The scalar a pair stands for.
+join_surrogates: function (high: Uint16, low: Uint16) Uint32 =>
+    FIRST_PAIRED + (high as Uint32 - FIRST_HIGH) * HALF_VALUES + (low as Uint32 - FIRST_LOW)
+
+private {
+
+    /// The first scalar that takes a pair.
+    FIRST_PAIRED: Uint32 => 0x10000
+
+    FIRST_HIGH: Uint32 => 0xD800
+    FIRST_LOW: Uint32 => 0xDC00
+
+    /// How many values one half of a pair has.
+    HALF_VALUES: Uint32 => 0x400
+}

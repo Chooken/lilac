@@ -326,18 +326,18 @@ private {
     /// fills, and at `finish`.
     ConsoleUnits: structure {
         handle: Os.Handle
-        units: @array(@bit16, 0x200)
+        units: @array(Uint16, 0x200)
         used: Int
 
         /// No units yet, for `handle`.
         over: function (handle: Os.Handle) ConsoleUnits => ConsoleUnits {
             handle = handle
-            units = @array(@bit16, 0x200) {}
+            units = @array(Uint16, 0x200) {}
             used = 0
         }
 
         /// All the units, used or not.
-        whole: function (self) UnsafeSlice[@bit16] => UnsafeSlice[@bit16].new(ref @array_at(ref self.units, 0x0) as ref unknown as ref @bit16, @array_len(self.units))
+        whole: function (self) UnsafeSlice[Uint16] => UnsafeSlice[Uint16].new(ref @array_at(ref self.units, 0x0), CONSOLE_UNITS)
 
         /// Adds the scalars of `bytes`; each bad sequence is one U+FFFD,
         /// as `String.add_bytes_lossy` repairs it.
@@ -375,21 +375,8 @@ private {
                 }
             }
 
-            bits: @bit32 = scalar as @bit32
-
-            if scalar < 0x10000 {
-                unit: @bit16 = @truncate(bits)
-                self.whole().get(self.used) = unit
-                self.used += 1
-                return
-            }
-
-            offset: @bit32 = @i_sub_32(bits, 0x10000)
-            high: @bit16 = @truncate(@i_add_32(0xD800, @bit_shift_right_u_32(offset, 0xA)))
-            low: @bit16 = @truncate(@i_add_32(0xDC00, @bit_and_32(offset, 0x3FF)))
-            self.whole().get(self.used) = high
-            self.whole().get(self.used + 1) = low
-            self.used += 2
+            room: UnsafeSlice[Uint16] = self.whole().slice(Range.of(self.used, CONSOLE_UNITS))
+            self.used += Unicode.encode_utf16(scalar as @bit32 as Scalar, room)
         }
 
         /// Writes the units added so far, until the console has taken
@@ -402,9 +389,9 @@ private {
 
             loop if done < used {
 
-                rest: UnsafeSlice[@bit16] = self.whole().slice(Range.of(done, used))
+                rest: UnsafeSlice[Uint16] = self.whole().slice(Range.of(done, used))
 
-                written: @bit_native = Os.write_console(self.handle, ref rest.base(), rest.get_count() as @bit_native).get() else -> write_error: Error {
+                written: @bit_native = Os.write_console(self.handle, ref rest.base() as ref unknown as ref @bit16, rest.get_count() as @bit_native).get() else -> write_error: Error {
                     error = write_error
                     fail
                 }

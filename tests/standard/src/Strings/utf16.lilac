@@ -1,0 +1,110 @@
+// Strings to and from UTF-16, and from C.
+
+using Standard
+using Standard.Testing
+using Standard.Collections
+using Standard.C
+using Standard.Unicode as Unicode
+
+/// `text`'s UTF-16.
+units_of: function (text: String) units: List[Uint16] {
+
+    units = List[Uint16].new()
+    view: StringUtf16View = text.utf16()
+
+    loop if view.next() -> unit: Uint16 {
+        units.add(unit)
+    }
+}
+
+/// A list of the two units.
+pair: function (first: Uint16, second: Uint16) units: List[Uint16] {
+    units = List[Uint16].new()
+    units.add(first)
+    units.add(second)
+}
+
+test "text goes to UTF-16 and back" {
+    text: String = "aé字😀\u{FFFF}\u{10000}\u{10FFFF}"
+    units: List[Uint16] = units_of(text)
+
+    expect_equal(units.get_count(), 10)
+    expect_equal(text.utf16().get_count(), 10)
+    expect_equal(units.get(0), 0x61)
+    expect_equal(units.get(3), 0xD83D)
+    expect_equal(units.get(4), 0xDE00)
+    expect_equal(units.get(9), 0xDFFF)
+
+    back: String = String.from_utf16(units.get_unsafe_slice()) else -> at: Int {
+        fail_with($"unit {at} was refused")
+        return
+    }
+
+    expect_equal(back, text)
+    expect_equal(String.new("").utf16().get_count(), 0)
+}
+
+test "a view counts what is left, inside a pair too" {
+    text: String = "😀a"
+    view: StringUtf16View = text.utf16()
+
+    expect_equal(view.get_count(), 3)
+    _high: Uint16 = view.next() else {
+        @panic("no unit")
+    }
+    expect_equal(view.get_count(), 2)
+}
+
+test "every scalar goes both ways" {
+    value: Uint32 = 0
+    room: @array(Uint16, 2) = @array(Uint16, 2) {}
+    units: UnsafeSlice[Uint16] = UnsafeSlice[Uint16].new(ref @array_at(ref room, 0x0), 2)
+
+    loop if value <= 0x10FFFF {
+
+        if Scalar.from(value) -> scalar: Scalar {
+            length: Int = Unicode.encode_utf16(scalar, units)
+
+            if Unicode.decode_utf16(units.slice(Range.of(0, length)), 0) -> found: Uint32, taken: Int {
+                expect_with(found == value and taken == length and length == Unicode.utf16_length(scalar), $"{value} became {found}")
+            } else {
+                fail_with($"{value} was refused")
+            }
+        }
+
+        value += 1
+    }
+}
+
+test "half a pair is refused, or repaired" {
+    // `a` and a high half; a low half and `a`; two halves in the wrong order.
+    cut: List[Uint16] = pair(0x61, 0xD83D)
+    lone: List[Uint16] = pair(0xDE00, 0x61)
+    swapped: List[Uint16] = pair(0xDE00, 0xD83D)
+
+    if String.from_utf16(cut.get_unsafe_slice()) -> text: String {
+        fail_with($"took `{text}`")
+    } else -> at: Int {
+        expect_equal(at, 1)
+    }
+
+    if String.from_utf16(lone.get_unsafe_slice()) -> text: String {
+        fail_with($"took `{text}`")
+    } else -> at: Int {
+        expect_equal(at, 0)
+    }
+
+    expect_equal(String.from_utf16_lossy(cut.get_unsafe_slice()), "a\u{FFFD}")
+    expect_equal(String.from_utf16_lossy(lone.get_unsafe_slice()), "\u{FFFD}a")
+    expect_equal(String.from_utf16_lossy(swapped.get_unsafe_slice()), "\u{FFFD}\u{FFFD}")
+}
+
+test "a C string's text is copied, and a null one is empty" {
+    text: String = "a string kept on the heap, by its length"
+    copy: String = (text as CString).to_string()
+    null: CString { data = @address_to_ptr(0x0) as ref CChar }
+
+    text.add("!")
+    expect_equal(copy, "a string kept on the heap, by its length")
+    expect_equal(null.to_string(), "")
+}

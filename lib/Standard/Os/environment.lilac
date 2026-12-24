@@ -31,17 +31,20 @@ private {
     /// fits in `capacity` bytes.
     windows_environment_variable: function (name: @byte_buffer, buffer: ref @bit8, capacity: @bit_native) length: Optional[@bit_native] {
         length = .None
-        wide_name: ref @bit16 = wide_path(name) else -> why: Error {
+
+        wide_name: SystemText = SystemText.wide_of(name, "") else {
             return
         }
+
         units: @bit_native = @i_add_native(capacity, 0x1)
         value_size: @bit_native = @i_mul_native(units, 0x2)
-        memory: ref unknown = map_pages(value_size) else -> why: Error {
-            unmap_pages(ref wide_name as ref unknown, wide_path_size(name))
+
+        memory: ref unknown = map_pages(value_size) else {
             return
         }
+
         value: ref @bit16 = memory as ref @bit16
-        found: @bit32 = Windows.GetEnvironmentVariableW(ref wide_name, ref value, @truncate(units))
+        found: @bit32 = Windows.GetEnvironmentVariableW(ref wide_name.wide(), ref value, @truncate(units))
         found_units: @bit_native = @extend_zero(found)
         if found == 0x0 {
             if Windows.GetLastError() != Windows.ERROR_ENVVAR_NOT_FOUND {
@@ -51,15 +54,16 @@ private {
             // Too long: `found` counts its NUL too.
             length = .Some(found_units)
         } else {
-            written: @bit32 = Windows.WideCharToMultiByte(Windows.CP_UTF8, 0x0, ref value, found, ref buffer, @truncate(capacity), null(), null())
-            if written == 0x0 {
+            written: Int = to_utf8(ref value, Int { data = found_units }, ref buffer, Int { data = capacity })
+
+            if written == 0 {
                 length = .Some(@i_add_native(capacity, 0x1))
             } else {
-                length = .Some(@extend_zero(written))
+                length = .Some(written.data)
             }
         }
+
         unmap_pages(memory, value_size)
-        unmap_pages(ref wide_name as ref unknown, wide_path_size(name))
     }
 
     /// Finds `name=` among the `environment_vector`'s NUL-terminated

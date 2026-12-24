@@ -69,7 +69,9 @@ are how). A `Character` is what a person calls one, which may be several
   `digit_value`, `is_punctuation` and more.
 - A place in a string is a `StringIndex`, and a stretch of it a `StringRange`.
 - `characters()`, `scalars()` and `bytes()` walk one without copying it
-  (`StringCharacterView`, `StringScalarView`, `StringByteView`).
+  (`StringCharacterView`, `StringScalarView`, `StringByteView`). `utf16()` is the
+  same for a system that takes UTF-16 (`StringUtf16View`), and `from_utf16` the
+  way back.
 
 **Formatting.** A `Format` is text waiting to be written, and a `Formatter` is
 where it goes. A type prints itself with a `@format` hook. `pad_left`,
@@ -246,7 +248,8 @@ C's own types, for declaring C functions by hand: `CInt`, `CUint`, `CShort`,
 `CUshort`, `CLongLong`, `CUlongLong`, `CChar`, `CSchar`, `CUchar`, `CBool`, `CFloat`,
 `CDouble`, and `CLong`, `CUlong` and `CWchar`, whose size depends on the system.
 
-- `CString` is text as C wants it. A `String` converts to one in place.
+- `CString` is text as C wants it. A `String` converts to one in place, and
+  `to_string()` copies one back.
 - `CPointer[T]` and `CVoidPointer` are pointers that may be stored.
 - `FILE` and ISO C's functions need `--libc`.
 

@@ -446,7 +446,11 @@
   another's interface is one line there); `--libc` only moves
   the exit to C. `Os` has no heap (a heap is policy): its own scratch
   memory (paths, thread start blocks) is pages. The rest of `Standard` uses only `Os`, and
-  `Standard.C` is ISO C only. Each Windows DLL is a namespace of its own
+  `Standard.C` is ISO C only. Text goes
+  to the system as a private `SystemText` (`Os/text.lilac`: UTF-16 on Windows,
+  else bytes, zero-ended, its pages given back when it drops), and no other
+  file of `Os` converts; the console's and `String`'s UTF-16 is
+  `Unicode/utf16.lilac`. Each Windows DLL is a namespace of its own
   (`Os.Windows` is kernel32, `Os.Windows.Synchronization` the
   `WaitOnAddress` API set, `Os.Windows.BcryptPrimitives`), which
   `lib/Standard/lilac.toml`'s `[imports]` names, with `libSystem` for
@@ -658,9 +662,7 @@
   and `flush_standard` (`try_lock`: skipped while another thread holds
   it) runs from `Standard.Runtime`'s `@exit` and `Process.exit`.
   Standard error is unbuffered. Folders (`folders.lilac`,
-  `docs/files-plan.md`) are functions over `Os/folders.lilac`, where a
-  `SystemPath` is a path as the system wants it and gives its memory back
-  when it drops; on Windows only a symbolic link's or junction's reparse
+  `docs/files-plan.md`) are functions over `Os/folders.lilac`; on Windows only a symbolic link's or junction's reparse
   tag is a `.Link`. `File` is an `Os.Handle` and `owned`
   (`open`/`create`/`open_with` own theirs, closed on drop; the standard
   streams do not); written to a Windows console it converts UTF-8 to

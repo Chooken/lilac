@@ -35,14 +35,8 @@ read_command_line: function (buffer: ref @bit8, length: @bit_native) nothing {
 private {
     /// The bytes written, or with a `capacity` of 0 the bytes needed.
     convert_command_line: function (buffer: ref @bit8, capacity: @bit_native) length: @bit_native {
+
         line: ref @bit16 = ref Windows.GetCommandLineW()
-        units: @bit_native = 0x0
-        loop if (@ptr_add(ref line as ref unknown, @i_mul_native(units, 0x2)) as ref @bit16) != 0x0 {
-            units = @i_add_native(units, 0x1)
-        }
-        length = 0x0
-        if units != 0x0 {
-            length = @extend_zero(Windows.WideCharToMultiByte(Windows.CP_UTF8, 0x0, ref line, @truncate(units), ref buffer, @truncate(capacity), null(), null()))
-        }
+        length = to_utf8(ref line, zero_ended_units(ref line), ref buffer, Int { data = capacity }).data
     }
 }

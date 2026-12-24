@@ -512,3 +512,12 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** `docs/roadmap.md` 14.2, `docs/string-plan.md` phase 6.
 - **Tests.** `tests/standard`'s `Strings.properties`, and every scalar in
   `crates/lilac-cli/tests/unicode.rs`.
+
+
+## UTF-16, and text from C
+
+- **What.** `String.utf16()` (a `StringUtf16View`), `String.from_utf16` and
+  `from_utf16_lossy`, and below them `Unicode.encode_utf16`, `decode_utf16` and
+  `utf16_length`. `CString.to_string()` copies C's text into a `String`.
+- **Why.** `docs/roadmap.md` 14.3, `docs/string-plan.md` phase 7.
+- **Tests.** `tests/standard`'s `Strings.utf16`, every scalar both ways.
