@@ -117,6 +117,57 @@ finished first. How many threads should you start? For work that keeps a
 processor busy, about one per core: `available_parallelism()` tells you how
 many can run at once.
 
+### Working through a list
+
+Often each item of a list needs the same thing done to it. `parallel` does the
+splitting for you:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+using Standard.Threads
+
+Brighten: structure {
+    amount: Int
+
+    run: function (self: readonly Brighten, light: ref Int) nothing {
+        light += self.amount
+    }
+}
+
+main: function () nothing {
+    lights: List[Int] = List[Int].new()
+
+    loop if lights.get_count() < 1000 {
+        lights.add(lights.get_count())
+    }
+
+    parallel(ref lights).for_each(Brighten { amount = 5 })
+    print_line($"{lights.read(0)} {lights.read(999)}")
+}
+```
+
+```text
+5 1004
+```
+
+`run` gets one item at a time, and `for_each` returns when all are done. All the
+threads share the one `Brighten`, so `run` takes it as `readonly`. If you also
+want to know where in the list the item is, add an `index: Int` after it.
+
+Starting threads takes about half a millisecond, so this is for work that
+takes a good deal longer. If you do it often, such as in every frame of a game,
+keep a `ThreadPool`, whose threads stay ready between uses:
+
+```lilac,ignore
+pool: ThreadPool = ThreadPool.new()
+parallel(ref lights).for_each_on(pool, Brighten { amount = 5 })
+```
+
+A pool also runs a single job with `pool.start(job)`. When the pool drops it
+finishes what was started, then ends its threads.
+
 ## Lending data to a thread
 
 A `Thread` can go anywhere: you can return it, keep it in a structure, or
@@ -646,7 +697,7 @@ the same for something to *do* once rather than a value to make.
 ## Waiting for something to happen
 
 A thread that waits for others shouldn't spin in a loop checking. A
-channel, or `join`, is usually the way. `Standard.Sync` has three more:
+channel, or `join`, is usually the way. `Standard.Sync` has a few more:
 
 - **`WaitGroup`** counts things that are under way: `add(3)`, then `done()`
   as each ends, and `wait()` sleeps until all are.
@@ -667,6 +718,8 @@ channel, or `join`, is usually the way. `Standard.Sync` has three more:
   `Thread[Job].start(job)` runs it on a new thread, and `join` waits and
   hands the job back.
 - `ThreadGroup[Job]` runs many and joins them in order.
+- `parallel(ref list).for_each(work)` has several threads work through a list,
+  and a `ThreadPool` keeps threads ready for more.
 - `ScopedThread[Job]` and `ScopedThreadGroup[Job]` let a job borrow: by
   `readonly` what everyone only reads, by `ref` what it has to itself until
   the join.

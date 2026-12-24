@@ -173,51 +173,15 @@ pub(crate) fn local_expr(id: LocalId, ty: TypeRef, span: Span) -> HirExpr {
     HirExpr::new(ty, span, HirExprKind::Local(id))
 }
 
-/// `place` with each `ref` it is read through that a call returned bound
-/// to a hidden local first (a `Let` in `out`), so the place can be read
-/// and written without running the call twice.
-pub(crate) fn bind_call_refs(fcx: &mut FnCx, place: HirExpr, out: &mut Vec<HirStmt>) -> HirExpr {
-    let HirExpr {
-        ty,
-        span,
-        kind,
-        fixed,
-        ..
-    } = place;
-    let kind = match kind {
-        HirExprKind::Field { base, index } => HirExprKind::Field {
-            base: Box::new(bind_call_refs(fcx, *base, out)),
-            index,
-        },
-        HirExprKind::Assumed {
-            base: Some(base),
-            name,
-        } => HirExprKind::Assumed {
-            base: Some(Box::new(bind_call_refs(fcx, *base, out))),
-            name,
-        },
-        HirExprKind::Deref(inner) => match inner.kind {
-            HirExprKind::Local(_)
-            | HirExprKind::Global(_)
-            | HirExprKind::Field { .. }
-            | HirExprKind::Deref(_) => {
-                HirExprKind::Deref(Box::new(bind_call_refs(fcx, *inner, out)))
-            }
-            _ => {
-                let local = fcx.hidden(inner.ty, inner.span);
-                let reference = local_expr(local, inner.ty, inner.span);
-                out.push(HirStmt::Let {
-                    local,
-                    value: *inner,
-                });
-                HirExprKind::Deref(Box::new(reference))
-            }
-        },
-        kind => kind,
-    };
-    HirExpr {
-        fixed,
-        ..HirExpr::new(ty, span, kind)
+/// The statements of `stmts`, one source statement's, in `out`: as a block of
+/// their own when they keep a temporary with a hook, so it drops with the
+/// statement (`mutex.lock().value() += 1` unlocks right after).
+pub(crate) fn push_statement(stmts: Vec<HirStmt>, span: Span, out: &mut Vec<HirStmt>) {
+    let keeps = |stmt: &HirStmt| matches!(stmt, HirStmt::Let { value, .. } if !value.ty.is_ref);
+    if stmts.iter().any(keeps) {
+        out.push(HirStmt::Block(HirBlock { stmts, span }));
+    } else {
+        out.extend(stmts);
     }
 }
 
@@ -413,6 +377,10 @@ impl Checker<'_> {
         let ty = fcx.ty(*out);
         let value = self.check_expr(fcx, expr, Some(ty.id));
         let value = self.hold(value, ty, span, Slot::Out);
+        if value.ty.is_ref {
+            // One that cannot last is reported there.
+            let _ = self.lasting_reference(&value, span);
+        }
         HirBlock {
             stmts: vec![HirStmt::Assign {
                 place: local_expr(*out, ty, span),
@@ -734,7 +702,8 @@ impl Checker<'_> {
             let _ = self.check_expr(fcx, value, Some(TypeId::ERROR));
             return;
         }
-        let place = bind_call_refs(fcx, place, out);
+        let mut stmts = Vec::new();
+        let place = self.bind_call_refs(fcx, place, &mut stmts);
         let left = self.auto_deref(place.clone());
         let right = self.check_expr(fcx, value, Some(left.ty.id));
         if right.ty.is_error() {
@@ -745,7 +714,62 @@ impl Checker<'_> {
         if result.ty.is_error() {
             return;
         }
-        self.assign_checked(fcx, place, result, target.span(), span, out);
+        self.assign_checked(fcx, place, result, target.span(), span, &mut stmts);
+        push_statement(stmts, span, out);
+    }
+
+    /// `place` with each `ref` it is read through that a call returned bound
+    /// to a hidden local first (a `Let` in `out`), so the place can be read
+    /// and written without running the call twice. A temporary the `ref`
+    /// points into is kept in one too, so it outlives the use
+    /// ([`push_statement`]).
+    pub(crate) fn bind_call_refs(
+        &mut self,
+        fcx: &mut FnCx,
+        place: HirExpr,
+        out: &mut Vec<HirStmt>,
+    ) -> HirExpr {
+        let HirExpr {
+            ty,
+            span,
+            kind,
+            fixed,
+            ..
+        } = place;
+        let kind = match kind {
+            HirExprKind::Field { base, index } => HirExprKind::Field {
+                base: Box::new(self.bind_call_refs(fcx, *base, out)),
+                index,
+            },
+            HirExprKind::Assumed {
+                base: Some(base),
+                name,
+            } => HirExprKind::Assumed {
+                base: Some(Box::new(self.bind_call_refs(fcx, *base, out))),
+                name,
+            },
+            HirExprKind::Deref(inner) => match inner.kind {
+                HirExprKind::Local(_)
+                | HirExprKind::Global(_)
+                | HirExprKind::Field { .. }
+                | HirExprKind::Deref(_) => {
+                    HirExprKind::Deref(Box::new(self.bind_call_refs(fcx, *inner, out)))
+                }
+                _ => {
+                    let mut value = *inner;
+                    self.extend_borrowed(fcx, &mut value, out);
+                    let local = fcx.hidden(value.ty, value.span);
+                    let reference = local_expr(local, value.ty, value.span);
+                    out.push(HirStmt::Let { local, value });
+                    HirExprKind::Deref(Box::new(reference))
+                }
+            },
+            kind => kind,
+        };
+        HirExpr {
+            fixed,
+            ..HirExpr::new(ty, span, kind)
+        }
     }
 
     /// Stores a checked value into a checked place. A `ref` variable (a

@@ -65,6 +65,91 @@ type Case = (&'static str, &'static str, &'static str);
 
 const CASES: &[Case] = &[
     (
+        "a new local keeps the temporary its reference points into",
+        r"
+case: function () nothing {
+    id: ref Int = ref open_handle().id_ref()
+    use_id(id)
+}
+",
+        "",
+    ),
+    (
+        "an older local is set to a reference into a temporary",
+        r"
+case: function (id: ref Int) nothing {
+    held: ref Int = ref id
+    held = ref open_handle().id_ref()
+}
+",
+        "E072",
+    ),
+    (
+        "an out is set to a reference into a temporary",
+        r"
+case: function () id: ref Int {
+    id = ref open_handle().id_ref()
+}
+",
+        "E072",
+    ),
+    (
+        "a `=>` function hands back a reference into a temporary",
+        r"
+case: function () ref Int => ref open_handle().id_ref()
+",
+        "E072",
+    ),
+    (
+        "a guard sets an out to a reference into a temporary",
+        r"
+one: function () items: List[Item] { items = List[Item].new() }
+case: function () item: ref Item else nothing {
+    item = find(ref one()) else fail
+}
+",
+        "E086",
+    ),
+    (
+        "a guard sets an out to a reference a method made into a temporary",
+        r"
+Kept: structure {
+    item: Optional[Item]
+    maybe: function (self) ref Optional[Item] => ref self.item
+}
+kept: function () kept: Kept { kept = Kept { item = .None } }
+case: function () item: ref Item else nothing {
+    item = kept().maybe().get_ref() else fail
+}
+",
+        "E080",
+    ),
+    (
+        "a guard in a block sets a variable from around it to one",
+        r"
+Kept: structure {
+    item: Optional[Item]
+    maybe: function (self) ref Optional[Item] => ref self.item
+}
+kept: function () kept: Kept { kept = Kept { item = .None } }
+case: function (other: ref Item) nothing {
+    item: ref Item = ref other
+    if yes() {
+        item = kept().maybe().get_ref() else { return }
+    }
+    count: Int = item.count
+}
+",
+        "E080",
+    ),
+    (
+        "a reference made through a handle that is a temporary",
+        r"
+case: function (items: ref List[Item]) ref Item => ref items.get_unsafe_slice().get(0)
+",
+        "",
+    ),
+    (
         "a local",
         r"
 case: function () out: ref Item {

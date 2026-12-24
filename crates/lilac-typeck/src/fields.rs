@@ -10,7 +10,7 @@ use lilac_hir::{HirExpr, HirExprKind, HirStmt};
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeRef};
 
-use crate::body::{bind_call_refs, FnCx};
+use crate::body::{push_statement, FnCx};
 use crate::calls::Called;
 use crate::readonly::borrow;
 use crate::{Checker, Requirement};
@@ -93,8 +93,9 @@ impl Checker<'_> {
         let Some(fields) = self.walked_fields(target, value.span) else {
             return;
         };
-        let value = bind_call_refs(fcx, value, out);
-        let visitor = bind_call_refs(fcx, visitor, out);
+        let mut stmts = Vec::new();
+        let value = self.bind_call_refs(fcx, value, &mut stmts);
+        let visitor = self.bind_call_refs(fcx, visitor, &mut stmts);
         for (index, name, field) in fields {
             let place = HirExpr::new(
                 field,
@@ -106,9 +107,10 @@ impl Checker<'_> {
             );
             let operand = if field.is_ref { place } else { borrow(place) };
             if let Some(call) = self.field_hook_call(&visitor, &name, operand, target, span) {
-                out.push(HirStmt::Expr(call));
+                stmts.push(HirStmt::Expr(call));
             }
         }
+        push_statement(stmts, span, out);
     }
 
     /// The place `@fields` walks for `operand` (`what` names it): a place

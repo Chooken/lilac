@@ -71,6 +71,12 @@ Borrow: scoped structure {
     }
 }
 
+Raise: structure {
+    run: function (self: readonly Raise, item: ref Int) nothing {
+        item += 1
+    }
+}
+
 jobs: function () nothing {
     Threads.Thread[Job].start(Job { count = 0 }).detach()
     group: Threads.ThreadGroup[Job] = Threads.ThreadGroup[Job].new()
@@ -109,6 +115,12 @@ talk: function () nothing {
     shared.write().value() += 1
     places: Sync.Semaphore = Sync.Semaphore.new(shared.read().value())
     pass: Sync.SemaphorePass = places.enter()
+    items: List[Int] = List[Int].new()
+    items.add(1)
+    items.add(2)
+    pool: Threads.ThreadPool = Threads.ThreadPool.with_count(1)
+    pool.start(Job { count = 1 })
+    Threads.parallel(ref items).for_each_on(pool, Raise {})
 }
 
 atomics: function () nothing {

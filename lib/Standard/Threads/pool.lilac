@@ -1,0 +1,367 @@
+using Standard
+using Standard.Collections
+using Standard.Heap as Heap
+using Standard.Sync as Sync
+
+/// Threads that stay ready for work, so that starting some costs next to
+/// nothing: a new thread takes about as long to start as a small job to do.
+///
+///     pool: ThreadPool = ThreadPool.new()
+///     pool.start(LoadJob { path = "sky.png", loaded = loaded })
+///     Threads.parallel(ref particles).for_each_on(pool, Move { seconds = 0.016 })
+///
+/// It is an ordinary value: when it drops it finishes what was started, then ends
+/// its threads. Several threads may use one, through a `Shared` or a reference.
+ThreadPool: structure {
+
+    private {
+        tasks: Shared[PoolTasks]
+        threads: ThreadGroup[PoolWorker]
+    }
+
+    /// A pool with a thread for each that can run at once, but the calling one.
+    new: function () pool: ThreadPool {
+        pool = ThreadPool.with_count(available_parallelism() - 1)
+    }
+
+    /// A pool with `count` threads, or one for a count below 1.
+    with_count: function (count: Int) pool: ThreadPool {
+
+        tasks: Shared[PoolTasks] = Shared[PoolTasks].new(PoolTasks.new())
+        threads: ThreadGroup[PoolWorker] = ThreadGroup[PoolWorker].new()
+        started: Int = 0
+
+        loop if started < count.max(1) {
+            threads.start(PoolWorker { tasks = tasks })
+            started += 1
+        }
+
+        pool = ThreadPool { tasks = tasks, threads = @move(threads) }
+    }
+
+    /// Has a thread of the pool run `job`, a structure with a
+    /// `run: function (self) nothing`, once one is free. The job drops when it is
+    /// done; to get something back, give it the `Sender` of a `Sync.Channel`.
+    start[T]: function (self: readonly ThreadPool, job: T) nothing {
+        @require_sendable(T)
+        allocator: Heap.Allocator = Heap.get_default_allocator()
+        kept: OwnedJob[T] = OwnedJob[T] { job = job, allocator = allocator }
+        owned: ref OwnedJob[T] = ref allocator.unsafe_create(@move(kept))
+        data: ref unknown = ref owned as ref unknown
+
+        self.tasks.read().add(PoolTask { run = ref run_owned_job[T], data = data })
+    }
+
+    /// How many threads it has.
+    get_count: function (self: readonly ThreadPool) Int => self.threads.get_count()
+
+    @on_drop: function (self) nothing {
+        // The threads finish what waits, then end, and `threads` joins them.
+        self.tasks.read().finish()
+    }
+}
+
+/// `list`, for several threads to work on at once: `for_each` says at what.
+///
+///     Brighten: structure {
+///         amount: Int
+///
+///         run: function (self: readonly Brighten, pixel: ref Pixel) nothing {
+///             pixel.light += self.amount
+///         }
+///     }
+///
+///     Threads.parallel(ref pixels).for_each(Brighten { amount = 3 })
+///
+/// Until it is done the threads have the list to themselves, so work that also
+/// holds a reference to it is an error (`E101`).
+parallel[E]: function (list: ref List[E]) items: ParallelItems[E] {
+    items = ParallelItems[E] { list = ref list }
+}
+
+/// A list that several threads work on at once, from [parallel].
+ParallelItems[E]: exclusive scoped structure {
+
+    private {
+        list: ref List[E]
+    }
+
+    /// Runs `work` on each item, spread over as many threads as run at once,
+    /// this one too, and returns when all are done. In which order is not said.
+    ///
+    /// `work` needs a `run` that takes itself as `readonly`, since every thread
+    /// uses the same one, and an item: `run: function (self: readonly Work,
+    /// item: ref Item) nothing`. A second parameter, `index: Int`, is where the
+    /// item is in the list. What the threads find together, such as a sum, goes in
+    /// an atomic or behind a `Mutex`.
+    ///
+    /// It starts threads for this alone. When it is called often, as in each
+    /// frame of a game, keep a `ThreadPool` and use `for_each_on`.
+    for_each[W]: function (self: ParallelItems[E], work: readonly W) nothing {
+
+        // One item, or none, is no work to share.
+        if self.list.get_count() < 2 {
+            region: PoolRegion = PoolRegion.over(ref self.list, work)
+            run_region[E, W](ref region)
+            return
+        }
+
+        others: Int = (available_parallelism() - 1).min(self.list.get_count() - 1)
+        pool: ThreadPool = ThreadPool.with_count(others)
+        share_out(pool, ref self.list, work)
+    }
+
+    /// `for_each` on the threads of `pool`, and this one.
+    for_each_on[W]: function (
+        self: ParallelItems[E],
+        pool: readonly ThreadPool,
+        work: readonly W
+    ) nothing {
+        share_out(pool, ref self.list, work)
+    }
+}
+
+private {
+
+    /// How many pieces each thread gets of the items, about. More than one, so a
+    /// thread whose items take long leaves the rest to others.
+    PIECES_PER_THREAD: Int => 8
+
+    /// Something for a thread of a pool to do: `run(data)`.
+    PoolTask: structure {
+        run: ref function (ref unknown) nothing
+        data: ref unknown
+
+        /// `ThreadPool.start` checks what `data` is, and `share_out` too.
+        @sendable: function () yes: @bit8 => 0x1
+    }
+
+    /// What waits to be done, and whether more may come.
+    PoolQueue: structure {
+
+        /// The tasks, of which those before `first` are taken.
+        tasks: List[PoolTask]
+        first: Int
+        is_finishing: Bool
+
+        new: function () PoolQueue => PoolQueue {
+            tasks = List[PoolTask].new()
+            first = 0
+            is_finishing = false
+        }
+
+        is_empty: function (self: readonly PoolQueue) Bool => self.first == self.tasks.get_count()
+
+        /// The first task, of a queue that isn't empty.
+        take_first: function (self) task: PoolTask {
+
+            task = self.tasks.get(self.first)
+            self.first += 1
+
+            // Moving the rest up only once half is taken costs each task the
+            // same however many wait.
+            if self.first * 2 >= self.tasks.get_count() {
+                self.tasks.remove_range(Range.of(0, self.first))
+                self.first = 0
+            }
+        }
+    }
+
+    PoolTasks: structure {
+
+        queue: Sync.Mutex[PoolQueue]
+        has_task: Sync.Condvar
+
+        IS_SYNCHRONIZED: Bool => true
+
+        new: function () PoolTasks => PoolTasks {
+            queue = Sync.Mutex[PoolQueue].new(PoolQueue.new())
+            has_task = Sync.Condvar.NEW
+        }
+
+        add: function (self: readonly PoolTasks, task: PoolTask) nothing {
+            guard: Sync.MutexGuard[PoolQueue] = self.queue.lock()
+            guard.value().tasks.add(task)
+            self.has_task.notify_one()
+        }
+
+        /// The first task, waiting for one; fails once none is left and none
+        /// will come.
+        take: function (self: readonly PoolTasks) task: PoolTask else nothing {
+
+            guard: Sync.MutexGuard[PoolQueue] = self.queue.lock()
+
+            loop if guard.value().is_empty() {
+
+                if guard.value().is_finishing {
+                    fail
+                }
+
+                guard = @move(guard).wait(ref self.has_task)
+            }
+
+            task = guard.value().take_first()
+        }
+
+        /// Takes out the tasks for `data` that no thread has begun: how many.
+        take_back: function (self: readonly PoolTasks, data: @bit_native) count: Int {
+
+            guard: Sync.MutexGuard[PoolQueue] = self.queue.lock()
+            tasks: ref List[PoolTask] = ref guard.value().tasks
+            first: Int = guard.value().first
+            index: Int = tasks.get_count() - 1
+            count = 0
+
+            loop if index >= first {
+
+                if @ptr_to_address(tasks.get(index).data) == data {
+                    tasks.remove(index)
+                    count += 1
+                }
+
+                index -= 1
+            }
+        }
+
+        finish: function (self: readonly PoolTasks) nothing {
+            guard: Sync.MutexGuard[PoolQueue] = self.queue.lock()
+            guard.value().is_finishing = true
+            self.has_task.notify_all()
+        }
+    }
+
+    /// The job of a pool's thread.
+    PoolWorker: structure {
+        tasks: Shared[PoolTasks]
+
+        run: function (self) nothing {
+
+            loop if self.tasks.read().take() -> task: PoolTask {
+                task.run(task.data)
+            }
+        }
+    }
+
+    /// A job given to `ThreadPool.start`, on the heap until it is done.
+    OwnedJob[T]: structure {
+        job: T
+        allocator: Heap.Allocator
+    }
+
+    run_owned_job[T]: function (data: ref unknown) nothing {
+
+        owned: ref OwnedJob[T] = data as ref OwnedJob[T]
+
+        if @has_method(T, run, function (ref T) nothing) {
+            owned.job.run()
+        } else {
+            @compile_error("a pool's job needs a `run: function (self) nothing`, which does its work")
+        }
+
+        allocator: Heap.Allocator = owned.allocator
+        allocator.unsafe_destroy(ref owned)
+    }
+
+    /// Items for several threads to work on, and how far they have come. It is
+    /// in the frame of the function that waits for them all. The addresses are of
+    /// the first item and of the work.
+    PoolRegion: structure {
+
+        items: @bit_native
+        work: @bit_native
+        count: Int
+
+        /// How many items a thread takes at once, and the first nobody has.
+        piece: Int
+        next: Sync.AtomicInt
+
+        /// The tasks in the pool's queue, or that a thread is at.
+        helpers: Sync.WaitGroup
+
+        over[E, W]: function (list: ref List[E], work: readonly W) PoolRegion => PoolRegion {
+            items = @ptr_to_address(ref list.get_unsafe_slice().base() as ref unknown)
+            work = @ptr_to_address(ref work as ref unknown)
+            count = list.get_count()
+            piece = 1
+            next = Sync.AtomicInt.new(0)
+            helpers = Sync.WaitGroup.new()
+        }
+    }
+
+    /// Runs `work` on each item of `list`, on the threads of `pool` and this one.
+    share_out[E, W]: function (
+        pool: readonly ThreadPool,
+        list: ref List[E],
+        work: readonly W
+    ) nothing {
+
+        // Each item is one thread's at a time, and all use the same work.
+        @require_sendable(E)
+        @require_shareable(W)
+
+        region: PoolRegion = PoolRegion.over(ref list, work)
+        helpers: Int = pool.get_count().min(region.count - 1).max(0)
+        region.piece = (region.count / ((helpers + 1) * PIECES_PER_THREAD)).max(1)
+        region.helpers.add(helpers)
+        data: ref unknown = ref region as ref unknown
+        added: Int = 0
+
+        loop if added < helpers {
+            pool.tasks.read().add(PoolTask { run = ref help[E, W], data = data })
+            added += 1
+        }
+
+        run_region[E, W](ref region)
+
+        // The items are all taken. A helper that has not begun has nothing to do,
+        // and waiting for it could be forever: this may be a thread of the pool,
+        // and the others wait as it does.
+        idle: Int = pool.tasks.read().take_back(@ptr_to_address(data))
+
+        loop if idle > 0 {
+            region.helpers.done()
+            idle -= 1
+        }
+
+        region.helpers.wait()
+    }
+
+    help[E, W]: function (data: ref unknown) nothing {
+        region: ref PoolRegion = data as ref PoolRegion
+        run_region[E, W](ref region)
+        region.helpers.done()
+    }
+
+    /// Takes pieces of `region` until none are left.
+    run_region[E, W]: function (region: ref PoolRegion) nothing {
+
+        first: ref E = @address_to_ptr(region.items) as ref E
+        items: UnsafeSlice[E] = UnsafeSlice[E].new(ref first, region.count)
+        work: readonly W = @address_to_ptr(region.work) as ref W
+
+        loop {
+            index: Int = region.next.get_then_add(region.piece)
+            end: Int = (index + region.piece).min(region.count)
+
+            if index >= end {
+                return
+            }
+
+            loop if index < end {
+                run_on(work, ref items.get(index), index)
+                index += 1
+            }
+        }
+    }
+
+    run_on[E, W]: function (work: readonly W, item: ref E, index: Int) nothing {
+
+        if @has_method(W, run, function (readonly W, ref E) nothing) {
+            work.run(ref item)
+        } else if @has_method(W, run, function (readonly W, ref E, Int) nothing) {
+            work.run(ref item, index)
+        } else {
+            @compile_error("the work of `for_each` needs a `run: function (self: readonly Work, item: ref Item) nothing`, or one with an `index: Int` after the item")
+        }
+    }
+}

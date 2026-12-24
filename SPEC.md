@@ -1610,6 +1610,12 @@ guard, a capture `if` and a declaration of several locals do the same. A
 scoped value that borrows a temporary and is assigned to an existing local
 or an out, or is an arm of a value `if` or `match`, is `E072`.
 
+A reference into a temporary follows the same rule: `first: ref Int = ref
+make_list().get(0)` keeps the list as long as `first`, and setting an
+existing variable or an out to one is `E072`. A compound assignment keeps
+the temporary until it has stored the result, so `counts.lock().value() += 1`
+holds the lock for the whole addition.
+
 ```lilac
 ListView: scoped structure {
     private {

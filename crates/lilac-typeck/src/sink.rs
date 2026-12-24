@@ -31,11 +31,18 @@ pub(crate) struct Sink<'a> {
     diags: &'a mut Diags,
     /// The diagnostics of the body being checked, when one is.
     held: Option<Vec<Pending>>,
+    /// The token of an error kept to report at the end, folded into its
+    /// instance's `E042` (`Checker::emit_failures`).
+    kept: Option<ErrorGuaranteed>,
 }
 
 impl<'a> Sink<'a> {
     pub(crate) fn new(diags: &'a mut Diags) -> Self {
-        Self { diags, held: None }
+        Self {
+            diags,
+            held: None,
+            kept: None,
+        }
     }
 
     /// Reports `diagnostic`, or holds it while a body is checked.
@@ -87,8 +94,16 @@ impl<'a> Sink<'a> {
         self.held.as_deref().is_some_and(has_error)
     }
 
-    /// The token for poison passed along after an error, reported or held.
-    /// Debug builds check there is one.
+    /// Notes `diagnostic`, an error of a failed instance, which is reported
+    /// at the end: what it left without a type is poison from now on.
+    pub(crate) fn keep(&mut self, diagnostic: &Diagnostic) {
+        if diagnostic.level == Level::Error {
+            self.kept = Some(ErrorGuaranteed::held(diagnostic));
+        }
+    }
+
+    /// The token for poison passed along after an error, reported, held or
+    /// kept. Debug builds check there is one.
     pub(crate) fn already_reported(&self) -> ErrorGuaranteed {
         let held = self.held.iter().flatten();
         match held
@@ -96,7 +111,7 @@ impl<'a> Sink<'a> {
             .find(|pending| pending.diagnostic.level == Level::Error)
         {
             Some(pending) => ErrorGuaranteed::held(&pending.diagnostic),
-            None => self.diags.already_reported(),
+            None => self.kept.unwrap_or_else(|| self.diags.already_reported()),
         }
     }
 

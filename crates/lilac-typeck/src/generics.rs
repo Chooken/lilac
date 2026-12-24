@@ -466,7 +466,10 @@ impl Checker<'_> {
         let mut requirements = Vec::new();
         for pending in held {
             match pending.requirement {
-                Some(requirement) => requirements.push((pending.diagnostic, requirement)),
+                Some(requirement) => {
+                    self.diags.keep(&pending.diagnostic);
+                    requirements.push((pending.diagnostic, requirement));
+                }
                 None => {
                     self.diags.emit(pending.diagnostic);
                 }

@@ -152,6 +152,8 @@ A job is a structure with a `run: function (self) nothing`.
 | `Thread[T]` | a thread that owns its job, and gives it back when joined |
 | `ThreadGroup[T]` | several |
 | `ScopedThread[T]`, `ScopedThreadGroup[T]` | the same for a job that borrows what this function has |
+| `ThreadPool` | threads that stay ready for work |
+| `parallel(ref list)` | a `ParallelItems`, whose `for_each` has several threads work on a list |
 | `ThreadOptions` | a stack size and a name |
 | `ThreadName`, `ThreadId` | which thread this is |
 

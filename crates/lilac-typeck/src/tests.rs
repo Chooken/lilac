@@ -1148,6 +1148,34 @@ main: function () nothing {
     assert_eq!(codes_of(&diags), [""; 0], "{diags:?}");
 }
 
+/// A type that failed in one instance is poison in the next, though its error
+/// is reported only at the end.
+#[test]
+fn a_type_that_failed_in_one_instance_is_quiet_in_another() {
+    let source = "Add: scoped structure {
+    into: ref @bit32
+
+    run: function (self) nothing {}
+}
+Holder[T]: structure {
+    job: T
+}
+work[T]: function (data: ref unknown) nothing {
+    holder: ref Holder[T] = data as ref Holder[T]
+    holder.job.run()
+}
+keep[T]: function (job: T) nothing {
+    holder: Holder[T] = Holder[T] { job = job }
+    task: ref function (ref unknown) nothing = ref work[T]
+}
+main: function () nothing {
+    into: @bit32 = 0x0
+    keep[Add](Add { into = ref into })
+}
+";
+    assert_eq!(codes_of(&check_src(source)), ["E042"]);
+}
+
 #[test]
 fn as_cast_literal_pins_to_target() {
     assert_eq!(

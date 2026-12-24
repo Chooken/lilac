@@ -1,0 +1,53 @@
+// A temporary lives as long as the reference into it: to the end of the
+// statement that uses it (an `if` with its blocks), or of the local's block.
+
+using Standard
+using Transcript
+
+/// Says what it holds when it drops, so a write after that would not show.
+Box: structure {
+    number: Int
+    maybe: Optional[Int]
+
+    get: function (self) ref Int => ref self.number
+
+    get_maybe: function (self) ref Optional[Int] => ref self.maybe
+
+    @on_drop: function (self) nothing {
+        print_line($"drop {self.number}")
+        self.number = -1
+    }
+}
+
+make: function (number: Int) Box => Box { number = number, maybe = .Some(number) }
+
+compound: function () nothing {
+    make(1).get() += 10
+    make(2).get() = 20
+    print_line("after")
+}
+
+local: function () nothing {
+    held: ref Int = ref make(3).get()
+    print_line($"held {held}")
+}
+
+capture: function () nothing {
+
+    if make(4).get_maybe().get_ref() -> held: ref Int {
+        print_line($"captured {held}")
+    }
+
+    held: ref Int = make(5).get_maybe().get_ref() else {
+        return
+    }
+
+    print_line($"guarded {held}")
+}
+
+test "a temporary lasts as long as what points into it" {
+    compound()
+    local()
+    capture()
+    Transcript.expect_printed("drop 11\ndrop 20\nafter\nheld 3\ndrop 3\ncaptured 4\ndrop 4\nguarded 5\ndrop 5\n")
+}

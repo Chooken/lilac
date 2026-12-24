@@ -148,7 +148,12 @@
   borrows by `ref` (`extend_borrowed`, `extend_place`: `make_list().view()`
   keeps the list; `extend_call` for guards, capture `if`s and several
   locals); assigned or in an arm it is `E072`
-  (`has_temporary_hole`, `borrows_temporary`, `temporary_in_arm`). The ownership pass tracks what each
+  (`has_temporary_hole`, `borrows_temporary`, `temporary_in_arm`). A
+  reference (`ref make().get(0)`) is the same: a new local, a capture and a
+  place that is read and written (`make().get(0) += 1`, `bind_call_refs`, a
+  block of its own by `push_statement`) keep the temporary, and one set into
+  anything else is `E072` (`lasting_reference`), unless the temporary is a
+  handle. The ownership pass tracks what each
   by-value scoped local and each typed reference (local, out, capture)
   points into (`Pass::points`, `Flow::sources`, `Pass::sources`, `reach`:
   `ref x` of an owned local, what a local already holds, a format's holes'
@@ -293,6 +298,13 @@
   `detached_blocks`, the thread drops its own job, and `join_finished`
   (in every `start` and `detach`, and `@disconnect`) joins the finished
   ones, since a thread cannot free its own stack.
+- `Threads.ThreadPool` and `Threads.parallel` (`pool.lilac`): a pool is a
+  `Shared` queue of tasks (a function and an address) and a `ThreadGroup` of
+  workers. `parallel(ref list)` is an exclusive scoped value, so `E101` keeps
+  the work off the list. `share_out` puts a `PoolRegion` in its own frame,
+  adds a task for each helper, works itself, then takes back the tasks nobody
+  has begun and waits for the rest. Taking them back is what lets work on a
+  pool share out more on the same pool without waiting for itself.
 - Reflection tests (`lilac-typeck/src/reflect.rs`, `docs/reflection-plan.md`):
   `@has_field`/`@has_method`/`@has_function`/`@has_constant`
   (`T, name, type`), `@has_variant` (`T, Name`, then the payload type

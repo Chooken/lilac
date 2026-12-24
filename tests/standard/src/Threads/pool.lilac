@@ -1,0 +1,169 @@
+// `Threads.ThreadPool` and `Threads.parallel` on real threads.
+
+using Standard
+using Standard.Collections
+using Standard.Sync as Sync
+using Standard.Testing
+using Standard.Threads
+
+/// A list of `count` zeros.
+zeros: function (count: Int) list: List[Int] {
+
+    list = List[Int].new()
+
+    loop if list.get_count() < count {
+        list.add(0)
+    }
+}
+
+/// Makes each item its index and 1 more than it was.
+Count: structure {
+    run: function (self: readonly Count, item: ref Int, index: Int) nothing {
+        item += index + 1
+    }
+}
+
+Multiply: structure {
+    by: Int
+
+    run: function (self: readonly Multiply, item: ref Int) nothing {
+        item = item * self.by
+    }
+}
+
+/// Fails unless each item of `list` is `(index + 1) * scale`.
+expect_counted: function (list: readonly List[Int], scale: Int) nothing {
+
+    index: Int = 0
+
+    loop if index < list.get_count() {
+        expect_with(list.read(index) == (index + 1) * scale, $"item {index} is {list.read(index)}")
+        index += 1
+    }
+}
+
+test "each item is worked on once, whatever the count" {
+    pool: ThreadPool = ThreadPool.with_count(3)
+    count: Int = 0
+
+    loop if count < 200 {
+        list: List[Int] = zeros(count)
+        parallel(ref list).for_each_on(pool, Count {})
+        expect_counted(list, 1)
+        parallel(ref list).for_each_on(pool, Multiply { by = 3 })
+        expect_counted(list, 3)
+        count += 1
+    }
+}
+
+test "threads of its own do as well as a pool" {
+    counts: List[Int] = List[Int].new()
+    counts.add(0)
+    counts.add(1)
+    counts.add(2)
+    counts.add(100000)
+    view: MemoryView[Int] = counts.view()
+
+    loop if view.next() -> count: Int {
+        list: List[Int] = zeros(count)
+        parallel(ref list).for_each(Count {})
+        expect_counted(list, 1)
+    }
+}
+
+Meet: scoped structure {
+    line: readonly Sync.Barrier
+
+    run: function (self: readonly Meet, item: ref Int) nothing {
+        // Nobody gets past until three threads are here at once.
+        self.line.wait()
+        item = 1
+    }
+}
+
+test "the items are worked on at the same time, by this thread too" {
+    pool: ThreadPool = ThreadPool.with_count(2)
+    line: Sync.Barrier = Sync.Barrier.new(3)
+    list: List[Int] = zeros(3)
+    parallel(ref list).for_each_on(pool, Meet { line = ref line })
+    expect_equal(list.get(0) + list.get(1) + list.get(2), 3)
+}
+
+Tally: structure {
+    sender: Sync.Sender[Int]
+    value: Int
+
+    run: function (self) nothing {
+        self.sender.send(self.value)
+    }
+}
+
+test "a pool runs every job it was given, and gives results by a channel" {
+    sender: Sync.Sender[Int], receiver: Sync.Receiver[Int] = Sync.Channel[Int].new()
+    pool: ThreadPool = ThreadPool.with_count(4)
+    value: Int = 1
+
+    loop if value <= 1000 {
+        pool.start(Tally { sender = sender, value = value })
+        value += 1
+    }
+
+    sender.close()
+    total: Int = 0
+
+    loop if receiver.receive() -> found: Int {
+        total += found
+    }
+
+    expect_equal(total, 500500)
+}
+
+Slow: structure {
+    done: Shared[Sync.AtomicInt]
+
+    run: function (self) nothing {
+        sleep(1)
+        self.done.read().increment()
+    }
+}
+
+test "a pool that drops finishes what was started" {
+    done: Shared[Sync.AtomicInt] = Shared[Sync.AtomicInt].new(Sync.AtomicInt.new(0))
+
+    if true {
+        pool: ThreadPool = ThreadPool.with_count(2)
+        started: Int = 0
+
+        loop if started < 20 {
+            pool.start(Slow { done = done })
+            started += 1
+        }
+    }
+
+    expect_equal(done.read().get(), 20)
+}
+
+/// Work that shares out work of its own, on the same pool.
+Nested: scoped structure {
+    pool: readonly ThreadPool
+
+    run: function (self: readonly Nested, row: ref List[Int]) nothing {
+        parallel(ref row).for_each_on(self.pool, Count {})
+    }
+}
+
+test "work on a pool may share out more on the same pool" {
+    pool: ThreadPool = ThreadPool.with_count(2)
+    rows: List[List[Int]] = List[List[Int]].new()
+
+    loop if rows.get_count() < 40 {
+        rows.add(zeros(50))
+    }
+
+    parallel(ref rows).for_each_on(pool, Nested { pool = ref pool })
+    view: MemoryView[List[Int]] = rows.view()
+
+    loop if view.next() -> row: List[Int] {
+        expect_counted(row, 1)
+    }
+}

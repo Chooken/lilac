@@ -24,6 +24,7 @@ The goals behind it:
 | 12 | The compiler favours no operating system | one CI run | L |
 | 13 | Loose ends | nothing | mostly S |
 | 14 | Gaps in `Standard` | nothing (14.4 and 14.5 are better after 11) | L |
+| 20 | Closures | nothing | XL |
 | 15 | Speed: every program, then math | nothing | XL |
 | 16 | Vector instructions | 15.3 | XL |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
@@ -35,6 +36,9 @@ Sizes (S, M, L, XL) compare steps with each other.
 **11, then 12.** They go first because code for Linux and macOS is written on
 Windows, so only CI shows it working, and 12 changes the riskiest part of
 it.
+
+**20 comes right after 14**, out of number so the steps after it keep theirs.
+Sorting, work spread over threads and iterators all read better with it.
 
 **After that, nothing is forced.** 13 fits in anywhere. Three steps are worth
 doing early. 15.1 speeds up every program. 13.7 and 15.2 change how number
@@ -323,6 +327,16 @@ A thread pool, and `parallel_for` over chunks of a list
 borrow the list. The pool is an ordinary value that ends its threads when it
 drops: nothing to set up or shut down.
 
+**Done** (2026-12-24): `Threads.parallel(ref list).for_each(work)`, and
+`for_each_on(pool, work)` on a `ThreadPool`. A million square roots, twenty deep,
+took 4.5 ms on 16 threads against 36 ms on one. For ten thousand items a kept
+pool pays (0.07 ms against 0.36) and starting threads does not (0.6 ms).
+
+Its tests found two compiler bugs, both fixed. `mutex.lock().value() += 1`
+unlocked before it stored, so additions were lost. More widely, a reference into a
+temporary outlived it. And a job that borrows, given to a generic that stores it,
+could stop the compiler instead of being an error.
+
 ### 14.6 Examples in the docs are tested (S–M)
 
 A `lilac` block in a `///` comment is built and run like the book's
@@ -339,6 +353,72 @@ Wanted by the old `STDLIB.md`, and by no program yet: a queue open at both
 ends, a priority queue, `binary_search` on a list, times and durations as types
 (`Os` counts nanoseconds), reading any environment variable from
 `Standard.Process`, and starting another program.
+
+---
+
+## Stage 20: Closures
+
+A function written where it is used, with the variables around it:
+
+```lilac
+Threads.parallel(ref pixels).for_each(function (pixel) { pixel.light += amount })
+names.sort_by(function (a, b) => a.age < b.age)
+```
+
+Agreed on 2026-12-24. It is short for what a program writes today: a structure
+with a field for each variable the function uses, and a `run`. So nothing goes on
+the heap, and a call to one is inlined like any other.
+
+- **The variables are found, never listed.** What the body uses from around it
+  is what it captures.
+- **Whoever receives it says whether it may borrow.** A parameter or variable
+  of type `scoped function (…) …` takes one that borrows its variables. One of
+  type `function (…) …` takes one that owns them, each copied or moved by the
+  usual rules. `scoped` means what it does before `structure`.
+- **`return` leaves the closure**, not the function around it.
+
+### 20.1 A parameter that takes any function (L)
+
+`work: function (item: ref E) nothing`, with no `ref`, takes a plain function, a
+closure, or a structure with a `@call` hook. It is generic without saying so: a
+copy is compiled for each. Such a type is an error today (`E077`), so nothing
+changes meaning. `ref function` stays the address of one plain function.
+`Standard`'s `sort_by`, `parallel` and `ThreadPool.start` take these instead of a
+structure with a `run`.
+
+### 20.2 Closures that borrow (XL)
+
+`function (…) outs => value` or `{ … }` as a value. Parameter types and outs may
+be left out where the type expected says them. It is a `scoped` value, so the
+checks for `E072`, `E080`, `E099`, `E100`, `E101` and `E103` have to see its
+captures as they see a scoped structure's fields. Each gets a test that fails
+without it.
+
+### 20.3 Closures that own what they use (L)
+
+For a job that outlives the function that made it. A value that only moves is
+gone afterwards, and using it is `E063`, which names the closure that took it.
+The editor shows on hover what a closure borrows and what it takes.
+
+### 20.4 Warnings that can be turned off (M)
+
+A closure that owns `total` and says `total += 1` changes its own copy. That can
+be meant (a counter kept from call to call), so it is allowed, but it is easy to
+mean the other one. It is worth a warning, and the compiler has none today: what
+it notices about style goes to the editor as a faded hint.
+
+So first a short plan: which few things deserve a warning, and how a program says
+"this one is meant" at the place itself. A build that prints a warning nobody can
+silence is worse than none, and so is one that prints many. Until it is done the
+editor's hint says it.
+
+### 20.5 The book (M)
+
+A chapter after function values, and shorter listings where a structure with a
+`run` was only there to be passed on.
+
+**Left out for now:** a list of different closures, which needs each one on the
+heap behind a common shape.
 
 ---
 
@@ -722,7 +802,7 @@ before it becomes a step.
   workspace, settings per mode or target, several targets in one build, and
   static libraries.
 - **Language:** a number as a generic argument (`Matrix[T, 4, 4]`), slices,
-  closures, constants on a generic type that can use its `T`, and a literal
+  constants on a generic type that can use its `T`, and a literal
   of several scalars as a `Character`.
 - **Numbers:** `Complex`, big integers, `Decimal`, fixed point, and
   arithmetic on `Float128`.

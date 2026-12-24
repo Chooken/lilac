@@ -483,7 +483,13 @@ impl Checker<'_> {
         store_through_ref: bool,
         span: Span,
     ) -> Result<(), ErrorGuaranteed> {
-        if value.ty.is_error() || value.ty.is_ref || !self.is_scoped(value.ty.id) {
+        if value.ty.is_error() {
+            return Ok(());
+        }
+        if value.ty.is_ref {
+            return self.lasting_reference(value, span);
+        }
+        if !self.is_scoped(value.ty.id) {
             return Ok(());
         }
         let is_format = self.format_writer(value.ty.id).is_some();
@@ -525,6 +531,64 @@ impl Checker<'_> {
         Ok(())
     }
 
+    /// `E072` for a reference into a temporary that something outliving the
+    /// statement is set to.
+    pub(crate) fn lasting_reference(
+        &mut self,
+        value: &HirExpr,
+        span: Span,
+    ) -> Result<(), ErrorGuaranteed> {
+        let Some(owner) = self.temporary_owner(value) else {
+            return Ok(());
+        };
+        let (ty, at) = (owner.ty, owner.span);
+        let shown = self.show_id(ty.id);
+        let diagnostic = Diagnostic::error(
+            codes::E072,
+            "this reference points into a temporary that ends with the statement",
+        )
+        .label(span, true, "what is set here outlives the statement")
+        .label(at, false, format!("this `{shown}` drops at its end"))
+        .help(format!("give the `{shown}` a name first, so that it lasts"));
+        Err(self.emit_involving(diagnostic, &[ty.id]))
+    }
+
+    /// The temporary that the reference `value` points into, if any. One that
+    /// is a handle ([`Self::is_handle`]) points at what something else owns,
+    /// and what a method hands back is its receiver's.
+    fn temporary_owner<'e>(&self, value: &'e HirExpr) -> Option<&'e HirExpr> {
+        match &value.kind {
+            HirExprKind::RefOf(place) => self.temporary_around(place),
+            HirExprKind::Retype(inner) => self.temporary_owner(inner),
+            HirExprKind::Call { callee, args, .. } => {
+                let from = match callee {
+                    HirCallee::Func(key) if self.hands_back_self(key.def) => 1,
+                    _ => args.len(),
+                };
+                args.iter()
+                    .take(from)
+                    .filter(|arg| arg.ty.is_ref)
+                    .find_map(|arg| self.temporary_owner(arg))
+            }
+            _ => None,
+        }
+    }
+
+    /// The temporary that `place` is, or lies inside
+    /// ([`Self::temporary_owner`]).
+    fn temporary_around<'e>(&self, place: &'e HirExpr) -> Option<&'e HirExpr> {
+        match &place.kind {
+            HirExprKind::Local(_) | HirExprKind::Global(_) => None,
+            HirExprKind::Field { base, .. }
+            | HirExprKind::Assumed {
+                base: Some(base), ..
+            } => self.temporary_around(base),
+            HirExprKind::Deref(reference) => self.temporary_owner(reference),
+            _ if self.is_handle(place.ty.id) || self.is_scoped(place.ty.id) => None,
+            _ => Some(place),
+        }
+    }
+
     /// The initializer of a local, when it is a format: each hole that
     /// borrows a temporary is evaluated, in order, into a hidden local
     /// declared before it, so the temporary lives as long as the local
@@ -534,7 +598,8 @@ impl Checker<'_> {
     /// fields of a structure literal), so they run before the call. What
     /// such a call or literal borrows by `ref` is extended too
     /// ([`Self::extend_borrowed`]): `view: MemoryView[Int] = make().view()`
-    /// keeps the list. A temporary in an arm of a value `if` or `match` is
+    /// keeps the list. So does a reference: `first: ref Int = ref
+    /// make().get(0)`. A temporary in an arm of a value `if` or `match` is
     /// `E072`.
     pub(crate) fn extend_holes(
         &mut self,
@@ -563,7 +628,9 @@ impl Checker<'_> {
                     value: taken,
                 });
             }
-        } else if !value.ty.is_ref && self.scoped_structure(value.ty.id).is_some() {
+        } else if value.ty.is_ref {
+            self.extend_borrowed(fcx, value, out);
+        } else if self.scoped_structure(value.ty.id).is_some() {
             match &mut value.kind {
                 HirExprKind::Call { args, .. } => {
                     for arg in args {
@@ -586,7 +653,8 @@ impl Checker<'_> {
     }
 
     /// [`Self::extend_holes`] for a call whose outs, of types `outs`, go to
-    /// new locals: when one is scoped, it may borrow from any argument.
+    /// new locals: when one is scoped or a reference, it may borrow from any
+    /// argument.
     pub(crate) fn extend_call(
         &mut self,
         fcx: &mut FnCx,
@@ -597,7 +665,7 @@ impl Checker<'_> {
         let HirExprKind::Call { args, .. } = &mut call.kind else {
             return;
         };
-        if outs.iter().any(|ty| !ty.is_ref && self.is_scoped(ty.id)) {
+        if outs.iter().any(|ty| ty.is_ref || self.is_scoped(ty.id)) {
             for arg in args {
                 self.extend_part(fcx, arg, out);
             }
@@ -617,7 +685,12 @@ impl Checker<'_> {
     /// Evaluates the temporary that the reference `value` points into, if
     /// any, into a hidden local: the value itself, or what a call that hands
     /// back a reference was given.
-    fn extend_borrowed(&mut self, fcx: &mut FnCx, value: &mut HirExpr, out: &mut Vec<HirStmt>) {
+    pub(crate) fn extend_borrowed(
+        &mut self,
+        fcx: &mut FnCx,
+        value: &mut HirExpr,
+        out: &mut Vec<HirStmt>,
+    ) {
         match &mut value.kind {
             HirExprKind::RefOf(place) => self.extend_place(fcx, place, out),
             HirExprKind::Call { args, .. } => {

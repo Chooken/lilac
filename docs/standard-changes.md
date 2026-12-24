@@ -532,3 +532,16 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   the time of a `Mutex` or less.
 - **Tests.** `tests/standard`'s `Sync.rw_lock` and `Sync.semaphore`, and models
   over every interleaving in `crates/lilac-cli/tests/lock_models.rs`.
+
+
+## `Threads.ThreadPool` and `Threads.parallel`
+
+- **What.** `Threads.parallel(ref list).for_each(work)` has several threads work
+  on a list, and `for_each_on(pool, work)` does it on a `ThreadPool`, which also
+  runs single jobs (`start`).
+- **Why.** `docs/roadmap.md` 14.5: eight times as fast on 16 threads for a
+  million items.
+- **Also.** `mutex.lock().value() += 1` now holds the lock for the whole addition.
+  It used to unlock first, so additions could be lost.
+- **Tests.** `tests/standard`'s `Threads.pool`, `tests/language`'s
+  `kept_temporaries`, and the cases in `crates/lilac-cli/tests/references.rs`.
