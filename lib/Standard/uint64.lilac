@@ -2,8 +2,8 @@
 
 /// A unsigned 64-bit integer, from 0 to 2^64 - 1.
 ///
-/// `+`, `-` and `*` panic on overflow in Debug builds and wrap in
-/// Release (`build.overflow-checks` changes either); the `wrapping_*`
+/// `+`, `-` and `*` panic on overflow, or wrap around in a build
+/// without overflow checks (`build.overflow-checks`); the `wrapping_*`
 /// methods wrap in every build. `/` and `%` panic on a zero divisor.
 Uint64: structure {
 
@@ -162,7 +162,7 @@ Uint64: structure {
     }
 
     /// Least common multiple of `self` and `other` (`0` when either is `0`);
-    /// panics on overflow in Debug and wraps in Release.
+    /// panics on overflow, as `*` does.
     lcm: function (self: Uint64, other: Uint64) multiple: Uint64 {
         if self.data == 0x0 or other.data == 0x0 {
             multiple = 0
@@ -172,7 +172,7 @@ Uint64: structure {
         multiple = (self / g) * other
     }
 
-    /// `self^exponent`; panics on overflow in Debug builds and wraps in Release.
+    /// `self^exponent`; panics on overflow, as `*` does.
     pow: function (self: Uint64, exponent: Uint32) power: Uint64 {
         result: Uint64, overflowed: Bool = self.overflowing_pow(exponent)
         if @builtin.Build.overflow_checks and overflowed {

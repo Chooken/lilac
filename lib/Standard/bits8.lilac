@@ -33,7 +33,7 @@ Bits8: structure {
     ALL: Bits8 => Bits8 { data = @bit_not_8(0x0) }
 
     /// Only bit `index` set (0 is the least significant); `index` past
-    /// the width panics in Debug builds.
+    /// the width panics.
     bit: function (index: Int) Bits8 => Bits8 { data = @bit_shift_left_8(0x1, bit_index(index)) }
 
     /// The bits set in `self` or `other` (bitwise or).
@@ -57,8 +57,8 @@ Bits8: structure {
     /// Whether any bit set in `other` is set in `self`.
     intersects: function (self: Bits8, other: Bits8) Bool => @bit_and_8(self.data, other.data) != 0x0
 
-    /// Whether bit `index` is set; `index` past the width panics in Debug
-    /// builds.
+    /// Whether bit `index` is set; `index` past the width
+    /// panics.
     get: function (self: Bits8, index: Int) Bool => @bit_and_8(@bit_shift_right_u_8(self.data, bit_index(index)), 0x1) == 0x1
 
     /// `self` with bit `index` set.
@@ -68,11 +68,11 @@ Bits8: structure {
     clear: function (self: Bits8, index: Int) Bits8 => self.difference(Bits8.bit(index))
 
     /// The bits moved `amount` places toward the most significant end,
-    /// zeros coming in; an `amount` past the width panics in Debug builds.
+    /// zeros coming in; an `amount` past the width panics.
     shift_left: function (self: Bits8, amount: Int) Bits8 => Bits8 { data = @bit_shift_left_8(self.data, shift_amount(amount)) }
 
     /// The bits moved `amount` places toward the least significant end,
-    /// zeros coming in; an `amount` past the width panics in Debug builds.
+    /// zeros coming in; an `amount` past the width panics.
     shift_right: function (self: Bits8, amount: Int) Bits8 => Bits8 { data = @bit_shift_right_u_8(self.data, shift_amount(amount)) }
 
     /// The bits rotated `amount` places toward the most significant end

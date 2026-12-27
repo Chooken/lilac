@@ -2496,7 +2496,7 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   A `=>` body that reaches a `@panic` with a literal message (or a
   hole-free format) is the same report with that message
   (`ConstantPanic::Message`, set by `eval_intrinsic`): `Standard`'s
-  Debug overflow checks make `Int8.MAX + 1` `E085`.
+  overflow checks make `Int8.MAX + 1` `E085`.
 - `@panic` and `@trap` are values of whatever type is expected
   (`Checker::call_value`; the ownership pass ends the path there, and
   lowering's `never_value` hands back a fresh place after the
@@ -2513,8 +2513,8 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   `0b` (`format.lilac`'s `write_bits`); tests are
   `tests/standard/src/Bits`. Integer `+`/`-`/`*`/negation check
   `@i_*_overflows_*` under `@builtin.Build.overflow_checks` (a constant
-  condition, so Release lowers only the wrap; `build.overflow-checks`,
-  `Config::checks_overflow`, by default the mode's) and panic with
+  condition, so a build without lowers only the wrap; `build.overflow-checks`,
+  `Config::checks_overflow`, on in every mode but `release-unsafe`) and panic with
   "attempt to add with overflow" and so on; the four overflow families
   (`checked_*`, `wrapping_*`, `saturating_*`, `overflowing_*` for
   `add`/`subtract`/`multiply`/`negate`/`pow`), division/root/wide

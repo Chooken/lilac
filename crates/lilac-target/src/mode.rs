@@ -25,6 +25,13 @@ impl OptimizeMode {
         self != Self::ReleaseUnsafe
     }
 
+    /// Whether arithmetic that overflows panics, where the build does not
+    /// say: the same in every mode that checks at all.
+    #[must_use]
+    pub fn checks_overflow(self) -> bool {
+        self.has_runtime_checks()
+    }
+
     /// Parses `debug`, `release`, `release-small` or `release-unsafe`;
     /// `None` otherwise.
     #[must_use]

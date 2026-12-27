@@ -243,7 +243,8 @@ pub struct Config {
     /// Optimization level (read by the LLVM backend).
     pub optimize: OptimizeMode,
     /// Whether arithmetic that overflows panics, which
-    /// `@builtin.Build.overflow_checks` says: by default, in Debug
+    /// `@builtin.Build.overflow_checks` says: by default, in every mode
+    /// but `release-unsafe`
     /// ([`Config::checks_overflow`]).
     pub overflow_checks: Option<bool>,
     /// The processor to build for, which says what
@@ -318,7 +319,7 @@ impl Config {
     #[must_use]
     pub fn checks_overflow(&self) -> bool {
         self.overflow_checks
-            .unwrap_or(self.optimize == OptimizeMode::Debug)
+            .unwrap_or(self.optimize.checks_overflow())
     }
 }
 
@@ -1134,7 +1135,7 @@ mod tests {
             features: lilac_target::Features::NONE.with(lilac_target::Feature::Avx2),
             entry,
             mode,
-            overflow_checks: mode == OptimizeMode::Debug,
+            overflow_checks: mode.checks_overflow(),
             fingerprint: 0x1234,
             export_count: 2,
         };
@@ -1159,7 +1160,7 @@ mod tests {
         assert!(features.contains("avx2: @bit8 => 0x1\n"), "{features}");
         assert!(features.contains("neon: @bit8 => 0x0\n"), "{features}");
         assert!(build.contains("mode: Mode => .Release\n"), "{build}");
-        assert!(build.contains("overflow_checks: @bit8 => 0x0\n"), "{build}");
+        assert!(build.contains("overflow_checks: @bit8 => 0x1\n"), "{build}");
         assert!(build.contains("fingerprint: @bit64 => 0x1234\n"), "{build}");
         assert!(
             build.contains("export_count: @bit_native => 0x2\n"),

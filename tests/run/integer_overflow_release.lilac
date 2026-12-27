@@ -1,19 +1,21 @@
 // build-arg: --release
-// expect-stdout: -128 127 0 -128 -2
-// expect-stdout: 0 65535
-// In a Release build `Standard`'s integer operators wrap around instead
-// of panicking (the overflow check is under a constant
-// `@builtin.Build.mode == .Debug`, so it is not compiled at all).
+// expect-stdout: -128 -128
+// expect-exit: 101
+// expect-stderr: panic: attempt to multiply with overflow
+// expect-stderr:   at Standard.Int8.@mul (Standard/int8.lilac:44:100)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// A Release build checks for overflow as a Debug one does. The named operations
+// do what they say all the same.
 
 using Standard
 using Standard.Io
 
 largest: Int8 = 127
-smallest: Int8 = -128
-top: Uint8 = 255
-none: Uint16 = 0
 
 main: function () nothing {
-    print_line($"{largest + 1} {smallest - 1} {top + 1 + 0} {-smallest} {largest * 2}")
-    print_line($"{top + 1} {none - 1}")
+    wrapped: Int8, _overflowed: Bool = largest.overflowing_add(1)
+    print_line($"{largest.wrapping_add(1)} {wrapped}")
+
+    product: Int8 = largest * 2
+    print_line($"{product}")
 }

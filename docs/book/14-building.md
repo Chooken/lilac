@@ -64,8 +64,6 @@ main: function () nothing {
 }
 ```
 
-In a debug build:
-
 ```text
 wrapping_add: -56
 checked_add: overflow
@@ -76,20 +74,9 @@ panic: attempt to add with overflow
   at main (main.lilac:15:22)
 ```
 
-In a release build:
-
-```text
-wrapping_add: -56
-checked_add: overflow
-saturating_add: 127
-+: -56
-```
-
-Plain `+` panics on overflow in debug mode, so you find the bug while
-testing. In release mode the check is gone, for speed, and the result
-**wraps around**: past 127 comes -128. A program shouldn't depend on
-that. When you mean something specific, say so with a method; these work
-the same in every mode:
+Plain `+` panics on overflow, in a release build too: a wrong number that nobody
+notices does more harm than a program that stops where it went wrong. When you mean
+something else, say so with a method:
 
 - `wrapping_add` wraps around on purpose.
 - `checked_add` fails on overflow, so you must handle it.
@@ -98,21 +85,21 @@ the same in every mode:
 
 Each has `subtract`, `multiply`, `negate` and `pow` versions too.
 
-If a wrong number would do more harm than a slower program, keep the checks in a
-release build with `--overflow-checks=on`, or `overflow-checks = true` under
-`[build]` in `lilac.toml`. `off` takes them out of a debug build. They cover `+`,
-`-`, `*`, negation and the methods built on them, and shifts past the end of a
-`Bits32` and the like. Dividing by zero panics in every build.
+The checks cost a little. Most programs won't notice: a game measured with and
+without them ran at the same speed. A busy loop over numbers may take up to a third
+longer, and summing a long list took eight times as long, since the processor can add
+several at once only when nothing has to be checked in between. In such a loop, use
+`wrapping_add` where you know the sum fits.
 
-Most programs won't notice the cost: a game measured with and without them ran at
-the same speed. A tight loop over many numbers does. The processor can add several
-at once only when nothing has to be checked in between, so summing a long list took
-eight times as long.
+To take the checks out of the whole program, build it with `--overflow-checks=off`, or
+put `overflow-checks = false` under `[build]` in `lilac.toml`. The result then **wraps
+around**: past 127 comes -128. That covers `+`, `-`, `*`, negation and the methods built
+on them, and shifts past the end of a `Bits32` and the like.
 
 ### Taking the checks out: `release-unsafe`
 
-Release still checks for mistakes that would damage memory: an index past the end of
-a list, a view of a list that shrank, a change to a `Shared` value somebody is looking
+Release checks for mistakes as it runs: a number that overflows, an index past the end
+of a list, a view of a list that shrank, a change to a `Shared` value somebody is looking
 at, an arena reset too early, a division by zero. Each ends the program with a panic.
 
 `release-unsafe` leaves all of those out. The compiler takes it that they never happen,
@@ -397,8 +384,8 @@ library. Chapter 18 covers using C code.
 
 - `debug` (default), `release` (`--release`), `release-small`, and
   `release-unsafe`, which takes the safety checks out.
-- Debug mode panics on overflow and keeps stack traces; release mode
-  doesn't. `--overflow-checks` and `--stack-traces` change either. Use `wrapping_`, `checked_`, `saturating_` and
+- Every mode but `release-unsafe` panics on overflow; `--overflow-checks=off` stops
+  that. Debug mode keeps stack traces, and `--stack-traces` changes that. Use `wrapping_`, `checked_`, `saturating_` and
   `overflowing_` methods to say what overflow should do.
 - Builds go in `build/<mode>/`, and `build/<target>/<mode>/` for other
   targets.

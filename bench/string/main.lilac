@@ -115,7 +115,7 @@ measure_text: function (kind: String, sample: String) nothing {
         order.stop()
 
         hash.start()
-        kept += (text.hash() as Int64) as Int
+        kept = kept.wrapping_add((text.hash() as Int64) as Int)
         hash.stop()
 
         find.start()

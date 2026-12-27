@@ -73,7 +73,7 @@ many bytes a `T` takes; it's a `@bit_native`.
 
 Since `Int` is a structure around one field, it costs nothing over the raw
 bits: the compiler sees straight through it. The point of the wrapper is
-the meaning (signed, overflow-checked in debug builds) and the methods.
+the meaning (signed, checked for overflow) and the methods.
 
 `Standard` itself was written this way, and reading it is the best way to
 learn this layer. Start with `lib/Standard/bool.lilac`: it's short.

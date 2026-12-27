@@ -149,7 +149,7 @@ toward zero, so `7 / 2` is `3`) and `%` (the remainder, so `7 % 2` is `1`).
 
 When a calculation is too big for its type, the program stops with an
 error message ("attempt to add with overflow") instead of quietly giving a
-wrong answer. Chapter 14 shows how release builds treat this.
+wrong answer. Chapter 14 shows how to say what should happen instead.
 
 ### Floating-point numbers
 

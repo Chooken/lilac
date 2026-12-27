@@ -191,7 +191,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Bool,
         default: None,
         flag: Some("--overflow-checks="),
-        about: "Panic when a number overflows, instead of wrapping around. By default, in debug builds only.",
+        about: "Panic when a number overflows, instead of wrapping around. By default, in every mode but release-unsafe.",
     },
     Setting {
         section: "build",

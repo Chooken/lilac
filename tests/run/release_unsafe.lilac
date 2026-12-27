@@ -6,7 +6,7 @@
 // expect-stderr:   at main (release_unsafe.lilac:36:5)
 // expect-stderr:   (stack trace disabled; build with --stack-traces=on)
 // `release-unsafe` leaves out the checks for mistakes. A program without any runs
-// the same, arithmetic wraps as in Release, and its own `@panic` stays.
+// the same, arithmetic wraps, and its own `@panic` stays.
 
 using Standard
 using Standard.Collections

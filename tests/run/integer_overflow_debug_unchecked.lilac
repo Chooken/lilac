@@ -1,8 +1,7 @@
 // build-arg: --overflow-checks=off
 // expect-stdout: -128 127 0 -128 -2
 // expect-stdout: 0 65535 -128
-// A Debug build without the overflow checks wraps as a Release build does,
-// constants too.
+// A Debug build without the overflow checks wraps, constants too.
 
 using Standard
 using Standard.Io

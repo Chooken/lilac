@@ -176,7 +176,7 @@ sub int_file {
     }
     $text .= "/// A $kind $width integer, " . range_text($t) . ".\n";
     $text .= "///\n/// " . ($signed ? "`+`, `-`, `*` and negation" : "`+`, `-` and `*`")
-        . " panic on overflow in Debug builds and wrap in\n/// Release (`build.overflow-checks` changes either); the `wrapping_*`\n/// methods wrap in every build. `/` and `%` panic on a zero divisor"
+        . " panic on overflow, or wrap around in a build\n/// without overflow checks (`build.overflow-checks`); the `wrapping_*`\n/// methods wrap in every build. `/` and `%` panic on a zero divisor"
         . ($signed ? " and on `MIN / -1`" : "") . ".\n";
     $text .= "$name: structure {\n\n    private {\n        data: $c\n    }\n\n";
 
@@ -246,7 +246,7 @@ sub int_file {
     $text .= "        if \@i_less_than$u\_$s(self.data, other.data) then .Less else if self.data == other.data then .Equal else .Greater\n\n";
 
     if ($signed) {
-        $text .= "    /// `|self|`; panics on `MIN` in Debug builds and wraps to `MIN` in Release.\n";
+        $text .= "    /// `|self|`; panics on `MIN`, as `-` does.\n";
         $text .= "    abs: function (self: $name) $name =>\n";
         $text .= "        $name { data = if \@i_less_than_$s(self.data, 0x0) then (if \@builtin.Build.overflow_checks and \@i_sub_overflows_$s(0x0, self.data) then \@panic(\"attempt to negate with overflow\") else \@i_negate_$s(self.data)) else self.data }\n\n";
 
@@ -373,7 +373,7 @@ sub int_file {
 
     if ($signed) {
         $text .= "    /// Greatest common divisor of `|self|` and `|other|` (`0` when both are\n";
-        $text .= "    /// `0`); panics in Debug when the result is `|MIN|`.\n";
+        $text .= "    /// `0`); panics when the result is `|MIN|`, as `-` does.\n";
         $text .= "    gcd: function (self: $name, other: $name) divisor: $name {\n";
         $text .= "        raw: $c = self.unsigned_abs().gcd(other.unsigned_abs()) as $c\n";
         $text .= "        if \@builtin.Build.overflow_checks and \@i_less_than_$s(raw, 0x0) {\n";
@@ -381,7 +381,7 @@ sub int_file {
         $text .= "        divisor = $name { data = raw }\n    }\n\n";
 
         $text .= "    /// Least common multiple of `|self|` and `|other|` (`0` when either is\n";
-        $text .= "    /// `0`); panics on overflow in Debug and wraps in Release.\n";
+        $text .= "    /// `0`); panics on overflow, as `*` does.\n";
         $text .= "    lcm: function (self: $name, other: $name) multiple: $name {\n";
         $text .= "        if self.data == 0x0 or other.data == 0x0 {\n            multiple = 0\n            return\n        }\n";
         $text .= "        u: $uname = self.unsigned_abs()\n";
@@ -412,7 +412,7 @@ sub int_file {
         $text .= "        divisor = $name { data = \@bit_shift_left_$s(u, shift) }\n    }\n\n";
 
         $text .= "    /// Least common multiple of `self` and `other` (`0` when either is `0`);\n";
-        $text .= "    /// panics on overflow in Debug and wraps in Release.\n";
+        $text .= "    /// panics on overflow, as `*` does.\n";
         $text .= "    lcm: function (self: $name, other: $name) multiple: $name {\n";
         $text .= "        if self.data == 0x0 or other.data == 0x0 {\n            multiple = 0\n            return\n        }\n";
         $text .= "        g: $name = self.gcd(other)\n";
@@ -420,7 +420,7 @@ sub int_file {
     }
 
     # Powers and roots: pow, isqrt, ilog2, ilog10.
-    $text .= "    /// `self^exponent`; panics on overflow in Debug builds and wraps in Release.\n";
+    $text .= "    /// `self^exponent`; panics on overflow, as `*` does.\n";
     $text .= "    pow: function (self: $name, exponent: Uint32) power: $name {\n";
     $text .= "        result: $name, overflowed: Bool = self.overflowing_pow(exponent)\n";
     $text .= "        if \@builtin.Build.overflow_checks and overflowed {\n";
@@ -1313,7 +1313,7 @@ sub bits_file {
     $text .= "    /// Every bit set.\n    ALL: $name => $name { data = \@bit_not_$s(0x0) }\n\n";
 
     $text .= "    /// Only bit `index` set (0 is the least significant); `index` past\n";
-    $text .= "    /// the width panics in Debug builds.\n";
+    $text .= "    /// the width panics.\n";
     $text .= "    bit: function (index: Int) $name => $name { data = \@bit_shift_left_$s(0x1, bit_index(index)) }\n\n";
 
     $text .= "    /// The bits set in `self` or `other` (bitwise or).\n";
@@ -1331,7 +1331,7 @@ sub bits_file {
     $text .= "    /// Whether any bit set in `other` is set in `self`.\n";
     $text .= "    intersects: function (self: $name, other: $name) Bool => \@bit_and_$s(self.data, other.data) != 0x0\n\n";
 
-    $text .= "    /// Whether bit `index` is set; `index` past the width panics in Debug\n    /// builds.\n";
+    $text .= "    /// Whether bit `index` is set; `index` past the width\n    /// panics.\n";
     $text .= "    get: function (self: $name, index: Int) Bool => \@bit_and_$s(\@bit_shift_right_u_$s(self.data, bit_index(index)), 0x1) == 0x1\n\n";
     $text .= "    /// `self` with bit `index` set.\n";
     $text .= "    set: function (self: $name, index: Int) $name => self.union($name.bit(index))\n\n";
@@ -1339,10 +1339,10 @@ sub bits_file {
     $text .= "    clear: function (self: $name, index: Int) $name => self.difference($name.bit(index))\n\n";
 
     $text .= "    /// The bits moved `amount` places toward the most significant end,\n";
-    $text .= "    /// zeros coming in; an `amount` past the width panics in Debug builds.\n";
+    $text .= "    /// zeros coming in; an `amount` past the width panics.\n";
     $text .= "    shift_left: function (self: $name, amount: Int) $name => $name { data = \@bit_shift_left_$s(self.data, shift_amount(amount)) }\n\n";
     $text .= "    /// The bits moved `amount` places toward the least significant end,\n";
-    $text .= "    /// zeros coming in; an `amount` past the width panics in Debug builds.\n";
+    $text .= "    /// zeros coming in; an `amount` past the width panics.\n";
     $text .= "    shift_right: function (self: $name, amount: Int) $name => $name { data = \@bit_shift_right_u_$s(self.data, shift_amount(amount)) }\n\n";
     my $amount = resize('amount as @bit_native', 'native', 0, $bits);
     $text .= "    /// The bits rotated `amount` places toward the most significant end\n";

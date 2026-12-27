@@ -2,8 +2,8 @@
 
 /// A signed 64-bit integer, from -2^63 to 2^63 - 1.
 ///
-/// `+`, `-`, `*` and negation panic on overflow in Debug builds and wrap in
-/// Release (`build.overflow-checks` changes either); the `wrapping_*`
+/// `+`, `-`, `*` and negation panic on overflow, or wrap around in a build
+/// without overflow checks (`build.overflow-checks`); the `wrapping_*`
 /// methods wrap in every build. `/` and `%` panic on a zero divisor and on `MIN / -1`.
 Int64: structure {
 
@@ -70,7 +70,7 @@ Int64: structure {
     compare: function (self: Int64, other: Int64) Ordering =>
         if @i_less_than_64(self.data, other.data) then .Less else if self.data == other.data then .Equal else .Greater
 
-    /// `|self|`; panics on `MIN` in Debug builds and wraps to `MIN` in Release.
+    /// `|self|`; panics on `MIN`, as `-` does.
     abs: function (self: Int64) Int64 =>
         Int64 { data = if @i_less_than_64(self.data, 0x0) then (if @builtin.Build.overflow_checks and @i_sub_overflows_64(0x0, self.data) then @panic("attempt to negate with overflow") else @i_negate_64(self.data)) else self.data }
 
@@ -176,7 +176,7 @@ Int64: structure {
     }
 
     /// Greatest common divisor of `|self|` and `|other|` (`0` when both are
-    /// `0`); panics in Debug when the result is `|MIN|`.
+    /// `0`); panics when the result is `|MIN|`, as `-` does.
     gcd: function (self: Int64, other: Int64) divisor: Int64 {
         raw: @bit64 = self.unsigned_abs().gcd(other.unsigned_abs()) as @bit64
         if @builtin.Build.overflow_checks and @i_less_than_64(raw, 0x0) {
@@ -186,7 +186,7 @@ Int64: structure {
     }
 
     /// Least common multiple of `|self|` and `|other|` (`0` when either is
-    /// `0`); panics on overflow in Debug and wraps in Release.
+    /// `0`); panics on overflow, as `*` does.
     lcm: function (self: Int64, other: Int64) multiple: Int64 {
         if self.data == 0x0 or other.data == 0x0 {
             multiple = 0
@@ -203,7 +203,7 @@ Int64: structure {
         multiple = Int64 { data = prod }
     }
 
-    /// `self^exponent`; panics on overflow in Debug builds and wraps in Release.
+    /// `self^exponent`; panics on overflow, as `*` does.
     pow: function (self: Int64, exponent: Uint32) power: Int64 {
         result: Int64, overflowed: Bool = self.overflowing_pow(exponent)
         if @builtin.Build.overflow_checks and overflowed {

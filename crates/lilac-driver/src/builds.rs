@@ -269,7 +269,7 @@ fn other_options(facts: Facts) -> Vec<Facts> {
         if mode != facts.mode {
             builds.push(Facts {
                 mode,
-                overflow_checks: mode == OptimizeMode::Debug,
+                overflow_checks: mode.checks_overflow(),
                 ..facts
             });
         }

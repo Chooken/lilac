@@ -640,3 +640,12 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   about half when they were sorted.
 - **Why.** `docs/roadmap-done.md`, 21.9.
 - **Tests.** `tests/standard` in that mode, `tests/run`'s `release_unsafe`.
+
+## Overflow panics in Release too
+
+- **What.** `+`, `-`, `*`, negation and the shifts of `Bits32` and the like panic on
+  overflow in every mode but `release-unsafe`. They wrapped in Release until 2026-12-27.
+  `build.overflow-checks = false` brings that back, and `wrapping_add` and the others
+  say it for one place.
+- **Why.** `docs/roadmap-done.md`, 21.10: a program does the same in Debug and Release.
+- **Tests.** `tests/run`'s `integer_overflow_*`.

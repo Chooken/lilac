@@ -32,8 +32,8 @@ Sizes (S, M, L, XL) compare steps with each other.
 **11 needs only a push.** Code for Linux and macOS is written on Windows, so
 CI is what shows it working.
 
-**21 is next**, in the order of its steps. 21.1 to 21.3,
-21.8 and 21.9 are done. 21.7 waits for a reason.
+**21 is next**, in the order of its steps. 21.1 to 21.3
+and 21.8 to 21.10 are done. 21.7 waits for a reason.
 
 **16.5** can start on its first six steps at any time. Its last one changes
 Waffle and The Lost Grammar. 17 and 18 wait for hardware.
@@ -174,17 +174,6 @@ games and examples use `@array` 26 times in all. `docs/math-types-plan.md` does
 without it.
 
 **Starts when** fixed arrays, ring buffers or matrices of any size hurt without it.
-
-### 21.10 Overflow checks on in every mode (M)
-
-Proposed 2026-12-27, not agreed: a program then does the same in Debug and in Release,
-and `release-unsafe` or `overflow-checks = false` is the way out. The table in 21.9 is what
-it costs today. Part of that is `Standard`'s own arithmetic on counts and positions,
-which cannot overflow. Using `wrapping_*` in the places every list, view and map goes
-through was tried on 2026-12-27 and not kept: map lookups went from +30% to +18%, and
-the flood fill and the sorts got a little quicker, but reading a list in a tight loop
-got a third slower and text no quicker. Most of the cost is in the program's own
-arithmetic, so it is the price of the default.
 
 ---
 

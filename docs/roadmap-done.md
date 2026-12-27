@@ -2577,6 +2577,17 @@ most it can give (2026-12-27, against Release):
 | `List.get` in a loop | +1% | -70% |
 | Make a long string | +8% | -51% |
 
+### 21.10 Overflow checks on in every mode (M)
+
+**Done** (2026-12-27): a program does the same in Debug and in Release,
+and `release-unsafe` or `overflow-checks = false` is the way out. The table in 21.9 is what
+it costs. Part of that is `Standard`'s own arithmetic on counts and positions,
+which cannot overflow. Using `wrapping_*` in the places every list, view and map goes
+through was tried on 2026-12-27 and not kept: map lookups went from +30% to +18%, and
+the flood fill and the sorts got a little quicker, but reading a list in a tight loop
+got a third slower and text no quicker. Most of the cost is in the program's own
+arithmetic, so it is the price of the default.
+
 ---
 
 ## Appendix: where each old item went
