@@ -117,7 +117,7 @@ main: function () nothing {
     names.add("Barbara")
 
     view: MemoryView[String] = names.view()
-    loop if view.next() -> name: String {
+    loop if view.next() -> name: readonly String {
         print_line($"Hello, {name}!")
     }
 }
@@ -133,6 +133,10 @@ A view looks at the list's items without owning them. `view.next()` hands
 out the next item, and fails when there are none left, which ends the
 `loop if`. It's the same failing-call-with-capture you saw with
 `Optional.get()`.
+
+`readonly String` means you look at the name where it is, in the list. Write
+`name: String` instead and you get a copy of each, to change or keep. For numbers
+it makes no difference, so there we just write `Int`.
 
 Views also check the list on every step: if the list shrinks while you're
 walking it, you get a clear panic, not garbage.
@@ -430,7 +434,7 @@ main: function () nothing {
 
     words: List[String] = text.words()
     view: MemoryView[String] = words.view()
-    loop if view.next() -> word: String {
+    loop if view.next() -> word: readonly String {
         if counts.get(word) -> count: ref Int {
             count += 1
         } else {
@@ -607,7 +611,7 @@ her place. That is what a position in a `List` can't do: it would find Bob.
 
 - `List[T]`: `add`, `get(i)`, `insert`, `remove`, `pop`, `sort`,
   `contains`, `get_count`; walk it with `view()` and
-  `loop if view.next() -> item: T`.
+  `loop if view.next() -> item: readonly T`, or `item: T` for copies.
 - `Range.of(from, to).iterator()` counts.
 - `String`: `+`, `add`, `contains`, `replace`, `trim`, `split`, `words`,
   and `characters()` for letters as people see them.

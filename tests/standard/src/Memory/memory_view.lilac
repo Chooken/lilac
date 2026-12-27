@@ -94,3 +94,95 @@ test "a view of a memory" {
     expect_text(memory.view(), "[5, 0, 9]")
     memory.free()
 }
+
+copies: Int = 0
+
+/// Counts how often one is copied.
+CountedCopy: structure {
+    value: Int
+
+    @on_copy: function (self) copy: CountedCopy {
+        copies += 1
+        copy = CountedCopy { value = self.value }
+    }
+}
+
+test "a view hands its elements out in place, and copies only when asked" {
+    list: List[CountedCopy] = List[CountedCopy].new()
+    list.add(CountedCopy { value = 1 })
+    list.add(CountedCopy { value = 2 })
+    copies = 0
+
+    total: Int = 0
+    reading: MemoryView[CountedCopy] = list.view()
+
+    loop if reading.next() -> item: readonly CountedCopy {
+        total += item.value
+    }
+
+    backwards: MemoryView[CountedCopy] = list.view()
+
+    loop if backwards.next_back() -> item: readonly CountedCopy {
+        total += item.value
+    }
+
+    if list.view().first() -> item: readonly CountedCopy {
+        total += item.value
+    }
+
+    if list.view().last() -> item: readonly CountedCopy {
+        total += item.value
+    }
+
+    expect_equal(total, 9)
+    expect_equal(copies, 0)
+
+    copying: MemoryView[CountedCopy] = list.view()
+
+    loop if copying.next() -> item: CountedCopy {
+        item.value += 10
+        total += item.value
+    }
+
+    expect_equal(total, 32)
+    expect_equal(copies, 2)
+    expect_equal(list.read(0).value, 1)
+}
+
+test "an element stays where it is while the view goes on" {
+    list: List[String] = List[String].new()
+    list.add("first")
+    list.add("second")
+
+    view: MemoryView[String] = list.view()
+
+    first: readonly String = view.next() else {
+        missing()
+        return
+    }
+
+    second: readonly String = view.next() else {
+        missing()
+        return
+    }
+
+    expect_text($"{first} {second}", "first second")
+}
+
+test "a view walks what cannot be copied" {
+    memory: Memory[Box[Int]] = Memory[Box[Int]].new(2)
+    @write(ref memory.get(0), Box[Int].new(3))
+    @write(ref memory.get(1), Box[Int].new(4))
+
+    total: Int = 0
+    view: MemoryView[Box[Int]] = memory.view()
+
+    loop if view.next() -> box: readonly Box[Int] {
+        total += box.read()
+    }
+
+    expect_equal(total, 7)
+
+    @drop(ref memory.get(0))
+    @drop(ref memory.get(1))
+}

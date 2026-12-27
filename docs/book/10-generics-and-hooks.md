@@ -33,7 +33,7 @@ using Standard.Collections
 largest[T]: function (items: readonly List[T]) result: T {
     result = items.read(0)
     view: MemoryView[T] = items.view()
-    loop if view.next() -> item: T {
+    loop if view.next() -> item: readonly T {
         if item > result {
             result = item
         }
@@ -84,7 +84,7 @@ using Standard.Collections
 largest[T]: function (items: readonly List[T]) result: T {
     result = items.read(0)
     view: MemoryView[T] = items.view()
-    loop if view.next() -> item: T {
+    loop if view.next() -> item: readonly T {
         if item > result {
             result = item
         }
@@ -246,7 +246,7 @@ using Standard.Collections
 largest[T]: function (items: readonly List[T]) result: T {
     result = items.read(0)
     view: MemoryView[T] = items.view()
-    loop if view.next() -> item: T {
+    loop if view.next() -> item: readonly T {
         if item > result {
             result = item
         }

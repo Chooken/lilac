@@ -80,7 +80,7 @@ Config: structure {
         config = Config { query = "", path = "", ignore_case = false }
         words: List[String] = List[String].new()
         view: MemoryView[String] = arguments.view()
-        loop if view.next() -> argument: String {
+        loop if view.next() -> argument: readonly String {
             if argument == "--ignore-case" {
                 config.ignore_case = true
             } else {
@@ -174,7 +174,7 @@ search: function (query: readonly String, contents: readonly String) results: Li
     results = List[String].new()
     lines: List[String] = contents.lines()
     view: MemoryView[String] = lines.view()
-    loop if view.next() -> line: String {
+    loop if view.next() -> line: readonly String {
         if line.contains(query) {
             results.add(line)
         }
@@ -205,7 +205,7 @@ run: function (config: readonly Config) nothing else error: Error {
     contents: String = read_file(config.path) else fail
     matches: List[String] = search(config.query, contents)
     view: MemoryView[String] = matches.view()
-    loop if view.next() -> line: String {
+    loop if view.next() -> line: readonly String {
         print_line(line)
     }
 }
@@ -285,7 +285,7 @@ search_case_insensitive: function (query: readonly String, contents: readonly St
     folded: String = query.case_folded()
     lines: List[String] = contents.lines()
     view: MemoryView[String] = lines.view()
-    loop if view.next() -> line: String {
+    loop if view.next() -> line: readonly String {
         if line.case_folded().contains(folded) {
             results.add(line)
         }
@@ -348,7 +348,7 @@ show_files: function (folder: String) nothing else error: Error {
     entries: List[FolderEntry] = list_folder(folder) else fail
     view: MemoryView[FolderEntry] = entries.view()
 
-    loop if view.next() -> entry: FolderEntry {
+    loop if view.next() -> entry: readonly FolderEntry {
         if entry.kind == .File {
             text: String = read_file($"{folder}/{entry.name}") else fail
             print_line($"{entry.name}: {text}")

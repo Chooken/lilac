@@ -63,8 +63,9 @@ built the value again from scratch.
 
 Copying a long string or a big list takes time, though, so Lilac avoids
 copies when it can see they don't matter. If you pass a variable somewhere
-and never use it again, the value is **moved** there instead of copied:
-nothing can tell the difference, and no time is spent copying.
+and never use it again, the value is **moved** there instead of copied. You get
+the same value either way, and no time is spent copying. (Only a type that does
+something of its own when it's copied can tell. Chapter 15 shows one.)
 
 ## Moves
 

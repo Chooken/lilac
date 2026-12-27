@@ -32,8 +32,8 @@ Sizes (S, M, L, XL) compare steps with each other.
 **11 needs only a push.** Code for Linux and macOS is written on Windows, so
 CI is what shows it working.
 
-**21 is next**, in the order of its steps. 21.1 and 21.2 are small and help
-everyone. 21.7 waits for a reason.
+**21 is next**, in the order of its steps. 21.1, 21.2 and 21.8
+are done. 21.7 waits for a reason.
 
 **16.5** can start on its first six steps at any time. Its last one changes
 Waffle and The Lost Grammar. 17 and 18 wait for hardware.
@@ -116,38 +116,6 @@ review, the step is what was agreed.
 What the review looked at and leaves alone: explicit types on locals, `=>`,
 `loop`, a bare `return`, copies of lists that are independent, last-use moves,
 and `W001` as the only warning.
-
-### 21.1 Two mistakes in the book (S)
-
-- Chapter 15 ends by saying that a function returning a `ref` to its own local
-  compiles. It is `E080`, as chapter 4 shows.
-- Chapter 4 says nothing can tell a last-use move from a copy. An `@on_copy`
-  that does more than copy can: chapter 15's `Ticket` prints `second is 1`, or
-  `2` when `first` is read afterwards. Show both runs side by side in chapter 15,
-  and say that a value which must change does so in a method, not in `@on_copy`.
-- Chapter 15's list of what copies leaves out a type that holds one that only
-  moves, such as a structure with a `Box`.
-
-### 21.2 A view's `next` copies only when asked (S)
-
-`MemoryView.next` and `next_back` hand back a `readonly T`, so the loop says
-which it wants:
-
-```lilac
-loop if view.next() -> line: String            // a copy, as today
-loop if view.next() -> line: readonly String   // copies nothing
-```
-
-The review asked for a `next_read` beside `next`. This needs no second name.
-Tried on 2026-12-27: ten passes over a million strings took 260 ms in place of
-630, and Waffle, The Lost Grammar, `tests/standard` and `tests/language` all
-check as they are.
-
-- `first` and `last` the same way, if nothing speaks against it.
-  `Iterator.next` stays: it makes its values.
-- Tests: a line held across the next step, the list changed while one is held
-  (`E099`), and a list of what cannot be copied.
-- The book's loops over strings read in place, chapters 8, 10 and 12 first.
 
 ### 21.3 Overflow checks as a setting (S–M)
 
@@ -478,8 +446,6 @@ before it becomes a step.
 
 ## Risks
 
-- **21.2 changes a signature every loop uses.** The trial found nothing that
-  breaks, but it only checked the programs. The step runs them.
 - **21.4 can make a wrong promise**: a test that counts where it should not lets a
   body through that some `T` cannot compile.
 - **17's rules are Apple's.** What the delegates may do before launch is only

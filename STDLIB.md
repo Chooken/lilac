@@ -93,7 +93,7 @@ that makes a `Formatter` of its own.
 | `Range` | the integers from one to before another |
 | `Box[T]` | one value on the heap, with one owner |
 | `Shared[T]`, `Weak[T]` | one with several owners, and a handle that doesn't keep it |
-| `MemoryView[T]` | a run of a list's items, read in place |
+| `MemoryView[T]` | a run of a list's items, read in place; `next()` copies one only into a `T`, not into a `readonly T` |
 | `UnsafeSlice[T]` | an address and a count, checked by nobody |
 | `ParseError` | why text was not a number |
 | `Empty` | a type with nothing in it |

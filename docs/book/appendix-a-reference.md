@@ -83,7 +83,7 @@ x = f() else { ... }                // a guard that assigns
 x = f() else fail                   // passes f's failure on as this function's
 if f() -> v: T { ... } else { ... } // a capture: use the value if f works
 x: Type = if f() -> v: T then v else other  // the same, as a value
-loop if view.next() -> item: T { }  // loop while something is found
+loop if view.next() -> item: readonly T { }  // loop while something is found
 ```
 
 ## Operators

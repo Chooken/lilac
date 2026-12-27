@@ -121,7 +121,7 @@ A failing call can drive a loop: the loop runs while the call works. You
 used this to walk through a list:
 
 ```lilac
-    loop if view.next() -> name: String {
+    loop if view.next() -> name: readonly String {
         print_line(name)
     }
 ```

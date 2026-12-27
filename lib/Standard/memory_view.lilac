@@ -9,7 +9,7 @@ using Standard.Memory
 ///
 /// A view is scoped: it lives in locals and parameters, never outlives
 /// what it views, and walks its elements with
-/// `loop if view.next() -> x { … }`.
+/// `loop if view.next() -> x: readonly T { … }`, or `x: T` for a copy of each.
 MemoryView[T]: scoped structure {
 
     private {
@@ -102,22 +102,22 @@ MemoryView[T]: scoped structure {
         }
     }
 
-    /// A copy of the first element, which the view then leaves behind;
-    /// fails when the view is empty.
-    next: function (self) value: T else nothing {
+    /// The first element, in place, to read, which the view then leaves
+    /// behind; fails when the view is empty.
+    next: function (self) value: readonly T else nothing {
 
         if self.front >= self.back {
             fail
         }
 
         self.check()
-        value = self.memory.read(self.front)
+        value = ref self.memory.read(self.front)
         self.front += 1
     }
 
-    /// A copy of the last element, which the view then leaves behind;
-    /// fails when the view is empty.
-    next_back: function (self) value: T else nothing {
+    /// The last element, in place, to read, which the view then leaves
+    /// behind; fails when the view is empty.
+    next_back: function (self) value: readonly T else nothing {
 
         if self.front >= self.back {
             fail
@@ -125,29 +125,29 @@ MemoryView[T]: scoped structure {
 
         self.check()
         self.back -= 1
-        value = self.memory.read(self.back)
+        value = ref self.memory.read(self.back)
     }
 
-    /// A copy of the first element; fails when the view is empty.
-    first: function (self: readonly MemoryView[T]) value: T else nothing {
+    /// The first element, in place, to read; fails when the view is empty.
+    first: function (self: readonly MemoryView[T]) value: readonly T else nothing {
 
         if self.front >= self.back {
             fail
         }
 
         self.check()
-        value = self.memory.read(self.front)
+        value = ref self.memory.read(self.front)
     }
 
-    /// A copy of the last element; fails when the view is empty.
-    last: function (self: readonly MemoryView[T]) value: T else nothing {
+    /// The last element, in place, to read; fails when the view is empty.
+    last: function (self: readonly MemoryView[T]) value: readonly T else nothing {
 
         if self.front >= self.back {
             fail
         }
 
         self.check()
-        value = self.memory.read(self.back - 1)
+        value = ref self.memory.read(self.back - 1)
     }
 
     /// The raw run the view covers, for code that needs an address and a

@@ -2454,6 +2454,43 @@ heap behind a common shape.
 
 What is left of it is in `docs/roadmap.md`.
 
+### 21.1 Three mistakes in the book (S)
+
+**Done** (2026-12-27), as written here.
+
+- Chapter 15 ends by saying that a function returning a `ref` to its own local
+  compiles. It is `E080`, as chapter 4 shows.
+- Chapter 4 says nothing can tell a last-use move from a copy. An `@on_copy`
+  that does more than copy can: chapter 15's `Ticket` prints `second is 1`, or
+  `2` when `first` is read afterwards. Show both runs side by side in chapter 15,
+  and say that a value which must change does so in a method, not in `@on_copy`.
+- Chapter 15's list of what copies leaves out a type that holds one that only
+  moves, such as a structure with a `Box`.
+
+### 21.2 A view's `next` copies only when asked (S)
+
+**Done** (2026-12-27). `first` and `last` too. The games and both test projects needed no
+change.
+
+`MemoryView.next` and `next_back` hand back a `readonly T`, so the loop says
+which it wants:
+
+```lilac
+loop if view.next() -> line: String            // a copy, as today
+loop if view.next() -> line: readonly String   // copies nothing
+```
+
+The review asked for a `next_read` beside `next`. This needs no second name.
+Tried on 2026-12-27: ten passes over a million strings took 260 ms in place of
+630, and Waffle, The Lost Grammar, `tests/standard` and `tests/language` all
+check as they are.
+
+- `first` and `last` the same way, if nothing speaks against it.
+  `Iterator.next` stays: it makes its values.
+- Tests: a line held across the next step, the list changed while one is held
+  (`E099`), and a list of what cannot be copied.
+- The book's loops over strings read in place, chapters 8, 10 and 12 first.
+
 ### 21.8 Closures without the word `function` (S)
 
 **Done** (2026-12-27). The parser decides by what follows the `(…)`: a body, or

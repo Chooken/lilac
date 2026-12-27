@@ -88,6 +88,30 @@ type Case = (&'static str, &'static str, &'static str);
 
 const CASES: &[Case] = &[
     (
+        "add under a view's element",
+        r"
+case: function () nothing {
+    n: List[String] = List[String].new()
+    view: MemoryView[String] = n.view()
+    first: readonly String = view.next() else { return }
+    n.add(first)
+    n.add(first)
+}
+",
+        "E099",
+    ),
+    (
+        "add while a view goes on, each element used before",
+        r"
+case: function () nothing {
+    n: List[String] = List[String].new()
+    view: MemoryView[String] = n.view()
+    loop if view.next() -> each: readonly String { n.add(each) }
+}
+",
+        "",
+    ),
+    (
         "add under an element",
         r"
 case: function () nothing {

@@ -17,7 +17,7 @@ using Standard.Collections
 keep[T]: function (items: readonly List[T], test: scoped function (readonly T) Bool) kept: List[T] {
     kept = List[T].new()
     view: MemoryView[T] = items.view()
-    loop if view.next() -> item: T {
+    loop if view.next() -> item: readonly T {
         if test(item) {
             kept.add(item)
         }
@@ -65,7 +65,7 @@ using Standard.Collections
 
 each[T]: function (items: readonly List[T], work: scoped function (readonly T) nothing) nothing {
     view: MemoryView[T] = items.view()
-    loop if view.next() -> item: T {
+    loop if view.next() -> item: readonly T {
         work(item)
     }
 }

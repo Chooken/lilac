@@ -26,7 +26,7 @@ FolderEntry: structure {
 ///     entries: List[FolderEntry] = list_folder(folder) else -> error: Error { ... }
 ///     view: MemoryView[FolderEntry] = entries.view()
 ///
-///     loop if view.next() -> entry: FolderEntry {
+///     loop if view.next() -> entry: readonly FolderEntry {
 ///         print_line($"{folder}/{entry.name}")
 ///     }
 list_folder: function (path: Format) entries: List[FolderEntry] else error: Error {

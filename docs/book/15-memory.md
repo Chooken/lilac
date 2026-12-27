@@ -77,6 +77,8 @@ can say exactly which:
 
 - A type **with** an `@on_drop` and **no** `@on_copy` moves. Copying
   something that must be cleaned up would clean it up twice.
+- A type that **holds** one that moves, and has no `@on_copy` of its own, moves
+  too: a structure with a `Box` in it, say.
 - Every other type copies. If it has an `@on_copy`, that hook makes the
   copy; otherwise its contents are copied as they are.
 
@@ -142,7 +144,40 @@ copying ticket 1
 first is 1, second is 2
 ```
 
-This is how `String` and `List` copy: their `@on_copy` asks for new heap
+Here `first` is read after the assignment, so `second` has to be a copy. Leave
+that out, and nothing needs `first` any more:
+
+```lilac
+using Standard
+using Standard.Io
+
+Ticket: structure {
+    number: Int
+
+    @on_copy: function (self) copy: Ticket {
+        print_line($"copying ticket {self.number}")
+        copy = Ticket { number = self.number + 1 }
+    }
+}
+
+main: function () nothing {
+    first: Ticket { number = 1 }
+    second: Ticket = first
+    print_line($"second is {second.number}")
+}
+```
+
+```text
+second is 1
+```
+
+The value moved, as chapter 4 said a last use does, and the hook never ran. So
+`Ticket` is a bad idea outside a book: its number depends on whether somebody
+reads `first` later. An `@on_copy` should give back a value that is as good as the
+first. If something has to change, such as the next number, write a method for it,
+`first.next_ticket()`, and it happens when you call it.
+
+`String` and `List` are good examples: their `@on_copy` asks for new heap
 memory and copies the items into it, so the copy owns its own.
 
 ## `Box`: one value on the heap
@@ -459,17 +494,16 @@ error[E080]: `view` cannot borrow `numbers`, which drops when the function retur
   = help: borrow from a `ref` or `readonly` parameter instead: what it points at outlives the call
 ```
 
-Plain `ref` values aren't followed this way yet. As chapter 4 warned, a
-function returning a `ref` to its own local compiles, and goes wrong. The
-rule for `ref` is: hand out references only to things the caller gave
-you, or to values that live for the whole program.
+A plain `ref` is followed the same way: as chapter 4 showed, a function can't
+return one to its own local either (`E080`). It can hand out references to things
+the caller gave it, and to values that live for the whole program.
 
 ## Summary
 
 - Values drop at the end of their block, newest first; `@on_drop` runs
   your cleanup.
-- A type with `@on_drop` and no `@on_copy` moves; with `@on_copy`, the
-  hook makes each copy.
+- A type with `@on_drop` and no `@on_copy` moves, and so does one that holds it;
+  with `@on_copy`, the hook makes each copy.
 - `Box[T]` owns one value on the heap (for types that contain
   themselves); `Shared[T]` lets many owners share one; `Weak[T]` refers
   without owning.

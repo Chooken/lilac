@@ -609,3 +609,12 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   `Position` and a `Float32`.
 - **Why.** `docs/roadmap-done.md`, 16.3 and 16.4.
 - **Tests.** `tests/standard`'s `Simd`, `bench/simd`, `tests/language`'s `literal_operands`.
+
+## A view's elements in place
+
+- **What.** `MemoryView`'s `next`, `next_back`, `first` and `last` hand back a
+  `readonly T`. `loop if view.next() -> line: readonly String` copies nothing, and
+  `-> line: String` is a copy of each, as before. A view also walks what cannot be
+  copied.
+- **Why.** `docs/roadmap-done.md`, 21.2. A loop over a million strings copied them all.
+- **Tests.** `tests/standard`'s `Memory.memory_view`, `crates/lilac-cli/tests/stays.rs`.
