@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use lilac_driver::{Entry, Os, Session};
 use lilac_manifest::{Emit, Settings};
-use lilac_module::Fs;
+use lilac_module::{is_identifier, is_lilac_file, Fs, ParsedFiles, MANIFEST_FILE};
 use lilac_span::hash::{fingerprint, Fingerprint};
 
 use crate::build::write_file;
@@ -29,7 +29,7 @@ const VARIABLES: [&str; 4] = [
 
 /// How a build looked at a path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Look {
+pub enum Look {
     /// It read the file's contents.
     Contents,
     /// It listed the folder.
@@ -65,16 +65,33 @@ impl Look {
             }
             Self::Target => StdFs.canonicalize(path).ok().map(|path| of_path(&path)),
             Self::Age => {
-                let file = std::fs::metadata(path).ok()?;
-                let changed = file.modified().ok()?;
-                let changed = changed.duration_since(std::time::UNIX_EPOCH).ok()?;
+                let (size, changed) = size_and_age(path)?;
                 let mut whole = Fingerprint::default();
-                whole.add(&file.len().to_le_bytes());
-                whole.add(&changed.as_nanos().to_le_bytes());
+                whole.add(&size.to_le_bytes());
+                whole.add(&changed.to_le_bytes());
                 Some(whole.finish())
             }
         }
     }
+}
+
+/// The size of the file at `path`, and when it last changed.
+pub fn size_and_age(path: &Path) -> Option<(u64, u128)> {
+    of_metadata(&std::fs::metadata(path).ok()?)
+}
+
+/// The size `file` gives, and when it last changed.
+pub fn of_metadata(file: &std::fs::Metadata) -> Option<(u64, u128)> {
+    let changed = file.modified().ok()?;
+    let changed = changed.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some((file.len(), changed.as_nanos()))
+}
+
+/// Whether a folder's entry at `path` can say what a build loads: a source
+/// file, a folder of them, or a manifest. An editor's own files cannot.
+pub fn matters(path: &Path) -> bool {
+    let name = path.file_name().and_then(|name| name.to_str());
+    is_lilac_file(path) || name.is_some_and(|name| is_identifier(name) || name == MANIFEST_FILE)
 }
 
 fn of_path(path: &Path) -> u128 {
@@ -82,7 +99,7 @@ fn of_path(path: &Path) -> u128 {
 }
 
 fn of_entries(mut entries: Vec<PathBuf>, build_dir: &Path) -> u128 {
-    entries.retain(|entry| entry != build_dir);
+    entries.retain(|entry| entry != build_dir && matters(entry));
     entries.sort();
     let mut whole = Fingerprint::default();
     for entry in entries {
@@ -93,25 +110,46 @@ fn of_entries(mut entries: Vec<PathBuf>, build_dir: &Path) -> u128 {
 
 /// One thing a build saw.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Seen {
-    look: Look,
-    path: PathBuf,
+pub struct Seen {
+    pub look: Look,
+    pub path: PathBuf,
     /// What was there; `None` for nothing.
     found: Option<u128>,
+}
+
+impl Seen {
+    /// What `look` finds at `path` now.
+    pub fn now(look: Look, path: PathBuf, build_dir: &Path) -> Self {
+        let found = look.at(&path, build_dir);
+        Self { look, path, found }
+    }
+
+    /// Whether what was there still is.
+    pub fn is_same(&self, build_dir: &Path) -> bool {
+        self.look.at(&self.path, build_dir) == self.found
+    }
 }
 
 /// The real filesystem, noting all that is read through it.
 pub struct WatchedFs<'a> {
     build_dir: &'a Path,
+    /// What the files of the builds before this one parsed to.
+    parsed: Option<&'a mut ParsedFiles>,
     seen: Vec<Seen>,
 }
 
 impl<'a> WatchedFs<'a> {
-    pub fn new(build_dir: &'a Path) -> Self {
+    pub fn new(build_dir: &'a Path, parsed: Option<&'a mut ParsedFiles>) -> Self {
         Self {
             build_dir,
+            parsed,
             seen: Vec::new(),
         }
+    }
+
+    /// All that was read.
+    pub fn into_seen(self) -> Vec<Seen> {
+        self.seen
     }
 
     fn note(&mut self, look: Look, path: &Path, found: Option<u128>) {
@@ -126,7 +164,11 @@ impl<'a> WatchedFs<'a> {
 impl Fs for WatchedFs<'_> {
     fn read(&mut self, path: &Path) -> io::Result<String> {
         let text = StdFs.read(path);
-        let found = text.as_ref().ok().map(|text| fingerprint(text.as_bytes()));
+        let found = match &text {
+            Ok(text) => Some(fingerprint(text.as_bytes())),
+            // It may be there and be no text.
+            Err(_) => Look::Contents.at(path, self.build_dir),
+        };
         self.note(Look::Contents, path, found);
         text
     }
@@ -151,6 +193,10 @@ impl Fs for WatchedFs<'_> {
         let found = target.as_ref().ok().map(|target| of_path(target));
         self.note(Look::Target, path, found);
         target
+    }
+
+    fn parsed(&mut self) -> Option<&mut ParsedFiles> {
+        self.parsed.as_deref_mut()
     }
 }
 
@@ -228,36 +274,41 @@ impl Request<'_> {
         let Some(seen) = parse(&text, self.key()) else {
             return false;
         };
-        let is_same = |seen: &Seen| seen.look.at(&seen.path, self.build_dir) == seen.found;
-        seen.iter().all(is_same)
+        seen.iter().all(|seen| seen.is_same(self.build_dir))
     }
 
-    /// Writes down what a build that worked read, through `sources` and as the
-    /// linker's `files`, and what it made. A record that cannot be written
-    /// only costs the next build its time.
-    pub fn note_done(&self, sources: WatchedFs<'_>, files: &[PathBuf]) {
-        if !self.can_skip() {
-            return;
-        }
-        let mut seen = sources.seen;
-        let mut look = |look: Look, path: PathBuf| {
-            let found = look.at(&path, self.build_dir);
-            seen.push(Seen { look, path, found });
-        };
+    /// The files the settings give the linker.
+    pub fn link_inputs(&self) -> Vec<Seen> {
         let link_dir = self.link_dir.unwrap_or(Path::new("."));
-        for arg in &self.settings.link_args {
-            look(Look::Age, link_dir.join(arg));
-        }
+        let args = self.settings.link_args.iter();
+        let args = args.map(|arg| link_dir.join(arg));
         let given = [
             &self.settings.link_script,
             &self.settings.natvis,
             &self.settings.lldb,
         ];
-        for file in given.into_iter().flatten().chain(files) {
-            look(Look::Age, file.clone());
+        let given = given.into_iter().flatten().cloned();
+        let files = args.chain(given);
+        files
+            .map(|file| Seen::now(Look::Age, file, self.build_dir))
+            .collect()
+    }
+
+    /// Writes down what a build that worked read (`seen`, and the linker's
+    /// `files`), and what it made. A record that cannot be written only costs
+    /// the next build its time.
+    pub fn note_done(&self, mut seen: Vec<Seen>, files: &[PathBuf]) {
+        if !self.can_skip() {
+            return;
         }
-        look(Look::Contents, self.product.to_path_buf());
-        look(Look::Contents, self.product.with_extension("pdb"));
+        let files = files.iter().map(|file| (Look::Age, file.clone()));
+        let made = [
+            (Look::Contents, self.product.to_path_buf()),
+            (Look::Contents, self.product.with_extension("pdb")),
+        ];
+        for (look, path) in files.chain(made) {
+            seen.push(Seen::now(look, path, self.build_dir));
+        }
 
         let text = record(&seen, self.key());
         let _ = write_file(&self.record_path(), text.as_bytes());
@@ -324,7 +375,8 @@ mod tests {
         assert_eq!(parse(&text[..text.len() - 9], 5), None, "cut short");
     }
 
-    /// A folder's build folder is no part of what is in it.
+    /// A folder's build folder is no part of what is in it, nor is what no
+    /// build loads.
     #[test]
     fn a_folder_is_its_other_entries() {
         let build = Path::new("game/build");
@@ -332,6 +384,8 @@ mod tests {
             let entries = names.iter().map(|name| Path::new("game").join(name));
             of_entries(entries.collect(), build)
         };
+        assert_eq!(of(&["a.lilac", "a.lilac~", ".a.swp"]), of(&["a.lilac"]));
+        assert_ne!(of(&["lilac.toml"]), of(&[]));
         assert_eq!(of(&["a", "b", "build"]), of(&["b", "a"]));
         assert_ne!(of(&["a", "b"]), of(&["a", "c"]));
     }

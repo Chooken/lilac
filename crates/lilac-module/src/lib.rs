@@ -42,7 +42,7 @@ use lilac_ast::{Item, ItemKind, Program};
 use lilac_error::{codes, Diagnostic, Diags, ErrorGuaranteed};
 use lilac_lex::{Lexer, Token, TokenKind};
 use lilac_parse::Parser;
-use lilac_span::{FileId, SourceMap, Span};
+use lilac_span::{FileId, SourceFile, SourceMap, Span};
 
 /// The project manifest's file name (`docs/manifest-plan.md`).
 pub const MANIFEST_FILE: &str = "lilac.toml";
@@ -60,6 +60,69 @@ pub trait Fs {
     /// The folder or file `path` names, links resolved: two paths to one
     /// folder canonicalize equal, so the loader loads it once.
     fn canonicalize(&mut self, path: &Path) -> io::Result<PathBuf>;
+    /// What the files of earlier loads parsed to, when one that loads again
+    /// and again keeps that.
+    fn parsed(&mut self) -> Option<&mut ParsedFiles> {
+        None
+    }
+}
+
+/// What the files of earlier loads parsed to ([`Fs::parsed`]). One whose text is
+/// as it was is not parsed again.
+#[derive(Debug, Default)]
+pub struct ParsedFiles {
+    by_path: HashMap<PathBuf, ParsedFile>,
+}
+
+#[derive(Debug)]
+struct ParsedFile {
+    source: Arc<SourceFile>,
+    /// The dotted path of its namespace, which its relative `using`s are
+    /// joined to.
+    ns_path: String,
+    unit: FileUnit,
+}
+
+impl ParsedFiles {
+    /// [`FileUnit::parse`], or what it gave for this very file. A tree says
+    /// where it is by the file's number, so one that would get another number
+    /// is parsed again.
+    #[allow(clippy::too_many_arguments)]
+    fn parse(
+        &mut self,
+        name: &str,
+        display: &str,
+        path: &Path,
+        ns: usize,
+        ns_path: &str,
+        src: &str,
+        sources: &mut SourceMap,
+    ) -> FileUnit {
+        let known = self.by_path.get(path).filter(|known| {
+            known.unit.file == sources.next_file()
+                && known.ns_path == ns_path
+                && known.source.name == display
+                && known.source.src == src
+        });
+        if let Some(known) = known {
+            sources.add_shared(known.source.clone());
+            return FileUnit {
+                ns,
+                ..known.unit.clone()
+            };
+        }
+
+        let unit = FileUnit::parse(name, display, path, ns, ns_path, src, sources);
+        if let Some(source) = sources.shared(unit.file) {
+            let parsed = ParsedFile {
+                source,
+                ns_path: ns_path.to_owned(),
+                unit: unit.clone(),
+            };
+            self.by_path.insert(path.to_path_buf(), parsed);
+        }
+        unit
+    }
 }
 
 /// One loaded source file.
@@ -76,7 +139,7 @@ pub struct FileUnit {
     pub ns: usize,
     /// The file's syntax tree; a construct that did not parse is an
     /// [`ItemKind::Error`] in it.
-    pub program: Program,
+    pub program: Arc<Program>,
     /// What lexing and parsing the file reported, held until
     /// [`Project::report_syntax`].
     pub held: Vec<Diagnostic>,
@@ -129,7 +192,7 @@ impl FileUnit {
             path: path.to_path_buf(),
             file,
             ns,
-            program,
+            program: Arc::new(program),
             held,
             broken,
             usings,
@@ -568,7 +631,10 @@ impl Loader<'_> {
     ) -> bool {
         let ns_path = &self.namespaces[ns].path;
         let display = display_name(ns_path, name);
-        let mut unit = FileUnit::parse(name, &display, path, ns, ns_path, src, sources);
+        let mut unit = match fs.parsed() {
+            Some(parsed) => parsed.parse(name, &display, path, ns, ns_path, src, sources),
+            None => FileUnit::parse(name, &display, path, ns, ns_path, src, sources),
+        };
         unit.read_embedded(fs);
         self.namespaces[ns].files.push(files.len());
 
@@ -957,7 +1023,8 @@ pub fn is_identifier(name: &str) -> bool {
 }
 
 /// Whether `path` names a `*.lilac` source file.
-fn is_lilac_file(path: &Path) -> bool {
+#[must_use]
+pub fn is_lilac_file(path: &Path) -> bool {
     path.extension().and_then(OsStr::to_str) == Some("lilac")
 }
 
@@ -2144,5 +2211,29 @@ mod tests {
         );
         assert!(failed);
         assert_eq!(e025_messages(&diags), ["folder `Second` is `First` again"]);
+    }
+
+    /// A file parses once, until its text or its number changes.
+    #[test]
+    fn an_unchanged_file_is_not_parsed_again() {
+        let mut parsed = ParsedFiles::default();
+        let mut parse = |src: &str, before: usize| {
+            let mut sources = SourceMap::new();
+            for _ in 0..before {
+                sources.add_file("other.lilac", "");
+            }
+            let path = Path::new("A/one.lilac");
+            let unit = parsed.parse("one.lilac", "A/one.lilac", path, 3, "A", src, &mut sources);
+            let source = sources.file(unit.file).expect("the file");
+            assert_eq!((source.src.as_str(), unit.ns), (src, 3));
+            assert_eq!(unit.file, FileId(u32::try_from(before).expect("few")));
+            unit.program
+        };
+
+        let first = parse("using *.B\n", 0);
+        assert!(Arc::ptr_eq(&first, &parse("using *.B\n", 0)));
+        assert!(!Arc::ptr_eq(&first, &parse("using *.C\n", 0)), "its text");
+        let numbered = parse("using *.C\n", 2);
+        assert_eq!(numbered.items[0].span.file, FileId(2), "its number");
     }
 }

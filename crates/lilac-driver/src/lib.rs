@@ -377,7 +377,18 @@ pub struct Output {
     exports: Vec<String>,
     /// Where the module's spans point ([`Session::debug_sources`]).
     debug: Option<lilac_ir::debug::DebugSources>,
+    /// What the passes made, when nobody asked for it: it goes with the
+    /// session, since freeing it takes a tenth of a second, which a compiler
+    /// that is about to end need not spend.
+    passes: Option<Passes>,
 }
+
+/// What names, types and checking gave.
+type Passes = (
+    lilac_resolve::Resolved,
+    lilac_ty::Types,
+    lilac_typeck::Checked,
+);
 
 /// Compilation session, threaded explicitly through every pass (no
 /// globals): the configuration, the files and diagnostics that build up as it
@@ -666,6 +677,8 @@ impl Session {
         // incomplete, so it is not.
         if self.config.keep_analysis != Keep::Nothing && !self.cancelled() {
             self.output.analysis = Some(Analysis::new(resolved, types, checked, condition_sites));
+        } else {
+            self.output.passes = Some((resolved, types, checked));
         }
         result
     }

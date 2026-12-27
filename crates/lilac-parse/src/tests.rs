@@ -1055,11 +1055,14 @@ fn either_tag_type_and_numbers_parse() {
     };
     assert!(tag_type.is_some());
     assert_eq!(variants.len(), 4);
-    assert!(matches!(&variants[0].tag, Some(Expr::Number(text, _)) if text == "0x100"));
+    assert!(matches!(variants[0].tag.as_deref(), Some(Expr::Number(text, _)) if text == "0x100"));
     assert!(variants[1].tag.is_none());
     assert!(variants[2].payload.is_some());
-    assert!(matches!(&variants[2].tag, Some(Expr::Call { .. })));
-    assert!(matches!(&variants[3].tag, Some(Expr::Char(..))));
+    assert!(matches!(
+        variants[2].tag.as_deref(),
+        Some(Expr::Call { .. })
+    ));
+    assert!(matches!(variants[3].tag.as_deref(), Some(Expr::Char(..))));
 }
 
 #[test]

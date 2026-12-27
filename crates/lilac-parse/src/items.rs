@@ -1,6 +1,8 @@
 //! Items: functions, objects, enums, constants, `using` and `private`
 //! blocks, and function signatures.
 
+use std::sync::Arc;
+
 use lilac_ast::{
     ArmTest, AssemblyLine, Closure, Conditional, EnumVariant, Expr, FuncBody, FuncDecl, Item,
     ItemArm, ItemKind, MatchPattern, Param, Type,
@@ -41,13 +43,13 @@ impl Parser {
                     "a `test` is declared only at the top level of a file",
                 ));
             }
-            let doc = self.peek().doc.as_deref().cloned();
+            let doc = self.peek().doc.clone();
             let mut item = self.parse_test(diags)?;
             item.doc = doc;
             return Ok(item);
         }
         self.failed_header = None;
-        let doc = self.peek().doc.as_deref().cloned();
+        let doc = self.peek().doc.clone();
         let mut item = self.parse_declaration(diags, in_object)?;
         item.doc = doc;
         Ok(item)
@@ -123,11 +125,7 @@ impl Parser {
         match &mut item {
             Ok(Item {
                 kind:
-                    ItemKind::Func(FuncDecl {
-                        generic_spans: spans,
-                        ..
-                    })
-                    | ItemKind::Object {
+                    ItemKind::Object {
                         generic_spans: spans,
                         ..
                     }
@@ -137,19 +135,20 @@ impl Parser {
                     },
                 ..
             }) => *spans = generic_spans,
+            Ok(Item {
+                kind: ItemKind::Func(decl),
+                ..
+            }) => {
+                let decl = Arc::make_mut(decl);
+                decl.generic_spans = generic_spans;
+                // A hook is found by its types, so it takes none it has to
+                // find out, and C knows no such parameter.
+                if !name.starts_with('@') && !decl.is_extern && !decl.is_export {
+                    decl.add_implicit();
+                }
+            }
             Ok(_) => {}
             Err(_) => self.failed_header = Some((name.clone(), function)),
-        }
-        if let Ok(Item {
-            kind: ItemKind::Func(decl),
-            ..
-        }) = &mut item
-        {
-            // A hook is found by its types, so it takes none it has to find
-            // out, and C knows no such parameter.
-            if !name.starts_with('@') && !decl.is_extern && !decl.is_export {
-                decl.add_implicit();
-            }
         }
         item
     }
@@ -261,10 +260,12 @@ impl Parser {
                 if kind_token.text == "assembly" && self.peek().kind == TokenKind::KwFunction =>
             {
                 self.bump();
-                ItemKind::Func(self.parse_func_rest(diags, Form::Assembly, generic_params)?)
+                let decl = self.parse_func_rest(diags, Form::Assembly, generic_params)?;
+                ItemKind::Func(Arc::new(decl))
             }
             TokenKind::KwFunction => {
-                ItemKind::Func(self.parse_func_rest(diags, Form::Code, generic_params)?)
+                let decl = self.parse_func_rest(diags, Form::Code, generic_params)?;
+                ItemKind::Func(Arc::new(decl))
             }
             TokenKind::KwExtern | TokenKind::KwExport => {
                 self.parse_extern_rest(diags, &kind_token, generic_params)?
@@ -337,7 +338,7 @@ impl Parser {
         let mut decl = self.parse_func_rest(diags, form, generic_params)?;
         decl.is_export = is_export;
         decl.link_name = link_name;
-        Ok(ItemKind::Func(decl))
+        Ok(ItemKind::Func(Arc::new(decl)))
     }
 
     /// The keyword `token` meant if it is `object` or `enum` (the keywords
@@ -540,11 +541,14 @@ impl Parser {
         }
         let span = join_spans(name_span, value.span());
         let kind = if is_inline {
-            ItemKind::Const { ty, value }
+            ItemKind::Const {
+                ty,
+                value: Arc::new(value),
+            }
         } else {
             ItemKind::Global {
                 ty,
-                value: Some(value),
+                value: Some(Arc::new(value)),
                 thread_local: false,
             }
         };
@@ -888,7 +892,7 @@ impl Parser {
                 }
                 continue;
             }
-            let doc = self.peek().doc.as_deref().cloned();
+            let doc = self.peek().doc.clone();
             let ident = self.expect(diags, TokenKind::Ident, "variant name")?;
             let name_span = ident.span;
             // `name: function (…) … { … }` is a method, never a payload: a
@@ -901,7 +905,7 @@ impl Parser {
                 members.push(Item {
                     doc,
                     name: ident.text,
-                    kind: ItemKind::Func(decl),
+                    kind: ItemKind::Func(Arc::new(decl)),
                     span: join_spans(name_span, self.prev_span()),
                 });
                 continue;
@@ -940,7 +944,7 @@ impl Parser {
                 doc,
                 name: ident.text,
                 payload,
-                tag,
+                tag: tag.map(Arc::new),
                 span: join_spans(name_span, end),
                 name_span,
             });

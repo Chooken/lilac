@@ -132,7 +132,7 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let built = match build::build(&rest, true) {
+    let built = match build::build(&rest, true, None) {
         Ok(built) => built,
         Err(code) => return code,
     };

@@ -2697,6 +2697,27 @@ Waffle's editor with `check-unused = false`:
 - `rebuild.rs` compares every object with a build from nothing, byte for byte,
   after each of ten edits, and after objects and records are spoiled.
 
+### 22.4 A compiler that stays open (L)
+
+**Done** (2026-12-27). `lilac build --watch` builds, and again after each save, until
+Ctrl+C. Waffle's editor with `check-unused = false`, another text in one function, from
+saving the file to a finished program. The three ran in turn, seven times each:
+
+| | Median | Best |
+|---|---|---|
+| A build by 22.3's compiler | 1.66 s | 1.65 s |
+| A build now | 1.44 s | 1.42 s |
+| Under `--watch` | 1.29 s | 1.22 s |
+
+- **Unchanged files are not parsed again** (`ParsedFiles`). Each is still read and its text
+  compared, which takes 0.05 s for 600 files and cannot be wrong.
+- **Every build gained 0.2 s**: the parser and the resolver share the syntax trees they
+  used to copy, and a compiler about to end frees nothing first.
+- **It looks for changes by listing folders**, with no dependency and no `unsafe`, for
+  about 8% of one core. It notices one after 0.05 s, on average.
+- **A mistake does not end it**, in a source or in `lilac.toml`.
+- The goal of a second is not reached: 22.5 has the rest.
+
 ## Appendix: where each old item went
 
 "Roadmap" means it is still open, in [the roadmap](roadmap.md).

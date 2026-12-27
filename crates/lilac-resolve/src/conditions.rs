@@ -117,12 +117,12 @@ impl Resolved {
     }
 
     /// Gives the constant `path` (`@builtin.Target.os`) another value.
-    pub fn set_constant(&mut self, path: &str, new: Expr) {
+    pub fn set_constant(&mut self, path: &str, new: Arc<Expr>) {
         let Some(id) = self.lookup_path(path) else {
             return;
         };
         if let DefKind::Const { value, .. } = &mut self.defs[id.0 as usize].kind {
-            *value = Arc::new(new);
+            *value = new;
         }
     }
 

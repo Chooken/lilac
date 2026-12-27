@@ -14,7 +14,7 @@
 
 use std::fmt::Write as _;
 
-use lilac_ast::{Expr, ItemKind};
+use lilac_ast::ItemKind;
 use lilac_error::{codes, Diagnostic, Diags, Level};
 use lilac_ir::Entry;
 use lilac_module::{FileUnit, Origin};
@@ -296,10 +296,10 @@ fn state(resolved: &mut Resolved, facts: Facts) {
         let mut scratch = SourceMap::new();
         let name = builtin::BUILTIN_FILE;
         let file = FileUnit::parse(name, name, name.as_ref(), 0, path, &source, &mut scratch);
-        for item in file.program.items {
-            if let ItemKind::Const { value, .. } = item.kind {
-                let value: Expr = value;
-                resolved.set_constant(&format!("{path}.{}", item.name), value);
+        for item in &file.program.items {
+            if let ItemKind::Const { value, .. } = &item.kind {
+                let name = format!("{path}.{}", item.name);
+                resolved.set_constant(&name, value.clone());
             }
         }
     }

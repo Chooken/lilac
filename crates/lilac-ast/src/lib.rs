@@ -30,14 +30,14 @@ pub struct Item {
     /// Whole-item span.
     pub span: Span,
     /// The doc comment just above it (a declaration only).
-    pub doc: Option<Doc>,
+    pub doc: Option<Arc<Doc>>,
 }
 
 /// Declaration bodies.
 #[derive(Clone, Debug)]
 pub enum ItemKind {
     /// `name: function ...` (or `extern function ...` with no body).
-    Func(FuncDecl),
+    Func(Arc<FuncDecl>),
     /// `name: structure { ... }`, or `name: scoped structure { ... }`.
     Object {
         /// Member declarations.
@@ -107,7 +107,7 @@ pub enum ItemKind {
         /// Declared type.
         ty: Type,
         /// Initializer.
-        value: Expr,
+        value: Arc<Expr>,
     },
     /// `name: Type = expr` (or `name: Type`, zeroed): a global variable,
     /// initialized with a constant expression.
@@ -115,7 +115,7 @@ pub enum ItemKind {
         /// Declared type.
         ty: Type,
         /// Initializer (`None` starts zeroed).
-        value: Option<Expr>,
+        value: Option<Arc<Expr>>,
         /// `thread_local`: each thread has its own.
         thread_local: bool,
     },
@@ -201,13 +201,13 @@ pub struct EnumVariant {
     pub payload: Option<Type>,
     /// The explicit tag number, `QUIT = 0x100`; `None` takes the previous
     /// variant's number plus one (0 for the first).
-    pub tag: Option<Expr>,
+    pub tag: Option<Arc<Expr>>,
     /// Whole-variant span (`name` through the payload type, if any).
     pub span: Span,
     /// Span of the variant name token alone, for semantic tokens.
     pub name_span: Span,
     /// The doc comment just above it.
-    pub doc: Option<Doc>,
+    pub doc: Option<Arc<Doc>>,
 }
 
 /// `function (params) returns body`: named multi-return slots, bare `return`.

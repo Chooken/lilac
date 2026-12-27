@@ -28,7 +28,7 @@ pub fn check_live_compile_errors(
     names: &HashMap<String, String>,
     diags: &mut Diags,
 ) -> Result<(), ErrorGuaranteed> {
-    let graph = CallGraph::new(module);
+    let mut graph = None;
     let mut failed = false;
     for func in &module.funcs {
         for inst in func.blocks.iter().flat_map(|block| &block.insts) {
@@ -39,6 +39,7 @@ pub fn check_live_compile_errors(
             } = inst
             {
                 failed = true;
+                let graph = graph.get_or_insert_with(|| CallGraph::new(module));
                 diags.emit(
                     Diagnostic::error(codes::E031, msg.clone())
                         .label(*msg_span, true, "message here".to_owned())

@@ -1,13 +1,17 @@
 //! What a build reuses of the last one (`docs/roadmap-done.md` 22.3): the
 //! program is byte for byte what a build from nothing makes, whatever was
-//! edited in between, and little is written again.
+//! edited in between, and little is written again. The same holds of a compiler
+//! that stays open (`lilac build --watch`, 22.4).
 
 mod support;
 
 use std::collections::BTreeMap;
+use std::io::{BufRead as _, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 /// A project of a few files over `Standard`, written in parts.
 struct Project {
@@ -75,17 +79,23 @@ impl Project {
         std::fs::read_to_string(self.dir.join(file)).expect("reads the file")
     }
 
-    /// Builds into `build_dir` in ten parts, and gives what `lilac` said.
-    fn build_with(&self, build_dir: &str, args: &[&str]) -> (bool, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_lilac"))
+    /// `lilac build` into `build_dir`, in ten parts.
+    fn command(&self, build_dir: &str, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_lilac"));
+        command
             .arg("build")
             .arg(format!("--build-dir={build_dir}"))
             .args(args)
             .current_dir(&self.dir)
             .env("LILAC_SYSROOT", &self.sysroot)
-            .env("LILAC_CODEGEN_PARTS", "10")
-            .output()
-            .expect("runs lilac");
+            .env("LILAC_CODEGEN_PARTS", "10");
+        command
+    }
+
+    /// Builds into `build_dir`, and gives whether it worked and what `lilac`
+    /// said.
+    fn build_with(&self, build_dir: &str, args: &[&str]) -> (bool, String) {
+        let out = self.command(build_dir, args).output().expect("runs lilac");
         let said = String::from_utf8_lossy(&out.stderr).into_owned();
         (out.status.success(), said)
     }
@@ -287,4 +297,173 @@ fn a_spoiled_object_is_written_again() {
     project.write("src/main.lilac", &text);
     project.rebuild("after spoiling the record");
     assert_eq!(project.run(), "hello 9 2 sides");
+}
+
+/// `lilac build --watch` over a project, stopped when it goes.
+struct Watch<'a> {
+    project: &'a Project,
+    lilac: Child,
+    said: Receiver<String>,
+}
+
+impl Drop for Watch<'_> {
+    fn drop(&mut self) {
+        let _ = self.lilac.kill();
+        let _ = self.lilac.wait();
+    }
+}
+
+impl<'a> Watch<'a> {
+    /// How long a build may take on a machine busy with other tests.
+    const PATIENCE: Duration = Duration::from_secs(120);
+
+    fn new(project: &'a Project) -> Self {
+        let mut command = project.command("build", &["--watch"]);
+        let mut lilac = command.stderr(Stdio::piped()).spawn().expect("runs lilac");
+        let stderr = lilac.stderr.take().expect("its messages");
+        let (sender, said) = channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if sender.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        Self {
+            project,
+            lilac,
+            said,
+        }
+    }
+
+    /// What it says until it waits for a change.
+    fn round(&self) -> String {
+        let mut text = String::new();
+        while !text.contains("Watching") {
+            let line = self.said.recv_timeout(Self::PATIENCE);
+            text.push_str(&line.unwrap_or_else(|_| panic!("it stopped after {text}")));
+            text.push('\n');
+        }
+        text
+    }
+
+    /// Waits for a round that says `wanted`. One save may be seen as two.
+    fn until(&self, wanted: &str) -> String {
+        let started = Instant::now();
+        loop {
+            let said = self.round();
+            if said.contains(wanted) {
+                return said;
+            }
+            assert!(started.elapsed() < Self::PATIENCE, "never `{wanted}`");
+        }
+    }
+
+    /// Waits until the program is, byte for byte, the one built from nothing.
+    fn until_fresh(&self, edit: &str) {
+        let project = self.project;
+        let _ = std::fs::remove_dir_all(project.dir.join("fresh"));
+        let (built, said) = project.build_with("fresh", &[]);
+        assert!(built, "{edit}: {said}");
+
+        let fresh = project.objects("fresh");
+        while project.objects("build") != fresh {
+            self.until("Finished");
+        }
+    }
+
+    fn replace(&self, file: &str, old: &str, new: &str) {
+        let text = self.project.read(file);
+        assert!(text.contains(old), "{old}");
+        self.project.write(file, &text.replace(old, new));
+    }
+}
+
+#[test]
+fn a_watched_program_is_a_fresh_one() {
+    let Some(project) = Project::new("watched") else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    let watch = Watch::new(&project);
+    watch.until("Finished");
+    let main = "src/main.lilac";
+    let shapes = "src/Shapes/shapes.lilac";
+
+    // Another tree in one file, and lines that moved.
+    watch.replace(main, "\"hello\"", "\"good day\"");
+    watch.until_fresh("a text");
+    watch.replace(
+        shapes,
+        "Square: structure",
+        "// a line\n\nSquare: structure",
+    );
+    watch.until_fresh("a comment");
+
+    // Files after it get other numbers, and then their old ones.
+    let extra = "using Standard\n\nEXTRA: String => \"extra\"\n";
+    project.write("src/Extra/extra.lilac", extra);
+    watch.replace(main, "using Shapes\n", "using Shapes\nusing Extra\n");
+    watch.replace(main, "\"good day\"", "EXTRA");
+    watch.until_fresh("a new file");
+    watch.replace(main, "EXTRA", "\"back\"");
+    watch.replace(main, "using Extra\n", "");
+    std::fs::remove_file(project.dir.join("src/Extra/extra.lilac")).expect("removes it");
+    watch.until_fresh("a file gone");
+    assert_eq!(project.run(), "back 9 2 sides");
+}
+
+/// A mistake, in a source or in the manifest, does not end the watch.
+#[test]
+fn a_watch_goes_on_after_a_mistake() {
+    let Some(project) = Project::new("mended") else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    let watch = Watch::new(&project);
+    watch.until("Finished");
+
+    let main = "src/main.lilac";
+    watch.replace(main, "describe(square)", "missing(square)");
+    watch.until("could not compile");
+    watch.replace(main, "missing(square)", "describe(square)");
+    watch.until("Finished");
+
+    watch.replace("lilac.toml", "root =", "rot =");
+    watch.until("E076");
+    watch.replace("lilac.toml", "rot =", "root =");
+    watch.until("Finished");
+
+    // No text at all: said once, not over and over.
+    let broken = project.dir.join("src/broken.lilac");
+    std::fs::write(&broken, [0xff, 0xfe, 0xff]).expect("writes the file");
+    watch.until("could not compile");
+    let again = watch.said.recv_timeout(Duration::from_secs(1));
+    assert!(again.is_err(), "{again:?}");
+    std::fs::remove_file(&broken).expect("removes it");
+    watch.until("Finished");
+    assert_eq!(project.run(), "hello 9 2 sides");
+}
+
+/// Files the program embeds are watched too, and an editor's own are not.
+#[test]
+fn a_watch_sees_what_a_build_reads() {
+    let Some(project) = Project::new("embedding") else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    project.write("src/word.txt", "one");
+    let main = MAIN.replace("\"hello\"", "@embed_file(\"word.txt\")");
+    project.write("src/main.lilac", &main);
+    let watch = Watch::new(&project);
+    watch.until("Finished");
+    assert_eq!(project.run(), "one 9 2 sides");
+
+    project.write("src/word.txt", "two");
+    watch.until("Finished");
+    assert_eq!(project.run(), "two 9 2 sides");
+
+    project.write("src/main.lilac~", "an editor's");
+    let again = watch.said.recv_timeout(Duration::from_secs(1));
+    assert!(again.is_err(), "{again:?}");
 }

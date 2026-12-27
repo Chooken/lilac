@@ -16,6 +16,8 @@
 #![forbid(unsafe_code)]
 
 use lilac_error::{codes, Diagnostic};
+use std::sync::Arc;
+
 use lilac_span::{Doc, FileId, Span, BYTE_ORDER_MARK};
 
 /// Every keyword, for editor completion.
@@ -233,7 +235,7 @@ pub struct Token {
     /// The doc comment on the lines just above this token, when it is the
     /// first token after one (the parser gives it to the declaration the
     /// token starts, and drops it anywhere else).
-    pub doc: Option<Box<Doc>>,
+    pub doc: Option<Arc<Doc>>,
     /// Whether a string or char literal ends at its line or the file
     /// instead of its closing quote (an error the lexer reports), so the
     /// editor knows a cursor at its end is still inside it.
@@ -542,7 +544,7 @@ impl<'a> Lexer<'a> {
 
     /// The doc comment run, if it ends on the line before the token about
     /// to be lexed; the run is over either way.
-    fn take_doc(&mut self) -> Option<Box<Doc>> {
+    fn take_doc(&mut self) -> Option<Arc<Doc>> {
         let lines = std::mem::take(&mut self.doc_lines);
         let breaks = std::mem::replace(&mut self.doc_breaks, 0);
         let (&(first, _), &(_, last)) = (lines.first()?, lines.last()?);
@@ -558,7 +560,7 @@ impl<'a> Lexer<'a> {
             .collect::<Vec<_>>()
             .join("\n");
         let span = Span::new(offset_u32(first), offset_u32(last), self.file);
-        Some(Box::new(Doc { text, span }))
+        Some(Arc::new(Doc { text, span }))
     }
 
     /// Consumes letters, digits and `_`.
@@ -1721,7 +1723,11 @@ mod tests {
     fn docs_of(src: &str) -> Vec<String> {
         tokens_of(src)
             .into_iter()
-            .map(|token| token.doc.map_or_else(|| "-".to_owned(), |doc| doc.text))
+            .map(|token| {
+                token
+                    .doc
+                    .map_or_else(|| "-".to_owned(), |doc| doc.text.clone())
+            })
             .collect()
     }
 

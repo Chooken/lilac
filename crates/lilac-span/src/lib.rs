@@ -9,6 +9,7 @@
 pub mod hash;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// Index of a file in the [`SourceMap`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -188,7 +189,7 @@ impl SourceFile {
 /// Owns all source files for one compilation.
 #[derive(Debug, Default)]
 pub struct SourceMap {
-    files: Vec<SourceFile>,
+    files: Vec<Arc<SourceFile>>,
 }
 
 impl SourceMap {
@@ -200,16 +201,33 @@ impl SourceMap {
 
     /// Adds a file, returning its [`FileId`].
     pub fn add_file(&mut self, name: &str, src: &str) -> FileId {
-        let id = FileId(u32::try_from(self.files.len()).unwrap_or(u32::MAX));
-        self.files
-            .push(SourceFile::new(name.to_owned(), src.to_owned()));
+        let file = SourceFile::new(name.to_owned(), src.to_owned());
+        self.add_shared(Arc::new(file))
+    }
+
+    /// Adds a file another map may hold too.
+    pub fn add_shared(&mut self, file: Arc<SourceFile>) -> FileId {
+        let id = self.next_file();
+        self.files.push(file);
         id
+    }
+
+    /// The [`FileId`] the next file added gets.
+    #[must_use]
+    pub fn next_file(&self) -> FileId {
+        FileId(u32::try_from(self.files.len()).unwrap_or(u32::MAX))
     }
 
     /// Looks up a file by id.
     #[must_use]
     pub fn file(&self, id: FileId) -> Option<&SourceFile> {
-        self.files.get(id.0 as usize)
+        self.files.get(id.0 as usize).map(Arc::as_ref)
+    }
+
+    /// Looks up a file by id, to add it to another map.
+    #[must_use]
+    pub fn shared(&self, id: FileId) -> Option<Arc<SourceFile>> {
+        self.files.get(id.0 as usize).cloned()
     }
 
     /// 1-based `(line, column)` for the start of a span.

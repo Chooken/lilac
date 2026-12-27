@@ -217,6 +217,18 @@ A debug build keeps what it made. The next one writes again only the parts of th
 program your change reached, and when nothing changed at all, it's done at once.
 There's nothing to turn on, and the program is the same as one built from nothing.
 
+While you're working, let the compiler stay open:
+
+```text,varies
+lilac build --watch
+```
+
+It builds your program, then waits. Each time you save a file it builds again, sooner
+than a new `lilac build` would, since it remembers the files that didn't change. A
+mistake is shown and it keeps waiting, so fix it and save. Press Ctrl+C to stop.
+
+On Windows, a program that's running can't be replaced, so close it before you save.
+
 Building also checks everything in your libraries, even the parts your program never uses,
 so a mistake in one is found before you need it. While you're changing
 things and running them over and over, you can leave those parts out:
@@ -407,6 +419,7 @@ library. Chapter 18 covers using C code.
 - Every mode but `release-unsafe` panics on overflow; `--overflow-checks=off` stops
   that. Debug mode keeps stack traces, and `--stack-traces` changes that. Use `wrapping_`, `checked_`, `saturating_` and
   `overflowing_` methods to say what overflow should do.
+- `lilac build --watch` builds again each time you save.
 - A build redoes only what your change reached. For a quicker one still,
   `--check-unused=off` skips checking the parts of libraries you don't use.
 - Builds go in `build/<mode>/`, and `build/<target>/<mode>/` for other

@@ -1032,6 +1032,12 @@
   was asked for. **A new setting or variable a build reads goes in that key** (all of
   `Settings` is), and a file read past `Fs` in `note_done`. It never skips for a C
   compiler's link, iOS, tests, `--timings` or a build that warned.
+  `lilac build --watch` (`watch.rs`, 22.4) builds in a loop with one `Watch`: the
+  `ParsedFiles` the loader finds through `Fs::parsed` (a tree is used again for the same
+  text under the same `FileId`), and what the last build read, which it looks at
+  by listing folders (`Places::glance`). `unchanged::matters` says which of a folder's entries
+  count. The passes' outputs live in `Output::passes` so that `cmd_build` can end
+  without freeing them.
   `crates/lilac-cli/tests/rebuild.rs` compares each object with a build from
   nothing after each of several edits: add new kinds of edits there.
 

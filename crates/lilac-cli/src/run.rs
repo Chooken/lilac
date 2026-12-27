@@ -13,7 +13,7 @@ pub fn cmd_run(args: &[String]) -> ExitCode {
         Some(at) => (&args[..at], &args[at + 1..]),
         None => (args, &[][..]),
     };
-    let built = match build::build(ours, false) {
+    let built = match build::build(ours, false, None) {
         Ok(built) => built,
         Err(code) => return code,
     };
@@ -43,7 +43,10 @@ pub fn cmd_run(args: &[String]) -> ExitCode {
     built
         .reporter
         .status("Running", &build::display_path(&built.exe));
-    match Command::new(&built.exe).args(program_args).status() {
+    let started = Command::new(&built.exe).args(program_args).spawn();
+    // What compiling took is freed while the program runs.
+    drop((built.module, built.session));
+    match started.and_then(|mut program| program.wait()) {
         Ok(status) => status
             .code()
             .and_then(|code| u8::try_from(code).ok())

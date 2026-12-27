@@ -29,6 +29,7 @@ use crate::kept::KeptObjects;
 use crate::link;
 use crate::progress::{Reporter, Verbosity};
 use crate::unchanged::{Request, WatchedFs};
+use crate::watch::{self, Watch, WATCH_FLAG};
 
 /// Splits the build-only flags off `args` into `overrides`, returning
 /// `-o`'s path and the rest (for `parse_common`).
@@ -268,8 +269,17 @@ fn absolute(path: &Path) -> PathBuf {
 }
 
 pub fn cmd_build(args: &[String]) -> ExitCode {
-    match build(args, false) {
-        Ok(_) => ExitCode::SUCCESS,
+    if args.iter().any(|arg| arg == WATCH_FLAG) {
+        let rest = args.iter().filter(|arg| *arg != WATCH_FLAG);
+        return watch::watch(&rest.cloned().collect::<Vec<_>>());
+    }
+
+    match build(args, false, None) {
+        Ok(built) => {
+            // The process ends here, and takes all of it at once.
+            std::mem::forget(built);
+            ExitCode::SUCCESS
+        }
         Err(code) => code,
     }
 }
@@ -288,111 +298,203 @@ pub struct Built {
     pub session: Session,
     /// The reporter the build printed through.
     pub reporter: Reporter,
+    /// The program, unless nothing was compiled.
+    pub module: Option<lilac_ir::LirModule>,
 }
 
-/// Compiles and links the program `args` name; with `testing`, its test
-/// executable (`<name>-test`), whose entry runs the tests.
-pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
-    let (output, mut common) = parse_args(args)?;
-    let (settings, input) = common.configure()?;
-    let verbosity = common
-        .verbosity(Some(Verbosity::Normal))
-        .unwrap_or(Verbosity::Normal);
-    let mut session = common.session;
-    set_defaults(&mut session, &settings, testing);
-    if settings.target.is_none() {
-        session.config.target = session.config.host;
-    }
-    crate::check_cpu(&session)?;
-    let triple = session.config.target.to_triple();
-    let (emit, info) = product(&settings, session.config.target, testing)?;
-    let reporter = Reporter::new(verbosity, session.config.opts.color);
+/// What `args` ask for, read and decided.
+struct Plan {
+    settings: Settings,
+    session: Session,
+    reporter: Reporter,
+    /// The file or folder as it was given, and what to compile for it.
+    given: String,
+    input: PathBuf,
+    name: String,
+    emit: Emit,
+    info: LinkInfo,
+    build_dir: PathBuf,
+    paths: Layout,
+    app: Option<App>,
+    dump_dir: Option<PathBuf>,
+}
 
-    let (name, build_dir) = name_and_folder(&settings, &input, testing);
-    let mode = session.config.optimize.name();
-    let cross = (session.config.target != session.config.host).then_some(triple.as_str());
-    let mut paths = layout(&name, &build_dir, output.as_deref(), mode, cross, &info);
-    match emit {
-        Emit::Object => paths = object_layout(&paths, output.as_deref(), &name, &info),
-        Emit::Library => paths.exe = library_path(&paths, output.as_deref(), &name, &info),
-        Emit::Program => {}
-    }
-    let app = if emit == Emit::Program {
-        App::prepare(&settings, session.config.target, testing, &name, &mut paths)?
-    } else {
-        None
-    };
-    // The linker runs in the manifest's folder, so Lilac's own paths are
-    // absolute.
-    if settings.manifest_dir.is_some() {
-        paths = paths.absolute();
-    }
+impl Plan {
+    fn new(args: &[String], testing: bool, watch: Option<&mut Watch>) -> Result<Self, ExitCode> {
+        let (output, mut common) = parse_args(args)?;
+        let verbosity = common.verbosity(Some(Verbosity::Normal));
+        let verbosity = verbosity.unwrap_or(Verbosity::Normal);
+        let reporter = Reporter::new(verbosity, common.session.config.opts.color);
+        if let Some(watch) = watch {
+            watch.start(&common.file, reporter.clone());
+        }
 
-    set_product(&mut session, &settings, emit == Emit::Library, testing);
-    let dump_dir = common.dump_lir.as_deref();
-    let shows_steps = reporter.is_timing() || dump_dir.is_some();
-    if !shows_steps && request(&session, &settings, emit, &input, &build_dir, &paths).is_done() {
-        reporter.finished(mode, &shown(&paths.exe));
-        return Ok(Built {
-            exe: paths.exe,
-            app: None,
-            target: session.config.target,
+        let (settings, input) = common.configure()?;
+        let mut session = common.session;
+        set_defaults(&mut session, &settings, testing);
+        if settings.target.is_none() {
+            session.config.target = session.config.host;
+        }
+        crate::check_cpu(&session)?;
+        let target = session.config.target;
+        let (emit, info) = product(&settings, target, testing)?;
+
+        let (name, build_dir) = name_and_folder(&settings, &input, testing);
+        let mode = session.config.optimize.name();
+        let triple = target.to_triple();
+        let cross = (target != session.config.host).then_some(triple.as_str());
+        let output = output.as_deref();
+        let mut paths = layout(&name, &build_dir, output, mode, cross, &info);
+        match emit {
+            Emit::Object => paths = object_layout(&paths, output, &name, &info),
+            Emit::Library => paths.exe = library_path(&paths, output, &name, &info),
+            Emit::Program => {}
+        }
+        let app = if emit == Emit::Program {
+            App::prepare(&settings, target, testing, &name, &mut paths)?
+        } else {
+            None
+        };
+        // The linker runs in the manifest's folder, so Lilac's own paths are
+        // absolute.
+        if settings.manifest_dir.is_some() {
+            paths = paths.absolute();
+        }
+
+        set_product(&mut session, &settings, emit == Emit::Library, testing);
+        Ok(Self {
             settings,
             session,
             reporter,
-        });
+            given: common.file,
+            input,
+            name,
+            emit,
+            info,
+            build_dir,
+            paths,
+            app,
+            dump_dir: common.dump_lir,
+        })
     }
 
-    reporter.status(
-        "Compiling",
-        &format!("{name} ({}) [{mode}, {triple}]", common.file),
-    );
-    let mut sources = WatchedFs::new(&build_dir);
-    let module = compile(
-        &mut session,
-        &input,
+    /// What it is asked for, as [`crate::unchanged`] compares it.
+    fn request(&self) -> Request<'_> {
+        Request {
+            session: &self.session,
+            settings: &self.settings,
+            emit: self.emit,
+            input: &self.input,
+            build_dir: &self.build_dir,
+            object: &self.paths.obj,
+            product: &self.paths.exe,
+            link_dir: self.settings.manifest_dir.as_deref(),
+        }
+    }
+
+    /// Links `module` and finishes the app around it. Gives the files the
+    /// linker read that no setting names.
+    fn link(&mut self, module: &lilac_ir::LirModule) -> Result<Vec<PathBuf>, ExitCode> {
+        let debug = debug_sources(&mut self.session);
+        let link = Link {
+            emit: self.emit,
+            settings: &self.settings,
+            info: &self.info,
+            paths: &self.paths,
+            dir: self.settings.manifest_dir.as_deref(),
+            sdk: self.app.as_ref().map(|app| &app.sdk),
+        };
+        let linked = emit_and_link(module, &self.session, debug, &link, &self.reporter);
+        let linked = linked.map_err(|err| {
+            self.reporter.error(&err);
+            ExitCode::from(1)
+        })?;
+
+        if let Some(app) = &self.app {
+            let target = self.session.config.target;
+            app.finish(
+                &self.name,
+                &self.settings,
+                target,
+                &self.paths,
+                &self.reporter,
+            )?;
+        }
+        Ok(linked)
+    }
+
+    /// Says that it is done. `module` is the program, unless nothing was
+    /// compiled.
+    fn finish(self, module: Option<lilac_ir::LirModule>) -> Built {
+        let exe = self.paths.exe;
+        let app = self.app.filter(|_| module.is_some());
+        let app = app.and_then(|_| exe.parent().map(Path::to_path_buf));
+        if let Some(module) = module.as_ref().filter(|_| self.reporter.is_timing()) {
+            self.reporter.end();
+            eprintln!("{}", crate::weights::report(&self.session, module));
+        }
+
+        let mode = self.session.config.optimize.name();
+        let product = app.as_ref().unwrap_or(&exe);
+        self.reporter.finished(mode, &shown(product));
+        Built {
+            exe,
+            app,
+            target: self.session.config.target,
+            settings: self.settings,
+            session: self.session,
+            reporter: self.reporter,
+            module,
+        }
+    }
+}
+
+/// Compiles and links the program `args` name; with `testing`, its test
+/// executable (`<name>-test`), whose entry runs the tests. A build of a
+/// `watch` takes what the last one left, and leaves the same.
+pub fn build(
+    args: &[String],
+    testing: bool,
+    mut watch: Option<&mut Watch>,
+) -> Result<Built, ExitCode> {
+    let mut plan = Plan::new(args, testing, watch.as_deref_mut())?;
+    let shows_steps = plan.reporter.is_timing() || plan.dump_dir.is_some();
+    // A watch builds even so: it is to have the files parsed by the first
+    // change.
+    let may_skip = watch.is_none() && !shows_steps;
+    if may_skip && plan.request().is_done() {
+        return Ok(plan.finish(None));
+    }
+
+    let config = &plan.session.config;
+    let mode = config.optimize.name();
+    let triple = config.target.to_triple();
+    let message = format!("{} ({}) [{mode}, {triple}]", plan.name, plan.given);
+    plan.reporter.status("Compiling", &message);
+
+    let mut seen = plan.request().link_inputs();
+    let parsed = watch.as_mut().map(|watch| &mut watch.parsed);
+    let mut sources = WatchedFs::new(&plan.build_dir, parsed);
+    let compiled = compile(
+        &mut plan.session,
+        &plan.input,
         &mut sources,
-        dump_dir,
-        &reporter,
-        &name,
-    )?;
+        plan.dump_dir.as_deref(),
+        &plan.reporter,
+        &plan.name,
+    );
+    seen.extend(sources.into_seen());
+    if let Some(watch) = watch {
+        watch.note(&plan.build_dir, seen.clone());
+    }
+    let module = compiled?;
 
-    let link = Link {
-        emit,
-        settings: &settings,
-        info: &info,
-        paths: &paths,
-        dir: settings.manifest_dir.as_deref(),
-        sdk: app.as_ref().map(|app| &app.sdk),
-    };
-    let debug = debug_sources(&mut session);
-    let linked = emit_and_link(&module, &session, debug, &link, &reporter).map_err(|err| {
-        reporter.error(&err);
-        ExitCode::from(1)
-    })?;
+    let linked = plan.link(&module)?;
     // A warning is said on every build.
-    if session.diags.diagnostics().is_empty() {
-        let request = request(&session, &settings, emit, &input, &build_dir, &paths);
-        request.note_done(sources, &linked);
+    if plan.session.diags.diagnostics().is_empty() {
+        plan.request().note_done(seen, &linked);
     }
-    if let Some(app) = &app {
-        app.finish(&name, &settings, session.config.target, &paths, &reporter)?;
-    }
-    let app = app.and_then(|_| paths.exe.parent().map(Path::to_path_buf));
-    let product = app.as_ref().unwrap_or(&paths.exe);
-    let shown = shown(product);
-    if reporter.is_timing() {
-        eprintln!("{}", crate::weights::report(&session, &module));
-    }
-    reporter.finished(mode, &shown);
-    Ok(Built {
-        exe: paths.exe,
-        app,
-        target: session.config.target,
-        settings,
-        session,
-        reporter,
-    })
+    Ok(plan.finish(Some(module)))
 }
 
 /// The program's name, and the folder builds of it go in.
@@ -413,27 +515,6 @@ fn name_and_folder(settings: &Settings, input: &Path, testing: bool) -> (String,
         }
     });
     (name, build_dir)
-}
-
-/// What this build is asked for, as [`crate::unchanged`] compares it.
-fn request<'a>(
-    session: &'a Session,
-    settings: &'a Settings,
-    emit: Emit,
-    input: &'a Path,
-    build_dir: &'a Path,
-    paths: &'a Layout,
-) -> Request<'a> {
-    Request {
-        session,
-        settings,
-        emit,
-        input,
-        build_dir,
-        object: &paths.obj,
-        product: &paths.exe,
-        link_dir: settings.manifest_dir.as_deref(),
-    }
 }
 
 /// `product`'s whole path, for the closing line.

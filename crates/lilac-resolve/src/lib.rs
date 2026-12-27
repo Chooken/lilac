@@ -143,7 +143,7 @@ pub struct Def {
     /// Each generic parameter's name span, in order.
     pub generic_spans: Vec<Span>,
     /// The doc comment on its declaration.
-    pub doc: Option<Doc>,
+    pub doc: Option<Arc<Doc>>,
     /// The arm of a top-level conditional it is declared in: it exists only
     /// when that is live ([`Resolved::arm_is_live`]).
     pub arm: Option<ArmId>,
@@ -1072,10 +1072,8 @@ impl Collector<'_> {
     /// Collects one item (and its members); `None` for non-definitions.
     fn item(&mut self, item: &Item, vis: Visibility, parent: Option<DefId>) -> Option<DefId> {
         let kind = match &item.kind {
-            ItemKind::Func(decl) if item.name.starts_with('@') => {
-                DefKind::Hook(Arc::new(decl.clone()))
-            }
-            ItemKind::Func(decl) => DefKind::Func(Arc::new(decl.clone())),
+            ItemKind::Func(decl) if item.name.starts_with('@') => DefKind::Hook(decl.clone()),
+            ItemKind::Func(decl) => DefKind::Func(decl.clone()),
             ItemKind::Object {
                 scoped, exclusive, ..
             } => DefKind::Object {
@@ -1094,7 +1092,7 @@ impl Collector<'_> {
             ItemKind::Field { ty } => DefKind::Field(ty.clone()),
             ItemKind::Const { ty, value } => DefKind::Const {
                 ty: ty.clone(),
-                value: Arc::new(value.clone()),
+                value: value.clone(),
             },
             ItemKind::Global {
                 ty,
@@ -1102,7 +1100,7 @@ impl Collector<'_> {
                 thread_local,
             } => DefKind::Global {
                 ty: ty.clone(),
-                value: value.clone().map(Arc::new),
+                value: value.clone(),
                 thread_local: *thread_local,
             },
             ItemKind::Using { .. }
@@ -1140,7 +1138,7 @@ impl Collector<'_> {
                         &variant.name,
                         DefKind::Variant {
                             payload: variant.payload.clone(),
-                            tag: variant.tag.clone().map(Arc::new),
+                            tag: variant.tag.clone(),
                         },
                         variant.span,
                         Visibility::Public,
