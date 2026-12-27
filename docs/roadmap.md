@@ -180,7 +180,11 @@ without it.
 Proposed 2026-12-27, not agreed: a program then does the same in Debug and in Release,
 and `release-unsafe` or `overflow-checks = false` is the way out. The table in 21.9 is what
 it costs today. Part of that is `Standard`'s own arithmetic on counts and positions,
-which cannot overflow: that uses `wrapping_*` first, then it is measured again.
+which cannot overflow. Using `wrapping_*` in the places every list, view and map goes
+through was tried on 2026-12-27 and not kept: map lookups went from +30% to +18%, and
+the flood fill and the sorts got a little quicker, but reading a list in a tight loop
+got a third slower and text no quicker. Most of the cost is in the program's own
+arithmetic, so it is the price of the default.
 
 ---
 
