@@ -61,12 +61,10 @@ pub(crate) fn emit_runtime(lower: &Lower<'_, '_>) {
         (Leaf::TraceHead, trace_head as fn(&Lower<'_, '_>)),
         (Leaf::PanicDepth, panic_depth),
     ] {
-        if used.contains(&leaf) {
-            if shared {
-                define(lower);
-            } else {
-                lower.declare_leaf(leaf);
-            }
+        if shared && lower.program_uses(leaf) {
+            define(lower);
+        } else if used.contains(&leaf) {
+            lower.declare_leaf(leaf);
         }
     }
 }

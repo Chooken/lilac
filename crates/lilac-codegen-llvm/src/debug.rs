@@ -76,16 +76,16 @@ fn is_inside(span: Span, block: Span) -> bool {
 }
 
 impl<'ctx, 'a> Debug<'ctx, 'a> {
-    /// Starts `module`'s debug information for `target`, naming its unit
-    /// after the first function's file.
+    /// Starts `module`'s debug information for `target`, its unit named after
+    /// `unit_file`.
     pub(crate) fn new(
         context: &'ctx Context,
         module: &Module<'ctx>,
         target: Target,
         sources: &'a DebugSources,
         lir: &'a LirModule,
+        unit_file: Option<&lilac_ir::debug::DebugFile>,
     ) -> Self {
-        let funcs = &lir.funcs;
         let version = context.i32_type().const_int(3, false);
         module.add_basic_value_flag("Debug Info Version", FlagBehavior::Warning, version);
         if target.os == Os::Windows {
@@ -95,11 +95,6 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
             let dwarf = context.i32_type().const_int(DWARF_VERSION, false);
             module.add_basic_value_flag("Dwarf Version", FlagBehavior::Warning, dwarf);
         }
-        let unit_file = funcs
-            .iter()
-            .filter_map(first_span)
-            .find_map(|span| sources.locate(span))
-            .and_then(|at| sources.file(at.file));
         let (name, directory) = unit_file.map_or(("lilac", ""), |file| {
             (file.name.as_str(), file.directory.as_str())
         });
@@ -591,7 +586,7 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
 }
 
 /// The first span in `func`'s blocks that is not a dummy.
-fn first_span(func: &LirFunc) -> Option<Span> {
+pub(crate) fn first_span(func: &LirFunc) -> Option<Span> {
     func.blocks
         .iter()
         .flat_map(|block| {

@@ -42,6 +42,24 @@ pub enum CodegenStep {
     Emit,
 }
 
+/// What an object file was made from, as a number: two that differ in anything
+/// that reaches the file differ here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Origin(pub u128);
+
+/// One object file of a program.
+#[derive(Debug)]
+pub enum Object {
+    /// Its bytes, and what they were made from, when the backend can say.
+    Written(Vec<u8>, Option<Origin>),
+    /// The caller has it from before, made from this.
+    Kept(Origin),
+}
+
+/// Whether the caller still has object `index` of the program, made from
+/// the [`Origin`]. Asked on the backend's threads.
+pub type HasObject<'a> = dyn Fn(usize, Origin) -> bool + Sync + 'a;
+
 /// Code-generation backend over verified [`LirModule`]s.
 pub trait Backend {
     /// Backend name for `--backend=` selection.
@@ -65,14 +83,17 @@ pub trait Backend {
 
     /// Compiles a verified module to one or more object files the linker
     /// takes together, so a backend may write parts of a large module on
-    /// several threads. The default is [`Backend::emit_object`]'s one.
+    /// several threads, and leave out those `has` says the caller still
+    /// has. The default is [`Backend::emit_object`]'s one.
     fn emit_objects(
         &self,
         module: &LirModule,
         entry: Entry,
+        _has: &HasObject<'_>,
         on_step: &mut dyn FnMut(CodegenStep),
-    ) -> Result<Vec<Vec<u8>>, String> {
-        Ok(vec![self.emit_object(module, entry, on_step)?])
+    ) -> Result<Vec<Object>, String> {
+        let object = self.emit_object(module, entry, on_step)?;
+        Ok(vec![Object::Written(object, None)])
     }
 
     /// Emits textual LLVM IR for a verified module.

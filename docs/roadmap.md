@@ -36,7 +36,7 @@ CI is what shows it working.
 **21 is next**, in the order of its steps. 21.1 to 21.4
 and 21.8 to 21.10 are done. 21.7 waits for a reason.
 
-**22 is for games**, where a change should show at once. 22.1 and 22.2 are
+**22 is for games**, where a change should show at once. 22.1 to 22.3 are
 done. The rest can go before or after 21's.
 
 **16.5** can start on its first six steps at any time. Its last one changes
@@ -169,8 +169,10 @@ seen. **The goal is under 1 second** after a change to one function of a game, i
 Debug build. Nothing was kept between builds until now, since compile times
 did not hurt. They do now.
 
-**22.1 and 22.2 are done.** 22.1 brought the editor from 4.5 to 3.4 seconds, and
-`check-unused = false` takes about 1.1 more off. Before them,
+**22.1 to 22.3 are done.** With `check-unused = false`, the editor builds from
+nothing in 2.9 seconds, after a small edit in 1.7 to 2.0, and in 0.07 when nothing
+changed. What is left after an edit is reading (0.35 s), checking (0.4 s),
+lowering (0.5 s) and linking (0.2 s). Before them,
 Waffle's editor, one Debug build on 2026-12-27 (601 files, 17,360 functions
 checked, 4,543 in the program; the release build of the compiler):
 
@@ -191,12 +193,6 @@ program and the same errors as one that starts from nothing. A test builds
 both ways after each of many edits and compares them. What was kept
 is thrown away when the compiler, the target or a setting differs, or when it
 cannot be read whole, as after a power cut.
-
-### 22.3 Parts that did not change are not written again (M-L)
-
-A Debug program is already written as up to 8 object files. A part whose functions
-did not change keeps its file. Functions have to stay in their part from one build
-to the next, where today they are spread by size. Saves up to about 1.3 s.
 
 ### 22.4 A compiler that stays open (L)
 

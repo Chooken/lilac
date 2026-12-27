@@ -3,29 +3,40 @@
 //! written in an LLVM context of its own, and the objects are linked
 //! together.
 //!
-//! - **A part defines its share of the functions** ([`Part::owned`]),
-//!   balanced by instruction count in module order, so the split depends on
-//!   the module alone, never on the machine.
-//! - **It copies the `=>` functions it calls** ([`Part::copies`]), as
+//! - **A part defines its share of the functions** ([`Part::owned`]): those of
+//!   the source files that fall to it (a large file is shared out by its
+//!   functions' names). The split depends on those names alone, so an edit moves no function to another part, and changes
+//!   few of them. A part whose code is as before keeps its object.
+//! - **It copies the `=>` functions it calls** ([`Part::funcs`]), as
 //!   `available_externally`, so they still inline; the owner's definition
 //!   is the one address.
+//! - **It holds nothing else of the program**, only what its functions use
+//!   (`Lower::function`, `Lower::data_address`).
 //! - **Part 0 holds what there is one of**: the global variables, the
 //!   thread-local slots and the code around them, the backend's own
 //!   routines that other objects link to (`memcpy`, the entry, exports'
 //!   C entries, assembly). Other parts declare those and keep private
 //!   copies of the routines that hold no state.
 
+use std::hash::{Hash, Hasher};
 use std::sync::Barrier;
 
 use lilac_ir::{LirCallee, LirFunc, LirInst, LirModule};
-use lilac_span::hash::{HashMap, HashSet};
+use lilac_span::hash::{HashMap, HashSet, QuickHasher};
 
 /// The instructions a part should hold at least, before a module is split
 /// further.
-const INSTRUCTIONS_PER_PART: usize = 40_000;
+const INSTRUCTIONS_PER_PART: usize = 5_000;
+
+/// The instructions of one source file that stay together. A larger one would
+/// keep a thread busy long after the others are done.
+const INSTRUCTIONS_PER_FILE: usize = 4_000;
 
 /// The most parts a module is split into without being asked.
-const MOST_PARTS: usize = 8;
+const MOST_PARTS: usize = 64;
+
+/// The most threads that write them.
+const MOST_THREADS: usize = 8;
 
 /// How often the threads meet: after lowering, checking and the passes.
 const MEETINGS: usize = 3;
@@ -65,69 +76,112 @@ impl Drop for Steps<'_> {
 pub(crate) struct Part<'a> {
     /// Its number; part 0 holds what there is one of.
     pub index: usize,
-    /// The functions whose bodies it defines.
-    pub owned: HashSet<&'a str>,
-    /// The `=>` functions it lowers as `available_externally` copies,
-    /// because it calls them.
-    pub copies: HashSet<&'a str>,
+    /// The functions it lowers, by name, and whether each is a copy of a `=>`
+    /// function another part defines, here because this one calls it.
+    pub funcs: Vec<(&'a LirFunc, bool)>,
 }
 
-impl Part<'_> {
+impl<'a> Part<'a> {
     /// Whether it defines what there is one of.
     pub(crate) fn is_first(&self) -> bool {
         self.index == 0
     }
+
+    /// The functions it defines.
+    pub(crate) fn owned(&self) -> impl Iterator<Item = &'a LirFunc> + '_ {
+        let owned = self.funcs.iter().filter(|(_, is_copy)| !is_copy);
+        owned.map(|(func, _)| *func)
+    }
 }
 
 /// How many parts `lir` is split into when nobody says: one per
-/// [`INSTRUCTIONS_PER_PART`], at most [`MOST_PARTS`].
+/// [`INSTRUCTIONS_PER_PART`], at most [`MOST_PARTS`]. Another count moves
+/// most functions, so it is a power of two, which seldom changes.
 pub(crate) fn automatic_count(lir: &LirModule) -> usize {
     let instructions: usize = lir.funcs.iter().map(size).sum();
-    (instructions / INSTRUCTIONS_PER_PART).clamp(1, MOST_PARTS)
+    let count = (instructions / INSTRUCTIONS_PER_PART).max(1);
+    (1 << count.ilog2()).min(MOST_PARTS)
 }
 
-/// Splits `lir`'s function bodies into `count` parts.
-pub(crate) fn plan(lir: &LirModule, count: usize) -> Vec<Part<'_>> {
+/// Splits `lir`'s function bodies into `count` parts. Functions `home` gives one
+/// answer for, such as a source file's, go in one part, or in a few when they
+/// are more than [`INSTRUCTIONS_PER_FILE`].
+pub(crate) fn plan(lir: &LirModule, count: usize, home: impl Fn(&LirFunc) -> u64) -> Vec<Part<'_>> {
     let count = count.max(1);
-    let mut parts: Vec<Part<'_>> = (0..count)
-        .map(|index| Part {
-            index,
-            owned: HashSet::default(),
-            copies: HashSet::default(),
-        })
-        .collect();
-    let mut loads = vec![0usize; count];
-    for func in lir.funcs.iter().filter(|func| !func.is_extern) {
-        let lightest = (0..count).min_by_key(|&index| loads[index]).unwrap_or(0);
-        loads[lightest] += size(func).max(1);
-        parts[lightest].owned.insert(func.name.as_str());
+    let defined = || lir.funcs.iter().filter(|func| !func.is_extern);
+    let mut sizes: HashMap<u64, usize> = HashMap::default();
+    for func in defined() {
+        *sizes.entry(home(func)).or_default() += size(func);
     }
-    let by_name: HashMap<&str, &LirFunc> = lir
-        .funcs
-        .iter()
-        .map(|func| (func.name.as_str(), func))
-        .collect();
-    for part in &mut parts {
-        let mut pending: Vec<&str> = part.owned.iter().copied().collect();
-        while let Some(name) = pending.pop() {
-            let Some(func) = by_name.get(name) else {
-                continue;
-            };
-            for callee in callees(func) {
-                let Some(target) = by_name.get(callee) else {
-                    continue;
-                };
-                if target.inline
-                    && !target.is_extern
-                    && !part.owned.contains(callee)
-                    && part.copies.insert(target.name.as_str())
-                {
-                    pending.push(target.name.as_str());
-                }
-            }
+
+    let mut owned: Vec<Vec<&LirFunc>> = vec![Vec::new(); count];
+    for func in defined() {
+        let home = home(func);
+        // A power of two, so a file that grows seldom moves its functions.
+        let shares = (sizes[&home] / INSTRUCTIONS_PER_FILE + 1).next_power_of_two();
+        let place = match shares {
+            1 => home,
+            _ => hash_of(&(home, hash_of(&func.name.as_str()) % shares as u64)),
+        };
+        let part = usize::try_from(place % count as u64).unwrap_or(0);
+        owned[part].push(func);
+    }
+
+    let inlined = lir.funcs.iter();
+    let inlined = inlined.filter(|func| func.inline && !func.is_extern);
+    let inlined: HashMap<&str, &LirFunc> = inlined.map(|func| (func.name.as_str(), func)).collect();
+    let parts = owned.into_iter().enumerate();
+    parts
+        .map(|(index, owned)| with_copies(index, owned, &inlined))
+        .collect()
+}
+
+fn hash_of(value: &impl Hash) -> u64 {
+    let mut hasher = QuickHasher::default();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The part `index` defining `owned`, with copies of those of `inlined` they
+/// call.
+fn with_copies<'a>(
+    index: usize,
+    owned: Vec<&'a LirFunc>,
+    inlined: &HashMap<&str, &'a LirFunc>,
+) -> Part<'a> {
+    let mut held: HashSet<&str> = owned.iter().map(|func| func.name.as_str()).collect();
+    let mut funcs: Vec<(&LirFunc, bool)> = owned.into_iter().map(|func| (func, false)).collect();
+    let mut at = 0;
+    while let Some((func, _)) = funcs.get(at) {
+        let called = callees(func).filter_map(|name| inlined.get(name));
+        let new: Vec<&LirFunc> = called
+            .filter(|callee| held.insert(callee.name.as_str()))
+            .copied()
+            .collect();
+        funcs.extend(new.into_iter().map(|func| (func, true)));
+        at += 1;
+    }
+
+    // The order the program was checked in says nothing about this part.
+    funcs.sort_by(|(left, _), (right, _)| left.name.as_str().cmp(right.name.as_str()));
+    Part { index, funcs }
+}
+
+/// Shares `parts` out among the threads that write them, by size: each to the
+/// one with the least to do, the largest first.
+pub(crate) fn shares(mut parts: Vec<Part<'_>>) -> Vec<Vec<Part<'_>>> {
+    let work = |part: &Part<'_>| -> usize { part.funcs.iter().map(|(func, _)| size(func)).sum() };
+    parts.sort_by_cached_key(|part| std::cmp::Reverse(work(part)));
+
+    let threads = parts.len().clamp(1, MOST_THREADS);
+    let mut shares: Vec<(usize, Vec<Part<'_>>)> = (0..threads).map(|_| (0, Vec::new())).collect();
+    for part in parts {
+        if let Some((load, share)) = shares.iter_mut().min_by_key(|(load, _)| *load) {
+            *load += work(&part).max(1);
+            share.push(part);
         }
     }
-    parts
+    shares.into_iter().map(|(_, share)| share).collect()
 }
 
 /// A function's instruction count.

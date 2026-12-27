@@ -994,27 +994,46 @@
   `ref` is a forward declaration).
   `tests/build.rs`'s `debug_builds_say_where_the_code_came_from` reads it
   back with `llvm-pdbutil`/`llvm-dwarfdump`.
-- Writing in parts (`crates/lilac-codegen-llvm/src/parts.rs`, 7.4):
+- Writing in parts (`crates/lilac-codegen-llvm/src/parts.rs`, 7.4, 22.3):
   `Backend::emit_objects` writes a module as several objects. At `O0` a
-  module of more than `INSTRUCTIONS_PER_PART` LIR instructions is split
-  into up to `MOST_PARTS` (`automatic_count`; `LlvmBackend::with_parts`
-  forces a count, `LILAC_CODEGEN_PARTS` in `lilac build`, which the run
-  tests set to 3), never a shared library on ELF (`library::hide` makes
-  its functions local) or `build.emit = "object"`. `parts::plan` gives
-  each part its share of the function bodies, balanced by instruction
-  count in module order (the same for any machine), and the `=>`
-  functions they call as `available_externally` copies, so they still
-  inline. Each part is lowered (`Lower::for_part`), checked, inlined
-  (`always-inline,globaldce`, which drops the private literals and
-  routines it does not use) and written on its own thread in its own
-  `Context`, meeting at a `Barrier` after each step
-  (`parts::Steps`, which a part that panics meets too) so `--timings` times
-  the steps. Part 0 defines what there is one of (`Lower::defines_shared`):
-  the globals (external there, declared elsewhere), the thread-slot and
-  thread-clone leaves (`declare_leaf` elsewhere), `native::define`, the
-  entry, exports' C entries and assembly; another part makes the
-  backend's other routines internal (`keep_own_routines`). The objects are
-  `name.obj`, `name.1.obj`, ... (`build::part_path`), linked together.
+  module is split by its size into up to `MOST_PARTS`, a power of two
+  (`automatic_count`; `LlvmBackend::with_parts` forces a count,
+  `LILAC_CODEGEN_PARTS` in `lilac build`, which the run tests set to 3),
+  never a shared library on ELF (`library::hide` makes its functions local)
+  or `build.emit = "object"`. `parts::plan` puts the functions of one source file
+  in one part (`LlvmBackend::home`; a large file in a few, by function name), so an
+  edit moves no other function, and gives a part `available_externally`
+  copies of the `=>` functions it calls, so they still inline. **A part holds
+  only what its functions use**: `Lower::function` and `Lower::data_address`
+  declare a function or define a constant when it is first asked for, so never
+  call `module.get_function` for a function of the program. Its functions go
+  by name and its private data has no names (`forget_private_names`), so
+  numbers like `c12` do not reach it. Up to `MOST_THREADS` threads share the parts
+  (`parts::shares`), each lowering, checking, inlining
+  (`always-inline,globaldce`) and writing its own, in a `Context` per part, and meet at a
+  `Barrier` after each step (`parts::Steps`, which a thread that panics
+  meets too) so `--timings` times the steps. Part 0 defines what there is one
+  of (`Lower::defines_shared`): the globals (external there, declared
+  elsewhere), the thread-slot and thread-clone leaves (`declare_leaf`
+  elsewhere), `native::define`, the entry, exports' C entries and assembly;
+  another part makes the backend's other routines internal
+  (`keep_own_routines`). The objects are `name.obj`, `name.1.obj`, ...
+  (`build::part_path`), linked together.
+- Reusing the last build (`docs/roadmap-done.md` 22.3). A part's `Origin` is a
+  fingerprint of its LLVM code before any pass and of how it is to be written
+  (`LlvmBackend::origin`): whatever can reach the object is in there. When `lilac
+  build` still has an object of that origin (`lilac-cli/src/kept.rs`: `<name>.kept`
+  beside the objects, with each one's contents' fingerprint, by one
+  compiler), the part goes no further. So LLVM code must come out the same for
+  the same functions: no order of a `HashMap`, no path or time.
+  `lilac-cli/src/unchanged.rs` skips a build when nothing it read changed: `WatchedFs`
+  notes every file, folder and link the driver looks at, `<name>.built` keeps
+  them with the linker's inputs and the program made, and `Request::key` is what
+  was asked for. **A new setting or variable a build reads goes in that key** (all of
+  `Settings` is), and a file read past `Fs` in `note_done`. It never skips for a C
+  compiler's link, iOS, tests, `--timings` or a build that warned.
+  `crates/lilac-cli/tests/rebuild.rs` compares each object with a build from
+  nothing after each of several edits: add new kinds of edits there.
 
 ## Layouts (`lilac-layout`)
 

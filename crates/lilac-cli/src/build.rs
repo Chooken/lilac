@@ -18,15 +18,17 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use lilac_codegen::Backend as _;
+use lilac_codegen::{Backend as _, Origin};
 use lilac_driver::{
     CodeModel, Entry, ErrorFormat, LinkFlavor, LinkInfo, OptimizeMode, Os, Progress, Session,
 };
 use lilac_manifest::{Emit, Overrides, Settings};
 
 use crate::ios;
+use crate::kept::KeptObjects;
 use crate::link;
 use crate::progress::{Reporter, Verbosity};
+use crate::unchanged::{Request, WatchedFs};
 
 /// Splits the build-only flags off `args` into `overrides`, returning
 /// `-o`'s path and the rest (for `parse_common`).
@@ -306,88 +308,83 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
     let (emit, info) = product(&settings, session.config.target, testing)?;
     let reporter = Reporter::new(verbosity, session.config.opts.color);
 
-    let is_dir = crate::is_dir(&input);
-    let mut name = settings
-        .name
-        .clone()
-        .unwrap_or_else(|| program_name(&input, is_dir));
-    if testing {
-        name.push_str("-test");
-    }
+    let (name, build_dir) = name_and_folder(&settings, &input, testing);
     let mode = session.config.optimize.name();
     let cross = (session.config.target != session.config.host).then_some(triple.as_str());
-    let build_dir = settings.build_dir.clone().unwrap_or_else(|| {
-        if is_dir {
-            input.join("build")
-        } else {
-            PathBuf::from("build")
-        }
-    });
     let mut paths = layout(&name, &build_dir, output.as_deref(), mode, cross, &info);
-    let library = emit == Emit::Library;
-    let app = if emit == Emit::Object {
-        paths = object_layout(&paths, output.as_deref(), &name, &info);
-        None
-    } else if library {
-        paths.exe = library_path(&paths, output.as_deref(), &name, &info);
-        None
-    } else {
+    match emit {
+        Emit::Object => paths = object_layout(&paths, output.as_deref(), &name, &info),
+        Emit::Library => paths.exe = library_path(&paths, output.as_deref(), &name, &info),
+        Emit::Program => {}
+    }
+    let app = if emit == Emit::Program {
         App::prepare(&settings, session.config.target, testing, &name, &mut paths)?
+    } else {
+        None
     };
     // The linker runs in the manifest's folder, so Lilac's own paths are
     // absolute.
-    let link_dir = settings.manifest_dir.clone();
-    if link_dir.is_some() {
+    if settings.manifest_dir.is_some() {
         paths = paths.absolute();
+    }
+
+    set_product(&mut session, &settings, emit == Emit::Library, testing);
+    let dump_dir = common.dump_lir.as_deref();
+    let shows_steps = reporter.is_timing() || dump_dir.is_some();
+    if !shows_steps && request(&session, &settings, emit, &input, &build_dir, &paths).is_done() {
+        reporter.finished(mode, &shown(&paths.exe));
+        return Ok(Built {
+            exe: paths.exe,
+            app: None,
+            target: session.config.target,
+            settings,
+            session,
+            reporter,
+        });
     }
 
     reporter.status(
         "Compiling",
         &format!("{name} ({}) [{mode}, {triple}]", common.file),
     );
-    set_product(&mut session, &settings, library, testing);
-    let hook = reporter.clone();
-    session.config.progress = Some(Progress::new(move |stage, event| hook.stage(stage, event)));
-    let (result, dump_err) =
-        crate::compile_input(&mut session, &input, common.dump_lir.as_deref())?;
-    reporter.end();
-    eprint!("{}", session.render_diagnostics());
-    let Ok(module) = result else {
-        could_not_compile(&session, &reporter, &name);
-        return Err(ExitCode::from(1));
-    };
-    if let Some(err) = &dump_err {
-        eprintln!("{err}");
-        return Err(ExitCode::from(1));
-    }
-    if crate::assembly::check(&module, &mut session).is_err() {
-        could_not_compile(&session, &reporter, &name);
-        return Err(ExitCode::from(1));
-    }
+    let mut sources = WatchedFs::new(&build_dir);
+    let module = compile(
+        &mut session,
+        &input,
+        &mut sources,
+        dump_dir,
+        &reporter,
+        &name,
+    )?;
 
     let link = Link {
         emit,
         settings: &settings,
         info: &info,
         paths: &paths,
-        dir: link_dir.as_deref(),
+        dir: settings.manifest_dir.as_deref(),
         sdk: app.as_ref().map(|app| &app.sdk),
     };
     let debug = debug_sources(&mut session);
-    if let Err(err) = emit_and_link(&module, &session, debug, &link, &reporter) {
+    let linked = emit_and_link(&module, &session, debug, &link, &reporter).map_err(|err| {
         reporter.error(&err);
-        return Err(ExitCode::from(1));
+        ExitCode::from(1)
+    })?;
+    // A warning is said on every build.
+    if session.diags.diagnostics().is_empty() {
+        let request = request(&session, &settings, emit, &input, &build_dir, &paths);
+        request.note_done(sources, &linked);
     }
     if let Some(app) = &app {
         app.finish(&name, &settings, session.config.target, &paths, &reporter)?;
     }
     let app = app.and_then(|_| paths.exe.parent().map(Path::to_path_buf));
     let product = app.as_ref().unwrap_or(&paths.exe);
-    let shown = std::fs::canonicalize(product).unwrap_or_else(|_| product.clone());
+    let shown = shown(product);
     if reporter.is_timing() {
         eprintln!("{}", crate::weights::report(&session, &module));
     }
-    reporter.finished(mode, &display_path(&shown));
+    reporter.finished(mode, &shown);
     Ok(Built {
         exe: paths.exe,
         app,
@@ -396,6 +393,82 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
         session,
         reporter,
     })
+}
+
+/// The program's name, and the folder builds of it go in.
+fn name_and_folder(settings: &Settings, input: &Path, testing: bool) -> (String, PathBuf) {
+    let is_dir = crate::is_dir(input);
+    let name = settings.name.clone();
+    let mut name = name.unwrap_or_else(|| program_name(input, is_dir));
+    if testing {
+        name.push_str("-test");
+    }
+
+    let build_dir = settings.build_dir.clone();
+    let build_dir = build_dir.unwrap_or_else(|| {
+        if is_dir {
+            input.join("build")
+        } else {
+            PathBuf::from("build")
+        }
+    });
+    (name, build_dir)
+}
+
+/// What this build is asked for, as [`crate::unchanged`] compares it.
+fn request<'a>(
+    session: &'a Session,
+    settings: &'a Settings,
+    emit: Emit,
+    input: &'a Path,
+    build_dir: &'a Path,
+    paths: &'a Layout,
+) -> Request<'a> {
+    Request {
+        session,
+        settings,
+        emit,
+        input,
+        build_dir,
+        object: &paths.obj,
+        product: &paths.exe,
+        link_dir: settings.manifest_dir.as_deref(),
+    }
+}
+
+/// `product`'s whole path, for the closing line.
+fn shown(product: &Path) -> String {
+    let whole = std::fs::canonicalize(product);
+    display_path(&whole.unwrap_or_else(|_| product.to_path_buf()))
+}
+
+/// Compiles `input`, read through `sources`, and prints what is wrong with it.
+fn compile(
+    session: &mut Session,
+    input: &Path,
+    sources: &mut WatchedFs<'_>,
+    dump_dir: Option<&Path>,
+    reporter: &Reporter,
+    name: &str,
+) -> Result<lilac_ir::LirModule, ExitCode> {
+    let hook = reporter.clone();
+    session.config.progress = Some(Progress::new(move |stage, event| hook.stage(stage, event)));
+    let (result, dump_err) = crate::compile_input(session, input, sources, dump_dir)?;
+    reporter.end();
+    eprint!("{}", session.render_diagnostics());
+    let Ok(module) = result else {
+        could_not_compile(session, reporter, name);
+        return Err(ExitCode::from(1));
+    };
+    if let Some(err) = &dump_err {
+        eprintln!("{err}");
+        return Err(ExitCode::from(1));
+    }
+    if crate::assembly::check(&module, session).is_err() {
+        could_not_compile(session, reporter, name);
+        return Err(ExitCode::from(1));
+    }
+    Ok(module)
 }
 
 /// Sets what `session` compiles: a program, its tests, or a shared
@@ -533,14 +606,15 @@ struct Link<'a> {
     sdk: Option<&'a ios::Sdk>,
 }
 
-/// Compiles `module` to the object file and links the executable.
+/// Compiles `module` to the object files and links the executable. Gives the
+/// linker, and the files it read that no setting names.
 fn emit_and_link(
     module: &lilac_ir::LirModule,
     session: &Session,
     debug: Option<std::sync::Arc<lilac_ir::debug::DebugSources>>,
     link: &Link<'_>,
     reporter: &Reporter,
-) -> Result<(), String> {
+) -> Result<Vec<PathBuf>, String> {
     let paths = link.paths;
     let file_name = |path: &Path| {
         path.file_name()
@@ -567,17 +641,14 @@ fn emit_and_link(
     if link.emit == Emit::Library {
         backend = backend.as_library(session.exports().to_vec());
     }
-    let objects = backend.emit_objects(module, session.config.entry, &mut |step| {
+    let kept = KeptObjects::read(&paths.obj);
+    let has = |index: usize, origin: Origin| kept.has(index, origin);
+    let objects = backend.emit_objects(module, session.config.entry, &has, &mut |step| {
         reporter.codegen(step, session.config.optimize.title(), &object_name);
     })?;
-    let mut object_paths = Vec::new();
-    for (index, bytes) in objects.iter().enumerate() {
-        let path = part_path(&paths.obj, index);
-        write_file(&path, bytes)?;
-        object_paths.push(path);
-    }
+    let object_paths = kept.write(objects)?;
     if link.emit == Emit::Object {
-        return Ok(());
+        return Ok(Vec::new());
     }
     if let Some(parent) = paths.exe.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)
@@ -597,7 +668,12 @@ fn emit_and_link(
         &linker_name,
         &link::render(&program, &link_args),
     );
-    link::run(&program, &link_args, link.dir)
+    link::run(&program, &link_args, link.dir)?;
+
+    let mut files = vec![program];
+    files.extend(natvis);
+    files.extend(session.library_lldb().iter().cloned());
+    Ok(files)
 }
 
 /// The `.natvis` files a link puts in its PDB: the one written here for the
@@ -768,7 +844,7 @@ fn debug_sources(session: &mut Session) -> Option<std::sync::Arc<lilac_ir::debug
 
 /// The object file of part `index` of a program written in parts: the
 /// object path itself for the first, `name.1.obj` and so on after it.
-fn part_path(object: &Path, index: usize) -> PathBuf {
+pub fn part_path(object: &Path, index: usize) -> PathBuf {
     if index == 0 {
         return object.to_path_buf();
     }
@@ -793,7 +869,7 @@ fn codegen_parts() -> Option<usize> {
 }
 
 /// Writes `bytes` to `path`, creating its folder.
-fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|err| format!("cannot create {}: {err}", parent.display()))?;

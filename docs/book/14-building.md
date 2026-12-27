@@ -213,7 +213,11 @@ The condition is known while compiling, so in a release build the whole
 
 ### Quicker builds
 
-Building checks everything in your libraries, even the parts your program never uses,
+A debug build keeps what it made. The next one writes again only the parts of the
+program your change reached, and when nothing changed at all, it's done at once.
+There's nothing to turn on, and the program is the same as one built from nothing.
+
+Building also checks everything in your libraries, even the parts your program never uses,
 so a mistake in one is found before you need it. While you're changing
 things and running them over and over, you can leave those parts out:
 
@@ -403,8 +407,8 @@ library. Chapter 18 covers using C code.
 - Every mode but `release-unsafe` panics on overflow; `--overflow-checks=off` stops
   that. Debug mode keeps stack traces, and `--stack-traces` changes that. Use `wrapping_`, `checked_`, `saturating_` and
   `overflowing_` methods to say what overflow should do.
-- `--check-unused=off` skips checking the parts of libraries you don't use, for a
-  quicker build.
+- A build redoes only what your change reached. For a quicker one still,
+  `--check-unused=off` skips checking the parts of libraries you don't use.
 - Builds go in `build/<mode>/`, and `build/<target>/<mode>/` for other
   targets.
 - `emit = "library"` builds a shared library that shows only its

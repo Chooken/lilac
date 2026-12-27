@@ -32,8 +32,8 @@ use lilac_codegen::Entry;
 use lilac_error::{bug, codes, Diagnostic};
 use lilac_ir::{
     builtin_layout, format_template_layout, AddressTarget, ArithOp, AtomicOrdering, ConvertOp,
-    FloatWidth, Label, Leaf, LirCallee, LirConst, LirFunc, LirGlobal, LirInst, LirLayout,
-    LirLayoutKind, LirModule, LirOperand, LirTerm, LirTy, PlaceName, Reg, RmwOp, Symbol,
+    FloatWidth, Label, Leaf, LirCallee, LirConst, LirData, LirFormat, LirFunc, LirGlobal, LirInst,
+    LirLayout, LirLayoutKind, LirModule, LirOperand, LirTerm, LirTy, PlaceName, Reg, RmwOp, Symbol,
 };
 use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
@@ -76,11 +76,54 @@ struct FnState<'ctx> {
     unlikely: HashSet<Label>,
 }
 
+/// What a module holds, by name. The parts of a split one share it.
+pub(crate) struct Index<'a> {
+    funcs: HashMap<&'a str, &'a LirFunc>,
+    data: HashMap<&'a str, &'a LirData>,
+    formats: HashMap<&'a str, &'a LirFormat>,
+    globals: HashMap<&'a str, &'a LirGlobal>,
+    /// The leaves any of its functions calls.
+    leaves: HashSet<Leaf>,
+}
+
+impl<'a> Index<'a> {
+    pub(crate) fn of(lir: &'a LirModule) -> Self {
+        let funcs = lir.funcs.iter().map(|func| (func.name.as_str(), func));
+        let data = lir.data.iter().map(|datum| (datum.name.as_str(), datum));
+        let formats = lir.formats.iter();
+        let formats = formats.map(|format| (format.name.as_str(), format));
+        let globals = lir.globals.iter();
+        let globals = globals.map(|global| (global.name.as_str(), global));
+        Self {
+            funcs: funcs.collect(),
+            data: data.collect(),
+            formats: formats.collect(),
+            globals: globals.collect(),
+            leaves: leaves_of(lir.funcs.iter()),
+        }
+    }
+}
+
+/// The leaves `funcs` call.
+fn leaves_of<'a>(funcs: impl Iterator<Item = &'a LirFunc>) -> HashSet<Leaf> {
+    let insts = funcs.flat_map(|func| &func.blocks);
+    let insts = insts.flat_map(|block| &block.insts);
+    let leaves = insts.filter_map(|inst| match inst {
+        LirInst::Call {
+            func: LirCallee::Builtin(leaf),
+            ..
+        } => Some(*leaf),
+        _ => None,
+    });
+    leaves.collect()
+}
+
 /// One lowering context: an LLVM module plus the LIR being lowered into it.
 pub(crate) struct Lower<'ctx, 'a> {
     context: &'ctx Context,
     module: Module<'ctx>,
     lir: &'a LirModule,
+    index: &'a Index<'a>,
     native: IntType<'ctx>,
     target: Target,
     /// The instructions the module may use ([`Self::with_features`]).
@@ -89,9 +132,6 @@ pub(crate) struct Lower<'ctx, 'a> {
     /// an ICE points at; `Span::dummy()` outside one (declarations, and
     /// glue the backend writes itself).
     at: Cell<Span>,
-    /// Each `export`'s C entry symbol, by its LIR name: its address is the
-    /// entry's ([`Self::function_address`]).
-    exports: HashMap<&'a str, &'a str>,
     /// Whether a small `zero` is written as stores ([`Self::zero_bytes`]).
     zero_with_stores: bool,
     /// Whether the module is a shared library, whose thread-local slots
@@ -114,6 +154,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         context: &'ctx Context,
         module: Module<'ctx>,
         lir: &'a LirModule,
+        index: &'a Index<'a>,
         target: Target,
     ) -> Self {
         let native = if target.arch.is_64_bit() {
@@ -125,17 +166,11 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             context,
             module,
             lir,
+            index,
             native,
             target,
             features: Features::baseline(target.arch),
             at: Cell::new(Span::dummy()),
-            exports: lir
-                .funcs
-                .iter()
-                .filter_map(|func| {
-                    Some((func.name.as_str(), func.export.as_ref()?.symbol.as_str()))
-                })
-                .collect(),
             zero_with_stores: false,
             library: false,
             part: None,
@@ -152,12 +187,21 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// Writes debug information for the program's functions from
     /// `sources` (`crate::debug`).
     pub(crate) fn with_debug(mut self, sources: &'a lilac_ir::debug::DebugSources) -> Self {
+        let first = |funcs: &mut dyn Iterator<Item = &LirFunc>| {
+            let mut spans = funcs.filter_map(crate::debug::first_span);
+            spans.find_map(|span| sources.locate(span))
+        };
+        let unit = match &self.part {
+            None => first(&mut self.lir.funcs.iter()),
+            Some(part) => first(&mut part.owned()),
+        };
         self.debug = Some(crate::debug::Debug::new(
             self.context,
             &self.module,
             self.target,
             sources,
             self.lir,
+            unit.and_then(|at| sources.file(at.file)),
         ));
         self
     }
@@ -175,21 +219,36 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         self.part.as_ref().is_none_or(crate::parts::Part::is_first)
     }
 
-    /// Whether `func`'s body is lowered here, and whether as a copy of a
-    /// `=>` function another part defines.
-    fn lowers(&self, func: &LirFunc) -> (bool, bool) {
-        match &self.part {
-            None => (true, false),
-            Some(part) => {
-                let name = func.name.as_str();
-                if part.owned.contains(name) {
-                    (true, false)
-                } else {
-                    let copy = part.copies.contains(name);
-                    (copy, copy)
-                }
+    /// The function `name`. A part declares it when it is first asked for, so
+    /// a function it does not use changes nothing in it.
+    pub(crate) fn function(&self, name: &str) -> Option<FunctionValue<'ctx>> {
+        let declared = self.module.get_function(name);
+        if declared.is_some() || self.part.is_none() {
+            return declared;
+        }
+
+        let func = self.index.funcs.get(name)?;
+        if let Err(error) = self.declare_func(func) {
+            // The program was checked for this before.
+            bug!(self.at(), "`{name}` cannot be declared: {}", error.msg);
+        }
+        self.module.get_function(name)
+    }
+
+    /// The address of the data constant, template or global variable `name`,
+    /// which a part makes when it is first asked for ([`Self::function`]).
+    fn data_address(&self, name: &str) -> Option<PointerValue<'ctx>> {
+        if self.part.is_some() && self.module.get_global(name).is_none() {
+            if let Some(datum) = self.index.data.get(name) {
+                self.define_datum(datum);
+            } else if let Some(format) = self.index.formats.get(name) {
+                self.define_format(format);
+            } else if let Some(global) = self.index.globals.get(name) {
+                self.declare_global(global);
             }
         }
+        let global = self.module.get_global(name)?;
+        Some(global.as_pointer_value())
     }
 
     /// Lowers a shared library (`build.emit = "library"`).
@@ -266,36 +325,36 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// with more than one out) is `E028`.
     pub(crate) fn run(&mut self, entry: Entry) -> Result<(), Diagnostic> {
         let shared = self.defines_shared();
-        self.define_data();
-        self.define_globals();
-        self.emit_runtime();
-        for func in &self.lir.funcs {
-            self.declare_func(func)?;
+        if self.part.is_none() {
+            for datum in &self.lir.data {
+                self.define_datum(datum);
+            }
         }
-        self.define_formats();
+        if shared {
+            self.define_globals();
+        }
+        self.emit_runtime();
+        if self.part.is_none() {
+            for func in &self.lir.funcs {
+                self.declare_func(func)?;
+            }
+            for format in &self.lir.formats {
+                self.define_format(format);
+            }
+        }
         if shared {
             self.fill_global_addresses();
             for assembly in &self.lir.assembly {
                 super::assembly::define(self.module(), self.target, assembly);
             }
         }
-        for func in &self.lir.funcs {
-            let (lowered, copy) = self.lowers(func);
-            if lowered {
-                self.lower_func(func);
-                if copy {
-                    if let Some(function) = self.module.get_function(func.name.as_str()) {
-                        function.set_linkage(Linkage::AvailableExternally);
-                    }
-                }
-            }
-            if shared {
+        self.lower_bodies();
+        if shared {
+            for func in &self.lir.funcs {
                 if let Some(export) = &func.export {
                     self.emit_export(func, export);
                 }
             }
-        }
-        if shared {
             self.emit_entry_wrapper(entry);
         } else {
             self.keep_own_routines();
@@ -303,7 +362,40 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         if let Some(debug) = &self.debug {
             debug.finish();
         }
+        if self.part.is_some() {
+            self.forget_private_names();
+        }
         Ok(())
+    }
+
+    /// Lowers the functions this module holds: all, or its part's, where one
+    /// another part defines is a copy to inline.
+    fn lower_bodies(&self) {
+        let Some(part) = &self.part else {
+            for func in &self.lir.funcs {
+                self.lower_func(func);
+            }
+            return;
+        };
+        for (func, is_copy) in &part.funcs {
+            self.lower_func(func);
+            if *is_copy {
+                if let Some(function) = self.module.get_function(func.name.as_str()) {
+                    function.set_linkage(Linkage::AvailableExternally);
+                }
+            }
+        }
+    }
+
+    /// Takes the names off private data. They are numbers the whole program
+    /// shares (`c12`), which an edit elsewhere changes, and no object
+    /// holds them.
+    fn forget_private_names(&self) {
+        for global in self.module.get_globals() {
+            if global.get_linkage() == Linkage::Private {
+                global.set_name("");
+            }
+        }
     }
 
     /// In a part other than the first, makes each function the backend
@@ -311,17 +403,11 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// other objects link to, and these hold no state (the thread-local
     /// slots' functions are only declared here).
     fn keep_own_routines(&self) {
-        let lir: HashSet<&str> = self
-            .lir
-            .funcs
-            .iter()
-            .map(|func| func.name.as_str())
-            .collect();
         for function in self.module.get_functions() {
             let name = function.get_name().to_string_lossy();
             if function.count_basic_blocks() > 0
                 && function.get_linkage() == Linkage::External
-                && !lir.contains(name.as_ref())
+                && !self.index.funcs.contains_key(name.as_ref())
             {
                 function.set_linkage(Linkage::Internal);
             }
@@ -349,7 +435,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// The stub ends the process through `@exit` and never returns, so the
     /// wrapper ends `unreachable`. A module without the stub gets none.
     fn emit_entry_wrapper(&self, entry: Entry) {
-        let Some(start) = self.module.get_function(".lilac.start") else {
+        let Some(start) = self.function(".lilac.start") else {
             return;
         };
         let i32_ty = self.context.i32_type();
@@ -377,6 +463,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             && self.target.os == Os::Linux
             && crate::threads::has_thread_locals(&self.module)
         {
+            self.function(lilac_ir::THREAD_LOCAL_SETUP);
             let main_tls =
                 crate::threads::main_tls(&self.module, self.target.arch, self.thread_local_bytes());
             self.checked(builder.build_call(main_tls, &[], ""), "main thread TLS");
@@ -408,25 +495,18 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         self.checked(builder.build_unreachable(), "entry end");
     }
 
-    /// The leaf builtins this module references, so the runtime emits only the
-    /// ones a surviving function calls: every `@`-builtin `call`. Names keep
-    /// their `@` sigil.
+    /// The leaves the functions lowered here call: the runtime defines only
+    /// those.
     pub(crate) fn used_builtins(&self) -> HashSet<Leaf> {
-        let mut used = HashSet::default();
-        for func in &self.lir.funcs {
-            for block in &func.blocks {
-                for inst in &block.insts {
-                    if let LirInst::Call {
-                        func: LirCallee::Builtin(name),
-                        ..
-                    } = inst
-                    {
-                        used.insert(*name);
-                    }
-                }
-            }
+        match &self.part {
+            None => self.index.leaves.clone(),
+            Some(part) => leaves_of(part.funcs.iter().map(|(func, _)| *func)),
         }
-        used
+    }
+
+    /// Whether any function of the program calls `leaf`, in whichever part.
+    pub(crate) fn program_uses(&self, leaf: Leaf) -> bool {
+        self.index.leaves.contains(&leaf)
     }
 
     /// Declares the routine `leaf` calls, which another part of a split
@@ -749,30 +829,32 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         self.context.ptr_type(AddressSpace::default())
     }
 
-    /// Emits each `!c` data constant as a private `[N x i8]` global, in
-    /// declaration order.
-    fn define_data(&self) {
-        for datum in &self.lir.data {
-            let i8_ty = self.context.i8_type();
-            // A zero byte follows the bytes, outside the literal's length,
-            // so a literal can be read as a C string. One long enough to be
-            // an embedded table is aligned for any number in it.
-            let values: Vec<_> = datum
-                .bytes
-                .iter()
-                .chain(&[0])
-                .map(|byte| i8_ty.const_int(u64::from(*byte), false))
-                .collect();
-            let array_ty = i8_ty.array_type(u32::try_from(values.len()).unwrap_or(u32::MAX));
-            let init = i8_ty.const_array(&values);
-            let global = self.module.add_global(array_ty, None, datum.name.as_str());
-            global.set_linkage(Linkage::Private);
-            global.set_constant(true);
-            global.set_unnamed_addr(true);
-            global.set_initializer(&init);
-            if datum.bytes.len() >= 16 {
-                global.set_alignment(16);
-            }
+    /// Defines a `!c` data constant as a private `[N x i8]` global.
+    fn define_datum(&self, datum: &LirData) {
+        // A zero byte follows the bytes, outside the literal's length, so a
+        // literal can be read as a C string. One long enough to be an
+        // embedded table is aligned for any number in it.
+        let init = self.context.const_string(&datum.bytes, true);
+        let name = datum.name.as_str();
+        let global = self.module.add_global(init.get_type(), None, name);
+        global.set_linkage(Linkage::Private);
+        global.set_constant(true);
+        global.set_unnamed_addr(true);
+        global.set_initializer(&init);
+        if datum.bytes.len() >= 16 {
+            global.set_alignment(16);
+        }
+    }
+
+    /// Declares a global variable the first part of a split module defines (an
+    /// object's symbols have no types, so a declaration's need not match the
+    /// definition's).
+    fn declare_global(&self, global: &LirGlobal) {
+        let ty = self.lir_type(&global.ty);
+        let value = self.module.add_global(ty, None, global.name.as_str());
+        value.set_alignment(self.align_of(&global.ty));
+        if global.thread_local {
+            crate::runtime::make_thread_local(self, value);
         }
     }
 
@@ -781,21 +863,6 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// and zeroed or holding its initializer ([`Self::global_bytes`]), with a
     /// null in each address slot until [`Self::fill_global_addresses`].
     fn define_globals(&self) {
-        // A split module's globals are the first part's, which the others
-        // link to (an object's symbols have no types, so a declaration's
-        // need not match the definition's).
-        if !self.defines_shared() {
-            for global in &self.lir.globals {
-                let value =
-                    self.module
-                        .add_global(self.lir_type(&global.ty), None, global.name.as_str());
-                value.set_alignment(self.align_of(&global.ty));
-                if global.thread_local {
-                    crate::runtime::make_thread_local(self, value);
-                }
-            }
-            return;
-        }
         for global in &self.lir.globals {
             let initializer = if global.init.is_empty() && global.addresses.is_empty() {
                 self.lir_type(&global.ty).const_zero()
@@ -841,8 +908,8 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             let initializer = self.global_bytes(global, |target| match target {
                 AddressTarget::Func(name) => self.function_address(name, global.span),
                 AddressTarget::Global(name) | AddressTarget::Data(name) => {
-                    match self.module.get_global(name.as_str()) {
-                        Some(value) => value.as_pointer_value(),
+                    match self.data_address(name.as_str()) {
+                        Some(address) => address,
                         None => bug!(global.span, "address of undeclared `!{name}`"),
                     }
                 }
@@ -991,7 +1058,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// pointer arguments, then its blocks and terminators are emitted.
     fn lower_func(&self, func: &LirFunc) {
         let name = func.name.as_str();
-        let Some(function) = self.module.get_function(name) else {
+        let Some(function) = self.function(name) else {
             bug!(self.at(), "function `{}` was not declared", func.name);
         };
 
@@ -1205,9 +1272,8 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// ([`format_template_layout`]): the hole count, then for each piece a
     /// `#byte_buffer` over its own private bytes (an empty piece too, so
     /// no piece is null) and the address of the formatter of the hole after
-    /// it (null after the last piece). Run after every function is
-    /// declared, since a template points at its formatters.
-    fn define_formats(&self) {
+    /// it (null after the last piece).
+    fn define_format(&self, format: &LirFormat) {
         let target = &self.lir.target;
         let (Some(part), Some(text)) = (
             builtin_layout(&LirTy::format_part(), target),
@@ -1216,58 +1282,56 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             bug!(self.at(), "the template parts have no layout");
         };
         let ptr = self.ptr_type();
-        for format in &self.lir.formats {
-            let Some(layout) = format_template_layout(format.formats.len(), target) else {
-                bug!(
-                    format.span,
-                    "template `!{}` has no layout",
-                    format.name.as_str()
-                );
-            };
-            let (Some(count), Some(parts)) = (layout.fields.first(), layout.fields.get(1)) else {
-                bug!(
-                    format.span,
-                    "template `!{}` has no parts",
-                    format.name.as_str()
-                );
-            };
-            let word = |value: usize| -> BasicValueEnum<'ctx> {
-                self.native.const_int(value as u64, false).into()
-            };
-            let mut values = vec![(count.offset, word(format.formats.len()))];
-            for (index, piece) in format.pieces.iter().enumerate() {
-                let at = parts.offset + index as u64 * part.size;
-                let text_at = at + part.fields[0].offset;
-                let bytes = self.context.const_string(piece, false);
-                let global = self.module.add_global(bytes.get_type(), None, "");
-                global.set_linkage(Linkage::Private);
-                global.set_constant(true);
-                global.set_unnamed_addr(true);
-                global.set_initializer(&bytes);
-                values.push((text_at + text.fields[0].offset, word(piece.len())));
-                values.push((
-                    text_at + text.fields[1].offset,
-                    global.as_pointer_value().into(),
-                ));
-                let formatter = match format.formats.get(index) {
-                    Some(name) => match self.module.get_function(name.as_str()) {
-                        Some(function) => function.as_global_value().as_pointer_value(),
-                        None => bug!(format.span, "formatter `{name}` was not declared"),
-                    },
-                    None => ptr.const_null(),
-                };
-                values.push((at + part.fields[1].offset, formatter.into()));
-            }
-            let init = self.packed_at(&values, layout.size);
-            let global = self
-                .module
-                .add_global(init.get_type(), None, format.name.as_str());
+        let Some(layout) = format_template_layout(format.formats.len(), target) else {
+            bug!(
+                format.span,
+                "template `!{}` has no layout",
+                format.name.as_str()
+            );
+        };
+        let (Some(count), Some(parts)) = (layout.fields.first(), layout.fields.get(1)) else {
+            bug!(
+                format.span,
+                "template `!{}` has no parts",
+                format.name.as_str()
+            );
+        };
+        let word = |value: usize| -> BasicValueEnum<'ctx> {
+            self.native.const_int(value as u64, false).into()
+        };
+        let mut values = vec![(count.offset, word(format.formats.len()))];
+        for (index, piece) in format.pieces.iter().enumerate() {
+            let at = parts.offset + index as u64 * part.size;
+            let text_at = at + part.fields[0].offset;
+            let bytes = self.context.const_string(piece, false);
+            let global = self.module.add_global(bytes.get_type(), None, "");
             global.set_linkage(Linkage::Private);
             global.set_constant(true);
             global.set_unnamed_addr(true);
-            global.set_initializer(&init);
-            global.set_alignment(u32::try_from(layout.align).unwrap_or(1));
+            global.set_initializer(&bytes);
+            values.push((text_at + text.fields[0].offset, word(piece.len())));
+            values.push((
+                text_at + text.fields[1].offset,
+                global.as_pointer_value().into(),
+            ));
+            let formatter = match format.formats.get(index) {
+                Some(name) => match self.function(name.as_str()) {
+                    Some(function) => function.as_global_value().as_pointer_value(),
+                    None => bug!(format.span, "formatter `{name}` was not declared"),
+                },
+                None => ptr.const_null(),
+            };
+            values.push((at + part.fields[1].offset, formatter.into()));
         }
+        let init = self.packed_at(&values, layout.size);
+        let global = self
+            .module
+            .add_global(init.get_type(), None, format.name.as_str());
+        global.set_linkage(Linkage::Private);
+        global.set_constant(true);
+        global.set_unnamed_addr(true);
+        global.set_initializer(&init);
+        global.set_alignment(u32::try_from(layout.align).unwrap_or(1));
     }
 
     /// A packed constant of `size` bytes holding each scalar `value` at its
@@ -1307,7 +1371,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         else {
             bug!(self.at(), "non-`format` instruction `{inst:?}`");
         };
-        let Some(global) = self.module.get_global(template.as_str()) else {
+        let Some(template) = self.data_address(template.as_str()) else {
             bug!(
                 self.at(),
                 "format of undeclared template `!{}`",
@@ -1341,7 +1405,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             array
         };
         let view = self.place_ptr(dst, state);
-        let fields = [global.as_pointer_value(), array];
+        let fields = [template, array];
         for (index, value) in (0u32..).zip(fields) {
             let offset = self.field_offset(&LirTy::format_args(), index);
             let field = if offset == 0 {
@@ -1390,10 +1454,10 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
 
     /// The address of global `global` (`addr.global`).
     fn global_addr(&self, global: &Symbol) -> BasicValueEnum<'ctx> {
-        let Some(value) = self.module.get_global(global.as_str()) else {
+        let Some(address) = self.data_address(global.as_str()) else {
             bug!(self.at(), "address of undeclared global `!{global}`");
         };
-        value.as_pointer_value().into()
+        address.into()
     }
 
     /// Writes the operand `src` to the memory at `dst`: an aggregate place
@@ -1600,12 +1664,13 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// The address of function `name`: an `export`'s is its C entry's.
     /// An ICE at `span` when it was not declared.
     fn function_address(&self, name: &Symbol, span: Span) -> PointerValue<'ctx> {
-        let target = self
-            .exports
-            .get(name.as_str())
-            .copied()
-            .unwrap_or_else(|| name.as_str());
-        match self.module.get_function(target) {
+        let own = self.function(name.as_str());
+        let func = self.index.funcs.get(name.as_str());
+        let function = match func.and_then(|func| func.export.as_ref()) {
+            Some(export) => self.module.get_function(export.symbol.as_str()),
+            None => own,
+        };
+        match function {
             Some(function) => function.as_global_value().as_pointer_value(),
             None => bug!(span, "address of unknown function `{name}`"),
         }
@@ -1663,10 +1728,10 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         builder: &Builder<'ctx>,
         state: &FnState<'ctx>,
     ) {
-        let Some(callee) = self.lir.funcs.iter().find(|func| func.name == *name) else {
+        let Some(callee) = self.index.funcs.get(name.as_str()) else {
             bug!(self.at(), "call to unknown function `{name}`");
         };
-        let Some(function) = self.module.get_function(name.as_str()) else {
+        let Some(function) = self.function(name.as_str()) else {
             bug!(self.at(), "call to unknown function `{name}`");
         };
         if callee.uses_c_abi() {
@@ -2036,10 +2101,10 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     ) -> BasicValueEnum<'ctx> {
         match (value, self.lir_type(ty)) {
             (LirConst::Data(name), BasicTypeEnum::PointerType(_)) => {
-                let Some(global) = self.module.get_global(name.as_str()) else {
+                let Some(address) = self.data_address(name.as_str()) else {
                     bug!(self.at(), "const of undeclared data `!{}`", name.as_str());
                 };
-                global.as_pointer_value().into()
+                address.into()
             }
             (LirConst::Float(bits), BasicTypeEnum::FloatType(float_ty)) => {
                 let pattern = bits.to_bits();

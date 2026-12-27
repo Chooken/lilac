@@ -6,6 +6,7 @@
 //! in-module builtin runtime is emitted by the `runtime` module. This crate is
 //! the ONLY one allowed to link LLVM (enforced by CI grep gate).
 
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Barrier, Once};
 
 use inkwell::context::Context;
@@ -16,9 +17,10 @@ use inkwell::targets::{
 };
 use inkwell::OptimizationLevel;
 
-use lilac_codegen::{Backend, CodegenStep, Entry, OptLevel};
+use lilac_codegen::{Backend, CodegenStep, Entry, HasObject, Object, OptLevel, Origin};
 use lilac_error::Emitter;
-use lilac_ir::LirModule;
+use lilac_ir::{LirFunc, LirModule};
+use lilac_span::hash::{Fingerprint, QuickHasher};
 use lilac_target::{Cpu, Os, Target};
 
 mod abi;
@@ -263,7 +265,8 @@ impl LlvmBackend {
         on_step: &mut dyn FnMut(CodegenStep),
     ) -> Result<(Module<'ctx>, TargetMachine), String> {
         on_step(CodegenStep::Lower);
-        let (module, machine) = self.lowered(context, lir, reloc, entry, None)?;
+        let index = lower::Index::of(lir);
+        let (module, machine) = self.lowered(context, (lir, &index), reloc, entry, None)?;
         if self.verify {
             on_step(CodegenStep::Verify);
             verified(&module)?;
@@ -275,14 +278,14 @@ impl LlvmBackend {
     fn lowered<'ctx, 'a>(
         &'a self,
         context: &'ctx Context,
-        lir: &'a LirModule,
+        (lir, index): (&'a LirModule, &'a lower::Index<'a>),
         reloc: RelocMode,
         entry: Entry,
         part: Option<parts::Part<'a>>,
     ) -> Result<(Module<'ctx>, TargetMachine), String> {
         let (module, machine) = self.prepare_module(context, reloc)?;
         let first = part.as_ref().is_none_or(parts::Part::is_first);
-        let mut lower = lower::Lower::new(context, module, lir, self.target)
+        let mut lower = lower::Lower::new(context, module, lir, index, self.target)
             .with_features(self.cpu.features(self.target.arch));
         if self.optimize == OptLevel::O0 {
             lower = lower.zero_with_stores();
@@ -314,23 +317,31 @@ impl LlvmBackend {
         Ok((module, machine))
     }
 
-    /// Writes `lir` in `count` parts, each on a thread of its own
-    /// (`crate::parts`). The threads meet between the steps, so `on_step`
-    /// (called here, on this thread) times each step across all of them.
+    /// Writes `lir` in `count` parts on several threads (`crate::parts`), but
+    /// those `has` has from before. The threads meet between the steps, so
+    /// `on_step` (called here, on this thread) times each step across all of
+    /// them.
     fn emit_parts(
         &self,
         lir: &LirModule,
         entry: Entry,
         count: usize,
+        has: &HasObject<'_>,
         on_step: &mut dyn FnMut(CodegenStep),
-    ) -> Result<Vec<Vec<u8>>, String> {
-        let barrier = Barrier::new(count + 1);
+    ) -> Result<Vec<Object>, String> {
+        on_step(CodegenStep::Lower);
+        let index = lower::Index::of(lir);
+        let shares = parts::shares(parts::plan(lir, count, |func| self.home(func)));
+        let barrier = Barrier::new(shares.len() + 1);
         let steps = || parts::Steps::new(&barrier);
-        std::thread::scope(|scope| {
-            on_step(CodegenStep::Lower);
-            let threads: Vec<_> = parts::plan(lir, count)
+        let mut objects = std::thread::scope(|scope| {
+            let threads: Vec<_> = shares
                 .into_iter()
-                .map(|part| scope.spawn(|| self.emit_part(lir, entry, part, steps())))
+                .map(|share| {
+                    let program = (lir, &index);
+                    let steps = steps();
+                    scope.spawn(move || self.emit_share(program, entry, share, has, steps))
+                })
                 .collect();
             let mut steps = steps();
             steps.meet();
@@ -341,52 +352,109 @@ impl LlvmBackend {
             on_step(CodegenStep::Optimize);
             steps.meet();
             on_step(CodegenStep::Emit);
-            threads
-                .into_iter()
-                .map(|thread| {
-                    thread
-                        .join()
-                        .unwrap_or_else(|_| Err("a codegen thread panicked".to_owned()))
-                })
-                .collect()
-        })
+
+            let mut objects = Vec::new();
+            for thread in threads {
+                let panicked = |_| Err("a codegen thread panicked".to_owned());
+                objects.extend(thread.join().unwrap_or_else(panicked)?);
+            }
+            Ok::<_, String>(objects)
+        })?;
+        objects.sort_by_key(|(index, _)| *index);
+        Ok(objects.into_iter().map(|(_, object)| object).collect())
     }
 
-    /// One part's object, meeting the other threads after lowering, checking
-    /// and the passes ([`parts::Steps`]), even after an error.
-    fn emit_part(
+    /// Which part `func` goes in: one answer for the functions of a source
+    /// file, whatever else is in the program. Without debug information
+    /// nothing says which file that is, and each function has its own.
+    fn home(&self, func: &LirFunc) -> u64 {
+        let sources = self.debug.as_deref();
+        let file = sources.and_then(|sources| {
+            let at = sources.locate(debug::first_span(func)?)?;
+            sources.file(at.file)
+        });
+        let mut hasher = QuickHasher::default();
+        match file {
+            Some(file) => (&file.directory, &file.name).hash(&mut hasher),
+            None => func.name.as_str().hash(&mut hasher),
+        }
+        hasher.finish()
+    }
+
+    /// The objects of one thread's `share`, with their numbers. It meets the
+    /// other threads after lowering, checking and the passes
+    /// ([`parts::Steps`]), even after an error.
+    fn emit_share(
         &self,
-        lir: &LirModule,
+        program: (&LirModule, &lower::Index<'_>),
         entry: Entry,
-        part: parts::Part<'_>,
+        share: Vec<parts::Part<'_>>,
+        has: &HasObject<'_>,
         mut steps: parts::Steps<'_>,
-    ) -> Result<Vec<u8>, String> {
-        let context = Context::create();
-        let built = self.lowered(&context, lir, self.object_reloc(), entry, Some(part));
-        steps.meet();
-        let built = built.and_then(|(module, machine)| {
-            if self.verify {
-                verified(&module)?;
+    ) -> Result<Vec<(usize, Object)>, String> {
+        let lir = program.0;
+        let contexts: Vec<Context> = share.iter().map(|_| Context::create()).collect();
+        let mut kept = Vec::new();
+        let mut made = Vec::new();
+        for (part, context) in share.into_iter().zip(&contexts) {
+            let index = part.index;
+            let (module, machine) =
+                self.lowered(context, program, self.object_reloc(), entry, Some(part))?;
+            elf::spell_symbols(&module, lir, self.target);
+            let origin = self.origin(&module, &machine);
+            if has(index, origin) {
+                kept.push((index, Object::Kept(origin)));
+            } else {
+                made.push((index, origin, module, machine));
             }
-            Ok((module, machine))
-        });
+        }
         steps.meet();
-        let built = built.and_then(|(module, machine)| {
-            // Each part keeps copies of the literals and routines it may
-            // use; `globaldce` drops the ones it does not.
-            let pipeline = format!("{},globaldce", self.optimize_settings().1);
+
+        if self.verify {
+            for (_, _, module, _) in &made {
+                verified(module)?;
+            }
+        }
+        steps.meet();
+
+        // Each part keeps the routines it may use; `globaldce` drops the ones
+        // it does not.
+        let pipeline = format!("{},globaldce", self.optimize_settings().1);
+        for (_, _, module, machine) in &made {
             module
-                .run_passes(&pipeline, &machine, Self::pass_options())
+                .run_passes(&pipeline, machine, Self::pass_options())
                 .map_err(|e| format!("optimization pipeline `{pipeline}` failed: {e}"))?;
-            Ok((module, machine))
-        });
+        }
         steps.meet();
-        let (module, machine) = built?;
-        elf::spell_symbols(&module, lir, self.target);
-        machine
-            .write_to_memory_buffer(&module, FileType::Object)
-            .map(|buffer| buffer.as_slice().to_vec())
-            .map_err(|e| format!("object emission failed: {e}"))
+
+        let mut objects = kept;
+        for (index, origin, module, machine) in made {
+            let bytes = machine
+                .write_to_memory_buffer(&module, FileType::Object)
+                .map_err(|e| format!("object emission failed: {e}"))?;
+            let bytes = bytes.as_slice().to_vec();
+            objects.push((index, Object::Written(bytes, Some(origin))));
+        }
+        Ok(objects)
+    }
+
+    /// What `module`'s object is made from: its code, before any pass, and how
+    /// `machine` is told to write it.
+    fn origin(&self, module: &Module<'_>, machine: &TargetMachine) -> Origin {
+        let settings = format!(
+            "{:?} {} {} {:?} {:?} {:?}",
+            machine.get_triple(),
+            machine.get_cpu().to_string_lossy(),
+            machine.get_feature_string().to_string_lossy(),
+            self.optimize,
+            self.code_model,
+            self.object_reloc(),
+        );
+        let code = module.write_bitcode_to_memory();
+        let mut whole = Fingerprint::default();
+        whole.add(settings.as_bytes());
+        whole.add(code.as_slice());
+        Origin(whole.finish())
     }
 
     /// The module assembly `lir`'s `assembly` functions make, and the
@@ -469,11 +537,15 @@ impl Backend for LlvmBackend {
         &self,
         lir: &LirModule,
         entry: Entry,
+        has: &HasObject<'_>,
         on_step: &mut dyn FnMut(CodegenStep),
-    ) -> Result<Vec<Vec<u8>>, String> {
+    ) -> Result<Vec<Object>, String> {
         match self.part_count(lir) {
-            1 => Ok(vec![self.emit_object(lir, entry, on_step)?]),
-            count => self.emit_parts(lir, entry, count, on_step),
+            1 => {
+                let object = self.emit_object(lir, entry, on_step)?;
+                Ok(vec![Object::Written(object, None)])
+            }
+            count => self.emit_parts(lir, entry, count, has, on_step),
         }
     }
 
@@ -526,7 +598,7 @@ mod tests {
     }
 
     use crate as lilac_codegen_llvm;
-    use lilac_codegen::{Backend, CodegenStep, Entry, OptLevel};
+    use lilac_codegen::{Backend, CodegenStep, Entry, Object, OptLevel};
     use lilac_ir::{
         ArithOp, ConvertOp, Leaf, LirAbi, LirBlock, LirCallee, LirConst, LirData, LirFunc, LirInst,
         LirModule, LirOperand, LirOrigin, LirTerm,
@@ -2163,8 +2235,14 @@ mod tests {
         let context = inkwell::context::Context::create();
         let module = context.create_module("ice");
         let lir = LirModule::new(target("x86_64-pc-windows-msvc"));
-        let lower =
-            crate::lower::Lower::new(&context, module, &lir, target("x86_64-pc-windows-msvc"));
+        let index = crate::lower::Index::of(&lir);
+        let lower = crate::lower::Lower::new(
+            &context,
+            module,
+            &lir,
+            &index,
+            target("x86_64-pc-windows-msvc"),
+        );
         let _ = lower.lir_type(&t("#bogus"));
     }
 
@@ -2173,8 +2251,14 @@ mod tests {
         let context = inkwell::context::Context::create();
         let module = context.create_module("fbits");
         let lir = LirModule::new(target("x86_64-pc-windows-msvc"));
-        let lower =
-            crate::lower::Lower::new(&context, module, &lir, target("x86_64-pc-windows-msvc"));
+        let index = crate::lower::Index::of(&lir);
+        let lower = crate::lower::Lower::new(
+            &context,
+            module,
+            &lir,
+            &index,
+            target("x86_64-pc-windows-msvc"),
+        );
         for (ty, expected) in [
             ("#fbit16", "half"),
             ("#fbit32", "float"),
@@ -2399,23 +2483,38 @@ mod tests {
                 vec![ret_block("entry", insts)],
             ));
         }
-        let plan = crate::parts::plan(&module, 3);
-        assert_eq!(plan.len(), 3);
+        let home = |func: &LirFunc| func.name.as_str().bytes().map(u64::from).sum();
+        let named = |part: &crate::parts::Part<'_>, wanted_copy: bool| -> Vec<String> {
+            let funcs = part.funcs.iter();
+            let funcs = funcs.filter(|(_, is_copy)| *is_copy == wanted_copy);
+            funcs
+                .map(|(func, _)| func.name.as_str().to_owned())
+                .collect()
+        };
+        let plan = crate::parts::plan(&module, 3, home);
         for func in &module.funcs {
+            let name = func.name.as_str().to_owned();
             let owners = plan
                 .iter()
-                .filter(|part| part.owned.contains(func.name.as_str()))
-                .count();
-            assert_eq!(owners, 1, "{}", func.name);
+                .filter(|part| named(part, false).contains(&name));
+            assert_eq!(owners.count(), 1, "{name}");
         }
         for part in &plan {
-            let copies = part.copies.contains(".root.small");
-            let owns = part.owned.contains(".root.small");
+            let small = ".root.small".to_owned();
+            let owns = named(part, false).contains(&small);
+            let copies = named(part, true).contains(&small);
             assert!(owns != copies, "part {}: {part:?}", part.index);
         }
-        let again = crate::parts::plan(&module, 3);
-        for (first, second) in plan.iter().zip(&again) {
-            assert_eq!(first.owned, second.owned);
+
+        // The order they come in, and a new one, move none of the others.
+        let before: Vec<Vec<String>> = plan.iter().map(|part| named(part, false)).collect();
+        module.funcs.reverse();
+        let new = func(".root.new", &[], &[], vec![ret_block("entry", Vec::new())]);
+        module.funcs.push(new);
+        for (first, second) in before.iter().zip(crate::parts::plan(&module, 3, home)) {
+            let mut after = named(&second, false);
+            after.retain(|name| name != ".root.new");
+            assert_eq!(first, &after);
         }
     }
 
@@ -2430,6 +2529,7 @@ mod tests {
             .emit_objects(
                 &executable_module(triple, Vec::new()),
                 Entry::Native,
+                &|_, _| false,
                 &mut |step| {
                     steps.push(step);
                 },
@@ -2437,7 +2537,10 @@ mod tests {
             .expect("objects");
         assert_eq!(objects.len(), 3);
         for object in &objects {
-            assert_eq!(&object[..2], &[0x64, 0x86]);
+            let Object::Written(bytes, Some(_)) = object else {
+                panic!("{object:?}");
+            };
+            assert_eq!(&bytes[..2], &[0x64, 0x86]);
         }
         assert_eq!(
             steps,

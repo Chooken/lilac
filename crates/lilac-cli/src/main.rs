@@ -8,19 +8,22 @@ mod build;
 mod calls;
 mod init;
 mod ios;
+mod kept;
 mod link;
 mod progress;
 mod run;
 mod std_fs;
 mod stubs;
 mod test;
+mod unchanged;
 mod weights;
 
 use lilac_codegen::Backend as _;
-use lilac_driver::{Cpu, ErrorFormat, OptimizeMode, Progress, Session, Target};
+use lilac_driver::{Cpu, ErrorFormat, LirStage, OptimizeMode, Progress, Session, Target};
 use lilac_error::ErrorGuaranteed;
 use lilac_ir::LirModule;
 use lilac_manifest::{Manifest, Overrides, Settings, TargetChoice};
+use lilac_module::Fs;
 use progress::{Reporter, Verbosity};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -463,122 +466,67 @@ fn parse_progress_flag(arg: &str, progress: &mut Option<Verbosity>) -> bool {
     true
 }
 
-/// Runs the pipeline, optionally writing one `.lir` file per pass boundary into
-/// `dump_dir` (`<stem>.<stage>.lir`). The driver does no I/O; this CLI helper
-/// owns it. Returns the compile result plus the first dump I/O error, if any —
-/// a dump failure never changes the compile result.
-fn compile_with_dumps(
-    session: &mut Session,
-    file: &str,
-    src: &str,
-    dump_dir: Option<&Path>,
-) -> (Result<LirModule, ErrorGuaranteed>, Option<String>) {
-    let mut fs = StdFs;
-    let Some(dir) = dump_dir else {
-        return (
-            session.compile_file_with_stages(file, src, &mut fs, &mut |_, _| {}),
-            None,
-        );
-    };
-    if let Err(err) = std::fs::create_dir_all(dir) {
-        return (
-            session.compile_file_with_stages(file, src, &mut fs, &mut |_, _| {}),
-            Some(format!(
-                "cannot create LIR dump directory {}: {err}",
-                dir.display()
-            )),
-        );
-    }
-    let stem = Path::new(file)
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or("module")
-        .to_owned();
-    let mut io_error: Option<String> = None;
-    let result = session.compile_file_with_stages(file, src, &mut fs, &mut |stage, lir| {
-        if io_error.is_some() {
-            return;
-        }
-        let path = dir.join(format!("{stem}.{}.lir", stage.name()));
-        if let Err(err) = std::fs::write(&path, lir.to_text()) {
-            io_error = Some(format!("cannot write LIR dump {}: {err}", path.display()));
-        }
-    });
-    (result, io_error)
-}
-
-fn read_source(path: &Path) -> Result<String, ExitCode> {
-    std::fs::read_to_string(path).map_err(|err| {
-        eprintln!("cannot read {}: {err}", path.display());
-        ExitCode::from(2)
-    })
-}
-
 /// Whether `path` names a directory (a project root) rather than a source file.
 fn is_dir(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|meta| meta.is_dir())
 }
 
-/// Compiles `path`: a directory is loaded as a folder project, while a file
-/// keeps the existing single-source pipeline so every single-file snapshot is
-/// byte-identical. Returns the compile result plus any LIR-dump I/O error, or
+/// Compiles `path`, read through `fs`: a directory is loaded as a folder
+/// project, while a file keeps the existing single-source pipeline so every
+/// single-file snapshot is byte-identical. With `dump_dir`, writes one `.lir`
+/// file per pass boundary into it (`<stem>.<stage>.lir`): the driver does no
+/// I/O, so this owns it. Returns the compile result plus the first dump I/O
+/// error, if any (a dump failure never changes the result), or
 /// `Err(ExitCode)` when the source file cannot be read (exit 2).
 fn compile_input(
     session: &mut Session,
     path: &Path,
+    fs: &mut dyn Fs,
     dump_dir: Option<&Path>,
 ) -> Result<(Result<LirModule, ErrorGuaranteed>, Option<String>), ExitCode> {
     check_cpu(session)?;
-    if is_dir(path) {
-        Ok(compile_project_with_dumps(session, path, dump_dir))
+    let is_project = is_dir(path);
+    let source = if is_project {
+        None
     } else {
-        let src = read_source(path)?;
-        Ok(compile_with_dumps(
-            session,
-            &path.to_string_lossy(),
-            &src,
-            dump_dir,
-        ))
-    }
-}
-
-/// Like [`compile_with_dumps`], but for a project directory root: the folder's
-/// `*.lilac` files (and every transitively-`using`d folder) are loaded through
-/// [`StdFs`] and compiled as one project.
-fn compile_project_with_dumps(
-    session: &mut Session,
-    root: &Path,
-    dump_dir: Option<&Path>,
-) -> (Result<LirModule, ErrorGuaranteed>, Option<String>) {
-    let mut fs = StdFs;
-    let Some(dir) = dump_dir else {
-        return (session.compile_project(root, &mut fs), None);
+        Some(fs.read(path).map_err(|err| {
+            eprintln!("cannot read {}: {err}", path.display());
+            ExitCode::from(2)
+        })?)
     };
-    if let Err(err) = std::fs::create_dir_all(dir) {
-        return (
-            session.compile_project(root, &mut fs),
-            Some(format!(
-                "cannot create LIR dump directory {}: {err}",
-                dir.display()
-            )),
-        );
-    }
-    let stem = root
-        .file_name()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or("module")
-        .to_owned();
+
     let mut io_error: Option<String> = None;
-    let result = session.compile_project_with_stages(root, &mut fs, &mut |stage, lir| {
-        if io_error.is_some() {
-            return;
+    let dump_dir = dump_dir.filter(|dir| {
+        let made = std::fs::create_dir_all(dir);
+        if let Err(err) = &made {
+            let dir = dir.display();
+            io_error = Some(format!("cannot create LIR dump directory {dir}: {err}"));
         }
+        made.is_ok()
+    });
+    let stem = if is_project {
+        path.file_name()
+    } else {
+        path.file_stem()
+    };
+    let stem = stem.and_then(|stem| stem.to_str()).unwrap_or("module");
+    let mut dump = |stage: LirStage, lir: &LirModule| {
+        let Some(dir) = dump_dir.filter(|_| io_error.is_none()) else {
+            return;
+        };
         let path = dir.join(format!("{stem}.{}.lir", stage.name()));
         if let Err(err) = std::fs::write(&path, lir.to_text()) {
             io_error = Some(format!("cannot write LIR dump {}: {err}", path.display()));
         }
-    });
-    (result, io_error)
+    };
+
+    let result = match &source {
+        None => session.compile_project_with_stages(path, fs, &mut dump),
+        Some(text) => {
+            session.compile_file_with_stages(&path.to_string_lossy(), text, fs, &mut dump)
+        }
+    };
+    Ok((result, io_error))
 }
 
 /// `lilac explain E010`: prints the code's page from `docs/errors/`.
@@ -665,10 +613,11 @@ fn cmd_check(args: &[String]) -> ExitCode {
     let timings = stage_timings(common.verbosity(None), &mut common.session);
     let mut session = common.session;
     session.config.check_arms = true;
-    let (result, dump_err) = match compile_input(&mut session, &input, common.dump_lir.as_deref()) {
-        Ok(pair) => pair,
-        Err(code) => return code,
-    };
+    let (result, dump_err) =
+        match compile_input(&mut session, &input, &mut StdFs, common.dump_lir.as_deref()) {
+            Ok(pair) => pair,
+            Err(code) => return code,
+        };
     if let Some(reporter) = &timings {
         reporter.end();
         if let Ok(module) = &result {
@@ -699,10 +648,11 @@ fn cmd_emit_ir(args: &[String]) -> ExitCode {
     };
     let timings = stage_timings(common.verbosity(None), &mut common.session);
     let mut session = common.session;
-    let (result, dump_err) = match compile_input(&mut session, &input, common.dump_lir.as_deref()) {
-        Ok(pair) => pair,
-        Err(code) => return code,
-    };
+    let (result, dump_err) =
+        match compile_input(&mut session, &input, &mut StdFs, common.dump_lir.as_deref()) {
+            Ok(pair) => pair,
+            Err(code) => return code,
+        };
     if let Some(reporter) = &timings {
         reporter.end();
     }
@@ -762,10 +712,11 @@ fn cmd_emit_llvm(args: &[String]) -> ExitCode {
     if settings.target.is_none() {
         session.config.target = session.config.host;
     }
-    let (result, dump_err) = match compile_input(&mut session, &input, common.dump_lir.as_deref()) {
-        Ok(pair) => pair,
-        Err(code) => return code,
-    };
+    let (result, dump_err) =
+        match compile_input(&mut session, &input, &mut StdFs, common.dump_lir.as_deref()) {
+            Ok(pair) => pair,
+            Err(code) => return code,
+        };
     if let Some(reporter) = &timings {
         reporter.end();
     }
@@ -821,7 +772,8 @@ fn cmd_emit_llvm(args: &[String]) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        compile_with_dumps, opt_level, parse_common, ExitCode, OptimizeMode, Session, TargetChoice,
+        compile_input, opt_level, parse_common, ExitCode, OptimizeMode, Session, StdFs,
+        TargetChoice,
     };
     use lilac_codegen::OptLevel;
 
@@ -950,12 +902,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("lilac-dump-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut session = Session::new();
-        let (result, dump_err) = compile_with_dumps(
-            &mut session,
-            "s.lilac",
-            "main: function () nothing {\n    x: @bit_native = @i_add_native(0x1, 0x2)\n}\n",
-            Some(&dir),
-        );
+        std::fs::create_dir_all(&dir).expect("creates the folder");
+        let source = dir.join("s.lilac");
+        let text = "main: function () nothing {\n    x: @bit_native = @i_add_native(0x1, 0x2)\n}\n";
+        std::fs::write(&source, text).expect("writes the source");
+        let (result, dump_err) =
+            compile_input(&mut session, &source, &mut StdFs, Some(&dir)).expect("reads the source");
         assert!(result.is_ok(), "{}", session.render_diagnostics());
         assert!(dump_err.is_none(), "{dump_err:?}");
         for stage in ["lower", "runtime", "final"] {

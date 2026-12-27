@@ -568,10 +568,11 @@ impl<'ctx> Lower<'ctx, '_> {
     /// caller's `sret` memory, which is then the out place).
     pub(super) fn emit_export(&self, func: &lilac_ir::LirFunc, export: &LirExport) {
         let symbol = export.symbol.as_str();
+        let body = self.function(func.name.as_str());
         let Some(entry) = self.module.get_function(symbol) else {
             bug!(self.at(), "export `{symbol}` was not declared");
         };
-        let Some(body) = self.module.get_function(func.name.as_str()) else {
+        let Some(body) = body else {
             bug!(self.at(), "export of undeclared `{}`", func.name);
         };
         let sig = self.export_signature(export);

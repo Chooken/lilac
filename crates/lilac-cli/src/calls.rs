@@ -41,7 +41,7 @@ pub fn cmd_calls(args: &[String]) -> ExitCode {
     if settings.target.is_none() {
         session.config.target = session.config.host;
     }
-    let (result, _) = match crate::compile_input(&mut session, &input, None) {
+    let (result, _) = match crate::compile_input(&mut session, &input, &mut crate::StdFs, None) {
         Ok(pair) => pair,
         Err(code) => return code,
     };

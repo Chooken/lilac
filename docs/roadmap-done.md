@@ -2669,6 +2669,34 @@ The program is the same either way: `check_unused.rs` compares five, and the
 editor and the match-3 were compared by hand. An `assembly` function counts as used, since
 a linker script may start the program at one.
 
+### 22.3 Parts that did not change are not written again (M-L)
+
+**Done** (2026-12-27), and with it a build in which nothing changed.
+Waffle's editor with `check-unused = false`:
+
+| | Time | Object files written |
+|---|---|---|
+| From nothing | 2.9 s | 64 of 64 |
+| Another text in one function | 1.74 s | 1 |
+| Two statements in a file of 1,100 lines | 2.0 s | 6 |
+| A kind of `List` nothing had | 2.5 s | 20 |
+| A line added atop `list.lilac` | 2.8 s | 51 |
+| Nothing changed | 0.07 s | none, and nothing is compiled |
+
+- **A part is known by its LLVM code**, before any pass, and how it is to be written:
+  what is in the object can come from nowhere else. An object with the same is
+  kept, after a look that the file is whole.
+- **Functions go to a part by their source file**, not by size, so an edit moves no
+  other function. A part holds only what its functions use, which halved
+  the object files. There are up to 64, where there were 8, for the same time.
+- **Line numbers are in debug information**, so a line added near the top of a file
+  has all of that file's functions written again.
+- **A build in which nothing changed** is known by every file and folder the last
+  one read, the linker's inputs, the settings and the compiler. Libraries the
+  linker finds by itself (`kernel32.lib`) are taken as the system's, unchanged.
+- `rebuild.rs` compares every object with a build from nothing, byte for byte,
+  after each of ten edits, and after objects and records are spoiled.
+
 ## Appendix: where each old item went
 
 "Roadmap" means it is still open, in [the roadmap](roadmap.md).
