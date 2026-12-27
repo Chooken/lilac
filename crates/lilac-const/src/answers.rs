@@ -299,7 +299,14 @@ impl<'e, 'a, F: Facts> Walk<'e, 'a, F> {
         self.unsure && may_be_constant(cond)
     }
 
+    /// Notes what is known of `expr`, by its number. One without a number is left
+    /// out, since its answer would be that of all others without one. Only code
+    /// that is never lowered has such a condition.
     fn know(&mut self, expr: &HirExpr, known: Known) {
+        if expr.id == ExprId::NONE {
+            debug_assert!(self.unsure, "{:?} has no number", expr.span);
+            return;
+        }
         self.answers.known.insert(expr.id, known);
     }
 }

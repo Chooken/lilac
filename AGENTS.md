@@ -2504,7 +2504,8 @@ Where things live:
   the change with `HirExprKind::Then` (a value, then statements the
   expression walks do not see), and at the ends by `liveness::live_at` and
   `Accesses::holders` (`Plan`), over hidden zeroed locals
-  (`HirFunc::slots`). `tests/standard`'s `Memory.shared_access` is the table
+  (`HirFunc::slots`), and numbers the body again, since the constant walk's
+  answers go by `HirExpr::id`. `tests/standard`'s `Memory.shared_access` is the table
   of cases: every test checks that the count is back at zero.
 - `lent T` is the old name for a `ref T` parameter (every one lends for the
   call): the parser still reads it (`AstType::is_lent`, beside `is_ref`),

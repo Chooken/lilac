@@ -318,3 +318,38 @@ test "a type of your own is told the same" {
     b: Traced = a
     trace(ref a, ref b, log)
 }
+
+ALWAYS: Bool => true
+
+// Which way it goes: one condition is constant, the others are not.
+pick: function (node: ref Shared[Node], other: ref Shared[Node], limit: Int) picked: Int {
+    if limit < 10 {
+        picked = 1
+        return
+    }
+
+    picked = 0
+    first: ref Int = ref node.value().children.get(0)
+    numbers: @array(@bit32, 4) = @array(@bit32, 4) {}
+    @array_at(ref numbers, 2) = 0x5
+    index: @bit_native = (limit - 50) as @bit_native
+
+    if ALWAYS {
+        grow(ref other)
+        picked = first
+    }
+
+    if limit < 60 and @array_at(ref numbers, index) == 0x5 {
+        picked = picked + 100
+    }
+}
+
+test "a constant condition says nothing of the others" {
+    a: Shared[Node] = make(3)
+    b: Shared[Node] = make(4)
+    expect_equal[Int](pick(ref a, ref b, 5), 1)
+    expect_equal[Int](pick(ref a, ref b, 52), 103)
+    expect_equal[Int](pick(ref a, ref b, 70), 3)
+    expect_free(ref a)
+    expect_free(ref b)
+}

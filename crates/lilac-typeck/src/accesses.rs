@@ -446,6 +446,8 @@ impl Checker<'_> {
             ..Calls::default()
         });
         body.stmts.extend(left);
+        // The constant walk names expressions by number, and the rewrite took them.
+        body.number();
     }
 }
 
