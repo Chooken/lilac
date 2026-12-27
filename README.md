@@ -317,3 +317,8 @@ lilac explain E042
 `lilac calls <from> <to> [<file-or-dir>]` prints every way one function
 reaches another, such as from a game's `draw` to `List.add`. Calls through
 function values are listed, not followed.
+
+`lilac report <what> [<file-or-dir>]` lists places worth a look now and then, none of
+them a mistake: `matches` that leave variants out with no `else`, `unsafe` places whose
+safety rests on who wrote them, and `copies` that run an `@on_copy`, with the moves
+nobody wrote. It lists the project's own; `--verbose` adds the libraries'.

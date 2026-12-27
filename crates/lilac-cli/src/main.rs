@@ -11,6 +11,7 @@ mod ios;
 mod kept;
 mod link;
 mod progress;
+mod report;
 mod run;
 mod std_fs;
 mod stubs;
@@ -34,7 +35,7 @@ static ALLOCATOR: lilac_alloc::Allocator = lilac_alloc::Allocator;
 use std_fs::StdFs;
 
 /// The commands, for did-you-mean.
-const COMMANDS: [&str; 11] = [
+const COMMANDS: [&str; 12] = [
     "check",
     "emit-ir",
     "emit-llvm",
@@ -43,6 +44,7 @@ const COMMANDS: [&str; 11] = [
     "test",
     "init",
     "calls",
+    "report",
     "explain",
     "demangle",
     "help",
@@ -110,6 +112,7 @@ fn usage() -> &'static str {
   lilac test [<file-or-dir>] [--filter=<text>]... and `lilac build`'s options
   lilac init [<dir>] [-q|--quiet]
   lilac calls <from> <to> [<file-or-dir>] and `lilac check`'s options
+  lilac report matches|unsafe|copies [<file-or-dir>] and `lilac check`'s options
   lilac explain <code>
   lilac demangle [<symbol>...]
 
@@ -124,7 +127,9 @@ it stops when its standard input ends, and prints `build finished` or
 app in the Simulator or on the device (`--device` picks one).
 `lilac test` builds the program's `test \"name\" { … }` blocks and runs each;
 `--filter` runs those whose name contains its text.
-`lilac calls` prints every way one function reaches another."
+`lilac calls` prints every way one function reaches another.
+`lilac report` lists places worth a look: matches that leave variants out,
+code whose safety rests on its author, or copies and moves."
 }
 
 /// Maps the driver's [`OptimizeMode`] onto the backend's
@@ -164,6 +169,7 @@ fn run() -> ExitCode {
         "test" => test::cmd_test(&args[1..]),
         "init" => init::cmd_init(&args[1..]),
         "calls" => calls::cmd_calls(&args[1..]),
+        "report" => report::cmd_report(&args[1..]),
         "explain" => cmd_explain(&args[1..]),
         "demangle" => cmd_demangle(&args[1..]),
         // The build's own child process: not listed in the usage.

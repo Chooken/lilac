@@ -2793,6 +2793,11 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   over the module after DCE; `Session::names` has the source names.
   `--timings` ends with `weights.rs`: the generics and functions with the
   most LIR instructions.
+- `lilac report` (`lilac-cli/src/report.rs`, the findings in
+  `lilac-driver/src/report.rs`, over `Keep::Analysis`) lists incomplete matches, unsafe
+  places, and copies and moves. `Values` walks a body as lowering reads it, a place that
+  gets a new owner against one only looked at: when lowering copies somewhere new,
+  change both. A new intrinsic that reads or writes where it is told goes in `raw_memory`.
 - The CLI never dumps the usage on a usage error: it prints the problem,
   a did-you-mean when one is close, and "run `lilac help` for all
   options". `lilac explain <code>` prints the code's page

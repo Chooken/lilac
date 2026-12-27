@@ -21,6 +21,7 @@ mod again;
 mod builds;
 pub mod builtin;
 mod imports;
+mod report;
 mod settings;
 
 pub use again::LastCompile;
@@ -30,6 +31,7 @@ pub use lilac_ir::Entry;
 pub use lilac_target::{
     Arch, CodeModel, Cpu, LinkFlavor, LinkInfo, OptimizeMode, Os, Target, LIB_SYSTEM,
 };
+pub use report::{Finding, Report};
 
 pub use lilac_typeck::COMPILE_STACK_BYTES;
 

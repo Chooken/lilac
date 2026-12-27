@@ -2532,6 +2532,32 @@ So `@require` was not added. `if not can_sort[T]() { @compile_error("…") }` at
 top of a function is as short, says why in the author's words, and what follows
 relies on the test. The editor's hover lists those (`lilac-lsp`'s `requirements.rs`).
 
+### 21.5 `lilac report` (L)
+
+**Done** (2026-12-28). `lilac report matches|unsafe|copies` lists what is in the project,
+one line a place, and counts what is in libraries (`--verbose` lists it). Each ends
+with what it does not cover. It reads the checked bodies (`lilac-driver/src/report.rs`).
+Every copy with a hook that the generated code makes in Waffle's editor, The Lost
+Grammar, `examples/assets` and both test projects, 1,172 in all, is in the report. The
+editor's hint for copies was left out: nobody has asked for it yet.
+
+One command for what is worth looking at now and then, and is neither an error
+nor a warning. It changes no build, and always exits 0 for a program that
+compiles.
+
+- **`lilac report matches`**: each `match` statement on an either that leaves
+  variants out with no `else`, and which. `else {}` says it is meant. The review
+  asked for a warning that is off by default. `docs/warnings-plan.md` has no
+  settings for warnings, and this keeps it so.
+- **`lilac report unsafe`**: where safety rests on the author: raw memory,
+  casts through `ref unknown`, `unsafe ref` fields, addresses of functions found
+  while running, and `extern` calls. It says what it does not cover, since an
+  empty report proves nothing.
+- **`lilac report copies`**: each copy that runs a hook, and each implicit move,
+  from what the ownership pass decided. Plain copies are left out: marking every
+  `Int` would hide the rest. The editor may show the same as a hint that can be
+  turned off.
+
 ### 21.8 Closures without the word `function` (S)
 
 **Done** (2026-12-27). The parser decides by what follows the `(…)`: a body, or

@@ -36,7 +36,12 @@ impl Session {
     /// Whether `condition` is in the project, or in the library being
     /// compiled on its own.
     fn is_own(&self, resolved: &Resolved, condition: &lilac_resolve::Condition) -> bool {
-        let Some(scope) = resolved.files.get(&condition.file) else {
+        self.is_own_file(resolved, condition.file)
+    }
+
+    /// Whether `file` is the project's, or the library's being compiled on its own.
+    pub(crate) fn is_own_file(&self, resolved: &Resolved, file: lilac_span::FileId) -> bool {
+        let Some(scope) = resolved.files.get(&file) else {
             return false;
         };
         let path = resolved.namespace_path(scope.ns);

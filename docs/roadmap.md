@@ -33,7 +33,7 @@ Sizes (S, M, L, XL) compare steps with each other.
 **11 needs only a push.** Code for Linux and macOS is written on Windows, so
 CI is what shows it working.
 
-**21 is next**, in the order of its steps. 21.1 to 21.4
+**21 is next**, in the order of its steps. 21.1 to 21.5
 and 21.8 to 21.10 are done. 21.7 waits for a reason.
 
 **22 is for games**, where a change should show at once. 22.1 to 22.4 are
@@ -120,25 +120,6 @@ review, the step is what was agreed.
 What the review looked at and leaves alone: explicit types on locals, `=>`,
 `loop`, a bare `return`, copies of lists that are independent, last-use moves,
 and `W001` as the only warning.
-
-### 21.5 `lilac report` (L)
-
-One command for what is worth looking at now and then, and is neither an error
-nor a warning. It changes no build, and always exits 0 for a program that
-compiles.
-
-- **`lilac report matches`**: each `match` statement on an either that leaves
-  variants out with no `else`, and which. `else {}` says it is meant. The review
-  asked for a warning that is off by default. `docs/warnings-plan.md` has no
-  settings for warnings, and this keeps it so.
-- **`lilac report unsafe`**: where safety rests on the author: raw memory,
-  casts through `ref unknown`, `unsafe ref` fields, addresses of functions found
-  while running, and `extern` calls. It says what it does not cover, since an
-  empty report proves nothing.
-- **`lilac report copies`**: each copy that runs a hook, and each implicit move,
-  from what the ownership pass decided. Plain copies are left out: marking every
-  `Int` would hide the rest. The editor may show the same as a hint that can be
-  turned off.
 
 ### 21.6 `.new()` where the type is known (M)
 
