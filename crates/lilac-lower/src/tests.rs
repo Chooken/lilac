@@ -25,6 +25,7 @@ fn lowered_on(src: &str, target: lilac_target::Target) -> (Lowered, Diags) {
     let options = lilac_typeck::Options {
         target,
         require_entry: false,
+        check_unused: true,
         cancel: None,
     };
     let checked = lilac_typeck::check(&res, &mut types, &mut diags, options);

@@ -2645,7 +2645,29 @@ What a sampling profile showed, and what was done:
 - **Tables use a quicker hash** (`lilac_span::hash`).
 
 What is left is spread evenly but for one thing: about 30% of the
-main thread's time goes to Windows' memory allocator.
+main thread's time goes to Windows' memory allocator. A quicker one would be a new
+dependency, which was declined.
+
+### 22.2 Checking only what is used, when asked (M)
+
+**Done** (2026-12-27). `check-unused = false` under `[build]`, or
+`--check-unused=off`, has `lilac build` leave out what mounted libraries declare and
+the program does not use. Checking everything stays the default. The project's own
+code is always checked, and `lilac check`, `lilac test` and the editor check
+everything whatever the setting says.
+
+With another program running on the machine:
+
+| | On | Off |
+|---|---|---|
+| Checking the editor | 1.07 s | 0.36 s |
+| Lowering and pruning it | 0.56 s | 0.18 s |
+| The whole build of the editor | 3.9 s | 2.75 s |
+| The whole build of the match-3 | 3.3 s | 2.4 s |
+
+The program is the same either way: `check_unused.rs` compares five, and the
+editor and the match-3 were compared by hand. An `assembly` function counts as used, since
+a linker script may start the program at one.
 
 ## Appendix: where each old item went
 

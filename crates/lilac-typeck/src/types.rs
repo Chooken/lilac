@@ -13,8 +13,8 @@ use lilac_span::hash::HashSet;
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
-use crate::accesses::ACCESS_HOOKS;
 use crate::generics::Failure;
+use crate::hooks::is_raii_hook;
 use crate::paths::path_tail;
 use crate::stored::Holder;
 use crate::{Checker, TypeState, MAX_RECURSION, MAX_TYPE_NESTING};
@@ -832,10 +832,7 @@ impl Checker<'_> {
                 def: hook,
                 args: args.to_vec(),
             };
-            let raii = matches!(
-                self.res.def(hook).name.as_str(),
-                "@on_drop" | "@on_copy" | "@on_override"
-            ) || ACCESS_HOOKS.contains(&self.res.def(hook).name.as_str());
+            let raii = is_raii_hook(&self.res.def(hook).name);
             let registered = if raii && !self.work.park_hooks {
                 self.request(key.clone(), span)
             } else {

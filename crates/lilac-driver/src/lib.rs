@@ -261,6 +261,10 @@ pub struct Config {
     /// ([`Session::debug_sources`]); the CLI sets it from the mode and
     /// `--debug-info`.
     pub debug_info: bool,
+    /// Whether to check what a mounted library declares and the program does
+    /// not use. On, but for a `lilac build` told otherwise
+    /// (`build.check-unused`).
+    pub check_unused: bool,
     /// Mounted libraries (`--lib Name=dir`): `using Name.X` loads `dir/X`.
     pub libraries: Vec<(String, PathBuf)>,
     /// The project's own `[imports]` (`lilac.toml`), its namespaces
@@ -331,6 +335,7 @@ impl Default for Config {
             stack_traces: false,
             verify_ir: cfg!(debug_assertions),
             debug_info: false,
+            check_unused: true,
             libraries: Vec::new(),
             imports: Vec::new(),
             build_dir: None,
@@ -634,6 +639,7 @@ impl Session {
             target: self.config.target,
             // A test build may have no `main`: its `@entry` is dropped.
             require_entry: self.config.require_entry && !self.config.testing,
+            check_unused: self.config.check_unused,
             cancel: self.config.cancel.clone(),
         };
         let undecided = self.undecided(&resolved);

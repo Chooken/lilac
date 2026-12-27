@@ -54,6 +54,9 @@ pub(crate) struct Worklist {
     /// Whether every hook is parked until something checked uses it, not
     /// only the non-RAII hooks of generic instances (`decide_conditions`).
     pub park_hooks: bool,
+    /// Constants that waited for a use ([`Checker::waits_for_use`]) and got
+    /// one, still to be checked.
+    pub constants: Vec<DefId>,
     /// Checks only what these arms declare, and what it uses
     /// (`check_arms`).
     pub only: Option<HashSet<ArmId>>,

@@ -14,6 +14,7 @@ use lilac_ty::{Builtin, FuncSig, TypeId, TypeRef};
 
 use crate::accesses::ACCESS_HOOKS;
 use crate::closures::CALL_HOOK;
+use crate::hooks::is_raii_hook;
 use crate::threads::is_read_hook;
 use crate::{Checker, Hook};
 
@@ -132,7 +133,8 @@ impl Checker<'_> {
     }
 
     /// Collects every hook of a non-generic owner (or top level) into the
-    /// table and queues its body (parks it under [`Worklist::park_hooks`]).
+    /// table and queues its body (parks it under [`Worklist::park_hooks`],
+    /// and a library's that may go unused: [`Self::waits_for_use`]).
     /// Aliases are resolved first (a
     /// selector, which parks hooks, leaves them to their first use). What needs an array length that is
     /// computed comes after every other hook, which the length may call.
@@ -173,7 +175,11 @@ impl Checker<'_> {
             }
             let span = d.span;
             let key = FuncKey::plain(def);
-            let registered = if self.work.park_hooks {
+            // Glue and the program's start call these, with no use to see.
+            let is_called_unseen =
+                is_raii_hook(&d.name) || lilac_hir::platform_hook_symbol(&d.name).is_some();
+            let waits = self.waits_for_use(def) && !is_called_unseen;
+            let registered = if self.work.park_hooks || waits {
                 self.park(key.clone(), span)
             } else {
                 self.request(key.clone(), span)

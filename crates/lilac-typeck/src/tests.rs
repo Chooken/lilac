@@ -22,6 +22,7 @@ fn run_native(
     let options = crate::Options {
         target: target_of_width(native_bits),
         require_entry: false,
+        check_unused: true,
         cancel: None,
     };
     let checked = crate::check(&res, &mut types, &mut diags, options);
@@ -3313,6 +3314,7 @@ fn a_cancelled_check_stops() {
     let options = crate::Options {
         target: lilac_target::Target::default(),
         require_entry: false,
+        check_unused: true,
         cancel: Some(Arc::new(AtomicBool::new(true))),
     };
     let checked = crate::check(&res, &mut types, &mut diags, options);
@@ -4196,6 +4198,7 @@ fn bad_constants(src: &str) -> Vec<(String, BadKind)> {
     let options = crate::Options {
         target: target_of_width(64),
         require_entry: false,
+        check_unused: true,
         cancel: None,
     };
     let checked = crate::check(&res, &mut Types::new(), &mut diags, options);

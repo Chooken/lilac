@@ -203,6 +203,14 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         section: "build",
+        key: "check-unused",
+        kind: Kind::Bool,
+        default: Some("true"),
+        flag: Some("--check-unused="),
+        about: "Check the parts of libraries the program does not use too. Off makes `lilac build` quicker; `lilac check` and `lilac test` check them whatever this says.",
+    },
+    Setting {
+        section: "build",
         key: "dir",
         kind: Kind::Folder,
         default: Some("\"build\""),
@@ -525,6 +533,8 @@ pub struct Manifest {
     pub overflow_checks: Option<Spanned<bool>>,
     /// `build.debug-info`.
     pub debug_info: Option<Spanned<bool>>,
+    /// `build.check-unused`.
+    pub check_unused: Option<Spanned<bool>>,
     /// `build.dir`, as written.
     pub build_dir: Option<Spanned<PathBuf>>,
     /// `build.emit`.
@@ -570,6 +580,7 @@ impl Manifest {
             stack_traces: None,
             overflow_checks: None,
             debug_info: None,
+            check_unused: None,
             build_dir: None,
             emit: None,
             code_model: None,
@@ -780,6 +791,10 @@ impl Reader<'_> {
             "debug-info" => {
                 let read = self.boolean(&name, value);
                 self.manifest.debug_info = read.map(|value| Spanned { value, span });
+            }
+            "check-unused" => {
+                let read = self.boolean(&name, value);
+                self.manifest.check_unused = read.map(|value| Spanned { value, span });
             }
             "dir" => {
                 let read = self.folder(&name, value, false);
@@ -1370,6 +1385,8 @@ pub struct Overrides {
     pub overflow_checks: Option<bool>,
     /// `--debug-info=`.
     pub debug_info: Option<bool>,
+    /// `--check-unused=`.
+    pub check_unused: Option<bool>,
     /// `--build-dir=`.
     pub build_dir: Option<PathBuf>,
     /// `--lib=Name=dir`, in order: each replaces the manifest's `Name`.
@@ -1422,6 +1439,9 @@ pub struct Settings {
     /// Debug information: `--debug-info=` over `build.debug-info`. `build`
     /// defaults it from the mode.
     pub debug_info: Option<bool>,
+    /// Whether `build` checks what no program uses of a library:
+    /// `--check-unused=` over `build.check-unused`, else on.
+    pub check_unused: Option<bool>,
     /// The build folder.
     pub build_dir: Option<PathBuf>,
     /// The mounted libraries.
@@ -1469,6 +1489,7 @@ impl Settings {
             stack_traces: overrides.stack_traces,
             overflow_checks: overrides.overflow_checks,
             debug_info: overrides.debug_info,
+            check_unused: overrides.check_unused,
             build_dir: overrides.build_dir.clone(),
             emit: overrides.emit.unwrap_or_default(),
             code_model: overrides.code_model,
@@ -1504,15 +1525,13 @@ impl Settings {
                 let choice = spanned_value(manifest.target.as_ref()).unwrap_or(TargetChoice::Host);
                 settings.target = Some(choose(choice));
             }
-            settings.stack_traces = settings
-                .stack_traces
-                .or_else(|| spanned_value(manifest.stack_traces.as_ref()));
-            settings.overflow_checks = settings
-                .overflow_checks
-                .or_else(|| spanned_value(manifest.overflow_checks.as_ref()));
-            settings.debug_info = settings
-                .debug_info
-                .or_else(|| spanned_value(manifest.debug_info.as_ref()));
+            settings.stack_traces =
+                or_written(settings.stack_traces, manifest.stack_traces.as_ref());
+            settings.overflow_checks =
+                or_written(settings.overflow_checks, manifest.overflow_checks.as_ref());
+            settings.debug_info = or_written(settings.debug_info, manifest.debug_info.as_ref());
+            settings.check_unused =
+                or_written(settings.check_unused, manifest.check_unused.as_ref()).or(Some(true));
             if settings.build_dir.is_none() {
                 let build = manifest
                     .build_dir
@@ -1595,6 +1614,11 @@ impl Settings {
 /// than a path.
 fn is_bare_program(program: &Path) -> bool {
     program.components().count() == 1 && !program.has_root()
+}
+
+/// What a flag says, else what the manifest does.
+fn or_written(flag: Option<bool>, written: Option<&Spanned<bool>>) -> Option<bool> {
+    flag.or_else(|| spanned_value(written))
 }
 
 /// The value of a setting the manifest gives.

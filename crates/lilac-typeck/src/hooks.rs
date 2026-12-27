@@ -7,12 +7,19 @@ use lilac_span::hash::HashMap;
 
 use lilac_ty::TypeId;
 
+use crate::accesses::ACCESS_HOOKS;
 use crate::Hook;
 
 /// Every hook of the program, by name.
 #[derive(Default)]
 pub(crate) struct Hooks {
     by_name: HashMap<String, Overloads>,
+}
+
+/// Whether the hook `name` runs with no call to see: where a value drops, is
+/// copied or replaced, or is reached through an access.
+pub(crate) fn is_raii_hook(name: &str) -> bool {
+    matches!(name, "@on_drop" | "@on_copy" | "@on_override") || ACCESS_HOOKS.contains(&name)
 }
 
 /// The overloads of one hook, in the order they were added.

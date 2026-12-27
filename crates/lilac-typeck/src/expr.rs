@@ -2544,6 +2544,9 @@ impl Checker<'_> {
     /// A use of constant `def`: its value is inlined where it is used.
     pub(crate) fn const_value(&mut self, def: DefId, span: Span) -> HirExpr {
         self.use_builtin_const(def);
+        if self.waits_for_use(def) && !self.out.consts.contains_key(&def) {
+            self.work.constants.push(def);
+        }
         let ty = self.const_type(def);
         HirExpr::new(ty, span, HirExprKind::Const(def))
     }
@@ -2601,17 +2604,22 @@ impl Checker<'_> {
 
     /// Checks every constant's initializer, then rejects reference cycles.
     /// `@builtin` constants are checked on first use instead
-    /// ([`Checker::use_builtin_const`]).
+    /// ([`Checker::use_builtin_const`]), and a library's may wait for one
+    /// ([`Checker::waits_for_use`]).
     pub(crate) fn check_consts(&mut self) {
         for def in self.res.ids() {
             if matches!(self.res.def(def).kind, DefKind::Const { .. })
                 && !self.is_builtin(def)
+                && !self.waits_for_use(def)
                 && !self.out.consts.contains_key(&def)
             {
                 self.check_const(def);
             }
         }
-        self.check_constant_cycles();
+        // Constants may still be met; `run` looks once none is left.
+        if self.options.check_unused {
+            self.check_constant_cycles();
+        }
         for def in self.checked_ids() {
             if matches!(self.res.def(def).kind, DefKind::Global { .. }) {
                 self.check_global(def);

@@ -36,8 +36,8 @@ CI is what shows it working.
 **21 is next**, in the order of its steps. 21.1 to 21.4
 and 21.8 to 21.10 are done. 21.7 waits for a reason.
 
-**22 is for games**, where a change should show at once. 22.1 is done. The rest can
-go before or after 21's.
+**22 is for games**, where a change should show at once. 22.1 and 22.2 are
+done. The rest can go before or after 21's.
 
 **16.5** can start on its first six steps at any time. Its last one changes
 Waffle and The Lost Grammar. 17 and 18 wait for hardware.
@@ -169,7 +169,8 @@ seen. **The goal is under 1 second** after a change to one function of a game, i
 Debug build. Nothing was kept between builds until now, since compile times
 did not hurt. They do now.
 
-**22.1 is done**, and brought the editor from 4.5 to 3.4 seconds. Before it,
+**22.1 and 22.2 are done.** 22.1 brought the editor from 4.5 to 3.4 seconds, and
+`check-unused = false` takes about 1.1 more off. Before them,
 Waffle's editor, one Debug build on 2026-12-27 (601 files, 17,360 functions
 checked, 4,543 in the program; the release build of the compiler):
 
@@ -190,22 +191,6 @@ program and the same errors as one that starts from nothing. A test builds
 both ways after each of many edits and compares them. What was kept
 is thrown away when the compiler, the target or a setting differs, or when it
 cannot be read whole, as after a power cut.
-
-### To decide: a quicker memory allocator (S)
-
-About 30% of the compiler's main thread is Windows' own allocator. A
-quicker one, such as Microsoft's `mimalloc`, is one line in `lilac-cli` and
-`lilac-lsp`. It would be the compiler's first outside library but for LLVM and the
-editor's, so it needs a yes, and a measurement before it stays.
-
-### 22.2 Checking only what is used, when asked (M)
-
-Three of four functions checked are never used by the program, most of them in
-`Standard` and the engine. **Checking everything stays the default.**
-`check-unused = false` under `[build]`, or `--check-unused=off` for one run, lets
-`lilac build` leave out the functions of mounted libraries that the program does
-not use. The project's own are always checked, and `lilac check`,
-`lilac test` and the editor check everything whatever the setting says.
 
 ### 22.3 Parts that did not change are not written again (M-L)
 

@@ -297,7 +297,7 @@ pub fn build(args: &[String], testing: bool) -> Result<Built, ExitCode> {
         .verbosity(Some(Verbosity::Normal))
         .unwrap_or(Verbosity::Normal);
     let mut session = common.session;
-    set_debugging(&mut session, &settings);
+    set_defaults(&mut session, &settings, testing);
     if settings.target.is_none() {
         session.config.target = session.config.host;
     }
@@ -747,11 +747,13 @@ fn link_command(
 }
 
 /// Stack traces and debug information: as the settings say, else on in a
-/// debug build only.
-fn set_debugging(session: &mut Session, settings: &Settings) {
+/// debug build only. What a library declares and nothing uses: checked unless
+/// they say not to, and always for tests.
+fn set_defaults(session: &mut Session, settings: &Settings, testing: bool) {
     let debug = session.config.optimize == OptimizeMode::Debug;
     session.config.stack_traces = settings.stack_traces.unwrap_or(debug);
     session.config.debug_info = settings.debug_info.unwrap_or(debug);
+    session.config.check_unused = testing || settings.check_unused.unwrap_or(true);
 }
 
 /// The last compile's debug sources, its relative paths placed in the

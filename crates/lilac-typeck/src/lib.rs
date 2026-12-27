@@ -68,7 +68,7 @@ use std::sync::Arc;
 
 use lilac_error::{codes, Diagnostic, Diags, ErrorGuaranteed};
 use lilac_hir::{FuncKey, HirFunc, HirProgram};
-use lilac_resolve::{ArmId, DefId, DefKind, Resolved};
+use lilac_resolve::{ArmId, DefId, DefKind, Origin, Resolved};
 use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::{FileId, Span};
 use lilac_target::Target;
@@ -104,6 +104,9 @@ pub struct Options {
     /// `@entry` that names a missing root item is dropped silently, since
     /// nothing enters the program.
     pub require_entry: bool,
+    /// Whether to check what a mounted library declares and nothing uses
+    /// (`build.check-unused`). When not, a mistake in it goes unreported.
+    pub check_unused: bool,
     /// Stops the check when set (a newer compile is due): the worklist
     /// checks it before each instance and the template pass before each
     /// template, and the output is then incomplete. `None`: never.
@@ -417,8 +420,8 @@ impl<'a> Checker<'a> {
 }
 
 impl Checker<'_> {
-    /// The definitions to check: every live one, or those in
-    /// [`Worklist::only`].
+    /// The definitions to check, used or not: every live one, or those in
+    /// [`Worklist::only`]. What [`Self::waits_for_use`] is left out.
     pub(crate) fn checked_ids(&self) -> Vec<DefId> {
         let wanted = |id: &DefId| {
             self.work.only.as_ref().is_none_or(|only| {
@@ -426,7 +429,24 @@ impl Checker<'_> {
                 arm.is_some_and(|arm| only.contains(&arm))
             })
         };
-        self.res.ids().filter(wanted).collect()
+        let ids = self.res.ids().filter(wanted);
+        ids.filter(|id| !self.waits_for_use(*id)).collect()
+    }
+
+    /// Whether `id` is checked only once something uses it: what a library
+    /// declares, without [`Options::check_unused`]. An `export` or `assembly`
+    /// function is used from outside (C, a linker script), and a global's
+    /// place is made whether or not it is named.
+    pub(crate) fn waits_for_use(&self, id: DefId) -> bool {
+        let def = self.res.def(id);
+        let is_library = self.res.origin(def.ns) == Origin::Library;
+        if self.options.check_unused || !is_library {
+            return false;
+        }
+
+        let func = def.func();
+        let is_symbol = func.is_some_and(|func| func.is_export || func.assembly.is_some());
+        !is_symbol && !matches!(def.kind, DefKind::Global { .. })
     }
 
     /// Checks everything but the generics nothing uses. Whether the check
@@ -457,6 +477,9 @@ impl Checker<'_> {
         self.collect_hooks();
         self.out.panic_message = self.panic_hook_message();
         self.out.index_format = self.panic_index_format();
+        if let Some(key) = self.out.index_format.clone() {
+            self.use_hook(&key, Span::dummy());
+        }
         self.check_condition_type();
         self.check_types();
         self.check_consts();
@@ -482,6 +505,9 @@ impl Checker<'_> {
         self.check_array_hooks();
         self.check_thread_locals();
         self.drain_queue();
+        if !self.options.check_unused {
+            self.check_constant_cycles();
+        }
     }
 
     /// Checks every queued instance, then emits the `E042`s they produced.
@@ -490,7 +516,14 @@ impl Checker<'_> {
     /// [`MAX_RECURSION`] bodies, however many calls each level makes.
     /// A cancelled check ([`Options::cancel`]) drops the rest of the queue.
     fn drain_queue(&mut self) {
-        while let Some(key) = self.work.queue.pop_front() {
+        loop {
+            if let Some(def) = self.work.constants.pop() {
+                self.ensure_const(def);
+                continue;
+            }
+            let Some(key) = self.work.queue.pop_front() else {
+                break;
+            };
             if self.cancelled() {
                 self.work.queue.clear();
                 return;

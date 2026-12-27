@@ -1145,7 +1145,14 @@
   only what `using`s reach. `using` is visibility only. DCE prunes unused functions, data and type layouts
   (`prune_layouts`), so an unused library emits only its `export`s. Extern `ref` slots
   lower as `ref #unknown` (casts at each call), so declarations of one C
-  symbol that differ only in pointee merge. `lib/Standard`
+  symbol that differ only in pointee merge. Under `build.check-unused = false`
+  (`Options::check_unused`, `lilac build` alone) what a library declares
+  is checked once something uses it (`Checker::waits_for_use`): its functions and
+  types on request, its hooks parked (`use_hook`), its constants through
+  `Worklist::constants`. What is used with no request to see stays eager: `export`
+  and `assembly` functions, globals, RAII and access hooks, platform hooks. A new
+  way to reach a declaration must go through one of those;
+  `crates/lilac-cli/tests/check_unused.rs` compares the programs. `lib/Standard`
   is only usable mounted (`--lib=Standard=lib/Standard`); the run test
   `tests/run/stdlib` exercises all of it.
 - `using A.B as Name` (`ItemKind::Using::alias`, `lilac_module::Using::alias`)

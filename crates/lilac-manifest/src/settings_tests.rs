@@ -750,6 +750,7 @@ fn an_empty_manifest_is_the_defaults() {
             stack_traces: None,
             overflow_checks: None,
             debug_info: None,
+            check_unused: Some(true),
             build_dir: Some(dir.join("build")),
             libraries: Vec::new(),
             libc: Some(false),
@@ -785,6 +786,7 @@ target = \"x86_64-unknown-linux-gnu\"
 stack-traces = false
 overflow-checks = true
 debug-info = false
+check-unused = false
 dir = \"out\"
 emit = \"object\"
 code-model = \"kernel\"
@@ -820,6 +822,7 @@ fn the_manifest_over_the_defaults() {
     assert_eq!(settings.stack_traces, Some(false));
     assert_eq!(settings.overflow_checks, Some(true));
     assert_eq!(settings.debug_info, Some(false));
+    assert_eq!(settings.check_unused, Some(false));
     assert_eq!(settings.build_dir, Some(dir.join("out")));
     assert_eq!(
         settings.libraries,
@@ -845,6 +848,7 @@ fn every_flag_overrides_its_key() {
         stack_traces: Some(true),
         overflow_checks: Some(false),
         debug_info: Some(true),
+        check_unused: Some(true),
         build_dir: Some(PathBuf::from("elsewhere")),
         libraries: vec![
             ("Json".to_owned(), PathBuf::from("other/json")),
@@ -869,6 +873,7 @@ fn every_flag_overrides_its_key() {
     assert_eq!(settings.stack_traces, Some(true));
     assert_eq!(settings.overflow_checks, Some(false));
     assert_eq!(settings.debug_info, Some(true));
+    assert_eq!(settings.check_unused, Some(true));
     // A flag's path is the working folder's, not the manifest's.
     assert_eq!(settings.build_dir, Some(PathBuf::from("elsewhere")));
     // `--lib` replaces a name in place and adds the others.

@@ -156,6 +156,7 @@ impl Session {
         lilac_typeck::Options {
             target: facts.target,
             require_entry: false,
+            check_unused: true,
             cancel: self.config.cancel.clone(),
         }
     }
