@@ -175,6 +175,44 @@ without it.
 
 **Starts when** fixed arrays, ring buffers or matrices of any size hurt without it.
 
+### 21.9 `release-unsafe` (M)
+
+Agreed 2026-12-27: a mode for someone who is sure of their program and wants all the
+speed there is, without turning each check off. It is Release without the runtime
+checks: overflow, shifts, indexes, views, `Shared`'s references, arenas' live counts,
+`@array_at` and division.
+
+- **What a program writes itself stays**: its `@panic`s, and `else` for what can fail.
+  Only a check that guards against a mistake goes, so `Standard` has to say which of
+  its panics those are.
+- A failed check is then taken as impossible, which the optimizer builds on. The book
+  says plainly what that means: a wrong index can change anything.
+- `overflow-checks = true` still brings those back. It is a mode of its own in
+  `@builtin.Build`, so in the fingerprint too, and any runtime can read it.
+- Tests: `tests/standard` and `tests/language` in it, without what tests a check.
+
+Measured with a throwaway compiler that took every panic as impossible, so this is the
+most it can give (2026-12-27, against Release):
+
+| What | Overflow checks on | No checks |
+|---|---|---|
+| Move 20,000 entities | +31% | -15% |
+| Flood fill of a 256x256 grid | -4% | -31% |
+| 10,000 map lookups | +28% | -10% |
+| Sort 20,000 numbers | +12% | +22% |
+| Build a text of 5,000 numbers | +20% | -31% |
+| `List.get` in a loop | +1% | -70% |
+| Make a long string | +8% | -51% |
+
+Find out why sorting got slower.
+
+### 21.10 Overflow checks on in every mode (M)
+
+Proposed 2026-12-27, not agreed: a program then does the same in Debug and in Release,
+and `release-unsafe` or `overflow-checks = false` is the way out. The table above is what
+it costs today. Part of that is `Standard`'s own arithmetic on counts and positions,
+which cannot overflow: that uses `wrapping_*` first, then it is measured again.
+
 ---
 
 ## Stage 16: Vector instructions
