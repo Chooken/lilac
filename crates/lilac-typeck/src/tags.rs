@@ -202,7 +202,7 @@ impl Checker<'_> {
 
     /// `E020` for two variants with one tag number.
     fn check_unique_tags(&mut self, slots: &[DefId], numbers: &[u64]) -> Option<()> {
-        let mut seen: std::collections::HashMap<u64, DefId> = std::collections::HashMap::new();
+        let mut seen: lilac_span::hash::HashMap<u64, DefId> = lilac_span::hash::HashMap::default();
         let mut ok = true;
         for (&slot, &number) in slots.iter().zip(numbers) {
             if let Some(&first) = seen.get(&number) {

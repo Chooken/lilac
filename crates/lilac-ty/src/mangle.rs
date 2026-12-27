@@ -9,7 +9,7 @@
 //! offset of its first encoding: a region's length is linear in the number
 //! of distinct types it names, however large their written form.
 
-use std::collections::HashMap;
+use lilac_span::hash::HashMap;
 
 use crate::{TypeId, TypeKind, TypeRef, Types};
 
@@ -92,8 +92,8 @@ impl<'t> Region<'t> {
         Self {
             types,
             out: String::new(),
-            written: HashMap::new(),
-            paths: HashMap::new(),
+            written: HashMap::default(),
+            paths: HashMap::default(),
         }
     }
 
@@ -490,7 +490,7 @@ impl<'s> Parsed<'s> {
         let mut parser = Parser {
             src: &text[1..],
             pos: 0,
-            elems: HashMap::new(),
+            elems: HashMap::default(),
         };
         let mut steps = vec![Step::Types(close)];
         if close == b')' {
@@ -927,7 +927,7 @@ fn hex(byte: u8) -> Option<u8> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use lilac_span::hash::HashMap;
 
     use lilac_resolve::DefId;
 
@@ -1073,14 +1073,14 @@ mod tests {
     fn region_mangles_are_injective() {
         let mut types = table();
         let sample = random(&mut types, 3_000);
-        let mut seen: HashMap<String, TypeRef> = HashMap::new();
+        let mut seen: HashMap<String, TypeRef> = HashMap::default();
         for ty in &sample {
             if let Some(other) = seen.insert(types.mangle_args(&[*ty]), *ty) {
                 assert_eq!(other, *ty, "two types share a mangle");
             }
         }
         // Lists too: a region's elements are self-delimiting.
-        let mut lists: HashMap<String, Vec<TypeRef>> = HashMap::new();
+        let mut lists: HashMap<String, Vec<TypeRef>> = HashMap::default();
         for list in sample.windows(2).chain(sample.chunks(3)) {
             let mangled = types.mangle_args(list);
             if let Some(other) = lists.insert(mangled.clone(), list.to_vec()) {

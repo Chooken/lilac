@@ -38,7 +38,6 @@ mod vectors;
 pub use symbols::check_extern_signatures;
 use symbols::extern_symbol;
 
-use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lilac_hir::{FuncKey, HirFunc, HirPath, HirProgram, HirStmt, Layout, LocalId};
@@ -48,6 +47,7 @@ use lilac_ir::{
     Symbol,
 };
 use lilac_resolve::Resolved;
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::{BytePos, SourceMap, Span};
 use lilac_target::Target;
 use lilac_ty::{TypeId, TypeKind, TypeRef, Types};
@@ -91,7 +91,7 @@ pub fn lower(
     let mut lower = Lower::new(hir, res, types, sources, target);
     lower.checks = checks;
     lower.lower_globals();
-    let mut externs = HashSet::new();
+    let mut externs = HashSet::default();
     for func in &hir.funcs {
         if cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed)) {
             break;
@@ -185,25 +185,25 @@ impl<'a> Lower<'a> {
             res,
             types,
             sources,
-            names: HashMap::new(),
+            names: HashMap::default(),
             target,
             checks: true,
             module: LirModule::new(target),
-            symbols: HashMap::new(),
-            externs: HashSet::new(),
-            drop_glue: HashMap::new(),
-            copy_glue: HashMap::new(),
-            equality_glue: HashMap::new(),
-            needs_equality: HashMap::new(),
-            needs_drop: HashMap::new(),
-            needs_copy: HashMap::new(),
-            type_names: HashMap::new(),
+            symbols: HashMap::default(),
+            externs: HashSet::default(),
+            drop_glue: HashMap::default(),
+            copy_glue: HashMap::default(),
+            equality_glue: HashMap::default(),
+            needs_equality: HashMap::default(),
+            needs_drop: HashMap::default(),
+            needs_copy: HashMap::default(),
+            type_names: HashMap::default(),
             funcs: hir
                 .funcs
                 .iter()
                 .map(|func| (func.key.clone(), func))
                 .collect(),
-            variables: HashMap::new(),
+            variables: HashMap::default(),
             tables: 0,
         };
         for func in &hir.funcs {
@@ -461,10 +461,10 @@ impl FnState {
             labels: 0,
             regs: 0,
             tmps: 0,
-            places: HashMap::new(),
-            used: HashSet::new(),
+            places: HashMap::default(),
+            used: HashSet::default(),
             allocas: Vec::new(),
-            place_tys: HashMap::new(),
+            place_tys: HashMap::default(),
             scopes: vec![Scope::default()],
             loops: Vec::new(),
         }
@@ -821,7 +821,7 @@ impl Lower<'_> {
     /// The variables of `func` a debugger shows: its named parameters,
     /// outs and locals, by the places lowering gave them.
     fn variables_of(func: &HirFunc, state: &FnState) -> Vec<lilac_ir::debug::LirVariable> {
-        let mut seen: HashSet<LocalId> = HashSet::new();
+        let mut seen: HashSet<LocalId> = HashSet::default();
         let ordered = func
             .params
             .iter()
@@ -892,7 +892,7 @@ impl Lower<'_> {
 
 /// The block each local of `func` lives in, but for those of its whole body.
 fn blocks_of(func: &HirFunc) -> HashMap<LocalId, Span> {
-    let mut found = HashMap::new();
+    let mut found = HashMap::default();
     let Some(body) = &func.body else {
         return found;
     };

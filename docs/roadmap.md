@@ -36,8 +36,8 @@ CI is what shows it working.
 **21 is next**, in the order of its steps. 21.1 to 21.4
 and 21.8 to 21.10 are done. 21.7 waits for a reason.
 
-**22 is for games**, where a change should show at once. 22.1 goes before the rest
-of 21.
+**22 is for games**, where a change should show at once. 22.1 is done. The rest can
+go before or after 21's.
 
 **16.5** can start on its first six steps at any time. Its last one changes
 Waffle and The Lost Grammar. 17 and 18 wait for hardware.
@@ -169,6 +169,7 @@ seen. **The goal is under 1 second** after a change to one function of a game, i
 Debug build. Nothing was kept between builds until now, since compile times
 did not hurt. They do now.
 
+**22.1 is done**, and brought the editor from 4.5 to 3.4 seconds. Before it,
 Waffle's editor, one Debug build on 2026-12-27 (601 files, 17,360 functions
 checked, 4,543 in the program; the release build of the compiler):
 
@@ -190,12 +191,12 @@ both ways after each of many edits and compares them. What was kept
 is thrown away when the compiler, the target or a setting differs, or when it
 cannot be read whole, as after a power cut.
 
-### 22.1 Where checking spends its time (M)
+### To decide: a quicker memory allocator (S)
 
-Checking is the largest part, and nobody has looked inside it since the ownership,
-reference and race passes were added. Measure each pass, then fix what
-stands out. This helps every build, the editor included, and
-keeps nothing on disk.
+About 30% of the compiler's main thread is Windows' own allocator. A
+quicker one, such as Microsoft's `mimalloc`, is one line in `lilac-cli` and
+`lilac-lsp`. It would be the compiler's first outside library but for LLVM and the
+editor's, so it needs a yes, and a measurement before it stays.
 
 ### 22.2 Checking only what is used, when asked (M)
 
@@ -436,7 +437,7 @@ Agreed as worth having, or left possible. Each says what would start it.
 
 | What | Starts when |
 |---|---|
-| **LIR by index** (L): numbers in place of names inside the compiler | 22.1 shows that names cost much |
+| **LIR by index** (L): numbers in place of names inside the compiler | a profile shows that names cost much; 22.1's did not |
 | **A second backend.** Its first step is moving the pure float and memory routines out of LLVM text (L); 12.3 does part of that | someone wants one |
 | **Async input and output**, as tasks with their own stacks, not `async`/`await` (`docs/threads-plan.md`) | a server with tens of thousands of connections |
 | **"stack overflow in thread …"** in place of a plain crash | the crash confuses someone |

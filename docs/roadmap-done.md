@@ -2613,6 +2613,40 @@ arithmetic, so it is the price of the default.
 
 ---
 
+## Stage 22: Seeing a change sooner
+
+The goal, and the steps still to do, are in the roadmap.
+
+### 22.1 Where checking spends its time (M)
+
+**Done** (2026-12-27). Waffle's editor, one Debug build, the best of several runs in
+turn with the compiler from before; the program it writes is the same to the byte:
+
+| | Before | After |
+|---|---|---|
+| Names and conditional items | 0.29 s | 0.15 s |
+| Checking | 1.82 s | 0.85 s |
+| The whole build of the editor | 4.5 s | 3.4 s |
+| The whole build of the match-3 | 3.8 s | 2.9 s |
+| `lilac check` of the editor | 2.9 s | 1.8 s |
+
+What a sampling profile showed, and what was done:
+
+- **Every operator, conversion and f-string hole copied the whole list** of its
+  hook's overloads, hundreds long, to find one. They are now found by the
+  type of a parameter (`hooks.rs`). This alone was 40% of checking.
+- **The reference check built names for errors** it did not report, and copied what
+  each callee does at every call.
+- **Two passes that ask about each function alone** now share up to 8 threads
+  (`parallel.rs`): the reference errors and the constants.
+- **The race check walked every function**, and now walks those the program reaches.
+- **The names each file sees** were copied as text for every file, twice a build.
+  Now files share the text.
+- **Tables use a quicker hash** (`lilac_span::hash`).
+
+What is left is spread evenly but for one thing: about 30% of the
+main thread's time goes to Windows' memory allocator.
+
 ## Appendix: where each old item went
 
 "Roadmap" means it is still open, in [the roadmap](roadmap.md).

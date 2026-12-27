@@ -145,7 +145,7 @@ impl Pass<'_, '_> {
     /// `local` takes what `value` points into (a declaration, or a whole
     /// assignment).
     pub(super) fn bind_held(&mut self, local: LocalId, value: &HirExpr) {
-        let mut found = Sources::new();
+        let mut found = Sources::default();
         self.collect_held(value, &mut found);
         self.set_held(local, found);
     }
@@ -153,7 +153,7 @@ impl Pass<'_, '_> {
     /// The capture `capture` of a payload of `scrutinee` takes what it
     /// points into, and the matched place itself when it is `by_ref`.
     pub(super) fn capture_held(&mut self, scrutinee: &HirExpr, capture: LocalId, by_ref: bool) {
-        let mut found = Sources::new();
+        let mut found = Sources::default();
         if by_ref {
             if let Some(path) = HirPath::of(scrutinee) {
                 found.insert(path.local, self.locals[capture.0 as usize].span);
@@ -184,13 +184,13 @@ impl Pass<'_, '_> {
             self.bind_held(*local, value);
             return;
         }
-        let mut found = Sources::new();
+        let mut found = Sources::default();
         self.collect_held(value, &mut found);
         if found.is_empty() {
             return;
         }
         // Written through a reference, it is in what that points into.
-        let mut holders = Sources::new();
+        let mut holders = Sources::default();
         if HirPath::of(place).is_none() {
             self.held_behind(place, &mut holders);
         }
@@ -261,7 +261,7 @@ impl Pass<'_, '_> {
 
     /// `value`, just walked, waits for the rest of its call or literal.
     pub(super) fn wait(&mut self, value: &HirExpr) {
-        let mut found = Sources::new();
+        let mut found = Sources::default();
         if self.may_hold(value.ty) {
             self.collect_held(value, &mut found);
         }

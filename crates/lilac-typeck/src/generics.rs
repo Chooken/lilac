@@ -9,11 +9,12 @@
 //! fails too, about no parameter, is the body's own error, reported as it is
 //! ([`Checker::emit_failures`]).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed, Level, TraceFrame};
 use lilac_hir::FuncKey;
 use lilac_resolve::DefId;
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 use lilac_ty::{TypeId, TypeKind, TypeRef, DISPLAY_LIMIT};
 
@@ -159,7 +160,7 @@ impl Checker<'_> {
         let mut failures = std::mem::take(&mut self.generics.failures);
         for failure in &mut failures {
             if failure.callers.is_none() {
-                let mut expanded = HashSet::from([failure.key.clone()]);
+                let mut expanded = HashSet::from_iter([failure.key.clone()]);
                 failure.callers = Some(self.origin_frames(&failure.key, &mut expanded));
             }
         }
@@ -329,7 +330,7 @@ impl Checker<'_> {
     /// is visited once, since a type nested `n` deep can be a tree of `2^n`
     /// nodes.
     fn mentions(&self, ty: TypeId, part: TypeId) -> bool {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut stack = vec![ty];
         while let Some(ty) = stack.pop() {
             if ty == part {
@@ -396,7 +397,7 @@ impl Checker<'_> {
     /// instances: how many, and the first and the latest one built, which
     /// shows how their arguments grow.
     fn busiest_definitions(&self) -> Vec<String> {
-        let mut busiest: HashMap<DefId, Built> = HashMap::new();
+        let mut busiest: HashMap<DefId, Built> = HashMap::default();
         for (key, instance) in &self.work.instances {
             if key.args.is_empty() {
                 continue;

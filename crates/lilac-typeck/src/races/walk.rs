@@ -1,13 +1,14 @@
 //! One body, in order: what it uses, changes and calls, and whether a
 //! thread may have started before each.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use lilac_hir::{
     HirBlock, HirCallee, HirExpr, HirExprKind, HirFunc, HirPath, HirPattern, HirStmt, Intrinsic,
     Known, LocalId,
 };
 use lilac_resolve::DefId;
+use lilac_span::hash::HashMap;
 use lilac_span::Span;
 use lilac_ty::TypeRef;
 
@@ -87,7 +88,7 @@ pub(super) fn walk(
         summaries,
         index,
         func,
-        held: HashMap::new(),
+        held: HashMap::default(),
         events: Vec::new(),
         start: None,
         alive: true,

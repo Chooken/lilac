@@ -1,7 +1,7 @@
 //! Finding a generic call's arguments: matching a declared type with the
 //! type an argument has.
 
-use std::collections::HashSet;
+use lilac_span::hash::HashSet;
 
 use crate::{TypeId, TypeKind, TypeRef, Types};
 
@@ -22,7 +22,7 @@ impl Types {
         found: TypeId,
         known: &mut [Option<TypeRef>],
     ) -> Option<(usize, TypeRef)> {
-        self.unify_in(template, found, known, &mut HashSet::new())
+        self.unify_in(template, found, known, &mut HashSet::default())
     }
 
     /// [`Types::unify`], with `done` the pairs already matched, so a type
@@ -96,8 +96,8 @@ impl Types {
     /// The generic parameters `template` mentions, by index.
     #[must_use]
     pub fn params_of(&self, template: TypeId) -> HashSet<usize> {
-        let mut params = HashSet::new();
-        let mut seen = HashSet::new();
+        let mut params = HashSet::default();
+        let mut seen = HashSet::default();
         let mut waiting = vec![template];
         while let Some(id) = waiting.pop() {
             if !self.contains_param(id) || !seen.insert(id) {

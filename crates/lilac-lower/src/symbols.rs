@@ -1,12 +1,11 @@
 //! Symbol names: namespace prefixes, mangling, display names, and
 //! `extern` link names and their signature checks.
 
-use std::collections::{HashMap, HashSet};
-
 use lilac_error::{codes, Diagnostic, Diags};
 use lilac_hir::{FuncKey, HirFunc, HirProgram, LocalId};
 use lilac_ir::{LirModule, LirTy, Symbol};
 use lilac_resolve::{DefKind, Resolved};
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::{SourceMap, Span};
 use lilac_target::Target;
 use lilac_ty::{TypeId, TypeKind, TypeRef, Types};
@@ -43,21 +42,21 @@ pub fn check_extern_signatures(
         res,
         types,
         sources: &sources,
-        names: HashMap::new(),
+        names: HashMap::default(),
         target: *target,
         checks: true,
         module: LirModule::new(*target),
-        symbols: HashMap::new(),
-        externs: HashSet::new(),
-        drop_glue: HashMap::new(),
-        copy_glue: HashMap::new(),
-        equality_glue: HashMap::new(),
-        needs_equality: HashMap::new(),
-        needs_drop: HashMap::new(),
-        needs_copy: HashMap::new(),
-        type_names: HashMap::new(),
-        funcs: HashMap::new(),
-        variables: HashMap::new(),
+        symbols: HashMap::default(),
+        externs: HashSet::default(),
+        drop_glue: HashMap::default(),
+        copy_glue: HashMap::default(),
+        equality_glue: HashMap::default(),
+        needs_equality: HashMap::default(),
+        needs_drop: HashMap::default(),
+        needs_copy: HashMap::default(),
+        type_names: HashMap::default(),
+        funcs: HashMap::default(),
+        variables: HashMap::default(),
         tables: 0,
     };
     check_link_names(&lower, diags);
@@ -223,7 +222,7 @@ impl Lower<'_> {
 /// a C type, with at most one result. Reported once per type, at the
 /// first local of it.
 fn check_c_function_types(lower: &Lower<'_>, target: Target, diags: &mut Diags) {
-    let mut seen: HashSet<TypeId> = HashSet::new();
+    let mut seen: HashSet<TypeId> = HashSet::default();
     for func in &lower.hir.funcs {
         for local in &func.locals {
             let TypeKind::Func {
@@ -263,7 +262,7 @@ fn check_c_function_types(lower: &Lower<'_>, target: Target, diags: &mut Diags) 
 pub(crate) fn check_link_names(lower: &Lower<'_>, diags: &mut Diags) {
     // Link name -> (C signature, its Lilac spelling, declaration span) of
     // the first extern linking it.
-    let mut linked: HashMap<String, (ExternSig, String, Span)> = HashMap::new();
+    let mut linked: HashMap<String, (ExternSig, String, Span)> = HashMap::default();
     for func in lower.hir.funcs.iter().filter(|func| func.body.is_none()) {
         let name = extern_symbol(lower.res, func.key.def);
         let variadic = lower

@@ -14,8 +14,6 @@
 //! that owns an ordinary one of values, so every check of what a value
 //! borrows, holds or shares sees a closure's variables as fields.
 
-use std::collections::{HashMap, HashSet};
-
 use lilac_ast::{implicit_name, Closure, Expr, FuncBody, Param, Type as AstType, TypeShape};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_hir::{
@@ -23,6 +21,7 @@ use lilac_hir::{
     Layout, LocalId,
 };
 use lilac_resolve::{DefId, DefKind};
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 use lilac_ty::{FuncSig, TypeId, TypeKind, TypeRef};
 
@@ -820,16 +819,16 @@ impl Checker<'_> {
         closure: &Closure,
         wanted: &Wanted,
     ) -> Option<Captured> {
-        let mut uses: HashMap<LocalId, Uses> = HashMap::new();
+        let mut uses: HashMap<LocalId, Uses> = HashMap::default();
         for capture in captures {
             uses.insert(capture.inner, Uses::default());
         }
-        let mut lent = HashSet::new();
+        let mut lent = HashSet::default();
         body.walk_exprs(&mut |expr| self.note_uses(expr, &mut uses, &mut lent));
         note_assigned(body, &mut uses);
 
         let mut fields = Captured::default();
-        let mut only_read = HashSet::new();
+        let mut only_read = HashSet::default();
         let mut uses_shown = Vec::new();
         let mut failed = false;
         for capture in captures {

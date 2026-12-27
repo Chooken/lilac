@@ -15,7 +15,7 @@ use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 use crate::body::FnCx;
 use crate::readonly::is_readonly_value;
 use crate::sigs::{EQL_HOOK, NEGATE_HOOK};
-use crate::{Checker, Hook};
+use crate::Checker;
 
 /// Whether a number literal's source text names a float (`3.14`, `1e3`). A
 /// `0x`/`0b` form never does (`0xE` is an integer).
@@ -360,8 +360,8 @@ impl Checker<'_> {
             return HirPattern::Int(0);
         }
         let either = matches!(self.out.layouts.get(&id), Some(Layout::Enum { .. }));
-        let compared = |hook: &Hook| hook.sig.params.first().is_some_and(|param| param.id == id);
-        if either && !self.overloads(EQL_HOOK).iter().any(compared) {
+        let is_compared = self.decls.hooks.taking(EQL_HOOK, 0, id).next().is_some();
+        if either && !is_compared {
             let shown = self.show_id(id);
             self.diags.emit(
                 Diagnostic::error(
@@ -551,9 +551,8 @@ impl Checker<'_> {
 
     /// Whether `ty` has a `@negate` hook (taking it by value or by `ref`).
     fn can_negate(&self, ty: TypeId) -> bool {
-        self.overloads(NEGATE_HOOK)
-            .iter()
-            .any(|hook| matches!(hook.sig.params.as_slice(), [param] if param.id == ty))
+        let mut hooks = self.decls.hooks.taking(NEGATE_HOOK, 0, ty);
+        hooks.any(|hook| hook.sig.params.len() == 1)
     }
 
     /// The bit type and two's-complement bits of `-magnitude`, grown to the

@@ -48,7 +48,7 @@ pub(crate) fn canonical_module() -> LirModule {
                 span: test_span(),
             }],
         }],
-        layouts: HashMap::new(),
+        layouts: HashMap::default(),
         globals: Vec::new(),
     }
 }
@@ -102,7 +102,7 @@ fn layout(fields: &[(&str, &str)]) -> LirLayout {
             .iter()
             .map(|(name, ty)| ((*name).to_owned(), t(ty)))
             .collect(),
-        &HashMap::<String, LirLayout>::new(),
+        &HashMap::<String, LirLayout>::default(),
         &lilac_target::Target::default(),
     )
     .expect("a layout")
@@ -113,7 +113,7 @@ fn layout(fields: &[(&str, &str)]) -> LirLayout {
 #[test]
 fn size_align_follows_the_target() {
     let i686 = lilac_target::Target::parse("x86-unknown-linux-gnu").expect("triple");
-    let mut layouts = HashMap::new();
+    let mut layouts = HashMap::default();
     let pair = LirLayout::of_struct(
         vec![("a".to_owned(), t("#bit8")), ("b".to_owned(), t("#bit64"))],
         &layouts,
@@ -168,7 +168,7 @@ fn verify_rejects_a_layout_that_is_not_the_c_layout() {
     let i686 = lilac_target::Target::parse("x86-unknown-linux-gnu").expect("triple");
     let on_i686 = LirLayout::of_struct(
         vec![("a".to_owned(), t("#bit8")), ("b".to_owned(), t("#fbit64"))],
-        &HashMap::<String, LirLayout>::new(),
+        &HashMap::<String, LirLayout>::default(),
         &i686,
     )
     .expect("fits");
@@ -918,7 +918,7 @@ fn printer_emits_bodyless_extern() {
             inline: false,
             blocks: Vec::new(),
         }],
-        layouts: HashMap::new(),
+        layouts: HashMap::default(),
         globals: Vec::new(),
     };
     let text = module.to_text();
@@ -961,7 +961,7 @@ fn extern_module() -> LirModule {
             inline: false,
             blocks: Vec::new(),
         }],
-        layouts: HashMap::new(),
+        layouts: HashMap::default(),
         globals: Vec::new(),
     }
 }

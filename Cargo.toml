@@ -16,3 +16,6 @@ all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 missing_errors_doc = "allow"
 must_use_candidate = "allow"
+
+# The compiler has one hash, `lilac_span::hash`.
+implicit_hasher = "allow"

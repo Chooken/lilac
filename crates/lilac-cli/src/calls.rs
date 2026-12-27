@@ -2,10 +2,11 @@
 //! caller tree compile errors show. It only reports: calls through function
 //! values are listed as not followed, so no path is no promise.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::process::ExitCode;
 
 use lilac_ir::{CallGraph, LirCallee, LirInst, LirModule};
+use lilac_span::hash::HashSet;
 
 /// How many calls deep a tree is shown without `--verbose`.
 const SHOWN_DEPTH: usize = 12;
@@ -134,7 +135,7 @@ fn print_values(module: &LirModule, reach: &lilac_ir::Reach, session: &lilac_dri
 /// end of it (`List.add`), generic arguments aside.
 fn find(
     module: &LirModule,
-    names: &std::collections::HashMap<String, String>,
+    names: &lilac_span::hash::HashMap<String, String>,
     wanted: &str,
 ) -> HashSet<String> {
     let wanted = without_arguments(wanted);

@@ -5,10 +5,9 @@
 //! It visits what lowering lowers: an arm a constant condition rules out is
 //! never compiled, so nothing in it is a mistake.
 
-use std::collections::HashMap;
-
 use lilac_hir::intrinsics::Intrinsic;
 use lilac_hir::{ExprId, HirBlock, HirCallee, HirExpr, HirExprKind, HirPattern, HirStmt, Known};
+use lilac_span::hash::HashMap;
 use lilac_span::Span;
 use lilac_ty::TypeKind;
 

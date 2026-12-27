@@ -14,7 +14,6 @@
 //! every scalar mix; this one checks that the compiler hands enums to it as
 //! tagged unions, so a Lilac enum crosses an `extern` as that C struct.
 
-use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,6 +21,7 @@ use std::process::Command;
 use lilac_error::Diags;
 use lilac_hir::Layout;
 use lilac_ir::{LirLayout, LirModule, LirTy};
+use lilac_span::hash::HashMap;
 use lilac_span::SourceMap;
 use lilac_target::Target;
 use lilac_ty::Types;
@@ -256,7 +256,7 @@ fn enum_layouts_match_clang_on_every_target() {
         let mut corpus = Corpus {
             layouts: &module.layouts,
             enums: &enums,
-            names: HashMap::new(),
+            names: HashMap::default(),
             text: "#include <stddef.h>\n#include <stdint.h>\n".to_owned(),
             count: 0,
             asserts: 0,

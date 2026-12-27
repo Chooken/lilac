@@ -1,13 +1,12 @@
 //! What an optimized build tells LLVM about inlining, beyond its own rules.
 
-use std::collections::HashSet;
-
 use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::context::Context;
 use inkwell::module::Module;
 use inkwell::values::FunctionValue;
 
 use lilac_ir::{Leaf, LirBlock, LirCallee, LirFunc, LirInst, LirModule, LirTy, Symbol};
+use lilac_span::hash::HashSet;
 
 /// What a function that passes a small structure may cost and still be inlined;
 /// LLVM's own limit is 225.
@@ -68,8 +67,8 @@ pub(crate) fn is_unlikely(block: &LirBlock) -> bool {
 
 /// The functions `lir` calls, each time from a block that seldom runs.
 fn called_only_unlikely(lir: &LirModule) -> HashSet<&Symbol> {
-    let mut seldom = HashSet::new();
-    let mut often = HashSet::new();
+    let mut seldom = HashSet::default();
+    let mut often = HashSet::default();
 
     for block in lir.funcs.iter().flat_map(|func| &func.blocks) {
         let calls = if is_unlikely(block) {

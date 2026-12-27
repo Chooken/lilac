@@ -4,13 +4,14 @@
 //! `extern`s still in use say which symbols the link needs from each. The
 //! CLI writes a stub per library from that; nothing lists them by hand.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use lilac_error::Diags;
 use lilac_ir::LirModule;
 use lilac_manifest::{Import, ImportKind, Manifest};
 use lilac_module::Fs;
+use lilac_span::hash::HashMap;
 use lilac_span::SourceMap;
 use lilac_target::{Os, Target};
 
@@ -136,7 +137,7 @@ impl Session {
                 (symbol.as_str(), resolved.namespace_path(ns))
             })
             .collect();
-        let mut by_namespace: HashMap<String, &str> = HashMap::new();
+        let mut by_namespace: HashMap<String, &str> = HashMap::default();
         for (prefix, import) in &self.output.libraries.imports {
             if import.kind != kind {
                 continue;

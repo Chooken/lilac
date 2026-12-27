@@ -287,11 +287,13 @@ impl Checker<'_> {
             .any(|ty| self.types.contains_param(ty))
     }
 
-    /// The hook `name` whose signature `matches`: a stand-in a `@has_hook`
+    /// The hook `name` whose first parameter is a `first`, by value or by
+    /// reference, and whose signature `matches`: a stand-in a `@has_hook`
     /// assumes first, else a real overload, used at `span`.
     pub(crate) fn find_hook(
         &mut self,
         name: &str,
+        first: TypeId,
         span: Span,
         matches: impl Fn(&FuncSig) -> bool,
     ) -> Option<(HirCallee, FuncSig)> {
@@ -307,10 +309,12 @@ impl Checker<'_> {
                 return Some((callee, sig));
             }
         }
-        let hook = self
-            .overloads(name)
-            .into_iter()
-            .find(|hook| matches(&hook.sig))?;
+        let real = self
+            .decls
+            .hooks
+            .taking(name, 0, first)
+            .find(|hook| matches(&hook.sig));
+        let hook = real?.clone();
         self.use_hook(&hook.key, span);
         Some((HirCallee::Func(hook.key), hook.sig))
     }
@@ -942,7 +946,7 @@ impl Checker<'_> {
         else {
             return Some(false);
         };
-        let found = self.overloads(name).into_iter().find(|hook| {
+        let found = self.overloads(name).iter().find(|hook| {
             let fails = self
                 .res
                 .def(hook.key.def)
@@ -955,8 +959,9 @@ impl Checker<'_> {
             };
             takes && crate::readonly::outs_fit(&hook.sig.returns, &returns) && !fails
         });
-        if let Some(hook) = &found {
-            self.record_use(name_span, hook.key.def);
+        let found = found.map(|hook| hook.key.def);
+        if let Some(def) = found {
+            self.record_use(name_span, def);
         }
         Some(found.is_some())
     }

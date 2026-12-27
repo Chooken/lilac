@@ -16,13 +16,15 @@
 
 mod conditions;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::hash_map::Entry;
+use std::hash::BuildHasherDefault;
 use std::sync::Arc;
 
 use lilac_ast::{Closure, Conditional, Expr, FuncDecl, Item, ItemKind, Type as AstType};
 use lilac_error::{codes, Diagnostic, Diags};
 pub use lilac_module::Origin;
 use lilac_module::{Project, Using};
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::{Doc, FileId, Span};
 
 pub use conditions::{Arm, ArmId, Condition, ConditionId};
@@ -300,7 +302,7 @@ pub struct Namespace {
     /// Nearest loaded ancestor (`None` for the root).
     pub parent: Option<NsId>,
     /// Top-level non-hook definitions by name.
-    pub items: HashMap<String, DefId>,
+    pub items: HashMap<Arc<str>, DefId>,
 }
 
 /// One file's namespace and the names it can see.
@@ -311,7 +313,7 @@ pub struct FileScope {
     /// Its namespace.
     pub ns: NsId,
     /// Visible names, already filtered by visibility and reach.
-    pub visible: HashMap<String, Lookup>,
+    pub visible: HashMap<Arc<str>, Lookup>,
     /// `using A.B as Name` aliases: the namespace and the alias name's span.
     /// An alias shadows namespaces and names reached from ancestors or other
     /// `using`s; one that clashes with the file's own namespace is `E054`.
@@ -672,7 +674,7 @@ pub fn resolve(project: &Project, diags: &mut Diags) -> Resolved {
                 path: ns.path.clone(),
                 origin: ns.origin,
                 parent: None,
-                items: HashMap::new(),
+                items: HashMap::default(),
             })
             .collect(),
         ..Resolved::default()
@@ -756,11 +758,11 @@ impl Resolved {
         for id in items {
             let def = &self.defs[id.0 as usize];
             let items = &mut self.namespaces[def.ns.0 as usize].items;
-            if let Some(previous) = items.get(&def.name) {
+            if let Some(previous) = items.get(def.name.as_str()) {
                 let previous = self.defs[previous.0 as usize].span;
                 duplicate(diags, &def.name, def.span, previous);
             } else {
-                items.insert(def.name.clone(), id);
+                items.insert(def.name.as_str().into(), id);
             }
         }
         check_exports(self, diags);
@@ -788,7 +790,7 @@ impl Resolved {
             self.namespace_sites.extend(sites);
             global_aliases(self, ns, globals, &by_path, &mut aliases);
             for name in aliases.keys() {
-                visible.remove(name);
+                visible.remove(name.as_str());
             }
             self.files.insert(
                 file.file,
@@ -808,7 +810,7 @@ impl Resolved {
 
 /// `E020`: two tests of one namespace share a name.
 fn check_tests(resolved: &Resolved, diags: &mut Diags) {
-    let mut seen: HashMap<(NsId, &str), Span> = HashMap::new();
+    let mut seen: HashMap<(NsId, &str), Span> = HashMap::default();
     for test in &resolved.tests {
         let def = resolved.def(test.def);
         if let Some(previous) = seen.get(&(def.ns, test.name.as_str())) {
@@ -829,7 +831,7 @@ fn check_tests(resolved: &Resolved, diags: &mut Diags) {
 /// `assembly` function defines its symbol, like an `export`).
 fn check_exports(resolved: &Resolved, diags: &mut Diags) {
     // C symbol -> (whether an export takes it, the first declaration).
-    let mut symbols: HashMap<&str, (bool, Span)> = HashMap::new();
+    let mut symbols: HashMap<&str, (bool, Span)> = HashMap::default();
     for id in resolved.ids() {
         let def = resolved.def(id);
         let (DefKind::Func(decl) | DefKind::Hook(decl)) = &def.kind else {
@@ -1306,43 +1308,61 @@ fn compute_visible(
     usings: &[&Using],
     globals: &[Using],
     by_path: &HashMap<String, NsId>,
-) -> HashMap<String, Lookup> {
-    let mut visible = HashMap::new();
+) -> HashMap<Arc<str>, Lookup> {
     let chain = ancestry(resolved, ns);
-    for ns in chain.iter().rev() {
-        for (name, id) in &resolved.namespaces[ns.0 as usize].items {
-            visible.insert(name.clone(), Lookup::One(*id));
-        }
-    }
-    let local: HashSet<String> = visible.keys().cloned().collect();
-
-    let mut imported: HashMap<String, Vec<(DefId, Span)>> = HashMap::new();
-    let mut seen = HashSet::new();
+    let mut targets = Vec::new();
     for using in usings.iter().copied().chain(globals) {
-        if using.alias.is_some() {
-            continue;
-        }
-        let Some(&target) = by_path.get(using.path.as_str()) else {
+        let target = by_path.get(using.path.as_str());
+        let Some(&target) = target.filter(|_| using.alias.is_none()) else {
             continue;
         };
-        if !seen.insert(target) {
-            continue;
+        if !targets.iter().any(|(known, _)| *known == target) {
+            targets.push((target, using.span));
         }
-        let site = using.span;
-        for (name, id) in &resolved.namespaces[target.0 as usize].items {
-            if resolved.def(*id).vis == Visibility::Public && !local.contains(name) {
-                imported.entry(name.clone()).or_default().push((*id, site));
+    }
+
+    let items = |ns: NsId| &resolved.namespaces[ns.0 as usize].items;
+    let imports = targets.iter().map(|(target, _)| *target);
+    let most = chain.iter().copied().chain(imports);
+    let most = most.map(|ns| items(ns).len()).sum();
+    let mut visible = HashMap::with_capacity_and_hasher(most, BuildHasherDefault::default());
+    for ns in chain.iter().rev() {
+        let names = items(*ns).iter();
+        visible.extend(names.map(|(name, id)| (Arc::clone(name), Lookup::One(*id))));
+    }
+
+    let mut clashing = HashSet::default();
+    for (target, _) in &targets {
+        for (name, id) in items(*target) {
+            if resolved.def(*id).vis != Visibility::Public {
+                continue;
+            }
+            match visible.entry(Arc::clone(name)) {
+                Entry::Vacant(entry) => {
+                    entry.insert(Lookup::One(*id));
+                }
+                Entry::Occupied(entry) => {
+                    let known = match entry.get() {
+                        Lookup::One(known) => resolved.def(*known).ns,
+                        Lookup::Ambiguous(_) => continue,
+                    };
+                    if !chain.contains(&known) {
+                        clashing.insert(Arc::clone(name));
+                    }
+                }
             }
         }
     }
-    for (name, mut items) in imported {
-        items.sort_by_key(|(id, _)| *id);
-        if let [(id, _)] = items.as_slice() {
-            visible.insert(name, Lookup::One(*id));
-        } else {
-            let sites = items.iter().map(|(_, site)| *site).collect();
-            visible.insert(name, Lookup::Ambiguous(sites));
-        }
+
+    for name in clashing {
+        let found = targets.iter().filter_map(|(target, site)| {
+            let id = *items(*target).get(&name)?;
+            (resolved.def(id).vis == Visibility::Public).then_some((id, *site))
+        });
+        let mut found: Vec<(DefId, Span)> = found.collect();
+        found.sort_by_key(|(id, _)| *id);
+        let sites = found.into_iter().map(|(_, site)| site).collect();
+        visible.insert(name, Lookup::Ambiguous(sites));
     }
     visible
 }
@@ -1397,12 +1417,12 @@ fn collect_aliases(
     by_path: &HashMap<String, NsId>,
     diags: &mut Diags,
 ) -> HashMap<String, (NsId, Span)> {
-    let mut aliases: HashMap<String, (NsId, Span)> = HashMap::new();
+    let mut aliases: HashMap<String, (NsId, Span)> = HashMap::default();
     for using in usings {
         let Some((name, span)) = &using.alias else {
             continue;
         };
-        if let Some(&item) = resolved.namespaces[ns.0 as usize].items.get(name) {
+        if let Some(&item) = resolved.namespaces[ns.0 as usize].items.get(name.as_str()) {
             diags.emit(
                 Diagnostic::error(
                     codes::E054,
@@ -1454,9 +1474,11 @@ fn global_aliases(
         let Some((name, span)) = &using.alias else {
             continue;
         };
-        let declared = chain
-            .iter()
-            .any(|ns| resolved.namespaces[ns.0 as usize].items.contains_key(name));
+        let declared = chain.iter().any(|ns| {
+            resolved.namespaces[ns.0 as usize]
+                .items
+                .contains_key(name.as_str())
+        });
         if declared || aliases.contains_key(name) {
             continue;
         }
@@ -2146,7 +2168,7 @@ main: function () nothing {}
         assert_eq!(outer, [ConditionId(0)], "the inner one waits");
 
         let mut diags = Diags::new();
-        resolved.decide(&HashMap::from([(outer[0], Some(1))]), &mut diags);
+        resolved.decide(&HashMap::from_iter([(outer[0], Some(1))]), &mut diags);
         assert!(resolved.lookup(file, "first").is_none());
         let same = one(&resolved, file, "same");
         assert_eq!(resolved.def(same).span.lo.0, 89, "the `else`'s");
@@ -2155,7 +2177,7 @@ main: function () nothing {}
 
         let inner = resolved.open_conditions();
         assert_eq!(inner, [ConditionId(1)]);
-        resolved.decide(&HashMap::from([(inner[0], Some(0))]), &mut diags);
+        resolved.decide(&HashMap::from_iter([(inner[0], Some(0))]), &mut diags);
         one(&resolved, file, "inner");
         assert_eq!(e020(&diags), 1, "two `main`s: {diags:?}");
         assert!(resolved.open_conditions().is_empty());
@@ -2182,7 +2204,7 @@ main: function () nothing {}
             ],
         );
         assert!(resolved.lookup(files[0], "helper").is_none());
-        let decisions = HashMap::from([(ConditionId(0), Some(0)), (ConditionId(1), None)]);
+        let decisions = HashMap::from_iter([(ConditionId(0), Some(0)), (ConditionId(1), None)]);
         let mut diags = Diags::new();
         resolved.decide(&decisions, &mut diags);
         one(&resolved, files[0], "helper");

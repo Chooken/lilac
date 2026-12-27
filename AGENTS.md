@@ -2153,6 +2153,16 @@ Where things live:
   ownership pass, which knows what is reached, reports a body that
   returns (`Pass::returns_never`, `E094`). A function value of one is a
   plain `nothing` one.
+- Hooks are looked up by name and the type of a parameter (`lilac-typeck/src/hooks.rs`,
+  `Hooks::taking`), never by walking all overloads: there are hundreds, and every
+  operator, hole, conversion and drop asks. `find_hook` takes the first
+  parameter's type.
+- Work that only reads the checked program and answers for one function alone
+  (the errors of `stays.rs`, the constant walk) runs on several threads through
+  `lilac-typeck/src/parallel.rs`'s `each`, in the functions' order. `races.rs`
+  walks only the functions reached from what enters the program (`Callees`).
+- `HashMap` and `HashSet` are `lilac_span::hash`'s (a quick hash), but where another
+  crate's type wants the standard one.
 - Operators (`+` to `>=`, `-x`, `==`) find their hook by
   `Checker::operator_hook`: the operand types exactly, each parameter
   taking its operand by value or by `ref` (`operand_arg` borrows it with

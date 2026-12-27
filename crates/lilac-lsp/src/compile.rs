@@ -3,7 +3,7 @@
 //! ([`spawn_worker`]), and comes back as [`Compiled`]: the retained
 //! analyses and the diagnostics to publish.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,6 +17,7 @@ use lilac_ir::LirModule;
 use lilac_lex::{Lexer, TokenKind};
 use lilac_manifest::{Overrides, Settings};
 use lilac_parse::Parser;
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::FileId;
 use lsp_types::{Diagnostic as LspDiagnostic, Url};
 
@@ -137,8 +138,8 @@ impl Job {
     #[must_use]
     pub fn run(&self) -> Option<Compiled> {
         let overlay = self.documents.overlay();
-        let mut by_uri: HashMap<Url, Vec<LspDiagnostic>> = HashMap::new();
-        let mut covered: HashSet<Url> = HashSet::new();
+        let mut by_uri: HashMap<Url, Vec<LspDiagnostic>> = HashMap::default();
+        let mut covered: HashSet<Url> = HashSet::default();
         let project = match &self.root {
             Some(root) => {
                 let mut session = new_session(&self.settings, &self.cancel);
@@ -181,7 +182,7 @@ impl Job {
             .iter()
             .map(|(uri, _)| (canonical_file_uri(uri), uri.clone()))
             .collect();
-        let mut diagnostics: HashMap<Url, (Vec<LspDiagnostic>, Option<i32>)> = HashMap::new();
+        let mut diagnostics: HashMap<Url, (Vec<LspDiagnostic>, Option<i32>)> = HashMap::default();
         for (uri, found) in by_uri {
             let uri = open.get(&canonical_file_uri(&uri)).cloned().unwrap_or(uri);
             diagnostics.entry(uri).or_default().0.extend(found);
@@ -263,7 +264,7 @@ impl Job {
             libraries: self.setting_libraries.clone(),
             ..Overrides::default()
         };
-        let mut per_file: HashMap<Url, Arc<Retained>> = HashMap::new();
+        let mut per_file: HashMap<Url, Arc<Retained>> = HashMap::default();
         for dir in projects {
             let Some(file) = manifest::read(&dir) else {
                 continue;
@@ -318,8 +319,8 @@ impl Job {
         // compile also covers the open files of every unit it loads (a
         // library's root namespace loads its subfolders), so outer units go
         // first and covered files are neither recompiled nor re-published.
-        let mut new_per_file: HashMap<Url, Arc<Retained>> = HashMap::new();
-        let mut units: HashMap<Unit, Vec<Url>> = HashMap::new();
+        let mut new_per_file: HashMap<Url, Arc<Retained>> = HashMap::default();
+        let mut units: HashMap<Unit, Vec<Url>> = HashMap::default();
         let roots = entry_roots(&self.settings.libraries);
         for (uri, document) in self.documents.iter() {
             if covered.contains(&canonical_file_uri(uri)) {
@@ -671,10 +672,10 @@ fn retain_single(
         let sites = trace_diagnostics(diagnostic, &session.source_map, &uri_of);
         entry.extend(sites.into_iter().map(|(_, lsp)| lsp));
     }
-    let file_uris = HashMap::from([(FileId(0), uri.clone())]);
-    let uri_files = HashMap::from([(uri.clone(), FileId(0))]);
+    let file_uris = HashMap::from_iter([(FileId(0), uri.clone())]);
+    let uri_files = HashMap::from_iter([(uri.clone(), FileId(0))]);
     let retained = Retained::build_with_stages(session, file_uris, uri_files, stages);
-    publish_hints(&retained, &HashSet::from([uri.clone()]), by_uri);
+    publish_hints(&retained, &HashSet::from_iter([uri.clone()]), by_uri);
     retained
 }
 

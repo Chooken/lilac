@@ -11,10 +11,10 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::HashMap;
 use std::fmt;
 
 use lilac_layout::{SizeAlign, TooLarge};
+use lilac_span::hash::HashMap;
 use lilac_span::Span;
 use lilac_target::{Scalar, Target};
 
@@ -143,10 +143,10 @@ impl LirLayout {
     ///
     /// [`LayoutError`] when a field is unsized, a tag is no integer, or the
     /// aggregate is larger than the target allows.
-    pub fn new<S: std::hash::BuildHasher>(
+    pub fn new(
         kind: LirLayoutKind,
         fields: Vec<(String, LirTy)>,
-        layouts: &HashMap<String, LirLayout, S>,
+        layouts: &HashMap<String, LirLayout>,
         target: &Target,
     ) -> Result<Self, LayoutError> {
         let sizes = |fields: &[(String, LirTy)]| {
@@ -191,9 +191,9 @@ impl LirLayout {
     /// # Errors
     ///
     /// As [`LirLayout::new`].
-    pub fn of_struct<S: std::hash::BuildHasher>(
+    pub fn of_struct(
         fields: Vec<(String, LirTy)>,
-        layouts: &HashMap<String, LirLayout, S>,
+        layouts: &HashMap<String, LirLayout>,
         target: &Target,
     ) -> Result<Self, LayoutError> {
         Self::new(LirLayoutKind::Struct, fields, layouts, target)
@@ -1280,7 +1280,7 @@ impl LirModule {
             funcs: Vec::new(),
             roots: Vec::new(),
             assembly: Vec::new(),
-            layouts: HashMap::new(),
+            layouts: HashMap::default(),
         }
     }
 }
@@ -1484,7 +1484,7 @@ pub fn builtin_fields(ty: &LirTy) -> Option<Vec<(String, LirTy)>> {
 #[must_use]
 pub fn format_template_layout(holes: usize, target: &Target) -> Option<LirLayout> {
     let parts = u64::try_from(holes).ok()?.checked_add(1)?;
-    let no_layouts: HashMap<String, LirLayout> = HashMap::new();
+    let no_layouts: HashMap<String, LirLayout> = HashMap::default();
     LirLayout::of_struct(
         vec![
             ("holes".to_owned(), LirTy::BitNative),
@@ -1503,16 +1503,13 @@ pub fn format_template_layout(holes: usize, target: &Target) -> Option<LirLayout
 /// a C struct.
 #[must_use]
 pub fn builtin_layout(ty: &LirTy, target: &Target) -> Option<LirLayout> {
-    let no_layouts: HashMap<String, LirLayout> = HashMap::new();
+    let no_layouts: HashMap<String, LirLayout> = HashMap::default();
     LirLayout::of_struct(builtin_fields(ty)?, &no_layouts, target).ok()
 }
 
 /// The fields of an aggregate: a module layout's, else a builtin one's.
 #[must_use]
-pub fn fields_of<S: std::hash::BuildHasher>(
-    layouts: &HashMap<String, LirLayout, S>,
-    ty: &LirTy,
-) -> Option<Vec<(String, LirTy)>> {
+pub fn fields_of(layouts: &HashMap<String, LirLayout>, ty: &LirTy) -> Option<Vec<(String, LirTy)>> {
     ty.name()
         .and_then(|name| layouts.get(name))
         .map(LirLayout::members)
@@ -1522,8 +1519,8 @@ pub fn fields_of<S: std::hash::BuildHasher>(
 /// The layout of an aggregate on `target`: a module layout, else a builtin
 /// one.
 #[must_use]
-pub fn layout_of<S: std::hash::BuildHasher>(
-    layouts: &HashMap<String, LirLayout, S>,
+pub fn layout_of(
+    layouts: &HashMap<String, LirLayout>,
     ty: &LirTy,
     target: &Target,
 ) -> Option<LirLayout> {
@@ -1540,8 +1537,8 @@ pub fn layout_of<S: std::hash::BuildHasher>(
 /// (`#unknown`, a name with no layout) or an array larger than the target
 /// allows.
 #[must_use]
-pub fn size_align<S: std::hash::BuildHasher>(
-    layouts: &HashMap<String, LirLayout, S>,
+pub fn size_align(
+    layouts: &HashMap<String, LirLayout>,
     ty: &LirTy,
     target: &Target,
 ) -> Option<SizeAlign> {

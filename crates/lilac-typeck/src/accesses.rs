@@ -26,12 +26,13 @@
 //! A reference a function hands back is the caller's, and its access ends
 //! with the function.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use lilac_hir::{
     ExprId, FuncKey, HirBlock, HirCallee, HirExpr, HirExprKind, HirFunc, HirLocal, HirOld, HirStmt,
     LocalId,
 };
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeRef};
 
@@ -300,7 +301,7 @@ impl Checker<'_> {
             return None;
         };
         let parent = self.res.def(key.def).parent?;
-        let hooks = self.decls.hooks.get(ACCESS_HOOKS[0])?;
+        let hooks = self.decls.hooks.all(ACCESS_HOOKS[0]);
         let has_hook = |hook: &crate::Hook| self.res.def(hook.key.def).parent == Some(parent);
         if !hooks.iter().any(has_hook) || self.res.def(func.def).parent == Some(parent) {
             return None;
@@ -321,8 +322,8 @@ impl Checker<'_> {
     /// The indexes of the functions that access such a value, whose bodies
     /// this numbers.
     pub(crate) fn number_accessing(&self, funcs: &mut [HirFunc]) -> HashSet<usize> {
-        let mut accessing = HashSet::new();
-        if !self.decls.hooks.contains_key(ACCESS_HOOKS[0]) {
+        let mut accessing = HashSet::default();
+        if self.decls.hooks.all(ACCESS_HOOKS[0]).is_empty() {
             return accessing;
         }
         for (index, func) in funcs.iter_mut().enumerate() {
@@ -344,7 +345,7 @@ impl Checker<'_> {
     /// Every function whose address `funcs`, a constant or a global takes,
     /// with the function type it is taken as.
     pub(crate) fn functions_taken(&self, funcs: &[HirFunc]) -> HashSet<(FuncKey, TypeId)> {
-        let mut taken = HashSet::new();
+        let mut taken = HashSet::default();
         let mut note = |expr: &HirExpr| {
             if let HirExprKind::FuncRef(key) = &expr.kind {
                 taken.insert((key.clone(), expr.ty.id));
@@ -383,9 +384,9 @@ impl Checker<'_> {
             accesses,
             by_call: &by_call,
             live: liveness::live_at(body, returns),
-            before: HashMap::new(),
-            after: HashMap::new(),
-            start: HashMap::new(),
+            before: HashMap::default(),
+            after: HashMap::default(),
+            start: HashMap::default(),
             loops: Vec::new(),
         };
         let left = plan.block(body, Set::new()).unwrap_or_default();

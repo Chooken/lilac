@@ -1,11 +1,11 @@
 //! In-memory filesystem that overlays open documents on disk.
 
-use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use lilac_module::Fs;
+use lilac_span::hash::HashMap;
 
 /// Filesystem whose `read` prefers an open document's text. A path the
 /// loader built (`D:\lib\x.lilac` from a library setting) can spell the
@@ -104,7 +104,7 @@ fn beyond_disk(path: &Path) -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
+    use lilac_span::hash::HashMap;
     use std::path::PathBuf;
 
     fn manifest() -> PathBuf {
@@ -113,7 +113,7 @@ mod tests {
 
     #[test]
     fn overlay_text_wins_over_disk() {
-        let mut overlay = HashMap::new();
+        let mut overlay = HashMap::default();
         overlay.insert(manifest(), "overlay".to_owned());
         let mut fs = OverlayFs { overlay: &overlay };
         assert_eq!(fs.read(&manifest()).expect("read"), "overlay");
@@ -121,7 +121,7 @@ mod tests {
 
     #[test]
     fn reads_disk_when_not_overlaid() {
-        let overlay = HashMap::new();
+        let overlay = HashMap::default();
         let mut fs = OverlayFs { overlay: &overlay };
         let text = fs.read(&manifest()).expect("read");
         assert!(text.contains("lilac-lsp"), "{text}");
@@ -129,14 +129,14 @@ mod tests {
 
     #[test]
     fn missing_path_is_error() {
-        let overlay = HashMap::new();
+        let overlay = HashMap::default();
         let mut fs = OverlayFs { overlay: &overlay };
         assert!(fs.read(&PathBuf::from("does/not/exist.lilac")).is_err());
     }
 
     #[test]
     fn list_dir_includes_manifest() {
-        let overlay = HashMap::new();
+        let overlay = HashMap::default();
         let mut fs = OverlayFs { overlay: &overlay };
         let entries = fs
             .list_dir(&PathBuf::from(env!("CARGO_MANIFEST_DIR")))
@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn canonicalize_matches_the_disk() {
-        let overlay = HashMap::new();
+        let overlay = HashMap::default();
         let mut fs = OverlayFs { overlay: &overlay };
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let spelled = dir.join("src").join("..");
@@ -168,7 +168,7 @@ mod tests {
     fn canonicalize_an_unsaved_documents_folder() {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let folder = dir.join("not-on-disk");
-        let mut overlay = HashMap::new();
+        let mut overlay = HashMap::default();
         overlay.insert(folder.join("new.lilac"), "x".to_owned());
         let mut fs = OverlayFs { overlay: &overlay };
         let expected = fs::canonicalize(&dir).expect("on disk").join("not-on-disk");
@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn canonicalize_a_missing_path_is_an_error() {
-        let overlay = HashMap::new();
+        let overlay = HashMap::default();
         let mut fs = OverlayFs { overlay: &overlay };
         let missing = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("not-on-disk");
         assert!(fs.canonicalize(&missing).is_err());

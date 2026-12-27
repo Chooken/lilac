@@ -8,11 +8,11 @@
 //! it found ([`Resolved::decide`]), which may open the conditions inside the
 //! arm it picks.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use lilac_ast::{ArmTest, Conditional, Expr, MatchArm, MatchArmBody, Stmt};
 use lilac_error::Diags;
+use lilac_span::hash::HashMap;
 use lilac_span::{FileId, Span};
 
 use crate::{DefKind, Resolved};

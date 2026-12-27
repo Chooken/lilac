@@ -72,7 +72,7 @@ impl Checker<'_> {
                 Lookup::One(id) => wanted(&self.res.def(*id).kind),
                 Lookup::Ambiguous(_) => false,
             })
-            .map(|(name, _)| name.clone())
+            .map(|(name, _)| name.to_string())
             .collect()
     }
 
@@ -293,7 +293,7 @@ impl Checker<'_> {
                         let def = self.res.def(**id);
                         (def.vis == Visibility::Public || reaches) && wanted(&def.kind)
                     })
-                    .map(|(name, _)| name.clone()),
+                    .map(|(name, _)| name.to_string()),
             );
         }
         names

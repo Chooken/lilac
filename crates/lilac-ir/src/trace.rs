@@ -8,8 +8,7 @@
 //! panic handler (`.lilac.panic`, see [`crate::panic_runtime`]) only copies
 //! bytes when it walks the list.
 
-use std::collections::{HashMap, HashSet};
-
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::{SourceMap, Span};
 
 use crate::runtime::fill_byte_buffer;
@@ -51,11 +50,7 @@ pub fn site_text(func: &str, location: Option<&str>) -> String {
 /// skipped. `names` maps a
 /// LIR symbol to its source name (`lilac_lower::Lowered::names`); a missing
 /// one prints as the symbol. Run it after DCE.
-pub fn instrument<S: std::hash::BuildHasher>(
-    module: &mut LirModule,
-    sources: &SourceMap,
-    names: &HashMap<String, String, S>,
-) {
+pub fn instrument(module: &mut LirModule, sources: &SourceMap, names: &HashMap<String, String>) {
     let silent = silent(module);
     let mut sites = Sites::new(&module.data);
     for func in &mut module.funcs {
@@ -81,7 +76,7 @@ pub fn instrument<S: std::hash::BuildHasher>(
 /// `extern` or a function value may call anything, so those never are, nor is
 /// a function that calls one.
 fn silent(module: &LirModule) -> HashSet<Symbol> {
-    let mut callers: HashMap<&Symbol, Vec<&Symbol>> = HashMap::new();
+    let mut callers: HashMap<&Symbol, Vec<&Symbol>> = HashMap::default();
     let mut heard: Vec<&Symbol> = Vec::new();
     for func in &module.funcs {
         if func.is_extern || func.is_hidden() || func.blocks.is_empty() {
@@ -297,7 +292,7 @@ fn instrument_func(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use lilac_span::hash::HashMap;
 
     use lilac_span::{SourceMap, Span};
 
@@ -432,7 +427,7 @@ mod tests {
     fn instruments_user_functions() {
         let mut sources = SourceMap::new();
         let mut module = module(&mut sources);
-        let names = HashMap::from([("f".to_owned(), "F".to_owned())]);
+        let names = HashMap::from_iter([("f".to_owned(), "F".to_owned())]);
         instrument(&mut module, &sources, &names);
 
         let f = &module.funcs[0];
@@ -525,7 +520,7 @@ mod tests {
                 ret(),
             )],
         ));
-        instrument(&mut module, &sources, &HashMap::new());
+        instrument(&mut module, &sources, &HashMap::default());
 
         let insts = |name: &str| {
             let func = module.funcs.iter().find(|func| func.name == *name);

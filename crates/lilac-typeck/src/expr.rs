@@ -5,8 +5,6 @@
 //! node), an exact match passes, and anything else takes exactly one
 //! `@conversion` (`E043` when there is none).
 
-use std::collections::HashSet;
-
 use lilac_ast::{
     BinOp, Expr, MatchArm, MatchArmBody, Stmt, StructField, Type as AstType, TypeShape,
 };
@@ -15,6 +13,7 @@ use lilac_hir::{
     FuncKey, HirCallee, HirExpr, HirExprKind, HirValueArm, Intrinsic, MemberReceiver, SemanticKind,
 };
 use lilac_resolve::{DefId, DefKind, Visibility};
+use lilac_span::hash::HashSet;
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
@@ -432,10 +431,8 @@ impl Checker<'_> {
     /// fix where nothing has to be put in parentheses.
     fn offer_cast(&self, diagnostic: Diagnostic, expr: &HirExpr, to: TypeId) -> Diagnostic {
         let (from, to) = (TypeRef::value(expr.ty.id), TypeRef::value(to));
-        let casts = |hook: &crate::Hook| {
-            hook.sig.params.iter().map(|param| param.id).eq([from.id]) && hook.sig.returns == [to]
-        };
-        if !self.overloads(CAST_HOOK).iter().any(casts) {
+        let casts = |hook: &crate::Hook| hook.sig.params.len() == 1 && hook.sig.returns == [to];
+        if !self.decls.hooks.taking(CAST_HOOK, 0, from.id).any(casts) {
             return diagnostic;
         }
 
@@ -485,7 +482,7 @@ impl Checker<'_> {
     /// exists.
     fn convert_with(&mut self, hook: &str, expr: HirExpr, to: TypeId) -> Option<HirExpr> {
         let (from, to) = (TypeRef::value(expr.ty.id), TypeRef::value(to));
-        let found = self.find_hook(hook, expr.span, |sig| {
+        let found = self.find_hook(hook, from.id, expr.span, |sig| {
             sig.params == [from] && sig.returns == [to]
         });
         let (callee, arg) = if let Some((callee, _)) = found {
@@ -494,7 +491,7 @@ impl Checker<'_> {
             // One that only reads its source borrows it, as a `readonly`
             // parameter does.
             let reads = TypeRef::reference_of(from.id, true);
-            let (callee, _) = self.find_hook(hook, expr.span, |sig| {
+            let (callee, _) = self.find_hook(hook, from.id, expr.span, |sig| {
                 sig.params == [reads] && sig.returns == [to]
             })?;
             (callee, crate::readonly::borrow(expr))
@@ -1809,7 +1806,7 @@ impl Checker<'_> {
         span: Span,
     ) -> Result<HirExpr, [HirExpr; N]> {
         let types = operands.each_ref().map(|operand| operand.ty);
-        let found = self.find_hook(hook, span, |sig| {
+        let found = self.find_hook(hook, types[0].id, span, |sig| {
             sig.returns.len() == 1
                 && sig.params.len() == types.len()
                 && sig
@@ -1953,9 +1950,10 @@ impl Checker<'_> {
             return checked;
         }
         let others: Vec<TypeId> = self
-            .overloads(hook)
-            .iter()
-            .filter(|hook| hook.sig.params.len() == 2 && hook.sig.params[1 - at].id == id)
+            .decls
+            .hooks
+            .taking(hook, 1 - at, id)
+            .filter(|hook| hook.sig.params.len() == 2)
             .map(|hook| hook.sig.params[at].id)
             .collect();
         if others.contains(&checked.ty.id) {
@@ -1994,8 +1992,9 @@ impl Checker<'_> {
 
     /// Whether a `@conversion` makes a `to` from a `from`.
     fn converts(&self, from: TypeId, to: TypeId) -> bool {
-        self.overloads("@conversion").iter().any(|hook| {
-            matches!(hook.sig.params.as_slice(), [param] if param.id == from)
+        let mut hooks = self.decls.hooks.taking(CONVERSION_HOOK, 0, from);
+        hooks.any(|hook| {
+            hook.sig.params.len() == 1
                 && matches!(hook.sig.returns.as_slice(), [out] if out.id == to)
         })
     }
@@ -2423,7 +2422,7 @@ impl Checker<'_> {
         };
         let owner = self.type_parts(object.id).map(|(def, _)| def);
         let mut values: Vec<Option<HirExpr>> = vec![None; layout.len()];
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut failed = false;
         for (place, field) in fields.iter().enumerate() {
             if !seen.insert(field.name.as_str()) {
@@ -2622,7 +2621,7 @@ impl Checker<'_> {
 
     /// `E022` for each checked constant whose value needs itself.
     pub(crate) fn check_constant_cycles(&mut self) {
-        let mut done = HashSet::new();
+        let mut done = HashSet::default();
         let consts: Vec<DefId> = self.out.consts.keys().copied().collect();
         for def in consts {
             self.const_cycle(def, &mut Vec::new(), &mut done);

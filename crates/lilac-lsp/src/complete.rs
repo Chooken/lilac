@@ -8,13 +8,12 @@
 //! text instead ([`needs_current_compile`]): only the compiler knows the
 //! enum a tag expects and what a member is looked up in.
 
-use std::collections::{HashMap, HashSet};
-
 use lilac_ast::{FuncType, Param, Type as AstType, TypeShape};
 use lilac_driver::Analysis;
 use lilac_hir::intrinsics::Intrinsic;
 use lilac_hir::{Layout, LocalSite, MemberReceiver};
 use lilac_resolve::{DefId, DefKind, Lookup, NsId, Segment, Visibility};
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::FileId;
 use lilac_ty::{TypeKind, TypeRef};
 use lsp_types::{
@@ -95,7 +94,7 @@ impl<'a> Scope<'a> {
     /// The locals and parameters in scope at the cursor, by name (an inner
     /// declaration shadows an outer one).
     fn locals(&self) -> HashMap<&'a str, LocalSite> {
-        let mut found: HashMap<&str, LocalSite> = HashMap::new();
+        let mut found: HashMap<&str, LocalSite> = HashMap::default();
         let source = self.retained.session.source_map.file(self.file);
         for site in &self.retained.index.locals {
             if site.span != site.decl
@@ -657,7 +656,7 @@ pub fn completion(
     };
 
     let range = Range::new(lines.position(start), lines.position(cursor));
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let items = entries
         .into_iter()
         .filter(|entry| seen.insert(entry.label.clone()))

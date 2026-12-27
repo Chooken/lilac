@@ -2,7 +2,7 @@
 //! (`stays.rs` has the idea).
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use lilac_error::{codes, Diagnostic};
 use lilac_hir::{
@@ -10,6 +10,7 @@ use lilac_hir::{
     HirValueArm, Intrinsic, LocalId,
 };
 use lilac_resolve::DefId;
+use lilac_span::hash::HashMap;
 use lilac_span::Span;
 use lilac_ty::{TypeId, TypeRef};
 
@@ -116,6 +117,9 @@ struct Walk<'w, 'c, 'a> {
     /// Whether errors are wanted: not for a summary, nor on a trial walk
     /// of a loop.
     reports: bool,
+    /// Whether to name what changes and who does it: only errors say so, and a
+    /// trial walk's marks may end up in one.
+    names: bool,
     found: Vec<(Site, Diagnostic)>,
     /// The accesses met, by their index.
     accesses: RefCell<Accesses>,
@@ -213,9 +217,10 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             state: Some(flow),
             loops: Vec::new(),
             waiting: Vec::new(),
-            declared: HashMap::new(),
+            declared: HashMap::default(),
             depth: 0,
             reports,
+            names: reports,
             found: Vec::new(),
             accesses: RefCell::default(),
             notes,
@@ -695,6 +700,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             _ => None,
         };
         let unseen;
+        let summaries: &'w [Summary] = self.summaries;
         let summary = if let Some(what) = what {
             let Some(place) = args
                 .first()
@@ -714,15 +720,18 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             };
             &unseen
         } else if let Some(index) = self.facts.func(callee) {
-            &self.summaries[index]
+            &summaries[index]
         } else {
             unseen = self.facts.unseen(callee);
             &unseen
         };
-        let shared = summary.shared.clone();
         let is_value = matches!(callee, HirCallee::Value(_)) || summary.calls_values;
-        self.call_shared(expr, shared, is_value);
-        let name = self.facts.callee_name(callee);
+        self.call_shared(expr, &summary.shared, is_value);
+        let name = if self.names {
+            self.facts.callee_name(callee)
+        } else {
+            String::new()
+        };
         self.call_globals(expr, callee, summary, &name);
         let keeps_none = summary.keeps.is_empty() && summary.keeps_globals.is_empty();
         if summary.changes.is_empty() && keeps_none {
@@ -741,7 +750,11 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                 for point in self.within(at, &change.fields, change.inside) {
                     // What was given, when the change is in that.
                     let is_given = point.root == at.root;
-                    let shown = self.name(if is_given { at } else { &point });
+                    let shown = if self.names {
+                        self.name(if is_given { at } else { &point })
+                    } else {
+                        String::new()
+                    };
                     targets.push((shown, point));
                 }
             }
@@ -807,22 +820,22 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
 
     /// What the call `expr` does to values behind access hooks that it was
     /// not given; `is_value` when it may call any function value.
-    fn call_shared(
-        &mut self,
-        expr: &HirExpr,
-        mut shared: BTreeSet<(Shared, Change)>,
-        is_value: bool,
-    ) {
-        self.summary.shared.extend(shared.iter().cloned());
-        if is_value {
-            self.summary.calls_values = true;
-            shared.extend(self.facts.by_values.iter().cloned());
+    fn call_shared(&mut self, expr: &HirExpr, shared: &BTreeSet<(Shared, Change)>, is_value: bool) {
+        for change in shared {
+            if !self.summary.shared.contains(change) {
+                self.summary.shared.insert(change.clone());
+            }
         }
-        for (of, change) in shared {
+        self.summary.calls_values |= is_value;
+
+        let facts: &'w Facts<'c, 'a> = self.facts;
+        let by_values = is_value.then_some(&*facts.by_values);
+        let by_values = by_values.into_iter().flatten();
+        for (of, change) in shared.iter().chain(by_values) {
             let event = Event {
                 point: Point {
                     root: ANYWHERE,
-                    fields: change.fields,
+                    fields: change.fields.clone(),
                     inside: change.inside,
                     ty: None,
                 },
@@ -834,7 +847,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                 name: None,
                 is_raw: false,
             };
-            self.change_shared(&event, of, &BTreeSet::new(), None);
+            self.change_shared(&event, *of, &BTreeSet::new(), None);
         }
     }
 

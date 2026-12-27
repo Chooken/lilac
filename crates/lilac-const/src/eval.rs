@@ -2,7 +2,6 @@
 //! parameters and `match` captures.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 
 use lilac_float::{FloatBits, FloatWidth};
 use lilac_hir::intrinsics::{Intrinsic, NumOp};
@@ -11,6 +10,7 @@ use lilac_hir::{
     LocalId,
 };
 use lilac_resolve::DefId;
+use lilac_span::hash::HashMap;
 use lilac_ty::{TypeId, TypeKind, TypeRef};
 
 use crate::float::{fold_float_binary, fold_float_unary, is_float_intrinsic};
@@ -120,7 +120,7 @@ impl<'a, F: Facts> Evaluator<'a, F> {
     /// `Some` when evaluating it reaches a division that panics.
     pub fn constant_or_panic(&self, expr: &HirExpr) -> Result<Value, Option<ConstantPanic>> {
         let mut eval = Eval::default();
-        eval.frames.push(HashMap::new());
+        eval.frames.push(HashMap::default());
         self.eval(&mut eval, expr).ok_or(eval.panic)
     }
 
@@ -132,7 +132,7 @@ impl<'a, F: Facts> Evaluator<'a, F> {
     /// What they are built from follows `eval`.
     pub fn global_constant(&self, expr: &HirExpr) -> Result<Value, Option<ConstantPanic>> {
         let mut eval = Eval::default();
-        eval.frames.push(HashMap::new());
+        eval.frames.push(HashMap::default());
         self.eval_built(&mut eval, expr).ok_or(eval.panic)
     }
 
@@ -155,7 +155,7 @@ impl<'a, F: Facts> Evaluator<'a, F> {
             // hooked type (`GeneralAllocator.EMPTY`) is as constant as its
             // literal.
             HirExprKind::Const(def) if !expr.ty.is_ref => {
-                self.expand_built(eval, *def, HashMap::new(), self.facts.constant(*def)?)
+                self.expand_built(eval, *def, HashMap::default(), self.facts.constant(*def)?)
             }
             // So does a `=>` function's (`Mutex[T].new(value)`). An
             // argument with a hook is built in place too (`.None`), and
@@ -170,7 +170,7 @@ impl<'a, F: Facts> Evaluator<'a, F> {
             } if !expr.ty.is_ref => {
                 let callee = self.facts.func(key)?;
                 let body = inline_body(callee)?;
-                let mut frame = HashMap::new();
+                let mut frame = HashMap::default();
                 for (param, arg) in callee.params.iter().zip(args) {
                     let value = if self.has_hooks(arg.ty) {
                         self.eval_built(eval, arg)?
@@ -231,10 +231,13 @@ impl<'a, F: Facts> Evaluator<'a, F> {
     pub fn inline_call_panic(&self, key: &FuncKey, args: &[HirExpr]) -> Option<ConstantPanic> {
         let callee = self.facts.func(key)?;
         let body = inline_body(callee)?;
-        if self.partial_panic(key.def, HashMap::new(), body).is_some() {
+        if self
+            .partial_panic(key.def, HashMap::default(), body)
+            .is_some()
+        {
             return None;
         }
-        let mut frame = HashMap::new();
+        let mut frame = HashMap::default();
         for (param, arg) in callee.params.iter().zip(args) {
             if let Some(value) = self.constant(arg) {
                 frame.insert(*param, value);
@@ -268,7 +271,7 @@ impl<'a, F: Facts> Evaluator<'a, F> {
     ) -> Option<Choice> {
         let value = self.constant(scrutinee)?;
         let mut eval = Eval {
-            frames: vec![HashMap::new()],
+            frames: vec![HashMap::default()],
             ..Eval::default()
         };
         self.choose(&mut eval, &value, patterns)
@@ -427,7 +430,7 @@ impl<'a, F: Facts> Evaluator<'a, F> {
             HirExprKind::Float(bits) => Some(Value::Float(*bits)),
             HirExprKind::SizeOf(ty) | HirExprKind::AlignOf(ty) => self.eval_size(expr, *ty),
             HirExprKind::Const(def) => {
-                self.expand(eval, *def, HashMap::new(), self.facts.constant(*def)?)
+                self.expand(eval, *def, HashMap::default(), self.facts.constant(*def)?)
             }
             HirExprKind::Struct(fields) => fields
                 .iter()
@@ -587,7 +590,7 @@ impl<'a, F: Facts> Evaluator<'a, F> {
     fn eval_inline_call(&self, eval: &mut Eval, key: &FuncKey, args: &[HirExpr]) -> Option<Value> {
         let callee = self.facts.func(key)?;
         let body = inline_body(callee)?;
-        let mut frame = HashMap::new();
+        let mut frame = HashMap::default();
         for (param, arg) in callee.params.iter().zip(args) {
             match self.eval(eval, arg) {
                 Some(value) => {

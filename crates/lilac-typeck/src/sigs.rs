@@ -5,11 +5,10 @@
 //! with identical signatures are `E020`. Hooks of a generic type are added per
 //! instance when the type is instantiated (`types.rs`).
 
-use std::collections::HashSet;
-
 use lilac_error::{codes, Diagnostic};
 use lilac_hir::{FuncKey, SemanticKind};
 use lilac_resolve::{DefId, DefKind};
+use lilac_span::hash::HashSet;
 use lilac_span::Span;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeRef};
 
@@ -150,7 +149,7 @@ impl Checker<'_> {
             .partition(|def| self.needs_length(**def, &late));
         self.collect_hooks_of(&first);
         if aliases && !late.is_empty() {
-            self.resolve_aliases(&HashSet::new());
+            self.resolve_aliases(&HashSet::default());
         }
         self.collect_hooks_of(&later);
     }
@@ -198,11 +197,10 @@ impl Checker<'_> {
         if !self.hook_shape_ok(&name, key, &sig) {
             return;
         }
-        let overloads = self.decls.hooks.entry(name.clone()).or_default();
         // A platform hook has one definition, whatever its signature.
         let platform = is_platform_hook(&name);
         let operator = is_operator_hook(&name);
-        if let Some(previous) = overloads.iter().find(|hook| {
+        if let Some(previous) = self.overloads(&name).iter().find(|hook| {
             platform
                 || if operator {
                     same_operands(&hook.sig, &sig)
@@ -237,12 +235,12 @@ impl Checker<'_> {
             return;
         }
         self.check_one_conversion(&name, &sig, span);
-        let overloads = self.decls.hooks.entry(name).or_default();
-        overloads.push(Hook {
+        let hook = Hook {
             key: key.clone(),
             sig,
             span,
-        });
+        };
+        self.decls.hooks.add(name, hook);
     }
 
     /// `E020` when one pair of types has both a `@conversion` and a `@cast`:
@@ -255,9 +253,11 @@ impl Checker<'_> {
         };
         let (from, to) = (sig.params[0].id, sig.returns[0].id);
         let Some(previous) = self
-            .overloads(other)
-            .into_iter()
-            .find(|hook| hook.sig.params[0].id == from && hook.sig.returns[0].id == to)
+            .decls
+            .hooks
+            .taking(other, 0, from)
+            .find(|hook| hook.sig.returns[0].id == to)
+            .map(|hook| hook.span)
         else {
             return;
         };
@@ -269,7 +269,7 @@ impl Checker<'_> {
                 format!("`{from}` converts to `{to}` with a `@conversion` and a `@cast`"),
             )
             .label(span, true, "defined again here")
-            .label(previous.span, false, format!("the `{other}` is here"))
+            .label(previous, false, format!("the `{other}` is here"))
             .note("`as` runs either, so one is enough: `@conversion` also runs without `as`"),
         );
     }
@@ -463,7 +463,7 @@ impl Checker<'_> {
     /// (`HirProgram::panic_message`); `None` when the program defines none,
     /// and `@panic` takes a `@byte_buffer`.
     pub(crate) fn panic_hook_message(&self) -> Option<TypeId> {
-        let hook = self.decls.hooks.get("@compiler_print")?.first()?;
+        let hook = self.decls.hooks.all("@compiler_print").first()?;
         hook.sig.params.first().map(|param| param.id)
     }
 
@@ -480,14 +480,14 @@ impl Checker<'_> {
         };
 
         self.overloads("@format")
-            .into_iter()
-            .find(writes_index)
-            .map(|hook| hook.key)
+            .iter()
+            .find(|hook| writes_index(hook))
+            .map(|hook| hook.key.clone())
     }
 
     /// The overloads of hook `name` (empty when none exist).
-    pub(crate) fn overloads(&self, name: &str) -> Vec<Hook> {
-        self.decls.hooks.get(name).cloned().unwrap_or_default()
+    pub(crate) fn overloads(&self, name: &str) -> &[Hook] {
+        self.decls.hooks.all(name)
     }
 }
 

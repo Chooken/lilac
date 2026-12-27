@@ -1,9 +1,10 @@
 //! The workspace's `lilac.toml`: its settings reach every compile, and its
 //! errors are published on it.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use lilac_span::hash::HashMap;
 
 use lsp_server::{Connection, Message, Notification, Request, RequestId};
 use lsp_types::{
@@ -117,7 +118,7 @@ type Published = HashMap<String, PublishDiagnosticsParams>;
 /// `done` holds and then until the server is quiet, so a compile's other
 /// publishes are in and none is left for the next call.
 fn publishes(client: &Connection, done: impl Fn(&Published) -> bool) -> Published {
-    let mut found = Published::new();
+    let mut found = Published::default();
     let mut quiet = false;
     loop {
         let wait = Duration::from_millis(if quiet { 500 } else { 10_000 });

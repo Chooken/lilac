@@ -5,8 +5,6 @@
 //! `E020`; a nested block may shadow. Parameters and return slots share the
 //! body's outermost scope.
 
-use std::collections::{HashMap, HashSet};
-
 use lilac_ast::{
     BinOp, Block, Expr, FuncBody, FuncDecl, MatchArm, MatchArmBody, MatchPattern, Param, Stmt,
 };
@@ -16,6 +14,7 @@ use lilac_hir::{
     FuncKey, HirArm, HirBlock, HirExpr, HirExprKind, HirFailure, HirFunc, HirLocal, HirOld,
     HirPattern, HirStmt, LocalId, LocalKind, MatchSite, SemanticKind,
 };
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeRef};
 
@@ -83,12 +82,12 @@ impl FnCx {
     pub(crate) fn new(span: Span) -> Self {
         Self {
             locals: Vec::new(),
-            scopes: vec![HashMap::new()],
+            scopes: vec![HashMap::default()],
             scope_spans: vec![span],
             local_scopes: Vec::new(),
-            params: HashSet::new(),
-            signature_only: HashSet::new(),
-            fixed: HashSet::new(),
+            params: HashSet::default(),
+            signature_only: HashSet::default(),
+            fixed: HashSet::default(),
             loops: 0,
             handled: None,
             fail_flag: None,
@@ -97,9 +96,9 @@ impl FnCx {
             assumed: Vec::new(),
             tested: None,
             proved: Vec::new(),
-            ruled_out: HashSet::new(),
-            stated: HashMap::new(),
-            captured: HashMap::new(),
+            ruled_out: HashSet::default(),
+            stated: HashMap::default(),
+            captured: HashMap::default(),
         }
     }
 
@@ -138,7 +137,7 @@ impl FnCx {
 
     /// Opens a block scope over `span`.
     pub(crate) fn open(&mut self, span: Span) {
-        self.scopes.push(HashMap::new());
+        self.scopes.push(HashMap::default());
         self.scope_spans.push(span);
     }
 

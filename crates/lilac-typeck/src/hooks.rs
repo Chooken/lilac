@@ -1,0 +1,56 @@
+//! The concrete hook table: each hook's overloads, found by the type of one of
+//! their parameters. `Standard` alone gives `==` or `@format` hundreds, and
+//! every operator, conversion, hole and drop asks for one, so none of
+//! them walks the whole list.
+
+use lilac_span::hash::HashMap;
+
+use lilac_ty::TypeId;
+
+use crate::Hook;
+
+/// Every hook of the program, by name.
+#[derive(Default)]
+pub(crate) struct Hooks {
+    by_name: HashMap<String, Overloads>,
+}
+
+/// The overloads of one hook, in the order they were added.
+#[derive(Default)]
+struct Overloads {
+    all: Vec<Hook>,
+    /// Those whose parameter at a position has a type, taken by value or by
+    /// reference.
+    taking: HashMap<(usize, TypeId), Vec<usize>>,
+}
+
+impl Hooks {
+    /// The overloads of hook `name` (empty when none exist).
+    pub(crate) fn all(&self, name: &str) -> &[Hook] {
+        self.by_name
+            .get(name)
+            .map_or(&[], |overloads| &overloads.all)
+    }
+
+    /// The overloads of hook `name` whose parameter `at` is a `ty`, by value or
+    /// by reference.
+    pub(crate) fn taking(&self, name: &str, at: usize, ty: TypeId) -> impl Iterator<Item = &Hook> {
+        self.by_name.get(name).into_iter().flat_map(move |hooks| {
+            let found = hooks.taking.get(&(at, ty));
+            found.into_iter().flatten().map(|index| &hooks.all[*index])
+        })
+    }
+
+    pub(crate) fn add(&mut self, name: String, hook: Hook) {
+        let overloads = self.by_name.entry(name).or_default();
+        let index = overloads.all.len();
+        for (at, param) in hook.sig.params.iter().enumerate() {
+            overloads
+                .taking
+                .entry((at, param.id))
+                .or_default()
+                .push(index);
+        }
+        overloads.all.push(hook);
+    }
+}

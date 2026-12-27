@@ -8,13 +8,12 @@
 //! conversions call, so a hook or an alias over a type with such a length is
 //! resolved after every other hook is known ([`Checker::needs_length`]).
 
-use std::collections::HashSet;
-
 use lilac_ast::{Expr, FuncDecl, Type as AstType, TypeShape};
 use lilac_const::{ConstantPanic, Evaluator, Value};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_hir::{FuncKey, HirBlock, HirCallee, HirExpr, HirExprKind};
 use lilac_resolve::{DefId, DefKind};
+use lilac_span::hash::HashSet;
 use lilac_span::Span;
 
 use crate::body::FnCx;
@@ -178,7 +177,7 @@ impl Checker<'_> {
     /// any depth. Returns one that is being checked already: it needs the
     /// length to be known first.
     pub(crate) fn check_used(&mut self, expr: &HirExpr) -> Option<DefId> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut uses = Vec::new();
         collect_uses(expr, &mut uses);
         while let Some(used) = uses.pop() {
@@ -227,7 +226,7 @@ impl Checker<'_> {
     /// another such type, by the last name of their path. Two types of one
     /// name count as one: being listed only moves a hook later.
     pub(crate) fn computed_length_types(&self) -> HashSet<String> {
-        let mut late: HashSet<String> = HashSet::new();
+        let mut late: HashSet<String> = HashSet::default();
         loop {
             let before = late.len();
             for id in self.res.ids() {

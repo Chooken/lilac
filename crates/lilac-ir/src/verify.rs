@@ -1,9 +1,8 @@
 //! Checking a module: the verifier, and the checks of what stays live
 //! after dead-code elimination (`@compile_error`, 128-bit floats).
 
-use std::collections::{HashMap, HashSet};
-
 use lilac_error::{codes, Diagnostic, Diags, ErrorGuaranteed};
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 use lilac_target::Scalar;
 
@@ -24,9 +23,9 @@ use crate::{
 /// # Errors
 ///
 /// Returns [`ErrorGuaranteed`] when at least one site was reported.
-pub fn check_live_compile_errors<S: std::hash::BuildHasher>(
+pub fn check_live_compile_errors(
     module: &LirModule,
-    names: &HashMap<String, String, S>,
+    names: &HashMap<String, String>,
     diags: &mut Diags,
 ) -> Result<(), ErrorGuaranteed> {
     let graph = CallGraph::new(module);
@@ -65,9 +64,9 @@ pub fn check_live_compile_errors<S: std::hash::BuildHasher>(
 /// # Errors
 ///
 /// Returns `Err` after emitting a diagnostic for every such operation.
-pub fn check_live_wide_floats<S: std::hash::BuildHasher>(
+pub fn check_live_wide_floats(
     module: &LirModule,
-    names: &HashMap<String, String, S>,
+    names: &HashMap<String, String>,
     diags: &mut Diags,
 ) -> Result<(), ErrorGuaranteed> {
     let mut graph = None;
@@ -108,7 +107,7 @@ fn wide_float_operations(func: &LirFunc) -> Vec<Span> {
     for block in &func.blocks {
         // A register lives in its block, so its type is its definition's
         // there.
-        let mut types: HashMap<&Reg, &LirTy> = HashMap::new();
+        let mut types: HashMap<&Reg, &LirTy> = HashMap::default();
         for inst in &block.insts {
             spans.extend(wide_float_operation(inst, &types, &wide));
             if let Some((dst, ty)) = defined_reg(inst) {
@@ -251,7 +250,7 @@ impl Verifier<'_> {
         self.verify_globals();
         self.verify_symbols();
         self.verify_formats();
-        let mut seen: HashSet<&str> = HashSet::new();
+        let mut seen: HashSet<&str> = HashSet::default();
         for func in &self.module.funcs {
             if !seen.insert(func.name.as_str()) {
                 self.error(format!("duplicate function `{}`", func.name), Span::dummy());
@@ -427,7 +426,7 @@ impl Verifier<'_> {
                     .iter()
                     .map(|global| (&global.name, global.span)),
             );
-        let mut seen: HashSet<&str> = HashSet::new();
+        let mut seen: HashSet<&str> = HashSet::default();
         for (name, span) in symbols {
             if !seen.insert(name.as_str()) {
                 self.error(format!("duplicate symbol `!{}`", name.as_str()), span);
@@ -616,7 +615,7 @@ impl Verifier<'_> {
                     Span::dummy(),
                 );
             }
-            let mut places: Places<'a> = HashMap::new();
+            let mut places: Places<'a> = HashMap::default();
             self.verify_signature(func, &mut places);
             return;
         }
@@ -627,9 +626,9 @@ impl Verifier<'_> {
             );
             return;
         }
-        let mut places: Places<'a> = HashMap::new();
+        let mut places: Places<'a> = HashMap::default();
         self.verify_signature(func, &mut places);
-        let mut assigned: HashSet<&str> = HashSet::new();
+        let mut assigned: HashSet<&str> = HashSet::default();
         let last = func.blocks.len().saturating_sub(1);
         for (index, block) in func.blocks.iter().enumerate() {
             let has_fallthrough = index < last;
@@ -694,7 +693,7 @@ impl Verifier<'_> {
         assigned: &mut HashSet<&'a str>,
         has_fallthrough: bool,
     ) {
-        let mut regs: Regs = HashMap::new();
+        let mut regs: Regs = HashMap::default();
         for inst in &block.insts {
             self.verify_inst(func, inst, places, &mut regs, assigned);
         }

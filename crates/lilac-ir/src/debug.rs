@@ -4,9 +4,9 @@
 //! ([`DebugSources::new`]); spans then resolve to files, lines and columns
 //! with no [`lilac_span::SourceMap`].
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use lilac_span::hash::HashMap;
 use lilac_span::{line_starts, SourceMap, Span};
 
 use crate::PlaceName;
@@ -115,7 +115,7 @@ impl DebugSources {
             names,
             variables,
             types,
-            variants: HashMap::new(),
+            variants: HashMap::default(),
         }
     }
 
@@ -247,9 +247,9 @@ mod tests {
         let debug = DebugSources::new(
             &sources,
             &[(file, path)],
-            HashMap::new(),
-            HashMap::new(),
-            HashMap::new(),
+            HashMap::default(),
+            HashMap::default(),
+            HashMap::default(),
         );
         let at = |lo: u32| Span::new(lo, lo, file);
         assert_eq!(

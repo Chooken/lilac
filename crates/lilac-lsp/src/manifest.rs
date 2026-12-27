@@ -2,11 +2,11 @@
 //! ([`lilac_manifest::Manifest::read`]), with its diagnostics converted
 //! for publishing on the file.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use lilac_error::Diags;
 use lilac_manifest::{Manifest, LIB_DIR_VAR, MANIFEST_FILE};
+use lilac_span::hash::HashMap;
 use lilac_span::SourceMap;
 use lsp_types::{Diagnostic as LspDiagnostic, Url};
 
@@ -44,7 +44,7 @@ pub fn enclosing(file: &Path) -> Option<PathBuf> {
 /// Reads `workspace/lilac.toml`; `None` when there is none.
 #[must_use]
 pub fn read(workspace: &Path) -> Option<ManifestFile> {
-    let overlay = HashMap::new();
+    let overlay = HashMap::default();
     let mut fs = OverlayFs { overlay: &overlay };
     let bundled = lilac_manifest::bundled_dir(
         std::env::var_os(LIB_DIR_VAR).map(PathBuf::from),

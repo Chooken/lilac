@@ -13,7 +13,6 @@ mod math;
 mod vectors;
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
 
 use inkwell::attributes::{Attribute, AttributeLoc};
 use inkwell::basic_block::BasicBlock;
@@ -36,6 +35,7 @@ use lilac_ir::{
     FloatWidth, Label, Leaf, LirCallee, LirConst, LirFunc, LirGlobal, LirInst, LirLayout,
     LirLayoutKind, LirModule, LirOperand, LirTerm, LirTy, PlaceName, Reg, RmwOp, Symbol,
 };
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 use lilac_target::{Arch, Features, Os, Scalar, Target};
 
@@ -412,7 +412,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// ones a surviving function calls: every `@`-builtin `call`. Names keep
     /// their `@` sigil.
     pub(crate) fn used_builtins(&self) -> HashSet<Leaf> {
-        let mut used = HashSet::new();
+        let mut used = HashSet::default();
         for func in &self.lir.funcs {
             for block in &func.blocks {
                 for inst in &block.insts {
@@ -1001,9 +1001,9 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
 
         let params = function.get_params();
         let mut state = FnState {
-            places: HashMap::new(),
-            place_types: HashMap::new(),
-            regs: HashMap::new(),
+            places: HashMap::default(),
+            place_types: HashMap::default(),
+            regs: HashMap::default(),
             unlikely: unlikely_blocks(func),
         };
         for (index, (place, ty)) in func.ins.iter().enumerate() {
@@ -1026,7 +1026,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             }
         }
 
-        let mut blocks: HashMap<&str, BasicBlock<'ctx>> = HashMap::new();
+        let mut blocks: HashMap<&str, BasicBlock<'ctx>> = HashMap::default();
         for block in &func.blocks {
             let basic_block = self
                 .context

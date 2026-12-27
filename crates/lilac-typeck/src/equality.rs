@@ -6,10 +6,9 @@
 //! `HirProgram::equality` and used, so its body is checked. Lowering writes
 //! the comparison itself (`lilac-lower/src/equality.rs`), as it does a copy.
 
-use std::collections::HashSet;
-
 use lilac_error::{codes, Diagnostic};
 use lilac_hir::{EqualityHook, HirCallee, HirExpr, HirExprKind, Layout};
+use lilac_span::hash::HashSet;
 use lilac_span::Span;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeKind, TypeRef};
 
@@ -32,7 +31,7 @@ impl Checker<'_> {
         what: &str,
     ) -> HirExpr {
         let ty = left.ty;
-        if ty.id != right.ty.id || !self.compares_parts(ty.deref(), span, &mut HashSet::new()) {
+        if ty.id != right.ty.id || !self.compares_parts(ty.deref(), span, &mut HashSet::default()) {
             return self.bit_equality(left, right, span, what);
         }
         HirExpr::new(
@@ -56,8 +55,8 @@ impl Checker<'_> {
             && (self
                 .decls
                 .hooks
-                .get(EQL_HOOK)
-                .is_some_and(|hooks| hooks.iter().any(|hook| compares(&hook.sig, ty.id)))
+                .taking(EQL_HOOK, 0, ty.id)
+                .any(|hook| compares(&hook.sig, ty.id))
                 || self.parts_of(ty).into_iter().any(|part| self.has_eql(part)))
     }
 
@@ -107,8 +106,8 @@ impl Checker<'_> {
         let found = self
             .decls
             .hooks
-            .get(EQL_HOOK)
-            .and_then(|hooks| hooks.iter().find(|hook| compares(&hook.sig, part.id)))
+            .taking(EQL_HOOK, 0, part.id)
+            .find(|hook| compares(&hook.sig, part.id))
             .cloned();
         let Some(hook) = found else {
             return false;
@@ -154,7 +153,9 @@ impl Checker<'_> {
                 && sig.returns.len() == 1
                 && sig.returns[0] == TypeRef::value(bit8)
         };
-        if let Some((HirCallee::Func(key), _)) = self.find_hook("@conversion", span, converts) {
+        if let Some((HirCallee::Func(key), _)) =
+            self.find_hook("@conversion", out.id, span, converts)
+        {
             return Some(key);
         }
         let name = self.show(out);

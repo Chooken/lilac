@@ -3,7 +3,6 @@
 //! consulted, and "add the missing arms" over the last compile's `match`
 //! statements.
 
-use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use lilac_hir::MatchSite;
@@ -77,7 +76,7 @@ pub fn missing_arms(
         title: "Add the missing arms".to_owned(),
         kind: Some(CodeActionKind::REFACTOR_REWRITE),
         edit: Some(WorkspaceEdit {
-            changes: Some(HashMap::from([(uri.clone(), vec![edit])])),
+            changes: Some([(uri.clone(), vec![edit])].into()),
             ..WorkspaceEdit::default()
         }),
         ..CodeAction::default()
@@ -132,7 +131,7 @@ pub fn code_actions(params: &CodeActionParams) -> Vec<CodeActionOrCommand> {
                 kind: Some(CodeActionKind::QUICKFIX),
                 diagnostics: Some(vec![diagnostic.clone()]),
                 edit: Some(WorkspaceEdit {
-                    changes: Some(HashMap::from([(uri, vec![edit])])),
+                    changes: Some([(uri, vec![edit])].into()),
                     ..WorkspaceEdit::default()
                 }),
                 is_preferred: Some(fixes.len() == 1),

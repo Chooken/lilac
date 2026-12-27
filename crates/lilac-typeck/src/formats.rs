@@ -209,7 +209,7 @@ impl Checker<'_> {
         }
         let target = value.ty.id;
         let out = TypeRef::reference(writer);
-        let hook = self.find_hook("@format", span, |sig| {
+        let hook = self.find_hook("@format", target, span, |sig| {
             sig.returns.is_empty()
                 && sig.params.len() == 2
                 && sig.params[0].is_ref

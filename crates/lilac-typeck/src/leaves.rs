@@ -13,12 +13,11 @@
 //! intrinsics do (`testing.rs`). A template's answer depends on its
 //! arguments, so it is `HirExprKind::Unanswered`.
 
-use std::collections::HashMap;
-
 use lilac_ast::Expr;
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_hir::intrinsics::{Intrinsic, Slot};
 use lilac_hir::{HirCallee, HirExpr, HirExprKind, HirPattern, HirValueArm, Layout};
+use lilac_span::hash::HashMap;
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
@@ -58,7 +57,7 @@ impl Checker<'_> {
             self.intrinsic_arity(name, 1, args.len(), span)?;
             let ty = self.layout_type(fcx, &args[0])?;
             let kind = match ty {
-                Some(ty) => HirExprKind::Int(self.leaf_count(ty, &mut HashMap::new())),
+                Some(ty) => HirExprKind::Int(self.leaf_count(ty, &mut HashMap::default())),
                 None => HirExprKind::Unanswered,
             };
             return Ok(Called::Value(HirExpr::new(
@@ -94,7 +93,7 @@ impl Checker<'_> {
                 HirExprKind::Unanswered,
             )));
         };
-        let count = self.leaf_count(ty, &mut HashMap::new());
+        let count = self.leaf_count(ty, &mut HashMap::default());
         if count > MAX_LAYOUT_LEAVES {
             return Err(self.diags.emit(
                 Diagnostic::error(

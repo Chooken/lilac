@@ -192,7 +192,7 @@ impl Checker<'_> {
     ) -> Option<HirExpr> {
         let walker = visitor.ty.id;
         let field = operand.ty.id;
-        let hook = self.find_hook("@field", span, |sig| {
+        let hook = self.find_hook("@field", walker, span, |sig| {
             sig.returns.is_empty()
                 && sig.params.len() == 3
                 && sig.params[0].is_ref

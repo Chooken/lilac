@@ -9,12 +9,11 @@
 //! errors (those inside its condition) are reported, and the check of the
 //! whole program reports everything else.
 
-use std::collections::HashMap;
-
 use lilac_const::{Evaluator, Value};
 use lilac_error::{codes, Diagnostic, Diags, Level};
 use lilac_hir::HirProgram;
 use lilac_resolve::{ConditionId, Resolved};
+use lilac_span::hash::HashMap;
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeRef, Types};
 
@@ -65,7 +64,7 @@ pub fn decide_conditions(
         let progress = selected
             .iter()
             .any(|(selected, _)| !matches!(selected, Selected::Failed));
-        let mut decisions = HashMap::new();
+        let mut decisions = HashMap::default();
         for (id, (selected, own)) in open.into_iter().zip(selected) {
             let tests = &res.conditions[id.0].tests;
             let arm = match selected {

@@ -1,13 +1,12 @@
 //! `@array(T, N)`: the type syntax, the zeroed literal `@array(T, N) {}`,
 //! `@array_at`/`@array_len`, and the rule that elements have no RAII hooks.
 
-use std::collections::HashMap;
-
 use lilac_ast::{Expr, StructField, Type as AstType};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_hir::intrinsics::{Intrinsic, Slot};
 use lilac_hir::{HirCallee, HirExpr, HirExprKind, Layout, SemanticKind};
 use lilac_resolve::DefId;
+use lilac_span::hash::HashMap;
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
@@ -192,7 +191,7 @@ impl Checker<'_> {
     /// payload that, has an RAII hook, itself or inside: both copy and drop
     /// as plain bytes. Runs once hooks are bound.
     pub(crate) fn check_array_hooks(&mut self) {
-        let mut known = HashMap::new();
+        let mut known = HashMap::default();
         for (id, span) in std::mem::take(&mut self.layouts.arrays) {
             let TypeKind::Array { elem, .. } = *self.types.kind(id) else {
                 continue;

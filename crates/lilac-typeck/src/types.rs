@@ -5,12 +5,11 @@
 //! also when its member hooks are instantiated and registered, so operators,
 //! conversions and RAII hooks of `Box[@bit32]` exist as soon as the type does.
 
-use std::collections::HashSet;
-
 use lilac_ast::{FuncType, Type as AstType, TypeShape};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_hir::{FuncKey, HirPattern, Layout, SemanticKind, TypeHooks};
 use lilac_resolve::{DefId, DefKind};
+use lilac_span::hash::HashSet;
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
@@ -936,10 +935,9 @@ impl Checker<'_> {
 
     /// The RAII hook `name` whose first parameter is `ref ty`.
     pub(crate) fn raii_hook(&self, name: &str, ty: TypeId) -> Option<FuncKey> {
-        self.decls.hooks.get(name)?.iter().find_map(|hook| {
-            let first = hook.sig.params.first()?;
-            (first.is_ref && first.id == ty).then(|| hook.key.clone())
-        })
+        let mut hooks = self.decls.hooks.taking(name, 0, ty);
+        let hook = hooks.find(|hook| hook.sig.params[0].is_ref)?;
+        Some(hook.key.clone())
     }
 
     /// The fields of an object type: `(name, type)`, or a `tagless

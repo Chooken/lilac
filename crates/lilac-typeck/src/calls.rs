@@ -235,7 +235,7 @@ impl Checker<'_> {
             if let Some(called) = self.stand_in_hook_call(fcx, name, args, span) {
                 return called;
             }
-            let overloads = self.overloads(name);
+            let overloads = self.overloads(name).to_vec();
             if overloads.is_empty() {
                 let mut diagnostic = Diagnostic::error(
                     codes::E021,

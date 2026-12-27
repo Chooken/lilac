@@ -3,10 +3,9 @@
 //! in the instructions the backend was given, which is what its time goes by
 //! in a debug build.
 
-use std::collections::HashMap;
-
 use lilac_driver::Session;
 use lilac_ir::LirModule;
+use lilac_span::hash::HashMap;
 
 use crate::calls::without_arguments;
 
@@ -28,7 +27,7 @@ fn text(mut sizes: Vec<(&str, usize)>) -> String {
     if total == 0 {
         return String::new();
     }
-    let mut generics: HashMap<String, (usize, usize)> = HashMap::new();
+    let mut generics: HashMap<String, (usize, usize)> = HashMap::default();
     for (name, size) in &sizes {
         if name.contains('[') {
             let (count, all) = generics.entry(without_arguments(name)).or_default();

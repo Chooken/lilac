@@ -1,11 +1,10 @@
 //! Analysis index derived from the retained session (editor queries).
 
-use std::collections::HashMap;
-
 use lilac_driver::{Analysis, LirStage, Session};
 use lilac_hir::{AliasSite, HoleSite, LocalSite, NameSite, SemanticSite};
 use lilac_ir::LirModule;
 use lilac_resolve::{DefId, DefKind};
+use lilac_span::hash::HashMap;
 use lilac_span::{FileId, Span};
 use lilac_ty::TypeRef;
 use lsp_types::Url;
@@ -108,7 +107,7 @@ impl Retained {
 /// Builds the index from a session's retained analysis.
 fn build_index(analysis: &Analysis) -> AnalysisIndex {
     let resolved = &analysis.resolved;
-    let mut defs = HashMap::new();
+    let mut defs = HashMap::default();
     for id in resolved.ids() {
         let def = resolved.def(id);
         let kind = match &def.kind {
@@ -189,7 +188,7 @@ fn hole_key(site: &HoleSite) -> (u32, u32, u32, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
+    use lilac_span::hash::HashMap;
 
     use lilac_span::FileId;
     use lsp_types::Url;
@@ -201,8 +200,8 @@ mod tests {
         let uri = Url::parse("file:///c:/test.lilac").expect("uri");
         Retained::build(
             session,
-            HashMap::from([(FileId(0), uri.clone())]),
-            HashMap::from([(uri, FileId(0))]),
+            HashMap::from_iter([(FileId(0), uri.clone())]),
+            HashMap::from_iter([(uri, FileId(0))]),
         )
     }
 
@@ -220,8 +219,8 @@ mod tests {
         let uri = Url::parse("file:///c:/t.lilac").expect("uri");
         let retained = Retained::build_with_stages(
             session,
-            HashMap::from([(FileId(0), uri.clone())]),
-            HashMap::from([(uri, FileId(0))]),
+            HashMap::from_iter([(FileId(0), uri.clone())]),
+            HashMap::from_iter([(uri, FileId(0))]),
             stages,
         );
         let names: Vec<&str> = retained

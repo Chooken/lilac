@@ -22,10 +22,11 @@ pub mod intrinsics;
 
 pub use constant::{Known, Value};
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 
 use lilac_float::FloatBits;
 use lilac_resolve::DefId;
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 use lilac_ty::{TypeId, TypeRef};
 

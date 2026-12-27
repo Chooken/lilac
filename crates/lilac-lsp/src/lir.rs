@@ -50,9 +50,9 @@ pub fn lir_payload(retained: &Retained, _uri: &Url, stage: &str) -> Option<Value
 mod tests {
     use super::*;
     use crate::index::{LirStages, Retained};
+    use lilac_span::hash::HashMap;
     use lilac_span::FileId;
     use lsp_types::Url;
-    use std::collections::HashMap;
 
     #[test]
     fn payload_reports_stage_text_spans_and_files() {
@@ -68,8 +68,8 @@ mod tests {
         // Two files: `files` must carry every FileId, not just the opened one.
         let retained = Retained::build_with_stages(
             session,
-            HashMap::from([(FileId(0), uri.clone()), (FileId(1), other.clone())]),
-            HashMap::from([(uri.clone(), FileId(0)), (other.clone(), FileId(1))]),
+            HashMap::from_iter([(FileId(0), uri.clone()), (FileId(1), other.clone())]),
+            HashMap::from_iter([(uri.clone(), FileId(0)), (other.clone(), FileId(1))]),
             stages,
         );
 
@@ -88,8 +88,11 @@ mod tests {
 
     #[test]
     fn payload_is_none_for_an_unknown_stage() {
-        let retained =
-            Retained::build(lilac_driver::Session::new(), HashMap::new(), HashMap::new());
+        let retained = Retained::build(
+            lilac_driver::Session::new(),
+            HashMap::default(),
+            HashMap::default(),
+        );
         let uri = Url::parse("file:///c:/t.lilac").expect("uri");
         assert!(lir_payload(&retained, &uri, "nope").is_none());
     }

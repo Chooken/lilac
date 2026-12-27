@@ -7,11 +7,10 @@
 //! [`Types::display`]: lilac_ty::Types::display
 //! [`Types::add_alias`]: lilac_ty::Types::add_alias
 
-use std::collections::HashSet;
-
 use lilac_ast::TypeShape;
 use lilac_error::{codes, Diagnostic};
 use lilac_resolve::{DefId, DefKind, Origin, Visibility};
+use lilac_span::hash::HashSet;
 use lilac_span::Span;
 use lilac_ty::TypeRef;
 

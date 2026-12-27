@@ -7,12 +7,11 @@
 //! They are keyed by span, not by `ExprId`: a hint is about source text,
 //! which every instance of a generic shares, each with numbers of its own.
 
-use std::collections::{HashMap, HashSet};
-
 use lilac_ast::{Param, TypeShape};
 use lilac_error::Level;
 use lilac_hir::LocalKind;
 use lilac_resolve::{DefKind, Visibility};
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 use lsp_types::{Diagnostic as LspDiagnostic, DiagnosticSeverity, DiagnosticTag, TextEdit};
 
@@ -59,7 +58,7 @@ pub fn hints(retained: &Retained) -> Vec<Hint> {
 
     // Locals and parameters: a declaration that is its own only site
     // (unreachable code is faded whole instead).
-    let mut used: HashSet<Span> = HashSet::new();
+    let mut used: HashSet<Span> = HashSet::default();
     for site in &index.locals {
         if site.span != site.decl {
             used.insert(site.decl);
@@ -90,7 +89,7 @@ pub fn hints(retained: &Retained) -> Vec<Hint> {
     }
 
     // `using … as` aliases: a declaration no path head names.
-    let mut named: HashMap<Span, bool> = HashMap::new();
+    let mut named: HashMap<Span, bool> = HashMap::default();
     for site in &index.aliases {
         *named.entry(site.decl).or_default() |= site.span != site.decl;
     }

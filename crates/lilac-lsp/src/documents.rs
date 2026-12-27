@@ -6,8 +6,9 @@
 //! produced, so a request answered from an older compile maps the cursor
 //! back through exactly the edits made since ([`map_offset`]).
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+
+use lilac_span::hash::HashMap;
 
 use lsp_types::{DidChangeTextDocumentParams, TextDocumentItem, Url};
 
@@ -212,7 +213,7 @@ impl Documents {
     /// document's own path and its canonical form (see `OverlayFs`).
     #[must_use]
     pub fn overlay(&self) -> HashMap<PathBuf, String> {
-        let mut overlay = HashMap::new();
+        let mut overlay = HashMap::default();
         for document in self.map.values() {
             if let Ok(canonical) = std::fs::canonicalize(&document.path) {
                 overlay.insert(canonical, document.text.clone());

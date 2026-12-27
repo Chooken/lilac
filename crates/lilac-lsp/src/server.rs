@@ -1,6 +1,5 @@
 //! Server state: documents, compile loop, and diagnostics publishing.
 
-use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,6 +9,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender};
 use lilac_driver::Target;
 use lilac_manifest::{Manifest, Overrides, Settings};
+use lilac_span::hash::{HashMap, HashSet};
 use lsp_server::{Connection, Message, Notification, Request, Response};
 use lsp_types::{
     Diagnostic as LspDiagnostic, DidChangeConfigurationParams, DidChangeTextDocumentParams,
@@ -174,12 +174,12 @@ impl Server {
             jobs,
             results,
             reported_panic: None,
-            published: HashSet::new(),
+            published: HashSet::default(),
             shutdown: false,
             project: None,
-            per_file: HashMap::new(),
+            per_file: HashMap::default(),
             compiled: None,
-            compiled_versions: HashMap::new(),
+            compiled_versions: HashMap::default(),
             parked: Vec::new(),
             ir_view: IrView::Unused,
         };
@@ -620,7 +620,7 @@ impl Server {
 
     /// Symbols matching `query` from every retained compile, each once.
     fn workspace_symbols(&self, query: &str) -> Vec<lsp_types::WorkspaceSymbol> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let compiles = self
             .project
             .iter()

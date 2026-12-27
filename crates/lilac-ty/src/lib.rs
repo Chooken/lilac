@@ -5,10 +5,10 @@
 mod mangle;
 mod unify;
 
-use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use lilac_resolve::DefId;
+use lilac_span::hash::HashMap;
 
 pub use mangle::{demangle, demangle_bounded, demangle_text, DEMANGLE_LIMIT};
 
@@ -497,7 +497,7 @@ impl Types {
     /// rewritten once, and one without a parameter is kept as it is, so the
     /// cost is linear in the types `ty` names, however large its text.
     pub fn substitute(&mut self, ty: TypeRef, args: &[TypeRef]) -> TypeRef {
-        self.substitute_in(ty, args, &mut HashMap::new())
+        self.substitute_in(ty, args, &mut HashMap::default())
     }
 
     /// [`Types::substitute`], with `done` holding each by-value type

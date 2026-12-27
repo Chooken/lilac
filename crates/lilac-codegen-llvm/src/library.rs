@@ -6,12 +6,11 @@
 //! COFF, where nothing is exported unless it says so, the exports are
 //! `dllexport`.
 
-use std::collections::HashSet;
-
 use inkwell::module::{Linkage, Module};
 use inkwell::values::GlobalValue;
 use inkwell::{DLLStorageClass, GlobalVisibility};
 use lilac_ir::LirModule;
+use lilac_span::hash::HashSet;
 use lilac_target::{Os, Target};
 
 use crate::threads::append_assembly;

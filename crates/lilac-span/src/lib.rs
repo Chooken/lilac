@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod hash;
+
 use std::collections::HashMap;
 
 /// Index of a file in the [`SourceMap`].

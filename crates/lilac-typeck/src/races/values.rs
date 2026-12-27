@@ -5,13 +5,14 @@
 //! its fields on in order. A value nothing is seen to flow to (one read
 //! from memory) may be any function taken with its type.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 
 use lilac_hir::{
     FuncKey, HirBlock, HirCallee, HirExpr, HirExprKind, HirFunc, HirPattern, HirStmt, Layout,
     LocalId,
 };
 use lilac_resolve::DefId;
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_ty::{TypeId, TypeRef};
 
 use crate::Checker;

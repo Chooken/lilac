@@ -22,12 +22,12 @@
 //! [`super`], this follows no function whose type was cast away.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 
 use lilac_hir::{
     ExprId, FuncKey, HirBlock, HirCallee, HirExpr, HirExprKind, HirFunc, HirOld, HirPath, HirStmt,
 };
 use lilac_resolve::DefId;
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_ty::{Builtin, TypeId, TypeRef};
 
 use super::{global_of, Change, Facts, Owned, Summary};
@@ -54,7 +54,7 @@ impl<'f, 'c, 'a> Search<'f, 'c, 'a> {
         summaries: &'f [Summary],
         taken: &HashSet<(FuncKey, TypeId)>,
     ) -> Self {
-        let mut by_type: HashMap<TypeId, Vec<usize>> = HashMap::new();
+        let mut by_type: HashMap<TypeId, Vec<usize>> = HashMap::default();
         for (key, ty) in taken {
             if let Some(index) = facts.index.get(key) {
                 by_type.entry(*ty).or_default().push(*index);
@@ -71,7 +71,7 @@ impl<'f, 'c, 'a> Search<'f, 'c, 'a> {
 
     /// The assignments of `func` that take the old value.
     pub(super) fn find(&self, func: &HirFunc) -> Taken {
-        let mut taken = Taken::new();
+        let mut taken = Taken::default();
         if let Some(body) = &func.body {
             for_each_assign(body, &mut |place, value, old| {
                 if matches!(old, HirOld::Full) {
@@ -246,14 +246,13 @@ impl<'f, 'c, 'a> Search<'f, 'c, 'a> {
         let mut found = Reached::default();
         found.called.push(start);
         for hook in ["@panic_head", "@compiler_print", "@exit"] {
-            let hooks = self.facts.c.decls.hooks.get(hook);
-            let hook = hooks.and_then(|hooks| hooks.first());
+            let hook = self.facts.c.decls.hooks.all(hook).first();
             found
                 .called
                 .extend(hook.and_then(|hook| self.facts.index.get(&hook.key)));
         }
 
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while let Some(index) = found.called.pop() {
             if !seen.insert(index) {
                 continue;

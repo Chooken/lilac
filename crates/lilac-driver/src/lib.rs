@@ -4,7 +4,6 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -15,6 +14,7 @@ use lilac_error::{
 };
 use lilac_ir::LirModule;
 use lilac_module::Fs;
+use lilac_span::hash::HashSet;
 use lilac_span::{FileId, SourceMap};
 
 mod builds;
@@ -29,13 +29,7 @@ pub use lilac_target::{
     Arch, CodeModel, Cpu, LinkFlavor, LinkInfo, OptimizeMode, Os, Target, LIB_SYSTEM,
 };
 
-/// The stack a compile needs: run [`Session`]s on a thread this big.
-///
-/// Every pass recurses over the syntax tree, and the parser bounds its
-/// nesting (`lilac_parse::MAX_NESTING`), so this covers the deepest program
-/// it accepts, in a debug build. It is reserved address space, not memory
-/// used up front. The main thread's stack (1 MiB on Windows) is too small.
-pub const COMPILE_STACK_BYTES: usize = 64 << 20;
+pub use lilac_typeck::COMPILE_STACK_BYTES;
 
 /// How many errors a terminal shows ([`Session::render_diagnostics`]); the
 /// summary counts the rest. The session keeps them all, and JSON output
@@ -142,7 +136,7 @@ pub struct Analysis {
     /// Type table (for rendering types).
     pub types: lilac_ty::Types,
     /// Declared signature of every function and hook.
-    pub sigs: std::collections::HashMap<lilac_resolve::DefId, lilac_ty::FuncSig>,
+    pub sigs: lilac_span::hash::HashMap<lilac_resolve::DefId, lilac_ty::FuncSig>,
     /// Checked HIR (carries `uses`), with the sites inside top-level
     /// conditions. Its `semantics` moved to [`Analysis::semantics`].
     pub hir: lilac_hir::HirProgram,
@@ -373,7 +367,7 @@ pub struct Output {
     /// ([`Session::imports`]).
     imports: Vec<SystemImport>,
     /// The functions' source names ([`Session::names`]).
-    names: std::collections::HashMap<String, String>,
+    names: lilac_span::hash::HashMap<String, String>,
     /// A shared library's visible names ([`Session::exports`]).
     exports: Vec<String>,
     /// Where the module's spans point ([`Session::debug_sources`]).
@@ -920,7 +914,7 @@ impl Session {
         &mut self,
         lir: &mut LirModule,
         entry_roots: &[lilac_ir::Symbol],
-        symbols: &std::collections::HashMap<lilac_hir::FuncKey, lilac_ir::Symbol>,
+        symbols: &lilac_span::hash::HashMap<lilac_hir::FuncKey, lilac_ir::Symbol>,
         resolved: &lilac_resolve::Resolved,
     ) -> Result<(), ErrorGuaranteed> {
         let exports: HashSet<String> = lir
@@ -975,7 +969,7 @@ impl Session {
     fn library_exports(
         &mut self,
         lir: &LirModule,
-        symbols: &std::collections::HashMap<lilac_hir::FuncKey, lilac_ir::Symbol>,
+        symbols: &lilac_span::hash::HashMap<lilac_hir::FuncKey, lilac_ir::Symbol>,
         resolved: &lilac_resolve::Resolved,
     ) -> Result<Vec<(String, String)>, ErrorGuaranteed> {
         let own: HashSet<&str> = symbols
@@ -1019,7 +1013,7 @@ impl Session {
     /// The source name of each function of the last compile, by its symbol
     /// (`Standard.Collections.List[Standard.Int].add`).
     #[must_use]
-    pub fn names(&self) -> &std::collections::HashMap<String, String> {
+    pub fn names(&self) -> &lilac_span::hash::HashMap<String, String> {
         &self.output.names
     }
 
@@ -2246,8 +2240,8 @@ main: function () nothing {
     }
 
     struct TestFs {
-        files: std::collections::HashMap<PathBuf, String>,
-        dirs: std::collections::HashMap<PathBuf, Vec<PathBuf>>,
+        files: lilac_span::hash::HashMap<PathBuf, String>,
+        dirs: lilac_span::hash::HashMap<PathBuf, Vec<PathBuf>>,
     }
 
     impl lilac_module::Fs for TestFs {

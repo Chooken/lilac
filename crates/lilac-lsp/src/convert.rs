@@ -1,9 +1,9 @@
 //! Diagnostic and position conversion.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
 
 use lilac_error::{Diagnostic, Level, TraceFrame};
+use lilac_span::hash::HashSet;
 use lilac_span::{FileId, SourceFile, SourceMap, Span};
 use lsp_types::{
     Diagnostic as LspDiagnostic, DiagnosticRelatedInformation, DiagnosticSeverity, Location,
@@ -250,7 +250,7 @@ pub fn trace_diagnostics(
         .iter()
         .find(|label| label.primary)
         .and_then(|label| Some((uri_of(label.span.file)?, span_range(sources, label.span)?)));
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut out = Vec::new();
     for frame in callers(diag) {
         if !seen.insert(frame.span) {

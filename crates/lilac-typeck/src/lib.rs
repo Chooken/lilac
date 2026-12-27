@@ -29,6 +29,7 @@ mod failure;
 mod fields;
 mod formats;
 mod generics;
+mod hooks;
 mod infer;
 mod layout;
 mod leaves;
@@ -37,6 +38,7 @@ mod literals;
 mod liveness;
 mod memory;
 mod own;
+mod parallel;
 mod paths;
 mod places;
 mod races;
@@ -59,14 +61,15 @@ mod tests;
 
 pub use conditions::decide_conditions;
 pub use constants::BadConstant;
+pub use parallel::COMPILE_STACK_BYTES;
 
-use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use lilac_error::{codes, Diagnostic, Diags, ErrorGuaranteed};
 use lilac_hir::{FuncKey, HirFunc, HirProgram};
 use lilac_resolve::{ArmId, DefId, DefKind, Resolved};
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::{FileId, Span};
 use lilac_target::Target;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeKind, TypeRef, Types};
@@ -404,7 +407,7 @@ impl<'a> Checker<'a> {
             generics: GenericErrors::default(),
             assumed: Assumed::default(),
             bad_constants: Vec::new(),
-            lent: HashMap::new(),
+            lent: HashMap::default(),
             out: HirProgram::default(),
             env: Env::default(),
             empty_names: 0,
@@ -567,7 +570,7 @@ impl Checker<'_> {
     /// template has too, about no parameter) from its arguments'. A template
     /// may fail another instance, whose generic is then checked in turn.
     fn check_failed_templates(&mut self) {
-        let mut tried = HashSet::new();
+        let mut tried = HashSet::default();
         loop {
             let defs: Vec<DefId> = self
                 .generics
@@ -1064,7 +1067,7 @@ impl Checker<'_> {
     /// parameters are substituted (each parameter matched on its own, so
     /// this may say yes too often, never too rarely).
     pub(crate) fn could_match(&self, a: TypeId, b: TypeId) -> bool {
-        self.could_match_in(a, b, &mut HashSet::new())
+        self.could_match_in(a, b, &mut HashSet::default())
     }
 
     /// [`Self::could_match`], remembering pairs already found to match, so
@@ -1355,16 +1358,10 @@ impl Checker<'_> {
 
     /// Every concrete `hook`, a conversion, as `(from, to)`.
     fn hook_pairs(&self, hook: &str) -> Vec<(TypeId, TypeId)> {
-        self.decls
-            .hooks
-            .get(hook)
-            .map(|hooks| {
-                hooks
-                    .iter()
-                    .filter(|hook| hook.sig.params.len() == 1 && hook.sig.returns.len() == 1)
-                    .map(|hook| (hook.sig.params[0].id, hook.sig.returns[0].id))
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.overloads(hook)
+            .iter()
+            .filter(|hook| hook.sig.params.len() == 1 && hook.sig.returns.len() == 1)
+            .map(|hook| (hook.sig.params[0].id, hook.sig.returns[0].id))
+            .collect()
     }
 }

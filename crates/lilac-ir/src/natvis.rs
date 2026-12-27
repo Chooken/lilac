@@ -117,7 +117,7 @@ fn escaped(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use lilac_span::hash::HashMap;
 
     use lilac_target::Target;
 
@@ -141,7 +141,7 @@ mod tests {
             has_payload,
         };
         let variants = vec![variant("Red", 0, false), variant("Custom", 7, true)];
-        let variants = HashMap::from([
+        let variants = HashMap::from_iter([
             ("Box[Color]".to_owned(), variants),
             // Not in the module, so not in the file.
             ("Gone".to_owned(), Vec::new()),

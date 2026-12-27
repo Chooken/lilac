@@ -15,10 +15,10 @@
 //!   C entries, assembly). Other parts declare those and keep private
 //!   copies of the routines that hold no state.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Barrier;
 
 use lilac_ir::{LirCallee, LirFunc, LirInst, LirModule};
+use lilac_span::hash::{HashMap, HashSet};
 
 /// The instructions a part should hold at least, before a module is split
 /// further.
@@ -92,8 +92,8 @@ pub(crate) fn plan(lir: &LirModule, count: usize) -> Vec<Part<'_>> {
     let mut parts: Vec<Part<'_>> = (0..count)
         .map(|index| Part {
             index,
-            owned: HashSet::new(),
-            copies: HashSet::new(),
+            owned: HashSet::default(),
+            copies: HashSet::default(),
         })
         .collect();
     let mut loads = vec![0usize; count];

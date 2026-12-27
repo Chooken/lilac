@@ -31,11 +31,12 @@ mod values;
 mod walk;
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use lilac_error::{codes, Diagnostic};
 use lilac_hir::{FuncKey, HirFunc};
 use lilac_resolve::{DefId, Origin};
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 use lilac_ty::{TypeId, TypeRef};
 
@@ -157,7 +158,7 @@ impl<'c, 'a> Program<'c, 'a> {
 
     /// The top-level hook `name`.
     fn hook(&self, name: &str) -> Option<usize> {
-        let hook = self.c.decls.hooks.get(name)?.first()?;
+        let hook = self.c.decls.hooks.all(name).first()?;
         self.func(&hook.key)
     }
 
@@ -205,7 +206,7 @@ impl<'c, 'a> Program<'c, 'a> {
             return known.clone();
         }
         let mut found = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut stack = vec![ty];
         while let Some(ty) = stack.pop() {
             if ty.is_ref || !seen.insert(ty.id) {
@@ -225,8 +226,37 @@ impl<'c, 'a> Program<'c, 'a> {
     /// "nothing" and grow until none changes. `None` when the check was
     /// cancelled.
     fn events(&self) -> Option<Vec<Vec<Event>>> {
-        let callees: Vec<Vec<usize>> = (0..self.funcs.len())
-            .map(|index| walk::callees(self, index))
+        // Most functions of a library are used by no program, so only those
+        // something here asks about are walked.
+        let lent = self.c.lent.keys().filter_map(|key| self.func(key));
+        let asked = self.roots().chain(self.library_exports());
+        let asked = asked.chain(self.ends()).chain(self.hook("@disconnect"));
+        let mut reached = Callees::new(self);
+        reached.add(asked.chain(lent));
+        loop {
+            let events = self.events_of(&reached)?;
+            // A function given away, or run by a thread, is called by none.
+            let known = &reached.of;
+            let used = events.iter().flatten().flat_map(|event| match &event.what {
+                What::Call(index) => vec![*index],
+                What::Start(entries) => entries.iter().copied().collect(),
+                What::Use(_) | What::Change(_) => Vec::new(),
+            });
+            let missing: Vec<usize> = used.filter(|index| known[*index].is_none()).collect();
+            if missing.is_empty() {
+                return Some(events);
+            }
+            reached.add(missing.into_iter());
+        }
+    }
+
+    /// What each function `reached` does.
+    fn events_of(&self, reached: &Callees) -> Option<Vec<Vec<Event>>> {
+        let callees: Vec<Vec<usize>> = reached
+            .of
+            .iter()
+            .cloned()
+            .map(Option::unwrap_or_default)
             .collect();
         let order = crate::stays::callees_first(&callees);
         let mut place = vec![0; self.funcs.len()];
@@ -241,7 +271,8 @@ impl<'c, 'a> Program<'c, 'a> {
         }
         let mut summaries = vec![Summary::default(); self.funcs.len()];
         let mut events = vec![Vec::new(); self.funcs.len()];
-        let mut queue: BTreeSet<usize> = (0..self.funcs.len()).collect();
+        let is_reached = |at: &usize| reached.of[order[*at]].is_some();
+        let mut queue: BTreeSet<usize> = (0..self.funcs.len()).filter(is_reached).collect();
         while let Some(at) = queue.pop_first() {
             if self.c.cancelled() {
                 return None;
@@ -343,10 +374,37 @@ impl<'c, 'a> Program<'c, 'a> {
     }
 }
 
+/// What each function calls, for those reached from what was asked for.
+struct Callees<'p, 'c, 'a> {
+    program: &'p Program<'c, 'a>,
+    of: Vec<Option<Vec<usize>>>,
+}
+
+impl<'p, 'c, 'a> Callees<'p, 'c, 'a> {
+    fn new(program: &'p Program<'c, 'a>) -> Self {
+        Self {
+            program,
+            of: vec![None; program.funcs.len()],
+        }
+    }
+
+    /// Adds `asked` and everything they may call.
+    fn add(&mut self, asked: impl Iterator<Item = usize>) {
+        let mut queue: Vec<usize> = asked.collect();
+        while let Some(index) = queue.pop() {
+            if self.of[index].is_none() {
+                let callees = walk::callees(self.program, index);
+                queue.extend(callees.iter().copied());
+                self.of[index] = Some(callees);
+            }
+        }
+    }
+}
+
 /// Where the functions `queue`, or what they call, use what `lent` says is
 /// another's; a thread one starts aside.
 fn use_within(events: &[Vec<Event>], mut queue: Vec<usize>, lent: &Lent) -> Option<Span> {
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     while let Some(index) = queue.pop() {
         if !seen.insert(index) {
             continue;
@@ -396,7 +454,7 @@ impl Found {
         let mut found = Found::default();
         let mut threads = BTreeSet::new();
         // Each function is walked at most twice: before a start, and after.
-        let mut seen: HashMap<usize, bool> = HashMap::new();
+        let mut seen: HashMap<usize, bool> = HashMap::default();
         let roots = program.roots().map(|index| (index, None));
         let mut queue: VecDeque<(usize, Option<Span>)> = roots.collect();
         let mut ended = false;
@@ -454,7 +512,7 @@ impl Found {
 
     /// What the thread code from `queue` on does.
     fn walk_threads(&mut self, events: &[Vec<Event>], mut queue: VecDeque<usize>) {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while let Some(index) = queue.pop_front() {
             if !seen.insert(index) {
                 continue;

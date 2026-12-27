@@ -35,17 +35,19 @@ mod in_place;
 pub(crate) mod walk;
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use lilac_error::Diagnostic;
 use lilac_hir::{Effects, FuncKey, HirCallee, HirExprKind, HirFunc, Intrinsic, Layout, LocalId};
 use lilac_resolve::DefId;
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 use lilac_ty::{TypeId, TypeKind, TypeRef};
 
 use crate::accesses::Accesses;
-use crate::{Checker, State};
+use crate::{parallel, Checker, State};
 
 /// The most fields a [`Point`] names: past them it stands for the whole
 /// part, so a recursive type has finitely many.
@@ -189,18 +191,38 @@ struct Owned {
 struct Facts<'c, 'a> {
     c: &'c Checker<'a>,
     funcs: &'c [HirFunc],
-    index: HashMap<&'c FuncKey, usize>,
+    index: Arc<HashMap<&'c FuncKey, usize>>,
     owned: RefCell<HashMap<TypeId, Rc<Owned>>>,
     holds: RefCell<HashMap<TypeId, bool>>,
     raw: RefCell<HashMap<TypeId, bool>>,
     drops: RefCell<HashMap<TypeId, bool>>,
     /// What the functions whose address the program takes do to values
     /// behind access hooks. Known once the summaries are.
-    by_values: BTreeSet<(Shared, Change)>,
+    by_values: Arc<BTreeSet<(Shared, Change)>>,
     /// What those do to globals, by their type as a function value. A call
     /// through one whose type was cast away is not followed: it would be a
     /// change by anything, and every allocation is one.
-    globals_by_values: HashMap<TypeId, BTreeSet<(u32, Change)>>,
+    globals_by_values: Arc<HashMap<TypeId, BTreeSet<(u32, Change)>>>,
+}
+
+impl<'c, 'a> Facts<'c, 'a> {
+    fn new(
+        c: &'c Checker<'a>,
+        funcs: &'c [HirFunc],
+        index: &Arc<HashMap<&'c FuncKey, usize>>,
+    ) -> Self {
+        Self {
+            c,
+            funcs,
+            index: Arc::clone(index),
+            owned: RefCell::default(),
+            holds: RefCell::default(),
+            raw: RefCell::default(),
+            drops: RefCell::default(),
+            by_values: Arc::default(),
+            globals_by_values: Arc::default(),
+        }
+    }
 }
 
 impl Facts<'_, '_> {
@@ -449,21 +471,9 @@ impl Checker<'_> {
     }
 
     fn find_stays(&self, funcs: &[HirFunc], accessing: &HashSet<usize>) -> Found {
-        let mut facts = Facts {
-            c: self,
-            funcs,
-            index: funcs
-                .iter()
-                .enumerate()
-                .map(|(index, func)| (&func.key, index))
-                .collect(),
-            owned: RefCell::default(),
-            holds: RefCell::default(),
-            raw: RefCell::default(),
-            drops: RefCell::default(),
-            by_values: BTreeSet::new(),
-            globals_by_values: HashMap::new(),
-        };
+        let keys = funcs.iter().enumerate();
+        let index = Arc::new(keys.map(|(index, func)| (&func.key, index)).collect());
+        let mut facts = Facts::new(self, funcs, &index);
         let callees: Vec<Vec<usize>> = funcs
             .iter()
             .map(|func| {
@@ -505,20 +515,27 @@ impl Checker<'_> {
                 queue.extend(used_by[index].iter().copied());
             }
         }
+        let values = self.values_taken(funcs);
         if !accessing.is_empty() {
-            facts.by_values = self
-                .values_taken(funcs)
-                .iter()
-                .filter_map(|(key, _)| facts.index.get(key))
-                .flat_map(|index| summaries[*index].shared.iter().cloned())
-                .collect();
+            let taken = values.iter().filter_map(|(key, _)| index.get(key));
+            let shared = taken.flat_map(|index| summaries[*index].shared.iter().cloned());
+            facts.by_values = Arc::new(shared.collect());
         }
-        facts.globals_by_values = self.globals_by_values(&facts, &summaries);
+        facts.globals_by_values = Arc::new(Self::globals_by_values(&facts, &summaries, &values));
         let mut found = Vec::new();
         let mut accesses = Vec::new();
-        let mut seen = HashSet::new();
-        for (index, func) in funcs.iter().enumerate() {
-            let (errors, made) = walk::check(&facts, &summaries, func, accessing.contains(&index));
+        let mut seen = HashSet::default();
+        let (by_values, globals) = (&facts.by_values, &facts.globals_by_values);
+        let checked = parallel::each(
+            funcs.len(),
+            || Facts {
+                by_values: Arc::clone(by_values),
+                globals_by_values: Arc::clone(globals),
+                ..Facts::new(self, funcs, &index)
+            },
+            |facts, at| walk::check(facts, &summaries, &funcs[at], accessing.contains(&at)),
+        );
+        for (index, (errors, made)) in checked.into_iter().enumerate() {
             if made.needs_calls() {
                 accesses.push((index, made));
             }
@@ -529,7 +546,7 @@ impl Checker<'_> {
                 }
             }
         }
-        let search = in_place::Search::new(&facts, &summaries, &self.values_taken(funcs));
+        let search = in_place::Search::new(&facts, &summaries, &values);
         let taken = funcs.iter().enumerate();
         let taken = taken.map(|(index, func)| (index, search.find(func)));
         let taken = taken.filter(|(_, taken)| !taken.is_empty()).collect();
@@ -549,15 +566,14 @@ impl Checker<'_> {
 
     /// [`Facts::globals_by_values`]: a function value may call others.
     fn globals_by_values(
-        &self,
         facts: &Facts,
         summaries: &[Summary],
+        taken: &HashSet<(FuncKey, TypeId)>,
     ) -> HashMap<TypeId, BTreeSet<(u32, Change)>> {
-        let mut known: HashMap<TypeId, BTreeSet<(u32, Change)>> = HashMap::new();
+        let mut known: HashMap<TypeId, BTreeSet<(u32, Change)>> = HashMap::default();
         if summaries.iter().all(|summary| summary.globals.is_empty()) {
             return known;
         }
-        let taken = self.values_taken(facts.funcs);
         let taken: Vec<(TypeId, &Summary)> = taken
             .iter()
             .filter_map(|(key, ty)| Some((*ty, &summaries[*facts.index.get(key)?])))
@@ -607,7 +623,7 @@ pub(crate) fn callees_first(callees: &[Vec<usize>]) -> Vec<usize> {
 
 /// What the editor shows of each function, over all its instances.
 fn effects(facts: &Facts, summaries: &[Summary]) -> HashMap<DefId, Effects> {
-    let mut all: HashMap<DefId, Effects> = HashMap::new();
+    let mut all: HashMap<DefId, Effects> = HashMap::default();
     for (func, summary) in facts.funcs.iter().zip(summaries) {
         let name = |param: usize| {
             let local = func.params[param];

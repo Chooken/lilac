@@ -15,9 +15,8 @@
 //! Counting too many reads only keeps a copy, so anything unsure counts
 //! as a read.
 
-use std::collections::{HashMap, HashSet};
-
 use lilac_hir::{ExprId, HirBlock, HirCallee, HirExpr, HirExprKind, HirStmt, LocalId};
+use lilac_span::hash::{HashMap, HashSet};
 
 use crate::accesses::address;
 
@@ -61,9 +60,9 @@ impl Walk {
         let mut walk = Walk {
             outs: outs.iter().copied().collect(),
             loops: Vec::new(),
-            seen: HashSet::new(),
-            live_after: HashSet::new(),
-            at: HashMap::new(),
+            seen: HashSet::default(),
+            live_after: HashSet::default(),
+            at: HashMap::default(),
             notes,
         };
         let end = walk.outs.clone();
@@ -137,7 +136,7 @@ impl Walk {
                 self.expr(cond, start)
             }
             HirStmt::Loop(body) => {
-                let mut head = Live::new();
+                let mut head = Live::default();
                 loop {
                     self.loops.push(LoopLive {
                         breaks: live.clone(),

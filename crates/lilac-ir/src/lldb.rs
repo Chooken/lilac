@@ -69,7 +69,7 @@ fn quoted(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
+    use lilac_span::hash::HashMap;
     use std::path::PathBuf;
 
     use lilac_target::Target;
@@ -98,7 +98,7 @@ mod tests {
                 has_payload,
             };
             let variants = vec![variant("Red", 0, false), variant("Custom", 7, true)];
-            let variants = HashMap::from([("Box[Color]".to_owned(), variants)]);
+            let variants = HashMap::from_iter([("Box[Color]".to_owned(), variants)]);
             let sources = DebugSources::default().with_variants(variants);
             let text = text(&module, &sources, &[PathBuf::from("a\\it's.py")]);
             for line in [

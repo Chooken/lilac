@@ -544,7 +544,7 @@ mod tests {
                 .iter()
                 .map(|(name, ty)| ((*name).to_owned(), t(ty)))
                 .collect(),
-            &std::collections::HashMap::<String, lilac_ir::LirLayout>::new(),
+            &lilac_span::hash::HashMap::<String, lilac_ir::LirLayout>::default(),
             &lilac_target::Target::default(),
         )
         .expect("a layout")

@@ -4,7 +4,6 @@
 //! other target DWARF.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 
 use inkwell::context::Context;
 use inkwell::debug_info::{
@@ -17,6 +16,7 @@ use inkwell::values::{InstructionOpcode, PointerValue};
 use inkwell::AddressSpace;
 use lilac_ir::debug::DebugSources;
 use lilac_ir::{LirFunc, LirLayoutKind, LirModule, LirOrigin, LirTy, PlaceName};
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 use lilac_target::{Os, Target};
 
@@ -125,11 +125,11 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
             sources,
             builder,
             unit,
-            files: RefCell::new(HashMap::new()),
+            files: RefCell::new(HashMap::default()),
             lir,
             target,
-            types: RefCell::new(HashMap::new()),
-            building: RefCell::new(HashSet::new()),
+            types: RefCell::new(HashMap::default()),
+            building: RefCell::new(HashSet::default()),
         }
     }
 
@@ -516,7 +516,7 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
             subprogram,
             file: at.file,
             line: at.line,
-            others: HashMap::new(),
+            others: HashMap::default(),
             blocks: Vec::new(),
         };
         self.add_blocks(&mut scope, func, file);

@@ -40,14 +40,13 @@
 mod borrows;
 pub(crate) mod loans;
 
-use std::collections::{HashMap, HashSet};
-
 use lilac_error::{codes, Diagnostic};
 use lilac_hir::{
     ExprId, HirBlock, HirCallee, HirDrop, HirExpr, HirExprKind, HirFunc, HirLocal, HirOld, HirPath,
     HirStmt, Intrinsic, LocalId,
 };
 use lilac_resolve::{DefId, DefKind};
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::{BytePos, Span};
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
@@ -322,7 +321,7 @@ impl Checker<'_> {
             loops: Vec::new(),
             dry: false,
             torn: Vec::new(),
-            heights: HashMap::new(),
+            heights: HashMap::default(),
             bound: None,
             last,
             lends,
@@ -382,7 +381,7 @@ impl Checker<'_> {
     /// writer over a file). A part with an `@on_drop` or `@on_copy` owns
     /// what it points at.
     pub(crate) fn is_handle(&self, ty: TypeId) -> bool {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = lilac_span::hash::HashSet::default();
         let mut stack = vec![ty];
         while let Some(ty) = stack.pop() {
             if !seen.insert(ty)
@@ -628,7 +627,9 @@ impl Pass<'_, '_> {
             let given = self.given(*param);
             let at = self.locals[param.0 as usize].span;
             if let Some(state) = &mut self.state {
-                state.sources.insert(*param, HashMap::from([(given, at)]));
+                state
+                    .sources
+                    .insert(*param, HashMap::from_iter([(given, at)]));
             }
         }
     }
@@ -1532,7 +1533,7 @@ impl Pass<'_, '_> {
     /// its referent ([`Pass::given`]), and what an ordinary structure's
     /// `unsafe ref` field points at gives nothing.
     fn sources(&self, expr: &HirExpr) -> Sources {
-        let mut found = Sources::new();
+        let mut found = Sources::default();
         self.collect_sources(expr, &mut found);
         found
     }
@@ -1675,7 +1676,7 @@ impl Pass<'_, '_> {
 
     /// The by-reference capture `capture` points into the matched place.
     fn capture_sources(&mut self, scrutinee: &HirExpr, capture: LocalId) {
-        let mut found = Sources::new();
+        let mut found = Sources::default();
         match self.reach(scrutinee) {
             Reach::Owned(local) => {
                 found.insert(local, scrutinee.span);
@@ -2993,7 +2994,7 @@ mod tests {
 
     #[test]
     fn rank_never_passes_the_height() {
-        let mut heights = HashMap::new();
+        let mut heights = HashMap::default();
         for (ty, states) in [
             (LEAF, leaves(true)),
             (PAIR, pair_states(true)),

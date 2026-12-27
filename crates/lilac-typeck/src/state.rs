@@ -1,15 +1,17 @@
 //! The [`Checker`](crate::Checker)'s state, by what owns it.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 
 use lilac_error::{Diagnostic, ErrorGuaranteed};
 use lilac_hir::FuncKey;
 use lilac_resolve::{ArmId, DefId};
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 use lilac_ty::{FuncSig, TypeId, TypeRef};
 
 use crate::closures::Bound;
-use crate::{aliases, generics, reflect, Hook, Instance, TypeState};
+use crate::hooks::Hooks;
+use crate::{aliases, generics, reflect, Instance, TypeState};
 
 /// What the program declares, as it is resolved.
 #[derive(Default)]
@@ -22,8 +24,8 @@ pub(crate) struct Declarations {
     pub bounds: HashMap<(DefId, usize), Bound>,
     /// Definitions whose signature failed (callers stay silent).
     pub failed_sigs: HashSet<DefId>,
-    /// The concrete hook table: name to overloads.
-    pub hooks: HashMap<String, Vec<Hook>>,
+    /// The concrete hook table.
+    pub hooks: Hooks,
     /// Declared types of module constants.
     pub const_types: HashMap<DefId, TypeRef>,
     /// Each type alias met so far (`aliases::AliasState`).

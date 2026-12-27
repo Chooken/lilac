@@ -15,13 +15,12 @@
 //! `@require_sendable(T)` and `@require_shareable(T)` are `E100` when the
 //! answer is no, naming the part in the way ([`Checker::blocker`]).
 
-use std::collections::{HashMap, HashSet};
-
 use lilac_ast::{BinOp, Expr, FuncBody};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_hir::intrinsics::Intrinsic;
 use lilac_hir::{HirCallee, HirExprKind};
 use lilac_resolve::{DefId, DefKind};
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
@@ -351,7 +350,7 @@ impl Checker<'_> {
     /// Whether an `@shareable` hook of `id`, or of a part of it, says no.
     /// (A plain `unsafe ref` says nothing of how it is used.)
     pub(crate) fn declares_unshareable(&mut self, id: TypeId) -> bool {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = lilac_span::hash::HashSet::default();
         let mut stack = vec![TypeRef::value(id)];
         while let Some(ty) = stack.pop() {
             if ty.is_ref || !seen.insert(ty.id) {

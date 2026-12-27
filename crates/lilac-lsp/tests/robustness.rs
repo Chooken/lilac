@@ -1,12 +1,11 @@
 //! What the editor says comes from tokens, the syntax tree and the
 //! compiler's tables, never from scanning text (`docs/editor-plan.md`).
 
-use std::collections::HashMap;
-
 use lilac_lsp::convert::LineIndex;
 use lilac_lsp::documents::{map_offset, Documents, Edit};
 use lilac_lsp::index::Retained;
 use lilac_lsp::{complete, handlers};
+use lilac_span::hash::HashMap;
 use lilac_span::FileId;
 use lsp_types::{
     DidChangeTextDocumentParams, HoverContents, ParameterLabel, Position, Range, SignatureHelp,
@@ -38,8 +37,8 @@ fn retained() -> Retained {
     let _ = session.compile_lir("main.lilac", PROGRAM);
     Retained::build(
         session,
-        HashMap::from([(FileId(0), uri())]),
-        HashMap::from([(uri(), FileId(0))]),
+        HashMap::from_iter([(FileId(0), uri())]),
+        HashMap::from_iter([(uri(), FileId(0))]),
     )
 }
 

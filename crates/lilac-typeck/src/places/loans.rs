@@ -20,11 +20,10 @@
 //! function called meanwhile may use one too: what each lent one may meet
 //! is noted ([`Lent`]) and checked once every body is known (`races.rs`).
 
-use std::collections::HashMap;
-
 use lilac_error::{codes, Diagnostic};
 use lilac_hir::{HirCallee, HirExpr, HirExprKind, HirPath, Intrinsic, LocalId};
 use lilac_resolve::DefId;
+use lilac_span::hash::HashMap;
 use lilac_span::Span;
 use lilac_ty::TypeRef;
 
@@ -374,7 +373,7 @@ impl Pass<'_, '_> {
     /// The places `expr`'s value may point into. `changes`: whether what
     /// takes it may change them.
     pub(super) fn loans(&self, expr: &HirExpr, changes: bool) -> Loans {
-        let mut found = Loans::new();
+        let mut found = Loans::default();
         self.collect_loans(expr, changes, &mut found);
         found
     }
@@ -505,7 +504,7 @@ impl Pass<'_, '_> {
         if !self.lends {
             return;
         }
-        let mut found = Loans::new();
+        let mut found = Loans::default();
         if let Some(path) = root(scrutinee) {
             let access = if changes {
                 Access::Change
@@ -534,7 +533,7 @@ impl Pass<'_, '_> {
         let found = if holds {
             self.loans(value, true)
         } else {
-            Loans::new()
+            Loans::default()
         };
         if let Some(path) = HirPath::of(place) {
             if !path.fields.is_empty() {
@@ -561,8 +560,8 @@ impl Pass<'_, '_> {
             if keepers.is_empty() {
                 continue;
             }
-            let mut found = Loans::new();
-            let mut owned = super::Sources::new();
+            let mut found = Loans::default();
+            let mut owned = super::Sources::default();
             for (other, value) in args.iter().enumerate() {
                 if other != index && self.borrows(value.ty) {
                     let changes = !self.reads_only(callee, other);

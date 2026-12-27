@@ -9,10 +9,10 @@
 //! [`CallGraph`] keeps every edge, for the caller trees of `E031`, `E037`
 //! and `E078`.
 
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::hash::BuildHasher;
+use std::collections::VecDeque;
 
 use lilac_error::TraceFrame;
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 
 use crate::verify::cannot_compile;
@@ -76,7 +76,7 @@ impl CallGraph {
     pub fn new(module: &LirModule) -> Self {
         let formats = formats_by_name(module);
         let globals = global_funcs(module);
-        let mut callers: HashMap<Symbol, Vec<Edge>> = HashMap::new();
+        let mut callers: HashMap<Symbol, Vec<Edge>> = HashMap::default();
         for func in &module.funcs {
             for (target, span, kind) in callees(func, &formats, &globals) {
                 callers.entry(target).or_default().push(Edge {
@@ -106,13 +106,8 @@ impl CallGraph {
     /// its place). Each function's callers are expanded once; a later frame of
     /// it is a `repeat`. Names come from `names` (LIR symbol to source name).
     #[must_use]
-    pub fn trace<S: BuildHasher>(
-        &self,
-        func: &str,
-        site: Span,
-        names: &HashMap<String, String, S>,
-    ) -> TraceFrame {
-        let mut expanded = HashSet::from([func.to_owned()]);
+    pub fn trace(&self, func: &str, site: Span, names: &HashMap<String, String>) -> TraceFrame {
+        let mut expanded = HashSet::from_iter([func.to_owned()]);
         TraceFrame {
             func: display(func, names),
             span: site,
@@ -125,29 +120,29 @@ impl CallGraph {
     /// The ways the functions `starts` reach `func`, as the frames calling
     /// it: only through what `reach` (theirs) holds, each ending at a start.
     #[must_use]
-    pub fn paths<S: BuildHasher, T: BuildHasher>(
+    pub fn paths(
         &self,
         func: &str,
-        starts: &HashSet<String, T>,
+        starts: &HashSet<String>,
         reach: &Reach,
-        names: &HashMap<String, String, S>,
+        names: &HashMap<String, String>,
     ) -> Vec<TraceFrame> {
-        let mut expanded = HashSet::from([func.to_owned()]);
+        let mut expanded = HashSet::from_iter([func.to_owned()]);
         let starts = starts.iter().map(String::as_str).collect();
         self.frames(func, Some((&starts, reach)), &mut expanded, names)
     }
 
     /// The visible frames calling `func`; with `within`, those of the
     /// functions its second reaches, and none past its first.
-    fn frames<S: BuildHasher>(
+    fn frames(
         &self,
         func: &str,
         within: Option<(&HashSet<&str>, &Reach)>,
         expanded: &mut HashSet<String>,
-        names: &HashMap<String, String, S>,
+        names: &HashMap<String, String>,
     ) -> Vec<TraceFrame> {
         let mut edges = Vec::new();
-        let mut spliced = HashSet::from([func.to_owned()]);
+        let mut spliced = HashSet::from_iter([func.to_owned()]);
         self.visible_edges(func, &mut spliced, &mut edges);
         let is_within =
             |edge: &&Edge| within.is_none_or(|(_, reach)| reach.contains(edge.caller.as_str()));
@@ -192,17 +187,14 @@ impl CallGraph {
 }
 
 /// `func`'s source name, else the symbol itself.
-fn display<S: BuildHasher>(func: &str, names: &HashMap<String, String, S>) -> String {
+fn display(func: &str, names: &HashMap<String, String>) -> String {
     names.get(func).cloned().unwrap_or_else(|| func.to_owned())
 }
 
 /// Walks the call graph breadth-first from `extra_roots`.
 /// Returns `None` when there is no root (the pass is then a no-op).
 #[must_use]
-pub fn reach<S: BuildHasher>(
-    module: &LirModule,
-    extra_roots: &HashSet<String, S>,
-) -> Option<Reach> {
+pub fn reach(module: &LirModule, extra_roots: &HashSet<String>) -> Option<Reach> {
     let funcs: HashMap<&str, &LirFunc> = module
         .funcs
         .iter()
@@ -210,7 +202,7 @@ pub fn reach<S: BuildHasher>(
         .collect();
     let formats = formats_by_name(module);
     let globals = global_funcs(module);
-    let mut reached: HashSet<Symbol> = HashSet::new();
+    let mut reached: HashSet<Symbol> = HashSet::default();
     let mut queue: VecDeque<Symbol> = VecDeque::new();
     let mut extra: Vec<&String> = extra_roots.iter().collect();
     extra.sort();
@@ -262,7 +254,7 @@ pub fn prune_unreachable(module: &mut LirModule) -> Option<Reach> {
         .funcs
         .retain(|func| reach.contains(func.name.as_str()));
 
-    let mut referenced: HashSet<&Symbol> = HashSet::new();
+    let mut referenced: HashSet<&Symbol> = HashSet::default();
     for func in &module.funcs {
         for block in &func.blocks {
             for inst in &block.insts {
@@ -286,7 +278,7 @@ pub fn prune_unreachable(module: &mut LirModule) -> Option<Reach> {
         .iter()
         .map(|global| (&global.name, global))
         .collect();
-    let mut live_globals: HashSet<&Symbol> = HashSet::new();
+    let mut live_globals: HashSet<&Symbol> = HashSet::default();
     for name in &referenced {
         if by_name.contains_key(name) && !live_globals.contains(name) {
             live_globals.extend(reached_from(name, &by_name).1);
@@ -322,7 +314,7 @@ pub fn prune_unreachable(module: &mut LirModule) -> Option<Reach> {
 /// other live checks) and that no `export` in `exports` reaches, with
 /// everything that names it. Nothing runs it, so it is no mistake; a program
 /// that reaches it gets the error.
-pub fn drop_unused_failures<S: BuildHasher>(module: &mut LirModule, exports: &HashSet<String, S>) {
+pub fn drop_unused_failures(module: &mut LirModule, exports: &HashSet<String>) {
     let live = reach(module, exports);
     let is_live = |name: &str| live.as_ref().is_some_and(|live| live.contains(name));
     let mut dropped: HashSet<Symbol> = module
@@ -386,7 +378,7 @@ fn prune_layouts(module: &mut LirModule) {
             pending.extend(block.insts.iter().filter_map(inst_ty));
         }
     }
-    let mut used: HashSet<&str> = HashSet::new();
+    let mut used: HashSet<&str> = HashSet::default();
     while let Some(ty) = pending.pop() {
         match ty {
             LirTy::Ref(inner) | LirTy::Array(inner, _) | LirTy::Vector(inner, _) => {
@@ -459,7 +451,7 @@ fn global_funcs(module: &LirModule) -> HashMap<&Symbol, Vec<Symbol>> {
         .iter()
         .map(|global| (&global.name, global))
         .collect();
-    let mut closures: HashMap<&Symbol, Vec<Symbol>> = HashMap::new();
+    let mut closures: HashMap<&Symbol, Vec<Symbol>> = HashMap::default();
     for func in &module.funcs {
         for block in &func.blocks {
             for inst in &block.insts {
@@ -483,8 +475,8 @@ fn reached_from<'m>(
     by_name: &HashMap<&'m Symbol, &'m LirGlobal>,
 ) -> (Vec<Symbol>, HashSet<&'m Symbol>) {
     let mut funcs = Vec::new();
-    let mut seen_funcs: HashSet<&Symbol> = HashSet::new();
-    let mut globals: HashSet<&Symbol> = HashSet::from([root]);
+    let mut seen_funcs: HashSet<&Symbol> = HashSet::default();
+    let mut globals: HashSet<&Symbol> = HashSet::from_iter([root]);
     let mut queue = VecDeque::from([root]);
     while let Some(name) = queue.pop_front() {
         let Some(global) = by_name.get(name) else {
@@ -622,7 +614,7 @@ mod tests {
     /// The tests' modules are rooted at `main`, as `@entry` roots a
     /// program's.
     fn main_root() -> HashSet<String> {
-        HashSet::from(["main".to_owned()])
+        HashSet::from_iter(["main".to_owned()])
     }
 
     fn module_with(names: &[&str], data: &[&str]) -> LirModule {
@@ -688,7 +680,7 @@ mod tests {
         let layout = |name: &str, ty: &str| {
             crate::LirLayout::of_struct(
                 vec![(name.to_owned(), t(ty))],
-                &HashMap::<String, crate::LirLayout>::new(),
+                &HashMap::<String, crate::LirLayout>::default(),
                 &lilac_target::Target::default(),
             )
             .expect("a layout")
@@ -721,7 +713,7 @@ mod tests {
     fn no_root_is_a_noop() {
         let mut module = module_with(&["a", "b"], &[]);
         let before = module.funcs.len();
-        prune(&mut module, &HashSet::<String>::new());
+        prune(&mut module, &HashSet::<String>::default());
         assert_eq!(module.funcs.len(), before);
     }
 
@@ -751,7 +743,7 @@ mod tests {
     fn extra_root_survives_without_a_call() {
         // main -> a; b and api are never called, but api is exported.
         let mut module = module_with(&["main", "a", "b", "api"], &[]);
-        let roots = HashSet::from(["main".to_owned(), "api".to_owned()]);
+        let roots = HashSet::from_iter(["main".to_owned(), "api".to_owned()]);
         prune(&mut module, &roots);
         let names: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["main", "a", "api"]);
@@ -762,7 +754,7 @@ mod tests {
         // No `main`: `api` is exported and roots the module; `dead` is swept.
         let mut module = module_with(&["api"], &[]);
         module.funcs.push(func("dead", &[], &[]));
-        let roots = HashSet::from(["api".to_owned()]);
+        let roots = HashSet::from_iter(["api".to_owned()]);
         prune(&mut module, &roots);
         let names: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["api"]);
@@ -787,7 +779,7 @@ mod tests {
     }
 
     fn trace_of(module: &LirModule, func: &str) -> String {
-        let names: HashMap<String, String> = HashMap::new();
+        let names: HashMap<String, String> = HashMap::default();
         shape(&CallGraph::new(module).trace(func, Span::dummy(), &names))
     }
 
@@ -837,7 +829,7 @@ mod tests {
             LirModule::new(lilac_target::Target::parse("x86_64-unknown-none").expect("triple"));
         module.funcs.push(func(".root.f", &["g"], &[]));
         module.funcs.push(func("g", &[], &[]));
-        let names = HashMap::from([(".root.f".to_owned(), "f".to_owned())]);
+        let names = HashMap::from_iter([(".root.f".to_owned(), "f".to_owned())]);
         let trace = CallGraph::new(&module).trace("g", Span::dummy(), &names);
         assert_eq!(trace.callers[0].func, "f");
     }
@@ -931,6 +923,6 @@ mod tests {
     #[test]
     fn no_root_reaches_nothing() {
         let module = module_with(&["a", "b"], &[]);
-        assert!(reach(&module, &HashSet::<String>::new()).is_none());
+        assert!(reach(&module, &HashSet::<String>::default()).is_none());
     }
 }

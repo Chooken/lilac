@@ -11,7 +11,7 @@ use lilac_span::Span;
 use lilac_target::Target;
 use lilac_ty::{TypeId, TypeKind, TypeRef, Types};
 
-use crate::{Checker, State};
+use crate::{parallel, Checker, State};
 
 /// A constant mistake: an operation that fails whenever it runs, or a
 /// global's initializer with no value. The driver reports them, since the
@@ -155,16 +155,13 @@ impl Checker<'_> {
             found(None, &mut answers);
         }
         let mut funcs = Vec::new();
-        for func in &self.out.funcs {
-            let checked = self
-                .work
-                .instances
-                .get(&func.key)
-                .is_some_and(|instance| instance.state == State::Done);
-            let mut answers = match &func.body {
-                Some(body) if checked => eval.answers(body, unsure),
-                _ => Answers::default(),
-            };
+        let checker = &*self;
+        let all = parallel::each(
+            self.out.funcs.len(),
+            || Evaluator::new(checker),
+            |eval, index| checker.body_answers(eval, &checker.out.funcs[index], unsure),
+        );
+        for (func, mut answers) in self.out.funcs.iter().zip(all) {
             found(Some(&func.key), &mut answers);
             funcs.push(answers.known);
         }
@@ -184,6 +181,16 @@ impl Checker<'_> {
             if let Some(body) = &mut func.body {
                 body.walk_exprs_mut(&mut |expr| expr.known = known.get(&expr.id).copied());
             }
+        }
+    }
+
+    /// What is known in the body of `func`; nothing when it did not check.
+    fn body_answers(&self, eval: &Evaluator<Self>, func: &HirFunc, unsure: bool) -> Answers {
+        let instance = self.work.instances.get(&func.key);
+        let is_checked = instance.is_some_and(|instance| instance.state == State::Done);
+        match &func.body {
+            Some(body) if is_checked => eval.answers(body, unsure),
+            _ => Answers::default(),
         }
     }
 
