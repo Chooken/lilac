@@ -399,7 +399,7 @@ fn prune_layouts(module: &mut LirModule) {
 }
 
 /// The type an instruction names, if any.
-fn inst_ty(inst: &LirInst) -> Option<&LirTy> {
+pub(crate) fn inst_ty(inst: &LirInst) -> Option<&LirTy> {
     match inst {
         LirInst::CopyReg { ty, .. }
         | LirInst::Const { ty, .. }

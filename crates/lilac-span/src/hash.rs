@@ -109,6 +109,40 @@ impl Fingerprint {
     }
 }
 
+/// So that whatever can be hashed can be added.
+impl Hasher for Fingerprint {
+    fn write(&mut self, bytes: &[u8]) {
+        self.add(bytes);
+    }
+
+    fn write_u8(&mut self, value: u8) {
+        self.mix(u64::from(value));
+    }
+
+    fn write_u16(&mut self, value: u16) {
+        self.mix(u64::from(value));
+    }
+
+    fn write_u32(&mut self, value: u32) {
+        self.mix(u64::from(value));
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.mix(value);
+    }
+
+    fn write_usize(&mut self, value: usize) {
+        self.mix(value as u64);
+    }
+
+    /// Half of it: [`Fingerprint::finish`] gives the whole.
+    fn finish(&self) -> u64 {
+        let bytes = self.state.to_le_bytes();
+        let (words, _) = bytes.as_chunks();
+        u64::from_le_bytes(words[0])
+    }
+}
+
 /// The [`Fingerprint`] of `bytes`.
 #[must_use]
 pub fn fingerprint(bytes: &[u8]) -> u128 {

@@ -30,24 +30,27 @@ mod globals;
 mod intrinsics;
 mod numeric;
 mod ownership;
+mod shares;
 mod symbols;
 mod tables;
 mod tags;
 mod vectors;
 
+use shares::Joined;
 pub use symbols::check_extern_signatures;
 use symbols::extern_symbol;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 use lilac_hir::{FuncKey, HirFunc, HirPath, HirProgram, HirStmt, Layout, LocalId};
 use lilac_ir::{
-    ConvertOp, Label, LirAbi, LirAssembly, LirBlock, LirConst, LirExport, LirFunc, LirInst,
-    LirLayout, LirLayoutKind, LirModule, LirOperand, LirOrigin, LirTerm, LirTy, PlaceName, Reg,
-    Symbol,
+    ConvertOp, Label, LirAbi, LirBlock, LirConst, LirExport, LirFunc, LirInst, LirLayout,
+    LirLayoutKind, LirModule, LirOperand, LirOrigin, LirTerm, LirTy, PlaceName, Reg, Symbol,
 };
 use lilac_resolve::Resolved;
 use lilac_span::hash::{HashMap, HashSet};
+use lilac_span::parallel;
 use lilac_span::{BytePos, SourceMap, Span};
 use lilac_target::Target;
 use lilac_ty::{TypeId, TypeKind, TypeRef, Types};
@@ -91,29 +94,14 @@ pub fn lower(
     let mut lower = Lower::new(hir, res, types, sources, target);
     lower.checks = checks;
     lower.lower_globals();
-    let mut externs = HashSet::default();
-    for func in &hir.funcs {
-        if cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed)) {
-            break;
-        }
-        let lowered = lower.lower_func(func);
-        let def = res.def(func.key.def);
-        if let Some(lines) = def.func().and_then(|decl| decl.assembly.as_ref()) {
-            lower.module.assembly.push(LirAssembly {
-                symbol: lowered.name.as_str().to_owned(),
-                lines: lines
-                    .iter()
-                    .map(|line| (line.text.clone(), line.span))
-                    .collect(),
-                span: def.name_span,
-            });
-        }
-        // Externs sharing a link name are one declaration (their signatures
-        // match: `check_extern_signatures` rejected any that differ).
-        if lowered.is_extern && !externs.insert(lowered.name.clone()) {
-            continue;
-        }
-        lower.module.funcs.push(lowered);
+    let shares = parallel::batches(
+        hir.funcs.len(),
+        || (),
+        |(), batch| lower.lower_share(&hir.funcs[batch], cancel),
+    );
+    let mut joined = Joined::default();
+    for share in shares {
+        lower.join(share, &mut joined);
     }
     let roots = hir
         .roots
@@ -132,10 +120,12 @@ pub fn lower(
         .map(|(&id, name)| (name.clone(), lower.types.display(id)))
         .collect();
     let variants = debug_variants(hir, &lower.type_names);
+    let mut module = lower.module;
+    module.layouts = Arc::unwrap_or_clone(lower.layouts);
     Lowered {
-        module: lower.module,
+        module,
         names: lower.names,
-        symbols: lower.symbols,
+        symbols: Arc::unwrap_or_clone(lower.symbols),
         variables: lower.variables,
         type_names,
         variants,
@@ -171,6 +161,41 @@ fn debug_variants(
 }
 
 impl<'a> Lower<'a> {
+    /// A lowering that knows no function or layout yet.
+    fn empty(
+        hir: &'a HirProgram,
+        res: &'a Resolved,
+        types: &'a Types,
+        sources: &'a SourceMap,
+        target: Target,
+    ) -> Self {
+        Self {
+            hir,
+            res,
+            types,
+            sources,
+            names: HashMap::default(),
+            target,
+            checks: true,
+            module: LirModule::new(target),
+            layouts: Arc::default(),
+            data_names: HashMap::default(),
+            format_names: HashMap::default(),
+            symbols: Arc::default(),
+            externs: Arc::default(),
+            drop_glue: HashMap::default(),
+            copy_glue: HashMap::default(),
+            equality_glue: HashMap::default(),
+            needs_equality: HashMap::default(),
+            needs_drop: HashMap::default(),
+            needs_copy: HashMap::default(),
+            type_names: Arc::default(),
+            funcs: Arc::default(),
+            variables: HashMap::default(),
+            tables: 0,
+        }
+    }
+
     /// A lowering of `hir` with every function's symbol and every layout
     /// registered.
     fn new(
@@ -180,45 +205,23 @@ impl<'a> Lower<'a> {
         sources: &'a SourceMap,
         target: Target,
     ) -> Self {
-        let mut lower = Lower {
-            hir,
-            res,
-            types,
-            sources,
-            names: HashMap::default(),
-            target,
-            checks: true,
-            module: LirModule::new(target),
-            symbols: HashMap::default(),
-            externs: HashSet::default(),
-            drop_glue: HashMap::default(),
-            copy_glue: HashMap::default(),
-            equality_glue: HashMap::default(),
-            needs_equality: HashMap::default(),
-            needs_drop: HashMap::default(),
-            needs_copy: HashMap::default(),
-            type_names: HashMap::default(),
-            funcs: hir
-                .funcs
-                .iter()
-                .map(|func| (func.key.clone(), func))
-                .collect(),
-            variables: HashMap::default(),
-            tables: 0,
-        };
+        let mut lower = Self::empty(hir, res, types, sources, target);
+        let funcs = hir.funcs.iter().map(|func| (func.key.clone(), func));
+        lower.funcs = Arc::new(funcs.collect());
         for func in &hir.funcs {
             let symbol = lower.symbol_of(func);
             if func.body.is_none() {
-                lower.externs.insert(func.key.clone());
+                Arc::make_mut(&mut lower.externs).insert(func.key.clone());
             } else {
                 let name = lower.display_of(func);
                 lower.names.insert(symbol.clone(), name);
             }
-            lower.symbols.insert(func.key.clone(), symbol.into());
+            Arc::make_mut(&mut lower.symbols).insert(func.key.clone(), symbol.into());
         }
         let mut ids: Vec<TypeId> = hir.layouts.keys().copied().collect();
         ids.sort_by_key(|id| id.0);
-        lower.type_names = ids.iter().map(|id| (*id, types.mangle(*id))).collect();
+        let type_names = ids.iter().map(|id| (*id, types.mangle(*id)));
+        lower.type_names = Arc::new(type_names.collect());
         for id in ids {
             lower.lay_out(id);
         }
@@ -232,7 +235,7 @@ impl<'a> Lower<'a> {
     /// than the target allows (`E067`), so this always succeeds.
     fn lay_out(&mut self, id: TypeId) {
         let name = self.type_name(id);
-        if self.module.layouts.contains_key(&name) {
+        if self.layouts.contains_key(&name) {
             return;
         }
         let Some(layout) = self.hir.layouts.get(&id) else {
@@ -253,9 +256,9 @@ impl<'a> Lower<'a> {
             Layout::Enum { .. } => LirLayoutKind::Tagged,
             Layout::Union { .. } => LirLayoutKind::Union,
         };
-        match LirLayout::new(kind, fields, &self.module.layouts, &self.target) {
+        match LirLayout::new(kind, fields, &self.layouts, &self.target) {
             Ok(layout) => {
-                self.module.layouts.insert(name, layout);
+                Arc::make_mut(&mut self.layouts).insert(name, layout);
             }
             Err(error) => lilac_error::bug!(
                 Span::dummy(),
@@ -287,11 +290,19 @@ struct Lower<'a> {
     target: Target,
     /// Whether the program checks for its own mistakes as it runs.
     checks: bool,
+    /// What was lowered so far; its layouts are in `layouts`.
     module: LirModule,
+    /// Each layout, by name. This and the other [`Arc`]s are whole before the
+    /// first function is lowered, and every thread reads them.
+    layouts: Arc<HashMap<String, LirLayout>>,
+    /// The data constant holding some bytes.
+    data_names: HashMap<Vec<u8>, Symbol>,
+    /// The template of some pieces and formatters.
+    format_names: HashMap<(Vec<Vec<u8>>, Vec<Symbol>), Symbol>,
     /// LIR symbol of every function instance.
-    symbols: HashMap<FuncKey, Symbol>,
+    symbols: Arc<HashMap<FuncKey, Symbol>>,
     /// `extern` instances (C ABI calls).
-    externs: HashSet<FuncKey>,
+    externs: Arc<HashSet<FuncKey>>,
     /// Drop routine per type (a hook or generated glue).
     drop_glue: HashMap<TypeId, Symbol>,
     /// Copy routine per type (a hook or generated glue).
@@ -303,9 +314,9 @@ struct Lower<'a> {
     needs_copy: HashMap<TypeId, bool>,
     /// The LIR name of each laid-out object and enum type, encoded once
     /// ([`Lower::type_name`]).
-    type_names: HashMap<TypeId, String>,
+    type_names: Arc<HashMap<TypeId, String>>,
     /// Every function instance by key.
-    funcs: HashMap<FuncKey, &'a HirFunc>,
+    funcs: Arc<HashMap<FuncKey, &'a HirFunc>>,
     /// Each lowered function's named variables ([`Lowered::variables`]).
     variables: HashMap<String, Vec<lilac_ir::debug::LirVariable>>,
     /// How many tables `match` values made ([`Lower::table_value`]).
@@ -660,7 +671,7 @@ impl Lower<'_> {
     /// The size and alignment of a LIR type, read from the module's layouts
     /// (never computed here). Every type lowering sizes was checked to fit.
     fn lir_size_align(&self, ty: &LirTy) -> lilac_layout::SizeAlign {
-        lilac_ir::size_align(&self.module.layouts, ty, &self.target).unwrap_or_else(|| {
+        lilac_ir::size_align(&self.layouts, ty, &self.target).unwrap_or_else(|| {
             lilac_error::bug!(Span::dummy(), "`{ty}` has no size on `{}`", self.target)
         })
     }

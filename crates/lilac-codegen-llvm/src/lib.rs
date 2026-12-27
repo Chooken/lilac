@@ -17,7 +17,7 @@ use inkwell::targets::{
 };
 use inkwell::OptimizationLevel;
 
-use lilac_codegen::{Backend, CodegenStep, Entry, HasObject, Object, OptLevel, Origin};
+use lilac_codegen::{Backend, CodegenStep, Entry, HasObject, MadeFrom, Object, OptLevel, Origin};
 use lilac_error::Emitter;
 use lilac_ir::{LirFunc, LirModule};
 use lilac_span::hash::{Fingerprint, QuickHasher};
@@ -34,6 +34,7 @@ mod library;
 mod lower;
 mod native;
 mod parts;
+mod reads;
 mod runtime;
 mod threads;
 
@@ -332,14 +333,20 @@ impl LlvmBackend {
         on_step(CodegenStep::Lower);
         let index = lower::Index::of(lir);
         let shares = parts::shares(parts::plan(lir, count, |func| self.home(func)));
+        let program = reads::Program {
+            lir,
+            index: &index,
+            debug: self.debug.as_deref(),
+        };
+        let common = program.common(&self.settings(entry));
         let barrier = Barrier::new(shares.len() + 1);
         let steps = || parts::Steps::new(&barrier);
         let mut objects = std::thread::scope(|scope| {
             let threads: Vec<_> = shares
                 .into_iter()
                 .map(|share| {
-                    let program = (lir, &index);
                     let steps = steps();
+                    let program = (program, common);
                     scope.spawn(move || self.emit_share(program, entry, share, has, steps))
                 })
                 .collect();
@@ -386,23 +393,36 @@ impl LlvmBackend {
     /// ([`parts::Steps`]), even after an error.
     fn emit_share(
         &self,
-        program: (&LirModule, &lower::Index<'_>),
+        (program, common): (reads::Program<'_>, Fingerprint),
         entry: Entry,
         share: Vec<parts::Part<'_>>,
         has: &HasObject<'_>,
         mut steps: parts::Steps<'_>,
     ) -> Result<Vec<(usize, Object)>, String> {
-        let lir = program.0;
         let contexts: Vec<Context> = share.iter().map(|_| Context::create()).collect();
         let mut kept = Vec::new();
         let mut made = Vec::new();
         for (part, context) in share.into_iter().zip(&contexts) {
             let index = part.index;
+            let reads = (!part.is_first()).then(|| program.made_from(&part, common));
+            let before = reads.and_then(|reads| has(index, MadeFrom::Reads(reads)));
+            if let Some(origin) = before.filter(|_| !self.verify) {
+                kept.push((index, Object::Kept(origin)));
+                continue;
+            }
+
+            let from = (program.lir, program.index);
             let (module, machine) =
-                self.lowered(context, program, self.object_reloc(), entry, Some(part))?;
-            elf::spell_symbols(&module, lir, self.target);
-            let origin = self.origin(&module, &machine);
-            if has(index, origin) {
+                self.lowered(context, from, self.object_reloc(), entry, Some(part))?;
+            elf::spell_symbols(&module, program.lir, self.target);
+            let code = self.code(&module, &machine);
+            if before.is_some_and(|before| before.code != code) {
+                return Err(format!(
+                    "part {index} has other code, made from the same (`reads.rs` misses something)"
+                ));
+            }
+            let origin = Origin { reads, code };
+            if has(index, MadeFrom::Code(code)).is_some() {
                 kept.push((index, Object::Kept(origin)));
             } else {
                 made.push((index, origin, module, machine));
@@ -438,9 +458,25 @@ impl LlvmBackend {
         Ok(objects)
     }
 
-    /// What `module`'s object is made from: its code, before any pass, and how
-    /// `machine` is told to write it.
-    fn origin(&self, module: &Module<'_>, machine: &TargetMachine) -> Origin {
+    /// How it writes the code of a program entered through `entry`: all it was
+    /// told but the program.
+    fn settings(&self, entry: Entry) -> String {
+        format!(
+            "{} {:?} {:?} {:?} {:?} {:?} {:?} {}",
+            self.target.to_triple(),
+            self.optimize,
+            self.code_model,
+            self.cpu,
+            self.cpu.features(self.target.arch),
+            self.library,
+            entry,
+            self.debug.is_some(),
+        )
+    }
+
+    /// [`Origin::code`]: `module`'s code, before any pass, and how `machine` is
+    /// told to write it.
+    fn code(&self, module: &Module<'_>, machine: &TargetMachine) -> u128 {
         let settings = format!(
             "{:?} {} {} {:?} {:?} {:?}",
             machine.get_triple(),
@@ -454,7 +490,7 @@ impl LlvmBackend {
         let mut whole = Fingerprint::default();
         whole.add(settings.as_bytes());
         whole.add(code.as_slice());
-        Origin(whole.finish())
+        whole.finish()
     }
 
     /// The module assembly `lir`'s `assembly` functions make, and the
@@ -598,7 +634,9 @@ mod tests {
     }
 
     use crate as lilac_codegen_llvm;
-    use lilac_codegen::{Backend, CodegenStep, Entry, Object, OptLevel};
+    use lilac_codegen::{
+        Backend, CodegenStep, Entry, HasObject, MadeFrom, Object, OptLevel, Origin,
+    };
     use lilac_ir::{
         ArithOp, ConvertOp, Leaf, LirAbi, LirBlock, LirCallee, LirConst, LirData, LirFunc, LirInst,
         LirModule, LirOperand, LirOrigin, LirTerm,
@@ -2519,6 +2557,43 @@ mod tests {
     }
 
     /// Asked for three parts, an executable is written as three objects.
+    /// The caller has every object: only the first part, which reads the whole
+    /// program, is looked at again, and it is the same.
+    #[test]
+    fn objects_the_caller_has_are_not_made_again() {
+        let triple = "x86_64-pc-windows-msvc";
+        let lir = executable_module(triple, Vec::new());
+        let emit = |has: &HasObject<'_>| {
+            lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O0)
+                .with_parts(Some(3))
+                .with_verify(false)
+                .emit_objects(&lir, Entry::Native, has, &mut |_| {})
+                .expect("objects")
+        };
+        let made = emit(&|_, _| None).into_iter().map(|object| match object {
+            Object::Written(_, Some(origin)) => origin,
+            other => panic!("{other:?}"),
+        });
+        let made: Vec<Origin> = made.collect();
+        assert!(made[0].reads.is_none());
+        assert!(made[1..].iter().all(|origin| origin.reads.is_some()));
+
+        let asked = std::sync::Mutex::new(Vec::new());
+        let again = emit(&|index, from| {
+            if matches!(from, MadeFrom::Code(_)) {
+                asked.lock().expect("no panic").push(index);
+            }
+            let origin = made[index];
+            let is_same = from == MadeFrom::Code(origin.code)
+                || origin.reads.map(MadeFrom::Reads) == Some(from);
+            is_same.then_some(origin)
+        });
+        for (object, origin) in again.iter().zip(&made) {
+            assert!(matches!(object, Object::Kept(kept) if kept == origin));
+        }
+        assert_eq!(asked.into_inner().expect("no panic"), [0]);
+    }
+
     #[test]
     fn a_program_is_written_in_parts() {
         let triple = "x86_64-pc-windows-msvc";
@@ -2529,7 +2604,7 @@ mod tests {
             .emit_objects(
                 &executable_module(triple, Vec::new()),
                 Entry::Native,
-                &|_, _| false,
+                &|_, _| None,
                 &mut |step| {
                     steps.push(step);
                 },

@@ -108,15 +108,15 @@ pub(crate) fn automatic_count(lir: &LirModule) -> usize {
 /// are more than [`INSTRUCTIONS_PER_FILE`].
 pub(crate) fn plan(lir: &LirModule, count: usize, home: impl Fn(&LirFunc) -> u64) -> Vec<Part<'_>> {
     let count = count.max(1);
-    let defined = || lir.funcs.iter().filter(|func| !func.is_extern);
+    let defined = lir.funcs.iter().filter(|func| !func.is_extern);
+    let homes: Vec<(&LirFunc, u64)> = defined.map(|func| (func, home(func))).collect();
     let mut sizes: HashMap<u64, usize> = HashMap::default();
-    for func in defined() {
-        *sizes.entry(home(func)).or_default() += size(func);
+    for (func, home) in &homes {
+        *sizes.entry(*home).or_default() += size(func);
     }
 
     let mut owned: Vec<Vec<&LirFunc>> = vec![Vec::new(); count];
-    for func in defined() {
-        let home = home(func);
+    for (func, home) in homes {
         // A power of two, so a file that grows seldom moves its functions.
         let shares = (sizes[&home] / INSTRUCTIONS_PER_FILE + 1).next_power_of_two();
         let place = match shares {

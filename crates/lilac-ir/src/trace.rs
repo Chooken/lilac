@@ -9,11 +9,13 @@
 //! bytes when it walks the list.
 
 use lilac_span::hash::{HashMap, HashSet};
+use lilac_span::parallel;
 use lilac_span::{SourceMap, Span};
 
 use crate::runtime::fill_byte_buffer;
 use crate::{
-    Leaf, LirCallee, LirData, LirFunc, LirInst, LirModule, LirOperand, LirTerm, LirTy, Reg, Symbol,
+    Leaf, LirCallee, LirConst, LirData, LirFunc, LirInst, LirModule, LirOperand, LirTerm, LirTy,
+    Reg, Symbol,
 };
 
 /// The frame record place, the place holding the head slot's address, and
@@ -52,22 +54,72 @@ pub fn site_text(func: &str, location: Option<&str>) -> String {
 /// one prints as the symbol. Run it after DCE.
 pub fn instrument(module: &mut LirModule, sources: &SourceMap, names: &HashMap<String, String>) {
     let silent = silent(module);
-    let mut sites = Sites::new(&module.data);
-    for func in &mut module.funcs {
-        if func.is_extern
-            || func.is_hidden()
-            || func.blocks.is_empty()
-            || silent.contains(&func.name)
-        {
-            continue;
+    let known = module.data.iter();
+    let known: HashMap<&[u8], &Symbol> = known
+        .map(|datum| (datum.bytes.as_slice(), &datum.name))
+        .collect();
+    let runs = parallel::change(&mut module.funcs, |_, funcs| {
+        let mut sites = Sites::new(&known);
+        for func in funcs {
+            if func.is_extern
+                || func.is_hidden()
+                || func.blocks.is_empty()
+                || silent.contains(&func.name)
+            {
+                continue;
+            }
+            let symbol = func.name.as_str();
+            let name = names.get(symbol).map_or(symbol, String::as_str).to_owned();
+            instrument_func(func, &name, sources, &silent, &mut sites);
         }
-        let name = names
-            .get(func.name.as_str())
-            .cloned()
-            .unwrap_or_else(|| func.name.as_str().to_owned());
-        instrument_func(func, &name, sources, &silent, &mut sites);
+        sites.added
+    });
+
+    // Each run numbered its own sites from 0.
+    let mut sites = Sites::new(&known);
+    let runs: Vec<Vec<Symbol>> = runs
+        .into_iter()
+        .map(|added| added.into_iter().map(|bytes| sites.symbol(bytes)).collect())
+        .collect();
+    let added = sites.added.into_iter().enumerate();
+    let added: Vec<LirData> = added
+        .map(|(number, bytes)| LirData {
+            name: site_name(number),
+            bytes,
+            span: Span::dummy(),
+        })
+        .collect();
+    parallel::change(&mut module.funcs, |run, funcs| {
+        for func in funcs {
+            renumber(func, &runs[run]);
+        }
+    });
+    module.data.extend(added);
+}
+
+const SITE_PREFIX: &str = ".lilac.site.";
+
+/// The name of the site constant with this `number`.
+fn site_name(number: usize) -> Symbol {
+    Symbol::new(format!("{SITE_PREFIX}{number}"))
+}
+
+/// Gives the sites `func` names, by their numbers in its run, their `names` in
+/// the module.
+fn renumber(func: &mut LirFunc, names: &[Symbol]) {
+    for inst in func.blocks.iter_mut().flat_map(|block| &mut block.insts) {
+        let LirInst::Const {
+            value: LirConst::Data(name),
+            ..
+        } = inst
+        else {
+            continue;
+        };
+        let number = name.as_str().strip_prefix(SITE_PREFIX);
+        if let Some(number) = number.and_then(|number| number.parse::<usize>().ok()) {
+            name.clone_from(&names[number]);
+        }
     }
-    module.data.extend(sites.added);
 }
 
 /// The functions during which nothing can read the trace: all they call is
@@ -109,19 +161,17 @@ fn silent(module: &LirModule) -> HashSet<Symbol> {
 
 /// Site data constants: existing ones are reused by content, new ones are
 /// named `.lilac.site.N`.
-struct Sites {
+struct Sites<'a> {
+    known: &'a HashMap<&'a [u8], &'a Symbol>,
     by_bytes: HashMap<Vec<u8>, Symbol>,
-    added: Vec<LirData>,
+    added: Vec<Vec<u8>>,
 }
 
-impl Sites {
-    fn new(data: &[LirData]) -> Self {
-        let by_bytes = data
-            .iter()
-            .map(|datum| (datum.bytes.clone(), datum.name.clone()))
-            .collect();
+impl<'a> Sites<'a> {
+    fn new(known: &'a HashMap<&'a [u8], &'a Symbol>) -> Self {
         Self {
-            by_bytes,
+            known,
+            by_bytes: HashMap::default(),
             added: Vec::new(),
         }
     }
@@ -134,16 +184,16 @@ impl Sites {
     }
 
     fn symbol(&mut self, bytes: Vec<u8>) -> Symbol {
+        if let Some(name) = self.known.get(bytes.as_slice()) {
+            return (*name).clone();
+        }
         if let Some(name) = self.by_bytes.get(&bytes) {
             return name.clone();
         }
-        let name = Symbol::new(format!(".lilac.site.{}", self.added.len()));
+
+        let name = site_name(self.added.len());
         self.by_bytes.insert(bytes.clone(), name.clone());
-        self.added.push(LirData {
-            name: name.clone(),
-            bytes,
-            span: Span::dummy(),
-        });
+        self.added.push(bytes);
         name
     }
 }
@@ -221,7 +271,7 @@ fn instrument_func(
     name: &str,
     sources: &SourceMap,
     silent: &HashSet<Symbol>,
-    sites: &mut Sites,
+    sites: &mut Sites<'_>,
 ) {
     let frame_ref = LirTy::trace_frame().to_ref();
     let mut regs = 0_u32;

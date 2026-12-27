@@ -3,7 +3,7 @@
 
 use lilac_error::{codes, Diagnostic, Diags};
 use lilac_hir::{FuncKey, HirFunc, HirProgram, LocalId};
-use lilac_ir::{LirModule, LirTy, Symbol};
+use lilac_ir::{LirTy, Symbol};
 use lilac_resolve::{DefKind, Resolved};
 use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::{SourceMap, Span};
@@ -37,28 +37,7 @@ pub fn check_extern_signatures(
     diags: &mut Diags,
 ) {
     let sources = SourceMap::new();
-    let lower = Lower {
-        hir,
-        res,
-        types,
-        sources: &sources,
-        names: HashMap::default(),
-        target: *target,
-        checks: true,
-        module: LirModule::new(*target),
-        symbols: HashMap::default(),
-        externs: HashSet::default(),
-        drop_glue: HashMap::default(),
-        copy_glue: HashMap::default(),
-        equality_glue: HashMap::default(),
-        needs_equality: HashMap::default(),
-        needs_drop: HashMap::default(),
-        needs_copy: HashMap::default(),
-        type_names: HashMap::default(),
-        funcs: HashMap::default(),
-        variables: HashMap::default(),
-        tables: 0,
-    };
+    let lower = Lower::empty(hir, res, types, &sources, *target);
     check_link_names(&lower, diags);
     check_c_function_types(&lower, *target, diags);
     for func in &hir.funcs {

@@ -7,11 +7,12 @@ use lilac_error::{codes, Diagnostic};
 use lilac_hir::{EqualityHook, FuncKey, HirExpr, HirFunc, Layout};
 use lilac_layout::SizeAlign;
 use lilac_resolve::DefId;
+use lilac_span::parallel;
 use lilac_span::Span;
 use lilac_target::Target;
 use lilac_ty::{TypeId, TypeKind, TypeRef, Types};
 
-use crate::{parallel, Checker, State};
+use crate::{Checker, State};
 
 /// A constant mistake: an operation that fails whenever it runs, or a
 /// global's initializer with no value. The driver reports them, since the

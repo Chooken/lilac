@@ -115,7 +115,7 @@ impl Lower<'_> {
     /// Adds the global holding the arms' values, each an `elem`.
     fn add_table(&mut self, arms: &[HirValueArm], elem: &LirTy, span: Span) -> Symbol {
         let word = u64::from(self.native_bits() / 8);
-        let size = match lilac_ir::size_align(&self.module.layouts, elem, &self.target) {
+        let size = match lilac_ir::size_align(&self.layouts, elem, &self.target) {
             Some(sized) => sized.size,
             None => lilac_error::bug!(span, "`{elem}` has no size"),
         };
@@ -149,15 +149,23 @@ impl Lower<'_> {
             }
             offset += size;
         }
-        self.tables += 1;
-        let name = Symbol::new(format!(".lilac.table.{}", self.tables));
-        self.module.globals.push(LirGlobal {
-            name: name.clone(),
+        self.name_table(LirGlobal {
+            name: Symbol::default(),
             ty: LirTy::Array(Box::new(elem.clone()), arms.len() as u64),
             init,
             addresses,
             thread_local: false,
             span,
+        })
+    }
+
+    /// Adds `table` to the module under the next table's name.
+    pub(crate) fn name_table(&mut self, table: LirGlobal) -> Symbol {
+        self.tables += 1;
+        let name = Symbol::new(format!(".lilac.table.{}", self.tables));
+        self.module.globals.push(LirGlobal {
+            name: name.clone(),
+            ..table
         });
         name
     }

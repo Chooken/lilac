@@ -1,7 +1,9 @@
 //! Work on each function apart, on several threads: what only reads the checked
 //! program, and answers for one function whatever the others are.
 
+use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::thread::{available_parallelism, Builder};
 
 /// The stack a compile needs: run one on a thread this big.
@@ -22,10 +24,47 @@ const BATCH: usize = 128;
 /// The answer to each of `0..count`, in order. Each thread asks with a
 /// `state` of its own, made by `start`: what it remembers between items.
 /// An answer may not depend on which items the state has met.
-pub(crate) fn each<S, T: Send>(
+pub fn each<S, T: Send>(
     count: usize,
     start: impl Fn() -> S + Sync,
     answer: impl Fn(&mut S, usize) -> T + Sync,
+) -> Vec<T> {
+    let answers = |state: &mut S, batch: Range<usize>| -> Vec<T> {
+        batch.map(|index| answer(state, index)).collect()
+    };
+    batches(count, start, answers)
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// Changes `items`, a run of neighbours at a time: `change` gets each run's
+/// number and items. Gives its answers in order. Where runs are cut depends on
+/// how many items there are alone.
+pub fn change<I: Send, T: Send>(
+    items: &mut [I],
+    change: impl Fn(usize, &mut [I]) -> T + Sync,
+) -> Vec<T> {
+    let count = items.len();
+    let runs: Vec<Mutex<&mut [I]>> = items.chunks_mut(BATCH).map(Mutex::new).collect();
+    batches(
+        count,
+        || (),
+        |(), batch| {
+            let number = batch.start / BATCH;
+            // Each run is locked once, by the thread that got it.
+            let mut run = runs[number].lock().unwrap_or_else(PoisonError::into_inner);
+            change(number, &mut run)
+        },
+    )
+}
+
+/// [`each`], a batch at a time: the answers to `0..count` cut into runs of
+/// neighbours, in order. Where they are cut depends on `count` alone.
+pub fn batches<S, T: Send>(
+    count: usize,
+    start: impl Fn() -> S + Sync,
+    answer: impl Fn(&mut S, Range<usize>) -> T + Sync,
 ) -> Vec<T> {
     let next = AtomicUsize::new(0);
     let work = || {
@@ -37,8 +76,7 @@ pub(crate) fn each<S, T: Send>(
                 return done;
             }
             let to = count.min(from + BATCH);
-            let answers: Vec<T> = (from..to).map(|index| answer(&mut state, index)).collect();
-            done.push((from, answers));
+            done.push((from, answer(&mut state, from..to)));
         }
     };
 
@@ -63,7 +101,7 @@ pub(crate) fn each<S, T: Send>(
     });
 
     batches.sort_by_key(|(from, _)| *from);
-    batches.into_iter().flat_map(|(_, done)| done).collect()
+    batches.into_iter().map(|(_, done)| done).collect()
 }
 
 #[cfg(test)]
@@ -76,6 +114,22 @@ mod tests {
             let answers = each(count, || (), |(), index| index * 2);
             let wanted: Vec<usize> = (0..count).map(|index| index * 2).collect();
             assert_eq!(answers, wanted);
+        }
+    }
+
+    #[test]
+    fn every_item_changes_once() {
+        for count in [0, 1, BATCH, 10 * BATCH + 3] {
+            let mut items = vec![1; count];
+            let runs = change(&mut items, |number, run| {
+                for item in run.iter_mut() {
+                    *item += number;
+                }
+                run.len()
+            });
+            let wanted: Vec<usize> = (0..count).map(|index| 1 + index / BATCH).collect();
+            assert_eq!(items, wanted);
+            assert_eq!(runs.iter().sum::<usize>(), count);
         }
     }
 

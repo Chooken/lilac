@@ -5,7 +5,7 @@ use crate::print::print_op;
 use crate::{ArithOp, ConvertOp, LirTy, Reg, UnaryOp};
 
 /// An operation on two vectors, lane by lane.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum LaneOp {
     /// An operation of [`LirInst::Arith`]. A comparison gives a mask
     /// ([`LirTy::mask`]).
@@ -75,7 +75,7 @@ fn has_lanes(op: &ArithOp) -> bool {
 }
 
 /// An operation on vectors ([`LirInst::Vector`]). `#t` is the result's type.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum VectorOp {
     /// Two vectors of one type, lane by lane.
     Pair(LaneOp),

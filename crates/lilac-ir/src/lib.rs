@@ -74,7 +74,7 @@ pub struct LirModule {
 /// One named aggregate's layout on the module's target, as `lilac-layout`
 /// computed it: the verifier checks it, and the printer, lowering and the
 /// backends read it.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Hash)]
 pub struct LirLayout {
     /// How the fields are placed.
     pub kind: LirLayoutKind,
@@ -100,7 +100,7 @@ pub enum LirLayoutKind {
 }
 
 /// One field of a [`LirLayout`].
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Hash)]
 pub struct LirField {
     /// Field name.
     pub name: String,
@@ -315,7 +315,7 @@ impl fmt::Display for AddressTarget {
 }
 
 /// One function: signature places plus labeled blocks.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct LirFunc {
     /// Function name (`main` prints as `@main`).
     pub name: Symbol,
@@ -358,7 +358,7 @@ impl LirFunc {
 }
 
 /// How calls to a function pass their arguments.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum LirAbi {
     /// Lilac's own: each `in` and `out` is a place, passed by address. An
     /// `extern` of a platform hook another object defines keeps it.
@@ -368,7 +368,7 @@ pub enum LirAbi {
 }
 
 /// Who wrote a function.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum LirOrigin {
     /// The program, or a library it mounts.
     Program,
@@ -402,7 +402,7 @@ pub struct LirAssembly {
 /// passed as the target's C compiler passes the struct (the backend's
 /// `abi` module); a wrapper object's slot has its field's type, which has
 /// the object's layout.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub struct LirExport {
     /// The unmangled C symbol.
     pub symbol: Symbol,
@@ -413,7 +413,7 @@ pub struct LirExport {
 }
 
 /// One labeled block: straight-line instructions plus one terminator.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub struct LirBlock {
     /// Block label (`entry` prints as `$entry:`).
     pub label: Label,
@@ -426,7 +426,7 @@ pub struct LirBlock {
 }
 
 /// A value operand: register (`&1`) or place (`%x`).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub enum LirOperand {
     /// SSA value register.
     Reg(Reg),
@@ -435,7 +435,7 @@ pub enum LirOperand {
 }
 
 /// A call target: register (indirect), function (direct), or builtin.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub enum LirCallee {
     /// Indirect call through a register holding a function address.
     Reg(Reg),
@@ -453,7 +453,7 @@ pub enum LirCallee {
 }
 
 /// Arithmetic/comparison operators (all explicitly typed at site).
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Hash)]
 pub enum ArithOp {
     /// `i.add` (integer add).
     IAdd,
@@ -611,7 +611,7 @@ impl ArithOp {
 
 /// A one-operand operation (`LirInst::Unary`); the result has the
 /// operand's type.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum UnaryOp {
     /// `f.sqrt`: the square root, rounded once.
     FSqrt,
@@ -676,7 +676,7 @@ impl UnaryOp {
 }
 
 /// One Lilac IR instruction (every variant carries its span).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub enum LirInst {
     /// `&d: #t = copy src` (register definition).
     CopyReg {
@@ -1036,7 +1036,7 @@ pub enum LirInst {
 }
 
 /// The value of a `const`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Hash)]
 pub enum LirConst {
     /// An integer of an integer type, or `0` as the null reference; prints
     /// in hex (`0x2a`).
@@ -1063,7 +1063,7 @@ impl fmt::Display for LirConst {
 }
 
 /// The memory ordering of an atomic instruction.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum AtomicOrdering {
     /// `relaxed` (LLVM `monotonic`).
     Relaxed,
@@ -1112,7 +1112,7 @@ impl AtomicOrdering {
 }
 
 /// An `atomic.<op>` read-modify-write operation.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum RmwOp {
     /// `swap`.
     Swap,
@@ -1170,7 +1170,7 @@ impl RmwOp {
 }
 
 /// Width-conversion operators.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Hash)]
 pub enum ConvertOp {
     /// `trunc` (narrowing).
     Trunc,
@@ -1214,7 +1214,7 @@ impl ConvertOp {
 }
 
 /// A block terminator (exactly one per block).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Hash)]
 pub enum LirTerm {
     /// `return`.
     Return {
@@ -1251,6 +1251,12 @@ impl LirInst {
     #[must_use]
     pub fn span(&self) -> Span {
         print::inst_span(self)
+    }
+
+    /// The type it names, if any.
+    #[must_use]
+    pub fn ty(&self) -> Option<&LirTy> {
+        dce::inst_ty(self)
     }
 }
 

@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod hash;
+pub mod parallel;
 
 use std::collections::HashMap;
 use std::sync::Arc;

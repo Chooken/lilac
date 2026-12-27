@@ -42,10 +42,25 @@ pub enum CodegenStep {
     Emit,
 }
 
-/// What an object file was made from, as a number: two that differ in anything
-/// that reaches the file differ here.
+/// What an object file was made from, as numbers: two files that differ in
+/// anything differ in both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Origin(pub u128);
+pub struct Origin {
+    /// What the backend read to write its code, when it can tell before it does.
+    pub reads: Option<u128>,
+    /// Its code, and how that was to be written. It may stay as it was when what
+    /// was read did not.
+    pub code: u128,
+}
+
+/// One of the numbers of an [`Origin`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MadeFrom {
+    /// [`Origin::reads`].
+    Reads(u128),
+    /// [`Origin::code`].
+    Code(u128),
+}
 
 /// One object file of a program.
 #[derive(Debug)]
@@ -56,9 +71,9 @@ pub enum Object {
     Kept(Origin),
 }
 
-/// Whether the caller still has object `index` of the program, made from
-/// the [`Origin`]. Asked on the backend's threads.
-pub type HasObject<'a> = dyn Fn(usize, Origin) -> bool + Sync + 'a;
+/// The origin of object `index` of the program, when the caller still has the
+/// one made from the [`MadeFrom`]. Asked on the backend's threads.
+pub type HasObject<'a> = dyn Fn(usize, MadeFrom) -> Option<Origin> + Sync + 'a;
 
 /// Code-generation backend over verified [`LirModule`]s.
 pub trait Backend {

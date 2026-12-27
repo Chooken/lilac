@@ -190,7 +190,7 @@ impl Lower<'_> {
     /// The byte offset of each slot of `ty`'s module layout.
     fn offsets(&self, ty: TypeRef) -> Vec<u64> {
         let name = self.type_name(ty.id);
-        match self.module.layouts.get(&name) {
+        match self.layouts.get(&name) {
             Some(layout) => layout.fields.iter().map(|field| field.offset).collect(),
             None => lilac_error::bug!(Span::dummy(), "type `{name}` has no layout"),
         }

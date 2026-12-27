@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use lilac_codegen::{Object, Origin};
+use lilac_codegen::{MadeFrom, Object, Origin};
 use lilac_span::hash::fingerprint;
 
 use crate::build::{part_path, write_file};
@@ -29,17 +29,20 @@ impl KeptObjects {
         }
     }
 
-    /// Whether object `index` was made from `origin` and is still whole.
-    pub fn has(&self, index: usize, origin: Origin) -> bool {
-        let Some(Some((made_from, contents))) = self.known.get(index) else {
-            return false;
+    /// The origin of object `index`, when it was made `from` that and is still
+    /// whole.
+    pub fn find(&self, index: usize, from: MadeFrom) -> Option<Origin> {
+        let (origin, contents) = (*self.known.get(index)?)?;
+        let is_same = match from {
+            MadeFrom::Reads(reads) => origin.reads == Some(reads),
+            MadeFrom::Code(code) => origin.code == code,
         };
-        if *made_from != origin {
-            return false;
+        if !is_same {
+            return None;
         }
 
-        let bytes = std::fs::read(part_path(&self.object, index));
-        bytes.is_ok_and(|bytes| fingerprint(&bytes) == *contents)
+        let bytes = std::fs::read(part_path(&self.object, index)).ok()?;
+        (fingerprint(&bytes) == contents).then_some(origin)
     }
 
     /// Writes the new ones of `objects` and the record, and gives the paths of
@@ -49,9 +52,15 @@ impl KeptObjects {
         let mut paths = Vec::new();
         for (index, object) in objects.into_iter().enumerate() {
             let path = part_path(&self.object, index);
-            if let Object::Written(bytes, origin) = object {
-                write_file(&path, &bytes)?;
-                self.known[index] = origin.map(|origin| (origin, fingerprint(&bytes)));
+            match object {
+                Object::Written(bytes, origin) => {
+                    write_file(&path, &bytes)?;
+                    self.known[index] = origin.map(|origin| (origin, fingerprint(&bytes)));
+                }
+                Object::Kept(origin) => {
+                    let known = self.known[index].iter_mut();
+                    known.for_each(|(known, _)| *known = origin);
+                }
             }
             paths.push(path);
         }
@@ -76,7 +85,12 @@ fn record(known: &[Option<(Origin, u128)>], compiler: &str) -> String {
     for object in known {
         let line = object.map_or_else(
             || "-\n".to_owned(),
-            |(Origin(origin), contents)| format!("{origin:x} {contents:x}\n"),
+            |(origin, contents)| {
+                let reads = origin
+                    .reads
+                    .map_or("-".to_owned(), |reads| format!("{reads:x}"));
+                format!("{reads} {:x} {contents:x}\n", origin.code)
+            },
         );
         text.push_str(&line);
     }
@@ -105,8 +119,13 @@ pub fn number(text: &str) -> Option<u128> {
 fn parse(text: &str, compiler: &str) -> Option<Vec<Option<(Origin, u128)>>> {
     let objects = unseal(text)?.strip_prefix(compiler)?.strip_prefix('\n')?;
     let known = objects.lines().map(|line| {
-        let (origin, contents) = line.split_once(' ')?;
-        Some((Origin(number(origin)?), number(contents)?))
+        let (reads, rest) = line.split_once(' ')?;
+        let (code, contents) = rest.split_once(' ')?;
+        let origin = Origin {
+            reads: number(reads),
+            code: number(code)?,
+        };
+        Some((origin, number(contents)?))
     });
     Some(known.collect())
 }
@@ -128,7 +147,12 @@ mod tests {
 
     #[test]
     fn a_record_reads_back() {
-        let known = vec![Some((Origin(7), 9)), None, Some((Origin(u128::MAX), 0))];
+        let origin = |reads, code| Origin { reads, code };
+        let known = vec![
+            Some((origin(None, 7), 9)),
+            None,
+            Some((origin(Some(3), u128::MAX), 0)),
+        ];
         let text = record(&known, "lilac 1");
         assert_eq!(parse(&text, "lilac 1"), Some(known));
         assert_eq!(parse(&text, "lilac 2"), None, "another compiler's");
@@ -136,7 +160,16 @@ mod tests {
 
     #[test]
     fn a_broken_record_says_nothing() {
-        let text = record(&[Some((Origin(0x1234), 0x5678))], "lilac 1");
+        let text = record(
+            &[Some((
+                Origin {
+                    reads: Some(0x9abc),
+                    code: 0x1234,
+                },
+                0x5678,
+            ))],
+            "lilac 1",
+        );
         for cut in 0..text.len() {
             assert_eq!(parse(&text[..cut], "lilac 1"), None, "cut at {cut}");
         }

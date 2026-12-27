@@ -38,7 +38,6 @@ mod literals;
 mod liveness;
 mod memory;
 mod own;
-mod parallel;
 mod paths;
 mod places;
 mod races;
@@ -62,7 +61,7 @@ mod tests;
 
 pub use conditions::decide_conditions;
 pub use constants::BadConstant;
-pub use parallel::COMPILE_STACK_BYTES;
+pub use lilac_span::parallel::COMPILE_STACK_BYTES;
 pub use recheck::{is_used_in_blocks, recheck, Retained};
 
 use std::sync::atomic::{AtomicBool, Ordering};

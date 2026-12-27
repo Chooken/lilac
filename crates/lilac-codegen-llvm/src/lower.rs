@@ -102,6 +102,29 @@ impl<'a> Index<'a> {
             leaves: leaves_of(lir.funcs.iter()),
         }
     }
+
+    pub(crate) fn function(&self, name: &str) -> Option<&'a LirFunc> {
+        self.funcs.get(name).copied()
+    }
+
+    pub(crate) fn datum(&self, name: &str) -> Option<&'a LirData> {
+        self.data.get(name).copied()
+    }
+
+    pub(crate) fn format(&self, name: &str) -> Option<&'a LirFormat> {
+        self.formats.get(name).copied()
+    }
+
+    pub(crate) fn global(&self, name: &str) -> Option<&'a LirGlobal> {
+        self.globals.get(name).copied()
+    }
+
+    /// The leaves any function calls, in one order.
+    pub(crate) fn leaves_in_order(&self) -> Vec<Leaf> {
+        let mut leaves: Vec<Leaf> = self.leaves.iter().copied().collect();
+        leaves.sort();
+        leaves
+    }
 }
 
 /// The leaves `funcs` call.

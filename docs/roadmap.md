@@ -171,7 +171,7 @@ did not hurt. They do now.
 
 **22.1 to 22.4 are done.** With `check-unused = false`, the editor builds from
 nothing in 2.2 seconds, and in 0.07 when nothing changed. Under
-`lilac build --watch`, a small edit takes 1.3 seconds from saving the file, or 1.1 when it is inside
+`lilac build --watch`, a small edit takes 1.3 seconds from saving the file, or 0.8 when it is inside
 functions (22.5). Before them,
 Waffle's editor, one Debug build on 2026-12-27 (601 files, 17,360 functions
 checked, 4,543 in the program; the release build of the compiler):
@@ -211,13 +211,26 @@ From saving the file, both watches in turn, seven times each:
 346 random edits, in the editor, Waffle and `Standard`, made what a plain build does each time:
 the same objects, or the same errors.
 
+**The second part is done** (2026-12-28): lowering. A part of the program is not
+lowered to LLVM when nothing it is made from changed, which a fingerprint of its LIR
+and of all that names tells beforehand. Lowering to LIR, and adding the stack
+traces, are shared out among threads instead: that is as quick, helps every
+build, and leaves nothing to keep right between two. Both compilers in turn, medians:
+
+| Waffle's editor | Before | Now |
+|---|---|---|
+| Watch: another text in `main.lilac` | 1.14 s | 0.80 s |
+| Watch: a statement in one of Waffle's files | 0.98 s | 0.80 s |
+| `lilac build` after another text | 1.40 s | 1.09 s |
+| `lilac build` from nothing | 2.3 s | 2.3 s |
+
+145 more random edits made what a build from nothing makes.
+
 Still to do, the largest first:
 
-1. **Lowering.** A function checked before is not lowered again, to LIR or to LLVM (0.4 s
-   with what goes over the module in between).
-2. **The passes over the whole program**: `E099` and `E103` walk every body each time
+1. **The passes over the whole program**: `E099` and `E103` walk every body each time
    (0.15 s). They need only those whose callees do something else than before.
-3. **More edits**: a new function, or a file with a closure.
+2. **More edits**: a new function, or a file with a closure.
 
 ---
 

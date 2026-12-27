@@ -622,34 +622,34 @@ impl Lower<'_> {
         formats: Vec<Symbol>,
         span: Span,
     ) -> Symbol {
-        if let Some(existing) = self
-            .module
-            .formats
-            .iter()
-            .find(|template| template.pieces == pieces && template.formats == formats)
-        {
-            return existing.name.clone();
+        let template = (pieces.to_vec(), formats);
+        if let Some(existing) = self.format_names.get(&template) {
+            return existing.clone();
         }
+
         let name = Symbol::new(format!("fmt{}", self.module.formats.len()));
         self.module.formats.push(LirFormat {
             name: name.clone(),
-            pieces: pieces.to_vec(),
-            formats,
+            pieces: template.0.clone(),
+            formats: template.1.clone(),
             span,
         });
+        self.format_names.insert(template, name.clone());
         name
     }
 
     pub(crate) fn intern_data(&mut self, bytes: &[u8]) -> Symbol {
-        if let Some(existing) = self.module.data.iter().find(|data| data.bytes == bytes) {
-            return existing.name.clone();
+        if let Some(existing) = self.data_names.get(bytes) {
+            return existing.clone();
         }
+
         let name = Symbol::new(format!("c{}", self.module.data.len()));
         self.module.data.push(LirData {
             name: name.clone(),
             bytes: bytes.to_vec(),
             span: Span::dummy(),
         });
+        self.data_names.insert(bytes.to_vec(), name.clone());
         name
     }
 }

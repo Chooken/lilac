@@ -1026,6 +1026,12 @@
   beside the objects, with each one's contents' fingerprint, by one
   compiler), the part goes no further. So LLVM code must come out the same for
   the same functions: no order of a `HashMap`, no path or time.
+  Before that, `reads.rs` makes a number of all the lowering of a part reads
+  (`Origin::reads`, from the LIR): with an object made from the same, the part is
+  not even lowered (22.5). **Whatever `Lower` and `Debug` read of the program must be
+  in it**, followed by contents, never by number (`c12`). The first part, which
+  reads everything, has none. With `with_verify` (so in every test) each part is
+  lowered all the same and a different result is an error.
   `lilac-cli/src/unchanged.rs` skips a build when nothing it read changed: `WatchedFs`
   notes every file, folder and link the driver looks at, `<name>.built` keeps
   them with the linker's inputs and the program made, and `Request::key` is what
@@ -2211,8 +2217,13 @@ Where things live:
   parameter's type.
 - Work that only reads the checked program and answers for one function alone
   (the errors of `stays.rs`, the constant walk) runs on several threads through
-  `lilac-typeck/src/parallel.rs`'s `each`, in the functions' order. `races.rs`
+  `lilac_span::parallel`'s `each`, in the functions' order. `races.rs`
   walks only the functions reached from what enters the program (`Callees`).
+- Lowering runs on several threads (`lilac-lower/src/shares.rs`, 22.5): each lowers a run
+  of functions into a module of its own, joined in order, so the LIR is the
+  one a single thread makes. A function may so depend on nothing another one's
+  lowering leaves in `Lower`: what all need is in its `Arc`s before the first. What
+  a share numbers is renamed in `join`. `trace::instrument` does the same.
 - `HashMap` and `HashSet` are `lilac_span::hash`'s (a quick hash), but where another
   crate's type wants the standard one.
 - Operators (`+` to `>=`, `-x`, `==`) find their hook by

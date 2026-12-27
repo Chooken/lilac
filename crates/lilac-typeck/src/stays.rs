@@ -43,11 +43,12 @@ use lilac_error::Diagnostic;
 use lilac_hir::{Effects, FuncKey, HirCallee, HirExprKind, HirFunc, Intrinsic, Layout, LocalId};
 use lilac_resolve::DefId;
 use lilac_span::hash::{HashMap, HashSet};
+use lilac_span::parallel;
 use lilac_span::Span;
 use lilac_ty::{TypeId, TypeKind, TypeRef};
 
 use crate::accesses::Accesses;
-use crate::{parallel, Checker, State};
+use crate::{Checker, State};
 
 /// The most fields a [`Point`] names: past them it stands for the whole
 /// part, so a recursive type has finitely many.

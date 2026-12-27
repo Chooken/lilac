@@ -5,15 +5,16 @@
 //! with no [`lilac_span::SourceMap`].
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
-use lilac_span::hash::HashMap;
+use lilac_span::hash::{Fingerprint, HashMap};
 use lilac_span::{line_starts, SourceMap, Span};
 
 use crate::PlaceName;
 
 /// A variable of the program in a function: a place a debugger shows by
 /// the name the source gave it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct LirVariable {
     /// The place holding it.
     pub place: PlaceName,
@@ -66,6 +67,22 @@ pub struct DebugFile {
     text: String,
     /// Where each line starts ([`line_starts`]).
     line_starts: Vec<usize>,
+    /// [`Self::fingerprint`], once it was asked for.
+    fingerprint: OnceLock<u128>,
+}
+
+impl DebugFile {
+    /// Its place and its text, as a number.
+    #[must_use]
+    pub fn fingerprint(&self) -> u128 {
+        *self.fingerprint.get_or_init(|| {
+            let mut whole = Fingerprint::default();
+            for part in [&self.directory, &self.name, &self.text] {
+                whole.add(part.as_bytes());
+            }
+            whole.finish()
+        })
+    }
 }
 
 /// Where a span starts: a file of [`DebugSources`], a 1-based line and a
@@ -108,6 +125,7 @@ impl DebugSources {
                 name,
                 line_starts: line_starts(&file.src),
                 text: file.src.clone(),
+                fingerprint: OnceLock::new(),
             });
         }
         Self {

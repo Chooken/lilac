@@ -18,7 +18,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use lilac_codegen::{Backend as _, Origin};
+use lilac_codegen::{Backend as _, MadeFrom};
 use lilac_driver::{
     CodeModel, Entry, ErrorFormat, LinkFlavor, LinkInfo, OptimizeMode, Os, Progress, Session,
 };
@@ -728,7 +728,7 @@ fn emit_and_link(
         backend = backend.as_library(session.exports().to_vec());
     }
     let kept = KeptObjects::read(&paths.obj);
-    let has = |index: usize, origin: Origin| kept.has(index, origin);
+    let has = |index: usize, from: MadeFrom| kept.find(index, from);
     let objects = backend.emit_objects(module, session.config.entry, &has, &mut |step| {
         reporter.codegen(step, session.config.optimize.title(), &object_name);
     })?;
