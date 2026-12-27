@@ -1046,7 +1046,9 @@
   `lilac build --watch` (`watch.rs`, 22.4) builds in a loop with one `Watch`: the
   `ParsedFiles` the loader finds through `Fs::parsed` (a tree is used again for the same
   text under the same `FileId`), and what the last build read, which it looks at
-  by listing folders (`Places::glance`). `unchanged::matters` says which of a folder's entries
+  by listing folders (`Places::glance`). `--watch=until-input-ends` (`Until`) is for a
+  program that starts it: it exits when its standard input ends, so a program it
+  starts must not inherit that (`Command::output` doesn't). `unchanged::matters` says which of a folder's entries
   count. The passes' outputs live in `Output::passes` so that `cmd_build` can end
   without freeing them.
 - Compiling again from the last compile (22.5; `Config::keep_compile`, the watch's).

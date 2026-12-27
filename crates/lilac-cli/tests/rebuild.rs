@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A project of a few files over `Standard`, written in parts.
 struct Project {
@@ -451,6 +451,66 @@ fn a_watch_goes_on_after_a_mistake() {
     std::fs::remove_file(&broken).expect("removes it");
     watch.until("Finished");
     assert_eq!(project.run(), "hello 9 2 sides");
+}
+
+/// A watch that a program started: it says how each build went, and ends with its
+/// input, which the system closes when that program is gone.
+#[test]
+fn a_watch_ends_with_its_input() {
+    let Some(project) = Project::new("attached") else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    let mut command = project.command("build", &["-q", "--watch=until-input-ends"]);
+    command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut lilac = command.stderr(Stdio::null()).spawn().expect("runs lilac");
+    let input = lilac.stdin.take().expect("its input");
+    let output = lilac.stdout.take().expect("its output");
+    let (sender, said) = channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(output).lines().map_while(Result::ok) {
+            let _ = sender.send(line);
+        }
+    });
+    let mut watch = Watch {
+        project: &project,
+        lilac,
+        said,
+    };
+    // One save may be seen as two.
+    let until = |wanted: &str| {
+        while watch.said.recv_timeout(Watch::PATIENCE).expect("a line") != wanted {}
+    };
+
+    until("build finished");
+    assert_eq!(project.run(), "hello 9 2 sides");
+    let main = "src/main.lilac";
+    watch.replace(main, "describe(square)", "missing(square)");
+    until("build failed");
+    watch.replace(main, "missing(square)", "describe(square)");
+    until("build finished");
+
+    drop(input);
+    let started = Instant::now();
+    let ended = loop {
+        if let Some(status) = watch.lilac.try_wait().expect("asks for it") {
+            break status;
+        }
+        assert!(started.elapsed() < Watch::PATIENCE, "it goes on");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert!(ended.success(), "{ended}");
+}
+
+#[test]
+fn a_watch_knows_its_one_value() {
+    let output = Command::new(env!("CARGO_BIN_EXE_lilac"))
+        .args(["build", "--watch=forever"])
+        .output()
+        .expect("runs lilac");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(said.contains("until-input-ends"), "{said}");
 }
 
 /// Files the program embeds are watched too, and an editor's own are not.

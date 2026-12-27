@@ -29,7 +29,7 @@ use crate::kept::KeptObjects;
 use crate::link;
 use crate::progress::{Reporter, Verbosity};
 use crate::unchanged::{Request, WatchedFs};
-use crate::watch::{self, Watch, WATCH_FLAG};
+use crate::watch::{self, Until, Watch};
 
 /// Splits the build-only flags off `args` into `overrides`, returning
 /// `-o`'s path and the rest (for `parse_common`).
@@ -269,9 +269,16 @@ fn absolute(path: &Path) -> PathBuf {
 }
 
 pub fn cmd_build(args: &[String]) -> ExitCode {
-    if args.iter().any(|arg| arg == WATCH_FLAG) {
-        let rest = args.iter().filter(|arg| *arg != WATCH_FLAG);
-        return watch::watch(&rest.cloned().collect::<Vec<_>>());
+    match args.iter().find_map(|arg| Until::of_flag(arg)) {
+        Some(Ok(until)) => {
+            let rest = args.iter().filter(|arg| Until::of_flag(arg).is_none());
+            return watch::watch(&rest.cloned().collect::<Vec<_>>(), until);
+        }
+        Some(Err(problem)) => {
+            eprintln!("{problem}\n{}", crate::HELP_HINT);
+            return ExitCode::from(2);
+        }
+        None => {}
     }
 
     match build(args, false, None) {

@@ -229,6 +229,12 @@ mistake is shown and it keeps waiting, so fix it and save. Press Ctrl+C to stop.
 
 On Windows, a program that's running can't be replaced, so close it before you save.
 
+An editor or another tool can keep the compiler open too, with
+`--watch=until-input-ends`. The tool gives it a pipe as its standard input and writes
+nothing to it. When the tool ends, even by a crash, the system closes the pipe and the
+compiler stops. After each build it prints one line on standard output, `build finished`
+or `build failed`; mistakes go to standard error, as always.
+
 Building also checks everything in your libraries, even the parts your program never uses,
 so a mistake in one is found before you need it. While you're changing
 things and running them over and over, you can leave those parts out:

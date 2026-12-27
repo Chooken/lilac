@@ -107,6 +107,7 @@ Common flags:
 | `--stack-traces=on\|off` | Print a stack trace when the program panics; on by default in debug builds. |
 | `--debug-info=on\|off` | Write debug information, so a debugger can step through the code; on by default in debug builds. |
 | `--watch` | Stay open and build again each time a file is saved (`lilac build` only). |
+| `--watch=until-input-ends` | The same for a program that starts `lilac`, such as an editor: it stops when its standard input ends, and prints `build finished` or `build failed` on standard output after each build. |
 | `--check-unused=off` | Leave out the parts of libraries the program doesn't use when checking: a quicker build. `lilac check` and `lilac test` always check everything. |
 | `-q`, `--timings` | Print nothing, or print how long each stage took, and which generics and functions are the biggest. |
 | `--verify-ir` | Check the code the compiler makes before writing it: finds compiler bugs, never the program's. On in a compiler built for debugging. |
