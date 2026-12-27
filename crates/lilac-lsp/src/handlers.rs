@@ -17,6 +17,7 @@ use crate::convert::{span_range, LineIndex};
 use crate::index::{AnalysisIndex, Retained};
 use crate::navigate::{declaration_at, holes_at, smallest_use, target_in, Target};
 use crate::render;
+use crate::requirements;
 use crate::roots::canonical_file_uri;
 
 /// Legend token-type indices, in the order advertised by `initialize`.
@@ -150,6 +151,12 @@ pub(crate) fn contains(span: Span, byte: usize) -> bool {
 fn item_hover(retained: &Retained, def: DefId) -> Option<String> {
     let analysis = retained.session.analysis()?;
     let mut text = render::item_markdown(retained, &analysis.resolved, def);
+    if let Some(decl) = analysis.resolved.def(def).func() {
+        for requirement in requirements::stated(decl) {
+            text.push_str("\n\n");
+            text.push_str(&requirement);
+        }
+    }
     if let Some(effects) = analysis.hir.effects.get(&def) {
         text.push_str(&effects_text(effects));
     }

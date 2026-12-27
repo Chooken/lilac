@@ -48,6 +48,7 @@ pub mod lir;
 pub mod manifest;
 pub mod navigate;
 pub mod render;
+mod requirements;
 pub mod roots;
 pub mod server;
 

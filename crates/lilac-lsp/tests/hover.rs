@@ -518,6 +518,35 @@ fn hover_shows_what_a_function_does_to_its_parameters() {
     handle.join().expect("server thread");
 }
 
+/// A generic's hover says what it asks of its types, where it says so itself
+/// with a test and a `@compile_error`.
+#[test]
+fn hover_shows_what_a_generic_asks_of_its_types() {
+    let (client, handle) = start_server();
+    initialize(&client);
+    let uri = Url::parse("file:///c:/main.lilac").expect("uri");
+    let text = "can_copy[T]: function () @bit8 => @is_copyable(T)\n\n\
+                keep[T]: function (value: ref T) nothing {\n    \
+                if not can_copy[T]() {\n        \
+                @compile_error(\"`keep` needs a type that copies\")\n    }\n}\n\n\
+                main: function () nothing {\n}\n";
+    did_open(&client, &uri, text);
+    publish_for(&client, &uri);
+    let hover = hover_at(&client, &uri, 2, 1).expect("hover");
+    let HoverContents::Markup(markup) = hover.contents else {
+        panic!("markup: {hover:?}");
+    };
+    assert!(
+        markup
+            .value
+            .contains("compiles only where `can_copy[T]()`: `keep` needs a type that copies"),
+        "{}",
+        markup.value
+    );
+    shutdown(&client);
+    handle.join().expect("server thread");
+}
+
 /// `as` hovers with the hook it runs, a `@conversion` or a `@cast`, and that
 /// hook's doc, and goes to its definition.
 #[test]

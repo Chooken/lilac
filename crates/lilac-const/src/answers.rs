@@ -97,6 +97,27 @@ impl<'e, 'a, F: Facts> Walk<'e, 'a, F> {
     fn block(&mut self, block: &HirBlock) {
         for stmt in &block.stmts {
             self.stmt(stmt);
+            if self.leaves(stmt) {
+                return;
+            }
+        }
+    }
+
+    /// Whether `stmt` is an `if` known to take a side that never gets to the
+    /// statement after it, which lowering then leaves out.
+    fn leaves(&self, stmt: &HirStmt) -> bool {
+        let HirStmt::If { cond, then, els } = stmt else {
+            return false;
+        };
+        let leaves = (then.never_finishes(), els.never_finishes());
+        // Most have no such side, and need no answer.
+        if leaves == (false, false) {
+            return false;
+        }
+        match self.eval.outcome(cond) {
+            Some(true) => leaves.0,
+            Some(false) => leaves.1,
+            None => false,
         }
     }
 

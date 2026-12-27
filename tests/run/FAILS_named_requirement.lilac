@@ -1,0 +1,26 @@
+// A function says what it needs of its type in words of its own: the message
+// comes instead of an error from inside what it calls.
+// expect-error: E031
+// expect-stderr: error[E031]: `order` needs a type with `<`
+
+using Standard
+using Standard.Collections
+
+Plain: structure {
+    id: Int
+}
+
+can_sort[T]: function () Bool => @is_copyable(T) and @has_hook(@less_than, function (T, T) Bool)
+
+order[T]: function (items: ref List[T]) nothing {
+    if not can_sort[T]() {
+        @compile_error("`order` needs a type with `<`")
+    }
+
+    items.sort()
+}
+
+main: function () nothing {
+    plains: List[Plain] = List[Plain].new()
+    order(ref plains)
+}

@@ -65,6 +65,11 @@ pub(crate) struct FnCx {
     /// The assumption of the member test just checked, when its answer
     /// is not known true (`Checker::check_condition` takes it).
     pub tested: Option<Assumption>,
+    /// What the `if` just checked proves of the code after it, where one side
+    /// of it never gets there (`Checker::check_stmts` takes it).
+    pub proved: Vec<Assumption>,
+    /// What becomes [`HirFunc::ruled_out`].
+    pub ruled_out: HashSet<Span>,
     /// What each local declared with a function type (`function (…) …`, no
     /// `ref`) is taken as, whatever function it holds.
     pub stated: HashMap<LocalId, Bound>,
@@ -91,6 +96,8 @@ impl FnCx {
             implicit_break: false,
             assumed: Vec::new(),
             tested: None,
+            proved: Vec::new(),
+            ruled_out: HashSet::new(),
             stated: HashMap::new(),
             captured: HashMap::new(),
         }
@@ -367,6 +374,7 @@ impl Checker<'_> {
             inline: matches!(decl.body, Some(FuncBody::Inline(_))),
             flags: Vec::new(),
             slots: Vec::new(),
+            ruled_out: fcx.ruled_out,
             span,
         }
     }
@@ -423,11 +431,20 @@ impl Checker<'_> {
 
     /// Checks a block's statements in order. The rest of the block after a
     /// statement that never finishes is still checked, and recorded as
-    /// unreachable (`HirProgram::unreachable`).
+    /// unreachable (`HirProgram::unreachable`). An `if` whose one side leaves
+    /// says what holds for the rest ([`Facts::after`]).
     pub(crate) fn check_stmts(&mut self, fcx: &mut FnCx, stmts: &[Stmt], out: &mut Vec<HirStmt>) {
         let mut reached = true;
+        let start = self.assume(fcx, &[]);
         for (index, stmt) in stmts.iter().enumerate() {
             self.check_stmt(fcx, stmt, out);
+            let proved = std::mem::take(&mut fcx.proved);
+            if let (Stmt::If { .. }, Some(HirStmt::If { cond, .. })) = (stmt, out.last()) {
+                let mark = self.assume(fcx, &proved);
+                if self.is_ruled_out_since(mark) {
+                    fcx.ruled_out.insert(cond.span);
+                }
+            }
             if reached && out.last().is_some_and(HirStmt::ends_path) {
                 reached = false;
                 if let (Some(first), Some(last)) = (stmts.get(index + 1), stmts.last()) {
@@ -438,6 +455,7 @@ impl Checker<'_> {
                 }
             }
         }
+        self.unassume(fcx, start);
     }
 
     /// Checks one statement as its own scope (`else <stmt>`, `loop <stmt>`).

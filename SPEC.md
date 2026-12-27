@@ -640,7 +640,7 @@ Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@
 | **`@has_function`** | `(T, name, function (P...) O)` | Whether `T.name(...)` is a static function of exactly that function type, as a `@bit8` constant. |
 | **`@has_constant`** | `(T, NAME, C)` | Whether `T.NAME` is a member constant of type `C`, as a `@bit8` constant. |
 | **`@has_variant`** | `(T, Name, P)` or `(T, Name)` | Whether `.Name` is a variant of `T` with a payload of type `P` (no payload when `P` is left out), as a `@bit8` constant. |
-| **`@has_hook`** | `(@name, function (P...) O)` | Whether the hook `@name` has an overload of exactly that function type (an operator, `@format`, `@conversion`, ...), as a `@bit8` constant. |
+| **`@has_hook`** | `(@name, function (P...) O)` | Whether the hook `@name` has an overload of exactly that function type (`@format`, `@conversion`, ...), or for an operator's, whether the operator works on operands of those types, as a `@bit8` constant. |
 | **`@is_copyable`** | `(T)` or `(value)` | Whether a by-value use of a `T` copies (§1), as a `@bit8` constant. |
 | **`@compares_bits`** | `(T)` or `(value)` | Whether `==` on two `T`s compares their bits: neither `T` nor a part of it has an `@eql`, as a `@bit8` constant. |
 | **`@copies_bits`** | `(T)` or `(value)` | Whether copying a `T` only copies its bits: it is copyable, and neither it nor a part of it has an `@on_copy`, as a `@bit8` constant. |
@@ -748,7 +748,11 @@ included (`function (ref Iterator[T]) T else nothing`; `E010` for any
 other type); a generic member never matches. A hook is named by its
 `@`-name (not an intrinsic's, `E022`) and its type is stated whole,
 `function (ref T, ref W) nothing` for `@format`; an overload that can
-fail never matches. Anything else is a false
+fail never matches. An operator's hook (`@add` to `@greater_equal`, `@eql`,
+`@negate`) is found as the operator finds it: `function (T, T) Bool` is
+true of a `<` that takes its operands by value and of one that takes them
+as `readonly T`s. A stated `readonly T` says the operand may only be read, which
+a hook that takes a plain `ref T` cannot promise. Anything else is a false
 test, which is silent: a missing member, one of another type, or a type
 with no members (a builtin, an array, a function reference). A found
 member's name is a use of it (hover, references, rename). A method's
@@ -778,6 +782,18 @@ the one found. Moves and drops in a ruled-out arm count as a run-time
 `if`'s do (`E063` after it). Only the arm the test picks is compiled,
 so nothing assumed is ever run. Own names (a bare `NAME` in the type's
 own body) and a member's address (`ref T.name`) are never assumed.
+What an `if` proves also holds after it, to the end of the block, when one
+side of it never gets there: after `if not t { return }`, or one that ends in
+`@compile_error`, `@panic`, `break` or `continue`, `t` holds.
+A `=>` function that takes no arguments and gives a condition (a `@bit8`, or the
+type `@condition` names) proves at a call what its body proves,
+through others like it: with `can_sort[T]: function () Bool =>
+@is_copyable(T) and can_compare[T]()`, code behind `can_sort[T]()` relies on both
+tests.
+What a ruled-out arm calls is checked against its signature only: the function
+is not instantiated for the types the test rules out, so what its body needs of
+them is no error. A type the arm names is still laid out, hooks
+and all, so it must be one the program could have.
 Where an `@is_copyable(T)` test holds and is not known true, `T`
 copies: a by-value use there copies instead of moving, so the arm it
 rules out may use a move-only `T` twice. Where an `@is_sendable(T)` or

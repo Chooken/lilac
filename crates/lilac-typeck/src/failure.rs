@@ -268,6 +268,7 @@ impl Checker<'_> {
                     span,
                     out,
                 );
+                fcx.proved.clear();
                 return;
             }
         };
@@ -277,6 +278,7 @@ impl Checker<'_> {
         let mark = self.assume(fcx, &facts.when_false);
         let els = self.else_block(fcx, els, else_captures, &[], implicit, span);
         self.unassume(fcx, mark);
+        fcx.proved = facts.after(&then, &els);
         out.push(HirStmt::If { cond, then, els });
     }
 
@@ -306,7 +308,11 @@ impl Checker<'_> {
                     );
                     HirExpr::poison(call.span)
                 }
-                Ok(Subject::Call { call, .. } | Subject::Value(call)) => self.cond_of(call, "if"),
+                Ok(Subject::Call { call, .. } | Subject::Value(call)) => {
+                    let (cond, proved) = self.read_through(call, "if");
+                    facts = proved;
+                    cond
+                }
                 Err(_) => HirExpr::poison(cond.span()),
             }
         } else {

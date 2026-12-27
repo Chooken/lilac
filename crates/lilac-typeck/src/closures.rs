@@ -613,6 +613,7 @@ impl Checker<'_> {
             inline: matches!(closure.decl.body, Some(FuncBody::Inline(_))),
             flags: Vec::new(),
             slots: Vec::new(),
+            ruled_out: inner.ruled_out,
             span,
         });
         HirExpr::new(ty, span, HirExprKind::Struct(used.values))

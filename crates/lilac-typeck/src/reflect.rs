@@ -23,10 +23,10 @@
 //! [`HirExpr::copy_test`], and the ownership pass assumes `T` copies
 //! where it holds (`places::copy_facts`).
 
-use lilac_ast::{BinOp, Expr, TypeShape};
+use lilac_ast::{BinOp, Expr, FuncBody, TypeShape};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_hir::intrinsics::Intrinsic;
-use lilac_hir::{HirCallee, HirExpr, HirExprKind};
+use lilac_hir::{HirBlock, HirCallee, HirExpr, HirExprKind};
 use lilac_resolve::{DefId, DefKind};
 use lilac_span::Span;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeKind, TypeRef};
@@ -34,6 +34,7 @@ use lilac_ty::{Builtin, FuncSig, TypeId, TypeKind, TypeRef};
 use crate::body::FnCx;
 use crate::calls::Called;
 use crate::expr::Receiver;
+use crate::sigs::is_operator_hook;
 use crate::Checker;
 
 /// A member a test assumes where it holds and is not known true.
@@ -90,6 +91,16 @@ impl Facts {
         }
     }
 
+    /// What holds after an `if` of the condition: what one side needs, when
+    /// the other never gets there.
+    pub(crate) fn after(self, then: &HirBlock, els: &HirBlock) -> Vec<Assumption> {
+        match (then.never_finishes(), els.never_finishes()) {
+            (true, false) => self.when_false,
+            (false, true) => self.when_true,
+            _ => Vec::new(),
+        }
+    }
+
     /// What `a and b` proves: true, both sides held; false, only what
     /// either side's falsity proves alike.
     pub(crate) fn both(self, right: Self) -> Self {
@@ -111,7 +122,7 @@ fn common(left: Vec<Assumption>, right: &[Assumption]) -> Vec<Assumption> {
 }
 
 /// Whether `expr` is itself (not one inside it) a test whose answer the
-/// code it guards may assume: a member's, a hook's or a thread test.
+/// code it guards may assume: a member's, a hook's, a thread or a copy test.
 pub(crate) fn is_member_test(expr: &Expr) -> bool {
     let Expr::Call { callee, .. } = expr else {
         return false;
@@ -130,8 +141,39 @@ pub(crate) fn is_member_test(expr: &Expr) -> bool {
                 | Intrinsic::HasHook
                 | Intrinsic::IsSendable
                 | Intrinsic::IsShareable
+                | Intrinsic::IsCopyable
         )
     )
+}
+
+/// Whether a test may be in `body` for the code after a call to rely on:
+/// itself, under `not`, `and` or `or`, or in a call that takes nothing.
+fn may_name_test(body: &Expr) -> bool {
+    match body {
+        Expr::Not { value, .. } => may_name_test(value),
+        Expr::BinOp {
+            lhs,
+            op: BinOp::And | BinOp::Or,
+            rhs,
+            ..
+        } => may_name_test(lhs) || may_name_test(rhs),
+        Expr::Call { args, .. } => args.is_empty() || is_member_test(body),
+        _ => false,
+    }
+}
+
+/// Whether an operator on the `stated` operands finds a hook that takes
+/// `found` ([`Checker::operator_hook`]): it passes each by value or by
+/// reference, whichever the hook takes, and one it may change only where the
+/// operand is not `readonly`.
+fn operands_fit(found: &[TypeRef], stated: &[TypeRef]) -> bool {
+    found.len() == stated.len()
+        && found.iter().zip(stated).all(|(found, stated)| {
+            let changes = found.is_ref && !found.is_readonly;
+            found.id == stated.id
+                && (found.is_ref || !stated.is_ref || stated.is_readonly)
+                && !(changes && stated.is_readonly)
+        })
 }
 
 /// The stand-in field `base.name` for `assumed`: a place of the stated
@@ -152,6 +194,7 @@ pub(crate) fn stand_in_field(assumed: Assumption, base: HirExpr, span: Span) -> 
 pub(crate) struct Mark {
     members: usize,
     hooks: usize,
+    ruled_out: usize,
 }
 
 impl FnCx {
@@ -207,8 +250,12 @@ impl Checker<'_> {
         let mark = Mark {
             members: fcx.assumed.len(),
             hooks: self.assumed.hooks.len(),
+            ruled_out: self.assumed.ruled_out,
         };
         for fact in facts {
+            if self.is_false(fact) {
+                self.assumed.ruled_out += 1;
+            }
             if fact.test == Intrinsic::HasHook {
                 self.assumed.hooks.push(fact.clone());
             } else {
@@ -222,6 +269,22 @@ impl Checker<'_> {
     pub(crate) fn unassume(&mut self, fcx: &mut FnCx, mark: Mark) {
         fcx.assumed.truncate(mark.members);
         self.assumed.hooks.truncate(mark.hooks);
+        self.assumed.ruled_out = mark.ruled_out;
+    }
+
+    /// Whether a fact assumed since `mark` is false of the types here.
+    pub(crate) fn is_ruled_out_since(&self, mark: Mark) -> bool {
+        self.assumed.ruled_out > mark.ruled_out
+    }
+
+    /// Whether `fact` does not hold: one that does is never assumed, so only a
+    /// type parameter leaves it open.
+    fn is_false(&self, fact: &Assumption) -> bool {
+        let stated = fact.ty.map(|ty| ty.id);
+        ![Some(fact.owner), stated]
+            .into_iter()
+            .flatten()
+            .any(|ty| self.types.contains_param(ty))
     }
 
     /// The hook `name` whose signature `matches`: a stand-in a `@has_hook`
@@ -232,12 +295,17 @@ impl Checker<'_> {
         span: Span,
         matches: impl Fn(&FuncSig) -> bool,
     ) -> Option<(HirCallee, FuncSig)> {
-        if let Some(found) = self
-            .stand_in_hooks(name)
-            .into_iter()
-            .find(|(_, sig)| matches(sig))
-        {
-            return Some(found);
+        for (callee, mut sig) in self.stand_in_hooks(name) {
+            if is_operator_hook(name) {
+                // An operator borrows what its hook only reads, and nothing
+                // says this one takes its operands.
+                for param in sig.params.iter_mut().filter(|param| !param.is_ref) {
+                    *param = TypeRef::readonly(param.id);
+                }
+            }
+            if matches(&sig) {
+                return Some((callee, sig));
+            }
         }
         let hook = self
             .overloads(name)
@@ -314,8 +382,63 @@ impl Checker<'_> {
                 };
                 (hir, facts)
             }
+            Expr::Call { .. } => {
+                let value = self.check_expr(fcx, cond, None);
+                self.read_through(value, what)
+            }
             _ => (self.check_cond(fcx, cond, what), Facts::default()),
         }
+    }
+
+    /// The condition `value`, a call, and what it proves: a `=>` function
+    /// that takes nothing and only names a test (`can_sort[T]()`) proves what
+    /// its body does, so the body stands for the call here.
+    pub(crate) fn read_through(&mut self, value: HirExpr, what: &str) -> (HirExpr, Facts) {
+        self.named_test(&value)
+            .unwrap_or_else(|| (self.cond_of(value, what), Facts::default()))
+    }
+
+    /// The body of the function that `call` calls, as a condition, when the
+    /// code a call of it guards may rely on something.
+    fn named_test(&mut self, call: &HirExpr) -> Option<(HirExpr, Facts)> {
+        let HirExprKind::Call {
+            callee: HirCallee::Func(key),
+            args,
+            ..
+        } = &call.kind
+        else {
+            return None;
+        };
+        let decl = self.res.def(key.def).func()?;
+        let Some(FuncBody::Inline(body)) = &decl.body else {
+            return None;
+        };
+        let is_plain = args.is_empty() && decl.failures.is_none() && !decl.never;
+        if !is_plain || !may_name_test(body) || self.assumed.reading.contains(key) {
+            return None;
+        }
+        let is_condition = !call.ty.is_ref
+            && (call.ty.id == Builtin::Bit8.id() || Some(call.ty.id) == self.condition_type());
+        if !is_condition {
+            return None;
+        }
+
+        // Its own errors are its own instance's to report.
+        let (key, body) = (key.clone(), body.clone());
+        let env = self.env_of(key.def, key.args.clone(), Some(key.clone()));
+        self.assumed.reading.push(key);
+        let outer = self.diags.hold();
+        let mut fcx = FnCx::new(body.span());
+        let (cond, facts) = self.with_env(env, |c| c.check_condition(&mut fcx, &body, "if"));
+        let failed = crate::sink::has_error(&self.diags.release(outer));
+        self.assumed.reading.pop();
+
+        // A hidden local of the body's has no place in this one.
+        if failed || cond.ty.is_error() || !fcx.locals.is_empty() {
+            return None;
+        }
+        let proves = !facts.when_true.is_empty() || !facts.when_false.is_empty();
+        proves.then_some((cond, facts))
     }
 
     /// `lhs and rhs` (`and`) or `lhs or rhs`: `rhs` runs only when `lhs`
@@ -471,13 +594,11 @@ impl Checker<'_> {
         let answer = match intrinsic {
             Intrinsic::IsCopyable => {
                 let ty = self.test_type(fcx, &args[0])?;
-                let answer = if self.types.contains_param(ty.id) {
-                    None
-                } else {
-                    Some(self.is_copyable(ty))
-                };
+                let is_open = self.types.contains_param(ty.id);
+                let answer = (!is_open).then(|| self.is_copyable(ty));
                 // Known true, it copies anyway.
                 copy_test = (answer != Some(true)).then_some(ty.id);
+                fcx.tested = copy_test.map(Assumption::copyable);
                 answer
             }
             Intrinsic::ComparesBits | Intrinsic::CopiesBits => {
@@ -804,7 +925,8 @@ impl Checker<'_> {
 
     /// `@has_hook`: whether hook `name` has an overload of exactly the
     /// `stated` function type (a failing one never: no use of a hook
-    /// handles a failure). A found overload's name is a use of it.
+    /// handles a failure). An operator's takes its operands as the operator
+    /// passes them, by value or by reference. A found overload's name is a use of it.
     fn has_hook(&mut self, name: &str, name_span: Span, stated: TypeRef) -> Option<bool> {
         if self.types.contains_param(stated.id) {
             // An instance's types may bring it (a generic type's member
@@ -826,9 +948,12 @@ impl Checker<'_> {
                 .def(hook.key.def)
                 .func()
                 .is_some_and(|decl| decl.failures.is_some());
-            crate::readonly::slots_fit(&hook.sig.params, &params)
-                && crate::readonly::outs_fit(&hook.sig.returns, &returns)
-                && !fails
+            let takes = if is_operator_hook(name) {
+                operands_fit(&hook.sig.params, &params)
+            } else {
+                crate::readonly::slots_fit(&hook.sig.params, &params)
+            };
+            takes && crate::readonly::outs_fit(&hook.sig.returns, &returns) && !fails
         });
         if let Some(hook) = &found {
             self.record_use(name_span, hook.key.def);

@@ -729,7 +729,7 @@ impl Checker<'_> {
             );
         }
         let key = FuncKey { def, args };
-        let Ok(sig) = self.request(key.clone(), span) else {
+        let Ok(sig) = self.request_call(key.clone(), span) else {
             return HirExpr::poison(span);
         };
         let id = self.types.intern_func_abi(sig.params, sig.returns, c_abi);

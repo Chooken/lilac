@@ -191,7 +191,7 @@ pub(crate) enum State {
     /// Queued; body not checked yet.
     Queued,
     /// Signature registered; the body waits for its first use
-    /// ([`Checker::use_hook`]), which queues it.
+    /// ([`Checker::use_hook`], [`Checker::request_call`]), which queues it.
     Parked,
     /// Body checked successfully.
     Done,
@@ -639,9 +639,11 @@ impl Checker<'_> {
         let saved = std::mem::replace(&mut self.env, env);
         // Another body assumes none of this one's hooks.
         let hooks = std::mem::take(&mut self.assumed.hooks);
+        let ruled_out = std::mem::take(&mut self.assumed.ruled_out);
         let result = f(self);
         self.env = saved;
         self.assumed.hooks = hooks;
+        self.assumed.ruled_out = ruled_out;
         result
     }
 
@@ -719,8 +721,21 @@ impl Checker<'_> {
             .get(key)
             .is_some_and(|instance| instance.state == State::Parked);
         if parked || !key.args.is_empty() {
-            let _ = self.request(key.clone(), span);
+            let _ = self.request_call(key.clone(), span);
         }
+    }
+
+    /// [`Self::request`] for a function the body being checked calls or
+    /// names. Behind a test that is false of its types it is parked: the code
+    /// is checked, but never compiled, and what the function asks of a type
+    /// the test rules out is no mistake.
+    pub(crate) fn request_call(
+        &mut self,
+        key: FuncKey,
+        use_span: Span,
+    ) -> Result<FuncSig, ErrorGuaranteed> {
+        let is_ruled_out = self.assumed.ruled_out > 0 && !key.args.is_empty();
+        self.instantiate(key, use_span, is_ruled_out)
     }
 
     /// [`Self::request`], or [`Self::park`] when `park` is set.

@@ -418,7 +418,7 @@ impl Checker<'_> {
             def,
             args: key_args,
         };
-        let sig = self.request(key.clone(), span);
+        let sig = self.request_call(key.clone(), span);
         let sig = self.callee(fcx, args, sig)?;
         if receiver.is_some() && sig.params.is_empty() {
             // `method_call` checked the method takes `self`: only an error

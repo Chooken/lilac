@@ -791,6 +791,9 @@ impl Lower<'_> {
             Self::mark(&mut state, func, &HirPath::local(*id), true, func.span);
         }
         for stmt in &body.stmts {
+            if !state.open {
+                break;
+            }
             self.lower_stmt(&mut state, func, stmt);
         }
         let end = end_of(body.span);

@@ -471,11 +471,21 @@ fn value_text(value: &Expr, ty: &Type) -> String {
         text.push_str(&type_text(ty));
     }
     expr_text(value, 0, &mut text);
-    if text.cut {
-        "…".to_owned()
-    } else {
-        text.text
-    }
+    text.finish()
+}
+
+/// A condition as source writes it, or `…` when it is long.
+pub(crate) fn condition(cond: &Expr) -> String {
+    let mut text = Value::default();
+    expr_text(cond, 0, &mut text);
+    text.finish()
+}
+
+/// [`condition`], in parentheses where a `not` before it needs them.
+pub(crate) fn operand_of_not(cond: &Expr) -> String {
+    let mut text = Value::default();
+    operand(cond, PREFIX_POWER - 1, 0, &mut text);
+    text.finish()
 }
 
 /// An initializer being printed; `cut` once it grew too long or too deep
@@ -493,6 +503,14 @@ impl Value {
 
     fn push_str(&mut self, text: &str) {
         self.text.push_str(text);
+    }
+
+    fn finish(self) -> String {
+        if self.cut {
+            "…".to_owned()
+        } else {
+            self.text
+        }
     }
 }
 

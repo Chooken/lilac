@@ -454,6 +454,11 @@ has a method `speak` of that type: one that only reads its receiver
 Inside the `then`, Lilac lets you call `thing.speak()`, trusting the
 stated type; for `Rock` that arm is left out of the program.
 
+The same trust reaches past an `if` that leaves: after `if not @has_method(…) {
+return }`, the rest of the block may call `thing.speak()`. And a test can have a
+name: a `=>` function that takes nothing, such as
+`can_speak[T]: function () Bool => @has_method(…)`, works anywhere the test does.
+
 The others are `@has_field`, `@has_function`, `@has_constant`,
 `@has_variant`, `@has_hook`, `@is_copyable(T)`,
 `@compares_bits(T)`, `@copies_bits(T)`, `@is_same(T, U)`, `@is_scoped(T)`, and

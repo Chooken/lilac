@@ -2509,6 +2509,29 @@ Release unless it says otherwise, as today. `Standard` reads a constant in
   worked out while compiling (`E085`).
 - **Measure** what the checks cost Waffle's demo, and say so in chapter 14.
 
+### 21.4 Requirements that can be named (M)
+
+**Done** (2026-12-27). Two gaps, found by trying the review's `@require`:
+
+- **A test inside a function taught nothing.** `if @is_copyable(T)` guarded the
+  code under it, but `if can_copy[T]()` did not. A `=>` function that takes nothing
+  now proves at a call what its body proves (`Checker::read_through`).
+- **`@has_hook` was too exact for operators**: `function (T, T) Bool` was true of
+  `Int`'s `<` and false of `String`'s, which takes `readonly`s. For an operator's
+  hook it now answers as the operator would find it. No new test was needed.
+
+Trying it on a function that sorts found two more:
+
+- **What a ruled-out arm calls was still built**: `items.sort()` behind a false
+  test reported what `sort` needs, before the author's message. Such an instance now
+  waits, and is never built when nothing else asks for it
+  (`Checker::request_call`). A type the arm names is still built whole.
+- **A test counted only inside its `if`.** It now counts after one that leaves too.
+
+So `@require` was not added. `if not can_sort[T]() { @compile_error("…") }` at the
+top of a function is as short, says why in the author's words, and what follows
+relies on the test. The editor's hover lists those (`lilac-lsp`'s `requirements.rs`).
+
 ### 21.8 Closures without the word `function` (S)
 
 **Done** (2026-12-27). The parser decides by what follows the `(…)`: a body, or

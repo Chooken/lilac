@@ -399,6 +399,18 @@
   (failure outs and flag appended, `E057` unless handled), a variant
   `HirExprKind::AssumedVariant` (built by `variant_value`, from a tag,
   `T.Name` or `T.Name(p)`) and `HirPattern::Assumed` (`check_pattern`).
+  What a condition proves also holds after an `if` whose one side leaves
+  (`Facts::after`, `FnCx::proved`, `check_stmts`; `Pass::block` for copies), so
+  the constant walk stops at a known one that leaves, and lowering at one in
+  `HirFunc::ruled_out`. A `=>` function
+  with no arguments is read through (`read_through`, `named_test`): its body
+  stands for the call as the condition. Behind a fact that is false of its types
+  (`Assumed::ruled_out`), a function called is parked, not built
+  (`Checker::request_call`; a type's RAII hooks are still built), and
+  `stays.rs` takes a parked one as changing nothing. An operator's hook is tested
+  as the operator finds it (`operands_fit`). A generic's hover lists the tests a
+  `@compile_error` answers at the top of its body (`lilac-lsp`'s
+  `requirements.rs`).
   Hook assumptions live on `Assumed::hooks` (conversions and
   format slots are checked with no `FnCx`; `Checker::assume`/`unassume`
   push both stacks, `with_env` clears it for another body), and

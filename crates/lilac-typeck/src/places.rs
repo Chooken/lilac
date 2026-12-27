@@ -792,9 +792,17 @@ impl Pass<'_, '_> {
             self.init(local, Own::Full);
         }
         let mut stmts = Vec::new();
+        let assumed = self.c.assumed.copyable.len();
         for stmt in std::mem::take(&mut block.stmts) {
+            // An `if` whose one side leaves proves something of the rest.
+            let proved = match &stmt {
+                HirStmt::If { cond, then, els } => copy_facts(cond).after(then, els),
+                _ => Vec::new(),
+            };
             self.stmt(stmt, &mut stmts);
+            self.assume_copyable(&proved);
         }
+        self.c.assumed.copyable.truncate(assumed);
         if self.state.is_some() {
             let end = end_of(block.span);
             let drops = self.frame_drops(self.frames.len() - 1, end);
@@ -884,13 +892,18 @@ impl Pass<'_, '_> {
     /// Runs `walk` with the types `facts` name assumed to copy.
     fn assuming<R>(&mut self, facts: &[Assumption], walk: impl FnOnce(&mut Self) -> R) -> R {
         let mark = self.c.assumed.copyable.len();
+        self.assume_copyable(facts);
+        let result = walk(self);
+        self.c.assumed.copyable.truncate(mark);
+        result
+    }
+
+    /// Assumes that the types `facts` say copy do, over the code walked next.
+    fn assume_copyable(&mut self, facts: &[Assumption]) {
         let types = facts
             .iter()
             .filter(|fact| fact.test == Intrinsic::IsCopyable);
         self.c.assumed.copyable.extend(types.map(|fact| fact.owner));
-        let result = walk(self);
-        self.c.assumed.copyable.truncate(mark);
-        result
     }
 
     fn lower_loop(&mut self, body: &mut HirBlock) {

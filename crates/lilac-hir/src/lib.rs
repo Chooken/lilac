@@ -22,7 +22,7 @@ pub mod intrinsics;
 
 pub use constant::{Known, Value};
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use lilac_float::FloatBits;
 use lilac_resolve::DefId;
@@ -513,6 +513,10 @@ pub struct HirFunc {
     /// access hooks are called with ([`HirExprKind::Then`]). They never
     /// drop.
     pub slots: Vec<LocalId>,
+    /// The conditions, by span, of the `if`s whose rest of the block relies on
+    /// a test that is false of this instance's types. One side of each leaves,
+    /// so what follows never runs and is not lowered.
+    pub ruled_out: HashSet<Span>,
     /// Whole-declaration span.
     pub span: Span,
 }

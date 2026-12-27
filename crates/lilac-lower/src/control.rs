@@ -16,6 +16,11 @@ impl Lower<'_> {
     pub(crate) fn lower_block(&mut self, state: &mut FnState, func: &HirFunc, block: &HirBlock) {
         state.scopes.push(Scope::default());
         for stmt in &block.stmts {
+            if !state.open {
+                // A known condition may leave here, and the rest be checked
+                // only against what its test says.
+                break;
+            }
             self.lower_stmt(state, func, stmt);
         }
         if state.open {
@@ -196,6 +201,11 @@ impl Lower<'_> {
                 // of the condition runs.
                 if let Some(taken) = self.known_condition(state, func, cond) {
                     self.lower_block(state, func, if taken { then } else { els });
+                    // A `@compile_error` leaves the path open, so that the
+                    // rest can report its own.
+                    if state.open && func.ruled_out.contains(&cond.span) {
+                        state.end(LirTerm::Unreachable { span: cond.span });
+                    }
                 } else {
                     self.lower_if(state, func, cond, then, els);
                 }
@@ -628,6 +638,9 @@ impl Lower<'_> {
             );
         }
         for stmt in &arm.body.stmts {
+            if !state.open {
+                break;
+            }
             self.lower_stmt(state, func, stmt);
         }
         if state.open {

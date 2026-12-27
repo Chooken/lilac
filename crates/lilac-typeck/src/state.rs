@@ -159,4 +159,11 @@ pub(crate) struct Assumed {
     /// (`reflect.rs`), kept here rather than on the `FnCx` since a
     /// conversion or a format slot finds its hook with none at hand.
     pub hooks: Vec<reflect::Assumption>,
+    /// How many of the facts assumed over the code being checked are false of
+    /// its types: that code is never compiled, so what it calls is not built
+    /// for them (`Checker::request_call`).
+    pub ruled_out: usize,
+    /// The functions a condition is being read through
+    /// (`Checker::read_through`), so that one calling itself ends.
+    pub reading: Vec<FuncKey>,
 }

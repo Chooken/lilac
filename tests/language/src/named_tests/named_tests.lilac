@@ -1,0 +1,163 @@
+// A `=>` function that takes nothing and only names a test guards code as the test
+// itself does, and `@has_hook` answers for an operator as the operator would find it.
+
+using Standard
+using Standard.Collections
+using Standard.Memory
+using Standard.Testing
+
+Plain: structure {
+    id: Int
+}
+
+Named: structure {
+    name: String
+
+    /// The name.
+    label: function (self: readonly Named) String => self.name
+}
+
+can_copy[T]: function () Bool => @is_copyable(T)
+
+can_compare[T]: function () Bool => @has_hook(@less_than, function (T, T) Bool)
+
+can_sort[T]: function () Bool => can_copy[T]() and can_compare[T]()
+
+has_label[T]: function () @bit8 => @has_method(T, label, function (readonly T) String)
+
+is_bare[T]: function () Bool => not has_label[T]()
+
+Rules[T]: structure {
+    /// Whether a list of `T` can be sorted.
+    sorts: function () Bool => can_sort[T]()
+}
+
+two_of[T]: function (value: readonly T) pair: List[T] {
+    pair = List[T].new()
+
+    if can_copy[T]() {
+        pair.add(value)
+        pair.add(value)
+    }
+}
+
+smaller[T]: function (a: readonly T, b: readonly T) is_a: Bool {
+    is_a = false
+
+    if can_compare[T]() {
+        is_a = a < b
+    }
+}
+
+smallest[T]: function (items: readonly List[T], fallback: T) found: T {
+    found = fallback
+
+    if not can_sort[T]() or items.get_count() == 0 {
+        return
+    } else {
+        sorted: List[T] = items
+        sorted.sort()
+        found = sorted.read(0)
+    }
+}
+
+label_of[T]: function (value: readonly T) String =>
+    if is_bare[T]() then String.new("no label") else value.label()
+
+copies_box[T]: function (value: readonly T) Int => if can_copy[T]() then count_of(value) else 0
+
+count_of[T]: function (value: T) Int => 1
+
+test "a copy behind a named test" {
+    word: String = "pond"
+    expect_equal(two_of(word).get_count(), 2)
+
+    box: Box[Int] = Box[Int].new(1)
+    expect_equal(copies_box(box), 0)
+    expect_equal(copies_box(word), 1)
+}
+
+test "an operator behind a named test, by value and by `readonly`" {
+    expect_equal(smaller[Int](1, 2), true)
+    expect_equal(smaller("b" as String, "a" as String), false)
+    expect_equal(smaller("a" as String, "b" as String), true)
+    expect_equal(smaller(Plain { id = 1 }, Plain { id = 2 }), false)
+}
+
+test "a named test made of two others" {
+    numbers: List[Int] = List[Int].new()
+    numbers.add(3)
+    numbers.add(1)
+    expect_equal(smallest(numbers, 0), 1)
+
+    plains: List[Plain] = List[Plain].new()
+    plains.add(Plain { id = 4 })
+    expect_equal(smallest(plains, Plain { id = 9 }).id, 9)
+    expect_equal(Rules[Int].sorts(), true)
+    expect_equal(Rules[Plain].sorts(), false)
+}
+
+test "a named test under `not`" {
+    expect_text($"{label_of(Named { name = "Ada" })}", "Ada")
+    expect_text($"{label_of[Int](3)}", "no label")
+}
+
+// Behind the test, `sort` is not built for a type it rules out.
+largest_or[T]: function (items: readonly List[T], fallback: T) found: T {
+    found = fallback
+
+    if not can_sort[T]() or items.get_count() == 0 {
+        return
+    }
+
+    sorted: List[T] = items
+    sorted.sort()
+    found = sorted.read(sorted.get_count() - 1)
+}
+
+// Both sides of the test leave something for the rest to rely on.
+count_copies[T]: function (value: readonly T, times: Int) copies: Int {
+    copies = 0
+
+    index: Int = 0
+    loop if index < times {
+        index += 1
+
+        if @is_copyable(T) { } else {
+            continue
+        }
+
+        copy: T = value
+        copies += count_of(copy)
+    }
+}
+
+// A reference is kept over a call that is never built.
+first_sorted[T]: function (items: ref List[T], fallback: readonly T) found: T {
+    first: ref T = ref items.get(0)
+
+    if not can_sort[T]() {
+        found = fallback
+        return
+    }
+
+    items.sort()
+    found = items.read(0)
+}
+
+test "what follows an `if` that leaves relies on its test" {
+    numbers: List[Int] = List[Int].new()
+    numbers.add(3)
+    numbers.add(8)
+    numbers.add(1)
+    expect_equal(largest_or(numbers, 0), 8)
+    expect_equal(first_sorted(ref numbers, 0), 1)
+
+    plains: List[Plain] = List[Plain].new()
+    plains.add(Plain { id = 4 })
+    expect_equal(largest_or(plains, Plain { id = 9 }).id, 9)
+    expect_equal(first_sorted(ref plains, Plain { id = 7 }).id, 7)
+
+    expect_equal(count_copies("a" as String, 3), 3)
+    expect_equal(count_copies(Box[Int].new(1), 3), 0)
+}

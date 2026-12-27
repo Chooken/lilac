@@ -45,7 +45,7 @@ use lilac_span::Span;
 use lilac_ty::{TypeId, TypeKind, TypeRef};
 
 use crate::accesses::Accesses;
-use crate::Checker;
+use crate::{Checker, State};
 
 /// The most fields a [`Point`] names: past them it stands for the whole
 /// part, so a recursive type has finitely many.
@@ -374,7 +374,15 @@ impl Facts<'_, '_> {
 
     /// The summary of a callee whose body nobody sees (C, a function
     /// value): it may replace whatever it is given by `ref`.
+    /// One that is only called where a test rules its types out never runs.
     fn unseen(&self, callee: &HirCallee) -> Summary {
+        if let HirCallee::Func(key) = callee {
+            let instance = self.c.work.instances.get(key);
+            if instance.is_some_and(|instance| instance.state == State::Parked) {
+                return Summary::default();
+            }
+        }
+
         let changes = self
             .params(callee)
             .into_iter()

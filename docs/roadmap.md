@@ -22,6 +22,7 @@ The goals behind it:
 |---|---|---|---|
 | 11 | CI passes on every system | one more run | M |
 | 21 | From the language review | nothing | L, without 21.7 |
+| 22 | Seeing a change sooner | nothing | XL |
 | 16 | Vectors and matrices for games (16.5) | a go-ahead | M |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
 | 18 | Android | 17's surface | XL |
@@ -32,8 +33,11 @@ Sizes (S, M, L, XL) compare steps with each other.
 **11 needs only a push.** Code for Linux and macOS is written on Windows, so
 CI is what shows it working.
 
-**21 is next**, in the order of its steps. 21.1 to 21.3
+**21 is next**, in the order of its steps. 21.1 to 21.4
 and 21.8 to 21.10 are done. 21.7 waits for a reason.
+
+**22 is for games**, where a change should show at once. 22.1 goes before the rest
+of 21.
 
 **16.5** can start on its first six steps at any time. Its last one changes
 Waffle and The Lost Grammar. 17 and 18 wait for hardware.
@@ -117,25 +121,6 @@ What the review looked at and leaves alone: explicit types on locals, `=>`,
 `loop`, a bare `return`, copies of lists that are independent, last-use moves,
 and `W001` as the only warning.
 
-### 21.4 Requirements that can be named (M)
-
-Two gaps, found by trying the review's `@require`:
-
-- **A test inside a function teaches nothing.** `if @is_copyable(T)` guards the
-  code under it, but `if can_copy[T]()`, whose `=>` body is that test, does not:
-  the error is about the copy, not the message the author wrote. What a `=>`
-  function without arguments tests has to count where it is called, through
-  another such function too.
-- **`@has_hook` is too exact for operators.** `@has_hook(@less_than, function (T,
-  T) Bool)` is true for `Int` and false for `String`, whose `<` takes `readonly`s.
-  A test is needed that asks whether `a < b` works on a `T`, answered by the
-  lookup the operator itself uses.
-
-Then, if it still earns its place, `@require(test)`: short for a
-`@compile_error` in the `else`, and what follows it may rely on the test. The
-editor's hover on a generic shows what it asks of its `T`: what it says itself,
-apart from what its body needs.
-
 ### 21.5 `lilac report` (L)
 
 One command for what is worth looking at now and then, and is neither an error
@@ -174,6 +159,72 @@ games and examples use `@array` 26 times in all. `docs/math-types-plan.md` does
 without it.
 
 **Starts when** fixed arrays, ring buffers or matrices of any size hurt without it.
+
+---
+
+## Stage 22: Seeing a change sooner
+
+A change to Waffle's code takes about 5 seconds to build before it can be
+seen. **The goal is under 1 second** after a change to one function of a game, in a
+Debug build. Nothing was kept between builds until now, since compile times
+did not hurt. They do now.
+
+Waffle's editor, one Debug build on 2026-12-27 (601 files, 17,360 functions
+checked, 4,543 in the program; the release build of the compiler):
+
+| Part | Time |
+|---|---|
+| Reading, names and conditional items | 0.53 s |
+| **Checking** | **2.10 s** |
+| Lowering, pruning, and verifying | 0.64 s |
+| Machine code and object files, on 8 threads | 1.35 s |
+| Linking | 0.19 s |
+| **All of it** | **4.9 s** |
+
+The match-3 takes 4.2 s. A compiler built without optimizations takes 19 s for the
+same editor, and `Waffle/tools/check.py` picks that one unless `LILAC` names another.
+
+**What must hold in every step:** a build that reuses something gives the same
+program and the same errors as one that starts from nothing. A test builds
+both ways after each of many edits and compares them. What was kept
+is thrown away when the compiler, the target or a setting differs, or when it
+cannot be read whole, as after a power cut.
+
+### 22.1 Where checking spends its time (M)
+
+Checking is the largest part, and nobody has looked inside it since the ownership,
+reference and race passes were added. Measure each pass, then fix what
+stands out. This helps every build, the editor included, and
+keeps nothing on disk.
+
+### 22.2 Checking only what is used, when asked (M)
+
+Three of four functions checked are never used by the program, most of them in
+`Standard` and the engine. **Checking everything stays the default.**
+`check-unused = false` under `[build]`, or `--check-unused=off` for one run, lets
+`lilac build` leave out the functions of mounted libraries that the program does
+not use. The project's own are always checked, and `lilac check`,
+`lilac test` and the editor check everything whatever the setting says.
+
+### 22.3 Parts that did not change are not written again (M-L)
+
+A Debug program is already written as up to 8 object files. A part whose functions
+did not change keeps its file. Functions have to stay in their part from one build
+to the next, where today they are spread by size. Saves up to about 1.3 s.
+
+### 22.4 A compiler that stays open (L)
+
+`lilac build --watch` keeps the last build in memory and starts again when a file is
+saved. Unchanged files are not read and parsed again, and nothing kept can
+go stale on disk. The language server works much like this today.
+
+### 22.5 Functions that did not change are not checked again (XL)
+
+The largest gain and the hardest step: a function is checked again only when it,
+or something its check looked at, changed. That means recording what each check
+looked at, and doing the same for the passes over the whole program (`E099`,
+`E103`, constants). It starts once 22.1 to 22.4 are measured, and only if
+they do not reach the goal.
 
 ---
 
@@ -385,7 +436,7 @@ Agreed as worth having, or left possible. Each says what would start it.
 
 | What | Starts when |
 |---|---|
-| **LIR by index** (L): numbers in place of names inside the compiler | compile time hurts |
+| **LIR by index** (L): numbers in place of names inside the compiler | 22.1 shows that names cost much |
 | **A second backend.** Its first step is moving the pure float and memory routines out of LLVM text (L); 12.3 does part of that | someone wants one |
 | **Async input and output**, as tasks with their own stacks, not `async`/`await` (`docs/threads-plan.md`) | a server with tens of thousands of connections |
 | **"stack overflow in thread …"** in place of a plain crash | the crash confuses someone |
@@ -428,14 +479,11 @@ before it becomes a step.
   quicker math functions was measured, and saves too little (15.8).
 - **Going on after a panic.** A panic ends the program.
 - **Bitwise operators on `Int`.** They belong to the `Bits` types.
-- **A compile cache**, until compile times hurt.
 - **A control-flow graph between HIR and LIR.** Nothing is broken. Revisit it
   if a fourth pass has to encode loops and early exits.
 
 ## Risks
 
-- **21.4 can make a wrong promise**: a test that counts where it should not lets a
-  body through that some `T` cannot compile.
 - **17's rules are Apple's.** What the delegates may do before launch is only
   known on a Mac.
 - **Apple could remove StoreKit 1.** Games only see `Mobile.Store`, so the

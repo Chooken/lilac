@@ -122,6 +122,51 @@ type it's used with, and if something doesn't work for that type, the
 error points at both the line in the generic function and the place that
 used it. Here: `Point` has no `>`. We'll fix that below with a hook.
 
+When your function is for other people, you can say what it needs in your own
+words. Test for it at the top, and answer a missing one with `@compile_error`:
+
+```lilac,fails
+// does not compile
+using Standard
+using Standard.Io
+using Standard.Collections
+
+can_sort[T]: function () Bool =>
+    @is_copyable(T) and @has_hook(@less_than, function (T, T) Bool)
+
+print_sorted[T]: function (items: readonly List[T]) nothing {
+    if not can_sort[T]() {
+        @compile_error("`print_sorted` needs a type that has `<`")
+    }
+
+    sorted: List[T] = items
+    sorted.sort()
+    print_line($"{sorted.get_count()} sorted items")
+}
+
+Point: structure {
+    x: Int
+    y: Int
+}
+
+main: function () nothing {
+    points: List[Point] = List[Point].new()
+    points.add(Point { x = 1, y = 2 })
+    print_sorted(points)
+}
+```
+
+```text
+error[E031]: `print_sorted` needs a type that has `<`
+```
+
+`@is_copyable(T)` asks whether a `T` can be copied, and `@has_hook` here asks
+whether `<` works between two of them. `can_sort` gives the two a name,
+so another function can ask the same. All of it is
+answered while the program is compiled and costs nothing when it runs. Your
+editor shows the message when you hover over `print_sorted`. Most functions don't
+need this: the error you saw first is usually clear enough.
+
 ## Generic types
 
 Structures and eithers can have type parameters too. You've used several:
