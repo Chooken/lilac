@@ -366,7 +366,7 @@ List[T]: structure {
     /// keep their order.
     ///
     /// ```
-    /// people.sort_by(function (a, b) => a.age < b.age)
+    /// people.sort_by((a, b) => a.age < b.age)
     /// ```
     sort_by: function (self, is_before: scoped function (a: readonly T, b: readonly T) Bool) nothing {
 

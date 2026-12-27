@@ -564,7 +564,7 @@ main: function () nothing {
     handle.join().expect("server thread");
 }
 
-/// A closure's `function` hovers with what it does with the variables around
+/// A closure's `function`, or the `(…)` it starts with, hovers with what it does with the variables around
 /// it.
 #[test]
 fn hover_on_a_closure_says_what_it_uses() {
@@ -580,6 +580,7 @@ main: function () nothing {
     run(function (n) next: @bit8 { next = @i_add_8(n, step) last = next })
     keep(function (n) => @i_add_8(n, step))
     run(function (n) => n)
+    run(( n ) => @i_add_8(n, step))
 }
 ";
     did_open(&client, &uri, text);
@@ -594,6 +595,7 @@ main: function () nothing {
     assert_eq!(at(5), "Reads `step`.\n\nChanges `last`.");
     assert_eq!(at(6), "Has its own copy of `step`.");
     assert_eq!(at(7), "Uses nothing around it.");
+    assert_eq!(at(8), "Reads `step`.");
 
     shutdown(&client);
     handle.join().expect("server thread");

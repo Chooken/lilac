@@ -2450,6 +2450,45 @@ heap behind a common shape.
 
 ---
 
+## Stage 21: From the language review
+
+What is left of it is in `docs/roadmap.md`.
+
+### 21.8 Closures without the word `function` (S)
+
+**Done** (2026-12-27). The parser decides by what follows the `(…)`: a body, or
+outs and then a body. Written where it is no argument, a closure with `=>` is told to
+start with `function`. The tree is the long form's, so nothing after the parser
+changed. `tests/language`'s `closures` has each form.
+
+As an argument of a call, a closure may leave out `function`,
+and one with no parameters may leave out the `()` before a block too:
+
+```lilac
+pool.start({ sender.send(value) })
+parallel(ref lights).for_each((light) { light += amount })
+people.sort_by((a, b) => a.age < b.age)
+call_twice(() => box.read() + 1)
+convert(numbers, (item) result: Bool { result = item > 1 })
+```
+
+- **Only the spelling changes**: it is the same closure as the long form, which
+  stays. What it may use, keep and change does not.
+- **Only directly as an argument.** Elsewhere `(ready) { … }` is a condition and
+  its block, so `function` is still written there, and a named closure stays
+  `twice: function (x) => x * 2`.
+- The parser has to tell `(a + b) * c` from `(a, b) => …` by what follows the
+  closing `)`. Settle how a result's name after it is read, and what the error
+  says for a closure half typed or written where the short form may not be.
+- Then the short form in SPEC, STDLIB, the book, `Standard`'s docs, the editor's
+  completion and highlighting, and the layout tool. Tests: each form beside its
+  long one, nested ones, and calls whose arguments merely start with `(`.
+- **Not taken**: `-> light { … }` (an arrow at the start), parameters inside the
+  braces, a hidden `it`, and a block after the call's `)`, which would look like a
+  loop whose `return` and `break` do something else.
+
+---
+
 ## Appendix: where each old item went
 
 "Roadmap" means it is still open, in [the roadmap](roadmap.md).

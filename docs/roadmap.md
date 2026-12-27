@@ -33,8 +33,7 @@ Sizes (S, M, L, XL) compare steps with each other.
 CI is what shows it working.
 
 **21 is next**, in the order of its steps. 21.1 and 21.2 are small and help
-everyone. 21.8, shorter closures, needs none of the others and may go at any
-point. 21.7 waits for a reason.
+everyone. 21.7 waits for a reason.
 
 **16.5** can start on its first six steps at any time. Its last one changes
 Waffle and The Lost Grammar. 17 and 18 wait for hardware.
@@ -219,34 +218,6 @@ games and examples use `@array` 26 times in all. `docs/math-types-plan.md` does
 without it.
 
 **Starts when** fixed arrays, ring buffers or matrices of any size hurt without it.
-
-### 21.8 Closures without the word `function` (S)
-
-Agreed 2026-12-27. As an argument of a call, a closure may leave out `function`,
-and one with no parameters may leave out the `()` before a block too:
-
-```lilac
-pool.start({ sender.send(value) })
-parallel(ref lights).for_each((light) { light += amount })
-people.sort_by((a, b) => a.age < b.age)
-call_twice(() => box.read() + 1)
-convert(numbers, (item) result: Bool { result = item > 1 })
-```
-
-- **Only the spelling changes**: it is the same closure as the long form, which
-  stays. What it may use, keep and change does not.
-- **Only directly as an argument.** Elsewhere `(ready) { … }` is a condition and
-  its block, so `function` is still written there, and a named closure stays
-  `twice: function (x) => x * 2`.
-- The parser has to tell `(a + b) * c` from `(a, b) => …` by what follows the
-  closing `)`. Settle how a result's name after it is read, and what the error
-  says for a closure half typed or written where the short form may not be.
-- Then the short form in SPEC, STDLIB, the book, `Standard`'s docs, the editor's
-  completion and highlighting, and the layout tool. Tests: each form beside its
-  long one, nested ones, and calls whose arguments merely start with `(`.
-- **Not taken**: `-> light { … }` (an arrow at the start), parameters inside the
-  braces, a hidden `it`, and a block after the call's `)`, which would look like a
-  loop whose `return` and `break` do something else.
 
 ---
 

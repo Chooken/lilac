@@ -230,7 +230,7 @@ fn hole_hover(retained: &Retained, file: FileId, byte: usize) -> Option<(Range, 
     Some((range, parts.join("\n\n---\n\n")))
 }
 
-/// Renders a hover for a closure's `function`: what it does with the
+/// Renders a hover for a closure's start (`ClosureSite::keyword`): what it does with the
 /// variables around it.
 fn closure_hover(retained: &Retained, file: FileId, byte: usize) -> Option<(Range, String)> {
     let closures = &retained.session.analysis()?.hir.closures;

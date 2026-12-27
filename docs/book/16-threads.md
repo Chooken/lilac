@@ -136,7 +136,7 @@ main: function () nothing {
         lights.add(lights.get_count())
     }
 
-    parallel(ref lights).for_each(function (light) { light += amount })
+    parallel(ref lights).for_each((light) { light += amount })
     print_line($"{lights.read(0)} {lights.read(999)}")
 }
 ```
@@ -157,10 +157,10 @@ keep a `ThreadPool`, whose threads stay ready between uses:
 
 ```lilac,ignore
 pool: ThreadPool = ThreadPool.new()
-parallel(ref lights).for_each_on(pool, function (light) { light += amount })
+parallel(ref lights).for_each_on(pool, (light) { light += amount })
 ```
 
-A pool also runs a single job: `pool.start(function () { save(copy) })`. That
+A pool also runs a single job: `pool.start({ save(copy) })`. That
 returns at once, so the job owns what it uses (chapter 13, "Lent or kept"). When
 the pool drops it finishes what was started, then ends its threads.
 

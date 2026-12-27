@@ -990,7 +990,7 @@ function**:
 apply: function (value: Int, change: scoped function (Int) Int) Int => change(value)
 
 apply(4, double)                          // a plain function, by its name
-apply(4, function (value) => value + step) // a closure
+apply(4, (value) => value + step) // a closure
 apply(4, Adder { by = 3 })                // a structure with a `@call` hook
 ```
 
@@ -1009,7 +1009,10 @@ apply(4, Adder { by = 3 })                // a structure with a `@call` hook
   structure's only one and takes `self` by reference (`E022`).
 
 **A closure** is a function written as a value: `function (a, b) => a + b`, or
-with a block. Parameter types may be left out where the place says them, and so
+with a block. As an argument of a call it may leave out the word `function`:
+`(a, b) => a + b`, `(n) result: Int { … }`, and `{ … }` for a block that takes
+nothing. Anywhere else the word stays (`E001`), since `(ready) { … }` there is a
+condition and its block. Parameter types may be left out where the place says them, and so
 may the outs with `=>`; what nothing says is `E105`. A block sets its outs by
 name, so it writes them. `return` leaves the closure. A closure cannot fail
 (`E057`).

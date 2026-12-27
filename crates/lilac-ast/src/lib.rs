@@ -289,7 +289,8 @@ pub struct Closure {
     /// Every name in it, sorted, once each: what it uses from around it is
     /// among them.
     pub names: Arc<Vec<String>>,
-    /// The word `function`.
+    /// The word `function`, or its parameters or `{` where it leaves the
+    /// word out.
     pub keyword: Span,
     /// The whole closure.
     pub span: Span,

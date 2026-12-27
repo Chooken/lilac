@@ -386,7 +386,7 @@ impl Checker<'_> {
             Diagnostic::error(codes::E010, format!("expected a function, found `{found}`"))
                 .label(value.span, true, "not a function")
                 .help(
-                    "a function's name, a closure (`function (a) => …`) or a value whose \
+                    "a function's name, a closure (`(a) => …`) or a value whose \
                      structure has a `@call` hook goes here",
                 );
         self.emit_involving(diagnostic, &[value.ty.id])
@@ -753,8 +753,8 @@ impl Checker<'_> {
                 format!("a function that gives a `{shown}` goes here"),
             )
             .help(format!(
-                "name the out, `function (…) result: {shown} {{ … }}`, or give one value, \
-                 `function (…) => value`"
+                "name the out, `(…) result: {shown} {{ … }}`, or give one value, \
+                 `(…) => value`"
             ));
         self.diags.emit(diagnostic)
     }

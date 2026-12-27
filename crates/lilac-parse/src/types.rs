@@ -487,6 +487,122 @@ impl Parser {
         ))))
     }
 
+    /// Whether a closure without the word `function` starts here, where an
+    /// argument does: a block, or `(…)` with a body or outs after it.
+    pub(crate) fn short_closure_follows(&self) -> bool {
+        if self.peek().kind == TokenKind::LBrace {
+            return true;
+        }
+        if self.peek().kind != TokenKind::LParen {
+            return false;
+        }
+        if self.peek_at(1).kind == TokenKind::RParen {
+            return true;
+        }
+        let Some(after) = self.after_group(0) else {
+            return false;
+        };
+        let second = self.peek_at(after + 1);
+        match self.peek_at(after).kind {
+            TokenKind::LBrace | TokenKind::FatArrow | TokenKind::At | TokenKind::KwRef => true,
+            // Outs (`(n) result: Int {`), and not a value whose `,` is
+            // missing (`(n) other`).
+            TokenKind::Ident => matches!(
+                second.kind,
+                TokenKind::Colon
+                    | TokenKind::LBrace
+                    | TokenKind::FatArrow
+                    | TokenKind::Dot
+                    | TokenKind::LBracket
+                    | TokenKind::Ident
+            ),
+            // Several outs (`(n) (low: Int, high: Int) {`), and not a call
+            // (`(f)(x)`).
+            TokenKind::LParen => self.after_group(after).is_some_and(|body| {
+                matches!(
+                    self.peek_at(body).kind,
+                    TokenKind::LBrace | TokenKind::FatArrow
+                )
+            }),
+            _ => false,
+        }
+    }
+
+    /// How far ahead the token after the `(…)` that starts `ahead` is, or
+    /// none when it holds a `{`, which parameters never do, or is not closed.
+    fn after_group(&self, ahead: usize) -> Option<usize> {
+        let mut open = 0usize;
+        let mut at = ahead;
+        loop {
+            match self.peek_at(at).kind {
+                TokenKind::LParen | TokenKind::LBracket => open += 1,
+                TokenKind::RParen | TokenKind::RBracket => open -= 1,
+                TokenKind::LBrace | TokenKind::RBrace | TokenKind::Eof => return None,
+                _ => {}
+            }
+            at += 1;
+            if open == 0 {
+                return Some(at);
+            }
+        }
+    }
+
+    /// A closure without the word `function`: `(a, b) => a + b`,
+    /// `(n) result: Int { … }`, or a block alone, which takes nothing.
+    pub(crate) fn parse_short_closure(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+    ) -> Result<Expr, ErrorGuaranteed> {
+        let mut start = self.peek().span;
+        if self.peek().kind == TokenKind::LBrace {
+            let func = function_type(Vec::new(), Vec::new(), None);
+            return self.parse_closure(diags, start, self.pos, func, false);
+        }
+
+        let no_body = |p: &Self, diags: &mut lilac_error::Diags| {
+            Self::expected(diags, p.peek(), "`=>` or `{` to start the closure's body")
+        };
+        if let Some(after) = self.after_group(0) {
+            start = join_spans(start, self.peek_at(after - 1).span);
+            if matches!(
+                self.peek_at(after).kind,
+                TokenKind::RParen | TokenKind::Comma | TokenKind::Eof
+            ) {
+                self.pos += after;
+                return Err(no_body(self, diags));
+            }
+        }
+        match self.parse_function_value(diags, start)? {
+            closure @ Expr::Closure(_) => Ok(closure),
+            _ => Err(no_body(self, diags)),
+        }
+    }
+
+    /// Whether the `(` just read, at `open`, starts a closure without the
+    /// word `function` that is no argument, which is reported.
+    pub(crate) fn closure_outside_call(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+        open: Span,
+    ) -> bool {
+        self.pos -= 1;
+        let after = self.after_group(0);
+        let is_empty = self.peek_at(1).kind == TokenKind::RParen;
+        let body = after.map(|after| self.peek_at(after).kind);
+        self.pos += 1;
+
+        let is_closure =
+            body == Some(TokenKind::FatArrow) || (is_empty && body == Some(TokenKind::LBrace));
+        if is_closure {
+            diags.emit(
+                Diagnostic::error(codes::E001, "a closure here starts with `function`")
+                    .label(open, true, "only an argument of a call may leave it out")
+                    .fix(open, "function (", "write `function` before the `(`"),
+            );
+        }
+        is_closure
+    }
+
     /// The body of `name: function (…) … { … }` in a function, whose type
     /// `ty` was read: a closure, which only lives here, so it borrows.
     pub(crate) fn parse_local_function(

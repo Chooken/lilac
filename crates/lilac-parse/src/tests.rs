@@ -2635,6 +2635,102 @@ last: Int = 2
     assert_eq!(marks, [true, true, false, false, false]);
 }
 
+/// An argument may be a closure without the word `function`, and without the
+/// `()` before a block, and is what the long form is.
+#[test]
+fn an_argument_closure_leaves_out_function() {
+    let pairs = [
+        ("{ x() }", "function () { x() }"),
+        ("{}", "function () {}"),
+        ("() => 1", "function () => 1"),
+        ("() { x() }", "function () { x() }"),
+        ("(a) { x(a) }", "function (a) { x(a) }"),
+        ("(a, b: T[@bit8]) => a", "function (a, b: T[@bit8]) => a"),
+        ("(a) r: @bit8 { r = a }", "function (a) r: @bit8 { r = a }"),
+        ("(a) @bit8 => a", "function (a) @bit8 => a"),
+        ("(a) A.B => a", "function (a) A.B => a"),
+        ("(a) readonly T => a", "function (a) readonly T => a"),
+        (
+            "(a) (l: T, h: T) { l = a }",
+            "function (a) (l: T, h: T) { l = a }",
+        ),
+        ("(a) => g((b) => a)", "function (a) => g(function (b) => a)"),
+    ];
+    let closures = |argument: &str| {
+        let (program, diags, _) =
+            parse(&format!("f: function () nothing {{ g(1, {argument}) }}\n"));
+        assert!(!diags.has_errors(), "{argument}");
+        let ItemKind::Func(decl) = &program.items[0].kind else {
+            panic!("a function");
+        };
+        let facts = |closure: &lilac_ast::Closure| {
+            let decl = &closure.decl;
+            let params: Vec<_> = decl.params.iter().map(|param| param.name.clone()).collect();
+            (
+                params,
+                decl.returns.len(),
+                closure.writes_outs,
+                closure.names.clone(),
+            )
+        };
+        decl.closures.iter().map(facts).collect::<Vec<_>>()
+    };
+    for (short, long) in pairs {
+        let found = closures(short);
+        assert!(!found.is_empty(), "{short}");
+        assert_eq!(found, closures(long), "{short}");
+    }
+}
+
+/// What only starts like a closure is the value it was.
+#[test]
+fn an_argument_in_parentheses_is_no_closure() {
+    for argument in [
+        "(a)",
+        "(a + b) * c",
+        "(a).b",
+        "(a)(b)",
+        "(a) as T",
+        "(a), (b)",
+        "(a) == b",
+    ] {
+        let (program, diags, _) = parse(&format!("f: function () nothing {{ g({argument}) }}\n"));
+        assert!(!diags.has_errors(), "{argument}");
+        let ItemKind::Func(decl) = &program.items[0].kind else {
+            panic!("a function");
+        };
+        assert!(decl.closures.is_empty(), "{argument}");
+    }
+}
+
+/// A closure half written, or without `function` where it is no argument, is
+/// one error.
+#[test]
+fn a_misplaced_short_closure_is_one_error() {
+    let cases = [
+        (
+            "g(())",
+            "expected `=>` or `{` to start the closure's body, found `)`",
+        ),
+        (
+            "g((a) r: @bit8)",
+            "expected `=>` or `{` to start the closure's body, found `)`",
+        ),
+        ("x = (a) => a", "a closure here starts with `function`"),
+        ("x = () { y() }", "a closure here starts with `function`"),
+        ("g(1 + (a) => a)", "a closure here starts with `function`"),
+    ];
+    for (statement, message) in cases {
+        let (_, diags, _) = parse(&format!("f: function () nothing {{\n{statement}\n}}\n"));
+        let found: Vec<_> = diags
+            .diagnostics()
+            .iter()
+            .map(|found| found.msg.to_string())
+            .collect();
+        assert_eq!(found, [message], "{statement}");
+    }
+}
+
 /// A function written as a value: with a body it is a closure, listed in its
 /// function with the names in it; without one it is a type.
 #[test]

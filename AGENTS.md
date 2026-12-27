@@ -1345,6 +1345,9 @@
   (`function_argument`, `Checker::check_function`), and `FnCx::stated` has the body
   call it as declared. What it may be: a closure, a structure with a `@call` hook,
   or `Resolved::plain_function` (a synthetic structure over a function's address).
+  A call's argument may leave out the word `function`, and the `()` before a block
+  (`Parser::parse_argument`, `short_closure_follows`: what follows the `(…)` says);
+  elsewhere that is `E001` (`closure_outside_call`). The tree is the same.
   The parser lists each `Expr::Closure` in its function (`FuncDecl::closures`,
   with every name in it), and the resolver defines three synthetic items for it
   (`ClosureIds`: an owning type, a scoped one and the function), which

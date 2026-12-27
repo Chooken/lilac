@@ -51,7 +51,7 @@ test "each item is worked on once, whatever the count" {
         expect_counted(list, 1)
         parallel(ref list).for_each_on(pool, Multiply { by = 3 })
         expect_counted(list, 3)
-        parallel(ref list).for_each_on(pool, function (item) { item += item * count })
+        parallel(ref list).for_each_on(pool, (item) { item += item * count })
         expect_counted(list, 3 + 3 * count)
         count += 1
     }
@@ -69,7 +69,7 @@ test "threads of its own do as well as a pool" {
         list: List[Int] = zeros(count)
         parallel(ref list).for_each_with_index(count_up)
         expect_counted(list, 1)
-        parallel(ref list).for_each(function (item) { item *= 2 })
+        parallel(ref list).for_each((item) { item *= 2 })
         expect_counted(list, 2)
     }
 }
@@ -79,7 +79,7 @@ test "the items are worked on at the same time, by this thread too" {
     line: Sync.Barrier = Sync.Barrier.new(3)
     list: List[Int] = zeros(3)
 
-    parallel(ref list).for_each_on(pool, function (item) {
+    parallel(ref list).for_each_on(pool, (item) {
         // Nobody gets past until three threads are here at once.
         line.wait()
         item = 1
@@ -94,7 +94,7 @@ test "a pool runs every job it was given, and gives results by a channel" {
     value: Int = 1
 
     loop if value <= 1000 {
-        pool.start(function () { sender.send(value) })
+        pool.start({ sender.send(value) })
         value += 1
     }
 
@@ -116,7 +116,7 @@ test "a pool that drops finishes what was started" {
         started: Int = 0
 
         loop if started < 20 {
-            pool.start(function () {
+            pool.start({
                 sleep(1)
                 done.read().increment()
             })
@@ -136,7 +136,7 @@ test "work on a pool may share out more on the same pool" {
         rows.add(zeros(50))
     }
 
-    parallel(ref rows).for_each_on(pool, function (row) {
+    parallel(ref rows).for_each_on(pool, (row) {
         parallel(ref row).for_each_with_index_on(pool, count_up)
     })
 

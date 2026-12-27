@@ -35,7 +35,7 @@ main: function () nothing {
     numbers.add(204)
 
     evens: List[Int] = keep(numbers, is_even)
-    big: List[Int] = keep(numbers, function (n) => n > 100)
+    big: List[Int] = keep(numbers, (n) => n > 100)
     print_line($"{evens.get_count()} even numbers, {big.get_count()} big ones")
 }
 ```
@@ -49,7 +49,7 @@ that takes a `readonly T` and gives back a `Bool`". You call it like any
 function: `test(item)`. We'll get to the word `scoped` in a moment.
 
 There are two ways to pass one. `is_even` is a function with a name of its own.
-The other is written right where it's needed: `function (n) => n > 100`. Lilac
+The other is written right where it's needed: `(n) => n > 100`. Lilac
 already knows from `keep` what `n` is and what comes back, so you can leave the
 types out.
 
@@ -76,7 +76,7 @@ main: function () nothing {
     limit: Int = 4
     long: Int = 0
 
-    each(words, function (word) {
+    each(words, (word) {
         if word.get_count() > limit {
             print_line(word)
             long += 1
@@ -98,10 +98,13 @@ The closure reads `limit` and changes `long`, and `main` sees the change. A
 closure with more than one line has a block, like any function, and `return` in
 it leaves the closure, not `main`.
 
-If the closure gives something back from a block, name its out, as always:
+If the closure takes nothing, the braces are enough: `twice({ long += 1 })`.
+There's one further down.
+
+If it gives something back from a block, name its out, as always:
 
 ```lilac,ignore
-keep(words, function (word) long: Bool {
+keep(words, (word) long: Bool {
     count: Int = word.get_count()
     long = count > limit
 })
@@ -164,10 +167,10 @@ main: function () nothing {
     sentence: String = "the quick brown fox jumps over a lazy dog"
     words: List[String] = sentence.words()
 
-    sort_by(ref words, function (a, b) => a.get_count() < b.get_count())
+    sort_by(ref words, (a, b) => a.get_count() < b.get_count())
     print_line(String.join(words, " "))
 
-    sort_by(ref words, function (a, b) => a < b)
+    sort_by(ref words, (a, b) => a < b)
     print_line(String.join(words, " "))
 }
 ```
@@ -206,7 +209,7 @@ twice: function (work: function () nothing) nothing {
 main: function () nothing {
     count: Int = 10
 
-    twice(function () {
+    twice({
         count += 1
         print_line($"the closure has {count}")
     })
@@ -322,8 +325,9 @@ main: function () nothing {
 
 - A parameter of type `function (types) outs` takes any function: one with a name,
   or a closure.
-- `function (a, b) => value` or `function (a) { … }` is a closure. It uses the
-  variables around it by name.
+- `(a, b) => value`, `(a) { … }` or just `{ … }`, given to a call, is a closure.
+  It uses the variables around it by name. Anywhere but in a call it starts with
+  the word `function`.
 - With `scoped` the function is only called, and closures work on your variables.
   Without it the function may be kept, and closures get their own copies.
 - `name: function (…) … { … }` inside a function is a closure with a name.

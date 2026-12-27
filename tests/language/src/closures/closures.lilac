@@ -275,3 +275,35 @@ test "sorting by a closure" {
     expect_equal(list.get(2), 11)
     expect_equal(list.get(19), 20)
 }
+
+repeat: function (work: scoped function () nothing) nothing {
+    work()
+    work()
+}
+
+test "a closure given to a call leaves out `function`" {
+    total: Int = 0
+
+    repeat({ total += 1 })
+    repeat({
+        repeat({ total += 10 })
+    })
+    expect_equal(total, 42)
+    expect_equal(apply(4, (value) => value + total), 46)
+
+    items: List[Int] = one_to(3)
+    each(ref items, (item) { total += item })
+    expect_equal(total, 48)
+
+    even: List[Bool] = convert(one_to(2), (item) result: Bool {
+        half: Int = item / 2
+        result = half * 2 == item
+    })
+    expect_equal(even.get(0), false)
+    expect_equal(even.get(1), true)
+
+    if apply(1, (value: Int) Int => apply(value, (inner) => inner + value)) == 2 {
+        total = 0
+    }
+    expect_equal(total, 0)
+}

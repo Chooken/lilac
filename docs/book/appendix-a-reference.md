@@ -58,6 +58,15 @@ name: thread_local Type = value                 // one for each thread
 test "what it checks" { ... }                   // a test
 ```
 
+A function written where a call wants one:
+
+```lilac,ignore
+sort_by((a, b) => a.age < b.age)                // one expression
+each((item) { ... })                            // a block
+each((item) out: C { ... })                     // a block that gives something back
+twice({ ... })                                  // a block that takes nothing
+```
+
 Inside a function:
 
 ```lilac

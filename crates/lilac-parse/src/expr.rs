@@ -237,7 +237,7 @@ impl Parser {
                 return Err(Self::unclosed(diags, &open, "call", self.peek()));
             }
             let before = self.pos;
-            if let Ok(arg) = self.with_struct_lit(true, |p| p.parse_expr(diags)) {
+            if let Ok(arg) = self.with_struct_lit(true, |p| p.parse_argument(diags)) {
                 args.push(arg);
                 if self.peek().kind == TokenKind::Comma {
                     self.bump();
@@ -287,6 +287,21 @@ impl Parser {
         })
     }
 
+    /// Parses one argument of a call: a value, or a closure without the word
+    /// `function`, which may only stand here (elsewhere `(ready) { … }` is a
+    /// condition and its block).
+    fn parse_argument(&mut self, diags: &mut lilac_error::Diags) -> Result<Expr, ErrorGuaranteed> {
+        if !self.short_closure_follows() {
+            return self.parse_expr(diags);
+        }
+        self.nested(
+            diags,
+            Self::skip_expr,
+            |span| Expr::Error { span },
+            Self::parse_short_closure,
+        )
+    }
+
     pub(crate) fn parse_primary(
         &mut self,
         diags: &mut lilac_error::Diags,
@@ -311,6 +326,10 @@ impl Parser {
                 Ok(Expr::Ident(name, span))
             }
             TokenKind::LParen => {
+                if self.closure_outside_call(diags, token.span) {
+                    self.pos -= 1;
+                    return self.parse_function_value(diags, token.span);
+                }
                 let expr = self.with_struct_lit(true, |p| p.parse_expr(diags))?;
                 self.expect(diags, TokenKind::RParen, "`)` to close group")?;
                 Ok(expr)

@@ -185,7 +185,7 @@ main: function () nothing {
     players: List[Player] = List[Player].new()
     players.add(Player { name = "Ada" score = 12 })
     players.add(Player { name = "Grace" score = 30 })
-    players.sort_by(function (a, b) => a.score > b.score)
+    players.sort_by((a, b) => a.score > b.score)
     if players.first() -> best: Player {
         print_line($"{best.name} leads with {best.score}")
     }
