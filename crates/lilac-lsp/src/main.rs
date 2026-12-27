@@ -2,6 +2,9 @@
 
 #![forbid(unsafe_code)]
 
+#[global_allocator]
+static ALLOCATOR: lilac_alloc::Allocator = lilac_alloc::Allocator;
+
 fn main() {
     let (connection, io_threads) = lsp_server::Connection::stdio();
     // The server drops (and the worker builds) whole syntax trees, which

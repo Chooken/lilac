@@ -28,6 +28,9 @@ use lilac_module::Fs;
 use progress::{Reporter, Verbosity};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+#[global_allocator]
+static ALLOCATOR: lilac_alloc::Allocator = lilac_alloc::Allocator;
 use std_fs::StdFs;
 
 /// The commands, for did-you-mean.

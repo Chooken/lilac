@@ -243,7 +243,10 @@ busier machine than above:
 
 The bodies themselves are still one thread's: checking one may ask for others (a
 generic's instances), so they cannot just be shared out as lowering's are. About 40%
-of their time is Windows' memory allocator, which comes first.
+of their time was Windows' memory allocator, so the compiler has its own now
+(2026-12-28, `crates/lilac-alloc`). In a run of its own, a build after another text went
+from 1.93 s to 1.61 s, one from nothing from 3.09 s to 2.55 s, and `lilac check` from
+1.51 s to 1.00 s.
 Release builds (11.5 s, optimized as one piece) stay as they are: there the
 program's speed counts.
 

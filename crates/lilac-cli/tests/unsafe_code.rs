@@ -1,11 +1,14 @@
-//! Only one module of the compiler may say `unsafe`: the backend's pointer
-//! arithmetic. The workspace lint is `deny`, which an `allow` overrides, so
+//! Only two files of the compiler may say `unsafe`: the backend's pointer
+//! arithmetic, and the memory allocator. The workspace lint is `deny`, which an `allow` overrides, so
 //! every other crate forbids it, which nothing overrides.
 
 use std::path::{Path, PathBuf};
 
 const FORBID: &str = "#![forbid(unsafe_code)]";
 const ALLOW: &str = "allow(unsafe_code)";
+
+/// The crates with such a file.
+const MAY_ALLOW: [&str; 2] = ["lilac-alloc", "lilac-codegen-llvm"];
 
 /// Every `*.rs` file under `dir`.
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -20,7 +23,7 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 #[test]
-fn one_module_may_say_unsafe() {
+fn two_files_may_say_unsafe() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut allowing = Vec::new();
     for entry in std::fs::read_dir(&crates).expect("crates").flatten() {
@@ -34,7 +37,7 @@ fn one_module_may_say_unsafe() {
                 continue;
             };
             assert!(
-                name == "lilac-codegen-llvm" || text.contains(FORBID),
+                MAY_ALLOW.contains(&name.as_str()) || text.contains(FORBID),
                 "{name}/src/{root} has no `{FORBID}`"
             );
         }
@@ -48,5 +51,10 @@ fn one_module_may_say_unsafe() {
             }
         }
     }
-    assert_eq!(allowing, ["lilac-codegen-llvm/src/address.rs"]);
+    allowing.sort();
+    let wanted = [
+        "lilac-alloc/src/lib.rs",
+        "lilac-codegen-llvm/src/address.rs",
+    ];
+    assert_eq!(allowing, wanted);
 }

@@ -16,6 +16,7 @@ lilac-ir = { path = "../lilac-ir" }
 lilac-lex = { path = "../lilac-lex" }
 lilac-parse = { path = "../lilac-parse" }
 lilac-resolve = { path = "../lilac-resolve" }
+lilac-alloc = { path = "../lilac-alloc" }
 lilac-span = { path = "../lilac-span" }
 lilac-manifest = { path = "../lilac-manifest" }
 lilac-module = { path = "../lilac-module" }
