@@ -1031,7 +1031,9 @@ impl HirExpr {
         matches!(
             self.kind,
             HirExprKind::Call {
-                callee: HirCallee::Intrinsic(Intrinsic::Panic | Intrinsic::Trap),
+                callee: HirCallee::Intrinsic(
+                    Intrinsic::Panic | Intrinsic::CheckFailed | Intrinsic::Trap
+                ),
                 ..
             } | HirExprKind::Never(_)
                 | HirExprKind::CompileError { .. }

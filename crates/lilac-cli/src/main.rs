@@ -95,8 +95,8 @@ fn unknown_flag(arg: &str) -> String {
 }
 
 fn usage() -> &'static str {
-    "usage:\n  lilac check [<file-or-dir>] [--error-format=human|json] [--color=auto|always|never] [--target=<triple>|host] [--verbose] [--mode=debug|release|release-small] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-ir [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-llvm [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]
-  lilac build [<file-or-dir>] [-o <path>] [--build-dir=<dir>] [--mode=debug|release|release-small] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--debug-info=on|off] [--target=<triple>|host] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--linker=<path>] [--link-arg=<arg>]... [--timings] [--verify-ir] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never] [--dump-lir=<dir>]
+    "usage:\n  lilac check [<file-or-dir>] [--error-format=human|json] [--color=auto|always|never] [--target=<triple>|host] [--verbose] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-ir [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-llvm [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]
+  lilac build [<file-or-dir>] [-o <path>] [--build-dir=<dir>] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--debug-info=on|off] [--target=<triple>|host] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--linker=<path>] [--link-arg=<arg>]... [--timings] [--verify-ir] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never] [--dump-lir=<dir>]
   lilac run [<file-or-dir>] [--device=<id>] and `lilac build`'s options [-- <arguments>...]
   lilac test [<file-or-dir>] [--filter=<text>]... and `lilac build`'s options
   lilac init [<dir>] [-q|--quiet]
@@ -119,7 +119,7 @@ app in the Simulator or on the device (`--device` picks one).
 fn opt_level(mode: OptimizeMode) -> lilac_codegen::OptLevel {
     match mode {
         OptimizeMode::Debug => lilac_codegen::OptLevel::O0,
-        OptimizeMode::Release => lilac_codegen::OptLevel::O2,
+        OptimizeMode::Release | OptimizeMode::ReleaseUnsafe => lilac_codegen::OptLevel::O2,
         OptimizeMode::ReleaseSmall => lilac_codegen::OptLevel::Os,
     }
 }
@@ -424,7 +424,7 @@ fn parse_setting_flag(arg: &str, overrides: &mut Overrides) -> Result<bool, Exit
         overrides.mode = Some(OptimizeMode::Release);
     } else if let Some(mode) = arg.strip_prefix("--mode=") {
         let Some(parsed) = OptimizeMode::parse(mode) else {
-            eprintln!("unknown --mode={mode}; want debug|release|release-small");
+            eprintln!("unknown --mode={mode}; want debug|release|release-small|release-unsafe");
             return Err(ExitCode::from(2));
         };
         overrides.mode = Some(parsed);
@@ -853,6 +853,7 @@ mod tests {
         assert_eq!(opt_level(OptimizeMode::Debug), OptLevel::O0);
         assert_eq!(opt_level(OptimizeMode::Release), OptLevel::O2);
         assert_eq!(opt_level(OptimizeMode::ReleaseSmall), OptLevel::Os);
+        assert_eq!(opt_level(OptimizeMode::ReleaseUnsafe), OptLevel::O2);
     }
 
     #[test]

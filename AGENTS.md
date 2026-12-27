@@ -124,6 +124,14 @@
   (`lilac-layout`) is the only one and LLVM has no struct types. A data
   `const` is a `ref #bit8`; string literals fill a `#byte_buffer` place
   (`lilac_ir::runtime::fill_byte_buffer`).
+- `release-unsafe` (`OptimizeMode::has_runtime_checks`, `@builtin.Build.runtime_checks`):
+  `@check_failed(message)` is `@panic` for a caller's mistake, and lowering ends its
+  block `unreachable` there (`Lower::checks`, with `fail_check` for the compiler's own:
+  `@array_at`, division, `@from_tag`, format pieces). In `Standard` a panic is a
+  `@check_failed` when only a mistake in the program leads to it; no memory left, a
+  system's refusal and `get_or_panic` stay `@panic`s, and overflow is
+  `overflow_checks`'. State kept only for a check is under `runtime_checks`
+  (`Shared`'s borrows). Its tests use `expect_check_failed`.
 - F-strings (`lilac-typeck/src/formats.rs`): `@format_args(W)` is
   `TypeKind::FormatArgs { writer }`; `W` comes from the expected type
   (`fstring_writer`: an `@format_args(W)`, else the `W` of its one

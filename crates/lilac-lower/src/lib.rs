@@ -73,7 +73,9 @@ pub struct Lowered {
 }
 
 /// Lowers checked, error-free HIR to LIR for `target` (which fixes every
-/// layout and `@size_of`); `sources` locates `@panic` sites. When `cancel` is
+/// layout and `@size_of`); `sources` locates `@panic` sites. Without
+/// `checks`, what tests for a program's mistake (`@check_failed`, an index of
+/// `@array_at`, a divisor) is taken as never failing. When `cancel` is
 /// set (a newer compile is due), lowering stops before the next function and
 /// the module is incomplete.
 #[must_use]
@@ -83,9 +85,11 @@ pub fn lower(
     types: &Types,
     sources: &SourceMap,
     target: Target,
+    checks: bool,
     cancel: Option<&AtomicBool>,
 ) -> Lowered {
     let mut lower = Lower::new(hir, res, types, sources, target);
+    lower.checks = checks;
     lower.lower_globals();
     let mut externs = HashSet::new();
     for func in &hir.funcs {
@@ -183,6 +187,7 @@ impl<'a> Lower<'a> {
             sources,
             names: HashMap::new(),
             target,
+            checks: true,
             module: LirModule::new(target),
             symbols: HashMap::new(),
             externs: HashSet::new(),
@@ -280,6 +285,8 @@ struct Lower<'a> {
     names: HashMap<String, String>,
     /// The target: every layout, and `@bit_native`'s width.
     target: Target,
+    /// Whether the program checks for its own mistakes as it runs.
+    checks: bool,
     module: LirModule,
     /// LIR symbol of every function instance.
     symbols: HashMap<FuncKey, Symbol>,

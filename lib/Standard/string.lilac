@@ -107,7 +107,7 @@ String: structure {
     /// is `ababab`. Panics when `count` is negative.
     repeat: function (text: Format, count: Int) result: String {
         if count < 0 {
-            @panic($"Tried to repeat text {count} times.")
+            @check_failed($"Tried to repeat text {count} times.")
         }
         piece: Gathered = gather(text)
         bytes: UnsafeSlice[Byte] = piece.bytes()
@@ -182,7 +182,7 @@ String: structure {
         self.check(index)
         bytes: UnsafeSlice[Byte] = self.byte_slice()
         if index.offset == bytes.get_count() {
-            @panic($"Index {index.offset} is the end of the string: nothing comes after it.")
+            @check_failed($"Index {index.offset} is the end of the string: nothing comes after it.")
         }
         start: Int = character_start(bytes, index.offset)
         after = StringIndex { offset = Unicode.next_grapheme_boundary(bytes, start) }
@@ -195,12 +195,12 @@ String: structure {
     index_before: function (self: readonly String, index: StringIndex) before: StringIndex {
         self.check(index)
         if index.offset == 0 {
-            @panic("Index 0 is the start of the string: nothing comes before it.")
+            @check_failed("Index 0 is the start of the string: nothing comes before it.")
         }
         bytes: UnsafeSlice[Byte] = self.byte_slice()
         start: Int = character_start(bytes, index.offset)
         if start == 0 {
-            @panic($"Index {index.offset} is inside the first character: nothing comes before it.")
+            @check_failed($"Index {index.offset} is inside the first character: nothing comes before it.")
         }
         before = StringIndex { offset = Unicode.previous_grapheme_boundary(bytes, start) }
     }
@@ -230,7 +230,7 @@ String: structure {
         bytes: UnsafeSlice[Byte] = self.byte_slice()
         start: Int, skipped: Int = Unicode.skip_graphemes(bytes, 0, index.max(0))
         if index < 0 or start == bytes.get_count() {
-            @panic($"Tried to get character {index} of a {skipped}-character string.")
+            @check_failed($"Tried to get character {index} of a {skipped}-character string.")
         }
         end: Int = Unicode.next_grapheme_boundary(bytes, start)
         value = Character { text = of_valid(bytes.slice(Range.of(start, end))) }
@@ -257,7 +257,7 @@ String: structure {
     remove_first: function (self, count: Int) nothing {
         at: Int, skipped: Int = Unicode.skip_graphemes(self.byte_slice(), 0, count.max(0))
         if skipped < count {
-            @panic($"Tried to remove {count} characters from a {skipped}-character string.")
+            @check_failed($"Tried to remove {count} characters from a {skipped}-character string.")
         }
         self.splice(Range.of(0, at), "")
     }
@@ -269,7 +269,7 @@ String: structure {
         if count > 0 and at == 0 {
             have: Int = self.get_count()
             if have < count {
-                @panic($"Tried to remove {count} characters from a {have}-character string.")
+                @check_failed($"Tried to remove {count} characters from a {have}-character string.")
             }
         }
         self.truncate(at)
@@ -787,10 +787,10 @@ String: structure {
             bytes: UnsafeSlice[Byte] = self.byte_slice()
             offset: Int = index.offset
             if offset < 0 or offset > bytes.get_count() {
-                @panic($"Index {offset} is past the end of a {bytes.get_count()}-byte string.")
+                @check_failed($"Index {offset} is past the end of a {bytes.get_count()}-byte string.")
             }
             if offset < bytes.get_count() and is_continuation(bytes.get(offset)) {
-                @panic($"Index {offset} is inside a scalar of `{self}`.")
+                @check_failed($"Index {offset} is inside a scalar of `{self}`.")
             }
         }
 

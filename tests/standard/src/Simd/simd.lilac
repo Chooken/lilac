@@ -92,7 +92,7 @@ test "lists" {
 }
 
 test "a vector past a list's end" {
-    expect_panic("Tried to read 4 elements from 1 on when the view only has 4.")
+    expect_check_failed("Tried to read 4 elements from 1 on when the view only has 4.")
     numbers: List[Float32] = List[Float32].new()
     numbers.add(1.0)
     numbers.add(2.0)
@@ -102,6 +102,6 @@ test "a vector past a list's end" {
 }
 
 test "a lane there is none of" {
-    expect_panic("lane 4 of a vector with 4")
+    expect_check_failed("lane 4 of a vector with 4")
     Float32x4.ZERO.get(4)
 }

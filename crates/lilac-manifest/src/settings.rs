@@ -167,7 +167,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Mode,
         default: Some("\"debug\""),
         flag: Some("--mode=, --release"),
-        about: "\"debug\", \"release\" or \"release-small\".",
+        about: "\"debug\", \"release\", \"release-small\" or \"release-unsafe\", which is release without the checks for mistakes.",
     },
     Setting {
         section: "build",
@@ -454,7 +454,7 @@ pub const SETTINGS: &[Setting] = &[
 ];
 
 /// The names of the optimization modes, as `build.mode` takes them.
-const MODES: &[&str] = &["debug", "release", "release-small"];
+const MODES: &[&str] = &["debug", "release", "release-small", "release-unsafe"];
 
 /// A setting's value and where the manifest writes it.
 #[derive(Clone, Debug, PartialEq, Eq)]

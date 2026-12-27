@@ -266,6 +266,7 @@ fn each_mode_and_host_read() {
         ("debug", OptimizeMode::Debug),
         ("release", OptimizeMode::Release),
         ("release-small", OptimizeMode::ReleaseSmall),
+        ("release-unsafe", OptimizeMode::ReleaseUnsafe),
     ] {
         let text = format!("[build]\nmode = \"{name}\"\ntarget = \"host\"\n");
         let manifest = manifest(&text, &[]);

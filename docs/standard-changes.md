@@ -628,3 +628,15 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   change.
 - **Why.** `docs/roadmap-done.md`, 21.3.
 - **Tests.** `tests/run`'s `integer_overflow_*`.
+
+## `release-unsafe`
+
+- **What.** A panic that only a mistake in the program leads to, such as an index past
+  a list's end, is a `@check_failed`. It panics as before in every mode but
+  `release-unsafe`, which leaves the check out. `Testing.expect_check_failed` is
+  `expect_panic` for those.
+- **Also.** `List.sort` leaves runs alone that are in order already, and merges without
+  a branch on which comes first: 20,000 numbers take 39% less time in random order, and
+  about half when they were sorted.
+- **Why.** `docs/roadmap-done.md`, 21.9.
+- **Tests.** `tests/standard` in that mode, `tests/run`'s `release_unsafe`.

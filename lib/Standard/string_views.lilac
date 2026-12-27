@@ -17,7 +17,7 @@ StringByteView: scoped structure {
         bytes: function (self: readonly StringByteView) slice: UnsafeSlice[Byte] {
             whole: UnsafeSlice[Byte] = self.string.byte_slice()
             if self.back > whole.get_count() {
-                @panic($"The string changed while a view read it: the view reaches byte {self.back} but only {whole.get_count()} are left.")
+                @check_failed($"The string changed while a view read it: the view reaches byte {self.back} but only {whole.get_count()} are left.")
             }
             slice = whole.slice(Range.of(0, self.back))
         }
@@ -42,7 +42,7 @@ StringByteView: scoped structure {
     get: function (self: readonly StringByteView, index: Int) value: Byte {
 
         if index < 0 or index >= self.get_count() {
-            @panic($"Tried to get byte {index} when the view only has {self.get_count()}.")
+            @check_failed($"Tried to get byte {index} when the view only has {self.get_count()}.")
         }
 
         value = self.bytes().get(self.front + index)
@@ -53,7 +53,7 @@ StringByteView: scoped structure {
     view: function (self: readonly StringByteView, range: Range) view: StringByteView {
 
         if range.min() < 0 or range.max() > self.get_count() {
-            @panic($"Tried to view {range} when the view only has {self.get_count()} bytes.")
+            @check_failed($"Tried to view {range} when the view only has {self.get_count()} bytes.")
         }
 
         view = StringByteView {
@@ -156,7 +156,7 @@ StringScalarView: scoped structure {
         bytes: function (self: readonly StringScalarView) slice: UnsafeSlice[Byte] {
             whole: UnsafeSlice[Byte] = self.string.byte_slice()
             if self.back > whole.get_count() {
-                @panic($"The string changed while a view read it: the view reaches byte {self.back} but only {whole.get_count()} are left.")
+                @check_failed($"The string changed while a view read it: the view reaches byte {self.back} but only {whole.get_count()} are left.")
             }
             slice = whole.slice(Range.of(0, self.back))
         }
@@ -166,10 +166,10 @@ StringScalarView: scoped structure {
         /// the scalars never reads a broken one.
         scalar_at: function (bytes: UnsafeSlice[Byte], at: Int) scalar: Scalar, length: Int {
             value: Uint32, count: Int = Unicode.decode(bytes, at) else -> _length: Int, _kind: Unicode.Utf8ErrorKind {
-                @panic($"The string changed while a view read it: byte {at} no longer starts a scalar.")
+                @check_failed($"The string changed while a view read it: byte {at} no longer starts a scalar.")
             }
             found: Scalar = Scalar.from(value) else {
-                @panic($"The string changed while a view read it: byte {at} no longer starts a scalar.")
+                @check_failed($"The string changed while a view read it: byte {at} no longer starts a scalar.")
             }
             scalar = found
             length = count
@@ -188,7 +188,7 @@ StringScalarView: scoped structure {
             }
             _scalar: Scalar, length: Int = scalar_at(bytes, start)
             if start + length != self.back {
-                @panic($"The string changed while a view read it: byte {self.back} no longer ends a scalar.")
+                @check_failed($"The string changed while a view read it: byte {self.back} no longer ends a scalar.")
             }
         }
     }
@@ -306,13 +306,13 @@ StringCharacterView: scoped structure {
         bytes: function (self: readonly StringCharacterView) slice: UnsafeSlice[Byte] {
             whole: UnsafeSlice[Byte] = self.string.byte_slice()
             if self.back > whole.get_count() {
-                @panic($"The string changed while a view read it: the view reaches byte {self.back} but only {whole.get_count()} are left.")
+                @check_failed($"The string changed while a view read it: the view reaches byte {self.back} but only {whole.get_count()} are left.")
             }
             if self.front < self.back and is_continuation(whole.get(self.front)) {
-                @panic($"The string changed while a view read it: byte {self.front} no longer starts a scalar.")
+                @check_failed($"The string changed while a view read it: byte {self.front} no longer starts a scalar.")
             }
             if self.back < whole.get_count() and is_continuation(whole.get(self.back)) {
-                @panic($"The string changed while a view read it: byte {self.back} no longer ends a scalar.")
+                @check_failed($"The string changed while a view read it: byte {self.back} no longer ends a scalar.")
             }
             slice = whole.slice(Range.of(0, self.back))
         }

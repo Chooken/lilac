@@ -128,7 +128,7 @@ private {
     /// Refuses an alignment past C's `max_align_t`: two pointers.
     within_c_alignment: function (alignment: Int) nothing {
         if alignment > 2 * (@size_of(@bit_native) as Int) {
-            @panic("CAllocator aligns to at most two pointers.")
+            @check_failed("CAllocator aligns to at most two pointers.")
         }
     }
 

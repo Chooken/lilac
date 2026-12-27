@@ -210,7 +210,7 @@ In Debug, a program whose threads all wait on each other panics.
 ## `Standard.Testing`
 
 What a `test` calls: `expect`, `expect_equal`, `expect_text`, `expect_with`,
-`expect_panic`, `fail_with`. `lilac test` runs them.
+`expect_panic`, `expect_check_failed`, `fail_with`. `lilac test` runs them.
 
 ## `Standard.Heap` and `Standard.Memory`
 

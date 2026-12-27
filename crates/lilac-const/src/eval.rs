@@ -62,12 +62,12 @@ pub struct Evaluator<'a, F: Facts> {
     parts: RefCell<HashMap<TypeId, bool>>,
 }
 
-/// Whether `expr` is a `@panic(…)`.
+/// Whether `expr` is a `@panic(…)` or a `@check_failed(…)`.
 fn is_panic(expr: &HirExpr) -> bool {
     matches!(
         expr.kind,
         HirExprKind::Call {
-            callee: HirCallee::Intrinsic(Intrinsic::Panic),
+            callee: HirCallee::Intrinsic(Intrinsic::Panic | Intrinsic::CheckFailed),
             ..
         }
     )
@@ -658,7 +658,7 @@ impl<'a, F: Facts> Evaluator<'a, F> {
         args: &[HirExpr],
         ty: TypeRef,
     ) -> Option<Value> {
-        if intrinsic == Intrinsic::Panic {
+        if matches!(intrinsic, Intrinsic::Panic | Intrinsic::CheckFailed) {
             // Reached with every condition on the way known: the
             // evaluation panics (`Standard`'s overflow checks).
             eval.panic = args

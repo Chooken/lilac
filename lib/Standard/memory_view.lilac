@@ -22,7 +22,7 @@ MemoryView[T]: scoped structure {
         check: function (self: readonly MemoryView[T]) nothing {
             live: Int = self.count
             if self.back > live or self.back > self.memory.get_count() {
-                @panic($"The memory changed while a view read it: the view reaches {self.back} but only {live} elements are left.")
+                @check_failed($"The memory changed while a view read it: the view reaches {self.back} but only {live} elements are left.")
             }
         }
 
@@ -45,7 +45,7 @@ MemoryView[T]: scoped structure {
         /// The panic of a `run` that is not all there.
         refuse_run: function (self: readonly MemoryView[T], at: Int, count: Int) never {
             self.check()
-            @panic($"Tried to read {count} elements from {at} on when the view only has {self.get_count()}.")
+            @check_failed($"Tried to read {count} elements from {at} on when the view only has {self.get_count()}.")
         }
     }
 
@@ -57,7 +57,7 @@ MemoryView[T]: scoped structure {
         live: Int = count
 
         if range.min() < 0 or range.max() > live or range.max() > memory.get_count() {
-            @panic($"Tried to view {range} when only {live} elements are live.")
+            @check_failed($"Tried to view {range} when only {live} elements are live.")
         }
 
         view = MemoryView[T] {
@@ -79,7 +79,7 @@ MemoryView[T]: scoped structure {
     read: function (self: readonly MemoryView[T], index: Int) value: readonly T {
 
         if index < 0 or index >= self.get_count() {
-            @panic($"Tried to get index {index} when the view only has {self.get_count()}.")
+            @check_failed($"Tried to get index {index} when the view only has {self.get_count()}.")
         }
 
         self.check()
@@ -91,7 +91,7 @@ MemoryView[T]: scoped structure {
     view: function (self: readonly MemoryView[T], range: Range) view: MemoryView[T] {
 
         if range.min() < 0 or range.max() > self.get_count() {
-            @panic($"Tried to view {range} when the view only has {self.get_count()}.")
+            @check_failed($"Tried to view {range} when the view only has {self.get_count()}.")
         }
 
         view = MemoryView[T] {

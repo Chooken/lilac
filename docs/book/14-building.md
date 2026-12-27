@@ -7,19 +7,19 @@ programs for other computers.
 
 ## Build modes
 
-`lilac build` has three **modes**:
+`lilac build` has four **modes**:
 
 | Mode | Flag | For |
 | --- | --- | --- |
 | `debug` | (the default) | writing and testing the program |
 | `release` | `--release` or `--mode=release` | the finished program, as fast as possible |
 | `release-small` | `--mode=release-small` | the finished program, as small as possible |
+| `release-unsafe` | `--mode=release-unsafe` | a finished program you're sure of, with its safety checks taken out |
 
 A debug build compiles quickly (a large program is written on several
 threads at once) and checks more while the program runs. A
 release build takes longer to compile and makes a much faster program. To
-see the difference in size, here's one small program built all three
-ways:
+see the difference in size, here's one small program built three ways:
 
 ```text
 build/debug/modes.exe           272,896 bytes
@@ -108,6 +108,38 @@ Most programs won't notice the cost: a game measured with and without them ran a
 the same speed. A tight loop over many numbers does. The processor can add several
 at once only when nothing has to be checked in between, so summing a long list took
 eight times as long.
+
+### Taking the checks out: `release-unsafe`
+
+Release still checks for mistakes that would damage memory: an index past the end of
+a list, a view of a list that shrank, a change to a `Shared` value somebody is looking
+at, an arena reset too early, a division by zero. Each ends the program with a panic.
+
+`release-unsafe` leaves all of those out. The compiler takes it that they never happen,
+which makes some programs a good deal faster: building text took about half
+the time, a search through a grid two thirds, and much code hardly changes. Measure
+yours before you choose it.
+
+If one of those mistakes does happen, **anything can follow**: a wrong number, a crash
+much later in code that did nothing wrong, or a damaged save file. So build and test in
+the other modes, and use this one only for a program you're sure of. Never use it where
+the input comes from someone you don't trust.
+
+What you write yourself stays: your `@panic`s, and every `else` that handles a failure.
+In a library of your own, write `@check_failed(message)` in place of `@panic` for a
+caller's mistake, and `release-unsafe` leaves that out too:
+
+```lilac,ignore
+level: function (self: readonly Game, number: Int) readonly Level {
+    if number >= self.levels.get_count() {
+        @check_failed($"there is no level {number}")
+    }
+    ...
+}
+```
+
+Often one loop is all that matters. Then stay in `release` and use
+`list.get_unsafe_slice()` in that loop alone.
 
 ### Stack traces
 
@@ -363,7 +395,8 @@ library. Chapter 18 covers using C code.
 
 ## Summary
 
-- `debug` (default), `release` (`--release`), `release-small`.
+- `debug` (default), `release` (`--release`), `release-small`, and
+  `release-unsafe`, which takes the safety checks out.
 - Debug mode panics on overflow and keeps stack traces; release mode
   doesn't. `--overflow-checks` and `--stack-traces` change either. Use `wrapping_`, `checked_`, `saturating_` and
   `overflowing_` methods to say what overflow should do.

@@ -13,7 +13,8 @@ root = "src"
 usings = ["Standard", "Standard.Io", "Standard.Collections"]
 
 [build]
-# "debug", "release" or "release-small" (--mode=, --release).
+# "debug", "release", "release-small" or "release-unsafe", which is
+# release without the checks for mistakes (--mode=, --release).
 mode = "debug"
 # A target triple, or "host" for this machine (--target=). This machine
 # is {{host}}.

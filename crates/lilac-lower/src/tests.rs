@@ -29,7 +29,7 @@ fn lowered_on(src: &str, target: lilac_target::Target) -> (Lowered, Diags) {
     };
     let checked = lilac_typeck::check(&res, &mut types, &mut diags, options);
     assert!(!diags.has_errors(), "{diags:?}");
-    let lowered = lower(&checked.hir, &res, &types, &sources, target, None);
+    let lowered = lower(&checked.hir, &res, &types, &sources, target, true, None);
     let text = lowered.module.to_text();
     let mut lir = lowered.module.clone();
     lir.funcs.extend(lilac_ir::build_runtime(&target));

@@ -191,9 +191,11 @@ impl Checker<'_> {
     ) -> HirExpr {
         // `@panic` and `@trap` never return, so as a value they are
         // whatever is expected (`if c then @panic(m) else x`).
-        if let (HirCallee::Intrinsic(Intrinsic::Panic | Intrinsic::Trap), Some(want)) =
-            (&callee, expected)
-        {
+        let never = matches!(
+            callee,
+            HirCallee::Intrinsic(Intrinsic::Panic | Intrinsic::CheckFailed | Intrinsic::Trap)
+        );
+        if let (true, Some(want)) = (never, expected) {
             return HirExpr::new(
                 self.types.value_type(want),
                 span,

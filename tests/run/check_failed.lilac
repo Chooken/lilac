@@ -1,0 +1,22 @@
+// build-arg: --release
+// expect-stdout: 5
+// expect-exit: 101
+// expect-stderr: panic: level 9 of 3
+// expect-stderr:   at main (check_failed.lilac:20:22)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// `@check_failed` is `@panic` in every mode but `release-unsafe`, as a statement
+// and as a value.
+
+using Standard
+using Standard.Io
+
+wanted: Int = 9
+
+half: function (n: Int) Int => if n % 2 == 0 then n / 2 else @check_failed("odd")
+
+main: function () nothing {
+    print_line($"{half(10)}")
+
+    if wanted >= 3 { @check_failed($"level {wanted} of {3}") }
+    print_line("not reached")
+}

@@ -46,6 +46,7 @@ Its body is ordinary code. The `expect` functions, from
 | `expect_equal[T](actual, expected)` | that the two are `==`; shows both if not |
 | `expect_text(format, "text")` | that a format string writes exactly `"text"` |
 | `expect_panic(message)` | that the test then panics with exactly that message |
+| `expect_check_failed(message)` | the same, for a check that `release-unsafe` leaves out (chapter 14) |
 
 Run the tests with `lilac test`:
 

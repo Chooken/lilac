@@ -14,7 +14,7 @@ CString: structure {
     /// bytes built at run time that have none after them.
     @conversion: function (from: @byte_buffer) to: CString {
         if @load_u8(ref @byte_buffer_ptr(from), @byte_buffer_len(from)) != 0x0 {
-            @panic("Tried to make a CString from bytes with no zero byte after them.")
+            @check_failed("Tried to make a CString from bytes with no zero byte after them.")
         }
         to = literal(from)
     }
@@ -24,13 +24,20 @@ CString: structure {
     /// Panics when `from` holds a zero byte, where C would stop reading.
     @conversion: function (from: readonly String) to: CString {
         bytes: UnsafeSlice[Byte] = from.byte_slice()
-        at: Int = 0
-        loop if at < bytes.get_count() {
-            if bytes.get(at) == 0 {
-                @panic($"Tried to make a CString from a String with a zero byte at {at}.")
+
+        if @builtin.Build.runtime_checks {
+            at: Int = 0
+
+            loop if at < bytes.get_count() {
+
+                if bytes.get(at) == 0 {
+                    @panic($"Tried to make a CString from a String with a zero byte at {at}.")
+                }
+
+                at += 1
             }
-            at += 1
         }
+
         to = CString { data = ref bytes.base() as ref unknown as ref CChar }
     }
 

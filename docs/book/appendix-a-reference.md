@@ -195,6 +195,7 @@ to: `@entry` (the program starts), `@exit` (it ends), `@compiler_print`
 | Intrinsic | Meaning | Chapter |
 | --- | --- | --- |
 | `@panic(message)` | stop the program with a message | 9 |
+| `@check_failed(message)` | the same, for a caller's mistake; `release-unsafe` leaves it out | 14 |
 | `@size_of(T)`, `@align_of(T)` | a type's size and alignment in bytes | 18 |
 | `@array(T, N)`, `@array_at`, `@array_len` | fixed-size arrays | 18 |
 | `@move(x)` | move `x` out on purpose | 4 |

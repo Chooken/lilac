@@ -79,7 +79,7 @@ fn project_tests_pass(name: &str) {
     let Some(tools) = toolchain() else { return };
     let project = repository().join("tests").join(name);
     let project = project.to_str().expect("UTF-8 path");
-    for mode in ["--mode=debug", "--mode=release"] {
+    for mode in ["--mode=debug", "--mode=release", "--mode=release-unsafe"] {
         let dir = scratch(&format!("{name}{mode}"));
         let out = lilac(&tools, &dir, &["test", "-q", mode, project]);
         let stdout = text(&out.stdout);

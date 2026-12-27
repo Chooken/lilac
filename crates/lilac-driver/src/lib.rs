@@ -707,6 +707,7 @@ impl Session {
             types,
             &self.source_map,
             self.config.target,
+            self.config.optimize.has_runtime_checks(),
             self.config.cancel.as_deref(),
         );
         if self.cancelled() {
@@ -1783,6 +1784,10 @@ main: function () nothing {
         assert_eq!(
             OptimizeMode::parse("release-small"),
             Some(OptimizeMode::ReleaseSmall)
+        );
+        assert_eq!(
+            OptimizeMode::parse("release-unsafe"),
+            Some(OptimizeMode::ReleaseUnsafe)
         );
         assert_eq!(OptimizeMode::parse("O2"), None);
         assert_eq!(OptimizeMode::parse("bogus"), None);

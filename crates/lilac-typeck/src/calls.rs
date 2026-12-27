@@ -1486,7 +1486,9 @@ impl Checker<'_> {
             _ if intrinsic.is_memory() => {
                 self.check_memory(fcx, intrinsic, name, args, span, expected)
             }
-            Intrinsic::Panic => self.check_panic(fcx, name, args, span),
+            Intrinsic::Panic | Intrinsic::CheckFailed => {
+                self.check_panic(fcx, intrinsic, name, args, span)
+            }
             Intrinsic::Tag | Intrinsic::FromTag | Intrinsic::IsTag => {
                 self.check_tag_intrinsic(fcx, intrinsic, name, args, span)
             }
@@ -1571,12 +1573,13 @@ impl Checker<'_> {
         ))
     }
 
-    /// `@panic(message)`: the message is what `@compiler_print` takes
+    /// `@panic(message)` and `@check_failed(message)`: the message is what `@compiler_print` takes
     /// (`@byte_buffer` without a hook), slot rules included, so with a
     /// format hook a literal, an f-string or one value is a message.
     fn check_panic(
         &mut self,
         fcx: &mut FnCx,
+        intrinsic: Intrinsic,
         name: &str,
         args: &[Expr],
         span: Span,
@@ -1594,7 +1597,7 @@ impl Checker<'_> {
             return Err(self.diags.already_reported());
         }
         Ok(Called::Call {
-            callee: HirCallee::Intrinsic(Intrinsic::Panic),
+            callee: HirCallee::Intrinsic(intrinsic),
             args: vec![value],
             outs: Vec::new(),
         })

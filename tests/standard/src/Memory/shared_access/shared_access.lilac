@@ -62,7 +62,7 @@ test "one node through two handles panics" {
     a: Shared[Node] = make(1)
     b: Shared[Node] = a
     first: ref Int = ref a.value().children.get(0)
-    expect_panic("a `Shared` value changes while a reference into it is still in use")
+    expect_check_failed("a `Shared` value changes while a reference into it is still in use")
     grow(ref b)
     first = 5
 }
@@ -71,7 +71,7 @@ test "a readonly reference counts too" {
     a: Shared[Node] = make(1)
     b: Shared[Node] = a
     first: readonly Int = ref a.read().children.read(0)
-    expect_panic("a `Shared` value changes while a reference into it is still in use")
+    expect_check_failed("a `Shared` value changes while a reference into it is still in use")
     b.value().children.clear()
     expect(first == 1)
 }
@@ -79,7 +79,7 @@ test "a readonly reference counts too" {
 test "another variant under a payload panics" {
     a: Shared[Node] = make(1)
     b: Shared[Node] = a
-    expect_panic("a `Shared` value changes while a reference into it is still in use")
+    expect_check_failed("a `Shared` value changes while a reference into it is still in use")
     match a.value().slot {
         .Full -> value: ref Int {
             b.value().slot = .Empty
@@ -94,7 +94,7 @@ test "a function value's change panics" {
     b: Shared[Node] = a
     visitor: Visitor = Visitor { call = ref grow }
     first: ref Int = ref a.value().children.get(0)
-    expect_panic("a `Shared` value changes while a reference into it is still in use")
+    expect_check_failed("a `Shared` value changes while a reference into it is still in use")
     visitor.call(ref b)
     first = 5
 }
@@ -103,7 +103,7 @@ test "an argument is in use for its call" {
     a: Shared[Node] = make(1)
     b: Shared[Node] = a
     out: List[Int] = List[Int].new()
-    expect_panic("a `Shared` value changes while a reference into it is still in use")
+    expect_check_failed("a `Shared` value changes while a reference into it is still in use")
     add_all(ref out, ref a.value().children.get(0), ref b)
 }
 

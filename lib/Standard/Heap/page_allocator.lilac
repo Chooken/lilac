@@ -133,7 +133,7 @@ private {
     /// Refuses an alignment past a page.
     within_page: function (alignment: Int) nothing {
         if alignment > @builtin.Target.page_size {
-            @panic("PageAllocator aligns to at most a page.")
+            @check_failed("PageAllocator aligns to at most a page.")
         }
     }
 

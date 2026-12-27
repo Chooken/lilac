@@ -67,7 +67,7 @@ test "a moved arena keeps its lists" {
 }
 
 test "reset with a list alive panics" {
-    expect_panic("this arena still has 1 allocation alive at `reset`")
+    expect_check_failed("this arena still has 1 allocation alive at `reset`")
     arena: ArenaAllocator = ArenaAllocator.new()
     items: List[Int] = List[Int].new_using(arena.allocator())
     items.add(1)
@@ -82,7 +82,7 @@ drop_with_box: function () nothing {
 }
 
 test "dropping an arena with an allocation alive panics" {
-    expect_panic("this arena still has 1 allocation alive when it is dropped")
+    expect_check_failed("this arena still has 1 allocation alive when it is dropped")
     drop_with_box()
 }
 

@@ -32,11 +32,11 @@ private {
         new: function (default_block_size: Int, kept: Int) blocks: ArenaBlocks {
 
             if default_block_size < 0 {
-                @panic("Can't allocate a negative block size.")
+                @check_failed("Can't allocate a negative block size.")
             }
 
             if default_block_size == 0 {
-                @panic("Can't allocate 0 bytes.")
+                @check_failed("Can't allocate 0 bytes.")
             }
 
             real_size: Int = align_up(default_block_size, @builtin.Target.page_size)
@@ -51,7 +51,7 @@ private {
             if kept > 0 {
                 start = align_up(start + kept, 16)
                 if start > real_size {
-                    @panic("Can't allocate a block this small.")
+                    @check_failed("Can't allocate a block this small.")
                 }
             }
 

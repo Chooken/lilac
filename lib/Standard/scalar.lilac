@@ -35,7 +35,7 @@ Scalar: structure {
     /// scalar. A constant that is not one is a compile-time error, and
     /// one at run time panics.
     @conversion: function (from: @bit32) Scalar =>
-        if is_valid(from) then Scalar { bits = from } else @panic("not a Unicode scalar")
+        if is_valid(from) then Scalar { bits = from } else @check_failed("not a Unicode scalar")
 
     /// The scalar's number: `'A'.value()` is `0x41`.
     value: function (self: Scalar) Uint32 => self.bits

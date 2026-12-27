@@ -570,6 +570,9 @@ pub enum Intrinsic {
     /// `@panic(message)`: ends the program with a message and a stack trace
     /// (see `.lilac.panic`).
     Panic,
+    /// `@check_failed(message)`: `@panic` for a mistake of the caller's,
+    /// taken as never reached in a build without the runtime checks.
+    CheckFailed,
     /// `@atomic_<op>[_<order>]_W`: an atomic memory operation, naturally
     /// aligned.
     Atomic(AtomicOp, Ordering, IntWidth),
@@ -793,7 +796,7 @@ impl Signature {
 
 impl Intrinsic {
     /// The intrinsics with a fixed name.
-    const PLAIN: [(&'static str, Self); 87] = [
+    const PLAIN: [(&'static str, Self); 88] = [
         ("@vector_splat", Self::VectorSplat),
         ("@vector_extract", Self::VectorExtract),
         ("@vector_insert", Self::VectorInsert),
@@ -844,6 +847,7 @@ impl Intrinsic {
         ("@compile_error", Self::CompileError),
         ("@embed_file", Self::EmbedFile),
         ("@panic", Self::Panic),
+        ("@check_failed", Self::CheckFailed),
         ("@array_at", Self::ArrayAt),
         ("@array_len", Self::ArrayLen),
         ("@move", Self::Move),
@@ -1154,6 +1158,7 @@ impl Intrinsic {
                     | Self::CompileError
                     | Self::EmbedFile
                     | Self::Panic
+                    | Self::CheckFailed
                     | Self::FormatArgsHoles
                     | Self::FormatArgsPiece
                     | Self::FormatArgsHole
@@ -1288,7 +1293,7 @@ impl Intrinsic {
             Self::RequireSendable | Self::RequireShareable => sig(&[("type", Type)], None),
             Self::CompileError => sig(&[("message", StringLiteral)], None),
             Self::EmbedFile => sig(&[("path", StringLiteral)], Some(Builtin(Ty::ByteBuffer))),
-            Self::Panic => sig(&[("message", Message)], None),
+            Self::Panic | Self::CheckFailed => sig(&[("message", Message)], None),
             Self::Move => sig(&[("place", Slot::Param("T"))], Some(Slot::Param("T"))),
             Self::MemEql => sig(
                 &[("left", Slot::Param("T")), ("right", Slot::Param("T"))],
@@ -1561,6 +1566,9 @@ impl Intrinsic {
             }
             Self::Panic => {
                 "Ends the program: writes `panic: message` and a stack trace through `@compiler_print`, then exits with 101. No drops run. `Message` is what `@compiler_print` takes."
+            }
+            Self::CheckFailed => {
+                "`@panic` for a mistake of the caller's, such as an index past a list's end. In a `release-unsafe` build it is taken as never reached, so the test that leads to it goes too, and a program that would have come here may do anything."
             }
             Self::Atomic(op, _, _) => return Self::atomic_doc(op),
             Self::Fence(_) => {

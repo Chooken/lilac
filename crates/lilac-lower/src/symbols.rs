@@ -45,6 +45,7 @@ pub fn check_extern_signatures(
         sources: &sources,
         names: HashMap::new(),
         target: *target,
+        checks: true,
         module: LirModule::new(*target),
         symbols: HashMap::new(),
         externs: HashSet::new(),

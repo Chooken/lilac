@@ -341,7 +341,7 @@ private {
                 tracked = self.tracked
                 at_reset = at_reset
             }
-            @panic($"{report}")
+            @check_failed($"{report}")
         }
 
         /// Debug's allocation: a `Tracked` header just before the memory,

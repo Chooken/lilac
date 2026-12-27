@@ -146,7 +146,7 @@ GeneralAllocator: structure {
     @on_drop: function (self) nothing {
         used: Int = self.state.get_used()
         if used != 0 {
-            @panic($"a `GeneralAllocator` was dropped while {used} bytes it gave out are still in use")
+            @check_failed($"a `GeneralAllocator` was dropped while {used} bytes it gave out are still in use")
         }
         self.state.unmap()
     }

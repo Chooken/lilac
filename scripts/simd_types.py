@@ -409,7 +409,7 @@ private {
 
         if index < 0 or index >= count {
             @unlikely()
-            @panic($"lane {index} of a vector with {count}")
+            @check_failed($"lane {index} of a vector with {count}")
         }
     }
 }

@@ -259,6 +259,7 @@ fn other_options(facts: Facts) -> Vec<Facts> {
         OptimizeMode::Debug,
         OptimizeMode::Release,
         OptimizeMode::ReleaseSmall,
+        OptimizeMode::ReleaseUnsafe,
     ];
     let mut builds = vec![Facts {
         overflow_checks: !facts.overflow_checks,

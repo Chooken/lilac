@@ -17,11 +17,11 @@ List[T]: structure {
         check_index: function (self: readonly List[T], index: Int) nothing {
 
             if index >= self.count {
-                @panic($"Tried to get index {index} when the list only has {self.count}")
+                @check_failed($"Tried to get index {index} when the list only has {self.count}")
             }
 
             if index < 0 {
-                @panic($"Tried to get index {index} indexes must be non negative.")
+                @check_failed($"Tried to get index {index} indexes must be non negative.")
             }
         }
     }
@@ -193,11 +193,11 @@ List[T]: structure {
     insert: function (self, index: Int, value: T) nothing {
 
         if index > self.count {
-            @panic($"Tried to insert index {index} when the list only has {self.count}")
+            @check_failed($"Tried to insert index {index} when the list only has {self.count}")
         }
 
         if index < 0 {
-            @panic($"Tried to insert index {index} indexes must be non negative.")
+            @check_failed($"Tried to insert index {index} indexes must be non negative.")
         }
 
         if self.count >= self.get_capacity() {
@@ -236,11 +236,11 @@ List[T]: structure {
     remove: function (self, index: Int) nothing {
 
         if index >= self.count {
-            @panic($"Tried to remove index {index} when the list only has {self.count}")
+            @check_failed($"Tried to remove index {index} when the list only has {self.count}")
         }
 
         if index < 0 {
-            @panic($"Tried to remove index {index} indexes must be non negative.")
+            @check_failed($"Tried to remove index {index} indexes must be non negative.")
         }
 
         value: ref T = ref self.data.get(index)
@@ -261,11 +261,11 @@ List[T]: structure {
     remove_range: function (self, range: Range) nothing {
 
         if range.max() > self.count {
-            @panic($"Tried to remove {range} when the list only has {self.count}")
+            @check_failed($"Tried to remove {range} when the list only has {self.count}")
         }
 
         if range.min() < 0 {
-            @panic($"Tried to remove {range} indexes must be non negative.")
+            @check_failed($"Tried to remove {range} indexes must be non negative.")
         }
 
         if range.length() == 0 {
@@ -298,11 +298,11 @@ List[T]: structure {
     replace_range: function (self, range: Range, slice: UnsafeSlice[T]) nothing {
 
         if range.max() > self.count {
-            @panic($"Tried to replace {range} when the list only has {self.count}")
+            @check_failed($"Tried to replace {range} when the list only has {self.count}")
         }
 
         if range.min() < 0 {
-            @panic($"Tried to replace {range} indexes must be non negative.")
+            @check_failed($"Tried to replace {range} indexes must be non negative.")
         }
 
         added: Int = slice.get_count()
@@ -446,19 +446,33 @@ List[T]: structure {
             end: Int,
             is_before: ref F
         ) nothing {
+            if middle >= end or not is_before(source.read(middle), source.read(middle - 1)) {
+                // In order as they are.
+                source.slice(Range.of(start, end)).move_to(target, start)
+                return
+            }
+
+            if is_before(source.read(end - 1), source.read(start)) {
+                // All of the right run comes before all of the left one.
+                source.slice(Range.of(middle, end)).move_to(target, start)
+                source.slice(Range.of(start, middle)).move_to(target, start + end - middle)
+                return
+            }
+
             left: Int = start
             right: Int = middle
             place: Int = start
+
             loop if left < middle and right < end {
                 // The left one first unless the right one must come before
-                // it, so equal elements keep their order.
-                if is_before(source.read(right), source.read(left)) {
-                    @write(ref target.get(place), @read(ref source.get(right)))
-                    right += 1
-                } else {
-                    @write(ref target.get(place), @read(ref source.get(left)))
-                    left += 1
-                }
+                // it, so equal elements keep their order. Which it is cannot be
+                // foreseen, so it is worked out as a number, not branched on.
+                takes_right: Bool = is_before(source.read(right), source.read(left))
+                from: Int = if takes_right then right else left
+                step: Int = if takes_right then 1 else 0
+                @write(ref target.get(place), @read(ref source.get(from)))
+                right += step
+                left += 1 - step
                 place += 1
             }
             if left < middle {

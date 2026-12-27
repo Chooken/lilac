@@ -13,11 +13,11 @@ UnsafeSlice[T]: structure {
         element: function (self: readonly UnsafeSlice[T], index: Int) address: ref unknown {
 
             if index >= self.count {
-                @panic($"Tried to get index {index} when the slice only has {self.count}.")
+                @check_failed($"Tried to get index {index} when the slice only has {self.count}.")
             }
 
             if index < 0 {
-                @panic($"Tried to get index {index} indexes must be non negative.")
+                @check_failed($"Tried to get index {index} indexes must be non negative.")
             }
 
             address = @ptr_add(ref self.ptr as ref unknown, (@size_of(T) * index) as @bit_native)
@@ -28,11 +28,11 @@ UnsafeSlice[T]: structure {
         check_fits: function (self: readonly UnsafeSlice[T], slice: UnsafeSlice[T], offset: Int) nothing {
 
             if offset < 0 {
-                @panic($"Tried to offset slice by {offset}. You can't have a negative offset.")
+                @check_failed($"Tried to offset slice by {offset}. You can't have a negative offset.")
             }
 
             if self.count > slice.count - offset {
-                @panic($"Tried to copy from a slice with {self.count} items to a slice with {slice.count} with an offset of {offset}.")
+                @check_failed($"Tried to copy from a slice with {self.count} items to a slice with {slice.count} with an offset of {offset}.")
             }
         }
     }
@@ -69,11 +69,11 @@ UnsafeSlice[T]: structure {
     slice: function (self: readonly UnsafeSlice[T], range: Range) slice: UnsafeSlice[T] {
 
         if range.max() > self.count {
-            @panic($"Tried to get range {range} when the slice only has {self.count}.")
+            @check_failed($"Tried to get range {range} when the slice only has {self.count}.")
         }
 
         if range.min() < 0 {
-            @panic($"Tried to get range {range} must be non negative.")
+            @check_failed($"Tried to get range {range} must be non negative.")
         }
 
         slice = UnsafeSlice[T] {

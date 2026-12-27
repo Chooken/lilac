@@ -11,16 +11,29 @@ pub enum OptimizeMode {
     Release,
     /// Optimize for size.
     ReleaseSmall,
+    /// `Release` without the runtime checks
+    /// ([`OptimizeMode::has_runtime_checks`]).
+    ReleaseUnsafe,
 }
 
 impl OptimizeMode {
-    /// Parses one of `debug`/`release`/`release-small`; `None` otherwise.
+    /// Whether a program checks for its own mistakes as it runs, such as an
+    /// index past a list's end. Where it does not, they are taken as never
+    /// happening.
+    #[must_use]
+    pub fn has_runtime_checks(self) -> bool {
+        self != Self::ReleaseUnsafe
+    }
+
+    /// Parses `debug`, `release`, `release-small` or `release-unsafe`;
+    /// `None` otherwise.
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
         match name {
             "debug" => Some(Self::Debug),
             "release" => Some(Self::Release),
             "release-small" => Some(Self::ReleaseSmall),
+            "release-unsafe" => Some(Self::ReleaseUnsafe),
             _ => None,
         }
     }
@@ -33,6 +46,7 @@ impl OptimizeMode {
             Self::Debug => "debug",
             Self::Release => "release",
             Self::ReleaseSmall => "release-small",
+            Self::ReleaseUnsafe => "release-unsafe",
         }
     }
 
@@ -44,6 +58,7 @@ impl OptimizeMode {
             Self::Debug => "Debug",
             Self::Release => "Release",
             Self::ReleaseSmall => "ReleaseSmall",
+            Self::ReleaseUnsafe => "ReleaseUnsafe",
         }
     }
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.2
+
+- `scoped` is highlighted before `function` too.
+
 ## 0.12.1
 
 - `unsafe` (before `ref`), `tagless` (before `either`) and `assembly`

@@ -84,18 +84,22 @@ Shared[T]: structure {
     /// A reference into the value is in use, and another handle's change
     /// could break it. It keeps the counts in place, as a `Weak` does.
     @on_borrow: function (self) nothing {
-        self.ptr.weak_references.increment()
-        self.ptr.borrows.increment()
+        if @builtin.Build.runtime_checks {
+            self.ptr.weak_references.increment()
+            self.ptr.borrows.increment()
+        }
     }
 
     @on_borrow_end: function (self) nothing {
-        self.ptr.borrows.decrement()
-        release[T](ref self.ptr)
+        if @builtin.Build.runtime_checks {
+            self.ptr.borrows.decrement()
+            release[T](ref self.ptr)
+        }
     }
 
     @on_change: function (self) nothing {
-        if self.ptr.borrows.get() != 0 {
-            @panic("a `Shared` value changes while a reference into it is still in use")
+        if @builtin.Build.runtime_checks and self.ptr.borrows.get() != 0 {
+            @check_failed("a `Shared` value changes while a reference into it is still in use")
         }
     }
 }

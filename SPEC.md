@@ -152,7 +152,7 @@ through the function:
 * **Outs** are set on every path that returns (`E065`): success outs at
   each `return` and the end of the body, failure outs at each `fail`. An
   out of the other side that is full there is dropped. Paths ending in
-  `@panic`, `@trap` or `@compile_error` are exempt.
+  `@panic`, `@check_failed`, `@trap` or `@compile_error` are exempt.
 * **Ending a value without its `@on_drop`.** Inside a function declared
   in a type `T`, `@discard(x)` (`x` an owned `T`) ends `x`'s life without
   running `T`'s `@on_drop`: its fields become places of their own, so the
@@ -463,7 +463,7 @@ user code. Its names are always written qualified:
 ```lilac
 @builtin.Os: either { Windows, Linux, MacOs, Ios, None }
 @builtin.Arch: either { X86, X86_64, Arm, Aarch64, Riscv32, Riscv64, Wasm32, Wasm64 }
-@builtin.Mode: either { Debug, Release, ReleaseSmall }
+@builtin.Mode: either { Debug, Release, ReleaseSmall, ReleaseUnsafe }
 
 @builtin.Target.os: Os                    // None for bare and unknown targets; Ios for the Simulator too
 @builtin.Target.arch: Arch
@@ -475,6 +475,7 @@ user code. Its names are always written qualified:
 
 @builtin.Build.mode: Mode
 @builtin.Build.overflow_checks: @bit8     // whether arithmetic that overflows is to panic (`build.overflow-checks`; by default, in Debug)
+@builtin.Build.runtime_checks: @bit8      // 0x0 in `release-unsafe`, which leaves out the checks for mistakes (`@check_failed`)
 @builtin.Build.fingerprint: @bit64        // a hash of the compiler's version, the target, the processor, libc, the mode, the overflow checks and every mounted library's sources
 @builtin.Build.export_count: @bit_native  // how many `export`s the program and its libraries declare, in every arm
 ```
@@ -599,6 +600,7 @@ Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@
  Stops the program at once with the target's trap instruction (an abnormal end, not an exit code). Does not return. As a value it is of whatever type is expected (`if c then x else @trap()`). |
 | **`@unlikely`** | `()` | Says that the arm it is in seldom runs, so a release build keeps that code, and what only it calls, out of the way of the rest. Changes no result. |
 | **`@panic`** | `(message: M)` | Writes `panic: <message>` and the stack trace through `@compiler_print`, then exits with code 101. `M` is the type `@compiler_print` takes (`@byte_buffer` without one), with the slot rules of §2: when it is an `@format_args(W)`, a literal, an f-string or one value is a message. Does not return (see §8, "Platform hooks"). As a value it is of whatever type is expected (`if c then @panic("bad") else x`). |
+| **`@check_failed`** | `(message: M)` | `@panic`, for a mistake of the caller's: an index past a list's end, say. In a `release-unsafe` build it is instead taken as never reached, its message is not made, and the compiler builds on that: a program that comes to one there may do anything. So are the checks of `@array_at`, a divisor, `@from_tag` and the like. A constant that reaches one is `E085` in every mode. |
 | **`@atomic_load_W`** | `(ref @bitW): @bitW` | Atomic load. |
 | **`@atomic_store_W`** | `(ref @bitW, @bitW)` | Atomic store. |
 | **`@atomic_swap_W`** | `(ref @bitW, @bitW): @bitW` | Atomically replaces the value; returns the old one. |

@@ -88,6 +88,26 @@ expect_panic: function (message: Format) nothing {
     Io.print_error($"lilac-test expects panic\0{message}\0")
 }
 
+/// Like `expect_panic`, for one of the checks a `release-unsafe` build leaves
+/// out (a `@check_failed`), such as an index past a list's end. There the test
+/// ends here, passed: what comes next could do anything.
+///
+/// ```
+/// test "a page past the last one panics" {
+///     pages: List[Int] = List[Int].new()
+///     expect_check_failed("Tried to get index 3 when the list only has 0")
+///     print_line($"{pages.get(3)}")
+/// }
+/// ```
+expect_check_failed: function (message: Format) nothing {
+
+    if not @builtin.Build.runtime_checks {
+        Os.exit(0)
+    }
+
+    expect_panic(message)
+}
+
 private {
     /// Compares written text with `expected`, from `at` on.
     TextMatcher: structure {

@@ -21,7 +21,7 @@ Optional[T]: either {
     get_unchecked: function (self: Optional[T]) value: T {
         if @builtin.Build.mode == .Debug {
             if self.is_none() {
-                @panic("get_unchecked on a None")
+                @check_failed("get_unchecked on a None")
             }
         }
         value = @read((ref self).payload_address() as ref T)
@@ -69,7 +69,7 @@ Optional[T]: either {
     get_ref_unchecked: function (self) value: ref T {
         if @builtin.Build.mode == .Debug {
             if self.is_none() {
-                @panic("get_ref_unchecked on a None")
+                @check_failed("get_ref_unchecked on a None")
             }
         }
         value = self.payload_address() as ref T

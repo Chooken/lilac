@@ -234,6 +234,15 @@ impl Lower<'_> {
                 self.panic_with(state, func, msg, span);
                 self.never_value(state, ty, span)
             }
+            Intrinsic::CheckFailed => {
+                if self.checks {
+                    let msg = self.arg(state, func, &args[0]);
+                    self.panic_with(state, func, msg, span);
+                } else {
+                    state.end(LirTerm::Unreachable { span });
+                }
+                self.never_value(state, ty, span)
+            }
             Intrinsic::ArrayAt => self.lower_array_at(state, func, args, span),
             Intrinsic::FormatArgsPiece | Intrinsic::FormatArgsHole => {
                 self.lower_format_consumer(state, func, intrinsic, args, ty, span)
@@ -405,6 +414,24 @@ impl Lower<'_> {
         operands
     }
 
+    /// Ends the block a failed check of the compiler's own leads to: a panic
+    /// with what `message` makes, or, in a build without the checks, nothing,
+    /// so the backend takes it as never reached.
+    fn fail_check(
+        &mut self,
+        state: &mut FnState,
+        func: &HirFunc,
+        span: Span,
+        message: impl FnOnce(&mut Self, &mut FnState) -> PlaceName,
+    ) {
+        if self.checks {
+            let msg = message(self, state);
+            self.panic_with(state, func, msg, span);
+        } else {
+            state.end(LirTerm::Unreachable { span });
+        }
+    }
+
     /// Panics with `panic`'s message when `cond` (a `#bit8`) is nonzero;
     /// emission continues where it is zero.
     pub(crate) fn panic_when(
@@ -423,8 +450,9 @@ impl Lower<'_> {
             span,
         });
         state.at(fail);
-        let msg = self.panic_text(state, panic.message().as_bytes(), span);
-        self.panic_with(state, func, msg, span);
+        self.fail_check(state, func, span, |lower, state| {
+            lower.panic_text(state, panic.message().as_bytes(), span)
+        });
         state.at(ok);
     }
 
@@ -581,8 +609,9 @@ impl Lower<'_> {
             span,
         });
         state.at(fail);
-        let msg = self.bounds_text(state, &index, len, span);
-        self.panic_with(state, func, msg, span);
+        self.fail_check(state, func, span, |lower, state| {
+            lower.bounds_text(state, &index, len, span)
+        });
         state.at(ok);
         let (array_reg, index_reg) = (state.reg(), state.reg());
         for (place, reg, ty) in [(array, &array_reg, array_ty), (index, &index_reg, index_ty)] {
@@ -661,8 +690,9 @@ impl Lower<'_> {
         } else {
             b"format hole index out of bounds"
         };
-        let msg = self.panic_text(state, message, span);
-        self.panic_with(state, func, msg, span);
+        self.fail_check(state, func, span, |lower, state| {
+            lower.panic_text(state, message, span)
+        });
         state.at(ok);
         let Some(symbol) = intrinsic.runtime_symbol() else {
             lilac_error::bug!(span, "`{intrinsic:?}` has no runtime function");

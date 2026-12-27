@@ -29,7 +29,7 @@ get_default_allocator: function () allocator: Allocator {
             return
         }
     }
-    @panic("No default allocator: set `Heap.default_allocator` before allocating.")
+    @check_failed("No default allocator: set `Heap.default_allocator` before allocating.")
 }
 
 /// An allocator type's functions, each taking the allocator first. `size`
@@ -187,10 +187,10 @@ private {
     /// Refuses a negative size or an alignment that is not a power of two.
     check_request: function (size: Int, alignment: Int) nothing {
         if size < 0 {
-            @panic("Can't allocate a negative size.")
+            @check_failed("Can't allocate a negative size.")
         }
         if alignment <= 0 or @bit_and_native(alignment as @bit_native, (alignment - 1) as @bit_native) != 0x0 {
-            @panic("The alignment must be a power of two.")
+            @check_failed("The alignment must be a power of two.")
         }
     }
 
@@ -212,7 +212,7 @@ private {
     /// could overflow (no mapping could hold it then).
     array_size: function (element: Int, count: Int) size: Int {
         if count < 0 {
-            @panic("Can't allocate a negative count.")
+            @check_failed("Can't allocate a negative count.")
         }
         if element > 0 and count > Int.MAX / element {
             @panic("Out of memory.")
