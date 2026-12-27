@@ -1,4 +1,4 @@
-//! Closures (`docs/roadmap.md`, stage 20): what one that borrows, and one
+//! Closures (`docs/roadmap-done.md`, stage 20): what one that borrows, and one
 //! that owns, may do with the variables around it. A closure is checked as a
 //! structure with a field for each of them, so most of these errors are those
 //! of structures; the cases make sure none is lost. Each is one program,

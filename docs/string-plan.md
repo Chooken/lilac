@@ -1,6 +1,6 @@
 # String Plan
 
-> Status: phases 0 to 7 done (2026-12-24). Open: 8. Planned
+> Status: done, phases 0 to 8 (2026-12-24). Planned
 > 2026-10-27.
 >
 > Goal: `String` is Unicode text the way Swift's is. It is always valid

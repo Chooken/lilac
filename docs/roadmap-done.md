@@ -1,9 +1,10 @@
 # Lilac roadmap: finished stages
 
-> The record of stages 0 to 10, finished between 2026-12-16 and
-> 2026-12-22. **What is left to do is in [the roadmap](roadmap.md).** Code
-> comments and other documents name steps by these numbers (9.14), so they
-> don't change. New stages start at 11.
+> The record of what is finished: stages 0 to 10, between 2026-12-16 and
+> 2026-12-22, then 12 to 16 and 20, by 2026-12-25. **What is left to do is
+> in [the roadmap](roadmap.md)**, which also has what remains of 11, 16 and
+> 17. Code comments and other documents name steps by these numbers (9.14),
+> so they don't change. New stages start at 22.
 >
 > It took the place of `architecture-review-plan.md`,
 > `book-friction-plan.md` (with `book-friction-implementation.md`) and
@@ -38,6 +39,14 @@ The goals behind them:
 | 8 | For Waffle's editor: debug information, walking fields | nothing | M |
 | 9 | Memory safety and threads | nothing | XL |
 | 10 | Small steps, fitted in between stage 9's | nothing | S each |
+| 11 | CI passes on every system (11.1 is in the roadmap) | nothing | M |
+| 12 | The compiler favours no operating system | 11 | L |
+| 13 | Loose ends | nothing | mostly S |
+| 14 | Gaps in `Standard` | nothing | L |
+| 15 | Speed: every program, then math | nothing | XL |
+| 16 | Vector instructions (16.5 is in the roadmap) | 15.3 | XL |
+| 17 | iPhone: only 17.3 is done | nothing | L |
+| 20 | Closures, done after 14 | nothing | XL |
 
 Sizes (S, M, L, XL) compare steps with each other.
 
@@ -53,7 +62,7 @@ Done since the three plans were written:
 - `GetCommandLineW` is bound and in the `kernel32` stub, which was the
   awkward part of command-line arguments (friction 6).
 
-Everything here is done but three things, which moved to the roadmap: CI
+Stages 0 to 10 are done but for three things, which moved to the roadmap: CI
 has yet to pass (0.3, now 11.1), iOS has yet to run on a Mac (1.5, now
 17.1), and the phone services (stage 3, now 17).
 
@@ -1802,6 +1811,642 @@ generated `match`.
 **Done** (2026-12-22), in lowering, so typeck still makes the `match` and
 every check reads it: any `match` value over a `@bit_native` whose four or
 more arms are the constants for 0, 1, 2, … is one bounds check and one read.
+
+---
+
+## Stage 11: CI passes on every system
+
+11.1, one passing run, is still in [the roadmap](roadmap.md).
+
+### 11.2 What that run has to show (S)
+
+**Done** (2026-12-24), by the run of `eaf738ad`. These were written on Windows
+and had only been linked for the other systems. Each has a test that runs it:
+
+| What | Where it ran |
+|---|---|
+| Threads, and `thread_local` globals, in a native program | Linux and macOS |
+| Loading, swapping and unloading a shared library | Linux and macOS |
+| Waiting on an address (`__ulock_wait2`) | macOS |
+| `examples/bare` boots | Linux, in QEMU |
+| `examples/ios` starts in the Simulator | macOS |
+
+---
+
+## Stage 12: The compiler favours no operating system
+
+Linux is the only system with intrinsics of its own. Windows and macOS are
+reached through ordinary `extern`s in `Standard`. This moves Linux's out,
+as assembly functions (6.4 in the finished stages).
+
+What stays in the compiler is what it has to know to write a program at all:
+the object format, how the system starts a program, and the main thread's
+`thread_local` memory, which has to exist before any Lilac code runs. Every
+system has its own version of that.
+
+### 12.1 Unused assembly functions are left out
+
+**Turned down** (2026-12-24). Something other than Lilac code may use one: the
+linker enters `examples/bare` at its `boot`, and C or a linker script can name
+one too. Dropping what Lilac doesn't call would break those. Keeping them costs a
+few dozen bytes in a Linux program, and 40 ms in a build that has any, which is
+assembling them once to report mistakes.
+
+### 12.2 System calls (S–M)
+
+**Done** (2026-12-24). `@linux_syscall` is `Os.Linux.system_call`, an assembly
+function for x86-64 and one for AArch64. Anywhere else it is a `@compile_error`
+that `Standard` words, with the calls that led to it. The two small runtimes in
+`tests/libs` have their own.
+
+### 12.3 `thread_local` memory, for any system (M–L)
+
+**Done** (2026-12-24). `@linux_tls_size` and the layout that was hidden inside
+`@linux_thread_clone` are `@thread_local_size()` and
+`@thread_local_setup(area, bytes)`. The layout is LIR now
+(`lilac_ir::runtime::thread_locals`), and a backend writes one function for
+it: `@image_header`, the address of the ELF header.
+
+- Where the system lays out a thread's memory, the size is 0 and there is
+  nothing to set up. So it is on a machine with no system, where a
+  `thread_local` is one global: thread-locals on a system of one's own still
+  need the compiler to know how that system's programs are laid out.
+- Both processors' layouts were run on 30,528 made-up program headers and
+  compared with the ABI's rules written in C.
+
+### 12.4 Starting a thread (M)
+
+**Done** (2026-12-24). `@linux_thread_clone` is `Os.Linux.clone_thread`, an
+assembly function per processor. **Not yet run on Linux:** it needs a green CI
+run, like the rest of this stage.
+
+### 12.5 Tidy up (S)
+
+**Done** (2026-12-24). `E035` is retired and its page says what replaced it,
+`Target::has_syscall` is gone, `SPEC.md` §3 says what an intrinsic is, and
+`docs/math-plan.md` plans `cpuid` as an assembly function. `@spin_hint` stays:
+each processor has its own instruction for it.
+
+---
+
+## Stage 13: Loose ends
+
+None needs another.
+
+### 13.1 `STDLIB.md` describes what exists (M)
+
+It calls itself "design inventory, not implemented". It lists types that
+don't exist (`RwLock`, `Unique`, `Rc`, `Arc`), and its "known language gaps"
+were mostly closed long ago. Make it a map of the library as it is, and
+move anything still wanted here.
+
+**Done** (2026-12-24). It is a map of every namespace, and a test checks that
+it names every public type (`crates/lilac-parse/tests/standard_docs.rs`). What
+it still wanted is at the end of stage 14.
+
+### 13.2 Bounds panics say the index and the length (S)
+
+**Done** (2026-12-24). "index out of bounds" is "index 7 is out of bounds: the
+length is 5". A runtime with no `@format` for `@bit_native` keeps the old words.
+
+### 13.3 An editor hint for `else break` (S)
+
+**Done** (2026-12-24). An `else break` after a `loop if` is faded, and a quick
+fix removes it.
+
+### 13.4 Readable values in lldb (S–M)
+
+On Linux and macOS a debugger still shows `Int` as `{data = 9}`. `Standard`
+gets lldb formatters like its `.natvis`. It needs a working lldb, so a Linux
+or macOS machine, or CI. Also open `Standard`'s `.natvis` in Visual Studio
+once, which has only been tried in WinDbg.
+
+**Done** (2026-12-25), but for the look in Visual Studio. A build with debug
+information writes `obj/lilac_<name>.py`, which lldb loads with `command script
+import`: it shows the program's eithers, and loads the files libraries name
+(`link.lldb`, `Standard`'s is `standard_lldb.py`). It works with a PDB's names and
+with DWARF's. Tried live on Windows with the lldb inside Rider; Linux and macOS
+run the same test in CI. That test also found that a breakpoint on a local's
+line stopped at the start of the function first, with every value still zero.
+A function's memory is now set up on its first line.
+
+### 13.5 Globals across threads, everywhere (S–M)
+
+**Done** (2026-12-24). `lilac check` looks for `E103` in each other build that
+picks a top-level arm of the project's own. A generic nothing uses needed
+nothing: the check starts from what enters the program, so code nothing calls
+is never at fault.
+
+### 13.6 `s += x` in a loop (S)
+
+**Done** (2026-12-25), with no new hook. `x += y` hands the operator the value of
+`x` itself in place of a copy, wherever `x` is, for all five operators and any
+type. So `self.text += line` copies nothing: 20,000 of them onto a field took
+4.45 s, and now take 0.18 s.
+
+It copies as before where the operator could see `x` some other way, so no result
+changes. `s += s` is found as it runs, by the address. The rest goes by what the
+types can hold and by what the operator reaches (`lilac-typeck/src/stays/in_place.rs`,
+SPEC "Operators").
+
+### 13.7 Conversions that have to be asked for (M)
+
+**Done** (2026-12-24). The hook is `@cast`. What follows is the design as agreed.
+
+A `@conversion` runs by itself wherever the type is expected, and `as` is
+the same thing written out. So a type can't offer a conversion that only
+`as` may use. A second hook does that:
+
+```lilac
+@cast: function (from: Float64) Float32 => from.to_float32_rounded()
+
+small: Float32 = big as Float32    // runs it
+small: Float32 = big               // E043, and the fix adds `as Float32`
+```
+
+- `as` looks for a `@conversion`, then a `@cast`. Nothing else looks for a
+  `@cast`: not assignments, arguments, operators or `match`.
+- It is one step like a `@conversion`, takes its source by value or
+  `readonly`, and cannot fail. Declaring both for one pair of types is an
+  error.
+- `@has_hook(@cast, …)` finds one, like any hook.
+- **In `Standard`, `as` goes between any two number types.** Agreed on
+  2026-12-24: whoever writes a cast expects to lose something, so each does
+  the usual thing:
+
+  | Cast | What it does | The same as |
+  |---|---|---|
+  | integer to float, or to a narrower float | rounds to the nearest | `to_floatN_rounded` |
+  | float to integer | drops the fraction: `3.9` is 3, `-3.9` is -3. Past the ends it gives the nearest end, and NaN gives 0 | `to_intN_truncated` |
+  | integer to a narrower one, or one of the other sign | keeps the low bits: 300 as `Uint8` is 44 | `to_intN_wrapping` |
+
+- The methods stay: the long names for code that wants to say what happens,
+  and `to_uint8()`, which fails when the number doesn't fit. `E043` on a
+  plain assignment offers `as` first, then those.
+- A literal that doesn't fit is still an error: `300 as Uint8` is a mistake,
+  not a cast of a value.
+- **Not** where a value could be invalid rather than inexact: a number to a
+  `Scalar` or to an either still goes through the function that can fail.
+- **People can find out exactly what a cast does.** The step isn't done
+  without all of these:
+  - the book's chapter 3 teaches it: the table above, an example of each row
+    with its output (which the book's test runs), and when to use a method
+    that can fail instead;
+  - appendix A has the full table, for looking up: every pair of kinds, the
+    ends of each range, NaN, the infinities and `-0.0`;
+  - every `@cast` in `Standard` has a `///` doc saying what is lost, with an
+    example;
+  - hovering `as` in the editor shows the conversion it runs and that doc,
+    for your own types too. Today it shows nothing;
+  - the `E043` page explains `@conversion` and `@cast` side by side, and
+    `SPEC.md` has the rules.
+- `@cast` is a working name.
+
+---
+
+## Stage 14: Gaps in `Standard`
+
+### 14.1 Files and folders (M)
+
+List a folder, create, rename and remove one, and ask a file's size and
+times. Waffle gets these from SDL today. `docs/io-plan.md` left them for a
+plan of their own, so start with a short one.
+
+**Done** (2026-12-24), as `docs/files-plan.md` says. Removing a folder with all
+that is in it is left out: done by path it can be tricked into removing
+something else.
+
+### 14.2 What kind of character is this? (M)
+
+`is_letter`, `is_digit`, `is_whitespace` and the rest on `Scalar` and
+`Character`, `digit_value`, and comparing and searching text without regard
+to case (`docs/string-plan.md`, phase 6).
+
+**Done** (2026-12-24). Every scalar is checked against Unicode's own files.
+
+### 14.3 UTF-16 and C strings (M)
+
+A UTF-16 view, `from_utf16`, and `String` to and from C text
+(`docs/string-plan.md`, phase 7). `Os.Windows` then converts in one place.
+
+**Done** (2026-12-24). A number out of a string stays `Int.parse(text)`: a
+`to_int` beside it would be a second way to say the same.
+
+### 14.4 `RwLock` and `Semaphore` (S–M)
+
+Many readers or one writer, and a counted limit (`docs/mutex-plan.md`, 7).
+Each gets a model that tries every interleaving, as the channel has.
+
+**Done** (2026-12-24). A global may now also be built by a `=>` function whose
+body is an `if` value, so `Semaphore.new(0)` is an error at compile time.
+
+### 14.5 Work spread over threads (M)
+
+A thread pool, and `parallel_for` over chunks of a list
+(`docs/threads-plan.md`, "Later"). Scoped threads exist, so the work may
+borrow the list. The pool is an ordinary value that ends its threads when it
+drops: nothing to set up or shut down.
+
+**Done** (2026-12-24): `Threads.parallel(ref list).for_each(work)`, and
+`for_each_on(pool, work)` on a `ThreadPool`. A million square roots, twenty deep,
+took 4.5 ms on 16 threads against 36 ms on one. For ten thousand items a kept
+pool pays (0.07 ms against 0.36) and starting threads does not (0.6 ms).
+
+Its tests found two compiler bugs, both fixed. `mutex.lock().value() += 1`
+unlocked before it stored, so additions were lost. More widely, a reference into a
+temporary outlived it. And a job that borrows, given to a generic that stores it,
+could stop the compiler instead of being an error.
+
+### 14.6 Examples in the docs are tested (S–M)
+
+A `lilac` block in a `///` comment is built and run like the book's
+listings, with the same tags (`docs/c-interop-plan.md`).
+
+**Done** (2026-12-24), a little differently: the 59 examples are pieces of
+programs, so each is compiled inside a small program that has what it uses, and
+none is run. Two showed code that no longer compiled.
+
+### 14.7 String speed (M)
+
+`bench/string` first, against Rust and Swift where they are installed, then
+only what it shows (`docs/string-plan.md`, phase 8).
+
+**Done** (2026-12-24), with 15.1, since what `bench/string` showed first was not
+about strings. Swift isn't installed, so it compares with Rust. In nanoseconds, a
+byte of 100 kB of English text unless it says otherwise:
+
+| | Before | After | Rust |
+|---|---|---|---|
+| `==` and `compare` | 0.20, 0.46 | 0.03 | 0.01 |
+| copying through a `Format` | 0.99 | 0.22 | |
+| finding text that isn't there | 0.30 | 0.11 | 0.02 |
+| walking scalars | 16 | 1.2 | 0.4 |
+| `uppercased` | 1.6 | 0.31 | 0.03 |
+| `replacing` spaces | 17 | 9 | 1.2 |
+| appending a word (each) | 35 | 21 | 1.9 |
+| making a long string (each) | 247 | 86 | 42 |
+| sorting 100,000 strings (each) | 4,590 | 490 | 77 |
+
+What was behind it, for every program:
+
+- `memcpy` and its like went one byte at a time on Windows and Linux.
+- Copying a slice or list ran a loop over elements even when a copy is only
+  bytes. `@copies_bits(T)` tells.
+- Small structures were copied as one piece right after being written as two,
+  which makes a processor wait.
+- `<` on strings copied both of them.
+
+Text still compares by its characters, not its bytes, which is part of what is
+left. The rest waits for vector instructions (stage 16). Copy-on-write is not
+worth it: a copy of a short string allocates nothing.
+
+---
+
+## Stage 15: Speed
+
+15.1 and 15.2 are small and help everyone. The rest makes `sin`, `exp` and
+the others as quick as C's while still exactly rounded. Today `Float64.sin`
+takes about 300 ns, against 3.5 ns in C. The design is in
+[`math-speed-plan.md`](math-speed-plan.md), and the CPU setting in
+[`math-plan.md`](math-plan.md), phase 8.
+
+### 15.1 Functions are private to the program (S) [speed 1]
+
+LLVM keeps every call, because it assumes something outside could make it.
+Marking functions internal let it inline across the program and made `exp`
+40% quicker in a trial.
+
+- Modules are now written in parts at `O0`, which need their functions
+  visible to each other. Only a whole module can do this.
+- **Measure** Waffle's demo and The Lost Grammar too, and the time a Release
+  build takes.
+
+**Done** (2026-12-24), with 14.7. `exp` went from 13 to 7.5 ns and `ln` from 16 to
+11. At first the other functions got 15% slower: LLVM had put the big
+software multiply-add inside a small, busy function, so that one is now never
+inlined. With LLVM's joining of scalar operations (SLP) off as well, every
+function is faster, by 14% on average. The demo builds in 8.2 s instead of 9.9 and
+is 12% smaller; The Lost Grammar is 20% smaller.
+
+### 15.2 `Float.sin(x)` (S–M) [speed 0]
+
+Agreed on 2026-12-24:
+
+- **`Float` is an alias for `Float64`**, on every target and in every
+  project. It is not a setting: a library written for one size could fail to
+  compile, or be laid out differently, under the other. Games write `Float32`
+  where size matters.
+- **What math writes as a function is one of the type's.** `sin(x)` is a new
+  value made from `x`, not something `x` has: `Float.sin(x)`,
+  `Float.sqrt(x)`, `Float.pow(x, y)`, `Float.atan2(y, x)`.
+- **Adjusting a number you have stays a method**, so it reads in a chain:
+  `speed.abs().min(limit)`. That is `abs`, `floor`, `round`, `min`, `max`,
+  `clamp` and `lerp`, with the questions (`is_nan`) and the conversions.
+
+`math-speed-plan.md`, step 0, has the whole list. It renames about 130 calls
+in Waffle and The Lost Grammar, so it is one sitting. The old spelling's
+error names the new one.
+
+**Done** (2026-12-24). Integers keep `n.pow(3)`, since their `checked_pow` and
+its family are methods too.
+
+### 15.3 Choosing the CPU (M) [math 8]
+
+`build.cpu` and `--cpu=` (`baseline` by default, `native`, or a name), and
+`@builtin.Target.Features`, so a library can use an instruction only where
+the CPU has it. Needed by 15.7 and stage 16.
+
+**Done** (2026-12-24). It covers x86 and 64-bit Arm; the others build for their
+baseline. `lilac check` tries the arms behind a feature both ways. The names and
+what each can do come from Clang (`tools/cpu-table/gen.py`).
+
+### 15.4 Shorter polynomials (S–M) [speed 2]
+
+The generator fits minimax polynomials with a certified error. Needed by the
+next two.
+
+**Done** (2026-12-24), in `tools/math-reference/minimax.py`.
+
+### 15.5 `Float32`, every function (M) [speed 3]
+
+About 100 times quicker, as quick as C. Each is checked on all 2^32 inputs.
+Games use these most, so they come before `Float64`.
+
+**Done** (2026-12-24). Each function's worst error over 3 million inputs is at
+least 8 times below the margin it is rounded with; every input was checked once
+15.6 made that quick enough.
+
+- Most take 4 to 9 ns, where they took 100 to 3,800. The C library, which does not
+  round exactly, takes 2 to 9: it picks code with fused multiply-add while running
+  (15.7), and Lilac's baseline cannot.
+- `gamma`, `ln_gamma`, `erfc` and `cbrt` are quicker than C's.
+- **`@unlikely()`** is new: it marks an arm that seldom runs, so that the slow path
+  stays out of the quick one.
+
+### 15.6 `Float64`, one family at a time (L) [speed 4]
+
+Exponentials, logarithms, hyperbolics, trigonometry, inverse trigonometry,
+powers and roots, then `erf` and `gamma`. A commit each, within 1.5 times C
+on the usual ranges.
+
+**Done** (2026-12-24), all families in one commit, since they share their tables
+and pair arithmetic. The target is not met:
+
+- They take 8 to 60 ns on any processor, where they took 125 to 3,800: 10 to 130 times quicker.
+- That is 2 to 4 times C for most, and 6 to 11 for `atan`, `asin`, `acos` and
+  `log10`. C is off in the last digit now and then, so it needs no pairs, and it
+  uses fused multiply-add (15.7). `cbrt`, `gamma` and `ln_gamma` are near C or
+  ahead.
+- Each function's error was measured over 6 million inputs: at most 2^-63.3, with
+  a margin of 2^-62.4. 4,000 fresh rows each agree with the reference.
+- `Float32` on every input (15.5) agrees with it, for all 28 functions of one
+  number: 25 minutes on 16 cores, `cargo test --release -p lilac-cli --test math
+  -- --ignored`.
+- **For every program:** a Release build inlines more of the functions that pass a
+  small structure. `bench/string` is 10 to 20% faster, for 6% more code and 14%
+  more build time.
+
+### 15.7 Fused multiply-add (M) [speed 5]
+
+Used where 15.3 says the CPU has it, with the same results bit for bit.
+
+**Done** (2026-12-24). `Float64`'s functions are 1.5 to 2 times quicker with
+`--cpu=native` (`gamma`, `cbrt` and `tan` more), most within 2 to 4 times C.
+`x.multiply_add(a, b)`, `floor`, `ceil`, `trunc` and `round_even` are one
+instruction there. The tests of numbers run a third time that way.
+
+### 15.8 A setting for fast math (S–M)
+
+**Measured, and not built** (2026-12-24). Rounding a quick result without the
+check saves 1 to 2 ns: 10% of a `Float64` function and a quarter of a `Float32`
+one. (`erf` would gain more, 26 to 11 ns, since its slow way is very slow.) That is
+too little for a setting that changes results. Being as quick as C would take a
+second set of functions, less exact by design, and `Float32` is already close.
+What follows is the plan it had, in case vectors (16.4) change the answer.
+
+`build.math = "precise"` (the default) or `"fast"`, with a flag and a
+constant in `@builtin.Build` for libraries to read. Fast skips the check that
+a result is exactly rounded, and the slow path behind it, so the last digit
+may differ. Each function's docs give its error in both.
+
+- **After 15.5 and 15.6**, whose quick paths it uses. Until then there is
+  nothing to skip to.
+- **Measured first, and only built if it is worth it.** `Float32` may be as
+  quick as C while exact, and then only `Float64` and vectors gain.
+- **It covers the functions of 15.2 only.** `+`, `*` and comparisons never
+  change. Letting the compiler rearrange arithmetic, as C's `-ffast-math`
+  does, breaks checks for NaN and gives different answers on different
+  machines.
+- A constant worked out while compiling gives what the program would. A
+  shared library and its program have to agree on the setting, so it goes in
+  the fingerprint.
+
+---
+
+## Stage 16: Vector instructions
+
+What an intrinsic is for: one operation, and each processor's own
+instruction for it. The design is `docs/math-plan.md`, phase 10. A program
+that needs 4 lanes runs everywhere, only slower where the CPU lacks them.
+
+### 16.1 `@vector(T, N)` (L)
+
+The type, its layout (the same as C's), how it is passed to C, arithmetic,
+comparisons and masks, and loads and stores.
+
+**Done** (2026-12-24), but for passing one to C by value, which is `E028`: C
+passes a vector in a register or in memory by the features a file is compiled
+with, so there is no one rule to follow. A `ref` crosses.
+
+### 16.2 Moving lanes (M)
+
+Shuffle, select, insert and extract, conversions, and adding a vector up.
+
+**Done** (2026-12-24). A shuffle's lanes are constants after the two vectors:
+`@vector_shuffle(a, b, 0, 4, 1, 5)`. The conversions are the scalars'
+(`@int_to_float`), and `@vector_reinterpret` reads the same bytes as another
+vector. Every operation is compared with the scalar one on generated inputs.
+
+### 16.3 `Standard.Simd` (L)
+
+`Float32x4` and the others, with operators, so a beginner writes `a * b + c`
+and never sees an intrinsic.
+
+**Done** (2026-12-25) for `Float32`, `Float64`, `Int32` and `Uint8`, in one
+register of 16 bytes and of 32 (`Float32x4`, `Float32x8`); the other widths wait
+until something needs them. `WideFloat32` is the one that fills this build's
+registers. `load` and `store` take a list's view and check its end, and a
+comparison gives a `Mask32x4`, which `select` takes. It is `Standard.Simd`, since
+there is no `Standard.Math`. On the way, a literal beside an operand took the
+type an overload wants for `==` only; now it does for every operator
+(`position * 2.0`). A dot product of two lists of 4,096 `Float32`s takes 0.9 µs
+where one number at a time takes 4.3, and 0.5 µs with `--cpu=native`. A program
+that uses none of it compiles about 8% slower.
+
+### 16.4 Math on vectors (L)
+
+`sqrt`, `sin`, `exp` and the rest on every lane at once, with the same exact
+results, or quicker ones under 15.8's setting. Lanes gain the most from it,
+since one that needs the slow path holds up the others.
+
+**Done** (2026-12-25) for the `Float32` vectors: `exp`, `exp2`, `ln`, `sin`, `cos`,
+`sin_cos`, `tan`, `asin`, `acos`, `atan`, `atan2` and `pow`, each lane the same bits as
+the `Float32` function. `bench/simd every` compared all 4,294,967,296 `Float32`s, and
+over a billion pairs for the last two. They are 1.4 to 2 times quicker a number
+than one at a time, and 2 to 4 times with `--cpu=native`. They need no table, which
+lanes read one by one. The other functions, and those of the `Float64` vectors,
+wait until something needs them: `Float64`'s work in pairs of numbers, so lanes
+would gain little on a processor with 16-byte registers.
+
+
+16.5, vectors and matrices for games, is still in [the roadmap](roadmap.md).
+
+---
+
+## Stage 17: iPhone
+
+Only its desktop half is done. The rest is still in [the roadmap](roadmap.md).
+
+### 17.3 `Mobile` and its desktop backend (S)
+
+**Done** (2026-12-25), with the whole surface of 17.4, 17.5 and 17.6 on the
+simulated phone. Their iPhone parts are not written: how the store's and the
+notifications' delegates get in before the app has launched has to be tried on
+a Mac first. No environment variable picks what the store does (`Store.simulate`
+does), and nothing checks the thread while running: `E103` does it while compiling.
+
+Rules of the surface:
+
+- A game names only `Mobile`. Each function matches a constant,
+  `BACKEND`, with the desktop backend as the `else`, so a platform with
+  no backend runs simulated.
+- Everything that answers later answers through `Mobile.poll()`, called
+  once a frame. Callbacks only push plain data onto a locked queue. Game
+  code never runs inside one.
+- Calls come from the main thread. Debug checks it.
+- `Mobile.start()` goes in `main` before `SDL.run_app`, because Apple
+  wants the notification delegate and purchase observer in place before
+  launch finishes.
+- What fails at once is `else error: Mobile.Error`. What fails later is
+  an event. An option only one platform uses is a field the other
+  ignores.
+
+```lilac
+main: function () nothing {
+    Mobile.start()
+    SDL.run_app(ref game)
+}
+
+game: function () nothing {
+    Mobile.Store.add_product("coins_100", .Consumable)
+    Mobile.Store.fetch()
+    Mobile.Notifications.request_permission()
+    ...
+    loop if Mobile.poll() -> event: Mobile.Event {
+        match event {
+            .Purchased -> purchase: Mobile.Purchase {
+                save.grant(purchase.product)    // keep it first,
+                Mobile.Store.finish(purchase)   // then tell the store
+            }
+            ...
+        }
+    }
+}
+```
+
+The desktop backend lets a game's store and notification logic run, and
+be tested, on a PC. It sells the products the game added at made-up
+prices. `Store.simulate(.Succeed | .Cancel | .Fail | .Pending)`, or
+`LILAC_MOBILE_STORE=cancel`, picks what the next `buy` does.
+`Notifications.pending()` lists what is scheduled. Each service prints
+one line unless `Mobile.quiet()`.
+
+**Tests:** `libraries/Mobile/tests` covers the queue, every store outcome
+and the notification bookkeeping. `ios_link.rs` links a program using
+`Mobile` for the three iOS targets.
+
+---
+
+## Stage 20: Closures
+
+A function written where it is used, with the variables around it:
+
+```lilac
+Threads.parallel(ref pixels).for_each(function (pixel) { pixel.light += amount })
+names.sort_by(function (a, b) => a.age < b.age)
+```
+
+Agreed on 2026-12-24. It is short for what a program writes today: a structure
+with a field for each variable the function uses, and a `run`. So nothing goes on
+the heap, and a call to one is inlined like any other.
+
+- **The variables are found, never listed.** What the body uses from around it
+  is what it captures.
+- **Whoever receives it says whether it may borrow.** A parameter or variable
+  of type `scoped function (…) …` takes one that borrows its variables. One of
+  type `function (…) …` takes one that owns them, each copied or moved by the
+  usual rules. `scoped` means what it does before `structure`.
+- **`return` leaves the closure**, not the function around it.
+
+### 20.1 A parameter that takes any function (L)
+
+`work: function (item: ref E) nothing`, with no `ref`, takes a plain function, a
+closure, or a structure with a `@call` hook. It is generic without saying so: a
+copy is compiled for each. Such a type is an error today (`E077`), so nothing
+changes meaning. `ref function` stays the address of one plain function.
+`Standard`'s `sort_by`, `parallel` and `ThreadPool.start` take these instead of a
+structure with a `run`.
+
+**Done** (2026-12-24): SPEC.md §4, "Closures"; `closures.rs` in `lilac-typeck`. `Once.run`
+takes one too. `for_each`'s index is a method of its own, `for_each_with_index`.
+
+### 20.2 Closures that borrow (XL)
+
+`function (…) outs => value` or `{ … }` as a value. Parameter types and outs may
+be left out where the type expected says them. It is a `scoped` value, so the
+checks for `E072`, `E080`, `E099`, `E100`, `E101` and `E103` have to see its
+captures as they see a scoped structure's fields. Each gets a test that fails
+without it.
+
+**Done** (2026-12-24): a closure *is* a scoped structure, with a field for each variable, so
+no check needed changing; `crates/lilac-cli/tests/closures.rs` has the cases.
+Also `name: function (…) … { … }` in a function, a closure with a name.
+
+### 20.3 Closures that own what they use (L)
+
+For a job that outlives the function that made it. A value that only moves is
+gone afterwards, and using it is `E063`, which names the closure that took it.
+The editor shows on hover what a closure borrows and what it takes.
+
+**Done** (2026-12-24). What only borrows (`self`, a `ref`) cannot be kept: `E106`.
+
+### 20.4 Warnings that can be turned off (M)
+
+A closure that owns `total` and says `total += 1` changes its own copy. That can
+be meant (a counter kept from call to call), so it is allowed, but it is easy to
+mean the other one. It is worth a warning, and the compiler has none today: what
+it notices about style goes to the editor as a faded hint.
+
+So first a short plan: which few things deserve a warning, and how a program says
+"this one is meant" at the place itself. A build that prints a warning nobody can
+silence is worse than none, and so is one that prints many. Until it is done the
+editor's hint says it.
+
+**Done** (2026-12-24): `docs/warnings-plan.md`. The rule is that a warning is never wrong, or
+the code has a plain way to say "this is meant", so there is nothing to turn off.
+`W001`, the only one, is a closure that sets its copy and never reads it. A
+counter reads its copy, which is the sign that it is meant.
+
+### 20.5 The book (M)
+
+A chapter after function values, and shorter listings where a structure with a
+`run` was only there to be passed on.
+
+**Done** (2026-12-24): in chapter 13 itself, which now starts from closures and leaves
+`ref function` for what is stored.
+
+**Left out for now:** a list of different closures, which needs each one on the
+heap behind a common shape.
 
 ---
 

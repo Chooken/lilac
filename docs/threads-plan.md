@@ -504,7 +504,7 @@ is built.
 
 - **A thread pool**, work on a list spread over threads, and **`RwLock`**: done
   (the roadmap's 14.4 and 14.5).
-- **Closures**, as short for job structures: the roadmap's stage 20.
+- **Closures**, as short for job structures: done (the roadmap's stage 20).
 - **Async I/O**: see below.
 - **A Debug race detector** (ThreadSanitizer needs compiler-rt and a C
   runtime, so it would be `--libc` only).

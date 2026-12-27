@@ -20,16 +20,14 @@ disagrees with `SPEC.md` or `AGENTS.md`, the plan is out of date.
 
 | Plan | Status | Still open |
 |---|---|---|
-| [Roadmap](roadmap.md) | stages 0 to 10 [done](roadmap-done.md) | stages 11 to 19 |
-| [Strings](string-plan.md), [how](string-implementation.md) | phases 0 to 5, and case mapping | character properties, UTF-16, speed: the roadmap's stage 14 |
+| [Roadmap](roadmap.md) | stages 0 to 10, 12 to 15 and 20 [done](roadmap-done.md) | stages 11, 16 to 19 and 21 |
+| [The language review](language-design-feedback.md) | not started | what was agreed: the roadmap's stage 21 |
 | [Memory safety](memory-safety-plan.md) | done, phases 0 to 7 | checked builds: the roadmap's stage 19 |
-| [Threads](threads-plan.md) | done, phases 1 to 6 | a thread pool, `RwLock`: the roadmap's stage 14; async |
-| [Math](math-plan.md) | phases 0 to 6; `Random` came with the roadmap (2.9) | choosing the CPU, linear algebra, SIMD: the roadmap's stages 15 and 16 |
+| [Threads](threads-plan.md) | done, phases 1 to 6, a thread pool and `RwLock` | async |
+| [Math](math-plan.md) | all but linear algebra | the roadmap's 16.5 |
 | [Vectors, matrices and shapes](math-types-plan.md) | not started | all of it: the roadmap's 16.5 |
-| [Math speed](math-speed-plan.md) | not started | all of it: the roadmap's stage 15 |
 | [iOS](ios-plan.md) | built | it has never run on a Mac: the roadmap's stage 17 |
 | [Moves](moves-plan.md) | phases 1 to 4 | phase 5, only if it is needed |
-| [Loop if](loop-if-plan.md) | phases 1 and 2 | phase 3, an editor hint: the roadmap's 13.3 |
 
 ## Finished plans
 
@@ -45,13 +43,16 @@ disagrees with `SPEC.md` or `AGENTS.md`, the plan is out of date.
 | [Fields](fields-plan.md) | `@fields`, walking a structure for saves and editors |
 | [Function values](function-values-plan.md) | `ref function`, tables of functions |
 | [Input and output](io-plan.md), [how](io-implementation.md) | writers, readers, files |
+| [Loop if](loop-if-plan.md) | `loop if`, and a hint for `else break` |
 | [Manifest](manifest-plan.md) | `lilac.toml` |
+| [Math speed](math-speed-plan.md) | `sin`, `exp` and the rest, quick and exact |
 | [Mutex](mutex-plan.md) | locks and condition variables |
 | [Operators](operators-plan.md) | `!=`, `not`, `+=` |
 | [Ownership](ownership-plan.md) | one owner per value, drops |
 | [Reference captures](ref-captures-plan.md) | `-> v: ref T` |
 | [Reflection](reflection-plan.md) | `@has_method` and the others |
 | [Robustness](robustness-plan.md) | layouts, limits, literals |
+| [Strings](string-plan.md), [how](string-implementation.md) | Unicode text, UTF-16, C text and speed |
 | [Terminal](terminal-plan.md) | colors, keys, the canvas |
 | [Views](views-plan.md) | scoped structures |
 

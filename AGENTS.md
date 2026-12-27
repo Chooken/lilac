@@ -77,7 +77,7 @@
   the fused multiply-add and the roundings be instructions on x86; the test
   runs with `--cpu=native` too.
 - Vectors (`@vector(T, N)`, `TypeKind::Vector`, `LirTy::Vector`, spelled
-  `<N x #t>`; SPEC §1, `docs/roadmap.md` stage 16): a scalar to LIR
+  `<N x #t>`; SPEC §1, `docs/roadmap-done.md` stage 16): a scalar to LIR
   (`LirTy::is_scalar`: a register holds one), but compared as bytes
   (`compares_as_one`). `lilac_ty::lane_bytes` and `is_vector_length` say
   which there are (`E107`, `lilac-typeck/src/vectors.rs`), and

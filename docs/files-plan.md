@@ -1,6 +1,6 @@
 # Files and folders
 
-> Status: done (2026-12-24). The scope is `docs/roadmap.md` 14.1. `docs/io-plan.md` covers
+> Status: done (2026-12-24). The scope is `docs/roadmap-done.md` 14.1. `docs/io-plan.md` covers
 > reading and writing a file, and left this out.
 
 ## What a program can do

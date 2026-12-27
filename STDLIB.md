@@ -11,7 +11,7 @@ is one, and `examples/bare` brings its own for a machine with no system.
 A new public type has to be named here (`crates/lilac-parse/tests/standard_docs.rs`
 checks). What changed and why is in
 [`docs/standard-changes.md`](docs/standard-changes.md), and what comes next in
-[`docs/roadmap.md`](docs/roadmap.md), stage 14.
+[`docs/roadmap.md`](docs/roadmap.md).
 
 ## The rules it follows
 

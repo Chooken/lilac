@@ -473,7 +473,7 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   `@linux_thread_clone`. `Os.spawn` lays a thread's `thread_local` memory out
   with `@thread_local_size` and `@thread_local_setup`. Nothing a program using
   `Os`, `Threads` or `Sync` sees has changed.
-- **Why.** `docs/roadmap.md` stage 12: the compiler favours no operating system.
+- **Why.** `docs/roadmap-done.md` stage 12: the compiler favours no operating system.
 - **Tests.** Every run test on Linux; `tests/standard`'s `Sync` and
   `Threads.thread_locals`; `crates/lilac-cli/tests/sync_link.rs`.
 
@@ -485,7 +485,7 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   method it calls (`to_uint8_wrapping`, `to_int_truncated`,
   `to_float32_rounded`), which all stay. Every conversion between numbers has
   a doc, which the editor shows on `as`.
-- **Why.** `docs/roadmap.md` 13.7: whoever writes a cast expects to lose
+- **Why.** `docs/roadmap-done.md` 13.7: whoever writes a cast expects to lose
   something.
 - **Tests.** `tests/standard`'s `Numbers.casts`, one check per cast.
 
@@ -496,7 +496,7 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   `path_info` and `exists`, with `FolderEntry`, `PathInfo` and `PathKind`. Below
   them, `Os.open_folder`, `next_entry` and `close_folder`, and an `Os` function for
   each of the others.
-- **Why.** `docs/roadmap.md` 14.1, `docs/files-plan.md`. Only SDL gave these
+- **Why.** `docs/roadmap-done.md` 14.1, `docs/files-plan.md`. Only SDL gave these
   before.
 - **Tests.** `tests/standard`'s `Io` folder tests, and the search tool in the
   book's chapter 12.
@@ -509,7 +509,7 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   `is_lowercase`; `Scalar` a `general_category` (`Unicode.GeneralCategory`);
   `Character` an `uppercased` and `lowercased`. `String` has
   `equals_ignoring_case`, `contains_ignoring_case` and `find_ignoring_case`.
-- **Why.** `docs/roadmap.md` 14.2, `docs/string-plan.md` phase 6.
+- **Why.** `docs/roadmap-done.md` 14.2, `docs/string-plan.md` phase 6.
 - **Tests.** `tests/standard`'s `Strings.properties`, and every scalar in
   `crates/lilac-cli/tests/unicode.rs`.
 
@@ -519,7 +519,7 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **What.** `String.utf16()` (a `StringUtf16View`), `String.from_utf16` and
   `from_utf16_lossy`, and below them `Unicode.encode_utf16`, `decode_utf16` and
   `utf16_length`. `CString.to_string()` copies C's text into a `String`.
-- **Why.** `docs/roadmap.md` 14.3, `docs/string-plan.md` phase 7.
+- **Why.** `docs/roadmap-done.md` 14.3, `docs/string-plan.md` phase 7.
 - **Tests.** `tests/standard`'s `Strings.utf16`, every scalar both ways.
 
 
@@ -528,7 +528,7 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **What.** `RwLock[T]` has `read`, `write`, `try_read` and `try_write`, whose
   `ReadGuard` and `WriteGuard` unlock when they drop. `Semaphore` has `enter` and
   `try_enter`, whose `SemaphorePass` gives the place back when it drops.
-- **Why.** `docs/roadmap.md` 14.4. Eight threads reading at once took a third of
+- **Why.** `docs/roadmap-done.md` 14.4. Eight threads reading at once took a third of
   the time of a `Mutex` or less.
 - **Tests.** `tests/standard`'s `Sync.rw_lock` and `Sync.semaphore`, and models
   over every interleaving in `crates/lilac-cli/tests/lock_models.rs`.
@@ -539,7 +539,7 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **What.** `Threads.parallel(ref list).for_each(work)` has several threads work
   on a list, and `for_each_on(pool, work)` does it on a `ThreadPool`, which also
   runs single jobs (`start`).
-- **Why.** `docs/roadmap.md` 14.5: eight times as fast on 16 threads for a
+- **Why.** `docs/roadmap-done.md` 14.5: eight times as fast on 16 threads for a
   million items.
 - **Also.** `mutex.lock().value() += 1` now holds the lock for the whole addition.
   It used to unlock first, so additions could be lost.
@@ -552,7 +552,7 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **What.** No names changed. `String`'s `<`, `<=`, `>` and `>=` (and
   `Character`'s) take their operands by `readonly`, so comparing copies nothing.
   A `String` on the heap keeps its text in a `Memory[Byte]` rather than a `List`.
-- **Why.** `docs/roadmap.md` 14.7, which has the numbers.
+- **Why.** `docs/roadmap-done.md` 14.7, which has the numbers.
 - **Also.** `UnsafeSlice.copy_to`, under every list's copy, is one memory copy
   when `@copies_bits(T)`. `List.add_slice` grows by doubling.
 - **Tests.** `tests/standard`'s `Memory.byte_functions`, `tests/language`'s
@@ -567,7 +567,7 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   `for_each_with_index_on`, in place of a `run` with an `index`.
 - **What breaks.** `ThreadPool.start` and `for_each` took a structure with a `run`.
   Give them a closure, or name its method `@call`.
-- **Why.** `docs/roadmap.md`, stage 20.
+- **Why.** `docs/roadmap-done.md`, stage 20.
 - **Tests.** `tests/language`'s `closures`, `crates/lilac-cli/tests/closures.rs`,
   and `tests/standard`'s `Threads.pool`.
 
@@ -578,7 +578,7 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   `Float.atan2(y, x)`, `Float.log(x, base)`. What adjusts a number is still a
   method: `x.abs()`, `x.round()`, `x.min(y)`.
 - **What breaks.** `x.sin()` and the rest are `E022`, which names the new spelling.
-- **Why.** `docs/roadmap.md`, 15.2.
+- **Why.** `docs/roadmap-done.md`, 15.2.
 - **Tests.** `crates/lilac-cli/tests/math.rs`, `tests/standard`'s `Floats`.
 
 ## Quick math
@@ -586,7 +586,7 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **What.** No names or results changed. `Float.sin(x)` and the rest are 10 to 130
   times quicker, and `Float32`'s 20 to 600: each tries a short way first, and falls
   back on the exact one when the last digit is in doubt.
-- **Why.** `docs/roadmap.md`, 15.5 and 15.6.
+- **Why.** `docs/roadmap-done.md`, 15.5 and 15.6.
 - **Tests.** `crates/lilac-cli/tests/math.rs`, `bench/math`.
 
 ## `+=` copies nothing
@@ -594,7 +594,7 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **What.** `x += y` works on the value in `x` itself, wherever that is. No names or
   results changed. `self.text += line` in a loop is no longer slow, so there is no
   need for `self.text.add(line)` there.
-- **Why.** `docs/roadmap.md`, 13.6.
+- **Why.** `docs/roadmap-done.md`, 13.6.
 - **Tests.** `tests/language`'s `compound_in_place`.
 
 ## `Standard.Simd`
@@ -607,5 +607,5 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Also.** Beside a value of another type, a number written in the code takes the
   type an operator wants there: `position * 2.0` needs only a `@mul` of a
   `Position` and a `Float32`.
-- **Why.** `docs/roadmap.md`, 16.3 and 16.4.
+- **Why.** `docs/roadmap-done.md`, 16.3 and 16.4.
 - **Tests.** `tests/standard`'s `Simd`, `bench/simd`, `tests/language`'s `literal_operands`.

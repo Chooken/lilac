@@ -1,6 +1,6 @@
 # Math speed plan
 
-> Status: steps 1 to 4 are done (`docs/roadmap.md`, 15.1 and 15.4 to
+> Status: steps 1 to 4 are done (`docs/roadmap-done.md`, 15.1 and 15.4 to
 > 15.6), and the branch weights of step 1 are `@unlikely()`. `Float64` did not
 > reach 1.5 times C (15.6 says why).
 
