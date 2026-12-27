@@ -43,6 +43,7 @@ mod paths;
 mod places;
 mod races;
 mod readonly;
+mod recheck;
 mod reflect;
 mod sigs;
 mod sink;
@@ -62,6 +63,7 @@ mod tests;
 pub use conditions::decide_conditions;
 pub use constants::BadConstant;
 pub use parallel::COMPILE_STACK_BYTES;
+pub use recheck::{is_used_in_blocks, recheck, Retained};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -91,6 +93,8 @@ pub struct Checked {
     /// What fails whenever it runs, for the driver to report with the
     /// calls that reach it.
     pub bad_constants: Vec<BadConstant>,
+    /// What the next check may start from, with [`Options::retain`].
+    pub retained: Option<Retained>,
 }
 
 /// What a unit is checked for.
@@ -107,6 +111,8 @@ pub struct Options {
     /// Whether to check what a mounted library declares and nothing uses
     /// (`build.check-unused`). When not, a mistake in it goes unreported.
     pub check_unused: bool,
+    /// Whether to keep what is known for the next check ([`recheck()`]).
+    pub retain: bool,
     /// Stops the check when set (a newer compile is due): the worklist
     /// checks it before each instance and the template pass before each
     /// template, and the output is then incomplete. `None`: never.
@@ -128,14 +134,17 @@ impl Options {
 pub fn check(res: &Resolved, types: &mut Types, diags: &mut Diags, options: Options) -> Checked {
     let mut checker = Checker::new(res, types, diags, options);
     checker.check_program();
+    let before = checker.before_templates();
     let templates = checker.check_templates();
     checker.emit_failures();
     let sigs = checker.decls.sigs.clone();
+    let retained = checker.retain(before);
     Checked {
         hir: std::mem::take(&mut checker.out),
         sigs,
         templates,
         bad_constants: std::mem::take(&mut checker.bad_constants),
+        retained,
     }
 }
 
@@ -355,6 +364,8 @@ pub(crate) struct Checker<'a> {
     pub assumed: Assumed,
     /// [`Checked::bad_constants`].
     pub bad_constants: Vec<BadConstant>,
+    /// [`Retained::originals`], with [`Options::retain`].
+    pub originals: Vec<(usize, HirFunc)>,
     /// The globals exclusive values have during calls, by function.
     pub(crate) lent: HashMap<FuncKey, Vec<places::loans::Lent>>,
     /// Output being built.
@@ -410,6 +421,7 @@ impl<'a> Checker<'a> {
             generics: GenericErrors::default(),
             assumed: Assumed::default(),
             bad_constants: Vec::new(),
+            originals: Vec::new(),
             lent: HashMap::default(),
             out: HirProgram::default(),
             env: Env::default(),
@@ -454,10 +466,12 @@ impl Checker<'_> {
     /// arm a constant rules out is not walked.
     fn check_program(&mut self) -> bool {
         self.run();
-        if self.cancelled() {
-            return false;
-        }
+        !self.cancelled() && self.check_whole()
+    }
 
+    /// The checks that look at the whole program, over its finished bodies.
+    /// Whether it is sound.
+    pub(crate) fn check_whole(&mut self) -> bool {
         if self.diags.error_count() == 0 && self.generics.failures.is_empty() {
             self.check_stays();
         }
@@ -497,6 +511,11 @@ impl Checker<'_> {
                 let _ = self.request(FuncKey::plain(id), span);
             }
         }
+        self.finish_bodies();
+    }
+
+    /// Checks every queued body, and what is known once all are.
+    pub(crate) fn finish_bodies(&mut self) {
         self.drain_queue();
         if self.cancelled() {
             return;
@@ -535,7 +554,7 @@ impl Checker<'_> {
     }
 
     /// Whether [`Options::cancel`] is set: the check stops, incomplete.
-    fn cancelled(&self) -> bool {
+    pub(crate) fn cancelled(&self) -> bool {
         self.options.cancelled()
     }
 
@@ -551,13 +570,7 @@ impl Checker<'_> {
         let layouts: HashSet<TypeId> = self.out.layouts.keys().copied().collect();
         // A parked hook's body was never checked, so it leaves its template
         // to be.
-        self.generics.instantiated = self
-            .work
-            .instances
-            .iter()
-            .filter(|(_, instance)| instance.state != State::Parked)
-            .map(|(key, _)| key.def)
-            .collect();
+        self.generics.instantiated = self.instantiated();
         // A budget of its own: what the program leaves unused never takes
         // instances from what it uses, and the reverse.
         self.work.generic_instances = 0;
@@ -748,15 +761,16 @@ impl Checker<'_> {
     }
 
     /// A use of hook instance `key` at `span` (a hook call, an operator, a
-    /// conversion): queues its body if it was parked, and records the use
-    /// as an origin of a generic instance.
+    /// conversion): queues its body if it was parked, and records the use as
+    /// an origin of a generic instance, or of any when the next check has to
+    /// know what each body uses ([`Options::retain`]).
     pub(crate) fn use_hook(&mut self, key: &FuncKey, span: Span) {
         let parked = self
             .work
             .instances
             .get(key)
             .is_some_and(|instance| instance.state == State::Parked);
-        if parked || !key.args.is_empty() {
+        if parked || !key.args.is_empty() || self.options.retain {
             let _ = self.request_call(key.clone(), span);
         }
     }

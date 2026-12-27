@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A project of a few files over `Standard`, written in parts.
 struct Project {
@@ -315,10 +315,15 @@ impl Drop for Watch<'_> {
 
 impl<'a> Watch<'a> {
     /// How long a build may take on a machine busy with other tests.
-    const PATIENCE: Duration = Duration::from_secs(120);
+    const PATIENCE: Duration = Duration::from_secs(60);
 
     fn new(project: &'a Project) -> Self {
-        let mut command = project.command("build", &["--watch"]);
+        Self::with(project, &[])
+    }
+
+    fn with(project: &'a Project, args: &[&str]) -> Self {
+        let mut command = project.command("build", args);
+        command.arg("--watch");
         let mut lilac = command.stderr(Stdio::piped()).spawn().expect("runs lilac");
         let stderr = lilac.stderr.take().expect("its messages");
         let (sender, said) = channel();
@@ -337,26 +342,25 @@ impl<'a> Watch<'a> {
     }
 
     /// What it says until it waits for a change.
-    fn round(&self) -> String {
+    fn round(&self) -> Option<String> {
         let mut text = String::new();
         while !text.contains("Watching") {
-            let line = self.said.recv_timeout(Self::PATIENCE);
-            text.push_str(&line.unwrap_or_else(|_| panic!("it stopped after {text}")));
+            text.push_str(&self.said.recv_timeout(Self::PATIENCE).ok()?);
             text.push('\n');
         }
-        text
+        Some(text)
     }
 
     /// Waits for a round that says `wanted`. One save may be seen as two.
     fn until(&self, wanted: &str) -> String {
-        let started = Instant::now();
-        loop {
-            let said = self.round();
+        let mut heard = String::new();
+        while let Some(said) = self.round() {
             if said.contains(wanted) {
                 return said;
             }
-            assert!(started.elapsed() < Self::PATIENCE, "never `{wanted}`");
+            heard.push_str(&said);
         }
+        panic!("never `{wanted}`: {heard}");
     }
 
     /// Waits until the program is, byte for byte, the one built from nothing.
@@ -367,8 +371,12 @@ impl<'a> Watch<'a> {
         assert!(built, "{edit}: {said}");
 
         let fresh = project.objects("fresh");
-        while project.objects("build") != fresh {
+        loop {
+            // The objects are there before the program is.
             self.until("Finished");
+            if project.objects("build") == fresh {
+                return;
+            }
         }
     }
 
@@ -466,4 +474,201 @@ fn a_watch_sees_what_a_build_reads() {
     project.write("src/main.lilac~", "an editor's");
     let again = watch.said.recv_timeout(Duration::from_secs(1));
     assert!(again.is_err(), "{again:?}");
+}
+
+const PARTS: &str = "using Standard
+using Standard.Collections
+using Tools
+
+Holder: structure {
+    items: List[Int]
+
+    settle: function (self) nothing {
+        self.items.add(1)
+    }
+}
+
+look: function (holder: ref Holder) total: Int {
+    first: ref Int = ref holder.items.get(0)
+    measure(ref holder.items)
+    total = first
+}
+";
+
+const TOOLS: &str = "using Standard
+using Standard.Collections
+
+Weight: structure {
+    grams: Int
+
+    @add: function (a: Weight, b: Weight) sum: Weight => Weight { grams = a.grams + b.grams }
+}
+
+measure: function (items: ref List[Int]) nothing {
+    count: Int = items.get_count()
+}
+
+weigh: function () grams: Int {
+    both: Weight = Weight { grams = 2 } + Weight { grams = 3 }
+    grams = both.grams
+}
+
+largest[T]: function (a: T, b: T) result: T {
+    result = a
+    if b > a {
+        result = b
+    }
+}
+";
+
+const PARTS_MAIN: &str = "using Standard
+using Standard.Collections
+using Standard.Io
+using Tools
+
+SIZE: Int => 4
+
+main: function () nothing {
+    holder: Holder = Holder { items = List[Int].new() }
+    holder.settle()
+    print_line($\"{look(ref holder)} {weigh()} {largest(2, SIZE)}\")
+}
+";
+
+/// What a compiler that stays open checks again (22.5): after an edit inside
+/// functions only the edited files, and after any other the whole program.
+/// Either way it says and makes what a build from nothing does.
+#[test]
+#[allow(clippy::too_many_lines)] // One table of edits, each from the last.
+fn a_watch_checks_what_an_edit_reached() {
+    let Some(project) = Project::new("partly") else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    let (main, parts, tools) = ("src/main.lilac", "src/parts.lilac", "tools/tools.lilac");
+    let manifest = format!("{}Tools = 'tools'\n", project.read("lilac.toml"));
+    project.write("lilac.toml", &manifest);
+    project.write(main, PARTS_MAIN);
+    project.write(parts, PARTS);
+    project.write(tools, TOOLS);
+    let watch = Watch::with(&project, &["--timings"]);
+    watch.until("Finished");
+    assert_eq!(project.run(), "1 5 4");
+
+    // The file, the edit, the error it makes, and whether all is checked.
+    let edits: [(&str, &str, &str, Option<&str>, bool); 14] = [
+        (
+            main,
+            "holder.settle()\n",
+            "holder.settle()\n    holder.settle()\n",
+            None,
+            false,
+        ),
+        (
+            main,
+            "largest(2, SIZE)",
+            "largest[Float](2.5, 1.5)",
+            None,
+            false,
+        ),
+        // Its last use: a generic nothing uses is checked on its own.
+        (main, "largest[Float](2.5, 1.5)", "7", None, true),
+        (main, " {7}", " {largest[Int](9, 8)}", None, false),
+        // A library's file, which also changes the fingerprint.
+        (tools, "both.grams", "both.grams + 1", None, false),
+        (
+            tools,
+            "Weight { grams = 2 } + Weight { grams = 3 }",
+            "Weight { grams = 2 }",
+            None,
+            false,
+        ),
+        (
+            tools,
+            "Weight { grams = 2 }\n",
+            "Weight { grams = 2 } + Weight { grams = 5 }\n",
+            None,
+            false,
+        ),
+        // What `measure` does breaks a reference in a file nobody edited.
+        (
+            tools,
+            "count: Int = items.get_count()",
+            "items.add(5)",
+            Some("E099"),
+            false,
+        ),
+        (
+            tools,
+            "items.add(5)",
+            "count: Int = items.get_count()",
+            None,
+            true,
+        ),
+        (
+            parts,
+            "total = first",
+            "total = second",
+            Some("E021"),
+            false,
+        ),
+        (parts, "total = second", "total = first + 1", None, false),
+        (main, "SIZE: Int => 4", "SIZE: Int => 5", None, true),
+        (
+            tools,
+            "weigh: function () grams: Int",
+            "weigh: function () grams: Int8",
+            Some("E0"),
+            true,
+        ),
+        // Back to what the last good build knew.
+        (tools, "grams: Int8", "grams: Int", None, false),
+    ];
+    for (file, old, new, error, is_whole) in edits {
+        watch.replace(file, old, new);
+        let said = watch.until(if error.is_some() {
+            "could not compile"
+        } else {
+            "Finished"
+        });
+        let (built, fresh) = project.build_with("fresh", &[]);
+        assert_eq!(built, error.is_none(), "{new}: {fresh}");
+        if let Some(error) = error {
+            assert!(said.contains(error), "{new}: {said}");
+            assert_eq!(errors_in(&said), errors_in(&fresh), "{new}");
+            continue;
+        }
+
+        assert_eq!(said.contains("conditions"), is_whole, "{new}: {said}");
+        for (name, bytes) in project.objects("fresh") {
+            let same = project.objects("build")[&name] == bytes;
+            assert!(same, "{new}: {name} differs");
+        }
+    }
+    assert_eq!(project.run(), "2 8 9");
+
+    // A closure is a type its body makes.
+    watch.replace(
+        main,
+        "    holder.settle()\n    holder.settle()\n",
+        "    repeat(2, () { holder.settle() })\n",
+    );
+    let repeat =
+        "\nrepeat: function (times: Int, work: scoped function () nothing) nothing {\n    work()\n}\n";
+    project.write(tools, &(project.read(tools) + repeat));
+    watch.until_fresh("a closure");
+    watch.replace(
+        main,
+        "holder.settle() })",
+        "holder.settle()\n        holder.settle() })",
+    );
+    watch.until_fresh("a closure's body");
+    assert_eq!(project.run(), "2 8 9");
+}
+
+/// The diagnostics in what a build said, without its progress.
+fn errors_in(said: &str) -> String {
+    let start = said.find("error[").expect("an error");
+    let end = said.rfind("error: could not").expect("the end");
+    said[start..end].trim_end().to_owned()
 }

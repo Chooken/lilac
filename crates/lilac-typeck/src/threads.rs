@@ -80,7 +80,7 @@ pub(crate) fn is_read_hook(name: &str) -> bool {
 }
 
 /// What is known of each type across threads.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Threads {
     /// The answers that depend on no type still being decided.
     known: HashMap<(TypeId, Property), bool>,

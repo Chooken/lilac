@@ -32,6 +32,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod outline;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::io;

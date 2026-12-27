@@ -473,6 +473,10 @@ pub fn build(
     plan.reporter.status("Compiling", &message);
 
     let mut seen = plan.request().link_inputs();
+    if let Some(watch) = &mut watch {
+        plan.session.config.keep_compile = true;
+        plan.session.last = watch.last.take();
+    }
     let parsed = watch.as_mut().map(|watch| &mut watch.parsed);
     let mut sources = WatchedFs::new(&plan.build_dir, parsed);
     let compiled = compile(
@@ -485,6 +489,7 @@ pub fn build(
     );
     seen.extend(sources.into_seen());
     if let Some(watch) = watch {
+        watch.last = plan.session.last.take();
         watch.note(&plan.build_dir, seen.clone());
     }
     let module = compiled?;

@@ -157,6 +157,7 @@ impl Session {
             target: facts.target,
             require_entry: false,
             check_unused: true,
+            retain: false,
             cancel: self.config.cancel.clone(),
         }
     }

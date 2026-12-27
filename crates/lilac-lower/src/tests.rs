@@ -23,6 +23,7 @@ fn lowered_on(src: &str, target: lilac_target::Target) -> (Lowered, Diags) {
     let res = lilac_resolve::resolve(&project, &mut diags);
     let mut types = Types::new();
     let options = lilac_typeck::Options {
+        retain: false,
         target,
         require_entry: false,
         check_unused: true,

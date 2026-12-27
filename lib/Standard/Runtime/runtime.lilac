@@ -227,11 +227,15 @@ private {
         streams: Io.SharedStreams
     }
 
-    /// This program's runtime.
-    host: function () Host => Host {
-        fingerprint = @builtin.Build.fingerprint
-        allocator = Heap.get_default_allocator()
-        streams = Io.shared_streams()
+    /// This program's runtime. It is no `=>` function, whose value a type may
+    /// depend on: the fingerprint changes with every edit of a library, and
+    /// `lilac build --watch` would then check the whole program again.
+    host: function () runtime: Host {
+        runtime = Host {
+            fingerprint = @builtin.Build.fingerprint
+            allocator = Heap.get_default_allocator()
+            streams = Io.shared_streams()
+        }
     }
 
     /// Records the process arguments in `Standard.Os`.

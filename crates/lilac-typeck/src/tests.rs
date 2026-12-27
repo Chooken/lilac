@@ -20,6 +20,7 @@ fn run_native(
     let res = lilac_resolve::resolve(&project, &mut diags);
     let mut types = Types::new();
     let options = crate::Options {
+        retain: false,
         target: target_of_width(native_bits),
         require_entry: false,
         check_unused: true,
@@ -3312,6 +3313,7 @@ fn a_cancelled_check_stops() {
     let res = lilac_resolve::resolve(&project, &mut diags);
     let mut types = Types::new();
     let options = crate::Options {
+        retain: false,
         target: lilac_target::Target::default(),
         require_entry: false,
         check_unused: true,
@@ -4196,6 +4198,7 @@ fn bad_constants(src: &str) -> Vec<(String, BadKind)> {
     project.report_syntax(&mut diags, false);
     let res = lilac_resolve::resolve(&project, &mut diags);
     let options = crate::Options {
+        retain: false,
         target: target_of_width(64),
         require_entry: false,
         check_unused: true,

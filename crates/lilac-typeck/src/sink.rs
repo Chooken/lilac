@@ -82,6 +82,11 @@ impl<'a> Sink<'a> {
     }
 
     /// How many errors were reported (held ones not included).
+    /// Whether nothing was reported, not even a warning.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.diags.diagnostics().is_empty()
+    }
+
     pub(crate) fn error_count(&self) -> usize {
         self.diags.error_count()
     }

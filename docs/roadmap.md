@@ -171,9 +171,8 @@ did not hurt. They do now.
 
 **22.1 to 22.4 are done.** With `check-unused = false`, the editor builds from
 nothing in 2.2 seconds, and in 0.07 when nothing changed. Under
-`lilac build --watch`, a small edit takes 1.3 seconds from saving the file. What is left of
-those is checking (0.35 s), lowering (0.33 s), linking (0.18 s), names and conditional
-items (0.08 s) and reading (0.06 s). Before them,
+`lilac build --watch`, a small edit takes 1.3 seconds from saving the file, or 1.1 when it is inside
+functions (22.5). Before them,
 Waffle's editor, one Debug build on 2026-12-27 (601 files, 17,360 functions
 checked, 4,543 in the program; the release build of the compiler):
 
@@ -197,19 +196,28 @@ cannot be read whole, as after a power cut.
 
 ### 22.5 What did not change is not worked out again (XL)
 
-The largest gain and the hardest step. `lilac build --watch` holds the last build
-already, so what is kept needs no form on disk.
+**The first part is done** (2026-12-27): under `lilac build --watch`, an edit inside functions
+has only the edited files' functions checked, whether they are the project's, Waffle's or
+`Standard`'s. This took the place of starting with the libraries: it covers an edit
+in a library too, and nothing has to be followed from one to the other. An
+edit that changes a declaration, or a file with a closure, checks everything.
+From saving the file, both watches in turn, seven times each:
 
-1. **Libraries first.** The project may use its libraries, and they can never use the
-   project, so an edit to the project leaves most of what was checked for `Standard`
-   and Waffle true. Three things cross the line and must be followed:
-   a library's generic with the project's types in it, a hook the project adds,
-   and the passes over the whole program (`E099`, `E103`, constants).
-2. **Then single functions**, if that does not reach the goal: a function is checked
-   again only when it, or something its check looked at, changed. That means recording
-   what each check looked at.
-3. **The same for lowering.** A function checked before is not lowered again, to LIR or
-   to LLVM, which takes 0.33 of the 1.3 seconds.
+| Waffle's editor | 22.4 | Now |
+|---|---|---|
+| Another text in `main.lilac` | 1.44 s (best 1.35) | 1.15 s (best 1.02) |
+| A statement in one of Waffle's files | 1.26 s (best 1.21) | 1.13 s (best 1.02) |
+
+346 random edits, in the editor, Waffle and `Standard`, made what a plain build does each time:
+the same objects, or the same errors.
+
+Still to do, the largest first:
+
+1. **Lowering.** A function checked before is not lowered again, to LIR or to LLVM (0.4 s
+   with what goes over the module in between).
+2. **The passes over the whole program**: `E099` and `E103` walk every body each time
+   (0.15 s). They need only those whose callees do something else than before.
+3. **More edits**: a new function, or a file with a closure.
 
 ---
 

@@ -17,11 +17,13 @@ use lilac_module::Fs;
 use lilac_span::hash::HashSet;
 use lilac_span::{FileId, SourceMap};
 
+mod again;
 mod builds;
 pub mod builtin;
 mod imports;
 mod settings;
 
+pub use again::LastCompile;
 pub use imports::{import_kind, SystemImport};
 
 pub use lilac_ir::Entry;
@@ -162,6 +164,7 @@ impl Analysis {
             sigs,
             templates,
             bad_constants: _,
+            retained: _,
         } = checked;
         hir.add_sites(conditions);
         let namespaces = resolved
@@ -265,6 +268,9 @@ pub struct Config {
     /// not use. On, but for a `lilac build` told otherwise
     /// (`build.check-unused`).
     pub check_unused: bool,
+    /// Whether the next compile may start from what this one knew
+    /// ([`Session::last`]): that of a compiler that stays open.
+    pub keep_compile: bool,
     /// Mounted libraries (`--lib Name=dir`): `using Name.X` loads `dir/X`.
     pub libraries: Vec<(String, PathBuf)>,
     /// The project's own `[imports]` (`lilac.toml`), its namespaces
@@ -336,6 +342,7 @@ impl Default for Config {
             verify_ir: cfg!(debug_assertions),
             debug_info: false,
             check_unused: true,
+            keep_compile: false,
             libraries: Vec::new(),
             imports: Vec::new(),
             build_dir: None,
@@ -383,11 +390,10 @@ pub struct Output {
     passes: Option<Passes>,
 }
 
-/// What names, types and checking gave.
+/// What names gave, and types and checking when [`Session::last`] has it not.
 type Passes = (
     lilac_resolve::Resolved,
-    lilac_ty::Types,
-    lilac_typeck::Checked,
+    Option<(lilac_ty::Types, lilac_typeck::Checked)>,
 );
 
 /// Compilation session, threaded explicitly through every pass (no
@@ -403,6 +409,9 @@ pub struct Session {
     pub diags: Diags,
     /// The last compile's results.
     pub output: Output,
+    /// What the last compile knew, with [`Config::keep_compile`]. It may be
+    /// another session's.
+    pub last: Option<LastCompile>,
 }
 
 /// A point of the pipeline where a compile shows its module, in order.
@@ -640,19 +649,23 @@ impl Session {
         if project.report_syntax(&mut self.diags, strict) && strict {
             return Err(self.diags.already_reported());
         }
-        let mut resolved = lilac_resolve::resolve(&project, &mut self.diags);
-        // Every item now lives in `resolved`.
-        drop(project);
-        self.report(Stage::Resolve, DONE);
-        self.report(Stage::Conditions, StageEvent::Begin);
-        let mut types = lilac_ty::Types::new();
         let options = lilac_typeck::Options {
             target: self.config.target,
             // A test build may have no `main`: its `@entry` is dropped.
             require_entry: self.config.require_entry && !self.config.testing,
             check_unused: self.config.check_unused,
+            retain: self.config.keep_compile,
             cancel: self.config.cancel.clone(),
         };
+        let again = self.compile_again(&project, facts, options.clone(), on_stage);
+        if let Some(result) = again {
+            return result;
+        }
+
+        let mut resolved = lilac_resolve::resolve(&project, &mut self.diags);
+        self.report(Stage::Resolve, DONE);
+        self.report(Stage::Conditions, StageEvent::Begin);
+        let mut types = lilac_ty::Types::new();
         let undecided = self.undecided(&resolved);
         let condition_sites =
             lilac_typeck::decide_conditions(&mut resolved, &mut types, &mut self.diags, &options);
@@ -678,7 +691,11 @@ impl Session {
         if self.config.keep_analysis != Keep::Nothing && !self.cancelled() {
             self.output.analysis = Some(Analysis::new(resolved, types, checked, condition_sites));
         } else {
-            self.output.passes = Some((resolved, types, checked));
+            let mut checked = checked;
+            checked.hir.uses.extend(condition_sites.uses);
+            let declared = again::Declared::of(project, &self.source_map);
+            let unkept = self.keep_compile(facts, declared, &resolved, types, checked, true);
+            self.output.passes = Some((resolved, unkept));
         }
         result
     }

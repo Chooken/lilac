@@ -14,7 +14,7 @@ use crate::hooks::Hooks;
 use crate::{aliases, generics, reflect, Instance, TypeState};
 
 /// What the program declares, as it is resolved.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Declarations {
     /// Declared signatures by definition (templates for generic ones).
     pub sigs: HashMap<DefId, FuncSig>,
@@ -40,7 +40,7 @@ pub(crate) struct Declarations {
 
 /// The function instances: which there are, which wait, and the limits on
 /// how many there may be.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Worklist {
     /// Every requested function instance.
     pub instances: HashMap<FuncKey, Instance>,
@@ -80,7 +80,7 @@ pub(crate) struct Worklist {
 }
 
 /// The concrete types laid out, and what is known of each.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct TypeLayouts {
     /// Concrete object/enum types seen so far.
     pub type_states: HashMap<TypeId, TypeState>,
@@ -120,7 +120,7 @@ pub(crate) struct TypeLayouts {
 }
 
 /// What computed array lengths need (`lengths.rs`).
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Lengths {
     /// Each computed array length, by the span of its expression
     /// (`Checker::array_length`); `None` after its error.
@@ -133,7 +133,7 @@ pub(crate) struct Lengths {
 
 /// What `E042` is made from (`generics.rs`): who asked for each instance, and
 /// which failed.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct GenericErrors {
     /// Generic functions with a concrete instance, whose errors that
     /// instance reports (so a template check of them stays silent).

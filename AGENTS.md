@@ -1038,6 +1038,26 @@
   by listing folders (`Places::glance`). `unchanged::matters` says which of a folder's entries
   count. The passes' outputs live in `Output::passes` so that `cmd_build` can end
   without freeing them.
+- Compiling again from the last compile (22.5; `Config::keep_compile`, the watch's).
+  `Session::last` (`lilac-driver/src/again.rs`: `LastCompile`) holds the files, the
+  type table, the HIR and what the checker knew (`lilac_typeck::Retained`). When an
+  edit left every declaration as it was (`lilac_module::outline`: the tokens outside
+  functions' blocks), `lilac_typeck::recheck` checks only the functions of the edited files
+  (all of them: their spans moved) and runs the passes over the whole program again.
+  **It may only succeed**: with any diagnostic, or anything it cannot tell (a closure
+  in the file, `@entry`, a generic without an instance), the full compile runs, so
+  errors have one wording. So:
+  - What a body's check reads of *another* function must be its declaration. A new
+    rule that looks into a block belongs in `Checker::check_whole`, or the edited file has
+    to be more than that block.
+  - Whatever a body asks for goes through `request`, `request_call` or `use_hook`, which note who asked
+    (`GenericErrors::origins`): `drop_unused` drops what no body asks for now. An answer
+    kept from an earlier body must not hide a later one's use.
+  - A pass over the whole program that changes bodies saves them first
+    (`Checker::originals`).
+  - `@builtin.Build.fingerprint` changes with every library edit: used outside blocks, it
+    makes each a full check.
+
   `crates/lilac-cli/tests/rebuild.rs` compares each object with a build from
   nothing after each of several edits: add new kinds of edits there.
 

@@ -58,7 +58,34 @@ pub struct Arm {
     pub live: bool,
 }
 
+/// What became of every conditional of a program ([`Resolved::decisions`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Decisions {
+    /// By condition, whether it was decided.
+    decided: Vec<bool>,
+    /// By arm, whether it is live.
+    live: Vec<bool>,
+}
+
 impl Resolved {
+    /// What became of every conditional, for a program that declares the same.
+    #[must_use]
+    pub fn decisions(&self) -> Decisions {
+        Decisions {
+            decided: self.conditions.iter().map(|cond| cond.decided).collect(),
+            live: self.arms.iter().map(|arm| arm.live).collect(),
+        }
+    }
+
+    pub(crate) fn take_decisions(&mut self, decisions: &Decisions) {
+        for (condition, decided) in self.conditions.iter_mut().zip(&decisions.decided) {
+            condition.decided = *decided;
+        }
+        for (arm, live) in self.arms.iter_mut().zip(&decisions.live) {
+            arm.live = *live;
+        }
+    }
+
     /// Whether what is declared in `arm` exists (`None`: in no conditional).
     #[must_use]
     pub fn arm_is_live(&self, arm: Option<ArmId>) -> bool {

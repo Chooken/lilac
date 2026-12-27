@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use lilac_driver::LastCompile;
 use lilac_module::{is_lilac_file, ParsedFiles, MANIFEST_FILE};
 use lilac_span::hash::Fingerprint;
 
@@ -33,6 +34,8 @@ const SETTLING: Duration = Duration::from_millis(10);
 #[derive(Default)]
 pub struct Watch {
     pub parsed: ParsedFiles,
+    /// What the last compile knew.
+    pub last: Option<LastCompile>,
     /// What the last build read, whether or not it worked.
     pub seen: Vec<Seen>,
     /// Where builds are put, which is no change.

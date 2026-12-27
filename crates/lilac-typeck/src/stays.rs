@@ -455,6 +455,15 @@ impl Checker<'_> {
         let accessing = self.number_accessing(&mut funcs);
         let (found, effects, accesses, taken) = self.find_stays(&funcs, &accessing);
         if found.is_empty() {
+            if self.options.retain {
+                let changed = taken.iter().map(|(index, _)| *index);
+                let changed = changed.chain(accesses.iter().map(|(index, _)| *index));
+                let changed: BTreeSet<usize> = changed.collect();
+                let originals = changed
+                    .into_iter()
+                    .map(|index| (index, funcs[index].clone()));
+                self.originals = originals.collect();
+            }
             // First, by the numbers that inserting calls uses up.
             for (index, taken) in taken {
                 in_place::take(&mut funcs[index], &taken);

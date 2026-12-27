@@ -27,7 +27,7 @@ use lilac_module::{Project, Using};
 use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::{Doc, FileId, Span};
 
-pub use conditions::{Arm, ArmId, Condition, ConditionId};
+pub use conditions::{Arm, ArmId, Condition, ConditionId, Decisions};
 
 /// Identity of one namespace (`NsId(0)` is the root).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -666,6 +666,23 @@ impl Resolved {
 /// Resolves a loaded project. Call it once: deciding its top-level
 /// conditionals ([`Resolved::decide`]) updates the result in place.
 pub fn resolve(project: &Project, diags: &mut Diags) -> Resolved {
+    let mut resolved = collect(project, diags);
+    resolved.settle(diags);
+    resolved
+}
+
+/// [`resolve`] for a project whose conditionals are decided as in an earlier
+/// one that declared the same ([`Resolved::decisions`]).
+#[must_use]
+pub fn resolve_as(project: &Project, decisions: &Decisions, diags: &mut Diags) -> Resolved {
+    let mut resolved = collect(project, diags);
+    resolved.take_decisions(decisions);
+    resolved.settle(diags);
+    resolved
+}
+
+/// Defines all that `project` declares.
+fn collect(project: &Project, diags: &mut Diags) -> Resolved {
     let mut resolved = Resolved {
         namespaces: project
             .namespaces
@@ -733,7 +750,6 @@ pub fn resolve(project: &Project, diags: &mut Diags) -> Resolved {
         let id = collector.push(def);
         resolved.plain_function = Some(id);
     }
-    resolved.settle(diags);
     resolved
 }
 

@@ -11,7 +11,7 @@ use crate::accesses::ACCESS_HOOKS;
 use crate::Hook;
 
 /// Every hook of the program, by name.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Hooks {
     by_name: HashMap<String, Overloads>,
 }
@@ -23,7 +23,7 @@ pub(crate) fn is_raii_hook(name: &str) -> bool {
 }
 
 /// The overloads of one hook, in the order they were added.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Overloads {
     all: Vec<Hook>,
     /// Those whose parameter at a position has a type, taken by value or by

@@ -2638,7 +2638,7 @@ impl Checker<'_> {
 
     /// Checks one global's type and initializer into the output. Lowering
     /// requires the initializer to be constant.
-    fn check_global(&mut self, def: DefId) {
+    pub(crate) fn check_global(&mut self, def: DefId) {
         let DefKind::Global {
             value,
             thread_local,

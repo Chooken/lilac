@@ -107,6 +107,7 @@ fn lower_on(src: &str, target: Target) -> (LirModule, HashMap<String, bool>) {
     let res = lilac_resolve::resolve(&project, &mut diags);
     let mut types = Types::new();
     let options = lilac_typeck::Options {
+        retain: false,
         target,
         require_entry: false,
         check_unused: true,
