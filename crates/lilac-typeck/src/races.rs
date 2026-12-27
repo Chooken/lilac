@@ -232,9 +232,14 @@ impl<'c, 'a> Program<'c, 'a> {
         let asked = self.roots().chain(self.library_exports());
         let asked = asked.chain(self.ends()).chain(self.hook("@disconnect"));
         let mut reached = Callees::new(self);
-        reached.add(asked.chain(lent));
+        let mut new = reached.add(asked.chain(lent));
+        let mut done = Walked {
+            summaries: vec![Summary::default(); self.funcs.len()],
+            events: vec![Vec::new(); self.funcs.len()],
+        };
         loop {
-            let events = self.events_of(&reached)?;
+            self.walk_from(&reached, &new, &mut done)?;
+            let events = &done.events;
             // A function given away, or run by a thread, is called by none.
             let known = &reached.of;
             let used = events.iter().flatten().flat_map(|event| match &event.what {
@@ -244,14 +249,15 @@ impl<'c, 'a> Program<'c, 'a> {
             });
             let missing: Vec<usize> = used.filter(|index| known[*index].is_none()).collect();
             if missing.is_empty() {
-                return Some(events);
+                return Some(done.events);
             }
-            reached.add(missing.into_iter());
+            new = reached.add(missing.into_iter());
         }
     }
 
-    /// What each function `reached` does.
-    fn events_of(&self, reached: &Callees) -> Option<Vec<Vec<Event>>> {
+    /// Walks the functions `new` among those `reached`, and again those that use
+    /// what is new.
+    fn walk_from(&self, reached: &Callees, new: &[usize], done: &mut Walked) -> Option<()> {
         let callees: Vec<Vec<usize>> = reached
             .of
             .iter()
@@ -269,23 +275,28 @@ impl<'c, 'a> Program<'c, 'a> {
                 used_by[*callee].push(place[index]);
             }
         }
-        let mut summaries = vec![Summary::default(); self.funcs.len()];
-        let mut events = vec![Vec::new(); self.funcs.len()];
-        let is_reached = |at: &usize| reached.of[order[*at]].is_some();
-        let mut queue: BTreeSet<usize> = (0..self.funcs.len()).filter(is_reached).collect();
+        // A function given away is among nobody's callees.
+        for (index, events) in done.events.iter().enumerate() {
+            for event in events {
+                if let What::Call(called) = event.what {
+                    used_by[called].push(place[index]);
+                }
+            }
+        }
+        let mut queue: BTreeSet<usize> = new.iter().map(|index| place[*index]).collect();
         while let Some(at) = queue.pop_first() {
             if self.c.cancelled() {
                 return None;
             }
             let index = order[at];
-            let (summary, does) = walk::walk(self, &summaries, index);
-            events[index] = does;
-            if summary != summaries[index] {
-                summaries[index] = summary;
+            let (summary, does) = walk::walk(self, &done.summaries, index);
+            done.events[index] = does;
+            if summary != done.summaries[index] {
+                done.summaries[index] = summary;
                 queue.extend(used_by[index].iter().copied());
             }
         }
-        Some(events)
+        Some(())
     }
 
     /// `E101` for each global an exclusive value has while a function that
@@ -374,6 +385,13 @@ impl<'c, 'a> Program<'c, 'a> {
     }
 }
 
+/// What is known of each function so far.
+struct Walked {
+    summaries: Vec<Summary>,
+    /// What it does, in order.
+    events: Vec<Vec<Event>>,
+}
+
 /// What each function calls, for those reached from what was asked for.
 struct Callees<'p, 'c, 'a> {
     program: &'p Program<'c, 'a>,
@@ -388,16 +406,19 @@ impl<'p, 'c, 'a> Callees<'p, 'c, 'a> {
         }
     }
 
-    /// Adds `asked` and everything they may call.
-    fn add(&mut self, asked: impl Iterator<Item = usize>) {
+    /// Adds `asked` and everything they may call. Gives those that are new.
+    fn add(&mut self, asked: impl Iterator<Item = usize>) -> Vec<usize> {
+        let mut new = Vec::new();
         let mut queue: Vec<usize> = asked.collect();
         while let Some(index) = queue.pop() {
             if self.of[index].is_none() {
                 let callees = walk::callees(self.program, index);
                 queue.extend(callees.iter().copied());
                 self.of[index] = Some(callees);
+                new.push(index);
             }
         }
+        new
     }
 }
 

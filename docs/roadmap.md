@@ -226,11 +226,26 @@ build, and leaves nothing to keep right between two. Both compilers in turn, med
 
 145 more random edits made what a build from nothing makes.
 
-Still to do, the largest first:
+The timings above are with `check-unused = false`. What is left is for every debug build, not
+the watch alone, which is quick enough (decided 2026-12-28). With the settings a project
+has by default, Waffle's editor takes 1.9 s after a small edit, 3.0 s from nothing and 1.6 s
+to check. **Checking on several threads** is what would help most: it is 0.87 s of every
+`build`, `check` and `test`. The passes that only read checked bodies are
+done (2026-12-28): ownership and the summaries of `E099` run on several threads, and
+`E103` no longer starts over for each function it finds. Medians of seven, on a
+busier machine than above:
 
-1. **The passes over the whole program**: `E099` and `E103` walk every body each time
-   (0.15 s). They need only those whose callees do something else than before.
-2. **More edits**: a new function, or a file with a closure.
+| Waffle's editor, as its project says | Before | Now |
+|---|---|---|
+| `lilac build` after another text | 2.37 s | 2.00 s |
+| `lilac build` from nothing | 3.40 s | 2.99 s |
+| `lilac check` | 2.07 s | 1.63 s |
+
+The bodies themselves are still one thread's: checking one may ask for others (a
+generic's instances), so they cannot just be shared out as lowering's are. About 40%
+of their time is Windows' memory allocator, which comes first.
+Release builds (11.5 s, optimized as one piece) stay as they are: there the
+program's speed counts.
 
 ---
 

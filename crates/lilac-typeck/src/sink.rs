@@ -81,12 +81,22 @@ impl<'a> Sink<'a> {
         self.diags.emit(warning);
     }
 
-    /// How many errors were reported (held ones not included).
+    /// How many diagnostics were reported.
+    pub(crate) fn count(&self) -> usize {
+        self.diags.diagnostics().len()
+    }
+
+    /// Moves the last `count` reported before those from `place` on.
+    pub(crate) fn move_last(&mut self, count: usize, place: usize) {
+        self.diags.move_last(count, place);
+    }
+
     /// Whether nothing was reported, not even a warning.
     pub(crate) fn is_empty(&self) -> bool {
         self.diags.diagnostics().is_empty()
     }
 
+    /// How many errors were reported (held ones not included).
     pub(crate) fn error_count(&self) -> usize {
         self.diags.error_count()
     }

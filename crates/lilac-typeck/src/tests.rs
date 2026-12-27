@@ -4335,3 +4335,28 @@ main: function () nothing {
     );
     assert_eq!(found, [("bad".to_owned(), ConstantPanic::ByZero)]);
 }
+
+/// Ownership is settled after every body has checked, but its errors come
+/// where they would if it were settled with each: in the functions' order.
+#[test]
+fn ownership_errors_keep_their_place() {
+    let src = "Owned: structure { n: @bit8 }\n\
+         @on_drop: function (it: ref Owned) nothing { }\n\
+         keep: function (it: Owned) nothing { }\n\
+         twice[T]: function (it: T) nothing {\n    keep(@move(it))\n    keep(@move(it))\n}\n\
+         a: function () out: @bit8 { }\n\
+         b: function () nothing { one }\n\
+         c: function (it: Owned) nothing {\n    keep(it)\n    keep(it)\n}\n\
+         d: function () nothing { two }\n\
+         e: function (it: Owned) nothing { twice[Owned](it) }\n\
+         f: function () out: @bit8 { }\n\
+         main: function () nothing { three }\n";
+    let diags = check_src(src);
+    let codes = codes_of(&diags);
+    assert_eq!(
+        codes,
+        ["E065", "E021", "E063", "E021", "E065", "E021", "E042"],
+        "{:?}",
+        messages(&diags)
+    );
+}

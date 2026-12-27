@@ -243,11 +243,11 @@ impl Checker<'_> {
         let entry_roots = std::mem::take(&mut self.work.entry_roots);
         let locals = std::mem::take(&mut self.lengths.body_locals);
         self.lengths.checking.push(key.def);
+        // One checked inside another body is needed at once.
+        let is_urgent = outer.is_some();
         let func = self.with_env(env, |c| {
             let mut func = c.check_func(key, &decl, &sig, span);
-            // Ownership is decided on bodies that checked: an error left
-            // poison and error types it would only repeat.
-            if !c.diags.holds_error() {
+            if is_urgent && !c.diags.holds_error() {
                 c.check_places(&mut func);
             }
             func
@@ -274,11 +274,14 @@ impl Checker<'_> {
                 State::Done
             };
         }
-        self.settle(key, held);
-        self.work
-            .func_index
-            .insert(key.clone(), self.out.funcs.len());
-        self.out.funcs.push(func);
+        // Ownership is decided on bodies that checked: an error left poison and
+        // error types it would only repeat.
+        if failed || is_urgent {
+            self.settle(key, held);
+            self.record_func(func);
+        } else {
+            self.wait_for_ownership(func, held);
+        }
     }
 
     fn check_func(&mut self, key: &FuncKey, decl: &FuncDecl, sig: &FuncSig, span: Span) -> HirFunc {

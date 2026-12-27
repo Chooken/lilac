@@ -48,6 +48,7 @@ use lilac_span::Span;
 use lilac_ty::{TypeId, TypeKind, TypeRef};
 
 use crate::accesses::Accesses;
+use crate::fixpoint::{self, Known};
 use crate::{Checker, State};
 
 /// The most fields a [`Point`] names: past them it stands for the whole
@@ -360,6 +361,19 @@ impl Facts<'_, '_> {
         found.unwrap_or((fields.len(), ty))
     }
 
+    /// The functions `func` calls by name, whose bodies are known.
+    fn callees(&self, func: &HirFunc) -> Vec<usize> {
+        let mut callees = BTreeSet::new();
+        if let Some(body) = &func.body {
+            body.walk_exprs(&mut |expr| {
+                if let HirExprKind::Call { callee, .. } = &expr.kind {
+                    callees.extend(self.func(callee));
+                }
+            });
+        }
+        callees.into_iter().collect()
+    }
+
     /// The function `callee` names, when its body is known.
     fn func(&self, callee: &HirCallee) -> Option<usize> {
         match callee {
@@ -484,46 +498,16 @@ impl Checker<'_> {
         let keys = funcs.iter().enumerate();
         let index = Arc::new(keys.map(|(index, func)| (&func.key, index)).collect());
         let mut facts = Facts::new(self, funcs, &index);
-        let callees: Vec<Vec<usize>> = funcs
-            .iter()
-            .map(|func| {
-                let mut callees = BTreeSet::new();
-                if let Some(body) = &func.body {
-                    body.walk_exprs(&mut |expr| {
-                        if let HirExprKind::Call { callee, .. } = &expr.kind {
-                            callees.extend(facts.func(callee));
-                        }
-                    });
-                }
-                callees.into_iter().collect()
-            })
-            .collect();
-        // Callees first, so most bodies are walked once.
-        let order = callees_first(&callees);
-        let mut place = vec![0; funcs.len()];
-        for (at, index) in order.iter().enumerate() {
-            place[*index] = at;
-        }
-        // Who calls each function, to walk again when its summary grows.
-        let mut used_by: Vec<Vec<usize>> = vec![Vec::new(); funcs.len()];
-        for (index, callees) in callees.iter().enumerate() {
-            for callee in callees {
-                used_by[*callee].push(place[index]);
-            }
-        }
-        let mut summaries = vec![Summary::default(); funcs.len()];
-        let mut queue: BTreeSet<usize> = (0..funcs.len()).collect();
-        while let Some(at) = queue.pop_first() {
+        let start = || Facts::new(self, funcs, &index);
+        let callees = parallel::each(funcs.len(), start, |facts, at| facts.callees(&funcs[at]));
+        let summaries = fixpoint::solve(&callees, start, |facts, known, at| {
             if self.cancelled() {
-                return Found::default();
+                return Summary::default();
             }
-            let index = order[at];
-            let summary = walk::summarize(&facts, &summaries, &funcs[index]);
-            if summary != summaries[index] {
-                summaries[index] = summary;
-                // One not walked yet is still in the queue.
-                queue.extend(used_by[index].iter().copied());
-            }
+            walk::summarize(facts, known, &funcs[at])
+        });
+        if self.cancelled() {
+            return Found::default();
         }
         let values = self.values_taken(funcs);
         if !accessing.is_empty() {
@@ -661,4 +645,22 @@ fn effects(facts: &Facts, summaries: &[Summary]) -> HashMap<DefId, Effects> {
         }
     }
     all
+}
+
+/// The summaries a walk asks for: those of all functions, or of those looked at
+/// so far.
+trait Summaries {
+    fn of(&self, index: usize) -> &Summary;
+}
+
+impl Summaries for Vec<Summary> {
+    fn of(&self, index: usize) -> &Summary {
+        &self[index]
+    }
+}
+
+impl Summaries for Known<'_, Summary> {
+    fn of(&self, index: usize) -> &Summary {
+        Known::of(self, index)
+    }
 }

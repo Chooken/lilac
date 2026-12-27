@@ -43,14 +43,16 @@ pub(crate) mod loans;
 use lilac_error::{codes, Diagnostic};
 use lilac_hir::{
     ExprId, HirBlock, HirCallee, HirDrop, HirExpr, HirExprKind, HirFunc, HirLocal, HirOld, HirPath,
-    HirStmt, Intrinsic, LocalId,
+    HirStmt, Intrinsic, Layout, LocalId,
 };
 use lilac_resolve::{DefId, DefKind};
 use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::{BytePos, Span};
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
+use crate::copying::CopyRules;
 use crate::reflect::{Assumption, Facts};
+use crate::sink::Pending;
 use crate::{Checker, Requirement};
 use loans::{Access, Loans};
 
@@ -275,10 +277,18 @@ enum Origin {
 }
 
 impl Checker<'_> {
-    /// Runs the ownership pass over `func`'s body (see the module docs).
+    /// Runs the ownership pass over `func`'s body now, and holds what it finds.
     pub(crate) fn check_places(&mut self, func: &mut HirFunc) {
+        let decided = self.with_copy_rules(|rules, c| c.decide_places(func, rules));
+        for pending in self.keep_lent(&func.key, decided) {
+            self.diags.push(pending);
+        }
+    }
+
+    /// Runs the ownership pass over `func`'s body (see the module docs).
+    pub(crate) fn decide_places(&self, func: &mut HirFunc, rules: &mut CopyRules) -> Decided {
         let Some(mut body) = func.body.take() else {
-            return;
+            return Decided::default();
         };
         let (successes, failures) = match func.failure {
             Some(failure) => {
@@ -311,6 +321,9 @@ impl Checker<'_> {
         let hands_back_self = self.hands_back_self(func.key.def);
         let mut pass = Pass {
             c: self,
+            rules,
+            assumed: Vec::new(),
+            held: Vec::new(),
             never,
             locals: &mut func.locals,
             flags: &mut func.flags,
@@ -345,12 +358,13 @@ impl Checker<'_> {
             pass.check_outs(false, end, &mut drops);
             push_drops(&mut stmts, drops, end);
         }
-        let lent = std::mem::take(&mut pass.lent);
-        if !lent.is_empty() {
-            self.lent.insert(func.key.clone(), lent);
-        }
+        let decided = Decided {
+            held: pass.held,
+            lent: pass.lent,
+        };
         body.stmts = stmts;
         func.body = Some(body);
+        decided
     }
 
     /// Whether what the function `def` hands back may point into its
@@ -413,131 +427,18 @@ impl Checker<'_> {
         false
     }
 
-    /// [`Checker::is_copyable`] once the program has checked, for a
-    /// message: `false` when nobody asked before.
-    pub(crate) fn copies(&self, ty: TypeRef) -> bool {
-        match self.types.kind(ty.id) {
-            TypeKind::Object(_) | TypeKind::Instance { .. } | TypeKind::Array { .. } => {
-                self.layouts.copyable.get(&ty.id).copied().unwrap_or(false)
-            }
-            _ => true,
-        }
-    }
-
-    /// Whether reading a place of type `ty` copies it (else it moves): its
-    /// own `@on_copy` copies, its own `@on_drop` moves, and otherwise it
-    /// copies when every field (or payload) does.
-    pub(crate) fn is_copyable(&mut self, ty: TypeRef) -> bool {
-        if ty.is_ref || self.assumed.copyable.contains(&ty.id) {
-            return true;
-        }
-        // An assumption may change the answer, so none is cached under one.
-        let assuming = !self.assumed.copyable.is_empty();
-        if let Some(known) = self.layouts.copyable.get(&ty.id).filter(|_| !assuming) {
-            return *known;
-        }
-        let result = match self.types.kind(ty.id).clone() {
-            TypeKind::Array { elem, .. } => self.is_copyable(TypeRef::value(elem)),
-            TypeKind::Object(_) | TypeKind::Instance { .. } => {
-                if self.raii_hook("@on_copy", ty.id).is_some() {
-                    true
-                } else if self.raii_hook("@on_drop", ty.id).is_some() {
-                    false
-                } else {
-                    self.slot_types(ty)
-                        .into_iter()
-                        .all(|slot| self.is_copyable(slot))
-                }
-            }
-            _ => return true,
-        };
-        if !assuming && self.out.layouts.contains_key(&ty.id) {
-            self.layouts.copyable.insert(ty.id, result);
-        }
-        result
-    }
-
-    /// Why a `ty` does not copy: the type in it (`ty` itself, or one of
-    /// its slots, however deep) with an `@on_drop` and no `@on_copy`.
-    /// `None` when it copies.
-    fn copy_blocker(&mut self, ty: TypeRef) -> Option<TypeRef> {
-        if self.is_copyable(ty) {
-            return None;
-        }
-        if let TypeKind::Array { elem, .. } = self.types.kind(ty.id).clone() {
-            return self.copy_blocker(TypeRef::value(elem));
-        }
-        if self.raii_hook("@on_drop", ty.id).is_some() {
-            return Some(ty);
-        }
-        self.slot_types(ty)
-            .into_iter()
-            .find_map(|slot| self.copy_blocker(slot))
-    }
-
-    /// Whether dropping a `ty` does anything: its own `@on_drop`, or a slot
-    /// that needs a drop (lowering's rule).
-    pub(crate) fn needs_drop(&mut self, ty: TypeRef) -> bool {
-        if ty.is_ref {
-            return false;
-        }
-        if let Some(known) = self.layouts.droppable.get(&ty.id) {
-            return *known;
-        }
-        let result = match self.types.kind(ty.id) {
-            TypeKind::Object(_) | TypeKind::Instance { .. } => {
-                self.raii_hook("@on_drop", ty.id).is_some()
-                    || self
-                        .slot_types(ty)
-                        .into_iter()
-                        .any(|slot| self.needs_drop(slot))
-            }
-            _ => return false,
-        };
-        if self.out.layouts.contains_key(&ty.id) {
-            self.layouts.droppable.insert(ty.id, result);
-        }
-        result
-    }
-
-    /// Whether copying a `ty` runs an `@on_copy`: its own, or a slot's
-    /// (lowering's rule).
-    pub(crate) fn needs_copy(&mut self, ty: TypeRef) -> bool {
-        if ty.is_ref {
-            return false;
-        }
-        if let Some(known) = self.layouts.copy_hooked.get(&ty.id) {
-            return *known;
-        }
-        let result = match self.types.kind(ty.id) {
-            TypeKind::Object(_) | TypeKind::Instance { .. } => {
-                self.raii_hook("@on_copy", ty.id).is_some()
-                    || self
-                        .slot_types(ty)
-                        .into_iter()
-                        .any(|slot| self.needs_copy(slot))
-            }
-            _ => return false,
-        };
-        if self.out.layouts.contains_key(&ty.id) {
-            self.layouts.copy_hooked.insert(ty.id, result);
-        }
-        result
-    }
-
     /// Whether `ty` has its own `@on_drop`.
     fn has_own_drop(&self, ty: TypeRef) -> bool {
         !ty.is_ref && self.raii_hook("@on_drop", ty.id).is_some()
     }
 
     /// The field types of an object, or the payload types of an enum.
-    fn slot_types(&self, ty: TypeRef) -> Vec<TypeRef> {
+    pub(crate) fn slot_types(&self, ty: TypeRef) -> Vec<TypeRef> {
         match self.out.layouts.get(&ty.id) {
-            Some(
-                lilac_hir::Layout::Object { fields }
-                | lilac_hir::Layout::Union { variants: fields },
-            ) => fields.iter().map(|(_, ty)| *ty).collect(),
-            Some(lilac_hir::Layout::Enum { variants, .. }) => {
+            Some(Layout::Object { fields } | Layout::Union { variants: fields }) => {
+                fields.iter().map(|(_, ty)| *ty).collect()
+            }
+            Some(Layout::Enum { variants, .. }) => {
                 variants.iter().filter_map(|(_, ty)| *ty).collect()
             }
             None => Vec::new(),
@@ -558,17 +459,34 @@ impl FieldTypes for Checker<'_> {
         if ty.is_ref {
             return Vec::new();
         }
-        self.fields_of(ty.id)
-            .map(|fields| fields.into_iter().map(|(_, ty)| ty).collect())
-            .unwrap_or_default()
+        match self.out.layouts.get(&ty.id) {
+            Some(Layout::Object { fields } | Layout::Union { variants: fields }) => {
+                fields.iter().map(|(_, ty)| *ty).collect()
+            }
+            _ => Vec::new(),
+        }
     }
+}
+
+/// What the ownership pass over one body leaves beside the body.
+#[derive(Default)]
+pub(crate) struct Decided {
+    /// What there is to report.
+    pub held: Vec<Pending>,
+    /// What its exclusive values have during calls, for `races.rs`.
+    pub lent: Vec<loans::Lent>,
 }
 
 /// The ownership pass over one body.
 // Independent facts about the body and the walk.
 #[allow(clippy::struct_excessive_bools)]
 struct Pass<'p, 'a> {
-    c: &'p mut Checker<'a>,
+    c: &'p Checker<'a>,
+    rules: &'p mut CopyRules,
+    /// The types a test says copy, over the code being walked.
+    assumed: Vec<TypeId>,
+    /// What there is to report.
+    held: Vec<Pending>,
     /// Whether the function's out is `never`.
     never: bool,
     locals: &'p mut Vec<HirLocal>,
@@ -793,7 +711,7 @@ impl Pass<'_, '_> {
             self.init(local, Own::Full);
         }
         let mut stmts = Vec::new();
-        let assumed = self.c.assumed.copyable.len();
+        let assumed = self.assumed.len();
         for stmt in std::mem::take(&mut block.stmts) {
             // An `if` whose one side leaves proves something of the rest.
             let proved = match &stmt {
@@ -803,7 +721,7 @@ impl Pass<'_, '_> {
             self.stmt(stmt, &mut stmts);
             self.assume_copyable(&proved);
         }
-        self.c.assumed.copyable.truncate(assumed);
+        self.assumed.truncate(assumed);
         if self.state.is_some() {
             let end = end_of(block.span);
             let drops = self.frame_drops(self.frames.len() - 1, end);
@@ -892,10 +810,10 @@ impl Pass<'_, '_> {
 
     /// Runs `walk` with the types `facts` name assumed to copy.
     fn assuming<R>(&mut self, facts: &[Assumption], walk: impl FnOnce(&mut Self) -> R) -> R {
-        let mark = self.c.assumed.copyable.len();
+        let mark = self.assumed.len();
         self.assume_copyable(facts);
         let result = walk(self);
-        self.c.assumed.copyable.truncate(mark);
+        self.assumed.truncate(mark);
         result
     }
 
@@ -904,7 +822,7 @@ impl Pass<'_, '_> {
         let types = facts
             .iter()
             .filter(|fact| fact.test == Intrinsic::IsCopyable);
-        self.c.assumed.copyable.extend(types.map(|fact| fact.owner));
+        self.assumed.extend(types.map(|fact| fact.owner));
     }
 
     fn lower_loop(&mut self, body: &mut HirBlock) {
@@ -1031,7 +949,9 @@ impl Pass<'_, '_> {
             Own::Full => HirOld::Full,
             Own::Empty(_) => HirOld::Empty(Vec::new()),
             Own::Maybe(_) | Own::Cond { .. } => {
-                if self.c.needs_drop(ty) || self.c.raii_hook("@on_override", ty.id).is_some() {
+                if self.rules.needs_drop(self.c, ty)
+                    || self.c.raii_hook("@on_override", ty.id).is_some()
+                {
                     HirOld::Maybe(self.flag(&path))
                 } else {
                     HirOld::Empty(Vec::new())
@@ -1130,7 +1050,7 @@ impl Pass<'_, '_> {
             }
             let side = if fails { "failure" } else { "success" };
             if !self.dry {
-                self.c.diags.emit(diagnostic.help(format!(
+                self.emit(diagnostic.help(format!(
                     "set every {side} out before the function {how}: an out starts empty"
                 )));
             }
@@ -1164,11 +1084,11 @@ impl Pass<'_, '_> {
     fn expr(&mut self, expr: &mut HirExpr, consume: bool) {
         let access = self.access.take();
         if let Some(path) = HirPath::of(expr) {
-            let moves = consume && !self.c.is_copyable(expr.ty);
+            let moves = consume && !self.rules.is_copyable(self.c, expr.ty, &self.assumed);
             let access = if moves { Some(Access::Change) } else { access };
             self.use_place(expr, access, consume);
             self.access = None;
-            if consume && !self.c.is_copyable(expr.ty) {
+            if consume && !self.rules.is_copyable(self.c, expr.ty, &self.assumed) {
                 self.move_borrowed(&path, expr.span, expr.ty, None);
                 self.move_path(&path, expr.span, Some(expr.ty));
                 let inner = std::mem::replace(expr, HirExpr::poison(expr.span));
@@ -1188,7 +1108,7 @@ impl Pass<'_, '_> {
             // Behind a `ref`, a global, or a field of a temporary.
             self.use_place(expr, access, consume);
             self.borrowed_place(expr);
-            if consume && !self.c.is_copyable(ty) {
+            if consume && !self.rules.is_copyable(self.c, ty, &self.assumed) {
                 self.cannot_move(expr, span);
             }
             return;
@@ -1424,7 +1344,7 @@ impl Pass<'_, '_> {
         if !self.never || self.dry || self.state.is_none() {
             return;
         }
-        self.c.diags.emit(
+        self.emit(
             Diagnostic::error(codes::E094, "a function whose out is `never` returns")
                 .label(at, true, label)
                 .help(
@@ -1447,7 +1367,7 @@ impl Pass<'_, '_> {
                 .as_ref()
                 .is_some_and(|state| state.borrowed.contains_key(&path.local))
             && self.waits_on(path.local).is_none()
-            && (self.c.needs_copy(ty) || self.c.needs_drop(ty))
+            && (self.rules.needs_copy(self.c, ty) || self.rules.needs_drop(self.c, ty))
     }
 
     /// For each parameter of `callee`, whether what it is given is
@@ -2070,7 +1990,7 @@ impl Pass<'_, '_> {
     /// nothing.
     fn capture(&mut self, scrutinee: &HirExpr, path: Option<&HirPath>, capture: LocalId) -> bool {
         let ty = self.local_ty(capture);
-        if self.c.is_copyable(ty) {
+        if self.rules.is_copyable(self.c, ty, &self.assumed) {
             return false;
         }
         let span = self.locals[capture.0 as usize].span;
@@ -2196,7 +2116,7 @@ impl Pass<'_, '_> {
                 "bind the value to a variable first, then move the field out of it",
             ),
         };
-        let what = if self.c.is_copyable(place.ty) {
+        let what = if self.rules.is_copyable(self.c, place.ty, &self.assumed) {
             "moved here".to_owned()
         } else {
             format!("`{shown}` cannot be copied, so this moves it")
@@ -2225,7 +2145,7 @@ impl Pass<'_, '_> {
         let shown = self.c.show(ty);
         let diagnostic =
             diagnostic.label(at, false, format!("{label}: `{shown}` cannot be copied"));
-        let Some(blocker) = self.c.copy_blocker(ty) else {
+        let Some(blocker) = self.rules.copy_blocker(self.c, ty, &self.assumed) else {
             return diagnostic;
         };
         let cause = self.c.show(blocker);
@@ -2346,7 +2266,7 @@ impl Pass<'_, '_> {
     /// maybe-full one drops when its flag is set, and a partly moved or
     /// discarded object drops the fields still in it, in declaration order.
     fn drops_of(&mut self, path: HirPath, ty: TypeRef, own: &Own, out: &mut Vec<HirDrop>) {
-        if !self.c.needs_drop(ty) {
+        if !self.rules.needs_drop(self.c, ty) {
             return;
         }
         match own {
@@ -2478,9 +2398,23 @@ impl Pass<'_, '_> {
     /// requirement, so a failing generic instance folds it into `E042`.
     fn report(&mut self, diagnostic: Diagnostic) {
         if !self.dry {
-            self.c
-                .emit_requirement(diagnostic, Requirement::Ownership, &[]);
+            self.held.push(Pending {
+                diagnostic,
+                requirement: Some(Requirement::Ownership),
+                dependent: false,
+                varies: false,
+            });
         }
+    }
+
+    /// Reports an error of the body's own, whatever its generic arguments.
+    fn emit(&mut self, diagnostic: Diagnostic) {
+        self.held.push(Pending {
+            diagnostic,
+            requirement: None,
+            dependent: false,
+            varies: false,
+        });
     }
 }
 

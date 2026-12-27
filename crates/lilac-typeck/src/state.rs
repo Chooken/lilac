@@ -10,7 +10,9 @@ use lilac_span::Span;
 use lilac_ty::{FuncSig, TypeId, TypeRef};
 
 use crate::closures::Bound;
+use crate::copying::CopyRules;
 use crate::hooks::Hooks;
+use crate::ownership::Waiting;
 use crate::{aliases, generics, reflect, Instance, TypeState};
 
 /// What the program declares, as it is resolved.
@@ -49,6 +51,8 @@ pub(crate) struct Worklist {
     /// Instances recursive requests put at the front of the queue while
     /// the current body is checked (`Checker::request`).
     pub front: usize,
+    /// The checked bodies whose ownership is still to be settled.
+    pub waiting: Vec<Waiting>,
     /// Where each checked instance is in `out.funcs`.
     pub func_index: HashMap<FuncKey, usize>,
     /// Whether every hook is parked until something checked uses it, not
@@ -108,12 +112,8 @@ pub(crate) struct TypeLayouts {
     /// Concrete `tagless either` types laid out so far, with their
     /// definitions, for the payload hook check.
     pub unions: Vec<(TypeId, DefId)>,
-    /// `Checker::is_copyable` per laid-out type.
-    pub copyable: HashMap<TypeId, bool>,
-    /// `Checker::needs_drop` per laid-out type.
-    pub droppable: HashMap<TypeId, bool>,
-    /// `Checker::needs_copy` per laid-out type.
-    pub copy_hooked: HashMap<TypeId, bool>,
+    /// Whether each laid-out type copies, and runs hooks.
+    pub copying: CopyRules,
     /// The declarations already reported for storing a `ref` (`E072`,
     /// `stored.rs`), by the type's span.
     pub stored_refs: HashSet<lilac_span::Span>,
@@ -157,9 +157,6 @@ pub(crate) struct GenericErrors {
 /// What reflection tests let the code they guard assume.
 #[derive(Default)]
 pub(crate) struct Assumed {
-    /// The types the ownership pass assumes copy over the code it walks
-    /// (`Checker::is_copyable` answers true for them).
-    pub copyable: Vec<TypeId>,
     /// The hooks a `@has_hook` test assumes over the code being checked
     /// (`reflect.rs`), kept here rather than on the `FnCx` since a
     /// conversion or a format slot finds its hook with none at hand.

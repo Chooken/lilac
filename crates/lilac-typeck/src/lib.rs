@@ -23,10 +23,12 @@ mod closures;
 mod condition_type;
 mod conditions;
 mod constants;
+mod copying;
 mod equality;
 mod expr;
 mod failure;
 mod fields;
+mod fixpoint;
 mod formats;
 mod generics;
 mod hooks;
@@ -38,6 +40,7 @@ mod literals;
 mod liveness;
 mod memory;
 mod own;
+mod ownership;
 mod paths;
 mod places;
 mod races;
@@ -544,11 +547,13 @@ impl Checker<'_> {
             };
             if self.cancelled() {
                 self.work.queue.clear();
+                self.work.waiting.clear();
                 return;
             }
             self.work.front = 0;
             self.check_instance(&key);
         }
+        self.decide_ownership();
         self.close_failures();
     }
 

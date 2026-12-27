@@ -803,9 +803,7 @@ impl Checker<'_> {
             self.out.funcs[index] = func;
             return;
         }
-        let index = self.out.funcs.len();
-        self.work.func_index.insert(func.key.clone(), index);
-        self.out.funcs.push(func);
+        self.record_func(func);
     }
 
     /// The fields of a closure: a variable for each of `captures` its `body`

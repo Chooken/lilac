@@ -16,7 +16,7 @@ use lilac_ty::{TypeId, TypeRef};
 
 use super::{
     access_of, global_of, is_no_local, Change, Facts, From, OutPoint, Owned, Point, Points, Shared,
-    Summary, What, ACCESS, ANYWHERE, GLOBAL, MAX_FIELDS, UNKNOWN,
+    Summaries, Summary, What, ACCESS, ANYWHERE, GLOBAL, MAX_FIELDS, UNKNOWN,
 };
 use crate::accesses::{address, Access, Accesses};
 
@@ -102,7 +102,7 @@ impl Event {
 
 struct Walk<'w, 'c, 'a> {
     facts: &'w Facts<'c, 'a>,
-    summaries: &'w [Summary],
+    summaries: &'w dyn Summaries,
     func: &'w HirFunc,
     /// Each parameter's index, by local.
     params: HashMap<u32, usize>,
@@ -127,7 +127,7 @@ struct Walk<'w, 'c, 'a> {
     notes: bool,
 }
 
-pub(super) fn summarize(facts: &Facts, summaries: &[Summary], func: &HirFunc) -> Summary {
+pub(super) fn summarize(facts: &Facts, summaries: &dyn Summaries, func: &HirFunc) -> Summary {
     let mut summary = Walk::run(facts, summaries, func, false, false).summary;
     let changes = std::mem::take(&mut summary.changes);
     let changes = settle(facts, changes.into_iter().map(|change| ((), change)));
@@ -169,7 +169,7 @@ fn settle<K: Copy + Ord>(
 /// when it `accesses` anything.
 pub(super) fn check(
     facts: &Facts,
-    summaries: &[Summary],
+    summaries: &dyn Summaries,
     func: &HirFunc,
     accesses: bool,
 ) -> (Vec<(Site, Diagnostic)>, Accesses) {
@@ -180,7 +180,7 @@ pub(super) fn check(
 impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
     fn run(
         facts: &'w Facts<'c, 'a>,
-        summaries: &'w [Summary],
+        summaries: &'w dyn Summaries,
         func: &'w HirFunc,
         reports: bool,
         notes: bool,
@@ -700,7 +700,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             _ => None,
         };
         let unseen;
-        let summaries: &'w [Summary] = self.summaries;
+        let summaries: &'w dyn Summaries = self.summaries;
         let summary = if let Some(what) = what {
             let Some(place) = args
                 .first()
@@ -720,7 +720,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             };
             &unseen
         } else if let Some(index) = self.facts.func(callee) {
-            &summaries[index]
+            summaries.of(index)
         } else {
             unseen = self.facts.unseen(callee);
             &unseen
@@ -1140,7 +1140,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         let outs = self
             .facts
             .func(callee)
-            .and_then(|func| self.summaries[func].outs.get(index));
+            .and_then(|func| self.summaries.of(func).outs.get(index));
         let mut is_unknown = outs.is_none();
         for out in outs.into_iter().flatten() {
             let arg = match out.from {

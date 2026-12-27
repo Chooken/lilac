@@ -360,6 +360,12 @@ impl Diags {
         ErrorGuaranteed(())
     }
 
+    /// Moves the last `count` recorded before those from `place` on: what was
+    /// found late, but belongs there.
+    pub fn move_last(&mut self, count: usize, place: usize) {
+        self.diagnostics[place..].rotate_right(count);
+    }
+
     /// The token for an error already reported, to pass poison along.
     /// Debug builds check that an error was recorded.
     #[must_use]

@@ -208,6 +208,7 @@ impl Checker<'_> {
                     {
                         self.check_instance(&key);
                     }
+                    self.decide_early(&key);
                     let func = self
                         .work
                         .func_index

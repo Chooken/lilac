@@ -2215,10 +2215,20 @@ Where things live:
   `Hooks::taking`), never by walking all overloads: there are hundreds, and every
   operator, hole, conversion and drop asks. `find_hook` takes the first
   parameter's type.
+- The ownership pass runs once the queue is empty, over all bodies on several threads
+  (`ownership.rs`, `Waiting`): `Pass` has a `&Checker`, answers about types of its
+  own (`copying.rs`, `CopyRules`) and errors of its own, which are reported where they
+  would have been had it run right after the body's check. So `HirExprKind::Move`,
+  drops and flags are missing in a body that waits: what reads one before the end
+  asks for it (`decide_early`; only `lengths.rs` does).
+- What a function does, told by its callees (the summaries of `stays.rs`), is `fixpoint.rs`'s
+  `solve`: callees first, on several threads, functions calling each other in a circle
+  together. A summary may only grow with those it is given, or it depends on the order.
 - Work that only reads the checked program and answers for one function alone
   (the errors of `stays.rs`, the constant walk) runs on several threads through
   `lilac_span::parallel`'s `each`, in the functions' order. `races.rs`
-  walks only the functions reached from what enters the program (`Callees`).
+  walks only the functions reached from what enters the program (`Callees`), and when it
+  finds more, goes on from what it knows (`walk_from`).
 - Lowering runs on several threads (`lilac-lower/src/shares.rs`, 22.5): each lowers a run
   of functions into a module of its own, joined in order, so the LIR is the
   one a single thread makes. A function may so depend on nothing another one's
