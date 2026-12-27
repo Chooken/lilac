@@ -21,6 +21,9 @@ target = "host"
 # Record panic stack traces (--stack-traces=). By default, in debug
 # builds only.
 # stack-traces = true
+# Panic when a number overflows, instead of wrapping around
+# (--overflow-checks=). By default, in debug builds only.
+# overflow-checks = true
 # Write debug information, so a debugger can step through the code
 # (--debug-info=). By default, in debug builds only.
 # debug-info = true

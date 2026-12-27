@@ -50,6 +50,21 @@ fn found(stderr: &str) -> Vec<(String, String)> {
 }
 
 #[test]
+fn an_arm_without_overflow_checks_names_the_flag() {
+    let source = "if @builtin.Build.overflow_checks == 0x0 {
+    fast: function () n: @bit32 => unchecked_typo
+}
+main: function () nothing {
+}
+";
+    let found = found(&check("arms_overflow_checks", source));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].0.contains("unchecked_typo"), "{found:?}");
+    let note = "when built with `--overflow-checks=off`";
+    assert!(found[0].1.contains(note), "{found:?}");
+}
+
+#[test]
 fn every_arm_is_checked_as_a_build_that_picks_it() {
     let stderr = check(
         "arms_builds",

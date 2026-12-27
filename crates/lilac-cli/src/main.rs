@@ -42,7 +42,7 @@ const COMMANDS: [&str; 11] = [
 ];
 
 /// Every flag any command takes (without its `=value`), for did-you-mean.
-const FLAGS: [&str; 24] = [
+const FLAGS: [&str; 25] = [
     "--error-format",
     "--verify-ir",
     "--color",
@@ -51,6 +51,7 @@ const FLAGS: [&str; 24] = [
     "--mode",
     "--release",
     "--stack-traces",
+    "--overflow-checks",
     "--debug-info",
     "--dump-lir",
     "--lib",
@@ -94,8 +95,8 @@ fn unknown_flag(arg: &str) -> String {
 }
 
 fn usage() -> &'static str {
-    "usage:\n  lilac check [<file-or-dir>] [--error-format=human|json] [--color=auto|always|never] [--target=<triple>|host] [--verbose] [--mode=debug|release|release-small] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-ir [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-llvm [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]
-  lilac build [<file-or-dir>] [-o <path>] [--build-dir=<dir>] [--mode=debug|release|release-small] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--debug-info=on|off] [--target=<triple>|host] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--linker=<path>] [--link-arg=<arg>]... [--timings] [--verify-ir] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never] [--dump-lir=<dir>]
+    "usage:\n  lilac check [<file-or-dir>] [--error-format=human|json] [--color=auto|always|never] [--target=<triple>|host] [--verbose] [--mode=debug|release|release-small] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-ir [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-llvm [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]
+  lilac build [<file-or-dir>] [-o <path>] [--build-dir=<dir>] [--mode=debug|release|release-small] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--debug-info=on|off] [--target=<triple>|host] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--linker=<path>] [--link-arg=<arg>]... [--timings] [--verify-ir] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never] [--dump-lir=<dir>]
   lilac run [<file-or-dir>] [--device=<id>] and `lilac build`'s options [-- <arguments>...]
   lilac test [<file-or-dir>] [--filter=<text>]... and `lilac build`'s options
   lilac init [<dir>] [-q|--quiet]
@@ -416,8 +417,8 @@ fn parse_on_off(flag: &str, value: &str) -> Result<bool, ExitCode> {
 }
 
 /// Parses the flags that override a scalar setting (`--mode=`,
-/// `--release`, `--stack-traces=` and `--libc[=on|off]`), returning `true`
-/// when `arg` was one.
+/// `--release`, `--stack-traces=`, `--libc[=on|off]` and so on), returning
+/// `true` when `arg` was one.
 fn parse_setting_flag(arg: &str, overrides: &mut Overrides) -> Result<bool, ExitCode> {
     if arg == "--release" {
         overrides.mode = Some(OptimizeMode::Release);
@@ -429,6 +430,8 @@ fn parse_setting_flag(arg: &str, overrides: &mut Overrides) -> Result<bool, Exit
         overrides.mode = Some(parsed);
     } else if let Some(value) = arg.strip_prefix("--stack-traces=") {
         overrides.stack_traces = Some(parse_on_off("--stack-traces", value)?);
+    } else if let Some(value) = arg.strip_prefix("--overflow-checks=") {
+        overrides.overflow_checks = Some(parse_on_off("--overflow-checks", value)?);
     } else if let Some(value) = arg.strip_prefix("--debug-info=") {
         overrides.debug_info = Some(parse_on_off("--debug-info", value)?);
     } else if let Some(name) = arg.strip_prefix("--cpu=") {

@@ -1,0 +1,12 @@
+// build-arg: --release
+// build-arg: --overflow-checks=on
+// expect-error: E085
+// expect-stderr: error[E085]: attempt to add with overflow
+// With the checks on, a constant that overflows is known while compiling in a
+// Release build too.
+
+using Standard
+
+main: function () nothing {
+    past: Int8 = Int8.MAX + 1
+}

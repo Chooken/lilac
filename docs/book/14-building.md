@@ -71,7 +71,7 @@ wrapping_add: -56
 checked_add: overflow
 saturating_add: 127
 panic: attempt to add with overflow
-  at Standard.Int8.@add (Standard/int8.lilac:40:99)
+  at Standard.Int8.@add (Standard/int8.lilac:40:100)
   at grow (main.lilac:4:38)
   at main (main.lilac:15:22)
 ```
@@ -97,6 +97,17 @@ the same in every mode:
 - `overflowing_add` gives the wrapped result and whether it overflowed.
 
 Each has `subtract`, `multiply`, `negate` and `pow` versions too.
+
+If a wrong number would do more harm than a slower program, keep the checks in a
+release build with `--overflow-checks=on`, or `overflow-checks = true` under
+`[build]` in `lilac.toml`. `off` takes them out of a debug build. They cover `+`,
+`-`, `*`, negation and the methods built on them, and shifts past the end of a
+`Bits32` and the like. Dividing by zero panics in every build.
+
+Most programs won't notice the cost: a game measured with and without them ran at
+the same speed. A tight loop over many numbers does. The processor can add several
+at once only when nothing has to be checked in between, so summing a long list took
+eight times as long.
 
 ### Stack traces
 
@@ -354,7 +365,7 @@ library. Chapter 18 covers using C code.
 
 - `debug` (default), `release` (`--release`), `release-small`.
 - Debug mode panics on overflow and keeps stack traces; release mode
-  doesn't. Use `wrapping_`, `checked_`, `saturating_` and
+  doesn't. `--overflow-checks` and `--stack-traces` change either. Use `wrapping_`, `checked_`, `saturating_` and
   `overflowing_` methods to say what overflow should do.
 - Builds go in `build/<mode>/`, and `build/<target>/<mode>/` for other
   targets.

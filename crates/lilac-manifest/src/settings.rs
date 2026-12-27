@@ -187,6 +187,14 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         section: "build",
+        key: "overflow-checks",
+        kind: Kind::Bool,
+        default: None,
+        flag: Some("--overflow-checks="),
+        about: "Panic when a number overflows, instead of wrapping around. By default, in debug builds only.",
+    },
+    Setting {
+        section: "build",
         key: "debug-info",
         kind: Kind::Bool,
         default: None,
@@ -513,6 +521,8 @@ pub struct Manifest {
     pub target: Option<Spanned<TargetChoice>>,
     /// `build.stack-traces`.
     pub stack_traces: Option<Spanned<bool>>,
+    /// `build.overflow-checks`.
+    pub overflow_checks: Option<Spanned<bool>>,
     /// `build.debug-info`.
     pub debug_info: Option<Spanned<bool>>,
     /// `build.dir`, as written.
@@ -558,6 +568,7 @@ impl Manifest {
             mode: None,
             target: None,
             stack_traces: None,
+            overflow_checks: None,
             debug_info: None,
             build_dir: None,
             emit: None,
@@ -761,6 +772,10 @@ impl Reader<'_> {
             "stack-traces" => {
                 let read = self.boolean(&name, value);
                 self.manifest.stack_traces = read.map(|value| Spanned { value, span });
+            }
+            "overflow-checks" => {
+                let read = self.boolean(&name, value);
+                self.manifest.overflow_checks = read.map(|value| Spanned { value, span });
             }
             "debug-info" => {
                 let read = self.boolean(&name, value);
@@ -1351,6 +1366,8 @@ pub struct Overrides {
     pub target: Option<TargetChoice>,
     /// `--stack-traces=`.
     pub stack_traces: Option<bool>,
+    /// `--overflow-checks=`.
+    pub overflow_checks: Option<bool>,
     /// `--debug-info=`.
     pub debug_info: Option<bool>,
     /// `--build-dir=`.
@@ -1399,6 +1416,9 @@ pub struct Settings {
     /// Stack traces: `--stack-traces=` over `build.stack-traces`. `build`
     /// defaults it from the mode; `check` and `emit-*` take only the flag.
     pub stack_traces: Option<bool>,
+    /// Overflow checks: `--overflow-checks=` over `build.overflow-checks`.
+    /// The driver defaults it from the mode.
+    pub overflow_checks: Option<bool>,
     /// Debug information: `--debug-info=` over `build.debug-info`. `build`
     /// defaults it from the mode.
     pub debug_info: Option<bool>,
@@ -1447,6 +1467,7 @@ impl Settings {
             mode: overrides.mode.unwrap_or_default(),
             target: overrides.target.map(choose),
             stack_traces: overrides.stack_traces,
+            overflow_checks: overrides.overflow_checks,
             debug_info: overrides.debug_info,
             build_dir: overrides.build_dir.clone(),
             emit: overrides.emit.unwrap_or_default(),
@@ -1486,6 +1507,9 @@ impl Settings {
             settings.stack_traces = settings
                 .stack_traces
                 .or_else(|| spanned_value(manifest.stack_traces.as_ref()));
+            settings.overflow_checks = settings
+                .overflow_checks
+                .or_else(|| spanned_value(manifest.overflow_checks.as_ref()));
             settings.debug_info = settings
                 .debug_info
                 .or_else(|| spanned_value(manifest.debug_info.as_ref()));

@@ -1,6 +1,6 @@
 // expect-exit: 101
 // expect-stderr: panic: bit index out of range
-// expect-stderr:   at Standard.Bits32.bit_index (Standard/bits32.lilac:26:82)
+// expect-stderr:   at Standard.Bits32.bit_index (Standard/bits32.lilac:26:83)
 // expect-stderr:   at Standard.Bits32.bit (Standard/bits32.lilac:37:82)
 // expect-stderr:   at Standard.Bits32.set (Standard/bits32.lilac:65:67)
 // expect-stderr:   at main (bits_index_out_of_range.lilac:15:19)

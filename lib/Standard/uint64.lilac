@@ -3,8 +3,8 @@
 /// A unsigned 64-bit integer, from 0 to 2^64 - 1.
 ///
 /// `+`, `-` and `*` panic on overflow in Debug builds and wrap in
-/// Release; the `wrapping_*` methods wrap in every mode. `/` and `%`
-/// panic on a zero divisor.
+/// Release (`build.overflow-checks` changes either); the `wrapping_*`
+/// methods wrap in every build. `/` and `%` panic on a zero divisor.
 Uint64: structure {
 
     private {
@@ -18,11 +18,11 @@ Uint64: structure {
     MIN: Uint64 => Uint64 { data = 0x0 }
 
     @add: function (lhs: Uint64, rhs: Uint64) Uint64 =>
-        Uint64 { data = if @builtin.Build.mode == .Debug and @i_add_overflows_u_64(lhs.data, rhs.data) then @panic("attempt to add with overflow") else @i_add_64(lhs.data, rhs.data) }
+        Uint64 { data = if @builtin.Build.overflow_checks and @i_add_overflows_u_64(lhs.data, rhs.data) then @panic("attempt to add with overflow") else @i_add_64(lhs.data, rhs.data) }
     @sub: function (lhs: Uint64, rhs: Uint64) Uint64 =>
-        Uint64 { data = if @builtin.Build.mode == .Debug and @i_sub_overflows_u_64(lhs.data, rhs.data) then @panic("attempt to subtract with overflow") else @i_sub_64(lhs.data, rhs.data) }
+        Uint64 { data = if @builtin.Build.overflow_checks and @i_sub_overflows_u_64(lhs.data, rhs.data) then @panic("attempt to subtract with overflow") else @i_sub_64(lhs.data, rhs.data) }
     @mul: function (lhs: Uint64, rhs: Uint64) Uint64 =>
-        Uint64 { data = if @builtin.Build.mode == .Debug and @i_mul_overflows_u_64(lhs.data, rhs.data) then @panic("attempt to multiply with overflow") else @i_mul_64(lhs.data, rhs.data) }
+        Uint64 { data = if @builtin.Build.overflow_checks and @i_mul_overflows_u_64(lhs.data, rhs.data) then @panic("attempt to multiply with overflow") else @i_mul_64(lhs.data, rhs.data) }
     @div: function (lhs: Uint64, rhs: Uint64) Uint64 => Uint64 { data = @i_div_u_64(lhs.data, rhs.data) }
     @mod: function (lhs: Uint64, rhs: Uint64) Uint64 => Uint64 { data = @i_mod_u_64(lhs.data, rhs.data) }
 
@@ -34,11 +34,11 @@ Uint64: structure {
     // With a bit container on either side, so a literal operand
     // takes this type's width: `n * 2`, `1 < n`, `n == 0`.
     @add: function (lhs: Uint64, rhs: @bit64) Uint64 =>
-        Uint64 { data = if @builtin.Build.mode == .Debug and @i_add_overflows_u_64(lhs.data, rhs) then @panic("attempt to add with overflow") else @i_add_64(lhs.data, rhs) }
+        Uint64 { data = if @builtin.Build.overflow_checks and @i_add_overflows_u_64(lhs.data, rhs) then @panic("attempt to add with overflow") else @i_add_64(lhs.data, rhs) }
     @sub: function (lhs: Uint64, rhs: @bit64) Uint64 =>
-        Uint64 { data = if @builtin.Build.mode == .Debug and @i_sub_overflows_u_64(lhs.data, rhs) then @panic("attempt to subtract with overflow") else @i_sub_64(lhs.data, rhs) }
+        Uint64 { data = if @builtin.Build.overflow_checks and @i_sub_overflows_u_64(lhs.data, rhs) then @panic("attempt to subtract with overflow") else @i_sub_64(lhs.data, rhs) }
     @mul: function (lhs: Uint64, rhs: @bit64) Uint64 =>
-        Uint64 { data = if @builtin.Build.mode == .Debug and @i_mul_overflows_u_64(lhs.data, rhs) then @panic("attempt to multiply with overflow") else @i_mul_64(lhs.data, rhs) }
+        Uint64 { data = if @builtin.Build.overflow_checks and @i_mul_overflows_u_64(lhs.data, rhs) then @panic("attempt to multiply with overflow") else @i_mul_64(lhs.data, rhs) }
     @div: function (lhs: Uint64, rhs: @bit64) Uint64 => Uint64 { data = @i_div_u_64(lhs.data, rhs) }
     @mod: function (lhs: Uint64, rhs: @bit64) Uint64 => Uint64 { data = @i_mod_u_64(lhs.data, rhs) }
 
@@ -49,11 +49,11 @@ Uint64: structure {
     @eql: function (lhs: Uint64, rhs: @bit64) Bool => lhs.data == rhs
 
     @add: function (lhs: @bit64, rhs: Uint64) Uint64 =>
-        Uint64 { data = if @builtin.Build.mode == .Debug and @i_add_overflows_u_64(lhs, rhs.data) then @panic("attempt to add with overflow") else @i_add_64(lhs, rhs.data) }
+        Uint64 { data = if @builtin.Build.overflow_checks and @i_add_overflows_u_64(lhs, rhs.data) then @panic("attempt to add with overflow") else @i_add_64(lhs, rhs.data) }
     @sub: function (lhs: @bit64, rhs: Uint64) Uint64 =>
-        Uint64 { data = if @builtin.Build.mode == .Debug and @i_sub_overflows_u_64(lhs, rhs.data) then @panic("attempt to subtract with overflow") else @i_sub_64(lhs, rhs.data) }
+        Uint64 { data = if @builtin.Build.overflow_checks and @i_sub_overflows_u_64(lhs, rhs.data) then @panic("attempt to subtract with overflow") else @i_sub_64(lhs, rhs.data) }
     @mul: function (lhs: @bit64, rhs: Uint64) Uint64 =>
-        Uint64 { data = if @builtin.Build.mode == .Debug and @i_mul_overflows_u_64(lhs, rhs.data) then @panic("attempt to multiply with overflow") else @i_mul_64(lhs, rhs.data) }
+        Uint64 { data = if @builtin.Build.overflow_checks and @i_mul_overflows_u_64(lhs, rhs.data) then @panic("attempt to multiply with overflow") else @i_mul_64(lhs, rhs.data) }
     @div: function (lhs: @bit64, rhs: Uint64) Uint64 => Uint64 { data = @i_div_u_64(lhs, rhs.data) }
     @mod: function (lhs: @bit64, rhs: Uint64) Uint64 => Uint64 { data = @i_mod_u_64(lhs, rhs.data) }
 
@@ -175,7 +175,7 @@ Uint64: structure {
     /// `self^exponent`; panics on overflow in Debug builds and wraps in Release.
     pow: function (self: Uint64, exponent: Uint32) power: Uint64 {
         result: Uint64, overflowed: Bool = self.overflowing_pow(exponent)
-        if @builtin.Build.mode == .Debug and overflowed {
+        if @builtin.Build.overflow_checks and overflowed {
             @panic("attempt to multiply with overflow")
         }
         power = result

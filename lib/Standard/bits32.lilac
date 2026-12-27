@@ -20,10 +20,10 @@ Bits32: structure {
         data: @bit32
 
         shift_amount: function (index: Int) @bit32 =>
-            if @builtin.Build.mode == .Debug and (index < 0 or index >= 32) then @panic("shift amount out of range") else @truncate(index as @bit_native)
+            if @builtin.Build.overflow_checks and (index < 0 or index >= 32) then @panic("shift amount out of range") else @truncate(index as @bit_native)
 
         bit_index: function (index: Int) @bit32 =>
-            if @builtin.Build.mode == .Debug and (index < 0 or index >= 32) then @panic("bit index out of range") else @truncate(index as @bit_native)
+            if @builtin.Build.overflow_checks and (index < 0 or index >= 32) then @panic("bit index out of range") else @truncate(index as @bit_native)
     }
 
     /// No bits set.

@@ -242,6 +242,10 @@ pub struct Config {
     pub opts: Opts,
     /// Optimization level (read by the LLVM backend).
     pub optimize: OptimizeMode,
+    /// Whether arithmetic that overflows panics, which
+    /// `@builtin.Build.overflow_checks` says: by default, in Debug
+    /// ([`Config::checks_overflow`]).
+    pub overflow_checks: Option<bool>,
     /// The processor to build for, which says what
     /// `@builtin.Target.Features` holds.
     pub cpu: Cpu,
@@ -309,6 +313,15 @@ pub struct Config {
     pub cancel: Option<Arc<AtomicBool>>,
 }
 
+impl Config {
+    /// Whether this build's arithmetic panics when it overflows.
+    #[must_use]
+    pub fn checks_overflow(&self) -> bool {
+        self.overflow_checks
+            .unwrap_or(self.optimize == OptimizeMode::Debug)
+    }
+}
+
 impl Default for Config {
     /// The real host, the canonical default target, and human errors.
     fn default() -> Self {
@@ -317,6 +330,7 @@ impl Default for Config {
             target: Target::default(),
             opts: Opts::default(),
             optimize: OptimizeMode::default(),
+            overflow_checks: None,
             cpu: Cpu::default(),
             entry: Entry::CMain,
             stack_traces: false,
@@ -600,10 +614,11 @@ impl Session {
             features: self.config.cpu.features(self.config.target.arch),
             entry: self.config.entry,
             mode: self.config.optimize,
+            overflow_checks: self.config.checks_overflow(),
             fingerprint: builtin::fingerprint(
                 (self.config.target, self.config.cpu),
                 self.config.entry,
-                self.config.optimize,
+                (self.config.optimize, self.config.checks_overflow()),
                 &project,
                 &self.source_map,
             ),
@@ -1118,6 +1133,7 @@ mod tests {
             features: lilac_target::Features::NONE.with(lilac_target::Feature::Avx2),
             entry,
             mode,
+            overflow_checks: mode == OptimizeMode::Debug,
             fingerprint: 0x1234,
             export_count: 2,
         };
@@ -1142,6 +1158,7 @@ mod tests {
         assert!(features.contains("avx2: @bit8 => 0x1\n"), "{features}");
         assert!(features.contains("neon: @bit8 => 0x0\n"), "{features}");
         assert!(build.contains("mode: Mode => .Release\n"), "{build}");
+        assert!(build.contains("overflow_checks: @bit8 => 0x0\n"), "{build}");
         assert!(build.contains("fingerprint: @bit64 => 0x1234\n"), "{build}");
         assert!(
             build.contains("export_count: @bit_native => 0x2\n"),
@@ -1160,6 +1177,7 @@ mod tests {
         );
         assert!(target.contains("libc: @bit8 => 0x1\n"), "{target}");
         assert!(build.contains("mode: Mode => .Debug\n"), "{build}");
+        assert!(build.contains("overflow_checks: @bit8 => 0x1\n"), "{build}");
 
         let [_, (_, target), _, _] = builtin::sources(facts(
             "x86_64-unknown-linux-gnu",
@@ -2348,6 +2366,7 @@ main: function () nothing {
             features: lilac_target::Features::NONE,
             entry: session.config.entry,
             mode: session.config.optimize,
+            overflow_checks: true,
             fingerprint: 0,
             export_count: 0,
         };

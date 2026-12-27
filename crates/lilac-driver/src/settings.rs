@@ -40,6 +40,7 @@ impl Session {
             self.config.target = target;
         }
         self.config.optimize = settings.mode;
+        self.config.overflow_checks = settings.overflow_checks;
         self.config.cpu = settings.cpu;
         if let Some(libc) = settings.libc {
             self.config.entry = if libc { Entry::CMain } else { Entry::Native };

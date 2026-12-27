@@ -747,6 +747,7 @@ fn an_empty_manifest_is_the_defaults() {
             mode: OptimizeMode::Debug,
             target: Some(host()),
             stack_traces: None,
+            overflow_checks: None,
             debug_info: None,
             build_dir: Some(dir.join("build")),
             libraries: Vec::new(),
@@ -781,6 +782,7 @@ root = \"src\"
 mode = \"release\"
 target = \"x86_64-unknown-linux-gnu\"
 stack-traces = false
+overflow-checks = true
 debug-info = false
 dir = \"out\"
 emit = \"object\"
@@ -815,6 +817,7 @@ fn the_manifest_over_the_defaults() {
         Some(Target::parse("x86_64-unknown-linux-gnu").expect("a target"))
     );
     assert_eq!(settings.stack_traces, Some(false));
+    assert_eq!(settings.overflow_checks, Some(true));
     assert_eq!(settings.debug_info, Some(false));
     assert_eq!(settings.build_dir, Some(dir.join("out")));
     assert_eq!(
@@ -839,6 +842,7 @@ fn every_flag_overrides_its_key() {
         mode: Some(OptimizeMode::ReleaseSmall),
         target: Some(TargetChoice::Host),
         stack_traces: Some(true),
+        overflow_checks: Some(false),
         debug_info: Some(true),
         build_dir: Some(PathBuf::from("elsewhere")),
         libraries: vec![
@@ -862,6 +866,7 @@ fn every_flag_overrides_its_key() {
     assert_eq!(settings.mode, OptimizeMode::ReleaseSmall);
     assert_eq!(settings.target, Some(host()));
     assert_eq!(settings.stack_traces, Some(true));
+    assert_eq!(settings.overflow_checks, Some(false));
     assert_eq!(settings.debug_info, Some(true));
     // A flag's path is the working folder's, not the manifest's.
     assert_eq!(settings.build_dir, Some(PathBuf::from("elsewhere")));

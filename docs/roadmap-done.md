@@ -2491,6 +2491,24 @@ check as they are.
   (`E099`), and a list of what cannot be copied.
 - The book's loops over strings read in place, chapters 8, 10 and 12 first.
 
+### 21.3 Overflow checks as a setting (S–M)
+
+**Done** (2026-12-27). `@builtin.Build.overflow_checks`. It covers the shifts and bit
+positions of the `BitsN` types too, whose panics were Debug's. Checked arms are
+checked with it the other way (`builds.rs`). Waffle's demo in Release, off screen: 0.42 ms
+a frame with and without, and no difference in processor time beyond the noise. A
+sum over 100,000 `Int32`s: 38 µs with, 4.8 µs without, since it can use no vectors.
+
+`build.overflow-checks` and `--overflow-checks=on|off`: on in Debug and off in
+Release unless it says otherwise, as today. `Standard` reads a constant in
+`@builtin.Build` in place of the mode.
+
+- It goes in the fingerprint, so a library and its program agree.
+- `wrapping_*`, `checked_*`, `saturating_*` and `overflowing_*` never change.
+- Tests: Release with checks and Debug without, on the same inputs, and what is
+  worked out while compiling (`E085`).
+- **Measure** what the checks cost Waffle's demo, and say so in chapter 14.
+
 ### 21.8 Closures without the word `function` (S)
 
 **Done** (2026-12-27). The parser decides by what follows the `(…)`: a body, or

@@ -3,8 +3,8 @@
 /// A signed 64-bit integer, from -2^63 to 2^63 - 1.
 ///
 /// `+`, `-`, `*` and negation panic on overflow in Debug builds and wrap in
-/// Release; the `wrapping_*` methods wrap in every mode. `/` and `%`
-/// panic on a zero divisor and on `MIN / -1`.
+/// Release (`build.overflow-checks` changes either); the `wrapping_*`
+/// methods wrap in every build. `/` and `%` panic on a zero divisor and on `MIN / -1`.
 Int64: structure {
 
     private {
@@ -18,11 +18,11 @@ Int64: structure {
     MIN: Int64 => Int64 { data = 0x8000000000000000 }
 
     @add: function (lhs: Int64, rhs: Int64) Int64 =>
-        Int64 { data = if @builtin.Build.mode == .Debug and @i_add_overflows_64(lhs.data, rhs.data) then @panic("attempt to add with overflow") else @i_add_64(lhs.data, rhs.data) }
+        Int64 { data = if @builtin.Build.overflow_checks and @i_add_overflows_64(lhs.data, rhs.data) then @panic("attempt to add with overflow") else @i_add_64(lhs.data, rhs.data) }
     @sub: function (lhs: Int64, rhs: Int64) Int64 =>
-        Int64 { data = if @builtin.Build.mode == .Debug and @i_sub_overflows_64(lhs.data, rhs.data) then @panic("attempt to subtract with overflow") else @i_sub_64(lhs.data, rhs.data) }
+        Int64 { data = if @builtin.Build.overflow_checks and @i_sub_overflows_64(lhs.data, rhs.data) then @panic("attempt to subtract with overflow") else @i_sub_64(lhs.data, rhs.data) }
     @mul: function (lhs: Int64, rhs: Int64) Int64 =>
-        Int64 { data = if @builtin.Build.mode == .Debug and @i_mul_overflows_64(lhs.data, rhs.data) then @panic("attempt to multiply with overflow") else @i_mul_64(lhs.data, rhs.data) }
+        Int64 { data = if @builtin.Build.overflow_checks and @i_mul_overflows_64(lhs.data, rhs.data) then @panic("attempt to multiply with overflow") else @i_mul_64(lhs.data, rhs.data) }
     @div: function (lhs: Int64, rhs: Int64) Int64 => Int64 { data = @i_div_64(lhs.data, rhs.data) }
     @mod: function (lhs: Int64, rhs: Int64) Int64 => Int64 { data = @i_mod_64(lhs.data, rhs.data) }
 
@@ -32,16 +32,16 @@ Int64: structure {
     @greater_than_or_equal: function (lhs: Int64, rhs: Int64) Bool => @i_greater_than_or_equal_64(lhs.data, rhs.data)
 
     @negate: function (value: Int64) Int64 =>
-        Int64 { data = if @builtin.Build.mode == .Debug and @i_sub_overflows_64(0x0, value.data) then @panic("attempt to negate with overflow") else @i_negate_64(value.data) }
+        Int64 { data = if @builtin.Build.overflow_checks and @i_sub_overflows_64(0x0, value.data) then @panic("attempt to negate with overflow") else @i_negate_64(value.data) }
 
     // With a bit container on either side, so a literal operand
     // takes this type's width: `n * 2`, `1 < n`, `n == 0`.
     @add: function (lhs: Int64, rhs: @bit64) Int64 =>
-        Int64 { data = if @builtin.Build.mode == .Debug and @i_add_overflows_64(lhs.data, rhs) then @panic("attempt to add with overflow") else @i_add_64(lhs.data, rhs) }
+        Int64 { data = if @builtin.Build.overflow_checks and @i_add_overflows_64(lhs.data, rhs) then @panic("attempt to add with overflow") else @i_add_64(lhs.data, rhs) }
     @sub: function (lhs: Int64, rhs: @bit64) Int64 =>
-        Int64 { data = if @builtin.Build.mode == .Debug and @i_sub_overflows_64(lhs.data, rhs) then @panic("attempt to subtract with overflow") else @i_sub_64(lhs.data, rhs) }
+        Int64 { data = if @builtin.Build.overflow_checks and @i_sub_overflows_64(lhs.data, rhs) then @panic("attempt to subtract with overflow") else @i_sub_64(lhs.data, rhs) }
     @mul: function (lhs: Int64, rhs: @bit64) Int64 =>
-        Int64 { data = if @builtin.Build.mode == .Debug and @i_mul_overflows_64(lhs.data, rhs) then @panic("attempt to multiply with overflow") else @i_mul_64(lhs.data, rhs) }
+        Int64 { data = if @builtin.Build.overflow_checks and @i_mul_overflows_64(lhs.data, rhs) then @panic("attempt to multiply with overflow") else @i_mul_64(lhs.data, rhs) }
     @div: function (lhs: Int64, rhs: @bit64) Int64 => Int64 { data = @i_div_64(lhs.data, rhs) }
     @mod: function (lhs: Int64, rhs: @bit64) Int64 => Int64 { data = @i_mod_64(lhs.data, rhs) }
 
@@ -52,11 +52,11 @@ Int64: structure {
     @eql: function (lhs: Int64, rhs: @bit64) Bool => lhs.data == rhs
 
     @add: function (lhs: @bit64, rhs: Int64) Int64 =>
-        Int64 { data = if @builtin.Build.mode == .Debug and @i_add_overflows_64(lhs, rhs.data) then @panic("attempt to add with overflow") else @i_add_64(lhs, rhs.data) }
+        Int64 { data = if @builtin.Build.overflow_checks and @i_add_overflows_64(lhs, rhs.data) then @panic("attempt to add with overflow") else @i_add_64(lhs, rhs.data) }
     @sub: function (lhs: @bit64, rhs: Int64) Int64 =>
-        Int64 { data = if @builtin.Build.mode == .Debug and @i_sub_overflows_64(lhs, rhs.data) then @panic("attempt to subtract with overflow") else @i_sub_64(lhs, rhs.data) }
+        Int64 { data = if @builtin.Build.overflow_checks and @i_sub_overflows_64(lhs, rhs.data) then @panic("attempt to subtract with overflow") else @i_sub_64(lhs, rhs.data) }
     @mul: function (lhs: @bit64, rhs: Int64) Int64 =>
-        Int64 { data = if @builtin.Build.mode == .Debug and @i_mul_overflows_64(lhs, rhs.data) then @panic("attempt to multiply with overflow") else @i_mul_64(lhs, rhs.data) }
+        Int64 { data = if @builtin.Build.overflow_checks and @i_mul_overflows_64(lhs, rhs.data) then @panic("attempt to multiply with overflow") else @i_mul_64(lhs, rhs.data) }
     @div: function (lhs: @bit64, rhs: Int64) Int64 => Int64 { data = @i_div_64(lhs, rhs.data) }
     @mod: function (lhs: @bit64, rhs: Int64) Int64 => Int64 { data = @i_mod_64(lhs, rhs.data) }
 
@@ -72,7 +72,7 @@ Int64: structure {
 
     /// `|self|`; panics on `MIN` in Debug builds and wraps to `MIN` in Release.
     abs: function (self: Int64) Int64 =>
-        Int64 { data = if @i_less_than_64(self.data, 0x0) then (if @builtin.Build.mode == .Debug and @i_sub_overflows_64(0x0, self.data) then @panic("attempt to negate with overflow") else @i_negate_64(self.data)) else self.data }
+        Int64 { data = if @i_less_than_64(self.data, 0x0) then (if @builtin.Build.overflow_checks and @i_sub_overflows_64(0x0, self.data) then @panic("attempt to negate with overflow") else @i_negate_64(self.data)) else self.data }
 
     /// `|self|` as a `Uint64`, defined for `MIN` without overflow.
     unsigned_abs: function (self: Int64) Uint64 =>
@@ -179,7 +179,7 @@ Int64: structure {
     /// `0`); panics in Debug when the result is `|MIN|`.
     gcd: function (self: Int64, other: Int64) divisor: Int64 {
         raw: @bit64 = self.unsigned_abs().gcd(other.unsigned_abs()) as @bit64
-        if @builtin.Build.mode == .Debug and @i_less_than_64(raw, 0x0) {
+        if @builtin.Build.overflow_checks and @i_less_than_64(raw, 0x0) {
             @panic("attempt to negate with overflow")
         }
         divisor = Int64 { data = raw }
@@ -197,7 +197,7 @@ Int64: structure {
         scaled: @bit64 = (u / u.gcd(v)) as @bit64
         rhs: @bit64 = v as @bit64
         prod: @bit64 = @i_mul_64(scaled, rhs)
-        if @builtin.Build.mode == .Debug and (@i_mul_overflows_u_64(scaled, rhs) or @i_less_than_64(prod, 0x0)) {
+        if @builtin.Build.overflow_checks and (@i_mul_overflows_u_64(scaled, rhs) or @i_less_than_64(prod, 0x0)) {
             @panic("attempt to multiply with overflow")
         }
         multiple = Int64 { data = prod }
@@ -206,7 +206,7 @@ Int64: structure {
     /// `self^exponent`; panics on overflow in Debug builds and wraps in Release.
     pow: function (self: Int64, exponent: Uint32) power: Int64 {
         result: Int64, overflowed: Bool = self.overflowing_pow(exponent)
-        if @builtin.Build.mode == .Debug and overflowed {
+        if @builtin.Build.overflow_checks and overflowed {
             @panic("attempt to multiply with overflow")
         }
         power = result

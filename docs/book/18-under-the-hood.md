@@ -22,7 +22,7 @@ Int: structure {
     }
 
     @add: function (lhs: Int, rhs: Int) Int =>
-        Int { data = if @builtin.Build.mode == .Debug and @i_add_overflows_native(lhs.data, rhs.data) then @panic("attempt to add with overflow") else @i_add_native(lhs.data, rhs.data) }
+        Int { data = if @builtin.Build.overflow_checks and @i_add_overflows_native(lhs.data, rhs.data) then @panic("attempt to add with overflow") else @i_add_native(lhs.data, rhs.data) }
     ...
 }
 ```

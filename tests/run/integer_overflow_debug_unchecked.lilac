@@ -1,0 +1,18 @@
+// build-arg: --overflow-checks=off
+// expect-stdout: -128 127 0 -128 -2
+// expect-stdout: 0 65535 -128
+// A Debug build without the overflow checks wraps as a Release build does,
+// constants too.
+
+using Standard
+using Standard.Io
+
+largest: Int8 = 127
+smallest: Int8 = -128
+top: Uint8 = 255
+none: Uint16 = 0
+
+main: function () nothing {
+    print_line($"{largest + 1} {smallest - 1} {top + 1 + 0} {-smallest} {largest * 2}")
+    print_line($"{top + 1} {none - 1} {Int8.MAX + 1}")
+}

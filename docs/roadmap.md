@@ -32,8 +32,8 @@ Sizes (S, M, L, XL) compare steps with each other.
 **11 needs only a push.** Code for Linux and macOS is written on Windows, so
 CI is what shows it working.
 
-**21 is next**, in the order of its steps. 21.1, 21.2 and 21.8
-are done. 21.7 waits for a reason.
+**21 is next**, in the order of its steps. 21.1 to 21.3 and
+21.8 are done. 21.7 waits for a reason.
 
 **16.5** can start on its first six steps at any time. Its last one changes
 Waffle and The Lost Grammar. 17 and 18 wait for hardware.
@@ -116,18 +116,6 @@ review, the step is what was agreed.
 What the review looked at and leaves alone: explicit types on locals, `=>`,
 `loop`, a bare `return`, copies of lists that are independent, last-use moves,
 and `W001` as the only warning.
-
-### 21.3 Overflow checks as a setting (S–M)
-
-`build.overflow-checks` and `--overflow-checks=on|off`: on in Debug and off in
-Release unless it says otherwise, as today. `Standard` reads a constant in
-`@builtin.Build` in place of the mode.
-
-- It goes in the fingerprint, so a library and its program agree.
-- `wrapping_*`, `checked_*`, `saturating_*` and `overflowing_*` never change.
-- Tests: Release with checks and Debug without, on the same inputs, and what is
-  worked out while compiling (`E085`).
-- **Measure** what the checks cost Waffle's demo, and say so in chapter 14.
 
 ### 21.4 Requirements that can be named (M)
 

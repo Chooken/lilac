@@ -2504,8 +2504,9 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   `to_uintN()`/`to_intN()` convert. `@format` writes every bit after
   `0b` (`format.lilac`'s `write_bits`); tests are
   `tests/standard/src/Bits`. Integer `+`/`-`/`*`/negation check
-  `@i_*_overflows_*` under `@builtin.Build.mode == .Debug` (a constant
-  condition, so Release lowers only the wrap) and panic with
+  `@i_*_overflows_*` under `@builtin.Build.overflow_checks` (a constant
+  condition, so Release lowers only the wrap; `build.overflow-checks`,
+  `Config::checks_overflow`, by default the mode's) and panic with
   "attempt to add with overflow" and so on; the four overflow families
   (`checked_*`, `wrapping_*`, `saturating_*`, `overflowing_*` for
   `add`/`subtract`/`multiply`/`negate`/`pow`), division/root/wide

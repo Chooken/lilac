@@ -250,7 +250,8 @@ fn other_systems(facts: Facts) -> Vec<Facts> {
     builds
 }
 
-/// `facts` in every other mode, then with the C library the other way, then
+/// `facts` with overflow checks the other way, then in every other mode,
+/// then with the C library the other way, then
 /// for a processor that can do everything and one that can do nothing more
 /// than the target's baseline.
 fn other_options(facts: Facts) -> Vec<Facts> {
@@ -259,11 +260,19 @@ fn other_options(facts: Facts) -> Vec<Facts> {
         OptimizeMode::Release,
         OptimizeMode::ReleaseSmall,
     ];
-    let mut builds: Vec<Facts> = modes
-        .into_iter()
-        .filter(|mode| *mode != facts.mode)
-        .map(|mode| Facts { mode, ..facts })
-        .collect();
+    let mut builds = vec![Facts {
+        overflow_checks: !facts.overflow_checks,
+        ..facts
+    }];
+    for mode in modes {
+        if mode != facts.mode {
+            builds.push(Facts {
+                mode,
+                overflow_checks: mode == OptimizeMode::Debug,
+                ..facts
+            });
+        }
+    }
     let entry = match facts.entry {
         Entry::CMain => Entry::Native,
         Entry::Native => Entry::CMain,
@@ -302,6 +311,13 @@ fn described(facts: Facts, this: Facts) -> String {
     }
     if facts.mode != this.mode {
         let _ = write!(text, " in {} mode", facts.mode.title());
+    }
+    if facts.mode == this.mode && facts.overflow_checks != this.overflow_checks {
+        text.push_str(if facts.overflow_checks {
+            " with `--overflow-checks=on`"
+        } else {
+            " with `--overflow-checks=off`"
+        });
     }
     if facts.entry != this.entry {
         text.push_str(match facts.entry {

@@ -176,7 +176,7 @@ sub int_file {
     }
     $text .= "/// A $kind $width integer, " . range_text($t) . ".\n";
     $text .= "///\n/// " . ($signed ? "`+`, `-`, `*` and negation" : "`+`, `-` and `*`")
-        . " panic on overflow in Debug builds and wrap in\n/// Release; the `wrapping_*` methods wrap in every mode. `/` and `%`\n/// panic on a zero divisor"
+        . " panic on overflow in Debug builds and wrap in\n/// Release (`build.overflow-checks` changes either); the `wrapping_*`\n/// methods wrap in every build. `/` and `%` panic on a zero divisor"
         . ($signed ? " and on `MIN / -1`" : "") . ".\n";
     $text .= "$name: structure {\n\n    private {\n        data: $c\n    }\n\n";
 
@@ -223,7 +223,7 @@ sub int_file {
         }
         for my $op (qw(add sub mul div mod)) {
             if (my $word = $checked{$op}) {
-                $text .= "    \@$op: function (lhs: $l, rhs: $r) $name =>\n        $name { data = if \@builtin.Build.mode == .Debug and \@i_$op\_overflows$u\_$s($a, $b) then \@panic(\"attempt to $word with overflow\") else \@i_$op\_$s($a, $b) }\n";
+                $text .= "    \@$op: function (lhs: $l, rhs: $r) $name =>\n        $name { data = if \@builtin.Build.overflow_checks and \@i_$op\_overflows$u\_$s($a, $b) then \@panic(\"attempt to $word with overflow\") else \@i_$op\_$s($a, $b) }\n";
             } else {
                 $text .= "    \@$op: function (lhs: $l, rhs: $r) $name => $name { data = $arith{$op}($a, $b) }\n";
             }
@@ -236,7 +236,7 @@ sub int_file {
         $text .= "    \@eql: function (lhs: $l, rhs: $r) Bool => $a == $b\n" if $i > 0;
         $text .= "\n";
         if ($i == 0 && $signed) {
-            $text .= "    \@negate: function (value: $name) $name =>\n        $name { data = if \@builtin.Build.mode == .Debug and \@i_sub_overflows_$s(0x0, value.data) then \@panic(\"attempt to negate with overflow\") else \@i_negate_$s(value.data) }\n\n";
+            $text .= "    \@negate: function (value: $name) $name =>\n        $name { data = if \@builtin.Build.overflow_checks and \@i_sub_overflows_$s(0x0, value.data) then \@panic(\"attempt to negate with overflow\") else \@i_negate_$s(value.data) }\n\n";
         }
     }
 
@@ -248,7 +248,7 @@ sub int_file {
     if ($signed) {
         $text .= "    /// `|self|`; panics on `MIN` in Debug builds and wraps to `MIN` in Release.\n";
         $text .= "    abs: function (self: $name) $name =>\n";
-        $text .= "        $name { data = if \@i_less_than_$s(self.data, 0x0) then (if \@builtin.Build.mode == .Debug and \@i_sub_overflows_$s(0x0, self.data) then \@panic(\"attempt to negate with overflow\") else \@i_negate_$s(self.data)) else self.data }\n\n";
+        $text .= "        $name { data = if \@i_less_than_$s(self.data, 0x0) then (if \@builtin.Build.overflow_checks and \@i_sub_overflows_$s(0x0, self.data) then \@panic(\"attempt to negate with overflow\") else \@i_negate_$s(self.data)) else self.data }\n\n";
 
         $text .= "    /// `|self|` as a `$uname`, defined for `MIN` without overflow.\n";
         $text .= "    unsigned_abs: function (self: $name) $uname =>\n";
@@ -376,7 +376,7 @@ sub int_file {
         $text .= "    /// `0`); panics in Debug when the result is `|MIN|`.\n";
         $text .= "    gcd: function (self: $name, other: $name) divisor: $name {\n";
         $text .= "        raw: $c = self.unsigned_abs().gcd(other.unsigned_abs()) as $c\n";
-        $text .= "        if \@builtin.Build.mode == .Debug and \@i_less_than_$s(raw, 0x0) {\n";
+        $text .= "        if \@builtin.Build.overflow_checks and \@i_less_than_$s(raw, 0x0) {\n";
         $text .= "            \@panic(\"attempt to negate with overflow\")\n        }\n";
         $text .= "        divisor = $name { data = raw }\n    }\n\n";
 
@@ -389,7 +389,7 @@ sub int_file {
         $text .= "        scaled: $c = (u / u.gcd(v)) as $c\n";
         $text .= "        rhs: $c = v as $c\n";
         $text .= "        prod: $c = \@i_mul_$s(scaled, rhs)\n";
-        $text .= "        if \@builtin.Build.mode == .Debug and (\@i_mul_overflows_u_$s(scaled, rhs) or \@i_less_than_$s(prod, 0x0)) {\n";
+        $text .= "        if \@builtin.Build.overflow_checks and (\@i_mul_overflows_u_$s(scaled, rhs) or \@i_less_than_$s(prod, 0x0)) {\n";
         $text .= "            \@panic(\"attempt to multiply with overflow\")\n        }\n";
         $text .= "        multiple = $name { data = prod }\n    }\n\n";
     } else {
@@ -423,7 +423,7 @@ sub int_file {
     $text .= "    /// `self^exponent`; panics on overflow in Debug builds and wraps in Release.\n";
     $text .= "    pow: function (self: $name, exponent: Uint32) power: $name {\n";
     $text .= "        result: $name, overflowed: Bool = self.overflowing_pow(exponent)\n";
-    $text .= "        if \@builtin.Build.mode == .Debug and overflowed {\n";
+    $text .= "        if \@builtin.Build.overflow_checks and overflowed {\n";
     $text .= "            \@panic(\"attempt to multiply with overflow\")\n        }\n";
     $text .= "        power = result\n    }\n\n";
 
@@ -1304,9 +1304,9 @@ sub bits_file {
     $text .= "///\n/// A literal is its bits: `mode: $name = 0b11`.\n";
     $text .= "$name: structure {\n\n    private {\n        data: $c\n\n";
     $text .= "        shift_amount: function (index: Int) $c =>\n";
-    $text .= "            if \@builtin.Build.mode == .Debug and (index < 0 or index >= $bits) then \@panic(\"shift amount out of range\") else $position\n\n";
+    $text .= "            if \@builtin.Build.overflow_checks and (index < 0 or index >= $bits) then \@panic(\"shift amount out of range\") else $position\n\n";
     $text .= "        bit_index: function (index: Int) $c =>\n";
-    $text .= "            if \@builtin.Build.mode == .Debug and (index < 0 or index >= $bits) then \@panic(\"bit index out of range\") else $position\n";
+    $text .= "            if \@builtin.Build.overflow_checks and (index < 0 or index >= $bits) then \@panic(\"bit index out of range\") else $position\n";
     $text .= "    }\n\n";
 
     $text .= "    /// No bits set.\n    ZERO: $name => $name { data = 0x0 }\n\n";

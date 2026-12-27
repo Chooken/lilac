@@ -1,6 +1,6 @@
 // expect-exit: 101
 // expect-stderr: panic: shift amount out of range
-// expect-stderr:   at Standard.Bits8.shift_amount (Standard/bits8.lilac:23:81)
+// expect-stderr:   at Standard.Bits8.shift_amount (Standard/bits8.lilac:23:82)
 // expect-stderr:   at Standard.Bits8.shift_left (Standard/bits8.lilac:72:106)
 // expect-stderr:   at main (bits_shift_out_of_range.lilac:15:22)
 // A `BitsN` shift by the width or more panics in a Debug build. The amount

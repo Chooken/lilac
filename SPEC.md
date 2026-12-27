@@ -474,7 +474,8 @@ user code. Its names are always written qualified:
 @builtin.Target.Features.avx2: @bit8      // 0x1 when every processor this build runs on has it; see below
 
 @builtin.Build.mode: Mode
-@builtin.Build.fingerprint: @bit64        // a hash of the compiler's version, the target, the processor, libc, the mode and every mounted library's sources
+@builtin.Build.overflow_checks: @bit8     // whether arithmetic that overflows is to panic (`build.overflow-checks`; by default, in Debug)
+@builtin.Build.fingerprint: @bit64        // a hash of the compiler's version, the target, the processor, libc, the mode, the overflow checks and every mounted library's sources
 @builtin.Build.export_count: @bit_native  // how many `export`s the program and its libraries declare, in every arm
 ```
 
@@ -721,7 +722,8 @@ A call to a `=>` function whose constant arguments reach a `@panic` with a
 literal message (or a hole-free f-string) is `E085` the same way, with that
 message. This is how `Standard`'s integer overflow checks report a constant
 overflow: `Int8.MAX + 1` is `attempt to add with overflow` in a Debug
-build (in Release the check is not compiled and the sum wraps).
+build (without `@builtin.Build.overflow_checks`, as in Release, the check is
+not compiled and the sum wraps).
 
 The raw memory builtins (`@write`, `@read`, `@drop`) are for buffer and
 allocator authors: they move values in and out of memory the compiler does

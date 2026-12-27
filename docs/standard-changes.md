@@ -618,3 +618,13 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   copied.
 - **Why.** `docs/roadmap-done.md`, 21.2. A loop over a million strings copied them all.
 - **Tests.** `tests/standard`'s `Memory.memory_view`, `crates/lilac-cli/tests/stays.rs`.
+
+## Overflow checks are a setting
+
+- **What.** The integer operators, and the shifts and bit positions of `Bits32` and the
+  like, panic by `@builtin.Build.overflow_checks` in place of the mode. It is on in
+  Debug and off in Release as before, unless `build.overflow-checks` or
+  `--overflow-checks=` says otherwise. The named operations (`wrapping_add`, ...) never
+  change.
+- **Why.** `docs/roadmap-done.md`, 21.3.
+- **Tests.** `tests/run`'s `integer_overflow_*`.
