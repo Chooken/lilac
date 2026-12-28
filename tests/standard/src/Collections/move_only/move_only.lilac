@@ -1,0 +1,190 @@
+// The collections hold values that only move, such as files, and drop each
+// exactly once.
+
+using Standard
+using Standard.Collections
+using Standard.Hash as Hash
+using Standard.Testing
+
+private {
+    opened: Int = 0
+    closed: Int = 0
+
+    File: structure {
+        id: Int
+        // On the heap, so that a wrong drop is found by the allocator too.
+        name: String
+
+        open: function (id: Int) file: File {
+            opened += 1
+            file = File { id = id, name = $"a file whose name is on the heap, {id}" }
+        }
+
+        hash: function (self: readonly File) @bit64 => Hash.hash_of(self.id)
+
+        @eql: function (lhs: readonly File, rhs: readonly File) Bool => lhs.id == rhs.id
+
+        @less_than: function (lhs: readonly File, rhs: readonly File) Bool => lhs.id < rhs.id
+
+        @on_drop: function (self) nothing { closed += 1 }
+    }
+
+    Folder: structure {
+        file: File
+        inner: List[Folder]
+    }
+
+    expect_all_closed: function () nothing {
+        expect(opened > 0)
+        expect_equal(closed, opened)
+    }
+
+    filled: function (count: Int) files: List[File] {
+        files = .new()
+        index: Int = 0
+
+        loop if index < count {
+            files.add(File.open(index * 7 % count))
+            index += 1
+        }
+    }
+}
+
+test "a list grows, shifts, sorts and shrinks" {
+    {
+        files: List[File] = filled(40)
+        files.insert(3, File.open(100))
+        files.remove(5)
+        files.remove_range(Range.of(1, 4))
+        files.sort()
+        expect_equal(files.get(0).id, 0)
+        files.sort_by((a, b) => b.id < a.id)
+        files.reverse()
+        files.get(2) = File.open(200)
+        last: File = files.pop() else { fail_with("no last file") }
+        expect_equal(last.id, 39)
+        expect_equal(files.get_count(), 36)
+        expect(files.contains(files.read(2)))
+    }
+
+    expect_all_closed()
+}
+
+test "a list is walked in place" {
+    {
+        files: List[File] = filled(10)
+        sum: Int = 0
+        files.for_each((file) { file.id += 1 })
+        files.view().for_each((file) { sum += file.id })
+        view: MemoryView[File] = files.view()
+
+        loop if view.next() -> file: readonly File {
+            sum += file.id
+        }
+
+        expect_equal(sum, 110)
+    }
+
+    expect_all_closed()
+}
+
+test "a list moves, into another and out of a function" {
+    {
+        files: List[File] = filled(3)
+        moved: List[File] = files
+        nested: List[List[File]] = .new()
+        nested.add(@move(moved))
+        nested.add(.new())
+        nested.get(1).add(File.open(9))
+        nested.get(1) = filled(2)
+        expect_equal(nested.get(0).get_count(), 3)
+        nested.remove(0)
+        expect_equal(nested.get(0).get_count(), 2)
+    }
+
+    expect_all_closed()
+}
+
+test "listed values move in" {
+    {
+        files: List[File] { File.open(3), File.open(1), File.open(2) }
+        map: Map[Int, File] { .of(1, File.open(1)), .of(1, File.open(2)) }
+        set: Set[File] { File.open(1), File.open(1) }
+        expect_equal(files.get_count(), 3)
+        expect_equal(map.get_count(), 1)
+        expect_equal(set.get_count(), 1)
+    }
+
+    expect_all_closed()
+}
+
+test "a map grows, replaces and removes, by value and by key" {
+    {
+        map: Map[Int, File] = .new()
+        index: Int = 0
+
+        loop if index < 40 {
+            map.add(index, File.open(index))
+            index += 1
+        }
+
+        map.add(3, File.open(300))
+        map.remove(5)
+        walk: MapIterator[Int, File] = map.iterator()
+
+        loop if walk.next() -> pair: KeyValue[Int, File] {
+            pair.value.id += 1
+        }
+
+        file: ref File = map.get(3) else { fail_with("no file 3") }
+        expect_equal(file.id, 301)
+        moved: Map[Int, File] = map
+        expect_equal(moved.get_count(), 39)
+
+        by_file: Map[File, Int] = .new()
+        by_file.add(File.open(1), 1)
+        by_file.add(File.open(1), 2)
+        by_file.remove(File.open(2))
+        expect_equal(by_file.get_count(), 1)
+    }
+
+    expect_all_closed()
+}
+
+test "a set and a pool" {
+    {
+        set: Set[File] = .new()
+        set.add(File.open(1))
+        set.add(File.open(1))
+        set.add(File.open(2))
+        set.remove(File.open(2))
+        expect_equal(set.get_count(), 1)
+
+        pool: Pool[File] = .new()
+        first: Handle[File] = pool.add(File.open(1))
+        second: Handle[File] = pool.add(File.open(2))
+        pool.remove(first)
+        pool.add(File.open(3))
+        taken: File = pool.take(second) else { fail_with("no second file") }
+        expect_equal(taken.id, 2)
+        moved: Pool[File] = pool
+        expect_equal(moved.get_count(), 1)
+        moved.clear()
+    }
+
+    expect_all_closed()
+}
+
+test "a type that holds a list of itself" {
+    {
+        folder: Folder { file = File.open(1), inner = .new() }
+        folder.inner.add(Folder { file = File.open(2), inner = .new() })
+        moved: Folder = folder
+        expect_equal(moved.inner.get(0).file.id, 2)
+    }
+
+    expect_all_closed()
+    expect(not @is_copyable(Folder))
+    expect(not @is_copyable(List[File]))
+    expect(@is_copyable(List[List[Int]]))
+}

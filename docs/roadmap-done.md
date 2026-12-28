@@ -3031,6 +3031,24 @@ check would fail, anything can happen.
 
 ---
 
+## Stage 24: Collections of things that can't be copied
+
+The plan was `docs/conditional-hooks-plan.md`.
+
+### 24.1 `if` around a hook
+
+`if @is_copyable(T) { @on_copy: ... }` in a type: it has the hook only for the
+arguments the condition holds of. The condition has to ask about the type's
+parameters, which the plan left open, so that the body can always be checked.
+
+### 24.2 `List`, `Map`, `Set` and `Pool` of anything
+
+Each holds a type that only moves, and drops every value once through growing,
+sorting, removing and `for_each` (`tests/standard/src/Collections/move_only`).
+Moving a list and using it again names the element that kept it from copying.
+
+---
+
 ## Stage 28: What the review of stage 26 found
 
 ### 28.1 Adding to a string without a copy

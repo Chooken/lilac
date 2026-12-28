@@ -558,6 +558,12 @@ look: function (holder: ref Holder) total: Int {
 const TOOLS: &str = "using Standard
 using Standard.Collections
 
+Ticket: structure {
+    number: Int
+
+    @on_drop: function (self) nothing {}
+}
+
 Weight: structure {
     grams: Int
 
@@ -616,7 +622,7 @@ fn a_watch_checks_what_an_edit_reached() {
     assert_eq!(project.run(), "1 5 4");
 
     // The file, the edit, the error it makes, and whether all is checked.
-    let edits: [(&str, &str, &str, Option<&str>, bool); 14] = [
+    let edits: [(&str, &str, &str, Option<&str>, bool); 17] = [
         (
             main,
             "holder.settle()\n",
@@ -683,6 +689,23 @@ fn a_watch_checks_what_an_edit_reached() {
         ),
         // Back to what the last good build knew.
         (tools, "grams: Int8", "grams: Int", None, false),
+        // A list no build had, whose copy hook its element rules out.
+        (
+            tools,
+            "grams = both.grams + 1\n",
+            "tickets: List[Ticket] = .new()\n    moved: List[Ticket] = tickets\n    \
+             grams = both.grams + 1 + moved.get_count()\n",
+            None,
+            false,
+        ),
+        (
+            tools,
+            "= tickets\n",
+            "= tickets\n    tickets.clear()\n",
+            Some("E063"),
+            false,
+        ),
+        (tools, "    tickets.clear()\n", "", None, false),
     ];
     for (file, old, new, error, is_whole) in edits {
         watch.replace(file, old, new);

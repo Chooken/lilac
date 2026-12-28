@@ -3,7 +3,7 @@ using Standard.Heap as Heap
 
 /// Values found by their keys. A key is of any type [`Hash.hash_of`]
 /// hashes: a number, text, a structure of numbers, or a type with a `hash`
-/// method.
+/// method. A map copies when its keys and its values do, and else only moves.
 Map[K, V]: structure {
 
     private {
@@ -219,37 +219,39 @@ Map[K, V]: structure {
     /// ```
     iterator: function (self) MapIterator[K, V] => MapIterator[K, V] { map = ref self, index = 0 }
 
-    @on_copy: function (self) to: Map[K, V] {
+    if @is_copyable(K) and @is_copyable(V) {
+        @on_copy: function (self) to: Map[K, V] {
 
-        capacity: Int = self.data.get_count()
+            capacity: Int = self.data.get_count()
 
-        if capacity == 0 {
+            if capacity == 0 {
+                to = Map[K, V] {
+                    data = Memory[MapBucket[K, V]].empty_like(self.data)
+                    used = 0
+                }
+                return
+            }
+
+            new_data: Memory[MapBucket[K, V]] = empty_buckets(capacity, self.data.get_allocator())
+
+            index: Int = 0
+
+            loop if index < capacity {
+
+                bucket: ref MapBucket[K,V] = ref self.data.get(index)
+
+                if bucket.is_occupied {
+                    @write(ref new_data.get_slice().get(index), bucket)
+                }
+
+                index += 1
+
+            }
+
             to = Map[K, V] {
-                data = Memory[MapBucket[K, V]].empty_like(self.data)
-                used = 0
+                data = new_data
+                used = self.used
             }
-            return
-        }
-
-        new_data: Memory[MapBucket[K, V]] = empty_buckets(capacity, self.data.get_allocator())
-
-        index: Int = 0
-
-        loop if index < capacity {
-
-            bucket: ref MapBucket[K,V] = ref self.data.get(index)
-
-            if bucket.is_occupied {
-                @write(ref new_data.get_slice().get(index), bucket)
-            }
-
-            index += 1
-
-        }
-
-        to = Map[K, V] {
-            data = new_data
-            used = self.used
         }
     }
 

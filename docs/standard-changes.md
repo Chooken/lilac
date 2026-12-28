@@ -6,6 +6,15 @@ each can be reviewed apart from the engine. Every one is beginner
 friendly, names no engine, SDL or Slang concept, and is tested in
 `tests/standard` in Debug and Release.
 
+## Collections of what only moves (24.2)
+
+`List`, `Map`, `Set` and `Pool` hold values that cannot be copied, such as files,
+and then only move themselves (`if @is_copyable(T)` around their `@on_copy`).
+`add_slice`, `add_view`, `replace_range` and `Set.iterator` copy elements, so they
+stay errors there. `Hash.hash_of` calls a `hash` that takes its value by copy only
+where it copies. See `Collections/list.lilac`, `Collections/map.lilac` and the tests
+in `Collections/move_only`.
+
 ## Walking a map or a pool (28.2)
 
 `Map.iterator` gives a `MapIterator[K, V]` and `Pool.iterator` a

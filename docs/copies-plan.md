@@ -28,7 +28,8 @@
 >   (`GeneralAllocator.allocator(self)` does). A borrowed copyable local
 >   copies at its last use instead of moving (phase 3 of the moves
 >   plan). `E079` remains only for move-only types.
-> - **`List` holds copyable types only** (agreed). `Box` stays
+> - **`List` holds copyable types only** (agreed; replaced on 2026-12-28 by
+>   `conditional-hooks-plan.md`: a list of what only moves moves). `Box` stays
 >   move-only (agreed): it is the wrapper for a single owner, as `Arc`
 >   is for sharing. Its `@on_copy` copies the elements, so an instance over a type that
 >   cannot be copied fails that body (`E042`, traced to where the

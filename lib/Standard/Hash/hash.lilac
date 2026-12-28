@@ -10,7 +10,7 @@ hash_of[T]: function (value: readonly T) hash: @bit64 {
         // A `hash` written with the bare `self` reads it too: the cast
         // takes the `readonly` off.
         hash = (ref value as ref unknown as ref T).hash()
-    } else if @has_method(T, hash, function (value: T) @bit64) {
+    } else if @is_copyable(T) and @has_method(T, hash, function (value: T) @bit64) {
         hash = value.hash()
     } else {
         if not @compares_bits(T) {

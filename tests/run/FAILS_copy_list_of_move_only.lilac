@@ -1,8 +1,7 @@
-// expect-error: E042
-// expect-stderr: error[E042]: type `Handle` does not satisfy `UnsafeSlice.copy_to[T]` requirements
-// A `List` copies its elements, so it holds only types that copy: one
-// with an `@on_drop` and no `@on_copy` fails the list's `@on_copy`, and
-// the error is traced to where the list was named.
+// expect-error: E063
+// expect-stderr:    = note: `Standard.Collections.List[Handle]` holds a `Handle`, which has an `@on_drop` and no `@on_copy`, so a use by value moves it
+// A `List` copies where its elements do. One of values that only move is
+// moved, and the error names the element, not the list.
 
 using Standard
 using Standard.Collections
@@ -16,5 +15,6 @@ Handle: structure {
 
 main: function () nothing {
     handles: List[Handle] = List[Handle].new()
+    others: List[Handle] = handles
     handles.add(Handle { id = 0x1 })
 }

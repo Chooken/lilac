@@ -2,7 +2,7 @@
 
 > Everything still to do, and nothing that is done (last tidied on
 > 2026-12-28). [The record of what is finished](roadmap-done.md) has stages
-> 0 to 10, 12 to 15, 20 to 22 and 25 to 28, plus the finished steps of 11, 16
+> 0 to 10, 12 to 15, 20 to 22 and 24 to 28, plus the finished steps of 11, 16
 > and 17. Steps keep their numbers when they move there.
 
 The goals behind it:
@@ -21,7 +21,6 @@ The goals behind it:
 | Stage | What | Needs | Size |
 |---|---|---|---|
 | 11 | CI passes on every system | one more run | M |
-| 24 | Collections of things that can't be copied | nothing | M |
 | 23 | Quicker and better tests, and code that updates itself | nothing | L |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
 | 18 | Android | 17's surface | XL |
@@ -34,7 +33,7 @@ CI is what shows it working.
 
 17 and 18 wait for hardware.
 
-**24 is next, then 23.** Neither needs anybody. Everything else waits for something: a
+**23 is next.** It needs nobody. Everything else waits for something: a
 push, hardware or a reason. Waffle waits for nothing here.
 
 ## Ground rules
@@ -102,30 +101,6 @@ The next run also has to show what was written since: starting a thread through
 
 Its `.natvis` has only been tried in WinDbg (13.4). Open a program in Visual
 Studio once and look.
-
-## Stage 24: Collections of things that can't be copied
-
-From the second language review, agreed 2026-12-28. The plan is
-`docs/conditional-hooks-plan.md`.
-
-### 24.1 `if` around a hook (M)
-
-`if @is_copyable(T) { @on_copy: ... }` in a type: the hook is there only where the condition
-holds. Only hooks may go inside, and what is inside is always checked.
-
-- **Done when** a type of one's own copies for a `T` that copies and moves for one that
-  doesn't, also when it holds a list of itself, and copying one that can't says which part is
-  in the way.
-
-### 24.2 `List`, `Map`, `Set` and `Pool` of anything (S-M)
-
-`List[File]` is an error today, even empty. With 24.1 it moves, as `File` does.
-
-- **Done when** each of the four holds a type that only moves, through growing, removing and
-  sorting, and every value drops exactly once. Include `for_each` on a
-  list of move-only elements (added since the original plan).
-
----
 
 ## Stage 23: Quicker and better tests, and code that updates itself
 

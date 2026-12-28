@@ -280,6 +280,10 @@ first has 1, second has 2
 
 To share one list instead, pass `ref first` (chapter 4).
 
+A list can hold things that can't be copied too, such as open files. Such a list
+can't be copied either: `second: List[Io.File] = first` moves it, and `first` is empty
+from then on (chapter 4).
+
 ## Arrays
 
 A list can grow, so it keeps its items on the heap. When you know how many

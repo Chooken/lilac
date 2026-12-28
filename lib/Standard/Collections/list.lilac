@@ -4,9 +4,8 @@ using Standard.Heap as Heap
 /// A growable array of `T`s, in memory from its allocator. It owns its
 /// elements: dropping the list drops each, then frees the memory, and
 /// copying it copies each (through `T`'s `@on_copy`) into new memory from
-/// the same allocator. So `T` must be copyable: hold a value that only
-/// moves through a wrapper that copies, such as a reference-counted one.
-/// Every index is checked, and one out of range panics.
+/// the same allocator. A list of values that only move, such as files, only
+/// moves too. Every index is checked, and one out of range panics.
 List[T]: structure {
 
     private {
@@ -439,20 +438,22 @@ List[T]: structure {
         self.data.resize(self.count)
     }
 
-    /// A list of copies of the elements, over the same allocator, with
-    /// room for exactly them.
-    @on_copy: function (self) copy: List[T] {
+    if @is_copyable(T) {
+        /// A list of copies of the elements, over the same allocator, with
+        /// room for exactly them.
+        @on_copy: function (self) copy: List[T] {
 
-        copy = List[T] {
-            data = Memory[T].empty_like(self.data)
-            count = 0
+            copy = List[T] {
+                data = Memory[T].empty_like(self.data)
+                count = 0
+            }
+
+            if self.count == 0 {
+                return
+            }
+
+            copy.add_slice(self.data.slice(Range.of(0, self.count)))
         }
-
-        if self.count == 0 {
-            return
-        }
-
-        copy.add_slice(self.data.slice(Range.of(0, self.count)))
     }
 
     @on_drop: function (self) nothing {
