@@ -111,49 +111,6 @@ Found on 2026-12-28 while reviewing stage 25. Both are older than it, but `for_e
 `StringView` make them easy to meet. They come first, since ordinary code with nothing unsafe
 in it breaks memory.
 
-### 26.1 A closure that changes what its caller holds (M)
-
-This compiles, and prints freed memory:
-
-```lilac
-names: List[String] = .new()
-names.add("a string that is long enough for the heap")
-names.for_each((name) {
-    names.clear()
-    print_line(name)
-})
-```
-
-`E099` misses it in any function given a list and a closure, so the fix belongs in the
-compiler and not in `for_each`:
-
-```lilac
-each: function (list: ref List[String], work: scoped function (ref String) nothing) nothing {
-    work(ref list.get(0))
-}
-```
-
-- **Why it is missed.** A body is walked as if its parameters had nothing to do with each
-  other. In `each`, calling `work` changes what `work` points at, while an argument points into
-  `list`. That is no clash there. At `each(ref names, …)` both are `names`, but the `Summary`
-  only says that `each` may change what `work` holds.
-- **The fix.** A `Summary` (`crates/lilac-typeck/src/stays.rs`, `stays/walk.rs`) also says that
-  a reference into one parameter is in use while something in another is changed: which part of
-  the first, and which `Change` of the second. "In use" is an argument waiting for the call that
-  makes the change, or a reference used after it. `Walk::call` puts in what the caller gave for both, and
-  where `breaks` says they clash it is `E099` at the call. When they are the caller's own
-  parameters, it goes on into the caller's summary.
-- A global is such a place too: `NAMES.for_each((name) { NAMES.clear() })`.
-- No type or function is named, and nothing is added to the running program.
-- **Must be errors:** the list cleared, grown or removed from inside `for_each` on a `List`, on
-  its `view()`, and inside `sort_by`; an element of an `Array[String, 2]` replaced by
-  the closure that was given it; the same through a function that passes the closure on.
-- **Must still compile:** reading the list in the closure, changing another list, changing
-  the element itself, and all of `Standard`, `libraries`, `examples`, Waffle and The Lost Grammar.
-- The cases go in `crates/lilac-cli/tests/stays.rs`. The comments on `for_each` and the book's
-  chapter 8, which today only warn, then say that it is an error.
-- `lilac check --timings` on Waffle, before and after, since every body gets a larger summary.
-
 ### 26.2 A string added to itself (S)
 
 ```lilac

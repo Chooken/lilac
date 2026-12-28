@@ -145,7 +145,7 @@ MemoryView[T]: scoped structure {
     }
 
     /// Calls `work` on each remaining element without advancing the view.
-    /// Keep the underlying storage in place while `work` uses the element.
+    /// Changing the backing list’s length in `work` is an error (`E099`).
     for_each: function (self: readonly MemoryView[T], work: scoped function (readonly T) nothing) nothing {
         index: Int = 0
 

@@ -12,11 +12,11 @@ use lilac_hir::{
 use lilac_resolve::DefId;
 use lilac_span::hash::HashMap;
 use lilac_span::Span;
-use lilac_ty::{TypeId, TypeRef};
+use lilac_ty::{TypeId, TypeKind, TypeRef};
 
 use super::{
-    access_of, global_of, is_no_local, Change, Facts, From, OutPoint, Owned, Point, Points, Shared,
-    Summaries, Summary, What, ACCESS, ANYWHERE, GLOBAL, MAX_FIELDS, UNKNOWN,
+    access_of, global_of, is_no_local, Change, Facts, From, OutPoint, Overlap, Owned, Point,
+    Points, Shared, Summaries, Summary, What, ACCESS, ANYWHERE, GLOBAL, MAX_FIELDS, UNKNOWN,
 };
 use crate::accesses::{address, Access, Accesses};
 
@@ -53,6 +53,8 @@ struct Flow {
     over: BTreeMap<u32, BTreeSet<u32>>,
     /// The broken ones.
     marks: BTreeMap<u32, Mark>,
+    /// Conditional marks become requirements only on a later use.
+    pending: BTreeMap<u32, BTreeSet<Overlap>>,
     /// Those that a change through another access breaks when both reach
     /// one value, which only the running program knows: the accesses they
     /// point into.
@@ -512,6 +514,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         }
         state.over.insert(local, through);
         state.marks.remove(&local);
+        state.pending.remove(&local);
         state.risks.remove(&local);
         state.held.insert(local, points);
     }
@@ -734,13 +737,16 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         };
         self.call_globals(expr, callee, summary, &name);
         let keeps_none = summary.keeps.is_empty() && summary.keeps_globals.is_empty();
-        if summary.changes.is_empty() && keeps_none {
+        if summary.changes.is_empty() && keeps_none && summary.overlaps.is_empty() {
             return;
         }
         let given: Vec<Reached> = self.waiting[first..]
             .iter()
             .map(|arg| (arg.points.clone(), arg.through.clone()))
             .collect();
+        for pair in &summary.overlaps {
+            self.check_overlap(expr, &name, pair, &given);
+        }
         for change in &summary.changes {
             let Some((points, through)) = given.get(change.param) else {
                 continue;
@@ -783,6 +789,146 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                 self.store(targets, &points, expr.span);
             }
         }
+    }
+
+    /// Substitute both sides of a callee's requirement. If this body
+    /// still cannot tell whether they meet, its caller gets the pair.
+    fn check_overlap(&mut self, expr: &HirExpr, name: &str, pair: &Overlap, given: &[Reached]) {
+        let resolve = |part: &Point| {
+            if global_of(part.root).is_some() {
+                return vec![(part.clone(), expr.span)];
+            }
+            let mut result = Vec::new();
+            if let Some((points, _)) = given.get(part.root as usize) {
+                for (base, span) in points {
+                    for mut point in self.within(base, &part.fields, part.inside) {
+                        point.ty = part.ty.or(point.ty);
+                        result.push((point, *span));
+                    }
+                }
+            }
+            result
+        };
+        let held = resolve(&pair.held);
+        for (point, _) in resolve(&pair.changed) {
+            let event = Event {
+                point,
+                what: pair.what,
+                ty: pair.ty,
+                at: expr.span,
+                id: expr.id,
+                by: Some(name.to_owned()),
+                name: None,
+                is_raw: false,
+            };
+            for (reference, taken) in &held {
+                if event.point.root != reference.root {
+                    if let Some(next) = self.overlap(reference, &event) {
+                        self.summary.overlaps.insert(next);
+                    }
+                } else if (!is_no_local(reference.root) || global_of(reference.root).is_some())
+                    && (breaks(&event, reference, &self.facts.owned(event.ty))
+                        || self.replaces_element(reference, &event))
+                {
+                    let mark = Mark {
+                        what: event.what,
+                        at: expr.span,
+                        by: Some(name.to_owned()),
+                        place: self.name(reference),
+                        taken: *taken,
+                        target: reference.ty,
+                    };
+                    self.report(&mark, None, expr.span);
+                }
+            }
+        }
+    }
+
+    /// Array points have no index. A callback replacing an owning
+    /// element through another input may replace the one on loan.
+    fn replaces_element(&self, held: &Point, event: &Event) -> bool {
+        if held.ty != Some(event.ty) || event.what != What::Replaced {
+            return false;
+        }
+        let mut ty = self.root_ty(held.root);
+        for field in &held.fields {
+            let Some(slot) = self.facts.field(ty, *field) else {
+                return false;
+            };
+            ty = slot.id;
+        }
+        matches!(self.facts.c.types.kind(ty), TypeKind::Array { .. })
+    }
+
+    fn pending_changes(
+        &mut self,
+        event: &Event,
+        through: &BTreeSet<u32>,
+        from: Option<usize>,
+    ) -> Vec<(u32, Overlap)> {
+        let mut pending = Vec::new();
+        if global_of(event.point.root).is_some() || self.is_given(event.point.root).is_some() {
+            for (index, arg) in self.waiting.iter().enumerate() {
+                if Some(index) != from && arg.is_checked {
+                    for point in arg.points.keys() {
+                        if let Some(pair) = self.overlap(point, event) {
+                            self.summary.overlaps.insert(pair);
+                        }
+                    }
+                }
+            }
+            if let Some(state) = &self.state {
+                let safe = beneath(state, through);
+                for (local, points) in &state.held {
+                    if !safe.contains(local) && self.facts.is_checked(self.ty(*local)) {
+                        for point in points.keys() {
+                            if let Some(pair) = self.overlap(point, event) {
+                                pending.push((*local, pair));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        pending
+    }
+
+    fn overlap(&self, held: &Point, event: &Event) -> Option<Overlap> {
+        if held.root == event.point.root || event.what == What::Moved {
+            return None;
+        }
+        // A bare reference parameter is already in use as an argument
+        // throughout the call. Its caller checks it against every change.
+        if !held.inside
+            && held.fields.is_empty()
+            && self.params.contains_key(&held.root)
+            && self.ty(held.root).is_ref
+            && held.ty == Some(self.ty(held.root).id)
+        {
+            return None;
+        }
+        let input = |point: &Point| {
+            let mut part = point.clone();
+            if global_of(part.root).is_none() {
+                let param = self.is_given(part.root)?;
+                // An opaque reference forgets its provenance. A handle's
+                // access hooks check shared storage at run time.
+                let ty = self.ty(part.root);
+                if self.facts.c.types.is_opaque_ref(ty)
+                    || self.facts.c.raii_hook("@on_borrow", ty.id).is_some()
+                {
+                    return None;
+                }
+                part.root = u32::try_from(param).ok()?;
+            }
+            Some(part)
+        };
+        Some(Overlap {
+            held: input(held)?,
+            changed: input(&event.point)?,
+            what: event.what,
+            ty: event.ty,
+        })
     }
 
     /// What the call `expr` of `callee` (`name` in messages) does to globals.
@@ -1312,6 +1458,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             taken,
             target: point.ty,
         };
+        let pending = self.pending_changes(&event, through, from);
         let now = self
             .waiting
             .iter()
@@ -1335,6 +1482,9 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             if let Some((point, taken)) = points.iter().find(|(point, _)| breaks(point)) {
                 marks.push((*holder, mark(point, *taken)));
             }
+        }
+        for (local, pair) in pending {
+            state.pending.entry(local).or_default().insert(pair);
         }
         state.marks.extend(marks);
         if let Some((mark, used)) = now {
@@ -1372,6 +1522,9 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         let Some(state) = &mut self.state else { return };
         if let Some(risky) = state.risks.get(&local) {
             self.accesses.get_mut().risky.extend(risky);
+        }
+        if let Some(pairs) = state.pending.get(&local) {
+            self.summary.overlaps.extend(pairs.iter().cloned());
         }
         if let Some(mark) = state.marks.remove(&local) {
             self.report(&mark, Some(local), span);
@@ -1601,6 +1754,9 @@ fn merge(a: State, b: State) -> State {
     for (local, mark) in b.marks {
         a.marks.entry(local).or_insert(mark);
     }
+    for (local, pairs) in b.pending {
+        a.pending.entry(local).or_default().extend(pairs);
+    }
     for (local, risks) in b.risks {
         a.risks.entry(local).or_default().extend(risks);
     }
@@ -1614,6 +1770,7 @@ fn same(a: &State, b: &State) -> bool {
         (Some(a), Some(b)) => {
             a.over == b.over
                 && a.marks.keys().eq(b.marks.keys())
+                && a.pending == b.pending
                 && a.risks == b.risks
                 && a.held.len() == b.held.len()
                 && a.held

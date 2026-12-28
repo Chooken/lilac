@@ -1611,7 +1611,11 @@ hand back or store a reference into one, which its body says as well; one
 through a function value does what any function of that type whose address the
 program takes may do. The arguments of a call are in use
 until it returns, so one may not point into what the call replaces through
-another.
+another. This also holds across calls. When a function lends a reference
+into one parameter while changing another, the caller may not supply
+arguments that make the change break the reference. Captures and globals
+count too. Array indices are not distinguished, so a callback given an
+owning element cannot replace one through the array during the call.
 
 A change made through a reference breaks neither it nor those it was made
 from (`child = ref node.children.get(0)`: growing `child` leaves `node`).

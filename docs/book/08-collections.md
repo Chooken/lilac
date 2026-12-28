@@ -185,9 +185,10 @@ main: function () nothing {
 
 When every item gets the same work, `for_each` can do the walking.
 A list or array lends each element to the function so it can change it.
-Use a view to read the elements, even from a readonly list. Keep the
-list itself in place during the walk. Adding or removing an item can
-invalidate the reference your function is using.
+Use a view to read the elements, even from a readonly list. You can
+read the list and change the element through the reference. Adding
+or removing items in the callback can invalidate that reference, so
+the compiler rejects it with `E099`.
 
 ```lilac
 using Standard

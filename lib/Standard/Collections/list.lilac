@@ -80,7 +80,7 @@ List[T]: structure {
     }
 
     /// Calls `work` on each element in place, from first to last.
-    /// Growing, shrinking or shifting the list in `work` invalidates the reference.
+    /// Growing or shrinking the list in `work` would invalidate the reference (`E099`).
     /// To read the elements of a readonly collection, use `view().for_each`.
     for_each: function (self, work: scoped function (ref T) nothing) nothing {
         index: Int = 0

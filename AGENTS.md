@@ -2517,7 +2517,12 @@ Where things live:
   keeps what a reference was made through, so a change through it spares
   those. An unseen callee may replace every `ref` it gets
   (`Facts::unseen`). `HirProgram::effects` is what the editor's hover
-  shows. `crates/lilac-cli/tests/stays.rs` is the table of cases: add new
+  shows. `Summary::overlaps` keeps pairs of inputs (parameters or globals)
+  where one changes while another lends a reference. Waiting arguments
+  count immediately, locals through `Flow::pending` on the next use.
+  `Walk::check_overlap` substitutes both roots at each call and carries
+  unresolved pairs up to its callers.
+  `crates/lilac-cli/tests/stays.rs` is the table of cases: add new
   ones there. A global is a root of its own (`GLOBAL |
   DefId`), the same in every function: `Summary::globals`,
   `keeps_globals` and `From::Global`. A function value's are those of the

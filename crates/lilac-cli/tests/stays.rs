@@ -64,6 +64,17 @@ swap: function (a: ref Player, b: ref Player) nothing {
 }
 keep_box: function (box: Box[Int]) nothing {}
 run: function (f: ref function (list: ref List[Int]) nothing, list: ref List[Int]) nothing { f(ref list) }
+each: function (list: ref List[Int], work: scoped function (ref Int) nothing) nothing {
+    work(ref list.get(0))
+}
+forward: function (list: ref List[Int], work: scoped function (ref Int) nothing) nothing {
+    each(ref list, work)
+}
+after: function (list: ref List[Int], work: scoped function () nothing) nothing {
+    item: ref Int = ref list.get(0)
+    work()
+    use_int(item)
+}
 NUMBERS: List[Int] = List[Int].new()
 OTHERS: List[Int] = List[Int].new()
 WORLD: World = World { players = List[Player].new(), log = List[String].new() }
@@ -87,6 +98,107 @@ main: function () nothing {}
 type Case = (&'static str, &'static str, &'static str);
 
 const CASES: &[Case] = &[
+    (
+        "reading the list and changing the item and a different list",
+        r"
+case: function () nothing {
+    nums: List[Int] { 1, 2 }
+    other: List[Int] = .new()
+    nums.for_each((n) { other.add(nums.get_count()) n += 1 })
+}
+",
+        "",
+    ),
+    (
+        "a callback cannot free a string on loan",
+        r#"
+case: function () nothing {
+    names: List[String] = .new()
+    names.add("a string that is long enough for the heap")
+    names.for_each((name) { names.clear() print_line(name) })
+}
+"#,
+        "E099",
+    ),
+    (
+        "clearing the list from a callback",
+        r"
+case: function () nothing {
+    nums: List[Int] { 1, 2 }
+    nums.for_each((n) { nums.clear() use_int(n) })
+}
+",
+        "E099",
+    ),
+    (
+        "growing the list from a callback",
+        r"
+case: function () nothing {
+    nums: List[Int] { 1, 2 }
+    nums.for_each((n) { nums.add(2) use_int(n) })
+}
+",
+        "E099",
+    ),
+    (
+        "removing from the list behind a view",
+        r"
+case: function () nothing {
+    nums: List[Int] { 1, 2 }
+    nums.view().for_each((n) { nums.remove(0) use_int(n) })
+}
+",
+        "E099",
+    ),
+    (
+        "changing the list from the comparator",
+        r"
+case: function () nothing {
+    nums: List[Int] { 1, 2 }
+    nums.sort_by((a, b) before: Bool { nums.clear() before = a < b })
+}
+",
+        "E099",
+    ),
+    (
+        "changing a global list from its callback",
+        r"
+case: function () nothing {
+    NUMBERS.for_each((n) { NUMBERS.clear() use_int(n) })
+}
+",
+        "E099",
+    ),
+    (
+        "changing an array element from a callback",
+        r#"
+case: function () nothing {
+    a: Array[String, 2] { "one", "two" }
+    a.for_each((s) { a.get(0) = "new" print_line(s) })
+}
+"#,
+        "E099",
+    ),
+    (
+        "forwarding a callback",
+        r"
+case: function () nothing {
+    nums: List[Int] { 1, 2 }
+    forward(ref nums, (n) { nums.clear() use_int(n) })
+}
+",
+        "E099",
+    ),
+    (
+        "using a reference after the callback",
+        r"
+case: function () nothing {
+    nums: List[Int] { 1, 2 }
+    after(ref nums, { nums.clear() })
+}
+",
+        "E099",
+    ),
     (
         "an array's element replaced under what points into it",
         r"

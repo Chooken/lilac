@@ -147,10 +147,21 @@ struct OutPoint {
     ty: Option<TypeId>,
 }
 
+/// A change made while a reference through another input is in use.
+/// Roots here are parameter indices or globals, resolved together at each call.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Overlap {
+    held: Point,
+    changed: Point,
+    what: What,
+    ty: TypeId,
+}
+
 /// What a caller has to know about a function.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Summary {
     changes: BTreeSet<Change>,
+    overlaps: BTreeSet<Overlap>,
     /// Per out.
     outs: Vec<BTreeSet<OutPoint>>,
     /// `(into, from)`: what parameter `from` points at is stored where

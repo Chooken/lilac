@@ -2939,6 +2939,21 @@ Quiet and JSON builds omit it.
 
 ---
 
+## Stage 26: Memory safety
+
+### 26.1 References lent during calls
+
+A function summary retains the pair of inputs when one changes while
+a reference into another is in use. Each call substitutes its arguments
+and reports E099 when the two meet. This includes captures, globals,
+forwarded calls and a reference read after a callback. Opaque references
+and accesses checked by borrowing hooks keep their existing rules.
+
+Waffle's check phase took 640.5 ms before and 639.0 ms after (best of
+four runs of `lilac check --timings`, release compiler on Windows x86-64).
+
+---
+
 ## Appendix: where each old item went
 
 "Roadmap" means it is still open, in [the roadmap](roadmap.md).
