@@ -33,7 +33,7 @@ use lilac_hir::{
     LocalId,
 };
 use lilac_span::hash::{HashMap, HashSet};
-use lilac_span::Span;
+use lilac_span::{parallel, Span};
 use lilac_ty::{Builtin, TypeId, TypeRef};
 
 use crate::liveness::{self, Live};
@@ -326,38 +326,64 @@ impl Checker<'_> {
         if self.decls.hooks.all(ACCESS_HOOKS[0]).is_empty() {
             return accessing;
         }
-        for (index, func) in funcs.iter_mut().enumerate() {
-            let Some(body) = &mut func.body else { continue };
-            let mut found = false;
-            body.walk_exprs(&mut |expr| {
-                if let HirExprKind::Call { callee, .. } = &expr.kind {
-                    found |= self.access(&func.key, callee, expr).is_some();
+        let runs = parallel::change(funcs, |_, run| {
+            let mut found = Vec::new();
+            for (at, func) in run.iter_mut().enumerate() {
+                if self.number_if_accessing(func) {
+                    found.push(at);
                 }
-            });
-            if found {
-                body.number();
-                accessing.insert(index);
             }
+            (run.len(), found)
+        });
+        let mut first = 0;
+        for (count, found) in runs {
+            accessing.extend(found.into_iter().map(|at| first + at));
+            first += count;
         }
         accessing
+    }
+
+    /// Whether `func` accesses such a value; its body is numbered then.
+    fn number_if_accessing(&self, func: &mut HirFunc) -> bool {
+        let Some(body) = &mut func.body else {
+            return false;
+        };
+        let mut found = false;
+        body.walk_exprs(&mut |expr| {
+            if let HirExprKind::Call { callee, .. } = &expr.kind {
+                found |= self.access(&func.key, callee, expr).is_some();
+            }
+        });
+        if found {
+            body.number();
+        }
+        found
     }
 
     /// Every function whose address `funcs`, a constant or a global takes,
     /// with the function type it is taken as.
     pub(crate) fn functions_taken(&self, funcs: &[HirFunc]) -> HashSet<(FuncKey, TypeId)> {
-        let mut taken = HashSet::default();
-        let mut note = |expr: &HirExpr| {
+        let note = |taken: &mut HashSet<(FuncKey, TypeId)>, expr: &HirExpr| {
             if let HirExprKind::FuncRef(key) = &expr.kind {
                 taken.insert((key.clone(), expr.ty.id));
             }
         };
-        for body in funcs.iter().filter_map(|func| func.body.as_ref()) {
-            body.walk_exprs(&mut note);
-        }
+        let in_bodies = parallel::batches(
+            funcs.len(),
+            || (),
+            |(), batch| {
+                let mut taken = HashSet::default();
+                for body in funcs[batch].iter().filter_map(|func| func.body.as_ref()) {
+                    body.walk_exprs(&mut |expr| note(&mut taken, expr));
+                }
+                taken
+            },
+        );
+        let mut taken: HashSet<(FuncKey, TypeId)> = in_bodies.into_iter().flatten().collect();
         let globals = self.out.globals.values();
         let globals = globals.filter_map(|global| global.value.as_ref());
         for value in self.out.consts.values().chain(globals) {
-            value.walk(&mut note);
+            value.walk(&mut |expr| note(&mut taken, expr));
         }
         taken
     }

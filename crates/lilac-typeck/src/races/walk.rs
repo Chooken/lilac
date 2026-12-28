@@ -16,7 +16,7 @@ use super::values::Lookup;
 use super::{Of, Program, Root, Roots, Summary};
 
 /// Something a body does.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Event {
     pub what: What,
     pub span: Span,
@@ -24,7 +24,7 @@ pub(super) struct Event {
     pub start: Option<Span>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum What {
     /// It names a global.
     Use(DefId),
@@ -73,10 +73,11 @@ fn targets(program: &Program, at: usize, callee: &HirCallee) -> BTreeSet<usize> 
     }
 }
 
-/// The summary of function `index`, and its events.
-pub(super) fn walk(
-    program: &Program,
-    summaries: &[Summary],
+/// The summary of function `index`, and its events, given what is known of the
+/// others.
+pub(super) fn walk<'w>(
+    program: &'w Program,
+    summary_of: &'w dyn Fn(usize) -> &'w Summary,
     index: usize,
 ) -> (Summary, Vec<Event>) {
     let func = &program.funcs[index];
@@ -85,7 +86,7 @@ pub(super) fn walk(
     };
     let mut walk = Walk {
         program,
-        summaries,
+        summary_of,
         index,
         func,
         held: HashMap::default(),
@@ -127,7 +128,7 @@ pub(super) fn walk(
 
 struct Walk<'w, 'c, 'a> {
     program: &'w Program<'c, 'a>,
-    summaries: &'w [Summary],
+    summary_of: &'w dyn Fn(usize) -> &'w Summary,
     index: usize,
     func: &'w HirFunc,
     /// What each local can be used to change.
@@ -329,7 +330,12 @@ impl Walk<'_, '_, '_> {
         }
         let mut found = Roots::new();
         for target in targets {
-            for root in self.summaries[target].gives.get(out).into_iter().flatten() {
+            for root in (self.summary_of)(target)
+                .gives
+                .get(out)
+                .into_iter()
+                .flatten()
+            {
                 if root.of == Of::Address {
                     found.extend(self.owner_of(target, args));
                 } else {
@@ -482,7 +488,7 @@ impl Walk<'_, '_, '_> {
         let mut starts = false;
         for hook in self.program.glue(ty) {
             self.event(What::Call(hook), span);
-            starts |= self.summaries[hook].starts;
+            starts |= (self.summary_of)(hook).starts;
         }
         if starts {
             self.started(span);
@@ -708,12 +714,12 @@ impl Walk<'_, '_, '_> {
             self.intrinsic(expr, *intrinsic, args);
             return;
         }
-        let summaries = self.summaries;
+        let summary_of = self.summary_of;
         let targets = targets(self.program, self.index, callee);
         let mut starts = false;
         for target in &targets {
             self.event(What::Call(*target), expr.span);
-            let summary = &summaries[*target];
+            let summary = summary_of(*target);
             // `lilac test` runs each test by itself.
             starts |= summary.starts && !self.program.is_test(*target);
             for root in &summary.writes {

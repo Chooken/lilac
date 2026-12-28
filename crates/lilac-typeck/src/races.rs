@@ -32,14 +32,17 @@ mod walk;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::ops::Deref;
+use std::sync::Arc;
 
 use lilac_error::{codes, Diagnostic};
 use lilac_hir::{FuncKey, HirFunc};
 use lilac_resolve::{DefId, Origin};
 use lilac_span::hash::{HashMap, HashSet};
-use lilac_span::Span;
+use lilac_span::{parallel, Span};
 use lilac_ty::{TypeId, TypeRef};
 
+use crate::fixpoint::{self, Known};
 use crate::places::loans::Lent;
 use crate::Checker;
 use values::Values;
@@ -119,15 +122,28 @@ struct Summary {
     starts: bool,
 }
 
-/// The program, and what the walks ask about it.
-struct Program<'c, 'a> {
+/// The program, which every thread reads.
+struct Whole<'c, 'a> {
     c: &'c Checker<'a>,
     funcs: &'c [HirFunc],
     index: HashMap<&'c FuncKey, usize>,
     values: Values,
     tests: HashSet<DefId>,
+}
+
+/// The program, and one thread's answers about its types.
+struct Program<'c, 'a> {
+    whole: Arc<Whole<'c, 'a>>,
     carries: RefCell<HashMap<TypeId, bool>>,
     glue: RefCell<HashMap<TypeId, Vec<usize>>>,
+}
+
+impl<'c, 'a> Deref for Program<'c, 'a> {
+    type Target = Whole<'c, 'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.whole
+    }
 }
 
 impl<'c, 'a> Program<'c, 'a> {
@@ -139,12 +155,19 @@ impl<'c, 'a> Program<'c, 'a> {
             .map(|(index, func)| (&func.key, index))
             .collect();
         let values = Values::of(c, funcs, &index);
-        Self {
+        Self::over(&Arc::new(Whole {
             c,
             funcs,
             index,
             values,
             tests: c.res.tests.iter().map(|test| test.def).collect(),
+        }))
+    }
+
+    /// For another thread, which keeps answers of its own.
+    fn over(whole: &Arc<Whole<'c, 'a>>) -> Self {
+        Self {
+            whole: Arc::clone(whole),
             carries: RefCell::default(),
             glue: RefCell::default(),
         }
@@ -232,13 +255,13 @@ impl<'c, 'a> Program<'c, 'a> {
         let asked = self.roots().chain(self.library_exports());
         let asked = asked.chain(self.ends()).chain(self.hook("@disconnect"));
         let mut reached = Callees::new(self);
-        let mut new = reached.add(asked.chain(lent));
+        reached.add(asked.chain(lent));
         let mut done = Walked {
             summaries: vec![Summary::default(); self.funcs.len()],
             events: vec![Vec::new(); self.funcs.len()],
         };
+        self.walk_all(&reached, &mut done)?;
         loop {
-            self.walk_from(&reached, &new, &mut done)?;
             let events = &done.events;
             // A function given away, or run by a thread, is called by none.
             let known = &reached.of;
@@ -251,19 +274,42 @@ impl<'c, 'a> Program<'c, 'a> {
             if missing.is_empty() {
                 return Some(done.events);
             }
-            new = reached.add(missing.into_iter());
+            let new = reached.add(missing.into_iter());
+            self.walk_from(&reached, &new, &mut done)?;
         }
+    }
+
+    /// Walks every function `reached`, each after those it calls.
+    fn walk_all(&self, reached: &Callees, done: &mut Walked) -> Option<()> {
+        let callees: Vec<Vec<usize>> = reached.lists();
+        let known = &reached.of;
+        let whole = &self.whole;
+        let all = fixpoint::solve(
+            &callees,
+            || Program::over(whole),
+            |program, others: &Known<Does>, index| {
+                if known[index].is_none() || program.c.cancelled() {
+                    return Does::default();
+                }
+                let summary_of = |index: usize| &others.of(index).summary;
+                let (summary, events) = walk::walk(program, &summary_of, index);
+                Does { summary, events }
+            },
+        );
+        if self.c.cancelled() {
+            return None;
+        }
+        for (index, does) in all.into_iter().enumerate() {
+            done.summaries[index] = does.summary;
+            done.events[index] = does.events;
+        }
+        Some(())
     }
 
     /// Walks the functions `new` among those `reached`, and again those that use
     /// what is new.
     fn walk_from(&self, reached: &Callees, new: &[usize], done: &mut Walked) -> Option<()> {
-        let callees: Vec<Vec<usize>> = reached
-            .of
-            .iter()
-            .cloned()
-            .map(Option::unwrap_or_default)
-            .collect();
+        let callees = reached.lists();
         let order = crate::stays::callees_first(&callees);
         let mut place = vec![0; self.funcs.len()];
         for (at, index) in order.iter().enumerate() {
@@ -289,7 +335,8 @@ impl<'c, 'a> Program<'c, 'a> {
                 return None;
             }
             let index = order[at];
-            let (summary, does) = walk::walk(self, &done.summaries, index);
+            let summaries = &done.summaries;
+            let (summary, does) = walk::walk(self, &|index| &summaries[index], index);
             done.events[index] = does;
             if summary != done.summaries[index] {
                 done.summaries[index] = summary;
@@ -385,6 +432,13 @@ impl<'c, 'a> Program<'c, 'a> {
     }
 }
 
+/// What one function does.
+#[derive(Default, PartialEq)]
+struct Does {
+    summary: Summary,
+    events: Vec<Event>,
+}
+
 /// What is known of each function so far.
 struct Walked {
     summaries: Vec<Summary>,
@@ -409,16 +463,33 @@ impl<'p, 'c, 'a> Callees<'p, 'c, 'a> {
     /// Adds `asked` and everything they may call. Gives those that are new.
     fn add(&mut self, asked: impl Iterator<Item = usize>) -> Vec<usize> {
         let mut new = Vec::new();
-        let mut queue: Vec<usize> = asked.collect();
-        while let Some(index) = queue.pop() {
-            if self.of[index].is_none() {
-                let callees = walk::callees(self.program, index);
-                queue.extend(callees.iter().copied());
-                self.of[index] = Some(callees);
-                new.push(index);
+        let mut asked: Vec<usize> = asked.collect();
+        let whole = &self.program.whole;
+        loop {
+            asked.sort_unstable();
+            asked.dedup();
+            asked.retain(|index| self.of[*index].is_none());
+            if asked.is_empty() {
+                return new;
             }
+            let found = parallel::each(
+                asked.len(),
+                || Program::over(whole),
+                |program, at| walk::callees(program, asked[at]),
+            );
+            let called = found.iter().flatten().copied().collect();
+            for (index, callees) in asked.iter().zip(found) {
+                self.of[*index] = Some(callees);
+            }
+            new.extend(asked);
+            asked = called;
         }
-        new
+    }
+
+    /// What each calls: nothing for one not reached.
+    fn lists(&self) -> Vec<Vec<usize>> {
+        let lists = self.of.iter().cloned();
+        lists.map(Option::unwrap_or_default).collect()
     }
 }
 

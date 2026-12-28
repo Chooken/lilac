@@ -13,6 +13,7 @@ use lilac_hir::{
 };
 use lilac_resolve::DefId;
 use lilac_span::hash::{HashMap, HashSet};
+use lilac_span::parallel;
 use lilac_ty::{TypeId, TypeRef};
 
 use crate::Checker;
@@ -57,9 +58,11 @@ pub(super) struct Lookup<'c, 'a> {
     pub index: &'c HashMap<&'c FuncKey, usize>,
 }
 
+/// What one run of functions says: which values flow where, and the calls through
+/// one. It is put together with the others' in order.
 struct Builder<'c, 'a> {
     of: Lookup<'c, 'a>,
-    values: Values,
+    flows: Vec<(From, Node)>,
     sites: Vec<Site<'c>>,
 }
 
@@ -69,20 +72,31 @@ impl Values {
         funcs: &'c [HirFunc],
         index: &HashMap<&'c FuncKey, usize>,
     ) -> Self {
-        let mut builder = Builder {
-            of: Lookup { c, funcs, index },
-            values: Values::default(),
-            sites: Vec::new(),
-        };
+        let of = Lookup { c, funcs, index };
+        let mut values = Values::default();
         for (key, ty) in c.functions_taken(funcs) {
             if let Some(func) = index.get(&key) {
-                builder.values.taken.entry(ty).or_default().insert(*func);
+                values.taken.entry(ty).or_default().insert(*func);
             }
         }
-        for (at, func) in funcs.iter().enumerate() {
-            if let Some(body) = &func.body {
-                builder.block(at, body);
-            }
+
+        let runs = parallel::batches(
+            funcs.len(),
+            || (),
+            |(), batch| {
+                let mut builder = Builder::new(of);
+                for at in batch {
+                    if let Some(body) = &funcs[at].body {
+                        builder.block(at, body);
+                    }
+                }
+                (builder.flows, builder.sites)
+            },
+        );
+        let mut builder = Builder::new(of);
+        for (flows, sites) in runs {
+            values.take(flows);
+            builder.sites.extend(sites);
         }
         for value in c.out.consts.values() {
             builder.expr(NOWHERE, value);
@@ -93,8 +107,18 @@ impl Values {
                 builder.connect(NOWHERE, value, 0, Node::Global(*def));
             }
         }
-        builder.call_values();
-        builder.values
+        values.take(std::mem::take(&mut builder.flows));
+        builder.call_values(&mut values);
+        values
+    }
+
+    fn take(&mut self, flows: Vec<(From, Node)>) {
+        for (from, to) in flows {
+            match from {
+                From::Func(func) => self.add(to, func),
+                From::Node(from) => self.join(from, to),
+            }
+        }
     }
 
     fn add(&mut self, node: Node, func: usize) {
@@ -190,7 +214,15 @@ fn sources(of: Lookup, at: usize, expr: &HirExpr, out: usize) -> Vec<From> {
     found
 }
 
-impl<'c> Builder<'c, '_> {
+impl<'c, 'a> Builder<'c, 'a> {
+    fn new(of: Lookup<'c, 'a>) -> Self {
+        Self {
+            of,
+            flows: Vec::new(),
+            sites: Vec::new(),
+        }
+    }
+
     fn is_value(&self, ty: TypeRef) -> bool {
         ty.is_ref && self.of.c.types.is_func(ty.id)
     }
@@ -201,12 +233,9 @@ impl<'c> Builder<'c, '_> {
 
     /// Out `out` of `expr` flows to `node`.
     fn connect(&mut self, at: usize, expr: &HirExpr, out: usize, node: Node) {
-        for from in sources(self.of, at, expr, out) {
-            match from {
-                From::Func(func) => self.values.add(node, func),
-                From::Node(from) => self.values.join(from, node),
-            }
-        }
+        let sources = sources(self.of, at, expr, out);
+        self.flows
+            .extend(sources.into_iter().map(|from| (from, node)));
     }
 
     fn bind(&mut self, at: usize, locals: &[LocalId], value: &HirExpr) {
@@ -230,7 +259,8 @@ impl<'c> Builder<'c, '_> {
         if let (HirPattern::Variant(index), Some(capture)) = (pattern, capture) {
             if self.local_is_value(at, capture) {
                 let from = Node::Payload(scrutinee.ty.id, *index);
-                self.values.join(from, Node::Local(at, capture));
+                self.flows
+                    .push((From::Node(from), Node::Local(at, capture)));
             }
         }
     }
@@ -400,7 +430,8 @@ impl<'c> Builder<'c, '_> {
         for (field, ((_, old), (_, new))) in (0..).zip(old.iter().zip(new)) {
             if self.is_value(*old) && self.is_value(*new) {
                 let from = Node::Field(from.ty.id, field);
-                self.values.join(from, Node::Field(expr.ty.id, field));
+                self.flows
+                    .push((From::Node(from), Node::Field(expr.ty.id, field)));
             }
         }
     }
@@ -415,16 +446,17 @@ impl<'c> Builder<'c, '_> {
 
     /// What is given to a call through a value goes to each function it may
     /// be, which may make other calls reach more.
-    fn call_values(&mut self) {
+    fn call_values(&mut self, values: &mut Values) {
         let sites = std::mem::take(&mut self.sites);
         let mut done = vec![BTreeSet::new(); sites.len()];
         loop {
             let mut grew = false;
             for ((at, value, args), done) in sites.iter().zip(&mut done) {
-                for target in self.values.seen(self.of, *at, value) {
+                for target in values.seen(self.of, *at, value) {
                     if done.insert(target) {
                         grew = true;
                         self.arguments(*at, target, args);
+                        values.take(std::mem::take(&mut self.flows));
                     }
                 }
             }

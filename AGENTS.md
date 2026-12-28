@@ -2246,8 +2246,9 @@ Where things live:
 - Work that only reads the checked program and answers for one function alone
   (the errors of `stays.rs`, the constant walk) runs on several threads through
   `lilac_span::parallel`'s `each`, in the functions' order. `races.rs`
-  walks only the functions reached from what enters the program (`Callees`), and when it
-  finds more, goes on from what it knows (`walk_from`).
+  walks only the functions reached from what enters the program (`Callees`, `walk_all`, on
+  several threads: each has a `Program` over the one `Whole`), and when it finds more, goes on
+  from what it knows (`walk_from`).
 - Lowering runs on several threads (`lilac-lower/src/shares.rs`, 22.5): each lowers a run
   of functions into a module of its own, joined in order, so the LIR is the
   one a single thread makes. A function may so depend on nothing another one's
@@ -2848,7 +2849,8 @@ bash scripts/test.sh
 ```
 
 The last is `cargo test --workspace` in four groups at once, which takes a third of the time.
-When one group takes much longer than the others, move a test file to another.
+When one group takes much longer than the others, move a test file to another. What the tests
+write goes to `target/test-temp`, which each run empties first.
 The `dev` profile is lightly optimized (`Cargo.toml`), since the tests mostly wait for `lilac`.
 
 `.github/workflows/ci.yml` runs them on Windows, Linux and macOS with

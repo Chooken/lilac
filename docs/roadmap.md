@@ -21,7 +21,6 @@ The goals behind it:
 | Stage | What | Needs | Size |
 |---|---|---|---|
 | 11 | CI passes on every system | one more run | M |
-| 22 | Seeing a change sooner | nothing | XL |
 | 16 | Vectors and matrices for games (16.5) | a go-ahead | M |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
 | 18 | Android | 17's surface | XL |
@@ -32,13 +31,11 @@ Sizes (S, M, L, XL) compare steps with each other.
 **11 needs only a push.** Code for Linux and macOS is written on Windows, so
 CI is what shows it working.
 
-**22 is for games**, where a change should show at once. 22.1 to 22.4 are
-done. The rest of 22.5 is next.
-
 **16.5** can start on its first six steps at any time. Its last one changes
 Waffle and The Lost Grammar. 17 and 18 wait for hardware.
 
-Waffle waits for nothing here.
+Waffle waits for nothing here. Everything left waits for something: a push, a go-ahead,
+hardware or a reason.
 
 ## Ground rules
 
@@ -105,96 +102,6 @@ The next run also has to show what was written since: starting a thread through
 
 Its `.natvis` has only been tried in WinDbg (13.4). Open a program in Visual
 Studio once and look.
-
-## Stage 22: Seeing a change sooner
-
-A change to Waffle's code takes about 5 seconds to build before it can be
-seen. **The goal is under 1 second** after a change to one function of a game, in a
-Debug build. Nothing was kept between builds until now, since compile times
-did not hurt. They do now.
-
-**22.1 to 22.4 are done.** With `check-unused = false`, the editor builds from
-nothing in 2.2 seconds, and in 0.07 when nothing changed. Under
-`lilac build --watch`, a small edit takes 1.3 seconds from saving the file, or 0.8 when it is inside
-functions (22.5). Before them,
-Waffle's editor, one Debug build on 2026-12-27 (601 files, 17,360 functions
-checked, 4,543 in the program; the release build of the compiler):
-
-| Part | Time |
-|---|---|
-| Reading, names and conditional items | 0.53 s |
-| **Checking** | **2.10 s** |
-| Lowering, pruning, and verifying | 0.64 s |
-| Machine code and object files, on 8 threads | 1.35 s |
-| Linking | 0.19 s |
-| **All of it** | **4.9 s** |
-
-The match-3 takes 4.2 s. A compiler built without optimizations takes 19 s for the
-same editor, and `Waffle/tools/check.py` picks that one unless `LILAC` names another.
-
-**What must hold in every step:** a build that reuses something gives the same
-program and the same errors as one that starts from nothing. A test builds
-both ways after each of many edits and compares them. What was kept
-is thrown away when the compiler, the target or a setting differs, or when it
-cannot be read whole, as after a power cut.
-
-### 22.5 What did not change is not worked out again (XL)
-
-**The first part is done** (2026-12-27): under `lilac build --watch`, an edit inside functions
-has only the edited files' functions checked, whether they are the project's, Waffle's or
-`Standard`'s. This took the place of starting with the libraries: it covers an edit
-in a library too, and nothing has to be followed from one to the other. An
-edit that changes a declaration, or a file with a closure, checks everything.
-From saving the file, both watches in turn, seven times each:
-
-| Waffle's editor | 22.4 | Now |
-|---|---|---|
-| Another text in `main.lilac` | 1.44 s (best 1.35) | 1.15 s (best 1.02) |
-| A statement in one of Waffle's files | 1.26 s (best 1.21) | 1.13 s (best 1.02) |
-
-346 random edits, in the editor, Waffle and `Standard`, made what a plain build does each time:
-the same objects, or the same errors.
-
-**The second part is done** (2026-12-28): lowering. A part of the program is not
-lowered to LLVM when nothing it is made from changed, which a fingerprint of its LIR
-and of all that names tells beforehand. Lowering to LIR, and adding the stack
-traces, are shared out among threads instead: that is as quick, helps every
-build, and leaves nothing to keep right between two. Both compilers in turn, medians:
-
-| Waffle's editor | Before | Now |
-|---|---|---|
-| Watch: another text in `main.lilac` | 1.14 s | 0.80 s |
-| Watch: a statement in one of Waffle's files | 0.98 s | 0.80 s |
-| `lilac build` after another text | 1.40 s | 1.09 s |
-| `lilac build` from nothing | 2.3 s | 2.3 s |
-
-145 more random edits made what a build from nothing makes.
-
-The timings above are with `check-unused = false`. What is left is for every debug build, not
-the watch alone, which is quick enough (decided 2026-12-28). With the settings a project
-has by default, Waffle's editor takes 1.9 s after a small edit, 3.0 s from nothing and 1.6 s
-to check. **Checking on several threads** is what would help most: it is 0.87 s of every
-`build`, `check` and `test`. The passes that only read checked bodies are
-done (2026-12-28): ownership and the summaries of `E099` run on several threads, and
-`E103` no longer starts over for each function it finds. Medians of seven, on a
-busier machine than above:
-
-| Waffle's editor, as its project says | Before | Now |
-|---|---|---|
-| `lilac build` after another text | 2.37 s | 2.00 s |
-| `lilac build` from nothing | 3.40 s | 2.99 s |
-| `lilac check` | 2.07 s | 1.63 s |
-
-The bodies themselves are still one thread's: checking one may ask for others (a
-generic's instances), so they cannot just be shared out as lowering's are. About 40%
-of their time was Windows' memory allocator, so the compiler has its own now
-(2026-12-28, `crates/lilac-alloc`). In a run of its own, a build after another text went
-from 1.93 s to 1.61 s, one from nothing from 3.09 s to 2.55 s, and `lilac check` from
-1.51 s to 1.00 s.
-Release builds (11.5 s, optimized as one piece) stay as they are: there the
-program's speed counts.
-
----
 
 ## Stage 16: Vector instructions
 
