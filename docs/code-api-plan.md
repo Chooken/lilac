@@ -1,6 +1,6 @@
 # Code as data: an API for tools that read and change Lilac
 
-> **Proposed** (2026-12-29), as stage 32 of the [roadmap](roadmap.md). It stands on stage 31, the compiler as a
+> **Agreed** (2026-12-29), as stage 32 of the [roadmap](roadmap.md). Nothing is built yet. It stands on stage 31, the compiler as a
 > library. The names below are a first try.
 
 Waffle's visual editor shows Lilac code as cards. To do that it reads Lilac by itself, with a lexer, a parser, a guess at
@@ -171,9 +171,9 @@ can be given.
 1 and 2 need stage 31 and nothing more. 3 needs nothing at all. Shaders made of cards are written in Lilac with words of their own, so
 they come along: their word list is a file like any other.
 
-## To decide
+## Decided
 
-1. **Whether `lilac fmt` has one style for everybody.** I would have one, without settings. It is Waffle's style that
-   it would be, and a few of its rules (whole-word names, for one) are a person's and not a formatter's.
-2. **Where a function's words for a card are.** I would leave `/// Card:` in the documentation. It needs nothing from Lilac, and
+1. **`lilac fmt` has one style, and no settings.** It starts from Waffle's. A few of the guide's rules (whole-word names, for
+   one) are for a person and not for a formatter.
+2. **A function's words for a card stay in its documentation**, as `/// Card:`. It needs nothing from Lilac, and
    the words are beside what they describe.
