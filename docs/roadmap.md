@@ -214,7 +214,7 @@ way, which folds each line and then uses `contains` (best runs, Release, not a q
   to ASCII letters, such as the Kelvin sign to `k`, so only an ASCII byte may be ruled out so.
 - `String.find_ignoring_case` gets quicker with it.
 - **Done when** `bench/views` has this search too, it is no slower than the old way, and
-  `tests/standard`'s cases for `ß`, accents and the Kelvin sign pass.
+  `tests/standard`'s cases for `ß` and accents pass, with a new one for the Kelvin sign.
 
 ### 27.3 Copy hints that stay while typing (S)
 
