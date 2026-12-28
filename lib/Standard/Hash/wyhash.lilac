@@ -128,6 +128,12 @@ Wyhash: structure {
         result = hasher.final2()
     }
 
+    /// A quick hash of one word, for tables: one multiplication, whose two halves
+    /// are folded together so that each bit of `word` reaches the low ones, which
+    /// pick the bucket. It isn't what `hash` gives for the same eight bytes.
+    of_word: function (seed: @bit64, word: @bit64) @bit64 =>
+        mix(@bit_xor_64(word, SECRET_0), @bit_xor_64(seed, SECRET_1))
+
     private {
 
         /// The buffer as a slice.

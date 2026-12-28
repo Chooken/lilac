@@ -712,7 +712,7 @@
   table), `Gathered` and
   `CString.literal` (literals); `Terminal.Control` keeps its final byte,
   not a literal. `bench/list` is the hand-run benchmark of `List`'s hot
-  paths. A `Map` so has no buckets before its first key. A by-value `T` parameter
+  paths. A `Map` so has no slots before its first key. A by-value `T` parameter
   passed on or stored as its last use moves (a last-use move, even when
   `T` is copyable), so `create`, `Box` and `List.add` need no `@move`
   (`tests/language/src/box_moves_copyable`); one read again later, or
@@ -723,7 +723,9 @@
   use it, since a generic argument is never scoped: `MapIterator` and
   `PoolIterator` give a scoped `KeyValue` or `PoolItem`, so `E099` sees one
   used after its map or pool changed. A `Map` finds keys by
-  `Hash.hash_of[K]`: the key's `hash` method, else its bytes when
+  `Hash.hash_of[K]`, in groups of eight slots with a tag byte for each and a count of
+  the keys that went past (`map.lilac`, the end; `bench/map`). `standard.natvis` and
+  `standard_lldb.py` read that layout. The hash is the key's `hash` method, else its bytes when
   `@compares_bits(K)`, else a `@compile_error` (`E031`). `List`, `Map` and
   `Set` have an `@eql` over what they hold, and `List` a `hash`. `Range.iterator` counts with one.
   `List.sort` (by `<`) and `sort_by`, and `Array`'s, are a stable merge sort that moves

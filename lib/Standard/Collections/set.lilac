@@ -69,7 +69,7 @@ Set[K]: structure {
             }
 
             next_index = found + 1
-            item = .Some(self.map.data.read(found).key)
+            item = .Some(self.map.read_slot(found).key)
         }
     }
 }

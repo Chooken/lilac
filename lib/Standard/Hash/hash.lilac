@@ -16,6 +16,13 @@ hash_of[T]: function (value: readonly T) hash: @bit64 {
         if not @compares_bits(T) {
             @compile_error("a `Map` or `Set` key that holds text, or anything else with its own `@eql`, needs a `hash: function (self) @bit64` that is the same for equal keys")
         }
+        size: Int = @size_of(T)
+
+        if size <= MOST_WORDS * WORD {
+            hash = hash_words[T](value)
+            return
+        }
+
         hash = Wyhash.hash(0, UnsafeSlice[Byte].new(ref value as ref unknown as ref Byte, @size_of(T)))
     }
 }
@@ -35,5 +42,36 @@ hash_of[T]: function (value: readonly T) hash: @bit64 {
 /// }
 /// ```
 mix: function (hash: @bit64, next: @bit64) result: @bit64 {
-    result = Wyhash.hash(hash, UnsafeSlice[Byte].new(ref next as ref unknown as ref Byte, 8))
+    result = Wyhash.of_word(hash, next)
+}
+
+private {
+    /// The bytes in a word.
+    WORD: Int => 8
+
+    /// The most words `hash_words` takes: past them, `Wyhash.hash` is as quick.
+    MOST_WORDS: Int => 6
+
+    /// The hash of the bits of a small value, a word at a time. The last one may
+    /// be part of a word, with zeros after it.
+    hash_words[T]: function (value: readonly T) hash: @bit64 {
+        size: Int = @size_of(T)
+        hash = 0x0
+        at: Int = 0
+
+        loop if at < size {
+            word: @bit64 = 0x0
+            from: ref unknown = @ptr_add(ref value as ref unknown, at)
+
+            // A constant size makes it one load.
+            if size - at >= WORD {
+                @memcpy(ref word as ref unknown, from, WORD)
+            } else {
+                @memcpy(ref word as ref unknown, from, size - at)
+            }
+
+            hash = Wyhash.of_word(hash, word)
+            at += WORD
+        }
+    }
 }

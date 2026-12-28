@@ -6,6 +6,17 @@ each can be reviewed apart from the engine. Every one is beginner
 friendly, names no engine, SDL or Slang concept, and is tested in
 `tests/standard` in Debug and Release.
 
+## A quicker `Map` (29.1)
+
+- **What.** Finding a number takes about 4 ns, from 14, and filling a map half the time. Text is found
+  in 34 ns, from 60. `Map` keeps its keys in groups of eight now, and `Hash.hash_of` hashes values of up to 48
+  bytes a word at a time (`Wyhash.of_word`).
+- **`get`, `read` and `contains` take the key `readonly`**, so a text isn't copied for a look.
+  Calls stay as they were.
+- **What changes.** The order a map is walked in, which was never promised, and the hash of
+  small values and `Hash.mix`. `Wyhash.hash`, and so the hash of a text, is what it was.
+- **Tests.** `Collections/map/groups.lilac`. `bench/map` has the times.
+
 ## Collections of what only moves (24.2)
 
 `List`, `Map`, `Set` and `Pool` hold values that cannot be copied, such as files,

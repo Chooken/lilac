@@ -1,0 +1,201 @@
+// How a map keeps its keys: keys that all want one place, keys that come and go,
+// and a long run of random changes beside a plain list that says what is right.
+
+using Standard
+using Standard.Collections
+using Standard.Hash as Hash
+using Standard.Random
+using Standard.Testing
+
+private {
+    /// Every one has the same hash, so each goes past the full groups before it.
+    Crowded: structure {
+        number: Int
+
+        hash: function (self: readonly Crowded) @bit64 => 0x7
+
+        @eql: function (lhs: readonly Crowded, rhs: readonly Crowded) Bool => lhs.number == rhs.number
+    }
+
+    /// Hashes that differ only in their lowest bits, as a number's own bits do.
+    Plain: structure {
+        number: Int
+
+        hash: function (self: readonly Plain) @bit64 => self.number as Int64 as @bit64
+
+        @eql: function (lhs: readonly Plain, rhs: readonly Plain) Bool => lhs.number == rhs.number
+    }
+
+    /// Its hooks take a plain `ref`, though they only read.
+    Lenient: structure {
+        number: Int
+
+        hash: function (self) @bit64 => Hash.hash_of(self.number)
+
+        @eql: function (lhs: ref Lenient, rhs: ref Lenient) Bool => lhs.number == rhs.number
+    }
+
+    /// The value of `key`, or -1.
+    value_of[K]: function (map: readonly Map[K, Int], key: readonly K) value: Int {
+        value = -1
+
+        if map.read(key) -> found: Int {
+            value = found
+        }
+    }
+
+    expect_walk_finds_all: function (map: ref Map[Int, Int], count: Int) nothing {
+        found: Int = 0
+        walk: MapIterator[Int, Int] = map.iterator()
+
+        loop if walk.next() -> pair: KeyValue[Int, Int] {
+            expect_equal(pair.value, pair.key * 3)
+            found += 1
+        }
+
+        expect_equal(found, count)
+    }
+}
+
+test "keys with one hash are all found, and gone once removed" {
+    map: Map[Crowded, Int] = .new()
+    number: Int = 0
+
+    loop if number < 100 {
+        map.add(Crowded { number = number }, number * 2)
+        number += 1
+    }
+
+    expect_equal(map.get_count(), 100)
+
+    // Every other one goes, from groups that are full and passed by others.
+    number = 0
+
+    loop if number < 100 {
+        map.remove(Crowded { number = number })
+        number += 2
+    }
+
+    expect_equal(map.get_count(), 50)
+    number = 0
+
+    loop if number < 100 {
+        if map.read(Crowded { number = number }) -> value: Int {
+            expect_equal(number % 2, 1)
+            expect_equal(value, number * 2)
+        } else {
+            expect_equal(number % 2, 0)
+        }
+
+        number += 1
+    }
+
+    // The free places are used again.
+    map.add(Crowded { number = 200 }, 1)
+    expect(map.contains(Crowded { number = 200 }))
+    expect(not map.contains(Crowded { number = 201 }))
+}
+
+test "keys whose hashes are plain numbers are all found" {
+    map: Map[Plain, Int] = .new()
+    number: Int = 0
+
+    loop if number < 1000 {
+        map.add(Plain { number = number * 1024 }, number)
+        number += 1
+    }
+
+    number = 0
+
+    loop if number < 1000 {
+        expect_equal(value_of(map, Plain { number = number * 1024 }), number)
+        number += 1
+    }
+}
+
+test "a key's hooks may take a plain `ref`" {
+    map: Map[Lenient, Int] = .new()
+    map.add(Lenient { number = 1 }, 10)
+    map.add(Lenient { number = 2 }, 20)
+    map.add(Lenient { number = 1 }, 30)
+    expect_equal(map.get_count(), 2)
+    expect_equal(value_of(map, Lenient { number = 1 }), 30)
+}
+
+test "random changes do what a list of the values does" {
+    random: Random = Random.seeded(29)
+    map: Map[Int, Int] = .new()
+    // The value of each key, or -1.
+    right: List[Int] = .new()
+    count: Int = 0
+    step: Int = 0
+
+    loop if right.get_count() < 300 {
+        right.add(-1)
+    }
+
+    loop if step < 20000 {
+        key: Int = random.int_in(Range.of(0, 300))
+        // Long spells of adding and of removing, so that it fills up and empties.
+        share_added: Int = if step / 2500 % 2 == 0 then 8 else 2
+        adds: Bool = random.int_in(Range.of(0, 10)) < share_added
+
+        if adds {
+            map.add(key, key * 3)
+            count += if right.read(key) == -1 then 1 else 0
+            right.get(key) = key * 3
+        } else {
+            map.remove(key)
+            count -= if right.read(key) == -1 then 0 else 1
+            right.get(key) = -1
+        }
+
+        expect_equal(map.get_count(), count)
+        other: Int = random.int_in(Range.of(0, 300))
+        expect_equal(value_of(map, other), right.read(other))
+
+        if step % 1000 == 0 {
+            expect_walk_finds_all(ref map, count)
+            copy: Map[Int, Int] = map
+            expect(copy == map)
+            copy.remove(other)
+            copy.add(other, 5)
+            expect(copy != map)
+        }
+
+        step += 1
+    }
+
+    map.clear()
+    expect_walk_finds_all(ref map, 0)
+}
+
+test "small keys spread over the lowest and the highest bits" {
+    steps: Array[Int, 6] { 1, 8, 1024, 4294967296, 72057594037927936, -1 }
+    each: Int = 0
+
+    loop if each < steps.get_count() {
+        // How many of 4,096 keys each of 64 groups gets, and how many have each tag.
+        groups: Array[Int, 64] = .filled(0)
+        tags: Array[Int, 64] = .filled(0)
+        number: Int = 0
+
+        loop if number < 4096 {
+            hash: Uint64 = Hash.hash_of[Int](number.wrapping_multiply(steps.read(each))) as Uint64
+            groups.get((hash % 64).to_int_wrapping()) += 1
+            tags.get((hash / 288230376151711744).to_int_wrapping()) += 1
+            number += 1
+        }
+
+        place: Int = 0
+
+        // 64 each would be even, and 120 would be a one in a billion chance.
+        loop if place < 64 {
+            expect(groups.read(place) < 120)
+            expect(tags.read(place) < 120)
+            place += 1
+        }
+
+        each += 1
+    }
+}

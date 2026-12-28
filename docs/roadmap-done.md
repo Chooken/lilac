@@ -3031,6 +3031,22 @@ check would fail, anything can happen.
 
 ---
 
+## Stage 29: Debug, Release and `Map` are quick
+
+29.2 and 29.3 are on the roadmap.
+
+### 29.1 `Map` with small keys
+
+The four million lookups take 12 ms, from 37 in the same run (47 when first measured), and 8 in Rust. Three things were
+slow: a hash made for long text, a key copied for each look, and buckets looked at one by one. The table is
+in groups of eight slots now, with a tag of each key in one word. Folly's F14 counts the keys that went past a full group, as
+this does, so removing one leaves nothing behind.
+
+Two things didn't help and were left out: Wyhash without its buffer for short text (LLVM removes it already), and
+reading the end of a short text as one word.
+
+---
+
 ## Stage 24: Collections of things that can't be copied
 
 The plan was `docs/conditional-hooks-plan.md`.

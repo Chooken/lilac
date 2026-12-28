@@ -13,6 +13,8 @@ import lldb
 
 CATEGORY = 'lilac'
 MOST_CHILDREN = 1000
+# The slots in a group of a `Map` (`Collections/map.lilac`).
+GROUP_SLOTS = 8
 
 
 # ---- reading values ------------------------------------------------------------
@@ -226,19 +228,24 @@ class MapChildren(Children):
         is_set = len(keys) == 1
         table = field(value, 'map') if is_set else value
         inner = arguments(type_name(table))
-        kind = sibling_type(value, 'Standard.Collections.MapBucket', inner)
+        kind = sibling_type(value, 'Standard.Collections.MapSlot', inner)
+        group = sibling_type(value, 'Standard.Collections.MapGroup', inner)
         start = elements(field(table, 'data'))
         left = min(number(table, 'used'), MOST_CHILDREN)
         at = 0
-        while kind.IsValid() and left > 0 and at < number(table, 'data', 'count'):
-            bucket = self.at('bucket', start + at * kind.GetByteSize(), kind)
+        slots = number(table, 'data', 'count') * GROUP_SLOTS
+        while kind.IsValid() and group.IsValid() and left > 0 and at < slots:
+            own = self.at('group', start + at // GROUP_SLOTS * group.GetByteSize(), group)
+            place = at % GROUP_SLOTS
             at += 1
-            if number(bucket, 'is_occupied') == 0:
+            if number(own, 'tags') >> (8 * place) & 0x80 == 0:
                 continue
             left -= 1
-            key = bucket.GetChildMemberWithName('key')
+            first = field(own, 'slots').GetLoadAddress()
+            slot = self.at('slot', first + place * kind.GetByteSize(), kind)
+            key = slot.GetChildMemberWithName('key')
             name = f'[{len(self.found)}]' if is_set else f'[{shown(key)}]'
-            kept = key if is_set else bucket.GetChildMemberWithName('value')
+            kept = key if is_set else slot.GetChildMemberWithName('value')
             self.add(name, self.at(name, kept.GetLoadAddress(), kept.GetType()))
 
 

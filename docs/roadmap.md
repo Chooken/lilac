@@ -2,8 +2,8 @@
 
 > Everything still to do, and nothing that is done (last tidied on
 > 2026-12-28). [The record of what is finished](roadmap-done.md) has stages
-> 0 to 10, 12 to 15, 20 to 22 and 24 to 28, plus the finished steps of 11, 16
-> and 17. Steps keep their numbers when they move there.
+> 0 to 10, 12 to 15, 20 to 22 and 24 to 28, plus the finished steps of 11, 16,
+> 17 and 29. Steps keep their numbers when they move there.
 
 The goals behind it:
 
@@ -170,14 +170,7 @@ need a script. Moving Waffle to `Standard.Math` took three.
 Measured on 2026-12-29, on a machine in use, with loops like a compiler's (`docs/self-host-plan.md`, "What was measured
 first").
 
-### 29.1 `Map` with small keys (M)
-
-Four million lookups by number take 47 ms, and 8 ms with the compiler's own hash in Rust's table.
-
-- Find how much is the hash and how much is the table. A key of a few bytes goes through all of Wyhash today.
-- A quick hash still has to spread keys such as 0, 8, 16. Text keeps the hash it has.
-- The order a map is walked in may change. Look for tests, and code in Waffle and The Lost Grammar, that count on it.
-- **Done when** those lookups take under 15 ms, text keys are no slower, and keys in a row, by eights and at random all do well.
+29.1, a quicker `Map`, [is done](roadmap-done.md).
 
 ### 29.2 Debug programs are quicker (L)
 
@@ -238,7 +231,7 @@ other panic still ends the program.
 
 ## Stage 32: An API for tools that read and change code
 
-The plan is `docs/code-api-plan.md`, **not agreed yet**. Waffle's visual editor has a lexer, a parser, a guess at types and an
+The plan is `docs/code-api-plan.md`. Waffle's visual editor has a lexer, a parser, a guess at types and an
 interpreter of its own, because it can't ask. In steps: the whole tree of a file (M), what it means (M), `lilac fmt` (M), changes (L),
 trying a function (L), and what a running program made (M).
 

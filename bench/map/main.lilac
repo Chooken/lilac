@@ -1,0 +1,111 @@
+// Speed of `Map`: finding keys that are there and that aren't, and filling one,
+// for keys in a row, by eights, by large steps and at random, and for text and
+// structures (roadmap 29.1). Hand-run, not a gate:
+//
+//     lilac build bench/map --release --lib=Standard=lib/Standard
+//     build/release/map.exe
+//
+// Each line is the mean time of one operation in picoseconds, the best of
+// seven runs.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Os as Os
+
+KEYS: Int => 20000
+ROUNDS: Int => 20
+RUNS: Int => 7
+
+/// Eight bytes in two parts, as an ID with a generation is.
+Pair: structure {
+    index: Int32
+    generation: Int32
+}
+
+/// More than a register holds.
+Place: structure {
+    x: Int
+    y: Int
+    z: Int
+}
+
+/// What the lookups add up to, so that none is left out.
+sink: Int = 0
+
+nanoseconds_since: function (start: @bit64) nanoseconds: Int {
+    nanoseconds = (@i_sub_64(Os.monotonic_nanos(), start) as Uint64).to_int_wrapping()
+}
+
+/// Times a map of the first `KEYS` of `keys`. The rest aren't in it.
+measure[K]: function (name: String, keys: readonly List[K]) nothing {
+    filling: Int = Int.MAX
+    finding: Int = Int.MAX
+    missing: Int = Int.MAX
+    run: Int = 0
+
+    loop if run < RUNS {
+        start: @bit64 = Os.monotonic_nanos()
+        map: Map[K, Int] = .new()
+        index: Int = 0
+
+        loop if index < KEYS {
+            map.add(keys.read(index), index)
+            index += 1
+        }
+
+        filling = filling.min(nanoseconds_since(start) * 1000 / KEYS)
+        finding = finding.min(time_lookups(map, keys, 0))
+        missing = missing.min(time_lookups(map, keys, KEYS))
+        run += 1
+    }
+
+    print_line($"{name}: fill {filling}, find {finding}, miss {missing}")
+}
+
+time_lookups[K]: function (map: readonly Map[K, Int], keys: readonly List[K], first: Int) time: Int {
+    start: @bit64 = Os.monotonic_nanos()
+    round: Int = 0
+
+    loop if round < ROUNDS {
+        index: Int = first
+
+        loop if index < first + KEYS {
+            if map.read(keys.read(index)) -> value: Int {
+                sink += value
+            }
+
+            index += 1
+        }
+
+        round += 1
+    }
+
+    time = nanoseconds_since(start) * 1000 / (KEYS * ROUNDS)
+}
+
+/// Twice `KEYS` keys, each made of its number.
+keys_of[K]: function (make: function (Int) K) keys: List[K] {
+    keys = .new()
+    index: Int = 0
+
+    loop if index < KEYS * 2 {
+        keys.add(make(index))
+        index += 1
+    }
+}
+
+/// Numbers that follow no order, each once.
+scattered: function (index: Int) Int => (index + 1).wrapping_multiply(-7046029254386353131)
+
+main: function () nothing {
+    measure[Int]("in a row", keys_of[Int]((index) => index))
+    measure[Int]("by eights", keys_of[Int]((index) => index * 8))
+    measure[Int]("by 2^32", keys_of[Int]((index) => index * 4294967296))
+    measure[Int]("at random", keys_of[Int]((index) => scattered(index)))
+    measure[Pair]("pairs", keys_of[Pair]((index) => Pair { index = index.to_int32_wrapping(), generation = 1 }))
+    measure[Place]("places", keys_of[Place]((index) => Place { x = index, y = index % 7, z = 3 }))
+    measure[String]("short text", keys_of[String]((index) => $"name{index}"))
+    measure[String]("long text", keys_of[String]((index) => $"a key that is longer than the text kept in place {index}"))
+    print_line($"({sink})")
+}

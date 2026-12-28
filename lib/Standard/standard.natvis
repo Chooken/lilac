@@ -203,11 +203,11 @@
       <Item Name="[count]">used</Item>
       <CustomListItems MaxItemsPerView="1000">
         <Variable Name="at" InitialValue="0"/>
-        <Variable Name="buckets" InitialValue="(Standard::Collections::MapBucket&lt;$T1,$T2&gt;*)(data.block.address + 2 * sizeof(void*))"/>
+        <Variable Name="groups" InitialValue="(Standard::Collections::MapGroup&lt;$T1,$T2&gt;*)(data.block.address + 2 * sizeof(void*))"/>
         <Size>used.data</Size>
-        <Loop Condition="at &lt; data.count.data">
-          <If Condition="buckets[at].is_occupied.data != 0">
-            <Item Name="[{buckets[at].key}]">buckets[at].value</Item>
+        <Loop Condition="at &lt; data.count.data * 8">
+          <If Condition="((groups[at / 8].tags &gt;&gt; (8 * (at % 8))) &amp; 0x80) != 0">
+            <Item Name="[{groups[at / 8].slots[at % 8].key}]">groups[at / 8].slots[at % 8].value</Item>
           </If>
           <Exec>at++</Exec>
         </Loop>
@@ -221,11 +221,11 @@
       <Item Name="[count]">map.used</Item>
       <CustomListItems MaxItemsPerView="1000">
         <Variable Name="at" InitialValue="0"/>
-        <Variable Name="buckets" InitialValue="(Standard::Collections::MapBucket&lt;$T1,Standard::Empty&gt;*)(map.data.block.address + 2 * sizeof(void*))"/>
+        <Variable Name="groups" InitialValue="(Standard::Collections::MapGroup&lt;$T1,Standard::Empty&gt;*)(map.data.block.address + 2 * sizeof(void*))"/>
         <Size>map.used.data</Size>
-        <Loop Condition="at &lt; map.data.count.data">
-          <If Condition="buckets[at].is_occupied.data != 0">
-            <Item>buckets[at].key</Item>
+        <Loop Condition="at &lt; map.data.count.data * 8">
+          <If Condition="((groups[at / 8].tags &gt;&gt; (8 * (at % 8))) &amp; 0x80) != 0">
+            <Item>groups[at / 8].slots[at % 8].key</Item>
           </If>
           <Exec>at++</Exec>
         </Loop>

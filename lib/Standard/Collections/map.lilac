@@ -8,10 +8,10 @@ Map[K, V]: structure {
 
     private {
 
-        data: Memory[MapBucket[K, V]]
+        data: Memory[MapGroup[K, V]]
         used: Int
 
-        /// The buckets a map first allocates; until then it has none.
+        /// The slots a map first allocates; until then it has none.
         DEFAULT_INITIAL_CAPACITY: Int => 16
         MAX_OCCUPANCY: Int => 75
     }
@@ -19,14 +19,14 @@ Map[K, V]: structure {
     /// An empty map over the default allocator. Nothing is allocated until
     /// the first key is added, so a global may start as one.
     new: function () Map[K, V] => Map[K, V] {
-        data = Memory[MapBucket[K, V]].empty()
+        data = Memory[MapGroup[K, V]].empty()
         used = 0
     }
 
     /// An empty map over `allocator`, which must outlive it.
     new_using: function (allocator: Heap.Allocator) result: Map[K, V] {
         result = Map[K, V] {
-            data = Memory[MapBucket[K, V]].new_using(0, allocator)
+            data = Memory[MapGroup[K, V]].new_using(0, allocator)
             used = 0
         }
     }
@@ -58,14 +58,19 @@ Map[K, V]: structure {
     @eql: function (lhs: readonly Map[K, V], rhs: readonly Map[K, V]) equal: Bool {
         equal = lhs.used == rhs.used
         index: Int = 0
-        loop if equal and index < lhs.data.get_count() {
-            bucket: readonly MapBucket[K, V] = ref lhs.data.read(index)
-            if bucket.is_occupied {
-                equal = false
-                if rhs.read(bucket.key) -> value: readonly V {
-                    equal = value == bucket.value
-                }
+
+        loop if equal {
+            index = lhs.find_occupied(index) else {
+                return
             }
+
+            equal = false
+            slot: readonly MapSlot[K, V] = ref lhs.read_slot(index)
+
+            if rhs.read(slot.key) -> value: readonly V {
+                equal = value == slot.value
+            }
+
             index += 1
         }
     }
@@ -73,106 +78,82 @@ Map[K, V]: structure {
     /// How many keys the map holds.
     get_count: function (self: readonly Map[K, V]) Int => self.used
 
+    /// Gives `key` the value `value`, in place of the one it had.
     add: function (self, key: K, value: V) nothing {
+        hash: @bit64 = hash_of_key(key)
+
+        if self.find(key, hash) -> _slot: readonly MapSlot[K, V], index: Int {
+            slot: ref MapSlot[K, V] = ref self.get_slot(index)
+            @drop(ref slot.key)
+            @drop(ref slot.value)
+            @write(ref slot.key, @move(key))
+            @write(ref slot.value, @move(value))
+            return
+        }
 
         if self.get_occupancy() >= MAX_OCCUPANCY {
             self.grow()
         }
 
-        if insert_into(key, value, self.data.get_slice()) {
-            self.used += 1
-        }
+        insert(self.data.get_slice(), hash, @move(key), @move(value))
+        self.used += 1
     }
 
-    contains: function (self: readonly Map[K, V], key: K) result: Bool {
-        if get_index_of(key, self.data.get_slice()) {
+    contains: function (self: readonly Map[K, V], key: readonly K) result: Bool {
+        result = false
+
+        if self.find(key, hash_of_key(key)) -> _slot: readonly MapSlot[K, V], _index: Int {
             result = true
-        } else {
-            result = false
         }
     }
 
     /// The value of `key`, in place, to read or write; fails when the map
     /// has no such key. The reference lasts until the map next changes
     /// its keys.
-    get: function (self, key: K) value: ref V else nothing {
-
-        index: Int = get_index_of(key, self.data.get_slice()) else {
-            fail
-        }
-
-        value = ref self.data.get(index).value
+    get: function (self, key: readonly K) value: ref V else nothing {
+        found: readonly MapSlot[K, V], _index: Int = self.find(key, hash_of_key(key)) else fail
+        // The map is not `readonly` here, so neither is what it holds.
+        slot: ref MapSlot[K, V] = ref found as ref unknown as ref MapSlot[K, V]
+        value = ref slot.value
     }
 
     /// The value of `key`, in place, to read; fails when the map has no
     /// such key. The reference lasts until the map next changes its keys.
-    read: function (self: readonly Map[K, V], key: K) value: readonly V else nothing {
-
-        index: Int = get_index_of(key, self.data.get_slice()) else {
-            fail
-        }
-
-        value = ref self.data.read(index).value
+    read: function (self: readonly Map[K, V], key: readonly K) value: readonly V else nothing {
+        slot: readonly MapSlot[K, V], _index: Int = self.find(key, hash_of_key(key)) else fail
+        value = ref slot.value
     }
 
+    /// Takes `key` and its value out of the map, if it has it. The key is a copy, so it
+    /// may be the one of the pair in hand during a walk.
     remove: function (self, key: K) nothing {
-
-        index: Int = get_index_of(key, self.data.get_slice()) else {
+        hash: @bit64 = hash_of_key(key)
+        _slot: readonly MapSlot[K, V], index: Int = self.find(key, hash) else {
             return
         }
 
-        bucket: ref MapBucket[K, V] = ref self.data.get(index)
+        // The groups that the key went past have one fewer that did.
+        last: Int = group_of(index)
+        at: Int = first_group(hash, self.data.get_count())
 
-        @drop(ref bucket.key)
-        @drop(ref bucket.value)
-        bucket.psl = 0
-        bucket.is_occupied = false
+        loop if at != last {
+            self.data.get(at).passed -= 1
+            at = next_group(at, self.data.get_count())
+        }
 
+        self.data.get(last).set_free(place_of(index))
         self.used -= 1
 
-        capacity: Int = self.data.get_count()
-        index = wrap_index(index + 1, capacity)
-
-        probe_count: Int = 0
-
-        loop if probe_count < capacity {
-
-            next_bucket: ref MapBucket[K, V] = ref self.data.get(index)
-
-            if not next_bucket.is_occupied or next_bucket.psl == 0 {
-                break
-            }
-
-            Standard.Memory.swap[MapBucket[K, V]](ref bucket, ref next_bucket)
-
-            bucket.psl -= 1
-
-            bucket = ref next_bucket
-            index = wrap_index(index + 1, capacity)
-            probe_count += 1
-        }
+        slot: ref MapSlot[K, V] = ref self.get_slot(index)
+        @drop(ref slot.key)
+        @drop(ref slot.value)
     }
 
+    /// Takes every key out. The memory stays, so filling the map again
+    /// allocates nothing.
     clear: function (self) nothing {
-
-        index: Int = 0
-        capacity: Int = self.data.get_count()
-
-        loop if index < capacity {
-
-            bucket: ref MapBucket[K,V] = ref self.data.get(index)
-
-            if bucket.is_occupied {
-                @drop(ref bucket.key)
-                @drop(ref bucket.value)
-                bucket.psl = 0
-                bucket.is_occupied = false
-            }
-
-            index += 1
-
-        }
-
+        self.drop_all()
+        clear_groups(ref self.data)
         self.used = 0
     }
 
@@ -180,29 +161,22 @@ Map[K, V]: structure {
 
         Standard.Debug.assert(Int.is_power_of_two(capacity), "Maps can only reserve capacities that are a power of two.")
 
-        old_capacity: Int = self.data.get_count()
-
-        if capacity <= old_capacity {
+        if capacity <= self.get_capacity() {
             return
         }
 
-        new_data: Memory[MapBucket[K, V]] = empty_buckets(capacity, self.data.get_allocator())
-
+        groups: Int = (capacity / GROUP_SLOTS).max(1)
+        new_data: Memory[MapGroup[K, V]] = empty_groups(groups, self.data.get_allocator())
         index: Int = 0
 
-        loop if index < old_capacity {
-
-            bucket: ref MapBucket[K, V] = ref self.data.get(index)
-
-            if bucket.is_occupied {
-                insert_into(@read(ref bucket.key), @read(ref bucket.value), new_data.get_slice())
-            }
-
-            index += 1
-
+        loop if self.find_occupied(index) -> found: Int {
+            slot: ref MapSlot[K, V] = ref self.get_slot(found)
+            hash: @bit64 = hash_of_key(slot.key)
+            insert(new_data.get_slice(), hash, @read(ref slot.key), @read(ref slot.value))
+            index = found + 1
         }
 
-        // The old buckets' keys and values moved out; dropping them frees
+        // The old groups' keys and values moved out; dropping them frees
         // only their memory.
         self.data = new_data
     }
@@ -222,166 +196,206 @@ Map[K, V]: structure {
     if @is_copyable(K) and @is_copyable(V) {
         @on_copy: function (self) to: Map[K, V] {
 
-            capacity: Int = self.data.get_count()
+            to = Map[K, V] {
+                data = Memory[MapGroup[K, V]].empty_like(self.data)
+                used = 0
+            }
 
-            if capacity == 0 {
-                to = Map[K, V] {
-                    data = Memory[MapBucket[K, V]].empty_like(self.data)
-                    used = 0
-                }
+            groups: Int = self.data.get_count()
+
+            if groups == 0 {
                 return
             }
 
-            new_data: Memory[MapBucket[K, V]] = empty_buckets(capacity, self.data.get_allocator())
+            to.data = empty_groups(groups, self.data.get_allocator())
+            to.used = self.used
+            at: Int = 0
+
+            loop if at < groups {
+                to.data.get(at).tags = self.data.read(at).tags
+                to.data.get(at).passed = self.data.read(at).passed
+                at += 1
+            }
 
             index: Int = 0
 
-            loop if index < capacity {
-
-                bucket: ref MapBucket[K,V] = ref self.data.get(index)
-
-                if bucket.is_occupied {
-                    @write(ref new_data.get_slice().get(index), bucket)
-                }
-
-                index += 1
-
-            }
-
-            to = Map[K, V] {
-                data = new_data
-                used = self.used
+            // Each key and value is copied into the place it has here.
+            loop if self.find_occupied(index) -> found: Int {
+                slot: readonly MapSlot[K, V] = ref self.read_slot(found)
+                copy: ref MapSlot[K, V] = ref to.get_slot(found)
+                @write(ref copy.key, slot.key)
+                @write(ref copy.value, slot.value)
+                index = found + 1
             }
         }
     }
 
     @on_drop: function (self) nothing {
-
-        index: Int = 0
-        capacity: Int = self.data.get_count()
-
-        loop if index < capacity {
-
-            bucket: ref MapBucket[K,V] = ref self.data.get(index)
-
-            if bucket.is_occupied {
-                @drop(ref bucket.key)
-                @drop(ref bucket.value)
-            }
-
-            index += 1
-
-        }
+        self.drop_all()
     }
 
     private {
 
-        /// How full the buckets would be with one more key, in percent;
+        get_capacity: function (self: readonly Map[K, V]) Int => self.data.get_count() * GROUP_SLOTS
+
+        /// How full the slots would be with one more key, in percent;
         /// full when there are none yet.
         get_occupancy: function (self: readonly Map[K, V]) Int =>
-            if self.data.get_count() == 0 then 100 else ((self.used + 1) * 100) / self.data.get_count()
-
-        /// `capacity` buckets, all unoccupied.
-        empty_buckets: function (capacity: Int, allocator: Heap.Allocator) data: Memory[MapBucket[K, V]] {
-            data = Memory[MapBucket[K, V]].new_using(capacity, allocator)
-            @memset(ref data.get_slice().base() as ref unknown, 0x0, @size_of(MapBucket[K, V]) * capacity)
-        }
+            if self.data.get_count() == 0 then 100 else ((self.used + 1) * 100) / self.get_capacity()
 
         grow: function (self) nothing {
-            self.reserve((self.data.get_count() * 2).max(DEFAULT_INITIAL_CAPACITY))
+            self.reserve((self.get_capacity() * 2).max(DEFAULT_INITIAL_CAPACITY))
         }
 
-        get_ideal_index: function (key: ref K, capacity: Int) index: Int {
-
-            hash: @bit64 = Hash.hash_of[K](key)
-
-            index = @truncate(@bit_and_64(hash, @extend_zero((capacity - 1) as @bit_native))) as @bit_native
+        /// `count` groups with nothing in them.
+        empty_groups: function (count: Int, allocator: Heap.Allocator) data: Memory[MapGroup[K, V]] {
+            data = Memory[MapGroup[K, V]].new_using(count, allocator)
+            clear_groups(ref data)
         }
 
-        wrap_index: function (index: Int, capacity: Int) Int => @bit_and_native(index as @bit_native, (capacity - 1) as @bit_native)
+        /// Marks every slot free. What was in them must be gone already.
+        clear_groups: function (data: ref Memory[MapGroup[K, V]]) nothing {
+            at: Int = 0
 
-        insert_into: function (key: K, value: V, slice: UnsafeSlice[MapBucket[K, V]]) inserted_new: Bool {
-
-            capacity: Int = slice.get_count()
-
-            index: Int = get_ideal_index(ref key, capacity)
-
-            bucket: ref MapBucket[K, V] = ref slice.get(index)
-
-            new_bucket: MapBucket[K, V] {
-                key = @move(key)
-                value = @move(value)
-                psl = 0
-                is_occupied = true
+            loop if at < data.get_count() {
+                data.get(at).tags = 0x0
+                data.get(at).passed = 0
+                at += 1
             }
-
-            inserted_new = true
-
-            loop if bucket.is_occupied {
-
-                if bucket.key == new_bucket.key {
-                    @drop(ref bucket.key)
-                    @drop(ref bucket.value)
-                    inserted_new = false
-                    break
-                }
-
-                if new_bucket.psl > bucket.psl {
-                    Standard.Memory.swap[MapBucket[K, V]](ref new_bucket, ref bucket)
-                }
-                
-                new_bucket.psl += 1
-                index = wrap_index(index + 1, capacity)
-                bucket = ref slice.get(index)
-
-            }
-
-            @write(ref bucket, @move(new_bucket))
         }
 
-        get_index_of: function (key: K, slice: UnsafeSlice[MapBucket[K,V]]) index: Int else nothing {
+        /// The hash of `key`. A type's own `hash` may be as plain as a number, so it
+        /// is mixed once more: the lowest bits pick the group, and the highest are
+        /// the tag.
+        hash_of_key: function (key: readonly K) hash: @bit64 {
+            hash = Hash.hash_of[K](key)
 
-            capacity: Int = slice.get_count()
-            if capacity == 0 {
+            if not @compares_bits(K) {
+                hash = Hash.mix(0x0, hash)
+            }
+        }
+
+        get_slot: function (self, index: Int) slot: ref MapSlot[K, V] {
+            slot = ref self.data.get(group_of(index)).get_slot(place_of(index))
+        }
+
+        read_slot: function (self: readonly Map[K, V], index: Int) slot: readonly MapSlot[K, V] {
+            slot = ref self.data.read(group_of(index)).read_slot(place_of(index))
+        }
+
+        /// The slot of `key`, whose hash is `hash`, and its number in the whole map; fails
+        /// when it isn't there. It lasts until the map next changes its keys.
+        find: function (
+            self: readonly Map[K, V],
+            key: readonly K,
+            hash: @bit64
+        ) slot: readonly MapSlot[K, V], index: Int else nothing {
+            groups: Int = self.data.get_count()
+
+            if groups == 0 {
                 fail
             }
-            index = get_ideal_index(ref key, capacity)
 
-            probe_count: Int = 0
+            tag: @bit64 = tag_of(hash)
+            at: Int = first_group(hash, groups)
+            left: Int = groups
 
-            loop if probe_count < capacity {
+            loop {
+                // Nearly all the time in a map goes by here, so nothing is checked:
+                // `at` is always below `groups`, and a slot below 8.
+                group: readonly MapGroup[K, V] = ref group_at(ref self.data.read(0), at)
+                matches: @bit64 = group.find_tag(tag)
 
-                bucket: ref MapBucket[K, V] = ref slice.get(index)
+                loop if matches != 0x0 {
+                    place: Int = lowest_slot(matches)
+                    slot = ref group.slot_at(place)
 
-                if not bucket.is_occupied or probe_count.to_int32_wrapping() > bucket.psl {
-                    break
+                    if is_same_key(slot.key, key) {
+                        index = number_of(at, place)
+                        return
+                    }
+
+                    matches = without_lowest(matches)
                 }
 
-                if bucket.key == key {
-                    return
+                left = left.wrapping_subtract(1)
+
+                if group.passed == 0 or left == 0 {
+                    fail
                 }
 
-                index = wrap_index(index + 1, capacity)
-                probe_count += 1
+                at = next_group(at, groups)
+            }
+        }
+
+        /// Whether both are equal by `==`. An `@eql` that takes a plain `ref` only reads
+        /// it too: the casts take the `readonly` off, as `Hash.hash_of` does.
+        is_same_key: function (kept: readonly K, wanted: readonly K) same: Bool {
+            left: ref K = ref kept as ref unknown as ref K
+            right: ref K = ref wanted as ref unknown as ref K
+            same = left == right
+        }
+
+        /// Group `at`, which there must be, of those from `first` on.
+        group_at: function (first: readonly MapGroup[K, V], at: Int) group: readonly MapGroup[K, V] {
+            offset: Int = at.wrapping_multiply(@size_of(MapGroup[K, V]))
+            group = @ptr_add(ref first as ref unknown, offset) as ref MapGroup[K, V]
+        }
+
+        /// Puts a key that isn't there yet in the first free slot of its way
+        /// through `groups`, which must have one.
+        insert: function (groups: UnsafeSlice[MapGroup[K, V]], hash: @bit64, key: K, value: V) nothing {
+            at: Int = first_group(hash, groups.get_count())
+
+            loop if groups.read(at).find_free() == 0x0 {
+                groups.get(at).passed += 1
+                at = next_group(at, groups.get_count())
             }
 
-            fail
-        } 
+            group: ref MapGroup[K, V] = ref groups.get(at)
+            index: Int = lowest_slot(group.find_free())
+            group.set_tag(index, tag_of(hash))
 
-        /// The first occupied bucket from `start` on; fails when there is none.
+            slot: ref MapSlot[K, V] = ref group.get_slot(index)
+            @write(ref slot.key, @move(key))
+            @write(ref slot.value, @move(value))
+        }
+
+        /// The first slot with a key from `start` on; fails when there is none.
         find_occupied: function (self: readonly Map[K, V], start: Int) index: Int else nothing {
-            index = start
+            at: Int = group_of(start)
+            // The slots of the first group before `start` don't count.
+            wanted: @bit64 = @bit_shift_left_64(TAGGED, shift_of(place_of(start)))
 
-            loop if index < self.data.get_count() {
+            loop if at < self.data.get_count() {
+                occupied: @bit64 = @bit_and_64(self.data.read(at).tags, wanted)
 
-                if self.data.read(index).is_occupied {
+                if occupied != 0x0 {
+                    index = number_of(at, lowest_slot(occupied))
                     return
                 }
 
-                index += 1
+                wanted = TAGGED
+                at += 1
             }
 
             fail
+        }
+
+        /// Drops every key and value, and leaves their slots marked.
+        drop_all: function (self) nothing {
+            if not @needs_drop(K) and not @needs_drop(V) {
+                return
+            }
+
+            index: Int = 0
+
+            loop if self.find_occupied(index) -> found: Int {
+                slot: ref MapSlot[K, V] = ref self.get_slot(found)
+                @drop(ref slot.key)
+                @drop(ref slot.value)
+                index = found + 1
+            }
         }
     }
 }
@@ -400,7 +414,7 @@ MapIterator[K, V]: scoped structure {
 
     private {
         map: ref Map[K, V]
-        /// The bucket to look at next.
+        /// The slot to look at next.
         index: Int
     }
 
@@ -409,8 +423,8 @@ MapIterator[K, V]: scoped structure {
         found: Int = self.map.find_occupied(self.index) else fail
         self.index = found + 1
 
-        bucket: ref MapBucket[K, V] = ref self.map.data.get(found)
-        pair = KeyValue[K, V] { key = ref bucket.key, value = ref bucket.value }
+        slot: ref MapSlot[K, V] = ref self.map.get_slot(found)
+        pair = KeyValue[K, V] { key = ref slot.key, value = ref slot.value }
     }
 }
 
@@ -422,12 +436,95 @@ KeyValue[K, V]: scoped structure {
     value: ref V
 }
 
+// How a map keeps its keys. Slots are in groups of eight. Each group starts with a
+// word that has a byte for each slot: 0 for a free one, else the top bit and seven
+// bits of the key's hash, its tag. So one look at a word says which slots of a
+// group may have a key, and nearly every key that is compared is the one looked for.
+//
+// A key goes into the first group its hash names that has a free slot. Each group
+// counts the keys that went past it, so a search ends at the first that none did, and
+// a slot is simply free again when its key goes. (Folly's F14 tables count so.)
 private {
 
-    MapBucket[K, V]: structure {
+    /// The slots in a group: one for each byte of a word.
+    GROUP_SLOTS: Int => 8
+
+    /// The bit of each tag that a free slot doesn't have.
+    TAGGED: @bit64 => 0x8080808080808080
+    /// A one in each byte.
+    EACH_BYTE: @bit64 => 0x0101010101010101
+
+    MapSlot[K, V]: structure {
         key: K
         value: V
-        psl: Int32
-        is_occupied: Bool
     }
+
+    MapGroup[K, V]: structure {
+        tags: @bit64
+        /// How many keys found no free slot here and went on.
+        passed: Int
+        slots: @array(MapSlot[K, V], 8)
+
+        get_slot: function (self, index: Int) slot: ref MapSlot[K, V] {
+            slot = ref @array_at(ref self.slots, index)
+        }
+
+        read_slot: function (self: readonly MapGroup[K, V], index: Int) slot: readonly MapSlot[K, V] {
+            slot = ref @array_at(ref self.slots, index)
+        }
+
+        /// `read_slot` for a place that is known to be one: it isn't checked.
+        slot_at: function (self: readonly MapGroup[K, V], index: Int) slot: readonly MapSlot[K, V] {
+            first: ref unknown = ref self.slots as ref unknown
+            slot = @ptr_add(first, index.wrapping_multiply(@size_of(MapSlot[K, V]))) as ref MapSlot[K, V]
+        }
+
+        /// The top bit of each slot that may have `tag`. One above a slot that has
+        /// it may be wrong, but has a key.
+        find_tag: function (self: readonly MapGroup[K, V], tag: @bit64) found: @bit64 {
+            // The byte of a slot with the tag is zero in `rest`. Taking one from each
+            // byte sets the top bit of the zero ones.
+            rest: @bit64 = @bit_xor_64(self.tags, @i_mul_64(tag, EACH_BYTE))
+            borrowed: @bit64 = @i_sub_64(rest, EACH_BYTE)
+            found = @bit_and_64(@bit_and_64(borrowed, @bit_not_64(rest)), TAGGED)
+        }
+
+        /// The top bit of each free slot.
+        find_free: function (self: readonly MapGroup[K, V]) @bit64 => @bit_and_64(@bit_not_64(self.tags), TAGGED)
+
+        /// Marks the free slot `index` with `tag`.
+        set_tag: function (self, index: Int, tag: @bit64) nothing {
+            self.tags = @bit_or_64(self.tags, @bit_shift_left_64(tag, shift_of(index)))
+        }
+
+        set_free: function (self, index: Int) nothing {
+            self.tags = @bit_and_64(self.tags, @bit_not_64(@bit_shift_left_64(0xFF, shift_of(index))))
+        }
+    }
+
+    /// The group of a slot, by its number in the whole map, and its place there. Shifts,
+    /// since a division has to allow for a number below 0.
+    group_of: function (index: Int) Int => @bit_shift_right_native(index as @bit_native, 3) as Int
+    /// The number in the whole map of the slot at `place` in `group`.
+    number_of: function (group: Int, place: Int) Int => group.wrapping_multiply(GROUP_SLOTS).wrapping_add(place)
+
+    place_of: function (index: Int) Int => @bit_and_native(index as @bit_native, 7) as Int
+
+    /// How far slot `index`'s byte is up in a word, in bits.
+    shift_of: function (index: Int) @bit64 => (index * 8) as Int64 as @bit64
+
+    /// The slot of the lowest top bit in `found`, which has one.
+    lowest_slot: function (found: @bit64) Int => (@bit_shift_right_u_64(@bit_trailing_zeros_64(found), 3) as Uint64).to_int_wrapping()
+
+    without_lowest: function (found: @bit64) @bit64 => @bit_and_64(found, @i_sub_64(found, 0x1))
+
+    /// The tag of a key: the top seven bits of its hash, and the bit that says it is one.
+    tag_of: function (hash: @bit64) @bit64 => @bit_or_64(@bit_shift_right_u_64(hash, 57), 0x80)
+
+    /// The first of `groups` groups, a power of two, where a key belongs.
+    first_group: function (hash: @bit64, groups: Int) Int =>
+        @bit_and_native((hash as Uint64).to_int_wrapping() as @bit_native, groups.wrapping_subtract(1) as @bit_native)
+
+    next_group: function (at: Int, groups: Int) Int =>
+        @bit_and_native(at.wrapping_add(1) as @bit_native, groups.wrapping_subtract(1) as @bit_native)
 }
