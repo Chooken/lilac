@@ -21,7 +21,7 @@ The goals behind it:
 | Stage | What | Needs | Size |
 |---|---|---|---|
 | 11 | CI passes on every system | one more run | M |
-| 21 | From the language review: 21.7 | a reason | XL |
+| 21 | From the language review: 21.7 | nothing | XL |
 | 22 | Seeing a change sooner | nothing | XL |
 | 16 | Vectors and matrices for games (16.5) | a go-ahead | M |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
@@ -33,10 +33,11 @@ Sizes (S, M, L, XL) compare steps with each other.
 **11 needs only a push.** Code for Linux and macOS is written on Windows, so
 CI is what shows it working.
 
-**21 is done**, but for 21.7, which waits for a reason.
+**21.7 is next**, the last of its stage. It has its reason now: arrays on the stack are
+as useful as lists and much harder to use.
 
 **22 is for games**, where a change should show at once. 22.1 to 22.4 are
-done. The rest of 22.5 is next.
+done. The rest of 22.5 can go before or after 21.7.
 
 **16.5** can start on its first six steps at any time. Its last one changes
 Waffle and The Lost Grammar. 17 and 18 wait for hardware.
@@ -120,14 +121,11 @@ What the review looked at and leaves alone: explicit types on locals, `=>`,
 `loop`, a bare `return`, copies of lists that are independent, last-use moves,
 and `W001` as the only warning.
 
-### 21.7 A number as a generic argument (XL)
+### 21.7 Values as generic arguments, and `Array` (XL)
 
-`Array[T, N: Int]` in `Standard`, with `get` and `read` like a list, over
-`@array(T, N)`. It reaches parsing, inference, symbol names and errors, and the
-games and examples use `@array` 26 times in all. `docs/math-types-plan.md` does
-without it.
-
-**Starts when** fixed arrays, ring buffers or matrices of any size hurt without it.
+`Array[T, N: Int]` in `Standard`, as pleasant as a `List` and with no heap. Any constant value
+may be a generic argument, not only a number. The plan, in five steps, is
+[`generic-values-plan.md`](generic-values-plan.md).
 
 ---
 
