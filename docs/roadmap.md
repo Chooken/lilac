@@ -21,7 +21,11 @@ The goals behind it:
 | Stage | What | Needs | Size |
 |---|---|---|---|
 | 11 | CI passes on every system | one more run | M |
+| 29 | Debug, Release and `Map` are quick | nothing | L |
 | 23 | Quicker and better tests, and code that updates itself | nothing | L |
+| 30 | A panic can stay in its thread, and programs can start others | nothing | L |
+| 31 | The compiler is a library | nothing | M |
+| 32 | An API for tools that read and change code | 31 | XL |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
 | 18 | Android | 17's surface | XL |
 | 19 | Checked builds | a reason | L |
@@ -33,8 +37,10 @@ CI is what shows it working.
 
 17 and 18 wait for hardware.
 
-**23 is next.** It needs nobody. Everything else waits for something: a
-push, hardware or a reason. Waffle waits for nothing here.
+**29 is next.** Everybody waits for it many times a day, and it makes 23.1 smaller: a
+test that runs several times quicker needn't be skipped as often. Then 23, 30, 31 and 32. None of them needs anybody.
+31 could come sooner, since the Rust compiler already survives its own panics.
+[The compiler in Lilac](self-host-plan.md) comes after these, and needs 29 to 31 first.
 
 ## Ground rules
 
@@ -156,6 +162,85 @@ need a script. Moving Waffle to `Standard.Math` took three.
   needs a word in the language, so it is decided before it is built.
 - **Done when** the old names of the last few renames update a small project, and running
   it twice changes nothing the second time.
+
+---
+
+## Stage 29: Debug, Release and `Map` are quick
+
+Measured on 2026-12-29, on a machine in use, with loops like a compiler's (`docs/self-host-plan.md`, "What was measured
+first").
+
+### 29.1 `Map` with small keys (M)
+
+Four million lookups by number take 47 ms, and 8 ms with the compiler's own hash in Rust's table.
+
+- Find how much is the hash and how much is the table. A key of a few bytes goes through all of Wyhash today.
+- A quick hash still has to spread keys such as 0, 8, 16. Text keeps the hash it has.
+- The order a map is walked in may change. Look for tests, and code in Waffle and The Lost Grammar, that count on it.
+- **Done when** those lookups take under 15 ms, text keys are no slower, and keys in a row, by eights and at random all do well.
+
+### 29.2 Debug programs are quicker (L)
+
+A loop over bytes takes 1,570 ms in Debug and 19 ms in Release. Rust's unoptimized build takes 42 ms. Without stack traces, overflow
+checks and debug information it is still 1,450 ms, so it is the code itself.
+
+- **Find why first.** Values copied through memory (`memcpy` for a few bytes) and a call for each small step are the suspects.
+- **Then the cheapest thing that helps:** better code from lowering, before any pass of LLVM's. Then a few cheap passes for each part.
+- Stepping goes line by line as now, and every variable can be read. `tests/lldb.rs` and the PDB tests say so.
+- A Debug build takes at most a tenth longer than now.
+- **Done when** that loop is five times quicker, and The Lost Grammar's tests (about five minutes in Debug) are measured before and after.
+
+### 29.3 Release builds use every core (L)
+
+Waffle's editor took 54 s, 51 s of it in LLVM on one thread.
+
+- Parts, as Debug has, with the small functions of other parts at hand to be inlined. A program's results must not depend
+  on how many parts there are.
+- **If the program gets slower by it**, it is a mode between the two: quick to build, nearly as quick to run. Then Release stays as it is.
+- **Done when** the editor builds in under 15 s, and Waffle's `speed_tool` and `bench/` are within 3% of today's Release, or there is such a mode.
+
+## Stage 30: A panic can stay in its thread
+
+The design is in `docs/self-host-plan.md`, "A panic that stays in its thread". A trial held: 100 of 200 threads panicked and the program went
+on, with no change to the compiler. It changes the decision of 2026-12-21 for a thread that asks for it. Any
+other panic still ends the program.
+
+### 30.1 A contained thread (L)
+
+- `join` gives the job back, or a report with the message and the trace. The job is lost with a panic.
+- **What it leaves behind** has an answer each: a lock is marked broken, and taking it panics and names the thread that left it. The
+  threads it started are waited for. Memory and files stay taken.
+- Giving its memory back is the `unsafe` choice: an allocator of its own, which goes away whole. For that a thread, and those it starts, can have
+  a default allocator of their own.
+- On Windows, Linux and macOS. The rule for broken locks is modelled as the locks are (`lock_models.rs`).
+- **Done when** a program that starts a thousand jobs, a third of which panic at random places with locks, threads and memory in hand, goes
+  on, never hangs, and with the `unsafe` choice uses no more memory at the end.
+
+### 30.2 What `Standard` lacks for tools (M)
+
+- Starting another program, with its input, output and exit code.
+- Any environment variable by its name.
+- The stack size of a `ThreadPool`'s threads.
+- Reading and writing JSON. Waffle has a reader to start from.
+- **Done when** a small Lilac program starts `lld`, reads what it says and passes on its exit code, on all three systems.
+
+## Stage 31: The compiler is a library
+
+### 31.1 A door to the Rust compiler (M)
+
+- A shared library with a small door for C: open a workspace, give it a message, take an answer, close it. The messages are the language
+  server's, which already works on them in memory and survives a panic.
+- Waffle opens it in place of starting `lilac check`. What the door lacks is found there, while it is cheap to change.
+- It reads and checks. Building goes on in a program beside it, so that a crash of LLVM can't take Waffle with it.
+- Its size and memory are measured in Waffle: checking Waffle's own editor takes 1 GB, and a game should take far less.
+- **Done when** Waffle shows errors, members and definitions through it, and a mistake planted in the compiler leaves Waffle running with
+  its last answers.
+
+## Stage 32: An API for tools that read and change code
+
+The plan is `docs/code-api-plan.md`, **not agreed yet**. Waffle's visual editor has a lexer, a parser, a guess at types and an
+interpreter of its own, because it can't ask. In steps: the whole tree of a file (M), what it means (M), `lilac fmt` (M), changes (L),
+trying a function (L), and what a running program made (M).
 
 ---
 
@@ -372,8 +457,7 @@ Agreed as worth having, or left possible. Each says what would start it.
 Found in the older plans, and listed so they aren't lost. Each needs a yes
 before it becomes a step.
 
-- **Tools:** a formatter (editor fixes that insert code wait for one), a
-  `lilac doc` site, errors and completion inside `lilac.toml`, and lines for
+- **Tools:** a `lilac doc` site, errors and completion inside `lilac.toml`, and lines for
   `//!` docs of a whole namespace.
 - **Projects:** package dependencies with versions, several projects in one
   workspace, settings per mode or target, several targets in one build, and
@@ -403,7 +487,7 @@ before it becomes a step.
 - **Number types with limits**, such as a month from 1 to 12. A `=>` constructor that panics
   is already an error while compiling for a constant outside them (`E085`).
 - **Going on after a panic in the same thread.** One that ends only a thread that asked for it is
-  planned with the compiler in Lilac (`docs/self-host-plan.md`).
+  stage 30.
 - **Bitwise operators on `Int`.** They belong to the `Bits` types.
 - **A control-flow graph between HIR and LIR.** Nothing is broken. Revisit it
   if a fourth pass has to encode loops and early exits.

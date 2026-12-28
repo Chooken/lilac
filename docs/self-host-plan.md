@@ -315,38 +315,18 @@ repeated work the compiler can say why it was done.
   list, a hover, a completion, and peak memory.
 - **Done when** the suite passes with a compiler named by a variable, and through the LIR file.
 
-## Stage 1: Lilac is quick enough to write a compiler in (L)
+## Stages 1 to 3: on the roadmap
 
-Useful to Waffle whether or not the rest ever happens.
+Each is worth it without a new compiler, so they are stages of the [roadmap](roadmap.md) now (decided 2026-12-29):
 
-- **Debug code.** Find why it is 35 times slower than Rust's on the simplest loop. Places copied through memory
-  and calls for each small step are the suspects. A few cheap passes for each part, chosen by measuring, are the
-  likely answer. Stepping through a program and reading its variables must stay as they are.
-- **Release in parts.** LLVM on several threads, as Debug has, with the small functions of other parts at
-  hand. It may be a mode between the two, if Release loses speed by it.
-- **`Map`.** A quick way for keys of a few bytes. The compiler's own hash and Rust's table show that five
-  times is there to gain.
-- **Done when** a program the size of the compiler builds after an edit in under 10 s and runs within 3 times of
-  Release, and the lookups above take under 15 ms.
+| Here | There |
+|---|---|
+| 1. Lilac is quick enough to write a compiler in | 29 |
+| 2. Panics that stay in their thread, and what `Standard` lacks | 30 |
+| 3. The library, with the Rust compiler in it | 31 |
 
-**The first place to stop.** If those can't be reached, the new compiler would be miserable to work on.
-
-## Stage 2: Panics, and what `Standard` lacks (L)
-
-- **The contained thread**, on Windows, Linux and macOS, with every row of the table above. The
-  rule for broken locks is modelled like the locks are (`lock_models.rs`).
-- Starting programs, environment variables, a stack size for a pool, and JSON, as any program would want them.
-- **Done when** a program that starts a thousand jobs, a third of which panic at a random place with locks, threads
-  and memory in hand, goes on, uses no more memory at the end with the `unsafe` choice, and never hangs.
-
-## Stage 3: The library, with the Rust compiler in it (M)
-
-- The door for C over the Rust language server, as a shared library, and Waffle using it in place of starting `lilac check`.
-- What the door lacks for Waffle is found here, while it is cheap to change.
-- **Done when** Waffle shows errors, members and definitions through it, and a mistake planted in
-  the compiler leaves Waffle running with its last answers.
-
-This is worth having by itself, and it is what makes each later stage something Waffle can try.
+**29 is the first place to stop.** If its goals can't be reached, the new compiler would be miserable to work on.
+[An API for tools](code-api-plan.md) (32) follows from 31. Its messages are tests that both compilers can be given.
 
 ## Stage 4: The engine, and reading source (L)
 
@@ -460,7 +440,6 @@ script that goes from the last Rust compiler to today's. Until that day none of 
 
 ## To decide
 
-1. **Whether stages 1 to 3 start now**, before the roadmap is done. Each is worth it without a new compiler, and I would.
-2. **Which build the compiler ships as.** I would take Release, with its checks. `release-unsafe` was up to a third quicker, but an
+1. **Which build the compiler ships as.** I would take Release, with its checks. `release-unsafe` was up to a third quicker, but an
    index out of range would become wrong code.
-3. **The names for a contained thread**, once it is built and used in a program or two.
+2. **The names for a contained thread**, once it is built and used in a program or two.
