@@ -501,6 +501,58 @@ function registerLirProviders(context) {
     );
 }
 
+// VS Code tracks these ranges during edits. Only a newer analysis of
+// the same document version can replace them.
+const ownership = new Map();
+let refreshNumber = 0;
+
+async function refreshCopies() {
+    const number = ++refreshNumber;
+    const enabled = workspace.getConfiguration("lilac").get("copyHints", false);
+    for (const editor of window.visibleTextEditors) {
+        const document = editor.document;
+        if (document.languageId !== "lilac") continue;
+        if (!enabled) {
+            for (const decoration of ownership.values()) editor.setDecorations(decoration, []);
+            continue;
+        }
+        const version = document.version;
+        try {
+            const places = await client.sendRequest("lilac/copyHints", {
+                uri: document.uri.toString(),
+                version,
+            });
+            if (number !== refreshNumber) return;
+            if (!places || document.version !== version || editor.document !== document) continue;
+            for (const [kind, decoration] of ownership) {
+                const ranges = places.filter(place => place.kind === kind).map(({ range }) =>
+                    new Range(range.start.line, range.start.character, range.end.line, range.end.character)
+                );
+                editor.setDecorations(decoration, ranges);
+            }
+        } catch (error) {
+            if (number === refreshNumber) console.warn("Lilac copy underlines", error);
+        }
+    }
+}
+
+function registerCopyHints(context) {
+    for (const [kind, color, line] of [
+        ["copy", "lilac.copy", "solid"],
+        ["move", "lilac.move", "dotted"],
+        ["may copy", "lilac.mayCopy", "dashed"],
+    ]) {
+        const decoration = window.createTextEditorDecorationType({
+            borderWidth: "0 0 1px 0",
+            borderStyle: line,
+            borderColor: new ThemeColor(color),
+        });
+        ownership.set(kind, decoration);
+        context.subscriptions.push(decoration);
+    }
+    context.subscriptions.push(window.onDidChangeVisibleTextEditors(refreshCopies));
+}
+
 function startClient(context, serverPath) {
     const next = new LanguageClient(
         "lilac",
@@ -517,7 +569,8 @@ function startClient(context, serverPath) {
         }
     );
     next.onNotification("lilac/lirInvalidated", refreshLir);
-    next.start();
+    next.onNotification("lilac/copiesChanged", refreshCopies);
+    next.start().then(refreshCopies);
     context.subscriptions.push(next);
     return next;
 }
@@ -563,11 +616,13 @@ async function activate(context) {
     );
 
     registerLirProviders(context);
+    registerCopyHints(context);
 
     client = startClient(context, serverPath());
 
     context.subscriptions.push(
         workspace.onDidChangeConfiguration(async (event) => {
+            if (event.affectsConfiguration("lilac.copyHints")) refreshCopies();
             if (event.affectsConfiguration("lilac.serverPath")) {
                 await restartClient(context);
             }

@@ -496,18 +496,8 @@ fn semantic_type(kind: SemanticKind) -> (u32, u32) {
     }
 }
 
-/// Marks the same source positions as `lilac report copies`. A generic
-/// site can have different answers for different instantiations.
-pub(crate) fn copy_hints(
-    retained: &Retained,
-    uri: &Url,
-    range: Range,
-) -> Vec<lsp_types::InlayHint> {
-    use lsp_types::{InlayHint, InlayHintLabel, InlayHintTooltip};
-
-    let Some(file) = file_for(retained, uri) else {
-        return Vec::new();
-    };
+/// The copy report is shared by hovers and decorations for this analysis.
+fn copies(retained: &Retained, file: FileId) -> &[lilac_driver::Finding] {
     let by_file = retained.copies.get_or_init(|| {
         let mut files = lilac_span::hash::HashMap::default();
         for finding in retained.session.findings(lilac_driver::Report::Copies) {
@@ -518,27 +508,58 @@ pub(crate) fn copy_hints(
         }
         files
     });
-    by_file
-        .get(&file)
-        .into_iter()
-        .flatten()
-        .filter_map(|finding| {
-            let position = span_range(&retained.session.source_map, finding.span)?.start;
-            if position < range.start || position >= range.end {
-                return None;
-            }
-            Some(InlayHint {
-                position,
-                label: InlayHintLabel::String(finding.ownership?.to_owned()),
-                kind: None,
-                text_edits: None,
-                tooltip: Some(InlayHintTooltip::String(finding.text.clone())),
-                padding_left: None,
-                padding_right: Some(true),
-                data: None,
+    by_file.get(&file).map_or(&[], Vec::as_slice)
+}
+
+pub(crate) fn copy_hints(retained: &Retained, uri: &Url) -> Option<Vec<serde_json::Value>> {
+    let file = file_for(retained, uri)?;
+    Some(
+        copies(retained, file)
+            .iter()
+            .filter_map(|finding| {
+                let range = span_range(&retained.session.source_map, finding.span)?;
+                Some(serde_json::json!({"range": range, "kind": finding.ownership?}))
             })
-        })
-        .collect()
+            .collect(),
+    )
+}
+
+/// An expression can have different answers across generic instances.
+pub(crate) fn copy_hover(retained: &Retained, uri: &Url, position: Position) -> Option<Hover> {
+    let mut result = hover(retained, uri, position);
+    let file = file_for(retained, uri)?;
+    let source = retained.session.source_map.file(file)?;
+    let byte = LineIndex::of(source).offset(position)?;
+    for finding in copies(retained, file) {
+        let span = finding.span;
+        if byte < span.lo.0 as usize || byte >= span.hi.0 as usize {
+            continue;
+        }
+        let title = match finding.ownership {
+            Some("copy") => "Copied here (runs `@on_copy`)",
+            Some("move") => "Moved here (last use)",
+            Some("may copy") => "May copy here (depends on overlap)",
+            _ => continue,
+        };
+        let hover = result.get_or_insert_with(|| Hover {
+            contents: HoverContents::Markup(MarkupContent {
+                kind: MarkupKind::Markdown,
+                value: String::new(),
+            }),
+            range: span_range(&retained.session.source_map, span),
+        });
+        if let HoverContents::Markup(content) = &mut hover.contents {
+            if !content.value.is_empty() {
+                content.value.push_str("\n\n");
+            }
+            content.value.push_str(title);
+            if let Some(at) = finding.text.find('`') {
+                content.value.push_str(" — ");
+                content.value.push_str(&finding.text[at..]);
+            }
+        }
+    }
+    result
 }
 
 #[cfg(test)]

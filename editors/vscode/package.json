@@ -17,6 +17,23 @@
     "onCommand:lilac.restartServer"
   ],
   "contributes": {
+    "colors": [
+      {
+        "id": "lilac.copy",
+        "description": "Solid underline for a copy that runs a hook.",
+        "defaults": { "light": "#A03B08", "dark": "#FFA366", "highContrast": "#FFD891", "highContrastLight": "#762600" }
+      },
+      {
+        "id": "lilac.move",
+        "description": "Dotted underline for an implicit move.",
+        "defaults": { "light": "#006384", "dark": "#56CCF2", "highContrast": "#68FFFF", "highContrastLight": "#003B58" }
+      },
+      {
+        "id": "lilac.mayCopy",
+        "description": "Dashed underline for a possible copy.",
+        "defaults": { "light": "#7335A4", "dark": "#D3A0FF", "highContrast": "#FDBEFF", "highContrastLight": "#4F0072" }
+      }
+    ],
     "commands": [
       { "command": "lilac.showLir", "title": "Lilac: Show IR" },
       { "command": "lilac.selectLirStage", "title": "Lilac: Select IR Stage" },
@@ -75,7 +92,7 @@
         "lilac.copyHints": {
           "type": "boolean",
           "default": false,
-          "description": "Show inlay hints for copies that run a hook and implicit moves, as in lilac report copies."
+          "description": "Underline copies, moves and possible copies from lilac report copies. Hover for details."
         },
         "lilac.libraries": {
           "type": "object",

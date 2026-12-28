@@ -37,9 +37,11 @@ shown on the file. The server reads it from disk, so a change applies
 when the file is saved. A file that is not TOML keeps the last settings
 that were.
 
-Enable `lilac.copyHints` to see where a copy runs a hook and where a value
-moves implicitly. Hover over a hint for the type. These inlay hints use
-the same analysis as `lilac report copies` and are off by default.
+Enable `lilac.copyHints` for underlines from `lilac report copies`. A solid
+line marks a copy that runs a hook, a dotted line an implicit move and a
+dashed line a possible copy. Hover over the value for details. The setting
+is off by default. In `workbench.colorCustomizations`, set `lilac.copy`,
+`lilac.move` and `lilac.mayCopy` to choose the three colors.
 
 The `lilac.libraries` setting mounts libraries as `{ "Name": "dir" }`
 (a relative `dir` is taken from the workspace folder); each replaces the

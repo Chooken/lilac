@@ -64,7 +64,6 @@ pub fn run(connection: Connection) -> Result<(), Box<dyn Error + Send + Sync>> {
         text_document_sync: Some(TextDocumentSyncCapability::Kind(
             TextDocumentSyncKind::INCREMENTAL,
         )),
-        inlay_hint_provider: Some(OneOf::Left(true)),
         hover_provider: Some(HoverProviderCapability::Simple(true)),
         completion_provider: Some(CompletionOptions {
             trigger_characters: Some(vec![".".to_owned(), "@".to_owned()]),
@@ -131,18 +130,11 @@ pub fn run(connection: Connection) -> Result<(), Box<dyn Error + Send + Sync>> {
         .and_then(|tokens| tokens.refresh_support)
         .unwrap_or(false);
     let mut server = server::Server::new(connection, workspace, libraries, refresh_tokens);
-    server.hints.enabled = params
+    server.editor.copy_hints = params
         .initialization_options
         .as_ref()
         .and_then(|options| options.get("copyHints"))
         .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false);
-    server.hints.refresh = params
-        .capabilities
-        .workspace
-        .as_ref()
-        .and_then(|workspace| workspace.inlay_hint.as_ref())
-        .and_then(|hints| hints.refresh_support)
         .unwrap_or(false);
     if watch_files {
         server.watch_files();

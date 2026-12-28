@@ -108,30 +108,6 @@ Studio once and look.
 
 Follow-up work from the review of stage 25 on 2026-12-28.
 
-### 27.3 Copies and moves underlined (S-M)
-
-Decided 2026-12-28: in place of words between the code, the editor underlines the value that is
-copied or moved, and the hover says which. Nothing in the text shifts. It also ends a likely
-flicker: the server gives no inlay hints from an edit until the next compile is done, while VS Code
-moves an underline along with the text by itself.
-
-- **Three looks:** a copy that runs a hook, a move, and a value in a generic that may copy
-  (`Finding::ownership` has the three). Each has a color of its own that a theme or a user can change
-  (`contributes.colors` in the extension's `package.json`, with a default for light and dark), and a line
-  of its own (solid, dotted, dashed), for those who can't tell the colors apart.
-- **The extension draws them** as decorations (`createTextEditorDecorationType`), from a request of
-  our own for a file's places, as `lilac/lir` is one. A server's diagnostics can't do it: their
-  colors stand for errors and warnings, and they fill the Problems list. Semantic tokens can
-  underline, but not in another color than the text's.
-- **The hover** is the server's usual one with a line more, such as "Copied here: runs
-  `String`'s `@on_copy`" or "Moved here: its last use". So other editors have that much too.
-- The extension keeps what it has drawn until a newer compile answers, and asks again after each.
-- The inlay hints go. The setting stays `lilac.copyHints` and stays off unless asked for. The
-  extension's README and the book's chapter 4 say what it looks like now.
-- **Done when** the underlined places are those of `lilac report copies` in the language server's test, the
-  hover names the right one of the three, and somebody has looked at it in VS Code, in a light and a
-  dark theme, while typing above and inside an underlined value.
-
 ### 27.4 The rest of `StringView` (S)
 
 - `starts_with`, `ends_with` and `is_empty`, which parsers use all the time.

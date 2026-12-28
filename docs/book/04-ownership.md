@@ -71,9 +71,9 @@ To see which assignments run a copy hook, run `lilac report copies` in
 your project. Try it on the example above, then remove the line that
 prints `a`. The assignment to `b` now moves `a`. The report leaves out
 plain copies such as numbers. In VS Code, turn on `lilac.copyHints` to
-see copies and moves beside the code. The hints show where a hook
-runs. How often it runs and how much memory it asks for depend on
-the program's input.
+underline the values. A solid line means a copy runs a hook, a dotted
+one means a move and a dashed one means a possible copy. Hover over
+the value for details.
 
 ## Moves
 

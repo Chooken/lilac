@@ -3002,6 +3002,18 @@ Folding the query was only a small part of the original cost.
 | Indexed loop | 0.0598 | 0.0596 |
 | Callback loop | 0.0596 | 0.0597 |
 
+### 27.3 Underlines for copies and moves
+
+With `lilac.copyHints` enabled, VS Code draws a solid line for a copy
+with a hook, dots for a move and dashes for a possible copy. The
+colors are theme settings. Hover includes the explanation and type.
+The server answers only for the requested compiled document version.
+A null reply leaves the old decorations tracked by the editor.
+
+Checked in VS Code with Dark Modern and Light Modern while editing
+above and inside the marked values. The server test checks all three
+ranges and hovers against the report and checks an edit and recompile.
+
 ---
 
 ## Appendix: where each old item went

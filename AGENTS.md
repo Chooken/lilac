@@ -2856,7 +2856,10 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   change both. A new intrinsic that reads or writes where it is told goes in `raw_memory`.
   The language server uses the same findings for `lilac.copyHints`
   (off by default). `Retained.copies` groups them by file on the first
-  inlay hint request for that analysis. The label is `Finding.ownership`.
+  hover or `lilac/copyHints` request for that analysis. Each decoration
+  gets the report range and `Finding.ownership`. The extension keeps its
+  underlines on a null reply (stale version) and asks again on
+  `lilac/copiesChanged`.
 - A successful `release-unsafe` build ends with a reminder about omitted
   runtime checks (`Plan::finish`, including cached builds). It goes
   through the progress reporter so quiet builds stay quiet.
