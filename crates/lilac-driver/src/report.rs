@@ -36,6 +36,8 @@ pub struct Finding {
     pub function: Option<String>,
     /// What is there, in words.
     pub text: String,
+    /// Short ownership label for an editor. Other reports have none.
+    pub ownership: Option<&'static str>,
     /// Whether it is in the project, not in a library.
     pub is_own: bool,
 }
@@ -68,6 +70,12 @@ impl Session {
                     span,
                     function: place.function,
                     text: with_types(what, &place.types),
+                    ownership: match what {
+                        COPIES => Some("copy"),
+                        MOVES => Some("move"),
+                        MAY_COPY => Some("may copy"),
+                        _ => None,
+                    },
                     is_own: self.is_own_file(&analysis.resolved, file),
                 }
             })

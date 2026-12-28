@@ -65,6 +65,14 @@ enum Wait {
     Never,
 }
 
+#[derive(Default)]
+pub(crate) struct CopyHints {
+    /// The opt-in `lilac.copyHints` setting.
+    pub(crate) enabled: bool,
+    /// Whether the client accepts `workspace/inlayHint/refresh`.
+    pub(crate) refresh: bool,
+}
+
 /// Language-server state.
 pub struct Server {
     connection: Connection,
@@ -89,6 +97,7 @@ pub struct Server {
     warned_json: bool,
     /// Whether the client accepts `workspace/semanticTokens/refresh`.
     refresh_tokens: bool,
+    pub(crate) hints: CopyHints,
     /// Id of the next server-to-client request.
     next_request: i32,
     /// When to recompile: [`DEBOUNCE`] after the last change, `None` when
@@ -167,6 +176,7 @@ impl Server {
             root: None,
             warned_json: false,
             refresh_tokens,
+            hints: CopyHints::default(),
             next_request: 0,
             deadline: None,
             generation: 0,
@@ -445,6 +455,18 @@ impl Server {
         };
 
         let result = match request.method.as_str() {
+            "textDocument/inlayHint" => {
+                let params = params!(request, lsp_types::InlayHintParams);
+                let uri = &params.text_document.uri;
+                let hints = if self.hints.enabled && self.compiled == Some(self.generation) {
+                    self.retained_for(uri)
+                        .map(|retained| handlers::copy_hints(retained, uri, params.range))
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                value!(Some(hints))
+            }
             "textDocument/hover" => {
                 let params = params!(request, lsp_types::HoverParams);
                 value!(at(&params.text_document_position_params).and_then(
@@ -727,21 +749,33 @@ impl Server {
                     self.touch();
                 }
             }
-            // `{ "lilac": { "libraries": { ... } } }`; other settings are
-            // the client's.
+            // The client sends the `lilac` section when a setting changes.
             "workspace/didChangeConfiguration" => {
                 if let Ok(params) = notification
                     .extract::<DidChangeConfigurationParams>("workspace/didChangeConfiguration")
                 {
+                    if let Some(enabled) = params
+                        .settings
+                        .pointer("/lilac/copyHints")
+                        .and_then(serde_json::Value::as_bool)
+                    {
+                        if self.hints.enabled != enabled {
+                            self.hints.enabled = enabled;
+                            self.refresh_copy_hints();
+                        }
+                    }
                     if let Some(libraries) = params
                         .settings
                         .get("lilac")
                         .and_then(|lilac| lilac.get("libraries"))
                     {
-                        self.setting_libraries =
+                        let libraries =
                             roots::parse_libraries(libraries, self.workspace.as_deref());
-                        self.configure();
-                        self.touch();
+                        if libraries != self.setting_libraries {
+                            self.setting_libraries = libraries;
+                            self.configure();
+                            self.touch();
+                        }
                     }
                 }
             }
@@ -889,6 +923,10 @@ impl Server {
                 params: serde_json::Value::Null,
             }));
 
+        if self.hints.enabled && generation == self.generation {
+            self.refresh_copy_hints();
+        }
+
         // Tokens the client asked for before this compile (on open, or
         // mid-edit) came from no analysis or a stale one; ask again.
         if self.refresh_tokens {
@@ -896,6 +934,17 @@ impl Server {
             let _ = self.connection.sender.send(Message::Request(Request {
                 id: format!("lilac-refresh-{}", self.next_request).into(),
                 method: "workspace/semanticTokens/refresh".to_owned(),
+                params: serde_json::Value::Null,
+            }));
+        }
+    }
+
+    fn refresh_copy_hints(&mut self) {
+        if self.hints.refresh {
+            self.next_request += 1;
+            let _ = self.connection.sender.send(Message::Request(Request {
+                id: format!("lilac-hints-{}", self.next_request).into(),
+                method: "workspace/inlayHint/refresh".to_owned(),
                 params: serde_json::Value::Null,
             }));
         }
@@ -982,6 +1031,71 @@ mod tests {
             manifest: None,
             cancel: Arc::new(AtomicBool::new(false)),
             capture_lir: server.ir_view != IrView::Unused,
+        }
+    }
+
+    #[test]
+    fn copy_hints_follow_the_report_only_when_enabled() {
+        let uri = Url::from_file_path(std::env::temp_dir().join("lilac-copy-hints.lilac")).unwrap();
+        let source = "Ticket: structure {
+            number: @bit8
+            @on_copy: function (self) copy: Ticket { copy = Ticket { number = self.number } }
+        }
+        main: function () nothing {
+            first: Ticket { number = 0x1 }
+            second: Ticket = first
+            third: Ticket = first
+        }";
+        for program in [
+            source.to_owned(),
+            source.replace("third: Ticket = first", "third: Ticket = @move(first)"),
+        ] {
+            let (connection, client) = Connection::memory();
+            let mut server = Server::new(connection, None, Vec::new(), false);
+            server.hints.refresh = true;
+            open(&mut server, &uri, &program);
+            let compiled = job(&server).run().unwrap();
+            server.finish_compile(compiled.generation, Outcome::Compiled(Box::new(compiled)));
+            let hints = |server: &Server, end| {
+                let request = Request {
+                    id: 1.into(),
+                    method: "textDocument/inlayHint".to_owned(),
+                    params: serde_json::json!({
+                        "textDocument": {"uri": uri},
+                        "range": {"start":{"line":0,"character":0}, "end":{"line":end,"character":0}}
+                    }),
+                };
+                server.query_response(&request).unwrap().unwrap()
+            };
+            let toggle = |server: &mut Server, enabled| {
+                server.handle_notification(Notification {
+                    method: "workspace/didChangeConfiguration".to_owned(),
+                    params: serde_json::json!({"settings":{"lilac":{"copyHints":enabled}}}),
+                });
+                assert!(client.receiver.try_iter().any(|message| matches!(message,
+                    Message::Request(req) if req.method == "workspace/inlayHint/refresh")));
+            };
+            assert_eq!(hints(&server, 10), serde_json::json!([]));
+            assert!(server.retained_for(&uri).unwrap().copies.get().is_none());
+            toggle(&mut server, true);
+            let retained = server.retained_for(&uri).unwrap();
+            let report = retained.session.findings(lilac_driver::Report::Copies);
+            let all = hints(&server, 10);
+            assert_eq!(report.len(), if program.contains("@move") { 1 } else { 2 });
+            assert_eq!(all.as_array().unwrap().len(), report.len());
+            for (hint, finding) in all.as_array().unwrap().iter().zip(report) {
+                let range =
+                    crate::convert::span_range(&retained.session.source_map, finding.span).unwrap();
+                assert_eq!(hint["position"], serde_json::json!(range.start));
+                assert_eq!(hint["tooltip"], finding.text);
+            }
+            assert_eq!(all[0]["label"], "copy");
+            assert_eq!(hints(&server, 7).as_array().unwrap().len(), 1);
+            if !program.contains("@move") {
+                assert_eq!(all[1]["label"], "move");
+            }
+            toggle(&mut server, false);
+            assert_eq!(hints(&server, 10), serde_json::json!([]));
         }
     }
 

@@ -37,6 +37,10 @@ shown on the file. The server reads it from disk, so a change applies
 when the file is saved. A file that is not TOML keeps the last settings
 that were.
 
+Enable `lilac.copyHints` to see where a copy runs a hook and where a value
+moves implicitly. Hover over a hint for the type. These inlay hints use
+the same analysis as `lilac report copies` and are off by default.
+
 The `lilac.libraries` setting mounts libraries as `{ "Name": "dir" }`
 (a relative `dir` is taken from the workspace folder); each replaces the
 manifest's library of that name, as `--lib=` does on the command line.

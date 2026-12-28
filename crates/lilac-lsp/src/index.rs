@@ -70,6 +70,8 @@ pub struct Retained {
     pub uri_files: HashMap<Url, FileId>,
     /// IR modules captured at each pipeline boundary.
     pub stages: LirStages,
+    /// Only an editor asking for hints pays for the report, once per compile.
+    pub(crate) copies: std::sync::OnceLock<HashMap<FileId, Vec<lilac_driver::Finding>>>,
 }
 
 impl Retained {
@@ -100,6 +102,7 @@ impl Retained {
             file_uris,
             uri_files,
             stages,
+            copies: std::sync::OnceLock::new(),
         }
     }
 }

@@ -496,6 +496,51 @@ fn semantic_type(kind: SemanticKind) -> (u32, u32) {
     }
 }
 
+/// Marks the same source positions as `lilac report copies`. A generic
+/// site can have different answers for different instantiations.
+pub(crate) fn copy_hints(
+    retained: &Retained,
+    uri: &Url,
+    range: Range,
+) -> Vec<lsp_types::InlayHint> {
+    use lsp_types::{InlayHint, InlayHintLabel, InlayHintTooltip};
+
+    let Some(file) = file_for(retained, uri) else {
+        return Vec::new();
+    };
+    let by_file = retained.copies.get_or_init(|| {
+        let mut files = lilac_span::hash::HashMap::default();
+        for finding in retained.session.findings(lilac_driver::Report::Copies) {
+            files
+                .entry(finding.span.file)
+                .or_insert_with(Vec::new)
+                .push(finding);
+        }
+        files
+    });
+    by_file
+        .get(&file)
+        .into_iter()
+        .flatten()
+        .filter_map(|finding| {
+            let position = span_range(&retained.session.source_map, finding.span)?.start;
+            if position < range.start || position >= range.end {
+                return None;
+            }
+            Some(InlayHint {
+                position,
+                label: InlayHintLabel::String(finding.ownership?.to_owned()),
+                kind: None,
+                text_edits: None,
+                tooltip: Some(InlayHintTooltip::String(finding.text.clone())),
+                padding_left: None,
+                padding_right: Some(true),
+                data: None,
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

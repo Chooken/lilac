@@ -72,6 +72,11 @@
           "default": "lilac-lsp",
           "description": "Path to the lilac-lsp executable."
         },
+        "lilac.copyHints": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show inlay hints for copies that run a hook and implicit moves, as in lilac report copies."
+        },
         "lilac.libraries": {
           "type": "object",
           "default": {},

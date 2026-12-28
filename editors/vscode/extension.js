@@ -509,6 +509,7 @@ function startClient(context, serverPath) {
         {
             documentSelector: [{ language: "lilac" }],
             initializationOptions: {
+                copyHints: workspace.getConfiguration("lilac").get("copyHints", false),
                 libraries: workspace.getConfiguration("lilac").get("libraries", {}),
             },
             // Sends `lilac.*` changes (`lilac.libraries`) to the running server.
