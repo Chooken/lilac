@@ -677,13 +677,13 @@ main: function () nothing {
     prices.add("apple", 3)
     prices.add("pear", 4)
 
-    rise: Iterator[KeyValue[String, Int]] = prices.iterator()
+    rise: MapIterator[String, Int] = prices.iterator()
     loop if rise.next() -> item: KeyValue[String, Int] {
         item.value += 1
     }
 
     total: Int = 0
-    walk: Iterator[KeyValue[String, Int]] = prices.iterator()
+    walk: MapIterator[String, Int] = prices.iterator()
     loop if walk.next() -> item: KeyValue[String, Int] {
         total += item.value
     }
@@ -696,8 +696,9 @@ one of each costs 9
 ```
 
 `item.value` is the value inside the map, so `item.value += 1` changes the
-map. The pairs come in no particular order, and the map must not gain or
-lose keys while you walk it.
+map. The pairs come in no particular order. You may remove a pair during
+the walk once you are done with it: using `item` after the map gained or
+lost a key is an error (`E099`), since what it pointed at may have moved.
 
 Numbers, strings, characters and structures of numbers work as keys. A
 structure with a `String` in it, or one you gave an `@eql` hook

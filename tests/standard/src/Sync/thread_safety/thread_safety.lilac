@@ -35,7 +35,7 @@ test "values and owners" {
 
 test "owners of what cannot cross" {
     check[List[UnsafeSlice[Int]]](false, false)
-    check[Box[KeyValue[Int, Int]]](false, false)
+    check[Box[UnsafeSlice[Int]]](false, false)
     check[Map[Int, Shared[Int]]](false, false)
     check[Optional[UnsafeSlice[Int]]](false, false)
 }

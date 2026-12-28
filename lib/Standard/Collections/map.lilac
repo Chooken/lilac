@@ -208,15 +208,16 @@ Map[K, V]: structure {
     }
 
     /// Walks the pairs, in no particular order. Adding or removing keys
-    /// during a walk may skip pairs or give one twice.
+    /// during a walk may skip pairs or give one twice, and the pair in hand
+    /// may not be used after it (`E099`).
     ///
     /// ```
-    /// walk: Iterator[KeyValue[String, Int]] = counts.iterator()
+    /// walk: MapIterator[String, Int] = counts.iterator()
     /// loop if walk.next() -> pair: KeyValue[String, Int] {
     ///     print_line($"{pair.key}: {pair.value}")
     /// }
     /// ```
-    iterator: function (self) Iterator[KeyValue[K, V]] => Iterator[KeyValue[K, V]].from[Map[K, V]](ref self, ref Map[K, V].next_pair)
+    iterator: function (self) MapIterator[K, V] => MapIterator[K, V] { map = ref self, index = 0 }
 
     @on_copy: function (self) to: Map[K, V] {
 
@@ -365,23 +366,20 @@ Map[K, V]: structure {
             fail
         } 
 
-        /// `Iterator`'s step: the pair in the first occupied bucket from
-        /// `index` on.
-        next_pair: function (self, index: Int) next_index: Int, item: Optional[KeyValue[K, V]] {
+        /// The first occupied bucket from `start` on; fails when there is none.
+        find_occupied: function (self: readonly Map[K, V], start: Int) index: Int else nothing {
+            index = start
 
-            next_index = index
-            item = .None
+            loop if index < self.data.get_count() {
 
-            loop if next_index < self.data.get_count() {
-
-                bucket: ref MapBucket[K, V] = ref self.data.get(next_index)
-                next_index += 1
-
-                if bucket.is_occupied {
-                    item = .Some(KeyValue[K, V] { key = ref bucket.key value = ref bucket.value })
+                if self.data.read(index).is_occupied {
                     return
                 }
+
+                index += 1
             }
+
+            fail
         }
     }
 }
@@ -395,12 +393,31 @@ MapEntry[K, V]: structure {
     of: function (key: K, value: V) MapEntry[K, V] => MapEntry[K, V] { key = key, value = value }
 }
 
+/// Walks the pairs of a [`Map`], as [`Map.iterator`] gives them.
+MapIterator[K, V]: scoped structure {
+
+    private {
+        map: ref Map[K, V]
+        /// The bucket to look at next.
+        index: Int
+    }
+
+    /// The next pair; fails when there are none left.
+    next: function (self) pair: KeyValue[K, V] else nothing {
+        found: Int = self.map.find_occupied(self.index) else fail
+        self.index = found + 1
+
+        bucket: ref MapBucket[K, V] = ref self.map.data.get(found)
+        pair = KeyValue[K, V] { key = ref bucket.key, value = ref bucket.value }
+    }
+}
+
 /// A key of a [`Map`] and its value, in place: writing `value` changes the
 /// map. They last until the map next changes its keys.
-KeyValue[K, V]: structure {
-    /// The key. Changing it would lose the pair: remove it and add another.
-    key: unsafe ref K
-    value: unsafe ref V
+KeyValue[K, V]: scoped structure {
+    /// The key. To change it, remove the pair and add another.
+    key: readonly K
+    value: ref V
 }
 
 private {

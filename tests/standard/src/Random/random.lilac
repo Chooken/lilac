@@ -112,7 +112,7 @@ test "every order of a shuffle is as likely" {
         i += 1
     }
     Testing.expect(counts.get_count() == 6)
-    entries: Iterator[KeyValue[Int, Int]] = counts.iterator()
+    entries: MapIterator[Int, Int] = counts.iterator()
     loop if entries.next() -> entry: KeyValue[Int, Int] {
         Testing.expect(entry.value > 850 and entry.value < 1150)
     }

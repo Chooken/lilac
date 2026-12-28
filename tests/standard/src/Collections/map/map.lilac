@@ -5,6 +5,7 @@
 // drops (each value once). `Set` over it.
 
 using Standard
+using Standard.Testing
 using Transcript
 using Standard.Collections
 
@@ -157,7 +158,7 @@ test "keys with no hash method are hashed by their bytes" {
 walk: function (map: ref Map[Key, Int]) sum: Int, count: Int {
     sum = 0
     count = 0
-    pairs: Iterator[KeyValue[Key, Int]] = map.iterator()
+    pairs: MapIterator[Key, Int] = map.iterator()
     loop if pairs.next() -> pair: KeyValue[Key, Int] {
         sum += pair.key.n * 1000 + pair.value
         count += 1
@@ -189,7 +190,7 @@ test "writing through a pair's value changes the map" {
     map: Map[String, Int] = Map[String, Int].new()
     map.add("one", 1)
     map.add("two", 2)
-    pairs: Iterator[KeyValue[String, Int]] = map.iterator()
+    pairs: MapIterator[String, Int] = map.iterator()
     loop if pairs.next() -> pair: KeyValue[String, Int] {
         pair.value += 10
     }
@@ -202,7 +203,7 @@ test "walking a map copies none of its values" {
         leaves: Map[Key, Leaf] = Map[Key, Leaf].new()
         leaves.add(Key { n = 1 }, Leaf { c = 'x' })
         leaves.add(Key { n = 2 }, Leaf { c = 'x' })
-        pairs: Iterator[KeyValue[Key, Leaf]] = leaves.iterator()
+        pairs: MapIterator[Key, Leaf] = leaves.iterator()
         loop if pairs.next() -> pair: KeyValue[Key, Leaf] {
             print(".")
         }
@@ -226,4 +227,26 @@ test "a set walks its items, and clears" {
     words.clear()
     Standard.Testing.expect_equal[Int](words.get_count(), 0)
     Standard.Testing.expect(not words.contains("a"))
+}
+
+test "a pair may be removed once it was used" {
+    map: Map[String, String] = .new()
+    index: Int = 0
+
+    loop if index < 50 {
+        map.add($"a key that is on the heap, number {index}", $"{index}")
+        index += 1
+    }
+
+    walk: MapIterator[String, String] = map.iterator()
+
+    loop if walk.next() -> pair: KeyValue[String, String] {
+        pair.value.add("!")
+        key: String = pair.key
+        expect(pair.value.ends_with("!"))
+        map.remove(key)
+        expect(not map.contains(key))
+    }
+
+    expect(map.get_count() < 50)
 }

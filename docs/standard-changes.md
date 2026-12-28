@@ -6,6 +6,23 @@ each can be reviewed apart from the engine. Every one is beginner
 friendly, names no engine, SDL or Slang concept, and is tested in
 `tests/standard` in Debug and Release.
 
+## Walking a map or a pool (28.2)
+
+`Map.iterator` gives a `MapIterator[K, V]` and `Pool.iterator` a
+`PoolIterator[T]`, in place of `Iterator[KeyValue[K, V]]` and
+`Iterator[PoolItem[T]]`. `KeyValue` and `PoolItem` are scoped, so the
+compiler refuses one used after its map or pool changed, which read freed
+memory before. A `KeyValue`'s key is `readonly`. A pair may now be removed
+during the walk, after its last use. `Set.iterator` and `Range.iterator` are
+as they were. See `Collections/map.lilac` and `Collections/pool.lilac`.
+
+## Adding a format to a string (28.1)
+
+`String.add` with holes writes past the end of the text, or into a longer
+copy once that is full, and counts it at the end (`StringAppender` in
+`string.lilac`). The holes still read the text as it was, with no temporary
+string. A `@format` that changes the very string it is added to panics.
+
 ## Testing the ends of borrowed text (27.4)
 
 `StringView.is_empty()` checks the byte range in constant time.

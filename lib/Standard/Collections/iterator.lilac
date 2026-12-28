@@ -1,10 +1,11 @@
-/// Walks the items of something one at a time, whatever it is: a
-/// [`Map`]'s pairs, a [`Set`]'s items.
+/// Walks the items of something one at a time, whatever it is: a [`Set`]'s
+/// items, a [`Range`]'s integers. ([`Map`] and [`Pool`] lend what they hold,
+/// so each has a walk of its own.)
 ///
 /// ```
-/// walk: Iterator[KeyValue[String, Int]] = ages.iterator()
-/// loop if walk.next() -> person: KeyValue[String, Int] {
-///     print_line($"{person.key} is {person.value}")
+/// walk: Iterator[Int] = Range.of(1, 4).iterator()
+/// loop if walk.next() -> number: Int {
+///     print_line($"{number}")
 /// }
 /// ```
 ///

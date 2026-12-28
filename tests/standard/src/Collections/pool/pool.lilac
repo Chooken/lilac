@@ -120,7 +120,7 @@ test "a walk gives each value with its handle" {
     numbers.remove(one)
     odd: List[Handle[Int]] = List[Handle[Int]].new()
     sum: Int = 0
-    walk: Iterator[PoolItem[Int]] = numbers.iterator()
+    walk: PoolIterator[Int] = numbers.iterator()
     loop if walk.next() -> item: PoolItem[Int] {
         item.value *= 10
         sum += item.value
@@ -140,4 +140,19 @@ test "handles are keys, and a global pool starts empty" {
     names.add(handle, 7)
     expect(names.contains(handle))
     expect(starts_empty.remove(handle))
+}
+
+test "a value may be removed once its item was used" {
+    names: Pool[String] = .new()
+    names.add("the first name, which is on the heap")
+    names.add("the second name, which is on the heap")
+    names.add("the third name, which is on the heap")
+    walk: PoolIterator[String] = names.iterator()
+
+    loop if walk.next() -> item: PoolItem[String] {
+        expect(item.value.contains("heap"))
+        names.remove(item.handle)
+    }
+
+    expect_equal(names.get_count(), 0)
 }

@@ -59,18 +59,17 @@ Set[K]: structure {
 
     private {
 
-        /// `Iterator`'s step: the pair the map's walk gives, its key copied.
+        /// `Iterator`'s step: a copy of the first item from bucket `index` on.
         next_item: function (self, index: Int) next_index: Int, item: Optional[K] {
 
-            pair_index: Int, pair: Optional[KeyValue[K, Empty]] = self.map.next_pair(index)
-            next_index = pair_index
-            item = .None
-
-            match pair {
-                .Some -> found: KeyValue[K, Empty] {
-                    item = .Some(found.key)
-                }
+            found: Int = self.map.find_occupied(index) else {
+                next_index = index
+                item = .None
+                return
             }
+
+            next_index = found + 1
+            item = .Some(self.map.data.read(found).key)
         }
     }
 }

@@ -60,7 +60,7 @@ test "An empty list or map allocates nothing until it is used" {
 
 test "An empty map has no pairs to walk" {
     map: Map[Int, Int] = Map[Int, Int].new()
-    walk: Iterator[KeyValue[Int, Int]] = map.iterator()
+    walk: MapIterator[Int, Int] = map.iterator()
     steps: Int = 0
     loop if walk.next() -> _pair: KeyValue[Int, Int] {
         steps += 1

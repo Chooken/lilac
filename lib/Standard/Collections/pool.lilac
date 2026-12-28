@@ -126,16 +126,17 @@ Pool[T]: structure {
         }
     }
 
-    /// Walks the values, each with its handle, in no particular order. To
-    /// remove some, keep their handles and remove them after the walk.
+    /// Walks the values, each with its handle, in no particular order. One
+    /// may be removed during the walk, once its item is no longer used
+    /// (`E099`).
     ///
     /// ```
-    /// walk: Iterator[PoolItem[Player]] = players.iterator()
+    /// walk: PoolIterator[Player] = players.iterator()
     /// loop if walk.next() -> item: PoolItem[Player] {
     ///     item.value.score += 1
     /// }
     /// ```
-    iterator: function (self) Iterator[PoolItem[T]] => Iterator[PoolItem[T]].from[Pool[T]](ref self, ref Pool[T].next_item)
+    iterator: function (self) PoolIterator[T] => PoolIterator[T] { pool = ref self, index = 0 }
 
     private {
 
@@ -149,21 +150,6 @@ Pool[T]: structure {
                 slot.generation += 1
                 slot.next_empty = self.first_empty
                 self.first_empty = index
-            }
-        }
-
-        /// `Iterator`'s step: the first value from slot `index` on.
-        next_item: function (self, index: Int) next_index: Int, item: Optional[PoolItem[T]] {
-            next_index = index
-            item = .None
-            loop if next_index < self.slots.get_count() {
-                slot: ref PoolSlot[T] = ref self.slots.get(next_index)
-                handle: Handle[T] { index = next_index, generation = slot.generation }
-                next_index += 1
-                if slot.value.get_ref() -> value: ref T {
-                    item = .Some(PoolItem[T] { handle = handle, value = ref value })
-                    return
-                }
             }
         }
     }
@@ -180,10 +166,36 @@ Handle[T]: structure {
     }
 }
 
-/// A value of a [`Pool`] and its handle, as [`Pool.iterator`] gives them.
-PoolItem[T]: structure {
+/// Walks the values of a [`Pool`], as [`Pool.iterator`] gives them.
+PoolIterator[T]: scoped structure {
+    private {
+        pool: ref Pool[T]
+        /// The slot to look at next.
+        index: Int
+    }
+
+    /// The next value and its handle; fails when there are none left.
+    next: function (self) item: PoolItem[T] else nothing {
+        loop if self.index < self.pool.slots.get_count() {
+            slot: ref PoolSlot[T] = ref self.pool.slots.get(self.index)
+            handle: Handle[T] { index = self.index, generation = slot.generation }
+            self.index += 1
+
+            if slot.value.get_ref() -> value: ref T {
+                item = PoolItem[T] { handle = handle, value = ref value }
+                return
+            }
+        }
+
+        fail
+    }
+}
+
+/// A value of a [`Pool`], in place, and its handle. It lasts until the pool
+/// next gains or loses a value.
+PoolItem[T]: scoped structure {
     handle: Handle[T]
-    value: unsafe ref T
+    value: ref T
 }
 
 private {

@@ -156,9 +156,9 @@ Numbers move with `x.move_toward(target, step)`, `x.approach(target, speed, seco
 |---|---|
 | `Array[T, N]` | `N` elements in place, with no heap: `{ 1, 2, 3 }`, `filled`, `from`, `get`, `sort`, `view` |
 | `List[T]` | a growable array: `{ 1, 2, 3 }`, `add`, `get`, `insert`, `remove`, `pop`, `sort`, `view` |
-| `Map[K, V]` | values found by key; walking one gives `KeyValue`s, and listing one takes `MapEntry`s |
+| `Map[K, V]` | values found by key; walking one (`MapIterator`) gives `KeyValue`s, and listing one takes `MapEntry`s |
 | `Set[K]` | items held once each |
-| `Pool[T]` | values others point at with a `Handle`, which finds nothing once its value is gone; walking one gives `PoolItem`s |
+| `Pool[T]` | values others point at with a `Handle`, which finds nothing once its value is gone; walking one (`PoolIterator`) gives `PoolItem`s |
 | `Iterator[T]` | walks anything one item at a time |
 
 A key needs `==` and either a `hash` method or contents that compare bit for
