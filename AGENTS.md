@@ -626,6 +626,13 @@
   `Array` (`fixed`) has neither: both references are the address of its first element,
   which is how `is_fixed` tells, so the view is no larger (a fifth field made vector
   loads 14% slower).
+  `List.for_each` and `Array.for_each` lend each element by `ref`. A
+  `MemoryView` lends the remaining ones readonly without advancing, and
+  `Range.for_each` gives each integer. The callbacks are scoped.
+  `String.view()`, `line_view()` and `split_view()` (`string_view.lilac`)
+  give borrowed text. A `StringView` checks both byte offsets against
+  the current string and its scalar boundaries on each read. Its `find`
+  gives a range in the original string. `to_string` copies the piece.
   `String.bytes()`/`scalars()` are the same over a string
   (`string_views.lilac`: `StringByteView`, `StringScalarView`, a
   `readonly String` and byte offsets, checked against the string's count on every
@@ -2836,6 +2843,12 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   places, and copies and moves. `Values` walks a body as lowering reads it, a place that
   gets a new owner against one only looked at: when lowering copies somewhere new,
   change both. A new intrinsic that reads or writes where it is told goes in `raw_memory`.
+  The language server uses the same findings for `lilac.copyHints`
+  (off by default). `Retained.copies` groups them by file on the first
+  inlay hint request for that analysis. The label is `Finding.ownership`.
+- A successful `release-unsafe` build ends with a reminder about omitted
+  runtime checks (`Plan::finish`, including cached builds). It goes
+  through the progress reporter so quiet builds stay quiet.
 - The CLI never dumps the usage on a usage error: it prints the problem,
   a did-you-mean when one is close, and "run `lilac help` for all
   options". `lilac explain <code>` prints the code's page

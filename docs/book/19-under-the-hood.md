@@ -186,6 +186,11 @@ Other byte-level intrinsics work the same way: `@memcpy`, `@memset` and
 values in and out of memory by hand. `Standard.Collections.List` is
 written with them, and is worth reading once you're comfortable.
 
+Run `lilac report unsafe` to find places to review, such as the cast
+through `ref unknown` above. Add `--verbose` to see the places in libraries
+too. At each one, check who owns the memory, how long it lives and how many
+bytes the operation may touch. The report cannot prove those answers.
+
 ## Calling C
 
 A huge amount of useful code is written in C, and Lilac can call it

@@ -2900,6 +2900,45 @@ program's speed counts.
 
 ---
 
+## Stage 25: Less copying, and the rest of the review
+
+### 25.1 The book and the spec
+
+Appendix A points to the new chapter numbers. Chapters 4, 6 and 19
+show where to run the three reports. Chapter 12 shows how to reuse
+one string with `read_line`. SPEC §1 covers the obligations of
+`@uninitialized()`, including early exits and padding.
+
+### 25.2 Borrowed lines and pieces
+
+`String.view()` borrows the text. `line_view()` and `split_view()`
+lend a `StringView` at each step. The owning `lines()` and `split()`
+are unchanged. The search in chapter 12 calls `to_string()` only
+for matches. In `bench/views` the case-sensitive search over 20,000
+lines with 200 matches took 12.46 ms with `lines()` and 10.06 ms
+with `line_view()` (best of seven on Windows x86-64, Release).
+Both searches start with the file contents in memory.
+
+### 25.3 Sequential iteration
+
+`List` and `Array` lend each element to `for_each`. A readonly walk
+uses `view().for_each`. A `Range` passes the integers in order.
+In the same benchmark, 100,000 integer updates took 60.8 µs with
+an indexed loop and 60.7 µs with `List.for_each`.
+
+### 25.4 Copies and moves in the editor
+
+`lilac.copyHints` turns on inlay hints. They come from the same
+findings as `lilac report copies`. The language server tests compare
+the positions and messages with and without an explicit move.
+
+### 25.5 A reminder after a release-unsafe build
+
+The last progress line explains the risk of omitted runtime checks.
+Quiet and JSON builds omit it.
+
+---
+
 ## Appendix: where each old item went
 
 "Roadmap" means it is still open, in [the roadmap](roadmap.md).

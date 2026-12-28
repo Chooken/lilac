@@ -81,6 +81,10 @@ warn you that you forgot a variant, so when you add a variant to an
 either, check the `match`es that use it. In the editor, the action "Add the
 missing arms" on a `match`'s first line writes the ones it leaves out.
 
+Run `lilac report matches` after adding a variant. It lists the variants
+each statement leaves out. The quarter example above has an `else`, so it
+stays off the list. Write `else {}` when you mean to ignore the rest.
+
 ### `match` as a value
 
 `match` can also be a value, like `if ... then ... else`. Each arm gives
