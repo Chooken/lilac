@@ -172,11 +172,11 @@ Good: the test checks something. Now make it pass:
 ```lilac
 search: function (query: readonly String, contents: readonly String) results: List[String] {
     results = List[String].new()
-    lines: List[String] = contents.lines()
-    view: MemoryView[String] = lines.view()
-    loop if view.next() -> line: readonly String {
+    lines: StringLineView = contents.line_view()
+
+    loop if lines.next() -> line: StringView {
         if line.contains(query) {
-            results.add(line)
+            results.add(line.to_string())
         }
     }
 }
@@ -191,10 +191,10 @@ Search test "one result" ... ok
 test result: ok. 3 passed; 0 failed; 0 filtered out
 ```
 
-`lines()` splits the text into lines, and we keep each line that
-`contains` the query. The query and the contents are `readonly String`s:
-`search` only reads them, so they're never copied, and the caller passes
-its strings as they are.
+`line_view()` walks the lines of `contents`. Each `StringView` borrows
+its text from the file contents. A line that misses the query costs no
+copy. For a match, `to_string()` gives the result list its own copy, so
+the results can live longer than `contents` does.
 
 ## Running the search
 
@@ -275,19 +275,17 @@ test "case insensitive" {
 }
 ```
 
-The plan is to take the case out of both the query and each line, then
-compare. `case_folded` gives a copy of a string made for exactly that:
-`Rust`, `RUST` and `rUsT` all fold to `rust`.
+A view can also search while ignoring case. It compares whole characters
+and keeps the original spelling for the lines we print.
 
 ```lilac
 search_case_insensitive: function (query: readonly String, contents: readonly String) results: List[String] {
     results = List[String].new()
-    folded: String = query.case_folded()
-    lines: List[String] = contents.lines()
-    view: MemoryView[String] = lines.view()
-    loop if view.next() -> line: readonly String {
-        if line.case_folded().contains(folded) {
-            results.add(line)
+    lines: StringLineView = contents.line_view()
+
+    loop if lines.next() -> line: StringView {
+        if line.contains_ignoring_case(query) {
+            results.add(line.to_string())
         }
     }
 }
@@ -320,6 +318,39 @@ How dreary to be somebody!
 To tell your name the livelong day
 To an admiring bog!
 ```
+
+## One line at a time
+
+If all you need is to print matches as they arrive, you can reuse one
+string even for a file too large to fit in memory. This version does a
+case-sensitive search.
+
+```lilac
+print_matches: function (path: readonly String, query: readonly String) nothing else error: Error {
+    file: File = File.open(path) else fail
+    input: BufferedReader = BufferedReader.over(file.reader())
+    line: String = .new("")
+
+    loop {
+        line.clear()
+        input.read_line(ref line) else -> problem: Optional[Error] {
+            if problem.get() -> cause: Error {
+                error = cause
+                fail
+            }
+            break
+        }
+        if line.contains(query) {
+            print_line(line)
+        }
+    }
+}
+```
+
+`read_line` appends to the string, leaving out the line ending. Clearing
+it first keeps its space for the next line. A long line can still grow it.
+At the end of the file the reader gives us `.None`. A read error comes
+back as `.Some`, so we can pass it to the caller.
 
 ## A whole folder
 

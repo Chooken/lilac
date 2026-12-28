@@ -1,0 +1,194 @@
+/// A borrowed part of a string. It sees edits to the string and checks
+/// its byte positions on every read. [to_string] makes an independent copy.
+StringView: scoped structure {
+
+    private {
+        string: readonly String
+        front: Int
+        back: Int
+
+        // Keep offsets, never the address of a buffer that can move.
+        bytes: function (self: readonly StringView) result: UnsafeSlice[Byte] {
+            range: StringRange = String.range_of(self.front, self.back)
+            self.string.check_range(range)
+            result = self.string.byte_slice().slice(range.get_byte_range())
+        }
+
+        /// The next `count` bytes, leaving `skip` more behind.
+        take: function (self, count: Int, skip: Int) piece: StringView {
+            piece = StringView {
+                string = ref self.string
+                front = self.front
+                back = self.front + count
+            }
+            self.front += count + skip
+        }
+    }
+
+    /// How many characters the text has.
+    get_count: function (self: readonly StringView) Int => Unicode.count_graphemes(self.bytes())
+
+    /// A copy that can outlive the string.
+    to_string: function (self: readonly StringView) String => String.of_valid(self.bytes())
+
+    /// Whether the text contains `needle` as whole characters.
+    contains: function (self: readonly StringView, needle: readonly String) found: Bool {
+        found = false
+
+        if self.find(needle) -> _range: StringRange {
+            found = true
+        }
+    }
+
+    /// Where the first whole-character match lies in the original string.
+    /// Fails when there is none.
+    find: function (self: readonly StringView, needle: readonly String) range: StringRange else nothing {
+        at: Int = String.match_in(self.bytes(), needle.byte_slice(), 0) else fail
+        start: Int = self.front + at
+        range = String.range_of(start, start + needle.count())
+    }
+
+    /// Whether the text contains `needle` regardless of case.
+    contains_ignoring_case: function (self: readonly StringView, needle: readonly String) found: Bool {
+        folded: String = needle.case_folded()
+        found = false
+
+        if String.find_folded(self.bytes(), folded.byte_slice()) -> _range: StringRange {
+            found = true
+        }
+    }
+
+    /// Skips whitespace at both ends without changing the string.
+    trim: function (self) nothing {
+        bytes: UnsafeSlice[Byte] = self.bytes()
+        start: Int = 0
+        end: Int = bytes.get_count()
+
+        loop if start < end and String.white_space_at(bytes, start) {
+            start = Unicode.next_grapheme_boundary(bytes, start)
+        }
+
+        loop if end > start {
+            last: Int = Unicode.previous_grapheme_boundary(bytes, end)
+
+            if not String.white_space_at(bytes, last) {
+                break
+            }
+
+            end = last
+        }
+
+        self.back = self.front + end
+        self.front += start
+    }
+
+    /// Walks this piece line by line.
+    line_view: function (self: readonly StringView) StringLineView => StringLineView { rest = self }
+
+    /// Walks the pieces between whole-character matches. An empty
+    /// separator gives each character. The walk owns its separator.
+    split_view: function (self: readonly StringView, separator: String) StringSplitView =>
+        StringSplitView { rest = self, separator = separator, done = false }
+
+    /// Parses a decimal integer directly from the borrowed bytes.
+    parse_int: function (self: readonly StringView) value: Int else error: ParseError {
+        value = Int.parse_bytes(self.bytes()) else fail
+    }
+
+    /// Parses a floating-point number directly from the borrowed bytes.
+    parse_float: function (self: readonly StringView) value: Float else error: ParseError {
+        value = Float.parse_bytes(self.bytes()) else fail
+    }
+
+    /// Orders the text as [String.compare] does.
+    compare: function (self: readonly StringView, other: readonly StringView) Ordering =>
+        Unicode.canonical_order(self.bytes(), other.bytes())
+
+    @eql: function (lhs: readonly StringView, rhs: readonly StringView) Bool =>
+        Unicode.canonically_equal(lhs.bytes(), rhs.bytes())
+
+    @eql: function (lhs: readonly StringView, rhs: readonly String) Bool =>
+        Unicode.canonically_equal(lhs.bytes(), rhs.byte_slice())
+
+    @eql: function (lhs: readonly String, rhs: readonly StringView) Bool => rhs == lhs
+
+    @eql: function (lhs: readonly StringView, rhs: @byte_buffer) Bool => String.equal_literal(lhs.bytes(), rhs)
+    @eql: function (lhs: @byte_buffer, rhs: readonly StringView) Bool => String.equal_literal(rhs.bytes(), lhs)
+
+    @less_than: function (lhs: readonly StringView, rhs: readonly StringView) Bool => lhs.compare(rhs) == .Less
+    @greater_than: function (lhs: readonly StringView, rhs: readonly StringView) Bool => lhs.compare(rhs) == .Greater
+    @less_than_or_equal: function (lhs: readonly StringView, rhs: readonly StringView) Bool => lhs.compare(rhs) != .Greater
+    @greater_than_or_equal: function (lhs: readonly StringView, rhs: readonly StringView) Bool => lhs.compare(rhs) != .Less
+
+    @format: function (self: readonly StringView, out: ref Formatter) nothing {
+        out.write_bytes(self.bytes())
+    }
+}
+
+/// The lines of a string, without their line breaks.
+StringLineView: scoped structure {
+
+    private {
+        rest: StringView
+    }
+
+    /// Borrows the next line. A final break adds no extra line.
+    next: function (self) line: StringView else nothing {
+        bytes: UnsafeSlice[Byte] = self.rest.bytes()
+
+        if bytes.get_count() == 0 {
+            fail
+        }
+
+        at: Int = 0
+
+        loop if at < bytes.get_count() {
+            end: Int = Unicode.next_grapheme_boundary(bytes, at)
+
+            if Character.is_newline_scalar(String.scalar_at(bytes, at)) {
+                line = self.rest.take(at, end - at)
+                return
+            }
+
+            at = end
+        }
+
+        line = self.rest.take(at, 0)
+    }
+}
+
+/// The pieces of a string separated by a given text.
+StringSplitView: scoped structure {
+
+    private {
+        rest: StringView
+        separator: String
+        done: Bool
+    }
+
+    /// Borrows the next piece, including empty pieces between separators.
+    next: function (self) piece: StringView else nothing {
+        if self.done {
+            fail
+        }
+
+        bytes: UnsafeSlice[Byte] = self.rest.bytes()
+        gap: UnsafeSlice[Byte] = self.separator.byte_slice()
+
+        if gap.get_count() == 0 {
+            if bytes.get_count() == 0 {
+                fail
+            }
+
+            piece = self.rest.take(Unicode.next_grapheme_boundary(bytes, 0), 0)
+            return
+        }
+
+        if String.match_in(bytes, gap, 0) -> at: Int {
+            piece = self.rest.take(at, gap.get_count())
+        } else {
+            piece = self.rest.take(bytes.get_count(), 0)
+            self.done = true
+        }
+    }
+}

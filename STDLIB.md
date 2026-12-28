@@ -72,6 +72,11 @@ are how). A `Character` is what a person calls one, which may be several
   look at case. A character or scalar says what it is: `is_letter`, `is_digit`,
   `digit_value`, `is_punctuation` and more.
 - A place in a string is a `StringIndex`, and a stretch of it a `StringRange`.
+- `view()` borrows the text as a `StringView`. `line_view()` gives a
+  `StringLineView` and `split_view(separator)` gives a `StringSplitView`.
+  Each lends one piece per `next()`. A piece can
+  be trimmed, searched, parsed or printed in place. `to_string()` keeps
+  a copy. `lines()` and `split(separator)` still give lists of strings.
 - `characters()`, `scalars()` and `bytes()` walk one without copying it
   (`StringCharacterView`, `StringScalarView`, `StringByteView`). `utf16()` is the
   same for a system that takes UTF-16 (`StringUtf16View`), and `from_utf16` the
@@ -91,10 +96,10 @@ that makes a `Formatter` of its own.
 | `Optional[T]` | a value that may be missing |
 | `Result[T, E]` | a value, or why there is none |
 | `Ordering` | less, equal or greater |
-| `Range` | the integers from one to before another |
+| `Range` | the integers from one to before another, visited in order by `for_each` |
 | `Box[T]` | one value on the heap, with one owner |
 | `Shared[T]`, `Weak[T]` | one with several owners, and a handle that doesn't keep it |
-| `MemoryView[T]` | a run of a list's items, read in place; `next()` copies one only into a `T`, not into a `readonly T` |
+| `MemoryView[T]` | a run of items read in place by `for_each` or one at a time; `next()` copies one only into a `T`, not into a `readonly T` |
 | `UnsafeSlice[T]` | an address and a count, checked by nobody |
 | `ParseError` | why text was not a number |
 | `Empty` | a type with nothing in it |

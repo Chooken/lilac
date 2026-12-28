@@ -1,0 +1,72 @@
+using Standard
+using Standard.Testing
+
+test "borrowed lines keep empty lines and leave off the last break" {
+    input: String = "one\r\n\ntwo\rthree\u{2028}four\u{85}"
+    lines: StringLineView = input.line_view()
+    joined: String = .new("")
+
+    loop if lines.next() -> line: StringView {
+        joined.add($"{line}|")
+    }
+
+    expect_equal(joined, "one||two|three|four|")
+    empty: String = ""
+    none: StringLineView = empty.line_view()
+
+    if none.next() {
+        fail_with("an empty string has no lines")
+    }
+}
+
+test "borrowed pieces keep empty fields and whole characters" {
+    input: String = ",a,,b,"
+    fields: StringSplitView = input.split_view(",")
+    joined: String = .new("")
+
+    loop if fields.next() -> field: StringView {
+        joined.add($"{field}|")
+    }
+
+    expect_equal(joined, "|a||b||")
+    accented: String = "e\u{301}x"
+    letters: StringSplitView = accented.split_view("")
+    first: StringView = letters.next() else { fail_with("missing first character") }
+    expect(first == "é")
+    expect(not first.contains("e"))
+    expect_equal(first.get_count(), 1)
+    second: StringView = letters.next() else { fail_with("missing second character") }
+    expect(second == "x")
+}
+
+test "a borrowed line can be trimmed searched parsed and kept" {
+    text: String = "first\n\u{2003}42|3.5|Straße  "
+    lines: StringLineView = text.line_view()
+    first: StringView = lines.next() else { fail_with("missing first line") }
+    line: StringView = lines.next() else { fail_with("missing second line") }
+    expect(first == "first")
+    line.trim()
+    expect(line.contains("Straße"))
+    expect(line.contains_ignoring_case("STRASSE"))
+    range: StringRange = line.find("42") else { fail_with("number not found") }
+    expect_equal(text.slice(range), "42")
+    fields: StringSplitView = line.split_view("|")
+    number: StringView = fields.next() else { fail_with("missing integer") }
+    fraction: StringView = fields.next() else { fail_with("missing fraction") }
+    n: Int = number.parse_int() else { fail_with("bad integer") }
+    f: Float = fraction.parse_float() else { fail_with("bad fraction") }
+    expect_equal(n, 42)
+    expect_equal(f, 3.5)
+    expect(number > fraction)
+    kept: String = line.to_string()
+    text.clear()
+    expect_equal(kept, "42|3.5|Straße")
+}
+
+test "a borrowed string checks its range after shrinking" {
+    text: String = "old"
+    piece: StringView = text.view()
+    text.clear()
+    expect_check_failed("Index 3 is past the end of a 0-byte string.")
+    piece.get_count()
+}
