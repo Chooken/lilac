@@ -21,6 +21,7 @@ The goals behind it:
 | Stage | What | Needs | Size |
 |---|---|---|---|
 | 11 | CI passes on every system | one more run | M |
+| 23 | Quicker and better tests, and code that updates itself | nothing | L |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
 | 18 | Android | 17's surface | XL |
 | 19 | Checked builds | a reason | L |
@@ -32,8 +33,8 @@ CI is what shows it working.
 
 17 and 18 wait for hardware.
 
-Waffle waits for nothing here. Everything left waits for something: a push,
-hardware or a reason.
+**23 is next**, in its own order: it needs nobody. Everything else waits for something: a
+push, hardware or a reason. Waffle waits for nothing here.
 
 ## Ground rules
 
@@ -100,6 +101,63 @@ The next run also has to show what was written since: starting a thread through
 
 Its `.natvis` has only been tried in WinDbg (13.4). Open a program in Visual
 Studio once and look.
+
+## Stage 23: Quicker and better tests, and code that updates itself
+
+Three ideas from looking at Blood (https://blood-lang.org), agreed 2026-12-28.
+
+### 23.1 `lilac test` skips what can't have changed (M)
+
+The Lost Grammar's 326 tests take about five minutes in Debug, after any change.
+`lilac test` keeps which tests passed, and runs one again only when something it reaches
+has changed.
+
+- **What a test reaches** is what the call graph says after pruning: the functions, the
+  tables and globals they use, and what those call. The compiler already follows contents
+  rather than numbers for its kept objects (22.3 and 22.5), and a test's number is made the
+  same way, with the compiler, the target, the mode and `@embed_file`'s files in it.
+- **A test that reads the world always runs:** one that reaches a file, a clock, the
+  environment, another program or randomness from the system. The compiler names no
+  library function, so it goes by what every one of those ends in: an `extern` or an
+  `assembly function`. Memory comes from the system too, so `Standard` has to be able to say
+  which of its own don't count. How it says so is the first thing to settle.
+- **A failed test always runs again.** `--all` runs everything, and CI does.
+- The summary says how many were skipped, so nobody takes a skipped test for a run one.
+- **Done when** a change to one function of The Lost Grammar runs only the tests that reach
+  it, and a list of edits, each tried with and without skipping, gives the same failures.
+
+### 23.2 Tests with made-up inputs (M)
+
+A test takes inputs that `Standard.Testing` makes up, and runs many times. When it fails,
+the runner looks for a smaller input that fails too, and shows that one.
+
+- **Written by hand today:** `tests/standard`'s `Math` has a `Samples` structure and a counting
+  loop in each test, and shows whatever input failed first.
+- **It keeps the random choices, not the values.** Making those choices smaller and fewer
+  shrinks any value made from them, so no type has to say how it shrinks.
+- **The same inputs every time**, unless asked: a failure prints a seed, and
+  `lilac test --seed=` runs that one again.
+- It is a library. What the compiler or `lilac test` must know of it is as little as the
+  panic mark is today.
+- **Done when** `tests/standard`'s `Math` uses it, and a planted mistake is shown with an input a
+  person would have picked.
+
+### 23.3 `lilac fix` (S-M)
+
+The compiler already knows the fix for many errors, and the editor offers it. `lilac fix`
+applies them to a whole project, so that a change to the language or to `Standard` doesn't
+need a script. Moving Waffle to `Standard.Math` took three.
+
+- Only fixes that are sure: a missing `ref`, a missing `using`, an old keyword. A
+  did-you-mean is a guess, and stays a suggestion.
+- It applies what doesn't overlap, compiles again, and stops when nothing is left or
+  nothing changes. `--check` shows what it would do.
+- `Standard` can say what something renamed is called now, and `lilac fix` follows it. That
+  needs a word in the language, so it is decided before it is built.
+- **Done when** the old names of the last few renames update a small project, and running
+  it twice changes nothing the second time.
+
+---
 
 ## Stage 17: iPhone
 
@@ -298,6 +356,8 @@ Agreed as worth having, or left possible. Each says what would start it.
 | **A second backend.** Its first step is moving the pure float and memory routines out of LLVM text (L); 12.3 does part of that | someone wants one |
 | **Async input and output**, as tasks with their own stacks, not `async`/`await` (`docs/threads-plan.md`) | a server with tens of thousands of connections |
 | **"stack overflow in thread …"** in place of a plain crash | the crash confuses someone |
+| **Trying every state of a small model**, as `channel_model.rs` does for `Sync.Channel`, as a library for tests | a program has rules between threads or doors that a test keeps missing |
+| **Tasks as a race**, where the first to finish cancels the others | a program waits for the quickest of several |
 | **A build with a data-race detector** | a race that `E100` to `E103` miss |
 | **`@on_drop` needs `@on_copy`, or a word for neither** (`docs/moves-plan.md`, phase 5) | beginners still trip over moves |
 | **Interfaces**: a named set of `@has_…` tests | tables of functions written by hand hurt |
@@ -335,6 +395,10 @@ before it becomes a step.
 - **`for` loops and `return` with a value.** Declined.
 - **C's `-ffast-math`**, or any setting that changes plain arithmetic. One for
   quicker math functions was measured, and saves too little (15.8).
+- **Listing the services a function uses in its signature** (files, the clock). It is much
+  to read for a beginner. A test hands those things in instead.
+- **Number types with limits**, such as a month from 1 to 12. A `=>` constructor that panics
+  is already an error while compiling for a constant outside them (`E085`).
 - **Going on after a panic.** A panic ends the program.
 - **Bitwise operators on `Int`.** They belong to the `Bits` types.
 - **A control-flow graph between HIR and LIR.** Nothing is broken. Revisit it
