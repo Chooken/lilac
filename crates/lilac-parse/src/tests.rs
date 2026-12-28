@@ -335,6 +335,25 @@ fn multilet_parses() {
 }
 
 #[test]
+fn values_without_names_are_listed() {
+    let stmts = main_stmts(
+        "main: function () nothing {\n    a: List[Int] { 1, b, c(2), }\n    d: Int = Foo { x }\n    e: Foo { x = 1 }\n    f: Foo {}\n}\n",
+    );
+    let counts: Vec<Option<usize>> = stmts
+        .iter()
+        .map(|stmt| match stmt {
+            Stmt::Let { value, .. } => match value {
+                Expr::Listed { values, .. } => Some(values.len()),
+                Expr::StructLit { .. } => None,
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(counts, [Some(3), Some(1), None, None]);
+}
+
+#[test]
 fn declaration_shorthands_desugar() {
     let stmts = main_stmts(
         "main: function () nothing {\n    a: Object {\n        member = 0x1\n    }\n    b: Box[@bit8] { value = 0x1 }\n    c: Object.create(0x1, 0x2)\n    d: Box[@bit8].create(0x1)\n    e: A.Pair.make[@bit8](0x1)\n    f: Object(0x1)\n}\n",

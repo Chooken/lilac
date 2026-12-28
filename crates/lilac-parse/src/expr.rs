@@ -383,13 +383,20 @@ impl Parser {
         self.parse_struct_lit(diags, ty)
     }
 
-    /// Parses `{ field = value, ... }` after the literal's type.
+    /// Parses `{ field = value, ... }` or `{ value, ... }` after the literal's
+    /// type.
     pub(crate) fn parse_struct_lit(
         &mut self,
         diags: &mut lilac_error::Diags,
         ty: Type,
     ) -> Result<Expr, ErrorGuaranteed> {
         let open = self.bump();
+        let names_a_field = self.peek().kind == TokenKind::Ident
+            && matches!(self.peek_at(1).kind, TokenKind::Eq | TokenKind::Colon);
+        let is_empty = matches!(self.peek().kind, TokenKind::RBrace | TokenKind::Eof);
+        if !names_a_field && !is_empty {
+            return self.parse_listed(diags, ty, &open);
+        }
         let mut fields = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
@@ -431,6 +438,43 @@ impl Parser {
         Ok(Expr::StructLit {
             ty: Box::new(ty),
             fields,
+            span,
+        })
+    }
+
+    /// Parses `value, ... }`: a literal of values with no names, after its
+    /// `open` brace.
+    fn parse_listed(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+        ty: Type,
+        open: &Token,
+    ) -> Result<Expr, ErrorGuaranteed> {
+        let mut values = Vec::new();
+        while self.peek().kind != TokenKind::RBrace {
+            if self.peek().kind == TokenKind::Eof {
+                return Err(Self::unclosed(diags, open, "list of values", self.peek()));
+            }
+            values.push(self.with_struct_lit(true, |p| p.parse_expr(diags))?);
+            match self.peek().kind {
+                TokenKind::Comma => {
+                    self.bump();
+                }
+                TokenKind::RBrace | TokenKind::Eof => {}
+                _ => {
+                    return Err(Self::expected(
+                        diags,
+                        self.peek(),
+                        "`,` or `}` after a value",
+                    ));
+                }
+            }
+        }
+        let close = self.bump();
+        let span = join_spans(ty.span, close.span);
+        Ok(Expr::Listed {
+            ty: Box::new(ty),
+            values,
             span,
         })
     }

@@ -657,6 +657,15 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   `index_of`, `reverse` and `hash` are `List`'s, and `fill` sets every element. A constant index past
   the end is an error when compiling. `Simd` loads from its views.
 - **Elements with hooks**, such as `Array[String, 3]`, are copied and dropped one by one.
-- **Not yet.** Listing the elements.
 - **Why.** `docs/generic-values-plan.md`: `@array` is storage, with nothing to use it by.
 - **Tests.** `tests/standard`'s `Collections.array`.
+
+## Values in braces
+
+- **What.** `Array[Int, 3] { 1, 2, 3 }`, `List[String] { "Ada", "Grace" }`, `Set[Int] { 1, 2 }`
+  and `Map[String, Int] { .of("Ada", 36), .of("Grace", 45) }`, by the hook `@from_values`,
+  which any type may have.
+- **Also.** `MapEntry`, a key and its value. The `KeyValue` a map's walk gives points into the
+  map, so it can't be listed.
+- **Why.** `docs/generic-values-plan.md`, step 4.
+- **Tests.** `tests/standard`'s `Collections.listed`.

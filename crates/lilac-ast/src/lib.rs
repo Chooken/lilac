@@ -789,6 +789,15 @@ pub enum Expr {
         /// Whole-expression span.
         span: Span,
     },
+    /// `List[Int] { 1, 2, 3 }`: values with no names, at least one.
+    Listed {
+        /// Type before the brace.
+        ty: Box<Type>,
+        /// The values in order.
+        values: Vec<Expr>,
+        /// Whole-literal span.
+        span: Span,
+    },
     /// `Object { member = expr, ... }` / `Name[T] { ... }` (`=` form only).
     StructLit {
         /// Type before the brace (generic arguments are optional and inferred
@@ -939,6 +948,7 @@ impl Expr {
             | Self::IfValue { span, .. }
             | Self::MatchValue { span, .. }
             | Self::StructLit { span, .. }
+            | Self::Listed { span, .. }
             | Self::RefOf { span, .. }
             | Self::Not { span, .. }
             | Self::FString { span, .. }

@@ -31,6 +31,29 @@ Map[K, V]: structure {
         }
     }
 
+    /// A map of the pairs listed, over the default allocator. A key listed
+    /// twice has its last value.
+    ///
+    /// ```
+    /// ages: Map[String, Int] {
+    ///     .of("Ada", 36),
+    ///     .of("Grace", 45),
+    /// }
+    /// ```
+    @from_values[N: Int]: function (values: @array(MapEntry[K, V], N)) map: Map[K, V] {
+        map = Map[K, V].new()
+        index: Int = 0
+
+        loop if index < N {
+            entry: MapEntry[K, V] = @read(ref @array_at(ref values, index as @bit_native))
+            map.add(@move(entry.key), @move(entry.value))
+            index += 1
+        }
+
+        // Each has moved into the map.
+        @discard(values)
+    }
+
     /// Whether both maps hold the same keys, with equal values.
     @eql: function (lhs: readonly Map[K, V], rhs: readonly Map[K, V]) equal: Bool {
         equal = lhs.used == rhs.used
@@ -361,6 +384,15 @@ Map[K, V]: structure {
             }
         }
     }
+}
+
+/// A key and the value it is to have, for listing what a [`Map`] holds.
+MapEntry[K, V]: structure {
+    key: K
+    value: V
+
+    /// `key` with `value`.
+    of: function (key: K, value: V) MapEntry[K, V] => MapEntry[K, V] { key = key, value = value }
 }
 
 /// A key of a [`Map`] and its value, in place: writing `value` changes the

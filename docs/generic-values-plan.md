@@ -67,6 +67,8 @@ Each is a commit that passes the gates.
    each element. An `@array` of such a type cannot start zeroed (`E089`), so `Array` makes
    one with `@uninitialized()` and writes each element. **Done** (2026-12-28).
 4. **Listing the values**, `Array[Int, 3] { 1, 2, 3 }`: by a rule any type can use, since the
-   compiler names no library type. To be shown before it is built.
+   compiler names no library type: the type's `@from_values`, which `Array`, `List`, `Set` and
+   `Map` have. A map's are `MapEntry`s (`.of("Ada", 36)`), since the `KeyValue` its walk gives
+   points into a map. **Done** (2026-12-28).
 5. **The book and the examples** use `Array`. `@array` stays for C bindings and inside
    `Standard`. Waffle and The Lost Grammar change when nobody else works on them.

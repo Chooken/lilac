@@ -167,6 +167,7 @@ impl Checker<'_> {
             Expr::StructLit { ty, fields, span } => {
                 self.check_struct_lit(fcx, ty, fields, *span, expected)
             }
+            Expr::Listed { ty, values, span } => self.check_listed(fcx, ty, values, *span),
             Expr::FString { parts, span } => self.check_fstring(fcx, parts, *span, expected),
             Expr::TypeApp(ty) => self.check_type_app(fcx, ty, false),
             Expr::Instance {
@@ -2511,13 +2512,21 @@ impl Checker<'_> {
             .collect();
         missing.sort_unstable();
         if let Some(first) = missing.first() {
-            self.diags.emit(
-                Diagnostic::error(
-                    codes::E022,
-                    format!("structure literal missing field `{first}` of `{display}`"),
-                )
-                .label(span, true, "add the missing field"),
-            );
+            let missing = Diagnostic::error(
+                codes::E022,
+                format!("structure literal missing field `{first}` of `{display}`"),
+            )
+            .label(span, true, "add the missing field");
+            let listed = fields.is_empty() && owner.is_some_and(|def| self.maker_of(def).is_some());
+            self.diags.emit(if listed {
+                Diagnostic::error(codes::E022, "there are no values between the braces")
+                    .label(span, true, "list at least one")
+                    .help(format!(
+                        "make an empty `{display}` with one of its functions"
+                    ))
+            } else {
+                missing
+            });
             failed = true;
         }
         if failed {

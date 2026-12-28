@@ -7,7 +7,7 @@ use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_hir::intrinsics::Intrinsic;
 use lilac_hir::{HirCallee, HirExpr, HirExprKind, HirPath};
 use lilac_span::Span;
-use lilac_ty::{Builtin, TypeId, TypeRef};
+use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
 use crate::body::FnCx;
 use crate::calls::Called;
@@ -214,7 +214,8 @@ impl Checker<'_> {
         }
         let def = self.type_parts(place.ty.id).map(|(def, _)| def);
         let is_object = self.fields_of(place.ty.id).is_some();
-        if def.is_none() || def != self.env.owner || !is_object {
+        let is_array = matches!(self.types.kind(place.ty.id), TypeKind::Array { .. });
+        if !is_array && (def.is_none() || def != self.env.owner || !is_object) {
             let diagnostic = if is_object {
                 Diagnostic::error(
                     codes::E066,

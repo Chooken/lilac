@@ -205,7 +205,7 @@ pub(crate) fn push_statement(stmts: Vec<HirStmt>, span: Span, out: &mut Vec<HirS
 /// or of the expected type's function.
 fn names_its_type(value: &Expr) -> bool {
     match value {
-        Expr::StructLit { .. } => true,
+        Expr::StructLit { .. } | Expr::Listed { .. } => true,
         Expr::Call { callee, .. } => matches!(**callee, Expr::Member { .. } | Expr::Tag(..)),
         _ => false,
     }
@@ -251,6 +251,7 @@ impl Checker<'_> {
         }
         let makes_one = match &checked.kind {
             HirExprKind::Struct(_) => true,
+            _ if matches!(value, Expr::Listed { .. }) => true,
             HirExprKind::Call {
                 callee: lilac_hir::HirCallee::Func(key),
                 ..

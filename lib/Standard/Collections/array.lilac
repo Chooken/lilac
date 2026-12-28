@@ -7,6 +7,7 @@ using Standard.Memory
 /// is an error when it is known before the program runs.
 ///
 /// ```
+/// primes: Array[Int, 3] { 2, 3, 5 }
 /// board: Array[Int, 9].filled(0)
 /// board.get(4) = 1
 /// squares: Array[Int, 5].from((index: Int) => index * index)
@@ -55,6 +56,10 @@ Array[T, N: Int]: structure {
             index += 1
         }
     }
+
+    /// `Array[Int, 3] { 1, 2, 3 }`: an array of the values listed, which are as
+    /// many as it holds.
+    @from_values: function (values: @array(T, N)) array: Array[T, N] => Array[T, N] { items = values }
 
     /// How many elements the array holds: `N`.
     get_count: function (self: readonly Array[T, N]) Int => N
@@ -157,13 +162,9 @@ Array[T, N: Int]: structure {
         sort_runs(elements, ref is_before)
 
         if N > SORT_RUN {
-            // Bytes, since the elements passing through are not its to drop,
-            // and enough of them to begin at an address aligned for a `T`.
-            scratch: @array(Byte, @i_add_native(@i_mul_native(N as @bit_native, @size_of(T)), @align_of(T))) = @uninitialized()
-            start: ref unknown = ref @array_at(ref scratch, 0) as ref unknown
-            past: @bit_native = @bit_and_native(@ptr_to_address(start), @i_sub_native(@align_of(T), 0x1))
-            aligned: ref unknown = @ptr_add(start, @i_sub_native(@align_of(T), past))
-            merge_runs(elements, UnsafeSlice[T].new(aligned as ref T, N), ref is_before)
+            scratch: @array(T, N) = @uninitialized()
+            merge_runs(elements, UnsafeSlice[T].new(ref @array_at(ref scratch, 0), N), ref is_before)
+            @discard(scratch)
         }
     }
 

@@ -747,7 +747,7 @@ fn expr_text(expr: &Expr, depth: usize, out: &mut Value) {
             out.push_str(&type_text(ty));
         }
         Expr::TypeApp(ty) => out.push_str(&type_text(ty)),
-        Expr::StructLit { ty, .. } => {
+        Expr::StructLit { ty, .. } | Expr::Listed { ty, .. } => {
             let _ = write!(out, "{} {{ … }}", type_text(ty));
         }
         // After its declared type (`value_text`).

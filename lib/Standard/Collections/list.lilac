@@ -42,6 +42,19 @@ List[T]: structure {
         }
     }
 
+    /// `List[Int] { 1, 2, 3 }`: a list of the values listed, over the default
+    /// allocator.
+    @from_values[N: Int]: function (values: @array(T, N)) list: List[T] {
+        list = List[T].new()
+        list.reserve(N)
+
+        // The values move into the list as bytes, so none is left to drop.
+        listed: UnsafeSlice[T] = UnsafeSlice[T].new(ref @array_at(ref values, 0), N)
+        listed.move_to(list.data.get_slice(), 0)
+        list.count = N
+        @discard(values)
+    }
+
     /// How many elements the list holds.
     get_count: function (self: readonly List[T]) Int => self.count
 

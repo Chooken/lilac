@@ -58,6 +58,7 @@ Lilac operates on raw memory containers rather than semantic primitives. The com
   lengths of one value make one type. `T` is held by value: a `ref` element is `E087`
   (wrap it in a structure). Copying and dropping an array does so for each
   element, from the first on, and it moves as one value.
+* `@array(T, N) { a, b, c }` lists the elements, exactly `N` of them (`E022`).
 * An array value is written `@array(T, N) {}` and starts zeroed;
   `name: @array(T, N) {}` declares one. Where `T` has an RAII hook, itself or
   in a field, that is `E089`, since its hooks would run on elements nobody
@@ -638,7 +639,7 @@ Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@
 | **`@read`** | `(ref T): T` | Moves the `T` at the address out, bit for bit (no copy hook), leaving the slot empty. |
 | **`@drop`** | `(ref T)` | Drops the `T` at the address, leaving the slot empty. |
 | **`@needs_drop`** | `(T)` or `(value)` | Whether dropping a `T` does anything (its own `@on_drop`, or a field or payload that needs a drop), as a `@bit8` constant. |
-| **`@discard`** | `(place)` | Ends an owned value's life without its `@on_drop`, inside a function of its type (§1, `E066`). |
+| **`@discard`** | `(place)` | Ends an owned value's life without its `@on_drop`, inside a function of its type (§1, `E066`). An `@array` ends anywhere, with none of its elements dropped: for code that moved each out with `@read`. |
 | **`@has_field`** | `(T, name, F)` | Whether `value.name` is a field of type `F` here, as a `@bit8` constant. |
 | **`@has_method`** | `(T, name, function (R, P...) O)` | Whether `value.name(...)` is a method of exactly that function type, `R` its receiver (`ref T`, or `T` for `self: T`), as a `@bit8` constant. |
 | **`@has_function`** | `(T, name, function (P...) O)` | Whether `T.name(...)` is a static function of exactly that function type, as a `@bit8` constant. |
@@ -2175,6 +2176,19 @@ may be followed by `(` (a generic call), `.` (a static member,
 "Function values"). A structure literal may omit the
 arguments when the expected type supplies them:
 `x: GenObject[@bit32] = GenObject { value = 0x0 }`.
+
+**Values without names.** `Type { a, b, c }` lists at least one value, separated by commas,
+for a type with an `@from_values`, a static function of the type that no call names:
+
+```lilac
+@from_values: function (values: @array(T, N)) array: Array[T, N] => Array[T, N] { items = values }
+@from_values[N: Int]: function (values: @array(T, N)) list: List[T] { ... }
+```
+
+The first takes as many values as its array's type says; the second takes any number, which
+is its one generic parameter. Each value is checked where a `T` is expected and moves into the
+array, and the literal is the call of the function on it. Another shape of `@from_values`, a wrong
+number of values, or a type with none is `E022`. `Type {}` is always a structure literal.
 
 **Values.** A generic parameter with a type takes a value of that type, not
 a type: `Row[T, N: Int]` is given `Row[Int, 5]`. Any constant expression

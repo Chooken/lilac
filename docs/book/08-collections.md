@@ -34,6 +34,23 @@ main: function () nothing {
 
 `List[Int]` is a list of `Int`s; the type in brackets says what the list
 holds, and every item has that type. `List[Int].new()` makes an empty one.
+When you know the items already, list them in braces:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+
+main: function () nothing {
+    primes: List[Int] { 2, 3, 5 }
+    primes.add(7)
+    print_line($"{primes.view()}")
+}
+```
+
+```text
+[2, 3, 5, 7]
+```
 
 Positions start at 0. `numbers.get(0)` is the first item. Asking for a
 position that isn't there stops the program with a message saying what
@@ -460,6 +477,26 @@ main: function () nothing {
 - `contains(key)`, `remove(key)`, `clear()` and `get_count()` do what
   their names say.
 
+A map can start with its pairs listed too, each made by `.of(key, value)`:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+
+main: function () nothing {
+    ages: Map[String, Int] {
+        .of("Ada", 36),
+        .of("Grace", 45),
+    }
+    print_line($"{ages.get_count()} people")
+}
+```
+
+```text
+2 people
+```
+
 To go through a whole map, ask it for an **iterator**. Each step gives a
 `KeyValue` with the pair's `key` and `value`:
 
@@ -532,7 +569,8 @@ false
 ## Sets
 
 A `Set[K]` is a map with keys only: it remembers which values it holds,
-each at most once. `iterator()` walks it, giving each item.
+each at most once. `iterator()` walks it, giving each item. One can start with
+its items listed, `Set[Int] { 1, 2, 3 }`.
 
 ```lilac
 using Standard

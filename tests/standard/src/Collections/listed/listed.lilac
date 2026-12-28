@@ -1,0 +1,111 @@
+// Values listed in braces: `List[Int] { 1, 2, 3 }`, for each type of
+// `Collections` that takes them.
+
+using Standard
+using Standard.Collections
+using Standard.Testing
+using Transcript
+
+PRIMES: Array[Int, 4] = Array[Int, 4] { 2, 3, 5, 7 }
+ROWS: Array[Array[Int8, 2], 2] = Array[Array[Int8, 2], 2] { Array[Int8, 2] { 1, -2 }, Array[Int8, 2] { 3, 4 } }
+NOTHING_YET: Array[Optional[String], 2] = Array[Optional[String], 2] { .None, .None }
+
+// Says when it is copied and dropped.
+Noisy: structure {
+    id: Int
+
+    @on_copy: function (self) copy: Noisy {
+        print($"+{self.id} ")
+        copy = Noisy { id = self.id }
+    }
+
+    @on_drop: function (self) nothing {
+        print($"-{self.id} ")
+    }
+}
+
+// A type of the program's own, of two values.
+Point: structure {
+    x: Int
+    y: Int
+
+    @from_values: function (values: @array(Int, 2)) Point => Point {
+        x = @array_at(ref values, 0)
+        y = @array_at(ref values, 1)
+    }
+}
+
+twice[T]: function (value: T) list: List[T] {
+    list = List[T] { value, value }
+}
+
+test "an array" {
+    small: Array[Int, 3] { 1, 2 + 2, PRIMES.last() }
+    expect_text($"{small}", "[1, 4, 7]")
+    expect_text($"{PRIMES} {ROWS}", "[2, 3, 5, 7] [[1, -2], [3, 4]]")
+    expect(PRIMES == Array[Int, 4] { 2, 3, 5, 7 })
+    expect(PRIMES != Array[Int, 4] { 2, 3, 5, 8 })
+    expect(NOTHING_YET.first() == .None)
+}
+
+test "a list" {
+    names: List[String] {
+        "Ada",
+        $"Grace, the {PRIMES.first()}nd, on the heap",
+        if small() then "Al" else "Alexander",
+    }
+    names.add("Alan")
+    expect_text($"{names.view()}", "[Ada, Grace, the 2nd, on the heap, Al, Alan]")
+    expect_text($"{twice[Int](4).view()} {twice[String]("a").view()}", "[4, 4] [a, a]")
+}
+
+small: function () Bool => PRIMES.first() == 2
+
+test "a set holds each once" {
+    numbers: Set[Int] { 3, 1, 3 }
+    expect_equal(numbers.get_count(), 2)
+    expect(numbers.contains(1))
+    expect(not numbers.contains(2))
+}
+
+test "a map keeps a key's last value" {
+    ages: Map[String, Int] {
+        .of("Ada", 36),
+        .of("Grace", 45),
+        MapEntry[String, Int] { key = "Ada", value = 37 },
+    }
+    expect_equal(ages.get_count(), 2)
+
+    ada: Int = 0
+
+    if ages.read("Ada") -> age: Int {
+        ada = age
+    }
+
+    expect_equal(ada, 37)
+}
+
+test "a type of the program's own" {
+    corner: Point { 3, 4 }
+    expect_equal(corner.x * 10 + corner.y, 34)
+}
+
+test "listed values move" {
+    if true {
+        held: Noisy { id = 1 }
+        list: List[Noisy] { held, Noisy { id = 2 } }
+        array: Array[Noisy, 2] { Noisy { id = 3 }, list.get(0) }
+        print("| ")
+    }
+
+    expect_printed("+1 | -3 -1 -1 -2 ")
+}
+
+test "every pair of a map is dropped once" {
+    if true {
+        pairs: Map[Int, Noisy] { .of(5, Noisy { id = 1 }), .of(5, Noisy { id = 2 }) }
+        print("| ")
+    }
+
+    expect_printed("-1 | -2 ")
+}

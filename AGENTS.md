@@ -2468,6 +2468,11 @@ Where things live:
   (`readonly_origin` names the declaration). It stops at a `ref`: what one
   in a fixed value points at may change (`is_through_readonly`). Moves are
   not stopped. An expression rebuilt around a local must keep the mark.
+- Values without names (`lilac-typeck/src/listed.rs`, SPEC "Values without names"):
+  `Type { a, b }` is `Expr::Listed`: an array `HirExprKind::Struct` of the values, handed
+  to the type's `@from_values`. That is a static function (`DefKind::Func`), not a hook in the
+  table, so it may have a generic parameter, how many there are (`check_maker` checks its shape).
+  Moving the elements on leaves the array empty, which `@discard` of an array says.
 - Values as generic arguments (`lilac-typeck/src/value_args.rs`, SPEC §7,
   `docs/generic-values-plan.md`): `[N: Int]` is `Def::generic_types`, by the parameter's
   place. What is given is a type of its own in the list of arguments,

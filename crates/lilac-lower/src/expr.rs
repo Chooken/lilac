@@ -469,10 +469,16 @@ impl Lower<'_> {
             place: place.clone(),
             span,
         });
+        let is_array = self.elements_of(expr.ty).is_some();
         for (index, value) in values.iter().enumerate() {
+            let operand = self.read(state, func, value);
+            if is_array {
+                let element = self.element_place(state, &place, expr.ty, index as u64, value.span);
+                state.write(&element, operand, value.span);
+                continue;
+            }
             let index = u32::try_from(index).unwrap_or(u32::MAX);
             let (name, _) = self.field_name(expr.ty.id, index);
-            let operand = self.read(state, func, value);
             state.emit(LirInst::StoreField {
                 value: operand,
                 obj: place.clone(),
@@ -483,6 +489,45 @@ impl Lower<'_> {
         }
         self.own_temp(state, &place, expr.ty);
         LirOperand::Place(place)
+    }
+
+    /// The place of element `index` of the array at `place`, a `ty`.
+    fn element_place(
+        &mut self,
+        state: &mut FnState,
+        place: &PlaceName,
+        ty: TypeRef,
+        index: u64,
+        span: Span,
+    ) -> Place {
+        let Some((elem, _)) = self.elements_of(ty) else {
+            lilac_error::bug!(span, "an element of no array");
+        };
+        let elem_ty = self.lir_ty(elem).to_ref();
+        let array = state.reg();
+        state.emit(LirInst::Addr {
+            place: place.clone(),
+            dst: array.clone(),
+            ty: self.lir_ty(ty).to_ref(),
+            span,
+        });
+        let at = state.constant(LirConst::Int(index), LirTy::BitNative, span);
+        let at = state.reg_of(at, &LirTy::BitNative, span);
+        let reg = state.reg();
+        state.emit(LirInst::ElemAddr {
+            array,
+            index: at,
+            dst: reg.clone(),
+            ty: elem_ty.clone(),
+            span,
+        });
+        let holder = state.tmp_lir(elem_ty, span);
+        state.emit(LirInst::CopyPlace {
+            src: LirOperand::Reg(reg),
+            dst: holder.clone(),
+            span,
+        });
+        Place::Indirect(holder)
     }
 
     /// A variant: a zeroed temporary with its tag, and payload if any.

@@ -274,6 +274,8 @@ impl<'a> Scope<'a> {
         let info = self.retained.index.defs.get(&id)?;
         let resolved = &self.analysis.resolved;
         let kind = match &resolved.def(id).kind {
+            // `@from_values`: a literal calls it.
+            DefKind::Func(_) if info.name.starts_with('@') => return None,
             DefKind::Func(_) if info.parent.is_some() => CompletionItemKind::METHOD,
             DefKind::Func(_) => CompletionItemKind::FUNCTION,
             DefKind::Hook(_) => return None,

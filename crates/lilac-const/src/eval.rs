@@ -356,7 +356,6 @@ impl<'a, F: Facts> Evaluator<'a, F> {
             return *known;
         }
         let parts = match self.facts.types().kind(ty.id) {
-            TypeKind::Array { elem, .. } => vec![TypeRef::value(*elem)],
             // A `tagless either` compares as bytes.
             _ if matches!(self.facts.layout(ty.id), Some(Layout::Union { .. })) => Vec::new(),
             _ => self.slots(ty.id),
@@ -366,8 +365,11 @@ impl<'a, F: Facts> Evaluator<'a, F> {
         result
     }
 
-    /// The types the structure or either `id` holds.
+    /// The types the structure, either or array `id` holds.
     fn slots(&self, id: TypeId) -> Vec<TypeRef> {
+        if let TypeKind::Array { elem, .. } = self.facts.types().kind(id) {
+            return vec![TypeRef::value(*elem)];
+        }
         let slots = self.facts.layout(id).map(Layout::slots);
         slots.into_iter().flatten().map(|(_, ty)| ty).collect()
     }
@@ -552,7 +554,7 @@ impl<'a, F: Facts> Evaluator<'a, F> {
     /// address.
     fn eval_eq(&self, eval: &mut Eval, lhs: &HirExpr, rhs: &HirExpr) -> Option<Value> {
         let (left, right) = (self.eval(eval, lhs)?, self.eval(eval, rhs)?);
-        if left.has_address() || right.has_address() {
+        if left.has_address() || right.has_address() || !left.is_shaped_like(&right) {
             return None;
         }
         Some(Value::Int(u64::from(left == right), 8))
@@ -572,18 +574,30 @@ impl<'a, F: Facts> Evaluator<'a, F> {
             }
         }
         if !self.compares_parts(ty) {
-            return (!left.has_address() && !right.has_address()).then(|| left == right);
+            let comparable =
+                !left.has_address() && !right.has_address() && left.is_shaped_like(&right);
+            return comparable.then(|| left == right);
         }
         match (left, right) {
             (Value::Aggregate(left), Value::Aggregate(right)) => {
-                let Layout::Object { fields } = self.facts.layout(ty.id)? else {
-                    return None;
+                let parts = match self.facts.types().kind(ty.id) {
+                    // One that starts zeroed lists no elements.
+                    TypeKind::Array { elem, .. } if left.len() == right.len() => {
+                        if left.is_empty() {
+                            return None;
+                        }
+                        vec![TypeRef::value(*elem); left.len()]
+                    }
+                    _ => match self.facts.layout(ty.id)? {
+                        Layout::Object { fields } => fields.iter().map(|(_, ty)| *ty).collect(),
+                        _ => return None,
+                    },
                 };
-                if left.len() != fields.len() {
+                if left.len() != parts.len() {
                     return None;
                 }
-                for ((left, right), (_, part)) in left.into_iter().zip(right).zip(fields) {
-                    if !self.parts_equal(eval, *part, left, right)? {
+                for ((left, right), part) in left.into_iter().zip(right).zip(parts) {
+                    if !self.parts_equal(eval, part, left, right)? {
                         return Some(false);
                     }
                 }

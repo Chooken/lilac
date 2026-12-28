@@ -174,7 +174,7 @@ impl Checker<'_> {
     }
 
     /// The value `expr`, for a parameter that takes a `want`.
-    fn value_argument(&mut self, want: TypeRef, expr: &Expr) -> TypeRef {
+    pub(crate) fn value_argument(&mut self, want: TypeRef, expr: &Expr) -> TypeRef {
         let constant = self.constant_of(expr, Some(want), Place::Argument);
         let value = match constant {
             Constant::Known(value, _) => const_value(&value),
@@ -252,9 +252,14 @@ impl Checker<'_> {
                 return self.coerce(text, ty, span);
             }
             ConstValue::Aggregate(values) => {
-                let fields = self.fields_of(ty.id).unwrap_or_default();
-                let fields = fields.into_iter().zip(values);
-                let fields = fields.map(|((_, ty), value)| self.const_expr(ty, value, span));
+                let slots = if let TypeKind::Array { elem, .. } = self.types.kind(ty.id) {
+                    vec![TypeRef::value(*elem); values.len()]
+                } else {
+                    let fields = self.fields_of(ty.id).unwrap_or_default();
+                    fields.into_iter().map(|(_, ty)| ty).collect()
+                };
+                let fields = slots.into_iter().zip(values);
+                let fields = fields.map(|(ty, value)| self.const_expr(ty, value, span));
                 HirExprKind::Struct(fields.collect())
             }
             ConstValue::Variant(index, payload) => {

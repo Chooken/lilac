@@ -85,4 +85,21 @@ impl Value {
             Self::Variant(_, payload) => payload.as_deref().is_some_and(Self::has_address),
         }
     }
+
+    /// Whether this lists as many parts as `other`, a value of the same type,
+    /// so that comparing the two says whether their bits are equal: an array
+    /// that starts zeroed lists none of its elements.
+    #[must_use]
+    pub fn is_shaped_like(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Aggregate(left), Self::Aggregate(right)) => {
+                left.len() == right.len()
+                    && left.iter().zip(right).all(|(a, b)| a.is_shaped_like(b))
+            }
+            (Self::Variant(_, Some(left)), Self::Variant(_, Some(right))) => {
+                left.is_shaped_like(right)
+            }
+            _ => true,
+        }
+    }
 }

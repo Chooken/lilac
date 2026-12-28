@@ -4521,3 +4521,45 @@ fn constant_index_through_an_inline_function() {
         ["index 3 is out of bounds: the length is 3"]
     );
 }
+
+/// `Type { a, b }`: what a type's `@from_values` takes, and what it may be.
+#[test]
+fn values_without_names() {
+    let types = "Row[T, N: @bit32]: structure { items: @array(T, N) \
+         @from_values: function (values: @array(T, N)) Row[T, N] => Row[T, N] { items = values } }
+         Count: structure { n: @bit32 \
+         @from_values[N: @bit32]: function (values: @array(@bit8, N)) Count => Count { n = N } }
+         Plain: structure { n: @bit8 }\n";
+    let statements: [(&str, &[&str]); 10] = [
+        ("r: Row[@bit8, 0x2] { 0x1, 0x2 }", &[]),
+        ("r: Row[@bit8, 0x2] { 0x1 }", &["E022"]),
+        ("r: Row[@bit8, 0x2] { 0x1, 0x2, 0x3 }", &["E022"]),
+        ("r: Row[@bit8, 0x1] { missing }", &["E021"]),
+        ("r: Row[@bit8, 0x1] {}", &["E022"]),
+        ("c: Count { 0x1, 0x2, 0x3 }", &[]),
+        ("a: @array(@bit8, 0x2) { 0x1, 0x2 }", &[]),
+        ("a: @array(@bit8, 0x2) { 0x1 }", &["E022"]),
+        ("p: Plain { 0x1 }", &["E022"]),
+        ("n: Nope { missing }", &["E023", "E021"]),
+    ];
+    for (statement, wanted) in statements {
+        let diags = check_src(&format!(
+            "{types}main: function () nothing {{ {statement} }}\n"
+        ));
+        let codes: Vec<&str> = diags.diagnostics().iter().map(|d| d.code).collect();
+        assert_eq!(codes, wanted, "{statement}: {:?}", messages(&diags));
+    }
+
+    let makers = [
+        "@from_values: function (n: @bit8) Bad => Bad { n = n }",
+        "@from_values: function (values: ref @array(@bit8, 0x2)) Bad => Bad { n = 0x0 }",
+        "@from_values: function (values: @array(@bit8, 0x2)) @bit8 => 0x0",
+        "@from_values[T]: function (values: @array(T, 0x2)) Bad => Bad { n = 0x0 }",
+    ];
+    for maker in makers {
+        let diags = check_src(&format!(
+            "Bad: structure {{ n: @bit8 {maker} }}\nmain: function () nothing {{ b: Bad {{ 0x1 }} }}\n"
+        ));
+        assert!(has_code(&diags, "E022"), "{maker}: {:?}", messages(&diags));
+    }
+}

@@ -182,6 +182,15 @@ impl Lower<'_> {
                     self.encode(payload, *ty, at, scalars, addresses);
                 }
             }
+            (Value::Aggregate(values), None) if self.elements_of(ty).is_some() => {
+                let Some((elem, _)) = self.elements_of(ty) else {
+                    return;
+                };
+                let (size, _) = self.size_align(elem);
+                for (value, index) in values.iter().zip(0..) {
+                    self.encode(value, elem, at + index * size, scalars, addresses);
+                }
+            }
             // A zeroed array literal (`@array(T, N) {}`) leaves its zeros.
             _ => {}
         }

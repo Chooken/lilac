@@ -159,6 +159,10 @@ pub struct Def {
 /// The name of every closure's type and function.
 pub const CLOSURE: &str = "closure";
 
+/// The function of a type that makes one from values listed in braces: a
+/// static function like any other, whose name no call can write.
+pub const FROM_VALUES: &str = "@from_values";
+
 /// What the resolver defines for a closure.
 #[derive(Clone, Copy, Debug)]
 pub struct ClosureIds {
@@ -1093,7 +1097,12 @@ impl Collector<'_> {
     /// Collects one item (and its members); `None` for non-definitions.
     fn item(&mut self, item: &Item, vis: Visibility, parent: Option<DefId>) -> Option<DefId> {
         let kind = match &item.kind {
-            ItemKind::Func(decl) if item.name.starts_with('@') => DefKind::Hook(decl.clone()),
+            ItemKind::Func(decl)
+                if item.name.starts_with('@')
+                    && !(parent.is_some() && item.name == FROM_VALUES) =>
+            {
+                DefKind::Hook(decl.clone())
+            }
             ItemKind::Func(decl) => DefKind::Func(decl.clone()),
             ItemKind::Object {
                 scoped, exclusive, ..

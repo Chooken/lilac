@@ -2332,7 +2332,8 @@ impl Pass<'_, '_> {
             return;
         };
         self.require_full(&path, place.span);
-        if !self.c.has_own_drop(place.ty) {
+        let is_array = matches!(self.c.types.kind(place.ty.id), TypeKind::Array { .. });
+        if !is_array && !self.c.has_own_drop(place.ty) {
             // Nothing to skip: its fields already drop one by one.
             return;
         }

@@ -7,7 +7,7 @@
 
 use lilac_error::{codes, Diagnostic};
 use lilac_hir::{FuncKey, SemanticKind};
-use lilac_resolve::{DefId, DefKind};
+use lilac_resolve::{DefId, DefKind, FROM_VALUES};
 use lilac_span::hash::HashSet;
 use lilac_span::Span;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeRef};
@@ -141,7 +141,11 @@ impl Checker<'_> {
             if decl.failures.is_some() {
                 returns.push(Builtin::Bit8.value());
             }
-            ok.then_some(FuncSig { params, returns })
+            let sig = ok.then_some(FuncSig { params, returns })?;
+            if c.res.def(def).name == FROM_VALUES {
+                c.check_maker(def, &sig).ok()?;
+            }
+            Some(sig)
         })
     }
 
