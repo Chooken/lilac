@@ -126,6 +126,8 @@ Vectors for games and graphics. A file that wants them writes `using Standard.Ma
 | `Vector2Int`, `Vector3Int`, `Vector4Int` | `Int32`s together, such as a map's tile |
 | `Vector2Uint`, `Vector3Uint`, `Vector4Uint` | `Uint32`s together |
 | `Matrix2`, `Matrix3`, `Matrix4` | columns of vectors: `matrix * vector`, `transposed`, `inverse`, and a camera's `look_at_…` and `perspective_…` |
+| `Quaternion` | a turn in space: `from_axis_angle`, `between`, `look_along`, `a * b`, `rotate(v)`, `slerp` |
+| `Transform2D`, `Transform3D` | where something is, how it is turned and how large: `parent * child`, `transform_point`, `inverse`, `lerp` |
 | `Easing` | curves for a movement: `Easing.back_out(t)`, `quad_in`, `bounce_out` and more |
 
 Each is laid out as its numbers one after another. `Vector2.ZERO`, `ONE`, `X` and `Y` are

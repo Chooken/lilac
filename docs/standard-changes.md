@@ -701,3 +701,13 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   out in 64 bits. A function that makes a matrix is a constant; a product isn't.
 - **Why.** `docs/math-types-plan.md`, step 3.
 - **Tests.** `tests/standard`'s `Math.matrices`, `bench/math-types`.
+
+## `Standard.Math`: rotations and transforms
+
+- **What.** `Quaternion`, a turn in space, made from an axis and an angle, three angles, two
+  directions or where to look, and `slerp` between two. `Transform2D` and `Transform3D`: a
+  position and where the axes point, made from a position, a rotation and a scale.
+- **Also.** A transform's `lerp` turns the short way and keeps its size. `to_parts` gives the
+  rotation and scale back, and fails where a turned part of something stretched is skewed.
+- **Why.** `docs/math-types-plan.md`, step 4.
+- **Tests.** `tests/standard`'s `Math.turns`.

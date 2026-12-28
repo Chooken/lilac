@@ -384,7 +384,10 @@ private {
     }
 }'''
 
-MATRIX3 = '''/// How many times larger it makes a volume: below 0 when it also mirrors it, 0 when
+MATRIX3 = '''/// Turns as `turn` does.
+rotation: function (turn: Quaternion) Matrix3 => turn.to_matrix3()
+
+/// How many times larger it makes a volume: below 0 when it also mirrors it, 0 when
 /// it flattens it.
 determinant: function (self: readonly Matrix3) determinant: Float32 {
     row: Row = Row.across(self.y, self.z)
@@ -425,6 +428,9 @@ translation: function (by: Vector3) Matrix4 => Matrix4 {
     z = Vector4.Z
     w = by.with_w(1.0)
 }
+
+/// Turns as `turn` does.
+rotation: function (turn: Quaternion) Matrix4 => turn.to_matrix3().to_matrix4()
 
 /// What a camera at `eye` that looks at `target` sees, with `x` to its right, `y` up
 /// and what is before it at a `z` below 0, as OpenGL and Blender have it.

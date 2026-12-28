@@ -30,6 +30,21 @@ Samples: structure {
 
     matrix4: function (self) Matrix4 =>
         Matrix4.new(self.vector4(), self.vector4(), self.vector4(), self.vector4())
+
+    turn: function (self) Quaternion =>
+        Quaternion.from_axis_angle(self.vector3(), self.number(-6.0, 6.0))
+
+    transform2d: function (self) Transform2D => Transform2D.new(
+        self.vector2(),
+        self.number(-3.0, 3.0),
+        Vector2.new(self.number(0.5, 2.0), self.number(-2.0, -0.5)),
+    )
+
+    transform3d: function (self) Transform3D => Transform3D.new(
+        self.vector3(),
+        self.turn(),
+        Vector3.new(self.number(0.5, 2.0), self.number(0.5, 2.0), self.number(0.5, 2.0)),
+    )
 }
 
 /// Fails unless `found` is within `most` of `wanted`.

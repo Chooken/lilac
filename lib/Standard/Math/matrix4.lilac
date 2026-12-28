@@ -83,6 +83,9 @@ Matrix4: structure {
         w = by.with_w(1.0)
     }
 
+    /// Turns as `turn` does.
+    rotation: function (turn: Quaternion) Matrix4 => turn.to_matrix3().to_matrix4()
+
     /// What a camera at `eye` that looks at `target` sees, with `x` to its right, `y` up
     /// and what is before it at a `z` below 0, as OpenGL and Blender have it.
     ///

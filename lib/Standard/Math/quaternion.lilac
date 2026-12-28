@@ -1,0 +1,216 @@
+/// A turn in space. Unlike three angles, turns kept so can be combined and mixed with
+/// no surprises.
+///
+/// ```
+/// facing: Quaternion = Quaternion.from_axis_angle(Vector3.Y, Float32.PI / 2.0)
+/// tilted: Quaternion = facing * Quaternion.from_axis_angle(Vector3.X, 0.2)
+/// nose: Vector3 = tilted.rotate(Vector3.Z)
+/// ```
+///
+/// Its four numbers say little by themselves: make one with a function. `q` and the one
+/// with each number negated are the same turn, though `==` tells them apart.
+///
+/// Angles are in radians. A turn around `Z` goes from `X` to `Y`, one around `X` from `Y`
+/// to `Z`, and one around `Y` from `Z` to `X`.
+Quaternion: structure {
+    /// The first number of the axis, times the sine of half the angle.
+    x: Float32
+    /// The second number of the axis, times the sine of half the angle.
+    y: Float32
+    /// The third number of the axis, times the sine of half the angle.
+    z: Float32
+    /// The cosine of half the angle.
+    w: Float32
+
+    /// No turn at all.
+    IDENTITY: Quaternion => Quaternion { x = 0.0 y = 0.0 z = 0.0 w = 1.0 }
+
+    /// A turn by `angle` around `axis`, which may have any length. `IDENTITY` for an
+    /// axis of `Vector3.ZERO`.
+    from_axis_angle: function (axis: Vector3, angle: Float32) turn: Quaternion {
+        direction: Vector3 = axis.normalized()
+
+        if direction == Vector3.ZERO {
+            turn = Quaternion.IDENTITY
+            return
+        }
+
+        sine: Float32, cosine: Float32 = Float32.sin_cos(angle / 2.0)
+        turn = Quaternion.from_parts(direction * sine, cosine)
+    }
+
+    /// A turn by `roll` around `Z`, then `pitch` around `X`, then `yaw` around `Y`: how a
+    /// head tilts, nods and looks about.
+    from_yaw_pitch_roll: function (yaw: Float32, pitch: Float32, roll: Float32) Quaternion =>
+        Quaternion.from_axis_angle(Vector3.Y, yaw)
+        * Quaternion.from_axis_angle(Vector3.X, pitch)
+        * Quaternion.from_axis_angle(Vector3.Z, roll)
+
+    /// The shortest turn that makes `a` point as `b` does. Where they point apart it is
+    /// half a turn around some axis; `IDENTITY` when either is `Vector3.ZERO`.
+    between: function (a: Vector3, b: Vector3) turn: Quaternion {
+        from: Vector3 = a.normalized()
+        to: Vector3 = b.normalized()
+
+        if from == Vector3.ZERO or to == Vector3.ZERO {
+            turn = Quaternion.IDENTITY
+            return
+        }
+
+        // Half way between them is half the angle from each.
+        half: Vector3 = from + to
+
+        if half.length() < NO_SIDE {
+            turn = Quaternion.from_parts(axes_along(from, Vector3.Y).x, 0.0)
+        } else {
+            middle: Vector3 = half.normalized()
+            turn = Quaternion.from_parts(Vector3.cross(from, middle), Vector3.dot(from, middle))
+        }
+
+        turn = turn.normalized()
+    }
+
+    /// The turn that makes `Z` point along `direction`, with `Y` as near to `up` as it can
+    /// be. Where the two are on one line, some other way is up.
+    look_along: function (direction: Vector3, up: Vector3) Quaternion =>
+        Quaternion.from_matrix3(axes_along(direction, up))
+
+    /// The turn `rotation` makes. Its columns have to be one long and at right angles, and
+    /// must not mirror.
+    from_matrix3: function (rotation: readonly Matrix3) turn: Quaternion {
+        x: Vector3 = rotation.x
+        y: Vector3 = rotation.y
+        z: Vector3 = rotation.z
+
+        // From the largest of the four, so that none is lost.
+        if x.x + y.y + z.z > 0.0 {
+            turn = Quaternion { x = y.z - z.y y = z.x - x.z z = x.y - y.x w = 1.0 + x.x + y.y + z.z }
+        } else if x.x > y.y and x.x > z.z {
+            turn = Quaternion { x = 1.0 + x.x - y.y - z.z y = x.y + y.x z = z.x + x.z w = y.z - z.y }
+        } else if y.y > z.z {
+            turn = Quaternion { x = x.y + y.x y = 1.0 + y.y - x.x - z.z z = y.z + z.y w = z.x - x.z }
+        } else {
+            turn = Quaternion { x = z.x + x.z y = y.z + z.y z = 1.0 + z.z - x.x - y.y w = x.y - y.x }
+        }
+
+        turn = turn.normalized()
+    }
+
+    /// Turns by `rhs` first, then by `lhs`.
+    @mul: function (lhs: Quaternion, rhs: Quaternion) Quaternion => Quaternion {
+        x = lhs.w * rhs.x + lhs.x * rhs.w + lhs.y * rhs.z - lhs.z * rhs.y
+        y = lhs.w * rhs.y - lhs.x * rhs.z + lhs.y * rhs.w + lhs.z * rhs.x
+        z = lhs.w * rhs.z + lhs.x * rhs.y - lhs.y * rhs.x + lhs.z * rhs.w
+        w = lhs.w * rhs.w - lhs.x * rhs.x - lhs.y * rhs.y - lhs.z * rhs.z
+    }
+
+    /// Where it turns `vector`.
+    rotate: function (self: Quaternion, vector: Vector3) turned: Vector3 {
+        axis: Vector3 = self.axis_part()
+        aside: Vector3 = Vector3.cross(axis, vector) * 2.0
+        turned = vector + aside * self.w + Vector3.cross(axis, aside)
+    }
+
+    /// The turn that undoes it.
+    inverse: function (self: Quaternion) Quaternion => Quaternion {
+        x = -self.x
+        y = -self.y
+        z = -self.z
+        w = self.w
+    }
+
+    /// It, with the rounding of many products taken out: one long again. `IDENTITY` when
+    /// every number is 0.
+    normalized: function (self: Quaternion) Quaternion => Quaternion.from_vector(
+        self.numbers().normalized_or(Vector4.W)
+    )
+
+    /// The turn `t` of the way from this one to `to`, at an even speed and the short way
+    /// round: this one at 0, `to` at 1.
+    slerp: function (self: Quaternion, to: Quaternion, t: Float32) turn: Quaternion {
+        from: Vector4 = self.numbers()
+        // The same turn, on the near side.
+        target: Vector4 = if Vector4.dot(from, to.numbers()) < 0.0 then -to.numbers() else to.numbers()
+        angle: Float32 = Quaternion.half_angle(from, target)
+
+        if angle < NO_SIDE {
+            turn = Quaternion.from_vector(from.lerp(target, t)).normalized()
+            return
+        }
+
+        mixed: Vector4 = from * Float32.sin((1.0 - t) * angle) + target * Float32.sin(t * angle)
+        turn = Quaternion.from_vector(mixed).normalized()
+    }
+
+    /// How far it is to turn from `a` to `b`, in radians from 0 to `PI`.
+    angle_between: function (a: Quaternion, b: Quaternion) angle: Float32 {
+        from: Vector4 = a.numbers()
+        near: Vector4 = if Vector4.dot(from, b.numbers()) < 0.0 then -b.numbers() else b.numbers()
+        angle = 2.0 * Quaternion.half_angle(from, near)
+    }
+
+    /// It as a matrix: where each axis goes.
+    to_matrix3: function (self: Quaternion) Matrix3 => Matrix3 {
+        x = self.rotate(Vector3.X)
+        y = self.rotate(Vector3.Y)
+        z = self.rotate(Vector3.Z)
+    }
+
+    /// What it turns around, one long, and by how much, from 0 to `PI`. The axis of no
+    /// turn is `Vector3.X`.
+    to_axis_angle: function (self: Quaternion) (axis: Vector3, angle: Float32) {
+        near: Quaternion = if self.w < 0.0 then Quaternion.from_vector(-self.numbers()) else self
+        sine: Vector3 = near.axis_part()
+        axis = sine.normalized_or(Vector3.X)
+        angle = 2.0 * Float32.atan2(sine.length(), near.w)
+    }
+
+    /// The angles that `from_yaw_pitch_roll` makes it from. `pitch` is from a quarter turn
+    /// down to a quarter turn up. At either end `yaw` and `roll` turn the same way, and it
+    /// is all `yaw`.
+    to_yaw_pitch_roll: function (self: Quaternion) (yaw: Float32, pitch: Float32, roll: Float32) {
+        axes: Matrix3 = self.to_matrix3()
+        ahead: Vector2 = Vector2.new(axes.z.z, axes.z.x)
+        pitch = Float32.atan2(-axes.z.y, ahead.length())
+
+        if ahead.length() < NO_SIDE {
+            yaw = Float32.atan2(-axes.x.z, axes.x.x)
+            roll = 0.0
+        } else {
+            yaw = ahead.angle()
+            roll = Float32.atan2(axes.x.y, axes.y.y)
+        }
+    }
+
+    /// Whether each number is close to the other's, as `Float32.approximately_equals`
+    /// says. `Quaternion.angle_between` tells how close two turns are.
+    approximately_equals: function (
+        self: Quaternion,
+        other: Quaternion,
+        relative: Float32,
+        absolute: Float32,
+    ) Bool => self.numbers().approximately_equals(other.numbers(), relative, absolute)
+
+    @format: function (self: readonly Quaternion, out: ref Formatter) nothing {
+        out.write($"({self.x}, {self.y}, {self.z}, {self.w})")
+    }
+
+    private {
+        from_parts: function (axis: Vector3, w: Float32) Quaternion =>
+            Quaternion { x = axis.x y = axis.y z = axis.z w = w }
+
+        from_vector: function (numbers: Vector4) Quaternion =>
+            Quaternion { x = numbers.x y = numbers.y z = numbers.z w = numbers.w }
+
+        numbers: function (self: Quaternion) Vector4 =>
+            Vector4 { x = self.x y = self.y z = self.z w = self.w }
+
+        axis_part: function (self: Quaternion) Vector3 =>
+            Vector3 { x = self.x y = self.y z = self.z }
+
+        /// The angle between two of length 1, exact for small ones too: half of what
+        /// their turns are apart.
+        half_angle: function (a: Vector4, b: Vector4) Float32 =>
+            2.0 * Float32.atan2((a - b).length(), (a + b).length())
+    }
+}

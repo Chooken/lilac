@@ -58,6 +58,9 @@ Matrix3: structure {
         z = lhs * rhs.z
     }
 
+    /// Turns as `turn` does.
+    rotation: function (turn: Quaternion) Matrix3 => turn.to_matrix3()
+
     /// How many times larger it makes a volume: below 0 when it also mirrors it, 0 when
     /// it flattens it.
     determinant: function (self: readonly Matrix3) determinant: Float32 {
