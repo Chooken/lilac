@@ -17,9 +17,10 @@ The book is in three parts:
   library (`Standard`) for everything: printing, reading input, text, lists,
   files, errors and tests. You will build a guessing game and a small
   search tool along the way.
-- **Part two: going further.** Chapters 13 to 17 cover function values,
-  build settings, how memory works, threads and the terminal.
-- **Part three: under the hood.** Chapter 18 is where the raw machine
+- **Part two: going further.** Chapters 13 to 18 cover function values,
+  build settings, how memory works, threads, the terminal, and the vectors of
+  games.
+- **Part three: under the hood.** Chapter 19 is where the raw machine
   types, compiler intrinsics and C interop live. You don't need any of it
   to write useful programs, and it comes last on purpose.
 
@@ -42,7 +43,8 @@ The book is in three parts:
 15. [Memory in depth](15-memory.md)
 16. [Threads](16-threads.md)
 17. [The terminal](17-terminal.md)
-18. [Under the hood](18-under-the-hood.md)
+18. [Vectors and movement](18-vectors.md)
+19. [Under the hood](19-under-the-hood.md)
 
 Appendices:
 

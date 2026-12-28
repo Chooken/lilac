@@ -89,7 +89,7 @@ that type: read from the bottom to find your own call.
 
 "linking failed" with `undefined symbol` means an `extern` function was
 declared but no file given to the linker defines it: check the
-`--link-arg` (chapter 18).
+`--link-arg` (chapter 19).
 
 ## When the compiler crashes
 

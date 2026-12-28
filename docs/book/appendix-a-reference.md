@@ -116,7 +116,7 @@ An operator finds its hook by the exact types on both sides: `Int + Int`
 and `Int + Int8` are different hooks. There are no bit operators (`&`,
 `|`, `<<`), and the integer types have no bit operations: a number isn't
 a row of bits. `Bits8`, `Bits16`, `Bits32` and `Bits64` are, with
-methods instead of operators (chapter 18):
+methods instead of operators (chapter 19):
 
 | Method | Meaning |
 | --- | --- |

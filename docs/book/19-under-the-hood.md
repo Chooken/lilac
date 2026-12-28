@@ -1,4 +1,4 @@
-# 18. Under the hood
+# 19. Under the hood
 
 This last chapter is about the layer under `Standard`: the raw machine
 types, the compiler's built-in operations, fixed-size arrays, talking to

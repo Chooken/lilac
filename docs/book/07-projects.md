@@ -141,7 +141,7 @@ Lilac", which is how `Standard` is found. A path (relative to
 Libraries let several programs share code. A library is a folder of
 `.lilac` files, with no `main` of its own. It may have a `lilac.toml` of
 its own that says only what it links: the system functions it calls
-(`[imports]`, chapter 18) and, for iOS, the frameworks it needs
+(`[imports]`, chapter 19) and, for iOS, the frameworks it needs
 (`frameworks` under `[ios]`). Your project then needn't list them.
 
 ### `[build]` and `[link]`

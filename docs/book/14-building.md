@@ -311,7 +311,7 @@ build/
 Copy the program to the other computer and run it there.
 
 Your code can check the target the same way it checks the mode, with
-`@builtin.Target.os` and `@builtin.Target.arch`. Chapter 18 shows how to
+`@builtin.Target.os` and `@builtin.Target.arch`. Chapter 19 shows how to
 include code only for some targets.
 
 ### Computers with no operating system
@@ -416,7 +416,7 @@ building easy.
 Some C libraries need the C library around them, though. For those,
 `--libc` (or `libc = true` under `[link]`) links your program through a C
 compiler (`cc` or `clang`, or the one `--linker=` names) along with the C
-library. Chapter 18 covers using C code.
+library. Chapter 19 covers using C code.
 
 ## Summary
 
