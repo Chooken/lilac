@@ -2301,6 +2301,20 @@ would gain little on a processor with 16-byte registers.
 
 16.5, vectors and matrices for games, is still in [the roadmap](roadmap.md).
 
+### 16.5 Vectors and matrices for games (M) [math 9]
+
+**Done** (2026-12-28). `Standard.Math` has vectors, matrices, `Quaternion`, transforms, shapes
+and easing curves, and Waffle and The Lost Grammar use it. The plan is `docs/math-types-plan.md`.
+
+- **What was measured.** `Matrix4 * Matrix4` with `Simd` takes 3 ns instead of 10, with the same
+  bits, so it is used there. Vectors stay plain numbers. Building a hello-world from
+  nothing takes 3.5% longer, and checking Waffle's editor 1%.
+- **The move.** Waffle has only `to_f32`, `to_u32` and `to_i32` left in `Waffle.Math`. Its world's
+  `Rect` is `Standard`'s. The interface's, a corner and a size that change apart from each other,
+  is `UI.Bounds` now, so that no file meets two `Rect`s. Every picture came out the same.
+- **Not done.** Waffle's shader check still refuses matrices, until a shader wants one. The guide
+  in `docs/graphics-engine` shows the Waffle of 2026-12-21 and has vectors of its own.
+
 ---
 
 ## Stage 17: iPhone

@@ -4,9 +4,9 @@ The plan for the roadmap's 16.5. It moves Waffle's vectors into `Standard` and
 adds the types a game needs next: matrices, rotations, transforms and shapes. All
 of it is built at once, so nothing is missing on the day it is needed.
 
-**Nothing here is built yet.** Steps 1 to 6 touch only this repository. Step 7
-touches Waffle, The Lost Grammar and the guide, so it waits until nobody else is
-working in them.
+**All of it is built** (2026-12-28; `docs/roadmap-done.md`, 16.5, says what came out
+differently). The interface's rectangle in Waffle is `UI.Bounds`, not `Rect`, and the
+guide keeps the vectors it had.
 
 It replaces phase 9 of `docs/math-plan.md`. That had generic types,
 `Vector3[Float32]`. These are plain ones: a beginner should write `Vector3`.

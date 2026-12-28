@@ -21,7 +21,6 @@ The goals behind it:
 | Stage | What | Needs | Size |
 |---|---|---|---|
 | 11 | CI passes on every system | one more run | M |
-| 16 | Vectors and matrices for games (16.5) | a go-ahead | M |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
 | 18 | Android | 17's surface | XL |
 | 19 | Checked builds | a reason | L |
@@ -31,10 +30,9 @@ Sizes (S, M, L, XL) compare steps with each other.
 **11 needs only a push.** Code for Linux and macOS is written on Windows, so
 CI is what shows it working.
 
-**16.5** can start on its first six steps at any time. Its last one changes
-Waffle and The Lost Grammar. 17 and 18 wait for hardware.
+17 and 18 wait for hardware.
 
-Waffle waits for nothing here. Everything left waits for something: a push, a go-ahead,
+Waffle waits for nothing here. Everything left waits for something: a push,
 hardware or a reason.
 
 ## Ground rules
@@ -102,21 +100,6 @@ The next run also has to show what was written since: starting a thread through
 
 Its `.natvis` has only been tried in WinDbg (13.4). Open a program in Visual
 Studio once and look.
-
-## Stage 16: Vector instructions
-
-16.1 to 16.4 are done.
-
-### 16.5 Vectors and matrices for games (M) [math 9]
-
-Waffle's vectors move to `Standard.Math`, with matrices, rotations, transforms and
-shapes beside them, all at once. The plan is `docs/math-types-plan.md`.
-
-- **Settled** (2026-12-25): the vectors move here rather than exist twice.
-- **Waits** for the go-ahead. The last step changes Waffle, The Lost Grammar and the
-  guide, so nobody else may be working in them then. The first six don't.
-
----
 
 ## Stage 17: iPhone
 
