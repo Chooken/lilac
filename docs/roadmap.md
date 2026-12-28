@@ -22,6 +22,7 @@ The goals behind it:
 |---|---|---|---|
 | 11 | CI passes on every system | one more run | M |
 | 24 | Collections of things that can't be copied | nothing | M |
+| 25 | Less copying, and the rest of the review | nothing | M |
 | 23 | Quicker and better tests, and code that updates itself | nothing | L |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
 | 18 | Android | 17's surface | XL |
@@ -34,7 +35,7 @@ CI is what shows it working.
 
 17 and 18 wait for hardware.
 
-**24 is next, then 23.** Neither needs anybody. Everything else waits for something: a
+**24 is next, then 25, then 23.** None of them needs anybody. Everything else waits for something: a
 push, hardware or a reason. Waffle waits for nothing here.
 
 ## Ground rules
@@ -123,6 +124,63 @@ holds. Only hooks may go inside, and what is inside is always checked.
 
 - **Done when** each of the four holds a type that only moves, through growing, removing and
   sorting, and every value drops exactly once.
+
+---
+
+## Stage 25: Less copying, and the rest of the review
+
+What else we agreed with in the second language review, added 2026-12-28. No step adds
+syntax.
+
+### 25.1 Mistakes in the docs (S)
+
+- Appendix A of the book says chapter 18 for what moved to chapter 19.
+- `SPEC.md` says there is no uninitialized memory. `@uninitialized` is the exception, and
+  its rules belong beside that sentence: set every part before it is read, copied or dropped,
+  what leaving early means, and what padding does to `==`.
+- The book teaches `lilac report` where a reader has the question: `copies` with ownership,
+  `matches` with eithers, `unsafe` under the hood. Today it has one line in an appendix.
+- The search tool's chapter shows that `read_line(ref line)` uses one string again for
+  every line.
+- **Done when** each is fixed and the book's tests pass.
+
+### 25.2 Lines and pieces of a string without copies (M)
+
+`String.lines()` makes a list with a copy of every line before the first is read. A piece of
+a string that borrows it lets a parser or an asset loader look at text without copying.
+
+- The piece is a scoped structure, as the views are, so the compiler already keeps it from
+  outliving its string. Like a view, it checks the string's count when it is used.
+- It has what a `String` has for reading: `contains`, `find`, `trim`, `split`, comparing,
+  parsing a number and formatting. Keeping one is a copy, and is written.
+- To settle first: its name, and whether `lines()` and `split()` hand pieces out themselves
+  or get a second function beside them. One way to do it is easier for a beginner, but
+  `lines()` giving a `List[String]` is in use.
+- **Done when** the search tool of the book reads a file's lines and copies only those it
+  keeps, measured before and after.
+
+### 25.3 `for_each` without threads (S)
+
+`players.for_each((player) { player.update() })`, on `List`, `Array`, a view and a `Range`, as
+`parallel(ref list)` has it. `loop if` stays the way to stop early. No `any` or `map` until
+something needs one.
+
+- **Done when** it changes elements in place, a readonly list can be walked, and it is as
+  quick as the loop in Release.
+
+### 25.4 Copies and moves shown in the editor (S-M)
+
+Agreed after the first review, together with `lilac report copies`, and then left out by
+mistake. The editor marks where a copy runs a hook and where a value moves by itself, from the
+same answers as the report.
+
+- **Off unless asked for**, by a setting.
+- **Done when** the hints and the report name the same places in a list of programs.
+
+### 25.5 `release-unsafe` says so (S)
+
+A build in that mode ends with one line saying that a mistake the checks would have caught
+can now do anything. It isn't a warning, and `-q` leaves it out.
 
 ---
 
@@ -402,13 +460,14 @@ before it becomes a step.
 - **Projects:** package dependencies with versions, several projects in one
   workspace, settings per mode or target, several targets in one build, and
   static libraries.
-- **`Standard`, from the review:** `for_each` on a list or range without threads,
-  and the lines of a string one at a time, without a list of copies.
 - **The book, from the review:** a walkthrough that makes one program faster and
   shows how to tell, and more examples of Lilac's own in place of the Rust
   book's.
 - **The review's test for `Standard`**: load, share and unload the regions of a
-  world, counting allocations. Best done in The Lost Grammar.
+  world, counting allocations. Best done in Waffle or The Lost Grammar.
+- **From the second review:** what a generic turns out to need, shown in the editor
+  beside what it says it needs, and which generics make a program big (`--timings` lists the
+  largest already).
 - **Language:** slices, constants on a generic type that can use its `T`, and a literal
   of several scalars as a `Character`.
 - **Numbers:** `Complex`, big integers, `Decimal`, fixed point, and
