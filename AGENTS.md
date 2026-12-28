@@ -333,6 +333,10 @@
   `Float64x4`s, and a lane in doubt goes to the `Float32` function: run
   `bench/simd every` after changing them (every `Float32` there is). `vectors.rs` checks
   that the files are its output; `tests/standard/src/Simd` has the tests.
+- `Standard.Math` (`docs/math-types-plan.md`): every `vector*.lilac` is written by
+  `python scripts/math_types.py lib/Standard/Math`: change the script and rerun it
+  (`vectors.rs` checks). What is measured goes through `Float64` (`exact_length`), so no
+  square overflows. `tests/standard/src/Math` has the tests, `bench/math-types` the times.
 - `Standard.Threads` (`docs/threads-plan.md` phase 3): `Thread[T]` and
   `ThreadGroup[T]` own their jobs; `ScopedThread[T]` and
   `ScopedThreadGroup[T]` are exclusive scoped structures whose jobs may

@@ -1,0 +1,32 @@
+using Standard
+using Standard.Math
+using Standard.Random
+using Standard.Testing
+
+/// How many made-up inputs each property is checked with.
+SAMPLES: Int => 2000
+
+/// Made-up numbers for the tests of `Standard.Math`, the same in every run.
+Samples: structure {
+    random: Random
+
+    new: function (seed: Int) Samples => Samples { random = Random.seeded(seed) }
+
+    /// A number from `low` to `high`.
+    number: function (self, low: Float32, high: Float32) Float32 =>
+        low + self.random.float() as Float32 * (high - low)
+
+    /// A vector with numbers from -100 to 100.
+    vector2: function (self) Vector2 =>
+        Vector2.new(self.number(-100.0, 100.0), self.number(-100.0, 100.0))
+
+    vector3: function (self) Vector3 => self.vector2().with_z(self.number(-100.0, 100.0))
+
+    vector4: function (self) Vector4 => self.vector3().with_w(self.number(-100.0, 100.0))
+}
+
+/// Fails unless `found` is within `most` of `wanted`.
+expect_near: function (found: Float32, wanted: Float64, most: Float64) nothing {
+    gap: Float64 = (found as Float64 - wanted).abs()
+    expect_with(gap <= most, $"found {found}, wanted {wanted}, {gap} away")
+}

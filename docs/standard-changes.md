@@ -669,3 +669,15 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   map, so it can't be listed.
 - **Why.** `docs/generic-values-plan.md`, step 4.
 - **Tests.** `tests/standard`'s `Collections.listed`.
+
+## `Standard.Math`: vectors
+
+- **What.** `Vector2`, `Vector3` and `Vector4` of `Float32`, and the `Int` and `Uint` ones,
+  which were Waffle's. New are `-v`, the constants (`Vector2.ZERO` for `Vector2.zero()`),
+  `cross`, `distance`, `normalized`, `lerp`, `move_toward`, `rotated` and the rest of a
+  vector's usual functions, `v.with_z(z)`, `v.xy()`, `v as Vector2Int`, and `hash`, so a
+  `Vector2Int` can be a `Map`'s key.
+- **Also.** `length`, `distance` and `normalized` work in 64 bits, so they are right for tiny
+  and huge vectors too. `normalized` of `ZERO` is `ZERO`; it never gives a NaN.
+- **Why.** `docs/math-types-plan.md`, step 1.
+- **Tests.** `tests/standard`'s `Math`, `bench/math-types`.

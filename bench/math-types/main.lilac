@@ -1,0 +1,56 @@
+// How long the functions of `Standard.Math` take. Run by hand:
+//
+//     lilac build bench/math-types/main.lilac --release --lib=Standard=lib/Standard -o math-types.exe
+//     math-types
+//
+// Each line is the mean time of one call in nanoseconds, over a list of values.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Math
+using Standard.Os as Os
+using Standard.Random
+
+COUNT: Int => 1024
+ROUNDS: Int => 4000
+
+main: function () nothing {
+    random: Random = Random.seeded(1)
+    vectors: List[Vector3] = List[Vector3].new()
+
+    loop if vectors.get_count() < COUNT {
+        vectors.add(Vector3.new(number(ref random), number(ref random), number(ref random)))
+    }
+
+    time("Vector3 dot", vectors, (a, b) => Vector3.dot(a, b))
+    time("Vector3 cross", vectors, (a, b) => Vector3.cross(a, b).x)
+    time("Vector3 length", vectors, (a, b) => a.length())
+    time("  in 32 bits", vectors, (a, b) => Float32.sqrt(a.squared_length()))
+    time("Vector3 normalized", vectors, (a, b) => a.normalized().x)
+    time("  in 32 bits", vectors, (a, b) => (a / Float32.sqrt(a.squared_length())).x)
+    time("Vector3 distance", vectors, (a, b) => Vector3.distance(a, b))
+    time("Vector3 lerp", vectors, (a, b) => a.lerp(b, 0.3).x)
+}
+
+/// Calls `work` with each value and the one before it.
+time[T]: function (name: Format, values: readonly List[T], work: scoped function (T, T) Float32) nothing {
+    total: Float32 = 0.0
+    start: Uint64 = Os.monotonic_nanos() as Uint64
+
+    round: Int = 0
+    loop if round < ROUNDS {
+        index: Int = 1
+        loop if index < values.get_count() {
+            total += work(values.read(index), values.read(index - 1))
+            index += 1
+        }
+        round += 1
+    }
+
+    nanoseconds: Float64 = (Os.monotonic_nanos() as Uint64 - start) as Float64
+    each: Float64 = nanoseconds / (ROUNDS * COUNT) as Float64
+    print_line($"{name}: {each.fixed(2)} ns ({total})")
+}
+
+number: function (random: ref Random) Float32 => (random.float() * 200.0 - 100.0) as Float32

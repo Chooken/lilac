@@ -1,0 +1,4 @@
+private {
+    /// The square of what is between `a` and `b`.
+    gap_squared: function (a: Float64, b: Float64) Float64 => (a - b) * (a - b)
+}

@@ -116,6 +116,19 @@ Comparing gives a mask (`Mask32x4`, `Mask32x8`, `Mask64x2`, `Mask64x4`, `Mask8x1
 `Mask8x32`) with `any`, `all` and `count`, and `select` picks lanes by one. They
 are written by `scripts/simd_types.py`.
 
+## `Standard.Math`
+
+Vectors for games and graphics. A file that wants them writes `using Standard.Math`.
+
+| Type | What it is |
+|---|---|
+| `Vector2`, `Vector3`, `Vector4` | `Float32`s together: `+`, `* 2.0`, `length`, `normalized`, `lerp`, `Vector3.dot(a, b)`, `Vector3.cross(a, b)` |
+| `Vector2Int`, `Vector3Int`, `Vector4Int` | `Int32`s together, such as a map's tile |
+| `Vector2Uint`, `Vector3Uint`, `Vector4Uint` | `Uint32`s together |
+
+Each is laid out as its numbers one after another. `Vector2.ZERO`, `ONE`, `X` and `Y` are
+constants. The vectors are written by `scripts/math_types.py`.
+
 ## `Standard.Collections`
 
 | Type | What it is |

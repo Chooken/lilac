@@ -534,11 +534,21 @@ fn the_check_catches_a_wrong_lane() {
 /// `Standard.Simd` is what its generator writes. Skipped without Python.
 #[test]
 fn the_library_matches_its_generator() {
+    matches_generator("simd_types", "Simd");
+}
+
+/// So are the vectors of `Standard.Math`.
+#[test]
+fn the_math_types_match_their_generator() {
+    matches_generator("math_types", "Math");
+}
+
+fn matches_generator(script: &str, folder: &str) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let out = std::env::temp_dir().join(format!("lilac-simd-{}", std::process::id()));
+    let out = std::env::temp_dir().join(format!("lilac-simd-{folder}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
     let output = Command::new("python")
-        .arg(root.join("scripts/simd_types.py"))
+        .arg(root.join(format!("scripts/{script}.py")))
         .arg(&out)
         .output();
     let output = match output {
@@ -558,10 +568,10 @@ fn the_library_matches_its_generator() {
     for file in std::fs::read_dir(&out).expect("wrote the files") {
         let file = file.expect("reads the folder").path();
         let name = file.file_name().expect("a file");
-        let ours = root.join("lib/Standard/Simd").join(name);
+        let ours = root.join("lib/Standard").join(folder).join(name);
         assert!(
             read(&file) == read(&ours),
-            "{} is stale: run scripts/simd_types.py lib/Standard/Simd",
+            "{} is stale: run scripts/{script}.py lib/Standard/{folder}",
             ours.display()
         );
     }

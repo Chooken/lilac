@@ -21,6 +21,7 @@ const PLAIN: &str = "\
 using Standard
 using Standard.Collections
 using Standard.Io
+using Standard.Math
 
 main: function () nothing {
     // example
