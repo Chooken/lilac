@@ -795,6 +795,39 @@ fn signature_after(client: &Connection, uri: &Url, version: i32, edit: &str) -> 
     serde_json::from_value(result).expect("a signature")
 }
 
+/// `.of(` where a type is expected shows that type's function, not another
+/// that has the name.
+#[test]
+fn signature_help_through_the_expected_type() {
+    let (client, handle) = start_server();
+    initialize(&client, serde_json::json!({ "capabilities": {} }));
+    let uri = Url::parse("file:///c:/expected.lilac").expect("uri");
+    let program = "\
+Pair: structure {
+    a: @bit8
+    of: function (a: @bit8, extra: @bit8) pair: Pair { pair = Pair { a = a } }
+}
+of: function (other: @bit16) nothing { }
+main: function () nothing {
+    pair: Pair = .of
+}
+";
+    did_open(&client, &uri, program);
+    publish_for(&client, &uri);
+    let text = program.replace("= .of", "= .of(0x1, ");
+    did_change(&client, &uri, 2, &text);
+    let at = position(&uri, after(&text, "(0x1, "));
+    let help = request(&client, "textDocument/signatureHelp", at).expect("signature help");
+    let help: SignatureHelp = serde_json::from_value(help).expect("a signature");
+    assert_eq!(
+        help.signatures[0].label,
+        "Pair.of: function (a: @bit8, extra: @bit8) pair: Pair"
+    );
+    assert_eq!(help.active_parameter, Some(1));
+    shutdown(&client);
+    handle.join().expect("server thread");
+}
+
 #[test]
 fn signature_help_tracks_the_argument() {
     let (client, handle, uri) = open_program();
@@ -1075,6 +1108,25 @@ main: function () nothing {
         ["create", "zero"]
     );
     assert_eq!(complete("    b: Box[@bit8].", "Box[@bit8]."), ["create"]);
+    // Where the type is expected the dot is enough, though not in a pattern.
+    assert_eq!(complete("    p: Pair = .", "= ."), ["create", "zero"]);
+    assert_eq!(
+        complete("    p: Pair { a = 0x1 }\n    p = .cr(0x1)", ".cr"),
+        ["create", "zero"]
+    );
+    assert_eq!(complete("    b: Box[@bit8] = .", "= ."), ["create"]);
+    let shape = "Shape: either {\n    Dot\n    make: function () shape: Shape {\n        shape = .Dot\n    }\n}\n";
+    let with_shape = |edit: &str| {
+        format!("    s: Shape = .Dot\n{edit}\n}}\n{shape}more: function () nothing {{")
+    };
+    assert_eq!(complete(&with_shape("    s = ."), "s = ."), ["Dot", "make"]);
+    assert_eq!(
+        complete(
+            &with_shape("    match s {\n        .\n    }"),
+            "{\n        ."
+        ),
+        ["Dot"]
+    );
     shutdown(&client);
     handle.join().expect("server thread");
 }

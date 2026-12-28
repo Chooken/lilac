@@ -2558,6 +2558,29 @@ compiles.
   `Int` would hide the rest. The editor may show the same as a hint that can be
   turned off.
 
+### 21.6 `.new()` where the type is known (M)
+
+**Done** (2026-12-28), both. `.name(…)` where a type is expected calls that type's own
+function, by the rule of `x: Type.name(…)`: one with no `self`, which makes exactly one
+of the type. The editor fades a type that a declaration says twice, with a fix that
+removes it, and completes the functions after the dot. What was open:
+
+- **A variant and a function of one name** can't be: a type declares a name once.
+- **Functions that can fail** are called where any other may be.
+- **The expected type reaches** as far as it does for a bare `.Variant`.
+- **A local** may be `x: List[Int] = .new()` too. The hint offers the shorter form.
+
+`Standard` said a type twice in 209 places, and does no more. Its generated code is the same.
+
+`names = .new()`, `Player { items = .new() }` and `add(.new())`: a function of the
+type that is expected there.
+
+- **Not for a local**, which has `players: List[Player].new()`. About 930 lines in
+  `Standard`, the examples and the games write `= List[Player].new()` all the
+  same, so an editor hint that shortens it comes first, and may be enough.
+- Settle before building: a tag of an either with the same name, functions that
+  can fail, and how far into an argument the expected type reaches.
+
 ### 21.8 Closures without the word `function` (S)
 
 **Done** (2026-12-27). The parser decides by what follows the `(…)`: a body, or

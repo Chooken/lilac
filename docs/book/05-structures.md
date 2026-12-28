@@ -165,6 +165,11 @@ these all along: `Int.parse` and `Box[Int].new` are functions of `Int`
 and `Box`. The declaration shorthand works with them too:
 `tile: Rectangle.square(10)`.
 
+Where Lilac already knows which type it needs, you can leave the type out and start with
+the dot. A function that takes a `Rectangle` can be called with `draw(.square(10))`, and a
+field that holds a list can start as `items = .new()`. It's the same function, and it has to
+return that very type.
+
 A type can also have **constants**, declared with `=>`:
 
 ```lilac

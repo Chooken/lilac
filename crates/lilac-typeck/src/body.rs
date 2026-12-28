@@ -201,6 +201,16 @@ pub(crate) fn push_statement(stmts: Vec<HirStmt>, span: Span, out: &mut Vec<HirS
     }
 }
 
+/// Whether `value` is written as a structure literal, or as a call through a type
+/// or of the expected type's function.
+fn names_its_type(value: &Expr) -> bool {
+    match value {
+        Expr::StructLit { .. } => true,
+        Expr::Call { callee, .. } => matches!(**callee, Expr::Member { .. } | Expr::Tag(..)),
+        _ => false,
+    }
+}
+
 /// Whether `place` is a `ref` variable a `*` reads through: a local, a
 /// field or a global, which `r = ref place` rebinds.
 fn is_variable(place: &HirExpr) -> bool {
@@ -223,6 +233,42 @@ pub(crate) fn moved_local(id: LocalId, ty: TypeRef, span: Span) -> HirExpr {
 }
 
 impl Checker<'_> {
+    /// Notes a variable declared as a `ty`, `declared`, whose `value` makes one
+    /// through the type itself, so the declaration may say it once.
+    pub(crate) fn record_repeated_type(
+        &mut self,
+        ty: &lilac_ast::Type,
+        value: &Expr,
+        checked: &HirExpr,
+        declared: TypeRef,
+    ) {
+        if declared.is_ref || checked.ty != declared || !names_its_type(value) {
+            return;
+        }
+        // `x: T { … }` says it once: the literal starts at the type.
+        if value.span().lo.0 < ty.span.hi.0 {
+            return;
+        }
+        let makes_one = match &checked.kind {
+            HirExprKind::Struct(_) => true,
+            HirExprKind::Call {
+                callee: lilac_hir::HirCallee::Func(key),
+                ..
+            } => {
+                let def = self.res.def(key.def);
+                let owner = self.type_parts(declared.id).map(|(owner, _)| owner);
+                let is_static = matches!(&def.kind, lilac_resolve::DefKind::Func(decl)
+                    if decl.returns.len() == 1
+                        && !decl.params.first().is_some_and(Param::is_receiver));
+                is_static && def.parent.is_some() && def.parent == owner
+            }
+            _ => false,
+        };
+        if makes_one {
+            self.out.repeated_types.push((ty.span, value.span()));
+        }
+    }
+
     /// Checks one queued instance's body and records its `HirFunc`.
     pub(crate) fn check_instance(&mut self, key: &FuncKey) {
         let Some(instance) = self.work.instances.get(key) else {
@@ -554,6 +600,9 @@ impl Checker<'_> {
                 // type, so a tag or literal does not ask for one.
                 let expected = Some(declared.id);
                 let value_hir = self.check_expr(fcx, value, expected);
+                if !*fixed {
+                    self.record_repeated_type(ty, value, &value_hir, declared);
+                }
                 let mut value_hir = self.hold(value_hir, declared, ty.span, Slot::Variable);
                 self.extend_holes(fcx, &mut value_hir, out);
                 let local = self.declare(fcx, name, declared, *span);
@@ -1103,7 +1152,7 @@ impl Checker<'_> {
                 MatchPattern::Literal { .. } => None,
             })
             .collect();
-        self.record_tag(span, Some(scrutinee), &taken);
+        self.record_tag(span, Some(scrutinee), Some(&taken));
     }
 
     /// Checks one arm pattern of `arms` against the checked `scrutinee`
@@ -1296,10 +1345,18 @@ impl Checker<'_> {
             return Err(self.diags.already_reported());
         }
         let Some(variants) = self.variants_of(ty) else {
-            return Err(self.diags.emit(
+            let mut diagnostic =
                 Diagnostic::error(codes::E092, format!("tag `.{name}` needs an either type"))
-                    .label(span, true, "expected a tag here"),
-            ));
+                    .label(span, true, "expected a tag here");
+            let def = self.type_parts(ty).map(|(def, _)| def);
+            let member = def.and_then(|def| self.res.member(def, name));
+            if member.is_some_and(|member| self.res.def(member).func().is_some()) {
+                let owner = self.show_id(ty);
+                diagnostic = diagnostic.help(format!(
+                    "`{name}` is a function of `{owner}`: write `.{name}(...)` to call it"
+                ));
+            }
+            return Err(self.diags.emit(diagnostic));
         };
         let Some(index) = variants.iter().position(|(variant, _)| variant == name) else {
             let owner = self.show_id(ty);

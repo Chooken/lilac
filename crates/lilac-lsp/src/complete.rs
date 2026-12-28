@@ -524,7 +524,7 @@ impl<'a> Scope<'a> {
             })
         });
         let Some(mut entries) = lists.next() else {
-            return self.tag_variants();
+            return self.tag_entries();
         };
         for list in lists {
             let labels: HashSet<String> = list.into_iter().map(|entry| entry.label).collect();
@@ -533,8 +533,34 @@ impl<'a> Scope<'a> {
         entries
     }
 
-    /// The variants the tag at the cursor may name (after a bare `.`):
-    /// none when the compiler knows no enum is expected there.
+    /// What the tag at the cursor may name (after a bare `.`): the variants of the
+    /// type that is expected there, then its static functions.
+    fn tag_entries(&self) -> Vec<Entry> {
+        let is_here = |site: &&lilac_hir::TagSite| {
+            site.span.file == self.file && site.span.lo.0 <= self.at && self.at <= site.span.hi.0
+        };
+        let mut entries = self.tag_variants();
+        let mut owner = self.analysis.hir.tags.iter().filter(is_here);
+        if let Some(owner) = owner.find_map(|site| site.owner) {
+            entries.extend(self.members(Named::Constructor(owner)));
+        }
+        entries
+    }
+
+    /// The type that is expected where the last `.name` before the cursor is.
+    fn expected_owner(&self, name: &str) -> Option<Named> {
+        let sources = &self.retained.session.source_map;
+        let is_it = |site: &&lilac_hir::TagSite| {
+            let text = sources.span_text(site.span).unwrap_or_default();
+            site.span.file == self.file
+                && site.span.lo.0 <= self.at
+                && text.strip_prefix('.') == Some(name)
+        };
+        let sites = self.analysis.hir.tags.iter().filter(is_it);
+        let site = sites.max_by_key(|site| site.span.lo)?;
+        site.owner.map(Named::Constructor)
+    }
+
     fn tag_variants(&self) -> Vec<Entry> {
         let mut sites = self.analysis.hir.tags.iter().filter(|site| {
             site.span.file == self.file && site.span.lo.0 <= self.at && self.at <= site.span.hi.0
@@ -700,6 +726,8 @@ pub fn signature_help(
     let segments: Vec<&str> = callee.split('.').collect();
     let (receiver, method) = match segments.split_last()? {
         (name, []) => (None, *name),
+        // `.new(`: a function of the type that is expected there.
+        (name, [""]) => (Some(scope.expected_owner(name)?), *name),
         (name, rest) => (Some(scope.resolve(rest)?), *name),
     };
     let named = match receiver {

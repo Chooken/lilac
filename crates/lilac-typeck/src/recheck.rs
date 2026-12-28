@@ -185,6 +185,7 @@ impl Checker<'_> {
         drop(self.out.take_sites());
         self.out.unreachable.clear();
         self.out.needless_breaks.clear();
+        self.out.repeated_types.clear();
         self.out.no_effect.clear();
         self.out.closures.clear();
         let in_edited = |span: &Span| edited.contains(&span.file);

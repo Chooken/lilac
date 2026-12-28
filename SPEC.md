@@ -1275,7 +1275,15 @@ In the second, `function` is a static function of `Type` (declared in its
 body, without `self`) that returns exactly one `Type`; anything else is
 `E056`. The segment before `(` is always the function and the rest is the
 type, so `name: A.Pair.make[@bit8](x)` calls `make[@bit8]` on `A.Pair`, and
-a namespace there is an error. A type is not callable: there is no
+a namespace there is an error.
+
+**Where a type is expected, `.function(args)` calls that type's own function**, by
+the same rule: `Player { items = .new() }`, `points.add(.at(1, 2))`,
+`best = .Some(.zero())`, `place = .parse(text) else fail`. The type is expected in
+the places a bare `.Variant` takes it from. A name in a type's body is declared
+once, so `.name` is never both a variant and a function.
+
+A type is not callable: there is no
 `Type(args)` and no `@init` hook. A constructor is an ordinary static
 function with a name that says what it does (`create`, `with_capacity`);
 plain functions do not overload, so each constructor gets its own name.
@@ -2026,7 +2034,7 @@ OptionalBit32: either {
 Values construct as `Enum.Variant` / `Enum.Variant(payload)`, with the
 arguments of a generic either spelled on the either (`Optional[@bit32].Some(0x1)`),
 or as a bare `.Variant` / `.Variant(payload)` when the expected type names the
-either. `match` arms test tags with `.Tag` patterns and bind payloads via
+either (`.function(args)` calls a function of the expected type, §5). `match` arms test tags with `.Tag` patterns and bind payloads via
 `-> name: Type`. A bare tag's name is on its `.`'s line (a `.` ending a
 line is an error).
 
@@ -2350,7 +2358,7 @@ Resolution order (normative):
    pair. A direct `@hook(a)` call likewise
    requires an exact overload: a non-`ref` argument whose type is not the
    parameter type is `E010`. Numeric literals (a negative one too, as in
-   `x * -0.5`) and tags (`.None`, `.Some(x)`)
+   `x * -0.5`) and tags (`.None`, `.Some(x)`, and `.new()`)
    still take the parameter/operand type (literal typing, not conversion), so
    `os == .Windows` types the tag from `os`. Typed contexts
    (let/assign/return) and ordinary function-call arguments

@@ -107,6 +107,7 @@ pub fn hints(retained: &Retained) -> Vec<Hint> {
     unresolved_doc_links(retained, &mut hints);
     old_reference_words(retained, &mut hints);
     needless_breaks(retained, &mut hints);
+    repeated_types(retained, &mut hints);
 
     // The rest of a block after `return`, `break`, `continue`, `@panic` or
     // `@trap`.
@@ -225,6 +226,45 @@ fn needless_breaks(retained: &Retained, hints: &mut Vec<Hint>) {
             replacement: Some(""),
         });
     }
+}
+
+/// A type that a declaration says twice: `x: List[Int] = List[Int].new()` may be
+/// `x: List[Int].new()`, and `x: Point = Point { … }` may be `x: Point { … }`.
+fn repeated_types(retained: &Retained, hints: &mut Vec<Hint>) {
+    let Some(analysis) = retained.session.analysis() else {
+        return;
+    };
+    // A generic's body is checked once per instance.
+    let sites: HashSet<(Span, Span)> = analysis.hir.repeated_types.iter().copied().collect();
+    let sources = &retained.session.source_map;
+    let text = |span: Span| sources.span_text(span).unwrap_or_default();
+
+    for (ty, value) in sites {
+        let between = Span::new(ty.hi.0, value.lo.0, ty.file);
+        if text(between).trim() != "=" {
+            continue;
+        }
+
+        // `.new()` alone says no type, and another name for it is no repeat.
+        let said = if text(value).starts_with('.') {
+            0
+        } else if follows_type(text(value), text(ty)) {
+            ty.hi.0 - ty.lo.0
+        } else {
+            continue;
+        };
+        hints.push(Hint {
+            span: Span::new(ty.hi.0, value.lo.0 + said, ty.file),
+            message: "the type is already said, so this is not needed".to_owned(),
+            replacement: Some(""),
+        });
+    }
+}
+
+/// Whether `value` is `ty`, then a function of it or a literal's fields.
+fn follows_type(value: &str, ty: &str) -> bool {
+    let rest = value.strip_prefix(ty).map(str::trim_start);
+    rest.is_some_and(|rest| rest.starts_with(['.', '{']))
 }
 
 /// Doc links (`[List.add]`) that name nothing: left as written in the

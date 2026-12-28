@@ -430,6 +430,9 @@ impl Checker<'_> {
         let call = self.guard_call(fcx, value, expected);
         let errors = self.diags.errors();
         let (els_finishes, successes) = if let Some(call) = &call {
+            if let ([only], [declared]) = (bindings, declared.as_slice()) {
+                self.record_repeated_type(&only.ty, value, &call.call, *declared);
+            }
             self.capture_count_bindings(bindings, call);
             self.capture_count(captures, call.failure(), "failure", call);
             if let Some(target) = target.filter(|_| call.success == 0) {

@@ -202,7 +202,8 @@ impl<'a> Context<'a> {
     }
 
     /// The dotted path whose last token is just before `tokens[end]`
-    /// (`a.b`, `@builtin.Target.name`), if it is one.
+    /// (`a.b`, `@builtin.Target.name`), if it is one. It starts with its `.`
+    /// (`.new`) when no name is before that.
     fn path_ending(&self, end: usize) -> Option<String> {
         let mut index = end.checked_sub(1)?;
         if !is_path_name(&self.tokens[index]) {
@@ -216,8 +217,9 @@ impl<'a> Context<'a> {
             index -= 2;
             start = index;
         }
-        if let Some(at) = start.checked_sub(1).map(|at| &self.tokens[at]) {
-            if at.kind == TokenKind::At && hi(at) == lo(&self.tokens[start]) {
+        if let Some(before) = start.checked_sub(1).map(|at| &self.tokens[at]) {
+            let is_hook = before.kind == TokenKind::At && hi(before) == lo(&self.tokens[start]);
+            if is_hook || before.kind == TokenKind::Dot {
                 start -= 1;
             }
         }

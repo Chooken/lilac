@@ -4360,3 +4360,50 @@ fn ownership_errors_keep_their_place() {
         messages(&diags)
     );
 }
+
+/// `.name(…)` calls a function of the type that is expected, and says what is
+/// wrong with one that does not make it.
+#[test]
+fn calls_through_the_expected_type() {
+    let types = "Pair: structure {
+        a: @bit8
+        of: function (a: @bit8) pair: Pair { pair = Pair { a = a } }
+        size: function () size: @bit8 { size = 0x1 }
+        open: function () pair: Pair else nothing { pair = .of(0x1) }
+        get: function (self) a: @bit8 { a = self.a }
+        private { hidden: function () pair: Pair { pair = .of(0x1) } }
+    }
+    Shape: either { Dot Line: Pair }
+    make[T]: function () value: T { value = .of(0x1) }
+    ";
+    let cases: [(&str, &[&str]); 13] = [
+        ("p: Pair = .of(0x1)", &[]),
+        ("s: Shape = .Line(.of(0x1))", &[]),
+        ("p: Pair = make[Pair]()", &[]),
+        ("p: Pair = .open() else { return }", &[]),
+        ("p: Pair = .off(0x1)", &["E021"]),
+        ("p: Pair = .size()", &["E056"]),
+        ("p: Pair = .get()", &["E056"]),
+        ("p: Pair = .open()", &["E057"]),
+        ("p: Pair = .of", &["E092"]),
+        ("s: Shape = .of(0x1)", &["E021"]),
+        ("b: @bit8 = .of(0x1)", &["E092"]),
+        ("s: Shape = make[Shape]()", &["E042"]),
+        ("b: @bit8 = make[@bit8]()", &["E042"]),
+    ];
+    for (statement, wanted) in cases {
+        let diags = check_src(&format!(
+            "{types}main: function () nothing {{ {statement} }}\n"
+        ));
+        assert_eq!(
+            codes_of(&diags),
+            wanted,
+            "{statement}: {:?}",
+            messages(&diags)
+        );
+    }
+    let diags = check_src(&format!(
+        "{types}main: function () nothing {{ .of(0x1) }}\n"
+    ));
+    assert_eq!(codes_of(&diags), ["E024"], "{:?}", messages(&diags));
+}

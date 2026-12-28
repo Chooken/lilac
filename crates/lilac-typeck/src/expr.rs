@@ -1249,7 +1249,7 @@ impl Checker<'_> {
         span: Span,
         expected: Option<TypeId>,
     ) -> HirExpr {
-        self.record_tag(span, expected, &[]);
+        self.record_tag(span, expected, None);
         if name.is_empty() {
             // The parser reported the `.` with no name.
             self.empty_names += 1;

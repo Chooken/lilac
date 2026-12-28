@@ -38,16 +38,18 @@ pub(crate) enum Called {
 
 impl Checker<'_> {
     /// `.Variant(payload)`: the expected enum's variant.
+    #[allow(clippy::too_many_arguments)]
     fn tag_call(
         &mut self,
         fcx: &mut FnCx,
         name: &str,
         tag_span: Span,
+        generic_args: &[AstType],
         args: &[Expr],
         span: Span,
         expected: Option<TypeId>,
     ) -> Result<Called, ErrorGuaranteed> {
-        self.record_tag(tag_span, expected, &[]);
+        self.record_tag(tag_span, expected, None);
         if name.is_empty() {
             // The parser reported the `.` with no name.
             self.empty_names += 1;
@@ -67,6 +69,13 @@ impl Checker<'_> {
         }
         let tag = tail_span(tag_span, name);
         let assumed = fcx.assumption(want, name, Intrinsic::HasVariant);
+        if assumed.is_none() && self.names_own_function(want, name) {
+            return self.construct_call(fcx, name, tag_span, generic_args, args, span, expected);
+        }
+        if !generic_args.is_empty() {
+            let error = self.generic_arity(span, name, 0, generic_args.len());
+            return Err(self.callee_failed(fcx, args, error));
+        }
         Ok(Called::Value(self.variant_value(
             want,
             name,
@@ -75,6 +84,27 @@ impl Checker<'_> {
             tag,
             assumed.as_ref(),
         )))
+    }
+
+    /// Whether `.name(…)` where a `ty` is expected is a call of `ty`'s own
+    /// function, not a variant. An either with neither is said to have no such
+    /// variant.
+    fn names_own_function(&self, ty: TypeId, name: &str) -> bool {
+        if matches!(self.types.kind(ty), TypeKind::Param { .. }) {
+            return true;
+        }
+        // What a generic's argument lacks is said where the generic is used.
+        let is_argument = self.is_generic_derived(TypeRef::value(ty));
+        let Some((def, _)) = self.type_parts(ty) else {
+            return is_argument;
+        };
+        let member = self.res.member(def, name);
+        let member = member.map(|member| &self.res.def(member).kind);
+        match member {
+            Some(DefKind::Variant { .. }) => false,
+            Some(DefKind::Func(_)) => true,
+            _ => is_argument || matches!(self.res.def(def).kind, DefKind::Object { .. }),
+        }
     }
 
     /// A call. Its outs are the types it declares: a `ref` out is
@@ -139,7 +169,9 @@ impl Checker<'_> {
                     expected,
                 )
             }
-            Expr::Tag(name, tag_span) => self.tag_call(fcx, name, *tag_span, args, span, expected),
+            Expr::Tag(name, tag_span) => {
+                self.tag_call(fcx, name, *tag_span, generic_args, args, span, expected)
+            }
             Expr::TypeApp(ty) => {
                 let resolved = self.resolve_type(ty);
                 if resolved.is_error() {
@@ -934,8 +966,9 @@ impl Checker<'_> {
         }
     }
 
-    /// `name: Type.function(args)`: a call of `function`, a static function
-    /// of the declared type `expected` (no `self`), whose success outs must
+    /// `name: Type.function(args)`, or `.function(args)` where a type is
+    /// expected: a call of `function`, a static function
+    /// of the type `expected` (no `self`), whose success outs must
     /// be exactly one value of that type. It may fail when a guard handles
     /// it.
     #[allow(clippy::too_many_arguments)]
@@ -998,7 +1031,7 @@ impl Checker<'_> {
                 )
                 .label(name, true, format!("must return exactly one `{owner}`"))
                 .help(format!(
-                    "the shorthand needs a function that makes a `{owner}`; otherwise write `variable: {owner} = ...`"
+                    "only a function that makes a `{owner}` can be called this way; give what it returns a type of its own: `value: T = {owner}.{function}(...)`"
                 )),
                 &involved,
             ));
@@ -1033,7 +1066,8 @@ impl Checker<'_> {
                 (
                     format!("`{owner}.{function}` takes `self`"),
                     "a method",
-                    "the shorthand calls a static function, one without `self`".to_owned(),
+                    "only a static function, one without `self`, can be called through its type"
+                        .to_owned(),
                 )
             }
             _ => return None,

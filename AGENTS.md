@@ -2251,6 +2251,11 @@ Where things live:
   keyed by operand types alone (`sigs::is_operator_hook`, `E020` in
   `add_hook`). `-x` is the call `@negate(x)`, routed to `negate_call`
   after `fold_negative`; a direct `@add(a, b)` is an ordinary hook call.
+- `.name(args)` (an `Expr::Tag` called) is a variant, or a function of the expected type
+  (`names_own_function` in `calls.rs`), which goes the way of the declaration shorthand,
+  `construct_call`. `HirProgram::repeated_types` are the declarations that say their type
+  twice, for the editor's hint (`repeated_types` in `hints.rs`), which `Standard` must not
+  have (`tests/libraries.rs`).
 - Conditions as values (`lilac-typeck/src/condition_type.rs`): `not`,
   `and`, `or`, `!=` and a built-in `==` are `@bit8`s in the HIR, and
   `Checker::condition_value` wraps one used as a value in a literal of the

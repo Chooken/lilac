@@ -1,0 +1,99 @@
+// `.name(…)` where a type is expected calls that type's own function.
+
+using Standard
+using Standard.Collections
+using Transcript
+
+Point: structure {
+    x: Int
+    y: Int
+
+    at: function (x: Int, y: Int) Point => Point { x = x, y = y }
+
+    // Its own type is expected of its out.
+    zero: function () Point => .at(0, 0)
+
+    both[T]: function (value: T) point: Point {
+        point = .at(@size_of(T) as Int, 9)
+    }
+
+    parse: function (text: String) point: Point else problem: String {
+        if text == "bad" {
+            problem = "not a point"
+            fail
+        }
+
+        point = .at(7, 7)
+    }
+
+    sum: function (self) Int => self.x + self.y
+}
+
+Shape: either {
+    Dot: Point
+    Empty
+
+    origin: function () Shape => .Dot(.zero())
+}
+
+Player: structure {
+    items: List[Int]
+    place: Point
+    best: Optional[Point]
+}
+
+START: Point => .at(1, 1)
+last: Point = .at(2, 2)
+
+count: function (points: List[Point], first: readonly Point) total: Int {
+    total = points.get_count() + first.x
+}
+
+fresh[T]: function () list: List[T] {
+    list = .new()
+}
+
+make[T]: function () value: T {
+    value = .zero()
+}
+
+program: function () nothing {
+    // Fields, and a payload.
+    player: Player { items = .new(), place = .at(1, 2), best = .Some(.at(3, 4)) }
+    player.items.add(5)
+    print_line($"{player.place.sum()} {player.items.get_count()} {player.best.get_or(.zero()).sum()}")
+
+    // Arguments, one with generic arguments of its own and one that is borrowed.
+    points: List[Point].new()
+    points.add(.at(5, 6))
+    points.add(.both[@bit32](0x1))
+    print_line($"{points.get(0).sum()} {points.get(1).sum()} {count(.new(), .at(8, 8))}")
+
+    // A call that can fail, where one may.
+    player.place = .parse("good") else {
+        return
+    }
+    print_line($"{player.place.sum()}")
+    loop {
+        player.place = .parse("bad") else -> problem: String {
+            print_line(problem)
+            break
+        }
+    }
+
+    // An either's variant and its function, and the other side of an `==`.
+    shape: Shape = .Empty
+    print_line($"{shape == .origin()}")
+    shape = .origin()
+    print_line($"{shape == .origin()}")
+
+    // Both arms of a value, generic functions, a constant and a global.
+    points = if player.items.get_count() == 0 then points else .new()
+    print_line($"{points.get_count()} {fresh[Int]().get_count()} {make[Point]().sum()}")
+    print_line($"{START.sum()} {last.sum()}")
+}
+
+test "expected_type_calls" {
+    program()
+    Transcript.expect_printed("3 1 7\n11 13 8\n14\nnot a point\nfalse\ntrue\n0 0 0\n2 4\n")
+}

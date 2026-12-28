@@ -316,3 +316,62 @@ main: function () nothing {
     assert_eq!(edit["range"]["start"]["character"], 5);
     assert_eq!(edit["range"]["end"]["character"], 16);
 }
+
+/// A declaration that says its type twice, where once will do.
+#[test]
+fn a_type_said_twice_is_faded() {
+    let uri = Url::parse("file:///c:/twice.lilac").expect("uri");
+    let text = "\
+Pair: structure {
+    a: @bit8
+    of: function (a: @bit8) pair: Pair { pair = Pair { a = a } }
+    size: function () size: Size { size = Size { n = 0x1 } }
+    open: function () pair: Pair else nothing { pair = Pair { a = 0x1 } }
+    get: function (self) a: @bit8 { a = self.a }
+}
+Size: structure { n: @bit8 }
+Couple: alias Pair
+@conversion: function (from: Size) to: Pair { to = Pair { a = from.n } }
+other: function () pair: Pair { pair = Pair { a = 0x2 } }
+use: function (_pair: Pair) nothing { }
+main: function () nothing {
+    a: Pair = Pair.of(0x1)
+    b: Pair = .of(0x1)
+    c: Pair = Pair { a = 0x1 }
+    d: Pair = Pair.open() else { return }
+    e: Pair.of(0x1)
+    f: Pair { a = 0x1 }
+    g: Pair = Pair.size()
+    h: Pair = Couple.of(0x1)
+    i: Pair = other()
+    j: Pair => Pair.of(0x1)
+    k: Pair = a
+    use(a) use(b) use(c) use(d) use(e) use(f) use(g) use(h) use(i) use(j) use(k)
+}
+";
+    let text = text.replace(") use", ")\n    use");
+    let published = published(None, &uri, &text);
+    let message = "the type is already said, so this is not needed".to_owned();
+    let wanted = [13, 14, 15, 16].map(|line| (line, message.clone()));
+    assert_eq!(hints(&published), wanted, "{:#?}", published.diagnostics);
+
+    // What is left is the short declaration.
+    let lines: Vec<&str> = text.lines().collect();
+    let left = published.diagnostics.iter().map(|hint| {
+        let edit = &hint.data.as_ref().expect("a fix")["fixes"][0]["edit"];
+        assert_eq!(edit["newText"], "");
+        let line = lines[hint.range.start.line as usize];
+        let (from, to) = (hint.range.start.character, hint.range.end.character);
+        format!("{}{}", &line[..from as usize], &line[to as usize..])
+    });
+    let left: Vec<String> = left.collect();
+    assert_eq!(
+        left,
+        [
+            "    a: Pair.of(0x1)",
+            "    b: Pair.of(0x1)",
+            "    c: Pair { a = 0x1 }",
+            "    d: Pair.open() else { return }",
+        ]
+    );
+}

@@ -1287,8 +1287,14 @@ impl Checker<'_> {
     }
 
     /// Records a tag at `span` for the editor: the variants of `expected`
-    /// (when it is an enum) other than `taken`.
-    pub(crate) fn record_tag(&mut self, span: Span, expected: Option<TypeId>, taken: &[&str]) {
+    /// (when it is an enum), and in a pattern only those that no other arm of the
+    /// `match` has `taken`.
+    pub(crate) fn record_tag(
+        &mut self,
+        span: Span,
+        expected: Option<TypeId>,
+        taken: Option<&[&str]>,
+    ) {
         if span.is_dummy() {
             return;
         }
@@ -1296,10 +1302,17 @@ impl Checker<'_> {
             .and_then(|ty| self.variants_of(ty))
             .unwrap_or_default()
             .into_iter()
-            .filter(|(name, _)| !taken.contains(&name.as_str()))
+            .filter(|(name, _)| !taken.is_some_and(|taken| taken.contains(&name.as_str())))
             .map(|(name, payload)| (name, payload.map(|payload| self.show(payload))))
             .collect();
-        self.out.tags.push(lilac_hir::TagSite { span, variants });
+        // A pattern calls nothing.
+        let owner = expected.filter(|_| taken.is_none());
+        let owner = owner.and_then(|ty| self.type_parts(ty)).map(|(def, _)| def);
+        self.out.tags.push(lilac_hir::TagSite {
+            span,
+            variants,
+            owner,
+        });
     }
 
     /// Records the member name `field` ending `access` for the editor,

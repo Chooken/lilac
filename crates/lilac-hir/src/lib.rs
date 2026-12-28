@@ -132,6 +132,10 @@ pub struct HirProgram {
     /// the block before it: the loop ends there without one (an editor
     /// hint).
     pub needless_breaks: Vec<Span>,
+    /// Each variable that a function of its own type or a structure literal sets,
+    /// `x: T = T.new()`: the type's span and the value's. The declaration may say
+    /// the type once (an editor hint).
+    pub repeated_types: Vec<(Span, Span)>,
     /// Expression statements whose value has no effect (no call anywhere
     /// in them, like `5 + 5`): an editor hint; they are still lowered.
     pub no_effect: Vec<Span>,
@@ -357,6 +361,9 @@ pub struct TagSite {
     /// the expected enum's, empty when no enum is expected. In a `match`
     /// pattern, the variants other arms name are left out.
     pub variants: Vec<(String, Option<String>)>,
+    /// The expected type of a value, whose own functions it may call too
+    /// (`.new()`).
+    pub owner: Option<DefId>,
 }
 
 /// One member name after a `.` and what it is looked up in.

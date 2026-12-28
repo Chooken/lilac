@@ -21,7 +21,7 @@ The goals behind it:
 | Stage | What | Needs | Size |
 |---|---|---|---|
 | 11 | CI passes on every system | one more run | M |
-| 21 | From the language review | nothing | L, without 21.7 |
+| 21 | From the language review: 21.7 | a reason | XL |
 | 22 | Seeing a change sooner | nothing | XL |
 | 16 | Vectors and matrices for games (16.5) | a go-ahead | M |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
@@ -33,11 +33,10 @@ Sizes (S, M, L, XL) compare steps with each other.
 **11 needs only a push.** Code for Linux and macOS is written on Windows, so
 CI is what shows it working.
 
-**21 is next**, in the order of its steps. 21.1 to 21.5
-and 21.8 to 21.10 are done. 21.7 waits for a reason.
+**21 is done**, but for 21.7, which waits for a reason.
 
 **22 is for games**, where a change should show at once. 22.1 to 22.4 are
-done. The rest can go before or after 21's.
+done. The rest of 22.5 is next.
 
 **16.5** can start on its first six steps at any time. Its last one changes
 Waffle and The Lost Grammar. 17 and 18 wait for hardware.
@@ -120,17 +119,6 @@ review, the step is what was agreed.
 What the review looked at and leaves alone: explicit types on locals, `=>`,
 `loop`, a bare `return`, copies of lists that are independent, last-use moves,
 and `W001` as the only warning.
-
-### 21.6 `.new()` where the type is known (M)
-
-`names = .new()`, `Player { items = .new() }` and `add(.new())`: a function of the
-type that is expected there.
-
-- **Not for a local**, which has `players: List[Player].new()`. About 930 lines in
-  `Standard`, the examples and the games write `= List[Player].new()` all the
-  same, so an editor hint that shortens it comes first, and may be enough.
-- Settle before building: a tag of an either with the same name, functions that
-  can fail, and how far into an argument the expected type reaches.
 
 ### 21.7 A number as a generic argument (XL)
 
