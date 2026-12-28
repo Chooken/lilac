@@ -79,6 +79,18 @@ List[T]: structure {
         value = ref self.data.read(index)
     }
 
+    /// Calls `work` on each element in place, from first to last.
+    /// Growing, shrinking or shifting the list in `work` invalidates the reference.
+    /// To read the elements of a readonly collection, use `view().for_each`.
+    for_each: function (self, work: scoped function (ref T) nothing) nothing {
+        index: Int = 0
+
+        loop if index < self.count {
+            work(ref self.get(index))
+            index += 1
+        }
+    }
+
     /// A checked view that reads the elements. It reads through the list,
     /// so it sees the elements move when the list grows, and an access
     /// past the list's count (after it shrinks) panics.

@@ -20,6 +20,17 @@ Range: structure {
     /// How many integers are covered.
     length: function (self: readonly Range) Int => self.max() - self.min()
 
+    /// Calls `work` on each integer in increasing order.
+    for_each: function (self: readonly Range, work: scoped function (Int) nothing) nothing {
+        value: Int = self.min()
+        end: Int = self.max()
+
+        loop if value < end {
+            work(value)
+            value += 1
+        }
+    }
+
     /// Walks the integers covered, from the first up: a counting loop.
     ///
     /// ```

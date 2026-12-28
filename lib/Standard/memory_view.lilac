@@ -144,6 +144,17 @@ MemoryView[T]: scoped structure {
         }
     }
 
+    /// Calls `work` on each remaining element without advancing the view.
+    /// Keep the underlying storage in place while `work` uses the element.
+    for_each: function (self: readonly MemoryView[T], work: scoped function (readonly T) nothing) nothing {
+        index: Int = 0
+
+        loop if index < self.get_count() {
+            work(self.read(index))
+            index += 1
+        }
+    }
+
     /// The first element, in place, to read, which the view then leaves
     /// behind; fails when the view is empty.
     next: function (self) value: readonly T else nothing {

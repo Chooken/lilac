@@ -6,6 +6,28 @@ each can be reviewed apart from the engine. Every one is beginner
 friendly, names no engine, SDL or Slang concept, and is tested in
 `tests/standard` in Debug and Release.
 
+## Borrowed text (roadmap 25.2)
+
+`String.view()` borrows the whole string. `line_view()` and
+`split_view(separator)` give a `StringLineView` or `StringSplitView`.
+Each step lends a `StringView` so the search in chapter 12 copies only
+the lines it keeps. The split walk owns the separator. The existing
+`lines()` and `split()` keep their signatures and results.
+
+See `lib/Standard/string.lilac`, `lib/Standard/string_view.lilac`
+and `tests/standard/src/Strings/string_view.lilac`.
+
+## Sequential iteration (roadmap 25.3)
+
+`List` and `Array` pass each element by reference to `for_each`.
+`MemoryView` passes a readonly reference to each remaining element
+without advancing. `Range` passes the integers in order. Each runs a
+scoped callback on the calling thread. Use `loop if` to stop early.
+
+See `Collections/list.lilac`, `Collections/array.lilac`,
+`memory_view.lilac` and `range.lilac` in `lib/Standard`,
+and `tests/standard/src/Collections/for_each.lilac`.
+
 ## `Optional.take`
 
 - **What.** `take: function (self) value: Optional[T]` moves the value

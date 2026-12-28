@@ -183,6 +183,35 @@ main: function () nothing {
 
 `Range.of(1, 4)` covers 1, 2 and 3: the end is not included.
 
+When every item gets the same work, `for_each` can do the walking.
+A list or array lends each element to the function so it can change it.
+Use a view to read the elements, even from a readonly list. Keep the
+list itself in place during the walk. Adding or removing an item can
+invalidate the reference your function is using.
+
+```lilac
+using Standard
+using Standard.Collections
+using Standard.Io
+
+main: function () nothing {
+    scores: List[Int] { 2, 3, 5 }
+    scores.for_each((score) { score *= 2 })
+
+    total: Int = 0
+    scores.view().for_each((score) { total += score })
+    print_line($"total {total}")
+}
+```
+
+```text
+total 20
+```
+
+`Range.of(1, 4).for_each((n) { print_line($"{n}") })` visits 1, 2 and 3.
+Use `loop if` when you need to stop early. A `return` inside the function
+you give `for_each` finishes only that one call.
+
 ### Searching and sorting
 
 ```lilac
@@ -437,6 +466,40 @@ main: function () nothing {
 4 words
 red and green and blue
 ```
+
+When you just want to read the pieces, `split_view` and `line_view`
+walk them one at a time. A `StringView` borrows its text. Trimming it
+moves its ends and leaves the string alone. To keep a piece, write
+`piece.to_string()`.
+
+```lilac
+using Standard
+using Standard.Io
+
+main: function () nothing {
+    row: String = " 12, 7, 3 "
+    fields: StringSplitView = row.split_view(",")
+    total: Int = 0
+
+    loop if fields.next() -> piece: StringView {
+        piece.trim()
+        value: Int = piece.parse_int() else {
+            print_line($"bad number: {piece}")
+            return
+        }
+        total += value
+    }
+    print_line($"{total}")
+}
+```
+
+```text
+22
+```
+
+A view remembers byte positions. If you edit the string, a view reads
+the new text at those positions. It checks that they still fit and do
+not cut a Unicode scalar in two. Chapter 12 uses views to search a file.
 
 ### Characters
 

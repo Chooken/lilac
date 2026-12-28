@@ -77,6 +77,18 @@ Array[T, N: Int]: structure {
     /// The last element, in place, to read or write.
     last: function (self) ref T => ref self.get(N - 1)
 
+    /// Calls `work` on each element in place, from first to last.
+    /// To read the elements of a readonly collection, use `view().for_each`.
+    for_each: function (self, work: scoped function (ref T) nothing) nothing {
+        index: Int = 0
+        end: Int = N
+
+        loop if index < end {
+            work(ref self.get(index))
+            index += 1
+        }
+    }
+
     /// A view that reads the elements.
     view: function (self: readonly Array[T, N]) view: MemoryView[T] {
         view = MemoryView[T].fixed(ref @array_at(ref self.items, 0), Range.of(0, N), N)

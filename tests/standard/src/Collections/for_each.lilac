@@ -1,0 +1,32 @@
+using Standard
+using Standard.Collections
+using Standard.Testing
+
+test "for_each edits the original elements and reads a readonly list" {
+    names: List[String] { "Ada", "Grace" }
+    names.for_each((name) { name.add("!") })
+    fixed: List[String] => names
+    joined: String = .new("")
+    fixed.view().for_each((name) { joined.add(name) })
+    expect_equal(joined, "Ada!Grace!")
+
+    numbers: Array[Int, 3] { 1, 2, 3 }
+    numbers.for_each((number) { number *= 2 })
+    view: MemoryView[Int] = numbers.view()
+    first: Int = view.next() else { fail_with("missing first") }
+    sum: Int = 0
+    view.for_each((number) { sum += number })
+    expect_equal(first, 2)
+    expect_equal(sum, 10)
+    expect_equal(view.get_count(), 2)
+}
+
+test "for_each visits a range in order and skips empty collections" {
+    order: Int = 0
+    Range.of(4, 1).for_each((digit) { order = order * 10 + digit })
+    Range.of(4, 4).for_each((digit) { order = digit })
+    empty: List[Int] = .new()
+    empty.for_each((item) { order = item })
+    empty.view().for_each((item) { order = item })
+    expect_equal(order, 123)
+}
