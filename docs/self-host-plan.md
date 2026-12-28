@@ -1,291 +1,366 @@
 # Lilac self-hosting plan
 
-> **Proposed.** Write the compiler and language server in Lilac. Keep the
-> Rust compiler as the bootstrap compiler and reference implementation
-> throughout the transition. Use Waffle's editor to measure the cost of
-> everyday edits. A clean build sets the standard for correctness.
+> **Proposed** (rewritten 2026-12-29). The compiler and the language server, written in
+> Lilac, once the [roadmap](roadmap.md) is done. Nothing here has started. The first
+> version (in this file's history) was about quick incremental checking. That is now
+> stages 9 and 10, after a compiler that is known to be right.
 
-Changing a button colour in Waffle should cost about as much as checking
-the function that draws it, regenerating the affected code and linking.
-Typing `player.` should cost about as much as finding the type of
-`player` and looking up its members. Neither operation should routinely
-have to check the whole engine.
+Three things are wanted, and each has its place:
 
-Spend effort first on avoiding repeated work, then on sharing the remaining
-work across cores. Keep every ownership, lifetime and thread check. Keep
-whole-program optimisation for release builds.
+1. **A compiler written in Lilac**, that builds itself (stages 0 to 8).
+2. **A better shape**, now that we know what Lilac needs ("What changes shape").
+3. **Edits that cost what they touch** (stages 9 and 10).
 
-## Phase 0. Measure the Rust compiler
+Doing them at once is how rewrites fail: when the new compiler disagrees with the old one,
+nobody can tell a port's mistake from a redesign's or a cache's. So the shape is
+chosen to *allow* the third, and the third is built last.
 
-[Stage 22](roadmap-done.md#225-what-did-not-change-is-not-worked-out-again-xl)
-recorded 2.30 s for a clean debug build of Waffle's editor, 1.09 s after
-changing text and 800 ms on watch for either a text edit or an engine
-statement. Those runs used `check-unused = false`. A separate experiment
-reduced the check phase from 661 to 535 ms by parallelising later passes.
-These are historical measurements. Repeat them before choosing what to
-optimise.
+## The rules
 
-Measure `Waffle/editor` and the Waffle root separately. Record the machine,
-compiler revision, build settings, worker count and cache state. Run the
-same saved edit sequence against both compilers, with default settings
-and the watch configuration above. Record median and p95, peak memory,
-retained memory after a long session and time spent on cancelled work.
+- **The Rust compiler decides** until the switch (stage 8). A difference is the new
+  compiler's mistake, or a bug to fix in both.
+- **Every stage leaves something used or tested every day.** No stage ends with "it
+  will work once the next one is done".
+- **The language is what it was.** No new syntax, no new rule and no new wording of an
+  error comes from the port. An idea on the way goes on the roadmap.
+- **The compiler is ordinary Lilac.** It gets no intrinsic, no exception and no private
+  door into `Standard`. What it lacks, `Standard` gets, if other programs want it too.
+- **When reuse is uncertain, run the clean path.** A fast answer that accepts an unsafe
+  program is the worst bug this project can have.
+- **No new dependencies.** LLVM and `lld` are the ones there are.
 
-| Waffle editor operation | Proposed p95 target |
-|---|---:|
-| Warm hover or go to definition | under 2 ms |
-| Member completion or syntax diagnostics | under 10 ms |
-| Local type diagnostics | under 30 ms |
-| Typical incremental project diagnostics | under 100 ms |
-| Small watch rebuild, save to executable | under 250 ms |
-| Larger implementation edit on watch | under 500 ms |
-| Clean project check | under 500 ms |
-| Clean debug build | under 1.5 s |
+## What was measured first
 
-Time editor work from request or edit to response, including queueing.
-Keep detection, analysis, LLVM and link times separate in the build trace.
-Count reparsed files, rechecked instances, changed safety summaries,
-lowered functions and rewritten objects. For any repeated check, be able
-to print the dependency that made it necessary.
+On 2026-12-29, on the development machine while it was in use, so take these as
+rough. The experiments were small programs, not a prototype.
 
-Three experiments can start in Rust.
+**What is there to port:** about 115,000 lines of Rust, tests left out. The checker is
+the most of it. Waffle's editor with everything it uses is 167,500 lines of Lilac, so the size
+is one the compiler already handles.
 
-1. Compare editing before and after an ordinary VS Code hover. The
-   [source hover](../editors/vscode/extension.js#L382) can request final
-   LIR. The [server](../crates/lilac-lsp/src/server.rs#L375) then enables
-   [stage capture](../crates/lilac-lsp/src/compile.rs#L406) on later jobs.
-   Measure retaining only the requested stage and evicting unused views.
-2. Reuse parsed sources between [LSP jobs](../crates/lilac-lsp/src/compile.rs#L397).
-   Measure the cost of a fresh session, including additional open projects.
-3. Publish semantic answers before [lowering](../crates/lilac-driver/src/lib.rs#L715)
-   finishes. Keep the full validation pass running and compare its diagnostics.
+**Lilac can drive LLVM.** `lilac-bindgen` read LLVM 18's C headers (4,870 lines of
+bindings), and a Lilac program made a module, ran the code generator and wrote a correct
+object file. It worked natively with LLVM's DLL, and in a Release build with LLVM linked in
+(20.8 MB, one target, through `--libc`). `inkwell` stands on the same C interface.
 
-**Exit** when the edit sequence is repeatable and timings explain where
-the user waits. Revise targets against that baseline if necessary.
+**Its speed is close to Rust's, but for two things.** The best of 15 runs, in ms:
 
-## Phase 1. Own the workspace and its memory
+| | Lilac, Release | `release-unsafe` | Rust, optimized |
+|---|---:|---:|---:|
+| Scan 13 MB of source for names | 18.7 | 12.7 | 10.7 |
+| 10 million nodes into lists | 64.6 | 47.4 | 44.2 |
+| A million small lists | 49.5 | 38.7 | 73.7 |
+| **4 million lookups by number** | **47.3** | 39.3 | **8.2** with the compiler's own hash, 37.8 with Rust's |
 
-Give the CLI, watch and LSP one compiler library. A standalone command
-can open a workspace for one build. A long-lived client keeps it across
-revisions. Start with in-memory reuse.
+**A Debug build is far too slow to be the compiler.** The same program in Debug:
 
-One coordinator owns revision changes. Each request sees a consistent
-snapshot of source text, embedded files, project settings and build inputs.
-An editor overlay and the saved file can differ. A watch build must use the
-saved revision even while the editor is checking newer text.
+| | Lilac, Debug | Rust, not optimized | Lilac, Release |
+|---|---:|---:|---:|
+| Scan | 1,570 | 42 | 18.7 |
+| Lookups | 2,860 | 300 | 47.3 |
+| Nodes | 1,670 | 148 | 64.6 |
 
-Use distinct small IDs for files, declarations, types, expressions and
-function instances. Keep nodes in contiguous tables. Separate a declaration's
-stable identity from its position in a particular table. Check generations
-on reusable slots. A stale ID must never name a different declaration.
+Without stack traces, overflow checks and debug information it is hardly quicker, so it
+is the code itself. **And Release is slow to build:** Waffle's editor took 54 s, of which 51 s was
+LLVM on one thread. So today a person working on a Lilac compiler could pick between one
+that is 26 to 84 times slower and a wait of most of a minute after each edit. Rust avoids that with
+`opt-level = 1`, which Lilac has nothing like. This comes first (stage 1).
 
-| Owner | Storage | Reclaim when |
+**Memory:** checking Waffle's editor peaks at 1.0 GB, and building it at 2.0 GB.
+
+## What a compiler needs that Lilac lacks
+
+| Missing | Why the compiler needs it | Stage |
 |---|---|---|
-| Workspace | Names, canonical types, dependency indexes | Evicted with no live users or workspace closed |
-| File revision | Text, line map, tokens, syntax | Last reader releases the revision |
-| Function instance | Typed body, uses, diagnostics, summaries | Last dependent snapshot releases it |
-| Worker | Scratch arena and temporary buffers | Batch completes |
-| Request or codegen part | Response or backend temporaries | Consumer finishes |
+| A build that is quick to make *and* to run | Working on the compiler at all | 1 |
+| A quick `Map` for small keys | It is most of what a checker does | 1 |
+| Starting another program, with its input, output and exit code | The linker, `lilac test`, `lilac run`, iOS's tools | 2 |
+| Any environment variable by name | `LILAC_SYSROOT`, `LILAC_LINKER`, `PATH` | 2 |
+| The stack size of a `ThreadPool`'s threads | Compiles run on 64 MiB stacks. A `Thread` can ask for that, but a pool only for a count | 2 |
+| JSON | The language server and `--error-format=json`. Waffle has a reader to start from | 2 |
+| Going on after a mistake in the compiler | Below | 7 |
 
-Borrow read-only inputs through scoped work. Move owned results out before
-resetting scratch storage. Keep references out of persistent tables. Use
-the copy report to catch accidental deep copies of lists and syntax trees.
-Bound retained revisions and measure memory after repeated edits and undos.
+Two things Rust gives for free have to be arranged:
 
-**Exit** when two simultaneous readers can observe different revisions,
-cancel independently and release all obsolete storage.
+**A panic ends a Lilac program.** The Rust server catches one, keeps its last answers
+and goes on. Lilac will not get that ("Going on after a panic" is on the roadmap's list
+of what is not planned), and it needn't. The server becomes two programs. One holds the
+documents and talks to the editor. The other compiles, and when it dies it is started again and
+the editor is told once. This is safer than today: it also survives a crash inside LLVM,
+a stack that ran out and a compile that never ends.
 
-## Phase 2. Parse and resolve edits
+**A `match` that leaves a variant out says nothing.** In Rust, adding a kind of expression
+lists every place that has to handle it. In Lilac a statement `match` skips it
+silently, which in a compiler means wrong code. `lilac report matches` finds those already. It gets
+a flag that fails when there is one, and the compiler's own gate uses it. Each `match`
+there names every variant, or has an `else` that is meant.
 
-Start by reparsing one changed file. Match declarations by namespace,
-owner, kind, name and overload identity. Keep source positions separately
-so adding a comment can update diagnostics without changing types. Give
-closures identities within their enclosing body and track captures and
-their types. If matching is ambiguous, rebuild the enclosing unit.
+## What changes shape
 
-The Rust [outline](../crates/lilac-module/src/outline.rs) and
-[recheck](../crates/lilac-typeck/src/recheck.rs) paths are useful
-comparisons. Today a closure can prevent reuse, a moved span can require
-all bodies in a file to be checked again, and a diagnostic can force a
-clean check.
+Only this. All else is carried over as it is, comments and names too, however tempting.
 
-Represent missing syntax explicitly. Preserve valid declarations and
-expected types around an incomplete initializer. Distinguish complete,
-incomplete, erroneous and cancelled results. Cache complete diagnostic
-results, including failures. An incomplete result proves nothing about
-safety.
+| Today | Then | Why |
+|---|---|---|
+| One `Checker` with 46 `impl` blocks, most of its methods changing it | Declarations are worked out first and then only read. Checking a body takes them and **returns** its result: the typed body, its errors, and what it asks for | Bodies can be checked in any order, on any thread, and kept one by one |
+| Passes rewrite the finished body (moves, drops, access hooks, `+=` in place), which is why 22.5 has to save originals | A body never changes. Each pass writes a table of its own, by expression number. Lowering reads the tables | A pass can run again alone |
+| Positions are places in a file, so a new line at the top moves every body under it | Positions in a body count from its start | A comment costs nothing below it |
+| Conditions, array lengths, hooks and layouts are decided as something first needs them, with state set aside by hand (`type_stack`, `undecided_hooks`, `lengths.rs`) | One way to ask for something not known yet, which records who asked and finds circles | The hardest bugs were here |
+| What the editor wants is collected during every check | A separate index, made from the checked bodies when asked | Builds stop paying for it |
+| Strings as names in LIR | Small numbers, with the text in one table | Memory. It is kept only if it measures well: 22.1 found little time in it |
 
-**Exit** when inserting lines, editing a closure, breaking an expression
-and repairing it preserve unrelated declarations and correct source ranges.
+**What does not change:** the rules of the language, the errors' codes and words, LIR and its
+runtime, layouts, symbols, the algorithms behind `E080` and `E099` to `E103`, and one pass
+after another with a driver that does all the reading and writing of files.
 
-## Phase 3. Check one dependency at a time
+**How memory is held.** Every ID is a small number of its own type (a file, a declaration, a type,
+an expression, an instance), and nodes are in lists by that number. No reference is kept in a table.
+Each file's tree, and each body, is owned by one value that goes away whole. A pass's scratch
+memory is an arena. `lilac report copies` is looked at for each pass: a list copied by accident
+is the easiest way to be slow in Lilac.
 
-Start with a single worker. Each query records its inputs, their versions
-and its result. On demand, validate the inputs, recompute if necessary
-and replace the old dependency list, including edges that disappeared.
-If the answer is unchanged, stop propagating that change to consumers.
+**Safety.** `unsafe` things are allowed in one namespace, the one that wraps LLVM's C
+interface, as they are in one module today. `lilac report unsafe` over the compiler is
+part of its gate.
 
-| Result that changed | Work to reconsider |
+## How we know it is right
+
+**One set of tests, two compilers.** The tests in `lilac-cli` run `lilac` as a program, but
+name the Rust one (62 places). They take the compiler from a variable instead, and then
+either can be tested. About 1,040 of the 1,460 Rust tests are inside the crates and call Rust
+functions. Each is sorted once: one about what a user sees becomes a case in a file that any
+compiler can run, and one about the inside is written again with its part.
+
+**A seam in the middle.** LIR already has a text form (`IR_SPEC.md`). It gets a complete one,
+with everything a backend reads: positions, variables, exports, layouts and settings. Both compilers can
+write it and read it. So each half is tested against the other's Rust half, on real
+programs, long before there is a whole:
+
+```
+Rust front  → LIR → Lilac backend     (stage 3)
+Lilac front → LIR → Rust backend      (stage 6)
+Lilac front → LIR → Lilac backend     (stage 7)
+```
+
+It is a tool for tests, never a public format.
+
+**Compared at every seam:** tokens, trees, resolved names, checked bodies, LIR and objects, over
+`tests/`, `Standard`, the book, Waffle and The Lost Grammar. Plus `fuzz.rs`'s changed programs, where
+both must give the same errors and neither may crash. A difference is made small and kept as a test.
+
+**Speed and memory are gates too**, measured by one script that runs both compilers in turn
+on the same projects, since the machine is rarely quiet.
+
+---
+
+## Stage 0: Decide, and make the old compiler ready (M)
+
+- Settle "To decide" below.
+- Tests take the compiler from a variable. The complete LIR form is written and read by Rust, and
+  every run test passes when its program goes through it.
+- The unit tests are sorted, and those about behaviour moved to files.
+- CI passes on every system (roadmap 11). A second compiler on top of a CI that has never
+  passed would hide where a failure comes from.
+- **Record the baseline**, for both Waffle projects and The Lost Grammar: `check`, a clean build,
+  a build after an edit, a hover, a completion, and peak memory.
+- **Done when** the whole suite passes with a compiler named by a variable, and through the LIR file.
+
+## Stage 1: Lilac is quick enough to write a compiler in (L)
+
+Useful to Waffle whether or not the rest ever happens.
+
+- **Debug code.** Find why it is 35 times slower than Rust's on the simplest loop. Places
+  copied through memory and calls for each small step are the suspects. A few cheap passes for each
+  part, chosen by measuring, are the likely answer. Stepping through a program and reading its
+  variables must stay as they are.
+- **Release in parts.** LLVM on several threads, as Debug has, with the small functions
+  of other parts at hand. It may be a mode between the two, if Release loses speed by it.
+- **`Map`.** A quick way for keys of a few bytes. The compiler's own hash and Rust's table
+  show that five times is there to gain. Measured on Waffle too.
+- **Done when** a program the size of the compiler builds after an edit in under 10 s and runs within 3
+  times of Release, and the lookups above take under 15 ms.
+
+**This is the first place to stop.** If those can't be reached, the new compiler would be
+miserable to work on, and it is better to know now.
+
+## Stage 2: What `Standard` lacks (M)
+
+- Starting programs, environment variables, a stack size for a `ThreadPool`, and JSON, each
+  as any program would want them, with tests on all three systems.
+- The compiler's small tables: IDs and lists by ID, and text kept once. They belong to the
+  compiler until something else wants them.
+- **Done when** a small Lilac program starts `lld`, reads what it says, and passes on its exit code on
+  Windows, Linux and macOS.
+
+## Stage 3: The backend (L)
+
+The first big part, since it can be tested against finished programs from the first day, and because
+LLVM is the largest unknown.
+
+- `libraries/Llvm`: the bindings, as `SDL` and `Slang` have them, and a thin safe layer over them. One
+  function (`LLVMConstIntOfArbitraryPrecision`) has to be bound by hand.
+- Lowering to LLVM, the C interface rules, debug information, parts, and kept objects.
+- Linking LLVM in on each system. On Windows it was built for the C library's DLL, so the
+  link has to name that one.
+- **Done when** `Rust front → Lilac backend` passes the run suite, `c_abi.rs` and the debugger
+  tests, for all six native targets, and the LLVM text is the same as Rust's or each
+  difference is explained.
+
+**The second place to stop.** By now there is a real part of the compiler in Lilac, and its
+speed, its memory and the pleasure of writing it are known, not guessed.
+
+## Stage 4: Reading source (M)
+
+- The lexer, the parser with its recovery, the files of a project, `lilac.toml`, names and
+  conditions, and the messages (text and JSON).
+- **Done when** trees, names and errors are the same as Rust's for every source there is and
+  for 100,000 changed ones, and a parse is no slower.
+
+## Stage 5: Checking (XL)
+
+The heart, and the only stage where the shape changes much. In steps, each compared
+with Rust's checked bodies:
+
+1. Types, layouts, constants and conditions, with the one way of asking.
+2. Bodies: expressions, calls, hooks, generics, reflection and closures.
+3. Ownership: moves, copies, drops and flags.
+4. References: `E080`, `E099`, `E101`, then `E100` and `E103`.
+5. What a generic's errors say (`E042` and its traces).
+
+- **The language stands still** while this stage runs. A fix goes into both compilers, in
+  one commit with one test. A new feature waits. If that takes too long for Waffle, the
+  step is too big and is cut.
+- The tables of cases (`stays.rs`, `loans.rs`, `closures.rs`, `references.rs`, `globals.rs`) are what
+  this is written against, before the code.
+- **Done when** every program is accepted or refused as Rust does, with the same errors in the
+  same order, and no accepted one differs in a move, a drop or a check.
+
+## Stage 6: Lowering (M)
+
+- HIR to LIR, the runtime, pruning, live errors, stack traces and the verifier.
+- **Done when** `Lilac front → Rust backend` gives the same LIR, but for names of temporaries.
+
+## Stage 7: A whole compiler, and the editor (L)
+
+- The command line: `build`, `check`, `run`, `test`, `report`, `explain`, `calls`, `init`, and
+  `fix` if 23.3 is there by then. iOS is last, since only a Mac can test it.
+- The language server as two programs. `lilac-lsp`'s tests run against it as they are, once
+  they start a program instead of calling functions.
+- `--watch`, by checking everything again at first.
+- **Done when** the suite passes with the Lilac compiler alone, and killing the compiling
+  half while somebody types loses nothing but a moment.
+
+## Stage 8: It builds itself, and takes over (M)
+
+1. The Rust compiler builds the Lilac sources: **A**.
+2. A builds the same sources: **B**. B builds them again: **C**.
+3. **B and C are the same, byte for byte**, on each system. Lilac's builds don't depend on
+   paths, time or the order of a table, so any difference is a bug.
+4. A, B and C each pass the whole suite. A and B make the same program from any source, which
+   shows that the Rust compiler hid nothing in them.
+
+**Then both ship for a while.** The Lilac compiler is the default for The Lost Grammar first, then for
+Waffle, with the Rust one a flag away. CI compares the two on every push.
+
+**The switch happens when** all of this has held for a month of ordinary work:
+
+- No program was accepted that Rust refused for safety, and no wrong code was found.
+- `check` and builds take at most 1.2 times what Rust's take, and no more memory. (Stages 9 and 10 are
+  what makes it quicker. Being as good is enough to switch.)
+- Every system Lilac runs on has a compiler that CI built.
+- Somebody has built it from nothing by following the written steps.
+
+**Afterwards: how a compiler is built without one.**
+
+- Each release is built by the one before it. So the compiler's sources use only what
+  the last release knows, and `Standard` is the one beside them.
+- Each release keeps a compiler for every system, with its fingerprint. A new
+  system's first compiler is made by cross-compiling.
+- The last Rust compiler is tagged and kept. A script goes from it, through the releases,
+  to today, and CI runs it now and then. So nobody ever has to trust a file they can't make.
+- The Rust sources leave the main branch then, but for `lilac-bindgen`. It uses libclang
+  through a Rust crate, runs only when a header changes, and nothing in the chain needs it.
+
+## Stage 9: Keep what an edit didn't change (XL)
+
+Now the shape pays off. One worker, in memory, for `--watch` and the editor.
+
+- A **workspace** holds the project between edits. The command line opens one for a single
+  build. Each request sees one fixed state of the sources, and a watch build uses what is saved
+  while the editor checks what is typed.
+- **Each result records what it read**, and what it looked for and didn't find: adding
+  `Player.update` can change a `@has_method` that was false.
+- **When a result comes out the same, nothing after it is done again.**
+
+| What changed | What is looked at again |
 |---|---|
-| Name or visibility | Lookups in affected scopes |
-| Signature or hook candidates | Calls, conversions and overload selection |
-| Function body | Its typed instances and local ownership decisions |
-| Closure captures | Layout, loans, copy, drop and thread checks |
-| Constant or compile-time predicate | Conditions, layouts and other consumers |
-| Safety summary | Call sites and dependent summaries |
-| LIR or inline body | Owning part and parts embedding it |
-| Source locations | Editor ranges, debug data and panic traces |
+| Where a name is visible | What looked it up |
+| A signature, or which hooks there are | Calls, conversions and operators that chose among them |
+| A body | That body, and its moves and loans |
+| What a closure captures | Its layout, copies, loans and threads |
+| A constant or a condition | Layouts and arms that read it |
+| What a function does to what it is given (`Summary`) | Its callers, and theirs if their own changed |
+| LIR, or a `=>` body | The parts it is in |
+| Only positions | Debug information, traces, the editor's index |
 
-Key a generic instance by its declaration, arguments and relevant
-environment. Record unsuccessful lookups too. Adding `Player.update` can
-change a previously false `@has_method`. Adding `@on_copy` can change
-ownership decisions without changing a field. Track hooks, reflection,
-array lengths, `=>` bodies used at compile time and build conditions.
+- **Summaries are the dangerous part.** Keep `NUMBERS.for_each(ref drain)` as it is, and change
+  `drain` from clearing `OTHERS` to clearing `NUMBERS`. No signature changed, and the caller must now
+  give `E099`. Undo it, and the error must go. Functions that call each other are solved
+  together from the start, above all when a call goes away. `E103` stays a check of the
+  whole program over kept facts until the pieces are shown to agree.
+- An incomplete or cancelled result proves nothing, and is never kept as a good one.
+- **Kept on disk?** Not at first. The kept objects of 22.3 stay.
+- **Done when** a changed literal checks one body, a new hook checks everything it reaches,
+  and 10,000 random edits (deleted, renamed, broken, mended, undone, cancelled halfway) each give
+  what a build from nothing gives.
 
-Share syntax across Waffle projects where inputs agree. Check namespace
-mounts, usings, target, features, mode, embedded bytes and observed
-`@builtin.Build` values before sharing semantic results. Fall back to
-broader invalidation whenever a dependency cannot be established.
+## Stage 10: Answers while typing (L)
 
-**Exit** when editing a literal in one ordinary function rechecks that
-body and leaves unrelated callers alone, while adding a previously absent
-hook or member rechecks every affected instance.
+- **Parse at once, answer what was asked first**, then the rest. Members after a `.` need the type of
+  one expression, not the project.
+- Ownership errors and those of the whole program come when they are ready. Until then the last
+  ones are not shown as today's.
+- **Several threads** for bodies, if it pays. For the Rust compiler it was measured and
+  dropped (22.5): 180 ms, for a type table several threads agree on. Here bodies return their results,
+  so it costs less. Results are joined in a fixed order, and the count of threads changes no error,
+  no symbol and no byte.
+- **Goals**, for Waffle's editor, 95 times out of 100. They are set again from stage 0's numbers:
 
-## Phase 4. Preserve safety across edits
+| | Goal |
+|---|---:|
+| Hover, go to definition | 2 ms |
+| Members, syntax errors | 10 ms |
+| Errors in the function being typed in | 30 ms |
+| Errors in the project after an edit | 100 ms |
+| Watch: from saving to a program | 250 ms |
+| A check from nothing | 500 ms |
+| A Debug build from nothing | 1.5 s |
 
-Port the clean ownership and safety passes first. Compare against Rust
-before allowing reuse. Keep local moves, copies, drops, reference sources
-and exclusive loans tied to the checked body and its dependencies.
+---
 
-Cache what each function can change, retain, return by reference or
-access through globals and callbacks. Include indirect call targets and
-thread starts. Follow [stays](../crates/lilac-typeck/src/stays.rs) and
-the [fixed-point solver](../crates/lilac-typeck/src/fixpoint.rs).
+## Risks
 
-Use the existing [callback cases](../crates/lilac-cli/tests/stays.rs#L207)
-as an incremental test. Keep `NUMBERS.for_each(ref drain)` unchanged.
-Change `drain` from clearing `OTHERS` to clearing `NUMBERS`. Its signature
-is unchanged. Its effects now invalidate the caller's borrow. Recheck the
-call site and report `E099`. Undo the edit and require the error to clear.
-Even when the caller's own outward effects stay the same, its local use
-of the changed callee still needs validation.
+- **Two compilers to keep alike.** The cost grows with every month between stages 4 and 8.
+  Hence the still language in stage 5, and no feature in only one of them.
+- **A bug that builds itself.** Wrong code in the compiler can make a compiler that hides it. The
+  Rust compiler stays able to build the Lilac one until the switch, and the chain from it is kept after.
+- **It is slower or bigger than hoped.** Stages 1 and 3 are early to find that out, and what
+  they leave is useful anyway.
+- **`Standard` changes under the compiler.** A mistake there now breaks the compiler too. The last
+  release still works, and builds the fix.
+- **LLVM moves on.** 18 is kept through the port. A newer one is a change of its own, after it.
+- **The people.** Waffle and The Lost Grammar come first. The stages are cut so that stopping
+  after any of them leaves nothing half done.
 
-Rebuild the call graph and its strongly connected components initially.
-Solve affected recursive groups together from the initial facts,
-particularly when an edge disappears or a group splits. Propagate only
-changed results. Keep a full [global race check](../crates/lilac-typeck/src/races.rs)
-over cached facts until incremental propagation agrees on changes to
-entry points, aliases, address-taken functions and thread reachability.
+## To decide
 
-**Exit** when clean and incremental results agree on `E080`, `E099`,
-`E100`, `E101` and `E103`, including edits that remove errors.
+Each with what I would do.
 
-## Phase 5. Run independent work in parallel
-
-Use one persistent [Standard.Threads.ThreadPool](../lib/Standard/Threads/pool.lilac)
-for front-end work. Budget concurrency across checking and LLVM. Compare
-one, two, four and eight workers before increasing the limit. The
-[Rust implementation](../crates/lilac-span/src/parallel.rs) found memory
-contention beyond eight on its test machine.
-
-1. Freeze the available declarations, signatures, hook indexes and types.
-2. Distribute ready function instances. Batch small jobs. Give each job
-   its own output slot and each worker private scratch storage. Use
-   `Threads.parallel(ref jobs).for_each_on` for independent batches.
-3. Merge new structural types and generic requests in a stable order.
-   Remap temporary IDs and deduplicate requests. Queue work waiting on
-   layouts or constants again once its prerequisites are available.
-4. Schedule independent recursive groups as their dependencies finish.
-   Detect dependency cycles explicitly. Workers must never all wait for
-   queued work that only they can run.
-
-Keep diagnostics in source order and base recursion limits on logical
-instantiation chains. Test deeply nested valid and broken input. Rust
-reserves 64 MiB stacks for recursive compiler walks. Standard defaults to
-8 MiB on 64-bit hosts. Measure stack use and move deep walks to explicit
-work lists or provide appropriately sized workers.
-
-**Exit** when varying worker counts and task order preserves diagnostics,
-instantiation decisions and generated output. Keep a serial path for tiny
-edits and measure the point at which parallel work pays off.
-
-## Phase 6. Serve the editor progressively
-
-Parse immediately. Prioritise requested completion, hover and navigation
-over background work. Publish the current revision's results as each
-stage finishes. Keep the full project check running after local answers
-arrive. Debounce expensive background work independently.
-
-| Ready information | Editor can provide |
-|---|---|
-| Text and syntax | Positions, folding and syntax diagnostics |
-| Declarations | Symbols, imports and definitions |
-| Local types | Members, hover and parameter information |
-| Ownership | Copy and move findings, borrowing errors |
-| Cross-function analysis | Callback and thread diagnostics |
-| Lowering and reachability | Live errors and requested IR |
-
-Index uses and copy findings by function and file. Retain intermediate IR
-only on demand. Cancel superseded jobs between batches. Publish only for
-the matching revision. A finished query from an older job may be reused
-after validating its inputs. Never publish a cancelled check as success.
-
-**Exit** when typing `player.` in Waffle gives useful members during an
-unrelated project error, rapid edits never restore stale diagnostics,
-and idle diagnostics agree with the complete check across build arms.
-
-## Phase 7. Generate and link programs
-
-Port lowering and the LIR runtime. Preserve extern and platform checks,
-pruning, live `E031` and `E078` checks, stack traces and verification.
-Use a versioned LIR handoff to the Rust LLVM backend initially. Include
-target settings, symbols, debug metadata and all other backend inputs.
-Reject incompatible or malformed data. Test round trips before relying
-on this boundary for bootstrap.
-
-Keep [stable debug partitions](../crates/lilac-codegen-llvm/src/parts.rs)
-and track inline definitions imported by each part. Measure object churn
-from source mapping separately. Stage 22.3 recorded one rewritten object
-out of 64 for a string edit, 20 for a new `List` instance and 51 for a
-line added atop `list.lilac`. Investigate separating debug and trace data
-where the format allows. Always verify debugger locations and panic lines.
-Measure link time before increasing part count.
-
-**Exit** when programs built through the new front end agree with Rust
-on the run suite, Waffle and The Lost Grammar, with correct debug locations
-and no measured release performance regression beyond benchmark noise.
-
-## Phase 8. Bootstrap and switch over
-
-1. Pin a known Rust compiler and toolchain as stage 0. Build the Lilac
-   compiler with it to produce stage 1.
-2. Build the same Lilac sources with stage 1 to produce stage 2. Repeat
-   with stage 2 to produce stage 3.
-3. Compare stages 2 and 3 under identical settings. Compare verified LIR
-   and executable behaviour. Investigate byte differences and document
-   any unavoidable platform metadata separately.
-4. Run the compiler, Standard, editor, cross-target and application suites
-   with the bootstrapped compiler. Document clean bootstrap and recovery
-   from a known release before changing the default.
-
-Record the remaining Rust backend dependency explicitly. Retiring that
-bridge is a separate milestone. Keep standalone builds working. Consider
-sharing a process between watch and the LSP only after measuring the
-benefit and proving isolation of saved and unsaved revisions.
-
-## Correctness gate throughout
-
-Extend the [rebuild tests](../crates/lilac-cli/tests/rebuild.rs). Replay
-each edit against a clean Rust build, a clean Lilac build and a warm Lilac
-workspace as the corresponding phases become available. Compare accepted
-and rejected programs, diagnostic codes, order and ranges, types, ownership
-decisions, constants, reachable functions, normalised LIR and behaviour.
-
-Include edits to fields, hooks, closures, generic predicates, recursion,
-function pointers, thread starts, library mappings and embedded files.
-Delete, rename, undo, break and repair code. Cancel at different stages,
-vary worker scheduling, corrupt cached artifacts and restart cold.
-Save failing seeds and minimise them into regression tests.
-
-When reuse is uncertain, run the clean path. A fast result that accepts
-an unsafe edit blocks the switch to self-hosting.
+1. **Where the sources live.** In this repository, as the project `compiler/`, one namespace for
+   each of today's crates. The tests are shared, so apart they would drift.
+2. **How much the shape changes during the port.** The table above and nothing more. The other choice, a
+   plain port and then a second pass over the checker, is safer and writes the hardest part twice.
+3. **How long the language stands still.** Stage 5 only. Features before it are fine, but each
+   makes the port longer.
+4. **Which build the compiler ships as.** Release, with its checks. `release-unsafe` was up to a third
+   quicker in the measurements, but an index out of range would become wrong code.
+5. **When the Rust compiler stops being kept up.** At the switch. It stays in the history, tagged.
