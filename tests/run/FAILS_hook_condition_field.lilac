@@ -1,0 +1,14 @@
+// expect-error: E022
+// expect-stderr: error[E022]: only a hook may be declared in an `if` in a type
+// no-standard
+
+Box[T]: structure {
+    value: T
+
+    if @is_copyable(T) {
+        copies: @bit8
+    }
+}
+
+main: function () nothing {
+}

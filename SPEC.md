@@ -2517,6 +2517,30 @@ Memory lifecycle events trigger specific compiler hooks if defined for a type.
 | **`@on_copy`** | `(ref Type) new_copy` | Called when a place is read into a new owner (see §1); `@move` skips it. A type with an `@on_drop` and no `@on_copy` moves instead of copying. You are manually responsible for creating and returning the new copied value (`new_copy`). **Rule:** Extreme care must be taken not to recursively trigger the copy mechanism while constructing `new_copy`. | `copied: Type = variable` -> `copied: Type = @on_copy(ref variable)` |
 | **`@on_drop`** | `(ref Type) nothing` | Called when a full owner of a value goes away (§1), before the value's fields are dropped; a moved-out place is empty and drops nothing. Its own `@on_drop` makes a type move rather than copy, and keeps fields from moving out of it. Used for resource deallocation and cleanup of what this type allocated. | `variable: Type = value` -> `variable: Type = value defer drop(variable)` |
 
+**Hooks with a condition.** An `if` in the body of a generic structure or
+either holds hooks that the type has only for the arguments its condition holds
+of:
+
+```lilac
+List[T]: structure {
+    // ...
+    if @is_copyable(T) {
+        @on_copy: function (self) copy: List[T] { /* ... */ }
+    }
+}
+```
+
+`List` has an `@on_drop`, so a `List[File]`, which has no `@on_copy`, moves. The
+condition is one of reflection tests, or of `=>` functions that name them, joined by
+`and`, `or` and `not`, over the type's generic parameters (`E039` for one that asks
+about none of them). Only hooks go in it (`E022`), but not `@sendable` and
+`@shareable`, whose bodies are conditions already, and it has no `else` (`E001`).
+The bodies are always checked, the condition taken as true. A condition may ask
+about a type that holds the one it belongs to: `Tree { children: List[Tree] }`
+copies, since nothing in it says no, and with a `File` beside the list neither the
+tree nor the list does. A hook with no `if` is there for every argument, and an
+error for those its body does not work with (`E042`).
+
 There is no construction hook: a constructor is a static function, and
 `name: Type.function(args)` declares a variable with one (§5).
 

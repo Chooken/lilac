@@ -21,6 +21,7 @@ mod body;
 mod calls;
 mod closures;
 mod condition_type;
+mod conditional_hooks;
 mod conditions;
 mod constants;
 mod copying;
@@ -589,6 +590,9 @@ impl Checker<'_> {
                 break;
             }
             let def = self.res.def(id);
+            if def.condition.is_some() {
+                self.check_hook_condition(id);
+            }
             // A member hook of a generic type too: its instances are parked
             // until used, so one no instance used is checked here.
             let member_hook = matches!(def.kind, DefKind::Hook(_))

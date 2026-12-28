@@ -388,6 +388,7 @@ impl Checker<'_> {
             }
             _ => None,
         };
+        let assumed = self.assume_condition(&mut fcx, key);
         let body = match &decl.body {
             None => None,
             Some(FuncBody::Block(block)) => {
@@ -413,6 +414,7 @@ impl Checker<'_> {
             }
             Some(FuncBody::Inline(expr)) => Some(self.check_inline_body(&mut fcx, expr, &returns)),
         };
+        self.unassume(&mut fcx, assumed);
         HirFunc {
             key: key.clone(),
             params,

@@ -1,0 +1,17 @@
+// expect-error: E021
+// expect-stderr: error[E021]: no field `missing` on `Box[T]`
+// The body of a hook in an `if` is checked, though no type here has it.
+// no-standard
+
+Box[T]: structure {
+    value: T
+
+    if @is_copyable(T) {
+        @on_copy: function (self) copy: Box[T] {
+            copy = Box[T] { value = self.missing }
+        }
+    }
+}
+
+main: function () nothing {
+}

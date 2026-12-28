@@ -59,11 +59,34 @@ impl CopyRules {
         if self.is_copyable(c, ty, assumed) {
             return None;
         }
+        let found = self.find_blocker(c, ty, assumed, &mut Vec::new());
+        found.or(Some(ty))
+    }
+
+    /// [`CopyRules::copy_blocker`], past the types `seen` on the way, which
+    /// something else keeps from copying.
+    fn find_blocker(
+        &mut self,
+        c: &Checker,
+        ty: TypeRef,
+        assumed: &[TypeId],
+        seen: &mut Vec<TypeId>,
+    ) -> Option<TypeRef> {
+        if self.is_copyable(c, ty, assumed) || seen.contains(&ty.id) {
+            return None;
+        }
+        seen.push(ty.id);
+
         if c.raii_hook("@on_drop", ty.id).is_some() {
-            return Some(ty);
+            // It would copy for other arguments: one of these is in the way.
+            let Some(args) = c.copy_arguments(ty.id) else {
+                return Some(ty);
+            };
+            let mut args = args.into_iter();
+            return args.find_map(|arg| self.find_blocker(c, arg, assumed, seen));
         }
         let mut slots = c.slot_types(ty).into_iter();
-        slots.find_map(|slot| self.copy_blocker(c, slot, assumed))
+        slots.find_map(|slot| self.find_blocker(c, slot, assumed, seen))
     }
 
     /// Whether dropping a `ty` does anything: its own `@on_drop`, or a slot

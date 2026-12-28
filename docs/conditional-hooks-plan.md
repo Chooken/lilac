@@ -3,6 +3,8 @@
 Agreed 2026-12-28, from the second language review. Part 1 is to be built. Part 2 was
 looked at and left alone.
 
+> **Part 1 is built** (roadmap 24.1 and 24.2, 2026-12-29).
+
 ## Part 1: `if` around a hook
 
 `List[File]` is an error today, even when it is empty and nobody copies it. `List` always has

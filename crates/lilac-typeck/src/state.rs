@@ -112,6 +112,12 @@ pub(crate) struct TypeLayouts {
     /// Concrete `tagless either` types laid out so far, with their
     /// definitions, for the payload hook check.
     pub unions: Vec<(TypeId, DefId)>,
+    /// The hooks of the types laid out whose `if` is not decided yet, with
+    /// where the type is named (`conditional_hooks.rs`).
+    pub undecided_hooks: Vec<(FuncKey, Span)>,
+    /// Whether every hook is known, so that a condition may ask for one, and
+    /// none is being decided.
+    pub decides_hooks: bool,
     /// Whether each laid-out type copies, and runs hooks.
     pub copying: CopyRules,
     /// The declarations already reported for storing a `ref` (`E072`,

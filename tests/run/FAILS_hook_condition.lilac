@@ -1,0 +1,17 @@
+// expect-error: E039
+// expect-stderr: error[E039]: a hook's condition asks about its type's generic parameters
+// A hook in an `if` is there for some of a type's arguments. A condition that
+// asks about none of them says nothing.
+// no-standard
+
+Point: structure {
+    x: @bit32
+
+    if @is_copyable(@bit32) {
+        @on_drop: function (self) nothing {
+        }
+    }
+}
+
+main: function () nothing {
+}

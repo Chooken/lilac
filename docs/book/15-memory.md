@@ -180,6 +180,59 @@ first. If something has to change, such as the next number, write a method for i
 `String` and `List` are good examples: their `@on_copy` asks for new heap
 memory and copies the items into it, so the copy owns its own.
 
+A type that takes another as a parameter often copies only when that one does. Put
+the hook in an `if`:
+
+```lilac
+using Standard
+using Standard.Io
+
+Job: structure {
+    name: String
+
+    @on_drop: function (self) nothing {
+        print_line($"done: {self.name}")
+    }
+}
+
+Labeled[T]: structure {
+    value: T
+    label: String
+
+    @on_drop: function (self) nothing {
+        print_line($"dropping {self.label}")
+    }
+
+    if @is_copyable(T) {
+        @on_copy: function (self) copy: Labeled[T] {
+            copy = Labeled[T] { value = self.value, label = $"a copy of {self.label}" }
+        }
+    }
+}
+
+main: function () nothing {
+    number: Labeled[Int] { value = 1, label = "one" }
+    other: Labeled[Int] = number
+    print_line($"{number.label}, {other.label}")
+
+    job: Labeled[Job] { value = Job { name = "sweep" }, label = "a job" }
+    moved: Labeled[Job] = job
+    print_line(moved.label)
+}
+```
+
+```text
+one, a copy of one
+a job
+dropping a job
+done: sweep
+dropping a copy of one
+dropping one
+```
+
+A `Labeled[Int]` copies. A `Labeled[Job]` has no `@on_copy`, so it moves, as a `Job`
+does. `List` and `Map` are made this way. Only hooks can go in such an `if`.
+
 ## `Box`: one value on the heap
 
 `Box[T]` puts one value on the heap and owns it. Boxes move, never copy.

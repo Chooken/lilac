@@ -20,7 +20,7 @@ use std::collections::hash_map::Entry;
 use std::hash::BuildHasherDefault;
 use std::sync::Arc;
 
-use lilac_ast::{Closure, Conditional, Expr, FuncDecl, Item, ItemKind, Type as AstType};
+use lilac_ast::{ArmTest, Closure, Conditional, Expr, FuncDecl, Item, ItemKind, Type as AstType};
 use lilac_error::{codes, Diagnostic, Diags};
 pub use lilac_module::Origin;
 use lilac_module::{Project, Using};
@@ -150,6 +150,9 @@ pub struct Def {
     /// The arm of a top-level conditional it is declared in: it exists only
     /// when that is live ([`Resolved::arm_is_live`]).
     pub arm: Option<ArmId>,
+    /// The condition of the `if` a type's hook is declared in: the type has
+    /// it only where that holds.
+    pub condition: Option<Arc<Expr>>,
     /// Whether no declaration is behind it, so nothing that looks at what a
     /// program declares sees it: a closure's ([`ClosureIds`]), and
     /// [`Resolved::plain_function`].
@@ -162,6 +165,9 @@ pub const CLOSURE: &str = "closure";
 /// The function of a type that makes one from values listed in braces: a
 /// static function like any other, whose name no call can write.
 pub const FROM_VALUES: &str = "@from_values";
+
+/// The hooks whose body is the condition under which they hold.
+const HAS_CONDITION: [&str; 2] = ["@sendable", "@shareable"];
 
 /// What the resolver defines for a closure.
 #[derive(Clone, Copy, Debug)]
@@ -977,6 +983,7 @@ impl Collector<'_> {
             generic_types: Vec::new(),
             doc: None,
             arm: self.arm,
+            condition: None,
             synthetic: false,
         }
     }
@@ -1249,6 +1256,10 @@ impl Collector<'_> {
                 self.members(owner, items, Visibility::Private);
                 continue;
             }
+            if let ItemKind::Conditional(conditional) = &item.kind {
+                self.conditional_hooks(owner, conditional);
+                continue;
+            }
             if matches!(
                 item.kind,
                 ItemKind::Object { .. } | ItemKind::Enum { .. } | ItemKind::Alias { .. }
@@ -1268,6 +1279,58 @@ impl Collector<'_> {
                 _ => self.add_member(owner, &item.name, id, item.span),
             }
         }
+    }
+
+    /// Collects the hooks of an `if` in the body of `owner`, the only things
+    /// that go there.
+    fn conditional_hooks(&mut self, owner: DefId, conditional: &Conditional) {
+        for arm in &conditional.arms {
+            let ArmTest::If(condition) = &arm.test else {
+                continue;
+            };
+            let condition = Arc::new(condition.clone());
+
+            for item in &arm.items {
+                if matches!(item.kind, ItemKind::Error { .. }) {
+                    continue;
+                }
+                let is_hook = matches!(item.kind, ItemKind::Func(_))
+                    && item.name.starts_with('@')
+                    && item.name != FROM_VALUES;
+                if !is_hook || HAS_CONDITION.contains(&item.name.as_str()) {
+                    self.not_a_hook(item);
+                    continue;
+                }
+                if let Some(id) = self.item(item, Visibility::Public, Some(owner)) {
+                    self.resolved.defs[id.0 as usize].condition = Some(condition.clone());
+                    self.body_mut(owner).hooks.push(id);
+                }
+            }
+        }
+    }
+
+    /// `E022` for what is no hook, or needs no `if`, in one in a type.
+    fn not_a_hook(&mut self, item: &Item) {
+        let span = if item.name.is_empty() {
+            item.span
+        } else {
+            leading_name_span(item.span, &item.name)
+        };
+        let mut diagnostic = Diagnostic::error(
+            codes::E022,
+            "only a hook may be declared in an `if` in a type",
+        );
+        diagnostic = if HAS_CONDITION.contains(&item.name.as_str()) {
+            let text = format!("`{}` is a condition itself", item.name);
+            diagnostic
+                .label(span, true, text)
+                .help("write the test in its body, with `and`")
+        } else {
+            diagnostic
+                .label(span, true, "declare this outside the `if`")
+                .note("a type has the same fields and functions whatever its arguments are")
+        };
+        self.diags.emit(diagnostic);
     }
 
     /// `E036`: types are declared only at the top level of a file.

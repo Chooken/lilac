@@ -693,9 +693,9 @@
   `Standard.Collections.List` (`tests/standard/src/Collections/list`) shifts with
   `move_to` and copies in with `copy_to`. A `List` copies (its
   `@on_copy` copies the elements into memory from the same allocator,
-  `Collections/list_copies`), so `List[T]` needs a copyable `T`: a
-  move-only one fails the hook, `E042` traced to the user's `List[…]`
-  (`FAILS_list_of_move_only`). `Box` stays move-only, the single-owner
+  `Collections/list_copies`) in an `if @is_copyable(T)`, so a list of
+  what only moves is move-only, as a `Map` is (`Collections/move_only`).
+  What copies an element (`add_view`, `add_slice`) is `E042` there. `Box` stays move-only, the single-owner
   wrapper (`docs/copies-plan.md`). `List.new`, `Map.new` and `Set.new` are
   constant: a `Memory` that has allocated nothing has block address 0
   (`Memory/memory.lilac`: `MemoryBlock`, a tagless either of the address
@@ -2760,6 +2760,16 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   `@bit8`), once for all instances, and only the rest fold into `E042`
   (`tests/run/FAILS_generic_body_own_error.lilac`). `E051` keeps its
   first-origin `instantiation chain:` note.
+- Hooks in an `if` in a type (`lilac-typeck/src/conditional_hooks.rs`, SPEC
+  "Hooks with a condition"): the parser makes an `ItemKind::Conditional`, the
+  resolver sets `Def::condition` on each hook. `register_conditional` puts one in
+  the hook table as if its condition held, and `decide_hooks`, once no type is
+  half laid out and every hook is known, takes out those whose condition does not,
+  until none is left to take, so a type that holds a list of itself copies unless
+  something else says no. A template has them all, and its body assumes the
+  condition (`assume_condition`). `check_hook_condition` runs with the templates,
+  since it may ask for template instances. `CopyRules::copy_blocker` looks past a
+  copy hook that is not there, to the argument in the way.
 - A generic instance's member hooks register with the type
   (`register_instance_hooks`) but their bodies are `State::Parked`
   (`Checker::park`) until a use (`Checker::use_hook`: a hook call, an

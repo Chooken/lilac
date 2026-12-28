@@ -179,6 +179,7 @@ impl Checker<'_> {
         // A type being laid out is no part of what the value uses.
         let stack = std::mem::take(&mut self.layouts.type_stack);
         let deferred = std::mem::take(&mut self.layouts.deferred_refs);
+        let undecided = std::mem::take(&mut self.layouts.undecided_hooks);
         let mut fcx = FnCx::new(Span::dummy());
         let mut hir = self.check_expr(&mut fcx, expr, want.map(|ty| ty.id));
         let text = self.literal_text(&hir);
@@ -189,6 +190,7 @@ impl Checker<'_> {
         let cycle = if open { None } else { self.check_used(&hir) };
         self.layouts.type_stack = stack;
         self.layouts.deferred_refs = deferred;
+        self.layouts.undecided_hooks.extend(undecided);
         if hir.ty.is_error() || self.diags.error_count() > errors {
             return Constant::Failed;
         }

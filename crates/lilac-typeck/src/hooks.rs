@@ -3,6 +3,7 @@
 //! every operator, conversion, hole and drop asks for one, so none of
 //! them walks the whole list.
 
+use lilac_hir::FuncKey;
 use lilac_span::hash::HashMap;
 
 use lilac_ty::TypeId;
@@ -62,5 +63,15 @@ impl Hooks {
                 .push(index);
         }
         overloads.all.push(hook);
+    }
+
+    /// Takes the overload `key` of hook `name` out again.
+    pub(crate) fn remove(&mut self, name: &str, key: &FuncKey) {
+        let Some(overloads) = self.by_name.remove(name) else {
+            return;
+        };
+        for hook in overloads.all.into_iter().filter(|hook| hook.key != *key) {
+            self.add(name.to_owned(), hook);
+        }
     }
 }

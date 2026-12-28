@@ -167,6 +167,8 @@ impl Checker<'_> {
             .iter()
             .partition(|def| self.needs_length(**def, &late));
         self.collect_hooks_of(&first);
+        self.layouts.decides_hooks = true;
+        self.decide_hooks();
         if aliases && !late.is_empty() {
             self.resolve_aliases(&HashSet::default());
         }

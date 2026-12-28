@@ -564,6 +564,7 @@ impl Checker<'_> {
         self.layouts.named_at = named_at;
         self.layouts.type_stack.pop();
         self.layouts.type_counts.insert(def, count - 1);
+        self.decide_hooks();
         laid_out
     }
 
@@ -848,6 +849,10 @@ impl Checker<'_> {
                 def: hook,
                 args: args.to_vec(),
             };
+            if self.res.def(hook).condition.is_some() {
+                self.register_conditional(key, span);
+                continue;
+            }
             let raii = is_raii_hook(&self.res.def(hook).name);
             let registered = if raii && !self.work.park_hooks {
                 self.request(key.clone(), span)

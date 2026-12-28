@@ -1,0 +1,130 @@
+// A hook in an `if` in a type: the type has it only for the arguments its
+// condition holds of. `Bag` copies exactly when its elements do.
+
+using Standard
+using Standard.Memory
+using Transcript
+
+File: structure {
+    id: Int
+    @on_drop: function (self) nothing { print($"-{self.id} ") }
+}
+
+Bag[T]: structure {
+    data: Memory[T]
+    count: Int
+
+    new: function () Bag[T] => Bag[T] { data = Memory[T].empty() count = 0 }
+
+    add: function (self, value: T) nothing {
+        self.data.resize(self.count + 1)
+        @write(ref self.data.get(self.count), value)
+        self.count += 1
+    }
+
+    get: function (self, index: Int) value: ref T { value = ref self.data.get(index) }
+
+    @on_drop: function (self) nothing {
+        index: Int = 0
+
+        loop if index < self.count {
+            @drop(ref self.data.get(index))
+            index += 1
+        }
+    }
+
+    if @is_copyable(T) {
+        @on_copy: function (self) copy: Bag[T] {
+            copy = Bag[T].new()
+            index: Int = 0
+
+            loop if index < self.count {
+                copy.add(self.data.get(index))
+                index += 1
+            }
+        }
+    }
+}
+
+// Each asks of itself. The first copies, since nothing says no.
+Tree: structure { value: Int children: Bag[Tree] }
+Forest: structure { trees: Bag[Forest] file: File }
+Left: structure { rights: Bag[Right] }
+Right: structure { lefts: Bag[Left] file: File }
+
+// A type with neither, whatever it holds.
+Slot[T]: either {
+    Empty
+    Full: T
+
+    @on_drop: function (self) nothing { print("slot ") }
+
+    if @is_copyable(T) {
+        @on_copy: function (self) copy: Slot[T] { copy = .Empty }
+    }
+}
+
+// A test with a name, and what it lets the body rely on.
+has_size[T]: function () Bool => @has_method(T, size, function (readonly T) Int)
+
+Sized: structure {
+    n: Int
+    size: function (self: readonly Sized) Int => self.n
+}
+
+Shown[T]: structure {
+    value: T
+
+    if has_size[T]() {
+        @format: function (self: readonly Shown[T], out: ref Formatter) nothing {
+            out.write($"size {self.value.size()}")
+        }
+    }
+}
+
+copies[T]: function () text: String {
+    text = "moves "
+
+    if @is_copyable(T) {
+        text = "copies "
+    }
+}
+
+program: function () nothing {
+    print($"{copies[Bag[Int]]()}{copies[Bag[File]]()}{copies[Bag[Bag[File]]]()}\n")
+    print($"{copies[Tree]()}{copies[Forest]()}{copies[Left]()}{copies[Right]()}\n")
+    print($"{copies[Slot[Int]]()}{copies[Slot[File]]()}\n")
+    {
+        numbers: Bag[Int] = .new()
+        numbers.add(1)
+        others: Bag[Int] = numbers
+        numbers.add(2)
+        print($"{numbers.count} {others.count}\n")
+    }
+    {
+        files: Bag[File] = .new()
+        files.add(File { id = 1 })
+        files.add(File { id = 2 })
+        moved: Bag[File] = files
+        print($"{moved.get(1).id} ")
+    }
+    print("\n")
+    {
+        tree: Tree { value = 1, children = .new() }
+        tree.children.add(Tree { value = 2, children = .new() })
+        copy: Tree = tree
+        tree.children.get(0).value = 3
+        print($"{copy.children.get(0).value}\n")
+    }
+    {
+        empty: Slot[File] = .Empty
+        moved: Slot[File] = empty
+    }
+    shown: Shown[Sized] { value = Sized { n = 4 } }
+    print($"\n{shown}\n")
+}
+
+test "conditional_hooks" {
+    program()
+    Transcript.expect_printed("copies moves moves \ncopies moves moves moves \ncopies moves \n2 1\n2 -1 -2 \n2\nslot \nsize 4\n")
+}

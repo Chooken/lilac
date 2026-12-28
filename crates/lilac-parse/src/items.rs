@@ -35,14 +35,14 @@ impl Parser {
             return self.parse_private_block(diags, in_object);
         }
         if matches!(self.peek().kind, TokenKind::KwIf | TokenKind::KwMatch) {
-            if in_object {
+            if in_object && self.peek().kind == TokenKind::KwMatch {
                 return Err(Self::err(
                     diags,
                     self.peek().span,
-                    "a conditional `if`/`match` over items is top-level only",
+                    "a `match` over items is top-level only: a type has only an `if` around a hook",
                 ));
             }
-            return self.parse_conditional_item(diags);
+            return self.parse_conditional_item(diags, in_object);
         }
         if self.at_test() {
             if in_object {
@@ -722,10 +722,12 @@ impl Parser {
         Ok(items)
     }
 
-    /// A top-level `if` chain or `match` over items, one nesting level.
+    /// A top-level `if` chain or `match` over items, or an `if` around hooks
+    /// in a type, one nesting level.
     fn parse_conditional_item(
         &mut self,
         diags: &mut lilac_error::Diags,
+        in_object: bool,
     ) -> Result<Item, ErrorGuaranteed> {
         let start = self.peek().span;
         self.nested(
@@ -739,7 +741,7 @@ impl Parser {
             },
             |p, diags| {
                 let conditional = if p.peek().kind == TokenKind::KwIf {
-                    p.parse_item_if(diags)?
+                    p.parse_item_if(diags, in_object)?
                 } else {
                     p.parse_item_match(diags)?
                 };
@@ -753,17 +755,19 @@ impl Parser {
         )
     }
 
-    /// `if a { items } else if b { items } else { items }`.
+    /// `if a { items } else if b { items } else { items }`; in a type, with
+    /// no `else`.
     fn parse_item_if(
         &mut self,
         diags: &mut lilac_error::Diags,
+        in_object: bool,
     ) -> Result<Conditional, ErrorGuaranteed> {
         let mut arms = Vec::new();
         let mut els = None;
         loop {
             let keyword = self.bump();
             let cond = self.with_struct_lit(false, |p| p.parse_expr(diags))?;
-            let items = self.parse_item_block(diags, false, "`if` items")?;
+            let items = self.parse_item_block(diags, in_object, "`if` items")?;
             arms.push(ItemArm {
                 test: ArmTest::If(cond),
                 items,
@@ -771,6 +775,13 @@ impl Parser {
             });
             if self.peek().kind != TokenKind::KwElse {
                 break;
+            }
+            if in_object {
+                return Err(Self::err(
+                    diags,
+                    self.peek().span,
+                    "an `if` around a hook has no `else`: where it is false, the hook is not there",
+                ));
             }
             self.bump();
             if self.peek().kind != TokenKind::KwIf {
@@ -890,9 +901,11 @@ impl Parser {
             if self.peek().kind == TokenKind::Eof {
                 return Err(Self::unclosed(diags, &open, "either body", self.peek()));
             }
-            let is_member = matches!(self.peek().kind, TokenKind::At | TokenKind::KwPrivate)
-                || (self.peek().kind == TokenKind::Ident
-                    && self.peek_at(1).kind == TokenKind::LBracket)
+            let is_member = matches!(
+                self.peek().kind,
+                TokenKind::At | TokenKind::KwPrivate | TokenKind::KwIf | TokenKind::KwMatch
+            ) || (self.peek().kind == TokenKind::Ident
+                && self.peek_at(1).kind == TokenKind::LBracket)
                 || (self.peek().kind == TokenKind::Ident
                     && self.peek_at(1).kind == TokenKind::Colon
                     && matches!(

@@ -127,7 +127,8 @@ pub enum ItemKind {
     },
     /// A top-level `if` or `match` over items. Only the arm its constant
     /// condition selects exists: the driver splices it in place before the
-    /// program is resolved.
+    /// program is resolved. In a type's body, an `if` with one arm around
+    /// hooks, which a type has where the condition holds.
     Conditional(Conditional),
     /// `test "name" { … }`: a test, checked like a function with no
     /// parameters or outs, which nothing can name. The item's `name` is the
