@@ -108,21 +108,6 @@ Studio once and look.
 
 Follow-up work from the review of stage 25 on 2026-12-28.
 
-### 27.1 Quicker lines (S)
-
-Finding the line breaks takes most of the time of `lines()` and `line_view()`: about 12 ms
-for 20,000 lines (858 KB), as much as `lines()` takes with all its copies. Both go through
-the text a character at a time with `Unicode.next_grapheme_boundary`.
-
-- **They need no characters.** Unicode always ends a character before and after a line break,
-  but between `\r` and `\n`. So a scan of the bytes finds the same lines: `0x0A` to `0x0D`,
-  and the UTF-8 of U+0085, U+2028 and U+2029.
-- Most bytes are none of those. `Memory`'s functions and `skip_graphemes` already look at a
-  word at a time and show how.
-- One private function finds the next break, for both.
-- **Done when** both give what they gave before on made-up text with every kind of break,
-  accents and emoji, and `bench/views` shows them several times quicker.
-
 ### 27.2 Quicker searching that ignores case (S-M)
 
 The search of the book's chapter 12 took 24 ms with `contains_ignoring_case`, and 15 ms the old

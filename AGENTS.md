@@ -637,6 +637,8 @@
   give borrowed text. A `StringView` checks both byte offsets against
   the current string and its scalar boundaries on each read. Its `find`
   gives a range in the original string. `to_string` copies the piece.
+  Both line walks use `String.line_break` on valid UTF-8. Keep its
+  break set in sync with `Character.is_newline_scalar` and CRLF together.
   `String.bytes()`/`scalars()` are the same over a string
   (`string_views.lilac`: `StringByteView`, `StringScalarView`, a
   `readonly String` and byte offsets, checked against the string's count on every

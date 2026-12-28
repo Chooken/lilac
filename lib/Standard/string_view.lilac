@@ -140,20 +140,8 @@ StringLineView: scoped structure {
             fail
         }
 
-        at: Int = 0
-
-        loop if at < bytes.get_count() {
-            end: Int = Unicode.next_grapheme_boundary(bytes, at)
-
-            if Character.is_newline_scalar(String.scalar_at(bytes, at)) {
-                line = self.rest.take(at, end - at)
-                return
-            }
-
-            at = end
-        }
-
-        line = self.rest.take(at, 0)
+        at: Int, after: Int = String.line_break(bytes, 0)
+        line = self.rest.take(at, after - at)
     }
 }
 

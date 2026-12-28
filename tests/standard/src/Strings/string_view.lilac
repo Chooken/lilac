@@ -1,5 +1,6 @@
 using Standard
 using Standard.Testing
+using Standard.Collections
 
 test "borrowed lines keep empty lines and leave off the last break" {
     input: String = "one\r\n\ntwo\rthree\u{2028}four\u{85}"
@@ -69,4 +70,42 @@ test "a borrowed string checks its range after shrinking" {
     text.clear()
     expect_check_failed("Index 3 is past the end of a 0-byte string.")
     piece.get_count()
+}
+
+test "borrowed and owned lines agree at every byte of a word" {
+    breaks: List[String] { "\n", "\u{B}", "\u{C}", "\r", "\r\n", "\u{85}", "\u{2028}", "\u{2029}" }
+    prefix: String = "abcdefgh"
+
+    loop if prefix.bytes().get_count() < 17 {
+        input: String = .new("")
+
+        breaks.view().for_each((gap) {
+            input.add($"{prefix}{gap}e\u{301}👩‍🚀¢€{gap}{gap}")
+        })
+
+        input.add("tail")
+        owned: List[String] = input.lines()
+        lines: StringLineView = input.line_view()
+        i: Int = 0
+
+        loop if lines.next() -> line: StringView {
+            expect(line == owned.read(i))
+
+            if i == 24 {
+                expect(line == "tail")
+            } else if i % 3 == 0 {
+                expect(line == prefix)
+            } else if i % 3 == 1 {
+                expect(line == "e\u{301}👩‍🚀¢€")
+            } else {
+                expect(line == "")
+            }
+
+            i += 1
+        }
+
+        expect_equal(i, 25)
+        expect_equal(owned.get_count(), i)
+        prefix.add("x")
+    }
 }

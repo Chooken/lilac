@@ -2970,6 +2970,21 @@ Best times in ns per operation, Windows x86-64 Release, `bench/string`:
 
 ---
 
+## Stage 27: The review of stage 25
+
+### 27.1 Quicker lines
+
+Both walks call `String.line_break` on valid UTF-8. It skips eight
+ordinary ASCII bytes at once and recognizes CRLF as one break. Tests
+put every kind of break at different offsets, with accents and emoji.
+
+In three runs of `bench/views` (Windows x86-64 Release, best of seven
+per run), the best search over 20,000 lines went from 12.90 to 2.03 ms
+for `lines()` and 10.24 to 0.43 ms for `line_view()`. The unrelated
+indexed and callback loops both went from 60.8 to 60.5 µs.
+
+---
+
 ## Appendix: where each old item went
 
 "Roadmap" means it is still open, in [the roadmap](roadmap.md).

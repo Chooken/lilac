@@ -6,6 +6,12 @@ each can be reviewed apart from the engine. Every one is beginner
 friendly, names no engine, SDL or Slang concept, and is tested in
 `tests/standard` in Debug and Release.
 
+## Finding line breaks (27.1)
+
+`String.lines()` and `StringLineView.next()` now scan for the same breaks
+in UTF-8 bytes. See `string.lilac`, `string_view.lilac` and the offset
+tests in `tests/standard/src/Strings/string_view.lilac`.
+
 ## Appending text that reads the destination (26.2)
 
 `String.add` and `add_line` finish formatting holes before changing the

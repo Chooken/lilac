@@ -499,17 +499,11 @@ String: structure {
         bytes: UnsafeSlice[Byte] = self.byte_slice()
         pieces = List[String].new()
         start: Int = 0
-        at: Int = 0
-        loop if at < bytes.get_count() {
-            end: Int = Unicode.next_grapheme_boundary(bytes, at)
-            if Character.is_newline_scalar(scalar_at(bytes, at)) {
-                pieces.add(of_valid(bytes.slice(Range.of(start, at))))
-                start = end
-            }
-            at = end
-        }
-        if start < bytes.get_count() {
-            pieces.add(of_valid(bytes.slice(Range.of(start, bytes.get_count()))))
+
+        loop if start < bytes.get_count() {
+            at: Int, after: Int = line_break(bytes, start)
+            pieces.add(of_valid(bytes.slice(Range.of(start, at))))
+            start = after
         }
     }
 
@@ -878,6 +872,57 @@ String: structure {
                 }
                 at += length
             }
+        }
+
+        /// The next line break in valid UTF-8, or the end twice.
+        line_break: function (bytes: UnsafeSlice[Byte], from: Int) at: Int, after: Int {
+            count: Int = bytes.get_count()
+            at = from
+
+            loop if at < count {
+                // Skip eight ASCII bytes in 0x0E..0x7F. Subtracting
+                // 14 sets a high bit in the first byte below 14. An
+                // original high bit means we must look for Unicode too.
+                if count - at >= 8 {
+                    word: @bit64 = 0x0
+                    @memcpy(ref word as ref unknown, ref bytes.get(at) as ref unknown, 0x8)
+                    low: @bit64 = @i_sub_64(word, 0x0E0E0E0E0E0E0E0E)
+
+                    if @bit_and_64(@bit_or_64(word, low), 0x8080808080808080) == 0x0 {
+                        at += 8
+                        continue
+                    }
+                }
+
+                byte: Byte = bytes.get(at)
+
+                if byte >= 0x0A and byte <= 0x0D {
+                    after = at + 1
+
+                    if byte == 0x0D and after < count and bytes.get(after) == 0x0A {
+                        after += 1
+                    }
+                    return
+                }
+
+                if byte == 0xC2 and bytes.get(at + 1) == 0x85 {
+                    after = at + 2
+                    return
+                }
+
+                if byte == 0xE2 and bytes.get(at + 1) == 0x80 {
+                    last: Byte = bytes.get(at + 2)
+
+                    if last == 0xA8 or last == 0xA9 {
+                        after = at + 3
+                        return
+                    }
+                }
+
+                at += 1
+            }
+
+            after = at
         }
 
         /// The first whole-character match for a case-folded needle.
