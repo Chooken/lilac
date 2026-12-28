@@ -29,6 +29,32 @@ borrowed: function (query: readonly String, contents: readonly String) results: 
     }
 }
 
+// Measure folding separately from walking. All three searches keep
+// the original matching lines, including their spelling.
+fold_lines: function (query: readonly String, contents: readonly String) results: List[String] {
+    needle: String = query.case_folded()
+    results = .new()
+    lines: List[String] = contents.lines()
+    view: MemoryView[String] = lines.view()
+
+    loop if view.next() -> line: readonly String {
+        if line.case_folded().contains(needle) {
+            results.add(line)
+        }
+    }
+}
+
+ignore_case: function (query: readonly String, contents: readonly String) results: List[String] {
+    results = .new()
+    lines: StringLineView = contents.line_view()
+
+    loop if lines.next() -> line: StringView {
+        if line.contains_ignoring_case(query) {
+            results.add(line.to_string())
+        }
+    }
+}
+
 best: function (work: scoped function () nothing) nanos: Uint64 {
     nanos = Uint64.MAX
     run: Int = 0
@@ -55,6 +81,31 @@ main: function () nothing {
     }
 
     print_line($"20,000 lines, 200 matches: lines {before} ns, line_view {after} ns")
+
+    mixed: String = "FrOg"
+    folded: Uint64 = best({ matches += fold_lines(mixed, text).get_count() })
+    compared: Uint64 = best({ matches += ignore_case(mixed, text).get_count() })
+
+    if matches != 5600 {
+        @panic("wrong case-insensitive count")
+    }
+
+    letters: Int = 0
+    query_only: Uint64 = best({
+        i: Int = 0
+
+        loop if i < 20000 {
+            letters += mixed.case_folded().bytes().get_count()
+            i += 1
+        }
+    })
+
+    if letters != 560000 {
+        @panic("wrong folded length")
+    }
+
+    print_line($"Folding the query 20,000 times: {query_only} ns")
+    print_line($"Ignoring case: fold lines {folded} ns, compare in place {compared} ns")
 
     values: List[Int] = .new()
     Range.of(0, 100000).for_each((n) { values.add(n) })

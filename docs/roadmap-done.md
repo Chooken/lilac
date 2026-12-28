@@ -2983,6 +2983,25 @@ per run), the best search over 20,000 lines went from 12.90 to 2.03 ms
 for `lines()` and 10.24 to 0.43 ms for `line_view()`. The unrelated
 indexed and callback loops both went from 60.8 to 60.5 µs.
 
+### 27.2 Searching without regard to case
+
+Skip standalone ASCII bytes that cannot begin a match. Fall back to
+whole characters at non-ASCII starts, including the Kelvin sign, and
+at boundaries where another scalar can join the ASCII one.
+
+Best times in ms over three runs of `bench/views`, Windows x86-64 Release.
+Folding the query was only a small part of the original cost.
+
+| Operation | Before | After |
+|---|---:|---:|
+| Compare in place, ignoring case | 11.1211 | 2.2205 |
+| Fold owned lines first | 3.9097 | 3.8526 |
+| Fold the query 20,000 times | 1.0627 | 1.0456 |
+| Case-sensitive, owned | 2.1445 | 2.1392 |
+| Case-sensitive, borrowed | 0.4186 | 0.4203 |
+| Indexed loop | 0.0598 | 0.0596 |
+| Callback loop | 0.0596 | 0.0597 |
+
 ---
 
 ## Appendix: where each old item went

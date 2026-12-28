@@ -108,23 +108,6 @@ Studio once and look.
 
 Follow-up work from the review of stage 25 on 2026-12-28.
 
-### 27.2 Quicker searching that ignores case (S-M)
-
-The search of the book's chapter 12 took 24 ms with `contains_ignoring_case`, and 15 ms the old
-way, which folds each line and then uses `contains` (best runs, Release, not a quiet computer).
-25.2 only measured the search that minds case.
-
-- Measure first which part it is. `String.find_folded` tries a match at every character, and
-  finds where the next one starts with `next_grapheme_boundary`. It is likely that, more than
-  folding the query again for each line.
-- An ASCII byte with another after it is a whole character, but for `\r\n`, so the next start is
-  one byte on. `end_of_folded` has that test already.
-- A quick look at the first byte rules out most starts. Careful: some characters outside ASCII fold
-  to ASCII letters, such as the Kelvin sign to `k`, so only an ASCII byte may be ruled out so.
-- `String.find_ignoring_case` gets quicker with it.
-- **Done when** `bench/views` has this search too, it is no slower than the old way, and
-  `tests/standard`'s cases for `ß` and accents pass, with a new one for the Kelvin sign.
-
 ### 27.3 Copies and moves underlined (S-M)
 
 Decided 2026-12-28: in place of words between the code, the editor underlines the value that is

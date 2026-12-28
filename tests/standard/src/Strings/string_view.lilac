@@ -109,3 +109,17 @@ test "borrowed and owned lines agree at every byte of a word" {
         prefix.add("x")
     }
 }
+
+test "borrowed case searches find the Kelvin sign and keep whole characters" {
+    text: String = "aaaKelvin, Straße, e\u{301}\r\n"
+    expect(text.view().contains_ignoring_case("KELVIN"))
+    expect(text.view().contains_ignoring_case("aaK"))
+    accent: String = "e\u{301}"
+    expect(not accent.view().contains_ignoring_case("E"))
+    range: StringRange = text.find_ignoring_case("k") else { fail_with("missing Kelvin sign") }
+    expect_equal(text.slice(range), "K")
+    expect(text.view().contains_ignoring_case("STRASSE"))
+    expect(not text.view().contains_ignoring_case("e\r"))
+    expect(not text.view().contains_ignoring_case("\n"))
+    expect(text.view().contains_ignoring_case(""))
+}

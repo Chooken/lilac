@@ -6,6 +6,13 @@ each can be reviewed apart from the engine. Every one is beginner
 friendly, names no engine, SDL or Slang concept, and is tested in
 `tests/standard` in Debug and Release.
 
+## Searching without regard to case (27.2)
+
+`String.find_ignoring_case` and `StringView.contains_ignoring_case`
+skip impossible ASCII starts in `string.lilac`. Whole-character
+matching still applies. See the Kelvin sign and accent tests in
+`tests/standard/src/Strings/string_view.lilac` and `bench/views`.
+
 ## Finding line breaks (27.1)
 
 `String.lines()` and `StringLineView.next()` now scan for the same breaks
