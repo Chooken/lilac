@@ -402,7 +402,8 @@ before it becomes a step.
   to read for a beginner. A test hands those things in instead.
 - **Number types with limits**, such as a month from 1 to 12. A `=>` constructor that panics
   is already an error while compiling for a constant outside them (`E085`).
-- **Going on after a panic.** A panic ends the program.
+- **Going on after a panic in the same thread.** One that ends only a thread that asked for it is
+  planned with the compiler in Lilac (`docs/self-host-plan.md`).
 - **Bitwise operators on `Int`.** They belong to the `Bits` types.
 - **A control-flow graph between HIR and LIR.** Nothing is broken. Revisit it
   if a fourth pass has to encode loops and early exits.
