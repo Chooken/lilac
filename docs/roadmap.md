@@ -216,17 +216,29 @@ way, which folds each line and then uses `contains` (best runs, Release, not a q
 - **Done when** `bench/views` has this search too, it is no slower than the old way, and
   `tests/standard`'s cases for `ß` and accents pass, with a new one for the Kelvin sign.
 
-### 27.3 Copy hints that stay while typing (S)
+### 27.3 Copies and moves underlined (S-M)
 
-The language server answers `textDocument/inlayHint` with nothing from an edit until the next
-compile is done, so the hints should vanish and come back at every key. (Read in the code, not
-yet seen in VS Code.)
+Decided 2026-12-28: in place of words between the code, the editor underlines the value that is
+copied or moved, and the hover says which. Nothing in the text shifts. It also ends a likely
+flicker: the server gives no inlay hints from an edit until the next compile is done, while VS Code
+moves an underline along with the text by itself.
 
-- Between compiles, answer from the last one, moved along with the edits. `documents.rs` keeps
-  those edits for completion, but `map_offset` goes from the new text to the old, and this needs
-  the other way. A hint inside replaced text is left out.
-- **Done when** a test edits a line above a hint and gets the hint one line further down, before
-  any compile, and one edits the hint's own text and gets none.
+- **Three looks:** a copy that runs a hook, a move, and a value in a generic that may copy
+  (`Finding::ownership` has the three). Each has a color of its own that a theme or a user can change
+  (`contributes.colors` in the extension's `package.json`, with a default for light and dark), and a line
+  of its own (solid, dotted, dashed), for those who can't tell the colors apart.
+- **The extension draws them** as decorations (`createTextEditorDecorationType`), from a request of
+  our own for a file's places, as `lilac/lir` is one. A server's diagnostics can't do it: their
+  colors stand for errors and warnings, and they fill the Problems list. Semantic tokens can
+  underline, but not in another color than the text's.
+- **The hover** is the server's usual one with a line more, such as "Copied here: runs
+  `String`'s `@on_copy`" or "Moved here: its last use". So other editors have that much too.
+- The extension keeps what it has drawn until a newer compile answers, and asks again after each.
+- The inlay hints go. The setting stays `lilac.copyHints` and stays off unless asked for. The
+  extension's README and the book's chapter 4 say what it looks like now.
+- **Done when** the underlined places are those of `lilac report copies` in the language server's test, the
+  hover names the right one of the three, and somebody has looked at it in VS Code, in a light and a
+  dark theme, while typing above and inside an underlined value.
 
 ### 27.4 The rest of `StringView` (S)
 
