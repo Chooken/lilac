@@ -225,6 +225,10 @@ move_toward: function (self: {name}, target: {name}, step: Float32) moved: {name
         moved = self + (target - self) * (step / distance)
     }}
 }}''')
+            self.emit(f'''/// It, closer to `target` after `seconds`: fast from far away, slower the nearer it
+/// is, as `Float32.approach` has it. A camera follows a player so.
+approach: function (self: {name}, target: {name}, speed: Float32, seconds: Float32) {name} =>
+    target + (self - target) * Float32.exp(-speed * seconds)''')
         self.method('The lesser number in each place.', 'min', [f'other: {name}'], 'self.{f}.min(other.{f})')
         self.method('The greater number in each place.', 'max', [f'other: {name}'], 'self.{f}.max(other.{f})')
         self.method('Each number kept between those of `low` and `high`.', 'clamp',

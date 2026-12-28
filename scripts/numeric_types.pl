@@ -799,6 +799,56 @@ sub quick_method {
     return $text;
 }
 
+# What moves a number over time: a `Float32` or a `Float64`.
+sub movement_methods {
+    my ($name) = @_;
+    return <<"END";
+    /// It, moved `step` closer to `target`, and never past it.
+    move_toward: function (self: $name, target: $name, step: $name) $name =>
+        if (target - self).abs() <= step then target else self + step.copy_sign(target - self)
+
+    /// It, brought to between `low` and before `high` by going round, as a clock does:
+    /// between 0 and 360, 370 is 10. Panics unless `low` is less than `high`.
+    wrap: function (self: $name, low: $name, high: $name) wrapped: $name {
+        if not (low < high) {
+            \@check_failed("cannot wrap: `low` is not less than `high`")
+        }
+
+        if self >= low and self < high {
+            wrapped = self
+            return
+        }
+
+        past: $name = (self - low) % (high - low)
+        wrapped = low + (if past < 0.0 then past + (high - low) else past)
+
+        // Rounded up to it, from just below.
+        if wrapped >= high {
+            wrapped = low
+        }
+    }
+
+    /// The angle `t` of the way from this one to `to`, both in radians, the short way
+    /// round: from 350 degrees to 10 it goes up through 0. It gives this angle at 0, and
+    /// at 1 one that points as `to` does, maybe a whole turn away.
+    lerp_angle: function (self: $name, to: $name, t: $name) $name =>
+        self + (to - self).wrap(-$name.PI, $name.PI) * t
+
+    /// It, closer to `target` after `seconds`: fast from far away, slower the nearer it
+    /// is. At a `speed` of 1 about two thirds of the way are gone after a second, and at 10
+    /// after a tenth of one. Many short steps get as far as one long one, so it looks
+    /// the same at 30 frames a second as at 144.
+    ///
+    /// ```
+    /// zoom: $name = 1.0
+    /// zoom = zoom.approach(2.5, 8.0, 0.016)
+    /// ```
+    approach: function (self: $name, target: $name, speed: $name, seconds: $name) $name =>
+        target + (self - target) * $name.exp(-speed * seconds)
+
+END
+}
+
 sub math_methods {
     my ($name, $bits) = @_;
     my $round = "round$bits";
@@ -1185,6 +1235,7 @@ sub float_file {
     $text .= "        t: $name = self.inverse_lerp(low, high).clamp(0.0, 1.0)\n";
     $text .= "        stepped = t * t * (3.0 - 2.0 * t)\n    }\n\n";
 
+    $text .= movement_methods($name) if $bits >= 32;
     $text .= math_methods($name, $bits);
 
     $text .= "    \@conversion: function (from: $c) $name => $name { data = from }\n";

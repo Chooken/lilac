@@ -1,0 +1,99 @@
+/// Curves for a movement from 0 to 1, so that it speeds up, slows down or bounces.
+/// Each takes how far along the time is and gives how far along the movement is.
+///
+/// ```
+/// seconds: Float32 = 0.1
+/// opened: Float32 = Easing.back_out(seconds / 0.3)
+/// width: Float32 = 320.0 * opened
+/// ```
+///
+/// `in` begins slowly and `out` ends slowly; `in_out` does both. Every curve is
+/// exactly 0 at 0 and 1 at 1, and stays there before and after. Between those `back`
+/// and `elastic` go a little past both.
+Easing: structure {
+    /// Slow at the start: the square of `t`.
+    quad_in: function (t: Float32) Float32 => square(held(t))
+
+    /// Slow at the end.
+    quad_out: function (t: Float32) Float32 => reversed(t, quad_in)
+
+    /// Slow at both ends.
+    quad_in_out: function (t: Float32) Float32 => both_ways(t, quad_in)
+
+    /// Slower at the start than `quad_in`: `t * t * t`.
+    cubic_in: function (t: Float32) Float32 => square(held(t)) * held(t)
+
+    /// Slower at the end than `quad_out`.
+    cubic_out: function (t: Float32) Float32 => reversed(t, cubic_in)
+
+    /// Slower at both ends than `quad_in_out`.
+    cubic_in_out: function (t: Float32) Float32 => both_ways(t, cubic_in)
+
+    /// Slow at the start, gently: a quarter of a wave.
+    sine_in: function (t: Float32) Float32 => 1.0 - Float32.cos_pi(held(t) / 2.0)
+
+    /// Slow at the end, gently.
+    sine_out: function (t: Float32) Float32 => reversed(t, sine_in)
+
+    /// Slow at both ends, gently: from the bottom of a wave to its top.
+    sine_in_out: function (t: Float32) Float32 => both_ways(t, sine_in)
+
+    /// Goes back a little first, as to jump.
+    back_in: function (t: Float32) Float32 =>
+        square(held(t)) * ((BACK + 1.0) * held(t) - BACK)
+
+    /// Goes a tenth too far, then settles.
+    back_out: function (t: Float32) Float32 => reversed(t, back_in)
+
+    /// Goes back a little first, and a little too far at the end.
+    back_in_out: function (t: Float32) Float32 => both_ways(t, back_in)
+
+    /// Trembles more and more, then shoots off.
+    elastic_in: function (t: Float32) Float32 =>
+        if t <= 0.0 then 0.0
+        else -Float32.exp2(10.0 * held(t) - 10.0) * Float32.sin_pi((20.0 * held(t) - 21.5) / 3.0)
+
+    /// Shoots there, then trembles like a spring until it rests.
+    elastic_out: function (t: Float32) Float32 => reversed(t, elastic_in)
+
+    /// Trembles at both ends.
+    elastic_in_out: function (t: Float32) Float32 => both_ways(t, elastic_in)
+
+    /// Bounces higher and higher, then leaves.
+    bounce_in: function (t: Float32) Float32 => reversed(t, bounce_out)
+
+    /// Falls there and bounces three times, as a ball does.
+    bounce_out: function (t: Float32) height: Float32 {
+        time: Float32 = held(t) * 2.75
+
+        if time < 1.0 {
+            height = square(time)
+        } else if time < 2.0 {
+            height = square(time - 1.5) + 0.75
+        } else if time < 2.5 {
+            height = square(time - 2.25) + 0.9375
+        } else {
+            height = square(time - 2.625) + 0.984375
+        }
+    }
+
+    /// Bounces at both ends.
+    bounce_in_out: function (t: Float32) Float32 => both_ways(t, bounce_in)
+
+    private {
+        /// How far `back` goes past its end. This one makes it a tenth.
+        BACK: Float32 => 1.70158
+
+        held: function (t: Float32) Float32 => t.clamp(0.0, 1.0)
+
+        square: function (value: Float32) Float32 => value * value
+
+        /// `curve` from its end to its start.
+        reversed: function (t: Float32, curve: scoped function (Float32) Float32) Float32 =>
+            1.0 - curve(1.0 - t)
+
+        /// `curve` for the first half, and from its end to its start for the second.
+        both_ways: function (t: Float32, curve: scoped function (Float32) Float32) Float32 =>
+            if t < 0.5 then curve(2.0 * t) / 2.0 else 1.0 - curve(2.0 - 2.0 * t) / 2.0
+    }
+}

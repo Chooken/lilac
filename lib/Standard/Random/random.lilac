@@ -1,5 +1,6 @@
 using Standard
 using Standard.Collections
+using Standard.Math
 using Standard.Os as Os
 using Standard.Sync as Sync
 
@@ -83,6 +84,31 @@ Random: structure {
 
     /// `true` or `false`, a coin toss.
     bool: function (self) Bool => self.next() > Uint64.MAX / 2
+
+    /// A place within `radius` of `Vector2.ZERO`, each as likely as the others.
+    in_circle: function (self, radius: Float32) place: Vector2 {
+        // More of a circle is far from its middle than near it.
+        distance: Float32 = radius * Float32.sqrt(self.float() as Float32)
+        place = self.on_circle(distance)
+    }
+
+    /// A place exactly `radius` from `Vector2.ZERO`: a direction, for a `radius` of 1.
+    on_circle: function (self, radius: Float32) Vector2 =>
+        Vector2.from_angle(self.float() as Float32 * Float32.TAU) * radius
+
+    /// A place within `radius` of `Vector3.ZERO`, each as likely as the others.
+    in_sphere: function (self, radius: Float32) place: Vector3 {
+        distance: Float32 = radius * Float32.cbrt(self.float() as Float32)
+        place = self.on_sphere(distance)
+    }
+
+    /// A place exactly `radius` from `Vector3.ZERO`: a direction, for a `radius` of 1.
+    on_sphere: function (self, radius: Float32) place: Vector3 {
+        // Slices of a sphere that are as thick have as much of its surface.
+        height: Float32 = self.float() as Float32 * 2.0 - 1.0
+        ring: Float32 = Float32.sqrt(1.0 - height * height)
+        place = (self.on_circle(ring)).with_z(height) * radius
+    }
 
     /// Puts the elements of `list` in a random order.
     shuffle[T]: function (self, list: ref List[T]) nothing {

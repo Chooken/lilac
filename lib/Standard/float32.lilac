@@ -357,6 +357,49 @@ Float32: structure {
         stepped = t * t * (3.0 - 2.0 * t)
     }
 
+    /// It, moved `step` closer to `target`, and never past it.
+    move_toward: function (self: Float32, target: Float32, step: Float32) Float32 =>
+        if (target - self).abs() <= step then target else self + step.copy_sign(target - self)
+
+    /// It, brought to between `low` and before `high` by going round, as a clock does:
+    /// between 0 and 360, 370 is 10. Panics unless `low` is less than `high`.
+    wrap: function (self: Float32, low: Float32, high: Float32) wrapped: Float32 {
+        if not (low < high) {
+            @check_failed("cannot wrap: `low` is not less than `high`")
+        }
+
+        if self >= low and self < high {
+            wrapped = self
+            return
+        }
+
+        past: Float32 = (self - low) % (high - low)
+        wrapped = low + (if past < 0.0 then past + (high - low) else past)
+
+        // Rounded up to it, from just below.
+        if wrapped >= high {
+            wrapped = low
+        }
+    }
+
+    /// The angle `t` of the way from this one to `to`, both in radians, the short way
+    /// round: from 350 degrees to 10 it goes up through 0. It gives this angle at 0, and
+    /// at 1 one that points as `to` does, maybe a whole turn away.
+    lerp_angle: function (self: Float32, to: Float32, t: Float32) Float32 =>
+        self + (to - self).wrap(-Float32.PI, Float32.PI) * t
+
+    /// It, closer to `target` after `seconds`: fast from far away, slower the nearer it
+    /// is. At a `speed` of 1 about two thirds of the way are gone after a second, and at 10
+    /// after a tenth of one. Many short steps get as far as one long one, so it looks
+    /// the same at 30 frames a second as at 144.
+    ///
+    /// ```
+    /// zoom: Float32 = 1.0
+    /// zoom = zoom.approach(2.5, 8.0, 0.016)
+    /// ```
+    approach: function (self: Float32, target: Float32, speed: Float32, seconds: Float32) Float32 =>
+        target + (self - target) * Float32.exp(-speed * seconds)
+
     /// `e^x`. Overflows to `+inf` and underflows to `+0.0`; `exp(-inf)` is `0.0`; a NaN gives NaN.
     ///
     /// Correctly rounded: the `Float32` nearest to the exact result (ties to even), on every machine.

@@ -681,3 +681,12 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   and huge vectors too. `normalized` of `ZERO` is `ZERO`; it never gives a NaN.
 - **Why.** `docs/math-types-plan.md`, step 1.
 - **Tests.** `tests/standard`'s `Math`, `bench/math-types`.
+
+## Numbers that move
+
+- **What.** `move_toward`, `wrap`, `lerp_angle` and `approach` on `Float32` and `Float64`
+  (`approach` on the `Float32` vectors too), `Easing` with six curves each way, and
+  `Random`'s `in_circle`, `on_circle`, `in_sphere` and `on_sphere`.
+- **Why.** `docs/math-types-plan.md`, step 2. `lerp` by a fixed share each frame, the usual
+  way to follow something, goes faster at 144 frames a second than at 30. `approach` doesn't.
+- **Tests.** `tests/standard`'s `Math.movement`.

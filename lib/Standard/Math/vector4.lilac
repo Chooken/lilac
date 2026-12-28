@@ -183,6 +183,11 @@ Vector4: structure {
         }
     }
 
+    /// It, closer to `target` after `seconds`: fast from far away, slower the nearer it
+    /// is, as `Float32.approach` has it. A camera follows a player so.
+    approach: function (self: Vector4, target: Vector4, speed: Float32, seconds: Float32) Vector4 =>
+        target + (self - target) * Float32.exp(-speed * seconds)
+
     /// The lesser number in each place.
     min: function (self: Vector4, other: Vector4) Vector4 => Vector4 {
         x = self.x.min(other.x)
