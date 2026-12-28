@@ -19,3 +19,9 @@ must_use_candidate = "allow"
 
 # The compiler has one hash, `lilac_span::hash`.
 implicit_hasher = "allow"
+
+# Most tests wait for the compiler they run, which is several times quicker with
+# a little optimization. Its own checks (`debug_assert!`, overflow, `--verify-ir`)
+# stay on.
+[profile.dev]
+opt-level = 1

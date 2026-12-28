@@ -2844,8 +2844,12 @@ Run before committing:
 ```
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+bash scripts/test.sh
 ```
+
+The last is `cargo test --workspace` in four groups at once, which takes a third of the time.
+When one group takes much longer than the others, move a test file to another.
+The `dev` profile is lightly optimized (`Cargo.toml`), since the tests mostly wait for `lilac`.
 
 `.github/workflows/ci.yml` runs them on Windows, Linux and macOS with
 every tool installed, and fails when a test prints a line starting with
