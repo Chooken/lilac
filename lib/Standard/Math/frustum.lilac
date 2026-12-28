@@ -1,0 +1,80 @@
+using Standard.Collections
+
+/// What a camera sees: the space between six planes. It tells quickly what need not be
+/// drawn.
+///
+/// ```
+/// view: Matrix4 = Matrix4.look_at_right_handed(Vector3.Z * 5.0, Vector3.ZERO, Vector3.Y)
+/// lens: Matrix4 = Matrix4.perspective_right_handed(1.0, 1.5, 0.1, 100.0)
+/// seen: Frustum = Frustum.from_matrix(lens * view)
+/// is_drawn: Bool = seen.overlaps_sphere(Sphere.new(Vector3.ZERO, 1.0))
+/// ```
+Frustum: structure {
+    /// The planes, whose fronts look inside: left, right, bottom, top, near and far.
+    planes: Array[Plane, 6]
+
+    /// What a camera sees whose lens and view make `view_projection`: `lens * view`. For
+    /// either hand, and for reversed depth.
+    from_matrix: function (view_projection: readonly Matrix4) Frustum => Frustum {
+        planes = planes_of(view_projection.transposed())
+    }
+
+    /// Whether `point` is seen.
+    contains: function (self: readonly Frustum, point: Vector3) Bool =>
+        self.reaches_all(point, Vector3.ZERO, 0.0)
+
+    /// Whether any of `ball` may be seen. Near a corner it may say yes for one just
+    /// outside, never no for one that is seen.
+    overlaps_sphere: function (self: readonly Frustum, ball: Sphere) Bool =>
+        self.reaches_all(ball.center, Vector3.ZERO, ball.radius)
+
+    /// Whether any of `box` may be seen. Near a corner it may say yes for one just
+    /// outside, never no for one that is seen.
+    overlaps_bounds: function (self: readonly Frustum, box: Bounds3D) Bool =>
+        self.reaches_all(box.center(), box.size() / 2.0, 0.0)
+
+    private {
+        /// Whether what reaches `half_size` along the axes and `radius` every way from
+        /// `center` is not all behind one plane.
+        reaches_all: function (
+            self: readonly Frustum,
+            center: Vector3,
+            half_size: Vector3,
+            radius: Float32,
+        ) reaches: Bool {
+            reaches = true
+            index: Int = 0
+
+            loop if index < 6 {
+                plane: Plane = self.planes.read(index)
+                reach: Float32 = Vector3.dot(plane.normal.abs(), half_size) + radius
+
+                if plane.distance_to(center) < -reach {
+                    reaches = false
+                    return
+                }
+
+                index += 1
+            }
+        }
+    }
+}
+
+private {
+    /// A place is seen when `-w <= x <= w`, `-w <= y <= w` and `0 <= z <= w` after the
+    /// matrix, whose `rows` these are.
+    planes_of: function (rows: Matrix4) Array[Plane, 6] => Array[Plane, 6] {
+        plane_of(rows.w + rows.x),
+        plane_of(rows.w - rows.x),
+        plane_of(rows.w + rows.y),
+        plane_of(rows.w - rows.y),
+        plane_of(rows.z),
+        plane_of(rows.w - rows.z),
+    }
+
+    /// The plane where `numbers`, times a place and 1, is 0.
+    plane_of: function (numbers: Vector4) Plane => Plane {
+        normal = numbers.xyz().normalized()
+        distance = -numbers.w / numbers.xyz().length()
+    }
+}

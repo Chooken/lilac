@@ -1,0 +1,226 @@
+// Rectangles, circles, boxes, balls, planes, rays and what a camera sees: each answer
+// against walking the ray or asking the matrix.
+
+using Standard
+using Standard.Collections
+using Standard.Math
+using Standard.Random
+using Standard.Testing
+
+area: Rect = Rect.new(Vector2.new(10.0, 2.0), Vector2.new(4.0, 6.0))
+
+test "a rectangle has its low sides and not its high ones" {
+    expect_text($"{area} {area.size()} {area.center()}", "[(4, 2) to (10, 6)] (6, 4) (7, 4)")
+    expect(area.contains(area.low) and not area.contains(area.high))
+    expect(not area.contains(Vector2.new(10.0, 3.0)) and not area.contains(Vector2.new(5.0, 6.0)))
+    beside: Rect = area.moved(Vector2.new(6.0, 0.0))
+    expect(beside.contains(Vector2.new(10.0, 3.0)))
+    expect(not beside.overlaps(area) and beside.moved(-Vector2.X).overlaps(area))
+
+    room: RectInt = RectInt.from_size(Vector2Int.new(1, 2), Vector2Int.new(3, 2))
+    inside: Int = 0
+    index: Int32 = 0
+    loop if index < 64 {
+        inside += if room.contains(Vector2Int.new(index % 8, index / 8)) then 1 else 0
+        index += 1
+    }
+    expect_equal(inside, 6)
+    expect_text($"{room.grown(1)} {room.grown(-1)} {room.to_float()}", "[(0, 1) to (5, 5)] [(2, 3) to (3, 3)] [(1, 2) to (4, 4)]")
+}
+
+test "rectangles meet, join and grow" {
+    other: Rect = Rect.from_center(Vector2.new(10.0, 6.0), Vector2.new(4.0, 4.0))
+    shared: Rect = area.intersection(other) else { @panic("they overlap") }
+    expect_text($"{shared} {area.union(other)} {area.grown(1.0)}", "[(8, 4) to (10, 6)] [(4, 2) to (12, 8)] [(3, 1) to (11, 7)]")
+    expect_text($"{area.grown(-2.5)} {area.clamp_point(Vector2.ZERO)} {area.including(Vector2.ZERO)}", "[(6.5, 4) to (7.5, 4)] (4, 2) [(0, 0) to (10, 6)]")
+
+    if area.intersection(area.moved(Vector2.X * 6.0)) -> nothing_shared: Rect {
+        @panic($"{nothing_shared}")
+    }
+
+    points: List[Vector3] = List[Vector3] { Vector3.X, Vector3.new(0.0, -1.0, 0.0), Vector3.ONE }
+    around: Bounds3D = Bounds3D.around(points.view()) else { @panic("there are points") }
+    expect_text($"{around}", "[(0, -1, 0) to (1, 1, 1)]")
+    points.clear()
+
+    if Bounds3D.around(points.view()) -> found: Bounds3D {
+        @panic($"{found}")
+    }
+}
+
+test "a turned box is held by the box around it" {
+    samples: Samples = Samples.new(14)
+    count: Int = SAMPLES
+    loop if count > 0 {
+        box: Bounds3D = Bounds3D.new(samples.vector3(), samples.vector3())
+        place: Transform3D = samples.transform3d()
+        around: Bounds3D = box.transformed(place).grown(0.001)
+        corner: Vector3 = Vector3.new(box.low.x, box.high.y, box.low.z)
+        expect(around.contains(place.transform_point(corner)))
+        expect(around.contains(place.transform_point(box.high)))
+        count -= 1
+    }
+
+    quarter: Transform2D = Transform2D.new(Vector2.ZERO, Float32.PI / 2.0, Vector2.ONE)
+    turned: Rect = area.transformed(quarter)
+    expect(turned.low.approximately_equals(Vector2.new(-6.0, 4.0), 0.0, 0.000002))
+    expect(turned.high.approximately_equals(Vector2.new(-2.0, 10.0), 0.0, 0.000002))
+}
+
+test "circles and balls touch" {
+    circle: Circle = Circle.new(Vector2.new(0.0, 4.0), 4.0)
+    expect(circle.contains(Vector2.new(4.0, 4.0)) and not circle.contains(Vector2.new(3.0, 7.0)))
+    expect(circle.overlaps_rect(area) and not Circle.new(-Vector2.X, 4.0).overlaps_rect(area))
+    expect(circle.overlaps(Circle.new(Vector2.new(6.0, 4.0), 2.0)))
+    expect(not circle.overlaps(Circle.new(Vector2.new(6.0, 4.0), 1.9)))
+
+    ball: Sphere = Sphere.new(Vector3.ZERO, 2.0)
+    expect(ball.contains(Vector3.Z * 2.0) and not ball.contains(Vector3.ONE * 1.2))
+    expect(ball.overlaps(Sphere.new(Vector3.X * 3.0, 1.0)))
+    expect(not ball.overlaps_bounds(Bounds3D.new(Vector3.ONE * 1.2, Vector3.ONE * 9.0)))
+    expect(ball.overlaps_bounds(Bounds3D.new(Vector3.ONE * 1.1, Vector3.ONE * 9.0)))
+}
+
+test "a plane has a front and a back" {
+    ground: Plane = Plane.from_point(Vector3.new(5.0, 2.0, 5.0), Vector3.Y * 3.0)
+    expect_text($"{ground.distance_to(Vector3.Y * 5.0)} {ground.distance_to(Vector3.ZERO)} {ground.nearest_point(Vector3.ONE)}", "3 -2 (1, 2, 1)")
+
+    down: Ray3D = Ray3D.new(Vector3.Y * 10.0, Vector3.new(0.0, -2.0, 0.0))
+    distance: Float32 = down.hit_plane(ground) else { @panic("it hits") }
+    expect_equal(distance, 8.0)
+    up: Ray3D = Ray3D.new(Vector3.ZERO, Vector3.Y)
+    distance = up.hit_plane(ground) else { @panic("it hits from below") }
+    expect_equal(distance, 2.0)
+
+    if Ray3D.new(Vector3.ZERO, Vector3.X).hit_plane(ground) -> beside: Float32 {
+        @panic($"{beside}")
+    }
+
+    if Ray3D.new(Vector3.Y * 3.0, Vector3.Y).hit_plane(ground) -> away: Float32 {
+        @panic($"{away}")
+    }
+}
+
+test "a ray hits where walking along it does" {
+    samples: Samples = Samples.new(15)
+    hits: Int = 0
+    count: Int = SAMPLES
+    loop if count > 0 {
+        start: Vector3 = samples.vector3() / 10.0
+        ray: Ray3D = Ray3D.new(start, samples.vector3() / 10.0 - start)
+        ball: Sphere = Sphere.new(samples.vector3() / 25.0, samples.number(0.5, 5.0))
+        box: Bounds3D = Bounds3D.from_center(ball.center, Vector3.ONE * ball.radius * 2.0)
+
+        if ray.hit_sphere(ball) -> distance: Float32 {
+            expect_with(distance == 0.0 or (Vector3.distance(ray.at(distance), ball.center) - ball.radius).abs() < 0.001, $"{ray} {ball}")
+            expect_with(first_step(ray, (point) => ball.contains(point)) >= distance - 0.01, $"{ray} {ball}")
+            hits += 1
+        } else {
+            expect_with(first_step(ray, (point) => Sphere.new(ball.center, ball.radius - 0.01).contains(point)) == MISS, $"{ray} {ball}")
+        }
+
+        if ray.hit_bounds(box) -> distance: Float32 {
+            expect_with(box.grown(0.0001).contains(ray.at(distance)), $"{ray} {box}")
+            expect_with(first_step(ray, (point) => box.contains(point)) >= distance - 0.01, $"{ray} {box}")
+        } else {
+            expect_with(first_step(ray, (point) => box.contains(point)) == MISS, $"{ray} {box}")
+        }
+
+        count -= 1
+    }
+
+    expect(hits > 200)
+}
+
+test "a ray on a plane, along the sides too" {
+    ray: Ray2D = Ray2D.new(Vector2.new(0.0, 2.0), Vector2.X)
+    distance: Float32 = ray.hit_rect(area) else { @panic("it hits") }
+    expect_text($"{distance} {ray.at(distance)}", "4 (4, 2)")
+    distance = Ray2D.new(area.center(), Vector2.Y).hit_rect(area) else { @panic("it starts inside") }
+    expect_equal(distance, 0.0)
+
+    if Ray2D.new(Vector2.new(0.0, 1.9), Vector2.X).hit_rect(area) -> above: Float32 {
+        @panic($"{above}")
+    }
+
+    if Ray2D.new(Vector2.new(11.0, 3.0), Vector2.X).hit_rect(area) -> behind: Float32 {
+        @panic($"{behind}")
+    }
+
+    distance = ray.hit_circle(Circle.new(Vector2.new(9.0, 2.0), 3.0)) else { @panic("it hits") }
+    expect_equal(distance, 6.0)
+}
+
+test "a frustum holds what its matrix puts on the screen" {
+    view: Matrix4 = Matrix4.look_at_left_handed(Vector3.new(5.0, 3.0, -20.0), Vector3.ZERO, Vector3.Y)
+    lens: Matrix4 = Matrix4.perspective_left_handed(1.0, 1.5, 1.0, 90.0)
+    matrix: Matrix4 = lens * view
+    seen: Frustum = Frustum.from_matrix(matrix)
+    // Reversed depth sees the same.
+    reversed: Frustum = Frustum.from_matrix(Matrix4.perspective_left_handed(1.0, 1.5, 90.0, 1.0) * view)
+
+    samples: Samples = Samples.new(16)
+    inside: Int = 0
+    count: Int = SAMPLES
+    loop if count > 0 {
+        point: Vector3 = samples.vector3()
+        on_screen: Bool = is_on_screen(matrix, point)
+        expect_with(seen.contains(point) == on_screen, $"{point}")
+        expect_with(reversed.contains(point) == on_screen, $"{point}")
+
+        if on_screen {
+            // What it holds, anything around that holds too.
+            expect(seen.overlaps_sphere(Sphere.new(point + Vector3.X * 3.0, 3.001)))
+            expect(seen.overlaps_bounds(Bounds3D.from_size(point - Vector3.ONE * 0.001, Vector3.ONE * 5.0)))
+            inside += 1
+        }
+
+        count -= 1
+    }
+
+    expect(inside > 50)
+    expect(not seen.overlaps_sphere(Sphere.new(Vector3.Z * -40.0, 5.0)))
+    expect(not seen.overlaps_bounds(Bounds3D.from_center(Vector3.X * 100.0, Vector3.ONE * 9.0)))
+}
+
+test "random places in a rectangle" {
+    random: Random = Random.seeded(3)
+    left: Int = 0
+    count: Int = 0
+    loop if count < 10000 {
+        place: Vector2 = random.in_rect(area)
+        expect(area.contains(place))
+        left += if place.x < area.center().x then 1 else 0
+        count += 1
+    }
+
+    expect(left > 4800 and left < 5200)
+}
+
+private {
+    MISS: Float32 => 1000000.0
+
+    /// How far along `ray` the first of many small steps is in the shape, or `MISS`.
+    first_step: function (ray: Ray3D, is_inside: scoped function (Vector3) Bool) distance: Float32 {
+        distance = 0.0
+        loop if distance < 40.0 {
+            if is_inside(ray.at(distance)) {
+                return
+            }
+
+            distance += 0.05
+        }
+
+        distance = MISS
+    }
+
+    is_on_screen: function (matrix: readonly Matrix4, point: Vector3) on_screen: Bool {
+        place: Vector3 = matrix.project_point(point) else {
+            on_screen = false
+            return
+        }
+
+        across: Vector2 = place.xy().abs()
+        on_screen = across.largest() <= 1.0 and place.z >= 0.0 and place.z <= 1.0
+    }
+}

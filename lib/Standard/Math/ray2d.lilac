@@ -1,0 +1,52 @@
+/// A line on a plane from a place in one direction: a shot, or what someone sees.
+///
+/// ```
+/// shot: Ray2D = Ray2D.new(Vector2.ZERO, Vector2.new(3.0, 1.0))
+/// wall: Rect = Rect.from_size(Vector2.new(30.0, 0.0), Vector2.new(10.0, 50.0))
+///
+/// if shot.hit_rect(wall) -> distance: Float32 {
+///     print_line($"it hits at {shot.at(distance)}")
+/// }
+/// ```
+Ray2D: structure {
+    /// Where it starts.
+    origin: Vector2
+    /// Where it goes, one long.
+    direction: Vector2
+
+    /// The one from `origin` along `direction`, which may have any length but 0.
+    new: function (origin: Vector2, direction: Vector2) Ray2D =>
+        Ray2D { origin = origin direction = direction.normalized() }
+
+    /// The place `distance` along it.
+    at: function (self: Ray2D, distance: Float32) Vector2 => self.origin + self.direction * distance
+
+    /// How far along it first touches `circle`: 0 when it starts inside. Fails when it
+    /// misses.
+    hit_circle: function (self: Ray2D, circle: Circle) distance: Float32 else nothing {
+        // In space, on the plane where `z` is 0.
+        ray: Ray3D = Ray3D {
+            origin = self.origin.with_z(0.0)
+            direction = self.direction.with_z(0.0)
+        }
+        distance = ray.hit_sphere(Sphere.new(circle.center.with_z(0.0), circle.radius)) else fail
+    }
+
+    /// How far along it first touches `area`: 0 when it starts inside. Fails when it
+    /// misses.
+    hit_rect: function (self: Ray2D, area: Rect) distance: Float32 else nothing {
+        crossing: Crossing = Crossing.WHOLE
+        crossing.narrow(self.origin.x, self.direction.x, area.low.x, area.high.x)
+        crossing.narrow(self.origin.y, self.direction.y, area.low.y, area.high.y)
+
+        if crossing.is_empty() {
+            fail
+        }
+
+        distance = crossing.start
+    }
+
+    @format: function (self: readonly Ray2D, out: ref Formatter) nothing {
+        out.write($"[from {self.origin} along {self.direction}]")
+    }
+}

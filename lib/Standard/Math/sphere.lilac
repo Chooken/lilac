@@ -1,0 +1,27 @@
+/// Everything within `radius` of a place in space.
+Sphere: structure {
+    /// The place in its middle.
+    center: Vector3
+    /// How far it reaches from there.
+    radius: Float32
+
+    /// One made of these two.
+    new: function (center: Vector3, radius: Float32) Sphere =>
+        Sphere { center = center radius = radius }
+
+    /// Whether `point` is in it or on its surface.
+    contains: function (self: Sphere, point: Vector3) Bool =>
+        Vector3.distance(self.center, point) <= self.radius
+
+    /// Whether the two touch.
+    overlaps: function (self: Sphere, other: Sphere) Bool =>
+        Vector3.distance(self.center, other.center) <= self.radius + other.radius
+
+    /// Whether it touches `box`.
+    overlaps_bounds: function (self: Sphere, box: Bounds3D) Bool =>
+        self.contains(box.clamp_point(self.center))
+
+    @format: function (self: readonly Sphere, out: ref Formatter) nothing {
+        out.write($"[{self.radius} around {self.center}]")
+    }
+}

@@ -711,3 +711,14 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   rotation and scale back, and fails where a turned part of something stretched is skewed.
 - **Why.** `docs/math-types-plan.md`, step 4.
 - **Tests.** `tests/standard`'s `Math.turns`.
+
+## `Standard.Math`: shapes
+
+- **What.** `Rect`, `RectInt` and `Bounds3D` by two corners, `Circle`, `Sphere`, `Plane`, `Ray2D`
+  and `Ray3D`, and `Frustum`, what a camera sees. `contains`, `overlaps`, `intersection`, and a
+  ray's `hit_rect`, `hit_circle`, `hit_sphere`, `hit_bounds` and `hit_plane`, which give the
+  distance or fail. `Random.in_rect`.
+- **Also.** A `Rect` has its low sides and not its high ones, so a point on the line between two
+  is in one of them. Waffle's world `Rect` had all four.
+- **Why.** `docs/math-types-plan.md`, step 5.
+- **Tests.** `tests/standard`'s `Math.shapes`.

@@ -1,9 +1,9 @@
-"""Generates the vectors and matrices of `Standard.Math`.
+"""Generates the vectors, matrices and boxes of `Standard.Math`.
 
     python scripts/math_types.py lib/Standard/Math
 
-Every `vector*.lilac` and `matrix2.lilac` to `matrix4.lilac` there is this script's
-output: change the script and rerun it rather than editing them.
+Every file there that says so in its first line is this script's output: change the
+script and rerun it rather than editing them.
 """
 import os
 import sys
@@ -638,6 +638,123 @@ approximately_equals: function (
         return HEADER + using + '\n'.join(self.lines) + '\n}\n'
 
 
+BOX_ABOUT = {
+    'Rect': '''A rectangle whose sides go along `x` and `y`, by its two corners.
+///
+/// ```
+/// screen: Rect = Rect.from_size(Vector2.ZERO, Vector2.new(320.0, 180.0))
+/// button: Rect = Rect.from_center(screen.center(), Vector2.new(80.0, 24.0))
+/// is_over: Bool = button.contains(Vector2.new(160.0, 95.0))
+/// ```''',
+    'RectInt': '''A rectangle of whole numbers, by its two corners: some of a map's tiles, or a
+/// part of a picture. It covers the tiles from `low` to just before `high`.
+///
+/// ```
+/// room: RectInt = RectInt.from_size(Vector2Int.new(4, 2), Vector2Int.new(8, 5))
+/// tiles: Int32 = room.size().x * room.size().y
+/// ```''',
+    'Bounds3D': '''A box whose sides go along `x`, `y` and `z`, by its two corners: the room that
+/// something takes, for telling quickly what can't touch or be seen.''',
+}
+
+
+class Box:
+    """A rectangle, or a box in space: written as a `Vector` is."""
+
+    emit = Vector.emit
+
+    def __init__(self, name, count, ending, scalar):
+        self.name, self.count, self.scalar = name, count, scalar
+        self.vector = f'Vector{count}{ending}'
+        self.fields = FIELDS[:count]
+        self.is_float = scalar == 'Float32'
+        self.lines = []
+
+    def each(self, of, by='\n    and '):
+        return by.join(of.format(f=f) for f in self.fields)
+
+    def text(self):
+        name, vector = self.name, self.vector
+        self.lines = f'/// {BOX_ABOUT[name]}\n{name}: structure {{'.split('\n')
+        self.lines += ['    /// The corner with the lesser numbers.', f'    low: {vector}',
+                       '    /// The corner with the greater numbers.', f'    high: {vector}', '']
+        self.emit(f'''/// The one between two opposite corners, whichever they are.
+new: function (a: {vector}, b: {vector}) {name} => {name} {{ low = a.min(b) high = a.max(b) }}''')
+        self.emit(f'''/// The one that reaches `size` on from `low`.
+from_size: function (low: {vector}, size: {vector}) {name} => {name}.new(low, low + size)''')
+        if self.is_float:
+            self.emit(f'''/// The one of this `size` around `center`.
+from_center: function (center: {vector}, size: {vector}) {name} =>
+    {name}.new(center - size / 2.0, center + size / 2.0)''')
+            self.emit(f'''/// The smallest that reaches all of `points`. Fails when there are none.
+around: function (points: MemoryView[{vector}]) smallest: {name} else nothing {{
+    first: {vector} = points.next() else fail
+    smallest = {name}.new(first, first)
+
+    loop if points.next() -> point: {vector} {{
+        smallest = smallest.including(point)
+    }}
+}}''')
+        self.emit(f'''/// How far it reaches along each axis.
+size: function (self: {name}) {vector} => self.high - self.low''')
+        if self.is_float:
+            self.emit(f'''/// The place in its middle.
+center: function (self: {name}) {vector} => (self.low + self.high) / 2.0''')
+        self.emit(f'''/// Whether `point` is in it. The low sides belong to it and the high ones don't, so
+/// a point where two of them meet is in one of them, not in both.
+contains: function (self: {name}, point: {vector}) Bool =>
+    {self.each('point.{f} >= self.low.{f} and point.{f} < self.high.{f}')}''')
+        self.emit(f'''/// Whether any of it is in both. Two that only touch don't overlap.
+overlaps: function (self: {name}, other: {name}) Bool =>
+    {self.each('self.low.{f}.max(other.low.{f}) < self.high.{f}.min(other.high.{f})')}''')
+        self.emit(f'''/// The part that is in both. Fails when they don't overlap.
+intersection: function (self: {name}, other: {name}) shared: {name} else nothing {{
+    if not self.overlaps(other) {{
+        fail
+    }}
+
+    shared = {name} {{ low = self.low.max(other.low) high = self.high.min(other.high) }}
+}}''')
+        self.emit(f'''/// The smallest that reaches all of both.
+union: function (self: {name}, other: {name}) {name} =>
+    {name} {{ low = self.low.min(other.low) high = self.high.max(other.high) }}''')
+        self.emit(f'''/// It, made larger where that is needed to reach `point`.
+including: function (self: {name}, point: {vector}) {name} =>
+    {name} {{ low = self.low.min(point) high = self.high.max(point) }}''')
+        self.emit(f'''/// It, reaching `by` farther on every side, or less far for a `by` below 0. It stops at
+/// its middle on an axis where it would be less than nothing.
+grown: function (self: {name}, by: {self.scalar}) larger: {name} {{
+    reach: {vector} = {vector}.ONE * by
+    larger = {name} {{ low = self.low - reach high = self.high + reach }}
+{self.each("    larger.keep_order_{f}()", chr(10))}
+}}'''.replace('\n'.join(f'    larger.keep_order_{f}()' for f in self.fields),
+              f'''    middle: {vector} = (self.low + self.high) / {'2.0' if self.is_float else '2'}
+    larger.low = larger.low.min(middle)
+    larger.high = larger.high.max(middle)'''))
+        self.emit(f'''/// It, `by` farther on.
+moved: function (self: {name}, by: {vector}) {name} =>
+    {name} {{ low = self.low + by high = self.high + by }}''')
+        if self.is_float:
+            self.emit(f'''/// The place in it, or on a side of it, that is nearest to `point`.
+clamp_point: function (self: {name}, point: {vector}) {vector} => point.clamp(self.low, self.high)''')
+            self.emit(f'''/// The smallest that reaches all of this one after `transform`.
+transformed: function (self: {name}, transform: readonly Transform{self.count}D) {name} => {name}.from_center(
+    transform.transform_point(self.center()),
+    {self.each('transform.{f}.abs() * self.size().{f}', ' + ')},
+)''')
+        else:
+            self.emit('''/// It in `Float32`s.
+to_float: function (self: RectInt) Rect =>
+    Rect { low = self.low.to_float() high = self.high.to_float() }''')
+        self.emit(f'''@format: function (self: readonly {name}, out: ref Formatter) nothing {{
+    out.write($"[{{self.low}} to {{self.high}}]")
+}}''')
+        while self.lines[-1] == '':
+            self.lines.pop()
+        using = 'using Standard.Collections\n\n' if self.is_float else ''
+        return HEADER + using + '\n'.join(self.lines) + '\n}\n'
+
+
 def write(folder, value):
     path = os.path.join(folder, value.name.lower() + '.lilac')
     with open(path, 'w', encoding='utf-8', newline='\n') as file:
@@ -651,6 +768,9 @@ def main():
         for ending, scalar, kind in KINDS:
             write(folder, Vector(count, ending, scalar, kind))
         write(folder, Matrix(count))
+    write(folder, Box('Rect', 2, '', 'Float32'))
+    write(folder, Box('RectInt', 2, 'Int', 'Int32'))
+    write(folder, Box('Bounds3D', 3, '', 'Float32'))
 
 
 main()

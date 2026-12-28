@@ -1,0 +1,32 @@
+/// Everything within `radius` of a place on a plane.
+///
+/// ```
+/// blast: Circle = Circle.new(Vector2.new(40.0, 30.0), 12.0)
+/// is_hit: Bool = blast.contains(Vector2.new(45.0, 30.0))
+/// ```
+Circle: structure {
+    /// The place in its middle.
+    center: Vector2
+    /// How far it reaches from there.
+    radius: Float32
+
+    /// One made of these two.
+    new: function (center: Vector2, radius: Float32) Circle =>
+        Circle { center = center radius = radius }
+
+    /// Whether `point` is in it or on its edge.
+    contains: function (self: Circle, point: Vector2) Bool =>
+        Vector2.distance(self.center, point) <= self.radius
+
+    /// Whether the two touch.
+    overlaps: function (self: Circle, other: Circle) Bool =>
+        Vector2.distance(self.center, other.center) <= self.radius + other.radius
+
+    /// Whether it touches `area`.
+    overlaps_rect: function (self: Circle, area: Rect) Bool =>
+        self.contains(area.clamp_point(self.center))
+
+    @format: function (self: readonly Circle, out: ref Formatter) nothing {
+        out.write($"[{self.radius} around {self.center}]")
+    }
+}

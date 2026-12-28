@@ -38,6 +38,10 @@ Random: structure {
             }
         }
 
+        /// A number from 0 up to, not including, 1, with the 24 bits a `Float32` keeps.
+        fraction: function (self) Float32 =>
+            (self.next() / 1099511627776).to_float32_rounded() * 0.000000059604644775390625
+
         /// A number from `from` to `to`, both included; `from` is no more
         /// than `to`.
         between: function (self, from: Int, to: Int) value: Int {
@@ -95,6 +99,14 @@ Random: structure {
     /// A place exactly `radius` from `Vector2.ZERO`: a direction, for a `radius` of 1.
     on_circle: function (self, radius: Float32) Vector2 =>
         Vector2.from_angle(self.float() as Float32 * Float32.TAU) * radius
+
+    /// A place in `area`, each as likely as the others.
+    in_rect: function (self, area: Rect) place: Vector2 {
+        across: Vector2 = Vector2.new(self.fraction(), self.fraction())
+        // Rounding may reach the high sides, which are not in it.
+        last: Vector2 = Vector2.new(area.high.x.next_down(), area.high.y.next_down())
+        place = (area.low + across * area.size()).min(last).max(area.low)
+    }
 
     /// A place within `radius` of `Vector3.ZERO`, each as likely as the others.
     in_sphere: function (self, radius: Float32) place: Vector3 {

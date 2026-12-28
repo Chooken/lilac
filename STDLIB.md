@@ -128,15 +128,19 @@ Vectors for games and graphics. A file that wants them writes `using Standard.Ma
 | `Matrix2`, `Matrix3`, `Matrix4` | columns of vectors: `matrix * vector`, `transposed`, `inverse`, and a camera's `look_at_…` and `perspective_…` |
 | `Quaternion` | a turn in space: `from_axis_angle`, `between`, `look_along`, `a * b`, `rotate(v)`, `slerp` |
 | `Transform2D`, `Transform3D` | where something is, how it is turned and how large: `parent * child`, `transform_point`, `inverse`, `lerp` |
+| `Rect`, `RectInt`, `Bounds3D` | a rectangle, some tiles, a box in space: `contains`, `overlaps`, `intersection`, `union`, `grown` |
+| `Circle`, `Sphere`, `Plane` | what is within a radius of a place, and a flat surface |
+| `Ray2D`, `Ray3D` | a line from a place: `hit_rect`, `hit_sphere`, `hit_plane` and more give how far along it hits |
+| `Frustum` | what a camera sees |
 | `Easing` | curves for a movement: `Easing.back_out(t)`, `quad_in`, `bounce_out` and more |
 
 Each is laid out as its numbers one after another. `Vector2.ZERO`, `ONE`, `X` and `Y` are
-constants. The vectors and matrices are written by
+constants. The vectors, matrices and boxes are written by
 `scripts/math_types.py`.
 
 Numbers move with `x.move_toward(target, step)`, `x.approach(target, speed, seconds)`,
 `angle.lerp_angle(to, t)` and `x.wrap(low, high)`. `Random` gives places: `in_circle`,
-`on_circle`, `in_sphere` and `on_sphere`.
+`on_circle`, `in_sphere`, `on_sphere` and `in_rect`.
 
 ## `Standard.Collections`
 

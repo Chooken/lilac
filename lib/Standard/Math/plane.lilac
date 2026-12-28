@@ -1,0 +1,32 @@
+/// A flat surface without an end, such as the ground. It has a front, where `normal`
+/// points, and a back.
+///
+/// ```
+/// ground: Plane = Plane.from_point(Vector3.ZERO, Vector3.Y)
+/// height: Float32 = ground.distance_to(Vector3.new(3.0, 1.5, 0.0))
+/// ```
+Plane: structure {
+    /// The direction straight out of its front, one long.
+    normal: Vector3
+    /// How far it is from `Vector3.ZERO` along `normal`.
+    distance: Float32
+
+    /// The one through `point` whose front looks along `normal`, which may have any
+    /// length but 0.
+    from_point: function (point: Vector3, normal: Vector3) plane: Plane {
+        direction: Vector3 = normal.normalized()
+        plane = Plane { normal = direction distance = Vector3.dot(direction, point) }
+    }
+
+    /// How far `point` is from it: above 0 before it, below 0 behind it.
+    distance_to: function (self: Plane, point: Vector3) Float32 =>
+        Vector3.dot(self.normal, point) - self.distance
+
+    /// The place on it that is nearest to `point`.
+    nearest_point: function (self: Plane, point: Vector3) Vector3 =>
+        point - self.normal * self.distance_to(point)
+
+    @format: function (self: readonly Plane, out: ref Formatter) nothing {
+        out.write($"[{self.distance} along {self.normal}]")
+    }
+}

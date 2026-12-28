@@ -1,0 +1,105 @@
+/// A line in space from a place in one direction: a shot, or what is under the mouse.
+///
+/// ```
+/// look: Ray3D = Ray3D.new(Vector3.Y * 2.0, Vector3.new(0.0, -1.0, 1.0))
+/// ground: Plane = Plane.from_point(Vector3.ZERO, Vector3.Y)
+///
+/// if look.hit_plane(ground) -> distance: Float32 {
+///     print_line($"it hits at {look.at(distance)}")
+/// }
+/// ```
+Ray3D: structure {
+    /// Where it starts.
+    origin: Vector3
+    /// Where it goes, one long.
+    direction: Vector3
+
+    /// The one from `origin` along `direction`, which may have any length but 0.
+    new: function (origin: Vector3, direction: Vector3) Ray3D =>
+        Ray3D { origin = origin direction = direction.normalized() }
+
+    /// The place `distance` along it.
+    at: function (self: Ray3D, distance: Float32) Vector3 => self.origin + self.direction * distance
+
+    /// How far along it first touches `ball`: 0 when it starts inside. Fails when it misses.
+    hit_sphere: function (self: Ray3D, ball: Sphere) distance: Float32 else nothing {
+        if ball.contains(self.origin) {
+            distance = 0.0
+            return
+        }
+
+        ahead: Float32 = Vector3.dot(ball.center - self.origin, self.direction)
+        aside: Float32 = Vector3.distance(self.at(ahead), ball.center)
+
+        if ahead <= 0.0 or aside > ball.radius {
+            fail
+        }
+
+        // From where it is nearest to the middle, back to the surface.
+        back: Float32 = Float32.sqrt((ball.radius - aside) * (ball.radius + aside))
+        distance = (ahead - back).max(0.0)
+    }
+
+    /// How far along it first touches `box`: 0 when it starts inside. Fails when it misses.
+    hit_bounds: function (self: Ray3D, box: Bounds3D) distance: Float32 else nothing {
+        crossing: Crossing = Crossing.WHOLE
+        crossing.narrow(self.origin.x, self.direction.x, box.low.x, box.high.x)
+        crossing.narrow(self.origin.y, self.direction.y, box.low.y, box.high.y)
+        crossing.narrow(self.origin.z, self.direction.z, box.low.z, box.high.z)
+
+        if crossing.is_empty() {
+            fail
+        }
+
+        distance = crossing.start
+    }
+
+    /// How far along it meets `plane`, from either side. Fails when it goes away from it or
+    /// beside it.
+    hit_plane: function (self: Ray3D, plane: Plane) distance: Float32 else nothing {
+        height: Float32 = plane.distance_to(self.origin)
+        falling: Float32 = -Vector3.dot(plane.normal, self.direction)
+
+        if height == 0.0 {
+            distance = 0.0
+        } else if height * falling > 0.0 {
+            distance = height / falling
+        } else {
+            fail
+        }
+    }
+
+    @format: function (self: readonly Ray3D, out: ref Formatter) nothing {
+        out.write($"[from {self.origin} along {self.direction}]")
+    }
+}
+
+private {
+    /// From where to where along a ray it is between some pairs of lines or planes.
+    Crossing: structure {
+        start: Float32
+        end: Float32
+
+        /// All of the ray.
+        WHOLE: Crossing => Crossing { start = 0.0 end = Float32.INFINITY }
+
+        /// Keeps the part where one number of the ray, which starts at `from` and changes by
+        /// `step`, is from `low` to `high`.
+        narrow: function (self, from: Float32, step: Float32, low: Float32, high: Float32) nothing {
+            if step == 0.0 {
+                if from < low or from > high {
+                    self.end = Float32.NEG_INFINITY
+                }
+
+                return
+            }
+
+            first: Float32 = (low - from) / step
+            second: Float32 = (high - from) / step
+            self.start = self.start.max(first.min(second))
+            self.end = self.end.min(first.max(second))
+        }
+
+        is_empty: function (self: readonly Crossing) Bool => self.start > self.end
+    }
+}
