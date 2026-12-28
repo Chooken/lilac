@@ -649,3 +649,13 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   say it for one place.
 - **Why.** `docs/roadmap-done.md`, 21.10: a program does the same in Debug and Release.
 - **Tests.** `tests/run`'s `integer_overflow_*`.
+
+## `Array[T, N]`
+
+- **What.** `Standard.Collections.Array`: `N` elements in place, with no heap. `filled(value)`
+  and `from(make)` make one, `get`, `read`, `first`, `last`, `view`, `sort`, `sort_by`, `contains`,
+  `index_of`, `reverse` and `hash` are `List`'s, and `fill` sets every element. A constant index past
+  the end is an error when compiling. `Simd` loads from its views.
+- **Not yet.** Elements with hooks, such as `String`, and listing the elements.
+- **Why.** `docs/generic-values-plan.md`: `@array` is storage, with nothing to use it by.
+- **Tests.** `tests/standard`'s `Collections.array`.

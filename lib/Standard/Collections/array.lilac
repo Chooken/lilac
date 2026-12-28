@@ -1,0 +1,180 @@
+using Standard.Memory
+
+/// `N` `T`s in a row, a number that is part of the type: `Array[Int, 9]`. It
+/// lives where it is declared, in a local or another structure, and never
+/// allocates, so it can't grow: use a [`List`] for that. Copying one copies
+/// every element. Every index is checked, and one out of range panics, or
+/// is an error when it is known before the program runs.
+///
+/// ```
+/// board: Array[Int, 9].filled(0)
+/// board.get(4) = 1
+/// squares: Array[Int, 5].from((index: Int) => index * index)
+/// ```
+///
+/// A function that takes an array of any size takes the number too, and
+/// is called without it:
+///
+/// ```
+/// total[N: Int]: function (scores: readonly Array[Int, N]) sum: Int {
+///     sum = 0
+///     view: MemoryView[Int] = scores.view()
+///
+///     loop if view.next() -> score: Int {
+///         sum += score
+///     }
+/// }
+/// ```
+///
+/// Its elements are laid out as C lays out `T name[N]`.
+Array[T, N: Int]: structure {
+
+    private {
+        items: @array(T, N)
+
+        /// `index` as `@array_at` takes it, which checks that it is not past
+        /// the end.
+        place: function (index: Int) @bit_native => if index < 0 then @check_failed("an index can't be negative") else index as @bit_native
+
+        /// The order `sort` sorts by.
+        is_less: function (a: readonly T, b: readonly T) Bool => a < b
+    }
+
+    /// An array of `N` copies of `value`.
+    filled: function (value: T) array: Array[T, N] {
+        array = Array[T, N].from((_index: Int) => value)
+    }
+
+    /// An array of what `make` gives for each index, from 0 on.
+    from: function (make: scoped function (index: Int) T) array: Array[T, N] {
+        array = Array[T, N] { items = @array(T, N) {} }
+        index: Int = 0
+
+        loop if index < N {
+            @write(ref array.get(index), make(index))
+            index += 1
+        }
+    }
+
+    /// How many elements the array holds: `N`.
+    get_count: function (self: readonly Array[T, N]) Int => N
+
+    /// Element `index`, in place, to read or write; panics unless
+    /// `0 <= index < N`.
+    get: function (self, index: Int) ref T => ref @array_at(ref self.items, place(index))
+
+    /// Element `index`, in place, to read; panics unless `0 <= index < N`.
+    read: function (self: readonly Array[T, N], index: Int) readonly T => ref @array_at(ref self.items, place(index))
+
+    /// The first element, in place, to read or write.
+    first: function (self) ref T => ref @array_at(ref self.items, 0)
+
+    /// The last element, in place, to read or write.
+    last: function (self) ref T => ref self.get(N - 1)
+
+    /// A view that reads the elements.
+    view: function (self: readonly Array[T, N]) view: MemoryView[T] {
+        view = MemoryView[T].fixed(ref @array_at(ref self.items, 0), Range.of(0, N), N)
+    }
+
+    /// A view that reads the elements `range` covers; panics unless it lies
+    /// inside `0..N`.
+    view_range: function (self: readonly Array[T, N], range: Range) view: MemoryView[T] {
+        view = MemoryView[T].fixed(ref @array_at(ref self.items, 0), range, N)
+    }
+
+    /// The raw run of the elements, unchecked: it dangles once the array
+    /// moves or is gone.
+    get_unsafe_slice: function (self: readonly Array[T, N]) slice: UnsafeSlice[T] {
+        first: readonly T = ref @array_at(ref self.items, 0)
+        slice = UnsafeSlice[T].new(ref first as ref unknown as ref T, N)
+    }
+
+    /// Whether an element equals `item` (by `==`).
+    contains: function (self: readonly Array[T, N], item: readonly T) found: Bool {
+        found = false
+
+        if self.index_of(item) -> _index: Int {
+            found = true
+        }
+    }
+
+    /// The index of the first element that equals `item` (by `==`); fails
+    /// when none does.
+    index_of: function (self: readonly Array[T, N], item: readonly T) index: Int else nothing {
+        index = 0
+
+        loop if index < N {
+            if self.read(index) == item {
+                return
+            }
+
+            index += 1
+        }
+
+        fail
+    }
+
+    /// Sets every element to a copy of `value`.
+    fill: function (self, value: T) nothing {
+        index: Int = 0
+
+        loop if index < N {
+            self.get(index) = value
+            index += 1
+        }
+    }
+
+    /// Turns the elements around: the last becomes the first.
+    reverse: function (self) nothing {
+        low: Int = 0
+        high: Int = N - 1
+
+        loop if low < high {
+            held: T = @read(ref self.get(low))
+            @write(ref self.get(low), @read(ref self.get(high)))
+            @write(ref self.get(high), @move(held))
+            low += 1
+            high -= 1
+        }
+    }
+
+    /// Sorts the elements from the smallest to the largest, by their `<`.
+    /// Equal elements keep their order.
+    sort: function (self) nothing {
+        self.sort_by(is_less)
+    }
+
+    /// Sorts the elements so that `is_before(a, b)` holds for no later `a`
+    /// and earlier `b`. Elements neither of which comes before the other
+    /// keep their order.
+    ///
+    /// ```
+    /// players.sort_by((a, b) => a.score > b.score)
+    /// ```
+    sort_by: function (self, is_before: scoped function (a: readonly T, b: readonly T) Bool) nothing {
+        elements: UnsafeSlice[T] = self.get_unsafe_slice()
+        sort_runs(elements, ref is_before)
+
+        if N > SORT_RUN {
+            scratch: @array(T, N) {}
+            merge_runs(elements, UnsafeSlice[T].new(ref @array_at(ref scratch, 0), N), ref is_before)
+        }
+    }
+
+    /// A hash of every element, for an array that is a `Map`'s key.
+    hash: function (self: readonly Array[T, N]) result: @bit64 {
+        result = 0
+        index: Int = 0
+
+        loop if index < N {
+            result = Hash.mix(result, Hash.hash_of[T](self.read(index)))
+            index += 1
+        }
+    }
+
+    /// The elements in brackets: `[1, 2, 3]`.
+    @format: function (self: readonly Array[T, N], out: ref Formatter) nothing {
+        out.write($"{self.view()}")
+    }
+}

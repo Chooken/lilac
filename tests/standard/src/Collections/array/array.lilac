@@ -1,0 +1,180 @@
+// `Array`: as many elements as its type says, where it is declared. Making
+// one, reaching elements, views, sorting, and arrays inside other things.
+
+using Standard
+using Standard.Collections
+using Standard.Simd
+using Standard.Testing
+
+Card: structure {
+    suit: Int
+    rank: Int
+}
+
+total[N: Int]: function (scores: readonly Array[Int, N]) sum: Int {
+    sum = 0
+    view: MemoryView[Int] = scores.view()
+
+    loop if view.next() -> score: Int {
+        sum += score
+    }
+}
+
+// Numbers in no order, the same each time.
+mixed[N: Int]: function () numbers: Array[Int, N] {
+    numbers = .from((index) => (index * 37 + 11) % N)
+}
+
+is_sorted[N: Int]: function (numbers: readonly Array[Int, N]) sorted: Bool {
+    sorted = true
+    index: Int = 1
+
+    loop if index < N {
+        sorted = sorted and numbers.read(index - 1) <= numbers.read(index)
+        index += 1
+    }
+}
+
+test "every element has a value" {
+    zeros: Array[Int, 4].filled(0)
+    squares: Array[Int, 5].from((index) => index * index)
+    letters: Array[Scalar, 3] = .filled('x')
+
+    expect_text($"{zeros}", "[0, 0, 0, 0]")
+    expect_text($"{squares}", "[0, 1, 4, 9, 16]")
+    expect_text($"{letters}", "[x, x, x]")
+    expect_equal(squares.get_count(), 5)
+}
+
+test "elements are read and written in place" {
+    board: Array[Int, 9].filled(0)
+    board.get(4) = 1
+    board.get(8) += 3
+    board.first() = 7
+
+    expect_equal(board.read(4), 1)
+    expect_equal(board.last(), 3)
+    expect_equal(total(board), 11)
+
+    board.fill(2)
+    expect_equal(total(board), 18)
+}
+
+test "a copy is its own array" {
+    first: Array[Int, 3].from((index) => index)
+    second: Array[Int, 3] = first
+    second.get(0) = 9
+
+    expect_text($"{first} {second}", "[0, 1, 2] [9, 1, 2]")
+    expect(first != second)
+    second.get(0) = 0
+    expect(first == second)
+}
+
+test "finding an element" {
+    numbers: Array[Int, 5].from((index) => index * 10)
+
+    expect(numbers.contains(30))
+    expect(not numbers.contains(35))
+
+    if numbers.index_of(40) -> index: Int {
+        expect_equal(index, 4)
+    } else {
+        fail_with("40 is there")
+    }
+}
+
+test "views" {
+    numbers: Array[Int, 6].from((index) => index)
+    middle: MemoryView[Int] = numbers.view_range(Range.of(1, 5))
+
+    expect_text($"{middle}", "[1, 2, 3, 4]")
+    expect_text($"{middle.view(Range.of(1, 3))}", "[2, 3]")
+    // A view reads the elements themselves.
+    numbers.get(2) = 20
+    expect_equal(middle.read(1), 20)
+
+    list: List[Int].new()
+    list.add_view(numbers.view())
+    expect_text($"{list.view()}", "[0, 1, 20, 3, 4, 5]")
+}
+
+test "vectors load from one" {
+    numbers: Array[Float32, 4].filled(1.5)
+    sum: Float32x4 = Float32x4.load(numbers.view(), 0)
+
+    expect_equal(sum.sum(), 6.0)
+}
+
+test "sorting" {
+    few: Array[Int, 7] = mixed[7]()
+    few.sort()
+    expect(is_sorted(few))
+
+    // More than are sorted in place, in even and odd passes.
+    some: Array[Int, 13] = mixed[13]()
+    some.sort()
+    expect(is_sorted(some))
+
+    many: Array[Int, 100] = mixed[100]()
+    many.sort()
+    expect(is_sorted(many))
+    expect(many == Array[Int, 100].from((index) => index))
+
+    many.sort_by((a, b) => a > b)
+    expect_equal(many.first(), 99)
+    many.reverse()
+    expect_equal(many.first(), 0)
+}
+
+test "equal elements keep their order" {
+    cards: Array[Card, 20].from((index) => Card { suit = index % 3, rank = index })
+    cards.sort_by((a, b) => a.suit < b.suit)
+    index: Int = 1
+
+    loop if index < 20 {
+        before: Card = cards.read(index - 1)
+        after: Card = cards.read(index)
+        expect(before.suit < after.suit or before.rank < after.rank)
+        index += 1
+    }
+}
+
+test "arrays inside other things" {
+    grid: Array[Array[Int, 3], 2].filled(.filled(0))
+    grid.get(1).get(2) = 5
+    expect_text($"{grid}", "[[0, 0, 0], [0, 0, 5]]")
+
+    seen: Map[Array[Int, 2], Int].new()
+    seen.add(.filled(1), 10)
+    seen.add(.from((index) => index), 20)
+
+    if seen.read(.from((index) => index)) -> found: Int {
+        expect_equal(found, 20)
+    } else {
+        fail_with("the key is there")
+    }
+
+    // Laid out as in C.
+    expect_equal(@size_of(Array[Int32, 5]) as Int, 20)
+}
+
+test "a view past the end" {
+    numbers: Array[Int, 6].filled(0)
+    expect_check_failed("Tried to view 2..7 when there are only 6 elements.")
+    numbers.view_range(Range.of(2, 7))
+}
+
+test "an index past the end" {
+    numbers: Array[Int, 3].filled(0)
+    index: Int = numbers.get_count()
+    expect_check_failed("index 3 is out of bounds: the length is 3")
+    numbers.get(index) = 1
+}
+
+test "a negative index" {
+    numbers: Array[Int, 3].filled(0)
+    index: Int = numbers.get(0) - 1
+    expect_check_failed("an index can't be negative")
+    numbers.get(index) = 1
+}

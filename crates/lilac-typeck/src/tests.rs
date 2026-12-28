@@ -4496,3 +4496,28 @@ fn values_as_generic_arguments() {
         );
     }
 }
+
+/// An index known to be past an array's end is found through a `=>` function
+/// that hands back the element.
+#[test]
+fn constant_index_through_an_inline_function() {
+    let program = |index: &str| {
+        format!(
+            "Row: structure {{ items: @array(@bit8, 0x3) \
+             get: function (self, index: @bit_native) ref @bit8 => ref @array_at(ref self.items, index) }}
+             main: function () nothing {{ \
+             row: Row {{ items = @array(@bit8, 0x3) {{}} }} row.get({index}) = 0x1 }}\n"
+        )
+    };
+    let messages = |index: &str| -> Vec<String> {
+        let panics = bad_panics(&program(index)).into_iter();
+        panics
+            .map(|(_, panic)| panic.message().to_owned())
+            .collect()
+    };
+    assert_eq!(messages("0x2"), Vec::<String>::new());
+    assert_eq!(
+        messages("0x3"),
+        ["index 3 is out of bounds: the length is 3"]
+    );
+}

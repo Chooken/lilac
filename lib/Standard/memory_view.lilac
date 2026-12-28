@@ -1,7 +1,7 @@
 using Standard.Memory
 
-/// A view of a run of a `Memory[T]`'s elements, such as a list's: it owns
-/// nothing and reads through the memory on every access, so it sees the
+/// A view of a run of elements in a row, such as a list's or an array's: it
+/// owns nothing and reads through the memory on every access, so it sees the
 /// memory move when its container grows. Each access also checks the run
 /// against the container's current count and panics when it no longer
 /// fits, so a view never reads past what its container holds. A view only
@@ -13,6 +13,9 @@ using Standard.Memory
 MemoryView[T]: scoped structure {
 
     private {
+        // An array has neither: its elements never move and are all live. Both
+        // are then the address of its first one, which is how a view tells
+        // (`is_fixed`), so that it is no larger for lists.
         memory: readonly Memory[T]
         count: readonly Int
         front: Int
@@ -20,9 +23,26 @@ MemoryView[T]: scoped structure {
 
         /// Panics unless the run still fits in the container.
         check: function (self: readonly MemoryView[T]) nothing {
+            if self.is_fixed() {
+                return
+            }
+
             live: Int = self.count
             if self.back > live or self.back > self.memory.get_count() {
                 @check_failed($"The memory changed while a view read it: the view reaches {self.back} but only {live} elements are left.")
+            }
+        }
+
+        /// Whether it views an array.
+        is_fixed: function (self: readonly MemoryView[T]) Bool =>
+            @ptr_to_address(ref self.memory as ref unknown) == @ptr_to_address(ref self.count as ref unknown)
+
+        /// Element `index` of what is viewed.
+        element: function (self: readonly MemoryView[T], index: Int) value: readonly T {
+            if self.is_fixed() {
+                value = @ptr_add(ref self.memory as ref unknown, index * @size_of(T)) as ref T
+            } else {
+                value = ref self.memory.read(index)
             }
         }
 
@@ -31,11 +51,16 @@ MemoryView[T]: scoped structure {
         run: function (self: readonly MemoryView[T], at: Int, count: Int) address: ref unknown {
 
             fits: Bool = at >= 0 and at <= self.get_count() - count
-            is_live: Bool = self.back <= self.count and self.back <= self.memory.get_count()
+            is_live: Bool = self.is_fixed() or (self.back <= self.count and self.back <= self.memory.get_count())
 
             if not fits or not is_live {
                 @unlikely()
                 self.refuse_run(at, count)
+            }
+
+            if self.is_fixed() {
+                address = @ptr_add(ref self.memory as ref unknown, (self.front + at) * @size_of(T))
+                return
             }
 
             first: UnsafeSlice[T] = self.memory.get_slice()
@@ -46,6 +71,23 @@ MemoryView[T]: scoped structure {
         refuse_run: function (self: readonly MemoryView[T], at: Int, count: Int) never {
             self.check()
             @check_failed($"Tried to read {count} elements from {at} on when the view only has {self.get_count()}.")
+        }
+
+        /// The view of the elements `range` covers of an array of `count`,
+        /// the first of them `first`. Panics unless the range lies inside
+        /// them.
+        fixed: function (first: readonly T, range: Range, count: Int) view: MemoryView[T] {
+            if range.min() < 0 or range.max() > count {
+                @check_failed($"Tried to view {range} when there are only {count} elements.")
+            }
+
+            elements: ref unknown = ref first as ref unknown
+            view = MemoryView[T] {
+                memory = elements as ref Memory[T]
+                count = elements as ref Int
+                front = range.min()
+                back = range.max()
+            }
         }
     }
 
@@ -83,7 +125,7 @@ MemoryView[T]: scoped structure {
         }
 
         self.check()
-        value = ref self.memory.read(self.front + index)
+        value = ref self.element(self.front + index)
     }
 
     /// The view of this view's elements `range` covers; panics unless it
@@ -111,7 +153,7 @@ MemoryView[T]: scoped structure {
         }
 
         self.check()
-        value = ref self.memory.read(self.front)
+        value = ref self.element(self.front)
         self.front += 1
     }
 
@@ -125,7 +167,7 @@ MemoryView[T]: scoped structure {
 
         self.check()
         self.back -= 1
-        value = ref self.memory.read(self.back)
+        value = ref self.element(self.back)
     }
 
     /// The first element, in place, to read; fails when the view is empty.
@@ -136,7 +178,7 @@ MemoryView[T]: scoped structure {
         }
 
         self.check()
-        value = ref self.memory.read(self.front)
+        value = ref self.element(self.front)
     }
 
     /// The last element, in place, to read; fails when the view is empty.
@@ -147,7 +189,7 @@ MemoryView[T]: scoped structure {
         }
 
         self.check()
-        value = ref self.memory.read(self.back - 1)
+        value = ref self.element(self.back - 1)
     }
 
     /// The raw run the view covers, for code that needs an address and a

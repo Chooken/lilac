@@ -1,0 +1,11 @@
+using Standard
+using Standard.Collections
+
+Player: structure {
+    score: Int
+}
+
+main: function () nothing {
+    players: Array[Player, 3].filled(Player { score = 0 })
+    // example
+}

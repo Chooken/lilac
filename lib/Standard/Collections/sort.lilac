@@ -1,0 +1,121 @@
+// The sort of a `List` and an `Array`: a stable merge sort that moves the
+// elements as bytes, so no `@on_copy` or `@on_drop` runs.
+
+private {
+    /// How long the runs are that `sort_runs` sorts. So many elements need no
+    /// `merge_runs`.
+    SORT_RUN: Int => 8
+
+    /// Sorts each `SORT_RUN` elements of `elements` in place, by insertion.
+    sort_runs[T, F]: function (elements: UnsafeSlice[T], is_before: ref F) nothing {
+        start: Int = 0
+
+        loop if start < elements.get_count() {
+            end: Int = (start + SORT_RUN).min(elements.get_count())
+            index: Int = start + 1
+
+            loop if index < end {
+                sink(elements, index, start, ref is_before)
+                index += 1
+            }
+
+            start = end
+        }
+    }
+
+    /// Merges the runs `sort_runs` left, each pass from one memory into the
+    /// other. `scratch` is room for as many elements, which it leaves empty.
+    merge_runs[T, F]: function (elements: UnsafeSlice[T], scratch: UnsafeSlice[T], is_before: ref F) nothing {
+        source: UnsafeSlice[T] = elements
+        target: UnsafeSlice[T] = scratch
+        in_scratch: Bool = false
+        run: Int = SORT_RUN
+
+        loop if run < elements.get_count() {
+            start: Int = 0
+
+            loop if start < elements.get_count() {
+                middle: Int = (start + run).min(elements.get_count())
+                end: Int = (middle + run).min(elements.get_count())
+                merge(source, target, start, middle, end, ref is_before)
+                start = end
+            }
+
+            held: UnsafeSlice[T] = source
+            source = target
+            target = held
+            in_scratch = not in_scratch
+            run *= 2
+        }
+
+        if in_scratch {
+            scratch.move_to(elements, 0)
+        }
+    }
+
+    /// Moves the element at `index` down to its place in the sorted run that
+    /// starts at `start` and ends before it.
+    sink[T, F]: function (elements: UnsafeSlice[T], index: Int, start: Int, is_before: ref F) nothing {
+        place: Int = index
+
+        loop if place > start and is_before(elements.read(index), elements.read(place - 1)) {
+            place -= 1
+        }
+
+        if place == index {
+            return
+        }
+
+        held: T = @read(ref elements.get(index))
+        elements.slice(Range.of(place, index)).move_to(elements, place + 1)
+        @write(ref elements.get(place), @move(held))
+    }
+
+    /// Merges the sorted runs `start..middle` and `middle..end` of
+    /// `source` into the same place of `target`, moving the elements.
+    merge[T, F]: function (
+        source: UnsafeSlice[T],
+        target: UnsafeSlice[T],
+        start: Int,
+        middle: Int,
+        end: Int,
+        is_before: ref F
+    ) nothing {
+        if middle >= end or not is_before(source.read(middle), source.read(middle - 1)) {
+            // In order as they are.
+            source.slice(Range.of(start, end)).move_to(target, start)
+            return
+        }
+
+        if is_before(source.read(end - 1), source.read(start)) {
+            // All of the right run comes before all of the left one.
+            source.slice(Range.of(middle, end)).move_to(target, start)
+            source.slice(Range.of(start, middle)).move_to(target, start + end - middle)
+            return
+        }
+
+        left: Int = start
+        right: Int = middle
+        place: Int = start
+
+        loop if left < middle and right < end {
+            // The left one first unless the right one must come before
+            // it, so equal elements keep their order. Which it is cannot be
+            // foreseen, so it is worked out as a number, not branched on.
+            takes_right: Bool = is_before(source.read(right), source.read(left))
+            from: Int = if takes_right then right else left
+            step: Int = if takes_right then 1 else 0
+            @write(ref target.get(place), @read(ref source.get(from)))
+            right += step
+            left += 1 - step
+            place += 1
+        }
+        if left < middle {
+            rest: UnsafeSlice[T] = source.slice(Range.of(left, middle))
+            rest.move_to(target, place)
+        } else if right < end {
+            rest: UnsafeSlice[T] = source.slice(Range.of(right, end))
+            rest.move_to(target, place)
+        }
+    }
+}

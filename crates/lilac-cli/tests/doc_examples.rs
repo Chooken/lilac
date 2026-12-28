@@ -147,7 +147,14 @@ fn is_declaration(piece: &str) -> bool {
     if piece.starts_with("using ") || piece.starts_with("test \"") {
         return true;
     }
-    let Some((name, rest)) = piece.split_once(": ") else {
+    // What a generic takes may have a type of its own: `total[N: Int]: …`.
+    let colon = piece.find(": ").unwrap_or(piece.len());
+    let split = if piece[..colon].contains('[') {
+        piece.split_once("]: ")
+    } else {
+        piece.split_once(": ")
+    };
+    let Some((name, rest)) = split else {
         return false;
     };
     let is_constant = name.chars().all(|c| c.is_ascii_uppercase() || c == '_');

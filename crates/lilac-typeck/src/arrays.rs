@@ -152,7 +152,15 @@ impl Checker<'_> {
     }
 
     /// Remembers a concrete array type for [`Self::check_array_hooks`].
+    ///
+    /// One inside a generic type is blamed on the program that names the type,
+    /// whose arguments made the element.
     pub(crate) fn note_array(&mut self, id: TypeId, span: Span) {
+        let outermost = self.layouts.type_stack.first();
+        let in_generic = outermost
+            .is_some_and(|outer| matches!(self.types.kind(*outer), TypeKind::Instance { .. }));
+        let named_at = self.layouts.named_at.filter(|_| in_generic);
+        let span = named_at.unwrap_or(span);
         if self.layouts.noted_arrays.insert(id) {
             self.layouts.arrays.push((id, span));
         }

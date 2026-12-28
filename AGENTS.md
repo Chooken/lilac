@@ -614,7 +614,10 @@
   access checks `back` against; it only reads (`read`, `next`,
   `first`, ...), so `List.view`/`view_range`, `Memory.view` and
   `List.add_view` never read past the elements (`Memory.free` zeroes the
-  count); `get_unsafe_slice`/`unsafe_slice` are the explicit way out.
+  count); `get_unsafe_slice`/`unsafe_slice` are the explicit way out. A view of an
+  `Array` (`fixed`) has neither: both references are the address of its first element,
+  which is how `is_fixed` tells, so the view is no larger (a fifth field made vector
+  loads 14% slower).
   `String.bytes()`/`scalars()` are the same over a string
   (`string_views.lilac`: `StringByteView`, `StringScalarView`, a
   `readonly String` and byte offsets, checked against the string's count on every
@@ -700,8 +703,12 @@
   `Hash.hash_of[K]`: the key's `hash` method, else its bytes when
   `@compares_bits(K)`, else a `@compile_error` (`E031`). `List`, `Map` and
   `Set` have an `@eql` over what they hold, and `List` a `hash`. `Range.iterator` counts with one.
-  `List.sort` (by `<`) and `sort_by` are a stable merge sort that moves
-  the elements as bytes, so no `@on_copy` or `@on_drop` runs.
+  `List.sort` (by `<`) and `sort_by`, and `Array`'s, are a stable merge sort that moves
+  the elements as bytes, so no `@on_copy` or `@on_drop` runs (`sort.lilac`, private).
+- `Standard.Collections.Array[T, N: Int]` (`array.lilac`): a structure over `@array(T, N)`
+  with `List`'s names, no heap, and no way to make one that leaves an element without a
+  value. `get` and `read` are `=>`s over `@array_at`, so a constant index past
+  the end is `E085` where it is written (`Evaluator::index_panic`).
 - `Standard.Collections.Pool[T]` (`pool.lilac`): a `List` of slots, each a
   generation and an `Optional[T]`, with the empty ones linked. A
   `Handle[T]` is an index and a generation; emptying a slot raises its

@@ -59,9 +59,10 @@ Each is a commit that passes the gates.
 1. **Values as generic arguments** in types and functions, written out or worked out,
    with the editor's hover and colors. **Done** (2026-12-28).
 2. **`Array[T, N: Int]` in `Standard`** for plain data: `filled`, `from`, `get`, `read`, `first`,
-   `last`, `get_count`, `sort`, `sort_by`, `contains`, `index_of`, `reverse`, `view`, `==`, `hash`,
-   `@format`. The names are `List`'s, and what they share is written once, over a
-   `MemoryView`. It never starts zeroed.
+   `last`, `get_count`, `sort`, `sort_by`, `contains`, `index_of`, `reverse`, `fill`, `view`, `==`,
+   `hash`, `@format`. The names are `List`'s, and the sort is one for both. It never starts
+   zeroed, and `T` needs no default: a `File` or a `Handle` has none, and a forgotten element
+   should not pass for a value. **Done** (2026-12-28).
 3. **Elements with hooks**, such as `Array[String, 3]`: copying and dropping an array does so for
    each element, and `E089` goes for arrays. An `@array` of such a type cannot start zeroed.
 4. **Listing the values**, `Array[Int, 3] { 1, 2, 3 }`: by a rule any type can use, since the

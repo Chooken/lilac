@@ -246,6 +246,31 @@ impl<'a, F: Facts> Evaluator<'a, F> {
         self.partial_panic(key.def, frame, body)
     }
 
+    /// The panic of `expr` when it is an `@array_at` whose index is known to
+    /// be past the end.
+    fn index_panic(&self, eval: &mut Eval, expr: &HirExpr) -> Option<ConstantPanic> {
+        let HirExprKind::Call {
+            callee: HirCallee::Intrinsic(Intrinsic::ArrayAt),
+            args,
+            ..
+        } = &expr.kind
+        else {
+            return None;
+        };
+        let [array, index] = args.as_slice() else {
+            return None;
+        };
+        let Value::Int(index, _) = self.eval(eval, index)? else {
+            return None;
+        };
+        let TypeKind::Array { len, .. } = *self.facts.types().kind(array.ty.id) else {
+            return None;
+        };
+        let len = len.known().filter(|len| index >= *len)?;
+        let message = format!("index {index} is out of bounds: the length is {len}");
+        Some(ConstantPanic::Message(message))
+    }
+
     /// The panic evaluating `def`'s `body` with `frame` bound (and every
     /// other parameter unknown) reaches.
     fn partial_panic(
@@ -409,6 +434,7 @@ impl<'a, F: Facts> Evaluator<'a, F> {
         Some(Value::Int(value & mask_of(width), width))
     }
 
+    #[allow(clippy::too_many_lines)] // One arm a kind.
     fn eval(&self, eval: &mut Eval, expr: &HirExpr) -> Option<Value> {
         if matches!(
             expr.kind,
@@ -416,6 +442,11 @@ impl<'a, F: Facts> Evaluator<'a, F> {
         ) || (expr.ty.is_ref && matches!(expr.kind, HirExprKind::Local(_)))
         {
             return self.eval_address(eval, expr);
+        }
+        // The element of an array is no constant, but may be past the end.
+        if let Some(panic) = self.index_panic(eval, expr) {
+            eval.panic = Some(panic);
+            return None;
         }
         // A value with a drop or copy hook is never constant: skipping its
         // lowering would skip the hook. A panic makes no value.

@@ -120,6 +120,7 @@ are written by `scripts/simd_types.py`.
 
 | Type | What it is |
 |---|---|
+| `Array[T, N]` | `N` elements in place, with no heap: `filled`, `from`, `get`, `sort`, `view` |
 | `List[T]` | a growable array: `add`, `get`, `insert`, `remove`, `pop`, `sort`, `view` |
 | `Map[K, V]` | values found by key; walking one gives `KeyValue`s |
 | `Set[K]` | items held once each |
