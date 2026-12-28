@@ -63,7 +63,7 @@ Canvas: structure {
             error = .Unsupported
             fail
         }
-        mode: RawMode = RawMode.enter() else -> why: Io.Error {
+        mode: RawMode.enter() else -> why: Io.Error {
             error = why
             fail
         }
@@ -260,7 +260,7 @@ Canvas: structure {
     show: function (self) nothing {
         if self.raw.is_none() {
             self.output.clear()
-            out: Formatter = Formatter.over[String](ref self.output, ref add_output)
+            out: Formatter.over[String](ref self.output, ref add_output)
             self.render(ref out)
             return
         }
@@ -279,7 +279,7 @@ Canvas: structure {
     /// write, then flushes it. `show` is this to standard output.
     show_to: function (self, writer: Io.Writer) nothing else error: Io.Error {
         self.output.clear()
-        out: Formatter = Formatter.over_terminal[String](ref self.output, ref add_output, writer.terminal_support())
+        out: Formatter.over_terminal[String](ref self.output, ref add_output, writer.terminal_support())
         self.render(ref out)
         writer.write_bytes(self.output.byte_slice()) else -> why: Io.Error {
             error = why
@@ -441,7 +441,7 @@ Canvas: structure {
                     index += 1
                 }
             }
-            current: Style = Style.new()
+            current: Style.new()
             // Where the cursor is: after the last cell written.
             cursor_x: Int = -1
             cursor_y: Int = -1

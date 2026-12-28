@@ -102,7 +102,7 @@ Library: structure {
         if not self.loaded {
             fail
         }
-        text: String = String.new(name)
+        text: String.new(name)
         address = Os.find_symbol(self.handle, text.bytes().unsafe_slice()) else {
             fail
         }
@@ -158,7 +158,7 @@ LoadError: either {
 /// `Standard` takes this program's runtime (see `Library`), and one built
 /// differently is refused; any other library just loads.
 load: function (path: Format) library: Library else error: LoadError {
-    text: String = String.new(path)
+    text: String.new(path)
     // The library's threads may work with this program's.
     Os.expect_outside_threads()
     handle: Os.LibraryHandle = Os.load_library(text.bytes().unsafe_slice()) else {

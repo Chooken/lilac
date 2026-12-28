@@ -139,11 +139,11 @@ private {
             }
         }
 
-        term: @array(Byte, 0x40) = @array(Byte, 0x40) {}
-        color_term: @array(Byte, 0x40) = @array(Byte, 0x40) {}
-        no_color: @array(Byte, 0x40) = @array(Byte, 0x40) {}
-        force_color: @array(Byte, 0x40) = @array(Byte, 0x40) {}
-        clicolor_force: @array(Byte, 0x40) = @array(Byte, 0x40) {}
+        term: @array(Byte, 0x40) {}
+        color_term: @array(Byte, 0x40) {}
+        no_color: @array(Byte, 0x40) {}
+        force_color: @array(Byte, 0x40) {}
+        clicolor_force: @array(Byte, 0x40) {}
 
         support = detect_support(DetectFacts {
             terminal = terminal

@@ -61,7 +61,7 @@ RawMode: structure {
         }
         bracketed_paste.set(true)
         Io.print(PASTE_ON)
-        known: TerminalSize = TerminalSize { rows = 0, columns = 0 }
+        known: TerminalSize { rows = 0, columns = 0 }
         if size() -> now: TerminalSize {
             known = now
         }

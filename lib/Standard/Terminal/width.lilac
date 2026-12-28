@@ -15,8 +15,8 @@ using Standard.Unicode as Unicode
 ///     width("日本")        // 4
 ///     width($"{n} items") // as many columns as it prints
 width: function (text: Format) columns: Int {
-    measure: WidthCounter = WidthCounter.new(Int.MAX)
-    counter: Formatter = Formatter.over[WidthCounter](ref measure, ref count_width)
+    measure: WidthCounter.new(Int.MAX)
+    counter: Formatter.over[WidthCounter](ref measure, ref count_width)
     counter.write(text)
     measure.finish()
     columns = measure.total
@@ -63,22 +63,22 @@ TruncatedText: scoped structure {
         if self.width > 0 {
             limit = self.width - 1
         }
-        measure: WidthCounter = WidthCounter.new(limit)
-        counter: Formatter = Formatter.over[WidthCounter](ref measure, ref count_width)
+        measure: WidthCounter.new(limit)
+        counter: Formatter.over[WidthCounter](ref measure, ref count_width)
         counter.write(self.text)
         measure.finish()
         if measure.total <= self.width {
             out.write(self.text)
             return
         }
-        cutter: Cutter = Cutter {
+        cutter: Cutter {
             out = ref out
             escape = EscapeScanner.TEXT
             plain = 0
             cut = measure.cut
             ellipsis = self.width > 0
         }
-        inner: Formatter = Formatter.over_terminal[Cutter](ref cutter, ref cut_text, out.terminal_support())
+        inner: Formatter.over_terminal[Cutter](ref cutter, ref cut_text, out.terminal_support())
         inner.style = out.style
         inner.write(self.text)
     }

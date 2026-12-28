@@ -71,20 +71,20 @@ private {
         }
 
         @add: function (x: Dd, y: Dd) d: Dd {
-            s: Dd = Dd.two_sum(x.hi, y.hi)
-            t: Dd = Dd.two_sum(x.lo, y.lo)
+            s: Dd.two_sum(x.hi, y.hi)
+            t: Dd.two_sum(x.lo, y.lo)
             c: Float64 = s.lo + t.hi
-            u: Dd = Dd.fast_two_sum(s.hi, c)
+            u: Dd.fast_two_sum(s.hi, c)
             d = Dd.fast_two_sum(u.hi, u.lo + t.lo)
         }
 
         @add: function (x: Dd, y: Float64) d: Dd {
-            s: Dd = Dd.two_sum(x.hi, y)
+            s: Dd.two_sum(x.hi, y)
             d = Dd.fast_two_sum(s.hi, s.lo + x.lo)
         }
 
         @add: function (x: Float64, y: Dd) d: Dd {
-            s: Dd = Dd.two_sum(x, y.hi)
+            s: Dd.two_sum(x, y.hi)
             d = Dd.fast_two_sum(s.hi, s.lo + y.lo)
         }
 
@@ -101,17 +101,17 @@ private {
         }
 
         @mul: function (x: Dd, y: Dd) d: Dd {
-            p: Dd = Dd.two_prod(x.hi, y.hi)
+            p: Dd.two_prod(x.hi, y.hi)
             d = Dd.fast_two_sum(p.hi, p.lo + (x.hi * y.lo + x.lo * y.hi))
         }
 
         @mul: function (x: Dd, y: Float64) d: Dd {
-            p: Dd = Dd.two_prod(x.hi, y)
+            p: Dd.two_prod(x.hi, y)
             d = Dd.fast_two_sum(p.hi, p.lo + x.lo * y)
         }
 
         @mul: function (x: Float64, y: Dd) d: Dd {
-            p: Dd = Dd.two_prod(x, y.hi)
+            p: Dd.two_prod(x, y.hi)
             d = Dd.fast_two_sum(p.hi, p.lo + y.lo * x)
         }
 
@@ -121,7 +121,7 @@ private {
             q2: Float64 = r.hi / y.hi
             r = r - y * q2
             q3: Float64 = r.hi / y.hi
-            s: Dd = Dd.fast_two_sum(q1, q2)
+            s: Dd.fast_two_sum(q1, q2)
             d = s + q3
         }
 
@@ -170,14 +170,14 @@ private {
         /// `x / y` for two doubles, as a double-double.
         quotient: function (x: Float64, y: Float64) d: Dd {
             q1: Float64 = x / y
-            p: Dd = Dd.two_prod(q1, y)
+            p: Dd.two_prod(q1, y)
             r: Float64 = ((x - p.hi) - p.lo)
             q2: Float64 = r / y
             d = Dd.fast_two_sum(q1, q2)
         }
 
         sqr: function (self: Dd) d: Dd {
-            p: Dd = Dd.two_prod(self.hi, self.hi)
+            p: Dd.two_prod(self.hi, self.hi)
             d = Dd.fast_two_sum(p.hi, p.lo + 2.0 * self.hi * self.lo)
         }
 
@@ -187,8 +187,8 @@ private {
                 d = Dd.of(Float64.sqrt(self.hi))
                 return
             }
-            r: Float64 = Float64.sqrt(self.hi)
-            p: Dd = Dd.two_prod(r, r)
+            r: Float64.sqrt(self.hi)
+            p: Dd.two_prod(r, r)
             e: Dd = (self - p)
             c: Float64 = e.hi / (2.0 * r)
             d = Dd.fast_two_sum(r, c)
@@ -252,8 +252,8 @@ private {
                 return
             }
             e: Float64 = h.abs() * 8.470329472543003e-22
-            low: Dd = Dd.fast_two_sum(h, self.v.lo - e)
-            high: Dd = Dd.fast_two_sum(h, self.v.lo + e)
+            low: Dd.fast_two_sum(h, self.v.lo - e)
+            high: Dd.fast_two_sum(h, self.v.lo + e)
             sure = finish64(low, self.k).to_bits() == finish64(high, self.k).to_bits()
         }
 
@@ -269,8 +269,8 @@ private {
                 return
             }
             e: Float64 = h.abs() * 8.470329472543003e-22
-            low: Dd = Dd.fast_two_sum(h, self.v.lo - e)
-            high: Dd = Dd.fast_two_sum(h, self.v.lo + e)
+            low: Dd.fast_two_sum(h, self.v.lo - e)
+            high: Dd.fast_two_sum(h, self.v.lo + e)
             sure = finish32(low, self.k).to_bits() == finish32(high, self.k).to_bits()
         }
 
@@ -286,8 +286,8 @@ private {
                 return
             }
             e: Float64 = h.abs() * 8.470329472543003e-22
-            low: Dd = Dd.fast_two_sum(h, self.v.lo - e)
-            high: Dd = Dd.fast_two_sum(h, self.v.lo + e)
+            low: Dd.fast_two_sum(h, self.v.lo - e)
+            high: Dd.fast_two_sum(h, self.v.lo + e)
             sure = finish16(low, self.k).to_bits() == finish16(high, self.k).to_bits()
         }
     }

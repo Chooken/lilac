@@ -31,7 +31,7 @@ FolderEntry: structure {
 ///     }
 list_folder: function (path: Format) entries: List[FolderEntry] else error: Error {
 
-    buffer: PathBuffer = PathBuffer.empty()
+    buffer: PathBuffer.empty()
 
     buffer.format(path) else -> path_error: Error {
         error = path_error
@@ -43,7 +43,7 @@ list_folder: function (path: Format) entries: List[FolderEntry] else error: Erro
         fail
     }
 
-    found: List[FolderEntry] = List[FolderEntry].new()
+    found: List[FolderEntry].new()
     failure: Optional[Error] = add_entries(ref folder, ref found)
     Os.close_folder(folder)
 
@@ -60,7 +60,7 @@ list_folder: function (path: Format) entries: List[FolderEntry] else error: Erro
 /// there already is fine; a file there is `.AlreadyExists`.
 create_folder: function (path: Format) nothing else error: Error {
 
-    buffer: PathBuffer = PathBuffer.empty()
+    buffer: PathBuffer.empty()
 
     buffer.format(path) else -> path_error: Error {
         error = path_error
@@ -76,7 +76,7 @@ create_folder: function (path: Format) nothing else error: Error {
 /// Removes the folder at `path`, which must be empty (`.DirectoryNotEmpty`).
 remove_folder: function (path: Format) nothing else error: Error {
 
-    buffer: PathBuffer = PathBuffer.empty()
+    buffer: PathBuffer.empty()
 
     buffer.format(path) else -> path_error: Error {
         error = path_error
@@ -95,8 +95,8 @@ remove_folder: function (path: Format) nothing else error: Error {
 /// one's place).
 rename: function (from: Format, to: Format) nothing else error: Error {
 
-    source: PathBuffer = PathBuffer.empty()
-    target: PathBuffer = PathBuffer.empty()
+    source: PathBuffer.empty()
+    target: PathBuffer.empty()
 
     source.format(from) else -> path_error: Error {
         error = path_error
@@ -121,7 +121,7 @@ rename: function (from: Format, to: Format) nothing else error: Error {
 ///     print_line($"{info.size} bytes")
 path_info: function (path: Format) info: PathInfo else error: Error {
 
-    buffer: PathBuffer = PathBuffer.empty()
+    buffer: PathBuffer.empty()
 
     buffer.format(path) else -> path_error: Error {
         error = path_error

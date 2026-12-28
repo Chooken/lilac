@@ -188,7 +188,7 @@ available_parallelism: function () count: @bit_native {
     match PLATFORM {
         .Windows => {
             // `SYSTEM_INFO` is 48 bytes on 64-bit targets, 36 on 32-bit.
-            storage: @array(@bit64, 6) = @array(@bit64, 6) {}
+            storage: @array(@bit64, 6) {}
             storage_ref: ref @array(@bit64, 6) = ref storage
             info: ref Windows.SYSTEM_INFO = ref storage_ref as ref unknown as ref Windows.SYSTEM_INFO
             Windows.GetSystemInfo(ref info)
@@ -199,7 +199,7 @@ available_parallelism: function () count: @bit_native {
         .Linux => {
             // Room for 8,192 processors on 64-bit targets; the kernel
             // fills the bytes it uses and returns their count.
-            mask: @array(@bit_native, 128) = @array(@bit_native, 128) {}
+            mask: @array(@bit_native, 128) {}
             words: ref @array(@bit_native, 128) = ref mask
             written: @bit_native = Linux.sched_getaffinity(0x0, @i_mul_native(0x80, @builtin.Target.pointer_size), ref words as ref unknown)
             if Linux.is_error(written) {
@@ -346,7 +346,7 @@ private {
         start_block(start, entry, argument)
         // A `pthread_attr_t`: 64 bytes on macOS and 64-bit glibc, less
         // elsewhere. pthread keeps its own guard page below the stack.
-        attributes: @array(@bit64, 8) = @array(@bit64, 8) {}
+        attributes: @array(@bit64, 8) {}
         attributes_ref: ref @array(@bit64, 8) = ref attributes
         attr: ref unknown = ref attributes_ref as ref unknown
         handle: @bit_native = 0x0

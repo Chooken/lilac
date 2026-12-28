@@ -12,10 +12,10 @@
 private {
     /// `erf a` for `0 < a < 2`, as a pair.
     erf_series: function (a: Float64) res: Dd {
-        square: Dd = Dd.two_prod(a, a)
+        square: Dd.two_prod(a, a)
         twice: Dd = square * 2.0
-        term: Dd = Dd.of(a)
-        sum: Dd = Dd.of(a)
+        term: Dd.of(a)
+        sum: Dd.of(a)
         divisor: Float64 = 1.0
         loop {
             divisor = divisor + 2.0
@@ -37,7 +37,7 @@ private {
         }
         depth: Float64 = 20.0 / (a * a) * 40.0 + 14.0
         k: Int32 = depth.to_int32_truncated()
-        f: Dd = Dd.of(a)
+        f: Dd.of(a)
         loop {
             if k <= 0 as Int32 {
                 break
@@ -60,7 +60,7 @@ private {
             return
         }
         a: Float64 = x.abs()
-        v: Dd = Dd.of(1.0)
+        v: Dd.of(1.0)
         if a < 1e-100 {
             tiny: Dd = Dd.of(a.scale_by_power_of_two(600)) * TWO_OVER_SQRT_PI
             res = Scaled.new(if x < 0.0 then -tiny else tiny, -600)
@@ -183,7 +183,7 @@ private {
             return
         }
         if x.abs() < 1e-300 {
-            q: Dd = Dd.quotient(1.0, x.scale_by_power_of_two(200))
+            q: Dd.quotient(1.0, x.scale_by_power_of_two(200))
             res = Scaled.new(q, 200)
             return
         }

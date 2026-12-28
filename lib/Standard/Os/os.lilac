@@ -148,7 +148,7 @@ open: function (path: @byte_buffer, mode: OpenMode) result: Result[Handle, Error
                 }
             }
             share: @bit32 = @bit_or_32(@bit_or_32(Windows.FILE_SHARE_READ, Windows.FILE_SHARE_WRITE), Windows.FILE_SHARE_DELETE)
-            text: SystemText = SystemText.path(path) else -> why: Error {
+            text: SystemText.path(path) else -> why: Error {
                 result = .Error(why)
                 return
             }
@@ -162,7 +162,7 @@ open: function (path: @byte_buffer, mode: OpenMode) result: Result[Handle, Error
             }
         }
         .Linux => {
-            text: SystemText = SystemText.path(path) else -> why: Error {
+            text: SystemText.path(path) else -> why: Error {
                 result = .Error(why)
                 return
             }
@@ -179,7 +179,7 @@ open: function (path: @byte_buffer, mode: OpenMode) result: Result[Handle, Error
             }
         }
         .Darwin => {
-            text: SystemText = SystemText.path(path) else -> why: Error {
+            text: SystemText.path(path) else -> why: Error {
                 result = .Error(why)
                 return
             }
@@ -231,7 +231,7 @@ remove_file: function (path: @byte_buffer) error: Optional[Error] {
     error = .None
     match PLATFORM {
         .Windows => {
-            text: SystemText = SystemText.path(path) else -> why: Error {
+            text: SystemText.path(path) else -> why: Error {
                 error = .Some(why)
                 return
             }
@@ -243,7 +243,7 @@ remove_file: function (path: @byte_buffer) error: Optional[Error] {
             }
         }
         .Linux => {
-            text: SystemText = SystemText.path(path) else -> why: Error {
+            text: SystemText.path(path) else -> why: Error {
                 error = .Some(why)
                 return
             }
@@ -254,7 +254,7 @@ remove_file: function (path: @byte_buffer) error: Optional[Error] {
             }
         }
         .Darwin => {
-            text: SystemText = SystemText.path(path) else -> why: Error {
+            text: SystemText.path(path) else -> why: Error {
                 error = .Some(why)
                 return
             }
@@ -325,7 +325,7 @@ size: function (handle: Handle) result: Result[@bit64, Error] {
         }
         .Linux => {
             // `statx` is 256 bytes, 8-aligned.
-            storage: @array(@bit64, 32) = @array(@bit64, 32) {}
+            storage: @array(@bit64, 32) {}
             storage_ref: ref @array(@bit64, 32) = ref storage
             info: ref Linux.Statx = ref storage_ref as ref unknown as ref Linux.Statx
             empty: @bit8 = 0x0

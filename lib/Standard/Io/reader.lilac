@@ -76,8 +76,8 @@ Reader: scoped structure {
     /// an error, what was read before it stays in `into`.
     read_all: function (self, into: ref List[Byte]) nothing else error: Error {
 
-        chunk: @array(Byte, 0x2000) = @array(Byte, 0x2000) {}
-        whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref chunk, 0x0), @array_len(chunk))
+        chunk: @array(Byte, 0x2000) {}
+        whole: UnsafeSlice[Byte].new(ref @array_at(ref chunk, 0x0), @array_len(chunk))
 
         loop {
 
@@ -99,7 +99,7 @@ Reader: scoped structure {
     /// validated once, whole, so no scalar is split between two reads.
     read_all_text: function (self, into: ref String) nothing else error: Error {
 
-        bytes: List[Byte] = List[Byte].new()
+        bytes: List[Byte].new()
         self.read_all(ref bytes) else -> read_error: Error {
             error = read_error
             fail

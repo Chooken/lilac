@@ -100,7 +100,7 @@ Writer: scoped structure {
     /// Writes `format`'s text. On an error nothing more is written, and it
     /// fails with the first error once the format has run to its end.
     write: function (self, format: Format) nothing else error: Error {
-        out: WriterFormatter = WriterFormatter.over(self)
+        out: WriterFormatter.over(self)
         out.formatter().write(format)
         if out.get_error() -> catch_error: Error {
             error = catch_error

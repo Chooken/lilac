@@ -67,7 +67,7 @@ private {
     set_up: function (state: ref Optional[StandardOutput]) out: ref StandardOutput {
 
         if state.is_none() {
-            file: File = File.standard_output()
+            file: File.standard_output()
             lines: Bool = file.is_terminal()
             state = .Some(StandardOutput {
                 file = @move(file)
@@ -90,7 +90,7 @@ private {
         }
 
         guard: Sync.ReentrantMutexGuard[Optional[StandardOutput]] = standard_out.lock()
-        writer: Writer = Writer.over[StandardOutput](ref set_up(ref guard.value()), ref locked_table)
+        writer: Writer.over[StandardOutput](ref set_up(ref guard.value()), ref locked_table)
 
         if line {
             writer.write_line(text) else {
@@ -152,7 +152,7 @@ private {
     /// `standard_error()`'s `write`: all of `bytes`, to a `File` over the
     /// stream, looked up each time (it is not constant on Windows).
     error_write: function (_target: ref StandardError, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
-        file: File = File.standard_error()
+        file: File.standard_error()
         file.writer().write_bytes(bytes) else -> error: Error {
             result = .Error(error)
             return

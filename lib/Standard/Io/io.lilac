@@ -35,7 +35,7 @@ print_error_line: function (text: Format) nothing {
 ///     loop if read_line() -> line: String { print_line($"you said {line}") }
 read_line: function () line: String else nothing {
 
-    text: String = String.new("")
+    text: String.new("")
 
     standard_input().read_line_lossy(ref text) else -> line_error: Optional[Error] {
         if line_error.get() -> error: Error {
@@ -64,12 +64,12 @@ ask: function (text: Format) line: String else nothing {
 ///     notes: String = read_file($"{folder}/notes.txt") else -> e: Error { ... }
 read_file: function (path: Format) text: String else error: Error {
 
-    file: File = File.open(path) else -> open_error: Error {
+    file: File.open(path) else -> open_error: Error {
         error = open_error
         fail
     }
 
-    bytes: List[Byte] = List[Byte].new()
+    bytes: List[Byte].new()
 
     // Only a hint: the file can change size while it is read.
     if file.size() -> size: Uint64 {
@@ -84,7 +84,7 @@ read_file: function (path: Format) text: String else error: Error {
     }
 
     // Validated once, whole, so no scalar is split between two reads.
-    valid: String = String.from_bytes(bytes.get_unsafe_slice()) else {
+    valid: String.from_bytes(bytes.get_unsafe_slice()) else {
         error = .InvalidData
         fail
     }
@@ -94,7 +94,7 @@ read_file: function (path: Format) text: String else error: Error {
 /// Writes `text` to the file at `path`, created if missing and replaced if
 /// not.
 write_file: function (path: Format, text: Format) nothing else error: Error {
-    file: File = File.create(path) else -> open_error: Error {
+    file: File.create(path) else -> open_error: Error {
         error = open_error
         fail
     }
@@ -106,7 +106,7 @@ write_file: function (path: Format, text: Format) nothing else error: Error {
 
 /// Writes `text` at the end of the file at `path`, created if missing.
 append_file: function (path: Format, text: Format) nothing else error: Error {
-    file: File = File.open_with(path, .Append) else -> open_error: Error {
+    file: File.open_with(path, .Append) else -> open_error: Error {
         error = open_error
         fail
     }
@@ -119,7 +119,7 @@ append_file: function (path: Format, text: Format) nothing else error: Error {
 /// Removes the file at `path`.
 remove_file: function (path: Format) nothing else error: Error {
 
-    buffer: PathBuffer = PathBuffer.empty()
+    buffer: PathBuffer.empty()
     buffer.format(path) else -> path_error: Error {
         error = path_error
         fail
@@ -154,7 +154,7 @@ private {
     /// Writes `text` to `file` through a `BufferedWriter`, and flushes it.
     write_buffered: function (file: ref File, text: Format) nothing else error: Error {
 
-        buffered: BufferedWriter = BufferedWriter.over(file.writer(), false)
+        buffered: BufferedWriter.over(file.writer(), false)
         writer: Writer = buffered.writer()
 
         writer.write(text) else -> write_error: Error {
@@ -174,7 +174,7 @@ private {
     /// An error is dropped: there is nowhere left to report it.
     print_error_text: function (text: Format, line: Bool) nothing {
 
-        buffered: BufferedWriter = BufferedWriter.over(standard_error(), false)
+        buffered: BufferedWriter.over(standard_error(), false)
         writer: Writer = buffered.writer()
 
         if line {

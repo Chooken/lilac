@@ -446,7 +446,7 @@ KeyDecoder: structure {
                 fail
             }
             self.state = .Ground
-            bytes: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref self.utf8, 0x0) as ref unknown as ref Byte, self.utf8_count)
+            bytes: UnsafeSlice[Byte].new(ref @array_at(ref self.utf8, 0x0) as ref unknown as ref Byte, self.utf8_count)
             scalar: Scalar = Scalar.REPLACEMENT
             if Unicode.decode(bytes, 0) -> number: Uint32, _length: Int {
                 if Scalar.from(number) -> decoded: Scalar {

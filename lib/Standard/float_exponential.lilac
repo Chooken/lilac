@@ -95,7 +95,7 @@ private {
             return
         }
         if x.abs() <= 0.3466 {
-            r: Dd = Dd.of(x)
+            r: Dd.of(x)
             res = Scaled.plain(r * expm1_poly(r))
             return
         }
@@ -114,7 +114,7 @@ private {
         c: Float64, t: Dd = log_table_entry(j - LOG_TABLE_FIRST)
         // `m c - 1` exactly: the product is exact as a pair, and its high
         // half is within a factor of two of 1.
-        p: Dd = Dd.two_prod(m.hi, c)
+        p: Dd.two_prod(m.hi, c)
         f: Dd = Dd.two_sum(p.hi - 1.0, p.lo) + m.lo * c
         s: Dd = f / (f + 2.0)
         z: Dd = s.sqr()
@@ -224,7 +224,7 @@ private {
             res = Scaled.exact(x)
             return
         }
-        u: Dd = Dd.two_sum(1.0, x)
+        u: Dd.two_sum(1.0, x)
         e: Int32 = u.hi.exponent()
         m: Dd = u.scale(-e)
         if m.hi >= 1.40625 {

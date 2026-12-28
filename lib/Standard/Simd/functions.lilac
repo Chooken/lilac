@@ -17,7 +17,7 @@ private {
     /// (relative) round to the same one.
     round_quickly: function (values: Float64x4) (rounded: Float32x4, is_sure: Mask32x4) {
         margin: Float64x4 = values * 2.2737367544323206e-13
-        low: Float32x4 = Float32x4 { lanes = @float_convert((values - margin).lanes) }
+        low: Float32x4 { lanes = @float_convert((values - margin).lanes) }
         rounded = Float32x4 { lanes = @float_convert((values + margin).lanes) }
         is_sure = low.equal_to(rounded)
     }
@@ -168,9 +168,9 @@ private {
         // After an odd number of quarter turns they trade places.
         quarters: LaneBits = bits_of(shifted)
         odd: LaneBits = @bit_and_64x4(quarters, @vector_splat(0x1))
-        is_even: Mask64x4 = Mask64x4 { lanes = @i_equal_64x4(odd, @vector_splat(0x0)) }
-        sine_size: Float64x4 = Float64x4.select(is_even, near_sine, near_cosine)
-        cosine_size: Float64x4 = Float64x4.select(is_even, near_cosine, near_sine)
+        is_even: Mask64x4 { lanes = @i_equal_64x4(odd, @vector_splat(0x0)) }
+        sine_size: Float64x4.select(is_even, near_sine, near_cosine)
+        cosine_size: Float64x4.select(is_even, near_cosine, near_sine)
 
         is_small: Mask64x4 = x.abs().less_than(Float64x4.splat(33554432.0))
         sine = only_where(is_small, turned(sine_size, quarters))
@@ -211,7 +211,7 @@ private {
         t: Float64x4 = Float64x4.select(is_wide, small - large, small)
             / Float64x4.select(is_wide, small + large, large)
         square: Float64x4 = t * t
-        start: Float64x4 = Float64x4.select(is_wide, Float64x4.splat(0.7853981633974483), Float64x4.ZERO)
+        start: Float64x4.select(is_wide, Float64x4.splat(0.7853981633974483), Float64x4.ZERO)
         angle: Float64x4 = start + (t + t * square * lanes_atan_rest(square))
 
         angle = Float64x4.select(up.greater_than(across), 1.5707963267948966 - angle, angle)
@@ -226,8 +226,8 @@ private {
     lanes_asin_size: function (x: Float64x4) (size: Float64x4, is_far: Mask64x4) {
         whole: Float64x4 = x.abs()
         is_far = whole.greater_than(Float64x4.splat(0.5))
-        square: Float64x4 = Float64x4.select(is_far, (1.0 - whole) * 0.5, whole * whole)
-        t: Float64x4 = Float64x4.select(is_far, Float64x4.sqrt(square), whole)
+        square: Float64x4.select(is_far, (1.0 - whole) * 0.5, whole * whole)
+        t: Float64x4.select(is_far, Float64x4.sqrt(square), whole)
         near: Float64x4 = t + t * square * lanes_asin_rest(square)
         size = Float64x4.select(is_far, near * 2.0, near)
     }
@@ -242,7 +242,7 @@ private {
     lanes_acos: function (x: Float64x4) result: Float64x4 {
         size: Float64x4, is_far: Mask64x4 = lanes_asin_size(x)
         near: Float64x4 = 1.5707963267948966 - with_sign(size, x)
-        far: Float64x4 = Float64x4.select(x.less_than(Float64x4.ZERO), 3.141592653589793 - size, size)
+        far: Float64x4.select(x.less_than(Float64x4.ZERO), 3.141592653589793 - size, size)
         result = Float64x4.select(is_far, far, near)
     }
 

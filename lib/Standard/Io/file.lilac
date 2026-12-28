@@ -56,7 +56,7 @@ File: structure {
     /// `MAX_PATH_BYTES`, or holding a zero byte, is `.InvalidInput`.
     open_with: function (path: Format, mode: OpenMode) file: File else error: Error {
 
-        buffer: PathBuffer = PathBuffer.empty()
+        buffer: PathBuffer.empty()
         buffer.format(path) else -> path_error: Error {
             error = path_error
             fail
@@ -248,7 +248,7 @@ private {
         /// long, or holds a zero byte, where the system would end it.
         format: function (self, path: Format) nothing else error: Error {
 
-            out: Formatter = Formatter.over[PathBuffer](ref self, ref PathBuffer.push)
+            out: Formatter.over[PathBuffer](ref self, ref PathBuffer.push)
             out.write(path)
 
             if self.overflowed {
@@ -283,7 +283,7 @@ private {
                 return
             }
 
-            whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, @array_len(self.bytes))
+            whole: UnsafeSlice[Byte].new(ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte, @array_len(self.bytes))
             bytes.copy_to(whole, self.used)
             self.used += bytes.get_count()
         }
@@ -306,7 +306,7 @@ private {
     /// `BufferedWriter` a write is whole pieces of text, so that is rare.
     write_to_console: function (handle: Os.Handle, bytes: UnsafeSlice[Byte]) nothing else error: Error {
 
-        units: ConsoleUnits = ConsoleUnits.over(handle)
+        units: ConsoleUnits.over(handle)
 
         units.add_utf8(bytes) else -> add_error: Error {
             error = add_error

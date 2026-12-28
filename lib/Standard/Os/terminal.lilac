@@ -17,7 +17,7 @@ is_terminal: function (handle: Handle) terminal: Bool {
         .Linux => {
             // `isatty` is this `ioctl` in libc: a tty answers `TCGETS`.
             // 64 bytes cover the kernel's 36-byte `struct termios`.
-            termios: @array(@bit8, 64) = @array(@bit8, 64) {}
+            termios: @array(@bit8, 64) {}
             address: @bit_native = @ptr_to_address(ref @array_at(ref termios, 0x0) as ref unknown)
             terminal = Linux.ioctl(fd(handle), Linux.TCGETS, address) == 0x0
         }
@@ -99,7 +99,7 @@ TerminalSize: structure {
 terminal_size: function (handle: Handle) result: Result[TerminalSize, Error] {
     match PLATFORM {
         .Windows => {
-            info: Windows.CONSOLE_SCREEN_BUFFER_INFO = Windows.CONSOLE_SCREEN_BUFFER_INFO {
+            info: Windows.CONSOLE_SCREEN_BUFFER_INFO {
                 dwSize = Windows.COORD { X = 0x0, Y = 0x0 }
                 dwCursorPosition = Windows.COORD { X = 0x0, Y = 0x0 }
                 wAttributes = 0x0
@@ -118,7 +118,7 @@ terminal_size: function (handle: Handle) result: Result[TerminalSize, Error] {
         }
         .Linux => {
             // `struct winsize`: rows, columns, then the pixel sizes.
-            size: @array(@bit16, 4) = @array(@bit16, 4) {}
+            size: @array(@bit16, 4) {}
             address: @bit_native = @ptr_to_address(ref @array_at(ref size, 0x0) as ref unknown)
             answer: @bit_native = Linux.ioctl(fd(handle), Linux.TIOCGWINSZ, address)
             if Linux.is_error(answer) {
@@ -128,7 +128,7 @@ terminal_size: function (handle: Handle) result: Result[TerminalSize, Error] {
             result = .Ok(TerminalSize { rows = @array_at(ref size, 0x0), columns = @array_at(ref size, 0x1) })
         }
         .Darwin => {
-            size: @array(@bit16, 4) = @array(@bit16, 4) {}
+            size: @array(@bit16, 4) {}
             if MacOs.ioctl(fd(handle), MacOs.TIOCGWINSZ, ref @array_at(ref size, 0x0) as ref unknown) == 0xFFFFFFFF {
                 result = .Error(error_of_errno(MacOs.errno()))
                 return
@@ -282,7 +282,7 @@ wait_readable: function (handle: Handle, millis: @bit32) ready: Bool {
                 if answer != Windows.WAIT_OBJECT_0 {
                     return
                 }
-                records: @array(Windows.INPUT_RECORD, 16) = @array(Windows.INPUT_RECORD, 16) {}
+                records: @array(Windows.INPUT_RECORD, 16) {}
                 got: @bit32 = 0x0
                 if Windows.PeekConsoleInputW(handle_ptr(handle), ref @array_at(ref records, 0x0), 0x10, ref got) == Windows.FALSE {
                     return
@@ -306,8 +306,8 @@ wait_readable: function (handle: Handle, millis: @bit32) ready: Bool {
             }
         }
         .Linux => {
-            poll: Linux.pollfd = Linux.pollfd { fd = fd(handle), events = Linux.POLLIN, revents = 0x0 }
-            timeout: Linux.Timespec = Linux.Timespec {
+            poll: Linux.pollfd { fd = fd(handle), events = Linux.POLLIN, revents = 0x0 }
+            timeout: Linux.Timespec {
                 tv_sec = @extend_zero(@i_div_u_32(millis, 0x3E8))
                 tv_nsec = @i_mul_64(@extend_zero(@i_mod_u_32(millis, 0x3E8)), 0xF4240)
             }
@@ -317,7 +317,7 @@ wait_readable: function (handle: Handle, millis: @bit32) ready: Bool {
             }
         }
         .Darwin => {
-            poll: MacOs.pollfd = MacOs.pollfd { fd = fd(handle), events = MacOs.POLLIN, revents = 0x0 }
+            poll: MacOs.pollfd { fd = fd(handle), events = MacOs.POLLIN, revents = 0x0 }
             if MacOs.poll(ref poll, 0x1, millis) == 0x0 {
                 ready = false
             }

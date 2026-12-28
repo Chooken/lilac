@@ -242,7 +242,7 @@ private {
         if style.is_plain() {
             return
         }
-        parameters: SgrParameters = SgrParameters { out = ref out, count = 0 }
+        parameters: SgrParameters { out = ref out, count = 0 }
         out.write_bytes("\x1B[")
         if style.is_bold { parameters.add(1) }
         if style.is_dim { parameters.add(2) }

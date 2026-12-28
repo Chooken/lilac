@@ -18,7 +18,7 @@ LibraryHandle: structure {
 load_library: function (path: @byte_buffer) library: LibraryHandle else nothing {
     match PLATFORM {
         .Windows => {
-            text: SystemText = SystemText.path(path) else {
+            text: SystemText.path(path) else {
                 fail
             }
 
@@ -52,7 +52,7 @@ load_library: function (path: @byte_buffer) library: LibraryHandle else nothing 
 /// The address is good only until the library is unloaded.
 find_symbol: function (library: LibraryHandle, name: @byte_buffer) address: ref unknown else nothing {
 
-    text: SystemText = SystemText.narrow_of(name) else {
+    text: SystemText.narrow_of(name) else {
         fail
     }
 
@@ -98,7 +98,7 @@ private {
     /// `dlopen` with `RTLD_NOW` (2 on Linux and macOS).
     posix_load: function (path: @byte_buffer) library: LibraryHandle else nothing {
 
-        text: SystemText = SystemText.path(path) else {
+        text: SystemText.path(path) else {
             fail
         }
 

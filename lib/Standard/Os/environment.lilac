@@ -32,7 +32,7 @@ private {
     windows_environment_variable: function (name: @byte_buffer, buffer: ref @bit8, capacity: @bit_native) length: Optional[@bit_native] {
         length = .None
 
-        wide_name: SystemText = SystemText.wide_of(name, "") else {
+        wide_name: SystemText.wide_of(name, "") else {
             return
         }
 

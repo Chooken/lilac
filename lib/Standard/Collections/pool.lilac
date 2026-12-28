@@ -158,7 +158,7 @@ Pool[T]: structure {
             item = .None
             loop if next_index < self.slots.get_count() {
                 slot: ref PoolSlot[T] = ref self.slots.get(next_index)
-                handle: Handle[T] = Handle[T] { index = next_index, generation = slot.generation }
+                handle: Handle[T] { index = next_index, generation = slot.generation }
                 next_index += 1
                 if slot.value.get_ref() -> value: ref T {
                     item = .Some(PoolItem[T] { handle = handle, value = ref value })

@@ -27,8 +27,8 @@ ThreadPool: structure {
     /// A pool with `count` threads, or one for a count below 1.
     with_count: function (count: Int) pool: ThreadPool {
 
-        tasks: Shared[PoolTasks] = Shared[PoolTasks].new(PoolTasks.new())
-        threads: ThreadGroup[PoolWorker] = ThreadGroup[PoolWorker].new()
+        tasks: Shared[PoolTasks].new(PoolTasks.new())
+        threads: ThreadGroup[PoolWorker].new()
         started: Int = 0
 
         loop if started < count.max(1) {
@@ -243,7 +243,7 @@ private {
 
         @require_sendable(T)
         allocator: Heap.Allocator = Heap.get_default_allocator()
-        kept: OwnedJob[T] = OwnedJob[T] { job = job, allocator = allocator }
+        kept: OwnedJob[T] { job = job, allocator = allocator }
         owned: ref OwnedJob[T] = ref allocator.unsafe_create(@move(kept))
         data: ref unknown = ref owned as ref unknown
 
@@ -300,7 +300,7 @@ private {
             return
         }
 
-        pool: ThreadPool = ThreadPool.with_count(others)
+        pool: ThreadPool.with_count(others)
         share_out(pool, ref list, work)
     }
 
@@ -323,7 +323,7 @@ private {
         @require_sendable(E)
         @require_shareable(W)
 
-        region: PoolRegion = PoolRegion.over(ref list, work)
+        region: PoolRegion.over(ref list, work)
         helpers: Int = pool.get_count().min(region.count - 1).max(0)
         region.piece = (region.count / ((helpers + 1) * PIECES_PER_THREAD)).max(1)
         region.helpers.add(helpers)
@@ -360,7 +360,7 @@ private {
     run_region[E, W]: function (region: ref PoolRegion) nothing {
 
         first: ref E = @address_to_ptr(region.items) as ref E
-        items: UnsafeSlice[E] = UnsafeSlice[E].new(ref first, region.count)
+        items: UnsafeSlice[E].new(ref first, region.count)
         work: readonly W = @address_to_ptr(region.work) as ref W
 
         loop {

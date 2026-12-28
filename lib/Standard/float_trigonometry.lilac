@@ -71,7 +71,7 @@ private {
         }
         b0: @bit64 = (b - 64 * b1).to_uint64_wrapping() as @bit64
 
-        d: @array(@bit64, 8) = @array(@bit64, 8) {}
+        d: @array(@bit64, 8) {}
         j: Int32 = 0
         loop {
             if j >= 6 as Int32 {
@@ -129,7 +129,7 @@ private {
     /// a fifth part; the angle is within 2^-100 relative.
     trig_reduce_medium: function (a: Float64) res: Reduced {
         nf: Float64 = (a * TWO_OVER_PI_DOUBLE + 6755399441055744.0) - 6755399441055744.0
-        d: Dd = Dd.two_sum(a - nf * PI_2_CW1, -(nf * PI_2_CW2))
+        d: Dd.two_sum(a - nf * PI_2_CW1, -(nf * PI_2_CW2))
         d = d - nf * PI_2_CW3
         d = d - nf * PI_2_CW4
         d = d - nf * PI_2_CW5
@@ -307,7 +307,7 @@ private {
             // a tiny angle: sin t is t and cos t is 1, up to 2^-300; t is
             // formed from a scaled copy of r so no step underflows
             tiny: Dd = Dd.of(r.scale_by_power_of_two(600)) * PI
-            one: Dd = Dd.of(1.0)
+            one: Dd.of(1.0)
             k600: Int32 = -600
             if q == 0 {
                 s = Scaled.new(tiny, k600)

@@ -20,8 +20,8 @@ ThreadName: structure {
     ///
     ///     ThreadName.of($"worker {i}")
     of: function (text: Format) name: ThreadName {
-        writer: NameWriter = NameWriter { name = NONE, is_cut = false }
-        out: Formatter = Formatter.over[NameWriter](ref writer, ref NameWriter.push)
+        writer: NameWriter { name = NONE, is_cut = false }
+        out: Formatter.over[NameWriter](ref writer, ref NameWriter.push)
         out.write(text)
         name = writer.name
         if writer.is_cut {

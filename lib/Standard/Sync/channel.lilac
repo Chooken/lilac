@@ -181,7 +181,7 @@ Receiver[T]: structure {
     @on_drop: function (self) nothing {
         state: readonly ChannelState[T] = ref self.shared.read()
         // Declared before the guard, so it drops once the lock is free.
-        left: ChannelItems[T] = ChannelItems[T].new()
+        left: ChannelItems[T].new()
         guard: MutexGuard[ChannelQueue[T]] = state.queue.lock()
         guard.value().receivers -= 1
         if guard.value().receivers == 0 {
@@ -308,7 +308,7 @@ private {
 
         grow: function (self) nothing {
             old_count: Int = self.room.get_count()
-            larger: Memory[T] = Memory[T].new((old_count * 2).max(4))
+            larger: Memory[T].new((old_count * 2).max(4))
             i: Int = 0
             loop if i < self.count {
                 @write(ref larger.get(i), @read(ref self.room.get((self.first + i) % old_count)))

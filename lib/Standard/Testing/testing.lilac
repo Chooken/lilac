@@ -13,7 +13,7 @@ using Standard.Io as Io
 /// `lilac test`, which runs each test alone, is the way to run all of them.
 run: function () nothing {
     count: @bit_native = @test_count()
-    text: @array(@bit8, 32) = @array(@bit8, 32) {}
+    text: @array(@bit8, 32) {}
     found: Optional[@bit_native] = Os.environment_variable("LILAC_TEST", (ref text) as ref unknown as ref @bit8, @array_len(text))
     match found {
         .Some -> length: @bit_native {
@@ -65,8 +65,8 @@ expect_equal[T]: function (actual: T, expected: T) nothing {
 /// (`expect_text($"{x} {y}", "1 2")`), showing both. The text is compared
 /// as it is written, so nothing is allocated.
 expect_text: function (actual: Format, expected: @byte_buffer) nothing {
-    matcher: TextMatcher = TextMatcher { expected = expected, at = 0, same = true }
-    out: Formatter = Formatter.over[TextMatcher](ref matcher, ref TextMatcher.compare)
+    matcher: TextMatcher { expected = expected, at = 0, same = true }
+    out: Formatter.over[TextMatcher](ref matcher, ref TextMatcher.compare)
     out.write(actual)
     if not matcher.same or matcher.at != matcher.expected.get_count() {
         @panic($"expected `{expected}`, found `{actual}`")

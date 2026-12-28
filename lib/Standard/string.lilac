@@ -535,7 +535,7 @@ String: structure {
     /// this string. Panics unless `at` is a position in this string.
     insert: function (self, at: StringIndex, text: Format) nothing {
         self.check(at)
-        piece: String = String.new(text)
+        piece: String.new(text)
         self.splice(Range.of(at.offset, at.offset), piece.byte_slice())
     }
 
@@ -551,7 +551,7 @@ String: structure {
     /// string.
     replace_range: function (self, range: StringRange, replacement: Format) nothing {
         self.check_range(range)
-        piece: String = String.new(replacement)
+        piece: String.new(replacement)
         self.splice(range.get_byte_range(), piece.byte_slice())
     }
 
@@ -582,7 +582,7 @@ String: structure {
         match self.layout {
             .Inline -> inline: ref StringInline {
                 allocator: Heap.Allocator = Heap.get_default_allocator()
-                heap: StringHeap = StringHeap.with_room(bytes, allocator)
+                heap: StringHeap.with_room(bytes, allocator)
                 heap.add(inline.get_slice())
                 self.layout = .Heap(heap)
             }
@@ -620,9 +620,9 @@ String: structure {
             result.append_raw(bytes)
             return
         }
-        encoded: @array(Byte, 4) = @array(Byte, 4) {}
-        view: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref encoded, 0x0), 4)
-        normalizer: Unicode.Normalizer = Unicode.Normalizer.of(bytes, form)
+        encoded: @array(Byte, 4) {}
+        view: UnsafeSlice[Byte].new(ref @array_at(ref encoded, 0x0), 4)
+        normalizer: Unicode.Normalizer.of(bytes, form)
         loop if normalizer.next() -> scalar: Scalar {
             length: Int = Unicode.encode(scalar, view)
             result.append_raw(view.slice(Range.of(0, length)))
@@ -819,7 +819,7 @@ String: structure {
                     // Too long to stay inline: build the heap text whole.
                     old: UnsafeSlice[Byte] = inline.get_slice()
                     allocator: Heap.Allocator = Heap.get_default_allocator()
-                    heap: StringHeap = StringHeap.with_room(total * 2, allocator)
+                    heap: StringHeap.with_room(total * 2, allocator)
                     heap.add(old.slice(Range.of(0, range.min())))
                     heap.add(piece)
                     heap.add(old.slice(Range.of(range.max(), count)))
@@ -937,8 +937,8 @@ String: structure {
 
         /// Adds the scalar `value`, which must be one, as UTF-8.
         append_scalar: function (self, value: Uint32) nothing {
-            encoded: @array(Byte, 4) = @array(Byte, 4) {}
-            view: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref encoded, 0x0), 4)
+            encoded: @array(Byte, 4) {}
+            view: UnsafeSlice[Byte].new(ref @array_at(ref encoded, 0x0), 4)
             length: Int = Unicode.encode(value as @bit32 as Scalar, view)
             self.append_raw(view.slice(Range.of(0, length)))
         }
@@ -1017,7 +1017,7 @@ String: structure {
                 return
             }
             bytes: UnsafeSlice[Byte] = self.byte_slice()
-            result: String = String.new("")
+            result: String.new("")
             from: Int = 0
             loop if count < limit {
                 at: Int = self.find_match(needle, from) else {
@@ -1119,7 +1119,7 @@ String: structure {
             // Copy the rest out, since it is rewritten into this string's
             // own storage. This path only runs on bad input, so the
             // allocation does not matter.
-            tail: List[Byte] = List[Byte].new()
+            tail: List[Byte].new()
             tail.add_slice(bytes.slice(Range.of(first_bad, bytes.get_count())))
             self.truncate(first_bad)
 
@@ -1240,7 +1240,7 @@ StringInline: structure {
     /// and must not view this buffer: the tail moves once, then `piece`
     /// is copied in.
     splice: function (self, range: Range, piece: UnsafeSlice[Byte]) nothing {
-        whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(
+        whole: UnsafeSlice[Byte].new(
             ref self.buffer as ref unknown as ref Byte,
             @array_len(self.buffer)
         )

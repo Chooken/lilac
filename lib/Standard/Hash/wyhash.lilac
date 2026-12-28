@@ -85,14 +85,14 @@ Wyhash: structure {
         if self.total_length <= 16 {
             hasher.small_key(input)
         } else {
-            scratch: @array(Byte, 16) = @array(Byte, 16) {}
+            scratch: @array(Byte, 16) {}
             offset: Int = 0
 
             if self.buffer_length < 16 {
                 // The last 16 bytes: the end of the last round's, then the
                 // waiting ones.
                 before: Int = 16 - self.buffer_length
-                last: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref scratch, 0x0), 16)
+                last: UnsafeSlice[Byte].new(ref @array_at(ref scratch, 0x0), 16)
                 buffer.slice(Range.of(48 - before, 48)).move_to(last, 0)
                 input.move_to(last, before)
                 input = last
@@ -108,7 +108,7 @@ Wyhash: structure {
 
     /// The hash of `input`.
     hash: function (seed: @bit64, input: UnsafeSlice[Byte]) result: @bit64 {
-        hasher: Wyhash = Wyhash.new(seed)
+        hasher: Wyhash.new(seed)
 
         if input.get_count() <= 16 {
             hasher.small_key(input)

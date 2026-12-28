@@ -40,7 +40,7 @@ ArenaAllocator: structure {
     /// An arena of blocks of at least `default_block_size` bytes (rounded
     /// up to whole pages). The first block is mapped now.
     new_sized: function (default_block_size: Int) allocator: ArenaAllocator {
-        blocks: ArenaBlocks = ArenaBlocks.new(default_block_size, @size_of(ArenaState))
+        blocks: ArenaBlocks.new(default_block_size, @size_of(ArenaState))
         state: ref ArenaState = blocks.kept_bytes() as ref ArenaState
         @write(ref state, ArenaState {
             mutex = Sync.RawMutex.UNLOCKED
@@ -336,7 +336,7 @@ private {
             if count == 0 {
                 return
             }
-            report: AliveReport = AliveReport {
+            report: AliveReport {
                 count = count
                 tracked = self.tracked
                 at_reset = at_reset

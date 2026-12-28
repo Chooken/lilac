@@ -168,7 +168,7 @@ StringScalarView: scoped structure {
             value: Uint32, count: Int = Unicode.decode(bytes, at) else -> _length: Int, _kind: Unicode.Utf8ErrorKind {
                 @check_failed($"The string changed while a view read it: byte {at} no longer starts a scalar.")
             }
-            found: Scalar = Scalar.from(value) else {
+            found: Scalar.from(value) else {
                 @check_failed($"The string changed while a view read it: byte {at} no longer starts a scalar.")
             }
             scalar = found
@@ -455,7 +455,7 @@ StringUtf16View: scoped structure {
 
         scalar: Scalar = self.scalars.next() else fail
 
-        units: @array(Uint16, 2) = @array(Uint16, 2) {}
+        units: @array(Uint16, 2) {}
         length: Int = Unicode.encode_utf16(scalar, UnsafeSlice[Uint16].new(ref @array_at(ref units, 0x0), 2))
         unit = @array_at(ref units, 0x0)
 

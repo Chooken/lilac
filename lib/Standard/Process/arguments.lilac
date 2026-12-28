@@ -57,7 +57,7 @@ split_command_line: function (line: readonly String) arguments: List[String] {
         if at >= count {
             return
         }
-        argument: List[Byte] = List[Byte].new()
+        argument: List[Byte].new()
         // Odd inside quotes. A third quote in a row is a quote itself.
         quotes: Int = 0
         loop if at < count and (quotes != 0 or not is_blank(bytes.get(at))) {

@@ -185,7 +185,7 @@ is_normalized: function (bytes: UnsafeSlice[Byte], form: NormalForm) normalized:
     if form == .Nfc and is_nfc(bytes) {
         return
     }
-    normalizer: Normalizer = Normalizer.of(bytes, form)
+    normalizer: Normalizer.of(bytes, form)
     at: Int = 0
     loop if normalizer.next() -> scalar: Scalar {
         if at == bytes.get_count() {
@@ -259,8 +259,8 @@ private {
     /// few texts need its two buffers.
     equal_decomposed: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) equal: Bool {
         equal = false
-        left: Normalizer = Normalizer.of(a, .Nfd)
-        right: Normalizer = Normalizer.of(b, .Nfd)
+        left: Normalizer.of(a, .Nfd)
+        right: Normalizer.of(b, .Nfd)
         loop {
             x: Scalar = left.next() else {
                 _: Scalar = right.next() else {
@@ -281,8 +281,8 @@ private {
     /// `canonical_order`, by normalizing both. A function of its own, since few
     /// texts need its two buffers.
     order_composed: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) ordering: Ordering {
-        left: Normalizer = Normalizer.of(a, .Nfc)
-        right: Normalizer = Normalizer.of(b, .Nfc)
+        left: Normalizer.of(a, .Nfc)
+        right: Normalizer.of(b, .Nfc)
         loop {
             x: Scalar = left.next() else {
                 ordering = .Less
@@ -306,11 +306,11 @@ private {
     /// `canonical_hash`, by normalizing. A function of its own, since few texts
     /// need its buffers.
     hash_composed: function (bytes: UnsafeSlice[Byte]) hash: @bit64 {
-        hasher: Hash.Wyhash = Hash.Wyhash.new(0x0)
-        chunk: @array(Byte, 64) = @array(Byte, 64) {}
-        whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref chunk, 0x0), 64)
+        hasher: Hash.Wyhash.new(0x0)
+        chunk: @array(Byte, 64) {}
+        whole: UnsafeSlice[Byte].new(ref @array_at(ref chunk, 0x0), 64)
         filled: Int = 0
-        normalizer: Normalizer = Normalizer.of(bytes, .Nfc)
+        normalizer: Normalizer.of(bytes, .Nfc)
         loop if normalizer.next() -> scalar: Scalar {
             if filled > 60 {
                 hasher.update(whole.slice(Range.of(0, filled)))

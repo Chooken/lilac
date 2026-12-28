@@ -180,13 +180,13 @@ Padded: scoped structure {
     side: @bit8
 
     @format: function (self: readonly Padded, out: ref Formatter) nothing {
-        characters: CharacterCounter = CharacterCounter {
+        characters: CharacterCounter {
             count = 0x0
             state = Unicode.GraphemeState.START
             held = @array(Byte, 0x4) {}
             held_count = 0
         }
-        counter: Formatter = Formatter.over[CharacterCounter](ref characters, ref count_characters)
+        counter: Formatter.over[CharacterCounter](ref characters, ref count_characters)
         counter.write(self.text)
         characters.finish()
         length: @bit_native = characters.count

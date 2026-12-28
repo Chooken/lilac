@@ -147,7 +147,7 @@ private {
         /// for the allocations after it; each custom block is unmapped.
         reset: function (self) nothing {
 
-            optional_next: Link[ArenaBlock] = Link[ArenaBlock].to(ref self.first_block)
+            optional_next: Link[ArenaBlock].to(ref self.first_block)
 
             loop if optional_next.get() -> block: ref ArenaBlock {
 

@@ -82,7 +82,7 @@ private {
     set_up_input: function (state: ref Optional[StandardInputState]) input: ref StandardInputState {
 
         if state.is_none() {
-            source: InputSource = InputSource.new()
+            source: InputSource.new()
             state = .Some(StandardInputState {
                 source = @move(source)
                 buffer = ReadBuffer.EMPTY
@@ -207,7 +207,7 @@ private {
         /// unless `raw`.
         read_console: function (self, raw: Bool) more: Bool else error: Error {
 
-            units: @array(@bit16, 0x200) = @array(@bit16, 0x200) {}
+            units: @array(@bit16, 0x200) {}
             got: @bit_native = Os.read_console(self.handle, ref @array_at(ref units, 0x0), CONSOLE_READ_UNITS as @bit_native).get() else -> read_error: Error {
                 error = read_error
                 fail
@@ -226,7 +226,7 @@ private {
                 return
             }
 
-            whole: UnsafeSlice[Uint16] = UnsafeSlice[Uint16].new(ref @array_at(ref units, 0x0) as ref unknown as ref Uint16, count)
+            whole: UnsafeSlice[Uint16].new(ref @array_at(ref units, 0x0) as ref unknown as ref Uint16, count)
             index: Int = 0
 
             loop if index < count {

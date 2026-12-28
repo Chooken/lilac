@@ -65,7 +65,7 @@ private {
         }
         negative_y: Bool = y.is_sign_negative()
         negative_x: Bool = x.is_sign_negative()
-        angle: Dd = Dd.of(0.0)
+        angle: Dd.of(0.0)
         if y.is_zero() {
             if negative_x {
                 angle = PI
@@ -104,7 +104,7 @@ private {
                     angle = PI - angle
                 }
             } else if d < (-60 as Int32) {
-                q: Dd = Dd.quotient(my, mx)
+                q: Dd.quotient(my, mx)
                 if negative_x {
                     angle = PI - q.scale(d)
                 } else {

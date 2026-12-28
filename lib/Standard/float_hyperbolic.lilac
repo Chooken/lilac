@@ -13,7 +13,7 @@ private {
     /// `e^a - 1` for `0 < a < 80`, as a pair.
     expm1_pair: function (a: Float64) res: Dd {
         if a <= 0.3466 {
-            r: Dd = Dd.of(a)
+            r: Dd.of(a)
             res = r * expm1_poly(r)
         } else {
             s: Scaled = exp_reduced(Dd.of(a))
@@ -44,7 +44,7 @@ private {
             return
         }
         a: Float64 = x.abs()
-        v: Scaled = Scaled.exact(Float64.INFINITY)
+        v: Scaled.exact(Float64.INFINITY)
         if a < 40.0 {
             em: Dd = expm1_pair(a)
             v = Scaled.plain((em + em / (em + 1.0)) * 0.5)
@@ -90,7 +90,7 @@ private {
             return
         }
         a: Float64 = x.abs()
-        v: Dd = Dd.of(1.0)
+        v: Dd.of(1.0)
         if a < 22.0 {
             em: Dd = expm1_pair(2.0 * a)
             v = em / (em + 2.0)
@@ -105,11 +105,11 @@ private {
             return
         }
         a: Float64 = x.abs()
-        v: Dd = Dd.of(0.0)
+        v: Dd.of(0.0)
         if a >= 1.2676506002282294e30 {
             v = ln_positive(a) + LN_2
         } else {
-            t: Dd = Dd.two_prod(a, a)
+            t: Dd.two_prod(a, a)
             s: Dd = (t + 1.0).sqrt()
             v = ln_of(Dd.of(1.0) + (a + t / (s + 1.0)))
         }
@@ -134,8 +134,8 @@ private {
             res = Scaled.plain(ln_positive(x) + LN_2)
             return
         }
-        below: Dd = Dd.two_sum(x, -1.0)
-        above: Dd = Dd.two_sum(x, 1.0)
+        below: Dd.two_sum(x, -1.0)
+        above: Dd.two_sum(x, 1.0)
         s: Dd = (below * above).sqrt()
         res = Scaled.plain(ln_of(Dd.of(1.0) + (below + s)))
     }

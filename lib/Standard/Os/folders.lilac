@@ -130,7 +130,7 @@ create_folder: function (path: @byte_buffer) nothing else why: Error {
 
     failure: Optional[Error] = .None
 
-    text: SystemText = SystemText.path(path) else -> error: Error {
+    text: SystemText.path(path) else -> error: Error {
         why = error
         fail
     }
@@ -161,7 +161,7 @@ remove_folder: function (path: @byte_buffer) nothing else why: Error {
 
     failure: Optional[Error] = .None
 
-    text: SystemText = SystemText.path(path) else -> error: Error {
+    text: SystemText.path(path) else -> error: Error {
         why = error
         fail
     }
@@ -192,12 +192,12 @@ rename: function (from: @byte_buffer, to: @byte_buffer) nothing else why: Error 
 
     failure: Optional[Error] = .None
 
-    source: SystemText = SystemText.path(from) else -> error: Error {
+    source: SystemText.path(from) else -> error: Error {
         why = error
         fail
     }
 
-    target: SystemText = SystemText.path(to) else -> error: Error {
+    target: SystemText.path(to) else -> error: Error {
         why = error
         fail
     }
@@ -225,7 +225,7 @@ rename: function (from: @byte_buffer, to: @byte_buffer) nothing else why: Error 
 /// What is at `path`, or at the end of the links there.
 path_info: function (path: @byte_buffer) info: PathInfo else why: Error {
 
-    text: SystemText = SystemText.path(path) else -> error: Error {
+    text: SystemText.path(path) else -> error: Error {
         why = error
         fail
     }
@@ -344,7 +344,7 @@ private {
                     fail
                 }
 
-                pattern: SystemText = SystemText.wide_of(path, "\\*") else -> error: Error {
+                pattern: SystemText.wide_of(path, "\\*") else -> error: Error {
                     why = error
                     fail
                 }
@@ -366,7 +366,7 @@ private {
                 }
             }
             .Linux => {
-                text: SystemText = SystemText.path(path) else -> error: Error {
+                text: SystemText.path(path) else -> error: Error {
                     why = error
                     fail
                 }
@@ -380,7 +380,7 @@ private {
                 }
             }
             .Darwin => {
-                text: SystemText = SystemText.path(path) else -> error: Error {
+                text: SystemText.path(path) else -> error: Error {
                     why = error
                     fail
                 }
@@ -644,7 +644,7 @@ private {
         mask: @bit32 = @bit_or_32(Linux.STATX_BASIC_STATS, Linux.STATX_BTIME)
 
         // 256 bytes, 8-aligned, which the kernel fills in.
-        storage: @array(@bit64, 32) = @array(@bit64, 32) {}
+        storage: @array(@bit64, 32) {}
         answer: ref Linux.Statx = ref storage as ref unknown as ref Linux.Statx
 
         if linux_failure(Linux.statx(at, ref path, flags, mask, ref answer)).get() -> error: Error {
@@ -659,7 +659,7 @@ private {
     empty_status: function () status: MacOs.FileStatus {
 
         // 144 bytes, 8-aligned.
-        storage: @array(@bit64, 18) = @array(@bit64, 18) {}
+        storage: @array(@bit64, 18) {}
         status = ref storage as ref unknown as ref MacOs.FileStatus
     }
 

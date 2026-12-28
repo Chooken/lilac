@@ -104,7 +104,7 @@ private {
             y = y - (y * y * y - m) / (3.0 * y * y)
             i = i + 1
         }
-        y2: Dd = Dd.two_prod(y, y)
+        y2: Dd.two_prod(y, y)
         cube: Dd = y2 * y
         r: Dd = m - cube
         c: Dd = r / (y2 * 3.0)
@@ -162,7 +162,7 @@ private {
             return
         }
         a: Float64 = x.abs()
-        s: Scaled = Scaled.exact(1.0)
+        s: Scaled.exact(1.0)
         if a != 1.0 {
             t: Dd = ln_positive(a) / nf
             s = exp_reduced(t)
