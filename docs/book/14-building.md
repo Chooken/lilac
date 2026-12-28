@@ -112,6 +112,9 @@ much later in code that did nothing wrong, or a damaged save file. So build and 
 the other modes, and use this one only for a program you're sure of. Never use it where
 the input comes from someone you don't trust.
 
+A build in this mode ends with a reminder about the missing checks.
+`-q` leaves out the reminder along with the other build messages.
+
 What you write yourself stays: your `@panic`s, and every `else` that handles a failure.
 In a library of your own, write `@check_failed(message)` in place of `@panic` for a
 caller's mistake, and `release-unsafe` leaves that out too:

@@ -444,6 +444,12 @@ impl Plan {
         let mode = self.session.config.optimize.name();
         let product = app.as_ref().unwrap_or(&exe);
         self.reporter.finished(mode, &shown(product));
+        if !self.session.config.optimize.has_runtime_checks() {
+            self.reporter.status(
+                "",
+                "release-unsafe omits runtime checks. A mistake they would catch can cause undefined behavior.",
+            );
+        }
         Built {
             exe,
             app,

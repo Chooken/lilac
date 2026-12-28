@@ -125,6 +125,41 @@ fn builds_into_the_mode_folder_and_runs() {
 }
 
 #[test]
+fn release_unsafe_ends_with_a_notice_unless_quiet() {
+    let dir = scratch("unsafe-notice");
+    std::fs::write(dir.join("hello.lilac"), NATIVE_HELLO).unwrap();
+    for flag in [
+        "--mode=release-unsafe",
+        "-q",
+        "--error-format=json",
+        "--release",
+    ] {
+        let mode = if flag == "--release" {
+            flag
+        } else {
+            "--mode=release-unsafe"
+        };
+        let mut args = vec!["--emit=object", mode, "hello.lilac"];
+        if flag != mode {
+            args.push(flag);
+        }
+        let out = build(&dir, &args, None);
+        let err = stderr(&out);
+        assert!(out.status.success(), "{err}");
+        let notice = "A mistake they would catch can cause undefined behavior.";
+        assert_eq!(
+            err.matches(notice).count(),
+            usize::from(flag == "--mode=release-unsafe"),
+            "{err}"
+        );
+        if flag == "--mode=release-unsafe" {
+            assert!(err.trim_end().ends_with(notice), "{err}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn quiet_and_json_print_no_progress() {
     let Some(clang) = clang() else {
         eprintln!("skipping: no clang");
