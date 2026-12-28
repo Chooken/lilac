@@ -6,6 +6,13 @@ each can be reviewed apart from the engine. Every one is beginner
 friendly, names no engine, SDL or Slang concept, and is tested in
 `tests/standard` in Debug and Release.
 
+## Testing the ends of borrowed text (27.4)
+
+`StringView.is_empty()` checks the byte range in constant time.
+`starts_with` and `ends_with` accept a `Format` and use the same character
+boundaries as `String`. See `string.lilac`, `string_view.lilac` and
+`tests/standard/src/Strings/string_view.lilac`.
+
 ## Searching without regard to case (27.2)
 
 `String.find_ignoring_case` and `StringView.contains_ignoring_case`

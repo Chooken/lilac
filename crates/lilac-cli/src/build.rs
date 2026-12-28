@@ -447,7 +447,7 @@ impl Plan {
         if !self.session.config.optimize.has_runtime_checks() {
             self.reporter.status(
                 "",
-                "release-unsafe omits runtime checks. A mistake they would catch can cause undefined behavior.",
+                "release-unsafe omits runtime checks. If a skipped check would fail, anything can happen.",
             );
         }
         Built {

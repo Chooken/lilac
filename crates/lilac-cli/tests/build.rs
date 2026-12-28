@@ -146,7 +146,7 @@ fn release_unsafe_ends_with_a_notice_unless_quiet() {
         let out = build(&dir, &args, None);
         let err = stderr(&out);
         assert!(out.status.success(), "{err}");
-        let notice = "A mistake they would catch can cause undefined behavior.";
+        let notice = "If a skipped check would fail, anything can happen.";
         assert_eq!(
             err.matches(notice).count(),
             usize::from(flag == "--mode=release-unsafe"),

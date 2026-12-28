@@ -123,3 +123,22 @@ test "borrowed case searches find the Kelvin sign and keep whole characters" {
     expect(not text.view().contains_ignoring_case("\n"))
     expect(text.view().contains_ignoring_case(""))
 }
+
+test "borrowed prefixes and suffixes respect character and piece boundaries" {
+    input: String = ",e\u{301}42👩‍🚀,end"
+    fields: StringSplitView = input.split_view(",")
+    empty: StringView = fields.next() else { fail_with("missing empty field") }
+    expect(empty.is_empty())
+    expect(empty.starts_with(""))
+    expect(empty.ends_with(""))
+    expect(not empty.ends_with("x"))
+
+    piece: StringView = fields.next() else { fail_with("missing field") }
+    expect(not piece.is_empty())
+    n: Int = 42
+    expect(piece.starts_with($"e\u{301}{n}"))
+    expect(piece.ends_with($"{n}👩‍🚀"))
+    expect(not piece.starts_with("e"))
+    expect(not piece.ends_with("🚀"))
+    expect(not piece.ends_with("👩‍🚀,end"))
+}

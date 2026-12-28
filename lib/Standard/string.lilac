@@ -1087,15 +1087,21 @@ String: structure {
         }
 
         /// Whether the bytes start with `needle` on a character boundary.
-        starts_with_bytes: function (self: readonly String, needle: UnsafeSlice[Byte]) found: Bool {
-            bytes: UnsafeSlice[Byte] = self.byte_slice()
+        starts_with_bytes: function (self: readonly String, needle: UnsafeSlice[Byte]) Bool =>
+            has_prefix(self.byte_slice(), needle)
+
+        /// Whether a piece of valid UTF-8 starts with whole characters matching `needle`.
+        has_prefix: function (bytes: UnsafeSlice[Byte], needle: UnsafeSlice[Byte]) found: Bool {
             length: Int = needle.get_count()
             found = length <= bytes.get_count() and Memory.equal_bytes(bytes.slice(Range.of(0, length)), needle) and Unicode.is_grapheme_boundary(bytes, length)
         }
 
         /// Whether the bytes end with `needle` from a character boundary.
-        ends_with_bytes: function (self: readonly String, needle: UnsafeSlice[Byte]) found: Bool {
-            bytes: UnsafeSlice[Byte] = self.byte_slice()
+        ends_with_bytes: function (self: readonly String, needle: UnsafeSlice[Byte]) Bool =>
+            has_suffix(self.byte_slice(), needle)
+
+        /// Whether a piece of valid UTF-8 ends with whole characters matching `needle`.
+        has_suffix: function (bytes: UnsafeSlice[Byte], needle: UnsafeSlice[Byte]) found: Bool {
             start: Int = bytes.get_count() - needle.get_count()
             found = start >= 0 and Memory.equal_bytes(bytes.slice(Range.of(start, bytes.get_count())), needle) and Unicode.is_grapheme_boundary(bytes, start)
         }

@@ -2,7 +2,7 @@
 
 > Everything still to do, and nothing that is done (last tidied on
 > 2026-12-28). [The record of what is finished](roadmap-done.md) has stages
-> 0 to 10, 12 to 15, 20 to 22, 25 and 26, plus the finished steps of 11, 16
+> 0 to 10, 12 to 15, 20 to 22 and 25 to 27, plus the finished steps of 11, 16
 > and 17. Steps keep their numbers when they move there.
 
 The goals behind it:
@@ -21,7 +21,6 @@ The goals behind it:
 | Stage | What | Needs | Size |
 |---|---|---|---|
 | 11 | CI passes on every system | one more run | M |
-| 27 | What the review of stage 25 found | nothing | S-M |
 | 24 | Collections of things that can't be copied | nothing | M |
 | 23 | Quicker and better tests, and code that updates itself | nothing | L |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
@@ -35,7 +34,7 @@ CI is what shows it working.
 
 17 and 18 wait for hardware.
 
-**27 is next, then 24 and 23.** None of them needs anybody. Everything else waits for something: a
+**24 is next, then 23.** Neither needs anybody. Everything else waits for something: a
 push, hardware or a reason. Waffle waits for nothing here.
 
 ## Ground rules
@@ -104,42 +103,6 @@ The next run also has to show what was written since: starting a thread through
 Its `.natvis` has only been tried in WinDbg (13.4). Open a program in Visual
 Studio once and look.
 
-## Stage 27: What the review of stage 25 found
-
-Follow-up work from the review of stage 25 on 2026-12-28.
-
-### 27.4 The rest of `StringView` (S)
-
-- `starts_with`, `ends_with` and `is_empty`, which parsers use all the time.
-- `contains`, `find` and `contains_ignoring_case` take a `Format`, as `String`'s do. If that costs
-  time for a `String` given as it is, keep it and write down why instead.
-- The last line of a `release-unsafe` build says "undefined behavior". Say "anything can happen",
-  as the book does.
-
-### Advice for whoever takes 26 and 27
-
-- **Do 26.1 before 26.2, and both before 27.** They are about safety, and 27 is not.
-- **Write the failing test first**, from the programs in 26, and see it fail. A test of freed memory
-  uses text of more than 22 bytes, since shorter ones are kept in the string itself. It fails only
-  sometimes, so run it in Debug and Release and compare the whole output.
-- **For 26.1, begin with what must still compile.** The risk is refusing good code. Build Waffle and
-  The Lost Grammar with it early, not at the end, and look at every new error by hand: it is either
-  a real mistake or a fault in the rule. Don't change their code to make it pass.
-- **Summaries go to a fixed point.** What is added may only grow with the summaries it is
-  made from, or the answer depends on the order (`fixpoint.rs`). `crates/lilac-cli/tests/rebuild.rs`
-  must still pass, since a rebuild uses the same answers.
-- **Don't fix 26.1 in `Standard`.** `Threads.parallel` keeps its list to itself, but doing that here would
-  also refuse reading the list in the closure.
-- **Measure with nothing else running.** The numbers above moved by up to a third while other work ran.
-  Take the best of several runs, before and after on the same day, and write down every case that
-  changed, the slower ones too.
-- **One commit a step**, with the gates of `AGENTS.md` passed for each. Behaviour and tidying go in
-  different commits.
-- Whoever does 24 next: `for_each` and `StringView` are new since its plan was written, so a list
-  of things that can't be copied has to work with `for_each` too.
-
----
-
 ## Stage 24: Collections of things that can't be copied
 
 From the second language review, agreed 2026-12-28. The plan is
@@ -159,7 +122,8 @@ holds. Only hooks may go inside, and what is inside is always checked.
 `List[File]` is an error today, even empty. With 24.1 it moves, as `File` does.
 
 - **Done when** each of the four holds a type that only moves, through growing, removing and
-  sorting, and every value drops exactly once.
+  sorting, and every value drops exactly once. Include `for_each` on a
+  list of move-only elements (added since the original plan).
 
 ---
 

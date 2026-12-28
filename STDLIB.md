@@ -75,7 +75,10 @@ are how). A `Character` is what a person calls one, which may be several
 - `view()` borrows the text as a `StringView`. `line_view()` gives a
   `StringLineView` and `split_view(separator)` gives a `StringSplitView`.
   Each lends one piece per `next()`. A piece can
-  be trimmed, searched, parsed or printed in place. `to_string()` keeps
+  be trimmed, searched, parsed or printed in place. `is_empty()` tests
+  for no text. `starts_with` and `ends_with` take a format and match
+  whole characters. `find`, `contains` and `contains_ignoring_case`
+  borrow a string so a query can be reused. `to_string()` keeps
   a copy. `lines()` and `split(separator)` still give lists of strings.
 - `characters()`, `scalars()` and `bytes()` walk one without copying it
   (`StringCharacterView`, `StringScalarView`, `StringByteView`). `utf16()` is the

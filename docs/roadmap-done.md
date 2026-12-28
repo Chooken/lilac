@@ -3014,6 +3014,21 @@ Checked in VS Code with Dark Modern and Light Modern while editing
 above and inside the marked values. The server test checks all three
 ranges and hovers against the report and checks an edit and recompile.
 
+### 27.4 Testing the ends of a piece of text
+
+Added `StringView.starts_with`, `ends_with` and `is_empty`. The first
+two take a `Format`. Kept `find`, `contains` and `contains_ignoring_case`
+on `readonly String`. Gathering a format copies an existing query on
+each line. In `bench/views` (Windows x86-64 Release, best of three runs)
+that change took the borrowed search from 0.418 to 1.080 ms and the
+case-insensitive search from 2.241 to 2.702 ms. The owned comparisons
+were 2.197 and 2.129 ms, and 3.973 and 3.882 ms respectively.
+Query folding was 1.067 and 1.034 ms. The indexed and callback loops
+were 59.5 and 59.6 µs before, 60.4 and 60.3 µs in the experiment.
+
+The final progress line of `release-unsafe` now says that if a skipped
+check would fail, anything can happen.
+
 ---
 
 ## Appendix: where each old item went

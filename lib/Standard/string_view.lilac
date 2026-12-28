@@ -28,9 +28,26 @@ StringView: scoped structure {
     /// How many characters the text has.
     get_count: function (self: readonly StringView) Int => Unicode.count_graphemes(self.bytes())
 
+    /// Whether the piece holds no text.
+    is_empty: function (self: readonly StringView) Bool => self.bytes().get_count() == 0
+
+    /// Whether the piece starts with `text` as whole characters.
+    starts_with: function (self: readonly StringView, text: Format) found: Bool {
+        needle: Gathered = gather(text)
+        found = String.has_prefix(self.bytes(), needle.bytes())
+    }
+
+    /// Whether the piece ends with `text` as whole characters.
+    ends_with: function (self: readonly StringView, text: Format) found: Bool {
+        needle: Gathered = gather(text)
+        found = String.has_suffix(self.bytes(), needle.bytes())
+    }
+
     /// A copy that can outlive the string.
     to_string: function (self: readonly StringView) String => String.of_valid(self.bytes())
 
+    // Borrow a repeated search key directly. Gathering a Format would
+    // copy it once for every line (bench/views, roadmap 27.4).
     /// Whether the text contains `needle` as whole characters.
     contains: function (self: readonly StringView, needle: readonly String) found: Bool {
         found = false
