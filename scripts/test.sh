@@ -16,6 +16,16 @@ rm -f "$logs"/*.log
 
 cargo test --workspace --no-run --quiet || exit 1
 
+# What the tests write goes beside the builds, not to the system drive. A run that
+# was cut short leaves some, which the next one removes.
+temp="$PWD/target/test-temp"
+rm -rf "$temp"
+mkdir -p "$temp"
+if command -v cygpath > /dev/null; then
+    temp=$(cygpath -m "$temp")
+fi
+export TMPDIR="$temp" TMP="$temp" TEMP="$temp"
+
 others=""
 for file in crates/lilac-cli/tests/*.rs; do
     name=$(basename "$file" .rs)
