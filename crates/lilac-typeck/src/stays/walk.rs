@@ -16,7 +16,8 @@ use lilac_ty::{TypeId, TypeKind, TypeRef};
 
 use super::{
     access_of, global_of, is_no_local, Change, Facts, From, OutPoint, Overlap, Owned, Point,
-    Points, Shared, Summaries, Summary, What, ACCESS, ANYWHERE, GLOBAL, MAX_FIELDS, UNKNOWN,
+    Points, Shared, Summaries, Summary, What, ACCESS, ANYWHERE, ANY_FIELD, GLOBAL, MAX_FIELDS,
+    UNKNOWN,
 };
 use crate::accesses::{address, Access, Accesses};
 
@@ -90,6 +91,40 @@ struct Event {
 }
 
 impl Event {
+    /// The `change` that `call` makes to a value behind an access hook.
+    fn anywhere(call: &HirExpr, change: &Change) -> Self {
+        Self {
+            point: Point {
+                root: ANYWHERE,
+                fields: change.fields.clone(),
+                inside: change.inside,
+                ty: None,
+                holder: Vec::new(),
+            },
+            what: change.what,
+            ty: change.ty,
+            at: call.span,
+            id: call.id,
+            by: None,
+            name: None,
+            is_raw: false,
+        }
+    }
+
+    /// The change of `pair`, a callee's, at `point`.
+    fn by_call(call: &HirExpr, name: &str, pair: &Overlap, point: Point) -> Self {
+        Self {
+            point,
+            what: pair.what,
+            ty: pair.ty,
+            at: call.span,
+            id: call.id,
+            by: Some(name.to_owned()),
+            name: None,
+            is_raw: false,
+        }
+    }
+
     /// What a caller hears of it, as a change to parameter `param`.
     fn change(&self, param: usize) -> Change {
         Change {
@@ -197,6 +232,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                     fields: Vec::new(),
                     inside: false,
                     ty: local.ty.is_ref.then_some(local.ty.id),
+                    holder: Vec::new(),
                 };
                 flow.held
                     .insert(param.0, Points::from([(point, local.span)]));
@@ -275,6 +311,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                     fields: point.fields.clone(),
                     inside: point.inside,
                     ty: point.ty,
+                    holder: point.holder.clone(),
                 });
             }
         }
@@ -449,7 +486,13 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         }
         match owned {
             Some(path) if path.fields.is_empty() => self.set(path.local.0, points, through),
-            Some(path) => self.add(path.local.0, points),
+            Some(path) => {
+                let mut points = points;
+                if self.is_scoped_value(self.ty(path.local.0)) {
+                    points = held_in(&path.fields, points);
+                }
+                self.add(path.local.0, points);
+            }
             None if self.is_stored(place, value.ty) => self.store(&targets, &points, value.span),
             None => {}
         }
@@ -563,7 +606,10 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             }
             if given.is_none() {
                 let others = points.iter().filter(|(point, _)| point.root != holder);
-                let others = others.map(|(point, at)| (point.clone(), *at)).collect();
+                let mut others = others.map(|(point, at)| (point.clone(), *at)).collect();
+                if self.is_scoped_value(self.ty(holder)) {
+                    others = held_in(&[ANY_FIELD], others);
+                }
                 self.add(holder, others);
             }
         }
@@ -573,6 +619,11 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
     fn is_given(&self, local: u32) -> Option<usize> {
         let param = self.params.get(&local).copied()?;
         self.facts.holds(self.ty(local)).then_some(param)
+    }
+
+    /// Whether a value of `ty` is scoped and here, not behind a reference.
+    fn is_scoped_value(&self, ty: TypeRef) -> bool {
+        !ty.is_ref && self.facts.c.is_scoped(ty.id)
     }
 
     /// Whether `source` drops before `holder`.
@@ -730,6 +781,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         };
         let is_value = matches!(callee, HirCallee::Value(_)) || summary.calls_values;
         self.call_shared(expr, &summary.shared, is_value);
+        self.note_values(expr, callee, summary);
         let name = if self.names {
             self.facts.callee_name(callee)
         } else {
@@ -794,39 +846,24 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
     /// Substitute both sides of a callee's requirement. If this body
     /// still cannot tell whether they meet, its caller gets the pair.
     fn check_overlap(&mut self, expr: &HirExpr, name: &str, pair: &Overlap, given: &[Reached]) {
-        let resolve = |part: &Point| {
-            if global_of(part.root).is_some() {
-                return vec![(part.clone(), expr.span)];
-            }
-            let mut result = Vec::new();
-            if let Some((points, _)) = given.get(part.root as usize) {
-                for (base, span) in points {
-                    for mut point in self.within(base, &part.fields, part.inside) {
-                        point.ty = part.ty.or(point.ty);
-                        result.push((point, *span));
-                    }
-                }
-            }
-            result
-        };
-        let held = resolve(&pair.held);
-        for (point, _) in resolve(&pair.changed) {
-            let event = Event {
-                point,
-                what: pair.what,
-                ty: pair.ty,
-                at: expr.span,
-                id: expr.id,
-                by: Some(name.to_owned()),
-                name: None,
-                is_raw: false,
-            };
+        let held = self.resolve(expr, &pair.held, given);
+        if let Some(of) = pair.shared {
+            let event = Event::by_call(expr, name, pair, pair.changed.clone());
+            self.check_shared(&event, of, &held);
+            return;
+        }
+
+        for (point, _) in self.resolve(expr, &pair.changed, given) {
+            let event = Event::by_call(expr, name, pair, point);
             for (reference, taken) in &held {
-                if event.point.root != reference.root {
-                    if let Some(next) = self.overlap(reference, &event) {
-                        self.summary.overlaps.insert(next);
-                    }
-                } else if (!is_no_local(reference.root) || global_of(reference.root).is_some())
+                if let Some(next) = self.overlap(reference, &event) {
+                    self.summary.overlaps.insert(next);
+                    continue;
+                }
+                let root = reference.root;
+                let is_known = !is_no_local(root) || global_of(root).is_some();
+                if event.point.root == root
+                    && is_known
                     && (breaks(&event, reference, &self.facts.owned(event.ty))
                         || self.replaces_element(reference, &event))
                 {
@@ -840,6 +877,41 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                     };
                     self.report(&mark, None, expr.span);
                 }
+            }
+        }
+    }
+
+    /// What a callee's `part` is here, by what the call gives it.
+    fn resolve(&self, expr: &HirExpr, part: &Point, given: &[Reached]) -> Vec<(Point, Span)> {
+        if global_of(part.root).is_some() {
+            return vec![(part.clone(), expr.span)];
+        }
+        let mut result = Vec::new();
+        if let Some((points, _)) = given.get(part.root as usize) {
+            for (base, span) in points {
+                for mut point in self.within(base, &part.fields, part.inside) {
+                    point.ty = part.ty.or(point.ty);
+                    result.push((point, *span));
+                }
+            }
+        }
+        result
+    }
+
+    /// A callee changes any value `of` covers while it uses `held`: those
+    /// behind such an access are counted during the call.
+    fn check_shared(&mut self, event: &Event, of: Shared, held: &[(Point, Span)]) {
+        let owned = self.facts.owned(event.ty);
+        for (point, _) in held {
+            if let Some(pair) = self.shared_overlap(point, event, of) {
+                self.summary.overlaps.insert(pair);
+            }
+            let Some(access) = access_of(point.root) else {
+                continue;
+            };
+            let accesses = self.accesses.get_mut();
+            if accesses.all[access as usize].shared == of && breaks(event, point, &owned) {
+                accesses.risky.insert(access);
             }
         }
     }
@@ -860,75 +932,145 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         matches!(self.facts.c.types.kind(ty), TypeKind::Array { .. })
     }
 
-    fn pending_changes(
+    /// Notes with whom `event` may clash, which only the caller can tell:
+    /// `pair` says it of a reference. An argument is in use already, a
+    /// local once it is used again.
+    fn note_overlaps(
         &mut self,
-        event: &Event,
         through: &BTreeSet<u32>,
         from: Option<usize>,
-    ) -> Vec<(u32, Overlap)> {
-        let mut pending = Vec::new();
-        if global_of(event.point.root).is_some() || self.is_given(event.point.root).is_some() {
-            for (index, arg) in self.waiting.iter().enumerate() {
-                if Some(index) != from && arg.is_checked {
-                    for point in arg.points.keys() {
-                        if let Some(pair) = self.overlap(point, event) {
-                            self.summary.overlaps.insert(pair);
-                        }
-                    }
-                }
+        pair: impl Fn(&Self, &Point) -> Option<Overlap>,
+    ) {
+        // Only a summary tells its callers.
+        if self.names {
+            return;
+        }
+
+        let mut now = Vec::new();
+        for (index, arg) in self.waiting.iter().enumerate() {
+            if Some(index) != from && arg.is_checked {
+                now.extend(arg.points.keys().filter_map(|point| pair(self, point)));
             }
-            if let Some(state) = &self.state {
-                let safe = beneath(state, through);
-                for (local, points) in &state.held {
-                    if !safe.contains(local) && self.facts.is_checked(self.ty(*local)) {
-                        for point in points.keys() {
-                            if let Some(pair) = self.overlap(point, event) {
-                                pending.push((*local, pair));
-                            }
-                        }
-                    }
+        }
+
+        let mut later = Vec::new();
+        if let Some(state) = &self.state {
+            let safe = beneath(state, through);
+            for (local, points) in &state.held {
+                if !safe.contains(local) && self.facts.is_checked(self.ty(*local)) {
+                    let pairs = points.keys().filter_map(|point| pair(self, point));
+                    later.extend(pairs.map(|pair| (*local, pair)));
                 }
             }
         }
-        pending
+
+        self.summary.overlaps.extend(now);
+        if let Some(state) = &mut self.state {
+            for (local, pair) in later {
+                state.pending.entry(local).or_default().insert(pair);
+            }
+        }
     }
 
     fn overlap(&self, held: &Point, event: &Event) -> Option<Overlap> {
-        if held.root == event.point.root || event.what == What::Moved {
+        if !self.could_break(event, held) || self.is_lent_whole(held) {
             return None;
         }
-        // A bare reference parameter is already in use as an argument
-        // throughout the call. Its caller checks it against every change.
-        if !held.inside
+        if held.root == event.point.root && !self.may_meet(held, &event.point) {
+            return None;
+        }
+        Some(Overlap {
+            held: self.input(held)?,
+            changed: self.input(&event.point)?,
+            what: event.what,
+            ty: event.ty,
+            shared: None,
+        })
+    }
+
+    /// As [`Walk::overlap`], for a change to any value `of` covers.
+    fn shared_overlap(&self, held: &Point, event: &Event, of: Shared) -> Option<Overlap> {
+        let is_global = global_of(held.root).is_some();
+        if is_global || !self.could_break(event, held) || self.is_lent_whole(held) {
+            return None;
+        }
+
+        let mut changed = event.point.clone();
+        changed.root = ANYWHERE;
+        Some(Overlap {
+            held: self.input(held)?,
+            changed,
+            what: event.what,
+            ty: event.ty,
+            shared: Some(of),
+        })
+    }
+
+    /// Whether `event` could break a reference like `held`, by the types
+    /// alone. Most cannot, and a pair that never clashes is not kept.
+    fn could_break(&self, event: &Event, held: &Point) -> bool {
+        let Some(ty) = held.ty else { return false };
+        let owned = self.facts.owned(event.ty);
+        match event.what {
+            What::Moved => false,
+            What::Ended => owned.parts.contains(&ty) || owned.behind.contains(&ty),
+            // An array's element is replaced where it is.
+            What::Replaced | What::Written => owned.behind.contains(&ty) || ty == event.ty,
+        }
+    }
+
+    /// Whether `held` is just what a reference parameter points at. That is
+    /// in use as an argument throughout the call, so the caller checks it
+    /// against every change.
+    fn is_lent_whole(&self, held: &Point) -> bool {
+        !held.inside
             && held.fields.is_empty()
             && self.params.contains_key(&held.root)
             && self.ty(held.root).is_ref
             && held.ty == Some(self.ty(held.root).id)
-        {
-            return None;
+    }
+
+    /// Whether two parts of one parameter may be one place: only where
+    /// two references of a scoped value lead to them.
+    fn may_meet(&self, first: &Point, second: &Point) -> bool {
+        if !self.params.contains_key(&first.root) {
+            return false;
         }
-        let input = |point: &Point| {
-            let mut part = point.clone();
-            if global_of(part.root).is_none() {
-                let param = self.is_given(part.root)?;
-                // An opaque reference forgets its provenance. A handle's
-                // access hooks check shared storage at run time.
-                let ty = self.ty(part.root);
-                if self.facts.c.types.is_opaque_ref(ty)
-                    || self.facts.c.raii_hook("@on_borrow", ty.id).is_some()
-                {
-                    return None;
-                }
-                part.root = u32::try_from(param).ok()?;
+        let mut ty = self.ty(first.root).id;
+        for (mine, its) in first.fields.iter().zip(&second.fields) {
+            if mine != its {
+                let is_reference = |field| {
+                    let slot = self.facts.field(ty, field);
+                    slot.is_some_and(|slot| self.facts.holds(slot))
+                };
+                return self.facts.c.is_scoped(ty) && is_reference(*mine) && is_reference(*its);
             }
-            Some(part)
-        };
-        Some(Overlap {
-            held: input(held)?,
-            changed: input(&event.point)?,
-            what: event.what,
-            ty: event.ty,
-        })
+            let Some(slot) = self.facts.field(ty, *mine) else {
+                return false;
+            };
+            ty = slot.id;
+        }
+        false
+    }
+
+    /// `point` as the caller knows it, when it is in what a parameter
+    /// stands for or in a global.
+    fn input(&self, point: &Point) -> Option<Point> {
+        let mut part = point.clone();
+        if global_of(part.root).is_none() {
+            let param = self.is_given(part.root)?;
+            // An opaque reference forgets its provenance. A handle's
+            // access hooks check shared storage at run time.
+            let ty = self.ty(part.root);
+            if self.facts.c.types.is_opaque_ref(ty)
+                || self.facts.c.raii_hook("@on_borrow", ty.id).is_some()
+            {
+                return None;
+            }
+            part.root = u32::try_from(param).ok()?;
+        }
+        part.holder.clear();
+        Some(part)
     }
 
     /// What the call `expr` of `callee` (`name` in messages) does to globals.
@@ -950,6 +1092,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                     fields: change.fields,
                     inside: change.inside,
                     ty: None,
+                    holder: Vec::new(),
                 },
                 what: change.what,
                 ty: change.ty,
@@ -961,6 +1104,31 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                 is_raw: false,
             };
             self.change(event, &BTreeSet::new(), None);
+        }
+    }
+
+    /// The function values that the call `expr` calls may change values
+    /// behind access hooks while a reference from the caller is in use. As
+    /// for a global, one whose type was cast away is not followed: every
+    /// allocation is one, and would count each access.
+    fn note_values(&mut self, expr: &HirExpr, callee: &HirCallee, summary: &Summary) {
+        let facts: &'w Facts<'c, 'a> = self.facts;
+        if self.names || facts.shared_by_values.is_empty() {
+            return;
+        }
+        let itself = match callee {
+            HirCallee::Value(value) => Some(&value.ty.id),
+            _ => None,
+        };
+        let types = summary.values.iter().chain(itself);
+        for (of, change) in types
+            .filter_map(|ty| facts.shared_by_values.get(ty))
+            .flatten()
+        {
+            let event = Event::anywhere(expr, change);
+            self.note_overlaps(&BTreeSet::new(), None, |walk, held| {
+                walk.shared_overlap(held, &event, *of)
+            });
         }
     }
 
@@ -978,21 +1146,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         let by_values = is_value.then_some(&*facts.by_values);
         let by_values = by_values.into_iter().flatten();
         for (of, change) in shared.iter().chain(by_values) {
-            let event = Event {
-                point: Point {
-                    root: ANYWHERE,
-                    fields: change.fields.clone(),
-                    inside: change.inside,
-                    ty: None,
-                },
-                what: change.what,
-                ty: change.ty,
-                at: expr.span,
-                id: expr.id,
-                by: None,
-                name: None,
-                is_raw: false,
-            };
+            let event = Event::anywhere(expr, change);
             self.change_shared(&event, *of, &BTreeSet::new(), None);
         }
     }
@@ -1027,6 +1181,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                     fields: Vec::new(),
                     inside: false,
                     ty: Some(expr.ty.id),
+                    holder: Vec::new(),
                 };
                 found.0.insert(point, expr.span);
             }
@@ -1036,6 +1191,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                     fields: Vec::new(),
                     inside: false,
                     ty: Some(expr.ty.id),
+                    holder: Vec::new(),
                 };
                 found.0.insert(point, expr.span);
             }
@@ -1052,6 +1208,11 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                 };
                 let mut at = Points::new();
                 for (mut point, span) in points {
+                    if !point.holder.is_empty() {
+                        let parts = self.held_part(&point, &[*index], false);
+                        at.extend(parts.into_iter().map(|part| (part, span)));
+                        continue;
+                    }
                     if !point.inside {
                         extend(&mut point, &[*index]);
                     }
@@ -1100,9 +1261,14 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                 join(found, at);
             }
             HirExprKind::Struct(values) => {
-                for value in values {
+                let is_scoped = self.is_scoped_value(expr.ty);
+                for (field, value) in (0..).zip(values) {
                     if self.facts.holds(value.ty) {
-                        self.collect(value, 0, found);
+                        let mut at = self.points(value);
+                        if is_scoped {
+                            at.0 = held_in(&[field], at.0);
+                        }
+                        join(found, at);
                     }
                 }
             }
@@ -1145,23 +1311,105 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
     /// what an argument that points at `at` gives it.
     fn within(&self, at: &Point, fields: &[u32], inside: bool) -> Vec<Point> {
         let mut point = at.clone();
-        if at.root == UNKNOWN.0 || at.inside {
+        if at.root == UNKNOWN.0 {
             return vec![point];
         }
+        if !at.holder.is_empty() {
+            return self.held_part(at, fields, inside);
+        }
+        if at.inside {
+            return vec![point];
+        }
+
         // Behind a local that points elsewhere (a slice, a view) is what
         // it points at.
-        if inside && !self.params.contains_key(&at.root) {
+        if !self.params.contains_key(&at.root) {
             if let Some(held) = self.held(at.root) {
-                let mut held: Vec<Point> = held.keys().cloned().collect();
-                for point in &mut held {
-                    point.inside |= point.root != UNKNOWN.0;
+                let ty = self.ty(at.root);
+                let path = [&at.fields[..], fields].concat();
+                if self.is_scoped_value(ty) && self.crosses_reference(ty.id, &path) {
+                    let parts = held.keys();
+                    return parts
+                        .flat_map(|part| self.held_part(part, &path, inside))
+                        .collect();
                 }
-                return held;
+                if inside {
+                    let mut held: Vec<Point> = held.keys().cloned().collect();
+                    for point in &mut held {
+                        point.inside |= point.root != UNKNOWN.0;
+                        point.holder.clear();
+                    }
+                    return held;
+                }
             }
         }
         extend(&mut point, fields);
         point.inside = inside;
         vec![point]
+    }
+
+    /// Where the part `path` of a scoped value points, of all that `held`,
+    /// one of its references, points at: nowhere when another part holds it.
+    fn held_part(&self, held: &Point, path: &[u32], inside: bool) -> Vec<Point> {
+        let mut point = held.clone();
+        if point.root == UNKNOWN.0 || path.is_empty() {
+            point.inside |= inside && point.root != UNKNOWN.0;
+            return vec![point];
+        }
+        if point.holder.is_empty() && self.is_given_whole(&point) {
+            extend(&mut point, path);
+            point.inside = inside;
+            return vec![point];
+        }
+
+        let mut depth = 0;
+        while depth < point.holder.len().min(path.len()) {
+            if point.holder[depth] == ANY_FIELD {
+                break;
+            }
+            if point.holder[depth] != path[depth] {
+                return Vec::new();
+            }
+            depth += 1;
+        }
+        let is_known = !point.holder.is_empty() && point.holder.get(depth) != Some(&ANY_FIELD);
+        if !is_known {
+            point.holder.clear();
+            point.inside |= inside || path.len() > depth + 1;
+            return vec![point];
+        }
+        if depth < point.holder.len() {
+            point.holder.drain(..depth);
+            point.inside |= inside;
+            return vec![point];
+        }
+        point.holder.clear();
+        let rest = &path[depth..];
+        if rest.is_empty() && !inside {
+            return vec![point];
+        }
+        self.within(&point, rest, inside)
+    }
+
+    /// Whether `point` is a scoped value of the caller's, whose own fields
+    /// say where it points.
+    fn is_given_whole(&self, point: &Point) -> bool {
+        point.ty.is_none() && !point.inside && self.is_given(point.root).is_some()
+    }
+
+    /// Whether `path`, of a `ty`, goes through a reference that a scoped
+    /// value holds.
+    fn crosses_reference(&self, mut ty: TypeId, path: &[u32]) -> bool {
+        for field in path {
+            let Some(slot) = self.facts.field(ty, *field) else {
+                return false;
+            };
+            if slot.is_ref {
+                return true;
+            }
+            ty = slot.id;
+        }
+        false
     }
 
     fn held(&self, local: u32) -> Option<&Points> {
@@ -1201,12 +1449,21 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             match held {
                 Some(held) if !is_own => {
                     found.1.insert(point.root);
-                    read.extend(held.iter().map(|(point, at)| (point.clone(), *at)));
+                    if self.is_scoped_value(self.ty(point.root)) {
+                        for (part, at) in held {
+                            let parts = self.held_part(part, &point.fields, false);
+                            read.extend(parts.into_iter().map(|part| (part, *at)));
+                        }
+                    } else {
+                        read.extend(held.iter().map(|(point, at)| (point.clone(), *at)));
+                    }
                 }
                 _ => {
                     // Where a scoped one's reference points, only the
-                    // caller knows.
-                    point.inside |= held.is_none() || self.ty(point.root).is_ref;
+                    // caller knows: it is named by the field that holds it.
+                    let is_named = matches!(&expr.kind, HirExprKind::Field { base, .. }
+                        if held.is_some() && self.facts.c.is_scoped(base.ty.id));
+                    point.inside |= !is_named && (held.is_none() || self.ty(point.root).is_ref);
                     point.ty = target;
                     read.insert(point, at);
                 }
@@ -1246,6 +1503,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             fields: Vec::new(),
             inside: false,
             ty: Some(shared.target),
+            holder: Vec::new(),
         };
         found.0.insert(point, expr.span);
     }
@@ -1297,6 +1555,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                         fields: out.fields.clone(),
                         inside: out.inside,
                         ty: out.ty,
+                        holder: out.holder.clone(),
                     };
                     found.0.insert(point, span);
                     continue;
@@ -1313,6 +1572,11 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                 for mut point in self.within(&point, &out.fields, out.inside) {
                     if point.root != UNKNOWN.0 {
                         point.ty = out.ty.or(point.ty);
+                    }
+                    let holder = std::mem::take(&mut point.holder);
+                    if self.is_scoped_value(ty) {
+                        point.holder = holder;
+                        hold(&mut point, &out.holder);
                     }
                     found.0.insert(point, span);
                 }
@@ -1335,6 +1599,10 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                 if point.root != UNKNOWN.0 && !self.facts.c.is_scoped(ty.id) {
                     point.inside = true;
                     point.ty = target;
+                }
+                point.holder.clear();
+                if self.is_scoped_value(ty) {
+                    point.holder.push(ANY_FIELD);
                 }
                 found.0.insert(point, span);
             }
@@ -1361,6 +1629,9 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
         if owned.behind.is_empty() && matches!(event.what, What::Replaced | What::Written) {
             return;
         }
+        self.note_overlaps(through, from, |walk, held| {
+            walk.shared_overlap(held, event, of)
+        });
         let accesses = self.accesses.get_mut();
         let through_access = access_of(event.point.root);
         let mut all_broken = BTreeSet::new();
@@ -1458,7 +1729,10 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
             taken,
             target: point.ty,
         };
-        let pending = self.pending_changes(&event, through, from);
+        let root = event.point.root;
+        if global_of(root).is_some() || self.is_given(root).is_some() {
+            self.note_overlaps(through, from, |walk, held| walk.overlap(held, &event));
+        }
         let now = self
             .waiting
             .iter()
@@ -1483,9 +1757,6 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                 marks.push((*holder, mark(point, *taken)));
             }
         }
-        for (local, pair) in pending {
-            state.pending.entry(local).or_default().insert(pair);
-        }
         state.marks.extend(marks);
         if let Some((mark, used)) = now {
             self.report(&mark, None, used);
@@ -1504,6 +1775,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                 fields: path.fields.clone(),
                 inside: false,
                 ty: None,
+                holder: Vec::new(),
             },
             what: What::Moved,
             ty: ty.id,
@@ -1706,12 +1978,33 @@ fn extend(point: &mut Point, fields: &[u32]) {
     point.fields.extend(fields.iter().take(room));
 }
 
+/// `points`, held by the part `path` of a scoped value.
+fn held_in(path: &[u32], points: Points) -> Points {
+    let mut held = Points::new();
+    for (mut point, at) in points {
+        hold(&mut point, path);
+        held.entry(point).or_insert(at);
+    }
+    held
+}
+
+/// `point` is held by the part `path` of a scoped value. Past
+/// [`MAX_FIELDS`], nobody knows by which field in it.
+fn hold(point: &mut Point, path: &[u32]) {
+    point.holder.splice(..0, path.iter().copied());
+    if point.holder.len() > MAX_FIELDS {
+        point.holder.truncate(MAX_FIELDS);
+        point.holder[MAX_FIELDS - 1] = ANY_FIELD;
+    }
+}
+
 fn unknown() -> Point {
     Point {
         root: UNKNOWN.0,
         fields: Vec::new(),
         inside: false,
         ty: None,
+        holder: Vec::new(),
     }
 }
 

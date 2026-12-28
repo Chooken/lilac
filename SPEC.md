@@ -1614,7 +1614,9 @@ until it returns, so one may not point into what the call replaces through
 another. This also holds across calls. When a function lends a reference
 into one parameter while changing another, the caller may not supply
 arguments that make the change break the reference. Captures and globals
-count too. Array indices are not distinguished, so a callback given an
+count too, and so do two references held by one scoped value: a closure
+over a list and an element of it may not clear the list and then use the
+element. Array indices are not distinguished, so a callback given an
 owning element cannot replace one through the array during the call.
 
 A change made through a reference breaks neither it nor those it was made

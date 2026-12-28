@@ -3031,6 +3031,48 @@ check would fail, anything can happen.
 
 ---
 
+## Stage 28: What the review of stage 26 found
+
+### 28.1 Adding to a string without a copy
+
+26.2 wrote each format with a hole into a string of its own first, which
+allocated past 22 bytes. `String.add` writes past the end of the text now,
+which keeps its length and its memory until the holes are read.
+
+Best of three runs in ns for one `text.add(piece)`, Windows x86-64 Release:
+
+| `piece` | Before 26.2 | After 26.2 | Now |
+|---:|---:|---:|---:|
+| 8 bytes | 23 | 20 | 16 |
+| 40 bytes | 38 | 69 | 31 |
+| 200 bytes | 89 | 132 | 84 |
+| 2000 bytes | 791 | 881 | 768 |
+
+### 28.2 Pairs that last as long as they may
+
+A `KeyValue` or `PoolItem` used after its map or pool changed read freed
+memory, since both held `unsafe ref`s. They are scoped now, and their walks
+are types of their own (`MapIterator`, `PoolIterator`).
+
+### 28.3 What 26.1 still missed
+
+- **Two captures of one closure**: `call({ names.clear() print_line(first) })`,
+  with `first` in `names`, and two fields of a scoped value.
+- **A closure's captures were taken for fields of what it captured**, so
+  whether an error came depended on the order of the captures.
+- **A named function that changes a global** it is called over:
+  `NAMES.for_each(ref wipe)`.
+- **A `Shared` value changed through another handle** by a function that was
+  lent a part of it: that panics now, as it does without the function.
+
+A function value whose type was cast away is still not followed, and one
+that changes a `Shared` value counts only by its exact type.
+
+Checking Waffle's editor, the largest project, took 1.13 s before and about
+1.1 s after, and no more accesses are counted while it runs.
+
+---
+
 ## Appendix: where each old item went
 
 "Roadmap" means it is still open, in [the roadmap](roadmap.md).

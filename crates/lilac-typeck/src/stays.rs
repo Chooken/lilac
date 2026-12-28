@@ -58,6 +58,9 @@ const MAX_FIELDS: usize = 5;
 /// The root of a point nobody knows: a reference made from an address.
 const UNKNOWN: LocalId = LocalId(u32::MAX);
 
+/// In [`Point::holder`]: nobody knows which field holds the reference.
+const ANY_FIELD: u32 = u32::MAX;
+
 /// Set in the root of a point in the value of one access (`accesses.rs`):
 /// the rest is the access's index in its function.
 const ACCESS: u32 = 1 << 31;
@@ -97,6 +100,10 @@ struct Point {
     inside: bool,
     /// The type of what is there, when it is known.
     ty: Option<TypeId>,
+    /// In what a scoped value holds: the fields that lead to the reference
+    /// (`[1]` for a closure's second capture), so that what a callee does
+    /// through one field is not taken for what it does through another.
+    holder: Vec<u32>,
 }
 
 /// Each with where the reference was taken.
@@ -145,16 +152,23 @@ struct OutPoint {
     fields: Vec<u32>,
     inside: bool,
     ty: Option<TypeId>,
+    /// As [`Point::holder`], in the out.
+    holder: Vec<u32>,
 }
 
-/// A change made while a reference through another input is in use.
-/// Roots here are parameter indices or globals, resolved together at each call.
+/// A change made while another reference is in use, which breaks it when
+/// the caller gave both the same place. Roots here are parameter indices or
+/// globals, resolved together at each call. They may be one parameter: a
+/// closure's captures are the fields of one value.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Overlap {
     held: Point,
     changed: Point,
     what: What,
     ty: TypeId,
+    /// For a change to a value behind an access hook, whoever owns it:
+    /// `changed` is [`ANYWHERE`] then, and only the running program knows.
+    shared: Option<Shared>,
 }
 
 /// What a caller has to know about a function.
@@ -215,8 +229,14 @@ struct Facts<'c, 'a> {
     /// What those do to globals, by their type as a function value. A call
     /// through one whose type was cast away is not followed: it would be a
     /// change by anything, and every allocation is one.
-    globals_by_values: Arc<HashMap<TypeId, BTreeSet<(u32, Change)>>>,
+    globals_by_values: Arc<ByValues<u32>>,
+    /// The same for values behind access hooks.
+    shared_by_values: Arc<ByValues<Shared>>,
 }
+
+/// What the functions that a value of each function type may be do, each
+/// with whom it does it to.
+type ByValues<K> = HashMap<TypeId, BTreeSet<(K, Change)>>;
 
 impl<'c, 'a> Facts<'c, 'a> {
     fn new(
@@ -234,6 +254,7 @@ impl<'c, 'a> Facts<'c, 'a> {
             drops: RefCell::default(),
             by_values: Arc::default(),
             globals_by_values: Arc::default(),
+            shared_by_values: Arc::default(),
         }
     }
 }
@@ -365,7 +386,8 @@ impl Facts<'_, '_> {
                 found = Some((depth, at));
             }
             match self.field(at, *field) {
-                Some(next) if !next.is_ref => at = next.id,
+                // A scoped value's reference is what it stands for.
+                Some(next) if !next.is_ref || self.c.is_scoped(at) => at = next.id,
                 _ => break,
             }
         }
@@ -526,20 +548,42 @@ impl Checker<'_> {
             let shared = taken.flat_map(|index| summaries[*index].shared.iter().cloned());
             facts.by_values = Arc::new(shared.collect());
         }
-        facts.globals_by_values = Arc::new(Self::globals_by_values(&facts, &summaries, &values));
+        let globals = Self::by_values(&facts, &summaries, &values, |summary| &summary.globals);
+        facts.globals_by_values = Arc::new(globals);
         let mut found = Vec::new();
         let mut accesses = Vec::new();
         let mut seen = HashSet::default();
         let (by_values, globals) = (&facts.by_values, &facts.globals_by_values);
-        let checked = parallel::each(
-            funcs.len(),
-            || Facts {
-                by_values: Arc::clone(by_values),
-                globals_by_values: Arc::clone(globals),
-                ..Facts::new(self, funcs, &index)
-            },
-            |facts, at| walk::check(facts, &summaries, &funcs[at], accessing.contains(&at)),
-        );
+
+        // What a function value changes may break a reference that its caller
+        // was given, so those calling one are looked at again, knowing that.
+        let shared = Self::by_values(&facts, &summaries, &values, |summary| &summary.shared);
+        let shared = Arc::new(shared);
+        let is_changed = |summary: &Summary| {
+            let changes = |ty| globals.contains_key(ty) || shared.contains_key(ty);
+            summary.values.iter().any(changes)
+        };
+        let informed = || Facts {
+            globals_by_values: Arc::clone(globals),
+            shared_by_values: Arc::clone(&shared),
+            ..Facts::new(self, funcs, &index)
+        };
+        let known = summaries.iter().any(is_changed).then(|| {
+            fixpoint::solve(&callees, informed, |facts, known, at| {
+                if self.cancelled() || !is_changed(&summaries[at]) {
+                    return summaries[at].clone();
+                }
+                walk::summarize(facts, known, &funcs[at])
+            })
+        });
+        let known = known.as_ref().unwrap_or(&summaries);
+        let start = || Facts {
+            by_values: Arc::clone(by_values),
+            ..informed()
+        };
+        let checked = parallel::each(funcs.len(), start, |facts, at| {
+            walk::check(facts, known, &funcs[at], accessing.contains(&at))
+        });
         for (index, (errors, made)) in checked.into_iter().enumerate() {
             if made.needs_calls() {
                 accesses.push((index, made));
@@ -569,14 +613,17 @@ impl Checker<'_> {
         taken
     }
 
-    /// [`Facts::globals_by_values`]: a function value may call others.
-    fn globals_by_values(
+    /// [`Facts::globals_by_values`] and [`Facts::shared_by_values`], by what
+    /// `own` picks of a summary. A function value may call others. A type
+    /// whose functions change nothing is left out.
+    fn by_values<K: Clone + Ord>(
         facts: &Facts,
         summaries: &[Summary],
         taken: &HashSet<(FuncKey, TypeId)>,
-    ) -> HashMap<TypeId, BTreeSet<(u32, Change)>> {
-        let mut known: HashMap<TypeId, BTreeSet<(u32, Change)>> = HashMap::default();
-        if summaries.iter().all(|summary| summary.globals.is_empty()) {
+        own: impl Fn(&Summary) -> &BTreeSet<(K, Change)>,
+    ) -> ByValues<K> {
+        let mut known: ByValues<K> = HashMap::default();
+        if summaries.iter().all(|summary| own(summary).is_empty()) {
             return known;
         }
         let taken: Vec<(TypeId, &Summary)> = taken
@@ -586,7 +633,7 @@ impl Checker<'_> {
         loop {
             let mut grew = false;
             for (ty, summary) in &taken {
-                let mut all = summary.globals.clone();
+                let mut all = own(summary).clone();
                 for called in &summary.values {
                     all.extend(known.get(called).into_iter().flatten().cloned());
                 }
@@ -596,6 +643,7 @@ impl Checker<'_> {
                 grew |= mine.len() != before;
             }
             if !grew {
+                known.retain(|_, changes| !changes.is_empty());
                 return known;
             }
         }

@@ -2,7 +2,7 @@
 
 > Everything still to do, and nothing that is done (last tidied on
 > 2026-12-28). [The record of what is finished](roadmap-done.md) has stages
-> 0 to 10, 12 to 15, 20 to 22 and 25 to 27, plus the finished steps of 11, 16
+> 0 to 10, 12 to 15, 20 to 22 and 25 to 28, plus the finished steps of 11, 16
 > and 17. Steps keep their numbers when they move there.
 
 The goals behind it:

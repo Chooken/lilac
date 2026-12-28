@@ -719,8 +719,10 @@
   borrowed, copies unless it says `@move(value)`.
 - `Standard.Collections.Iterator[T]` walks anything that is not a
   `List` (which has `view`): a scoped structure of an erased `ref`, a
-  number and a step function (`from`), so `Map.iterator` gives
-  `KeyValue`s holding `ref`s into the map. A `Map` finds keys by
+  number and a step function (`from`). What lends its items in place cannot
+  use it, since a generic argument is never scoped: `MapIterator` and
+  `PoolIterator` give a scoped `KeyValue` or `PoolItem`, so `E099` sees one
+  used after its map or pool changed. A `Map` finds keys by
   `Hash.hash_of[K]`: the key's `hash` method, else its bytes when
   `@compares_bits(K)`, else a `@compile_error` (`E031`). `List`, `Map` and
   `Set` have an `@eql` over what they hold, and `List` a `hash`. `Range.iterator` counts with one.
@@ -2527,7 +2529,15 @@ Where things live:
   where one changes while another lends a reference. Waiting arguments
   count immediately, locals through `Flow::pending` on the next use.
   `Walk::check_overlap` substitutes both roots at each call and carries
-  unresolved pairs up to its callers.
+  unresolved pairs up to its callers. Both may be one parameter, a closure
+  (`may_meet`): `Point::holder` says which field of a scoped value holds a
+  reference, so one capture is not taken for another (`held_part`). A pair
+  whose change is to a value behind an access hook (`Overlap::shared`) makes
+  the caller's access risky. What function values change is known only once
+  every summary is, so those calling one that changes something are
+  summarized again (`Facts::globals_by_values`, `shared_by_values`: by exact
+  type, or every allocation would count). Keep `could_break`: without it the
+  pairs are many times as many.
   `crates/lilac-cli/tests/stays.rs` is the table of cases: add new
   ones there. A global is a root of its own (`GLOBAL |
   DefId`), the same in every function: `Summary::globals`,

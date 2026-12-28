@@ -75,6 +75,21 @@ after: function (list: ref List[Int], work: scoped function () nothing) nothing 
     work()
     use_int(item)
 }
+call: function (work: scoped function () nothing) nothing { work() }
+drain: function (n: ref Int) nothing { NUMBERS.clear() n = 1 }
+drain_others: function (n: ref Int) nothing { OTHERS.clear() n = 1 }
+Lists: scoped structure {
+    first: ref List[Int]
+    second: ref List[Int]
+    of: function (first: ref List[Int], second: ref List[Int]) lists: Lists {
+        lists = Lists { first = ref first, second = ref second }
+    }
+    empty_second: function (self) nothing {
+        item: ref Int = ref self.first.get(0)
+        self.second.clear()
+        use_int(item)
+    }
+}
 NUMBERS: List[Int] = List[Int].new()
 OTHERS: List[Int] = List[Int].new()
 WORLD: World = World { players = List[Player].new(), log = List[String].new() }
@@ -98,6 +113,158 @@ main: function () nothing {}
 type Case = (&'static str, &'static str, &'static str);
 
 const CASES: &[Case] = &[
+    (
+        "a closure over a list and a reference into it",
+        r"
+case: function () nothing {
+    nums: List[Int] { 1, 2 }
+    first: ref Int = ref nums.get(0)
+    call({ nums.clear() use_int(first) })
+}
+",
+        "E099",
+    ),
+    (
+        "a closure over a reference and another list",
+        r"
+case: function () nothing {
+    nums: List[Int] { 1, 2 }
+    other: List[Int] = .new()
+    first: ref Int = ref nums.get(0)
+    call({ other.clear() other.add(first) use_int(first) })
+}
+",
+        "",
+    ),
+    (
+        "a closure over two lists of one value",
+        r#"
+case: function () nothing {
+    world: World = World { players = .new(), log = .new() }
+    line: ref String = ref world.log.get(0)
+    call({ world.players.clear() line.add("x") })
+}
+"#,
+        "",
+    ),
+    (
+        "a closure that clears the list of a value it reads from",
+        r#"
+case: function () nothing {
+    world: World = World { players = .new(), log = .new() }
+    line: ref String = ref world.log.get(0)
+    call({ world.log.clear() line.add("x") })
+}
+"#,
+        "E099",
+    ),
+    (
+        "a capture that comes before the list it is called over",
+        r#"
+case: function () nothing {
+    other: List[Int] = .new()
+    world: World = World { players = .new(), log = .new() }
+    world.log.for_each((line) { other.add(1) world.log.clear() line.add("x") })
+}
+"#,
+        "E099",
+    ),
+    (
+        "one list in two fields of a scoped value",
+        r"
+case: function () nothing {
+    nums: List[Int] { 1, 2 }
+    lists: Lists { first = ref nums, second = ref nums }
+    lists.empty_second()
+}
+",
+        "E099",
+    ),
+    (
+        "one list in two fields, set by a function",
+        r"
+case: function () nothing {
+    nums: List[Int] { 1, 2 }
+    lists: Lists = .of(ref nums, ref nums)
+    lists.empty_second()
+}
+",
+        "E099",
+    ),
+    (
+        "two lists in two fields",
+        r"
+case: function () nothing {
+    nums: List[Int] { 1, 2 }
+    other: List[Int] = .new()
+    lists: Lists = .of(ref nums, ref other)
+    lists.empty_second()
+}
+",
+        "",
+    ),
+    (
+        "a named function clearing the global it is called over",
+        r"
+case: function () nothing {
+    NUMBERS.for_each(ref drain)
+}
+",
+        "E099",
+    ),
+    (
+        "a named function clearing another global",
+        r"
+case: function () nothing {
+    NUMBERS.for_each(ref drain_others)
+}
+",
+        "",
+    ),
+    (
+        "a pair used after its key was removed",
+        r"
+case: function () nothing {
+    ages: Map[Int, Int] = .new()
+    walk: MapIterator[Int, Int] = ages.iterator()
+    loop if walk.next() -> pair: KeyValue[Int, Int] { ages.remove(pair.key) use_int(pair.value) }
+}
+",
+        "E099",
+    ),
+    (
+        "a pair used after a key was added",
+        r"
+case: function () nothing {
+    ages: Map[Int, Int] = .new()
+    walk: MapIterator[Int, Int] = ages.iterator()
+    loop if walk.next() -> pair: KeyValue[Int, Int] { ages.add(1, 2) pair.value = 3 }
+}
+",
+        "E099",
+    ),
+    (
+        "removing a pair after its last use",
+        r"
+case: function () nothing {
+    ages: Map[Int, Int] = .new()
+    walk: MapIterator[Int, Int] = ages.iterator()
+    loop if walk.next() -> pair: KeyValue[Int, Int] { pair.value += 1 ages.remove(pair.key) }
+}
+",
+        "",
+    ),
+    (
+        "a pool's value used after it was removed",
+        r#"
+case: function () nothing {
+    pool: Pool[String] = .new()
+    walk: PoolIterator[String] = pool.iterator()
+    loop if walk.next() -> item: PoolItem[String] { pool.remove(item.handle) item.value.add("x") }
+}
+"#,
+        "E099",
+    ),
     (
         "reading the list and changing the item and a different list",
         r"

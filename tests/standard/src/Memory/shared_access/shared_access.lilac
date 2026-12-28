@@ -353,3 +353,59 @@ test "a constant condition says nothing of the others" {
     expect_free(ref a)
     expect_free(ref b)
 }
+
+// Changes a list in one node while a reference into another list is in use.
+add_beside: function (list: ref List[Int], other: Shared[Node]) nothing {
+    first: ref Int = ref list.get(0)
+    other.value().children.clear()
+    first = 5
+}
+
+test "a function lent a part of a node counts" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = a
+    expect_check_failed("a `Shared` value changes while a reference into it is still in use")
+    add_beside(ref a.value().children, b)
+}
+
+test "a function lent a part of another node does not count" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = make(2)
+    add_beside(ref a.value().children, b)
+    expect_equal(a.value().children.get(0), 5)
+    expect_free(ref a)
+    expect_free(ref b)
+}
+
+test "a closure that changes the node it is called over panics" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = a
+    expect_check_failed("a `Shared` value changes while a reference into it is still in use")
+    a.value().children.for_each((child) { b.value().children.clear() child = 2 })
+}
+
+test "a closure that changes only what it is lent does not count" {
+    a: Shared[Node] = make(1)
+    b: Shared[Node] = a
+    sum: Int = 0
+    a.value().children.for_each((child) { child += 1 sum += b.value().value })
+    expect_equal(sum, 1)
+    expect_free(ref a)
+    expect_free(ref b)
+}
+
+LAST: Optional[Shared[Node]] = .None
+
+clear_last: function (child: ref Int) nothing {
+    if LAST.get_ref() -> node: ref Shared[Node] {
+        node.value().children.clear()
+    }
+    child = 2
+}
+
+test "a function value that changes the node it is called over panics" {
+    a: Shared[Node] = make(1)
+    LAST = .Some(a)
+    expect_check_failed("a `Shared` value changes while a reference into it is still in use")
+    a.value().children.for_each(ref clear_last)
+}
