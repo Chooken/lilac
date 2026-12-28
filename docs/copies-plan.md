@@ -128,6 +128,8 @@ test is `FAILS_list_of_move_only.lilac`; its trace runs from
 
 ## Later, if needed: copy hooks for some arguments
 
+Needed since 2026-12-28: `docs/conditional-hooks-plan.md`.
+
 If a container of move-only values without an `Arc` turns out to
 matter, a generic type's RAII hook could carry a condition on its
 arguments, `if @copies(T) { @on_copy: … }` in the type body, decided
