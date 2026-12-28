@@ -22,6 +22,7 @@ The goals behind it:
 |---|---|---|---|
 | 11 | CI passes on every system | one more run | M |
 | 26 | Two ways to read freed memory | nothing | M |
+| 27 | What the review of stage 25 found | nothing | S-M |
 | 24 | Collections of things that can't be copied | nothing | M |
 | 23 | Quicker and better tests, and code that updates itself | nothing | L |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
@@ -35,7 +36,7 @@ CI is what shows it working.
 
 17 and 18 wait for hardware.
 
-**26 is next, then 24, then 23.** None of them needs anybody. Everything else waits for something: a
+**26 is next, then 27, 24 and 23.** None of them needs anybody. Everything else waits for something: a
 push, hardware or a reason. Waffle waits for nothing here.
 
 ## Ground rules
@@ -176,6 +177,86 @@ writes garbage instead.
   `add_line`.
 - **Done when** the string, its `view()`, one of its characters and such a structure all print
   right, for text that grows from inline to the heap and on the heap, in Debug and Release.
+
+---
+
+## Stage 27: What the review of stage 25 found
+
+Stage 25 was reviewed on 2026-12-28 and stays as it is. These make it better.
+
+### 27.1 Quicker lines (S)
+
+Finding the line breaks takes most of the time of `lines()` and `line_view()`: about 12 ms
+for 20,000 lines (858 KB), as much as `lines()` takes with all its copies. Both go through
+the text a character at a time with `Unicode.next_grapheme_boundary`.
+
+- **They need no characters.** Unicode always ends a character before and after a line break,
+  but between `\r` and `\n`. So a scan of the bytes finds the same lines: `0x0A` to `0x0D`,
+  and the UTF-8 of U+0085, U+2028 and U+2029.
+- Most bytes are none of those. `Memory`'s functions and `skip_graphemes` already look at a
+  word at a time and show how.
+- One private function finds the next break, for both.
+- **Done when** both give what they gave before on made-up text with every kind of break,
+  accents and emoji, and `bench/views` shows them several times quicker.
+
+### 27.2 Quicker searching that ignores case (S-M)
+
+The search of the book's chapter 12 took 24 ms with `contains_ignoring_case`, and 15 ms the old
+way, which folds each line and then uses `contains` (best runs, Release, not a quiet computer).
+25.2 only measured the search that minds case.
+
+- Measure first which part it is. `String.find_folded` tries a match at every character, and
+  finds where the next one starts with `next_grapheme_boundary`. It is likely that, more than
+  folding the query again for each line.
+- An ASCII byte with another after it is a whole character, but for `\r\n`, so the next start is
+  one byte on. `end_of_folded` has that test already.
+- A quick look at the first byte rules out most starts. Careful: some characters outside ASCII fold
+  to ASCII letters, such as the Kelvin sign to `k`, so only an ASCII byte may be ruled out so.
+- `String.find_ignoring_case` gets quicker with it.
+- **Done when** `bench/views` has this search too, it is no slower than the old way, and
+  `tests/standard`'s cases for `ß`, accents and the Kelvin sign pass.
+
+### 27.3 Copy hints that stay while typing (S)
+
+The language server answers `textDocument/inlayHint` with nothing from an edit until the next
+compile is done, so the hints should vanish and come back at every key. (Read in the code, not
+yet seen in VS Code.)
+
+- Between compiles, answer from the last one, moved along with the edits. `documents.rs` keeps
+  those edits for completion, but `map_offset` goes from the new text to the old, and this needs
+  the other way. A hint inside replaced text is left out.
+- **Done when** a test edits a line above a hint and gets the hint one line further down, before
+  any compile, and one edits the hint's own text and gets none.
+
+### 27.4 The rest of `StringView` (S)
+
+- `starts_with`, `ends_with` and `is_empty`, which parsers use all the time.
+- `contains`, `find` and `contains_ignoring_case` take a `Format`, as `String`'s do. If that costs
+  time for a `String` given as it is, keep it and write down why instead.
+- The last line of a `release-unsafe` build says "undefined behavior". Say "anything can happen",
+  as the book does.
+
+### Advice for whoever takes 26 and 27
+
+- **Do 26.1 before 26.2, and both before 27.** They are about safety, and 27 is not.
+- **Write the failing test first**, from the programs in 26, and see it fail. A test of freed memory
+  uses text of more than 22 bytes, since shorter ones are kept in the string itself. It fails only
+  sometimes, so run it in Debug and Release and compare the whole output.
+- **For 26.1, begin with what must still compile.** The risk is refusing good code. Build Waffle and
+  The Lost Grammar with it early, not at the end, and look at every new error by hand: it is either
+  a real mistake or a fault in the rule. Don't change their code to make it pass.
+- **Summaries go to a fixed point.** What is added may only grow with the summaries it is
+  made from, or the answer depends on the order (`fixpoint.rs`). `crates/lilac-cli/tests/rebuild.rs`
+  must still pass, since a rebuild uses the same answers.
+- **Don't fix 26.1 in `Standard`.** `Threads.parallel` keeps its list to itself, but doing that here would
+  also refuse reading the list in the closure.
+- **Measure with nothing else running.** The numbers above moved by up to a third while other work ran.
+  Take the best of several runs, before and after on the same day, and write down every case that
+  changed, the slower ones too.
+- **One commit a step**, with the gates of `AGENTS.md` passed for each. Behaviour and tidying go in
+  different commits.
+- Whoever does 24 next: `for_each` and `StringView` are new since its plan was written, so a list
+  of things that can't be copied has to work with `for_each` too.
 
 ---
 
