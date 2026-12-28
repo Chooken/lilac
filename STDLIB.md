@@ -125,10 +125,12 @@ Vectors for games and graphics. A file that wants them writes `using Standard.Ma
 | `Vector2`, `Vector3`, `Vector4` | `Float32`s together: `+`, `* 2.0`, `length`, `normalized`, `lerp`, `Vector3.dot(a, b)`, `Vector3.cross(a, b)` |
 | `Vector2Int`, `Vector3Int`, `Vector4Int` | `Int32`s together, such as a map's tile |
 | `Vector2Uint`, `Vector3Uint`, `Vector4Uint` | `Uint32`s together |
+| `Matrix2`, `Matrix3`, `Matrix4` | columns of vectors: `matrix * vector`, `transposed`, `inverse`, and a camera's `look_at_…` and `perspective_…` |
 | `Easing` | curves for a movement: `Easing.back_out(t)`, `quad_in`, `bounce_out` and more |
 
 Each is laid out as its numbers one after another. `Vector2.ZERO`, `ONE`, `X` and `Y` are
-constants. The vectors are written by `scripts/math_types.py`.
+constants. The vectors and matrices are written by
+`scripts/math_types.py`.
 
 Numbers move with `x.move_toward(target, step)`, `x.approach(target, speed, seconds)`,
 `angle.lerp_angle(to, t)` and `x.wrap(low, high)`. `Random` gives places: `in_circle`,

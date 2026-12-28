@@ -1,0 +1,150 @@
+using Standard.Simd
+
+private {
+    /// The columns of a `Matrix4`, each worked on at once.
+    Columns: structure {
+        x: Float32x4
+        y: Float32x4
+        z: Float32x4
+        w: Float32x4
+
+        of: function (matrix: readonly Matrix4) Columns => Columns {
+            x = Float32x4.unsafe_load(ref matrix.x as ref unknown)
+            y = Float32x4.unsafe_load(ref matrix.y as ref unknown)
+            z = Float32x4.unsafe_load(ref matrix.z as ref unknown)
+            w = Float32x4.unsafe_load(ref matrix.w as ref unknown)
+        }
+
+        /// The same sums in the same order as `matrix * column`.
+        times: function (self: readonly Columns, column: Vector4) Float32x4 =>
+            self.x * column.x + self.y * column.y + self.z * column.z + self.w * column.w
+    }
+
+    /// Three numbers in 64 bits.
+    Row: structure {
+        x: Float64
+        y: Float64
+        z: Float64
+
+        /// What is at right angles to `a` and `b`: `Vector3.cross`, with no product rounded.
+        across: function (a: Vector3, b: Vector3) Row => Row {
+            x = product_gap(a.y, b.z, a.z, b.y)
+            y = product_gap(a.z, b.x, a.x, b.z)
+            z = product_gap(a.x, b.y, a.y, b.x)
+        }
+
+        times: function (self: readonly Row, column: Vector3) Float64 =>
+            self.x * column.x as Float64 + self.y * column.y as Float64 + self.z * column.z as Float64
+    }
+
+    /// The determinants of what two columns have in each two of their rows.
+    Minors: structure {
+        xy: Float64
+        xz: Float64
+        xw: Float64
+        yz: Float64
+        yw: Float64
+        zw: Float64
+
+        of: function (a: Vector4, b: Vector4) Minors => Minors {
+            xy = product_gap(a.x, b.y, a.y, b.x)
+            xz = product_gap(a.x, b.z, a.z, b.x)
+            xw = product_gap(a.x, b.w, a.w, b.x)
+            yz = product_gap(a.y, b.z, a.z, b.y)
+            yw = product_gap(a.y, b.w, a.w, b.y)
+            zw = product_gap(a.z, b.w, a.w, b.z)
+        }
+
+        /// The determinant of the matrix whose other two columns are `last`'s.
+        determinant_with: function (self: readonly Minors, last: readonly Minors) Float64 =>
+            self.xy * last.zw - self.xz * last.yw + self.xw * last.yz
+            + self.yz * last.xw - self.yw * last.xz + self.zw * last.xy
+
+        /// A row of the inverse: the determinants of `column` and these two, each
+        /// without one row, their signs in turn, times `scale`.
+        row_without: function (self: readonly Minors, column: Vector4, scale: Float64) Vector4 => Vector4 {
+            x = weighed(column.y, self.zw, column.z, self.yw, column.w, self.yz, scale)
+            y = weighed(column.x, self.zw, column.z, self.xw, column.w, self.xz, -scale)
+            z = weighed(column.x, self.yw, column.y, self.xw, column.w, self.xy, scale)
+            w = weighed(column.x, self.yz, column.y, self.xz, column.z, self.xy, -scale)
+        }
+
+        weighed: function (
+            a: Float32,
+            first: Float64,
+            b: Float32,
+            second: Float64,
+            c: Float32,
+            third: Float64,
+            scale: Float64,
+        ) Float32 =>
+            ((a as Float64 * first - b as Float64 * second + c as Float64 * third) * scale) as Float32
+    }
+
+    /// `a * b - c * d`, whose products 64 bits hold exactly.
+    product_gap: function (a: Float32, b: Float32, c: Float32, d: Float32) Float64 =>
+        a as Float64 * b as Float64 - c as Float64 * d as Float64
+
+    // What is shorter than this has no direction left but rounding.
+    NO_SIDE: Float32 => 0.00001
+
+    /// Three directions at right angles: `z` along `direction` and `y` as near to `up` as
+    /// it can be. Where they are on one line, another way is up.
+    axes_along: function (direction: Vector3, up: Vector3) axes: Matrix3 {
+        z: Vector3 = direction.normalized_or(Vector3.Z)
+        side: Vector3 = Vector3.cross(up.normalized(), z)
+
+        if side.length() < NO_SIDE {
+            other: Vector3 = if z.y.abs() < 0.9 then Vector3.Y else Vector3.Z
+            side = Vector3.cross(other, z)
+        }
+
+        x: Vector3 = side.normalized()
+        axes = Matrix3.new(x, Vector3.cross(z, x), z)
+    }
+
+    /// Moves and turns the world so that `eye` is `Vector3.ZERO` and `axes` are `X`, `Y`
+    /// and `Z`.
+    seen_from: function (eye: Vector3, axes: Matrix3) seen: Matrix4 {
+        seen = axes.transposed().to_matrix4()
+        seen.w = Vector4.new(
+            -Vector3.dot(axes.x, eye),
+            -Vector3.dot(axes.y, eye),
+            -Vector3.dot(axes.z, eye),
+            1.0,
+        )
+    }
+
+    /// `forward` is which way along `z` the camera looks.
+    lens: function (
+        height_angle: Float32,
+        aspect: Float32,
+        depth_scale: Float32,
+        depth_start: Float32,
+        forward: Float32,
+    ) seen: Matrix4 {
+        zoom: Float32 = 1.0 / Float32.tan(height_angle / 2.0)
+        seen = Matrix4 {
+            x = Vector4 { x = zoom / aspect y = 0.0 z = 0.0 w = 0.0 }
+            y = Vector4 { x = 0.0 y = zoom z = 0.0 w = 0.0 }
+            z = Vector4 { x = 0.0 y = 0.0 z = depth_scale w = forward }
+            w = Vector4 { x = 0.0 y = 0.0 z = depth_start w = 0.0 }
+        }
+    }
+
+    flat_lens: function (
+        bottom_left: Vector2,
+        top_right: Vector2,
+        depth_scale: Float32,
+        depth_start: Float32,
+    ) seen: Matrix4 {
+        size: Vector2 = top_right - bottom_left
+        middle: Vector2 = -(top_right + bottom_left) / size
+        seen = Matrix4 {
+            x = Vector4 { x = 2.0 / size.x y = 0.0 z = 0.0 w = 0.0 }
+            y = Vector4 { x = 0.0 y = 2.0 / size.y z = 0.0 w = 0.0 }
+            z = Vector4 { x = 0.0 y = 0.0 z = depth_scale w = 0.0 }
+            w = middle.with_z(depth_start).with_w(1.0)
+        }
+    }
+}

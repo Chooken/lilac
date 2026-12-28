@@ -155,7 +155,8 @@ rotation and the scale back, and fails where there is a skew.
   are what the script writes. Rotations, transforms and shapes are written by hand.
 - **Vectors go by value and are `=>`**, so they work in constants
   (`SPAWN: Vector2 => Vector2.new(10.0, 4.0) * 16.0`) and cost no call in Debug. A
-  `Matrix4` is 64 bytes, so what takes one takes it `readonly`.
+  `Matrix4` is 64 bytes, so what takes one takes it `readonly`, and a product of two is no
+  constant.
 - **Plain numbers inside, not `Float32x4`.** A vector register needs `Vector3` to be 16
   bytes, which breaks rule 2. Inside a function that has enough to do (`Matrix4 *
   Matrix4`, `inverse`), the script may use `Simd`, if the benchmark says it is quicker.

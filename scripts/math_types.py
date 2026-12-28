@@ -1,9 +1,9 @@
-"""Generates the vectors of `Standard.Math`.
+"""Generates the vectors and matrices of `Standard.Math`.
 
     python scripts/math_types.py lib/Standard/Math
 
-Every `vector*.lilac` there is this script's output: change the script and rerun
-it rather than editing them.
+Every `vector*.lilac` and `matrix2.lilac` to `matrix4.lilac` there is this script's
+output: change the script and rerun it rather than editing them.
 """
 import os
 import sys
@@ -324,15 +324,327 @@ hash: function (self: readonly {self.name}) result: @bit64 {{
 }}''')
 
 
+MATRIX_ABOUT = {
+    2: '''Two columns of two `Float32`s: turns, scales and skews what is on a plane.
+///
+/// ```
+/// quarter: Matrix2 = Matrix2.rotation(Float32.PI / 2.0)
+/// up: Vector2 = quarter * Vector2.X
+/// ```''',
+    3: '''Three columns of three `Float32`s: turns, scales and skews what is in space.
+///
+/// It takes 36 bytes. In a shader's constants each column of a `float3x3` takes 16
+/// bytes, not 12, so give those `to_padded_columns()`.''',
+    4: '''Four columns of four `Float32`s: moves, turns and scales what is in space, or
+/// puts it on a screen.
+///
+/// ```
+/// view: Matrix4 = Matrix4.look_at_right_handed(Vector3.new(0.0, 2.0, 5.0), Vector3.ZERO, Vector3.Y)
+/// lens: Matrix4 = Matrix4.perspective_right_handed(Float32.to_radians(60.0), 16.0 / 9.0, 0.1, 100.0)
+/// on_screen: Vector4 = lens * view * Vector4.new(1.0, 0.0, 0.0, 1.0)
+/// ```
+///
+/// The one on the right happens first, as in math books and Slang's
+/// `mul(matrix, vector)`. A shader that reads matrices by rows wants `transposed()`.''',
+}
+
+MATRIX2 = '''/// Turns by `angle` radians, from `X` towards `Y`.
+rotation: function (angle: Float32) turning: Matrix2 {
+    sine: Float32, cosine: Float32 = Float32.sin_cos(angle)
+    turning = Matrix2.new(Vector2.new(cosine, sine), Vector2.new(-sine, cosine))
+}
+
+/// How many times larger it makes an area: below 0 when it also mirrors it, 0 when it
+/// flattens it to a line.
+determinant: function (self: readonly Matrix2) Float32 => self.exact_determinant() as Float32
+
+/// What undoes it. Fails when nothing can: it flattens everything to a line, so that
+/// its determinant is 0.
+inverse: function (self: readonly Matrix2) undoing: Matrix2 else nothing {
+    scale: Float64 = 1.0 / self.exact_determinant()
+
+    if not scale.is_finite() {
+        fail
+    }
+
+    undoing = Matrix2 {
+        x = scaled_column(self.y.y, -self.x.y, scale)
+        y = scaled_column(-self.y.x, self.x.x, scale)
+    }
+}
+
+private {
+    // No product of two is rounded in 64 bits.
+    exact_determinant: function (self: readonly Matrix2) Float64 =>
+        product_gap(self.x.x, self.y.y, self.y.x, self.x.y)
+
+    scaled_column: function (x: Float32, y: Float32, scale: Float64) Vector2 => Vector2 {
+        x = (x as Float64 * scale) as Float32
+        y = (y as Float64 * scale) as Float32
+    }
+}'''
+
+MATRIX3 = '''/// How many times larger it makes a volume: below 0 when it also mirrors it, 0 when
+/// it flattens it.
+determinant: function (self: readonly Matrix3) determinant: Float32 {
+    row: Row = Row.across(self.y, self.z)
+    determinant = row.times(self.x) as Float32
+}
+
+/// What undoes it. Fails when nothing can: it flattens everything, so that its
+/// determinant is 0.
+inverse: function (self: readonly Matrix3) undoing: Matrix3 else nothing {
+    // At right angles to two columns is a row of the inverse.
+    x: Row = Row.across(self.y, self.z)
+    y: Row = Row.across(self.z, self.x)
+    z: Row = Row.across(self.x, self.y)
+    scale: Float64 = 1.0 / x.times(self.x)
+
+    if not scale.is_finite() {
+        fail
+    }
+
+    undoing = Matrix3 {
+        x = Vector3.new((x.x * scale) as Float32, (y.x * scale) as Float32, (z.x * scale) as Float32)
+        y = Vector3.new((x.y * scale) as Float32, (y.y * scale) as Float32, (z.y * scale) as Float32)
+        z = Vector3.new((x.z * scale) as Float32, (y.z * scale) as Float32, (z.z * scale) as Float32)
+    }
+}
+
+/// Its columns as a shader's constants keep a `float3x3`: 16 bytes each.
+to_padded_columns: function (self: readonly Matrix3) Array[Vector4, 3] => Array[Vector4, 3] {
+    self.x.with_w(0.0),
+    self.y.with_w(0.0),
+    self.z.with_w(0.0),
+}'''
+
+MATRIX4 = '''/// Moves by `by`.
+translation: function (by: Vector3) Matrix4 => Matrix4 {
+    x = Vector4.X
+    y = Vector4.Y
+    z = Vector4.Z
+    w = by.with_w(1.0)
+}
+
+/// What a camera at `eye` that looks at `target` sees, with `x` to its right, `y` up
+/// and what is before it at a `z` below 0, as OpenGL and Blender have it.
+///
+/// `up` need not be at right angles to where it looks. Where it is on the same line,
+/// some other way is up; where `eye` is `target`, it looks along `-Z`.
+look_at_right_handed: function (eye: Vector3, target: Vector3, up: Vector3) Matrix4 =>
+    seen_from(eye, axes_along(eye - target, up))
+
+/// What a camera at `eye` that looks at `target` sees, with `x` to its right, `y` up
+/// and what is before it at a `z` above 0, as Direct3D and Unity have it.
+///
+/// `up` need not be at right angles to where it looks. Where it is on the same line,
+/// some other way is up; where `eye` is `target`, it looks along `Z`.
+look_at_left_handed: function (eye: Vector3, target: Vector3, up: Vector3) Matrix4 =>
+    seen_from(eye, axes_along(target - eye, up))
+
+/// A camera's lens: farther is smaller. It goes with `look_at_right_handed`.
+///
+/// It sees `height_angle` radians from top to bottom, `aspect` times as wide as high,
+/// from `near` to `far` away. Depth runs from 0 at `near` to 1 at `far`, as Direct3D,
+/// Metal, Vulkan and SDL have it. Swap the two for reversed depth, which tells far
+/// things apart better.
+perspective_right_handed: function (
+    height_angle: Float32,
+    aspect: Float32,
+    near: Float32,
+    far: Float32,
+) Matrix4 => lens(height_angle, aspect, far / (near - far), near * far / (near - far), -1.0)
+
+/// A camera's lens: farther is smaller. It goes with `look_at_left_handed`.
+///
+/// The rest is as in `perspective_right_handed`.
+perspective_left_handed: function (
+    height_angle: Float32,
+    aspect: Float32,
+    near: Float32,
+    far: Float32,
+) Matrix4 => lens(height_angle, aspect, far / (far - near), near * far / (near - far), 1.0)
+
+/// A lens with which farther is no smaller, for plans, side views and 2D. It goes with
+/// `look_at_right_handed`.
+///
+/// `bottom_left` and `top_right` go to those corners of the screen, so for a `y` that
+/// goes down give the larger `y` first. Depth runs from 0 at `near` to 1 at `far`.
+orthographic_right_handed: function (
+    bottom_left: Vector2,
+    top_right: Vector2,
+    near: Float32,
+    far: Float32,
+) Matrix4 => flat_lens(bottom_left, top_right, 1.0 / (near - far), near / (near - far))
+
+/// A lens with which farther is no smaller, for plans, side views and 2D. It goes with
+/// `look_at_left_handed`.
+///
+/// The rest is as in `orthographic_right_handed`.
+orthographic_left_handed: function (
+    bottom_left: Vector2,
+    top_right: Vector2,
+    near: Float32,
+    far: Float32,
+) Matrix4 => flat_lens(bottom_left, top_right, 1.0 / (far - near), near / (near - far))
+
+/// Where it puts the place `point`. For a lens use `project_point`.
+transform_point: function (self: readonly Matrix4, point: Vector3) Vector3 =>
+    (self * point.with_w(1.0)).xyz()
+
+/// Where it turns `direction`, which it doesn't move.
+transform_direction: function (self: readonly Matrix4, direction: Vector3) Vector3 =>
+    (self * direction.with_w(0.0)).xyz()
+
+/// Where on the screen a lens puts `point`: from -1 to 1 across and up, with the depth
+/// in `z`. Fails for one beside the camera or behind it.
+project_point: function (self: readonly Matrix4, point: Vector3) place: Vector3 else nothing {
+    projected: Vector4 = self * point.with_w(1.0)
+
+    if projected.w > 0.0 {
+        place = projected.xyz() / projected.w
+    } else {
+        fail
+    }
+}
+
+/// How many times larger it makes a volume: below 0 when it also mirrors it, 0 when
+/// it flattens it.
+determinant: function (self: readonly Matrix4) determinant: Float32 {
+    first: Minors = Minors.of(self.x, self.y)
+    last: Minors = Minors.of(self.z, self.w)
+    determinant = first.determinant_with(last) as Float32
+}
+
+/// What undoes it. Fails when nothing can: it flattens everything, so that its
+/// determinant is 0.
+inverse: function (self: readonly Matrix4) undoing: Matrix4 else nothing {
+    first: Minors = Minors.of(self.x, self.y)
+    last: Minors = Minors.of(self.z, self.w)
+    scale: Float64 = 1.0 / first.determinant_with(last)
+
+    if not scale.is_finite() {
+        fail
+    }
+
+    rows: Matrix4 = Matrix4.new(
+        last.row_without(self.y, scale),
+        last.row_without(self.x, -scale),
+        first.row_without(self.w, scale),
+        first.row_without(self.z, -scale),
+    )
+    undoing = rows.transposed()
+}'''
+
+
+# Three times quicker than column by column, with the same results.
+LANES_PRODUCT = '''@mul: function (lhs: readonly Matrix4, rhs: readonly Matrix4) product: Matrix4 {
+    product = Matrix4.IDENTITY
+    columns: Columns = Columns.of(lhs)
+    columns.times(rhs.x).unsafe_store(ref product.x as ref unknown)
+    columns.times(rhs.y).unsafe_store(ref product.y as ref unknown)
+    columns.times(rhs.z).unsafe_store(ref product.z as ref unknown)
+    columns.times(rhs.w).unsafe_store(ref product.w as ref unknown)
+}'''
+
+
+class Matrix:
+    """One matrix type, written as a `Vector` is."""
+
+    emit = Vector.emit
+    joined = Vector.joined
+    parts = Vector.parts
+
+    def __init__(self, count):
+        self.count, self.name, self.column = count, f'Matrix{count}', f'Vector{count}'
+        self.fields = FIELDS[:count]
+        self.lines = []
+
+    def text(self):
+        name, column = self.name, self.column
+        self.lines = f'/// {MATRIX_ABOUT[self.count]}\n{name}: structure {{'.split('\n')
+        for field, ordinal in zip(self.fields, ORDINALS):
+            where = ': where it moves things to' if field == 'w' else f': where `{column}.{field.upper()}` goes'
+            self.lines += [f'    /// The {ordinal} column{where}.', f'    {field}: {column}']
+        self.lines.append('')
+        axes = ' '.join(f'{f} = {column}.{f.upper()}' for f in self.fields)
+        self.emit(f'/// Changes nothing.\nIDENTITY: {name} => {name} {{ {axes} }}')
+        parameters = ', '.join(f'{f}: {column}' for f in self.fields)
+        self.emit(f'/// One made of these columns.\nnew: function ({parameters}) {name} => {self.parts("{f}")}')
+        of = f'Vector{min(self.count, 3)}'
+        zeros = {2: 'Vector2 {{ x = {} y = {} }}', 3: 'Vector3 {{ x = {} y = {} z = {} }}',
+                 4: 'Vector4 {{ x = {} y = {} z = {} w = {} }}'}[self.count]
+        rows = []
+        for at, field in enumerate(self.fields):
+            values = [('1.0' if field == 'w' else f'by.{field}') if at == row else '0.0'
+                      for row in range(self.count)]
+            rows.append(f'    {field} = ' + zeros.format(*values))
+        self.emit(f'/// Makes things `by` times as large along each axis.\n'
+                  f'scale: function (by: {of}) {name} => {name} {{\n' + '\n'.join(rows) + '\n}')
+        for hook, op in [('add', '+'), ('sub', '-')]:
+            self.emit(f'@{hook}: function (lhs: readonly {name}, rhs: readonly {name}) {name} => '
+                      + self.parts(f'lhs.{{f}} {op} rhs.{{f}}'))
+        self.emit(f'@mul: function (lhs: readonly {name}, rhs: Float32) {name} => ' + self.parts('lhs.{f} * rhs'))
+        self.emit(f'@mul: function (lhs: readonly {name}, rhs: {column}) {column} =>\n    '
+                  + self.joined('lhs.{f} * rhs.{f}', ' + '))
+        if self.count == 4:
+            self.emit(LANES_PRODUCT)
+        else:
+            self.emit(f'@mul: function (lhs: readonly {name}, rhs: readonly {name}) {name} => '
+                      + self.parts('lhs * rhs.{f}'))
+        self.emit({2: MATRIX2, 3: MATRIX3, 4: MATRIX4}[self.count])
+        columns = '\n'.join(
+            f'    {f} = {column} {{ ' + ' '.join(f'{g} = self.{g}.{f}' for g in self.fields) + ' }'
+            for f in self.fields)
+        self.emit(f'/// Its rows as columns.\ntransposed: function (self: readonly {name}) {name} => {name} {{\n{columns}\n}}')
+        if self.count == 3:
+            self.emit('''/// It as a `Matrix4`, which moves nothing.
+to_matrix4: function (self: readonly Matrix3) Matrix4 => Matrix4 {
+    x = self.x.with_w(0.0)
+    y = self.y.with_w(0.0)
+    z = self.z.with_w(0.0)
+    w = Vector4.W
+}''')
+        if self.count == 4:
+            self.emit('''/// Only what it does to directions: how it turns and scales.
+to_matrix3: function (self: readonly Matrix4) Matrix3 => Matrix3 {
+    x = self.x.xyz()
+    y = self.y.xyz()
+    z = self.z.xyz()
+}''')
+        near = self.joined('self.{f}.approximately_equals(other.{f}, relative, absolute)', '\n    and ')
+        self.emit(f'''/// Whether each number is close to the other's, as `Float32.approximately_equals`
+/// says.
+approximately_equals: function (
+    self: readonly {name},
+    other: readonly {name},
+    relative: Float32,
+    absolute: Float32,
+) Bool =>
+    {near}''')
+        shown = self.joined('{{self.{f}}}', ' ')
+        self.emit(f'''@format: function (self: readonly {name}, out: ref Formatter) nothing {{
+    out.write($"[{shown}]")
+}}''')
+        while self.lines[-1] == '':
+            self.lines.pop()
+        using = {3: 'using Standard.Collections\n\n', 4: 'using Standard.Simd\n\n'}.get(self.count, '')
+        return HEADER + using + '\n'.join(self.lines) + '\n}\n'
+
+
+def write(folder, value):
+    path = os.path.join(folder, value.name.lower() + '.lilac')
+    with open(path, 'w', encoding='utf-8', newline='\n') as file:
+        file.write(value.text())
+
+
 def main():
     folder = sys.argv[1]
     os.makedirs(folder, exist_ok=True)
     for count in (2, 3, 4):
         for ending, scalar, kind in KINDS:
-            vector = Vector(count, ending, scalar, kind)
-            path = os.path.join(folder, vector.name.lower() + '.lilac')
-            with open(path, 'w', encoding='utf-8', newline='\n') as file:
-                file.write(vector.text())
+            write(folder, Vector(count, ending, scalar, kind))
+        write(folder, Matrix(count))
 
 
 main()

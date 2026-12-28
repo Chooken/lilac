@@ -1,0 +1,162 @@
+// The matrices of `Standard.Math`: products against 64 bits, inverses by what they
+// undo, and cameras by where they put things.
+
+using Standard
+using Standard.Collections
+using Standard.Math
+using Standard.Testing
+
+slant: Matrix2 = Matrix2.new(Vector2.X, Vector2.new(0.5, 1.0))
+
+larger: Matrix2 = Matrix2.scale(Vector2.new(2.0, 4.0))
+
+test "the one on the right happens first" {
+    turn: Matrix2 = Matrix2.rotation(Float32.PI / 2.0)
+    stretch: Matrix2 = Matrix2.scale(Vector2.new(3.0, 1.0))
+    expect((turn * stretch * Vector2.X).approximately_equals(Vector2.new(0.0, 3.0), 0.0, 0.000001))
+    expect((stretch * turn * Vector2.X).approximately_equals(Vector2.new(0.0, 1.0), 0.0, 0.000001))
+    shear: Matrix2 = slant * larger
+    expect_text($"{shear} {shear.transposed()} {shear * 2.0} {shear + shear - shear}", "[(2, 0) (2, 4)] [(2, 2) (0, 4)] [(4, 0) (4, 8)] [(2, 0) (2, 4)]")
+
+    moved: Matrix4 = Matrix4.translation(Vector3.new(1.0, 2.0, 3.0)) * Matrix4.scale(Vector3.ONE * 2.0)
+    expect_text($"{moved.transform_point(Vector3.ONE)} {moved.transform_direction(Vector3.ONE)}", "(3, 4, 5) (2, 2, 2)")
+
+    moved *= moved
+    expect_text($"{moved.transform_point(Vector3.ONE)}", "(7, 10, 13)")
+}
+
+test "matrices are laid out as their columns" {
+    expect_equal(@size_of(Matrix2) as Int, 16)
+    expect_equal(@size_of(Matrix3) as Int, 36)
+    expect_equal(@size_of(Matrix4) as Int, 64)
+    small: Matrix3 = Matrix3.new(Vector3.X, Vector3.Y * 2.0, Vector3.ONE)
+    expect_text($"{small.to_padded_columns()}", "[(1, 0, 0, 0), (0, 2, 0, 0), (1, 1, 1, 0)]")
+    expect(small.to_matrix4().to_matrix3() == small)
+}
+
+test "a product is each column's product" {
+    samples: Samples = Samples.new(6)
+    count: Int = SAMPLES
+    loop if count > 0 {
+        a: Matrix4 = samples.matrix4()
+        b: Matrix4 = samples.matrix4()
+        v: Vector4 = samples.vector4()
+
+        moved: Vector4 = a * v
+        rows: Matrix4 = a.transposed()
+        expect_near(moved.x, exact_dot4(rows.x, v), 0.01)
+        expect_near(moved.w, exact_dot4(rows.w, v), 0.01)
+        expect_equal((a * b).z, a * b.z)
+        expect((a * b).transposed().approximately_equals(b.transposed() * a.transposed(), 0.00001, 0.01))
+        count -= 1
+    }
+}
+
+test "an inverse undoes" {
+    samples: Samples = Samples.new(7)
+    count: Int = SAMPLES
+    loop if count > 0 {
+        // A large diagonal keeps them far from flat.
+        two: Matrix2 = samples.matrix2() + Matrix2.IDENTITY * 300.0
+        three: Matrix3 = samples.matrix3() + Matrix3.IDENTITY * 400.0
+        four: Matrix4 = samples.matrix4() + Matrix4.IDENTITY * 600.0
+
+        undoing2: Matrix2 = two.inverse() else { @panic("no inverse") }
+        undoing3: Matrix3 = three.inverse() else { @panic("no inverse") }
+        undoing4: Matrix4 = four.inverse() else { @panic("no inverse") }
+
+        expect((two * undoing2).approximately_equals(Matrix2.IDENTITY, 0.0, 0.000002))
+        expect((undoing3 * three).approximately_equals(Matrix3.IDENTITY, 0.0, 0.000002))
+        expect((four * undoing4).approximately_equals(Matrix4.IDENTITY, 0.0, 0.000002))
+        expect((undoing4 * four).approximately_equals(Matrix4.IDENTITY, 0.0, 0.000002))
+
+        // Every way to work out a determinant is the same.
+        whole: Float32 = four.determinant()
+        expect(whole.approximately_equals(four.transposed().determinant(), 0.000001, 0.0))
+        expect(three.to_matrix4().determinant().approximately_equals(three.determinant(), 0.000001, 0.0))
+        count -= 1
+    }
+}
+
+test "what flattens has no inverse" {
+    three: Matrix3 = Matrix3.new(Vector3.new(1.0, 2.0, 3.0), Vector3.new(4.0, 5.0, 6.0), Vector3.new(7.0, 8.0, 9.0))
+    expect_equal(three.determinant(), 0.0)
+    expect(is_flat(three))
+    expect(not is_flat(Matrix3.IDENTITY))
+
+    if Matrix2.scale(Vector2.X).inverse() -> undoing: Matrix2 {
+        @panic($"{undoing}")
+    }
+
+    if Matrix4.scale(Vector3.new(1.0, 0.0, 1.0)).inverse() -> undoing: Matrix4 {
+        @panic($"{undoing}")
+    }
+
+    eighth: Matrix3 = Matrix3.scale(Vector3.new(2.0, 4.0, 8.0)).inverse() else { @panic("no inverse") }
+    expect_text($"{eighth} {Matrix3.scale(Vector3.new(2.0, 4.0, -8.0)).determinant()}", "[(0.5, 0, 0) (0, 0.25, 0) (0, 0, 0.125)] -64")
+}
+
+test "a camera looks at its target" {
+    eye: Vector3 = Vector3.new(3.0, 4.0, 0.0)
+    right: Matrix4 = Matrix4.look_at_right_handed(eye, Vector3.ZERO, Vector3.Y)
+    left: Matrix4 = Matrix4.look_at_left_handed(eye, Vector3.ZERO, Vector3.Y)
+    expect(right.transform_point(Vector3.ZERO).approximately_equals(Vector3.Z * -5.0, 0.0, 0.000001))
+    expect(left.transform_point(Vector3.ZERO).approximately_equals(Vector3.Z * 5.0, 0.0, 0.000001))
+    expect(right.transform_point(eye).length() < 0.000001)
+
+    // Up in the world is up on the screen, and each hand has the other's sides.
+    expect(right.transform_direction(Vector3.Y).y > 0.5)
+    mirrored: Matrix4 = Matrix4.scale(Vector3.new(-1.0, 1.0, -1.0)) * left
+    expect(mirrored.approximately_equals(right, 0.0, 0.000001))
+    expect_near(right.determinant(), 1.0, 0.000001)
+
+    // From straight above, some way is up.
+    above: Matrix4 = Matrix4.look_at_right_handed(Vector3.Y * 5.0, Vector3.ZERO, Vector3.Y)
+    expect_near(above.determinant(), 1.0, 0.000001)
+    expect_near(Matrix4.look_at_left_handed(eye, eye, Vector3.Y).determinant(), 1.0, 0.000001)
+}
+
+test "a lens puts things on the screen" {
+    lens: Matrix4 = Matrix4.perspective_right_handed(Float32.PI / 2.0, 2.0, 1.0, 100.0)
+    expect(seen_at(lens, Vector3.new(0.0, 0.0, -1.0)).approximately_equals(Vector3.ZERO, 0.0, 0.000001))
+    expect(seen_at(lens, Vector3.new(200.0, 100.0, -100.0)).approximately_equals(Vector3.ONE, 0.0, 0.000001))
+
+    if lens.project_point(Vector3.Z) -> place: Vector3 {
+        @panic($"behind the camera, yet at {place}")
+    }
+
+    left: Matrix4 = Matrix4.perspective_left_handed(Float32.PI / 2.0, 2.0, 1.0, 100.0)
+    expect(seen_at(left, Vector3.new(200.0, -100.0, 100.0)).approximately_equals(Vector3.new(1.0, -1.0, 1.0), 0.0, 0.000001))
+
+    reversed: Matrix4 = Matrix4.perspective_left_handed(Float32.PI / 2.0, 2.0, 100.0, 1.0)
+    expect_near(seen_at(reversed, Vector3.Z).z, 1.0, 0.000001)
+    expect_near(seen_at(reversed, Vector3.Z * 100.0).z, 0.0, 0.000001)
+}
+
+test "a flat lens takes corners to corners" {
+    // `y` down, as pixels have it.
+    lens: Matrix4 = Matrix4.orthographic_left_handed(Vector2.new(0.0, 600.0), Vector2.new(800.0, 0.0), 0.0, 10.0)
+    expect(seen_at(lens, Vector3.ZERO).approximately_equals(Vector3.new(-1.0, 1.0, 0.0), 0.0, 0.000001))
+    expect(seen_at(lens, Vector3.new(800.0, 600.0, 10.0)).approximately_equals(Vector3.new(1.0, -1.0, 1.0), 0.0, 0.000001))
+
+    right: Matrix4 = Matrix4.orthographic_right_handed(-Vector2.ONE, Vector2.ONE, 2.0, 4.0)
+    expect(seen_at(right, Vector3.new(0.5, 0.5, -3.0)).approximately_equals(Vector3.ONE * 0.5, 0.0, 0.000001))
+}
+
+private {
+    exact_dot4: function (a: Vector4, b: Vector4) Float64 =>
+        a.x as Float64 * b.x as Float64 + a.y as Float64 * b.y as Float64
+        + a.z as Float64 * b.z as Float64 + a.w as Float64 * b.w as Float64
+
+    is_flat: function (matrix: readonly Matrix3) flat: Bool {
+        flat = true
+
+        if matrix.inverse() -> undoing: Matrix3 {
+            flat = false
+        }
+    }
+
+    seen_at: function (lens: readonly Matrix4, point: Vector3) place: Vector3 {
+        place = lens.project_point(point) else { @panic("behind the camera") }
+    }
+}

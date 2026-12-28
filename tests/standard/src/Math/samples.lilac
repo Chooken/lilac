@@ -23,6 +23,13 @@ Samples: structure {
     vector3: function (self) Vector3 => self.vector2().with_z(self.number(-100.0, 100.0))
 
     vector4: function (self) Vector4 => self.vector3().with_w(self.number(-100.0, 100.0))
+
+    matrix2: function (self) Matrix2 => Matrix2.new(self.vector2(), self.vector2())
+
+    matrix3: function (self) Matrix3 => Matrix3.new(self.vector3(), self.vector3(), self.vector3())
+
+    matrix4: function (self) Matrix4 =>
+        Matrix4.new(self.vector4(), self.vector4(), self.vector4(), self.vector4())
 }
 
 /// Fails unless `found` is within `most` of `wanted`.

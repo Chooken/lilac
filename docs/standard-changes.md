@@ -690,3 +690,14 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** `docs/math-types-plan.md`, step 2. `lerp` by a fixed share each frame, the usual
   way to follow something, goes faster at 144 frames a second than at 30. `approach` doesn't.
 - **Tests.** `tests/standard`'s `Math.movement`.
+
+## `Standard.Math`: matrices
+
+- **What.** `Matrix2`, `Matrix3` and `Matrix4`, column by column, with `matrix * vector`,
+  `parent * child`, `transposed`, `determinant` and `inverse`, which fails when there is none.
+  `Matrix4` makes `translation`, `scale`, cameras and lenses. Which way a camera looks is in
+  the name: `perspective_right_handed`, `perspective_left_handed`.
+- **Also.** `Matrix4 * Matrix4` works on four numbers at once and takes 3 ns. Inverses are worked
+  out in 64 bits. A function that makes a matrix is a constant; a product isn't.
+- **Why.** `docs/math-types-plan.md`, step 3.
+- **Tests.** `tests/standard`'s `Math.matrices`, `bench/math-types`.

@@ -31,10 +31,41 @@ main: function () nothing {
     time("  in 32 bits", vectors, (a, b) => (a / Float32.sqrt(a.squared_length())).x)
     time("Vector3 distance", vectors, (a, b) => Vector3.distance(a, b))
     time("Vector3 lerp", vectors, (a, b) => a.lerp(b, 0.3).x)
+
+    matrices: List[Matrix4] = List[Matrix4].new()
+
+    loop if matrices.get_count() < COUNT {
+        matrices.add(Matrix4.new(
+            random_vector4(ref random),
+            random_vector4(ref random),
+            random_vector4(ref random),
+            random_vector4(ref random),
+        ))
+    }
+
+    time("adding a Matrix4 up", matrices, (a, b) => sum_of(a))
+    time("Matrix4 * Matrix4", matrices, (a, b) => sum_of(a * b))
+    time("Matrix4 * Vector4", matrices, (a, b) => Vector4.dot(a * b.x, Vector4.ONE))
+    time("Matrix4 inverse", matrices, (a, b) => inverse_part(a))
 }
 
+inverse_part: function (matrix: readonly Matrix4) part: Float32 {
+    undoing: Matrix4 = matrix.inverse() else {
+        part = 0.0
+        return
+    }
+    part = sum_of(undoing)
+}
+
+/// Every number added up, so that the compiler leaves none out. It is part of the time.
+sum_of: function (matrix: Matrix4) Float32 =>
+    Vector4.dot(matrix.x + matrix.y + matrix.z + matrix.w, Vector4.ONE)
+
+random_vector4: function (random: ref Random) Vector4 =>
+    Vector4.new(number(ref random), number(ref random), number(ref random), number(ref random))
+
 /// Calls `work` with each value and the one before it.
-time[T]: function (name: Format, values: readonly List[T], work: scoped function (T, T) Float32) nothing {
+time[T]: function (name: Format, values: readonly List[T], work: scoped function (readonly T, readonly T) Float32) nothing {
     total: Float32 = 0.0
     start: Uint64 = Os.monotonic_nanos() as Uint64
 
