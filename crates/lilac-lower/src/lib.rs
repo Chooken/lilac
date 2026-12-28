@@ -24,6 +24,7 @@
 
 mod calls;
 mod control;
+mod elements;
 mod equality;
 mod expr;
 mod globals;
@@ -725,8 +726,11 @@ impl Lower<'_> {
         }
     }
 
-    /// Field or payload types of an aggregate.
+    /// Field or payload types of an aggregate, or an array's element.
     fn slot_types(&self, ty: TypeId) -> Vec<TypeRef> {
+        if let Some((elem, _)) = self.elements_of(TypeRef::value(ty)) {
+            return vec![elem];
+        }
         match self.layout(ty) {
             Some(Layout::Object { fields } | Layout::Union { variants: fields }) => {
                 fields.iter().map(|(_, ty)| *ty).collect()

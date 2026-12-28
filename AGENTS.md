@@ -212,9 +212,13 @@
   `AtomicRmw`/`CmpXchg`/`Fence` (the verifier checks types and orderings)
   and to LLVM atomics aligned to their width.
 - Arrays (`TypeKind::Array`, `LirTy::Array`, spelled `[N x #t]`): the
-  element is by value and hook-free (`E087`, `E089`, checked after hooks bind,
-  `Checker::check_array_hooks`), so arrays copy and drop as bytes and need
-  no glue. `@array(T, N) {}` is a zeroed `Struct` with no fields. `N` is a
+  element is by value (`E087`). One with hooks makes the array copy, drop and
+  compare element by element, in glue like a structure's
+  (`lilac-lower/src/elements.rs`, `for_each_element`); `slot_types` lists the
+  element, in typeck and in lowering, which is all the ownership rules need.
+  `@array(T, N) {}` is a zeroed `Struct` with no fields, `E089` for an element
+  with hooks; `@uninitialized()` (`Intrinsic::Uninitialized`, a place nothing
+  is written to) is how `Array.from` makes one. `N` is a
   literal or any constant expression of one integer
   (`lilac-typeck/src/lengths.rs`, `Checker::array_length`, memoized by the
   expression's span; `E093`): a type needs it before the program's
@@ -706,7 +710,8 @@
   `List.sort` (by `<`) and `sort_by`, and `Array`'s, are a stable merge sort that moves
   the elements as bytes, so no `@on_copy` or `@on_drop` runs (`sort.lilac`, private).
 - `Standard.Collections.Array[T, N: Int]` (`array.lilac`): a structure over `@array(T, N)`
-  with `List`'s names, no heap, and no way to make one that leaves an element without a
+  with `List`'s names, no heap (its sort's scratch is bytes, so that nothing drops the
+  elements passing through), and no way to make one that leaves an element without a
   value. `get` and `read` are `=>`s over `@array_at`, so a constant index past
   the end is `E085` where it is written (`Evaluator::index_panic`).
 - `Standard.Collections.Pool[T]` (`pool.lilac`): a `List` of slots, each a

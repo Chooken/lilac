@@ -88,6 +88,31 @@ type Case = (&'static str, &'static str, &'static str);
 
 const CASES: &[Case] = &[
     (
+        "an array's element replaced under what points into it",
+        r"
+case: function () nothing {
+    names: Array[List[Int], 2] = .from((index: Int) => List[Int].new())
+    names.get(0).add(1)
+    first: ref Int = ref names.get(0).get(0)
+    names.get(1) = List[Int].new()
+    first = 2
+}
+",
+        "E099",
+    ),
+    (
+        "an array's element itself replaced: the place stays",
+        r#"
+case: function () nothing {
+    names: Array[String, 2] = .filled(String.new("a"))
+    first: ref String = ref names.get(0)
+    names.get(0) = String.new("b")
+    first.add("c")
+}
+"#,
+        "",
+    ),
+    (
         "add under a view's element",
         r"
 case: function () nothing {

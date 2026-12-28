@@ -104,16 +104,11 @@ pub(crate) struct TypeLayouts {
     /// Each definition whose layout recursed too deep (`E051`): a later
     /// layout of it inside itself fails.
     pub type_recursion_limited: HashSet<DefId>,
-    /// Referents of `ref`s met while a type is laid out, laid out once it
-    /// is (`Checker::ensure_type`).
     /// Where the program names the outermost type being laid out.
     pub named_at: Option<Span>,
+    /// Referents of `ref`s met while a type is laid out, laid out once it
+    /// is (`Checker::ensure_type`).
     pub deferred_refs: Vec<(TypeRef, Span)>,
-    /// Concrete array types met so far, with a span that names each, for
-    /// the element hook check.
-    pub arrays: Vec<(TypeId, Span)>,
-    /// The types in [`TypeLayouts::arrays`].
-    pub noted_arrays: HashSet<TypeId>,
     /// Concrete `tagless either` types laid out so far, with their
     /// definitions, for the payload hook check.
     pub unions: Vec<(TypeId, DefId)>,

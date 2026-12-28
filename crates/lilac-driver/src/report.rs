@@ -256,13 +256,18 @@ impl<'a> Finder<'a> {
         }
 
         self.copies.insert(ty.id, false);
+        let elem = match self.types.kind(ty.id) {
+            TypeKind::Array { elem, .. } => Some(TypeRef::value(*elem)),
+            _ => None,
+        };
         let hooks = self.hir.hooks.get(&ty.id);
         let slots = self.hir.layouts.get(&ty.id).map(lilac_hir::Layout::slots);
         let copies = hooks.is_some_and(|hooks| hooks.copy.is_some())
             || slots
                 .into_iter()
                 .flatten()
-                .any(|(_, ty)| self.needs_copy(ty));
+                .any(|(_, ty)| self.needs_copy(ty))
+            || elem.is_some_and(|elem| self.needs_copy(elem));
         self.copies.insert(ty.id, copies);
         copies
     }
@@ -289,6 +294,7 @@ fn raw_memory(intrinsic: Intrinsic) -> Option<&'static str> {
         Intrinsic::Write => "@write",
         Intrinsic::Read => "@read",
         Intrinsic::Drop => "@drop",
+        Intrinsic::Uninitialized => "@uninitialized",
         _ => return None,
     })
 }

@@ -64,7 +64,8 @@ Each is a commit that passes the gates.
    zeroed, and `T` needs no default: a `File` or a `Handle` has none, and a forgotten element
    should not pass for a value. **Done** (2026-12-28).
 3. **Elements with hooks**, such as `Array[String, 3]`: copying and dropping an array does so for
-   each element, and `E089` goes for arrays. An `@array` of such a type cannot start zeroed.
+   each element. An `@array` of such a type cannot start zeroed (`E089`), so `Array` makes
+   one with `@uninitialized()` and writes each element. **Done** (2026-12-28).
 4. **Listing the values**, `Array[Int, 3] { 1, 2, 3 }`: by a rule any type can use, since the
    compiler names no library type. To be shown before it is built.
 5. **The book and the examples** use `Array`. `@array` stays for C bindings and inside

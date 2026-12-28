@@ -30,8 +30,7 @@ impl CopyRules {
         }
 
         let result = match c.types.kind(ty.id) {
-            TypeKind::Array { elem, .. } => self.is_copyable(c, TypeRef::value(*elem), assumed),
-            TypeKind::Object(_) | TypeKind::Instance { .. } => {
+            TypeKind::Object(_) | TypeKind::Instance { .. } | TypeKind::Array { .. } => {
                 if c.raii_hook("@on_copy", ty.id).is_some() {
                     true
                 } else if c.raii_hook("@on_drop", ty.id).is_some() {
@@ -59,9 +58,6 @@ impl CopyRules {
     ) -> Option<TypeRef> {
         if self.is_copyable(c, ty, assumed) {
             return None;
-        }
-        if let TypeKind::Array { elem, .. } = c.types.kind(ty.id) {
-            return self.copy_blocker(c, TypeRef::value(*elem), assumed);
         }
         if c.raii_hook("@on_drop", ty.id).is_some() {
             return Some(ty);
@@ -91,7 +87,7 @@ impl CopyRules {
     }
 
     /// The answer `known` has for `ty`, else what `work_out` says: `false` for
-    /// anything but a declared type, which alone has hooks.
+    /// anything but a declared type or an array, which alone may run one.
     fn answer(
         &mut self,
         c: &Checker,
@@ -99,11 +95,11 @@ impl CopyRules {
         known: impl Fn(&mut Self) -> &mut HashMap<TypeId, bool>,
         work_out: impl FnOnce(&mut Self) -> bool,
     ) -> bool {
-        let is_declared = matches!(
+        let may_run_one = matches!(
             c.types.kind(ty.id),
-            TypeKind::Object(_) | TypeKind::Instance { .. }
+            TypeKind::Object(_) | TypeKind::Instance { .. } | TypeKind::Array { .. }
         );
-        if ty.is_ref || !is_declared {
+        if ty.is_ref || !may_run_one {
             return false;
         }
         if let Some(known) = known(self).get(&ty.id) {

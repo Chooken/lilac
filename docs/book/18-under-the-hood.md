@@ -183,10 +183,10 @@ error[E037]: index 3 is out of bounds for an array of length 3
 and any other index is checked while running, with a panic like
 a list's: `index 9 is out of bounds: the length is 9`.
 
-An array's items can't have hooks (no `@on_drop` or `@on_copy`), so
-`@array(String, 4)` isn't allowed: a `String` must free its memory, and
-an array never runs code when it's copied or dropped. Use a `List` for
-those.
+`@array(String, 4) {}` is an error, though: it would be four strings of
+nothing but zeros, which nobody made. `Standard.Collections` has a type
+for that, `Array[String, 4]`, which gives each item a value and drops
+them all at the end.
 
 ## Memory as bytes: `ref unknown`
 

@@ -404,7 +404,7 @@ impl Checker<'_> {
             {
                 continue;
             }
-            // An array's element holds no hook, but may hold an address.
+            // An array holds what its element does.
             if let TypeKind::Array { elem, .. } = self.types.kind(ty) {
                 stack.push(*elem);
                 continue;
@@ -432,8 +432,12 @@ impl Checker<'_> {
         !ty.is_ref && self.raii_hook("@on_drop", ty.id).is_some()
     }
 
-    /// The field types of an object, or the payload types of an enum.
+    /// The field types of an object, the payload types of an enum, or the
+    /// element type of an array.
     pub(crate) fn slot_types(&self, ty: TypeRef) -> Vec<TypeRef> {
+        if let TypeKind::Array { elem, .. } = self.types.kind(ty.id) {
+            return vec![TypeRef::value(*elem)];
+        }
         match self.out.layouts.get(&ty.id) {
             Some(Layout::Object { fields } | Layout::Union { variants: fields }) => {
                 fields.iter().map(|(_, ty)| *ty).collect()

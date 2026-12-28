@@ -272,7 +272,7 @@ impl Lower<'_> {
     }
 
     /// The function dropping a `T` through a `ref T`: its `@on_drop` when no
-    /// field needs dropping, else generated glue.
+    /// field needs dropping, else generated glue. An array's drops each element.
     pub(crate) fn drop_routine(&mut self, ty: TypeRef) -> Symbol {
         if let Some(name) = self.drop_glue.get(&ty.id) {
             return name.clone();
@@ -307,6 +307,16 @@ impl Lower<'_> {
                 span,
             });
         }
+        self.for_each_element(
+            &mut state,
+            std::slice::from_ref(&this),
+            ty,
+            |lower, state, elements| {
+                if let Some((elem, _)) = lower.elements_of(ty) {
+                    lower.drop_place(state, &elements[0], elem, span);
+                }
+            },
+        );
         self.for_each_slot(&mut state, &this, ty, |lower, state, slot, slot_ty| {
             if lower.needs_drop(slot_ty) {
                 lower.drop_place(state, slot, slot_ty, span);
@@ -318,7 +328,7 @@ impl Lower<'_> {
     }
 
     /// The function copying a `T` from a `ref T` into an out place: its
-    /// `@on_copy`, else glue copying field by field.
+    /// `@on_copy`, else glue copying field by field, or element by element.
     pub(crate) fn copy_routine(&mut self, ty: TypeRef) -> Symbol {
         if let Some(name) = self.copy_glue.get(&ty.id) {
             return name.clone();
@@ -347,6 +357,13 @@ impl Lower<'_> {
         let from = Place::Indirect("from".into());
         state.read_into(&from, &lir, &"to".into(), span);
         let to = Place::Direct("to".into());
+        if let Some((elem, _)) = self.elements_of(ty) {
+            let arrays = [from.clone(), to.clone()];
+            self.for_each_element(&mut state, &arrays, ty, |lower, state, elements| {
+                let copied = lower.copy_out(state, &elements[0], elem, span);
+                state.write(&elements[1], copied, span);
+            });
+        }
         let pairs = self.slot_pairs(ty);
         for (field, name, slot_ty, variant) in pairs {
             if !self.needs_copy(slot_ty) {

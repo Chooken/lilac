@@ -526,7 +526,7 @@ impl Checker<'_> {
             return;
         }
         self.finish_type_hooks();
-        self.check_array_hooks();
+        self.check_union_hooks();
         self.check_value_types();
         self.check_thread_locals();
         self.drain_queue();

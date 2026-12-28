@@ -512,6 +512,8 @@ pub enum Intrinsic {
     FloatConvert,
     /// `@size_of(Type)` / `@size_of(value)`.
     SizeOf,
+    /// `@uninitialized()`: a value of the expected type that nobody has set.
+    Uninitialized,
     /// `@load_u8(ptr, offset)`.
     LoadU8,
     /// `@store_u8(ptr, offset, value)`.
@@ -796,7 +798,7 @@ impl Signature {
 
 impl Intrinsic {
     /// The intrinsics with a fixed name.
-    const PLAIN: [(&'static str, Self); 88] = [
+    const PLAIN: [(&'static str, Self); 89] = [
         ("@vector_splat", Self::VectorSplat),
         ("@vector_extract", Self::VectorExtract),
         ("@vector_insert", Self::VectorInsert),
@@ -828,6 +830,7 @@ impl Intrinsic {
         ("@memmove", Self::Memmove),
         ("@memset", Self::Memset),
         ("@align_of", Self::AlignOf),
+        ("@uninitialized", Self::Uninitialized),
         ("@ptr_add", Self::PtrAdd),
         ("@ptr_to_address", Self::PtrToAddress),
         ("@address_to_ptr", Self::AddressToPtr),
@@ -1153,6 +1156,7 @@ impl Intrinsic {
                 self,
                 Self::SizeOf
                     | Self::AlignOf
+                    | Self::Uninitialized
                     | Self::ArrayLen
                     | Self::ArrayAt
                     | Self::CompileError
@@ -1278,6 +1282,7 @@ impl Intrinsic {
             Self::SizeOf | Self::AlignOf | Self::LayoutCount => {
                 sig(&[("type", Type)], Some(native))
             }
+            Self::Uninitialized => sig(&[], Some(Slot::Param("T"))),
             Self::ArrayLen => sig(&[("array", Type)], Some(native)),
             Self::ArrayAt => sig(
                 &[("array", RefArray), ("index", native)],
@@ -1514,6 +1519,9 @@ impl Intrinsic {
             }
             Self::AlignOf => {
                 "The alignment in bytes of a type, or of a value's type: the C `_Alignof` on the target."
+            }
+            Self::Uninitialized => {
+                "A value of the expected type whose bytes hold anything. Set all of it, with `@write`, before it is read, copied or dropped: nothing checks that."
             }
             Self::LoadU8 => "Reads the byte `offset` bytes past `base`.",
             Self::StoreU8 => "Writes `value` to the byte `offset` bytes past `base`.",

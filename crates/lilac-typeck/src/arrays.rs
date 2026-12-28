@@ -1,5 +1,5 @@
 //! `@array(T, N)`: the type syntax, the zeroed literal `@array(T, N) {}`,
-//! `@array_at`/`@array_len`, and the rule that elements have no RAII hooks.
+//! `@array_at`/`@array_len`, and which types run a hook.
 
 use lilac_ast::{Expr, StructField, Type as AstType};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
@@ -12,6 +12,7 @@ use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
 use crate::body::FnCx;
 use crate::calls::Called;
+use crate::hooks::RAII_HOOKS;
 use crate::{Checker, Requirement};
 
 impl Checker<'_> {
@@ -57,6 +58,23 @@ impl Checker<'_> {
                 Diagnostic::error(codes::E022, "an array literal takes no fields")
                     .label(field.span, true, "not a field of an array")
                     .help("write `@array(T, N) {}` and set elements with `@array_at`"),
+            );
+            return HirExpr::poison(span);
+        }
+        let mut known = HashMap::default();
+        if self.has_hooks(ty.id, &mut known) {
+            let elem = self.slot_types(ty)[0];
+            let shown = self.show(elem);
+            self.emit_requirement(
+                Diagnostic::error(
+                    codes::E089,
+                    format!("an array of `{shown}` cannot start zeroed"),
+                )
+                .label(span, true, format!("no `{shown}` is all zeros"))
+                .note("its hooks would run on elements that nobody made")
+                .help("use `Standard`'s `Array[T, N]`, which gives each element a value"),
+                Requirement::Ownership,
+                &[elem.id],
             );
             return HirExpr::poison(span);
         }
@@ -151,21 +169,6 @@ impl Checker<'_> {
         )))
     }
 
-    /// Remembers a concrete array type for [`Self::check_array_hooks`].
-    ///
-    /// One inside a generic type is blamed on the program that names the type,
-    /// whose arguments made the element.
-    pub(crate) fn note_array(&mut self, id: TypeId, span: Span) {
-        let outermost = self.layouts.type_stack.first();
-        let in_generic = outermost
-            .is_some_and(|outer| matches!(self.types.kind(*outer), TypeKind::Instance { .. }));
-        let named_at = self.layouts.named_at.filter(|_| in_generic);
-        let span = named_at.unwrap_or(span);
-        if self.layouts.noted_arrays.insert(id) {
-            self.layouts.arrays.push((id, span));
-        }
-    }
-
     /// `E102` for each `thread_local` whose type has something to drop:
     /// nothing runs when a thread ends, so each thread would leave its value
     /// behind. Runs once hooks are bound.
@@ -196,27 +199,11 @@ impl Checker<'_> {
         }
     }
 
-    /// `E089` for each array whose element, and each `tagless either`
-    /// payload that, has an RAII hook, itself or inside: both copy and drop
-    /// as plain bytes. Runs once hooks are bound.
-    pub(crate) fn check_array_hooks(&mut self) {
+    /// `E089` for each `tagless either` payload that has an RAII hook, itself
+    /// or inside: it copies and drops as plain bytes. Runs once hooks are
+    /// bound.
+    pub(crate) fn check_union_hooks(&mut self) {
         let mut known = HashMap::default();
-        for (id, span) in std::mem::take(&mut self.layouts.arrays) {
-            let TypeKind::Array { elem, .. } = *self.types.kind(id) else {
-                continue;
-            };
-            if self.has_hooks(elem, &mut known) {
-                let elem = self.show_id(elem);
-                self.diags.emit(
-                    Diagnostic::error(
-                        codes::E089,
-                        format!("array element `{elem}` has RAII hooks"),
-                    )
-                    .label(span, true, "arrays hold plain data only")
-                    .note("an array copies and drops its elements as plain bytes"),
-                );
-            }
-        }
         for (id, def) in std::mem::take(&mut self.layouts.unions) {
             let Some(Layout::Union { variants }) = self.out.layouts.get(&id) else {
                 continue;
@@ -250,7 +237,7 @@ impl Checker<'_> {
             return hooks;
         }
         known.insert(id, false);
-        let hooks = self.out.hooks.contains_key(&id)
+        let hooks = (RAII_HOOKS.iter()).any(|name| self.raii_hook(name, id).is_some())
             || if let TypeKind::Array { elem, .. } = self.types.kind(id) {
                 self.has_hooks(*elem, known)
             } else {

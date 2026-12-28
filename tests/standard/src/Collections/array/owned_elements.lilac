@@ -1,0 +1,132 @@
+// `Array`s of elements with hooks: each is copied once, dropped once and
+// moved without either.
+
+using Standard
+using Standard.Collections
+using Standard.Testing
+using Transcript
+
+// Says when it is copied and dropped.
+Noisy: structure {
+    id: Int
+
+    @on_copy: function (self) copy: Noisy {
+        print($"+{self.id} ")
+        copy = Noisy { id = self.id }
+    }
+
+    @on_drop: function (self) nothing {
+        print($"-{self.id} ")
+    }
+}
+
+// Moves only.
+Token: structure {
+    id: Int
+
+    @on_drop: function (self) nothing {
+        print($"!{self.id} ")
+    }
+}
+
+// Most of these are too long to be kept inside the string itself.
+name_of: function (index: Int) name: String {
+    name = $"name {index} of many, on the heap"
+}
+
+pass_on: function (tokens: Array[Token, 2]) passed: Array[Token, 2] {
+    passed = tokens
+}
+
+test "strings" {
+    names: Array[String, 3].from((index: Int) => name_of(index))
+    copy: Array[String, 3] = names
+    expect(copy == names)
+
+    copy.get(0) = "short"
+    copy.get(2).add("!")
+    expect_text($"{names.first()}", "name 0 of many, on the heap")
+    expect_text($"{copy.first()}, {copy.last()}", "short, name 2 of many, on the heap!")
+    expect(copy != names)
+    expect(copy.contains("short"))
+
+    copy.fill("all")
+    expect_text($"{copy}", "[all, all, all]")
+}
+
+test "sorting strings" {
+    names: Array[String, 30].from((index: Int) => name_of(10 + (index * 7) % 30))
+    names.sort()
+    index: Int = 0
+
+    loop if index < 30 {
+        expect(names.read(index) == name_of(10 + index))
+        index += 1
+    }
+
+    names.reverse()
+    expect(names.first() == name_of(39))
+}
+
+test "every element is dropped once" {
+    if true {
+        items: Array[Noisy, 3].from((index: Int) => Noisy { id = index })
+        print("| ")
+        items.get(1) = Noisy { id = 7 }
+        print("| ")
+    }
+
+    expect_printed("| -1 | -0 -7 -2 ")
+}
+
+test "a copy copies every element" {
+    if true {
+        first: Array[Noisy, 2].from((index: Int) => Noisy { id = index })
+        second: Array[Noisy, 2] = first
+        second.get(0).id = 8
+        print($"| {first.first().id} {second.first().id} | ")
+    }
+
+    expect_printed("+0 +1 | 0 8 | -8 -1 -0 -1 ")
+}
+
+test "sorting runs no hook" {
+    if true {
+        items: Array[Noisy, 12].from((index: Int) => Noisy { id = 12 - index })
+        items.sort_by((a, b) => a.id < b.id)
+        items.reverse()
+        items.reverse()
+        print("| ")
+    }
+
+    expect_printed("| -1 -2 -3 -4 -5 -6 -7 -8 -9 -10 -11 -12 ")
+}
+
+test "elements that only move" {
+    if true {
+        tokens: Array[Token, 2].from((index: Int) => Token { id = index })
+        passed: Array[Token, 2] = pass_on(@move(tokens))
+        print($"{passed.last().id} | ")
+    }
+
+    expect_printed("1 | !0 !1 ")
+    expect(not @is_copyable(Array[Token, 2]))
+    expect(@is_copyable(Array[Noisy, 2]))
+}
+
+test "arrays of strings inside other things" {
+    grid: Array[Array[String, 2], 2].filled(.filled("a"))
+    grid.get(1).get(0) = name_of(3)
+    expect_text($"{grid}", "[[a, a], [name 3 of many, on the heap, a]]")
+
+    list: List[Array[String, 2]].new()
+    list.add(grid.last())
+    list.add(grid.first())
+    list.remove(0)
+    expect_text($"{list.view()}", "[[a, a]]")
+
+    ages: Map[Array[String, 2], Int].new()
+    ages.add(grid.last(), 5)
+    expect(ages.contains(grid.last()))
+    expect(not ages.contains(grid.first()))
+}

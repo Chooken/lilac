@@ -56,10 +56,12 @@ Lilac operates on raw memory containers rather than semantic primitives. The com
   array's own type, is `E093`. In a generic it may hang on the generic
   arguments (`@array(T, N)`, `@array(Byte, @size_of(T))`; see §7). Two
   lengths of one value make one type. `T` is held by value: a `ref` element is `E087`
-  (wrap it in a structure), and an element with an RAII hook, itself or
-  in a field, is `E089`, because an array copies and drops as plain bytes.
-* An array value is written `@array(T, N) {}` and starts zeroed, like all
-  memory; `name: @array(T, N) {}` declares one. Elements are reached through
+  (wrap it in a structure). Copying and dropping an array does so for each
+  element, from the first on, and it moves as one value.
+* An array value is written `@array(T, N) {}` and starts zeroed;
+  `name: @array(T, N) {}` declares one. Where `T` has an RAII hook, itself or
+  in a field, that is `E089`, since its hooks would run on elements nobody
+  made: `Standard`'s `Array` gives each a value, by `@uninitialized` (§3). Elements are reached through
   `@array_at` and the length through `@array_len` (see §3); there is no
   bracket syntax.
 
@@ -579,6 +581,7 @@ Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@
 | **`@bits_to_fbit_W`** | `(@bitW): @fbitW` | Reinterprets integer bits as the same-width float (`W` ∈ 16/32/64 only). |
 | **`@size_of`** | `(T)` or `(value)` | The size in bytes of a type, or of a value's type, as a `@bit_native` constant (target C layout: fields in order, each aligned, padded to the largest alignment). Inside a generic body it is the size of the instantiated type. |
 | **`@align_of`** | `(T)` or `(value)` | The alignment in bytes of a type, or of a value's type, as a `@bit_native` constant (the same target C layout as `@size_of`). |
+| **`@uninitialized`** | `()` | A value of the expected type whose bytes hold anything, for a library that sets each part itself with `@write`. All of it must be set before it is read, copied or dropped, and nothing checks that. |
 | **`@truncate`** | `(value)` | Narrows a bit container; target width comes from the expected type (left-to-right). |
 | **`@extend_zero`** | `(value)` | Zero-extends a bit container; target width comes from the expected type (left-to-right). |
 | **`@extend_sign`** | `(value)` | Sign-extends a bit container (copies its top bit into the new bits); target width as `@extend_zero`. |

@@ -47,7 +47,7 @@ Array[T, N: Int]: structure {
 
     /// An array of what `make` gives for each index, from 0 on.
     from: function (make: scoped function (index: Int) T) array: Array[T, N] {
-        array = Array[T, N] { items = @array(T, N) {} }
+        array = Array[T, N] { items = @uninitialized() }
         index: Int = 0
 
         loop if index < N {
@@ -157,8 +157,13 @@ Array[T, N: Int]: structure {
         sort_runs(elements, ref is_before)
 
         if N > SORT_RUN {
-            scratch: @array(T, N) {}
-            merge_runs(elements, UnsafeSlice[T].new(ref @array_at(ref scratch, 0), N), ref is_before)
+            // Bytes, since the elements passing through are not its to drop,
+            // and enough of them to begin at an address aligned for a `T`.
+            scratch: @array(Byte, @i_add_native(@i_mul_native(N as @bit_native, @size_of(T)), @align_of(T))) = @uninitialized()
+            start: ref unknown = ref @array_at(ref scratch, 0) as ref unknown
+            past: @bit_native = @bit_and_native(@ptr_to_address(start), @i_sub_native(@align_of(T), 0x1))
+            aligned: ref unknown = @ptr_add(start, @i_sub_native(@align_of(T), past))
+            merge_runs(elements, UnsafeSlice[T].new(aligned as ref T, N), ref is_before)
         }
     }
 

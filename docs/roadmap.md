@@ -127,8 +127,8 @@ and `W001` as the only warning.
 may be a generic argument, not only a number. The plan, in five steps, is
 [`generic-values-plan.md`](generic-values-plan.md).
 
-Steps 1 and 2 are done (2026-12-28): values as generic arguments, and `Array` for plain data.
-Next is step 3, elements with hooks such as `String`.
+Steps 1 to 3 are done (2026-12-28): values as generic arguments, and `Array`, of strings too.
+Next is step 4, listing the values, to be shown before it is built.
 
 ---
 

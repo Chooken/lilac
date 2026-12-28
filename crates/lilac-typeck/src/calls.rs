@@ -1491,6 +1491,7 @@ impl Checker<'_> {
                     kind,
                 )))
             }
+            Intrinsic::Uninitialized => self.check_uninitialized(args, span, expected),
             Intrinsic::ArrayAt => self.check_array_at(fcx, args, span),
             Intrinsic::TypeName => self.check_type_name(fcx, args, span),
             Intrinsic::VectorSplat
@@ -1806,6 +1807,28 @@ impl Checker<'_> {
             return Err(self.diags.already_reported());
         }
         Ok(value.ty)
+    }
+
+    /// `@uninitialized()`: a value of the expected type.
+    fn check_uninitialized(
+        &mut self,
+        args: &[Expr],
+        span: Span,
+        expected: Option<TypeId>,
+    ) -> Result<Called, ErrorGuaranteed> {
+        self.intrinsic_arity("@uninitialized", 0, args.len(), span)?;
+        let Some(ty) = expected.map(TypeRef::value) else {
+            return Err(self.diags.emit(
+                Diagnostic::error(codes::E024, "`@uninitialized` needs an expected type")
+                    .label(span, true, "nothing says what this is")
+                    .help("set a variable or a field of the type you mean with it"),
+            ));
+        };
+        Ok(Called::Call {
+            callee: HirCallee::Intrinsic(Intrinsic::Uninitialized),
+            args: Vec::new(),
+            outs: vec![ty],
+        })
     }
 
     fn bare_arity(&mut self, def: DefId, span: Span) -> ErrorGuaranteed {

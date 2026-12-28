@@ -84,7 +84,6 @@ impl Checker<'_> {
             (&syntax.shape, self.types.kind(ty.id).clone())
         {
             self.ensure_syntax(TypeRef::value(elem), element)?;
-            self.note_array(ty.id, syntax.span);
             return self.lay_out_array(ty.id, len.span());
         }
         self.ensure_type(ty, syntax.span)
@@ -479,7 +478,6 @@ impl Checker<'_> {
                     return Ok(());
                 }
                 self.ensure_type(TypeRef::value(elem), span)?;
-                self.note_array(ty.id, span);
                 // Not remembered when too large: each place that names it
                 // is an error (`lay_out_array`).
                 self.lay_out_array(ty.id, span)?;

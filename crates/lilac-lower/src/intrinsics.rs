@@ -261,6 +261,18 @@ impl Lower<'_> {
                 let moved = HirExpr::new(ty, span, HirExprKind::Move(Box::new(deref(&args[0]))));
                 self.value(state, func, &moved)
             }
+            Intrinsic::Uninitialized => {
+                let place = self.tmp(state, ty, span);
+                // A register holds a scalar, and has to hold something.
+                if self.lir_ty(ty).is_scalar() {
+                    state.emit(LirInst::Zero {
+                        place: place.clone(),
+                        span,
+                    });
+                }
+                self.own_temp(state, &place, ty);
+                LirOperand::Place(place)
+            }
             Intrinsic::Drop => {
                 let target = deref(&args[0]);
                 let place = self.place_of(state, func, &target);

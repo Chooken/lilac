@@ -10,6 +10,7 @@ use lilac_ir::{
 use lilac_span::Span;
 use lilac_ty::{FuncSig, TypeKind, TypeRef};
 
+use crate::elements::{arith, set};
 use crate::{FnState, Lower, Place};
 
 impl Lower<'_> {
@@ -95,7 +96,7 @@ impl Lower<'_> {
         let lhs = state.reg_of(left, &lir, span);
         let right = state.read_place(right, &lir, span);
         let rhs = state.reg_of(right, &lir, span);
-        equal(state, lhs, rhs, span)
+        equal(state, lhs, rhs)
     }
 
     /// The bytes of two `ty` aggregates, through their addresses.
@@ -130,7 +131,7 @@ impl Lower<'_> {
             ty: LirTy::Bit(32),
             span,
         });
-        equal(state, order, zero, span)
+        equal(state, order, zero)
     }
 
     /// The value at `place` as a hook's `param` takes it: its address, or a
@@ -233,8 +234,12 @@ impl Lower<'_> {
         );
         set(&mut state, "equal", 0, LirTy::Bit(8));
         let differ = state.label();
-        if let TypeKind::Array { elem, len } = *self.types.kind(ty.id) {
-            self.elements_equal(&mut state, ty, TypeRef::value(elem), len.settled(), &differ);
+        if let Some((elem, _)) = self.elements_of(ty) {
+            let arrays = [left, right];
+            self.for_each_element(&mut state, &arrays, ty, |lower, state, elements| {
+                let same = lower.places_equal(state, &elements[0], &elements[1], elem, span);
+                go_on_if(state, same, &differ);
+            });
         } else {
             if let Some(Layout::Enum { tag, .. }) = self.layout(ty.id) {
                 let tag = self.lir_ty(TypeRef::value(*tag));
@@ -251,7 +256,7 @@ impl Lower<'_> {
                     reg
                 });
                 let [lhs, rhs] = tags;
-                let same = equal(&mut state, lhs, rhs, span);
+                let same = equal(&mut state, lhs, rhs);
                 go_on_if(&mut state, same, &differ);
             }
             for (field, name, part, variant) in self.slot_pairs(ty) {
@@ -274,99 +279,11 @@ impl Lower<'_> {
         self.module.funcs.push(func);
         name
     }
-
-    /// The elements of the arrays at `left` and `right`, in a loop that
-    /// goes to `differ` at the first two that are not equal.
-    fn elements_equal(
-        &mut self,
-        state: &mut FnState,
-        array: TypeRef,
-        elem: TypeRef,
-        len: u64,
-        differ: &Label,
-    ) {
-        let span = Span::dummy();
-        let native = LirTy::BitNative;
-        let index = state.tmp_lir(native.clone(), span);
-        set(state, index.as_str(), 0, native.clone());
-        let (head, body, done) = (state.label(), state.label(), state.label());
-        state.branch(&head, span);
-        state.at(head.clone());
-        let at = state.reg_of(LirOperand::Place(index.clone()), &native, span);
-        let count = state.constant(LirConst::Int(len), native.clone(), span);
-        let count = state.reg_of(count, &native, span);
-        let inside = arith(state, ArithOp::ILtU, at, count, LirTy::Bit(8), span);
-        state.end(LirTerm::BranchIf {
-            cond: inside,
-            then: body.clone(),
-            els: Some(done.clone()),
-            span,
-        });
-        state.at(body);
-        let array_ty = self.lir_ty(array).to_ref();
-        let elem_ty = self.lir_ty(elem).to_ref();
-        let places = ["left", "right"].map(|name| {
-            let array = state.reg_of(LirOperand::Place(name.into()), &array_ty, span);
-            let at = state.reg_of(LirOperand::Place(index.clone()), &native, span);
-            let reg = state.reg();
-            state.emit(LirInst::ElemAddr {
-                array,
-                index: at,
-                dst: reg.clone(),
-                ty: elem_ty.clone(),
-                span,
-            });
-            let holder = state.tmp_lir(elem_ty.clone(), span);
-            state.emit(LirInst::CopyPlace {
-                src: LirOperand::Reg(reg),
-                dst: holder.clone(),
-                span,
-            });
-            Place::Indirect(holder)
-        });
-        let same = self.places_equal(state, &places[0], &places[1], elem, span);
-        go_on_if(state, same, differ);
-        let at = state.reg_of(LirOperand::Place(index.clone()), &native, span);
-        let one = state.constant(LirConst::Int(1), native.clone(), span);
-        let one = state.reg_of(one, &native, span);
-        let next = arith(state, ArithOp::IAdd, at, one, native, span);
-        state.emit(LirInst::CopyPlace {
-            src: LirOperand::Reg(next),
-            dst: index,
-            span,
-        });
-        state.branch(&head, span);
-        state.at(done);
-    }
-}
-
-/// `lhs op rhs`, a `ty`.
-fn arith(state: &mut FnState, op: ArithOp, lhs: Reg, rhs: Reg, ty: LirTy, span: Span) -> Reg {
-    let dst = state.reg();
-    state.emit(LirInst::Arith {
-        op,
-        lhs,
-        rhs,
-        dst: dst.clone(),
-        ty,
-        span,
-    });
-    dst
 }
 
 /// `lhs == rhs`, as bits.
-fn equal(state: &mut FnState, lhs: Reg, rhs: Reg, span: Span) -> Reg {
-    arith(state, ArithOp::Eq, lhs, rhs, LirTy::Bit(8), span)
-}
-
-/// Sets the place `name` to `value`.
-fn set(state: &mut FnState, name: &str, value: u64, ty: LirTy) {
-    let src = state.constant(LirConst::Int(value), ty, Span::dummy());
-    state.emit(LirInst::CopyPlace {
-        src,
-        dst: name.into(),
-        span: Span::dummy(),
-    });
+fn equal(state: &mut FnState, lhs: Reg, rhs: Reg) -> Reg {
+    arith(state, ArithOp::Eq, lhs, rhs, LirTy::Bit(8))
 }
 
 /// Goes on in a new block when `cond` holds, else to `differ`.
