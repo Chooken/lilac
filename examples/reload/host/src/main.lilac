@@ -211,9 +211,10 @@ read_bytes: function (path: readonly String) bytes: List[Byte] else error: Error
         fail
     }
     bytes = List[Byte].new()
-    chunk: @array(Byte, 0x4000) = @array(Byte, 0x4000) {}
+    chunk: Array[Byte, 0x4000].filled(0)
+    into: UnsafeSlice[Byte] = chunk.get_unsafe_slice()
+
     loop {
-        into: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref chunk, 0x0) as ref unknown as ref Byte, @array_len(chunk))
         count: Int = file.read(into) else -> why: Error {
             error = why
             fail

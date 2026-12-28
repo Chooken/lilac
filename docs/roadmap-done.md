@@ -2452,7 +2452,10 @@ heap behind a common shape.
 
 ## Stage 21: From the language review
 
-What is left of it is in `docs/roadmap.md`.
+An outside review of the book, and the answers to it, are in
+[`language-design-feedback.md`](language-design-feedback.md). Its claims were
+checked against the compiler on 2026-12-27. Where a step here differs from the
+review, the step is what was agreed.
 
 ### 21.1 Three mistakes in the book (S)
 
@@ -2580,6 +2583,23 @@ type that is expected there.
   same, so an editor hint that shortens it comes first, and may be enough.
 - Settle before building: a tag of an either with the same name, functions that
   can fail, and how far into an argument the expected type reaches.
+
+### 21.7 Values as generic arguments, and `Array` (XL)
+
+Arrays on the stack are as useful as lists and were much harder to use: `@array(T, N)` had no
+methods. The plan, in five steps, is [`generic-values-plan.md`](generic-values-plan.md).
+
+**Done** (2026-12-28):
+
+- **Any constant may be a generic argument**: `Row[T, N: Int]`, `Logger["net", true]`,
+  `Grid[.Rows]`. Inside, it is a constant.
+- **`Array[T, N]`** in `Standard`: `List`'s names with no heap, always full of values, and
+  a constant index past the end is an error when compiling.
+- **Elements with hooks**, such as `Array[String, 3]`, copy and drop one by one.
+- **Values in braces**: `Array[Int, 3] { 1, 2, 3 }`, for `List`, `Set` and `Map` too, by a
+  type's `@from_values`.
+- The book's chapter 8 teaches it, and the examples use it. Waffle and The Lost Grammar
+  change when nobody else works on them.
 
 ### 21.8 Closures without the word `function` (S)
 

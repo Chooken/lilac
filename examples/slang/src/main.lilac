@@ -5,6 +5,7 @@
 
 using Standard
 using Standard.C
+using Standard.Collections
 using Standard.Io
 using Slang.C
 
@@ -88,12 +89,9 @@ print_entry_points: function (reflection: ref SlangReflection) nothing {
     index: SlangUInt = 0
     loop if index < count {
         entry: ref SlangReflectionEntryPoint = ref spReflection_getEntryPointByIndex(ref reflection, index)
-        sizes: @array(SlangUInt, 3) = @array(SlangUInt, 3) { }
-        spReflectionEntryPoint_getComputeThreadGroupSize(ref entry, 3, ref @array_at(ref sizes, 0x0))
-        x: SlangUInt = @array_at(ref sizes, 0x0)
-        y: SlangUInt = @array_at(ref sizes, 0x1)
-        z: SlangUInt = @array_at(ref sizes, 0x2)
-        print_line($"entry point {spReflectionEntryPoint_getName(ref entry)}: {x} x {y} x {z} threads")
+        sizes: Array[SlangUInt, 3].filled(0)
+        spReflectionEntryPoint_getComputeThreadGroupSize(ref entry, 3, ref sizes.first())
+        print_line($"entry point {spReflectionEntryPoint_getName(ref entry)}: {sizes.get(0)} x {sizes.get(1)} x {sizes.get(2)} threads")
         index += 1
     }
 }

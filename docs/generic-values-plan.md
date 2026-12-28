@@ -71,4 +71,5 @@ Each is a commit that passes the gates.
    `Map` have. A map's are `MapEntry`s (`.of("Ada", 36)`), since the `KeyValue` its walk gives
    points into a map. **Done** (2026-12-28).
 5. **The book and the examples** use `Array`. `@array` stays for C bindings and inside
-   `Standard`. Waffle and The Lost Grammar change when nobody else works on them.
+   `Standard`. Waffle and The Lost Grammar change when nobody else works on them. **Done**
+   (2026-12-28) but for those two.

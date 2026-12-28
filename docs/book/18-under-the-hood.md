@@ -114,79 +114,34 @@ turns a number into its bits, and `to_uint8()` or `to_int8()` turns them
 back. A bits value prints as every bit after `0b`; `hex()` and `binary()`
 print it without the leading zeros.
 
-## Fixed-size arrays
+## What an `Array` is made of
 
-A `List` grows. Sometimes you know the size up front and want the items
-right there inside a structure, with no heap memory at all: a 3-by-3
-board, a color's four channels. That's an **array**, `@array(T, N)`:
+`Array[Int, 9]` (chapter 8) is a structure around `@array(Int, 9)`, the
+compiler's own row of nine `Int`s. You need the raw one for C structures
+that hold an array, and to see what `Standard` does:
 
 ```lilac
 using Standard
 using Standard.Io
 
-Board: structure {
-    cells: @array(Int, 9)
-}
-
 main: function () nothing {
-    board: Board { cells = @array(Int, 9) {} }
-    @array_at(ref board.cells, 4) = 1
-    @array_at(ref board.cells, 0) = 2
-    i: Int = 0
-    loop if i < @array_len(board.cells) {
-        print($"{@array_at(ref board.cells, i)} ")
-        i += 1
-    }
-    print_line("")
-    print_line($"a board is {@size_of(Board) as Int} bytes")
+    cells: @array(Int, 9) {}
+    @array_at(ref cells, 4) = 1
+    last: Int = @array_at(ref cells, 8)
+    print_line($"{@array_at(ref cells, 4)} {last}, of {@array_len(cells) as Int}")
 }
 ```
 
 ```text
-2 0 0 0 1 0 0 0 0
-a board is 72 bytes
+1 0, of 9
 ```
 
-- `@array(Int, 9) {}` is an array of nine zeros.
-- The length is part of the type, so it must be known while compiling: a
-  number, or a constant such as `SIZE: Int => 9` (`@array(Int, SIZE)`).
-- `@array_at(ref array, index)` is a reference to one item, so you can
-  read it or assign through it.
-- `@array_len(array)` is its length, known while compiling.
-- Copying a `Board` copies all nine numbers; there's nothing on the heap.
-
-Indexes are checked. One known while compiling is checked while
-compiling:
-
-```lilac,fails
-// does not compile
-using Standard
-using Standard.Io
-
-main: function () nothing {
-    cells: @array(Int, 3) = @array(Int, 3) {}
-    print_line($"{@array_at(ref cells, 3)}")
-}
-```
-
-```text
-error[E037]: index 3 is out of bounds for an array of length 3
- --> main.lilac:7:40
-  |
-7 |     print_line($"{@array_at(ref cells, 3)}")
-  |                                        ^ the last index is 2
-  |
-  = note: reached from:
-            at main (main.lilac:7:40)
-```
-
-and any other index is checked while running, with a panic like
-a list's: `index 9 is out of bounds: the length is 9`.
-
-`@array(String, 4) {}` is an error, though: it would be four strings of
-nothing but zeros, which nobody made. `Standard.Collections` has a type
-for that, `Array[String, 4]`, which gives each item a value and drops
-them all at the end.
+- `@array(Int, 9) {}` is nine zeros, and `@array(Int, 2) { 1, 2 }` lists them.
+- `@array_at(ref array, index)` is a reference to one item, with its index
+  checked, and `@array_len(array)` is the length.
+- It is laid out like C's `T name[N]`, with nothing on the heap.
+- `@array(String, 4) {}` is an error: it would be four strings of nothing
+  but zeros, which nobody made. `Array` gives each item a value instead.
 
 ## Memory as bytes: `ref unknown`
 
@@ -563,8 +518,8 @@ Happy hacking!
 
 - `Int`, `Bool` and friends are structures in `Standard` around raw bit
   types; the `@` intrinsics are the compiler's operations on them.
-- `@array(T, N)` is a fixed-size array stored in place; its indexes are
-  checked.
+- `@array(T, N)` is the raw row of items inside an `Array[T, N]`; its indexes
+  are checked.
 - `ref unknown` and byte sizes are how code works with raw memory, with no
   checks; keep it in small functions.
 - `extern function` declares C code, `export function` offers Lilac code

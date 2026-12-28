@@ -1,16 +1,17 @@
-# 8. Collections: lists, strings, maps and sets
+# 8. Collections: lists, arrays, strings, maps and sets
 
-A **collection** holds any number of values, and can grow and shrink while
-the program runs. This chapter covers the five you'll use most:
+A **collection** holds many values. Most can grow and shrink while the
+program runs. This chapter covers the six you'll use most:
 
 - `List[T]`: values in order, reached by position.
+- `Array[T, N]`: exactly `N` values in order, for when the number never changes.
 - `String`: text.
 - `Map[K, V]`: values looked up by a key.
 - `Set[K]`: a group of values with no repeats.
 - `Pool[T]`: values that other values can point at.
 
-`List`, `Map`, `Set` and `Pool` live in `Standard.Collections`; `String` is in
-`Standard`.
+`List`, `Array`, `Map`, `Set` and `Pool` live in `Standard.Collections`; `String`
+is in `Standard`.
 
 ## Lists
 
@@ -248,6 +249,108 @@ first has 1, second has 2
 ```
 
 To share one list instead, pass `ref first` (chapter 4).
+
+## Arrays
+
+A list can grow, so it keeps its items on the heap. When you know how many
+there will be, such as the 9 cells of a board, use an **array**,
+`Array[T, N]`. The number is part of its type, and the items live right
+where the array is declared:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+
+Board: structure {
+    cells: Array[Int, 9]
+}
+
+main: function () nothing {
+    board: Board { cells = .filled(0) }
+    board.cells.get(4) = 1
+    board.cells.get(0) = 2
+    print_line($"{board.cells}")
+
+    primes: Array[Int, 3] { 7, 2, 5 }
+    primes.sort()
+    print_line($"{primes}, of which the last is {primes.last()}")
+
+    squares: Array[Int, 5].from((index: Int) => index * index)
+    print_line($"{squares}")
+}
+```
+
+```text
+[2, 0, 0, 0, 1, 0, 0, 0, 0]
+[2, 5, 7], of which the last is 7
+[0, 1, 4, 9, 16]
+```
+
+There are three ways to make one, and each gives every item a value:
+
+- `{ 7, 2, 5 }` lists the items, exactly as many as the type says.
+- `.filled(value)` puts a copy of one value everywhere.
+- `.from(function)` asks a function for each item, by its index.
+
+After that an array works like a list: `get`, `sort`, `contains`,
+`index_of`, `reverse` and `view` are the same. Only `add` and `remove` are
+missing, since the number of items never changes. It can hold anything a
+list can, `Array[String, 3]` too.
+
+An index the compiler can work out is checked before the program runs:
+
+```lilac,fails
+// does not compile
+using Standard
+using Standard.Io
+using Standard.Collections
+
+main: function () nothing {
+    primes: Array[Int, 3] { 2, 3, 5 }
+    print_line($"{primes.get(3)}")
+}
+```
+
+```text
+error[E085]: index 3 is out of bounds: the length is 3
+ --> main.lilac:8:19
+  |
+8 |     print_line($"{primes.get(3)}")
+  |                   ^^^^^^^^^^^^^ this panics with these constant operands
+  |
+  = note: reached from:
+            at main (main.lilac:8:19)
+```
+
+A function can take an array of any length by giving the number a name in
+brackets. Chapter 10 explains these; you call it without them:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Collections
+
+total[N: Int]: function (scores: readonly Array[Int, N]) sum: Int {
+    sum = 0
+    view: MemoryView[Int] = scores.view()
+
+    loop if view.next() -> score: Int {
+        sum += score
+    }
+}
+
+main: function () nothing {
+    print_line($"{total(Array[Int, 3] { 1, 2, 3 })} and {total(Array[Int, 2] { 10, 20 })}")
+}
+```
+
+```text
+6 and 30
+```
+
+If the number of items may ever change, or is only known while the program
+runs, use a list.
 
 ## Strings
 
@@ -650,6 +753,8 @@ her place. That is what a position in a `List` can't do: it would find Bob.
 - `List[T]`: `add`, `get(i)`, `insert`, `remove`, `pop`, `sort`,
   `contains`, `get_count`; walk it with `view()` and
   `loop if view.next() -> item: readonly T`, or `item: T` for copies.
+- `Array[T, N]`: `N` items in place, made by `{ a, b, c }`, `.filled(value)` or
+  `.from(function)`, then used like a list that can't grow.
 - `Range.of(from, to).iterator()` counts.
 - `String`: `+`, `add`, `contains`, `replace`, `trim`, `split`, `words`,
   and `characters()` for letters as people see them.
