@@ -50,7 +50,11 @@ pub fn declaration(resolved: &Resolved, def: DefId, slots: usize) -> Rendered {
             } else {
                 "either"
             };
-            out.push(&generic_name(&data.name, &data.generic_params));
+            out.push(&generic_name(
+                &data.name,
+                &data.generic_params,
+                &data.generic_types,
+            ));
             out.push(": ");
             if data.is_exclusive() {
                 out.push("exclusive ");
@@ -92,7 +96,11 @@ pub fn declaration(resolved: &Resolved, def: DefId, slots: usize) -> Rendered {
         }
         DefKind::Field(_) | DefKind::Variant { .. } => member(resolved, def, &mut out),
         DefKind::Alias(ty) => {
-            out.push(&generic_name(&data.name, &data.generic_params));
+            out.push(&generic_name(
+                &data.name,
+                &data.generic_params,
+                &data.generic_types,
+            ));
             out.push(": alias ");
             out.push(&type_text(ty));
         }
@@ -239,7 +247,11 @@ pub fn context(resolved: &Resolved, def: DefId) -> Option<String> {
     if let Some(owner) = data.parent {
         if matches!(data.kind, DefKind::Field(_) | DefKind::Variant { .. }) {
             let owner = resolved.def(owner);
-            return Some(generic_name(&owner.name, &owner.generic_params));
+            return Some(generic_name(
+                &owner.name,
+                &owner.generic_params,
+                &owner.generic_types,
+            ));
         }
         return None;
     }
@@ -311,11 +323,15 @@ fn function(resolved: &Resolved, def: DefId, decl: &FuncDecl, skip_receiver: boo
     let data = resolved.def(def);
     if let Some(owner) = data.parent {
         let owner = resolved.def(owner);
-        out.push(&generic_name(&owner.name, &owner.generic_params));
+        out.push(&generic_name(
+            &owner.name,
+            &owner.generic_params,
+            &owner.generic_types,
+        ));
         out.push(".");
     }
     let written = &decl.generic_params[..decl.written_generics()];
-    out.push(&generic_name(&data.name, written));
+    out.push(&generic_name(&data.name, written, &decl.generic_types));
     out.push(": ");
     if decl.assembly.is_some() {
         out.push("assembly ");
@@ -379,13 +395,18 @@ fn member(resolved: &Resolved, def: DefId, out: &mut Out) {
     }
 }
 
-/// `name` with its generic parameters (`Box[T]`).
-fn generic_name(name: &str, generics: &[String]) -> String {
+/// `name` with its generic parameters (`Array[T, N: Int]`), of which those
+/// with one of `types` take a value.
+fn generic_name(name: &str, generics: &[String], types: &[Option<Type>]) -> String {
     if generics.is_empty() {
-        name.to_owned()
-    } else {
-        format!("{name}[{}]", generics.join(", "))
+        return name.to_owned();
     }
+    let params = generics.iter().enumerate().map(|(position, param)| {
+        let ty = types.get(position).and_then(Option::as_ref);
+        ty.map_or_else(|| param.clone(), |ty| format!("{param}: {}", type_text(ty)))
+    });
+    let params: Vec<String> = params.collect();
+    format!("{name}[{}]", params.join(", "))
 }
 
 /// A parameter slot: `name: Type`, the bare receiver `self`, or an
@@ -449,6 +470,15 @@ pub fn type_text(ty: &Type) -> String {
             format!("{}({}, {len})", ty.head(), type_text(element))
         }
         TypeShape::FormatArgs { writer } => format!("@format_args({})", type_text(writer)),
+        TypeShape::Value(value) => {
+            let mut text = Value::default();
+            expr_text(value, 0, &mut text);
+            if text.cut {
+                "…".to_owned()
+            } else {
+                text.text
+            }
+        }
         TypeShape::SelfType => "self".to_owned(),
         TypeShape::Omitted | TypeShape::Error => "…".to_owned(),
     };

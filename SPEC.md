@@ -52,8 +52,9 @@ Lilac operates on raw memory containers rather than semantic primitives. The com
   (size `N` times the size of `T`, aligned to `T`). `N` is a constant
   expression ([Constant conditions](#constant-conditions-and-compile_error))
   of one integer, a literal or not (`@array(Int, WIDTH * HEIGHT)`), from 1
-  to `0xffffffff` (`E060`); one that is not constant, that depends on a
-  generic parameter, or that needs the array's own type is `E093`. Two
+  to `0xffffffff` (`E060`); one that is not constant, or that needs the
+  array's own type, is `E093`. In a generic it may hang on the generic
+  arguments (`@array(T, N)`, `@array(Byte, @size_of(T))`; see §7). Two
   lengths of one value make one type. `T` is held by value: a `ref` element is `E087`
   (wrap it in a structure), and an element with an RAII hook, itself or
   in a field, is `E089`, because an array copies and drops as plain bytes.
@@ -2171,6 +2172,33 @@ may be followed by `(` (a generic call), `.` (a static member,
 "Function values"). A structure literal may omit the
 arguments when the expected type supplies them:
 `x: GenObject[@bit32] = GenObject { value = 0x0 }`.
+
+**Values.** A generic parameter with a type takes a value of that type, not
+a type: `Row[T, N: Int]` is given `Row[Int, 5]`. Any constant expression
+([Constant conditions](#constant-conditions-and-compile_error)) goes there,
+`Row[Int, WIDTH * 2]` or `Grid[.Rows, true]`, converted as for a
+constant of that type. One that is not constant is `E093`, and a type where
+a value goes, or a value where a type goes, is `E010`.
+
+* The parameter's type is the same for every instance, so it names no
+  generic parameter (`E023`). It is plain data: no reference (`E087`), no
+  scoped type (`E072`), and no RAII hook (`E089`). The one exception is a type
+  with a `@conversion` from `@byte_buffer`, such as `String`: it takes a text
+  literal (or a constant of one), whose bytes are what is kept.
+* Equal values make one type (`Row[Int, 5]` is `Row[Int, 2 + 3]`). They
+  compare by their bits, never through an `@eql`, so `0.0` and `-0.0` make two.
+* In a body, `N` is a constant of its type: a condition on it is constant,
+  and an array may have it as its length. A text is made with its
+  `@conversion` at each use, which is no constant. Nothing can assign to
+  `N`.
+* A value may be worked out from a parameter (`Row[T, N + 1]`,
+  `@array(T, ROWS * COLUMNS)`) in a body and in a type's fields. A
+  signature, which is read once for every instance, may only name one
+  (`E093`).
+* A call works `N` out as it does `T`, where a type's argument is `N` alone.
+  The length of an `@array` does not say it.
+* Both arms of an `if` on `N` are checked in every instance, so a
+  function that calls itself with `N - 1` never ends (`E051`): use a loop.
 
 ```lilac
 GenObj[T]: structure {

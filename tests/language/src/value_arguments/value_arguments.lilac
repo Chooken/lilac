@@ -1,0 +1,139 @@
+// Values as generic arguments: `N: Int` takes any constant value, which is a
+// constant in the body and part of the type.
+
+using Standard
+using Standard.Testing
+using Transcript
+
+WIDTH: Int => 4
+NAME: String => "from a constant"
+
+Order: either {
+    Rows
+    Columns: Int
+}
+
+Point: structure {
+    x: Int
+    y: Float32
+}
+
+Row[T, N: Int]: structure {
+    items: @array(T, N)
+
+    new: function () row: Row[T, N] {
+        row = Row[T, N] { items = @array(T, N) {} }
+    }
+
+    get: function (self, index: Int) item: ref T {
+        item = ref @array_at(ref self.items, index as @bit_native)
+    }
+
+    get_count: function (self: readonly Row[T, N]) Int => N
+
+    // A value worked out from another, in a body.
+    longer: function (self: readonly Row[T, N]) count: Int {
+        next: Row[T, N + 1].new()
+        count = next.get_count()
+    }
+
+    @eql: function (a: readonly Row[T, N], b: readonly Row[T, N]) same: Bool {
+        same = @array_at(ref a.items, 0) == @array_at(ref b.items, 0)
+    }
+}
+
+// One worked out from two, in a field.
+Table[T, ROWS: Int, COLUMNS: Int]: structure {
+    cells: @array(T, ROWS * COLUMNS)
+
+    new: function () table: Table[T, ROWS, COLUMNS] {
+        table = Table[T, ROWS, COLUMNS] { cells = @array(T, ROWS * COLUMNS) {} }
+    }
+
+    get_count: function (self: readonly Table[T, ROWS, COLUMNS]) count: Int {
+        count = @array_len(self.cells) as Int
+    }
+}
+
+Logger[NAME: String, IS_LOUD: Bool]: structure {
+    count: Int
+
+    log: function (self) nothing {
+        if IS_LOUD {
+            print_line($"{NAME}! ({NAME.get_count()})")
+        } else {
+            print_line($"{NAME}")
+        }
+    }
+}
+
+Grid[ORDER: Order, START: Point, MARK: Scalar, SCALE: Float64]: structure {
+    size: Int
+
+    show: function (self) nothing {
+        match ORDER {
+            .Rows { print_line("rows") }
+            .Columns -> count: Int { print_line($"{count} columns") }
+        }
+
+        print_line($"{START.x} {START.y} {MARK} {SCALE}")
+    }
+}
+
+// `N` comes from what the call is given.
+count_of[T, N: Int]: function (row: readonly Row[T, N]) count: Int {
+    count = N
+}
+
+apply: function (value: Int, change: scoped function (Int) Int) Int => change(value)
+
+// A closure sees the parameters around it.
+times[N: Int]: function (number: Int) result: Int {
+    result = apply(number, (value) => value * N)
+}
+
+room_for[T]: function () size: Int {
+    room: @array(@bit8, @size_of(T)) {}
+    size = @array_len(room) as Int
+}
+
+test "a value is part of a type" {
+    row: Row[Int, 5].new()
+    row.get(2) = 7
+    same: Row[Int, 2 + 3] = row
+
+    expect_equal(same.get(2), 7)
+    expect_equal(same.get_count(), 5)
+    expect_equal(same.longer(), 6)
+    expect(row == same)
+    expect_equal(@size_of(Row[Int, WIDTH]) as Int, 32)
+    expect_equal(Table[Int, 3, WIDTH].new().get_count(), 12)
+    expect_equal(room_for[Int](), 8)
+}
+
+test "a call works a value out" {
+    expect_equal(count_of(Row[Int, 5].new()), 5)
+    expect_equal(count_of(Row[Bool, WIDTH].new()), 4)
+    expect_equal(count_of[Int, 6](Row[Int, 6].new()), 6)
+    expect_equal(times[3](5), 15)
+}
+
+test "every kind of value" {
+    loud: Logger["net", true] { count = 0 }
+    quiet: Logger["a \"b\"\n", false] { count = 0 }
+    named: Logger[NAME, 1 == 2] { count = 0 }
+    rows: Grid[.Rows, Point { x = -1, y = 0.5 }, 'x', 0.1] { size = 0 }
+    columns: Grid[.Columns(-3), Point { x = 2, y = -1.5 }, 'é', -2.0] { size = 0 }
+
+    loud.log()
+    quiet.log()
+    named.log()
+    rows.show()
+    columns.show()
+
+    Transcript.expect_printed("net! (3)\na \"b\"\n\nfrom a constant\nrows\n-1 0.5 x 0.1\n-3 columns\n2 -1.5 é -2\n")
+}
+
+test "a type shows its values" {
+    expect_text($"{@type_name(Row[Int, 5])}", "value_arguments.Row[Standard.Int, 5]")
+}

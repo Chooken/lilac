@@ -52,6 +52,9 @@ pub enum ItemKind {
         generic_params: Vec<String>,
         /// Each generic parameter's name span, in order.
         generic_spans: Vec<Span>,
+        /// For each generic parameter that takes a value, the type of that
+        /// (`Int` in `[N: Int]`).
+        generic_types: Vec<Option<Type>>,
     },
     /// `name: either { One, Two }` (payload variants like `Some: @bit32`
     /// make it the single tagged-data type), or `name: tagless either {
@@ -71,6 +74,9 @@ pub enum ItemKind {
         generic_params: Vec<String>,
         /// Each generic parameter's name span, in order.
         generic_spans: Vec<Span>,
+        /// For each generic parameter that takes a value, the type of that
+        /// (`Int` in `[N: Int]`).
+        generic_types: Vec<Option<Type>>,
     },
     /// `name: alias Type`: another name for a type (the same type, not a
     /// wrapper).
@@ -218,6 +224,9 @@ pub struct FuncDecl {
     pub generic_params: Vec<String>,
     /// Each generic parameter's name span, in order.
     pub generic_spans: Vec<Span>,
+    /// For each written generic parameter that takes a value, the type of
+    /// that (`Int` in `[N: Int]`).
+    pub generic_types: Vec<Option<Type>>,
     /// Input parameters.
     pub params: Vec<Param>,
     /// Named return slots: the success outs (empty for `nothing`).
@@ -400,6 +409,10 @@ pub enum TypeShape {
         /// The type its formatters write into.
         writer: Box<Type>,
     },
+    /// A value as a generic argument: the `5` of `Array[Int, 5]`. A name alone
+    /// (`Array[Int, SIZE]`) is a [`TypeShape::Named`], since only the parameter
+    /// says which it is.
+    Value(Box<Expr>),
     /// `self`: the enclosing type.
     SelfType,
     /// No type at all: a closure's parameter, whose type comes from where
@@ -446,7 +459,7 @@ impl Type {
             TypeShape::Vector { .. } => "@vector",
             TypeShape::FormatArgs { .. } => "@format_args",
             TypeShape::SelfType => "self",
-            TypeShape::Omitted | TypeShape::Error => "",
+            TypeShape::Value(_) | TypeShape::Omitted | TypeShape::Error => "",
         }
     }
 

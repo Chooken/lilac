@@ -2756,3 +2756,45 @@ fn closures_are_values_with_a_body() {
     assert_eq!(decl.closures[2].decl.params[0].name, "m");
     assert_eq!(decl.closures[3].decl.params[0].name, "n");
 }
+
+/// A generic argument is a type, or a value where it can only be one. A name
+/// alone reads as a type: only the parameter says.
+#[test]
+fn generic_arguments_that_are_values() {
+    for (arg, is_value) in [
+        ("5", true),
+        ("-1", true),
+        ("\"a\"", true),
+        (".Rows", true),
+        ("(A)", true),
+        ("not A", true),
+        ("A * 2", true),
+        ("A.B + 1", true),
+        ("size(3)", true),
+        ("A { x = 1 }", true),
+        ("Box[Int].SIZE", true),
+        ("@size_of(T)", true),
+        ("A as Int", true),
+        ("A", false),
+        ("A.B", false),
+        ("@bit8", false),
+        ("Box[A * 2]", false),
+        ("@array(T, 4)", false),
+        ("@builtin.Target.Os", false),
+        ("ref A", false),
+        ("readonly A", false),
+        ("ref function (A) B", false),
+    ] {
+        let (program, diags, _) = parse(&format!("x: Row[T, {arg}] = y"));
+        assert_eq!(diags.error_count(), 0, "{arg}");
+        let ItemKind::Global { ty, .. } = &program.items[0].kind else {
+            panic!("{arg}: {:?}", program.items[0].kind);
+        };
+        let shape = &ty.args()[1].shape;
+        assert_eq!(
+            matches!(shape, TypeShape::Value(_)),
+            is_value,
+            "{arg}: {shape:?}"
+        );
+    }
+}

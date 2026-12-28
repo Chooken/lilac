@@ -36,6 +36,10 @@ impl Checker<'_> {
             .iter()
             .flat_map(|scope| scope.keys().cloned())
             .collect();
+        // An out may have no name.
+        names.retain(|name| !name.is_empty());
+        let params = self.env.params.iter().map(|param| param.name.clone());
+        names.extend(params.filter(|name| self.value_param(name).is_some()));
         names.extend(self.own_names());
         names.extend(self.visible_names(|kind| {
             matches!(

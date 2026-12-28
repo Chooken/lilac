@@ -142,6 +142,9 @@ pub struct Def {
     pub generic_params: Vec<String>,
     /// Each generic parameter's name span, in order.
     pub generic_spans: Vec<Span>,
+    /// For each generic parameter that takes a value, the type of that (`Int`
+    /// in `[N: Int]`). Those past the end take a type.
+    pub generic_types: Vec<Option<AstType>>,
     /// The doc comment on its declaration.
     pub doc: Option<Arc<Doc>>,
     /// The arm of a top-level conditional it is declared in: it exists only
@@ -967,6 +970,7 @@ impl Collector<'_> {
             vis,
             generic_params: Vec::new(),
             generic_spans: Vec::new(),
+            generic_types: Vec::new(),
             doc: None,
             arm: self.arm,
             synthetic: false,
@@ -1054,6 +1058,7 @@ impl Collector<'_> {
         let decl = FuncDecl {
             generic_params: Vec::new(),
             generic_spans: Vec::new(),
+            generic_types: Vec::new(),
             params: Vec::new(),
             returns: Vec::new(),
             failures: None,
@@ -1128,20 +1133,28 @@ impl Collector<'_> {
         let mut def = self.new_def(&item.name, kind, item.span, vis);
         def.parent = parent;
         def.doc.clone_from(&item.doc);
-        (def.generic_params, def.generic_spans) = match &item.kind {
-            ItemKind::Func(decl) => (decl.generic_params.clone(), decl.generic_spans.clone()),
-            ItemKind::Object {
-                generic_params,
-                generic_spans,
-                ..
-            }
-            | ItemKind::Enum {
-                generic_params,
-                generic_spans,
-                ..
-            } => (generic_params.clone(), generic_spans.clone()),
-            _ => (Vec::new(), Vec::new()),
-        };
+        if let ItemKind::Func(decl) = &item.kind {
+            def.generic_params.clone_from(&decl.generic_params);
+            def.generic_spans.clone_from(&decl.generic_spans);
+            def.generic_types.clone_from(&decl.generic_types);
+        }
+        if let ItemKind::Object {
+            generic_params,
+            generic_spans,
+            generic_types,
+            ..
+        }
+        | ItemKind::Enum {
+            generic_params,
+            generic_spans,
+            generic_types,
+            ..
+        } = &item.kind
+        {
+            def.generic_params.clone_from(generic_params);
+            def.generic_spans.clone_from(generic_spans);
+            def.generic_types.clone_from(generic_types);
+        }
         let id = self.push(def);
         self.closures(id);
         match &item.kind {
@@ -1182,15 +1195,19 @@ impl Collector<'_> {
         };
         let decl = decl.clone();
         let mut generic_params = Vec::new();
+        let mut generic_types = Vec::new();
         for owner in owner.parent.into_iter().chain([def]) {
             let owner = &self.resolved.defs[owner.0 as usize];
             generic_params.extend(owner.generic_params.iter().cloned());
+            generic_types.extend(owner.generic_types.iter().cloned());
+            generic_types.resize(generic_params.len(), None);
         }
         for closure in &decl.closures {
             let mut define = |kind: DefKind| {
                 let mut def = self.new_def(CLOSURE, kind, closure.span, Visibility::Private);
                 def.name_span = closure.keyword;
                 def.generic_params.clone_from(&generic_params);
+                def.generic_types.clone_from(&generic_types);
                 def.synthetic = true;
                 self.push(def)
             };

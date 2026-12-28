@@ -203,6 +203,39 @@ any type. Each use (`Pair[String]`, `Pair[Int]`) gets its own copy of the
 code, made for that type, so generic code is as fast as code written for
 one type.
 
+A generic can take a **value** too. Say what type the value has, and the type
+or function can use it as a constant:
+
+```lilac
+using Standard
+using Standard.Io
+
+Dice[SIDES: Int]: structure {
+    rolled: Int
+
+    describe: function (self: readonly Dice[SIDES]) nothing {
+        print_line($"{self.rolled} of {SIDES}")
+    }
+}
+
+main: function () nothing {
+    small: Dice[6] { rolled = 4 }
+    large: Dice[20] { rolled = 17 }
+
+    small.describe()
+    large.describe()
+}
+```
+
+```text
+4 of 6
+17 of 20
+```
+
+`Dice[6]` and `Dice[20]` are two types, so one can't be passed where the other
+is wanted. The value has to be known before the program runs: a number, some
+text, `true`, a variant, or a constant made of those.
+
 A long type can be given a short name with `alias`. Both names are the
 same type:
 
@@ -449,6 +482,7 @@ type copies or moves.
 - `name[T]` makes a function or type generic. A type always spells out its
   argument (`Pair[String]`); a call works it out from what it's given, or
   takes it in brackets (`largest[Int](numbers)`).
+- `Name[N: Int]` takes a value in place of a type: `Dice[6]`.
 - What a generic needs from `T` is checked for each type it's used with.
 - Operators call hooks (`@add`, `@less_than`, `@eql`, ...), found by the
   exact operand types.

@@ -3,7 +3,7 @@
 
 use lilac_span::hash::HashSet;
 
-use crate::{TypeId, TypeKind, TypeRef, Types};
+use crate::{Length, TypeId, TypeKind, TypeRef, Types};
 
 impl Types {
     /// Matches `template`, a type a generic declaration writes, with
@@ -108,9 +108,13 @@ impl Types {
                     params.insert(*index as usize);
                 }
                 TypeKind::Instance { args, .. } => waiting.extend(args.iter().map(|arg| arg.id)),
-                TypeKind::Array { elem, .. } | TypeKind::Vector { elem, .. } => {
+                TypeKind::Array { elem, len } => {
                     waiting.push(*elem);
+                    if let Length::Param(param) = len {
+                        waiting.push(*param);
+                    }
                 }
+                TypeKind::Vector { elem, .. } => waiting.push(*elem),
                 TypeKind::FormatArgs { writer } => waiting.push(*writer),
                 TypeKind::Func {
                     params,

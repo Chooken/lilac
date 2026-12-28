@@ -27,7 +27,10 @@ Logger[NAME: String, IS_LOUD: Bool]: structure { … }
 - **Equal values are one type.** `Array[Int, 5]` is `Array[Int, 2 + 3]`. Values compare bit for
   bit, never through an `@eql`, so `0.0` and `-0.0` make two types.
 - **In the body `N` is a constant**: an `if` on it leaves the other arm out, and an
-  `@array(T, N)` may have it as its length. It is no place, and nothing sets it.
+  `@array(T, N)` may have it as its length. It is no place, and nothing sets it. A text
+  is made at each use, so an `if` on one runs.
+- **Values may be worked out from `N`** in bodies and fields (`@array(T, ROWS * COLUMNS)`), but not
+  in a signature, which is read once for every instance.
 - **`N` is worked out from the arguments**, as `T` is: passing an `Array[Int, 5]` where
   `Array[Int, N]` is wanted says that `N` is 5. Only a bare `N` is worked out, not `N + 1`.
 - **Errors show the value** as it would be written: `Array[Int, 5]`, `Logger["net", true]`.
@@ -44,8 +47,8 @@ Logger[NAME: String, IS_LOUD: Bool]: structure { … }
 - **`@array(T, N)` in a template** has no length yet. `TypeKind::Array` keeps a number, so a
   template's keeps the parameter instead, and `substitute` puts the number in. No template
   is laid out, so nothing after the checker sees one.
-- **Symbols.** `lilac-ty/src/mangle.rs` writes a value as its type and its bytes. Text is
-  written by its fingerprint, so that a name stays short.
+- **Symbols.** `lilac-ty/src/mangle.rs` writes a value as its type and its text, which
+  `lilac demangle` shows.
 - **`N: Int` and today's hidden parameters.** A closure's parameter is a hidden generic
   parameter, counted from the end. The kinds are kept beside the names, not in them.
 
@@ -54,7 +57,7 @@ Logger[NAME: String, IS_LOUD: Bool]: structure { … }
 Each is a commit that passes the gates.
 
 1. **Values as generic arguments** in types and functions, written out or worked out,
-   with the editor's hover, completion and colors.
+   with the editor's hover and colors. **Done** (2026-12-28).
 2. **`Array[T, N: Int]` in `Standard`** for plain data: `filled`, `from`, `get`, `read`, `first`,
    `last`, `get_count`, `sort`, `sort_by`, `contains`, `index_of`, `reverse`, `view`, `==`, `hash`,
    `@format`. The names are `List`'s, and what they share is written once, over a

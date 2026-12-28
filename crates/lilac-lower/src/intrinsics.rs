@@ -555,6 +555,7 @@ impl Lower<'_> {
         let TypeKind::Array { elem, len } = *self.types.kind(args[0].ty.id) else {
             lilac_error::bug!(span, "`@array_at` of a non-array");
         };
+        let len = len.settled();
         // One past the end is `E037`.
         let in_bounds = known_int(&args[1]).is_some_and(|index| index < len);
         let operands = self.regs(state, func, args);

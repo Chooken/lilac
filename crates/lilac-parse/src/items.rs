@@ -13,6 +13,15 @@ use lilac_span::Span;
 
 use crate::{join_spans, Parser};
 
+/// What a declaration writes in brackets (`[T, N: Int]`), in order.
+#[derive(Default)]
+pub(crate) struct GenericParams {
+    names: Vec<String>,
+    spans: Vec<Span>,
+    /// The type of the value each takes; none for one that takes a type.
+    types: Vec<Option<Type>>,
+}
+
 impl Parser {
     pub(crate) fn parse_item(
         &mut self,
@@ -101,7 +110,7 @@ impl Parser {
         in_object: bool,
     ) -> Result<Item, ErrorGuaranteed> {
         let (name, name_span) = self.parse_item_name(diags)?;
-        let (generic_params, generic_spans) = self.parse_generic_params(diags)?;
+        let generics = self.parse_generic_params(diags)?;
         self.expect(diags, TokenKind::Colon, "`:` after declaration name")?;
         let mut kind_token = self.bump();
         let thread_local = self
@@ -116,7 +125,7 @@ impl Parser {
             in_object,
             name.clone(),
             name_span,
-            generic_params,
+            generics.names,
             kind_token,
         );
         if let Some(marker) = thread_local {
@@ -126,21 +135,27 @@ impl Parser {
             Ok(Item {
                 kind:
                     ItemKind::Object {
-                        generic_spans: spans,
+                        generic_spans,
+                        generic_types,
                         ..
                     }
                     | ItemKind::Enum {
-                        generic_spans: spans,
+                        generic_spans,
+                        generic_types,
                         ..
                     },
                 ..
-            }) => *spans = generic_spans,
+            }) => {
+                *generic_spans = generics.spans;
+                *generic_types = generics.types;
+            }
             Ok(Item {
                 kind: ItemKind::Func(decl),
                 ..
             }) => {
                 let decl = Arc::make_mut(decl);
-                decl.generic_spans = generic_spans;
+                decl.generic_spans = generics.spans;
+                decl.generic_types = generics.types;
                 // A hook is found by its types, so it takes none it has to
                 // find out, and C knows no such parameter.
                 if !name.starts_with('@') && !decl.is_extern && !decl.is_export {
@@ -285,6 +300,7 @@ impl Parser {
                         exclusive,
                         generic_params,
                         generic_spans: Vec::new(),
+                        generic_types: Vec::new(),
                     },
                 });
             }
@@ -447,6 +463,7 @@ impl Parser {
                 tagless,
                 generic_params,
                 generic_spans: Vec::new(),
+                generic_types: Vec::new(),
             },
         })
     }
@@ -575,27 +592,36 @@ impl Parser {
         Ok((ident.text, span))
     }
 
+    /// `[T, N: Int]`: generic parameters, or none. `T` takes a type, and `N` a
+    /// value of the type after it.
     pub(crate) fn parse_generic_params(
         &mut self,
         diags: &mut lilac_error::Diags,
-    ) -> Result<(Vec<String>, Vec<Span>), ErrorGuaranteed> {
+    ) -> Result<GenericParams, ErrorGuaranteed> {
+        let mut params = GenericParams::default();
         if self.peek().kind != TokenKind::LBracket {
-            return Ok((Vec::new(), Vec::new()));
+            return Ok(params);
         }
         self.bump();
-        let mut params = Vec::new();
-        let mut spans = Vec::new();
         loop {
             let ident = self.expect(diags, TokenKind::Ident, "generic parameter name")?;
-            params.push(ident.text);
-            spans.push(ident.span);
+            params.names.push(ident.text);
+            params.spans.push(ident.span);
+            let ty = if self.peek().kind == TokenKind::Colon {
+                self.bump();
+                Some(self.parse_type_inner(diags)?)
+            } else {
+                None
+            };
+            params.types.push(ty);
+
             match self.peek().kind {
                 TokenKind::Comma => {
                     self.bump();
                 }
                 TokenKind::RBracket => {
                     self.bump();
-                    break;
+                    return Ok(params);
                 }
                 _ => {
                     return Err(Self::expected(
@@ -606,7 +632,6 @@ impl Parser {
                 }
             }
         }
-        Ok((params, spans))
     }
 
     pub(crate) fn parse_using(
@@ -1013,6 +1038,7 @@ impl Parser {
         Ok(FuncDecl {
             generic_params,
             generic_spans: Vec::new(),
+            generic_types: Vec::new(),
             params,
             returns,
             failures,

@@ -245,6 +245,7 @@ Pair[T]: structure {
 }
 /// How far to go.
 limit: @bit8 => @i_add_8(0x10, 0x2)
+Row[T, N: @bit32]: structure { next: function () row: Row[T, N] { row = Row[T, N] {} } }
 magnitude: extern \"abs\" function (value: @bit32) result: @bit32
 main: function () nothing {
     pair: Pair[@bit8] = Pair[@bit8] {
@@ -254,6 +255,7 @@ main: function () nothing {
     x: @bit8 = pair.get()
     y: @bit32 = magnitude(0x1)
     z: @bit8 = pair.second
+    row: Row[@bit8, 0x5] = Row[@bit8, 0x5].next()
 }
 ";
 
@@ -289,6 +291,11 @@ fn hovers_render_declarations_with_their_docs() {
     assert_eq!(
         pair,
         "```lilac\nPair[T]: structure {\n    first: T\n    second: T\n}\n```\n\n---\n\nTwo of a kind."
+    );
+    let next = hover_markdown(&client, &uri, "next()", 0);
+    assert_eq!(
+        next,
+        "```lilac\nRow[T, N: @bit32].next: function () row: Row[T, N]\n```"
     );
     let second = hover_markdown(&client, &uri, "second\n", 0);
     assert_eq!(

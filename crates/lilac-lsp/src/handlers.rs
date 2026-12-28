@@ -492,6 +492,7 @@ fn semantic_type(kind: SemanticKind) -> (u32, u32) {
         SemanticKind::BuiltinType => (TOKEN_TYPE, MODIFIER_DEFAULT_LIBRARY),
         SemanticKind::BuiltinFunc => (TOKEN_FUNCTION, MODIFIER_DEFAULT_LIBRARY),
         SemanticKind::Namespace => (TOKEN_NAMESPACE, 0),
+        SemanticKind::Constant => (TOKEN_VARIABLE, MODIFIER_READONLY),
     }
 }
 

@@ -132,11 +132,21 @@ impl<'t> Region<'t> {
                     }
                     self.out.push('E');
                 }
-                TypeKind::Array { elem, len } | TypeKind::Vector { elem, len } => {
-                    let is_vector = matches!(kind, TypeKind::Vector { .. });
-                    self.out.push(if is_vector { 'V' } else { 'A' });
+                TypeKind::Array { elem, len } => {
+                    self.out.push('A');
+                    self.ty(TypeRef::value(*elem));
+                    // A template, which has no symbol, may not know it.
+                    push_base62(&mut self.out, len.known().unwrap_or(0));
+                }
+                TypeKind::Vector { elem, len } => {
+                    self.out.push('V');
                     self.ty(TypeRef::value(*elem));
                     push_base62(&mut self.out, *len);
+                }
+                TypeKind::Value { ty, text, .. } => {
+                    self.out.push('C');
+                    self.ty(TypeRef::value(*ty));
+                    push_ident(&mut self.out, text);
                 }
                 TypeKind::FormatArgs { writer } => {
                     self.out.push('w');
@@ -615,6 +625,7 @@ impl<'s> Parsed<'s> {
                 tasks.push(Task::Text(", "));
                 tasks.push(Task::Type(at + 1));
             }
+            b'C' => tasks.push(Task::Ident(self.end(at + 1))),
             b'w' => {
                 out.push("@format_args(");
                 tasks.push(Task::Text(")"));
@@ -759,6 +770,13 @@ impl Parser<'_> {
                 self.pos += 1;
                 steps.push(Step::EndType(at));
                 steps.push(Step::Number);
+                steps.push(Step::Type);
+            }
+            // A value: its type, then its text.
+            b'C' => {
+                self.pos += 1;
+                steps.push(Step::EndType(at));
+                steps.push(Step::Ident);
                 steps.push(Step::Type);
             }
             b'F' => {
@@ -933,6 +951,7 @@ mod tests {
 
     use super::*;
     use crate::{Builtin, TypeRef};
+    use crate::{ConstValue, Length};
 
     /// A table with a few named objects: `Number`, `A.B.Holder`, the
     /// generic `P` and `Q`, and `@builtin.Target.Os`.
@@ -972,7 +991,9 @@ mod tests {
             out.push(TypeRef::value(
                 types.intern_instance(DefId(3), vec![TypeRef::reference(ty.id)]),
             ));
-            out.push(TypeRef::value(types.intern_array(ty.id, index as u64 + 1)));
+            out.push(TypeRef::value(
+                types.intern_array(ty.id, Length::Known(index as u64 + 1)),
+            ));
             out.push(TypeRef::value(types.intern_format_args(ty.id)));
             out.push(TypeRef::value(types.intern_func(vec![*ty], vec![other])));
             out.push(TypeRef::value(
@@ -1008,8 +1029,15 @@ mod tests {
                 types.intern_instance(DefId(4), pair.to_vec()),
             ));
         }
+        for (value, text) in [(5, "5"), (6, ".Rows(\"a b\")")] {
+            let ty = Builtin::Bit32.id();
+            let value = types.intern_value(ty, ConstValue::Int(value), text.to_owned());
+            out.push(TypeRef::value(value));
+        }
         for len in [62, 63, u64::MAX] {
-            out.push(TypeRef::value(types.intern_array(Builtin::Bit8.id(), len)));
+            out.push(TypeRef::value(
+                types.intern_array(Builtin::Bit8.id(), Length::Known(len)),
+            ));
         }
         out
     }
@@ -1040,7 +1068,7 @@ mod tests {
                 0 => TypeRef::reference(a.id),
                 1 => TypeRef::value(types.intern_instance(DefId(3), vec![a])),
                 2 => TypeRef::value(types.intern_instance(DefId(4), vec![a, b])),
-                3 => TypeRef::value(types.intern_array(a.id, next(200) as u64 + 1)),
+                3 => TypeRef::value(types.intern_array(a.id, Length::Known(next(200) as u64 + 1))),
                 4 => TypeRef::value(types.intern_func(vec![a, b], vec![b])),
                 5 => TypeRef::value(types.intern_format_args(a.id)),
                 6 => TypeRef::value(types.intern_func(Vec::new(), vec![a, b])),
@@ -1184,7 +1212,7 @@ mod tests {
             demangle(&types.mangle(both)).as_deref(),
             Some("[function () nothing else (Number, A.B.Holder)]")
         );
-        let array = types.intern_array(holder.id, 63);
+        let array = types.intern_array(holder.id, Length::Known(63));
         assert_eq!(types.mangle(array), "[ANN1A1B6Holder10_]");
         let arrays = types.intern_instance(DefId(4), vec![TypeRef::value(array), holder]);
         // The path starts at offset 1, after the `A`.

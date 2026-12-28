@@ -30,17 +30,11 @@ impl Checker<'_> {
         self.instantiate_syntax(template, ty)
     }
 
-    /// A generic argument written at `ty`, at the environment's arguments.
-    pub(crate) fn generic_argument(&mut self, ty: &AstType) -> TypeRef {
-        let resolved = self.resolve_type(ty);
-        self.refuse_reference_argument(resolved, ty)
-    }
-
     /// `resolved`, the generic argument written at `ty`, unless it is a
     /// reference: that is `E087`, for `ref`s of every kind, so a generic
     /// parameter is always a by-value type and a `ref T` always one
     /// reference. A structure wrapping the reference passes.
-    fn refuse_reference_argument(&mut self, resolved: TypeRef, ty: &AstType) -> TypeRef {
+    pub(crate) fn refuse_reference_argument(&mut self, resolved: TypeRef, ty: &AstType) -> TypeRef {
         if !resolved.is_ref || resolved.is_error() {
             return resolved;
         }
@@ -112,6 +106,16 @@ impl Checker<'_> {
         match &ty.shape {
             // The parser reported the one; a closure takes the other from its place.
             TypeShape::Omitted | TypeShape::Error => TypeRef::ERROR,
+            TypeShape::Value(value) => {
+                self.diags.emit(
+                    Diagnostic::error(codes::E023, "expected a type, found a value").label(
+                        value.span(),
+                        true,
+                        "a value here",
+                    ),
+                );
+                TypeRef::ERROR
+            }
             TypeShape::Function(func) => {
                 if !ty.is_ref {
                     self.bare_function_type(ty);
@@ -270,6 +274,16 @@ impl Checker<'_> {
             };
             self.record_semantic(name_span, kind);
         }
+        if self.value_param(name).is_some() {
+            self.diags.emit(
+                Diagnostic::error(codes::E023, format!("`{name}` is a value, not a type")).label(
+                    ty.span,
+                    true,
+                    "expected a type",
+                ),
+            );
+            return TypeRef::ERROR;
+        }
         if let Some(index) = self.env.param(name) {
             if !args.is_empty() {
                 self.arity_error(ty, name, None, args.len());
@@ -327,9 +341,8 @@ impl Checker<'_> {
             return TypeRef::ERROR;
         }
         let mut resolved_args = Vec::with_capacity(declared);
-        for arg in args {
-            let resolved = self.resolve_syntax(arg);
-            let resolved = self.refuse_reference_argument(resolved, arg);
+        for (position, arg) in args.iter().enumerate() {
+            let resolved = self.argument_syntax(def, position, arg);
             if resolved.is_error() {
                 return TypeRef::ERROR;
             }
@@ -528,6 +541,10 @@ impl Checker<'_> {
         self.layouts.type_stack.push(ty.id);
         self.layouts.type_counts.insert(def, count);
         let mark = self.layouts.deferred_refs.len();
+        let named_at = self.layouts.named_at;
+        if nest_root {
+            self.layouts.named_at = Some(span);
+        }
         let laid_out = self.lay_out_active(ty, def, &args, span);
         // A `ref`'s referent never shapes this layout, so it is laid out
         // after the whole by-value nest holding the `ref`: laying it out
@@ -546,6 +563,7 @@ impl Checker<'_> {
                 }
             }
         }
+        self.layouts.named_at = named_at;
         self.layouts.type_stack.pop();
         self.layouts.type_counts.insert(def, count - 1);
         laid_out
@@ -849,6 +867,9 @@ impl Checker<'_> {
     pub(crate) fn check_types(&mut self) {
         for id in self.checked_ids() {
             let def = self.res.def(id);
+            for position in 0..def.generic_types.len() {
+                let _ = self.value_type(id, position);
+            }
             match &def.kind {
                 DefKind::Variant { .. } => {
                     let span = def.name_span;

@@ -341,6 +341,8 @@ pub enum SemanticKind {
     /// A namespace in a path or a `using` (`Os` in `Os.write`), or a
     /// `using … as` alias.
     Namespace,
+    /// A generic parameter that takes a value (`N` in `[N: Int]`).
+    Constant,
 }
 
 /// One semantic-token site.

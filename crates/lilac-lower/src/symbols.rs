@@ -166,7 +166,7 @@ impl Lower<'_> {
             Some(lilac_hir::Layout::Enum { .. }) => false,
             None => match self.types.kind(ty.id) {
                 TypeKind::Array { elem, len } => {
-                    *len == 0 || self.is_empty_type(TypeRef::value(*elem))
+                    len.settled() == 0 || self.is_empty_type(TypeRef::value(*elem))
                 }
                 _ => false,
             },

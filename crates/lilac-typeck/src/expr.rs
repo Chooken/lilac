@@ -554,6 +554,9 @@ impl Checker<'_> {
             self.record_local_use(fcx, local, span);
             return fcx.named(local, span);
         }
+        if let Some(index) = self.value_param(name) {
+            return self.read_value_param(index, span);
+        }
         if self.env.param(name).is_some() {
             self.diags.emit(
                 Diagnostic::error(codes::E021, format!("cannot use type `{name}` as a value"))
@@ -702,8 +705,8 @@ impl Checker<'_> {
             return HirExpr::poison(span);
         }
         let mut args = type_args;
-        for arg in given {
-            let arg = self.generic_argument(arg);
+        for (position, arg) in given.iter().enumerate() {
+            let arg = self.generic_argument(def, position, arg);
             if arg.is_error() {
                 // `generic_argument` reported it.
                 return HirExpr::poison(span);
@@ -793,7 +796,10 @@ impl Checker<'_> {
                 })
             }
             Expr::Ident(name, span) => {
-                if fcx.lookup(name).is_some() || self.own_member(name).is_some() {
+                if fcx.lookup(name).is_some()
+                    || self.own_member(name).is_some()
+                    || self.value_param(name).is_some()
+                {
                     return None;
                 }
                 if let Some(index) = self.env.param(name) {
@@ -1991,7 +1997,7 @@ impl Checker<'_> {
     }
 
     /// Whether a `@conversion` makes a `to` from a `from`.
-    fn converts(&self, from: TypeId, to: TypeId) -> bool {
+    pub(crate) fn converts(&self, from: TypeId, to: TypeId) -> bool {
         let mut hooks = self.decls.hooks.taking(CONVERSION_HOOK, 0, from);
         hooks.any(|hook| {
             hook.sig.params.len() == 1

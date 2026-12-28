@@ -12,6 +12,7 @@ use lilac_span::Span;
 use lilac_target::Scalar;
 use lilac_ty::{TypeId, TypeKind, TypeRef};
 
+use crate::lengths::is_array_length;
 use crate::{Checker, Requirement};
 
 impl Checker<'_> {
@@ -94,6 +95,16 @@ impl Checker<'_> {
         let TypeKind::Array { elem, len } = *self.types.kind(id) else {
             return Ok(());
         };
+        let len = len.known().unwrap_or(0);
+        // One that a generic argument says was not checked where it is written.
+        if !is_array_length(len.into()) {
+            let at = self.layouts.named_at.unwrap_or(len_span);
+            let mut diagnostic = Self::bad_length(at);
+            if at != len_span {
+                diagnostic = diagnostic.label(len_span, false, "the length of this array");
+            }
+            return Err(self.emit_requirement(diagnostic, Requirement::Size, &[id]));
+        }
         self.scoped_place(TypeRef::value(elem), len_span, "an array element")?;
         let elem = self.size_of_laid_out(TypeRef::value(elem));
         match lilac_layout::array_layout(&self.options.target, elem, len) {
@@ -169,7 +180,10 @@ impl Checker<'_> {
                     ),
                 }
             }
-            TypeKind::Unknown | TypeKind::Param { .. } | TypeKind::Error => {
+            TypeKind::Unknown
+            | TypeKind::Param { .. }
+            | TypeKind::Value { .. }
+            | TypeKind::Error => {
                 lilac_error::bug!(Span::dummy(), "`{}` has no size", self.show_id(ty.id))
             }
         }

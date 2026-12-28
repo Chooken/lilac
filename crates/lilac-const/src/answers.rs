@@ -227,7 +227,8 @@ impl<'e, 'a, F: Facts> Walk<'e, 'a, F> {
                 else {
                     return;
                 };
-                if let Some(value) = self.int(index).filter(|index| *index >= len) {
+                let known = self.int(index).zip(len.known());
+                if let Some((value, len)) = known.filter(|(index, len)| index >= len) {
                     let kind = BadKind::Index { index: value, len };
                     self.answers.bad(index.span, kind);
                 }

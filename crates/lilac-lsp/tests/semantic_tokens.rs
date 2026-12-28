@@ -476,6 +476,31 @@ fn generic_parameter_declarations_color_like_their_uses() {
     handle.join().expect("server thread");
 }
 
+/// A generic parameter that takes a value colors like a constant, where it is
+/// declared, given on and read.
+#[test]
+fn generic_values_color_as_constants() {
+    let (client, handle) = start_server();
+    initialize(&client);
+    let uri = Url::parse("file:///c:/main.lilac").expect("uri");
+    let text = "Row[T, N: @bit32]: structure {\n    items: @array(T, N)\n    get: function (self: readonly Row[T, N]) n: @bit32 => N\n}\nmain: function () nothing {\n}\n";
+    did_open(&client, &uri, text);
+    let _ = publish_for(&client, &uri);
+
+    let decoded = decode(&semantic_tokens_at(&client, &uri));
+    for (key, offset) in [("T, N: ", 3), ("(T, N)", 4), ("[T, N])", 4), ("=> N", 3)] {
+        let token = token_after(&decoded, text, key, offset);
+        assert_eq!(
+            (token.token_type, token.modifiers, token.length),
+            (VARIABLE, READONLY, 1),
+            "{key:?}+{offset}"
+        );
+    }
+
+    shutdown(&client);
+    handle.join().expect("server thread");
+}
+
 #[test]
 fn syntax_error_still_returns_surviving_tokens() {
     let (client, handle) = start_server();

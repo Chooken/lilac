@@ -4,6 +4,7 @@
 
 mod mangle;
 mod unify;
+mod values;
 
 use std::fmt::Write as _;
 
@@ -11,6 +12,7 @@ use lilac_resolve::DefId;
 use lilac_span::hash::HashMap;
 
 pub use mangle::{demangle, demangle_bounded, demangle_text, DEMANGLE_LIMIT};
+pub use values::{ConstValue, Length};
 
 /// Types in diagnostics and editor text are cut past this many bytes
 /// ([`Types::display_bounded`]): a type nested `n` deep can be `2^n` long.
@@ -173,7 +175,18 @@ pub enum TypeKind {
         /// Element type (never a `ref`).
         elem: TypeId,
         /// Element count.
-        len: u64,
+        len: Length,
+    },
+    /// A value as a generic argument (the `5` of `Array[Int, 5]`). It stands
+    /// only in the arguments of an [`TypeKind::Instance`] and of a function's
+    /// instance, and is the type of nothing.
+    Value {
+        /// The type of the value.
+        ty: TypeId,
+        /// The value.
+        value: ConstValue,
+        /// The value as a program writes it, no other of its type.
+        text: String,
     },
     /// `@vector(elem, len)`: `len` numbers the processor works on at once.
     Vector {
@@ -372,7 +385,8 @@ pub struct Types {
     funcs: HashMap<FuncKey, TypeId>,
     params: HashMap<(DefId, u32), TypeId>,
     instances: HashMap<(DefId, Vec<TypeRef>), TypeId>,
-    arrays: HashMap<(TypeId, u64), TypeId>,
+    arrays: HashMap<(TypeId, Length), TypeId>,
+    values: HashMap<(TypeId, ConstValue), TypeId>,
     vectors: HashMap<(TypeId, u64), TypeId>,
     format_args: HashMap<TypeId, TypeId>,
 }
@@ -393,9 +407,8 @@ impl Types {
         let has_param = match &kind {
             TypeKind::Param { .. } => true,
             TypeKind::Instance { args, .. } => args.iter().any(|arg| self.contains_param(arg.id)),
-            TypeKind::Array { elem, .. } | TypeKind::Vector { elem, .. } => {
-                self.contains_param(*elem)
-            }
+            TypeKind::Array { elem, len } => self.contains_param(*elem) || len.known().is_none(),
+            TypeKind::Vector { elem, .. } => self.contains_param(*elem),
             TypeKind::FormatArgs { writer } => self.contains_param(*writer),
             TypeKind::Func {
                 params,
@@ -462,12 +475,28 @@ impl Types {
     }
 
     /// Interns (or finds) `@array(elem, len)`.
-    pub fn intern_array(&mut self, elem: TypeId, len: u64) -> TypeId {
+    pub fn intern_array(&mut self, elem: TypeId, len: Length) -> TypeId {
         if let Some(&id) = self.arrays.get(&(elem, len)) {
             return id;
         }
         let id = self.push(TypeKind::Array { elem, len });
         self.arrays.insert((elem, len), id);
+        id
+    }
+
+    /// Interns (or finds) `value`, of the type `ty`, as a generic argument.
+    /// Equal values are one argument. `text` is how it is written.
+    pub fn intern_value(&mut self, ty: TypeId, value: ConstValue, text: String) -> TypeId {
+        let key = (ty, value);
+        if let Some(&id) = self.values.get(&key) {
+            return id;
+        }
+        let id = self.push(TypeKind::Value {
+            ty,
+            value: key.1.clone(),
+            text,
+        });
+        self.values.insert(key, id);
         id
     }
 
@@ -531,6 +560,7 @@ impl Types {
                 }
                 TypeKind::Array { elem, len } => {
                     let elem = self.substitute_in(TypeRef::value(elem), args, done);
+                    let len = self.substitute_length(len, args);
                     TypeRef::value(self.intern_array(elem.id, len))
                 }
                 TypeKind::Vector { elem, len } => {
@@ -747,6 +777,7 @@ impl Types {
     }
 
     /// Writes `ty`'s text to `out`, stopping once `out` is past `limit`.
+    #[allow(clippy::too_many_lines)] // One arm a kind.
     fn write_type(&self, ty: TypeRef, out: &mut String, limit: usize) {
         if out.len() > limit {
             return;
@@ -787,13 +818,25 @@ impl Types {
                 list(self, args, out);
                 out.push(']');
             }
-            kind @ (TypeKind::Array { elem, len } | TypeKind::Vector { elem, len }) => {
-                let is_vector = matches!(kind, TypeKind::Vector { .. });
-                out.push_str(if is_vector { "@vector(" } else { "@array(" });
+            TypeKind::Array { elem, len } => {
+                out.push_str("@array(");
                 self.write_type(TypeRef::value(*elem), out, limit);
-                // Writing to a `String` cannot fail.
+                out.push_str(", ");
+                match len {
+                    // Writing to a `String` cannot fail.
+                    Length::Known(len) => {
+                        let _ = write!(out, "{len}");
+                    }
+                    Length::Param(param) => self.write_type(TypeRef::value(*param), out, limit),
+                }
+                out.push(')');
+            }
+            TypeKind::Vector { elem, len } => {
+                out.push_str("@vector(");
+                self.write_type(TypeRef::value(*elem), out, limit);
                 let _ = write!(out, ", {len})");
             }
+            TypeKind::Value { text, .. } => out.push_str(text),
             TypeKind::Func {
                 params,
                 returns,
@@ -956,13 +999,13 @@ mod tests {
     fn arrays_intern_display_mangle_and_substitute() {
         let mut types = Types::new();
         let bit32 = types.builtin("@bit32").expect("has @bit32");
-        let array = types.intern_array(bit32, 4);
-        assert_eq!(types.intern_array(bit32, 4), array);
-        assert_ne!(types.intern_array(bit32, 5), array);
+        let array = types.intern_array(bit32, Length::Known(4));
+        assert_eq!(types.intern_array(bit32, Length::Known(4)), array);
+        assert_ne!(types.intern_array(bit32, Length::Known(5)), array);
         assert_eq!(types.display(array), "@array(@bit32, 4)");
         assert_eq!(types.mangle(array), "[Am3_]");
         let param = types.intern_param(DefId(0), 0, "T");
-        let template = types.intern_array(param, 4);
+        let template = types.intern_array(param, Length::Known(4));
         assert!(types.contains_param(template));
         assert_eq!(
             types.substitute(TypeRef::reference(template), &[TypeRef::value(bit32)]),

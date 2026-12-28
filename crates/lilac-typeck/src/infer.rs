@@ -311,8 +311,10 @@ impl Checker<'_> {
             diagnostic = diagnostic.label(span, true, text);
         }
         let written = written.join(", ");
+        let takes_value = self.takes_value(def, missing);
+        let wanted = if takes_value { "a value" } else { "a type" };
         let diagnostic = diagnostic.help(format!(
-            "write the generic arguments, with a type for `{name}`: `{function}[{written}](…)`"
+            "write the generic arguments, with {wanted} for `{name}`: `{function}[{written}](…)`"
         ));
         self.emit_involving(diagnostic, &involved)
     }

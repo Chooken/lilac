@@ -133,7 +133,7 @@ impl Checker<'_> {
     ) -> Result<Called, ErrorGuaranteed> {
         self.intrinsic_arity("@array_len", 1, args.len(), span)?;
         let ty = self.size_of_operand(fcx, &args[0])?;
-        let TypeKind::Array { len, .. } = self.types.kind(ty.id) else {
+        let TypeKind::Array { len, .. } = *self.types.kind(ty.id) else {
             let found = self.show(ty);
             return Err(self.diags.emit(
                 Diagnostic::error(
@@ -146,7 +146,8 @@ impl Checker<'_> {
         Ok(Called::Value(HirExpr::new(
             Builtin::BitNative.value(),
             span,
-            HirExprKind::Int(*len),
+            len.known()
+                .map_or(HirExprKind::Unanswered, HirExprKind::Int),
         )))
     }
 
@@ -236,7 +237,7 @@ impl Checker<'_> {
     /// type is walked once across every array (`known`). By-value cycles
     /// have no layout (`E053`), so a type met again while it is walked
     /// (only possible through one) counts as hook-free.
-    fn has_hooks(&self, id: TypeId, known: &mut HashMap<TypeId, bool>) -> bool {
+    pub(crate) fn has_hooks(&self, id: TypeId, known: &mut HashMap<TypeId, bool>) -> bool {
         if let Some(&hooks) = known.get(&id) {
             return hooks;
         }

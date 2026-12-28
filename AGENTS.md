@@ -2456,6 +2456,17 @@ Where things live:
   (`readonly_origin` names the declaration). It stops at a `ref`: what one
   in a fixed value points at may change (`is_through_readonly`). Moves are
   not stopped. An expression rebuilt around a local must keep the mark.
+- Values as generic arguments (`lilac-typeck/src/value_args.rs`, SPEC §7,
+  `docs/generic-values-plan.md`): `[N: Int]` is `Def::generic_types`, by the parameter's
+  place. What is given is a type of its own in the list of arguments,
+  `TypeKind::Value` (its type, a `ConstValue`, and its text, which symbols and messages
+  show; equal values are one `TypeId`), so what handles generic types needs no
+  case for it. The parser reads a lone name as a type (`value_argument_follows`), and
+  `Checker::argument_syntax` decides by the parameter. `lengths.rs`'s `constant_of` works one out,
+  for an array's length too. In a template `N` reads as `Unanswered`, and what is worked out
+  from it is a parameter nothing replaces (`open_value`; `E093` in a signature, which is
+  resolved once). An array's length is a `Length`: a number, or a template's
+  parameter; after the checker it is `settled()`.
 - Inferred generic arguments (`lilac-typeck/src/infer.rs`): a call with no
   brackets (`func_call`) checks its arguments once, in `infer_arguments`,
   and `Types::unify` matches each declared type with the argument's; one

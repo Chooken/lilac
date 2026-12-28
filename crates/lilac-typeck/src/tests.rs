@@ -4407,3 +4407,92 @@ fn calls_through_the_expected_type() {
     ));
     assert_eq!(codes_of(&diags), ["E024"], "{:?}", messages(&diags));
 }
+
+/// Values as generic arguments: what may stand where.
+#[test]
+fn values_as_generic_arguments() {
+    let types = "Size: structure { n: @bit32 }
+    Noisy: structure { n: @bit32 @on_drop: function (self) nothing { } }
+    Row[T, N: @bit32]: structure { items: @array(T, N) }
+    Kind: either { One Two: @bit8 }
+    Of[K: Kind]: structure { n: @bit8 }
+    Text[T: @byte_buffer]: structure { n: @bit8 }
+    WIDTH: @bit32 => 0x4
+    COUNT: @bit32 = 0x4
+    count[T, N: @bit32]: function (row: readonly Row[T, N]) n: @bit32 { n = N }
+    make[N: @bit32]: function () n: @bit32 { n = N }
+    ";
+    let row = "Row[@bit8, 0x4] { items = @array(@bit8, 0x4) {} }";
+    let cases: [(&str, &[&str]); 20] = [
+        ("r: Row[@bit8, WIDTH] = ROW", &[]),
+        ("r: Row[@bit8, 0x5] = ROW", &["E043"]),
+        ("n: @bit32 = count(ROW)", &[]),
+        ("n: @bit32 = count[@bit8, 0x4](ROW)", &[]),
+        ("n: @bit32 = count[@bit8, 0x5](ROW)", &["E043"]),
+        ("n: @bit32 = make()", &["E044"]),
+        ("n: @bit32 = make[@bit8]()", &["E010"]),
+        ("n: @bit32 = make[Size]()", &["E021"]),
+        ("n: @bit32 = make[COUNT]()", &["E093"]),
+        ("k: @bit32 = 0x1 n: @bit32 = make[k]()", &["E093"]),
+        ("n: @bit32 = make[@i_add_32(WIDTH, 0x1)]()", &[]),
+        ("r: Row[0x1, 0x4] = ROW", &["E010"]),
+        (
+            "r: Row[@bit8, 0x0] { items = @array(@bit8, 0x1) {} }",
+            &["E060"],
+        ),
+        ("o: Of[.One] { n = 0x1 }", &[]),
+        ("o: Of[.Two(0x3)] { n = 0x1 }", &[]),
+        ("o: Of[.Three] { n = 0x1 }", &["E021"]),
+        ("o: Of[.Two(0x3)] = Of[.Two(0x4)] { n = 0x1 }", &["E043"]),
+        ("t: Text[\"a\"] { n = 0x1 }", &[]),
+        ("t: Text[\"a\"] = Text[\"b\"] { n = 0x1 }", &["E043"]),
+        ("t: Text[0x1] { n = 0x1 }", &["E043"]),
+    ];
+    for (statement, wanted) in cases {
+        let statement = statement.replace("ROW", row);
+        let diags = check_src(&format!(
+            "{types}main: function () nothing {{ {statement} }}\n"
+        ));
+        assert_eq!(
+            codes_of(&diags),
+            wanted,
+            "{statement}: {:?}",
+            messages(&diags)
+        );
+    }
+
+    let declarations: [(&str, &[&str]); 9] = [
+        ("Bad[N: ref @bit8]: structure { }", &["E087"]),
+        ("Bad[N: Noisy]: structure { }", &["E089"]),
+        ("Bad[T, N: T]: structure { }", &["E023"]),
+        ("Bad[N: @bit8]: structure { n: N }", &["E023"]),
+        ("bad[N: @bit8]: function () nothing { N = 0x1 }", &["E086"]),
+        (
+            "bad[N: @bit32]: function () nothing { n: @bit8 = @array_len(@array(@bit8, 0x2) {}) }",
+            &["E043"],
+        ),
+        (
+            "bad[N: @bit32]: function (r: readonly Row[@bit8, @i_add_32(N, 0x1)]) nothing { }",
+            &["E093"],
+        ),
+        (
+            "good[N: @bit32]: function () nothing { r: @array(@bit8, @i_add_32(N, 0x1)) {} }",
+            &[],
+        ),
+        (
+            "good[T]: function () nothing { r: @array(@bit8, @size_of(T)) {} }",
+            &[],
+        ),
+    ];
+    for (declaration, wanted) in declarations {
+        let diags = check_src(&format!(
+            "{types}{declaration}\nmain: function () nothing {{ }}\n"
+        ));
+        assert_eq!(
+            codes_of(&diags),
+            wanted,
+            "{declaration}: {:?}",
+            messages(&diags)
+        );
+    }
+}

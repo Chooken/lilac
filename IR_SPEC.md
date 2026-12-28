@@ -267,7 +267,7 @@ Inside a region only `[A-Za-z0-9_]` appears:
 ```
 type    = basic | path | "R" type | "O" type | "I" path {type} "E"
         | "A" type number | "V" type number | "w" type | "F" ["KC"] {type} "E" {type} "E"
-        | "p" number ident | backref
+        | "p" number ident | "C" type ident | backref
 path    = ident | "N" path ident | backref
 ident   = decimal ["_"] bytes | "u" decimal ["_"] escaped
 number  = "_" | base62-digits "_"
@@ -289,7 +289,8 @@ backref = "B" number
   length) and `V` a vector (its lane, how many); `w` an `@format_args` (its writer); `F` a function type
   (parameters, `E`, results, `E`), `FKC` an
   `export function`; `p` a generic parameter (index and name: templates
-  only, never in verified IR).
+  only, never in verified IR); `C` a value as a generic argument (its type,
+  then its text as a program writes it, which no other value of the type has).
 - An identifier is its length in decimal, a `_` when its bytes start with
   a digit or `_`, then its bytes (`6Holder`, `4__Gen`). One with a byte
   outside `[A-Za-z0-9_]` (the `@` of `@builtin`) is `u`, then the same of

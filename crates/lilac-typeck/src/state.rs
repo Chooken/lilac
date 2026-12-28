@@ -30,6 +30,9 @@ pub(crate) struct Declarations {
     pub hooks: Hooks,
     /// Declared types of module constants.
     pub const_types: HashMap<DefId, TypeRef>,
+    /// The type of the value each generic parameter takes that takes one, by
+    /// its declaration and its place there (`value_args.rs`).
+    pub value_types: HashMap<(DefId, usize), TypeRef>,
     /// Each type alias met so far (`aliases::AliasState`).
     pub aliases: HashMap<DefId, aliases::AliasState>,
     /// The type conditions have (`condition_type.rs`), once
@@ -103,6 +106,8 @@ pub(crate) struct TypeLayouts {
     pub type_recursion_limited: HashSet<DefId>,
     /// Referents of `ref`s met while a type is laid out, laid out once it
     /// is (`Checker::ensure_type`).
+    /// Where the program names the outermost type being laid out.
+    pub named_at: Option<Span>,
     pub deferred_refs: Vec<(TypeRef, Span)>,
     /// Concrete array types met so far, with a span that names each, for
     /// the element hook check.
@@ -122,9 +127,12 @@ pub(crate) struct TypeLayouts {
 /// What computed array lengths need (`lengths.rs`).
 #[derive(Clone, Default)]
 pub(crate) struct Lengths {
-    /// Each computed array length, by the span of its expression
-    /// (`Checker::array_length`); `None` after its error.
+    /// Each computed array length that is the same everywhere, by the span of
+    /// its expression (`Checker::array_length`); `None` after its error.
     pub known: HashMap<Span, Option<u64>>,
+    /// Where the declaration being resolved last wrote a value worked out from
+    /// a generic parameter (`Checker::open_value`).
+    pub open: Option<Span>,
     /// The constants and functions being checked, outermost first.
     pub checking: Vec<DefId>,
     /// The names of the locals the body being checked has declared so far.

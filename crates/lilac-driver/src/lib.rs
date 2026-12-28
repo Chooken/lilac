@@ -177,13 +177,21 @@ impl Analysis {
                 kind: lilac_hir::SemanticKind::Namespace,
             });
         // A generic parameter's declaration colors like its uses.
-        let generics = resolved
-            .ids()
-            .flat_map(|id| &resolved.def(id).generic_spans)
-            .map(|&span| lilac_hir::SemanticSite {
-                span,
-                kind: lilac_hir::SemanticKind::UserType,
-            });
+        let generics = resolved.ids().flat_map(|id| {
+            let def = resolved.def(id);
+            def.generic_spans
+                .iter()
+                .enumerate()
+                .map(|(position, span)| {
+                    let takes_value = matches!(def.generic_types.get(position), Some(Some(_)));
+                    let kind = if takes_value {
+                        lilac_hir::SemanticKind::Constant
+                    } else {
+                        lilac_hir::SemanticKind::UserType
+                    };
+                    lilac_hir::SemanticSite { span: *span, kind }
+                })
+        });
         let semantics = merge_semantics(
             std::mem::take(&mut hir.semantics)
                 .into_iter()

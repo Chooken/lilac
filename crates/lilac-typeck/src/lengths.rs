@@ -11,27 +11,53 @@
 use lilac_ast::{Expr, FuncDecl, Type as AstType, TypeShape};
 use lilac_const::{ConstantPanic, Evaluator, Value};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
-use lilac_hir::{FuncKey, HirBlock, HirCallee, HirExpr, HirExprKind};
+use lilac_hir::{FuncKey, HirBlock, HirCallee, HirExpr, HirExprKind, SemanticKind};
 use lilac_resolve::{DefId, DefKind};
 use lilac_span::hash::HashSet;
 use lilac_span::Span;
+use lilac_ty::{Builtin, Length, TypeRef};
 
 use crate::body::FnCx;
 use crate::literals::integer_magnitude;
-use crate::{Checker, Env, State};
+use crate::{Checker, State};
 
 impl Checker<'_> {
-    /// The length `len` spells, from 1 to `u32::MAX` (LLVM's array limit);
-    /// `None` after an error. Each is worked out once.
-    pub(crate) fn array_length(&mut self, len: &Expr) -> Option<u64> {
-        let number = self.constant_number(len)?;
+    /// The length `len` spells, from 1 to `u32::MAX` (LLVM's array limit), or
+    /// the generic parameter that says it; `None` after an error.
+    pub(crate) fn array_length(&mut self, len: &Expr) -> Option<Length> {
+        if let Expr::Ident(name, span) = len {
+            let index = self.value_param(name).filter(|_| !self.is_local(name));
+            if let Some(index) = index {
+                let ty = self.scope_value_type(index)?;
+                self.record_semantic(*span, SemanticKind::Constant);
+                if !ty.is_error() && !self.is_integer(ty) {
+                    self.not_an_integer(ty, *span);
+                    return None;
+                }
+                return (!ty.is_error()).then(|| Length::Param(self.env_param(index).id));
+            }
+        }
+        match self.constant_number(len) {
+            Number::Known(number) => {
+                let number = self.length_in_range(number, len.span())?;
+                Some(Length::Known(number))
+            }
+            Number::Open => Some(Length::Param(self.open_value(len.span()).id)),
+            Number::Failed => None,
+        }
+    }
+
+    /// How many lanes `len` says a vector has, which is the same for every
+    /// instance of a generic; `None` after an error.
+    pub(crate) fn vector_length(&mut self, len: &Expr) -> Option<u64> {
+        let number = self.settled_number(len)?;
         self.length_in_range(number, len.span())
     }
 
     /// The lane `lane` names in a `@vector_shuffle` of `count` lanes in all;
     /// `None` after an error.
     pub(crate) fn lane_number(&mut self, lane: &Expr, count: u64) -> Option<u64> {
-        let number = self.constant_number(lane)?;
+        let number = self.settled_number(lane)?;
         if let Some(lane) = number.filter(|lane| *lane < u128::from(count)) {
             return u64::try_from(lane).ok();
         }
@@ -45,81 +71,80 @@ impl Checker<'_> {
         None
     }
 
-    /// The integer `len` spells (`Some(None)` for a literal too large);
-    /// `None` after an error. Each is worked out once.
+    /// The integer `len` spells (`Some(None)` for a literal too large), which
+    /// may hang on no generic argument; `None` after an error.
     #[allow(clippy::option_option)]
-    fn constant_number(&mut self, len: &Expr) -> Option<Option<u128>> {
+    fn settled_number(&mut self, len: &Expr) -> Option<Option<u128>> {
+        match self.constant_number(len) {
+            Number::Known(number) => Some(number),
+            Number::Failed => None,
+            Number::Open => {
+                self.not_constant(len.span(), None, Place::Length);
+                None
+            }
+        }
+    }
+
+    /// The integer `len` spells. One that hangs on nothing generic is worked
+    /// out once, and so is an error.
+    fn constant_number(&mut self, len: &Expr) -> Number {
         if let Expr::Number(text, _) = len {
-            return Some(integer_magnitude(text));
+            return Number::Known(integer_magnitude(text));
         }
         let span = len.span();
         if let Some(known) = self.lengths.known.get(&span) {
-            return known.map(|known| Some(known.into()));
+            return known.map_or(Number::Failed, |known| Number::Known(Some(known.into())));
         }
-        let known = self.computed_number(len);
-        self.lengths.known.insert(span, known);
-        known.map(|known| Some(known.into()))
+        let number = self.computed_number(len);
+        match number {
+            Number::Known(known) if self.env.params.is_empty() => {
+                let known = known.and_then(|known| u64::try_from(known).ok());
+                self.lengths.known.insert(span, known);
+            }
+            Number::Failed => {
+                self.lengths.known.insert(span, None);
+            }
+            _ => {}
+        }
+        number
     }
 
     fn length_in_range(&mut self, len: Option<u128>, span: Span) -> Option<u64> {
-        let len = len
-            .and_then(|len| u32::try_from(len).ok())
-            .filter(|len| *len > 0);
+        let len = len.filter(|len| is_array_length(*len));
         if len.is_none() {
-            self.diags.emit(
-                Diagnostic::error(codes::E060, "an array length must be from 1 to 0xffffffff")
-                    .label(span, true, "not a valid length"),
-            );
+            self.diags.emit(Self::bad_length(span));
         }
-        len.map(u64::from)
+        len.and_then(|len| u64::try_from(len).ok())
     }
 
-    fn computed_number(&mut self, len: &Expr) -> Option<u64> {
-        let span = len.span();
-        if let Some((name, at)) = self.local_in(len) {
-            self.diags.emit(
-                Diagnostic::error(codes::E093, "an array length must be constant")
-                    .label(at, true, format!("`{name}` has a value only when the program runs"))
-                    .help("an array's length is part of its type: use a constant (`SIZE: @bit32 => 16`)"),
-            );
-            return None;
-        }
-        let errors = self.diags.error_count();
-        // A type being laid out is no part of what the length uses.
-        let stack = std::mem::take(&mut self.layouts.type_stack);
-        let deferred = std::mem::take(&mut self.layouts.deferred_refs);
-        // The length is the same for every instance, so a generic parameter
-        // in scope stays abstract.
-        let env = Env {
-            args: Vec::new(),
-            ..self.env.clone()
-        };
-        let hir = self.with_env(env, |c| {
-            let mut fcx = FnCx::new(Span::dummy());
-            c.check_expr(&mut fcx, len, None)
-        });
-        let cycle = self.check_used(&hir);
-        self.layouts.type_stack = stack;
-        self.layouts.deferred_refs = deferred;
-        if hir.ty.is_error() || self.diags.error_count() > errors {
-            return None;
-        }
-        if let Some(cycle) = cycle {
-            let name = self.res.def(cycle).name.clone();
-            let _ = self.length_cycle(&name, span);
-            return None;
-        }
-        let value = match Evaluator::new(&*self).constant_or_panic(&hir) {
-            Ok(value) => value,
-            Err(panic) => {
-                self.not_constant(&hir, panic.as_ref());
-                return None;
+    /// `E060` for a length at `span` that no array has.
+    pub(crate) fn bad_length(span: Span) -> Diagnostic {
+        Diagnostic::error(codes::E060, "an array length must be from 1 to 0xffffffff").label(
+            span,
+            true,
+            "not a valid length",
+        )
+    }
+
+    fn computed_number(&mut self, len: &Expr) -> Number {
+        let (value, ty) = match self.constant_of(len, None, Place::Length) {
+            Constant::Known(value, ty) => (value, ty),
+            Constant::Open => return Number::Open,
+            Constant::Failed => return Number::Failed,
+            Constant::Text(_) => {
+                self.not_an_integer(Builtin::ByteBuffer.value(), len.span());
+                return Number::Failed;
             }
         };
         if let Some(bits) = integer(&value) {
-            return Some(bits);
+            return Number::Known(Some(bits.into()));
         }
-        let found = self.show(hir.ty);
+        self.not_an_integer(ty, len.span());
+        Number::Failed
+    }
+
+    fn not_an_integer(&mut self, found: TypeRef, span: Span) {
+        let found = self.show(found);
         self.diags.emit(
             Diagnostic::error(
                 codes::E010,
@@ -127,7 +152,65 @@ impl Checker<'_> {
             )
             .label(span, true, "an array length is an integer"),
         );
-        None
+    }
+
+    /// The constant `expr` spells, which `place` needs, of the type `want`
+    /// where there is one.
+    pub(crate) fn constant_of(
+        &mut self,
+        expr: &Expr,
+        want: Option<TypeRef>,
+        place: Place,
+    ) -> Constant {
+        let span = expr.span();
+        if let Some((name, at)) = self.local_in(expr) {
+            self.diags.emit(
+                Diagnostic::error(codes::E093, place.must_be_constant())
+                    .label(
+                        at,
+                        true,
+                        format!("`{name}` has a value only when the program runs"),
+                    )
+                    .help(place.use_a_constant()),
+            );
+            return Constant::Failed;
+        }
+        let errors = self.diags.error_count();
+        // A type being laid out is no part of what the value uses.
+        let stack = std::mem::take(&mut self.layouts.type_stack);
+        let deferred = std::mem::take(&mut self.layouts.deferred_refs);
+        let mut fcx = FnCx::new(Span::dummy());
+        let mut hir = self.check_expr(&mut fcx, expr, want.map(|ty| ty.id));
+        let text = self.literal_text(&hir);
+        if let Some(want) = want {
+            hir = self.coerce(hir, want, span);
+        }
+        let open = self.hangs_on_argument(&hir);
+        let cycle = if open { None } else { self.check_used(&hir) };
+        self.layouts.type_stack = stack;
+        self.layouts.deferred_refs = deferred;
+        if hir.ty.is_error() || self.diags.error_count() > errors {
+            return Constant::Failed;
+        }
+        if let Some(cycle) = cycle {
+            let name = self.res.def(cycle).name.clone();
+            let _ = self.length_cycle(&name, span);
+            return Constant::Failed;
+        }
+        if let Some(text) = text {
+            return Constant::Text(text);
+        }
+        if open {
+            return Constant::Open;
+        }
+
+        match Evaluator::new(&*self).constant_or_panic(&hir) {
+            Ok(value) => Constant::Known(value, hir.ty),
+            Err(panic) => {
+                self.not_constant(hir.span, panic.as_ref(), place);
+                Constant::Failed
+            }
+        }
     }
 
     /// `E093` at `span`, inside an array length: `name`, a definition or a
@@ -142,17 +225,22 @@ impl Checker<'_> {
         )
     }
 
-    /// The length `hir` has no value, or panics.
-    fn not_constant(&mut self, hir: &HirExpr, panic: Option<&ConstantPanic>) {
+    /// What is at `span` has no value, or panics.
+    fn not_constant(&mut self, span: Span, panic: Option<&ConstantPanic>, place: Place) {
         let diagnostic = match panic {
             Some(panic) => {
-                Diagnostic::error(codes::E085, panic.message()).label(hir.span, true, panic.label())
+                Diagnostic::error(codes::E085, panic.message()).label(span, true, panic.label())
             }
-            None => Diagnostic::error(codes::E093, "an array length must be constant")
-                .label(hir.span, true, "not a constant expression")
+            None => Diagnostic::error(codes::E093, place.must_be_constant())
+                .label(span, true, "not a constant expression")
                 .help("use literals, constants, and `=>` functions of them"),
         };
         self.diags.emit(diagnostic);
+    }
+
+    /// Whether the body being checked has declared a local named `name`.
+    pub(crate) fn is_local(&self, name: &str) -> bool {
+        self.lengths.body_locals.contains(name)
     }
 
     /// The local of the body being checked that `len` names, if any.
@@ -227,7 +315,14 @@ impl Checker<'_> {
     /// another such type, by the last name of their path. Two types of one
     /// name count as one: being listed only moves a hook later.
     pub(crate) fn computed_length_types(&self) -> HashSet<String> {
-        let mut late: HashSet<String> = HashSet::default();
+        // One that takes a value needs what the value does.
+        let mut late: HashSet<String> = self
+            .res
+            .ids()
+            .map(|id| self.res.def(id))
+            .filter(|def| def.is_type() && def.generic_types.iter().any(Option::is_some))
+            .map(|def| def.name.clone())
+            .collect();
         loop {
             let before = late.len();
             for id in self.res.ids() {
@@ -287,8 +382,63 @@ pub(crate) fn needs_length(ty: &AstType, late: &HashSet<String>) -> bool {
             .chain(func.failures.iter().flatten())
             .any(|slot| needs_length(&slot.ty, late)),
         TypeShape::FormatArgs { writer } => needs_length(writer, late),
+        TypeShape::Value(_) => true,
         TypeShape::SelfType | TypeShape::Omitted | TypeShape::Error => false,
     }
+}
+
+/// Whether an array may have `len` elements.
+pub(crate) fn is_array_length(len: u128) -> bool {
+    (1..=u32::MAX.into()).contains(&len)
+}
+
+/// Where a constant is needed.
+#[derive(Clone, Copy)]
+pub(crate) enum Place {
+    /// An array's length, or a number like it.
+    Length,
+    /// A generic argument.
+    Argument,
+}
+
+impl Place {
+    fn must_be_constant(self) -> &'static str {
+        match self {
+            Self::Length => "an array length must be constant",
+            Self::Argument => "a generic argument must be constant",
+        }
+    }
+
+    fn use_a_constant(self) -> &'static str {
+        match self {
+            Self::Length => {
+                "an array's length is part of its type: use a constant (`SIZE: @bit32 => 16`)"
+            }
+            Self::Argument => {
+                "a generic argument is part of a type: use a constant (`SIZE: @bit32 => 16`)"
+            }
+        }
+    }
+}
+
+/// What a constant expression is.
+pub(crate) enum Constant {
+    /// This value, of this type.
+    Known(Value, TypeRef),
+    /// A text literal.
+    Text(Vec<u8>),
+    /// It hangs on a generic argument, in a template.
+    Open,
+    /// An error, reported.
+    Failed,
+}
+
+/// [`Constant`], for an integer (`Known(None)` is a literal too large).
+#[derive(Clone, Copy)]
+enum Number {
+    Known(Option<u128>),
+    Open,
+    Failed,
 }
 
 /// A definition a value may be computed from.

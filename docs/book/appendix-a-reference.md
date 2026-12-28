@@ -52,6 +52,7 @@ name: function (a: A) C => expression           // a one-expression function
 name: function (a: A) out: C else error: E      // a function that can fail
 name[T]: function (value: T) T => value         // a generic function
 Name[T]: structure { value: T }                 // a generic structure
+Name[N: Int]: structure { ... }                 // one that takes a value: `Name[5]`
 NAME: Type => value                             // a constant
 name: Type = value                              // a global variable
 name: thread_local Type = value                 // one for each thread
@@ -108,7 +109,7 @@ loop if view.next() -> item: readonly T { }  // loop while something is found
 | `a.b` | a field, method, variant or namespace member | |
 | `.Name` | an either's variant, when the type is known | |
 | `f(x)`, `f[T](x)` | a call; a generic's types are worked out when left out | |
-| `T[A]` | a generic with its type arguments | |
+| `T[A]`, `T[5]` | a generic with its arguments, types or values | |
 | `$"... {x} ..."` | a format string, each hole with `@format` | |
 
 An operator finds its hook by the exact types on both sides: `Int + Int`

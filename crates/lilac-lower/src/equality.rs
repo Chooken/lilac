@@ -234,7 +234,7 @@ impl Lower<'_> {
         set(&mut state, "equal", 0, LirTy::Bit(8));
         let differ = state.label();
         if let TypeKind::Array { elem, len } = *self.types.kind(ty.id) {
-            self.elements_equal(&mut state, ty, TypeRef::value(elem), len, &differ);
+            self.elements_equal(&mut state, ty, TypeRef::value(elem), len.settled(), &differ);
         } else {
             if let Some(Layout::Enum { tag, .. }) = self.layout(ty.id) {
                 let tag = self.lir_ty(TypeRef::value(*tag));

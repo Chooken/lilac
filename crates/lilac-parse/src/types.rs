@@ -7,6 +7,7 @@ use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_lex::{Token, TokenKind};
 use lilac_span::Span;
 
+use crate::expr::{binary_op, starts_expression};
 use crate::{join_spans, Parser};
 
 impl Parser {
@@ -243,7 +244,7 @@ impl Parser {
         self.expect(diags, TokenKind::LBracket, "`[` to open generic arguments")?;
         let mut args = Vec::new();
         loop {
-            args.push(self.parse_type_inner(diags)?);
+            args.push(self.parse_generic_arg(diags)?);
             match self.peek().kind {
                 TokenKind::Comma => {
                     self.bump();
@@ -261,6 +262,71 @@ impl Parser {
                 }
             }
         }
+    }
+
+    /// One generic argument: a type, or a value (`5`, `WIDTH * 2`, `.Rows`).
+    fn parse_generic_arg(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+    ) -> Result<Type, ErrorGuaranteed> {
+        if !self.value_argument_follows() {
+            return self.parse_type_inner(diags);
+        }
+        let value = self.with_struct_lit(true, |p| p.parse_expr(diags))?;
+        let span = value.span();
+        let shape = TypeShape::Value(Box::new(value));
+        Ok(plain_type(shape, span, false, span))
+    }
+
+    /// Whether the generic argument here can only be a value. A name or path
+    /// alone may be either, and reads as a type.
+    fn value_argument_follows(&self) -> bool {
+        match self.peek().kind {
+            TokenKind::Ident | TokenKind::At => {}
+            // `self` and `unknown` start a type, as `ref` and `function` do.
+            TokenKind::KwSelf
+            | TokenKind::KwUnknown
+            | TokenKind::KwRef
+            | TokenKind::KwFunction
+            | TokenKind::KwExport
+            | TokenKind::KwNothing => return false,
+            kind => return starts_expression(kind),
+        }
+        // `readonly T`, `scoped function (…)`.
+        if self.peek().kind == TokenKind::Ident
+            && matches!(
+                self.peek_at(1).kind,
+                TokenKind::Ident | TokenKind::At | TokenKind::KwRef | TokenKind::KwFunction
+            )
+        {
+            return false;
+        }
+
+        let is_builtin = self.peek().kind == TokenKind::At;
+        let name = self.peek_at(usize::from(is_builtin));
+        let mut at = usize::from(is_builtin) + 1;
+        while self.peek_at(at).kind == TokenKind::Dot {
+            at += 2;
+        }
+        // `@array(T, 4)` is a type, and `@size_of(T)` a value.
+        let takes_operands = matches!(name.text.as_str(), "array" | "vector" | "format_args");
+        let opens = match self.peek_at(at).kind {
+            TokenKind::LBracket => true,
+            TokenKind::LParen => is_builtin && takes_operands,
+            _ => false,
+        };
+        if opens {
+            match self.after_group(at) {
+                Some(after) => at = after,
+                None => return false,
+            }
+        }
+        let after = self.peek_at(at).kind;
+        after == TokenKind::Dot
+            || after == TokenKind::LParen
+            || after == TokenKind::LBrace
+            || after == TokenKind::KwAs
+            || binary_op(after).is_some()
     }
 
     /// Parses `(Type, length)` after `name`, `@array` or `@vector`; the
@@ -645,6 +711,7 @@ impl Parser {
         let decl = FuncDecl {
             generic_params: Vec::new(),
             generic_spans: Vec::new(),
+            generic_types: Vec::new(),
             params: func.params.into_iter().map(closure_param).collect(),
             returns: func.returns,
             failures: func.failures,

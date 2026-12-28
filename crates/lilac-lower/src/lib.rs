@@ -654,12 +654,14 @@ impl Lower<'_> {
             TypeKind::Unknown => LirTy::Named("unknown".to_owned()),
             TypeKind::Object(_) | TypeKind::Instance { .. } => LirTy::Named(self.type_name(ty.id)),
             TypeKind::Array { elem, len } => {
-                LirTy::Array(Box::new(self.lir_ty(TypeRef::value(*elem))), *len)
+                LirTy::Array(Box::new(self.lir_ty(TypeRef::value(*elem))), len.settled())
             }
             TypeKind::Vector { elem, len } => {
                 LirTy::Vector(Box::new(self.lir_ty(TypeRef::value(*elem))), *len)
             }
-            TypeKind::Param { .. } | TypeKind::Error => LirTy::Named("error".to_owned()),
+            TypeKind::Param { .. } | TypeKind::Value { .. } | TypeKind::Error => {
+                LirTy::Named("error".to_owned())
+            }
         };
         if ty.is_ref {
             base.to_ref()

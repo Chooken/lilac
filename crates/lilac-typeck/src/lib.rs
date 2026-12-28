@@ -57,6 +57,7 @@ mod tags;
 mod testing;
 mod threads;
 mod types;
+mod value_args;
 mod vectors;
 
 #[cfg(test)]
@@ -260,6 +261,8 @@ pub(crate) enum TypeState {
 pub(crate) struct GenericParam {
     /// The definition that declares it: a member's own, or its type.
     pub owner: DefId,
+    /// Its place among those.
+    pub position: usize,
     /// Its name.
     pub name: String,
 }
@@ -524,6 +527,7 @@ impl Checker<'_> {
         }
         self.finish_type_hooks();
         self.check_array_hooks();
+        self.check_value_types();
         self.check_thread_locals();
         self.drain_queue();
         if !self.options.check_unused {
@@ -723,8 +727,10 @@ impl Checker<'_> {
             .chain([def])
             .flat_map(|owner| {
                 let names = &self.res.def(owner).generic_params;
-                names.iter().map(move |name| GenericParam {
+                let names = names.iter().enumerate();
+                names.map(move |(position, name)| GenericParam {
                     owner,
+                    position,
                     name: name.clone(),
                 })
             })
@@ -1156,8 +1162,12 @@ impl Checker<'_> {
                     elem: other,
                     len: other_len,
                 },
-            )
-            | (
+            ) => {
+                let lengths = len.known().zip(other_len.known());
+                lengths.is_none_or(|(len, other)| len == other)
+                    && self.could_match_in(*elem, *other, matched)
+            }
+            (
                 TypeKind::Vector { elem, len },
                 TypeKind::Vector {
                     elem: other,

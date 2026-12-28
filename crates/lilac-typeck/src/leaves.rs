@@ -193,7 +193,7 @@ impl Checker<'_> {
             TypeKind::Array { elem, len } => {
                 let (elem, len) = (*elem, *len);
                 self.leaf_count(TypeRef::value(elem), counts)
-                    .saturating_mul(len)
+                    .saturating_mul(len.settled())
             }
             _ => match self.object_fields(ty.id) {
                 Some(fields) => fields.iter().fold(0u64, |sum, (_, field)| {
@@ -213,7 +213,7 @@ impl Checker<'_> {
             if let TypeKind::Array { elem, len } = *self.types.kind(ty.id) {
                 let elem = TypeRef::value(elem);
                 let stride = self.size_of_laid_out(elem).size;
-                for index in 0..len {
+                for index in 0..len.settled() {
                     let at = offset + stride * index;
                     self.collect_leaves(elem, format!("{path}[{index}]"), at, leaves);
                 }

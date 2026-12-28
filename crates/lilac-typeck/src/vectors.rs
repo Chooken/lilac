@@ -52,7 +52,7 @@ impl Checker<'_> {
             );
             return TypeRef::ERROR;
         }
-        let Some(len) = self.array_length(len) else {
+        let Some(len) = self.vector_length(len) else {
             return TypeRef::ERROR;
         };
         TypeRef {

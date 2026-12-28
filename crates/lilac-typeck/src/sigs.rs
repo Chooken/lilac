@@ -92,6 +92,7 @@ impl Checker<'_> {
         }
         let parent = d.parent;
         let env = self.env_of(def, Vec::new(), None);
+        self.lengths.open = None;
         self.with_env(env, |c| {
             let mut ok = true;
             let mut slot = |c: &mut Self, param: &lilac_ast::Param| -> TypeRef {
@@ -117,6 +118,18 @@ impl Checker<'_> {
                 .chain(decl.failures.iter().flatten())
                 .map(|p| slot(c, p))
                 .collect();
+            // It is resolved once for every instance.
+            if let Some(span) = c.lengths.open.take() {
+                c.diags.emit(
+                    Diagnostic::error(
+                        codes::E093,
+                        "a signature cannot work out a value from a generic parameter",
+                    )
+                    .label(span, true, "only a parameter's name can stand here")
+                    .help("take the result as a generic parameter of its own"),
+                );
+                return None;
+            }
             for (out, ty) in decl
                 .returns
                 .iter()

@@ -426,8 +426,8 @@ impl Checker<'_> {
             return Err(self.callee_failed(fcx, args, error));
         }
         let mut key_args = type_args;
-        for arg in generic_args {
-            let arg = self.generic_argument(arg);
+        for (position, arg) in generic_args.iter().enumerate() {
+            let arg = self.generic_argument(def, position, arg);
             if arg.is_error() {
                 // `generic_argument` reported it.
                 return Err(self.callee_failed(fcx, args, self.diags.already_reported()));
