@@ -93,11 +93,16 @@ String: structure {
             return
         }
 
-        // A hole can read this string, even through another @format.
-        // Finish reading it before changing either its bytes or its length.
-        piece: String = String.EMPTY
-        Formatter.over[String](ref piece, ref String.append_raw).write(format)
-        self.append_raw(piece.byte_slice())
+        out: StringAppender {
+            text = ref self
+            start = start
+            address = self.address()
+            written = 0
+            grown = String.EMPTY
+            has_grown = false
+        }
+        Formatter.over[StringAppender](ref out, ref StringAppender.write).write(format)
+        out.finish()
         self.repair_from(start)
     }
 
@@ -1194,6 +1199,37 @@ String: structure {
             }
         }
 
+        /// Where the text is.
+        address: function (self: readonly String) @bit_native => @ptr_to_address(ref self.byte_slice().base() as ref unknown)
+
+        /// Puts `bytes`, then a zero byte, at `end`, at or past the end of the
+        /// text, which stays as long as it was. Fails when they do not fit.
+        write_past_end: function (self, end: Int, bytes: UnsafeSlice[Byte]) nothing else nothing {
+            match self.layout {
+                .Inline -> inline: ref StringInline {
+                    inline.write_past_end(end, bytes) else fail
+                }
+
+                .Heap -> heap: ref StringHeap {
+                    heap.write_past_end(end, bytes) else fail
+                }
+            }
+        }
+
+        /// The first `end` bytes, which may lie past the end of the text, then
+        /// `bytes`, in new memory with room for more, from the same allocator.
+        grown_with: function (self: readonly String, end: Int, bytes: UnsafeSlice[Byte]) grown: String {
+            allocator: Heap.Allocator = match self.layout {
+                .Inline => Heap.get_default_allocator()
+                .Heap -> heap: readonly StringHeap => heap.get_allocator()
+            }
+
+            heap: StringHeap = .with_room((end + bytes.get_count()) * 2, allocator)
+            heap.add(UnsafeSlice[Byte].new(ref self.byte_slice().base(), end))
+            heap.add(bytes)
+            grown = String { layout = .Heap(heap) }
+        }
+
         /// Makes the bytes from `start` to the end valid UTF-8, each bad
         /// sequence becoming U+FFFD. The bytes before `start` must be
         /// valid already: they end on a whole scalar, so no sequence
@@ -1245,7 +1281,7 @@ String: structure {
             self.append_raw(rest.slice(Range.of(run, at)))
         }
 
-        /// Shortens the string to its first `count` bytes.
+        /// Sets how many bytes the string has, which must have been written.
         truncate: function (self, count: Int) nothing {
             match self.layout {
                 .Inline -> inline: ref StringInline {
@@ -1285,6 +1321,59 @@ String: structure {
                 return
             }
             equal = Unicode.canonically_equal(text, literal)
+        }
+    }
+}
+
+private {
+    /// Adds what a format writes to `text`, which the format's holes may read
+    /// meanwhile, even through another `@format`. So `text` keeps its length and
+    /// its memory until [finish]: the new bytes go past its end, or once they no
+    /// longer fit there, into a longer copy. A hole that changes `text` would
+    /// lose what was written past its end, so that panics.
+    StringAppender: scoped structure {
+        text: ref String
+        /// How many bytes `text` has, and where they are.
+        start: Int
+        address: @bit_native
+        /// How many bytes were put past the end of `text`.
+        written: Int
+        /// `text` and all that was written, once `has_grown`.
+        grown: String
+        has_grown: Bool
+
+        write: function (self, bytes: UnsafeSlice[Byte]) nothing {
+            if self.has_grown {
+                self.grown.append_raw(bytes)
+                return
+            }
+
+            self.check_unchanged()
+            end: Int = self.start + self.written
+
+            if self.text.write_past_end(end, bytes) {
+                self.written += bytes.get_count()
+            } else {
+                self.grown = self.text.grown_with(end, bytes)
+                self.has_grown = true
+            }
+        }
+
+        /// Makes what was written part of the text. The holes were read by now.
+        finish: function (self) nothing {
+            self.check_unchanged()
+
+            if self.has_grown {
+                Standard.Memory.swap[String](ref self.text, ref self.grown)
+            } else {
+                self.text.truncate(self.start + self.written)
+            }
+        }
+
+        check_unchanged: function (self: readonly StringAppender) nothing {
+            if @builtin.Build.runtime_checks and (self.text.count() != self.start or self.text.address() != self.address) {
+                @check_failed("A string changed while a format was being added to it.")
+            }
         }
     }
 }
@@ -1335,6 +1424,21 @@ StringInline: structure {
         text.move_to(buffer_slice, self.count)
         self.count += count.to_uint8_wrapping()
         self.terminate()
+    }
+
+    /// Puts `bytes`, then a zero byte, at `end`, without counting them; fails
+    /// when they do not fit.
+    write_past_end: function (self, end: Int, bytes: UnsafeSlice[Byte]) nothing else nothing {
+        if end + bytes.get_count() > SIZE {
+            fail
+        }
+
+        whole: UnsafeSlice[Byte].new(
+            ref self.buffer as ref unknown as ref Byte,
+            @array_len(self.buffer)
+        )
+        bytes.copy_to(whole, end)
+        whole.get(end + bytes.get_count()) = 0
     }
 
     get_slice: function (self: readonly StringInline) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
@@ -1418,6 +1522,20 @@ StringHeap: structure {
         self.terminate()
     }
 
+    /// Puts `bytes`, then a zero byte, at `end`, without counting them; fails
+    /// when they do not fit.
+    write_past_end: function (self, end: Int, bytes: UnsafeSlice[Byte]) nothing else nothing {
+        if end + bytes.get_count() > self.capacity() {
+            fail
+        }
+
+        whole: UnsafeSlice[Byte] = self.memory.get_slice()
+        bytes.copy_to(whole, end)
+        whole.get(end + bytes.get_count()) = 0
+    }
+
+    get_allocator: function (self: readonly StringHeap) Heap.Allocator => self.memory.get_allocator()
+
     /// Replaces the bytes `range` covers with `piece`, which must not view
     /// this text.
     splice: function (self, range: Range, piece: UnsafeSlice[Byte]) nothing {
@@ -1431,7 +1549,7 @@ StringHeap: structure {
         self.terminate()
     }
 
-    /// Shortens the text to its first `count` bytes.
+    /// Sets how many bytes the text has, which must have been written.
     truncate: function (self, count: Int) nothing {
         self.length = count
         self.terminate()

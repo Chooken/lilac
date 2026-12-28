@@ -10,6 +10,15 @@ private {
             out.write($"<{self.text}>")
         }
     }
+
+    Meddler: scoped structure {
+        text: ref String
+
+        @format: function (self: ref Meddler, out: ref Formatter) nothing {
+            self.text = "short"
+            out.write("written")
+        }
+    }
 }
 
 test "appending a format reads the original string in every hole" {
@@ -65,4 +74,23 @@ test "a buffered string writer also finishes reading before it appends" {
     buffer.writer().write($"before\n<{text}>\n") else { fail_with("write failed") }
     buffer.writer().flush() else { fail_with("flush failed") }
     expect_equal(text, $"{original}before\n<{original}>\n")
+}
+
+test "appending keeps every hole's text through growth and in spare room" {
+    text: String = "abc"
+    round: Int = 0
+
+    loop if round < 40 {
+        before: String = text
+        text.add($"{round}{before.character_at(0)}{text.view().starts_with("abc")}")
+        expect_equal(text, $"{before}{round}atrue")
+        round += 1
+    }
+}
+
+test "a format may not change the string it is added to" {
+    text: String = "a string that is long enough for the heap, one"
+    meddler: Meddler { text = ref text }
+    expect_check_failed("A string changed while a format was being added to it.")
+    text.add($"[{meddler}]")
 }
