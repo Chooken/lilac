@@ -9,6 +9,8 @@ using Standard
 /// ```
 DepthTarget: scoped structure {
     texture: readonly Texture
+    /// Which of its layers.
+    layer: Int
     /// What happens to the depths at the start.
     load: LoadOp
     /// What happens to them at the end.
@@ -21,11 +23,18 @@ DepthTarget: scoped structure {
     new: function (texture: readonly Texture) target: DepthTarget {
         target = DepthTarget {
             texture = ref texture
+            layer = 0
             load = .Clear
             store = .DontCare
             clear_depth = 1.0
             cycle = false
         }
+    }
+
+    /// The same, into `layer` of a texture with several, from 0 to 255.
+    with_layer: function (self: DepthTarget, layer: Int) target: DepthTarget {
+        target = self
+        target.layer = layer
     }
 
     /// The same, with `load` at the start.
@@ -59,7 +68,7 @@ DepthTarget: scoped structure {
             cycle = self.cycle
             clear_stencil = 0
             mip_level = 0
-            layer = 0
+            layer = self.layer.to_uint8_wrapping()
         }
     }
 }
