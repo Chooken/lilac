@@ -21,7 +21,7 @@ The goals behind it:
 | Stage | What | Needs | Size |
 |---|---|---|---|
 | 11 | CI passes on every system | one more run | M |
-| 24 | Collections of things that can't be copied | a choice for its last step | M |
+| 24 | Collections of things that can't be copied | nothing | M |
 | 23 | Quicker and better tests, and code that updates itself | nothing | L |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
 | 18 | Android | 17's surface | XL |
@@ -34,7 +34,7 @@ CI is what shows it working.
 
 17 and 18 wait for hardware.
 
-**24 is next, then 23.** Only 24.3 needs a choice first. Everything else waits for something: a
+**24 is next, then 23.** Neither needs anybody. Everything else waits for something: a
 push, hardware or a reason. Waffle waits for nothing here.
 
 ## Ground rules
@@ -123,15 +123,6 @@ holds. Only hooks may go inside, and what is inside is always checked.
 
 - **Done when** each of the four holds a type that only moves, through growing, removing and
   sorting, and every value drops exactly once.
-
-### 24.3 A new form for `@sendable` and `@shareable` (S)
-
-They are written as functions that nobody calls. Recommended: `@sendable: always`, `@sendable: never`
-and `@sendable: if @is_sendable(T)`.
-
-- **Waits** for a choice of the three forms in the plan.
-- **Done when** the old form is gone from `Standard`, `libraries` and Waffle, and writing it is an
-  error that offers the new one.
 
 ---
 
@@ -425,6 +416,8 @@ before it becomes a step.
 
 ## Not planned
 
+- **A new form for `@sendable` and `@shareable`**, for now. Five were looked at, and each was
+  either too unlike the rest of Lilac or cluttered the type (`docs/conditional-hooks-plan.md`).
 - **`for` loops and `return` with a value.** Declined.
 - **C's `-ffast-math`**, or any setting that changes plain arithmetic. One for
   quicker math functions was measured, and saves too little (15.8).

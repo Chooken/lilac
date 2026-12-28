@@ -1,7 +1,7 @@
 # Hooks with a condition
 
-Agreed 2026-12-28, from the second language review. Part 1 is settled. Part 2 is settled in
-aim, and its spelling waits for a choice.
+Agreed 2026-12-28, from the second language review. Part 1 is to be built. Part 2 was
+looked at and left alone.
 
 ## Part 1: `if` around a hook
 
@@ -62,40 +62,20 @@ one that copying it doesn't.
 
 This replaces the rule of `copies-plan.md` that a list's elements must copy.
 
-## Part 2: a new form for `@sendable` and `@shareable`
+## Part 2: `@sendable` and `@shareable` stay as they are
 
 ```lilac
 @sendable: function () yes: @bit8 => @is_sendable(T)
 ```
 
-It is written as a function, but nothing calls it: the compiler reads the condition. `function
-()`, `yes` and `@bit8` say nothing, and a beginner has to ask what `0x1` means. The declarations
-in `lib` and `libraries` say one of three things: always, never, or when a condition holds.
+It is written as a function, though nothing calls it: the compiler reads the condition. These
+were looked at in its place, and none was liked (2026-12-28). Each was either too unlike the
+rest of Lilac, or cluttered the type:
 
-**Recommended:** say those three.
+- `@sendable: always`, `@sendable: never`, `@sendable: if @is_sendable(T)`
+- `if @is_sendable(T) { @sendable }`, which also has no way to say never
+- `@sendable => @is_sendable(T)`, where always is still `0x1`
+- `sendable`, `not sendable`, `sendable if @is_sendable(T)`, as statements in the type
+- `sendable structure`, where a condition doesn't fit
 
-```lilac
-@sendable: if @is_sendable(T)
-@shareable: always
-@sendable: never
-```
-
-`if` is the word part 1 uses. `always` and `never` are words only here, as `never` already is where a
-function says what it gives back.
-
-**Also possible:**
-
-| Form | Always | Never | With a condition | Against it |
-|---|---|---|---|---|
-| The one above | `@sendable: always` | `@sendable: never` | `@sendable: if @is_sendable(T)` | two words with a meaning only here |
-| The `if` of part 1 | `@sendable` | needs a form of its own | `if @is_sendable(T) { @sendable }` | three lines for one fact, and no way to say never |
-| A constant | `@sendable => true` | `@sendable => false` | `@sendable => @is_sendable(T)` | `true` is `Standard`'s, not the compiler's, so it would be `0x1` again |
-
-What stays the same in any of them:
-
-- A type that says nothing is judged by its parts.
-- The `///` above one is what `E100` quotes for why.
-- Each is said once in a type, and the condition is made of tests, `and`, `or` and `not`.
-
-The old form goes away, with an error whose fix writes the new one. `Standard`, `libraries`, the
-tests, `SPEC.md`, `E100`'s page and two places in Waffle change with it.
+Only someone writing a library with raw memory in it meets them.
