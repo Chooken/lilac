@@ -43,6 +43,17 @@ plain_support[T]: function (_target: readonly T) TerminalSupport => TerminalSupp
 Writer: scoped structure {
 
     private {
+        /// Whether a write can change a string that the format borrows.
+        appends_to_string: function (self: readonly Writer) result: Bool {
+            write: @bit_native = @ptr_to_address(self.functions.write as ref unknown)
+            result = write == @ptr_to_address(ref StringWriter.write_raw as ref unknown)
+
+            if write == @ptr_to_address(ref BufferedWriter.write as ref unknown) {
+                buffer: readonly BufferedWriter = self.target as ref BufferedWriter
+                result = buffer.inner_writer.appends_to_string()
+            }
+        }
+
         /// What is written to, with its type erased.
         target: ref unknown
         /// The target type's `WriterTable`, erased the same way.
@@ -100,6 +111,13 @@ Writer: scoped structure {
     /// Writes `format`'s text. On an error nothing more is written, and it
     /// fails with the first error once the format has run to its end.
     write: function (self, format: Format) nothing else error: Error {
+        // A string behind a writer may also appear in a hole.
+        if @format_args_holes(format) != 0x0 and self.appends_to_string() {
+            text: Gathered = gather(format)
+            self.write_bytes(text.bytes()) else fail
+            return
+        }
+
         out: WriterFormatter.over(self)
         out.formatter().write(format)
         if out.get_error() -> catch_error: Error {

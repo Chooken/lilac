@@ -2,7 +2,7 @@
 
 > Everything still to do, and nothing that is done (last tidied on
 > 2026-12-28). [The record of what is finished](roadmap-done.md) has stages
-> 0 to 10, 12 to 15, 20 to 22 and 25, plus the finished steps of 11, 16
+> 0 to 10, 12 to 15, 20 to 22, 25 and 26, plus the finished steps of 11, 16
 > and 17. Steps keep their numbers when they move there.
 
 The goals behind it:
@@ -21,7 +21,6 @@ The goals behind it:
 | Stage | What | Needs | Size |
 |---|---|---|---|
 | 11 | CI passes on every system | one more run | M |
-| 26 | Two ways to read freed memory | nothing | M |
 | 27 | What the review of stage 25 found | nothing | S-M |
 | 24 | Collections of things that can't be copied | nothing | M |
 | 23 | Quicker and better tests, and code that updates itself | nothing | L |
@@ -36,7 +35,7 @@ CI is what shows it working.
 
 17 and 18 wait for hardware.
 
-**26 is next, then 27, 24 and 23.** None of them needs anybody. Everything else waits for something: a
+**27 is next, then 24 and 23.** None of them needs anybody. Everything else waits for something: a
 push, hardware or a reason. Waffle waits for nothing here.
 
 ## Ground rules
@@ -105,41 +104,9 @@ The next run also has to show what was written since: starting a thread through
 Its `.natvis` has only been tried in WinDbg (13.4). Open a program in Visual
 Studio once and look.
 
-## Stage 26: Two ways to read freed memory
-
-Found on 2026-12-28 while reviewing stage 25. Both are older than it, but `for_each` and
-`StringView` make them easy to meet. They come first, since ordinary code with nothing unsafe
-in it breaks memory.
-
-### 26.2 A string added to itself (S)
-
-```lilac
-text: String = "a string that is long enough for the heap, one"
-i: Int = 0
-loop if i < 5 {
-    text.add($"<{text}>")
-    i += 1
-}
-```
-
-This crashes. `String.add` writes the pieces of the format straight into the string. When it
-grows, the old memory goes while a hole is still being read. With `text.view()` in the hole it
-writes garbage instead.
-
-- The old memory has to stay until the format is written, or the text has to be written somewhere
-  else first. The second must not slow the usual `add`, which is one of the hottest calls.
-- What a hole prints is the string as it was before the `add`, and it may be deep inside: a structure
-  whose `@format` prints a `ref` to the string.
-- Look for the same mistake wherever a `Formatter` writes into something a hole can read, such as
-  `add_line`.
-- **Done when** the string, its `view()`, one of its characters and such a structure all print
-  right, for text that grows from inline to the heap and on the heap, in Debug and Release.
-
----
-
 ## Stage 27: What the review of stage 25 found
 
-Stage 25 was reviewed on 2026-12-28 and stays as it is. These make it better.
+Follow-up work from the review of stage 25 on 2026-12-28.
 
 ### 27.1 Quicker lines (S)
 

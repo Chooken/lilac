@@ -1,0 +1,68 @@
+using Standard
+using Standard.Testing
+using Standard.Io as Io
+
+private {
+    BorrowedLabel: scoped structure {
+        text: readonly String
+
+        @format: function (self: readonly BorrowedLabel, out: ref Formatter) nothing {
+            out.write($"<{self.text}>")
+        }
+    }
+}
+
+test "appending a format reads the original string in every hole" {
+    text: String = "abcdefghijkl"
+    expected: String = text
+    i: Int = 0
+
+    loop if i < 5 {
+        text.add($"<{text}>")
+        expected = $"{expected}<{expected}>"
+        expect_equal(text, expected)
+        i += 1
+    }
+
+    text.add_line($"{text.view()}:{text.character_at(0)}:{text}")
+    expected = $"{expected}{expected}:a:{expected}\n"
+    expect_equal(text, expected)
+}
+
+test "appending a format can read the string through another formatter" {
+    text: String = "a string that is long enough for the heap, one"
+    original: String = text
+    label: BorrowedLabel { text = ref text }
+    text.add($"[{label}]")
+    expect_equal(text, $"{original}[<{original}>]")
+}
+
+test "a string writer finishes reading a format before appending it" {
+    text: String = "a string that is long enough for the heap, one"
+    original: String = text
+    out: Io.StringWriter = Io.StringWriter.over(ref text)
+    out.writer().write_line($"<{text}>") else { fail_with("write failed") }
+    expect_equal(text, $"{original}<{original}>\n")
+}
+
+test "appending a borrowed string can grow from inline or heap storage" {
+    text: String = ""
+    text.add($"[{text}]")
+    expect_equal(text, "[]")
+    text = "abcdefghijklmnop"
+    text.add($"<{text.view()}>")
+    expect_equal(text, "abcdefghijklmnop<abcdefghijklmnop>")
+    original: String = text
+    text.add_line($"[{text.view()}]")
+    expect_equal(text, $"{original}[{original}]\n")
+}
+
+test "a buffered string writer also finishes reading before it appends" {
+    text: String = "a string that is long enough for the heap, one"
+    original: String = text
+    out: Io.StringWriter = Io.StringWriter.over(ref text)
+    buffer: Io.BufferedWriter = Io.BufferedWriter.over(out.writer(), true)
+    buffer.writer().write($"before\n<{text}>\n") else { fail_with("write failed") }
+    buffer.writer().flush() else { fail_with("flush failed") }
+    expect_equal(text, $"{original}before\n<{original}>\n")
+}

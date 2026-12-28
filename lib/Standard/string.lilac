@@ -14,14 +14,14 @@ String: structure {
         result = String {
             layout = .Inline(StringInline.new())
         }
-        result.add(format)
+        result.fill(format)
     }
 
     new_using: function (format: Format, allocator: Heap.Allocator) result: String {
         result = String {
             layout = .Heap(StringHeap.new_using(allocator))
         }
-        result.add(format)
+        result.fill(format)
     }
 
     from_bytes: function (bytes: UnsafeSlice[Byte]) result: String else error: Unicode.Utf8Error {
@@ -93,7 +93,11 @@ String: structure {
             return
         }
 
-        Formatter.over[String](ref self, ref String.append_raw).write(format)
+        // A hole can read this string, even through another @format.
+        // Finish reading it before changing either its bytes or its length.
+        piece: String = String.EMPTY
+        Formatter.over[String](ref piece, ref String.append_raw).write(format)
+        self.append_raw(piece.byte_slice())
         self.repair_from(start)
     }
 
@@ -1182,8 +1186,15 @@ String: structure {
             }
         }
 
-        formatter: function (self) result: Formatter {
-            result = Formatter.over[String](ref self, ref String.append_raw)
+        /// Writes into a fresh result, which none of the holes can borrow.
+        fill: function (self, format: Format) nothing {
+            if @format_args_holes(format) == 0x0 {
+                self.append_raw(@format_args_piece(format, 0x0))
+            } else {
+                Formatter.over[String](ref self, ref String.append_raw).write(format)
+            }
+
+            self.repair_from(0)
         }
 
         /// U+FFFD, the replacement character, in UTF-8.

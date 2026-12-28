@@ -6,6 +6,14 @@ each can be reviewed apart from the engine. Every one is beginner
 friendly, names no engine, SDL or Slang concept, and is tested in
 `tests/standard` in Debug and Release.
 
+## Appending text that reads the destination (26.2)
+
+`String.add` and `add_line` finish formatting holes before changing the
+destination. Literals and fresh constructors still write directly.
+Formatted writes through `Io.StringWriter`, including a buffered writer
+over it, also read the original string. See `string.lilac`, `Io/writer.lilac`
+and `tests/standard/src/Strings/self_append.lilac`.
+
 ## Borrowed text (roadmap 25.2)
 
 `String.view()` borrows the whole string. `line_view()` and

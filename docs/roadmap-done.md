@@ -2952,6 +2952,22 @@ and accesses checked by borrowing hooks keep their existing rules.
 Waffle's check phase took 640.5 ms before and 639.0 ms after (best of
 four runs of `lilac check --timings`, release compiler on Windows x86-64).
 
+### 26.2 A string added to itself
+
+Formatting into an existing string finishes reading the holes before
+changing the string. Literal appends and fresh constructors still write
+directly. `StringWriter` and buffers over one also protect the source.
+A formatted append can now need temporary storage beyond 22 bytes.
+
+Best times in ns per operation, Windows x86-64 Release, `bench/string`:
+
+| Operation | Before | After |
+|---|---:|---:|
+| Append a word | 22.26 | 18.59 |
+| Append a number | 52.16 | 51.95 |
+| Make a short string | 28.35 | 35.59 |
+| Make a long string | 83.03 | 77.36 |
+
 ---
 
 ## Appendix: where each old item went

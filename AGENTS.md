@@ -629,6 +629,10 @@
   `List.for_each` and `Array.for_each` lend each element by `ref`. A
   `MemoryView` lends the remaining ones readonly without advancing, and
   `Range.for_each` gives each integer. The callbacks are scoped.
+  A hole may borrow the destination of `String.add`, even through another
+  formatter. Only literals and fresh strings (`fill`) can write straight
+  in. `Io.Writer.appends_to_string` checks for the same case through
+  `StringWriter` and `BufferedWriter`.
   `String.view()`, `line_view()` and `split_view()` (`string_view.lilac`)
   give borrowed text. A `StringView` checks both byte offsets against
   the current string and its scalar boundaries on each read. Its `find`
