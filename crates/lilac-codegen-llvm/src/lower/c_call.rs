@@ -583,7 +583,7 @@ impl<'ctx> Lower<'ctx, '_> {
                 .get_nth_param(index)
                 .unwrap_or_else(|| bug!(self.at(), "export `{symbol}` lost a parameter"))
         };
-        let mut slots: Vec<BasicMetadataValueEnum<'ctx>> = Vec::new();
+        let mut slots: Vec<PointerValue<'ctx>> = Vec::new();
         for ((ty, pass), start) in sig.params.iter().zip(&sig.abi.params).zip(&sig.starts) {
             let slot = match pass {
                 Pass::Scalar => {
@@ -606,7 +606,7 @@ impl<'ctx> Lower<'ctx, '_> {
                 }
                 Pass::Indirect { .. } => param(*start).into_pointer_value(),
             };
-            slots.push(slot.into());
+            slots.push(slot);
         }
         let out = sig.ret.as_ref().map(|ty| match &sig.abi.ret {
             Return::Indirect { .. } => param(0).into_pointer_value(),
@@ -617,8 +617,9 @@ impl<'ctx> Lower<'ctx, '_> {
             }
             _ => self.checked(builder.build_alloca(self.lir_type(ty), "out"), "export out"),
         });
-        slots.extend(out.map(BasicMetadataValueEnum::from));
-        self.checked(builder.build_call(body, &slots, ""), "export call");
+        let target = super::convention::Target::Function(body);
+        let outs: Vec<PointerValue<'ctx>> = out.into_iter().collect();
+        self.call_places(target, &self.convention_of(func), &slots, &outs, &builder);
         let value = match (&sig.abi.ret, &sig.ret, out) {
             (Return::Scalar, Some(ty), Some(out)) => {
                 Some(self.load(&builder, self.lir_type(ty), out, "export result"))

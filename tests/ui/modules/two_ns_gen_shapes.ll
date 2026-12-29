@@ -6,42 +6,28 @@ target triple = "x86_64-unknown-none"
 ; Function Attrs: noredzone
 define void @.root.b_use() #0 {
 entry:
-  %tmp.2 = alloca i32, align 4
-  store i32 0, ptr %tmp.2, align 4
-  %tmp.3 = alloca i64, align 8
-  store i64 0, ptr %tmp.3, align 8
-  call void @"b.tag[y]"(ptr %tmp.3, ptr %tmp.2)
-  %0 = load i32, ptr %tmp.2, align 4
+  %0 = call i32 @"b.tag[y]"(i64 0)
   ret void
 }
 
 ; Function Attrs: noredzone
 define void @.root.main() #0 {
 entry:
-  %tmp.2 = alloca i32, align 4
-  store i32 0, ptr %tmp.2, align 4
-  %tmp.3 = alloca i32, align 4
-  store i32 0, ptr %tmp.3, align 4
-  call void @"a.tag[m]"(ptr %tmp.3, ptr %tmp.2)
-  %0 = load i32, ptr %tmp.2, align 4
+  %0 = call i32 @"a.tag[m]"(i32 0)
   call void @.root.b_use()
   ret void
 }
 
 ; Function Attrs: noredzone
-define void @"b.tag[y]"(ptr %in0, ptr %out0) #0 {
+define i32 @"b.tag[y]"(i64 %in0) #0 {
 entry:
-  store i32 0, ptr %out0, align 4
-  store i32 2, ptr %out0, align 4
-  ret void
+  ret i32 2
 }
 
 ; Function Attrs: noredzone
-define void @"a.tag[m]"(ptr %in0, ptr %out0) #0 {
+define i32 @"a.tag[m]"(i32 %in0) #0 {
 entry:
-  store i32 0, ptr %out0, align 4
-  store i32 1, ptr %out0, align 4
-  ret void
+  ret i32 1
 }
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)

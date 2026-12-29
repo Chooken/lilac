@@ -3069,6 +3069,28 @@ reading the end of a short text as one word.
 The build of the editor takes a ninth longer, a little over the tenth that was the limit. Smaller objects win back some of what the
 pass costs. `dse` gained another tenth of the time for a third more of it, and was left out. LLVM's own inliner gained nothing.
 
+### 29.3 Release builds use every core
+
+| | Before | After |
+|---|---:|---:|
+| Waffle's editor, built in Release | 47 s | 10 s |
+| `bench/`, the mean of its times | 1.00 | 0.82 |
+| The Lost Grammar's 14 longest tests, in Release | 1.00 | 0.92 |
+| Waffle's `speed_tool`, the lines that time the processor | 1.00 | 0.55 to 0.93 |
+
+- **An optimized build is written in up to 16 parts**, one for each 25,000 instructions (`parts/optimized.rs`). A part holds a type's functions
+  together, and copies of the small functions of other parts, which LLVM may inline and then drops. A small program is one part, as before, and so is Release-Small,
+  since the copies make a program about a fifth larger.
+- **Small values travel in registers** (`lower/convention.rs`). Every argument and result went through memory, which LLVM only
+  undoes where it sees both ends of a call. Splitting alone made programs 5 to 15% slower; with this they are quicker than before it, split or not.
+  Debug programs gained another tenth to a third.
+- **A function with two results returns from one place.** LLVM joins several `return`s of a pair into one it can't take apart, and every
+  walk over a view kept its flag in memory.
+- **The slow ways of the `Float32` functions take a `Float64`**, which let the quick ones widen their argument in place. They
+  otherwise wait for the call before them, 2.6 times as long.
+
+The time that is left is mostly LLVM's, on the largest part.
+
 ---
 
 ## Stage 24: Collections of things that can't be copied

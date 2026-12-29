@@ -1036,7 +1036,7 @@
   `ref` is a forward declaration).
   `tests/build.rs`'s `debug_builds_say_where_the_code_came_from` reads it
   back with `llvm-pdbutil`/`llvm-dwarfdump`.
-- Writing in parts (`crates/lilac-codegen-llvm/src/parts.rs`, 7.4, 22.3):
+- Writing in parts (`crates/lilac-codegen-llvm/src/parts.rs`, 7.4, 22.3, 29.3):
   `Backend::emit_objects` writes a module as several objects. At `O0` a
   module is split by its size into up to `MOST_PARTS`, a power of two
   (`automatic_count`; `LlvmBackend::with_parts` forces a count,
@@ -1061,6 +1061,15 @@
   another part makes the backend's other routines internal
   (`keep_own_routines`). The objects are `name.obj`, `name.1.obj`, ...
   (`build::part_path`), linked together.
+- An optimized build is split by size too (29.3; `parts/optimized.rs`, never Release-Small), but
+  LLVM only sees one part at a time, so a part has `available_externally` copies of what it might
+  inline (`copies`, by `Costs`), a function named in one part only is internal there (`Held::Private`), and
+  what is decided from the whole program (`inlining::called_only_unlikely`) is among what
+  a part reads. `LILAC_CODEGEN_PARTS=1` against 16 shows what splitting costs: `bench/` run with both.
+- How functions call each other is `lower/convention.rs`: small places by value, in and out, the rest by address,
+  decided from the slots' types alone, since a call through an address must agree. Whatever calls or
+  defines a place-ABI function goes through `call_places`, `enter` and `leave`, and backend text that names one
+  (`threads.rs`) must match.
 - Reusing the last build (`docs/roadmap-done.md` 22.3). A part's `Origin` is a
   fingerprint of its LLVM code before any pass and of how it is to be written
   (`LlvmBackend::origin`): whatever can reach the object is in there. When `lilac

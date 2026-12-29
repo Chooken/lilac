@@ -7,6 +7,7 @@
 //!   the source files that fall to it (a large file is shared out by its
 //!   functions' names). The split depends on those names alone, so an edit moves no function to another part, and changes
 //!   few of them. A part whose code is as before keeps its object.
+//!   (An optimized build shares them out otherwise: [`optimized`].)
 //! - **It copies the `=>` functions it calls** ([`Part::funcs`]), as
 //!   `available_externally`, so they still inline; the owner's definition
 //!   is the one address.
@@ -17,6 +18,8 @@
 //!   routines that other objects link to (`memcpy`, the entry, exports'
 //!   C entries, assembly). Other parts declare those and keep private
 //!   copies of the routines that hold no state.
+
+pub(crate) mod optimized;
 
 use std::hash::{Hash, Hasher};
 use std::sync::Barrier;
@@ -36,7 +39,7 @@ const INSTRUCTIONS_PER_FILE: usize = 4_000;
 const MOST_PARTS: usize = 64;
 
 /// The most threads that write them.
-const MOST_THREADS: usize = 8;
+const MOST_THREADS: usize = 16;
 
 /// How often the threads meet: after lowering, checking and the passes.
 const MEETINGS: usize = 3;
@@ -71,14 +74,24 @@ impl Drop for Steps<'_> {
     }
 }
 
+/// How a part holds a function.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub(crate) enum Held {
+    /// It defines it, and others may call it.
+    Shared,
+    /// It defines it, and nothing else names it.
+    Private,
+    /// Another part defines it. This one has a copy to inline.
+    Copy,
+}
+
 /// One part of a split module.
 #[derive(Debug)]
 pub(crate) struct Part<'a> {
     /// Its number; part 0 holds what there is one of.
     pub index: usize,
-    /// The functions it lowers, by name, and whether each is a copy of a `=>`
-    /// function another part defines, here because this one calls it.
-    pub funcs: Vec<(&'a LirFunc, bool)>,
+    /// The functions it lowers, by name.
+    pub funcs: Vec<(&'a LirFunc, Held)>,
 }
 
 impl<'a> Part<'a> {
@@ -89,7 +102,7 @@ impl<'a> Part<'a> {
 
     /// The functions it defines.
     pub(crate) fn owned(&self) -> impl Iterator<Item = &'a LirFunc> + '_ {
-        let owned = self.funcs.iter().filter(|(_, is_copy)| !is_copy);
+        let owned = self.funcs.iter().filter(|(_, held)| *held != Held::Copy);
         owned.map(|(func, _)| *func)
     }
 }
@@ -150,7 +163,8 @@ fn with_copies<'a>(
     inlined: &HashMap<&str, &'a LirFunc>,
 ) -> Part<'a> {
     let mut held: HashSet<&str> = owned.iter().map(|func| func.name.as_str()).collect();
-    let mut funcs: Vec<(&LirFunc, bool)> = owned.into_iter().map(|func| (func, false)).collect();
+    let mut funcs: Vec<(&LirFunc, Held)> =
+        owned.into_iter().map(|func| (func, Held::Shared)).collect();
     let mut at = 0;
     while let Some((func, _)) = funcs.get(at) {
         let called = callees(func).filter_map(|name| inlined.get(name));
@@ -158,7 +172,7 @@ fn with_copies<'a>(
             .filter(|callee| held.insert(callee.name.as_str()))
             .copied()
             .collect();
-        funcs.extend(new.into_iter().map(|func| (func, true)));
+        funcs.extend(new.into_iter().map(|func| (func, Held::Copy)));
         at += 1;
     }
 

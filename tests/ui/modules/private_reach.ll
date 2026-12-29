@@ -6,14 +6,7 @@ target triple = "x86_64-unknown-none"
 ; Function Attrs: noredzone
 define void @.root.root_bump(ptr %in0) #0 {
 entry:
-  %tmp.1 = alloca ptr, align 8
-  %tmp.2 = alloca i64, align 8
-  %tmp.3 = alloca i8, align 1
-  %0 = load ptr, ptr %in0, align 8
-  store ptr %0, ptr %tmp.1, align 8
-  store i64 0, ptr %tmp.2, align 8
-  store i8 1, ptr %tmp.3, align 1
-  call void @.lilac.store_u8(ptr %tmp.1, ptr %tmp.2, ptr %tmp.3)
+  call void @.lilac.store_u8(ptr %in0, i64 0, i8 1)
   ret void
 }
 
@@ -21,49 +14,31 @@ entry:
 define void @.root.main() #0 {
 entry:
   %cell = alloca i8, align 1
-  %tmp.1 = alloca ptr, align 8
   store i8 0, ptr %cell, align 1
-  store ptr %cell, ptr %tmp.1, align 8
-  call void @util.write_byte(ptr %tmp.1)
+  call void @util.write_byte(ptr %cell)
   ret void
 }
 
 ; Function Attrs: noredzone
 define void @util.secret(ptr %in0) #0 {
 entry:
-  %tmp.1 = alloca ptr, align 8
-  %tmp.2 = alloca i64, align 8
-  %tmp.3 = alloca i8, align 1
-  %0 = load ptr, ptr %in0, align 8
-  store ptr %0, ptr %tmp.1, align 8
-  store i64 0, ptr %tmp.2, align 8
-  store i8 9, ptr %tmp.3, align 1
-  call void @.lilac.store_u8(ptr %tmp.1, ptr %tmp.2, ptr %tmp.3)
+  call void @.lilac.store_u8(ptr %in0, i64 0, i8 9)
   ret void
 }
 
 ; Function Attrs: noredzone
 define void @util.write_byte(ptr %in0) #0 {
 entry:
-  %tmp.1 = alloca ptr, align 8
-  %tmp.2 = alloca ptr, align 8
-  %0 = load ptr, ptr %in0, align 8
-  store ptr %0, ptr %tmp.1, align 8
-  call void @.root.root_bump(ptr %tmp.1)
-  %1 = load ptr, ptr %in0, align 8
-  store ptr %1, ptr %tmp.2, align 8
-  call void @util.secret(ptr %tmp.2)
+  call void @.root.root_bump(ptr %in0)
+  call void @util.secret(ptr %in0)
   ret void
 }
 
 ; Function Attrs: noredzone
-define void @.lilac.store_u8(ptr %in0, ptr %in1, ptr %in2) #0 {
+define void @.lilac.store_u8(ptr %in0, i64 %in1, i8 %in2) #0 {
 entry:
-  %0 = load ptr, ptr %in0, align 8
-  %1 = load i64, ptr %in1, align 8
-  %2 = getelementptr i8, ptr %0, i64 %1
-  %3 = load i8, ptr %in2, align 1
-  store i8 %3, ptr %2, align 1
+  %0 = getelementptr i8, ptr %in0, i64 %in1
+  store i8 %in2, ptr %0, align 1
   ret void
 }
 

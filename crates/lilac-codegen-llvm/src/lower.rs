@@ -9,6 +9,7 @@
 //! definitions the `runtime` module emits before any user function.
 
 mod c_call;
+mod convention;
 mod math;
 mod vectors;
 
@@ -38,6 +39,8 @@ use lilac_ir::{
 use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 use lilac_target::{Arch, Features, Os, Scalar, Target};
+
+use crate::parts::Held;
 
 /// The most scalars an aggregate is copied part by part for
 /// ([`Lower::small_parts`]).
@@ -76,6 +79,10 @@ struct FnState<'ctx> {
     unlikely: HashSet<Label>,
     /// The places that need no zeroing.
     written_first: HashSet<PlaceName>,
+    /// The outs that go back in registers, with their scalars ([`convention`]).
+    results: Vec<(PlaceName, Vec<(u64, BasicTypeEnum<'ctx>)>)>,
+    /// Where every `return` goes, when there is one block for them.
+    exit: Option<BasicBlock<'ctx>>,
 }
 
 /// What a module holds, by name. The parts of a split one share it.
@@ -407,12 +414,15 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             }
             return;
         };
-        for (func, is_copy) in &part.funcs {
+        for (func, held) in &part.funcs {
             self.lower_func(func);
-            if *is_copy {
-                if let Some(function) = self.module.get_function(func.name.as_str()) {
-                    function.set_linkage(Linkage::AvailableExternally);
-                }
+            let linkage = match held {
+                Held::Shared => continue,
+                Held::Private => Linkage::Internal,
+                Held::Copy => Linkage::AvailableExternally,
+            };
+            if let Some(function) = self.module.get_function(func.name.as_str()) {
+                function.set_linkage(linkage);
             }
         }
     }
@@ -519,9 +529,13 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             let value: BasicValueEnum = value;
             let slot = self.checked(builder.build_alloca(value.get_type(), ""), "entry slot");
             self.store(&builder, slot, value, "entry store");
-            slots.push(slot.into());
+            slots.push(slot);
         }
-        self.checked(builder.build_call(start, &slots, ""), "entry call");
+        let Some(func) = self.index.funcs.get(".lilac.start") else {
+            bug!(self.at(), "`.lilac.start` is declared and isn't there");
+        };
+        let target = convention::Target::Function(start);
+        self.call_places(target, &self.convention_of(func), &slots, &[], &builder);
         self.checked(builder.build_unreachable(), "entry end");
     }
 
@@ -713,8 +727,17 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// that then reads it as one larger piece has to wait until the writes
     /// have reached the cache: about ten cycles, for each call.
     fn small_parts(&self, ty: &LirTy) -> Option<Vec<(u64, BasicTypeEnum<'ctx>)>> {
+        if self.zero_with_stores || ty.is_scalar() {
+            return None;
+        }
+        self.parts_of(ty)
+    }
+
+    /// The scalars an aggregate is made of, each with its offset, when they are
+    /// at most [`MOST_COPIED_PARTS`] with no padding.
+    fn parts_of(&self, ty: &LirTy) -> Option<Vec<(u64, BasicTypeEnum<'ctx>)>> {
         let size = self.size_align(ty).size;
-        if self.zero_with_stores || ty.is_scalar() || size > MOST_COPIED_PARTS as u64 * 8 {
+        if size > MOST_COPIED_PARTS as u64 * 8 {
             return None;
         }
         let mut parts = Vec::new();
@@ -982,8 +1005,8 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         function.add_attribute(AttributeLoc::Function, attribute);
     }
 
-    /// Declares one function without lowering its body. Internal functions get
-    /// the pointer-place ABI `void @name(ptr %in0, …, ptr %out0, …)`; an
+    /// Declares one function without lowering its body. Internal functions take
+    /// and give their places as [`convention`] says; an
     /// `extern` function gets its platform C signature under its **unmangled**
     /// declared name (a `.lilac.` hook declaration keeps the pointer-place
     /// ABI, [`LirFunc::uses_c_abi`]). Declaring every function up front lets
@@ -1015,9 +1038,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             }
             return Ok(());
         }
-        let arity = func.ins.len() + func.outs.len();
-        let param_types = vec![self.ptr_type().into(); arity];
-        let fn_type = self.context.void_type().fn_type(&param_types, false);
+        let fn_type = self.convention_of(func).fn_type;
         let function = self.module.add_function(func.name.as_str(), fn_type, None);
         if func.inline {
             self.always_inline(function);
@@ -1085,33 +1106,15 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             return;
         }
 
-        let params = function.get_params();
         let mut state = FnState {
             places: HashMap::default(),
             place_types: HashMap::default(),
             regs: HashMap::default(),
             unlikely: unlikely_blocks(func),
             written_first: self.written_first(func),
+            results: Vec::new(),
+            exit: None,
         };
-        for (index, (place, ty)) in func.ins.iter().enumerate() {
-            if let Some(value) = params.get(index).copied() {
-                value.set_name(&format!("in{index}"));
-                state
-                    .places
-                    .insert(place.clone(), value.into_pointer_value());
-                state.place_types.insert(place.clone(), ty.clone());
-            }
-        }
-        for (index, (place, ty)) in func.outs.iter().enumerate() {
-            let slot = func.ins.len() + index;
-            if let Some(value) = params.get(slot).copied() {
-                value.set_name(&format!("out{index}"));
-                state
-                    .places
-                    .insert(place.clone(), value.into_pointer_value());
-                state.place_types.insert(place.clone(), ty.clone());
-            }
-        }
 
         let mut blocks: HashMap<&str, BasicBlock<'ctx>> = HashMap::default();
         for block in &func.blocks {
@@ -1131,6 +1134,14 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
                 builder.set_current_debug_location(debug.location(scope, span));
             }
         };
+        if let Some(entry) = function.get_first_basic_block() {
+            builder.position_at_end(entry);
+            if let (Some(debug), Some(scope)) = (&self.debug, &scope) {
+                builder.set_current_debug_location(debug.entry_location(scope));
+            }
+            self.enter(func, function, &builder, &mut state);
+            state.exit = self.one_exit(func, function, &state);
+        }
         for (index, block) in func.blocks.iter().enumerate() {
             self.at.set(block.term.span());
             let Some(basic_block) = blocks.get(block.label.as_str()).copied() else {
@@ -1154,6 +1165,10 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
                 .get(index + 1)
                 .and_then(|next| blocks.get(next.label.as_str()).copied());
             self.lower_term(&block.term, &builder, &blocks, &state, next);
+        }
+        if let Some(exit) = state.exit {
+            builder.position_at_end(exit);
+            self.leave(&builder, &state);
         }
         if let (Some(debug), Some(scope)) = (&self.debug, &mut scope) {
             debug.declare_variables(scope, func, function, &state.places, &state.place_types);
@@ -1754,8 +1769,8 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         }
     }
 
-    /// A direct user call. An internal callee uses the pointer-place ABI
-    /// `call void @f(ptr %in…, ptr %out…)`; an `extern` callee uses the
+    /// A direct user call. An internal callee gets its places as
+    /// [`convention`] says; an `extern` callee uses the
     /// platform C ABI ([`Self::c_call`]).
     fn lower_direct_call(
         &self,
@@ -1776,51 +1791,44 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             let target = c_call::CTarget::Func(function);
             self.c_call(target, &sig, ins, outs, builder, state);
         } else {
-            let args = self.direct_call_args(callee, ins, outs, builder, state);
-            self.checked(builder.build_call(function, &args, ""), "direct call");
+            let convention = self.convention_of(callee);
+            let ins = self.arguments(callee, ins, builder, state);
+            let outs: Vec<_> = outs.iter().map(|out| self.place_ptr(out, state)).collect();
+            let target = convention::Target::Function(function);
+            self.call_places(target, &convention, &ins, &outs, builder);
         }
     }
 
-    /// The address of every listed place (pointer ABI), inputs then outputs,
-    /// coercing a value place passed to a `ref` parameter.
+    /// The address of each of the places `ins` that `callee` is given.
     ///
-    /// A `ref #T` parameter's incoming pointer is the address of a reference
-    /// *slot* (the callee loads the `#T` pointer out of it). When the caller
-    /// lists a plain `#T` place — as the RAII `@on_drop` call does — the
-    /// argument's own address is the reference, so it is spilled into a fresh
-    /// pointer slot before being passed.
-    fn direct_call_args(
+    /// A `ref #T` parameter's place holds a reference. When the caller lists a
+    /// plain `#T` place, as the RAII `@on_drop` call does, that place's own address
+    /// is the reference, so it is put in a place first.
+    fn arguments(
         &self,
         callee: &LirFunc,
         ins: &[PlaceName],
-        outs: &[PlaceName],
         builder: &Builder<'ctx>,
         state: &FnState<'ctx>,
-    ) -> Vec<BasicMetadataValueEnum<'ctx>> {
-        let params = callee.ins.iter().chain(&callee.outs).map(|(_, ty)| ty);
-        ins.iter()
-            .chain(outs.iter())
-            .zip(params)
-            .map(|(place, param_ty)| {
+    ) -> Vec<PointerValue<'ctx>> {
+        let slots = ins.iter().zip(&callee.ins);
+        slots
+            .map(|(place, (_, param_ty))| {
                 let ptr = self.place_ptr(place, state);
                 let arg_is_ref = state.place_types.get(place).is_some_and(LirTy::is_ref);
-                if param_ty.is_ref() && !arg_is_ref {
-                    let slot = self.checked(
-                        builder.build_alloca(self.ptr_type(), "ref.arg"),
-                        "ref arg alloca",
-                    );
-                    self.store(builder, slot, ptr.into(), "ref arg store");
-                    BasicMetadataValueEnum::from(slot)
-                } else {
-                    BasicMetadataValueEnum::from(ptr)
+                if !param_ty.is_ref() || arg_is_ref {
+                    return ptr;
                 }
+                let slot = self.entry_alloca(builder, self.ptr_type().into());
+                self.store(builder, slot, ptr.into(), "ref arg store");
+                slot
             })
             .collect()
     }
 
     /// An indirect call: `%reg` holds the callee (a function pointer, or its
-    /// integer normalization which is `inttoptr`ed back). The `void(ptr…)`
-    /// type comes from the call's place count.
+    /// integer normalization which is `inttoptr`ed back). How it is called comes from
+    /// the places' types, as for the function itself ([`convention`]).
     fn lower_indirect_call(
         &self,
         reg: &Reg,
@@ -1844,14 +1852,22 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
                 other.get_type().print_to_string()
             ),
         };
-        let arity = ins.len() + outs.len();
-        let param_types = vec![self.ptr_type().into(); arity];
-        let fn_type = self.context.void_type().fn_type(&param_types, false);
-        let args = self.place_args(ins, outs, state);
-        self.checked(
-            builder.build_indirect_call(fn_type, ptr, &args, ""),
-            "indirect call",
-        );
+        let ty = |place: &PlaceName| {
+            let Some(ty) = state.place_types.get(place) else {
+                bug!(self.at(), "a call with the undeclared place `{place}`");
+            };
+            ty.clone()
+        };
+        let types = |places: &[PlaceName]| -> Vec<LirTy> { places.iter().map(ty).collect() };
+        let convention = self.convention(types(ins).iter(), types(outs).iter());
+        let at = |places: &[PlaceName]| -> Vec<PointerValue<'ctx>> {
+            places
+                .iter()
+                .map(|place| self.place_ptr(place, state))
+                .collect()
+        };
+        let target = convention::Target::Address(ptr);
+        self.call_places(target, &convention, &at(ins), &at(outs), builder);
     }
 
     /// An indirect C call: the slot types are the places' own, and the
@@ -2427,9 +2443,12 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         next: Option<BasicBlock<'ctx>>,
     ) {
         match term {
-            LirTerm::Return { .. } => {
-                self.checked(builder.build_return(None), "return");
-            }
+            LirTerm::Return { .. } => match state.exit {
+                Some(exit) => {
+                    self.checked(builder.build_unconditional_branch(exit), "exit");
+                }
+                None => self.leave(builder, state),
+            },
             LirTerm::Unreachable { .. } => {
                 self.checked(builder.build_unreachable(), "unreachable");
             }
@@ -2478,19 +2497,6 @@ impl<'ctx> Lower<'ctx, '_> {
             Some(ptr) => ptr,
             None => bug!(self.at(), "use of undeclared place `{name}`"),
         }
-    }
-
-    /// The address of every listed place, inputs then outputs (pointer ABI).
-    fn place_args(
-        &self,
-        ins: &[PlaceName],
-        outs: &[PlaceName],
-        state: &FnState<'ctx>,
-    ) -> Vec<BasicMetadataValueEnum<'ctx>> {
-        ins.iter()
-            .chain(outs.iter())
-            .map(|place| BasicMetadataValueEnum::from(self.place_ptr(place, state)))
-            .collect()
     }
 
     /// Reads a `branch.if` condition register as an `i1`: an `i1` is used

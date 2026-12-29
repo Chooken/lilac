@@ -8,40 +8,23 @@ target triple = "x86_64-unknown-none"
 ; Function Attrs: noredzone
 define void @.root.main() #0 {
 entry:
-  %tmp.2 = alloca [16 x i8], align 8
-  %tmp.3 = alloca i64, align 8
-  store i64 0, ptr %tmp.3, align 8
-  %tmp.4 = alloca [16 x i8], align 8
-  %tmp.5 = alloca ptr, align 8
-  store ptr null, ptr %tmp.5, align 8
-  store i64 5, ptr %tmp.2, align 8
-  %s.sroa.3.0.tmp.2.sroa_idx = getelementptr inbounds i8, ptr %tmp.2, i64 8
-  store i64 ptrtoint (ptr @c0 to i64), ptr %s.sroa.3.0.tmp.2.sroa_idx, align 8
-  call void @.lilac.byte_buffer_len(ptr %tmp.2, ptr %tmp.3)
-  %0 = load i64, ptr %tmp.3, align 8
-  store i64 5, ptr %tmp.4, align 8
-  %s.sroa.3.0.tmp.4.sroa_idx = getelementptr inbounds i8, ptr %tmp.4, i64 8
-  store i64 ptrtoint (ptr @c0 to i64), ptr %s.sroa.3.0.tmp.4.sroa_idx, align 8
-  call void @.lilac.byte_buffer_ptr(ptr %tmp.4, ptr %tmp.5)
-  %1 = load ptr, ptr %tmp.5, align 8
+  %0 = inttoptr i64 ptrtoint (ptr @c0 to i64) to ptr
+  %1 = call i64 @.lilac.byte_buffer_len(i64 5, ptr %0)
+  %2 = inttoptr i64 ptrtoint (ptr @c0 to i64) to ptr
+  %3 = call ptr @.lilac.byte_buffer_ptr(i64 5, ptr %2)
   ret void
 }
 
 ; Function Attrs: noredzone
-define void @.lilac.byte_buffer_ptr(ptr %in0, ptr %out0) #0 {
+define ptr @.lilac.byte_buffer_ptr(i64 %in0, ptr %in01) #0 {
 entry:
-  %0 = getelementptr inbounds i8, ptr %in0, i64 8
-  %1 = load ptr, ptr %0, align 8
-  store ptr %1, ptr %out0, align 8
-  ret void
+  ret ptr %in01
 }
 
 ; Function Attrs: noredzone
-define void @.lilac.byte_buffer_len(ptr %in0, ptr %out0) #0 {
+define i64 @.lilac.byte_buffer_len(i64 %in0, ptr %in01) #0 {
 entry:
-  %0 = load i64, ptr %in0, align 8
-  store i64 %0, ptr %out0, align 8
-  ret void
+  ret i64 %in0
 }
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)

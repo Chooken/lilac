@@ -88,20 +88,14 @@ pub(crate) fn main_tls<'ctx>(
     let area = MAIN_TLS_BYTES.saturating_add(own);
     let text = format!(
         "@.lilac.main_tls.area = internal global [{area} x i8] zeroinitializer, align 64\n\
-         declare void @{THREAD_LOCAL_SETUP}(ptr, ptr, ptr)\n\
+         declare ptr @{THREAD_LOCAL_SETUP}(ptr, i64)\n\
          declare void @llvm.trap()\n\
          define void @.lilac.main_tls() {{\n\
          entry:\n  {read}\n  \
          %ready = icmp ne i64 %current, 0\n  \
          br i1 %ready, label %done, label %build\n\
          build:\n  \
-         %area.at = alloca ptr\n  \
-         %bytes.at = alloca i64\n  \
-         %tp.at = alloca ptr\n  \
-         store ptr @.lilac.main_tls.area, ptr %area.at\n  \
-         store i64 {area}, ptr %bytes.at\n  \
-         call void @{THREAD_LOCAL_SETUP}(ptr %area.at, ptr %bytes.at, ptr %tp.at)\n  \
-         %tp = load ptr, ptr %tp.at\n  \
+         %tp = call ptr @{THREAD_LOCAL_SETUP}(ptr @.lilac.main_tls.area, i64 {area})\n  \
          %small = icmp eq ptr %tp, null\n  \
          br i1 %small, label %fail, label %install\n\
          install:\n  {write}\n  \

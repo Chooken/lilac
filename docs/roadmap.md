@@ -170,16 +170,7 @@ need a script. Moving Waffle to `Standard.Math` took three.
 Measured on 2026-12-29, on a machine in use, with loops like a compiler's (`docs/self-host-plan.md`, "What was measured
 first").
 
-29.1, a quicker `Map`, and 29.2, quicker Debug programs, [are done](roadmap-done.md).
-
-### 29.3 Release builds use every core (L)
-
-Waffle's editor took 54 s, 51 s of it in LLVM on one thread.
-
-- Parts, as Debug has, with the small functions of other parts at hand to be inlined. A program's results must not depend
-  on how many parts there are.
-- **If the program gets slower by it**, it is a mode between the two: quick to build, nearly as quick to run. Then Release stays as it is.
-- **Done when** the editor builds in under 15 s, and Waffle's `speed_tool` and `bench/` are within 3% of today's Release, or there is such a mode.
+29.1, a quicker `Map`, 29.2, quicker Debug programs, and 29.3, Release builds on every core, [are done](roadmap-done.md).
 
 ## Stage 30: A panic can stay in its thread
 

@@ -19,8 +19,8 @@ use inkwell::OptimizationLevel;
 
 use lilac_codegen::{Backend, CodegenStep, Entry, HasObject, MadeFrom, Object, OptLevel, Origin};
 use lilac_error::Emitter;
-use lilac_ir::{LirFunc, LirModule};
-use lilac_span::hash::{Fingerprint, QuickHasher};
+use lilac_ir::{LirFunc, LirModule, Symbol};
+use lilac_span::hash::{Fingerprint, HashSet, QuickHasher};
 use lilac_target::{Cpu, Os, Target};
 
 mod abi;
@@ -86,8 +86,7 @@ impl LlvmBackend {
     }
 
     /// The backend writing an object in `parts` parts (`crate::parts`), or
-    /// as many as the module's size asks for at `O0` when `None` (one
-    /// above it, where a part could not inline another's functions).
+    /// as many as the module's size asks for when `None`.
     #[must_use]
     pub fn with_parts(mut self, parts: Option<usize>) -> Self {
         self.parts = parts;
@@ -104,7 +103,9 @@ impl LlvmBackend {
         match self.parts {
             Some(count) => count.max(1),
             None if self.optimize == OptLevel::O0 => parts::automatic_count(lir),
-            None => 1,
+            // Each part's copies of the others' functions make a program larger.
+            None if self.optimize == OptLevel::Os => 1,
+            None => parts::optimized::automatic_count(lir),
         }
     }
 
@@ -248,11 +249,10 @@ impl LlvmBackend {
         if private && self.optimize != OptLevel::O0 {
             keep_private(&module, lir);
         }
-        if self.optimize != OptLevel::O0 {
-            inlining::set_aside_unlikely(context, &module, lir);
-        }
-        if private && matches!(self.optimize, OptLevel::O2 | OptLevel::O3) {
-            inlining::inline_small_passers(context, &module, lir);
+        if private {
+            self.guide_inlining(context, &module, lir, &self.unlikely(lir));
+        } else {
+            inlining::set_aside_unlikely(context, &module, lir, &self.unlikely(lir));
         }
         let pipeline = self.optimize_settings().1;
         on_step(CodegenStep::Optimize);
@@ -338,11 +338,12 @@ impl LlvmBackend {
     ) -> Result<Vec<Object>, String> {
         on_step(CodegenStep::Lower);
         let index = lower::Index::of(lir);
-        let shares = parts::shares(parts::plan(lir, count, |func| self.home(func)));
+        let shares = parts::shares(self.plan(lir, count));
         let program = reads::Program {
             lir,
             index: &index,
             debug: self.debug.as_deref(),
+            unlikely: &self.unlikely(lir),
         };
         let common = program.common(&self.settings(entry));
         let barrier = Barrier::new(shares.len() + 1);
@@ -375,6 +376,38 @@ impl LlvmBackend {
         })?;
         objects.sort_by_key(|(index, _)| *index);
         Ok(objects.into_iter().map(|(_, object)| object).collect())
+    }
+
+    /// The functions an optimized build of `lir` keeps out of the way; a debug build
+    /// inlines nothing it could keep them from.
+    fn unlikely<'a>(&self, lir: &'a LirModule) -> HashSet<&'a Symbol> {
+        if self.optimize == OptLevel::O0 {
+            return HashSet::default();
+        }
+        inlining::called_only_unlikely(lir)
+    }
+
+    /// Tells LLVM what an optimized build inlines beyond its own rules.
+    fn guide_inlining(
+        &self,
+        context: &Context,
+        module: &Module<'_>,
+        lir: &LirModule,
+        unlikely: &HashSet<&Symbol>,
+    ) {
+        inlining::set_aside_unlikely(context, module, lir, unlikely);
+        if matches!(self.optimize, OptLevel::O2 | OptLevel::O3) {
+            inlining::inline_small_passers(context, module, lir);
+        }
+    }
+
+    /// The `count` parts of `lir`, as the mode wants them.
+    fn plan<'a>(&self, lir: &'a LirModule, count: usize) -> Vec<parts::Part<'a>> {
+        if self.optimize == OptLevel::O0 {
+            parts::plan(lir, count, |func| self.home(func))
+        } else {
+            parts::optimized::plan(lir, count)
+        }
     }
 
     /// Which part `func` goes in: one answer for the functions of a source
@@ -420,6 +453,7 @@ impl LlvmBackend {
             let from = (program.lir, program.index);
             let (module, machine) =
                 self.lowered(context, from, self.object_reloc(), entry, Some(part))?;
+            self.guide_inlining(context, &module, program.lir, program.unlikely);
             elf::spell_symbols(&module, program.lir, self.target);
             let code = self.code(&module, &machine);
             if before.is_some_and(|before| before.code != code) {
@@ -894,16 +928,127 @@ mod tests {
         }
     }
 
+    /// Scalars and aggregates of one or two go in registers, and an out comes back
+    /// in one.
     #[test]
-    fn lowers_pointer_calling_convention() {
+    fn small_places_are_passed_in_registers() {
         let text = emit(&type_module());
         assert!(
             text.contains(
-                "define void @f(ptr %in0, ptr %in1, ptr %in2, ptr %in3, ptr %in4, \
-                 ptr %in5, ptr %in6, ptr %in7, ptr %out0)"
+                "define i32 @f(i8 %in0, i16 %in1, i32 %in2, i64 %in3, i64 %in4, ptr %in5, \
+                 i64 %in6, ptr %in61, ptr %in7, ptr %in72)"
             ),
             "{text}"
         );
+    }
+
+    /// A module with `f`, which gives back a `#bit64` and a flag from two
+    /// `return`s and takes a `Large` in memory, and a caller of it by its address.
+    fn two_result_module() -> LirModule {
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
+        let fields = [("a", "#bit64"), ("b", "#bit64"), ("c", "#bit64")];
+        module
+            .layouts
+            .insert("Large".to_owned(), struct_layout(&fields));
+        let insts = vec![LirInst::CopyReg {
+            src: LirOperand::Place("found".into()),
+            dst: "c".into(),
+            ty: t("#bit8"),
+            span: span(),
+        }];
+        let branch = LirBlock {
+            label: "entry".into(),
+            insts,
+            term: LirTerm::BranchIf {
+                cond: "c".into(),
+                then: "yes".into(),
+                els: Some("no".into()),
+                span: span(),
+            },
+            span: span(),
+        };
+        let blocks = vec![
+            branch,
+            ret_block("yes", Vec::new()),
+            ret_block("no", Vec::new()),
+        ];
+        let outs = [("value", "#bit64"), ("found", "#bit8")];
+        module
+            .funcs
+            .push(func("f", &[("large", "#Large")], &outs, blocks));
+
+        let mut insts = Vec::new();
+        alloca(&mut insts, "large", "#Large");
+        alloca(&mut insts, "value", "#bit64");
+        alloca(&mut insts, "found", "#bit8");
+        insts.push(LirInst::AddrFunc {
+            func: "f".into(),
+            dst: "1".into(),
+            ty: t("ref #unknown"),
+            span: span(),
+        });
+        let callee = LirCallee::Reg("1".into());
+        call(&mut insts, callee, &["large"], &["value", "found"]);
+        module.funcs.push(func(
+            ".root.main",
+            &[],
+            &[],
+            vec![ret_block("entry", insts)],
+        ));
+        module
+    }
+
+    #[test]
+    fn a_large_place_stays_in_memory_and_two_outs_come_back_together() {
+        let text = emit(&two_result_module());
+        assert!(text.contains("define { i64, i8 } @f(ptr %in0)"), "{text}");
+        assert!(text.contains("call { i64, i8 } @f(ptr %large)"), "{text}");
+        assert!(text.contains("extractvalue { i64, i8 }"), "{text}");
+    }
+
+    /// 32-bit x86 returns a float in its x87 unit, which changes a signaling NaN.
+    #[test]
+    fn a_float_comes_back_as_it_was() {
+        for (triple, signature) in [
+            (
+                "i686-pc-windows-msvc",
+                "define void @f(double %in0, ptr %out0)",
+            ),
+            ("x86_64-pc-windows-msvc", "define double @f(double %in0)"),
+        ] {
+            let mut module = LirModule::new(target(triple));
+            let slots = |name| [(name, "#fbit64")];
+            module.funcs.push(func(
+                "f",
+                &slots("x"),
+                &slots("r"),
+                vec![ret_block("entry", Vec::new())],
+            ));
+            let backend = lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O0);
+            let text = backend.emit_llvm(&module).expect("emits");
+            assert!(text.contains(signature), "{triple}: {text}");
+        }
+    }
+
+    /// LLVM would join two `return`s of a pair into one it can't take apart.
+    #[test]
+    fn an_optimized_function_with_two_outs_has_one_exit() {
+        let returns = |optimize: OptLevel| {
+            let context = inkwell::context::Context::create();
+            let (module, _) = backend_with(optimize)
+                .lower_module(
+                    &context,
+                    &two_result_module(),
+                    inkwell::targets::RelocMode::Default,
+                    Entry::CMain,
+                    &mut |_| {},
+                )
+                .expect("lowers");
+            let text = module.print_to_string().to_string();
+            text.matches("ret { i64, i8 }").count()
+        };
+        assert_eq!(returns(OptLevel::O2), 1);
+        assert_eq!(returns(OptLevel::O0), 2);
     }
 
     /// An `extern` function is declared with the platform C ABI — scalars by
@@ -1727,17 +1872,17 @@ mod tests {
             }],
         });
         let text = emit(&module);
-        assert!(text.contains("load ptr, ptr %in0"), "{text}");
+        assert!(text.contains("load ptr, ptr %rp"), "{text}");
         assert!(
             text.contains("getelementptr inbounds i8, ptr %0, i64 4"),
             "{text}"
         );
     }
 
-    /// A direct user call passes the address of every listed place (ins then
-    /// outs); the place ABI means the callee signature is all `ptr`.
+    /// A direct call loads what goes in a register from its place and puts what
+    /// comes back in the out's.
     #[test]
-    fn lowers_direct_call_with_place_pointers() {
+    fn lowers_direct_call_with_values() {
         let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
         module.funcs.push(func(
             "g",
@@ -1756,7 +1901,8 @@ mod tests {
             vec![ret_block("entry", insts)],
         ));
         let text = emit(&module);
-        assert!(text.contains("call void @g(ptr %a, ptr %o)"), "{text}");
+        assert!(text.contains("call i32 @g(i32 %0)"), "{text}");
+        assert!(text.contains("store i32 %1, ptr %o"), "{text}");
     }
 
     /// A call to a `nothing` function (no places) is `call void @g()` followed
@@ -1811,13 +1957,13 @@ mod tests {
             vec![ret_block("entry", Vec::new())],
         ));
         let text = emit(&module);
-        assert!(text.contains("call void @later(ptr %x, ptr %y)"), "{text}");
+        assert!(text.contains("call i32 @later(i32 %0)"), "{text}");
         assert!(text.contains("ptrtoint (ptr @later to i64)"), "{text}");
     }
 
     /// An indirect call through an `addr.func` register round-trips the
     /// function pointer through its declared integer type (`ptrtoint` at the
-    /// address, `inttoptr` at the call) and passes the same place pointers.
+    /// address, `inttoptr` at the call) and passes what a direct one would.
     #[test]
     fn lowers_indirect_call_through_addr_func() {
         let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
@@ -1854,8 +2000,8 @@ mod tests {
         let text = emit(&module);
         assert!(text.contains("ptrtoint (ptr @addOne to i64)"), "{text}");
         assert!(text.contains("inttoptr i64"), "{text}");
-        assert!(text.contains("call void %"), "{text}");
-        assert!(text.contains("(ptr %value, ptr %out)"), "{text}");
+        assert!(text.contains("call i32 %1(i32 %2)"), "{text}");
+        assert!(text.contains("store i32 %3, ptr %out"), "{text}");
     }
 
     /// `@ptr_add` is an address computed in place from the loaded inputs: a
@@ -2565,7 +2711,8 @@ mod tests {
         let home = |func: &LirFunc| func.name.as_str().bytes().map(u64::from).sum();
         let named = |part: &crate::parts::Part<'_>, wanted_copy: bool| -> Vec<String> {
             let funcs = part.funcs.iter();
-            let funcs = funcs.filter(|(_, is_copy)| *is_copy == wanted_copy);
+            let funcs =
+                funcs.filter(|(_, held)| (*held == crate::parts::Held::Copy) == wanted_copy);
             funcs
                 .map(|(func, _)| func.name.as_str().to_owned())
                 .collect()
@@ -2836,7 +2983,7 @@ mod tests {
             for want in [
                 "@.lilac.trace_head.slot = internal thread_local(localexec) global ptr null",
                 "@__ehdr_start = external hidden global i8",
-                "define void @.lilac.thread_local_setup(ptr",
+                "define ptr @.lilac.thread_local_setup(ptr %in0, i64 %in1)",
                 "call void @.lilac.main_tls()",
                 entry,
             ] {
@@ -2994,13 +3141,12 @@ mod tests {
         let text = emit(&executable_module("x86_64-pc-windows-msvc", Vec::new()));
         assert!(text.contains("define void @.root.main()"), "{text}");
         assert!(text.contains("define i32 @main(i32"), "{text}");
-        assert!(text.contains("call void @.lilac.start(ptr"), "{text}");
+        assert!(text.contains("call void @.lilac.start(i64"), "{text}");
         assert!(text.contains("call void @.root.main()"), "{text}");
     }
 
-    /// A value place passed to a `ref` parameter is spilled into a pointer
-    /// slot: the callee expects the address of a reference slot (and loads the
-    /// pointer out of it), not the value's own address.
+    /// A value place passed to a `ref` parameter is passed as its own address: that
+    /// is the reference.
     #[test]
     fn coerces_value_argument_to_ref_parameter() {
         let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
@@ -3024,8 +3170,9 @@ mod tests {
         ));
         let text = emit(&module);
         assert!(text.contains("define void @hook(ptr %in0)"), "{text}");
-        assert!(text.contains("store ptr %p, ptr %ref.arg"), "{text}");
-        assert!(text.contains("call void @hook(ptr %ref.arg)"), "{text}");
+        assert!(text.contains("store ptr %p, ptr %0"), "{text}");
+        assert!(text.contains("%1 = load ptr, ptr %0"), "{text}");
+        assert!(text.contains("call void @hook(ptr %1)"), "{text}");
     }
 
     /// A module without the entry stub (not an executable) gets no C entry

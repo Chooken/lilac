@@ -51,6 +51,9 @@ fn scratch(name: &str) -> PathBuf {
 fn lilac(tools: &Toolchain, dir: &Path, args: &[&str]) -> Output {
     let build = dir.join("build");
     let mut command = Command::new(env!("CARGO_BIN_EXE_lilac"));
+    if args.contains(&"--mode=release") {
+        command.env("LILAC_CODEGEN_PARTS", "5");
+    }
     command
         .current_dir(dir)
         .args(args)
@@ -74,7 +77,9 @@ fn standard_flag() -> String {
     )
 }
 
-/// Runs the test project `tests/<name>` in Debug and Release.
+/// Runs the test project `tests/<name>` in Debug and Release. One optimized build is
+/// forced into parts, the other is split only when it is large: the results are
+/// the same.
 fn project_tests_pass(name: &str) {
     let Some(tools) = toolchain() else { return };
     let project = repository().join("tests").join(name);

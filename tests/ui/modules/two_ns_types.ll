@@ -6,16 +6,14 @@ target triple = "x86_64-unknown-none"
 ; Function Attrs: noredzone
 define void @"b.Thing.@on_drop(RN1b5ThingE)"(ptr %in0) #0 {
 entry:
-  %0 = load ptr, ptr %in0, align 8
-  store i32 0, ptr %0, align 4
+  store i32 0, ptr %in0, align 4
   ret void
 }
 
 ; Function Attrs: noredzone
 define void @"a.Thing.@on_drop(RN1a5ThingE)"(ptr %in0) #0 {
 entry:
-  %0 = load ptr, ptr %in0, align 8
-  store i32 0, ptr %0, align 4
+  store i32 0, ptr %in0, align 4
   ret void
 }
 
@@ -23,11 +21,9 @@ entry:
 define void @.root.b_use() #0 {
 entry:
   %x = alloca [4 x i8], align 4
-  %tmp.2 = alloca ptr, align 8
   store i32 2, ptr %x, align 4
   %0 = load i32, ptr %x, align 4
-  store ptr %x, ptr %tmp.2, align 8
-  call void @"b.Thing.@on_drop(RN1b5ThingE)"(ptr %tmp.2)
+  call void @"b.Thing.@on_drop(RN1b5ThingE)"(ptr %x)
   ret void
 }
 
@@ -35,12 +31,10 @@ entry:
 define void @.root.main() #0 {
 entry:
   %x = alloca [4 x i8], align 4
-  %tmp.2 = alloca ptr, align 8
   store i32 1, ptr %x, align 4
   %0 = load i32, ptr %x, align 4
   call void @.root.b_use()
-  store ptr %x, ptr %tmp.2, align 8
-  call void @"a.Thing.@on_drop(RN1a5ThingE)"(ptr %tmp.2)
+  call void @"a.Thing.@on_drop(RN1a5ThingE)"(ptr %x)
   ret void
 }
 

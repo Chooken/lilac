@@ -7,18 +7,15 @@ target triple = "x86_64-unknown-none"
 define void @.root.main() #0 {
 entry:
   %box = alloca [4 x i8], align 4
-  %tmp.2 = alloca ptr, align 8
   store i32 0, ptr %box, align 4
-  store ptr %box, ptr %tmp.2, align 8
-  call void @"GenBox[m].@on_drop(RI6GenBoxmEE)"(ptr %tmp.2)
+  call void @"GenBox[m].@on_drop(RI6GenBoxmEE)"(ptr %box)
   ret void
 }
 
 ; Function Attrs: noredzone
 define void @"GenBox[m].@on_drop(RI6GenBoxmEE)"(ptr %in0) #0 {
 entry:
-  %0 = load ptr, ptr %in0, align 8
-  store i32 0, ptr %0, align 4
+  store i32 0, ptr %in0, align 4
   ret void
 }
 

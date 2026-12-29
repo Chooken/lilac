@@ -108,7 +108,11 @@ impl Project {
 
     /// The objects in `build_dir`, by name.
     fn objects(&self, build_dir: &str) -> BTreeMap<String, Vec<u8>> {
-        let folder = self.dir.join(build_dir).join("debug/obj");
+        self.objects_in(&format!("{build_dir}/debug/obj"))
+    }
+
+    fn objects_in(&self, folder: &str) -> BTreeMap<String, Vec<u8>> {
+        let folder = self.dir.join(folder);
         let files = std::fs::read_dir(folder).expect("lists the objects");
         let files = files.map(|file| file.expect("an entry").path());
         let objects = files.filter(|path| {
@@ -124,8 +128,12 @@ impl Project {
 
     /// What the built program prints.
     fn run(&self) -> String {
-        let name = format!("{}{}", self.name(), std::env::consts::EXE_SUFFIX);
-        let program = self.dir.join("build/debug").join(name);
+        self.run_program(&format!("build/debug/{}", self.name()))
+    }
+
+    fn run_program(&self, path: &str) -> String {
+        let path = format!("{path}{}", std::env::consts::EXE_SUFFIX);
+        let program = self.dir.join(path);
         let out = Command::new(program).output().expect("runs the program");
         String::from_utf8_lossy(&out.stdout).trim_end().to_owned()
     }
@@ -201,6 +209,54 @@ fn a_rebuilt_program_is_a_fresh_one() {
         &format!("using Standard\n\n{new_file}"),
     );
     assert_eq!(project.rebuild("a file nothing uses"), 0);
+}
+
+/// An optimized build's parts hold copies of each other's functions, and each
+/// must notice when one of those changes.
+#[test]
+fn a_rebuilt_release_program_is_a_fresh_one() {
+    let Some(project) = Project::new("release_edits") else {
+        eprintln!("skipping: no lld");
+        return;
+    };
+    let build = |folder: &str| {
+        let (built, said) = project.build_with(folder, &["--mode=release"]);
+        assert!(built, "{said}");
+        project.objects_in(&format!("{folder}/release/obj"))
+    };
+    let program = format!("build/release/{}", project.name());
+    build("build");
+    assert_eq!(project.run_program(&program), "hello 9 2 sides");
+
+    let main = "src/main.lilac";
+    let shapes = "src/Shapes/shapes.lilac";
+    let edits = [
+        (main, "\"hello\"", "\"good day\"", "good day 9 2 sides"),
+        (
+            shapes,
+            "sides.add(4)",
+            "sides.add(4)\n    sides.add(5)",
+            "good day 9 3 sides",
+        ),
+        (
+            shapes,
+            "self.side * self.side",
+            "self.side + self.side",
+            "good day 6 3 sides",
+        ),
+    ];
+    for (file, old, new, printed) in edits {
+        let text = project.read(file);
+        assert!(text.contains(old), "{old}");
+        project.write(file, &text.replace(old, new));
+        let after = build("build");
+        let _ = std::fs::remove_dir_all(project.dir.join("fresh"));
+        let fresh = build("fresh");
+
+        assert_eq!(after.len(), 10, "{new}");
+        assert!(after == fresh, "{new}: an object differs");
+        assert_eq!(project.run_program(&program), printed, "{new}");
+    }
 }
 
 #[test]

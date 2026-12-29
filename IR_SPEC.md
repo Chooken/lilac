@@ -365,7 +365,15 @@ printed): an `extern` of a hook defined elsewhere keeps the place ABI, a
 C function's `extern` takes the C ABI (only an `extern` may), and the
 compiler's own functions are never instrumented and are spliced out of
 compile-time traces. A module's roots (`LirModule::roots`, not printed)
-are what dead-code elimination keeps alive. LLVM 18 prints `.`-leading and dotted names unquoted,
+are what dead-code elimination keeps alive.
+
+In the **place ABI** a call names places, never values, and how their contents travel is the backend's choice, as
+long as a call through an address with the same slot types agrees. The LLVM backend
+(`lower/convention.rs`) passes a scalar, or an aggregate of one or two without padding, in registers, and
+returns outs of up to three scalars in all; the rest are addresses. A `ref #T`
+slot always travels as the address it holds.
+
+LLVM 18 prints `.`-leading and dotted names unquoted,
 and quotes one with a bracket, a parenthesis or an `@`
 (`@"GenObject[m].get"`). The
 verifier rejects two functions with the same name (`E070`), so a

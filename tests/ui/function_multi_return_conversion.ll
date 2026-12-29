@@ -4,41 +4,27 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 target triple = "x86_64-unknown-none"
 
 ; Function Attrs: noredzone
-define void @"@conversion(mEh)"(ptr %in0, ptr %out0) #0 {
+define i8 @"@conversion(mEh)"(i32 %in0) #0 {
 entry:
-  store i8 0, ptr %out0, align 1
-  %0 = load i32, ptr %in0, align 4
-  %1 = trunc i32 %0 to i8
-  store i8 %1, ptr %out0, align 1
-  ret void
+  %0 = trunc i32 %in0 to i8
+  ret i8 %0
 }
 
 ; Function Attrs: noredzone
-define void @.root.get_multi(ptr %out0, ptr %out1) #0 {
+define { i32, i32 } @.root.get_multi() #0 {
 entry:
-  store i32 0, ptr %out0, align 4
-  store i32 0, ptr %out1, align 4
-  store i32 1, ptr %out0, align 4
-  store i32 2, ptr %out1, align 4
-  ret void
+  %mrv = insertvalue { i32, i32 } poison, i32 1, 0
+  %mrv1 = insertvalue { i32, i32 } %mrv, i32 2, 1
+  ret { i32, i32 } %mrv1
 }
 
 ; Function Attrs: noredzone
 define void @.root.main() #0 {
 entry:
-  %l.0 = alloca i32, align 4
-  store i32 0, ptr %l.0, align 4
-  %l.1 = alloca i32, align 4
-  store i32 0, ptr %l.1, align 4
-  %tmp.1 = alloca i8, align 1
-  store i8 0, ptr %tmp.1, align 1
-  %tmp.2 = alloca i32, align 4
-  call void @.root.get_multi(ptr %l.0, ptr %l.1)
-  %0 = load i32, ptr %l.0, align 4
-  store i32 %0, ptr %tmp.2, align 4
-  call void @"@conversion(mEh)"(ptr %tmp.2, ptr %tmp.1)
-  %1 = load i8, ptr %tmp.1, align 1
-  %2 = load i32, ptr %l.1, align 4
+  %0 = call { i32, i32 } @.root.get_multi()
+  %1 = extractvalue { i32, i32 } %0, 0
+  %2 = extractvalue { i32, i32 } %0, 1
+  %3 = call i8 @"@conversion(mEh)"(i32 %1)
   ret void
 }
 

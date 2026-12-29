@@ -4,33 +4,23 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 target triple = "x86_64-unknown-none"
 
 ; Function Attrs: noredzone
-define void @Object.get(ptr %out0) #0 {
+define i32 @Object.get() #0 {
 entry:
-  store i32 0, ptr %out0, align 4
-  store i32 2, ptr %out0, align 4
-  ret void
+  ret i32 2
 }
 
 ; Function Attrs: noredzone
 define void @.root.main() #0 {
 entry:
-  %tmp.1 = alloca i32, align 4
-  store i32 0, ptr %tmp.1, align 4
-  call void @".root.gen[6Object]"(ptr %tmp.1)
-  %0 = load i32, ptr %tmp.1, align 4
+  %0 = call i32 @".root.gen[6Object]"()
   ret void
 }
 
 ; Function Attrs: noredzone
-define void @".root.gen[6Object]"(ptr %out0) #0 {
+define i32 @".root.gen[6Object]"() #0 {
 entry:
-  %tmp.1 = alloca i32, align 4
-  store i32 0, ptr %tmp.1, align 4
-  store i32 0, ptr %out0, align 4
-  call void @Object.get(ptr %tmp.1)
-  %0 = load i32, ptr %tmp.1, align 4
-  store i32 %0, ptr %out0, align 4
-  ret void
+  %0 = call i32 @Object.get()
+  ret i32 %0
 }
 
 attributes #0 = { noredzone }

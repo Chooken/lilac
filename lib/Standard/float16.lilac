@@ -365,7 +365,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.exp_slow(x)
+            r = Float16.exp_slow(x as Float64)
         }
     }
 
@@ -377,7 +377,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.exp2_slow(x)
+            r = Float16.exp2_slow(x as Float64)
         }
     }
 
@@ -389,7 +389,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.exp10_slow(x)
+            r = Float16.exp10_slow(x as Float64)
         }
     }
 
@@ -401,7 +401,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.exp_m1_slow(x)
+            r = Float16.exp_m1_slow(x as Float64)
         }
     }
 
@@ -413,7 +413,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.ln_slow(x)
+            r = Float16.ln_slow(x as Float64)
         }
     }
 
@@ -425,7 +425,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.log2_slow(x)
+            r = Float16.log2_slow(x as Float64)
         }
     }
 
@@ -437,7 +437,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.log10_slow(x)
+            r = Float16.log10_slow(x as Float64)
         }
     }
 
@@ -449,7 +449,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.ln_1p_slow(x)
+            r = Float16.ln_1p_slow(x as Float64)
         }
     }
 
@@ -461,7 +461,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.erf_slow(x)
+            r = Float16.erf_slow(x as Float64)
         }
     }
 
@@ -473,7 +473,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.erfc_slow(x)
+            r = Float16.erfc_slow(x as Float64)
         }
     }
 
@@ -485,7 +485,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.gamma_slow(x)
+            r = Float16.gamma_slow(x as Float64)
         }
     }
 
@@ -497,7 +497,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.ln_gamma_slow(x)
+            r = Float16.ln_gamma_slow(x as Float64)
         }
     }
 
@@ -509,7 +509,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.sinh_slow(x)
+            r = Float16.sinh_slow(x as Float64)
         }
     }
 
@@ -521,7 +521,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.cosh_slow(x)
+            r = Float16.cosh_slow(x as Float64)
         }
     }
 
@@ -533,7 +533,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.tanh_slow(x)
+            r = Float16.tanh_slow(x as Float64)
         }
     }
 
@@ -545,7 +545,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.asinh_slow(x)
+            r = Float16.asinh_slow(x as Float64)
         }
     }
 
@@ -557,7 +557,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.acosh_slow(x)
+            r = Float16.acosh_slow(x as Float64)
         }
     }
 
@@ -569,7 +569,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.atanh_slow(x)
+            r = Float16.atanh_slow(x as Float64)
         }
     }
 
@@ -581,7 +581,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.atan_slow(x)
+            r = Float16.atan_slow(x as Float64)
         }
     }
 
@@ -593,7 +593,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.asin_slow(x)
+            r = Float16.asin_slow(x as Float64)
         }
     }
 
@@ -605,7 +605,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.acos_slow(x)
+            r = Float16.acos_slow(x as Float64)
         }
     }
 
@@ -617,7 +617,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.sin_slow(x)
+            r = Float16.sin_slow(x as Float64)
         }
     }
 
@@ -629,7 +629,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.cos_slow(x)
+            r = Float16.cos_slow(x as Float64)
         }
     }
 
@@ -641,7 +641,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.tan_slow(x)
+            r = Float16.tan_slow(x as Float64)
         }
     }
 
@@ -653,7 +653,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.sin_pi_slow(x)
+            r = Float16.sin_pi_slow(x as Float64)
         }
     }
 
@@ -665,7 +665,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.cos_pi_slow(x)
+            r = Float16.cos_pi_slow(x as Float64)
         }
     }
 
@@ -677,7 +677,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.tan_pi_slow(x)
+            r = Float16.tan_pi_slow(x as Float64)
         }
     }
 
@@ -690,7 +690,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.log_slow(x, base)
+            r = Float16.log_slow(x as Float64, base as Float64)
         }
     }
 
@@ -705,8 +705,8 @@ Float16: structure {
 
         if sine.is_nan() or cosine.is_nan() {
             @unlikely()
-            sine = Float16.sin_slow(x)
-            cosine = Float16.cos_slow(x)
+            sine = Float16.sin_slow(x as Float64)
+            cosine = Float16.cos_slow(x as Float64)
         }
     }
 
@@ -720,7 +720,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.atan2_slow(y, x)
+            r = Float16.atan2_slow(y as Float64, x as Float64)
         }
     }
 
@@ -735,7 +735,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.pow_slow(x, y)
+            r = Float16.pow_slow(x as Float64, y as Float64)
         }
     }
 
@@ -747,7 +747,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.pow_int_slow(x, n)
+            r = Float16.pow_int_slow(x as Float64, n)
         }
     }
 
@@ -759,7 +759,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.cbrt_slow(x)
+            r = Float16.cbrt_slow(x as Float64)
         }
     }
 
@@ -771,7 +771,7 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.hypot_slow(x, y)
+            r = Float16.hypot_slow(x as Float64, y as Float64)
         }
     }
 
@@ -784,167 +784,167 @@ Float16: structure {
 
         if r.is_nan() {
             @unlikely()
-            r = Float16.root_slow(x, n)
+            r = Float16.root_slow(x as Float64, n)
         }
     }
 
     private {
-        exp_slow: function (x: Float16) r: Float16 {
-            s: Scaled = exp_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(exp_accurate(x as Float64))
+        exp_slow: function (x: Float64) r: Float16 {
+            s: Scaled = exp_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(exp_accurate(x))
         }
 
-        exp2_slow: function (x: Float16) r: Float16 {
-            s: Scaled = exp2_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(exp2_accurate(x as Float64))
+        exp2_slow: function (x: Float64) r: Float16 {
+            s: Scaled = exp2_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(exp2_accurate(x))
         }
 
-        exp10_slow: function (x: Float16) r: Float16 {
-            s: Scaled = exp10_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(exp10_accurate(x as Float64))
+        exp10_slow: function (x: Float64) r: Float16 {
+            s: Scaled = exp10_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(exp10_accurate(x))
         }
 
-        exp_m1_slow: function (x: Float16) r: Float16 {
-            s: Scaled = expm1_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(exp_m1_accurate(x as Float64))
+        exp_m1_slow: function (x: Float64) r: Float16 {
+            s: Scaled = expm1_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(exp_m1_accurate(x))
         }
 
-        ln_slow: function (x: Float16) r: Float16 {
-            s: Scaled = ln_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(ln_accurate(x as Float64))
+        ln_slow: function (x: Float64) r: Float16 {
+            s: Scaled = ln_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(ln_accurate(x))
         }
 
-        log2_slow: function (x: Float16) r: Float16 {
-            s: Scaled = log2_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(log2_accurate(x as Float64))
+        log2_slow: function (x: Float64) r: Float16 {
+            s: Scaled = log2_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(log2_accurate(x))
         }
 
-        log10_slow: function (x: Float16) r: Float16 {
-            s: Scaled = log10_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(log10_accurate(x as Float64))
+        log10_slow: function (x: Float64) r: Float16 {
+            s: Scaled = log10_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(log10_accurate(x))
         }
 
-        ln_1p_slow: function (x: Float16) r: Float16 {
-            s: Scaled = ln_1p_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(ln_1p_accurate(x as Float64))
+        ln_1p_slow: function (x: Float64) r: Float16 {
+            s: Scaled = ln_1p_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(ln_1p_accurate(x))
         }
 
-        erf_slow: function (x: Float16) Float16 => erf_kernel(x as Float64).round16()
+        erf_slow: function (x: Float64) Float16 => erf_kernel(x).round16()
 
-        erfc_slow: function (x: Float16) Float16 => erfc_kernel(x as Float64).round16()
+        erfc_slow: function (x: Float64) Float16 => erfc_kernel(x).round16()
 
-        gamma_slow: function (x: Float16) Float16 => gamma_kernel(x as Float64).round16()
+        gamma_slow: function (x: Float64) Float16 => gamma_kernel(x).round16()
 
-        ln_gamma_slow: function (x: Float16) Float16 => lgamma_kernel(x as Float64).round16()
+        ln_gamma_slow: function (x: Float64) Float16 => lgamma_kernel(x).round16()
 
-        sinh_slow: function (x: Float16) r: Float16 {
-            s: Scaled = sinh_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(sinh_accurate(x as Float64))
+        sinh_slow: function (x: Float64) r: Float16 {
+            s: Scaled = sinh_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(sinh_accurate(x))
         }
 
-        cosh_slow: function (x: Float16) r: Float16 {
-            s: Scaled = cosh_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(cosh_accurate(x as Float64))
+        cosh_slow: function (x: Float64) r: Float16 {
+            s: Scaled = cosh_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(cosh_accurate(x))
         }
 
-        tanh_slow: function (x: Float16) r: Float16 {
-            s: Scaled = tanh_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(tanh_accurate(x as Float64))
+        tanh_slow: function (x: Float64) r: Float16 {
+            s: Scaled = tanh_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(tanh_accurate(x))
         }
 
-        asinh_slow: function (x: Float16) r: Float16 {
-            s: Scaled = asinh_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(asinh_accurate(x as Float64))
+        asinh_slow: function (x: Float64) r: Float16 {
+            s: Scaled = asinh_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(asinh_accurate(x))
         }
 
-        acosh_slow: function (x: Float16) r: Float16 {
-            s: Scaled = acosh_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(acosh_accurate(x as Float64))
+        acosh_slow: function (x: Float64) r: Float16 {
+            s: Scaled = acosh_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(acosh_accurate(x))
         }
 
-        atanh_slow: function (x: Float16) r: Float16 {
-            s: Scaled = atanh_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(atanh_accurate(x as Float64))
+        atanh_slow: function (x: Float64) r: Float16 {
+            s: Scaled = atanh_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(atanh_accurate(x))
         }
 
-        atan_slow: function (x: Float16) r: Float16 {
-            s: Scaled = atan_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(atan_accurate(x as Float64))
+        atan_slow: function (x: Float64) r: Float16 {
+            s: Scaled = atan_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(atan_accurate(x))
         }
 
-        asin_slow: function (x: Float16) r: Float16 {
-            s: Scaled = asin_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(asin_accurate(x as Float64))
+        asin_slow: function (x: Float64) r: Float16 {
+            s: Scaled = asin_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(asin_accurate(x))
         }
 
-        acos_slow: function (x: Float16) r: Float16 {
-            s: Scaled = acos_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(acos_accurate(x as Float64))
+        acos_slow: function (x: Float64) r: Float16 {
+            s: Scaled = acos_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(acos_accurate(x))
         }
 
-        sin_slow: function (x: Float16) r: Float16 {
-            s: Scaled = sin_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(sin_accurate(x as Float64))
+        sin_slow: function (x: Float64) r: Float16 {
+            s: Scaled = sin_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(sin_accurate(x))
         }
 
-        cos_slow: function (x: Float16) r: Float16 {
-            s: Scaled = cos_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(cos_accurate(x as Float64))
+        cos_slow: function (x: Float64) r: Float16 {
+            s: Scaled = cos_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(cos_accurate(x))
         }
 
-        tan_slow: function (x: Float16) r: Float16 {
-            s: Scaled = tan_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(tan_accurate(x as Float64))
+        tan_slow: function (x: Float64) r: Float16 {
+            s: Scaled = tan_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(tan_accurate(x))
         }
 
-        sin_pi_slow: function (x: Float16) r: Float16 {
-            s: Scaled = sin_pi_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(sin_pi_accurate(x as Float64))
+        sin_pi_slow: function (x: Float64) r: Float16 {
+            s: Scaled = sin_pi_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(sin_pi_accurate(x))
         }
 
-        cos_pi_slow: function (x: Float16) r: Float16 {
-            s: Scaled = cos_pi_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(cos_pi_accurate(x as Float64))
+        cos_pi_slow: function (x: Float64) r: Float16 {
+            s: Scaled = cos_pi_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(cos_pi_accurate(x))
         }
 
-        tan_pi_slow: function (x: Float16) r: Float16 {
-            s: Scaled = tan_pi_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(tan_pi_accurate(x as Float64))
+        tan_pi_slow: function (x: Float64) r: Float16 {
+            s: Scaled = tan_pi_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(tan_pi_accurate(x))
         }
 
-        log_slow: function (x: Float16, base: Float16) r: Float16 {
-            s: Scaled = log_base_kernel(x as Float64, base as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(log_base_accurate(x as Float64, base as Float64))
+        log_slow: function (x: Float64, base: Float64) r: Float16 {
+            s: Scaled = log_base_kernel(x, base)
+            r = if s.sure16() then s.round16() else mp_round16(log_base_accurate(x, base))
         }
 
-        atan2_slow: function (y: Float16, x: Float16) r: Float16 {
-            s: Scaled = atan2_kernel(y as Float64, x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(atan2_accurate(y as Float64, x as Float64))
+        atan2_slow: function (y: Float64, x: Float64) r: Float16 {
+            s: Scaled = atan2_kernel(y, x)
+            r = if s.sure16() then s.round16() else mp_round16(atan2_accurate(y, x))
         }
 
-        pow_slow: function (x: Float16, y: Float16) r: Float16 {
-            s: Scaled = pow_kernel(x as Float64, y as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(pow_accurate(x as Float64, y as Float64))
+        pow_slow: function (x: Float64, y: Float64) r: Float16 {
+            s: Scaled = pow_kernel(x, y)
+            r = if s.sure16() then s.round16() else mp_round16(pow_accurate(x, y))
         }
 
-        pow_int_slow: function (x: Float16, n: Int32) r: Float16 {
-            s: Scaled = pow_kernel(x as Float64, n as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(pow_accurate(x as Float64, n as Float64))
+        pow_int_slow: function (x: Float64, n: Int32) r: Float16 {
+            s: Scaled = pow_kernel(x, n as Float64)
+            r = if s.sure16() then s.round16() else mp_round16(pow_accurate(x, n as Float64))
         }
 
-        cbrt_slow: function (x: Float16) r: Float16 {
-            s: Scaled = cbrt_kernel(x as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(cbrt_accurate(x as Float64))
+        cbrt_slow: function (x: Float64) r: Float16 {
+            s: Scaled = cbrt_kernel(x)
+            r = if s.sure16() then s.round16() else mp_round16(cbrt_accurate(x))
         }
 
-        hypot_slow: function (x: Float16, y: Float16) r: Float16 {
-            s: Scaled = hypot_kernel(x as Float64, y as Float64)
-            r = if s.sure16() then s.round16() else mp_round16(hypot_accurate(x as Float64, y as Float64))
+        hypot_slow: function (x: Float64, y: Float64) r: Float16 {
+            s: Scaled = hypot_kernel(x, y)
+            r = if s.sure16() then s.round16() else mp_round16(hypot_accurate(x, y))
         }
 
-        root_slow: function (x: Float16, n: Int32) r: Float16 {
-            s: Scaled = root_kernel(x as Float64, n)
-            r = if s.sure16() then s.round16() else mp_round16(root_accurate(x as Float64, n))
+        root_slow: function (x: Float64, n: Int32) r: Float16 {
+            s: Scaled = root_kernel(x, n)
+            r = if s.sure16() then s.round16() else mp_round16(root_accurate(x, n))
         }
     }
 

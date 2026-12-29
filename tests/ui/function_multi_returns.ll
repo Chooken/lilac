@@ -6,22 +6,18 @@ target triple = "x86_64-unknown-none"
 ; Function Attrs: noredzone
 define void @.root.main() #0 {
 entry:
-  %condition = alloca i32, align 4
-  store i32 0, ptr %condition, align 4
-  %result = alloca i32, align 4
-  store i32 0, ptr %result, align 4
-  call void @.root.get_multi(ptr %condition, ptr %result)
+  %0 = call { i32, i32 } @.root.get_multi()
+  %1 = extractvalue { i32, i32 } %0, 0
+  %2 = extractvalue { i32, i32 } %0, 1
   ret void
 }
 
 ; Function Attrs: noredzone
-define void @.root.get_multi(ptr %out0, ptr %out1) #0 {
+define { i32, i32 } @.root.get_multi() #0 {
 entry:
-  store i32 0, ptr %out0, align 4
-  store i32 0, ptr %out1, align 4
-  store i32 1, ptr %out0, align 4
-  store i32 2, ptr %out1, align 4
-  ret void
+  %mrv = insertvalue { i32, i32 } poison, i32 1, 0
+  %mrv1 = insertvalue { i32, i32 } %mrv, i32 2, 1
+  ret { i32, i32 } %mrv1
 }
 
 attributes #0 = { noredzone }

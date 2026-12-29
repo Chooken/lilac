@@ -7,13 +7,8 @@ target triple = "x86_64-unknown-none"
 define void @.root.b_use() #0 {
 entry:
   %x = alloca [8 x i8], align 8
-  %tmp.2 = alloca i64, align 8
-  store i64 0, ptr %tmp.2, align 8
-  %tmp.3 = alloca ptr, align 8
   store i64 2, ptr %x, align 8
-  store ptr %x, ptr %tmp.3, align 8
-  call void @"b.GenBox[y].get"(ptr %tmp.3, ptr %tmp.2)
-  %0 = load i64, ptr %tmp.2, align 8
+  %0 = call i64 @"b.GenBox[y].get"(ptr %x)
   ret void
 }
 
@@ -21,35 +16,24 @@ entry:
 define void @.root.main() #0 {
 entry:
   %x = alloca [4 x i8], align 4
-  %tmp.2 = alloca i32, align 4
-  store i32 0, ptr %tmp.2, align 4
-  %tmp.3 = alloca ptr, align 8
   store i32 1, ptr %x, align 4
-  store ptr %x, ptr %tmp.3, align 8
-  call void @"a.GenBox[m].get"(ptr %tmp.3, ptr %tmp.2)
-  %0 = load i32, ptr %tmp.2, align 4
+  %0 = call i32 @"a.GenBox[m].get"(ptr %x)
   call void @.root.b_use()
   ret void
 }
 
 ; Function Attrs: noredzone
-define void @"b.GenBox[y].get"(ptr %in0, ptr %out0) #0 {
+define i64 @"b.GenBox[y].get"(ptr %in0) #0 {
 entry:
-  store i64 0, ptr %out0, align 8
-  %0 = load ptr, ptr %in0, align 8
-  %1 = load i64, ptr %0, align 8
-  store i64 %1, ptr %out0, align 8
-  ret void
+  %0 = load i64, ptr %in0, align 8
+  ret i64 %0
 }
 
 ; Function Attrs: noredzone
-define void @"a.GenBox[m].get"(ptr %in0, ptr %out0) #0 {
+define i32 @"a.GenBox[m].get"(ptr %in0) #0 {
 entry:
-  store i32 0, ptr %out0, align 4
-  %0 = load ptr, ptr %in0, align 8
-  %1 = load i32, ptr %0, align 4
-  store i32 %1, ptr %out0, align 4
-  ret void
+  %0 = load i32, ptr %in0, align 4
+  ret i32 %0
 }
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)

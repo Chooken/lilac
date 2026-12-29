@@ -4,38 +4,26 @@ target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:
 target triple = "x86_64-unknown-none"
 
 ; Function Attrs: noredzone
-define void @Object.get(ptr %in0, ptr %out0) #0 {
+define i32 @Object.get(ptr %in0) #0 {
 entry:
-  store i32 0, ptr %out0, align 4
-  %0 = load ptr, ptr %in0, align 8
-  %tmp.1.sroa.0.0.copyload = load i32, ptr %0, align 4
-  store i32 %tmp.1.sroa.0.0.copyload, ptr %out0, align 4
-  ret void
+  %tmp.1.sroa.0.0.copyload = load i32, ptr %in0, align 4
+  ret i32 %tmp.1.sroa.0.0.copyload
 }
 
 ; Function Attrs: noredzone
 define void @.root.main() #0 {
 entry:
-  %tmp.2 = alloca [4 x i8], align 4
-  store i32 0, ptr %tmp.2, align 4
-  %tmp.3 = alloca [4 x i8], align 4
-  store i32 2, ptr %tmp.3, align 4
-  call void @".root.gen[6Object]"(ptr %tmp.3, ptr %tmp.2)
-  %result.sroa.0.0.copyload = load i32, ptr %tmp.2, align 4
+  %0 = call i32 @".root.gen[6Object]"(i32 2)
   ret void
 }
 
 ; Function Attrs: noredzone
-define void @".root.gen[6Object]"(ptr %in0, ptr %out0) #0 {
+define i32 @".root.gen[6Object]"(i32 %in0) #0 {
 entry:
-  %tmp.1 = alloca [4 x i8], align 4
-  store i32 0, ptr %tmp.1, align 4
-  %tmp.2 = alloca ptr, align 8
-  store i32 0, ptr %out0, align 4
-  store ptr %in0, ptr %tmp.2, align 8
-  call void @Object.get(ptr %tmp.2, ptr %tmp.1)
-  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %out0, ptr align 4 %tmp.1, i64 4, i1 false)
-  ret void
+  %value = alloca [4 x i8], align 4
+  store i32 %in0, ptr %value, align 4
+  %0 = call i32 @Object.get(ptr %value)
+  ret i32 %0
 }
 
 ; Function Attrs: nocallback nofree nounwind willreturn memory(argmem: readwrite)

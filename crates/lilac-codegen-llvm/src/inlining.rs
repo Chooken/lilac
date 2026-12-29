@@ -36,15 +36,19 @@ pub(crate) fn inline_small_passers(context: &Context, module: &Module<'_>, lir: 
 
 /// Keeps the functions that only seldom-run code calls out of line and out of
 /// the way: inlined, their registers and memory would cost the function around
-/// them on every call.
-pub(crate) fn set_aside_unlikely(context: &Context, module: &Module<'_>, lir: &LirModule) {
+/// them on every call. A `=>` function is inlined all the same: it says so.
+pub(crate) fn set_aside_unlikely(
+    context: &Context,
+    module: &Module<'_>,
+    lir: &LirModule,
+    unlikely: &HashSet<&Symbol>,
+) {
     let attributes = ["cold", "noinline"].map(|name| {
         let kind = Attribute::get_named_enum_kind_id(name);
         context.create_enum_attribute(kind, 0)
     });
-    let unlikely = called_only_unlikely(lir);
-
-    for (_, function) in defined(module, lir).filter(|(func, _)| unlikely.contains(&func.name)) {
+    let is_set_aside = |func: &LirFunc| !func.inline && unlikely.contains(&func.name);
+    for (_, function) in defined(module, lir).filter(|(func, _)| is_set_aside(func)) {
         for attribute in attributes {
             function.add_attribute(AttributeLoc::Function, attribute);
         }
@@ -66,7 +70,7 @@ pub(crate) fn is_unlikely(block: &LirBlock) -> bool {
 }
 
 /// The functions `lir` calls, each time from a block that seldom runs.
-fn called_only_unlikely(lir: &LirModule) -> HashSet<&Symbol> {
+pub(crate) fn called_only_unlikely(lir: &LirModule) -> HashSet<&Symbol> {
     let mut seldom = HashSet::default();
     let mut often = HashSet::default();
 

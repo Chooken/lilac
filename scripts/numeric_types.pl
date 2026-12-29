@@ -778,17 +778,34 @@ my $slow_text = '';
 
 sub correct_method {
     my ($m, $params, $name, $bits, $fast, $slow, $quick) = @_;
-    $slow_text .= "        ${m}_slow: function ($params) r: $name {\n";
+    my $wide = widened($params);
+    s/\b(x|y|base) as Float64/$1/g for $fast, $slow;
+    $slow_text .= "        ${m}_slow: function ($wide) r: $name {\n";
     $slow_text .= "            s: Scaled = $fast\n";
     $slow_text .= "            r = if s.sure$bits() then s.round$bits() else mp_round$bits($slow)\n";
     $slow_text .= "        }\n\n";
     return quick_method($m, $params, $name, $bits, $quick);
 }
 
+# `$params` as the slow functions take them: as `Float64`s, which every smaller number
+# is exactly. A quick method then needs its own argument no more, so
+# the processor widens it in place. In another register it would wait for what the
+# last call left there, which makes calls in a row 2.6 times slower.
+sub widened {
+    my ($params) = @_;
+    $params =~ s/Float(?:16|32)/Float64/g;
+    return $params;
+}
+
+sub widen {
+    my ($value, $type) = @_;
+    return $type =~ /Float(?:16|32)/ ? "$value as Float64" : $value;
+}
+
 # A method that takes `$quick` when that is sure, else `${m}_slow`.
 sub quick_method {
     my ($m, $params, $name, $bits, $quick) = @_;
-    my $arguments = join ', ', $params =~ /(\w+):/g;
+    my $arguments = join ', ', map { /(\w+): (\w+)/; widen($1, $2) } split /, /, $params;
     my $text = "    $m: function ($params) r: $name {\n";
     $text .= "        r = quick$bits($quick)\n\n";
     $text .= "        if r.is_nan() {\n";
@@ -865,7 +882,7 @@ sub math_methods {
         if (exists $accurate{$m}) {
             $text .= correct_method($m, "x: $name", $name, $bits, "$kernel($arg)", "$accurate{$m}($arg)", "${tier}_$m($arg)");
         } else {
-            $slow_text .= "        ${m}_slow: function (x: $name) $name => $kernel($arg).$round()\n\n";
+            $slow_text .= "        ${m}_slow: function (x: Float64) $name => $kernel(x).$round()\n\n";
             $text .= quick_method($m, "x: $name", $name, $bits, "${tier}_$m($arg)");
         }
     }
@@ -889,8 +906,8 @@ sub math_methods {
     $text .= "        cosine = quick$bits(quick_cosine)\n\n";
     $text .= "        if sine.is_nan() or cosine.is_nan() {\n";
     $text .= "            \@unlikely()\n";
-    $text .= "            sine = $name.sin_slow(x)\n";
-    $text .= "            cosine = $name.cos_slow(x)\n";
+    $text .= "            sine = $name.sin_slow($arg)\n";
+    $text .= "            cosine = $name.cos_slow($arg)\n";
     $text .= "        }\n";
     $text .= "    }\n\n";
     $text .= "    /// The angle of the point `(x, y)`, whose `y` comes first as in C, in\n";

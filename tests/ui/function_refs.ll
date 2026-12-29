@@ -14,34 +14,22 @@ entry:
 }
 
 ; Function Attrs: noredzone
-define void @.root.one(ptr %in0, ptr %out0) #1 {
+define i32 @.root.one(i32 %in0) #1 {
 entry:
-  store i32 0, ptr %out0, align 4
-  %0 = load i32, ptr %in0, align 4
-  %1 = add i32 %0, 1
-  store i32 %1, ptr %out0, align 4
-  ret void
+  %0 = add i32 %in0, 1
+  ret i32 %0
 }
 
 ; Function Attrs: noredzone
-define void @.root.same(ptr %in0, ptr %out0) #1 {
+define i32 @.root.same(i32 %in0) #1 {
 entry:
-  store i32 0, ptr %out0, align 4
-  %0 = load i32, ptr %in0, align 4
-  %1 = add i32 %0, 1
-  store i32 %1, ptr %out0, align 4
-  ret void
+  %0 = add i32 %in0, 1
+  ret i32 %0
 }
 
 ; Function Attrs: noredzone
 define void @.root.main() #1 {
 entry:
-  %tmp.1 = alloca i32, align 4
-  store i32 0, ptr %tmp.1, align 4
-  %tmp.3 = alloca i32, align 4
-  %tmp.4 = alloca i32, align 4
-  store i32 0, ptr %tmp.4, align 4
-  %tmp.6 = alloca i32, align 4
   %0 = ptrtoint ptr @.root.one to i64
   %1 = ptrtoint ptr @.root.same to i64
   %2 = icmp eq i64 %0, %1
@@ -73,12 +61,8 @@ l.5:                                              ; preds = %l.3
   br label %l.6
 
 l.6:                                              ; preds = %l.5
-  store i32 1, ptr %tmp.3, align 4
-  call void @.root.one(ptr %tmp.3, ptr %tmp.1)
-  store i32 1, ptr %tmp.6, align 4
-  call void @.root.same(ptr %tmp.6, ptr %tmp.4)
-  %11 = load i32, ptr %tmp.1, align 4
-  %12 = load i32, ptr %tmp.4, align 4
+  %11 = call i32 @.root.one(i32 1)
+  %12 = call i32 @.root.same(i32 1)
   %13 = icmp eq i32 %11, %12
   %14 = zext i1 %13 to i8
   %15 = icmp eq i8 %14, 0

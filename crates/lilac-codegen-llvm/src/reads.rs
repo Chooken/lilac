@@ -13,7 +13,7 @@
 use std::hash::Hash;
 
 use lilac_ir::debug::DebugSources;
-use lilac_ir::{LirCallee, LirConst, LirFunc, LirInst, LirModule, LirTy};
+use lilac_ir::{LirCallee, LirConst, LirFunc, LirInst, LirModule, LirTy, Symbol};
 use lilac_span::hash::{Fingerprint, HashSet};
 use lilac_span::Span;
 
@@ -26,6 +26,9 @@ pub(crate) struct Program<'a> {
     pub lir: &'a LirModule,
     pub index: &'a Index<'a>,
     pub debug: Option<&'a DebugSources>,
+    /// The functions only seldom-run code calls, when they are set aside
+    /// (`crate::inlining`): what other parts call decides that.
+    pub unlikely: &'a HashSet<&'a Symbol>,
 }
 
 impl Program<'_> {
@@ -51,8 +54,9 @@ impl Program<'_> {
             types: HashSet::default(),
             files: HashSet::default(),
         };
-        for (func, is_copy) in &part.funcs {
-            is_copy.hash(&mut reads.whole);
+        for (func, held) in &part.funcs {
+            held.hash(&mut reads.whole);
+            self.unlikely.contains(&func.name).hash(&mut reads.whole);
             reads.function(func);
         }
         reads.whole.finish()
@@ -366,10 +370,11 @@ mod tests {
             lir,
             index: &index,
             debug: Some(&debug),
+            unlikely: &HashSet::default(),
         };
         let part = Part {
             index: 1,
-            funcs: vec![(&lir.funcs[0], false)],
+            funcs: vec![(&lir.funcs[0], crate::parts::Held::Shared)],
         };
         program.made_from(&part, program.common("settings"))
     }

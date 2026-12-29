@@ -6,19 +6,14 @@ target triple = "x86_64-unknown-none"
 ; Function Attrs: noredzone
 define void @.root.main() #0 {
 entry:
-  %tmp.1 = alloca i32, align 4
-  store i32 0, ptr %tmp.1, align 4
-  call void @.root.get(ptr %tmp.1)
-  %0 = load i32, ptr %tmp.1, align 4
+  %0 = call i32 @.root.get()
   ret void
 }
 
 ; Function Attrs: noredzone
-define void @.root.get(ptr %out0) #0 {
+define i32 @.root.get() #0 {
 entry:
-  store i32 0, ptr %out0, align 4
-  store i32 1, ptr %out0, align 4
-  ret void
+  ret i32 1
 }
 
 attributes #0 = { noredzone }

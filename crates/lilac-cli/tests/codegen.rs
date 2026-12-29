@@ -258,7 +258,10 @@ fn riscv64_template_parts_match_the_layout() {
     let name = ".lilac.format_args_piece";
     let body = text
         .split("\ndefine ")
-        .find(|segment| segment.starts_with(&format!("void @{name}")))
+        .find(|segment| {
+            let signature = segment.lines().next().unwrap_or_default();
+            signature.contains(&format!("@{name}("))
+        })
         .unwrap_or_else(|| panic!("missing `{name}` in:\n{text}"));
     let mul = body
         .lines()
@@ -420,6 +423,6 @@ f: export function (n: @bit32) r: @bit32 {
         .output()
         .expect("runs");
     let text = String::from_utf8_lossy(&output.stdout);
-    assert!(text.contains("call void @.root.rare"), "{text}");
-    assert!(!text.contains("call void @.root.usual"), "{text}");
+    assert!(text.contains("call i32 @.root.rare"), "{text}");
+    assert!(!text.contains("call i32 @.root.usual"), "{text}");
 }

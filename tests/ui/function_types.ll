@@ -6,39 +6,23 @@ target triple = "x86_64-unknown-none"
 ; Function Attrs: noredzone
 define void @.root.main() #0 {
 entry:
-  %tmp.1 = alloca i32, align 4
-  store i32 0, ptr %tmp.1, align 4
-  %tmp.3 = alloca i32, align 4
-  %tmp.4 = alloca i32, align 4
-  store i32 0, ptr %tmp.4, align 4
-  %tmp.6 = alloca i32, align 4
-  store i32 0, ptr %tmp.3, align 4
-  call void @.root.addOne(ptr %tmp.3, ptr %tmp.1)
-  %0 = load i32, ptr %tmp.1, align 4
-  store i32 %0, ptr %tmp.6, align 4
-  call void @.root.addTwo(ptr %tmp.6, ptr %tmp.4)
-  %1 = load i32, ptr %tmp.4, align 4
+  %0 = call i32 @.root.addOne(i32 0)
+  %1 = call i32 @.root.addTwo(i32 %0)
   ret void
 }
 
 ; Function Attrs: noredzone
-define void @.root.addOne(ptr %in0, ptr %out0) #0 {
+define i32 @.root.addOne(i32 %in0) #0 {
 entry:
-  store i32 0, ptr %out0, align 4
-  %0 = load i32, ptr %in0, align 4
-  %1 = add i32 %0, 1
-  store i32 %1, ptr %out0, align 4
-  ret void
+  %0 = add i32 %in0, 1
+  ret i32 %0
 }
 
 ; Function Attrs: noredzone
-define void @.root.addTwo(ptr %in0, ptr %out0) #0 {
+define i32 @.root.addTwo(i32 %in0) #0 {
 entry:
-  store i32 0, ptr %out0, align 4
-  %0 = load i32, ptr %in0, align 4
-  %1 = add i32 %0, 2
-  store i32 %1, ptr %out0, align 4
-  ret void
+  %0 = add i32 %in0, 2
+  ret i32 %0
 }
 
 attributes #0 = { noredzone }
