@@ -3264,8 +3264,8 @@ code that is broken. The compiler's own parser makes it, so there is no second o
   work for it: `lilac check` of a small program takes 0.42 s with and without.
 - **`lilac fmt` lays out by it**, in place of marks that the parser made for it alone. The marks are gone.
 - **Waffle's cards read their code with it**, on a copy so far: `Flow/tokens` and `Flow/expression` (940 lines) are gone, for 840 that
-  turn the tree into what the cards know. All words of 618 files came out the same, and of 75,355 values 78 differ. Those were
-  read wrongly before: closures, `\u{…}` in a text, and values inside of a list. A value takes 14 µs, where it took 3.
+  turn the tree into what the cards know. All words of 618 files came out the same, and of 75,355 values 78 differ. About 60 of those
+  were looked at, and all had been read wrongly before: closures, `\u{…}` in a text, and values inside of a list. A value takes 14 µs, where it took 3.
 
 It has run on Windows only.
 

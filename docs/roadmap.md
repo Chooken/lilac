@@ -172,6 +172,14 @@ other panic still ends the program.
 - It was tried on a copy with 30.3, where all of Waffle's tests passed. The Lost Grammar's spell books use `binary` too.
 - It waits until nobody has unfinished changes in those files.
 
+### 32.7 Waffle's tools on the compiler's library (S)
+
+- Agreed: the editor, the character tool and the flow tool may need `lilac_compiler` beside them, and Waffle's own second reader of Lilac goes.
+  Finished games don't need it.
+- Tried on copies, and kept as `waffle.patch` (31.1), then `waffle-tree.patch` (32.1), in `G:/lilac-work/library`. With 32.6, `noted_code` and
+  `noted_build` can go too.
+- It waits for the same as 30.7, and both are best done together.
+
 ## Stage 32: An API for tools that read and change code
 
 The plan is `docs/code-api-plan.md`. Waffle's visual editor has a lexer, a parser, a guess at types and an
