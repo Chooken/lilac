@@ -1,11 +1,19 @@
 using Standard
 
 private {
-    /// The one owner of SDL itself: `SDL_Quit` runs with the last `Sdl`
-    /// copy, which every subsystem holds, so SDL quits after all of them.
+    /// Quits SDL when none of its subsystems runs anymore. Another `Sdl` or a
+    /// GPU device may still need one.
+    quit_if_unused: function () nothing {
+        if C.SDL_WasInit(0x0) as @bit32 == 0x0 {
+            C.SDL_Quit()
+        }
+    }
+
+    /// The one owner of SDL itself, which every subsystem holds, so SDL quits
+    /// after all of them.
     SdlContainer: structure {
         @on_drop: function (self) nothing {
-            C.SDL_Quit()
+            quit_if_unused()
         }
     }
 

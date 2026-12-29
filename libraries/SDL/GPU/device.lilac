@@ -4,12 +4,15 @@ using Standard.C
 private {
     /// The one owner of an `SDL_GPUDevice`, destroyed with the last
     /// `Device` copy. Every resource holds a `Device`, so this drops only
-    /// after the last of them.
+    /// after the last of them. It keeps SDL's video running, which it works through,
+    /// also when it outlives the `VideoSystem`.
     DeviceContainer: structure {
         handle: unsafe ref C.SDL_GPUDevice
 
         @on_drop: function (self) nothing {
             C.SDL_DestroyGPUDevice(ref self.handle)
+            C.SDL_QuitSubSystem(C.SDL_INIT_VIDEO)
+            quit_if_unused()
         }
     }
 }
@@ -41,9 +44,15 @@ Device: structure {
             error = failed
             fail
         }
+        if not C.SDL_InitSubSystem(C.SDL_INIT_VIDEO) {
+            error = Error.current()
+            fail
+        }
         handle: CPointer[C.SDL_GPUDevice] = CPointer[C.SDL_GPUDevice].new(ref C.SDL_CreateGPUDeviceWithProperties(properties.raw()))
         if handle.is_null() {
             error = Error.current()
+            C.SDL_QuitSubSystem(C.SDL_INIT_VIDEO)
+            quit_if_unused()
             fail
         }
         device = Device {
