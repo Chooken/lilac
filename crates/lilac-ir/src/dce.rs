@@ -186,7 +186,6 @@ impl CallGraph {
     }
 }
 
-/// `func`'s source name, else the symbol itself.
 /// The calls that `@fields` and `@build` wrote out, by the symbols of who calls
 /// whom, with the fields they are for.
 pub type FieldCalls = HashMap<(String, String), String>;
@@ -220,6 +219,7 @@ pub(crate) fn fields_behind<'a>(
     found
 }
 
+/// `func`'s source name, else the symbol itself.
 fn display(func: &str, names: &HashMap<String, String>) -> String {
     names.get(func).cloned().unwrap_or_else(|| func.to_owned())
 }
