@@ -617,7 +617,6 @@ impl Semaphore {
                 Permit::Wake
             }
             Permit::Retake if self.mistake == SemaphoreMistake::StopAtRetake => Permit::Done,
-            Permit::Retake => Permit::Look,
             Permit::Done | Permit::Asleep => return Vec::new(),
             Permit::Look if state.available > 0 => {
                 next.available -= 1;
@@ -625,7 +624,7 @@ impl Semaphore {
             }
             Permit::Look => Permit::Sleep { count: state.count },
             Permit::Sleep { count } if state.count == count || blind => Permit::Asleep,
-            Permit::Woken | Permit::Sleep { .. } => Permit::Look,
+            Permit::Retake | Permit::Woken | Permit::Sleep { .. } => Permit::Look,
             Permit::Inside => {
                 next.available += 1;
                 next.threads[who].1 -= 1;
