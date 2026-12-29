@@ -45,6 +45,7 @@ What `Standard.Json` takes is what RFC 8259 says, and all of that. Where the RFC
 | Input | What happens |
 |---|---|
 | A name twice in an object | `JsonReader` hands out both. A `JsonValue` has the later value in the earlier one's place, as in JavaScript |
+| Two names that differ only in how an accent is encoded | One name for a `JsonValue`, since `String`s are compared so. `JsonReader` hands out both |
 | Half of a surrogate pair, as `\ud83d` alone | An error, since no text in Lilac can hold it |
 | Bytes that aren't UTF-8 | An error. The mark `EF BB BF` at the very beginning is passed over |
 | More than 256 objects and arrays in one another | An error. Writing so many is a panic |

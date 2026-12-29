@@ -175,7 +175,8 @@ private {
         fail
     }
 
-    // What comes after the `e`, or 0. One that no number needs stays far out of reach.
+    // What comes after the `e`, or 0. One that no number needs stays far out of reach, but ten
+    // times the limit still fits in an `Int` of 32 bits.
     exponent_of: function (number: UnsafeSlice[Byte]) exponent: Int {
         exponent = 0
 
@@ -191,7 +192,7 @@ private {
 
             if byte == 0x2D {
                 is_negative = true
-            } else if is_digit(byte) and exponent < 0x10000000 {
+            } else if is_digit(byte) and exponent < 0x1000000 {
                 exponent = exponent * 10 + ((byte - 0x30) as Int)
             }
 

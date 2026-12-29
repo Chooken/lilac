@@ -7,8 +7,9 @@ using Standard.Collections
 /// little is needed. `JsonReader` is quicker, and takes no memory for what isn't wanted.
 ///
 ///     settings: JsonValue = JsonValue.parse("{\"window\": {\"width\": 640}}")
-///     else -> problem: JsonError { ... } if settings.find("window") -> window:
-///     readonly JsonValue {
+///         else -> problem: JsonError { ... }
+///
+///     if settings.find("window") -> window: readonly JsonValue {
 ///         width: Int = window.find_int("width") else { ... }
 ///     }
 JsonValue: either {
@@ -246,7 +247,8 @@ JsonField: structure {
 }
 
 /// An object of JSON: names, each with a value, in the order they were added.
-/// Each name is there once.
+/// Each name is there once. Names are compared as every `String` is, so two that differ only in how
+/// an accent is encoded are one name. `JsonReader` hands out both.
 ///
 ///     object: JsonObject = JsonObject.new()
 ///     object.set("name", .Text("Ada"))

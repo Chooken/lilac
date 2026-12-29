@@ -246,6 +246,10 @@ int_of: function (text: String) result: String {
     }
 }
 
+test "names that differ only in how an accent is encoded are one" {
+    expect_again("{\"\\u00e9\": 1, \"e\\u0301\": 2}", "{\"\u{E9}\":2}")
+}
+
 test "whole numbers are read exactly" {
     // One more than what a `Float64` can tell from its neighbour.
     expect_text($"{int_of("9007199254740993")}", "9007199254740993")
@@ -266,6 +270,9 @@ test "whole numbers are read exactly" {
     // Powers that would take years to work out.
     expect_text($"{int_of("1e999999999999999999999")}", "this number is out of range")
     expect_text($"{int_of("0e999999999999999999999")}", "0")
+    // Past what 32 bits hold.
+    expect_text($"{int_of("1e2684354559")}", "this number is out of range")
+    expect_text($"{int_of("1e-2684354559")}", "this has to be a whole number")
     expect_text($"{int_of("1e-999999999999999999999")}", "this has to be a whole number")
     expect_text($"{int_of("\"5\"")}", "this has to be a number")
 }
