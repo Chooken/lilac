@@ -1,7 +1,7 @@
 // build-arg: --stack-traces=off
 // expect-exit: 101
 // expect-stderr: panic: deadlock: this thread waits for another one, and there is none left to end the wait
-// expect-stderr:   at Standard.Os.report_deadlock (Standard/Os/deadlock.lilac:81:13)
+// expect-stderr:   at Standard.Os.report_deadlock (Standard/Os/deadlock.lilac:104:13)
 // expect-stderr:   (stack trace disabled; build with --stack-traces=on)
 // The only thread waits for an item only it could send.
 

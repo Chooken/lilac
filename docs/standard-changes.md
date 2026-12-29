@@ -24,6 +24,23 @@ friendly, names no engine, SDL or Slang concept, and is tested in
   `Os/pipe.lilac`, and `environment_length` and `read_environment`.
 - **Tests.** `crates/lilac-cli/tests/start_program.rs`, `tests/standard/src/Process` and `Threads/pool.lilac`.
 
+## Threads whose panic doesn't end the program (30.1)
+
+- **What.** `Threads.ContainedThread[T]` is a `Thread` whose `join` gives the job back or fails with a
+  `PanicReport`: the message, the thread's name and the trace. `unsafe_start_in_own_memory` gives it a
+  default allocator of its own, all of which goes after a panic. `Threads.is_stopping()` says whether a
+  thread is asked to stop. An ordinary thread's panic ends the program, as before.
+- **Locks can be broken.** A contained thread that ends with a lock in hand breaks it, and taking it panics.
+  `is_broken()` on `Mutex`, `ReentrantMutex`, `RwLock` and their raw locks says so. `ReentrantMutex.new_always_whole` makes one
+  that is given back instead, as standard output's is.
+- **New for libraries.** `RawMutex.lock_briefly` and `try_lock_briefly`, for a stretch that can't panic;
+  `Heap.get_program_allocator`, for what outlives a thread; `GeneralAllocator.is_unused` and
+  `unsafe_free_everything`; `Os.exit_thread` and `Os.wait_on_address_unless`.
+- **What changes.** A `SemaphorePass` stays on the thread that took it, like the guards. The allocators panic with
+  their locks given back, and `Threads.join_finished` also gives back memory that contained threads left.
+- **Tests.** `Threads/contained.lilac`, `tests/contained` and `tests/run/contained_*`. `lock_models.rs` and
+  `channel_model.rs` model a thread that dies.
+
 ## `UnsafeSlice.unsafe_get` (29.2)
 
 An element without a check, for code that has just made one. `List.get` and `List.read` use it, so they check an index

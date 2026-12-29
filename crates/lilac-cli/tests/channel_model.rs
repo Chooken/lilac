@@ -9,6 +9,9 @@
 //! going to sleep is one step, which the kernel checks; a notify bumps the
 //! counter in one and wakes in another). Nothing wakes for no reason here,
 //! which would hide a lost wakeup.
+//!
+//! In some cases a thread dies with the lock held, as a contained thread that
+//! runs out of memory there would: everybody else must find out, asleep or not.
 
 use std::collections::HashSet;
 
@@ -40,6 +43,10 @@ enum Step {
         condvar: usize,
         all: bool,
     },
+    /// Died with the lock held: wakes everybody at both `Condvar`s.
+    Break {
+        condvar: usize,
+    },
     Done,
 }
 
@@ -63,6 +70,8 @@ struct State {
     /// Per receiver and sender, the last number received.
     latest: Vec<Vec<u8>>,
     received: u8,
+    /// Whether a thread left the lock broken.
+    is_broken: bool,
 }
 
 /// A mistake to put in the protocol, which the model must find.
@@ -75,10 +84,14 @@ enum Mistake {
     BlindSleep,
     /// Taking an item wakes no sender.
     NoRoomNotify,
+    /// A thread that dies with the lock wakes nobody.
+    SilentBreak,
 }
 
 struct Model {
     capacity: usize,
+    /// The thread that dies the first time it has the lock.
+    dies: Option<usize>,
     mistake: Mistake,
 }
 
@@ -95,6 +108,25 @@ impl Model {
         let mut next = state.clone();
         match state.threads[who].step {
             Step::Done | Step::Asleep { .. } => return Vec::new(),
+            // It panics.
+            Step::Look { .. } if state.is_broken => next.threads[who].step = Step::Done,
+            Step::Look { .. } if self.dies == Some(who) => {
+                next.is_broken = true;
+                next.threads[who].step = if self.mistake == Mistake::SilentBreak {
+                    Step::Done
+                } else {
+                    Step::Break { condvar: HAS_ITEM }
+                };
+            }
+            Step::Break { condvar } => {
+                next.counters[condvar] += 1;
+                next.threads[who].step = if condvar == HAS_ITEM {
+                    Step::Break { condvar: HAS_ROOM }
+                } else {
+                    Step::Done
+                };
+                return Self::wake(&next, condvar, true);
+            }
             Step::Look { woken } => {
                 let condvar = if state.threads[who].is_sender {
                     HAS_ROOM
@@ -257,6 +289,7 @@ impl Model {
             waiting: [0; 2],
             latest: vec![vec![u8::MAX; count]; count],
             received: 0,
+            is_broken: false,
         };
         let mut seen = HashSet::from([first.clone()]);
         let mut open = vec![first];
@@ -266,7 +299,10 @@ impl Model {
                 if state.threads.iter().any(|thread| thread.step != Step::Done) {
                     return Err(format!("asleep forever: {state:?}"));
                 }
-                if receivers.iter().all(|most| *most >= sent) && state.received != sent {
+                if !state.is_broken
+                    && receivers.iter().all(|most| *most >= sent)
+                    && state.received != sent
+                {
                     return Err(format!("{} of {sent} received: {state:?}", state.received));
                 }
                 assert!(state.received <= sent.min(wanted));
@@ -302,12 +338,29 @@ fn no_interleaving_loses_an_item_or_a_wakeup() {
     for (senders, receivers, capacity) in CASES {
         let model = Model {
             capacity: *capacity,
+            dies: None,
             mistake: Mistake::None,
         };
         let states = model
             .explore(senders, receivers)
             .unwrap_or_else(|error| panic!("{senders:?} {receivers:?} {capacity}: {error}"));
         assert!(states > 10, "{senders:?} {receivers:?}: {states} states");
+    }
+}
+
+#[test]
+fn everybody_finds_out_when_a_thread_dies_with_the_lock() {
+    for (senders, receivers, capacity) in CASES {
+        for who in 0..senders.len() + receivers.len() {
+            let model = Model {
+                capacity: *capacity,
+                dies: Some(who),
+                mistake: Mistake::None,
+            };
+            model
+                .explore(senders, receivers)
+                .unwrap_or_else(|error| panic!("{senders:?} {receivers:?} {who}: {error}"));
+        }
     }
 }
 
@@ -318,10 +371,13 @@ fn the_model_finds_mistakes() {
         Mistake::SilentClose,
         Mistake::BlindSleep,
         Mistake::NoRoomNotify,
+        Mistake::SilentBreak,
     ] {
+        let dies = (mistake == Mistake::SilentBreak).then_some(0);
         let found = CASES.iter().any(|(senders, receivers, capacity)| {
             let model = Model {
                 capacity: *capacity,
+                dies,
                 mistake,
             };
             model.explore(senders, receivers).is_err()

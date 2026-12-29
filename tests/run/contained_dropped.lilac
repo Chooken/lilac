@@ -1,0 +1,31 @@
+// build-arg: --stack-traces=off
+// expect-stdout: the program goes on
+// expect-stderr: panic in thread "loader": no such level
+// expect-stderr:   at Loader.run (contained_dropped.lilac:17:9)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// A panic nobody asks about is still seen: dropping the thread writes it. No exit
+// hook runs, since the program does not end.
+
+using Standard
+using Standard.Io
+using Standard.Threads
+
+Loader: structure {
+    run: function (self) nothing {
+        set_name("loader")
+        at_exit(ref say_goodbye)
+        @panic("no such level")
+    }
+}
+
+say_goodbye: function () nothing {
+    remove_exit_hook(ref say_goodbye)
+}
+
+main: function () nothing {
+    {
+        thread: ContainedThread[Loader] = ContainedThread[Loader].start(Loader {})
+    }
+
+    print_line("the program goes on")
+}

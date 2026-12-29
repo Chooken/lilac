@@ -8,6 +8,9 @@ using Standard
 /// `add` before starting the thread that calls `done`, not on it, or `wait`
 /// may look before it has. To wait for threads themselves, a
 /// `Threads.ThreadGroup` is simpler: it counts for you.
+///
+/// Nobody calls `done` for a `Threads.ContainedThread` that ends by a panic: join
+/// that instead.
 WaitGroup: structure {
 
     private {

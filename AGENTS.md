@@ -355,6 +355,19 @@
   adds a task for each helper, works itself, then takes back the tasks nobody
   has begun and waits for the rest. Taking them back is what lets work on a
   pool share out more on the same pool without waiting for itself.
+- Contained threads (`Threads/contained.lilac`, `docs/self-host-plan.md`): a panic's hooks
+  (`Runtime`) write into a report and end the thread (`Os.exit_thread`), with no part of the
+  compiler in it. `lib/Standard/contained.lilac` (all `private` to `Standard`, so every namespace in it
+  reaches it) has each such thread's `ThreadRecord`, on its own stack: what it holds
+  (`hold`, `let_go`, with what happens to that when the thread ends) and its `ThreadPhase`.
+  `is_containing()` is one read of a global, and all that a lock or an allocation costs in a
+  program with none. `kin.lilac` is the tree of threads: each waits for those it started before
+  its stack goes, and `end_if_asked` ends one that was asked to stop. **So any lock or
+  allocation in `Standard` may end a contained thread** where it holds no lock, and any wait
+  where it does: count nothing in a local across one that others depend on
+  (`PoolRegion.not_queued`). A lock nobody may panic under is taken by `lock_briefly`.
+  `own_memory.lilac` is the memory that goes whole. Change `RawMutex`, `Condvar` or `RwLock` together with
+  `lock_models.rs`, and run `tests/contained` (`contained.rs`) some twenty times after a change.
 - Reflection tests (`lilac-typeck/src/reflect.rs`, `docs/reflection-plan.md`):
   `@has_field`/`@has_method`/`@has_function`/`@has_constant`
   (`T, name, type`), `@has_variant` (`T, Name`, then the payload type

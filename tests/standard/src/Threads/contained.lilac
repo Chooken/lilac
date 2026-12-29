@@ -1,0 +1,626 @@
+// `Threads.ContainedThread`: what a panic leaves behind, one kind at a time. All of
+// them at once are `tests/contained`.
+
+using Standard
+using Standard.Collections
+using Standard.Heap as Heap
+using Standard.Io as Io
+using Standard.Sync as Sync
+using Standard.Testing
+using Standard.Threads
+
+/// Runs `work` in a contained thread.
+Task[W]: structure {
+    name: String
+    work: W
+
+    run: function (self) nothing {
+        set_name(self.name)
+        self.work()
+    }
+}
+
+/// The panic that ends `work`, which must not come back.
+panic_of: function (name: Format, work: function () nothing) report: PanicReport {
+    report = panic_of_task(name, work)
+}
+
+panic_of_task[W]: function (name: Format, work: W) report: PanicReport {
+    task: Task[W] { name = String.new(name), work = work }
+
+    if ContainedThread[Task[W]].start(task).join() -> _back: Task[W] {
+        @panic("the job came back")
+    } else -> panic: PanicReport {
+        report = panic
+    }
+}
+
+/// Fails unless `work` meets a lock that the thread `leaver` broke.
+expect_broken_by: function (leaver: Format, work: function () nothing) nothing {
+    report: PanicReport = panic_of("taker", work)
+    expect_with(
+        report.message.contains($"the lock is broken: thread \"{leaver}\" ended by a panic"),
+        $"it says {report.message}"
+    )
+}
+
+Locks: structure {
+    mutex: Sync.Mutex[Int]
+    nested: Sync.ReentrantMutex[Int]
+    book: Sync.RwLock[Int]
+    once: Sync.Once
+    places: Sync.Semaphore
+    changed: Sync.Condvar
+
+    IS_SYNCHRONIZED: Bool => true
+
+    new: function () locks: Shared[Locks] {
+        locks = Shared[Locks].new(Locks {
+            mutex = Sync.Mutex[Int].new(1)
+            nested = Sync.ReentrantMutex[Int].new(1)
+            book = Sync.RwLock[Int].new(1)
+            once = Sync.Once.NEW
+            places = Sync.Semaphore.new(1)
+            changed = Sync.Condvar.NEW
+        })
+    }
+}
+
+Counted: structure {
+    last: Int
+    numbers: List[Int]
+
+    run: function (self) nothing {
+        loop if self.numbers.get_count() < self.last {
+            self.numbers.add(self.numbers.get_count())
+        }
+    }
+}
+
+test "a job that ends well comes back" {
+    job: Counted { last = 1000, numbers = List[Int].new() }
+    thread: ContainedThread[Counted] = ContainedThread[Counted].start(job)
+
+    done: Counted = thread.join() else -> panic: PanicReport {
+        @panic($"{panic}")
+    }
+
+    expect_equal[Int](done.numbers.read(999), 999)
+}
+
+test "a report has the message, the thread and where it was" {
+    number: Int = 7
+    report: PanicReport = panic_of("worker", { @panic($"no level {number}") })
+    expect_equal[String](report.message, "no level 7")
+    expect_text($"{report.thread}", "worker")
+    whole: String = $"{report}"
+    expect(whole.starts_with("panic in thread \"worker\": no level 7\n  at "))
+
+    if @builtin.Build.mode == .Debug {
+        expect(report.trace.contains("Task"))
+    }
+}
+
+test "one panic leaves nothing of itself in the next" {
+    first: PanicReport = panic_of("first", { fail_deep(20) })
+    second: PanicReport = panic_of("second", { @panic("shallow") })
+    expect_equal[String](first.message, "deep")
+    expect_equal[String](second.message, "shallow")
+    expect(not second.trace.contains("fail_deep"))
+}
+
+fail_deep: function (levels: Int) nothing {
+    if levels == 0 {
+        @panic("deep")
+    }
+
+    fail_deep(levels - 1)
+}
+
+Broken: structure {
+    @format: function (self: readonly Broken, out: ref Formatter) nothing {
+        out.write("so far ")
+        @panic("in a format")
+    }
+}
+
+test "a panic in its own message ends the thread too" {
+    report: PanicReport = panic_of("writer", {
+        broken: Broken {}
+        @panic($"{broken} and more")
+    })
+    expect_equal[String](report.message, "so far \npanic while writing a panic message")
+}
+
+test "a long message is cut" {
+    report: PanicReport = panic_of("writer", {
+        text: String = ""
+
+        loop if text.get_count() < 200000 {
+            text.add("0123456789012345678901234567890123456789")
+        }
+
+        @panic(text)
+    })
+    expect(report.message.get_count() > 60000)
+    expect(report.message.get_count() < 66000)
+}
+
+test "a mutex is broken" {
+    locks: Shared[Locks] = Locks.new()
+    panic_of("holder", {
+        guard: Sync.MutexGuard[Int] = locks.read().mutex.lock()
+        guard.value() = 2
+        @panic("with the mutex")
+    })
+    expect(locks.read().mutex.is_broken())
+    expect_broken_by("holder", { locks.read().mutex.lock().value() += 1 })
+    expect_broken_by("holder", {
+        if locks.read().mutex.try_lock() -> guard: Sync.MutexGuard[Int] {
+            guard.value() += 1
+        }
+    })
+    expect_broken_by("holder", {
+        if locks.read().mutex.lock_timeout(0x1) -> guard: Sync.MutexGuard[Int] {
+            guard.value() += 1
+        }
+    })
+}
+
+test "a mutex that was given back is whole" {
+    locks: Shared[Locks] = Locks.new()
+    panic_of("holder", {
+        locks.read().mutex.lock().value() = 2
+        @panic("after the mutex")
+    })
+    expect_equal[Int](locks.read().mutex.lock().value(), 2)
+}
+
+test "who waits for a mutex is told" {
+    locks: Shared[Locks] = Locks.new()
+    holder: ContainedThread[Holder] = ContainedThread[Holder].start(Holder { locks = locks })
+
+    // Until the holder has it.
+    loop if locks.read().mutex.try_lock() -> guard: Sync.MutexGuard[Int] {
+        @move(guard).unlock()
+        sleep(1)
+    }
+
+    expect_broken_by("holder", { locks.read().mutex.lock().value() += 1 })
+}
+
+/// Holds the mutex for a while, so others wait, and dies.
+Holder: structure {
+    locks: Shared[Locks]
+
+    run: function (self) nothing {
+        set_name("holder")
+        guard: Sync.MutexGuard[Int] = self.locks.read().mutex.lock()
+        sleep(50)
+        @panic("with the mutex")
+    }
+}
+
+test "who waits at a condvar is told" {
+    locks: Shared[Locks] = Locks.new()
+    is_waiting: Shared[Sync.AtomicBool].new(Sync.AtomicBool.new(false))
+    waiter: ContainedThread[Waiter] = ContainedThread[Waiter].start(Waiter {
+        locks = locks
+        is_waiting = is_waiting
+    })
+
+    loop if not is_waiting.read().get() {
+        sleep(1)
+    }
+
+    // It has the mutex until it waits.
+    panic_of("announcer", {
+        guard: Sync.MutexGuard[Int] = locks.read().mutex.lock()
+        @panic("before it announced anything")
+    })
+
+    if waiter.join() -> _back: Waiter {
+        @panic("the waiter came back")
+    } else -> panic: PanicReport {
+        expect(panic.message.contains("thread \"announcer\""))
+    }
+}
+
+Waiter: structure {
+    locks: Shared[Locks]
+    is_waiting: Shared[Sync.AtomicBool]
+
+    run: function (self) nothing {
+        guard: Sync.MutexGuard[Int] = self.locks.read().mutex.lock()
+        self.is_waiting.read().set(true)
+
+        loop if guard.value() != 5 {
+            guard = @move(guard).wait(ref self.locks.read().changed)
+        }
+    }
+}
+
+test "a reentrant mutex is broken, for a thread with the same id too" {
+    locks: Shared[Locks] = Locks.new()
+    panic_of("holder", {
+        outer: Sync.ReentrantMutexGuard[Int] = locks.read().nested.lock()
+        inner: Sync.ReentrantMutexGuard[Int] = locks.read().nested.lock()
+        @panic("with both")
+    })
+    expect(locks.read().nested.is_broken())
+    count: Int = 0
+
+    loop if count < 20 {
+        expect_broken_by("holder", { locks.read().nested.lock().value() += 1 })
+        count += 1
+    }
+}
+
+test "a lock is broken by a writer and given back by a reader" {
+    locks: Shared[Locks] = Locks.new()
+    panic_of("reader", {
+        guard: Sync.ReadGuard[Int] = locks.read().book.read()
+        @panic("while it reads")
+    })
+    locks.read().book.write().value() = 3
+    expect(not locks.read().book.is_broken())
+
+    panic_of("writer", {
+        guard: Sync.WriteGuard[Int] = locks.read().book.write()
+        @panic("while it writes")
+    })
+    expect(locks.read().book.is_broken())
+    expect_broken_by("writer", { locks.read().book.write().value() += 1 })
+    expect_broken_by("writer", { Io.print($"{locks.read().book.read().value()}") })
+    expect_broken_by("writer", {
+        if locks.read().book.try_read() -> guard: Sync.ReadGuard[Int] {
+            Io.print($"{guard.value()}")
+        }
+    })
+}
+
+test "a once whose action panicked is broken" {
+    locks: Shared[Locks] = Locks.new()
+    panic_of("starter", { locks.read().once.run(() { @panic("in the action") }) })
+    expect(not locks.read().once.is_done())
+    expect_broken_by("starter", { locks.read().once.run(() { sleep(0) }) })
+}
+
+/// Fails to be made.
+number: Sync.Lazy[Int] = Sync.Lazy[Int].new(ref make_number)
+
+make_number: function () Int => @panic("no number")
+
+test "a lazy whose maker panicked is broken" {
+    panic_of("maker", { Io.print($"{number.value()}") })
+    expect(not number.is_made())
+    expect_broken_by("maker", { Io.print($"{number.value()}") })
+}
+
+test "a semaphore gets its place back" {
+    locks: Shared[Locks] = Locks.new()
+    panic_of("passer", {
+        pass: Sync.SemaphorePass = locks.read().places.enter()
+        @panic("inside")
+    })
+    expect_equal[Int](locks.read().places.get_available(), 1)
+}
+
+/// Goes on without anything that would end it.
+wait_until_stopping: function () nothing {
+    loop if not is_stopping() {
+        @spin_hint()
+    }
+}
+
+test "a semaphore gets its place back from who is stopped while giving it" {
+    locks: Shared[Locks] = Locks.new()
+    report: PanicReport = panic_of("passer", {
+        pass: Sync.SemaphorePass = locks.read().places.enter()
+        failing: Task[Failing] { name = "failing", work = Failing {} }
+        thread: Thread[Task[Failing]] = Thread[Task[Failing]].start(failing)
+        wait_until_stopping()
+    })
+    expect_equal[String](report.message, "it always fails")
+    expect_equal[Int](locks.read().places.get_available(), 1)
+}
+
+test "a panic while it prints leaves standard output usable" {
+    panic_of("printer", {
+        broken: Broken {}
+        Io.print_line($"it prints {broken}")
+    })
+    Io.print_line("another thread prints on")
+}
+
+test "threads it started stop, whatever they wait for" {
+    report: PanicReport = panic_of("starter", {
+        _sender: Sync.Sender[Int], receiver: Sync.Receiver[Int] = Sync.Channel[Int].new()
+        group: ThreadGroup[Task[Patient]] = ThreadGroup[Task[Patient]].new()
+        kind: Int = 0
+
+        loop if kind < 4 {
+            group.start(Task[Patient] {
+                name = "patient"
+                work = Patient { kind = kind, receiver = receiver }
+            })
+            kind += 1
+        }
+
+        sleep(20)
+        @panic("the reason")
+    })
+    expect_equal[String](report.message, "the reason")
+}
+
+/// Waits for what never comes, in one of several ways.
+Patient: structure {
+    kind: Int
+    receiver: Sync.Receiver[Int]
+
+    @call: function (self) nothing {
+        match self.kind {
+            0 => {
+                self.receiver.receive() else {
+                    return
+                }
+            }
+            1 => {
+                sleep(1000000)
+            }
+            2 => {
+                self.receiver.receive_timeout(1000000) else {
+                    return
+                }
+            }
+        } else {
+            loop if not is_stopping() {
+                // A long calculation.
+            }
+        }
+    }
+}
+
+test "a panic in a thread it started is its own" {
+    report: PanicReport = panic_of("starter", {
+        child: Thread[Task[Failing]] = Thread[Task[Failing]].start(Task[Failing] {
+            name = "child"
+            work = Failing {}
+        })
+        sleep(1000000)
+    })
+    expect_equal[String](report.message, "it always fails")
+    expect_text($"{report.thread}", "child")
+}
+
+test "a panic in a detached thread counts until it ends" {
+    report: PanicReport = panic_of("starter", {
+        Thread[Task[Failing]].start(Task[Failing] { name = "child", work = Failing {} }).detach()
+    })
+    expect_equal[String](report.message, "it always fails")
+}
+
+Failing: structure {
+    @call: function (self) nothing {
+        @panic("it always fails")
+    }
+}
+
+test "it lends its stack until its threads are done" {
+    report: PanicReport = panic_of("lender", {
+        numbers: List[Int] = List[Int].new()
+
+        loop if numbers.get_count() < 10000 {
+            numbers.add(1)
+        }
+
+        threads: ScopedThreadGroup[Summer] = ScopedThreadGroup[Summer].new()
+        threads.start(Summer { numbers = ref numbers })
+        threads.start(Summer { numbers = ref numbers })
+        @panic("while they read")
+    })
+    expect_equal[String](report.message, "while they read")
+}
+
+Summer: scoped structure {
+    numbers: readonly List[Int]
+
+    run: function (self) nothing {
+        round: Int = 0
+
+        loop if round < 20 and not is_stopping() {
+            sum: Int = 0
+            index: Int = 0
+
+            loop if index < self.numbers.get_count() {
+                sum += self.numbers.read(index)
+                index += 1
+            }
+
+            expect_equal[Int](sum, 10000)
+            round += 1
+        }
+    }
+}
+
+test "a contained thread inside another one fails alone" {
+    job: Outer { caught = "" }
+
+    done: Outer = ContainedThread[Outer].start(job).join() else -> panic: PanicReport {
+        @panic($"{panic}")
+    }
+
+    expect_equal[String](done.caught, "it always fails")
+}
+
+Outer: structure {
+    caught: String
+
+    run: function (self) nothing {
+        self.caught = panic_of("inner", Failing {}).message
+    }
+}
+
+test "a panic outside stops a contained thread inside" {
+    report: PanicReport = panic_of("outer", {
+        inner: ContainedThread[Task[Sleepy]] = ContainedThread[Task[Sleepy]].start(Task[Sleepy] {
+            name = "inner"
+            work = Sleepy {}
+        })
+        @panic("outside")
+    })
+    expect_equal[String](report.message, "outside")
+}
+
+Sleepy: structure {
+    @call: function (self) nothing {
+        sleep(1000000)
+    }
+}
+
+test "a panic in a pool made inside ends the thread" {
+    report: PanicReport = panic_of("owner", {
+        pool: ThreadPool = ThreadPool.with_count(3)
+        numbers: List[Int] = List[Int].new()
+
+        loop if numbers.get_count() < 1000 {
+            numbers.add(1)
+        }
+
+        parallel(ref numbers).for_each_with_index_on(pool, (number, index) {
+            if index == 700 {
+                @panic($"item {index}")
+            }
+
+            number += 1
+        })
+    })
+    expect_equal[String](report.message, "item 700")
+}
+
+test "a pool made inside ends with who is stopped after the last item" {
+    report: PanicReport = panic_of("owner", {
+        pool: ThreadPool = ThreadPool.with_count(3)
+        numbers: List[Int] = List[Int].new()
+
+        loop if numbers.get_count() < 3 {
+            numbers.add(1)
+        }
+
+        parallel(ref numbers).for_each_with_index_on(pool, (number, index) {
+            if index == 0 {
+                @panic("told")
+            }
+
+            number += 1
+            wait_until_stopping()
+        })
+    })
+    expect_equal[String](report.message, "told")
+}
+
+test "a pool made outside finishes its items before the thread is gone" {
+    shared: Shared[OutsidePool].new(OutsidePool { pool = ThreadPool.with_count(3) })
+    count: Int = 0
+
+    loop if count < 20 {
+        report: PanicReport = panic_of("lender", {
+            numbers: List[Int] = List[Int].new()
+
+            loop if numbers.get_count() < 64 {
+                numbers.add(1)
+            }
+
+            // Only this thread panics: the others belong to the program.
+            parallel(ref numbers).for_each_on(shared.read().pool, (number) {
+                name: String = $"{current_name()}"
+
+                if name == "lender" {
+                    @panic("at an item")
+                }
+
+                number += 1
+            })
+            @panic("the pool did it all")
+        })
+        expect(report.message == "at an item" or report.message == "the pool did it all")
+        count += 1
+    }
+
+    // It works on.
+    more: List[Int] = List[Int].new()
+    more.add(1)
+    more.add(2)
+    parallel(ref more).for_each_on(shared.read().pool, (number) { number += 1 })
+    expect_equal[Int](more.read(0) + more.read(1), 5)
+}
+
+OutsidePool: structure {
+    pool: ThreadPool
+
+    IS_SYNCHRONIZED: Bool => true
+}
+
+/// Fills lists of its own, and fails when told to.
+Hungry: structure {
+    fails: Bool
+    large: List[Int]
+    small: List[String]
+
+    run: function (self) nothing {
+        loop if self.large.get_count() < 50000 {
+            self.large.add(self.large.get_count())
+        }
+
+        loop if self.small.get_count() < 500 {
+            self.small.add($"a text too long to be kept in place, number {self.small.get_count()}")
+        }
+
+        // One it started takes from the same memory.
+        filler: Counted { last = 5000, numbers = List[Int].new() }
+        self.large.add(Thread[Counted].start(filler).join().numbers.get_count())
+
+        if self.fails {
+            @panic("with much memory")
+        }
+    }
+
+    new: function (fails: Bool) Hungry => Hungry {
+        fails = fails
+        large = List[Int].new()
+        small = List[String].new()
+    }
+}
+
+hungry_thread: function (fails: Bool) thread: ContainedThread[Hungry] {
+    thread = ContainedThread[Hungry].unsafe_start_in_own_memory(Hungry.new(fails))
+}
+
+test "memory of its own is gone after a panic" {
+    count: Int = 0
+
+    loop if count < 30 {
+        thread: ContainedThread[Hungry] = hungry_thread(true)
+
+        if thread.join() -> _back: Hungry {
+            @panic("the job came back")
+        } else -> panic: PanicReport {
+            expect_equal[String](panic.message, "with much memory")
+        }
+
+        count += 1
+    }
+}
+
+test "a job made in memory of its own can be used, and used up" {
+    thread: ContainedThread[Hungry] = hungry_thread(false)
+
+    done: Hungry = thread.join() else -> panic: PanicReport {
+        @panic($"{panic}")
+    }
+
+    join_finished()
+    done.large.add(1)
+    expect_equal[Int](done.large.get_count(), 50002)
+    expect(done.small.read(499).contains("number 499"))
+}

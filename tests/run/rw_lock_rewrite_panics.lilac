@@ -1,7 +1,7 @@
 // build-arg: --stack-traces=off
 // expect-exit: 101
 // expect-stderr: panic: deadlock: this thread already writes to the RwLock
-// expect-stderr:   at Standard.Sync.RawRwLock.check_not_writer (Standard/Sync/rw_lock.lilac:415:17)
+// expect-stderr:   at Standard.Sync.RawRwLock.check_not_writer (Standard/Sync/rw_lock.lilac:484:17)
 // expect-stderr:   (stack trace disabled; build with --stack-traces=on)
 // A Debug `Sync.RwLock` panics when the thread that writes to it locks it again,
 // which would otherwise wait forever.

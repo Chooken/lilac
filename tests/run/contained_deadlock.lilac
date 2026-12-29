@@ -1,0 +1,55 @@
+// expect-exit: 101
+// expect-stdout: deadlock: every thread waits for another one, and one of them for a thread to finish (a channel's receiver goes on once every sender is closed)
+// expect-stdout: 5 panics later
+// build-arg: --stack-traces=off
+// expect-stderr: panic: deadlock: this thread waits for another one, and there is none left to end the wait
+// expect-stderr:   at Standard.Os.report_deadlock (Standard/Os/deadlock.lilac:104:13)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// A Debug build notices a deadlock in a contained thread, which ends only that
+// one, and still counts the threads right after some have ended by a panic.
+
+using Standard
+using Standard.Io
+using Standard.Sync as Sync
+using Standard.Threads
+
+Waiter: structure {
+    receiver: Sync.Receiver[Int]
+
+    run: function (self) nothing {
+        self.receiver.receive() else {
+            return
+        }
+    }
+}
+
+Failing: structure {
+    run: function (self) nothing {
+        @panic("fails")
+    }
+}
+
+main: function () nothing {
+    _sender: Sync.Sender[Int], receiver: Sync.Receiver[Int] = Sync.Channel[Int].new()
+
+    if ContainedThread[Waiter].start(Waiter { receiver = receiver }).join() -> _job: Waiter {
+        print_line("it came back")
+    } else -> panic: PanicReport {
+        print_line(panic.message)
+    }
+
+    count: Int = 0
+
+    loop if count < 5 {
+        if ContainedThread[Failing].start(Failing {}).join() -> _job: Failing {
+            print_line("it came back")
+        } else -> _panic: PanicReport {
+            count += 1
+        }
+    }
+
+    print_line($"{count} panics later")
+    receiver.receive() else {
+        return
+    }
+}

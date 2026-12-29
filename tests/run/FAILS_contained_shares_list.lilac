@@ -1,0 +1,21 @@
+// expect-error: E042
+// expect-stderr:     = note: field `list` of `FillJob` is `Standard.Shared[Standard.Collections.List[Standard.Int]]`
+// What a contained thread's job holds must be safe on another thread, as with a
+// `Thread`.
+
+using Standard
+using Standard.Collections
+using Standard.Threads
+
+FillJob: structure {
+    list: Shared[List[Int]]
+
+    run: function (self) nothing {
+        self.list.get().add(1)
+    }
+}
+
+main: function () nothing {
+    list: Shared[List[Int]] = Shared[List[Int]].new(List[Int].new())
+    thread: ContainedThread[FillJob] = ContainedThread[FillJob].start(FillJob { list = list })
+}

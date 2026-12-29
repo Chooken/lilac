@@ -9,6 +9,9 @@
 ///         fetch(address)
 ///     }   // the next one may start
 ///
+/// A contained thread (`Threads.ContainedThread`) that ends by a panic gives the
+/// places it had back.
+///
 /// For one thread at a time, a `Mutex` also holds what they take turns with.
 Semaphore: structure {
 
@@ -35,6 +38,7 @@ Semaphore: structure {
         }
 
         guard.value() -= 1
+        self.keep_place()
         pass = SemaphorePass { semaphore = ref self }
     }
 
@@ -48,6 +52,7 @@ Semaphore: structure {
         }
 
         guard.value() -= 1
+        self.keep_place()
         pass = SemaphorePass { semaphore = ref self }
     }
 
@@ -55,6 +60,30 @@ Semaphore: structure {
     /// the caller looks at the answer.
     get_available: function (self: readonly Semaphore) count: Int {
         count = self.available.lock().value()
+    }
+
+    private {
+
+        /// Notes the place this thread took, where a panic would end only the
+        /// thread.
+        keep_place: function (self: readonly Semaphore) nothing {
+            hold(self.note(), ref leave_semaphore, .Lock)
+        }
+
+        /// What a place is noted as: one past the address, where a lock of the
+        /// semaphore's own is.
+        note: function (self: readonly Semaphore) @bit_native =>
+            @i_add_native(@ptr_to_address(ref self as ref unknown), 0x1)
+
+        give_place: function (self: readonly Semaphore) nothing {
+
+            guard: MutexGuard[Int] = self.available.lock()
+            guard.value() += 1
+
+            // Under the lock: once it is free, the thread let in may drop the
+            // semaphore.
+            self.has_place.notify_one()
+        }
     }
 }
 
@@ -65,6 +94,9 @@ SemaphorePass: scoped structure {
         semaphore: readonly Semaphore
     }
 
+    /// The thread that took a place is the one that gives it back.
+    @sendable: function () yes: @bit8 => 0x0
+
     /// Gives the place back now, before the scope ends.
     leave: function (self: SemaphorePass) nothing {
         // Dropping the pass here gives it back.
@@ -72,11 +104,18 @@ SemaphorePass: scoped structure {
 
     @on_drop: function (self) nothing {
 
-        guard: MutexGuard[Int] = self.semaphore.available.lock()
-        guard.value() += 1
+        // Giving it takes a lock, where a contained thread may end, so it is noted
+        // until then. The semaphore may be gone after it.
+        note: @bit_native = self.semaphore.note()
+        self.semaphore.give_place()
+        let_go(note)
+    }
+}
 
-        // Under the lock: once it is free, the thread let in may drop the
-        // semaphore.
-        self.semaphore.has_place.notify_one()
+private {
+    /// What a contained thread that ends does with a place it has.
+    leave_semaphore: function (note: @bit_native, _number: @bit32) nothing {
+        semaphore: ref Semaphore = @address_to_ptr(@i_sub_native(note, 0x1)) as ref Semaphore
+        semaphore.give_place()
     }
 }

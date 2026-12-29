@@ -2684,6 +2684,26 @@ function's own is `E080`, and what a `ref` parameter points at is `E101` to
 use for the rest of the function (the caller then sees it borrowed). One
 part of a structure cannot be given another part of the same one (`E080`).
 
+**A panic ends the program**, whichever thread it is in. A runtime library may
+end only the thread, since the panic handler leaves that to `@exit`: no drops
+run, the thread's stack goes with what is in it, and its `thread_local`s,
+trace and panic depth are gone too. What the thread held it still holds, so the
+library has to answer for that. `Standard` does so for a
+`Threads.ContainedThread`, which has to be asked for:
+
+- `join` gives the job back, or a `PanicReport` with the message, the thread's
+  name and the trace. The job is lost with a panic. Nothing is printed, and exit
+  hooks don't run.
+- A lock of `Standard.Sync` that it held is **broken**: taking it panics, naming
+  the thread, and who waits for it, or at a `Condvar` with it, wakes to do the
+  same. What only read is whole, so a reader's hold on an `RwLock` is given
+  back, and so are a place in a `Semaphore` and standard output.
+- The threads it started belong to it. A panic in one is its own. The others are
+  asked to stop, and end at the next lock, allocation, sleep or wait. It waits for
+  all of them, since they may use its stack.
+- Its memory stays taken, unless it was started with memory of its own, which is
+  `unsafe`: a value that got out then points at nothing.
+
 ### Platform hooks
 
 Six top-level hooks connect a program to its platform. The compiler calls
@@ -2693,7 +2713,7 @@ them, or exports them for another program to; a runtime library (normally
 | Hook | Signature | Called |
 | --- | --- | --- |
 | **`@entry`** | `function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing` | By the process entry stub, with the process's argument count and argument and environment vectors (C's `argc`, `argv` and `envp`; zero and null on native Windows, whose command line comes from `GetCommandLineW`). It runs the program. |
-| **`@exit`** | `function (code: @bit32) never` (or `nothing`) | After `@entry` returns (code 0), and by the panic handler (code 101). It must end the process. |
+| **`@exit`** | `function (code: @bit32) never` (or `nothing`) | After `@entry` returns (code 0), and by the panic handler (code 101). It must not return: it ends the process, or after a panic only the thread, where the runtime library offers that. |
 | **`@compiler_print`** | `function (text: M) nothing`, where `M` is `@byte_buffer` or an `@format_args(W)` | By the panic handler, for the message and each stack-trace line, each as an `M`. `@panic` takes an `M` too. |
 | **`@test_entry`** | `function (count: @bit_native, arguments: ref unknown, environment: ref unknown) nothing` | In place of `@entry` when the program is built to run its tests (`lilac test`, [Tests](#tests)). It runs them. |
 | **`@panic_head`** | `function () nothing` | Optional. The panic handler calls it in place of writing `panic: `, so a runtime can say which thread panicked. `Standard`'s writes `panic in thread "worker 3": ` for a thread with a name. |

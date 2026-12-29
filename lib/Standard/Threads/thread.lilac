@@ -34,6 +34,9 @@ using Standard.Os as Os
 /// Dropping a `Thread` joins it too, so no thread is left behind by
 /// mistake; `detach` lets one go on alone. For many threads of one job,
 /// use a `ThreadGroup`.
+///
+/// A panic in it ends the program. Where the rest should go on, use a
+/// `ContainedThread`.
 Thread[T]: structure {
 
     private {
@@ -190,7 +193,9 @@ current_id: function () id: ThreadId {
 /// Pauses this thread for at least `milliseconds`; not at all for 0 or
 /// less.
 sleep: function (milliseconds: Int) nothing {
-    if milliseconds > 0 {
+    if is_contained() {
+        sleep_unless_asked(milliseconds)
+    } else if milliseconds > 0 {
         Os.sleep(@i_mul_64(milliseconds as Int64 as @bit64, 0xF4240))
     }
 }
@@ -198,3 +203,22 @@ sleep: function (milliseconds: Int) nothing {
 /// How many threads can run at once here: a good number of workers for
 /// work that never waits. At least 1.
 available_parallelism: function () Int => Os.available_parallelism()
+
+private {
+    /// How long a contained thread sleeps before it looks whether it is asked to
+    /// stop.
+    SLEEP_LOOK: Int => 20
+
+    sleep_unless_asked: function (milliseconds: Int) nothing {
+        left: Int = milliseconds
+        loop {
+            end_if_asked()
+            if left <= 0 {
+                return
+            }
+            slice: Int = left.min(SLEEP_LOOK)
+            Os.sleep(@i_mul_64(slice as Int64 as @bit64, 0xF4240))
+            left -= slice
+        }
+    }
+}

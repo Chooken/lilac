@@ -1,0 +1,20 @@
+// expect-error: E031
+// expect-stderr: error[E031]: a `ContainedThread` may outlive what its job borrows, so its job cannot be a scoped structure
+// Its handle goes anywhere, so what its job borrows could be gone before it ends.
+
+using Standard
+using Standard.Collections
+using Standard.Threads
+
+FillJob: scoped structure {
+    list: ref List[Int]
+
+    run: function (self) nothing {
+        self.list.add(1)
+    }
+}
+
+main: function () nothing {
+    list: List[Int] = List[Int].new()
+    thread: ContainedThread[FillJob] = ContainedThread[FillJob].start(FillJob { list = ref list })
+}

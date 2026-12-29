@@ -141,6 +141,19 @@ GeneralAllocator: structure {
         self.state.free_raw(memory, size, alignment)
     }
 
+    /// Whether nothing it gave out is in use. Like every question about a value
+    /// that other threads change, only good while they don't.
+    is_unused: function (self) Bool => self.state.is_unused()
+
+    /// Gives back all its memory at once, what is still in use too: nothing made
+    /// from it may be touched again, not even to drop it. For work that was given
+    /// up in the middle.
+    unsafe_free_everything: function (self: GeneralAllocator) nothing {
+        @discard(self)
+        self.state.unmap_large()
+        self.state.unmap()
+    }
+
     /// Panics if anything it gave out is still in use, then unmaps every
     /// slab and its state.
     @on_drop: function (self) nothing {
@@ -156,6 +169,10 @@ private {
 
     /// What a `GeneralAllocator` is a handle to, on the pages its shards'
     /// table begins.
+    ///
+    /// Nothing here panics while it holds one of its locks: a contained thread
+    /// (`Threads.ContainedThread`) would leave it locked for the whole program. So
+    /// they are taken by `lock_briefly`, and given back before each panic.
     GeneralState: structure {
 
         // Every shard's size classes, at the start of these pages.
@@ -170,13 +187,13 @@ private {
 
         /// Bytes of live allocations, as requested.
         get_used: function (self) used: Int {
-            self.large_mutex.lock()
+            self.large_mutex.lock_briefly()
             used = self.large_used
             self.large_mutex.unlock()
             index: Int = 0
             loop if index < SHARD_COUNT {
                 shard: ref Shard = ref shard_at(ref self.shards, index)
-                shard.mutex.lock()
+                shard.mutex.lock_briefly()
                 // One shard's may be negative: it freed what another allocated.
                 used += shard.used
                 shard.mutex.unlock()
@@ -184,16 +201,47 @@ private {
             }
         }
 
+        /// Whether nothing is in use, with every shard held at once: a thread may
+        /// free in one what it allocated in another.
+        is_unused: function (self) unused: Bool {
+            self.large_mutex.lock_briefly()
+            used: Int = self.large_used
+            index: Int = 0
+            loop if index < SHARD_COUNT {
+                shard: ref Shard = ref shard_at(ref self.shards, index)
+                shard.mutex.lock_briefly()
+                used += shard.used
+                index += 1
+            }
+            loop if index > 0 {
+                index -= 1
+                shard_at(ref self.shards, index).mutex.unlock()
+            }
+            self.large_mutex.unlock()
+            unused = used == 0
+        }
+
+        /// Unmaps every large allocation. Nothing uses them any more.
+        unmap_large: function (self) nothing {
+            next_large: Link[LargeHeader] = self.large
+            loop if next_large.get() -> header: ref LargeHeader {
+                // Read before the unmap takes the header with it.
+                next_large = header.next
+                Os.unmap_pages(header.mapping, header.mapping_size as @bit_native)
+            }
+            self.large = .None
+        }
+
         /// Bytes mapped: every slab, used or not, the shards' table, and every
         /// large allocation with its header and padding.
         get_capacity: function (self) mapped: Int {
-            self.large_mutex.lock()
+            self.large_mutex.lock_briefly()
             mapped = state_size() + self.large_mapped
             self.large_mutex.unlock()
             index: Int = 0
             loop if index < SHARD_COUNT {
                 shard: ref Shard = ref shard_at(ref self.shards, index)
-                shard.mutex.lock()
+                shard.mutex.lock_briefly()
                 mapped += shard.mapped
                 shard.mutex.unlock()
                 index += 1
@@ -297,14 +345,14 @@ private {
                 next: Int = 0
                 loop if next < 4 {
                     shard = ref shard_at(ref self.shards, (first + next) % SHARD_COUNT)
-                    if shard.mutex.try_lock() {
+                    if shard.mutex.try_lock_briefly() {
                         return
                     }
                     next += 1
                 }
             }
             shard = ref shard_at(ref self.shards, first)
-            shard.mutex.lock()
+            shard.mutex.lock_briefly()
         }
 
         /// `memory`, of `class` (-1: large), made `new_size` bytes where it
@@ -314,8 +362,9 @@ private {
             if class >= 0 {
                 shard: ref Shard = ref self.lock_shard()
                 if @builtin.Build.mode == .Debug {
-                    flag: ref @bit8 = ref slot_flag(ref class_at(ref shard, class), class_size(class), memory)
+                    flag: ref @bit8 = ref slot_flag(ref shard, class, memory)
                     if @load_u8(ref flag, 0x0) == 0x0 {
+                        shard.mutex.unlock()
                         @panic("Resized memory that was already freed.")
                     }
                 }
@@ -325,7 +374,7 @@ private {
                 return
             }
 
-            self.large_mutex.lock()
+            self.large_mutex.lock_briefly()
             header: ref LargeHeader = ref self.large_header(memory, old_size)
             offset: Int = @i_sub_native(@ptr_to_address(memory), @ptr_to_address(header.mapping))
             resized = false
@@ -348,7 +397,7 @@ private {
             slot_size: Int = class_size(class)
 
             is_used: Bool = true
-            if take_free(ref state, slot_size) -> freed: ref unknown {
+            if take_free(ref shard, class) -> freed: ref unknown {
                 slot = freed
             } else if carve(ref state, slot_size) -> carved: ref unknown {
                 slot = carved
@@ -364,10 +413,15 @@ private {
                         @memset(slot, 0x0, size as @bit_native)
                         return
                     }
-                    shard.mutex.lock()
+                    shard.mutex.lock_briefly()
                 }
-                shard.mapped += add_slab(ref state, slot_size)
+                added: Int = add_slab(ref state, slot_size) else {
+                    shard.mutex.unlock()
+                    @panic("Out of memory.")
+                }
+                shard.mapped += added
                 slot = carve(ref state, slot_size) else {
+                    shard.mutex.unlock()
                     @panic("GeneralAllocator is corrupted: a new slab has no slots.")
                 }
                 is_used = false
@@ -375,8 +429,9 @@ private {
             shard.used += size
 
             if @builtin.Build.mode == .Debug {
-                flag: ref @bit8 = ref slot_flag(ref state, slot_size, slot)
+                flag: ref @bit8 = ref slot_flag(ref shard, class, slot)
                 if @load_u8(ref flag, 0x0) != 0x0 {
+                    shard.mutex.unlock()
                     @panic("GeneralAllocator is corrupted: a live slot was on the free list.")
                 }
                 @store_u8(ref flag, 0x0, 0x1)
@@ -400,12 +455,12 @@ private {
             loop if index < SHARD_COUNT {
                 other: ref Shard = ref shard_at(ref self.shards, index)
                 // Its own is locked, so it passes that over too.
-                if other.mutex.try_lock() {
+                if other.mutex.try_lock_briefly() {
                     theirs: ref SizeClass = ref class_at(ref other, class)
                     mine.free = theirs.free
                     theirs.free = .None
                     other.mutex.unlock()
-                    if take_free(ref mine, class_size(class)) -> freed: ref unknown {
+                    if take_free(ref shard, class) -> freed: ref unknown {
                         slot = freed
                         return
                     }
@@ -422,8 +477,8 @@ private {
             index: Int = 0
             loop if index < SHARD_COUNT {
                 shard: ref Shard = ref shard_at(ref self.shards, index)
-                shard.mutex.lock()
-                if take_free(ref class_at(ref shard, class), class_size(class)) -> freed: ref unknown {
+                shard.mutex.lock_briefly()
+                if take_free(ref shard, class) -> freed: ref unknown {
                     shard.used += size
                     shard.mutex.unlock()
                     slot = freed
@@ -442,14 +497,14 @@ private {
             state: ref SizeClass = ref class_at(ref shard, class)
 
             if @builtin.Build.mode == .Debug {
-                slot_size: Int = class_size(class)
-                flag: ref @bit8 = ref slot_flag(ref state, slot_size, memory)
+                flag: ref @bit8 = ref slot_flag(ref shard, class, memory)
                 if @load_u8(ref flag, 0x0) == 0x0 {
+                    shard.mutex.unlock()
                     @panic("Freed memory that was already freed.")
                 }
                 @store_u8(ref flag, 0x0, 0x0)
                 // Checked when the slot is handed out again.
-                @memset(memory, POISON, slot_size as @bit_native)
+                @memset(memory, POISON, class_size(class) as @bit_native)
             }
 
             slot: ref FreeSlot = memory as ref FreeSlot
@@ -489,7 +544,7 @@ private {
             memory: ref unknown = @ptr_add(mapping, offset as @bit_native)
 
             header: ref LargeHeader = ref header_of(memory)
-            self.large_mutex.lock()
+            self.large_mutex.lock_briefly()
             @write(ref header, LargeHeader {
                 mapping = mapping
                 mapping_size = mapping_size
@@ -509,7 +564,7 @@ private {
 
         /// Unmaps the large allocation `memory`, `size` bytes.
         free_large: function (self, memory: ref unknown, size: Int) nothing {
-            self.large_mutex.lock()
+            self.large_mutex.lock_briefly()
             header: ref LargeHeader = ref self.large_header(memory, size)
 
             if header.previous.get() -> previous: ref LargeHeader {
@@ -540,6 +595,7 @@ private {
                 next_large: Link[LargeHeader] = self.large
                 loop {
                     live: ref LargeHeader = next_large.get() else {
+                        self.large_mutex.unlock()
                         @panic(NOT_OURS)
                     }
                     if @ptr_to_address(ref live as ref unknown) == @ptr_to_address(ref header as ref unknown) {
@@ -548,6 +604,7 @@ private {
                     next_large = live.next
                 }
                 if header.size != size {
+                    self.large_mutex.unlock()
                     @panic(NOT_OURS)
                 }
             }
@@ -734,14 +791,15 @@ private {
         })
     }
 
-    /// `state`'s most recently freed slot, off its free list; fails when it
-    /// has none.
-    take_free: function (state: ref SizeClass, slot_size: Int) memory: ref unknown else nothing {
+    /// The slot of `class` most recently freed to `shard` (locked), off its free
+    /// list; fails when it has none.
+    take_free: function (shard: ref Shard, class: Int) memory: ref unknown else nothing {
+        state: ref SizeClass = ref class_at(ref shard, class)
         slot: ref FreeSlot = state.free.get() else {
             fail
         }
         if @builtin.Build.mode == .Debug {
-            check_poison(ref slot as ref unknown, slot_size)
+            check_poison(ref shard, ref slot as ref unknown, class_size(class))
         }
         state.free = slot.next
         memory = ref slot as ref unknown
@@ -761,9 +819,9 @@ private {
     }
 
     /// A new slab for `state`'s slots of `slot_size`, now its newest; it
-    /// holds at least 16 slots. `size` is what it maps. Panics when out of
+    /// holds at least 16 slots. `size` is what it maps. Fails when out of
     /// memory.
-    add_slab: function (state: ref SizeClass, slot_size: Int) size: Int {
+    add_slab: function (state: ref SizeClass, slot_size: Int) size: Int else nothing {
 
         size = align_up(slot_size * 16, @builtin.Target.page_size)
         if size < MIN_SLAB {
@@ -776,7 +834,9 @@ private {
         }
         tail = align_up(tail, MIN_ALIGNMENT)
 
-        base: ref unknown = map_or_panic(size)
+        base: ref unknown = Os.map_pages(size as @bit_native) else {
+            fail
+        }
         header: ref Slab = @ptr_add(base, (size - tail) as @bit_native) as ref Slab
         @write(ref header, Slab {
             base = base
@@ -788,19 +848,23 @@ private {
         state.slab = Link[Slab].to(ref header)
     }
 
-    /// The Debug live flag of the slot at `memory` in `state`'s slabs of
-    /// `slot_size` slots; a panic when `memory` is no slot of them.
-    slot_flag: function (state: ref SizeClass, slot_size: Int, memory: ref unknown) flag: ref @bit8 {
+    /// The Debug live flag of the slot at `memory` in the slabs of `class` in
+    /// `shard` (locked); a panic when `memory` is no slot of them.
+    slot_flag: function (shard: ref Shard, class: Int, memory: ref unknown) flag: ref @bit8 {
+        state: ref SizeClass = ref class_at(ref shard, class)
+        slot_size: Int = class_size(class)
         address: @bit_native = @ptr_to_address(memory)
         next_slab: Link[Slab] = state.slab
         loop {
             slab: ref Slab = next_slab.get() else {
+                shard.mutex.unlock()
                 @panic(NOT_OURS)
             }
             base: @bit_native = @ptr_to_address(slab.base)
             if @i_greater_than_or_equal_u_native(address, base) and @i_less_than_u_native(address, @i_add_native(base, slab.carved as @bit_native)) {
                 offset: Int = @i_sub_native(address, base)
                 if offset % slot_size != 0 {
+                    shard.mutex.unlock()
                     @panic(NOT_OURS)
                 }
                 flag = @ptr_add(ref slab as ref unknown, (@size_of(Slab) + offset / slot_size) as @bit_native) as ref @bit8
@@ -810,9 +874,9 @@ private {
         }
     }
 
-    /// Panics unless the freed slot `memory` still holds `POISON` past its
+    /// Panics unless the freed slot `memory`, of `shard` (locked), still holds `POISON` past its
     /// link: anything else was written after it was freed.
-    check_poison: function (memory: ref unknown, slot_size: Int) nothing {
+    check_poison: function (shard: ref Shard, memory: ref unknown, slot_size: Int) nothing {
         bytes: ref @bit8 = memory as ref @bit8
         index: Int = @size_of(FreeSlot)
         loop {
@@ -820,6 +884,7 @@ private {
                 break
             }
             if @load_u8(ref bytes, index as @bit_native) != POISON {
+                shard.mutex.unlock()
                 @panic("Memory was written after it was freed.")
             }
             index = index + 1

@@ -12,7 +12,8 @@ using Standard
 ///
 /// The value is `readonly`, since every thread reaches the same one: to
 /// change it, make it a `Mutex` or an atomic. `make` must not ask for the
-/// same `Lazy` (Debug builds panic).
+/// same `Lazy` (Debug builds panic). If it panics in a
+/// `Threads.ContainedThread`, the `Lazy` is broken, and asking it panics.
 Lazy[T]: structure {
 
     private {

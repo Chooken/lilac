@@ -185,10 +185,12 @@ eight from the start, so that nothing grows that couldn't be shared.
 Today any panic ends the program. For a compiler inside Waffle that would mean that a mistake in the
 compiler closes the editor with the work in it.
 
-**What a program sees** (the names are to be decided):
+Built in 30.1.
+
+**What a program sees:**
 
 ```lilac
-work: ContainedThread[Check].start(Check.new(request))
+work: ContainedThread[Check] = ContainedThread[Check].start(Check.new(request))
 
 done: Check = work.join() else -> panic: PanicReport {
     print_line($"The check failed: {panic.message}")
@@ -209,7 +211,8 @@ done: Check = work.join() else -> panic: PanicReport {
 
 | Left behind | What happens |
 |---|---|
-| A lock it held | It is marked broken. Taking it panics, and says which thread left it. What is under it may be half changed. A `Condvar`, `RwLock`, `Once` and `Channel` each need the same answer |
+| A lock it held | It is marked broken. Taking it panics, and says which thread left it. What is under it may be half changed. A `Condvar`, `RwLock`, `Once` and `Channel` give the same answer |
+| A lock it only read under, a place in a `Semaphore`, standard output | It is given back, since nothing there is half changed |
 | A `Shared` it was reading | It stays taken, so a change panics as it does today |
 | Threads it started | They may use its stack. They are asked to stop, and it waits for them before it goes. A panic in one of them counts as its own |
 | Its memory | It stays taken. That is safe always: something may have been put in a global or a `Shared` that lives on |

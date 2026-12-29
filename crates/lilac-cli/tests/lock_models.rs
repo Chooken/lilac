@@ -1,7 +1,10 @@
-//! Models of `Sync.RwLock` (`lib/Standard/Sync/rw_lock.lilac`) and
-//! `Sync.Semaphore` (`semaphore.lilac`): every interleaving of a few threads,
-//! looking for two that hold what only one may, and threads that sleep
-//! forever. They are the protocols, not the library's code: change one, change
+//! Models of `Sync.RawMutex` with `Sync.Condvar`
+//! (`lib/Standard/Sync/raw_mutex.lilac`, `condvar.lilac`), `Sync.RwLock`
+//! (`rw_lock.lilac`) and `Sync.Semaphore` (`semaphore.lilac`): every
+//! interleaving of a few threads, looking for two that hold what only one may,
+//! and threads that sleep forever. Some threads die while they hold the lock or
+//! are asked to stop while they wait, as a contained thread may
+//! (`Threads.ContainedThread`). They are the protocols, not the library's code: change one, change
 //! the other. The runs on real threads are `tests/standard`'s `Sync.rw_lock`
 //! and `Sync.semaphore`.
 //!
@@ -70,6 +73,8 @@ fn wake_any<S: Clone>(state: &S, sleepers: &[usize], wake: impl Fn(&mut S, usize
 
 const COUNT: u32 = 0x3FFF_FFFF;
 const WRITE_LOCKED: u32 = COUNT;
+/// Left by a thread that died while it wrote.
+const BROKEN: u32 = 0x3FFF_FFFE;
 const READERS_WAITING: u32 = 0x4000_0000;
 const WRITERS_WAITING: u32 = 0x8000_0000;
 
@@ -79,7 +84,7 @@ fn is_unlocked(state: u32) -> bool {
 
 /// Whether a reader may join: no writer holds the lock, and nobody waits.
 fn is_readable(state: u32) -> bool {
-    state & COUNT != WRITE_LOCKED && state & (READERS_WAITING | WRITERS_WAITING) == 0
+    state & COUNT < BROKEN && state & (READERS_WAITING | WRITERS_WAITING) == 0
 }
 
 /// What a thread of the lock does next. `seen` is the state it last read.
@@ -126,15 +131,32 @@ enum Lock {
         readers: bool,
     },
     WakeReaders,
+    /// It died writing: the lock is broken, and all who wait are woken, the
+    /// readers first.
+    BreakReaders,
+    BreakBump,
+    BreakWriters,
+    /// It found the lock broken, and panicked.
+    Told,
     Done,
+}
+
+/// What a thread does with the lock once it has it. One that dies does nothing
+/// after that.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Work {
+    Read,
+    Write,
+    DieReading,
+    DieWriting,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 struct LockState {
     state: u32,
     count: u8,
-    /// What each thread does, and what it has left to do: true is to write.
-    threads: Vec<(Lock, Vec<bool>)>,
+    /// What each thread does, and what it has left to do.
+    threads: Vec<(Lock, Vec<Work>)>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -148,6 +170,13 @@ enum LockMistake {
     ForgottenReaders,
     /// A reader joins while a writer holds the lock.
     CarelessReader,
+    /// A writer that dies leaves the lock as it is.
+    LeftLocked,
+    /// A writer that dies wakes no reader, or no writer.
+    SilentToReaders,
+    SilentToWriters,
+    /// A reader that dies does not give the lock back.
+    LostReader,
 }
 
 struct RwLock {
@@ -155,7 +184,7 @@ struct RwLock {
 }
 
 impl RwLock {
-    fn start(threads: &[&[bool]]) -> LockState {
+    fn start(threads: &[&[Work]]) -> LockState {
         LockState {
             state: 0,
             count: 0,
@@ -200,12 +229,12 @@ impl RwLock {
     #[allow(clippy::too_many_lines)] // One arm per step.
     fn step(&self, state: &LockState, who: usize) -> Vec<LockState> {
         let next = match state.threads[who].0 {
-            Lock::Done | Lock::ReadAsleep | Lock::WriteAsleep => return Vec::new(),
+            Lock::Done | Lock::Told | Lock::ReadAsleep | Lock::WriteAsleep => return Vec::new(),
             Lock::Start => {
                 let step = match state.threads[who].1.first() {
                     None => Lock::Done,
-                    Some(true) => Lock::Write { seen: 0, others: 0 },
-                    Some(false) => Lock::ReadLoad,
+                    Some(Work::Write | Work::DieWriting) => Lock::Write { seen: 0, others: 0 },
+                    Some(Work::Read | Work::DieReading) => Lock::ReadLoad,
                 };
                 Self::go(state, who, step)
             }
@@ -215,6 +244,8 @@ impl RwLock {
                 let lost = |found| Lock::Read { seen: found };
                 if is_readable(seen) || careless {
                     Self::swap(state, who, (seen, seen + 1), Lock::Reading, lost)
+                } else if seen == BROKEN {
+                    Self::go(state, who, Lock::Told)
                 } else if seen & READERS_WAITING == 0 {
                     let expected = seen | READERS_WAITING;
                     let sleep = Lock::ReadSleep { expected };
@@ -226,6 +257,12 @@ impl RwLock {
             }
             Lock::ReadSleep { expected } => {
                 Self::sleep(state, who, state.state == expected, Lock::ReadAsleep)
+            }
+            Lock::Reading
+                if self.mistake == LockMistake::LostReader
+                    && state.threads[who].1[0] == Work::DieReading =>
+            {
+                Self::go(state, who, Lock::Done)
             }
             Lock::Reading => {
                 let mut next = state.clone();
@@ -252,6 +289,8 @@ impl RwLock {
                     };
                     let new = seen | WRITE_LOCKED | kept;
                     Self::swap(state, who, (seen, new), Lock::Writing, lost)
+                } else if seen == BROKEN {
+                    Self::go(state, who, Lock::Told)
                 } else if seen & WRITERS_WAITING == 0 {
                     let new = seen | WRITERS_WAITING;
                     Self::swap(state, who, (seen, new), Lock::WriteCount, lost)
@@ -281,6 +320,38 @@ impl RwLock {
                     Lock::WriteLoad { others }
                 };
                 Self::go(state, who, step)
+            }
+            Lock::Writing if state.threads[who].1[0] == Work::DieWriting => {
+                let step = match self.mistake {
+                    LockMistake::LeftLocked => Lock::Done,
+                    LockMistake::SilentToReaders => Lock::BreakBump,
+                    _ => Lock::BreakReaders,
+                };
+                let mut next = Self::go(state, who, step);
+                if self.mistake != LockMistake::LeftLocked {
+                    next.state = BROKEN;
+                }
+                next
+            }
+            Lock::BreakReaders => {
+                let silent = self.mistake == LockMistake::SilentToWriters;
+                let step = if silent { Lock::Done } else { Lock::BreakBump };
+                let mut next = Self::go(state, who, step);
+                Self::wake_readers(&mut next);
+                next
+            }
+            Lock::BreakBump => {
+                let mut next = Self::go(state, who, Lock::BreakWriters);
+                next.count += 1;
+                next
+            }
+            Lock::BreakWriters => {
+                let mut next = Self::go(state, who, Lock::Done);
+                for sleeper in Self::sleepers(state, Lock::WriteAsleep) {
+                    let others = WRITERS_WAITING;
+                    next.threads[sleeper].0 = Lock::WriteLoad { others };
+                }
+                next
             }
             Lock::Writing => {
                 let mut next = state.clone();
@@ -312,13 +383,17 @@ impl RwLock {
             }
             Lock::WakeReaders => {
                 let mut next = Self::go(state, who, Lock::Start);
-                for sleeper in Self::sleepers(state, Lock::ReadAsleep) {
-                    next.threads[sleeper].0 = Lock::ReadLoad;
-                }
+                Self::wake_readers(&mut next);
                 next
             }
         };
         vec![next]
+    }
+
+    fn wake_readers(state: &mut LockState) {
+        for sleeper in Self::sleepers(state, Lock::ReadAsleep) {
+            state.threads[sleeper].0 = Lock::ReadLoad;
+        }
     }
 
     /// Thread `who` sleeps if what it saw is `unchanged`, else looks again.
@@ -329,7 +404,9 @@ impl RwLock {
     /// Thread `who`, which unlocked, hands the lock on or starts its next work.
     fn leave(state: &mut LockState, who: usize, hand: bool) {
         let seen = state.state;
-        state.threads[who].1.remove(0);
+        if state.threads[who].1.remove(0) == Work::DieReading {
+            state.threads[who].1.clear();
+        }
         state.threads[who].0 = if hand {
             Lock::Hand { seen }
         } else {
@@ -370,7 +447,8 @@ impl Protocol for RwLock {
     }
 
     fn is_done(state: &LockState) -> bool {
-        state.threads.iter().all(|thread| thread.0 == Lock::Done)
+        let is_done = |step| matches!(step, Lock::Done | Lock::Told);
+        state.threads.iter().all(|thread| is_done(thread.0))
     }
 
     fn problem(&self, state: &LockState) -> Option<&'static str> {
@@ -380,16 +458,21 @@ impl Protocol for RwLock {
             Some("two writers")
         } else if writers == 1 && holding(Lock::Reading) > 0 {
             Some("a writer and a reader")
+        } else if state.state & COUNT == BROKEN && writers + holding(Lock::Reading) > 0 {
+            Some("a broken lock is held")
         } else {
             None
         }
     }
 }
 
-/// What each thread does, in order: `W` is to write, `R` to read.
-const W: bool = true;
-const R: bool = false;
-const LOCK_CASES: &[&[&[bool]]] = &[
+/// What each thread does, in order: `W` is to write, `R` to read, and `DW` and
+/// `DR` to die at it.
+const W: Work = Work::Write;
+const R: Work = Work::Read;
+const DW: Work = Work::DieWriting;
+const DR: Work = Work::DieReading;
+const LOCK_CASES: &[&[&[Work]]] = &[
     &[&[W, W], &[W, W]],
     &[&[W, R], &[R, W]],
     &[&[W], &[W], &[W]],
@@ -398,6 +481,16 @@ const LOCK_CASES: &[&[&[bool]]] = &[
     &[&[W, W], &[W, R], &[R]],
     &[&[W], &[W], &[R], &[R]],
     &[&[W], &[W], &[W], &[R]],
+    &[&[DW], &[W], &[W]],
+    &[&[DW], &[R], &[R]],
+    &[&[DW], &[W], &[R], &[R]],
+    &[&[DW], &[W], &[W], &[R]],
+    &[&[W, DW], &[W, R], &[R, W]],
+    &[&[DW], &[DW], &[R]],
+    &[&[DR], &[W], &[W]],
+    &[&[DR], &[W], &[R], &[W]],
+    &[&[DR], &[DR], &[W, W]],
+    &[&[DR], &[DW], &[W], &[R]],
 ];
 
 #[test]
@@ -420,6 +513,10 @@ fn the_rw_lock_model_finds_mistakes() {
         LockMistake::NoSecondLook,
         LockMistake::ForgottenReaders,
         LockMistake::CarelessReader,
+        LockMistake::LeftLocked,
+        LockMistake::SilentToReaders,
+        LockMistake::SilentToWriters,
+        LockMistake::LostReader,
     ] {
         let lock = RwLock { mistake };
         let found = LOCK_CASES
@@ -430,7 +527,8 @@ fn the_rw_lock_model_finds_mistakes() {
 }
 
 // The semaphore: a number under a mutex, and a condition variable. A stretch
-// with the mutex held is one step.
+// with the mutex held is one step. A thread that dies inside gives its place
+// back, which is the same as one that leaves for the last time.
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Permit {
@@ -440,7 +538,10 @@ enum Permit {
         count: u8,
     },
     Asleep,
+    Woken,
     Inside,
+    /// Was asked to stop in its wait: passes on the notify it may have got.
+    PassOn,
     /// Gave its permit back; the counter is up, and it wakes one sleeper.
     Wake,
     Done,
@@ -452,6 +553,8 @@ struct SemaphoreState {
     count: u8,
     /// What each thread does, and how often it still goes in.
     threads: Vec<(Permit, u8)>,
+    /// The thread that is asked to stop, wherever it waits.
+    stops: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -461,6 +564,8 @@ enum SemaphoreMistake {
     BlindSleep,
     /// Giving a permit back wakes nobody.
     SilentRelease,
+    /// A thread that stops in its wait keeps the notify it got.
+    KeptNotify,
 }
 
 struct Semaphore {
@@ -469,18 +574,33 @@ struct Semaphore {
 }
 
 impl Semaphore {
-    fn start(&self, threads: &[u8]) -> SemaphoreState {
+    fn start(&self, threads: &[u8], stops: Option<usize>) -> SemaphoreState {
         SemaphoreState {
             available: self.permits,
             count: 0,
             threads: threads.iter().map(|times| (Permit::Look, *times)).collect(),
+            stops,
         }
     }
 
     fn step(&self, state: &SemaphoreState, who: usize) -> Vec<SemaphoreState> {
         let mut next = state.clone();
         let blind = self.mistake == SemaphoreMistake::BlindSleep;
+        let stops = state.stops == Some(who);
         next.threads[who].0 = match state.threads[who].0 {
+            // It looks for itself whether it is asked, and woken or not.
+            Permit::Asleep | Permit::Woken if stops => {
+                if self.mistake == SemaphoreMistake::KeptNotify {
+                    Permit::Done
+                } else {
+                    Permit::PassOn
+                }
+            }
+            Permit::PassOn => {
+                next.count += 1;
+                next.threads[who].1 = 0;
+                Permit::Wake
+            }
             Permit::Done | Permit::Asleep => return Vec::new(),
             Permit::Look if state.available > 0 => {
                 next.available -= 1;
@@ -488,7 +608,7 @@ impl Semaphore {
             }
             Permit::Look => Permit::Sleep { count: state.count },
             Permit::Sleep { count } if state.count == count || blind => Permit::Asleep,
-            Permit::Sleep { .. } => Permit::Look,
+            Permit::Woken | Permit::Sleep { .. } => Permit::Look,
             Permit::Inside => {
                 next.available += 1;
                 next.threads[who].1 -= 1;
@@ -505,7 +625,7 @@ impl Semaphore {
                     .filter(|other| next.threads[*other].0 == Permit::Asleep)
                     .collect();
                 return wake_any(&next, &sleepers, |state, who| {
-                    state.threads[who].0 = Permit::Look;
+                    state.threads[who].0 = Permit::Woken;
                 });
             }
         };
@@ -544,22 +664,25 @@ impl Protocol for Semaphore {
     }
 }
 
-/// The permits, and how often each thread goes in.
-const SEMAPHORE_CASES: &[(u8, &[u8])] = &[
-    (1, &[2, 2]),
-    (1, &[2, 2, 1]),
-    (2, &[2, 2, 2]),
-    (2, &[1, 1, 1, 1]),
+/// The permits, how often each thread goes in, and who is asked to stop.
+const SEMAPHORE_CASES: &[(u8, &[u8], Option<usize>)] = &[
+    (1, &[2, 2], None),
+    (1, &[2, 2, 1], None),
+    (2, &[2, 2, 2], None),
+    (2, &[1, 1, 1, 1], None),
+    (1, &[1, 1, 1], Some(2)),
+    (1, &[2, 2, 1], Some(0)),
+    (2, &[1, 1, 1, 1], Some(3)),
 ];
 
 #[test]
 fn a_semaphore_keeps_its_limit_and_forgets_nobody() {
-    for (permits, threads) in SEMAPHORE_CASES {
+    for (permits, threads, stops) in SEMAPHORE_CASES {
         let semaphore = Semaphore {
             permits: *permits,
             mistake: SemaphoreMistake::None,
         };
-        let states = explore(&semaphore, semaphore.start(threads))
+        let states = explore(&semaphore, semaphore.start(threads, *stops))
             .unwrap_or_else(|error| panic!("{permits} {threads:?}: {error}"));
         assert!(states > 10, "{permits} {threads:?}: {states} states");
     }
@@ -570,14 +693,376 @@ fn the_semaphore_model_finds_mistakes() {
     for mistake in [
         SemaphoreMistake::BlindSleep,
         SemaphoreMistake::SilentRelease,
+        SemaphoreMistake::KeptNotify,
     ] {
-        let found = SEMAPHORE_CASES.iter().any(|(permits, threads)| {
+        let found = SEMAPHORE_CASES.iter().any(|(permits, threads, stops)| {
             let semaphore = Semaphore {
                 permits: *permits,
                 mistake,
             };
-            explore(&semaphore, semaphore.start(threads)).is_err()
+            explore(&semaphore, semaphore.start(threads, *stops)).is_err()
         });
+        assert!(found, "{mistake:?} was not found");
+    }
+}
+
+// The mutex, and a condition variable threads wait at with it until the value is
+// ready.
+
+const FREE: u8 = 0;
+const LOCKED: u8 = 1;
+const CONTENDED: u8 = 2;
+const MUTEX_BROKEN: u8 = 8;
+
+/// What a thread with the mutex does.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Use {
+    /// Holds it, and unlocks it.
+    Hold,
+    /// Dies while it holds it.
+    Die,
+    /// Waits with the condition variable until the value is ready.
+    Await,
+    /// Makes the value ready, unlocks and notifies one, or all.
+    Announce,
+    AnnounceAll,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Hold {
+    /// The first try, of a free lock.
+    Try,
+    Look,
+    /// Acts on the state it saw.
+    Act {
+        seen: u8,
+    },
+    Sleep {
+        expected: u8,
+    },
+    Asleep,
+    Holding,
+    /// Unlocked with somebody waiting.
+    WakeOne,
+    /// Broke the lock: wakes those who want it, then bumps the condition
+    /// variable of those who wait with it, and wakes them.
+    BreakWake,
+    BreakBump,
+    BreakNotify,
+    /// Unlocked for the wait, having read the counter.
+    AwaitUnlock,
+    AwaitWake {
+        count: u8,
+    },
+    AwaitSleep {
+        count: u8,
+    },
+    AwaitAsleep,
+    NotifyBump,
+    Notify,
+    Told,
+    Done,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+struct MutexState {
+    state: u8,
+    count: u8,
+    is_ready: bool,
+    threads: Vec<(Hold, Vec<Use>)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum MutexMistake {
+    None,
+    /// A thread that slept takes the lock without the mark that others may wait.
+    ForgottenWaiters,
+    /// A thread that dies leaves the lock as it is.
+    LeftLocked,
+    /// It wakes nobody when the state says that nobody waits.
+    TrustsMark,
+    /// It wakes one that wants the lock, where all must be told.
+    TellsOne,
+    /// It wakes none of those at the condition variable.
+    SilentToAwaiting,
+}
+
+struct Mutex {
+    mistake: MutexMistake,
+}
+
+impl Mutex {
+    fn start(threads: &[&[Use]]) -> MutexState {
+        MutexState {
+            state: FREE,
+            count: 0,
+            is_ready: false,
+            threads: threads
+                .iter()
+                .map(|uses| (Hold::Try, uses.to_vec()))
+                .collect(),
+        }
+    }
+
+    fn go(state: &MutexState, who: usize, step: Hold) -> MutexState {
+        let mut next = state.clone();
+        next.threads[who].0 = step;
+        next
+    }
+
+    fn sleepers(state: &MutexState, asleep: Hold) -> Vec<usize> {
+        (0..state.threads.len())
+            .filter(|who| state.threads[*who].0 == asleep)
+            .collect()
+    }
+
+    fn wake_all(state: &mut MutexState, asleep: Hold, awake: Hold) {
+        for who in Self::sleepers(state, asleep) {
+            state.threads[who].0 = awake;
+        }
+    }
+
+    /// Frees the lock; on to `awake` when nobody waits for it.
+    fn unlock(state: &MutexState, who: usize, contended: Hold, awake: Hold) -> MutexState {
+        let step = if state.state & CONTENDED != 0 {
+            contended
+        } else {
+            awake
+        };
+        let mut next = Self::go(state, who, step);
+        next.state = FREE;
+        next
+    }
+
+    /// Where a thread goes once it unlocked for good.
+    fn after(state: &mut MutexState, who: usize) {
+        let used = state.threads[who].1.remove(0);
+        state.threads[who].0 = match used {
+            Use::Announce | Use::AnnounceAll => {
+                // `Notify` still reads what kind it was.
+                state.threads[who].1.insert(0, used);
+                Hold::NotifyBump
+            }
+            _ => Hold::Try,
+        };
+    }
+
+    #[allow(clippy::too_many_lines)] // One arm per step.
+    fn step(&self, state: &MutexState, who: usize) -> Vec<MutexState> {
+        let used = state.threads[who].1.first().copied();
+        let next = match state.threads[who].0 {
+            Hold::Done | Hold::Told | Hold::Asleep | Hold::AwaitAsleep => return Vec::new(),
+            Hold::Try if used.is_none() => Self::go(state, who, Hold::Done),
+            Hold::Try if state.state == FREE => {
+                let mut next = Self::go(state, who, Hold::Holding);
+                next.state = LOCKED;
+                next
+            }
+            Hold::Try | Hold::Look => Self::go(state, who, Hold::Act { seen: state.state }),
+            Hold::Act { seen } if seen & MUTEX_BROKEN != 0 => Self::go(state, who, Hold::Told),
+            Hold::Act { seen } if seen & CONTENDED != 0 => {
+                Self::go(state, who, Hold::Sleep { expected: seen })
+            }
+            Hold::Act { seen } if state.state != seen => {
+                Self::go(state, who, Hold::Act { seen: state.state })
+            }
+            Hold::Act { seen } => {
+                let expected = seen | LOCKED | CONTENDED;
+                let step = if seen == FREE {
+                    Hold::Holding
+                } else {
+                    Hold::Sleep { expected }
+                };
+                let mut next = Self::go(state, who, step);
+                let forgets = self.mistake == MutexMistake::ForgottenWaiters;
+                next.state = if seen == FREE && forgets {
+                    LOCKED
+                } else {
+                    expected
+                };
+                next
+            }
+            Hold::Sleep { expected } => {
+                let step = if state.state == expected {
+                    Hold::Asleep
+                } else {
+                    Hold::Look
+                };
+                Self::go(state, who, step)
+            }
+            Hold::Holding => match used.expect("it wanted the lock for something") {
+                Use::Die => {
+                    if self.mistake == MutexMistake::LeftLocked {
+                        return vec![Self::go(state, who, Hold::Done)];
+                    }
+                    let trusts_mark = self.mistake == MutexMistake::TrustsMark;
+                    let quiet = if trusts_mark {
+                        Hold::BreakBump
+                    } else {
+                        Hold::BreakWake
+                    };
+                    let mut next = Self::unlock(state, who, Hold::BreakWake, quiet);
+                    next.state = MUTEX_BROKEN;
+                    next
+                }
+                Use::Await if !state.is_ready => Self::go(state, who, Hold::AwaitUnlock),
+                used => {
+                    let mut next = Self::unlock(state, who, Hold::WakeOne, Hold::Try);
+                    next.is_ready |= matches!(used, Use::Announce | Use::AnnounceAll);
+                    if next.threads[who].0 == Hold::Try {
+                        Self::after(&mut next, who);
+                    }
+                    next
+                }
+            },
+            Hold::WakeOne => {
+                let mut next = state.clone();
+                Self::after(&mut next, who);
+                let sleepers = Self::sleepers(&next, Hold::Asleep);
+                return wake_any(&next, &sleepers, |state, who| {
+                    state.threads[who].0 = Hold::Look;
+                });
+            }
+            Hold::BreakWake => {
+                let mut next = Self::go(state, who, Hold::BreakBump);
+                if self.mistake == MutexMistake::TellsOne {
+                    let sleepers = Self::sleepers(&next, Hold::Asleep);
+                    return wake_any(&next, &sleepers, |state, who| {
+                        state.threads[who].0 = Hold::Look;
+                    });
+                }
+                Self::wake_all(&mut next, Hold::Asleep, Hold::Look);
+                next
+            }
+            Hold::BreakBump if self.mistake == MutexMistake::SilentToAwaiting => {
+                Self::go(state, who, Hold::Done)
+            }
+            Hold::BreakBump => {
+                let mut next = Self::go(state, who, Hold::BreakNotify);
+                next.count += 1;
+                next
+            }
+            Hold::BreakNotify => {
+                let mut next = Self::go(state, who, Hold::Done);
+                Self::wake_all(&mut next, Hold::AwaitAsleep, Hold::Try);
+                next
+            }
+            Hold::AwaitUnlock => {
+                let count = state.count;
+                let (wake, sleep) = (Hold::AwaitWake { count }, Hold::AwaitSleep { count });
+                Self::unlock(state, who, wake, sleep)
+            }
+            Hold::AwaitWake { count } => {
+                let next = Self::go(state, who, Hold::AwaitSleep { count });
+                let sleepers = Self::sleepers(&next, Hold::Asleep);
+                return wake_any(&next, &sleepers, |state, who| {
+                    state.threads[who].0 = Hold::Look;
+                });
+            }
+            Hold::AwaitSleep { count } => {
+                let step = if state.count == count {
+                    Hold::AwaitAsleep
+                } else {
+                    Hold::Try
+                };
+                Self::go(state, who, step)
+            }
+            Hold::NotifyBump => {
+                let mut next = Self::go(state, who, Hold::Notify);
+                next.count += 1;
+                next
+            }
+            Hold::Notify => {
+                let mut next = Self::go(state, who, Hold::Try);
+                next.threads[who].1.remove(0);
+                if used == Some(Use::AnnounceAll) {
+                    Self::wake_all(&mut next, Hold::AwaitAsleep, Hold::Try);
+                    next
+                } else {
+                    let sleepers = Self::sleepers(&next, Hold::AwaitAsleep);
+                    return wake_any(&next, &sleepers, |state, who| {
+                        state.threads[who].0 = Hold::Try;
+                    });
+                }
+            }
+        };
+        vec![next]
+    }
+}
+
+impl Protocol for Mutex {
+    type State = MutexState;
+
+    fn next(&self, state: &MutexState) -> Vec<MutexState> {
+        (0..state.threads.len())
+            .flat_map(|who| self.step(state, who))
+            .collect()
+    }
+
+    fn is_done(state: &MutexState) -> bool {
+        let is_done = |step| matches!(step, Hold::Done | Hold::Told);
+        state.threads.iter().all(|thread| is_done(thread.0))
+    }
+
+    fn problem(&self, state: &MutexState) -> Option<&'static str> {
+        let holds = |step| matches!(step, Hold::Holding | Hold::AwaitUnlock);
+        let holding = state.threads.iter().filter(|each| holds(each.0)).count();
+        if holding > 1 {
+            Some("two hold the mutex")
+        } else if holding == 1 && state.state & MUTEX_BROKEN != 0 {
+            Some("a broken mutex is held")
+        } else {
+            None
+        }
+    }
+}
+
+const MUTEX_CASES: &[&[&[Use]]] = &[
+    &[&[Use::Hold, Use::Hold], &[Use::Hold, Use::Hold]],
+    &[&[Use::Hold, Use::Hold], &[Use::Hold], &[Use::Hold]],
+    &[&[Use::Hold], &[Use::Hold], &[Use::Hold], &[Use::Hold]],
+    &[&[Use::Await], &[Use::Announce]],
+    &[&[Use::Await], &[Use::Await], &[Use::AnnounceAll]],
+    &[&[Use::Await], &[Use::Hold, Use::Hold], &[Use::Announce]],
+    &[&[Use::Die], &[Use::Hold], &[Use::Hold]],
+    &[
+        &[Use::Hold, Use::Die],
+        &[Use::Hold, Use::Hold],
+        &[Use::Hold],
+    ],
+    &[&[Use::Die], &[Use::Die], &[Use::Hold]],
+    // Dies before it announces anything.
+    &[&[Use::Await], &[Use::Die]],
+    &[&[Use::Await], &[Use::Await], &[Use::Die]],
+    &[&[Use::Await], &[Use::Hold], &[Use::Die]],
+    &[&[Use::Await], &[Use::AnnounceAll], &[Use::Die]],
+];
+
+#[test]
+fn a_mutex_has_one_holder_and_forgets_nobody_when_one_dies() {
+    let mutex = Mutex {
+        mistake: MutexMistake::None,
+    };
+    for case in MUTEX_CASES {
+        let states =
+            explore(&mutex, Mutex::start(case)).unwrap_or_else(|error| panic!("{case:?}: {error}"));
+        assert!(states > 10, "{case:?}: {states} states");
+    }
+}
+
+#[test]
+fn the_mutex_model_finds_mistakes() {
+    for mistake in [
+        MutexMistake::ForgottenWaiters,
+        MutexMistake::LeftLocked,
+        MutexMistake::TrustsMark,
+        MutexMistake::TellsOne,
+        MutexMistake::SilentToAwaiting,
+    ] {
+        let mutex = Mutex { mistake };
+        let found = MUTEX_CASES
+            .iter()
+            .any(|case| explore(&mutex, Mutex::start(case)).is_err());
         assert!(found, "{mistake:?} was not found");
     }
 }

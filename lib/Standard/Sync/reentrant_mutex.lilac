@@ -26,6 +26,9 @@ RawReentrantMutex: structure {
         owner: @bit64
         /// How many `lock`s the holder has not yet unlocked.
         depth: Int
+        /// Whether a contained thread that ends while it holds the lock gives it
+        /// back (`ReentrantMutex.new_always_whole`).
+        is_always_whole: Bool
     }
 
     /// It synchronizes itself: threads may change one through a `ref`
@@ -33,7 +36,12 @@ RawReentrantMutex: structure {
     IS_SYNCHRONIZED: Bool => true
 
     /// A free lock (the zero value).
-    UNLOCKED: RawReentrantMutex => RawReentrantMutex { raw = RawMutex.UNLOCKED, owner = 0x0, depth = 0 }
+    UNLOCKED: RawReentrantMutex => RawReentrantMutex {
+        raw = RawMutex.UNLOCKED
+        owner = 0x0
+        depth = 0
+        is_always_whole = false
+    }
 
     /// Holds the lock: at once when this thread already does, else once
     /// no other thread does.
@@ -95,6 +103,10 @@ RawReentrantMutex: structure {
         locked = self.raw.is_locked()
     }
 
+    /// Whether a contained thread ended by a panic while it held the lock, so
+    /// that taking it panics.
+    is_broken: function (self: readonly RawReentrantMutex) Bool => self.raw.is_broken()
+
     private {
 
         // What only the holder changes, reached through a `readonly`.
@@ -113,6 +125,31 @@ RawReentrantMutex: structure {
         take: function (self: readonly RawReentrantMutex, me: @bit64) nothing {
             @atomic_store_relaxed_64(ref self.owner_cell(), me)
             self.depth_cell() = 1
+
+            if is_contained() {
+                // In place of what `raw` noted for itself.
+                address: @bit_native = @ptr_to_address(ref self.raw as ref unknown)
+                let_go(address)
+                hold(address, ref leave_reentrant_mutex, .Lock)
+            }
+        }
+    }
+}
+
+private {
+    /// What a contained thread that ends does to a `RawReentrantMutex` it holds,
+    /// from the address of its `raw`, which is its first field.
+    leave_reentrant_mutex: function (address: @bit_native, number: @bit32) nothing {
+
+        mutex: ref RawReentrantMutex = @address_to_ptr(address) as ref RawReentrantMutex
+        // The system gives the thread's id to another one later.
+        @atomic_store_relaxed_64(ref mutex.owner, 0x0)
+        mutex.depth = 0
+
+        if mutex.is_always_whole {
+            free_mutex(address)
+        } else {
+            break_mutex(address, number)
         }
     }
 }
@@ -137,7 +174,8 @@ RawReentrantMutex: structure {
 /// point it might be. There is no waiting on a `Condvar`: that would free
 /// a lock an outer guard still counts on. Otherwise it is a `Mutex`: it
 /// moves and cannot be copied, a zeroed one is unlocked, `new` is a
-/// constant, and Debug builds panic when one is dropped while locked.
+/// constant, a contained thread that panics with it breaks it, and Debug builds
+/// panic when one is dropped while locked.
 ReentrantMutex[T]: structure {
 
     private {
@@ -154,6 +192,19 @@ ReentrantMutex[T]: structure {
 
     /// An unlocked mutex holding `value`.
     new: function (value: T) ReentrantMutex[T] => ReentrantMutex[T] { raw = RawReentrantMutex.UNLOCKED, data = value }
+
+    /// `new` for a value that is whole wherever its holder can panic. So a
+    /// contained thread (`Threads.ContainedThread`) that panics while it holds
+    /// the mutex unlocks it, where it would break another.
+    new_always_whole: function (value: T) ReentrantMutex[T] => ReentrantMutex[T] {
+        raw = RawReentrantMutex {
+            raw = RawMutex.UNLOCKED
+            owner = 0x0
+            depth = 0
+            is_always_whole = true
+        }
+        data = value
+    }
 
     /// Holds the mutex until the guard drops: at once when this thread
     /// already holds it, else once no other thread does.
@@ -185,14 +236,20 @@ ReentrantMutex[T]: structure {
     /// The value, with no lock taken: only for a mutex no other thread can
     /// reach yet (or any more), such as while it is being set up.
     get_unlocked: function (self) value: ref T {
+        self.raw.raw.check_whole()
         value = ref self.data
     }
 
     /// The value, moved out; the mutex is gone.
     into_inner: function (self: ReentrantMutex[T]) value: T {
+        self.raw.raw.check_whole()
         @discard(self)
         value = @move(self.data)
     }
+
+    /// Whether a contained thread ended by a panic while it held the mutex, so
+    /// that taking it panics.
+    is_broken: function (self: readonly ReentrantMutex[T]) Bool => self.raw.is_broken()
 
     @on_drop: function (self) nothing {
         if @builtin.Build.mode == .Debug {

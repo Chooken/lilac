@@ -18,6 +18,10 @@ using Standard.Os as Os
 /// wait in a loop over the condition. One `Condvar` may serve any number
 /// of mutexes, but a waiter and its notifier must use the same one. A
 /// zeroed `Condvar` is ready to use, and nothing tears it down.
+///
+/// When a contained thread (`Threads.ContainedThread`) breaks the mutex, those
+/// who wait here with it wake and panic, since nobody could announce a change
+/// any more.
 Condvar: structure {
 
     private {
@@ -27,6 +31,15 @@ Condvar: structure {
 
         // The counter, to change through a `readonly`.
         cell: function (self: readonly Condvar) ref @bit32 => ref self.sequence as ref unknown as ref @bit32
+
+        /// Ends this contained thread if it was asked to stop. The notify it
+        /// may have woken for goes to another waiter.
+        end_if_asked: function (self: readonly Condvar) nothing {
+            if is_asked_to_stop() {
+                self.notify_one()
+                end_if_asked()
+            }
+        }
     }
 
     /// It synchronizes itself: threads may change one through a `ref`
@@ -41,8 +54,16 @@ Condvar: structure {
     /// this for a `Mutex`.
     wait_raw: function (self: readonly Condvar, mutex: readonly RawMutex) nothing {
         sequence: @bit32 = @atomic_load_relaxed_32(ref self.sequence)
+        sleeper: Sleeper = Sleeper.of(self, mutex)
+        begin_sleep(ref sleeper)
         mutex.unlock()
-        Os.wait_on_address(ref self.sequence, sequence)
+        if is_contained() {
+            Os.wait_on_address_unless(ref self.sequence, sequence, ref is_asked_to_stop)
+        } else {
+            Os.wait_on_address(ref self.sequence, sequence)
+        }
+        end_sleep(ref sleeper)
+        self.end_if_asked()
         mutex.lock()
     }
 
@@ -53,9 +74,11 @@ Condvar: structure {
     wait_raw_timeout: function (self: readonly Condvar, mutex: readonly RawMutex, nanos: @bit64) timed_out: Bool {
         start: @bit64 = Os.monotonic_nanos()
         sequence: @bit32 = @atomic_load_relaxed_32(ref self.sequence)
+        sleeper: Sleeper = Sleeper.of(self, mutex)
+        begin_sleep(ref sleeper)
         mutex.unlock()
         timed_out = false
-        loop {
+        loop if not is_asked_to_stop() {
             elapsed: @bit64 = @i_sub_64(Os.monotonic_nanos(), start)
             if @i_greater_than_or_equal_u_64(elapsed, nanos) {
                 timed_out = true
@@ -64,8 +87,14 @@ Condvar: structure {
             if @atomic_load_relaxed_32(ref self.sequence) != sequence {
                 break
             }
-            Os.wait_on_address_timeout(ref self.sequence, sequence, @i_sub_64(nanos, elapsed))
+            left: @bit64 = @i_sub_64(nanos, elapsed)
+            if is_contained() and @i_greater_than_u_64(left, STOP_LOOK) {
+                left = STOP_LOOK
+            }
+            Os.wait_on_address_timeout(ref self.sequence, sequence, left)
         }
+        end_sleep(ref sleeper)
+        self.end_if_asked()
         mutex.lock()
     }
 
@@ -81,5 +110,91 @@ Condvar: structure {
     notify_all: function (self: readonly Condvar) nothing {
         @atomic_add_relaxed_32(ref self.cell(), 0x1)
         Os.wake_all(ref self.sequence)
+    }
+}
+
+private {
+    /// How long a contained thread that waits for a time sleeps at once: 20
+    /// milliseconds.
+    STOP_LOOK: @bit64 => 0x1312D00
+
+    /// A thread that waits on a `Condvar`, in its own stack: for whoever breaks
+    /// the mutex it waits with.
+    Sleeper: structure {
+        condvar: @bit_native
+        mutex: @bit_native
+        before: @bit_native
+        after: @bit_native
+
+        of: function (condvar: readonly Condvar, mutex: readonly RawMutex) Sleeper => Sleeper {
+            condvar = @ptr_to_address(ref condvar as ref unknown)
+            mutex = @ptr_to_address(ref mutex as ref unknown)
+            before = 0x0
+            after = 0x0
+        }
+    }
+
+    /// The newest one, 0 for none, and the lock around the list.
+    first_sleeper: @bit_native = 0x0
+    sleepers_lock: RawMutex
+
+    sleeper_at: function (address: @bit_native) sleeper: ref Sleeper {
+        sleeper = @address_to_ptr(address) as ref Sleeper
+    }
+
+    /// `first_sleeper`, to change with `sleepers_lock` held.
+    first_cell: function () ref @bit_native => ref first_sleeper as ref unknown as ref @bit_native
+
+    begin_sleep: function (sleeper: ref Sleeper) nothing {
+        address: @bit_native = @ptr_to_address(ref sleeper as ref unknown)
+        sleepers_lock.lock_briefly()
+        first: ref @bit_native = ref first_cell()
+        if first != 0x0 {
+            sleeper_at(first).before = address
+        }
+        sleeper.after = first
+        first = address
+        sleepers_lock.unlock()
+        // The wait itself may panic, when it finds a deadlock.
+        hold(address, ref leave_sleep, .Lock)
+    }
+
+    end_sleep: function (sleeper: ref Sleeper) nothing {
+        let_go(@ptr_to_address(ref sleeper as ref unknown))
+        take_off(ref sleeper)
+    }
+
+    /// What a contained thread that ends in a wait does.
+    leave_sleep: function (address: @bit_native, _number: @bit32) nothing {
+        take_off(ref sleeper_at(address))
+    }
+
+    take_off: function (sleeper: ref Sleeper) nothing {
+        sleepers_lock.lock_briefly()
+        if sleeper.before != 0x0 {
+            sleeper_at(sleeper.before).after = sleeper.after
+        } else {
+            first_cell() = sleeper.after
+        }
+        if sleeper.after != 0x0 {
+            sleeper_at(sleeper.after).before = sleeper.before
+        }
+        sleepers_lock.unlock()
+    }
+
+    /// Wakes who waits with the mutex at `address`, which is broken now.
+    wake_sleepers: function (address: @bit_native) nothing {
+        sleepers_lock.lock_briefly()
+        next: @bit_native = first_sleeper
+        loop if next != 0x0 {
+            sleeper: ref Sleeper = ref sleeper_at(next)
+            if sleeper.mutex == address {
+                // Its thread waits for the lock before it leaves.
+                condvar: ref Condvar = @address_to_ptr(sleeper.condvar) as ref Condvar
+                condvar.notify_all()
+            }
+            next = sleeper.after
+        }
+        sleepers_lock.unlock()
     }
 }

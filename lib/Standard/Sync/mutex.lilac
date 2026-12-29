@@ -20,9 +20,11 @@
 /// Waiting threads sleep in the kernel; a free mutex costs one atomic
 /// operation to lock and one to unlock. Debug builds panic when a thread
 /// locks a mutex it already holds (it would wait forever) and when a
-/// mutex is dropped while locked. The mutex is not fair, and it is not
-/// poisoned: a panic ends the program, so no thread sees a value a panic
-/// left half-changed.
+/// mutex is dropped while locked. The mutex is not fair.
+///
+/// A panic ends the program, so no thread sees a value it left half
+/// changed. Where one ends only its thread (`Threads.ContainedThread`), the
+/// mutex it held is broken: taking it panics, and says which thread left it.
 Mutex[T]: structure {
 
     private {
@@ -70,14 +72,20 @@ Mutex[T]: structure {
     /// The value, with no lock taken: only for a mutex no other thread can
     /// reach yet (or any more), such as while it is being set up.
     get_unlocked: function (self) value: ref T {
+        self.raw.check_whole()
         value = ref self.data
     }
 
     /// The value, moved out; the mutex is gone.
     into_inner: function (self: Mutex[T]) value: T {
+        self.raw.check_whole()
         @discard(self)
         value = @move(self.data)
     }
+
+    /// Whether a contained thread ended by a panic while it held the mutex, so
+    /// that taking it panics.
+    is_broken: function (self: readonly Mutex[T]) Bool => self.raw.is_broken()
 
     @on_drop: function (self) nothing {
         if @builtin.Build.mode == .Debug {

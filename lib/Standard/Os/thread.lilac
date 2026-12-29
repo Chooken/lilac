@@ -164,6 +164,31 @@ join: function (thread: Thread) error: Optional[Error] {
     }
 }
 
+/// Ends the thread that calls it, as deep in calls as it is: nothing drops,
+/// and `join` then finds it finished. The rest of the program goes on. Only
+/// for a thread from `spawn`.
+exit_thread: function () never {
+    if CAN_CHECK {
+        note_ended_thread()
+    }
+    match PLATFORM {
+        .Windows => {
+            Windows.ExitThread(0x0)
+        }
+        .Linux => {
+            if @builtin.Target.libc {
+                pthread_exit(null())
+            } else {
+                Linux.exit(0x0)
+            }
+        }
+        .Darwin => {
+            pthread_exit(null())
+        }
+    }
+    @trap()
+}
+
 /// Lets another thread run.
 /// Doesn't do anything if unsupported.
 yield_thread: function () nothing {
@@ -332,6 +357,7 @@ private {
     // `pthread_create` and `pthread_join`, the same POSIX functions on
     // macOS and in a Linux C library.
     pthread_create: extern function (thread: ref @bit_native, attr: ref unknown, start_routine: ref unknown, arg: ref unknown) result: @bit32
+    pthread_exit: extern function (value_ptr: ref unknown) nothing
     pthread_join: extern function (thread: @bit_native, value_ptr: ref unknown) result: @bit32
     pthread_attr_init: extern function (attr: ref unknown) result: @bit32
     pthread_attr_setstacksize: extern function (attr: ref unknown, stacksize: @bit_native) result: @bit32

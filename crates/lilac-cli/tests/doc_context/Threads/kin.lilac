@@ -1,0 +1,10 @@
+using Standard
+using Standard.Threads as Threads
+
+draw_row: function (_row: Int) nothing {}
+
+main: function () nothing {
+    row: Int = 0
+    height: Int = 4
+    // example
+}

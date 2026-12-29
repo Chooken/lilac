@@ -58,8 +58,10 @@ private {
         flush: function (self) Result[Empty, Error] => self.buffer.flush(self.file.writer())
     }
 
-    /// `None` until the first write sets it up (`set_up`).
-    standard_out: Sync.ReentrantMutex[Optional[StandardOutput]] = Sync.ReentrantMutex[Optional[StandardOutput]].new(.None)
+    /// `None` until the first write sets it up (`set_up`). What can panic while
+    /// it is locked is a `@format` hook, which may print itself, so it is whole
+    /// there.
+    standard_out: Sync.ReentrantMutex[Optional[StandardOutput]] = Sync.ReentrantMutex[Optional[StandardOutput]].new_always_whole(.None)
 
     /// The state behind a locked `state`, set up on first use: the
     /// standard output file and a buffer over it, in line mode for a

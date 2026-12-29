@@ -34,8 +34,10 @@ using Standard.Testing as Testing
 }
 
 /// Runs the exit hooks (`Io.at_exit`), writes out standard output
-/// (`Io.flush_standard`), then ends the process with `code`.
+/// (`Io.flush_standard`), then ends the process with `code`. After a panic in a
+/// contained thread (`Threads.ContainedThread`) it ends only that thread.
 @exit: function (code: @bit32) never {
+    end_reported()
     Io.run_exit_hooks()
     Io.flush_standard()
     Os.exit(code)
@@ -45,6 +47,9 @@ using Standard.Testing as Testing
 /// where the thread has a name (`Threads.set_name`). The exit hooks run
 /// first, as in `@compiler_print`.
 @panic_head: function () nothing {
+    if begin_report() {
+        return
+    }
     Io.run_exit_hooks()
     name: Threads.ThreadName = Threads.current_name()
     if name.is_empty() {
@@ -59,6 +64,9 @@ using Standard.Testing as Testing
 /// run first (once), so a terminal left on its alternate screen or in
 /// raw mode is given back before the message, which then stays visible.
 @compiler_print: function (text: Format) nothing {
+    if add_to_report(text) {
+        return
+    }
     Io.run_exit_hooks()
     Io.print_error(text)
 }

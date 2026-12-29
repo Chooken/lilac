@@ -55,7 +55,9 @@ private {
                 }
             }
 
-            arena_block: ref ArenaBlock = ref allocate_block(real_size, start)
+            arena_block: ref ArenaBlock = allocate_block(real_size, start) else {
+                @panic("Out of memory.")
+            }
 
             blocks = ArenaBlocks {
                 first_block = ref arena_block
@@ -80,14 +82,14 @@ private {
         get_capacity: function (self) Int => capacity_of(Link[ArenaBlock].to(ref self.first_block)) + capacity_of(self.first_custom_block)
 
         /// `size` zeroed bytes (more than 0) aligned to `alignment` (a
-        /// power of two); panics when out of memory.
-        allocate: function (self, size: Int, alignment: Int) allocation: ref unknown {
+        /// power of two); fails when out of memory.
+        allocate: function (self, size: Int, alignment: Int) allocation: ref unknown else nothing {
 
             // Only what surely fits an empty block goes in one, so the
             // next block always takes it; that also keeps the sums below
             // from overflowing.
             if not self.fits_empty_block(size, alignment) {
-                allocation = self.add_new_custom_block(size, alignment)
+                allocation = self.add_new_custom_block(size, alignment) else fail
                 return
             }
 
@@ -101,7 +103,7 @@ private {
                 if self.current_block.next.get() -> block: ref ArenaBlock {
                     self.current_block = ref block
                 } else {
-                    self.add_new_general_block()
+                    self.add_new_general_block() else fail
                 }
                 base_address = @ptr_to_address(ref self.current_block as ref unknown)
                 start = align_up(base_address.wrapping_add(self.current_block.used), alignment).wrapping_subtract(base_address)
@@ -114,8 +116,9 @@ private {
         /// `memory` (`old_size` bytes from `allocate`, more than 0) resized
         /// to `new_size` bytes (more than 0): in place when it is the
         /// current block's last allocation and fits, or when it shrinks,
-        /// else copied to a new allocation. New bytes are zeroed.
-        reallocate: function (self, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown {
+        /// else copied to a new allocation. New bytes are zeroed. Fails when
+        /// out of memory.
+        reallocate: function (self, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown else nothing {
 
             // The current block's last allocation ends at its `used`. Any
             // other block's allocation is out of this range (blocks never
@@ -139,7 +142,7 @@ private {
                 return
             }
 
-            allocation = self.allocate(new_size, alignment)
+            allocation = self.allocate(new_size, alignment) else fail
             @memcpy(allocation, memory, old_size)
         }
 
@@ -182,24 +185,24 @@ private {
             fits = alignment <= room and size <= room - (alignment - 1)
         }
 
-        add_new_general_block: function (self) nothing {
-            arena_block: ref ArenaBlock = ref allocate_block(self.block_size, @size_of(ArenaBlock))
+        add_new_general_block: function (self) nothing else nothing {
+            arena_block: ref ArenaBlock = allocate_block(self.block_size, @size_of(ArenaBlock)) else fail
 
             self.current_block.next = Link[ArenaBlock].to(ref arena_block)
             self.current_block = ref arena_block
         }
 
-        add_new_custom_block: function (self, size: Int, alignment: Int) allocation: ref unknown {
+        add_new_custom_block: function (self, size: Int, alignment: Int) allocation: ref unknown else nothing {
 
             // The header, then at most `alignment - 1` bytes of padding:
             // the address is aligned, and the pages may be aligned less.
             page: Int = @builtin.Target.page_size
             overhead: Int = @size_of(ArenaBlock) + (alignment - 1)
             if size > Int.MAX - overhead - (page - 1) {
-                @panic("Out of memory.")
+                fail
             }
 
-            arena_block: ref ArenaBlock = ref allocate_block(align_up(overhead + size, page), @size_of(ArenaBlock))
+            arena_block: ref ArenaBlock = allocate_block(align_up(overhead + size, page), @size_of(ArenaBlock)) else fail
 
             base_address: Int = @ptr_to_address(ref arena_block as ref unknown)
             start: Int = align_up(base_address.wrapping_add(@size_of(ArenaBlock)), alignment).wrapping_subtract(base_address)
@@ -216,11 +219,12 @@ private {
             arena_block.used = start + size
         }
 
-        /// A new block of `size` bytes whose allocations start at `start`.
-        allocate_block: function (size: Int, start: Int) block: ref ArenaBlock {
+        /// A new block of `size` bytes whose allocations start at `start`;
+        /// fails when out of memory.
+        allocate_block: function (size: Int, start: Int) block: ref ArenaBlock else nothing {
 
             ptr: ref unknown = Os.map_pages(size) else {
-                @panic("Out of memory.")
+                fail
             }
 
             block = ptr as ref ArenaBlock

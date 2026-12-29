@@ -1,0 +1,153 @@
+// Memory of its own for a contained thread and all it starts: an allocator that
+// is their default one and goes away whole after a panic.
+//
+// When the job ends well, whoever joins it gets the job, whose lists lie in that
+// memory. So it stays until nothing in it is used any more, which is looked for
+// each time a contained thread starts or is joined.
+
+using Standard
+using Standard.Heap as Heap
+using Standard.Sync as Sync
+
+private {
+
+    OwnMemory: structure {
+
+        allocator: Heap.GeneralAllocator
+
+        /// The one its starter worked in, 0 for the program's. It goes first.
+        outer: @bit_native
+
+        /// The one made before it.
+        next: @bit_native
+
+        /// Whether the threads that worked in it are done.
+        is_left: Bool
+    }
+
+    memory_at: function (address: @bit_native) memory: ref OwnMemory {
+        memory = @address_to_ptr(address) as ref OwnMemory
+    }
+
+    /// Every one there is, the newest first.
+    own_memories: Sync.Mutex[OwnMemories] = Sync.Mutex[OwnMemories].new(OwnMemories { first = 0x0 })
+
+    OwnMemories: structure {
+
+        first: @bit_native
+
+        add: function (self, address: @bit_native) nothing {
+            memory_at(address).next = self.first
+            self.first = address
+        }
+
+        /// Gives back all of `address`, used or not, and what was made by threads
+        /// that worked in it.
+        free: function (self, address: @bit_native) nothing {
+
+            loop if self.find_inside(address) -> inside: @bit_native {
+                self.free(inside)
+            }
+
+            self.take_out(address).unsafe_free_everything()
+        }
+
+        /// One whose starter worked in `outer`.
+        find_inside: function (
+            self: readonly OwnMemories,
+            outer: @bit_native
+        ) inside: @bit_native else nothing {
+
+            inside = self.first
+
+            loop if inside != 0x0 {
+
+                if memory_at(inside).outer == outer {
+                    return
+                }
+
+                inside = memory_at(inside).next
+            }
+
+            fail
+        }
+
+        /// Gives back those that are left and of which nothing is used.
+        free_unused: function (self) nothing {
+
+            address: @bit_native = self.first
+
+            loop if address != 0x0 {
+                memory: ref OwnMemory = ref memory_at(address)
+                next: @bit_native = memory.next
+
+                if memory.is_left and memory.allocator.is_unused() {
+
+                    outer: @bit_native = memory.outer
+
+                    loop if self.find_inside(address) -> inside: @bit_native {
+                        memory_at(inside).outer = outer
+                    }
+
+                    self.take_out(address).unsafe_free_everything()
+                }
+
+                address = next
+            }
+        }
+
+        /// Takes `address` off the list, and its allocator out.
+        take_out: function (self, address: @bit_native) allocator: Heap.GeneralAllocator {
+
+            next: @bit_native = memory_at(address).next
+
+            if self.first == address {
+                self.first = next
+            } else {
+                before: @bit_native = self.first
+
+                loop if memory_at(before).next != address {
+                    before = memory_at(before).next
+                }
+
+                memory_at(before).next = next
+            }
+
+            memory: OwnMemory = @read(ref memory_at(address))
+            Heap.get_program_allocator().unsafe_free(ref memory_at(address))
+            allocator = @move(memory.allocator)
+        }
+    }
+
+    /// New memory for a contained thread that this one starts.
+    make_memory: function () address: @bit_native {
+
+        memory: OwnMemory {
+            allocator = Heap.GeneralAllocator.new()
+            outer = Kinship.inherited().memory
+            next = 0x0
+            is_left = false
+        }
+
+        kept: ref OwnMemory = ref Heap.get_program_allocator().unsafe_create(@move(memory))
+        address = @ptr_to_address(ref kept as ref unknown)
+        own_memories.lock().value().add(address)
+    }
+
+    /// The threads in `address` (0 for none) are done: after a panic all of it
+    /// goes, else each part when nothing uses it.
+    leave_memory: function (address: @bit_native, has_panicked: Bool) nothing {
+
+        guard: Sync.MutexGuard[OwnMemories] = own_memories.lock()
+
+        if address != 0x0 {
+            if has_panicked {
+                guard.value().free(address)
+            } else {
+                memory_at(address).is_left = true
+            }
+        }
+
+        guard.value().free_unused()
+    }
+}

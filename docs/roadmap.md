@@ -182,22 +182,10 @@ first").
 
 ## Stage 30: A panic can stay in its thread
 
-The design is in `docs/self-host-plan.md`, "A panic that stays in its thread". A trial held: 100 of 200 threads panicked and the program went
-on, with no change to the compiler. It changes the decision of 2026-12-21 for a thread that asks for it. Any
+The design is in `docs/self-host-plan.md`, "A panic that stays in its thread". It changes the decision of 2026-12-21 for a thread that asks for it. Any
 other panic still ends the program.
 
-### 30.1 A contained thread (L)
-
-- `join` gives the job back, or a report with the message and the trace. The job is lost with a panic.
-- **What it leaves behind** has an answer each: a lock is marked broken, and taking it panics and names the thread that left it. The
-  threads it started are waited for. Memory and files stay taken.
-- Giving its memory back is the `unsafe` choice: an allocator of its own, which goes away whole. For that a thread, and those it starts, can have
-  a default allocator of their own.
-- On Windows, Linux and macOS. The rule for broken locks is modelled as the locks are (`lock_models.rs`).
-- **Done when** a program that starts a thousand jobs, a third of which panic at random places with locks, threads and memory in hand, goes
-  on, never hangs, and with the `unsafe` choice uses no more memory at the end.
-
-30.2, starting programs, and 30.3, bytes and JSON, [are done](roadmap-done.md).
+30.1, a contained thread, 30.2, starting programs, and 30.3, bytes and JSON, [are done](roadmap-done.md).
 
 ### 30.4 Any type saves itself (L)
 

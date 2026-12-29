@@ -8,6 +8,7 @@ using Standard
 using Standard.Collections
 using Standard.Io as Io
 using Standard.Os as Os
+using Standard.Threads as Threads
 
 /// How a program ended, and what it wrote.
 ProgramResult: structure {
@@ -221,6 +222,8 @@ ChildProcess: structure {
                 return
             }
 
+            end_if_asked()
+
             Os.wait_for_pipes(
                 self.writing.waiting_pipe(is_writing),
                 self.reading.pipe,
@@ -250,6 +253,11 @@ ChildProcess: structure {
         }
 
         wait_for_code: function (self) code: Int32 else error: Io.Error {
+            // A contained thread may be asked to stop meanwhile (`Threads.ContainedThread`).
+            loop if is_contained() and not self.has_ended() {
+                Threads.sleep(1)
+            }
+
             if self.state == .Running {
                 self.ask(true)
             }

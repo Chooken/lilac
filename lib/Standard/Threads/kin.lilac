@@ -1,0 +1,336 @@
+// The threads of a contained thread: it and all that they start. Each waits for
+// the ones it started before it ends, whether its job is done, it panicked or it
+// was asked to stop, since they may use what is in its stack.
+//
+// A thread that panics sets `Containment.has_panicked`. The others look for that
+// wherever they may be long (`end_if_asked`), and end there as if they had
+// panicked too.
+
+using Standard
+using Standard.Heap as Heap
+using Standard.Os as Os
+using Standard.Sync as Sync
+
+/// Whether this thread is asked to stop: it belongs to a [ContainedThread], and
+/// that one or a thread it started has panicked, so nobody will get what it does.
+///
+/// Most jobs need not ask. A thread that is asked to stop ends by itself when it
+/// next takes a lock, allocates, sleeps or waits for another thread. Only a long
+/// calculation that does none of these should look now and then, and return:
+///
+///     loop if row < height and not Threads.is_stopping() {
+///         draw_row(row)
+///         row += 1
+///     }
+is_stopping: function () Bool => is_asked_to_stop()
+
+private {
+
+    /// Held to change which threads belong to which, for no longer than that.
+    kin_lock: Sync.RawMutex
+
+    /// What a job's thread belongs to.
+    Kinship: structure {
+
+        /// The address of its `Containment`, 0 for an ordinary thread.
+        containment: @bit_native
+
+        /// The memory of its own it works in, 0 for the program's.
+        memory: @bit_native
+
+        /// What a thread started here belongs to.
+        inherited: function () kinship: Kinship {
+
+            kinship = Kinship { containment = 0x0, memory = 0x0 }
+
+            if is_contained() {
+                record: ref ThreadRecord = ref get_record()
+                kinship.containment = record.containment
+                kinship.memory = record.memory
+            }
+        }
+    }
+
+    /// Counts the thread of `block`, before it starts.
+    begin_kin: function (block: @bit_native) nothing {
+
+        header: ref JobBlock = ref header_of(block)
+
+        if header.kinship.containment == 0x0 {
+            return
+        }
+
+        @atomic_add_32(ref recorded_threads, 0x1)
+
+        if own_record == 0x0 {
+            return
+        }
+
+        starter: ref ThreadRecord = ref get_record()
+        @atomic_add_32(ref starter.running, 0x1)
+        header.starter = own_record
+
+        kin_lock.lock_briefly()
+        header.next = starter.threads
+        header.is_listed = true
+        starter.threads = block
+        kin_lock.unlock()
+    }
+
+    /// Undoes `begin_kin` for a thread that could not start.
+    cancel_kin: function (block: @bit_native) nothing {
+
+        header: ref JobBlock = ref header_of(block)
+
+        if header.kinship.containment == 0x0 {
+            return
+        }
+
+        claim_join(block)
+
+        if own_record != 0x0 {
+            @atomic_sub_32(ref get_record().running, 0x1)
+        }
+
+        @atomic_sub_32(ref recorded_threads, 0x1)
+    }
+
+    /// Takes on the joining of the thread of `block`; false when the thread that
+    /// started it already has.
+    claim_join: function (block: @bit_native) claimed: Bool {
+
+        header: ref JobBlock = ref header_of(block)
+
+        if header.kinship.containment == 0x0 {
+            claimed = true
+            return
+        }
+
+        kin_lock.lock_briefly()
+        claimed = not header.is_joined
+        header.is_joined = true
+
+        if claimed and header.is_listed {
+            unlink_kin(block)
+        }
+
+        kin_lock.unlock()
+    }
+
+    /// Takes `block` out of its starter's threads, with `kin_lock` held.
+    unlink_kin: function (block: @bit_native) nothing {
+
+        header: ref JobBlock = ref header_of(block)
+        starter: ref ThreadRecord = ref record_at(header.starter)
+        header.is_listed = false
+
+        if starter.threads == block {
+            starter.threads = header.next
+            return
+        }
+
+        before: @bit_native = starter.threads
+
+        loop if before != 0x0 {
+
+            if header_of(before).next == block {
+                header_of(before).next = header.next
+                return
+            }
+
+            before = header_of(before).next
+        }
+    }
+
+    /// Makes the thread of `block` drop its job itself, if it still runs.
+    detach_kin: function (block: @bit_native) detached_now: Bool {
+
+        header: ref JobBlock = ref header_of(block)
+        kin_lock.lock_briefly()
+        detached_now = false
+
+        if header.state.compare_and_swap(running, detached) {
+            detached_now = true
+        }
+
+        header.is_detached = detached_now
+        kin_lock.unlock()
+    }
+
+    /// Joins this thread's detached threads that have finished, and frees what
+    /// they used.
+    join_finished_kin: function () nothing {
+
+        loop {
+            block: @bit_native = take_finished_kin()
+
+            if block == 0x0 {
+                return
+            }
+
+            join_thread(block)
+            free_block(block)
+        }
+    }
+
+    /// One of this thread's detached threads that has finished; 0 for none.
+    take_finished_kin: function () block: @bit_native {
+
+        kin_lock.lock_briefly()
+        block = get_record().threads
+
+        loop if block != 0x0 and not is_left_behind(ref header_of(block)) {
+            block = header_of(block).next
+        }
+
+        if block != 0x0 {
+            unlink_kin(block)
+        }
+
+        kin_lock.unlock()
+    }
+
+    is_left_behind: function (header: readonly JobBlock) Bool =>
+        header.is_detached and header.state.get() == finished
+
+    /// Gives the thread that runs the job of `block` its record, at `record`.
+    begin_record: function (record: ref ThreadRecord, block: @bit_native) nothing {
+
+        kinship: Kinship = header_of(block).kinship
+
+        record = ThreadRecord {
+            containment = kinship.containment
+            starter = header_of(block).starter
+            block = block
+            threads = 0x0
+            running = 0x0
+            memory = kinship.memory
+            phase = .Working
+            held = HeldList.EMPTY
+            report = 0x0
+            end = ref end_kin
+        }
+
+        own_record = @ptr_to_address(ref record as ref unknown)
+
+        if kinship.memory != 0x0 {
+            own_allocator = .Some(memory_at(kinship.memory).allocator.allocator())
+        }
+    }
+
+    /// Waits for the threads this one started, once its job is done. The thread
+    /// ends here if one of them panicked.
+    finish_kin: function () nothing {
+
+        record: ref ThreadRecord = ref get_record()
+
+        loop {
+            count: @bit32 = @atomic_load_32(ref record.running)
+
+            if count == 0x0 {
+                break
+            }
+
+            Os.wait_on_address_unless(ref record.running, count, ref is_asked_to_stop)
+            end_if_asked()
+        }
+
+        end_if_asked()
+        join_finished_kin()
+
+        // The others have a handle elsewhere, which joins them.
+        kin_lock.lock_briefly()
+
+        loop if record.threads != 0x0 {
+            unlink_kin(record.threads)
+        }
+
+        kin_lock.unlock()
+    }
+
+    /// Ends this thread in the middle of its work: leaves what it holds, waits
+    /// for the threads it started, which stop too, and is gone.
+    end_kin: function () nothing {
+
+        record: ref ThreadRecord = ref get_record()
+        record.phase = .Ending
+
+        if record.held.count > 0 {
+            number: @bit32 = remember_name()
+            record.held.leave(.Lock, number)
+            record.held.leave(.Work, number)
+        }
+
+        loop {
+            count: @bit32 = @atomic_load_32(ref record.running)
+
+            if count == 0x0 {
+                break
+            }
+
+            Os.wait_on_address(ref record.running, count)
+        }
+
+        loop if take_lost_kin() -> block: @bit_native {
+            join_thread(block)
+        }
+
+        header_of(record.block).state.set(ended)
+        end_record()
+        Os.exit_thread()
+    }
+
+    /// One of this thread's threads that nobody has begun to join. Their handles
+    /// are gone with this thread, or find them joined.
+    take_lost_kin: function () block: @bit_native else nothing {
+
+        kin_lock.lock_briefly()
+        block = get_record().threads
+
+        if block != 0x0 {
+            header_of(block).is_joined = true
+            unlink_kin(block)
+            free_lost_report(header_of(block).kinship.containment)
+        }
+
+        kin_lock.unlock()
+
+        if block == 0x0 {
+            fail
+        }
+    }
+
+    /// Frees what a contained thread that this one started wrote of its panic.
+    /// Its handle was made in this thread's own memory, so it is lost with it.
+    /// Without such memory it may be elsewhere, and still ask.
+    free_lost_report: function (containment: @bit_native) nothing {
+
+        record: ref ThreadRecord = ref get_record()
+
+        if record.memory == 0x0 or containment == record.containment {
+            return
+        }
+
+        inner: ref Containment = ref containment_at(containment)
+        free_report(inner.report)
+        inner.report = 0x0
+    }
+
+    /// The last thing a thread with a record does: whoever waits for it may
+    /// free all that it used.
+    end_record: function () nothing {
+
+        record: ref ThreadRecord = ref get_record()
+        starter: @bit_native = record.starter
+        record.held.free()
+        own_record = 0x0
+
+        if starter != 0x0 {
+            count: ref @bit32 = ref record_at(starter).running
+            @atomic_sub_32(ref count, 0x1)
+            Os.wake_all(ref count)
+        }
+
+        @atomic_sub_32(ref recorded_threads, 0x1)
+    }
+}

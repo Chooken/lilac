@@ -3121,6 +3121,29 @@ The time that is left is mostly LLVM's, on the largest part.
 
 The rest of it is on the roadmap.
 
+### 30.1 A contained thread
+
+`Threads.ContainedThread` is a thread whose panic ends only that thread (`docs/self-host-plan.md`, "A panic that stays in its thread"). `join` gives the job back, or a `PanicReport`
+with the message, the thread's name and the trace. Any other panic ends the program, as before. The compiler has no part in it.
+
+- **What it held has an answer.** A `Mutex`, `ReentrantMutex`, `Once` or `Lazy` it held is broken, and so is an `RwLock` it wrote to: taking it panics
+  and names the thread. Who waits for the lock, or at a `Condvar` with it, wakes to be told. An `RwLock` it only read, a
+  place in a `Semaphore` and standard output are given back, since nothing there is half changed.
+- **Threads it started** are told to stop and are waited for, detached ones too. They stop by themselves when they wait, sleep, take a
+  lock or allocate; only a long calculation has to ask `is_stopping()`. A panic in one of them is the contained thread's own.
+- **`unsafe_start_in_own_memory`** gives it an allocator of its own, all of which goes after a panic.
+- **Nothing is paid where it isn't used.** A lock and an allocation read one global more. Only a contained thread keeps a list of what it holds.
+- **The allocators never panic with their lock held**, so running out of memory in one thread doesn't break the
+  allocator for all.
+- **The models found a mistake**: a broken mutex has to wake all who sleep on it, also when its state says that nobody waits. The
+  thousand jobs found more, all in threads that are stopped halfway through something others count on.
+
+A thousand jobs with outside locks and a thousand with their own memory, a third of which panic, end well in Debug and in Release
+(`tests/contained`). After 3,000 panics of a job with 8 MB and a thread of its own, the program had 2.2 MB, as at its start.
+
+What it can't see: a channel's sender that is lost with a job is never closed, and a `WaitGroup` that waits for it waits on. Both have to be
+joined first. A panic in a library that was loaded still ends the program.
+
 ### 30.2 What `Standard` lacks for tools
 
 - **`Process.Command` starts another program**, with its arguments as a list and no shell. What it writes is taken while its input

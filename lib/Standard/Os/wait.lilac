@@ -15,10 +15,29 @@ using Standard.Os.MacOs as MacOs
 /// (`deadlock.lilac`).
 wait_on_address: function (word: readonly @bit32, expected: @bit32) nothing {
     if CAN_CHECK {
-        wait_checked(ref word, expected)
+        wait_checked(ref word, expected, look_interval, ref never)
         return
     }
     wait_word(ref word, expected, 0x0, false)
+}
+
+/// Like `wait_on_address`, but also returns soon after `is_over` says so. It
+/// asks before it sleeps and then ever less often, from each millisecond to
+/// four times a second, so nobody has to wake the thread for that.
+wait_on_address_unless: function (
+    word: readonly @bit32,
+    expected: @bit32,
+    is_over: ref function () Bool
+) nothing {
+    if CAN_CHECK {
+        wait_checked(ref word, expected, shortest_look, is_over)
+        return
+    }
+    interval: @bit64 = shortest_look
+    loop if @atomic_load_32(ref word) == expected and not is_over() {
+        wait_word(ref word, expected, interval, true)
+        interval = longer_look(interval)
+    }
 }
 
 /// Like `wait_on_address`, but returns once about `nanos` nanoseconds
@@ -73,6 +92,19 @@ current_thread_id: function () id: @bit64 {
 private {
     /// The thread's id once it has asked for it, else 0.
     known_thread_id: thread_local @bit64 = 0x0
+
+    /// A millisecond.
+    shortest_look: @bit64 => 0xF4240
+
+    /// Twice `interval`, at most `look_interval`.
+    longer_look: function (interval: @bit64) longer: @bit64 {
+        longer = @i_add_64(interval, interval)
+        if @i_greater_than_u_64(longer, look_interval) {
+            longer = look_interval
+        }
+    }
+
+    never: function () Bool => false
 
     /// The thread's id from the system.
     system_thread_id: function () id: @bit64 {

@@ -37,6 +37,7 @@ private {
     /// Set by the thread that reports it.
     is_reported: @bit32 = 0x0
 
+    /// A quarter of a second.
     look_interval: @bit64 => 0xEE6B280
     quiet_looks: @bit32 => 0x8
 
@@ -50,13 +51,33 @@ private {
         @atomic_add_native(ref wait_changes, 0x1)
     }
 
-    /// `wait_on_address` that panics in a deadlock.
-    wait_checked: function (word: readonly @bit32, expected: @bit32) nothing {
+    /// Counts out a thread that ends in the middle of its work
+    /// (`exit_thread`). If it was the one that reported a deadlock, the
+    /// others go on, and may meet another.
+    note_ended_thread: function () nothing {
+        @atomic_sub_native(ref live_threads, 0x1)
+        @atomic_add_native(ref wait_changes, 0x1)
+        @atomic_store_32(ref is_reported, 0x0)
+    }
+
+    /// `wait_on_address_unless` that panics in a deadlock. Its first look is
+    /// after `first_look` nanoseconds.
+    wait_checked: function (
+        word: readonly @bit32,
+        expected: @bit32,
+        first_look: @bit64,
+        is_over: ref function () Bool
+    ) nothing {
+        interval: @bit64 = first_look
         begin_wait()
         seen: @bit_native = @atomic_load_native(ref wait_changes)
         quiet: @bit32 = 0x0
-        loop if @atomic_load_32(ref word) == expected {
-            wait_word(ref word, expected, look_interval, true)
+        loop if @atomic_load_32(ref word) == expected and not is_over() {
+            wait_word(ref word, expected, interval, true)
+            if interval != look_interval {
+                interval = longer_look(interval)
+                continue
+            }
             changes: @bit_native = @atomic_load_native(ref wait_changes)
             waiting: @bit_native = @atomic_load_native(ref waiting_threads)
             if changes != seen or waiting != @atomic_load_native(ref live_threads) or @atomic_load_32(ref has_outside_threads) != 0x0 {
@@ -77,6 +98,8 @@ private {
             // Another thread is ending the program.
             return
         }
+        // The panic may end only this thread.
+        end_wait()
         if waiting == 0x1 {
             @panic("deadlock: this thread waits for another one, and there is none left to end the wait")
         }

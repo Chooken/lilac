@@ -29,6 +29,9 @@ using Standard.Os as Os
 /// job keeps its senders until the thread is joined, so join the ones that
 /// send before the ones that receive. A Debug build panics when all threads
 /// wait for each other like this.
+///
+/// A `Threads.ContainedThread` that ends by a panic never closes the ends it had.
+/// Join it before you wait for the channel to finish.
 Channel[T]: structure {
 
     /// A channel that holds any number of values, so `send` never waits.

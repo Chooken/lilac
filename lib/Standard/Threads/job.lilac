@@ -8,6 +8,9 @@
 // A detached one has no handle: the thread drops its job, and the next
 // `start` or `detach` joins the threads that finished since and frees
 // theirs, since a thread cannot free the stack it stands on.
+//
+// A thread that belongs to a contained one is also in the list of the thread that
+// started it (`kin.lilac`), which joins it when nobody else does.
 
 using Standard
 using Standard.Collections
@@ -17,8 +20,15 @@ using Standard.Sync as Sync
 
 /// Joins the detached threads that have finished, and frees what they
 /// used. `start` and `detach` do it too, so a program only needs it to
-/// have none left, as a shared library does before it is unloaded.
+/// have none left, as a shared library does before it is unloaded. It also gives
+/// back what is unused of the memory of contained threads
+/// (`ContainedThread.unsafe_start_in_own_memory`).
 join_finished: function () nothing {
+    leave_memory(0x0, false)
+    if is_contained() {
+        join_finished_kin()
+        return
+    }
     guard: Sync.MutexGuard[JobBlocks] = detached_blocks.lock()
     blocks: ref JobBlocks = ref guard.value()
     i: Int = blocks.get_count() - 1
@@ -28,7 +38,7 @@ join_finished: function () nothing {
     loop if i >= 0 {
         block: @bit_native = blocks.get(i)
         if has_finished(block) {
-            join_job(block)
+            join_thread(block)
             free_block(block)
             blocks.list.remove(i)
         }
@@ -50,6 +60,17 @@ private {
         /// The size and alignment of the whole block, for the job's type.
         size: Int
         alignment: Int
+        /// What the thread belongs to, and the record of the one that started it,
+        /// 0 for none.
+        kinship: Kinship
+        starter: @bit_native
+        /// Whether it is in the list of its starter's threads, the next one
+        /// there, whether its handle is gone (`detach`), and whether somebody
+        /// joins it. They are behind `kin_lock`.
+        is_listed: Bool
+        next: @bit_native
+        is_detached: Bool
+        is_joined: Bool
     }
 
     /// `run` has not returned.
@@ -58,6 +79,8 @@ private {
     finished: Int => 1
     /// The handle is gone: the thread drops the job.
     detached: Int => 2
+    /// A panic, its own or another's, ended the thread: there is no job.
+    ended: Int => 3
 
     /// The detached threads not yet joined.
     detached_blocks: Sync.Mutex[JobBlocks] = Sync.Mutex[JobBlocks].new(JobBlocks.new())
@@ -107,10 +130,23 @@ private {
         offset = (size + alignment - 1) / alignment * alignment
     }
 
-    has_finished: function (block: @bit_native) Bool => header_of(block).state.get() == finished
+    has_finished: function (block: @bit_native) finished_now: Bool {
+        state: Int = header_of(block).state.get()
+        finished_now = state == finished or state == ended
+    }
 
-    /// Moves `job` into a new block and starts a thread on it.
+    /// Moves `job` into a new block and starts a thread on it, which belongs to
+    /// what this one does.
     start_job[T]: function (job: T, options: ThreadOptions) block: @bit_native else why: Os.Error {
+        block = start_job_as[T](job, options, Kinship.inherited()) else fail
+    }
+
+    /// `start_job` for a thread that belongs to `kinship`.
+    start_job_as[T]: function (
+        job: T,
+        options: ThreadOptions,
+        kinship: Kinship
+    ) block: @bit_native else why: Os.Error {
         @require_sendable(T)
         if Os.PLATFORM == .None {
             @compile_error("this target has no operating system to start a thread with")
@@ -132,7 +168,15 @@ private {
         header.allocator = allocator
         header.size = size
         header.alignment = alignment
+        header.kinship = kinship
+        header.starter = 0x0
+        header.is_listed = false
+        header.next = 0x0
+        header.is_detached = false
+        header.is_joined = false
+        begin_kin(block)
         header.thread = Os.spawn_with(ref run_job[T], memory, options.stack_size as @bit_native).get() else -> reason: Os.Error {
+            cancel_kin(block)
             @drop(ref job_of[T](block))
             allocator.free_raw(memory, size, alignment)
             why = reason
@@ -144,11 +188,19 @@ private {
     run_job[T]: function (memory: ref unknown) nothing {
         block: @bit_native = @ptr_to_address(memory)
         thread_name = header_of(block).name
+        is_kin: Bool = header_of(block).kinship.containment != 0x0
+        record: ThreadRecord = @uninitialized()
+        if is_kin {
+            begin_record(ref record, block)
+        }
         job: ref T = ref job_of[T](block)
         if @has_method(T, run, function (ref T) nothing) {
             job.run()
         } else {
             @compile_error("a thread's job needs a `run: function (self) nothing`, which does its work")
+        }
+        if is_kin {
+            finish_kin()
         }
         state: ref Sync.AtomicInt = ref header_of(block).state
         if state.compare_and_swap(running, finished) {
@@ -157,10 +209,21 @@ private {
             @drop(ref job)
             state.set(finished)
         }
+        if is_kin {
+            end_record()
+        }
     }
 
-    /// Joins the thread of `block`, whose job is still in it.
-    join_job: function (block: @bit_native) nothing {
+    /// Joins the thread of `block`: whether its job is still in it. It is lost
+    /// where a contained thread's panic ended the thread.
+    join_job: function (block: @bit_native) has_job: Bool {
+        if claim_join(block) {
+            join_thread(block)
+        }
+        has_job = header_of(block).state.get() == finished
+    }
+
+    join_thread: function (block: @bit_native) nothing {
         if Os.join(header_of(block).thread).get() -> why: Os.Error {
             @panic($"cannot join a thread: {why}")
         }
@@ -174,20 +237,28 @@ private {
 
     /// Joins the thread, and moves its job out.
     finish_job[T]: function (block: @bit_native) job: T {
-        join_job(block)
+        if not join_job(block) {
+            end_if_asked()
+            @panic("the thread's job is lost: it belonged to a contained thread that ended by a panic")
+        }
         job = @read(ref job_of[T](block))
         free_block(block)
     }
 
     /// Joins the thread, and drops its job.
     drop_job[T]: function (block: @bit_native) nothing {
-        join_job(block)
-        @drop(ref job_of[T](block))
+        if join_job(block) {
+            @drop(ref job_of[T](block))
+        }
         free_block(block)
     }
 
     detach_job[T]: function (block: @bit_native) nothing {
-        if header_of(block).state.compare_and_swap(running, detached) {
+        if header_of(block).kinship.containment != 0x0 {
+            if not detach_kin(block) {
+                drop_job[T](block)
+            }
+        } else if header_of(block).state.compare_and_swap(running, detached) {
             blocks: Sync.MutexGuard[JobBlocks] = detached_blocks.lock()
             blocks.value().list.add(block)
         } else {

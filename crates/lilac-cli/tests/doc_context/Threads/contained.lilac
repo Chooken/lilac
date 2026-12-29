@@ -1,0 +1,18 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Threads
+using Standard.Threads as Threads
+
+Check: structure {
+    path: String
+
+    new: function (path: String) Check => Check { path = path }
+
+    run: function (self) nothing {}
+}
+
+main: function () nothing {
+    path: String = String.new("")
+    // example
+}

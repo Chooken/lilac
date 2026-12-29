@@ -62,7 +62,7 @@ ArenaAllocator: structure {
     /// Bytes the allocations take, alignment padding included (walks the
     /// blocks).
     get_used: function (self) used: Int {
-        self.state.mutex.lock()
+        self.state.mutex.lock_briefly()
         used = self.state.blocks.get_used()
         self.state.mutex.unlock()
     }
@@ -70,7 +70,7 @@ ArenaAllocator: structure {
     /// Bytes mapped for allocations: every block, less its header (walks
     /// the blocks).
     get_capacity: function (self) capacity: Int {
-        self.state.mutex.lock()
+        self.state.mutex.lock_briefly()
         capacity = self.state.blocks.get_capacity()
         self.state.mutex.unlock()
     }
@@ -136,8 +136,8 @@ ArenaAllocator: structure {
     /// The blocks stay mapped (zeroed) for the allocations after it; each
     /// custom block is unmapped.
     reset: function (self) nothing {
-        self.state.mutex.lock()
         self.state.check_none_alive(true)
+        self.state.mutex.lock_briefly()
         self.state.blocks.reset()
         self.state.mutex.unlock()
     }
@@ -146,7 +146,7 @@ ArenaAllocator: structure {
     /// functions, freed all at once instead of one by one. Anything still
     /// using one is left pointing at memory the arena hands out again.
     unsafe_reset: function (self) nothing {
-        self.state.mutex.lock()
+        self.state.mutex.lock_briefly()
         self.state.live.set(0)
         self.state.tracked = .None
         self.state.blocks.reset()
@@ -156,8 +156,8 @@ ArenaAllocator: structure {
     /// Panics if any allocation is still alive, then unmaps every block,
     /// the arena's own state with them.
     @on_drop: function (self) nothing {
-        self.state.mutex.lock()
         self.state.check_none_alive(false)
+        self.state.mutex.lock_briefly()
         blocks: ArenaBlocks = self.state.blocks
         blocks.unmap()
     }
@@ -235,7 +235,9 @@ LocalArena: structure {
             allocation = empty_allocation(alignment)
             return
         }
-        allocation = self.blocks.allocate(size, alignment)
+        allocation = self.blocks.allocate(size, alignment) else {
+            @panic("Out of memory.")
+        }
     }
 
     /// `memory` (`old_size` bytes from this arena) resized to `new_size`
@@ -252,7 +254,9 @@ LocalArena: structure {
             allocation = empty_allocation(alignment)
             return
         }
-        allocation = self.blocks.reallocate(memory, old_size, new_size, alignment)
+        allocation = self.blocks.reallocate(memory, old_size, new_size, alignment) else {
+            @panic("Out of memory.")
+        }
     }
 
     /// Frees every allocation at once. The blocks stay mapped (zeroed) for
@@ -271,7 +275,8 @@ private {
 
     /// An `ArenaAllocator`'s state, kept at the start of its first block.
     ArenaState: structure {
-        // Held around every change to the blocks.
+        // Held around every change to the blocks. As in a `GeneralAllocator`,
+        // nothing panics while it is.
         mutex: Sync.RawMutex
         // Allocations made and not yet freed.
         live: Sync.AtomicInt
@@ -289,8 +294,11 @@ private {
                 allocation = self.allocate_tracked(size, alignment)
                 return
             }
-            self.mutex.lock()
-            allocation = self.blocks.allocate(size, alignment)
+            self.mutex.lock_briefly()
+            allocation = self.blocks.allocate(size, alignment) else {
+                self.mutex.unlock()
+                @panic("Out of memory.")
+            }
             self.mutex.unlock()
             self.live.increment()
         }
@@ -311,8 +319,11 @@ private {
                 allocation = self.reallocate_tracked(memory, old_size, new_size, alignment)
                 return
             }
-            self.mutex.lock()
-            allocation = self.blocks.reallocate(memory, old_size, new_size, alignment)
+            self.mutex.lock_briefly()
+            allocation = self.blocks.reallocate(memory, old_size, new_size, alignment) else {
+                self.mutex.unlock()
+                @panic("Out of memory.")
+            }
             self.mutex.unlock()
         }
 
@@ -322,7 +333,7 @@ private {
                 return
             }
             if @builtin.Build.mode == .Debug {
-                self.mutex.lock()
+                self.mutex.lock_briefly()
                 self.unlink(ref tracked_header(memory))
                 self.mutex.unlock()
             }
@@ -348,8 +359,11 @@ private {
         /// linked into the live list with where the allocation was made.
         allocate_tracked: function (self, size: Int, alignment: Int) allocation: ref unknown {
             pad: Int = tracked_padding(size, alignment)
-            self.mutex.lock()
-            raw: ref unknown = self.blocks.allocate(size + pad, tracked_alignment(alignment))
+            self.mutex.lock_briefly()
+            raw: ref unknown = self.blocks.allocate(size + pad, tracked_alignment(alignment)) else {
+                self.mutex.unlock()
+                @panic("Out of memory.")
+            }
             allocation = @ptr_add(raw, pad as @bit_native)
             header: ref Tracked = ref tracked_header(allocation)
             @write(ref header, Tracked {
@@ -373,14 +387,18 @@ private {
         /// Debug's resize: the header moves with the memory.
         reallocate_tracked: function (self, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown {
             pad: Int = tracked_padding(new_size, alignment)
-            self.mutex.lock()
+            self.mutex.lock_briefly()
             self.unlink(ref tracked_header(memory))
             raw: ref unknown = self.blocks.reallocate(
                 @address_to_ptr(@i_sub_native(@ptr_to_address(memory), pad as @bit_native)),
                 old_size + pad,
                 new_size + pad,
                 tracked_alignment(alignment)
-            )
+            ) else {
+                self.link(ref tracked_header(memory))
+                self.mutex.unlock()
+                @panic("Out of memory.")
+            }
             allocation = @ptr_add(raw, pad as @bit_native)
             self.link(ref tracked_header(allocation))
             self.mutex.unlock()

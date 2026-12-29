@@ -4,6 +4,7 @@
 using Standard
 using Standard.Collections
 using Standard.Io
+using Standard.Os as Os
 using Standard.Process
 using Standard.Random
 using Standard.Threads as Threads
@@ -27,6 +28,8 @@ main: function () nothing {
     check_nothing_is_inherited()
     check_endings()
     check_pipe_kept_open()
+    check_stopped_wait(.Discard)
+    check_stopped_wait(.Pipe)
     print_line("done")
 }
 
@@ -496,4 +499,42 @@ check_pipe_kept_open: function () nothing {
     result: ProgramResult = captured(own(List[String] { "leave one behind" }))
     check("what it wrote", result.output_text() == "before\n")
     check("it ended well too", result.succeeded())
+}
+
+// Waits for a program that takes 20 seconds.
+Waiter: structure {
+    output: ProgramOutput
+
+    run: function (self) nothing {
+        command: Command = own(List[String] { "sleep" })
+        command.output = self.output
+        command.errors = .Discard
+        ended(started(command))
+    }
+}
+
+Starter: structure {
+    output: ProgramOutput
+
+    run: function (self) nothing {
+        waiter: Waiter { output = self.output }
+        thread: Threads.Thread[Waiter] = Threads.Thread[Waiter].start(waiter)
+        Threads.sleep(300)
+        @panic("on purpose")
+    }
+}
+
+// A thread that is asked to stop doesn't wait for a program any longer.
+check_stopped_wait: function (output: ProgramOutput) nothing {
+    start: @bit64 = Os.monotonic_nanos()
+    starter: Starter { output = output }
+
+    if Threads.ContainedThread[Starter].start(starter).join() -> _back: Starter {
+        check("it panics", false)
+    } else -> panic: Threads.PanicReport {
+        check_text("its panic", panic.message, "on purpose")
+    }
+
+    passed: Int = ((Os.monotonic_nanos() as Uint64) - (start as Uint64)).to_int_wrapping()
+    check("it didn't wait for the program", passed < 15000000000)
 }

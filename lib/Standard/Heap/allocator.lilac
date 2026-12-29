@@ -21,8 +21,38 @@
 /// what one allocator gives must go back to the same one.
 default_allocator: Optional[Allocator] = .None
 
-/// `default_allocator`, which must be set.
+/// The allocator for what is given none: `default_allocator`, which must be
+/// set. In a contained thread that works in
+/// memory of its own (`Threads.ContainedThread`), and in those it starts, it is
+/// the allocator of that memory.
 get_default_allocator: function () allocator: Allocator {
+
+    if is_containing() {
+        @unlikely()
+        allocator = contained_allocator()
+        return
+    }
+
+    allocator = get_program_allocator()
+}
+
+private {
+    /// `get_default_allocator` while there are contained threads.
+    contained_allocator: function () allocator: Allocator {
+
+        end_if_asked_between()
+
+        if own_allocator.get() -> own: Allocator {
+            allocator = own
+        } else {
+            allocator = get_program_allocator()
+        }
+    }
+}
+
+/// `default_allocator`, which must be set, in a thread with one of its own too:
+/// for what may outlive the thread, such as what a global keeps.
+get_program_allocator: function () allocator: Allocator {
     match default_allocator {
         .Some -> set: Allocator {
             allocator = set

@@ -97,7 +97,8 @@ differs from the design below:
   - `@discard(self)` lets a consuming method skip the hook.
   - A call returning `ref T` is a place, so `guard.value() = x` writes
     through.
-- **Panics abort.** No unwinding means no poisoning: a panicking thread
+- **Panics abort.** (Since 30.1 a `Threads.ContainedThread` that panics ends alone, and breaks the
+  locks it holds.) No unwinding means no poisoning: a panicking thread
   takes the process with it, so no one can observe a half-updated value.
   That is a real simplification over Rust.
 

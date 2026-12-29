@@ -1,0 +1,385 @@
+// A thousand jobs in contained threads, twice, a third of which panic at a random
+// step with locks, threads and memory in hand. The seeds are fixed; which thread
+// comes first is not. `contained.rs` runs it in Debug and in Release, with a time
+// limit.
+
+using Standard
+using Standard.Collections
+using Standard.Heap as Heap
+using Standard.Io
+using Standard.Random
+using Standard.Sync as Sync
+using Standard.Threads
+
+JOBS: Int => 1000
+AT_ONCE: Int => 8
+STEPS: Int => 12
+
+/// Whole however often a job panics: these give back what a reader or a passer
+/// held.
+places: Sync.Semaphore = Sync.Semaphore.new(3)
+settings: Sync.RwLock[Int] = Sync.RwLock[Int].new(7)
+
+/// A job's locks: with the others of its batch, or its own.
+Locks: structure {
+    mutex: Sync.Mutex[List[Int]]
+    nested: Sync.ReentrantMutex[Int]
+    book: Sync.RwLock[List[String]]
+    once: Sync.Once
+    line: Sync.Semaphore
+
+    IS_SYNCHRONIZED: Bool => true
+
+    new: function () locks: Shared[Locks] {
+        locks = Shared[Locks].new(Locks {
+            mutex = Sync.Mutex[List[Int]].new(List[Int].new())
+            nested = Sync.ReentrantMutex[Int].new(0)
+            book = Sync.RwLock[List[String]].new(List[String].new())
+            once = Sync.Once.NEW
+            line = Sync.Semaphore.new(1)
+        })
+    }
+}
+
+/// How many steps are left until the panic; none comes when it is negative.
+Fuse: structure {
+    left: Int
+
+    step: function (self) nothing {
+        if self.left == 0 {
+            @panic($"on purpose, with {self.left} left")
+        }
+
+        self.left -= 1
+    }
+}
+
+Job: structure {
+    seed: Int
+    panics: Bool
+    locks: Optional[Shared[Locks]]
+    total: Int
+    texts: List[String]
+
+    run: function (self) nothing {
+        set_name($"job {self.seed}")
+        random: Random = Random.seeded(self.seed)
+        fuse: Fuse { left = if self.panics then random.int_in(Range.of(0, STEPS)) else -1 }
+        locks: Shared[Locks] = match self.locks {
+            .Some -> given: Shared[Locks] => given
+        } else Locks.new()
+
+        step: Int = 0
+
+        loop if step < STEPS {
+            self.do_something(ref random, ref fuse, locks)
+            step += 1
+        }
+
+        if self.panics {
+            @panic("on purpose, at the end")
+        }
+    }
+
+    do_something: function (self, random: ref Random, fuse: ref Fuse, locks: Shared[Locks]) nothing {
+        self.texts.add($"a text too long to be kept in place, number {self.total}")
+
+        match random.int_in(Range.of(0, 14)) {
+            0 => {
+                guard: Sync.MutexGuard[List[Int]] = locks.read().mutex.lock()
+                guard.value().add(self.seed)
+                fuse.step()
+                guard.value().add(self.seed)
+            }
+            1 => {
+                outer: Sync.ReentrantMutexGuard[Int] = locks.read().nested.lock()
+                inner: Sync.ReentrantMutexGuard[Int] = locks.read().nested.lock()
+                fuse.step()
+                inner.value() += 1
+            }
+            2 => {
+                guard: Sync.WriteGuard[List[String]] = locks.read().book.write()
+                guard.value().add($"{self.seed} was here, and says so at some length")
+                fuse.step()
+            }
+            3 => {
+                guard: Sync.ReadGuard[List[String]] = locks.read().book.read()
+                fuse.step()
+                self.total += guard.value().get_count()
+            }
+            4 => {
+                pass: Sync.SemaphorePass = locks.read().line.enter()
+                other: Sync.SemaphorePass = places.enter()
+                fuse.step()
+                self.total += 1
+            }
+            5 => {
+                locks.read().once.run(() { fuse.step() })
+            }
+            6 => {
+                guard: Sync.ReadGuard[Int] = settings.read()
+                fuse.step()
+                self.total += guard.value()
+            }
+            7 => {
+                self.wait_for_workers(ref fuse)
+            }
+            8 => {
+                self.lend_to_workers(ref fuse)
+            }
+            9 => {
+                self.use_pool(ref fuse)
+            }
+            10 => {
+                // Goes on after this job's own panic, if that comes soon.
+                Thread[Sleeper].start(Sleeper { milliseconds = 3 }).detach()
+                fuse.step()
+            }
+            11 => {
+                self.fail_inside(ref fuse)
+            }
+            12 => {
+                large: List[Int] = filled(20000, self.seed)
+                fuse.step()
+                self.total += large.read(100)
+            }
+        } else {
+            fuse.step()
+            self.total += 1
+        }
+    }
+
+    /// Workers that wait at a channel for a sender in this thread's stack. One
+    /// of them panics where the job should.
+    wait_for_workers: function (self, fuse: ref Fuse) nothing {
+        numbers: Sync.Sender[Int], input: Sync.Receiver[Int] = Sync.Channel[Int].bounded(2)
+        output: Sync.Sender[Int], sums: Sync.Receiver[Int] = Sync.Channel[Int].new()
+        workers: ThreadGroup[Adder] = ThreadGroup[Adder].new()
+        index: Int = 0
+
+        loop if index < 3 {
+            workers.start(Adder { input = input, output = output, fuse = Fuse { left = -1 } })
+            index += 1
+        }
+
+        if fuse.left == 0 {
+            workers.start(Adder { input = input, output = output, fuse = Fuse { left = 0 } })
+        }
+
+        output.close()
+        index = 0
+
+        loop if index < 20 {
+            numbers.send(index)
+            index += 1
+        }
+
+        if fuse.left == 0 {
+            // The worker's panic ends this thread, here or before.
+            sleep(60000)
+        }
+
+        fuse.step()
+        numbers.close()
+        workers.join()
+
+        loop if sums.receive() -> sum: Int {
+            self.total += sum
+        }
+    }
+
+    lend_to_workers: function (self, fuse: ref Fuse) nothing {
+        numbers: List[Int] = filled(500, 2)
+        sum: Sync.AtomicInt.new(0)
+        workers: ScopedThreadGroup[Reader] = ScopedThreadGroup[Reader].new()
+        index: Int = 0
+
+        loop if index < 3 {
+            workers.start(Reader { numbers = ref numbers, sum = ref sum })
+            index += 1
+        }
+
+        fuse.step()
+        workers.join()
+        self.total += sum.get()
+    }
+
+    use_pool: function (self, fuse: ref Fuse) nothing {
+        pool: ThreadPool = ThreadPool.with_count(2)
+        numbers: List[Int] = filled(200, 1)
+        limit: Int = if fuse.left == 0 then 117 else -1
+
+        parallel(ref numbers).for_each_with_index_on(pool, (number, index) {
+            if index == limit {
+                @panic("on purpose, in the pool")
+            }
+
+            number += 1
+        })
+
+        fuse.step()
+        self.total += numbers.read(0)
+    }
+
+    /// A contained thread of this one's own, which panics always.
+    fail_inside: function (self, fuse: ref Fuse) nothing {
+        thread: ContainedThread[Failing] = ContainedThread[Failing].start(Failing {})
+        fuse.step()
+
+        if thread.join() -> _job: Failing {
+            @panic("a job that fails came back")
+        } else -> panic: PanicReport {
+            self.total += panic.message.get_count()
+        }
+    }
+}
+
+Sleeper: structure {
+    milliseconds: Int
+
+    run: function (self) nothing {
+        texts: List[String] = List[String].new()
+        texts.add("the sleeper takes some memory while it sleeps")
+        sleep(self.milliseconds)
+    }
+}
+
+Failing: structure {
+    run: function (self) nothing {
+        @panic("inside")
+    }
+}
+
+Adder: structure {
+    input: Sync.Receiver[Int]
+    output: Sync.Sender[Int]
+    fuse: Fuse
+
+    run: function (self) nothing {
+        sum: Int = 0
+        self.fuse.step()
+
+        loop if self.input.receive() -> number: Int {
+            sum += number
+        }
+
+        self.output.send(sum)
+    }
+}
+
+Reader: scoped structure {
+    numbers: readonly List[Int]
+    sum: readonly Sync.AtomicInt
+
+    run: function (self) nothing {
+        index: Int = 0
+
+        loop if index < self.numbers.get_count() {
+            self.sum.get_then_add(self.numbers.read(index))
+            index += 1
+        }
+    }
+}
+
+filled: function (count: Int, value: Int) numbers: List[Int] {
+    numbers = List[Int].new()
+
+    loop if numbers.get_count() < count {
+        numbers.add(value)
+    }
+}
+
+/// What came of the jobs.
+Results: structure {
+    on_purpose: Int
+    by_lock: Int
+
+    /// Joins `thread`, whose job had `seed`.
+    take: function (self, thread: ContainedThread[Job], panics: Bool, seed: Int) nothing {
+        if thread.join() -> job: Job {
+            if panics or job.texts.get_count() != STEPS {
+                @panic($"job {seed} came back")
+            }
+        } else -> panic: PanicReport {
+            if panic.message.contains("on purpose") {
+                self.on_purpose += 1
+            } else if panic.message.contains("the lock is broken: thread \"job ") {
+                self.by_lock += 1
+            } else {
+                @panic($"job {seed} failed: {panic}")
+            }
+        }
+    }
+}
+
+run_jobs: function (in_own_memory: Bool) results: Results {
+    results = Results { on_purpose = 0, by_lock = 0 }
+    seed: Int = 0
+
+    loop if seed < JOBS {
+        threads: List[ContainedThread[Job]] = List[ContainedThread[Job]].new()
+        locks: Shared[Locks] = Locks.new()
+
+        loop if threads.get_count() < AT_ONCE and seed < JOBS {
+            job: Job {
+                seed = seed
+                panics = seed % 3 == 1
+                locks = if in_own_memory then .None else .Some(locks)
+                total = 0
+                texts = List[String].new()
+            }
+
+            if in_own_memory {
+                threads.add(ContainedThread[Job].unsafe_start_in_own_memory(@move(job)))
+            } else {
+                threads.add(ContainedThread[Job].start(@move(job)))
+            }
+
+            seed += 1
+        }
+
+        last: Int = seed
+
+        loop if threads.pop() -> thread: ContainedThread[Job] {
+            last -= 1
+            results.take(@move(thread), last % 3 == 1, last)
+        }
+    }
+
+    // All that was held of these is back.
+    if places.get_available() != 3 {
+        @panic("a place was not given back")
+    }
+
+    settings.write().value() += 1
+}
+
+main: function () nothing {
+    memory: Heap.GeneralAllocator = Heap.GeneralAllocator.new()
+    Heap.default_allocator = .Some(memory.allocator())
+
+    outside: Results = run_jobs(false)
+
+    if outside.on_purpose + outside.by_lock < 333 {
+        @panic($"{outside.on_purpose} failed on purpose and {outside.by_lock} by a lock")
+    }
+
+    print_line($"outside locks: {JOBS} jobs, 333 failed on purpose, the rest by a broken lock")
+
+    used: Int = memory.get_used()
+    own: Results = run_jobs(true)
+
+    if own.on_purpose != 333 or own.by_lock != 0 {
+        @panic($"{own.on_purpose} failed on purpose and {own.by_lock} by a lock")
+    }
+
+    // The last job that came back is gone now, so its memory can go too.
+    join_finished()
+
+    if memory.get_used() != used {
+        @panic($"{memory.get_used() - used} bytes were left behind")
+    }
+
+    print_line($"own memory: {JOBS} jobs, 333 failed, no memory left behind")
+    @move(memory).keep_forever()
+}

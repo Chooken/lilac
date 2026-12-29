@@ -1,0 +1,41 @@
+// build-arg: --stack-traces=off
+// expect-exit: 101
+// expect-stdout: the contained thread is gone
+// expect-stderr: panic in thread "ordinary": the lock is broken: thread "clerk" ended by a panic while it held it, so what it guards may be half changed
+// expect-stderr:   at Standard.panic_broken (Standard/contained.lilac:365:9)
+// expect-stderr:   (stack trace disabled; build with --stack-traces=on)
+// An ordinary thread that panics ends the program, whatever a contained one did
+// before: here because it takes a lock that one left broken.
+
+using Standard
+using Standard.Io
+using Standard.Sync as Sync
+using Standard.Threads
+
+total: Sync.Mutex[Int] = Sync.Mutex[Int].new(0)
+
+Clerk: structure {
+    run: function (self) nothing {
+        set_name("clerk")
+        guard: Sync.MutexGuard[Int] = total.lock()
+        @panic("halfway")
+    }
+}
+
+Ordinary: structure {
+    run: function (self) nothing {
+        set_name("ordinary")
+        total.lock().value() += 1
+    }
+}
+
+main: function () nothing {
+    if ContainedThread[Clerk].start(Clerk {}).join() -> _job: Clerk {
+        print_line("it came back")
+    } else -> _panic: PanicReport {
+        print_line("the contained thread is gone")
+    }
+
+    Thread[Ordinary].start(Ordinary {}).join()
+    print_line("not reached")
+}

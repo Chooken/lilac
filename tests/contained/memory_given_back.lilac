@@ -1,0 +1,88 @@
+// Contained threads with memory of their own give all of it back to the system after
+// a panic, also what no allocator counts: the pages of threads, of notes of what
+// is held and of reports nobody asked for.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Threads
+using ProcessMemory as ProcessMemory
+
+/// Fills a megabyte, with a thread of its own beside it.
+Hungry: structure {
+    numbers: List[Int]
+
+    run: function (self) nothing {
+        helper: Thread[Helper] = Thread[Helper].start(Helper { text = "" })
+
+        loop if self.numbers.get_count() < 100000 {
+            self.numbers.add(1)
+        }
+
+        @panic("full")
+    }
+}
+
+Helper: structure {
+    text: String
+
+    run: function (self) nothing {
+        loop if self.text.get_count() < 10000 {
+            self.text.add("on and on")
+        }
+
+        sleep(1000000)
+    }
+}
+
+/// Panics before it asks what became of a contained thread of its own.
+Forgetful: structure {
+    run: function (self) nothing {
+        inner: ContainedThread[Failing] = ContainedThread[Failing].start(Failing {})
+
+        loop if not inner.is_finished() {
+            sleep(1)
+        }
+
+        @panic("forgot")
+    }
+}
+
+Failing: structure {
+    run: function (self) nothing {
+        @panic("on purpose")
+    }
+}
+
+run_all: function (count: Int) nothing {
+    index: Int = 0
+
+    loop if index < count {
+        expect_panic[Hungry](Hungry { numbers = List[Int].new() })
+        expect_panic[Forgetful](Forgetful {})
+        index += 1
+    }
+}
+
+expect_panic[T]: function (job: T) nothing {
+    if ContainedThread[T].unsafe_start_in_own_memory(job).join() -> _job: T {
+        @panic("the job came back")
+    } else -> _panic: PanicReport {
+        return
+    }
+}
+
+main: function () nothing {
+    // What the program keeps for good is there after the first ones.
+    run_all(20)
+    before: Int = ProcessMemory.get_used()
+    run_all(200)
+    grown: Int = ProcessMemory.get_used() - before
+
+    // One forgotten report each would be 12 MB.
+    if grown > 4000000 {
+        @panic($"400 jobs left {grown} bytes behind")
+    }
+
+    print_line("nothing stays")
+}

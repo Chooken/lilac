@@ -1,0 +1,256 @@
+// A thread whose panic ends only that thread.
+
+using Standard
+using Standard.Heap as Heap
+using Standard.Io as Io
+using Standard.Os as Os
+
+/// A thread whose panic doesn't end the program: `join` gives the job back, or
+/// says what the panic was. For work that may meet a mistake in the program
+/// while the rest has to go on, such as a compiler inside an editor.
+///
+///     thread: ContainedThread[Check] = ContainedThread[Check].start(Check.new(path))
+///
+///     done: Check = thread.join() else -> panic: PanicReport {
+///         print_line($"the check failed: {panic.message}")
+///         return
+///     }
+///
+/// **The job is lost with a panic**, since it may be half changed. What the job
+/// had handed over before, through a channel or behind a lock, is there. Nothing
+/// is dropped:
+///
+/// - A lock the thread held is broken: taking it panics, and says which thread
+///   left it. (`Sync`'s types say what each does.)
+/// - Its memory stays taken, and so do files it had open. See
+///   [unsafe_start_in_own_memory](ContainedThread.unsafe_start_in_own_memory).
+/// - A program it started (`Process.Command`) goes on.
+/// - A `Sync.Sender` it had is never closed. So `join` the thread rather than wait
+///   for the end of its channel.
+///
+/// **The threads it starts belong to it.** A panic in one of them counts as its
+/// own: all of them stop, and `join` gives the first panic. It ends once they
+/// have, after a panic and without one. See [is_stopping].
+///
+/// It doesn't catch a stack that ran out, a wrong address in unsafe code or in C,
+/// or a loop without end. A panic in a shared library that the program loaded,
+/// or on a thread of a pool made outside, still ends the program.
+///
+/// Dropping it joins it. A panic that nobody asked about is then written to
+/// standard error, as one that ends the program is.
+ContainedThread[T]: structure {
+
+    private {
+        /// The addresses of its `JobBlock` and its `Containment`.
+        block: @bit_native
+        containment: @bit_native
+
+        /// The `OwnMemory` started for it alone, 0 for none.
+        memory: @bit_native
+    }
+
+    /// It is one handle to one job, which moves where the job may.
+    @sendable: function () yes: @bit8 => @is_sendable(T)
+    @shareable: function () yes: @bit8 => @is_sendable(T)
+
+    /// Starts a thread running `job.run()`. Panics if the system cannot start
+    /// one; `try_start` fails instead.
+    start: function (job: T) thread: ContainedThread[T] {
+        thread = try_start(job, ThreadOptions.DEFAULT) else -> why: Os.Error {
+            @panic($"cannot start a thread: {why}")
+        }
+    }
+
+    /// `start` with `options`, failing with the system's reason when no thread can
+    /// start. The job is dropped then.
+    try_start: function (
+        job: T,
+        options: ThreadOptions
+    ) thread: ContainedThread[T] else why: Os.Error {
+        thread = start_contained[T](job, options, 0x0) else fail
+    }
+
+    /// `start`, where the thread allocates from memory of its own, and all of
+    /// that goes after a panic. So nothing stays taken, however often it panics.
+    ///
+    /// It is the default allocator (`Heap.get_default_allocator`) of the thread and
+    /// of those it starts. What the job got from outside is not in it.
+    ///
+    /// It is `unsafe` because only you can know that nothing got out: a `List` made
+    /// in the thread and sent through a channel, or put in a global or behind a lock
+    /// outside, points at nothing after a panic. An `Heap.Allocator` the thread
+    /// asked for must not get out at all. The job itself may hold what the thread
+    /// made: you only get it when all went well.
+    unsafe_start_in_own_memory: function (job: T) thread: ContainedThread[T] {
+        thread = unsafe_try_start_in_own_memory(job, ThreadOptions.DEFAULT) else -> why: Os.Error {
+            @panic($"cannot start a thread: {why}")
+        }
+    }
+
+    /// `unsafe_start_in_own_memory` with `options`, failing as `try_start` does.
+    unsafe_try_start_in_own_memory: function (
+        job: T,
+        options: ThreadOptions
+    ) thread: ContainedThread[T] else why: Os.Error {
+
+        leave_memory(0x0, false)
+        memory: @bit_native = make_memory()
+
+        thread = start_contained[T](job, options, memory) else -> reason: Os.Error {
+            leave_memory(memory, false)
+            why = reason
+            fail
+        }
+    }
+
+    /// Waits for the thread and those it started, and hands its job back; fails,
+    /// saying what happened, when one of them panicked.
+    join: function (self: ContainedThread[T]) job: T else panic: PanicReport {
+
+        @discard(self)
+
+        if join_job(self.block) {
+            job = @read(ref job_of[T](self.block))
+            free_block(self.block)
+            free_containment(self.containment)
+            leave_memory(self.memory, false)
+            return
+        }
+
+        panic = PanicReport.take(self.containment)
+        free_block(self.block)
+        free_containment(self.containment)
+        leave_memory(self.memory, true)
+        fail
+    }
+
+    /// Whether the thread has ended, so `join` would not wait.
+    is_finished: function (self: readonly ContainedThread[T]) Bool => has_finished(self.block)
+
+    @on_drop: function (self) nothing {
+
+        has_job: Bool = join_job(self.block)
+
+        if has_job {
+            @drop(ref job_of[T](self.block))
+        } else {
+            Io.print_error($"{PanicReport.take(self.containment)}")
+        }
+
+        free_block(self.block)
+        free_containment(self.containment)
+        leave_memory(self.memory, not has_job)
+    }
+}
+
+/// The panic that ended a [ContainedThread]. As a format it is what a panic that
+/// ends the program writes.
+PanicReport: structure {
+
+    /// The name of the thread that panicked, which may be one that the contained
+    /// thread started.
+    thread: ThreadName
+
+    /// What `@panic` was given.
+    message: String
+
+    /// Where it was: a line for each call, the innermost first, as after a
+    /// panic that ends the program.
+    trace: String
+
+    @format: function (self: readonly PanicReport, out: ref Formatter) nothing {
+
+        if self.thread.is_empty() {
+            out.write("panic: ")
+        } else {
+            out.write($"panic in thread \"{self.thread}\": ")
+        }
+
+        out.write($"{self.message}\n{self.trace}")
+    }
+
+    private {
+
+        /// What the panic of `containment` wrote, which is then free.
+        take: function (containment: @bit_native) report: PanicReport {
+
+            address: @bit_native = containment_at(containment).report
+
+            if address == 0x0 {
+                reason: String = "the thread that started this one ended by a panic"
+
+                if @atomic_load_32(ref containment_at(containment).has_panicked) != 0x0 {
+                    reason = "no memory was left to say why"
+                }
+
+                report = PanicReport {
+                    thread = ThreadName.NONE
+                    message = reason
+                    trace = ""
+                }
+                return
+            }
+
+            written: ref ReportText = ref report_at(address)
+            message: UnsafeSlice[Byte] = written.text().slice(Range.of(0, written.message_size))
+            trace: UnsafeSlice[Byte] = written.text().slice(Range.of(written.message_size, written.size))
+
+            // What is said of a panic in a panic's own message ends its line.
+            if message.get_count() > 0 and message.get(message.get_count() - 1) == 10 {
+                message = message.slice(Range.of(0, message.get_count() - 1))
+            }
+
+            report = PanicReport {
+                thread = written.thread
+                message = String.from_bytes_lossy(message)
+                trace = String.from_bytes_lossy(trace)
+            }
+
+            free_report(address)
+        }
+    }
+}
+
+private {
+
+    /// Starts a contained thread that works in `memory`, made for it, or for 0 in
+    /// what this thread works in.
+    start_contained[T]: function (
+        job: T,
+        options: ThreadOptions,
+        memory: @bit_native
+    ) thread: ContainedThread[T] else why: Os.Error {
+
+        if @is_scoped(T) {
+            @compile_error("a `ContainedThread` may outlive what its job borrows, so its job cannot be a scoped structure")
+        }
+
+        allocator: Heap.Allocator = Heap.get_default_allocator()
+
+        containment: ref Containment = ref allocator.unsafe_create(Containment {
+            outer = Kinship.inherited().containment
+            has_panicked = 0x0
+            report = 0x0
+            allocator = allocator
+        })
+
+        address: @bit_native = @ptr_to_address(ref containment as ref unknown)
+        kinship: Kinship {
+            containment = address
+            memory = if memory != 0x0 then memory else Kinship.inherited().memory
+        }
+
+        block: @bit_native = start_job_as[T](job, options, kinship) else -> reason: Os.Error {
+            free_containment(address)
+            why = reason
+            fail
+        }
+
+        thread = ContainedThread[T] { block = block, containment = address, memory = memory }
+    }
+
+    free_containment: function (address: @bit_native) nothing {
+        allocator: Heap.Allocator = containment_at(address).allocator
+        allocator.unsafe_free(ref containment_at(address))
+    }
+}

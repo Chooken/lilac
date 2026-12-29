@@ -10,7 +10,8 @@
 //! `FindFirstFileW`, an Intel Mac's `readdir$INODE64`).
 //!
 //! The program uses every lock, wait and wake once, starts and joins a
-//! thread, runs jobs through `Standard.Threads`, uses
+//! thread, runs jobs through `Standard.Threads` (one whose panic ends only its
+//! thread: `ExitThread`, `pthread_exit` or the `exit` system call), uses
 //! a channel and the rest of `Sync`, and is built for each
 //! native target at `debug` and `release`, cross-linked with the
 //! development sysroot's `lld`. The run tests (`tests/run/mutex_*`,
@@ -87,6 +88,23 @@ jobs: function () nothing {
     count: Int = 0
     Threads.ScopedThread[Borrow].start(Borrow { count = ref count }).join()
     print_line($\"{count} {Threads.current_id()}\")
+}
+
+Failing: structure {
+    run: function (self) nothing {
+        guard: Sync.MutexGuard[Int] = counter.lock()
+        @panic(\"on purpose\")
+    }
+}
+
+end_badly: function () nothing {
+    thread: Threads.ContainedThread[Failing] =
+        Threads.ContainedThread[Failing].unsafe_start_in_own_memory(Failing {})
+    if thread.join() -> _back: Failing {
+        return
+    } else -> panic: Threads.PanicReport {
+        print_line($\"{panic} {Threads.is_stopping()}\")
+    }
 }
 
 three: function () number: Int {
@@ -170,6 +188,7 @@ main: function () nothing {
     files() else {
         return
     }
+    end_badly()
     atomics()
     thread: Os.Thread = Os.spawn_with(ref work, ref word as ref unknown, Os.default_stack_size).get() else {
         return

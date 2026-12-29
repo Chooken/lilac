@@ -12,6 +12,9 @@ using Standard.Sync as Sync
 ///
 /// It is an ordinary value: when it drops it finishes what was started, then ends
 /// its threads. Several threads may use one, through a `Shared` or a reference.
+///
+/// Its threads belong to where it was made: in a pool that a `ContainedThread`
+/// made, a panic ends that thread, and in any other the program.
 ThreadPool: structure {
 
     private {
@@ -278,16 +281,47 @@ private {
         piece: Int
         next: Sync.AtomicInt
 
-        /// The tasks in the pool's queue, or that a thread is at.
+        /// The tasks in the pool's queue, or that a thread is at, with those that
+        /// are not in the queue: still to be added, or taken back. The thread may
+        /// be asked to stop between any two of them.
         helpers: Sync.WaitGroup
+        not_queued: Int
 
-        over[E, W]: function (list: ref List[E], work: readonly W) PoolRegion => PoolRegion {
+        /// The pool's `PoolTasks`.
+        tasks: @bit_native
+
+        /// Whether a panic ended a helper in the middle of an item.
+        is_lost: Sync.AtomicBool
+
+        over[E, W]: function (
+            pool: readonly ThreadPool,
+            list: ref List[E],
+            work: readonly W
+        ) PoolRegion => PoolRegion {
             items = @ptr_to_address(ref list.get_unsafe_slice().base() as ref unknown)
             work = @ptr_to_address(ref work as ref unknown)
             count = list.get_count()
             piece = 1
             next = Sync.AtomicInt.new(0)
             helpers = Sync.WaitGroup.new()
+            not_queued = 0
+            tasks = @ptr_to_address(ref pool.tasks.read() as ref unknown)
+            is_lost = Sync.AtomicBool.new(false)
+        }
+
+        /// Takes back the helpers that have not begun, and waits for the others,
+        /// once the items are all taken.
+        finish: function (self) nothing {
+
+            tasks: readonly PoolTasks = @address_to_ptr(self.tasks) as ref PoolTasks
+            self.not_queued += tasks.take_back(@ptr_to_address(ref self as ref unknown))
+
+            loop if self.not_queued > 0 {
+                self.helpers.done()
+                self.not_queued -= 1
+            }
+
+            self.helpers.wait()
         }
     }
 
@@ -329,16 +363,18 @@ private {
         @require_sendable(E)
         @require_shareable(W)
 
-        region: PoolRegion.over(ref list, work)
+        region: PoolRegion.over(pool, ref list, work)
         helpers: Int = pool.get_count().min(region.count - 1).max(0)
         region.piece = (region.count / ((helpers + 1) * PIECES_PER_THREAD)).max(1)
         region.helpers.add(helpers)
+        region.not_queued = helpers
         data: ref unknown = ref region as ref unknown
-        added: Int = 0
 
-        loop if added < helpers {
+        hold(@ptr_to_address(data), ref leave_region, .Work)
+
+        loop if region.not_queued > 0 {
             pool.tasks.read().add(PoolTask { run = ref help[E, W], data = data })
-            added += 1
+            region.not_queued -= 1
         }
 
         run_region[E, W](ref region)
@@ -346,20 +382,41 @@ private {
         // The items are all taken. A helper that has not begun has nothing to do,
         // and waiting for it could be forever: this may be a thread of the pool,
         // and the others wait as it does.
-        idle: Int = pool.tasks.read().take_back(@ptr_to_address(data))
+        region.finish()
+        let_go(@ptr_to_address(data))
 
-        loop if idle > 0 {
-            region.helpers.done()
-            idle -= 1
+        if region.is_lost.get() {
+            end_if_asked()
+            @panic("a thread of the pool ended by a panic in the middle of an item")
         }
+    }
 
-        region.helpers.wait()
+    /// What a contained thread that ends does with items it shared out: nobody
+    /// takes another one, and those at one finish it, since the items and the work
+    /// may be in its stack.
+    leave_region: function (address: @bit_native, _number: @bit32) nothing {
+        region: ref PoolRegion = @address_to_ptr(address) as ref PoolRegion
+        region.next.set(region.count)
+        region.finish()
+    }
+
+    /// What one does that ends while it helps with a region.
+    leave_help: function (address: @bit_native, _number: @bit32) nothing {
+        region: ref PoolRegion = @address_to_ptr(address) as ref PoolRegion
+        region.is_lost.set(true)
+        region.helpers.done()
     }
 
     help[E, W]: function (data: ref unknown) nothing {
         region: ref PoolRegion = data as ref PoolRegion
+
+        hold(@ptr_to_address(data), ref leave_help, .Work)
         run_region[E, W](ref region)
+
+        // `done` takes a lock, where this thread may end. The region may be gone
+        // after it, so only its address is used.
         region.helpers.done()
+        let_go(@ptr_to_address(data))
     }
 
     /// Takes pieces of `region` until none are left.
@@ -370,6 +427,7 @@ private {
         work: readonly W = @address_to_ptr(region.work) as ref W
 
         loop {
+            end_if_asked_between()
             index: Int = region.next.get_then_add(region.piece)
             end: Int = (index + region.piece).min(region.count)
 

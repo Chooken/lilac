@@ -1,0 +1,2 @@
+[imports]
+"kernel32.dll" = ["."]

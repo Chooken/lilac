@@ -19,6 +19,10 @@ using Standard.Os as Os
 /// never keep it out. That is why a thread must not `read` again while it holds
 /// a guard: with a writer waiting between the two, both would wait forever.
 ///
+/// A contained thread (`Threads.ContainedThread`) that ends by a panic while it
+/// writes leaves the lock broken, as with a [Mutex]. One that only reads leaves
+/// the value as it was, so the lock is given back.
+///
 /// It moves and is shared as a [Mutex] does. Debug builds panic when a thread
 /// locks it while writing to it, and when it is dropped while locked.
 RwLock[T]: structure {
@@ -75,14 +79,20 @@ RwLock[T]: structure {
     /// The value, with no lock taken: only for a lock no other thread can
     /// reach yet (or any more), such as while it is being set up.
     get_unlocked: function (self) value: ref T {
+        self.raw.check_whole()
         value = ref self.data
     }
 
     /// The value, moved out; the lock is gone.
     into_inner: function (self: RwLock[T]) value: T {
+        self.raw.check_whole()
         @discard(self)
         value = @move(self.data)
     }
+
+    /// Whether a contained thread ended by a panic while it wrote, so that
+    /// taking the lock panics.
+    is_broken: function (self: readonly RwLock[T]) Bool => self.raw.is_broken()
 
     @on_drop: function (self) nothing {
 
@@ -151,12 +161,15 @@ WriteGuard[T]: scoped structure {
 
 private {
 
-    /// The state's low bits: how many threads read, or `WRITE_LOCKED`.
+    /// The state's low bits: how many threads read, `WRITE_LOCKED` or `BROKEN`.
     COUNT_BITS: @bit32 => 0x3FFFFFFF
     WRITE_LOCKED: @bit32 => 0x3FFFFFFF
 
+    /// Left by a contained thread that ended while it wrote.
+    BROKEN: @bit32 => 0x3FFFFFFE
+
     /// The most threads that may read at once.
-    MOST_READERS: @bit32 => 0x3FFFFFFE
+    MOST_READERS: @bit32 => 0x3FFFFFFD
 
     /// Set while a thread may be asleep to read, on the state itself.
     READERS_WAITING: @bit32 => 0x40000000
@@ -177,16 +190,19 @@ private {
         /// one never wakes a reader instead.
         writer_wakes: @bit32
 
-        /// Debug only: the writer's thread id (its low 32 bits), 0 when none.
+        /// Debug only: the writer's thread id (its low 32 bits), 0 when none. In
+        /// a broken lock, the number of the thread that left it.
         writer: @bit32
 
         UNLOCKED: RawRwLock => RawRwLock { state = 0x0, writer_wakes = 0x0, writer = 0x0 }
 
         read: function (self: readonly RawRwLock) nothing {
 
+            prepare_to_hold()
             self.check_not_writer()
 
-            if self.try_read() {
+            if self.begins_to_read() {
+                self.keep(ref leave_reading)
                 return
             }
 
@@ -197,12 +213,15 @@ private {
                     found: @bit32 = @atomic_compare_swap_acquire_32(ref self.state_cell(), seen, @i_add_32(seen, 0x1))
 
                     if found == seen {
+                        self.keep(ref leave_reading)
                         return
                     }
 
                     seen = found
                     continue
                 }
+
+                self.check_state(seen)
 
                 if @bit_and_32(seen, COUNT_BITS) == MOST_READERS {
                     @panic("too many threads read an RwLock at once")
@@ -227,6 +246,18 @@ private {
 
         try_read: function (self: readonly RawRwLock) acquired: Bool {
 
+            prepare_to_hold()
+            acquired = self.begins_to_read()
+
+            if acquired {
+                self.keep(ref leave_reading)
+            } else {
+                self.check_whole()
+            }
+        }
+
+        begins_to_read: function (self: readonly RawRwLock) acquired: Bool {
+
             acquired = false
             seen: @bit32 = @atomic_load_relaxed_32(ref self.state)
 
@@ -243,6 +274,11 @@ private {
         }
 
         unlock_read: function (self: readonly RawRwLock) nothing {
+            let_go(@ptr_to_address(ref self as ref unknown))
+            self.end_read()
+        }
+
+        end_read: function (self: readonly RawRwLock) nothing {
 
             left: @bit32 = @i_sub_32(@atomic_sub_release_32(ref self.state_cell(), 0x1), 0x1)
 
@@ -254,25 +290,33 @@ private {
 
         write: function (self: readonly RawRwLock) nothing {
 
+            prepare_to_hold()
             self.check_not_writer()
 
-            if not self.try_write() {
+            if @atomic_compare_swap_acquire_32(ref self.state_cell(), 0x0, WRITE_LOCKED) != 0x0 {
                 self.write_contended()
-                self.set_writer(writer_id())
             }
+
+            self.set_writer(writer_id())
+            self.keep(ref break_writing)
         }
 
         try_write: function (self: readonly RawRwLock) acquired: Bool {
 
+            prepare_to_hold()
             acquired = @atomic_compare_swap_acquire_32(ref self.state_cell(), 0x0, WRITE_LOCKED) == 0x0
 
             if acquired {
                 self.set_writer(writer_id())
+                self.keep(ref break_writing)
+            } else {
+                self.check_whole()
             }
         }
 
         unlock_write: function (self: readonly RawRwLock) nothing {
 
+            let_go(@ptr_to_address(ref self as ref unknown))
             self.set_writer(0x0)
             left: @bit32 = @i_sub_32(@atomic_sub_release_32(ref self.state_cell(), WRITE_LOCKED), WRITE_LOCKED)
 
@@ -281,7 +325,30 @@ private {
             }
         }
 
-        is_locked: function (self: readonly RawRwLock) Bool => not is_unlocked(@atomic_load_relaxed_32(ref self.state))
+        is_locked: function (self: readonly RawRwLock) locked: Bool {
+            state: @bit32 = @atomic_load_relaxed_32(ref self.state)
+            locked = not is_unlocked(state) and state != BROKEN
+        }
+
+        is_broken: function (self: readonly RawRwLock) Bool => @atomic_load_acquire_32(ref self.state) == BROKEN
+
+        /// Panics if a contained thread left the lock broken.
+        check_whole: function (self: readonly RawRwLock) nothing {
+            self.check_state(@atomic_load_relaxed_32(ref self.state))
+        }
+
+        /// `check_whole` for the state last read.
+        check_state: function (self: readonly RawRwLock, seen: @bit32) nothing {
+            if seen == BROKEN and self.is_broken() {
+                panic_broken(@atomic_load_relaxed_32(ref self.writer))
+            }
+        }
+
+        /// Notes that this thread holds the lock, where a panic would end only
+        /// the thread; `leave` is what happens to it then.
+        keep: function (self: readonly RawRwLock, leave: ref LeaveHeld) nothing {
+            hold(@ptr_to_address(ref self as ref unknown), leave, .Lock)
+        }
 
         /// The slow half of `write`: spin briefly, then sleep until the lock is
         /// free.
@@ -305,6 +372,8 @@ private {
                     seen = found
                     continue
                 }
+
+                self.check_state(seen)
 
                 // Say that a writer waits, so whoever unlocks wakes it.
                 if not has(seen, WRITERS_WAITING) {
@@ -411,7 +480,7 @@ private {
         /// Debug only: panics when the calling thread writes already.
         check_not_writer: function (self: readonly RawRwLock) nothing {
 
-            if @builtin.Build.mode == .Debug and @atomic_load_relaxed_32(ref self.writer) == thread_id() {
+            if @builtin.Build.mode == .Debug and @atomic_load_relaxed_32(ref self.writer) == thread_id() and not self.is_broken() {
                 @panic("deadlock: this thread already writes to the RwLock")
             }
         }
@@ -429,6 +498,23 @@ private {
         state_cell: function (self: readonly RawRwLock) ref @bit32 => ref self.state as ref unknown as ref @bit32
         wakes_cell: function (self: readonly RawRwLock) ref @bit32 => ref self.writer_wakes as ref unknown as ref @bit32
         writer_cell: function (self: readonly RawRwLock) ref @bit32 => ref self.writer as ref unknown as ref @bit32
+    }
+
+    /// What a contained thread that ends does to a lock it reads through.
+    leave_reading: function (address: @bit_native, _number: @bit32) nothing {
+        lock: ref RawRwLock = @address_to_ptr(address) as ref RawRwLock
+        lock.end_read()
+    }
+
+    /// What one does to a lock it writes through: nobody gets it any more, and
+    /// all who wait wake to be told.
+    break_writing: function (address: @bit_native, number: @bit32) nothing {
+        lock: ref RawRwLock = @address_to_ptr(address) as ref RawRwLock
+        @atomic_store_relaxed_32(ref lock.writer, number)
+        @atomic_store_release_32(ref lock.state, BROKEN)
+        Os.wake_all(ref lock.state)
+        @atomic_add_release_32(ref lock.writer_wakes, 0x1)
+        Os.wake_all(ref lock.writer_wakes)
     }
 
     is_unlocked: function (state: @bit32) Bool => @bit_and_32(state, COUNT_BITS) == 0x0

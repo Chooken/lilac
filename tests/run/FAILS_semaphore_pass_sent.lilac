@@ -1,0 +1,21 @@
+// expect-error: E042
+// expect-stderr:     = note: field `pass` of `Holder` is `Standard.Sync.SemaphorePass`
+// The thread that took a place in a semaphore gives it back, so its pass does not
+// cross to another one.
+
+using Standard
+using Standard.Sync as Sync
+using Standard.Threads
+
+Holder: scoped structure {
+    pass: Sync.SemaphorePass
+
+    run: function (self) nothing {
+        sleep(1)
+    }
+}
+
+main: function () nothing {
+    places: Sync.Semaphore = Sync.Semaphore.new(1)
+    thread: ScopedThread[Holder] = ScopedThread[Holder].start(Holder { pass = places.enter() })
+}

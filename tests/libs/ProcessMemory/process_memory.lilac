@@ -1,0 +1,46 @@
+// How much memory the program has from the system, which no allocator of its own
+// can say.
+
+using Standard
+using Standard.Os.Windows as Windows
+
+private {
+    K32GetProcessMemoryInfo: extern function (
+        process: ref unknown,
+        counters: ref unknown,
+        size: @bit32
+    ) ok: @bit32
+
+    /// Windows' `PROCESS_MEMORY_COUNTERS`, on a 64-bit system.
+    Counters: structure {
+        size: Uint32
+        page_faults: Uint32
+        sizes: @array(Uint64, 6)
+        committed: Uint64
+        most_committed: Uint64
+    }
+}
+
+/// The bytes the program has to itself. Always 0 on a system other than Windows.
+get_used: function () used: Int {
+    used = 0
+
+    if @builtin.Target.os == .Windows {
+        counters: Counters {
+            size = 0
+            page_faults = 0
+            sizes = @array(Uint64, 6) {}
+            committed = 0
+            most_committed = 0
+        }
+        counters.size = (@size_of(Counters) as Int).to_uint32_wrapping()
+        address: ref unknown = ref counters as ref unknown
+        size: @bit32 = counters.size as @bit32
+
+        if K32GetProcessMemoryInfo(Windows.GetCurrentProcess(), address, size) == 0x0 {
+            @panic("Windows does not say how much memory is used")
+        }
+
+        used = counters.committed.to_int_wrapping()
+    }
+}

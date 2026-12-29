@@ -445,9 +445,10 @@ main: function () nothing {
 
 ```text
 panic: deadlock: this thread already holds the lock
-  at Standard.Sync.RawMutex.check_not_owner (Standard/Sync/raw_mutex.lilac:158:21)
-  at Standard.Sync.RawMutex.lock (Standard/Sync/raw_mutex.lilac:33:22)
-  at Standard.Sync.Mutex[Standard.Int].lock (Standard/Sync/mutex.lilac:39:9)
+  at Standard.Sync.RawMutex.check_not_owner (Standard/Sync/raw_mutex.lilac:259:21)
+  at Standard.Sync.RawMutex.lock_briefly (Standard/Sync/raw_mutex.lilac:56:22)
+  at Standard.Sync.RawMutex.lock (Standard/Sync/raw_mutex.lilac:49:9)
+  at Standard.Sync.Mutex[Standard.Int].lock (Standard/Sync/mutex.lilac:48:9)
   at main (main.lilac:9:36)
 ```
 
@@ -640,6 +641,92 @@ panic in thread "loader 3": no such level
   at Standard.Threads.run_job[Loader] (Standard/Threads/job.lilac:145:13)
   at Standard.Os.thread_start (Standard/Os/thread.lilac:258:9)
 ```
+
+## When a thread may fail
+
+A panic ends the whole program, on whichever thread it happens. That's right
+for a mistake nobody expected. But some work may fail while the rest has to go
+on: an editor shouldn't close because a plugin in it has a bug.
+
+A `ContainedThread` is a thread whose panic ends only that thread. Its `join`
+can fail, and then says what the panic was:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Threads
+
+Parser: structure {
+    text: String
+    number: Int
+
+    run: function (self) nothing {
+        set_name("parser")
+
+        self.number = Int.parse(self.text) else {
+            @panic($"\"{self.text}\" is no number")
+        }
+    }
+}
+
+parse: function (text: String) nothing {
+    job: Parser { text = text, number = 0 }
+    thread: ContainedThread[Parser] = ContainedThread[Parser].start(job)
+
+    done: Parser = thread.join() else -> panic: PanicReport {
+        print_line($"the {panic.thread} failed: {panic.message}")
+        return
+    }
+
+    print_line($"it is {done.number}")
+}
+
+main: function () nothing {
+    parse("12")
+    parse("twelve")
+    parse("120")
+}
+```
+
+```text
+it is 12
+the parser failed: "twelve" is no number
+it is 120
+```
+
+A `PanicReport` also has the `trace`, and written whole (`$"{panic}"`) it looks
+like any other panic. If you never `join`, the panic is written to standard
+error, so it can't go unseen.
+
+The job itself is lost: the panic may have left it half changed, so you don't
+get to see it. Nothing in it is dropped either. That matters for what the
+thread was using:
+
+- **A lock it held is broken.** What it guards may be half changed too, so the
+  next thread to take it panics, with a message that names the thread that left
+  it. That can be the end of your program, so don't let a contained thread hold
+  a lock that the rest needs. Let it hand over finished results instead.
+- **Its memory stays taken**, and files it had open stay open.
+- **A `Sender` it had is never closed.** `join` the thread first, then read what's
+  in the channel with `try_receive`.
+
+The threads it starts belong to it. If one of them panics, that counts as the
+contained thread's panic, and the others are stopped. They stop by themselves as soon
+as they wait, sleep, take a lock or make something new. Only a job that calculates for
+a long time without any of that has to look, with `is_stopping()`:
+
+```lilac,ignore
+loop if row < height and not is_stopping() {
+    draw_row(row)
+    row += 1
+}
+```
+
+If such a thread fails often, the memory it leaves adds up.
+`unsafe_start_in_own_memory` gives it memory of its own, all of which goes after a
+panic. It's `unsafe` because of what it asks of you: nothing the thread
+made may have got out, through a channel or into a global, or it will
+point at memory that's gone. The job that `join` gives back is fine.
 
 ## Making a value once
 
