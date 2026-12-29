@@ -31,7 +31,7 @@
 - **`lilac-alloc` is the compiler's memory allocator** (`lilac` and `lilac-lsp` name it
   as `#[global_allocator]`): size classes up to 1 KiB, two batches of free blocks a
   thread, a store all share; the rest is the system's. Nothing in it may allocate
-  or panic. A mistake there breaks the compiler anywhere, so every change needs its tests,
+  or panic, so no `std` lock: macOS' allocates when first locked. A mistake there breaks the compiler anywhere, so every change needs its tests,
   in debug and release. To see whether one is to blame, take the two statics out.
 
 ## Runtime and symbols

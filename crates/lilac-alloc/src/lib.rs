@@ -18,9 +18,10 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::UnsafeCell;
+use std::ops::{Deref, DerefMut};
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 /// Size classes are this far apart, and every block is aligned to it.
 const STEP: usize = 16;
@@ -114,51 +115,130 @@ fn class_of(layout: Layout) -> Option<usize> {
 /// What threads gave back, for all of them.
 struct Store {
     /// The first block of the first batch of each class.
-    batches: [Mutex<Link>; CLASSES],
+    batches: [Lock; CLASSES],
     /// The rests of chunks, as a batch of blocks of no class: each starts with a
     /// [`Free`] whose `next_batch` is its end.
-    rests: Mutex<Link>,
+    rests: Lock,
 }
 
-struct Link(*mut Free);
+/// The first of linked blocks, which one thread at a time reads and changes.
+///
+/// `std`'s `Mutex` can't be used here: on macOS it allocates when it is first
+/// locked, which would come back to this allocator without end. This one is held for
+/// a few instructions, so a thread that finds it taken looks again.
+///
+/// It may stay taken: a process that ends stops its other threads wherever they are,
+/// and then runs what is left of the last one. So nobody waits for it for good.
+struct Lock {
+    is_taken: AtomicBool,
+    /// Somebody waited in vain. The next ones don't wait: a process that ends still
+    /// allocates and frees, and each would take as long.
+    is_lost: AtomicBool,
+    link: UnsafeCell<*mut Free>,
+}
 
-// SAFETY: the blocks a link leads to are nobody's; whoever holds its lock may
-// take them.
-unsafe impl Send for Link {}
+// SAFETY: `Held` is the only way to the link, and there is one at a time. The blocks
+// it leads to are nobody's, so any thread may take them.
+unsafe impl Sync for Lock {}
+
+/// How often a thread looks before it lets others run.
+const LOOKS: u32 = 64;
+
+/// How long it does that before it does without the lock.
+const LONGEST_WAIT: Duration = Duration::from_millis(200);
+
+impl Lock {
+    const fn new() -> Self {
+        Self {
+            is_taken: AtomicBool::new(false),
+            is_lost: AtomicBool::new(false),
+            link: UnsafeCell::new(null_mut()),
+        }
+    }
+
+    /// The link, or `None` when whoever has the lock doesn't let go of it.
+    fn lock(&self) -> Option<Held<'_>> {
+        let mut looks = 0;
+        let mut start = None;
+        while self.is_taken.swap(true, Ordering::Acquire) {
+            if self.is_lost.load(Ordering::Relaxed) {
+                return None;
+            }
+            while self.is_taken.load(Ordering::Relaxed) {
+                if looks < LOOKS {
+                    looks += 1;
+                    std::hint::spin_loop();
+                    continue;
+                }
+                std::thread::yield_now();
+                if start.get_or_insert_with(Instant::now).elapsed() > LONGEST_WAIT {
+                    self.is_lost.store(true, Ordering::Relaxed);
+                    return None;
+                }
+            }
+        }
+        Some(Held(self))
+    }
+}
+
+/// A [`Lock`] this thread has taken.
+struct Held<'a>(&'a Lock);
+
+impl Deref for Held<'_> {
+    type Target = *mut Free;
+
+    fn deref(&self) -> &*mut Free {
+        // SAFETY: the lock is taken by this thread until this is dropped.
+        unsafe { &*self.0.link.get() }
+    }
+}
+
+impl DerefMut for Held<'_> {
+    fn deref_mut(&mut self) -> &mut *mut Free {
+        // SAFETY: as above, and this is borrowed to change it.
+        unsafe { &mut *self.0.link.get() }
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        // One that was only slow to give it back.
+        self.0.is_lost.store(false, Ordering::Relaxed);
+        self.0.is_taken.store(false, Ordering::Release);
+    }
+}
 
 static STORE: Store = Store {
-    batches: [const { Mutex::new(Link(null_mut())) }; CLASSES],
-    rests: Mutex::new(Link(null_mut())),
+    batches: [const { Lock::new() }; CLASSES],
+    rests: Lock::new(),
 };
 
 /// How many bytes were taken from the system for small blocks.
 static TAKEN: AtomicUsize = AtomicUsize::new(0);
 
-fn lock(link: &Mutex<Link>) -> MutexGuard<'_, Link> {
-    // Nothing panics with it held.
-    link.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 impl Store {
+    /// Without the lock, the batch is lost: the process is ending.
     fn give(&self, class: usize, batch: Batch) {
         if batch.first.is_null() {
             return;
         }
-        let mut link = lock(&self.batches[class]);
+        let Some(mut link) = self.batches[class].lock() else {
+            return;
+        };
         // SAFETY: the batch is the caller's to give, and its first block a
         // written `Free`.
-        unsafe { (*batch.first).next_batch = link.0 };
-        link.0 = batch.first;
+        unsafe { (*batch.first).next_batch = *link };
+        *link = batch.first;
     }
 
     fn take(&self, class: usize) -> Option<Batch> {
-        let mut link = lock(&self.batches[class]);
-        let first = link.0;
+        let mut link = self.batches[class].lock()?;
+        let first = *link;
         if first.is_null() {
             return None;
         }
         // SAFETY: only batches are linked here, and the lock is held.
-        link.0 = unsafe { (*first).next_batch };
+        *link = unsafe { (*first).next_batch };
         // One an ending thread gave may have fewer: its end says so.
         let count = batch_count(class);
         Some(Batch { first, count })
@@ -168,32 +248,41 @@ impl Store {
         if rest.end - rest.at < LARGEST {
             return;
         }
-        let mut link = lock(&self.rests);
+        let Some(mut link) = self.rests.lock() else {
+            return;
+        };
         let block = rest.at as *mut Free;
         let free = Free {
-            next: link.0,
+            next: *link,
             next_batch: rest.end as *mut Free,
         };
         // SAFETY: the rest of a chunk is nobody's, is large enough and starts at
         // a multiple of `STEP`.
         unsafe { block.write(free) };
-        link.0 = block;
+        *link = block;
+    }
+
+    /// The rest of a chunk that a thread gave back.
+    fn kept_rest(&self) -> Option<Rest> {
+        let mut link = self.rests.lock()?;
+        let block = *link;
+        if block.is_null() {
+            return None;
+        }
+        // SAFETY: only rests are linked here, and the lock is held.
+        let free = unsafe { block.read() };
+        *link = free.next;
+        Some(Rest {
+            at: block as usize,
+            end: free.next_batch as usize,
+        })
     }
 
     /// Memory for at least one block of any class; empty when there is none.
     fn take_rest(&self) -> Rest {
-        let mut link = lock(&self.rests);
-        let block = link.0;
-        if !block.is_null() {
-            // SAFETY: only rests are linked here, and the lock is held.
-            let free = unsafe { block.read() };
-            link.0 = free.next;
-            return Rest {
-                at: block as usize,
-                end: free.next_batch as usize,
-            };
+        if let Some(rest) = self.kept_rest() {
+            return rest;
         }
-        drop(link);
 
         // SAFETY: the size is not zero.
         let chunk = unsafe { System.alloc(Layout::from_size_align_unchecked(CHUNK, STEP)) };
@@ -371,7 +460,7 @@ unsafe impl GlobalAlloc for Allocator {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc;
+    use std::sync::{mpsc, Mutex};
 
     use super::*;
 
@@ -521,6 +610,71 @@ mod tests {
         // Each round takes 10 MB.
         let more = TAKEN.load(Ordering::Relaxed) - before;
         assert!(more <= 4 * CHUNK, "{more} bytes more");
+    }
+
+    /// Eight threads add to one number with only the lock between them.
+    #[test]
+    fn one_thread_has_the_lock_at_a_time() {
+        const ROUNDS: usize = 20_000;
+
+        let lock = Lock::new();
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    for _ in 0..ROUNDS {
+                        let mut link = lock.lock().expect("nobody keeps it");
+                        let count = *link as usize;
+                        *link = (count + 1) as *mut Free;
+                    }
+                });
+            }
+        });
+        let count = *lock.lock().expect("nobody keeps it") as usize;
+        assert_eq!(count, 8 * ROUNDS);
+    }
+
+    /// A thread that was stopped with the lock, as when a process ends, holds up no other.
+    #[test]
+    fn a_lock_nobody_gives_back_is_done_without() {
+        let lock = Lock::new();
+        std::mem::forget(lock.lock());
+        assert!(lock.lock().is_none());
+
+        let start = Instant::now();
+        assert!((0..1000).all(|_| lock.lock().is_none()));
+        assert!(start.elapsed() < Duration::from_millis(50));
+    }
+
+    /// A process that ends stops its threads, one of which may have had a lock. The last
+    /// thread then gives its heap back, and has to come to an end.
+    #[test]
+    fn a_program_that_ends_never_hangs() {
+        const CHILD: &str = "LILAC_ALLOC_ENDS";
+        const SIZE: usize = 600;
+
+        if std::env::var_os(CHILD).is_some() {
+            drop((0..200).map(|_| Box::new([1; SIZE])).collect::<Vec<_>>());
+            let class = class_of(Layout::new::<[u8; SIZE]>()).expect("a class");
+            std::mem::forget(STORE.batches[class].lock());
+            std::mem::forget(STORE.rests.lock());
+            std::process::exit(0);
+        }
+
+        let program = std::env::current_exe().expect("this program");
+        let mut child = std::process::Command::new(program)
+            .args(["--exact", "tests::a_program_that_ends_never_hangs"])
+            .env(CHILD, "1")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("starts");
+        let start = Instant::now();
+        while child.try_wait().expect("waits").is_none() {
+            if start.elapsed() > Duration::from_secs(30) {
+                let _ = child.kill();
+                panic!("it hung");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// A value that a thread drops after its heap is gone.
