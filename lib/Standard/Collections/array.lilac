@@ -195,4 +195,60 @@ Array[T, N: Int]: structure {
     @format: function (self: readonly Array[T, N], out: ref Formatter) nothing {
         out.write($"{self.view()}")
     }
+
+    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
+    WRITES_ONE_VALUE: Bool => true
+
+    /// Writes it for `Json.save`, `Bytes.save` and every other format.
+    save: function (self: readonly Array[T, N], to: ref Saving.Saver) nothing {
+        to.begin_list(N)
+        items: MemoryView[T] = self.view()
+
+        loop if items.next() -> item: readonly T {
+            to.value[T](item)
+        }
+
+        to.end_list()
+    }
+
+    /// Reads what `save` wrote.
+    load: function (from: ref Saving.Loader) array: Array[T, N] else error: Saving.LoadError {
+        _count: Optional[Int] = from.begin_list() else fail
+        items: List[T] = List[T].new()
+        items.reserve(Saving.first_room[T](N))
+
+        loop {
+            has_more: Bool = from.next_item() else fail
+
+            if not has_more {
+                break
+            }
+
+            item: T = from.value[T]() else -> why: Saving.LoadError {
+                error = why
+                error.within_item(items.get_count())
+                fail
+            }
+
+            if items.get_count() == N {
+                error = from.refuse($"there have to be {N} of these, not more")
+                fail
+            }
+
+            items.add(item)
+        }
+
+        if items.get_count() < N {
+            error = from.refuse($"there have to be {N} of these, not {items.get_count()}")
+            fail
+        }
+
+        items.reverse()
+
+        array = Array[T, N].from((_index: Int) next: T {
+            next = items.pop() else {
+                @panic("each was counted")
+            }
+        })
+    }
 }

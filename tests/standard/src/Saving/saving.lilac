@@ -1,0 +1,705 @@
+// Saving any type by itself, as JSON and as bytes (`docs/saving-plan.md`, part 2).
+
+using Standard
+using Standard.Bytes as Bytes
+using Standard.Collections
+using Standard.Json as Json
+using Standard.Random
+using Standard.Saving
+using Standard.Testing
+
+private {
+    Item: structure {
+        name: String
+        price: Int
+    }
+
+    Shape: either {
+        Nothing
+        Circle: Float64
+        Named: Item
+        Both: List[Shape]
+    }
+
+    // Holds itself, and only moves.
+    Tree: structure {
+        label: String
+        left: Optional[Box[Tree]]
+        right: Optional[Box[Tree]]
+        others: List[Tree]
+    }
+
+    Pair[A, B]: structure {
+        first: A
+        second: B
+    }
+
+    Account: structure {
+        name: String
+
+        private {
+            balance: Int
+        }
+
+        new: function (name: String, balance: Int) Account =>
+            Account { name = name, balance = balance }
+
+        get_balance: function (self: readonly Account) Int => self.balance
+
+        save: function (self: readonly Account, to: ref Saver) nothing {
+            @fields(self, to)
+        }
+
+        load: function (from: ref Loader) account: Account else error: LoadError {
+            account = @build(Account, from) else fail
+
+            if account.balance < 0 {
+                error = from.refuse("a balance can't be below 0")
+                fail
+            }
+        }
+    }
+
+    // Is one text, though it has two fields.
+    Point: structure {
+        x: Int
+        y: Int
+
+        save: function (self: readonly Point, to: ref Saver) nothing {
+            to.text($"{self.x},{self.y}")
+        }
+
+        load: function (from: ref Loader) point: Point else error: LoadError {
+            text: String = from.text() else fail
+            parts: List[String] = text.split(",")
+
+            if parts.get_count() != 2 {
+                error = from.refuse("a point is two numbers")
+                fail
+            }
+
+            x: Int = Int.parse(parts.read(0)) else {
+                error = from.refuse("a point is two numbers")
+                fail
+            }
+
+            y: Int = Int.parse(parts.read(1)) else {
+                error = from.refuse("a point is two numbers")
+                fail
+            }
+
+            point = Point { x = x, y = y }
+        }
+    }
+
+    // Writes one field by hand, under a name of its own.
+    Renamed: structure {
+        speed: Float32
+
+        save: function (self: readonly Renamed, to: ref Saver) nothing {
+            to.field[Float32]("velocity", self.speed)
+        }
+
+        load: function (from: ref Loader) renamed: Renamed else LoadError {
+            speed: Float32 = from.field[Float32]("velocity") else fail
+            renamed = Renamed { speed = speed }
+        }
+    }
+
+    Settings: structure {
+        volume: Int
+        name: String
+        nickname: Optional[String]
+
+        DEFAULT: Settings => Settings { volume = 7, name = "nobody", nickname = .Some("x") }
+    }
+
+    Numbers: structure {
+        int: Int
+        int8: Int8
+        int16: Int16
+        int32: Int32
+        int64: Int64
+        uint: Uint
+        uint8: Uint8
+        uint16: Uint16
+        uint32: Uint32
+        uint64: Uint64
+        float16: Float16
+        float32: Float32
+        float64: Float64
+        bits8: Bits8
+        bits16: Bits16
+        bits32: Bits32
+        bits64: Bits64
+        bool: Bool
+        scalar: Scalar
+        character: Character
+    }
+
+    Everything: structure {
+        name: String
+        items: List[Item]
+        shapes: List[Shape]
+        by_name: Map[String, Item]
+        by_number: Map[Int, String]
+        tags: Set[String]
+        board: Array[Int, 3]
+        bytes: List[Byte]
+        absent: Optional[Int]
+        present: Optional[Int]
+        inner_nothing: Optional[Optional[Int]]
+        outer_nothing: Optional[Optional[Int]]
+        boxed: Optional[Box[Optional[Int]]]
+        pair: Pair[Int, Pair[String, Bool]]
+        account: Account
+        accounts: List[Account]
+        points: List[Point]
+        renamed: Renamed
+        empties: List[Empty]
+        numbers: Numbers
+        range: Range
+        tree: Tree
+    }
+
+    // What `Old` and `OldShape` might have become.
+    Old: structure {
+        size: Int
+        color: String
+    }
+
+    Gone: structure {
+        size: Int
+    }
+
+    Added: structure {
+        size: Int
+        color: String
+        weight: Int
+    }
+
+    Turned: structure {
+        color: String
+        size: Int
+    }
+
+    Retyped: structure {
+        size: Int
+        color: Int
+    }
+
+    OldShape: either {
+        None
+        Square: Int
+    }
+
+    NewShape: either {
+        None
+        Square: String
+    }
+
+    OtherShape: either {
+        None
+        Round: Int
+    }
+
+    FilledShape: either {
+        None: Int
+        Square: Int
+    }
+
+    EmptiedShape: either {
+        None
+        Square
+    }
+
+    OneShape: either {
+        None
+    }
+
+    most: function () Numbers => Numbers {
+        int = Int.MAX
+        int8 = Int8.MIN
+        int16 = Int16.MIN
+        int32 = Int32.MIN
+        int64 = Int64.MIN
+        uint = Uint.MAX
+        uint8 = Uint8.MAX
+        uint16 = Uint16.MAX
+        uint32 = Uint32.MAX
+        uint64 = Uint64.MAX
+        float16 = Float16.MAX
+        float32 = Float32.MIN_POSITIVE
+        float64 = 0.1
+        bits8 = Bits8.ALL
+        bits16 = 0b101
+        bits32 = Bits32.ALL
+        bits64 = Bits64.ALL
+        bool = true
+        scalar = 'é'
+        character = '🙂'
+    }
+
+    leaf: function (label: String) Tree => Tree {
+        label = label
+        left = .None
+        right = .None
+        others = List[Tree].new()
+    }
+
+    everything: function () all: Everything {
+        all = Everything {
+            name = "Ada \"the\" first\n"
+            items = List[Item] { Item { name = "axe", price = 5 }, Item { name = "", price = -9 } }
+            shapes = List[Shape] {
+                .Nothing,
+                .Circle(1.5),
+                .Named(Item { name = "x", price = 9 }),
+                .Both(List[Shape] { .Circle(-0.0), .Nothing })
+            }
+            by_name = Map[String, Item].new()
+            by_number = Map[Int, String].new()
+            tags = Set[String].new()
+            board = Array[Int, 3] { 1, 2, 3 }
+            bytes = List[Byte] { 0, 255, 7 }
+            absent = .None
+            present = .Some(4)
+            inner_nothing = .Some(.None)
+            outer_nothing = .None
+            boxed = .Some(Box[Optional[Int]].new(.None))
+            pair = Pair[Int, Pair[String, Bool]] {
+                first = 1
+                second = Pair[String, Bool] { first = "two", second = true }
+            }
+            account = Account.new("Bo", 12)
+            accounts = List[Account] { Account.new("Cy", 1), Account.new("Di", 2) }
+            points = List[Point] { Point { x = 1, y = -2 }, Point { x = 3, y = 4 } }
+            renamed = Renamed { speed = 2.5 }
+            empties = List[Empty] { Empty {}, Empty {}, Empty {} }
+            numbers = most()
+            range = Range.of(2, 5)
+            tree = leaf("root")
+        }
+
+        all.by_name.add("one", Item { name = "1", price = 1 })
+        all.by_name.add("a \"b\"", Item { name = "2", price = 2 })
+        all.by_number.add(-4, "minus four")
+        all.by_number.add(400, "four hundred")
+        all.tags.add("quick")
+        all.tags.add("brown")
+
+        left: Tree = leaf("left")
+        left.others.add(leaf("deep"))
+        left.right = .Some(Box[Tree].new(leaf("right of left")))
+        all.tree.left = .Some(Box[Tree].new(left))
+        all.tree.others.add(leaf("other"))
+    }
+
+    // Saves and loads `value` both ways, and compares what is saved of what came back.
+    survives[T]: function (value: readonly T) nothing {
+        text: String = Json.save(value)
+
+        again: T = Json.load[T](text) else -> error: LoadError {
+            @panic($"{error} in {text}")
+        }
+
+        expect_equal(Json.save(again), text)
+
+        bytes: List[Byte] = Bytes.save(value)
+
+        third: T = Bytes.load[T](bytes.view()) else -> error: LoadError {
+            @panic($"{error}")
+        }
+
+        expect_equal(Json.save(third), text)
+        expect(Bytes.save(third) == bytes)
+    }
+
+    // The error of a text that is no `T`.
+    json_error[T]: function (text: String) error: String {
+        error = ""
+
+        if Json.load[T](text) -> _value: T {
+        } else -> why: LoadError {
+            error = $"{why}"
+        }
+    }
+
+    // The error of the bytes of a `From` that are read as a `To`.
+    changed_error[From, To]: function (value: From) error: String {
+        error = ""
+        bytes: List[Byte] = Bytes.save(value)
+
+        if Bytes.load[To](bytes.view()) -> _value: To {
+        } else -> why: LoadError {
+            error = $"{why.get_place()}: {why.get_problem()}"
+        }
+    }
+}
+
+test "everything comes back, by JSON and by bytes" {
+    survives(everything())
+}
+
+test "a value alone comes back" {
+    survives[Int](5)
+    survives[String]("text")
+    survives(List[Int].new())
+    survives(Shape.Nothing)
+    survives(Shape.Circle(2.0))
+    survives(Empty {})
+    survives(Point { x = 1, y = 2 })
+
+    none: Optional[Optional[Int]] = .None
+    inner: Optional[Optional[Int]] = .Some(.None)
+    both: Optional[Optional[Int]] = .Some(.Some(3))
+    survives(none)
+    survives(inner)
+    survives(both)
+}
+
+test "what was loaded is equal, not only as it is saved" {
+    all: Everything = everything()
+    text: String = Json.save(all)
+    again: Everything = Json.load[Everything](text) else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    expect(again.items == all.items)
+    expect(again.shapes == all.shapes)
+    expect(again.by_name == all.by_name)
+    expect(again.by_number == all.by_number)
+    expect(again.tags == all.tags)
+    expect(again.inner_nothing == all.inner_nothing)
+    expect(again.outer_nothing == all.outer_nothing)
+    expect(again.numbers == all.numbers)
+    expect_equal(again.account.get_balance(), 12)
+
+    bytes: List[Byte] = Bytes.save(all)
+    third: Everything = Bytes.load[Everything](bytes.view()) else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    expect(third.items == all.items)
+    expect(third.shapes == all.shapes)
+    expect(third.by_name == all.by_name)
+    expect(third.by_number == all.by_number)
+    expect(third.numbers == all.numbers)
+    expect(third.bytes == all.bytes)
+}
+
+test "how each kind of value looks in JSON" {
+    expect_equal(Json.save(Item { name = "axe", price = 5 }), "{\"name\":\"axe\",\"price\":5}")
+    expect_equal(Json.save(Shape.Nothing), "\"Nothing\"")
+    expect_equal(Json.save(Shape.Circle(1.5)), "{\"Circle\":1.5}")
+    expect_equal(Json.save(Empty {}), "{}")
+    expect_equal(Json.save(Point { x = 1, y = 2 }), "\"1,2\"")
+    expect_equal(Json.save(Renamed { speed = 2.5 }), "{\"velocity\":2.5}")
+    expect_equal(Json.save(Account.new("Bo", 1)), "{\"name\":\"Bo\",\"balance\":1}")
+
+    by_name: Map[String, Int] = Map[String, Int] { MapEntry[String, Int].of("a", 1) }
+    by_number: Map[Int, Bool] = Map[Int, Bool] { MapEntry[Int, Bool].of(4, true) }
+    expect_equal(Json.save(by_name), "{\"a\":1}")
+    expect_equal(Json.save(by_number), "[[4,true]]")
+
+    absent: Optional[Int] = .None
+    inner: Optional[Optional[Int]] = .Some(.None)
+    expect_equal(Json.save(absent), "null")
+    expect_equal(Json.save(inner), "[null]")
+}
+
+test "the fields of JSON may come in any order, with others between" {
+    text: String = "{\"extra\":[1,{\"price\":3}],\"price\":5,\"more\":null,\"name\":\"axe\"}"
+    item: Item = Json.load[Item](text) else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    expect_equal(item.name, "axe")
+    expect_equal(item.price, 5)
+
+    // What follows the object isn't lost on the way.
+    items: List[Item] = Json.load[List[Item]]($"[{text},{text}]") else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    expect_equal(items.get_count(), 2)
+    expect_equal(items.read(1).name, "axe")
+}
+
+test "a field that is missing" {
+    settings: Settings = Json.load[Settings]("{\"volume\":3}") else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    expect_equal(settings.volume, 3)
+    expect_equal(settings.name, "nobody")
+    expect(settings.nickname == .Some("x"))
+
+    // The default is of the type that has the field, not of one around it or in it.
+    pair: Pair[Settings, Optional[Int]] = Json.load[Pair[Settings, Optional[Int]]]("{\"first\":{}}")
+            else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    expect_equal(pair.first.volume, 7)
+    expect(pair.second.is_none())
+
+    expect_equal(
+        json_error[Item]("{\"name\":\"axe\"}"),
+        "price: this is missing (line 1, column 9)"
+    )
+}
+
+test "an error says where" {
+    expect_equal(
+        json_error[List[Pair[Item, List[Item]]]](
+            "[{\"first\":{\"name\":\"\",\"price\":1},\"second\":[{\"name\":\"\",\"price\":true}]}]"
+        ),
+        "[0].second[0].price: this has to be a number (line 1, column 62)"
+    )
+
+    expect_equal(
+        json_error[Map[String, Item]]("{\"a b\":{\"name\":1}}"),
+        "[\"a b\"].name: this has to be a text (line 1, column 16)"
+    )
+    expect_equal(
+        json_error[Shape]("\"Square\""),
+        "there is no variant \"Square\" (line 1, column 1)"
+    )
+    expect_equal(json_error[Int8]("400"), "this number is out of range (line 1, column 1)")
+    expect_equal(
+        json_error[Item]("{\"name\":\"a\",\"name\":\"b\"}"),
+        "\"name\" is there twice (line 1, column 20)"
+    )
+    expect_equal(
+        json_error[Item]("{\"name\":\"a\",\"price\":1,\"price\":2}"),
+        "\"price\" is there twice (line 1, column 31)"
+    )
+    expect_equal(
+        json_error[Account]("{\"name\":\"a\",\"balance\":-1}"),
+        "a balance can't be below 0 (line 1, column 23)"
+    )
+    expect_equal(
+        json_error[Array[Int, 2]]("[1]"),
+        "there have to be 2 of these, not 1 (line 1, column 2)"
+    )
+    expect_equal(
+        json_error[Array[Int, 2]]("[1,2,3]"),
+        "there have to be 2 of these, not more (line 1, column 6)"
+    )
+    expect_equal(
+        json_error[Set[Int]]("[1,1]"),
+        "[1]: the same item is there twice (line 1, column 4)"
+    )
+    expect_equal(
+        json_error[Map[Int, Int]]("[[1,2],[1,3]]"),
+        "[1]: the same key is there twice (line 1, column 11)"
+    )
+    expect_equal(
+        json_error[Map[String, Int]]("{\"a\":1,\"a\":3}"),
+        "[\"a\"]: the same name is there twice (line 1, column 6)"
+    )
+    expect_equal(json_error[Character]("\"ab\""), "this has to be one character (line 1, column 1)")
+    expect_equal(json_error[Int]("5 5"), "there is more after the value (line 1, column 3)")
+}
+
+test "bytes of a type that changed are an error" {
+    old: Old = Old { size = 1, color = "red" }
+    was: String = "the type was another when this was saved: "
+
+    expect_equal(changed_error[Old, Gone](old), $": {was}`Saving.Gone` had the field `color`")
+    expect_equal(changed_error[Old, Added](old), $": {was}`Saving.Added` had no field `weight`")
+    expect_equal(
+        changed_error[Old, Turned](old),
+        $": {was}`Saving.Turned` had `size` where it has `color`"
+    )
+    expect_equal(
+        changed_error[Old, Retyped](old),
+        $": {was}`Saving.Retyped.color` was a `Standard.String` and is a `Standard.Int`"
+    )
+
+    square: OldShape = .Square(1)
+    none: OldShape = .None
+    expect_equal(
+        changed_error[OldShape, NewShape](square),
+        $": {was}`Saving.NewShape.Square` was a `Standard.Int` and is a `Standard.String`"
+    )
+    expect_equal(
+        changed_error[OldShape, OtherShape](square),
+        $": {was}`Saving.OtherShape` had the variant `Square` where it has `Round`"
+    )
+    expect_equal(
+        changed_error[OldShape, FilledShape](none),
+        $": {was}`Saving.FilledShape.None` had nothing in it and is a `Standard.Int`"
+    )
+    expect_equal(
+        changed_error[OldShape, EmptiedShape](square),
+        $": {was}`Saving.EmptiedShape.Square` had a `Standard.Int` in it"
+    )
+    expect_equal(
+        changed_error[OldShape, OneShape](square),
+        $": {was}`Saving.OneShape` has no variant 1"
+    )
+    expect_equal(changed_error[Old, OneShape](old), $": {was}`Saving.OneShape` was no either")
+}
+
+test "a list of what takes no bytes is still counted" {
+    empties: List[Empty] = List[Empty].new()
+    loop if empties.get_count() < 1000 {
+        empties.add(Empty {})
+    }
+
+    bytes: List[Byte] = Bytes.save(empties)
+    expect(bytes.get_count() < 1100)
+
+    again: List[Empty] = Bytes.load[List[Empty]](bytes.view()) else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    expect_equal(again.get_count(), 1000)
+
+    // The count alone, with nothing behind it.
+    lie: List[Byte] = List[Byte] { 255, 255, 255, 255, 255, 255, 255, 255, 127 }
+
+    if Bytes.load[List[Empty]](lie.view()) -> _value: List[Empty] {
+        @panic("it was believed")
+    }
+}
+
+test "names are written once" {
+    items: List[Item] = List[Item].new()
+    loop if items.get_count() < 1000 {
+        items.add(Item { name = "axe", price = 5 })
+    }
+
+    // The text with its count, and one byte for a small number.
+    expect(Bytes.save(items).get_count() < 1000 * 5 + 60)
+}
+
+test "saving in the middle of something written by hand" {
+    out: Json.JsonWriter = Json.JsonWriter.new()
+    out.begin_object()
+    out.name("version")
+    out.int(2)
+    out.name("item")
+    Json.save_to(Item { name = "axe", price = 5 }, ref out)
+    out.end_object()
+    text: String = out.to_string()
+    expect_equal(text, "{\"version\":2,\"item\":{\"name\":\"axe\",\"price\":5}}")
+
+    bytes: Bytes.ByteWriter = Bytes.ByteWriter.new()
+    bytes.int(1)
+    Bytes.save_to(Item { name = "axe", price = 5 }, ref bytes)
+    bytes.int(2)
+
+    input: Bytes.ByteReader = Bytes.ByteReader.of(bytes.bytes.view())
+
+    if input.int() -> one: Int {
+        expect_equal(one, 1)
+    }
+
+    item: Item = Bytes.load_from[Item](ref input) else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    expect_equal(item.price, 5)
+
+    if input.int() -> two: Int {
+        expect_equal(two, 2)
+    }
+
+    expect(input.is_at_end())
+}
+
+test "what nests too deep is an error, and a panic to save" {
+    text: String = ""
+
+    deep: Int = 0
+    loop if deep < 300 {
+        text.add("{\"Both\":[")
+        deep += 1
+    }
+
+    expect(json_error[Shape](text).contains("256"))
+
+    tree: Tree = leaf("")
+    deep = 0
+
+    loop if deep < 300 {
+        outer: Tree = leaf("")
+        outer.others.add(tree)
+        tree = outer
+        deep += 1
+    }
+
+    expect_panic("A value that is saved nests at most 256 deep.")
+    _bytes: List[Byte] = Bytes.save(tree)
+}
+
+test "100,000 damaged saves never do more than fail" {
+    random: Random = Random.seeded(304)
+    all: Everything = everything()
+    bytes: List[Byte] = Bytes.save(all)
+    text: String = Json.save(all)
+    view: List[Byte] = List[Byte].new()
+
+    letters: StringByteView = text.bytes()
+    loop if letters.next() -> letter: Byte {
+        view.add(letter)
+    }
+
+    failed: Int = 0
+
+    round: Int = 0
+    loop if round < 50000 {
+        damaged: List[Byte] = damage(bytes, ref random)
+
+        if Bytes.load[Everything](damaged.view()) -> again: Everything {
+            // Whatever was read is a value like any other.
+            if round % 64 == 0 {
+                _saved: List[Byte] = Bytes.save(again)
+            }
+        } else -> _error: LoadError {
+            failed += 1
+        }
+
+        damaged = damage(view, ref random)
+
+        if Json.load_bytes[Everything](damaged.view()) -> again: Everything {
+            if round % 64 == 0 {
+                _saved: String = Json.save(again)
+            }
+        } else -> _error: LoadError {
+            failed += 1
+        }
+
+        round += 1
+    }
+
+    expect(failed > 50000 and failed < 100000)
+}
+
+private {
+    damage: function (good: readonly List[Byte], random: ref Random) bytes: List[Byte] {
+        whole: Int = good.get_count()
+        bytes = List[Byte].new()
+        bytes.add_view(good.view())
+
+        match random.int_in(Range.of(0, 4)) {
+            // Cut in two, and joined to the end of another.
+            0 => {
+                bytes.remove_range(Range.of(random.int_in(Range.of(0, whole)), whole))
+                bytes.add_view(good.view_range(Range.of(random.int_in(Range.of(0, whole)), whole)))
+            }
+            // Cut off.
+            1 => bytes.remove_range(Range.of(random.int_in(Range.of(0, whole)), whole))
+        } else {
+            left: Int = random.int_in(Range.of(1, 5))
+            loop if left > 0 {
+                bytes.get(random.int_in(Range.of(0, whole))) =
+                    random.int_in(Range.of(0, 256)).to_uint8_wrapping()
+                left -= 1
+            }
+        }
+    }
+}

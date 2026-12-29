@@ -149,14 +149,7 @@ first").
 The design is in `docs/self-host-plan.md`, "A panic that stays in its thread". It changes the decision of 2026-12-21 for a thread that asks for it. Any
 other panic still ends the program.
 
-30.1, a contained thread, 30.2, starting programs, and 30.3, bytes and JSON, [are done](roadmap-done.md).
-
-### 30.4 Any type saves itself (L)
-
-- `Bytes.save(player)` and `Json.save(player)`, with nothing to write for a simple type. Part 2 of the [saving plan](saving-plan.md): it
-  adds to `@fields` and brings `@build`.
-- Before stage 4 of the [self-hosting plan](self-host-plan.md), where the new compiler begins to save its answers.
-- **Done when** the plan's checks hold, on copies of Waffle and The Lost Grammar too.
+30.1, a contained thread, 30.2, starting programs, 30.3, bytes and JSON, and 30.4, any type saves itself, [are done](roadmap-done.md).
 
 ### 30.5 Bytes that survive a change (M)
 

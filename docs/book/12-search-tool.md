@@ -519,8 +519,57 @@ It is in poem "one".txt
 line 1, column 7: there has to be a value here
 ```
 
-For files that only your own programs read, `ByteWriter` and `ByteReader` in `Standard.Bytes` are
-smaller and much quicker. They write the numbers as they are in memory, with nothing to say
+Most often you have a structure, though, and want it in a file and back. Then nothing has to be written at all.
+`Json.save` writes a value with all that is in it, and `Json.load` makes one again:
+
+```lilac
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Json as Json
+using Standard.Saving
+
+Mark: structure {
+    file: String
+    line: Int
+    remark: Optional[String]
+}
+
+main: function () nothing {
+    marks: List[Mark] = List[Mark] {
+        Mark { file = "poem.txt", line = 3, remark = .Some("nice") },
+        Mark { file = "poem.txt", line = 14, remark = .None }
+    }
+
+    text: String = Json.save(marks)
+    print_line($"{text}")
+
+    again: List[Mark] = Json.load[List[Mark]](text) else -> problem: LoadError {
+        print_line($"{problem}")
+        return
+    }
+
+    print_line($"{again.get_count()} marks, the last in line {again.read(1).line}")
+
+    if Json.load[List[Mark]]("[{\"file\": \"poem.txt\", \"line\": \"three\"}]") -> _marks: List[Mark] {
+    } else -> problem: LoadError {
+        print_line($"{problem}")
+    }
+}
+```
+
+```text
+[{"file":"poem.txt","line":3,"remark":"nice"},{"file":"poem.txt","line":14,"remark":null}]
+2 marks, the last in line 14
+[0].line: this has to be a number (line 1, column 31)
+```
+
+A type with private fields says that it wants to be saved, with two methods that are a line each. What can't be saved, such
+as an open file or a reference, is an error when you build, and it names the field. `Saver` in `Standard.Saving` has both.
+
+`Bytes.save` and `Bytes.load` do the same with bytes, which are smaller and much quicker, but only for a program whose types
+are still the same. To write bytes by hand, `ByteWriter` and `ByteReader` in `Standard.Bytes`
+write the numbers as they are in memory, with nothing to say
 what each one is, so a program has to read them in the order they were written.
 
 ## What we did

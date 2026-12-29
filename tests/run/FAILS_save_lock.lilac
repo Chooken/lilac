@@ -1,0 +1,26 @@
+// expect-error: E031
+// expect-stderr: error[E031]: this type can't be saved, since part of it is private: give it the methods `save` and `load`, or save something in its place
+// expect-stderr:     = note: this is about the field `Player.part`, a `Standard.Sync.Mutex[Standard.Int]`
+// So does a lock.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Json as Json
+using Standard.Saving
+using Standard.Sync
+
+Player: structure {
+    name: String
+    part: Mutex[Int]
+}
+
+save_it: function (player: readonly Player) nothing {
+    print_line($"{Json.save(player)}")
+}
+
+main: function () nothing {
+    if Json.load[Player]("{}") -> player: Player {
+        save_it(player)
+    }
+}

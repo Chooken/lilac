@@ -66,19 +66,7 @@ JsonWriter: structure {
     /// Writes the name of the value that is written next. An object should have each name once, and
     /// this doesn't check that.
     name: function (self, name: readonly String) nothing {
-        if not self.nest.is_in_object() or self.needs_value {
-            @check_failed("A name in JSON belongs in an object, before a value.")
-        }
-
-        self.separate()
-        self.quote(name.byte_slice())
-        self.bytes.add(0x3A)
-
-        if self.is_indented {
-            self.bytes.add(SPACE)
-        }
-
-        self.needs_value = true
+        self.name_bytes(name.byte_slice())
     }
 
     /// Writes a text.
@@ -91,8 +79,13 @@ JsonWriter: structure {
     /// Writes a whole number, with all its digits. `JsonReader` reads it back exactly, but
     /// JavaScript and others round one past 9,007,199,254,740,992.
     int: function (self, value: Int) nothing {
-        // How far it is from 0, which for the lowest one is no `Int`.
-        size: Uint = value as @bit_native as Uint
+        self.int64(value as Int64)
+    }
+
+    /// `int`, for an `Int64`.
+    int64: function (self, value: Int64) nothing {
+        // How far it is from 0, which for the lowest one is no `Int64`.
+        size: Uint64 = value as @bit64 as Uint64
 
         if value < 0 {
             size = size.wrapping_negate()
@@ -103,6 +96,11 @@ JsonWriter: structure {
 
     /// `int`, for a number that is never negative.
     uint: function (self, value: Uint) nothing {
+        self.uint64(value as Uint64)
+    }
+
+    /// `uint`, for a `Uint64`.
+    uint64: function (self, value: Uint64) nothing {
         self.digits(value, false)
     }
 
@@ -163,6 +161,28 @@ JsonWriter: structure {
     }
 
     private {
+        text_bytes: function (self, value: UnsafeSlice[Byte]) nothing {
+            self.begin_value()
+            self.quote(value)
+            self.end_value()
+        }
+
+        name_bytes: function (self, name: UnsafeSlice[Byte]) nothing {
+            if not self.nest.is_in_object() or self.needs_value {
+                @check_failed("A name in JSON belongs in an object, before a value.")
+            }
+
+            self.separate()
+            self.quote(name)
+            self.bytes.add(0x3A)
+
+            if self.is_indented {
+                self.bytes.add(SPACE)
+            }
+
+            self.needs_value = true
+        }
+
         with_layout: function (is_indented: Bool) JsonWriter => JsonWriter {
             bytes = List[Byte].new()
             nest = JsonNest.NONE
@@ -260,11 +280,11 @@ JsonWriter: structure {
         }
 
         // A number from its last digit to its first.
-        digits: function (self, value: Uint, is_negative: Bool) nothing {
+        digits: function (self, value: Uint64, is_negative: Bool) nothing {
             made: @array(Byte, 24) = @array(Byte, 24) {}
             all: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref made, 0x0), 24)
             start: Int = 24
-            rest: Uint = value
+            rest: Uint64 = value
 
             loop {
                 start -= 1

@@ -142,4 +142,40 @@ Optional[T]: either {
             .None => out.write_bytes("None")
         }
     }
+
+    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
+    WRITES_ONE_VALUE: Bool => true
+
+    /// Writes it for `Json.save`, `Bytes.save` and every other format.
+    save: function (self: readonly Optional[T], to: ref Saving.Saver) nothing {
+        if self.read() -> value: readonly T {
+            is_unclear: Bool = Saving.may_be_none[T]()
+            to.begin_some(is_unclear)
+            to.value[T](value)
+            to.end_some(is_unclear)
+        } else {
+            to.none()
+        }
+    }
+
+    /// Reads what `save` wrote.
+    load: function (from: ref Saving.Loader) value: Optional[T] else error: Saving.LoadError {
+        is_unclear: Bool = Saving.may_be_none[T]()
+        is_there: Bool = from.begin_some(is_unclear) else fail
+
+        if not is_there {
+            value = .None
+            return
+        }
+
+        held: T = from.value[T]() else fail
+        from.end_some(is_unclear) else fail
+        value = .Some(held)
+    }
+
+    /// Whether it may be written as an `Optional` with nothing in it is.
+    may_be_none: function () Bool => true
+
+    /// What an `Optional` is that a save says nothing about.
+    when_missing: function () Optional[T] => .None
 }

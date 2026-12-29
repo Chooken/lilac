@@ -126,4 +126,18 @@ Bits8: structure {
 
     /// The bits in binary, no leading zeros: `{bits.binary()}`.
     binary: function (self: Bits8) Binary => Binary { value = @extend_zero(self.data) }
+
+    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
+    WRITES_ONE_VALUE: Bool => true
+
+    /// Writes it for `Json.save`, `Bytes.save` and every other format.
+    save: function (self: readonly Bits8, to: ref Saving.Saver) nothing {
+        self.to_uint8().save(ref to)
+    }
+
+    /// Reads what `save` wrote.
+    load: function (from: ref Saving.Loader) value: Bits8 else error: Saving.LoadError {
+        wide: Uint8 = Uint8.load(ref from) else fail
+        value = wide.to_bits()
+    }
 }

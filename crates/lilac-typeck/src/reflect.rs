@@ -65,6 +65,17 @@ impl Assumption {
         }
     }
 
+    /// What holds where a test that is true would have to be false: no code
+    /// is there for these types. Nothing looks it up; it only rules out.
+    fn never() -> Self {
+        Self {
+            owner: Builtin::Bit8.id(),
+            name: String::new(),
+            test: Intrinsic::SeesAllFields,
+            ty: None,
+        }
+    }
+
     /// The stated type of a member test's member, which always has one.
     fn stated(&self, span: Span) -> TypeRef {
         match self.ty {
@@ -142,6 +153,7 @@ pub(crate) fn is_member_test(expr: &Expr) -> bool {
                 | Intrinsic::IsSendable
                 | Intrinsic::IsShareable
                 | Intrinsic::IsCopyable
+                | Intrinsic::SeesAllFields
         )
     )
 }
@@ -277,6 +289,12 @@ impl Checker<'_> {
         self.assumed.ruled_out > mark.ruled_out
     }
 
+    /// Whether the code being checked is an instance's behind a test that rules
+    /// it out for its types, so that what depends on them is left alone.
+    pub(crate) fn is_left_out(&self) -> bool {
+        self.assumed.ruled_out > 0 && !self.env.args.is_empty()
+    }
+
     /// Whether `fact` does not hold: one that does is never assumed, so only a
     /// type parameter leaves it open.
     fn is_false(&self, fact: &Assumption) -> bool {
@@ -380,9 +398,10 @@ impl Checker<'_> {
             _ if is_member_test(cond) => {
                 fcx.tested = None;
                 let hir = self.check_cond(fcx, cond, what);
+                let is_true = matches!(hir.kind, HirExprKind::Int(1));
                 let facts = Facts {
                     when_true: fcx.tested.take().into_iter().collect(),
-                    when_false: Vec::new(),
+                    when_false: is_true.then(Assumption::never).into_iter().collect(),
                 };
                 (hir, facts)
             }
@@ -588,7 +607,8 @@ impl Checker<'_> {
             | Intrinsic::CopiesBits
             | Intrinsic::IsSendable
             | Intrinsic::IsShareable
-            | Intrinsic::IsScoped => 1,
+            | Intrinsic::IsScoped
+            | Intrinsic::SeesAllFields => 1,
             Intrinsic::IsSame | Intrinsic::HasHook => 2,
             Intrinsic::HasVariant if args.len() == 2 => 2,
             _ => 3,
@@ -612,6 +632,7 @@ impl Checker<'_> {
                     _ => self.compares_bits(ty),
                 }
             }
+            Intrinsic::SeesAllFields => self.check_sees_all(fcx, &args[0])?,
             Intrinsic::IsScoped | Intrinsic::IsSendable | Intrinsic::IsShareable => {
                 self.check_thread_test(fcx, intrinsic, &args[0])?
             }
@@ -688,6 +709,24 @@ impl Checker<'_> {
             copy_test,
             ..HirExpr::new(Builtin::Bit8.value(), span, kind)
         }))
+    }
+
+    /// `@sees_all_fields(T)`. Where it says no, nothing walks the fields:
+    /// `@fields` and `@build` behind it are left alone.
+    fn check_sees_all(
+        &mut self,
+        fcx: &mut FnCx,
+        arg: &Expr,
+    ) -> Result<Option<bool>, ErrorGuaranteed> {
+        let ty = self.test_type(fcx, arg)?;
+        let answer = self.sees_all_fields(ty);
+        fcx.tested = (answer != Some(true)).then(|| Assumption {
+            owner: ty.id,
+            name: String::new(),
+            test: Intrinsic::SeesAllFields,
+            ty: None,
+        });
+        Ok(answer)
     }
 
     /// A test's type operand: a type, a value standing for its type

@@ -145,4 +145,24 @@ Character: structure {
         is_newline_scalar: function (value: Uint32) Bool =>
             (value >= 0x0A and value <= 0x0D) or value == 0x85 or value == 0x2028 or value == 0x2029
     }
+
+    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
+    WRITES_ONE_VALUE: Bool => true
+
+    /// Writes it for `Json.save`, `Bytes.save` and every other format.
+    save: function (self: readonly Character, to: ref Saving.Saver) nothing {
+        to.text(self.text)
+    }
+
+    /// Reads what `save` wrote.
+    load: function (from: ref Saving.Loader) value: Character else error: Saving.LoadError {
+        text: String = from.text() else fail
+
+        if text.get_count() != 1 {
+            error = from.refuse("this has to be one character")
+            fail
+        }
+
+        value = Character { text = text }
+    }
 }

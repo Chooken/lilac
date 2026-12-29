@@ -1,0 +1,60 @@
+// expect-error: E098
+// expect-error: E022
+// expect-error: E057
+// expect-stderr: error[E022]: this `@read_field` has the wrong shape
+// expect-stderr: error[E022]: this `@variant` has the wrong shape
+// expect-stderr: error[E022]: this `@field` has the wrong shape
+// expect-stderr: error[E098]: `Standard.Empty` has no `@read_field`, so `@build` can't make anything from it
+// expect-stderr: error[E098]: `@build` can't make a `Standard.Int` here: its field `data` is private
+// expect-stderr: error[E098]: `@build` can't make a `Holder`: `at` is a reference, and nothing says to what
+// expect-stderr: error[E098]: `OnlyFields` has no `@read_variant`, so `@build` can't make a `Shape`, an either
+// expect-stderr: error[E098]: `Standard.Empty` has no `@variant`, so it can't walk `Shape`, an either
+// expect-stderr: error[E057]: `@build` can fail, and the failure is not handled
+// What `@build` and `@fields` ask of a source, a visitor and a type.
+
+using Standard
+
+Point: structure {
+    x: Int
+}
+
+Holder: structure {
+    at: unsafe ref Int
+}
+
+Shape: either {
+    Dot
+    Line
+}
+
+OnlyFields: structure {
+    count: Int
+
+    @read_field[T]: function (self, _name: @byte_buffer) value: T else reason: String {
+        @trap()
+    }
+}
+
+WrongSource: structure {
+    @read_field[T]: function (self, _name: @byte_buffer) value: T {
+        @trap()
+    }
+}
+
+WrongVisitor: structure {
+    @variant: function (self, _name: @byte_buffer) nothing {}
+    @field[T]: function (self, _name: @byte_buffer, _value: T) nothing {}
+}
+
+main: function () nothing {
+    source: OnlyFields = OnlyFields { count = 0 }
+    empty: Empty = Empty {}
+    shape: Shape = .Dot
+
+    if @build(Point, ref empty) -> _point: Point {}
+    if @build(Int, ref source) -> _int: Int {}
+    if @build(Holder, ref source) -> _holder: Holder {}
+    if @build(Shape, ref source) -> _shape: Shape {}
+    @fields(shape, ref empty)
+    _point: Point = @build(Point, ref source)
+}

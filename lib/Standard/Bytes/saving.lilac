@@ -1,0 +1,998 @@
+// `Bytes.save` and `Bytes.load`: bytes as a format for `Standard.Saving`.
+//
+// The first time a type is met, the names of its fields and what each of them
+// is are written before their values. After that only values are, so a list of
+// a thousand items says once what an item is. The loader compares it all with
+// the types it has, and won't read anything into one that is another.
+//
+// How a type is written, one part at a time, each only once in the bytes:
+//
+//     a field      its name, its type, its value
+//     no more      an empty name
+//     one value    `=`, then what kind of value it is
+//     an either    `|`; then, for each variant that is met, its name and the type of what is in it
+//
+// A type that holds itself is met again before all of it is known. That works
+// as it stands: each value adds the parts that nobody wrote before it, and the
+// loader learns them in the same order.
+
+using Standard
+using Standard.Collections
+using Standard.Memory as Memory
+using Standard.Saving
+
+/// `value` as bytes, with all that is in it. Nothing has to be written for that but in a type with
+/// private fields: see `Saving.Saver`.
+///
+///     bytes: List[Byte] = Bytes.save(player)
+///     again: Player = Bytes.load[Player](bytes.view()) else -> problem: LoadError { ... }
+///
+/// They are small, and only for a program whose types are the same: a field
+/// that came, went or is something else makes loading fail. `Json.save` is for
+/// what outlives that.
+///
+/// A type that has something which can't be saved, such as a reference or an open file, is an error
+/// when the program is compiled.
+save[T]: function (value: readonly T) bytes: List[Byte] {
+    out: ByteWriter = ByteWriter.new()
+    save_to[T](value, ref out)
+    bytes = @read(ref out.bytes)
+    @write(ref out.bytes, List[Byte].new())
+}
+
+/// Writes `value` to `out`, after what is there. `load_from` reads it.
+save_to[T]: function (value: readonly T, out: ref ByteWriter) nothing {
+    target: ByteSaving = ByteSaving {
+        out = ref out as ref unknown
+        types = KnownTypes.new()
+        lists = List[ListPlace].new()
+    }
+
+    saver: Saver = Saver.over[ByteSaving](ref target, ref byte_saver)
+    saver.value[T](value)
+}
+
+/// The `T` that `save` wrote. Whatever is wrong with the bytes is an error that says where.
+load[T]: function (bytes: MemoryView[Byte]) value: T else error: LoadError {
+    input: ByteReader = ByteReader.of(bytes)
+    value = load_from[T](ref input) else fail
+
+    input.finish() else -> why: ByteError {
+        error = LoadError.new(.Damaged($"{why.problem}"), $"byte {why.at}")
+        fail
+    }
+}
+
+/// The next `T` of `input`, which `save_to` wrote.
+load_from[T]: function (input: ref ByteReader) value: T else LoadError {
+    target: ByteLoading = ByteLoading {
+        input = ref input as ref unknown
+        types = KnownTypes.new()
+        lists = List[ListPlace].new()
+        error = .None
+        problem = .None
+    }
+
+    loader: Loader = Loader.over[ByteLoading](ref target, ref byte_loader)
+    value = loader.value[T]() else fail
+}
+
+private {
+    // A field of a type, or a variant of an either.
+    KnownPart: structure {
+        name: @byte_buffer
+        type_name: @byte_buffer
+        // The type of its last value, which the next one's nearly always is. -1 for none.
+        type: Int
+    }
+
+    KnownType: structure {
+        name: @byte_buffer
+        parts: List[KnownPart]
+        // Whether all of it is known.
+        is_whole: Bool
+        // For an either, which variants are known: each part's `type_name` is empty until then.
+        is_either: Bool
+    }
+
+    // A value that is being written or read.
+    KnownLevel: structure {
+        type: Int
+        // The part that is being written or read, -1 before the first. For an
+        // either, the one that is there.
+        part: Int
+        // For an either, whether what is in it came.
+        is_full: Bool
+        // For an either, whether nobody met the variant before.
+        is_first: Bool
+    }
+
+    // The types that were met, and where in them we are.
+    KnownTypes: structure {
+        all: List[KnownType]
+        by_name: Map[String, Int]
+        // The value that is being written or read. Its type is -1 outside of all.
+        level: KnownLevel
+        // Those around it, the innermost last.
+        around: List[KnownLevel]
+        // The type of the last value outside of all others.
+        outermost: Int
+
+        new: function () KnownTypes => KnownTypes {
+            all = List[KnownType].new()
+            by_name = Map[String, Int].new()
+            level = KnownLevel { type = -1, part = -1, is_full = false, is_first = false }
+            around = List[KnownLevel].new()
+            outermost = -1
+        }
+
+        // The type of the value that is being written or read.
+        type: function (self) ref KnownType => ref self.all.get(self.level.type)
+
+        // Whether the value ends as each of its type does.
+        is_as_before: function (self) is: Bool {
+            level: ref KnownLevel = ref self.level
+            type: ref KnownType = ref self.all.get(level.type)
+
+            is =
+                if type.is_either then not level.is_first
+                else type.is_whole and level.part + 1 == type.parts.get_count()
+        }
+
+        // Goes to the next part of the value: whether it is known, and is this one.
+        is_next_part: function (self, name: @byte_buffer, type_name: @byte_buffer) is: Bool {
+            level: ref KnownLevel = ref self.level
+            parts: ref List[KnownPart] = ref self.all.get(level.type).parts
+            level.part += 1
+            is = false
+
+            if level.part < parts.get_count() {
+                known: ref KnownPart = ref parts.get(level.part)
+                is = is_same_text(known.name, name) and is_same_text(known.type_name, type_name)
+            }
+        }
+
+        // Begins a value of the type `name`.
+        enter: function (self, name: @byte_buffer) nothing {
+            guess: Int = self.guess()
+            found: Int = guess
+
+            if guess < 0 {
+                found = self.find(name)
+                self.remember(found)
+            } else if not is_same_text(self.all.read(guess).name, name) {
+                @unlikely()
+                found = self.find(name)
+                self.remember(found)
+            }
+
+            self.around.add(self.level)
+            self.level = KnownLevel { type = found, part = -1, is_full = false, is_first = false }
+        }
+
+        leave: function (self) nothing {
+            self.level = self.around.pop() else {
+                return
+            }
+        }
+
+        // Which type a value here probably has.
+        guess: function (self) type: Int {
+            type = self.outermost
+
+            if self.level.type >= 0 {
+                type = -1
+                level: ref KnownLevel = ref self.level
+                parts: ref List[KnownPart] = ref self.all.get(level.type).parts
+
+                if level.part >= 0 and level.part < parts.get_count() {
+                    type = parts.get(level.part).type
+                }
+            }
+        }
+
+        remember: function (self, type: Int) nothing {
+            if self.level.type < 0 {
+                self.outermost = type
+                return
+            }
+
+            level: ref KnownLevel = ref self.level
+            parts: ref List[KnownPart] = ref self.all.get(level.type).parts
+
+            if level.part >= 0 and level.part < parts.get_count() {
+                parts.get(level.part).type = type
+            }
+        }
+
+        find: function (self, name: @byte_buffer) type: Int {
+            key: String = $"{name}"
+
+            if self.by_name.read(key) -> known: readonly Int {
+                type = known
+                return
+            }
+
+            type = self.all.get_count()
+
+            self.all.add(KnownType {
+                name = name
+                parts = List[KnownPart].new()
+                is_whole = false
+                is_either = false
+            })
+
+            self.by_name.add(key, type)
+        }
+    }
+
+    // A list that is being written or read.
+    ListPlace: structure {
+        // Where its first item begins.
+        start: Int
+        count: Int
+        // How many items are still to come.
+        left: Int
+    }
+
+    // Names are constants, so nearly always it is the same memory.
+    is_same_text: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) Bool =>
+        a.get_count() == b.get_count() and ((ref a.get(0)) == (ref b.get(0)) or Memory.equal_bytes(
+            a,
+            b
+        ))
+
+    ByteSaving: structure {
+        // A `ByteWriter`.
+        out: ref unknown
+        types: KnownTypes
+        lists: List[ListPlace]
+
+        writer: function (self) ref ByteWriter => self.out as ref ByteWriter
+
+        name: function (self, name: UnsafeSlice[Byte]) nothing {
+            self.writer().count(name.get_count())
+            self.writer().bytes.add_slice(name)
+        }
+
+        begin: function (self, type_name: @byte_buffer) nothing {
+            self.types.enter(type_name)
+        }
+
+        end: function (self) nothing {
+            if not self.types.is_as_before() {
+                @unlikely()
+                self.end_first()
+            }
+
+            self.types.leave()
+        }
+
+        // The end of a value that is the first of its type, or that isn't as it should be.
+        end_first: function (self) nothing {
+            level: KnownLevel = self.types.level
+            type: ref KnownType = ref self.types.type()
+
+            if type.is_either {
+                if level.is_first and not level.is_full {
+                    self.name("")
+                }
+            } else if level.part + 1 < type.parts.get_count() {
+                differs(type.name)
+            } else if not type.is_whole {
+                self.name("")
+                type.is_whole = true
+            }
+        }
+
+        // The next part of the value has the name `name` and is a `type_name`.
+        part: function (self, name: @byte_buffer, type_name: @byte_buffer) nothing {
+            if not self.types.is_next_part(name, type_name) {
+                @unlikely()
+                self.first_part(name, type_name)
+            }
+        }
+
+        // A part that no value of the type had before.
+        first_part: function (self, name: @byte_buffer, type_name: @byte_buffer) nothing {
+            type: ref KnownType = ref self.types.type()
+
+            if type.is_whole or self.types.level.part < type.parts.get_count() {
+                differs(type.name)
+            }
+
+            type.parts.add(KnownPart { name = name, type_name = type_name, type = -1 })
+            self.name(name)
+            self.name(type_name)
+        }
+
+        one_value: function (self, type_name: @byte_buffer) nothing {
+            self.part("=", type_name)
+        }
+
+        begin_either: function (self, names: ref function (index: Int) @byte_buffer) nothing {
+            type: ref KnownType = ref self.types.type()
+
+            if not type.is_whole {
+                learn_variants(ref type, names)
+                self.name("|")
+            }
+        }
+
+        variant_is: function (self, name: @byte_buffer, index: Int) nothing {
+            level: ref KnownLevel = ref self.types.level
+            known: ref KnownPart = ref self.types.type().parts.get(index)
+            level.part = index
+            self.writer().count(index)
+
+            if @byte_buffer_len(known.name) == 0x0 {
+                @unlikely()
+                known.name = name
+                level.is_first = true
+                self.name(name)
+            }
+        }
+
+        field: function (self, name: @byte_buffer, type_name: @byte_buffer) nothing {
+            level: ref KnownLevel = ref self.types.level
+
+            if self.types.type().is_either {
+                level.is_full = true
+
+                if level.is_first {
+                    self.name(type_name)
+                }
+
+                return
+            }
+
+            self.part(name, type_name)
+        }
+
+        begin_list: function (self, count: Int) nothing {
+            self.writer().count(count)
+
+            self.lists.add(ListPlace {
+                start = self.writer().bytes.get_count()
+                count = count
+                left = 0
+            })
+        }
+
+        // A count that is damaged is found by comparing it with the bytes that
+        // are left. So an item takes one at least, even if it has nothing in
+        // it.
+        end_list: function (self) nothing {
+            list: ListPlace = self.lists.pop() else {
+                return
+            }
+            loop if self.writer().bytes.get_count() - list.start < list.count {
+                self.writer().byte(0)
+            }
+        }
+
+        key: function (self, key: readonly String) nothing {
+            self.writer().text(key)
+        }
+
+        bool: function (self, value: Bool) nothing {
+            self.writer().bool(value)
+        }
+
+        int: function (self, value: Int64, size: Int) nothing {
+            match size {
+                0 => self.writer().compact_int(value)
+                1 => self.writer().int8(value.to_int8_wrapping())
+                2 => self.writer().int16(value.to_int16_wrapping())
+                4 => self.writer().int32(value.to_int32_wrapping())
+            } else {
+                self.writer().int64(value)
+            }
+        }
+
+        uint: function (self, value: Uint64, size: Int) nothing {
+            match size {
+                0 => self.writer().compact_uint(value)
+                1 => self.writer().byte(value.to_uint8_wrapping())
+                2 => self.writer().uint16(value.to_uint16_wrapping())
+                4 => self.writer().uint32(value.to_uint32_wrapping())
+            } else {
+                self.writer().uint64(value)
+            }
+        }
+
+        float: function (self, value: Float64) nothing {
+            self.writer().float64(value)
+        }
+
+        float32: function (self, value: Float32) nothing {
+            self.writer().float32(value)
+        }
+
+        text: function (self, value: readonly String) nothing {
+            self.writer().text(value)
+        }
+
+        blob: function (self, value: MemoryView[Byte]) is_done: Bool {
+            self.writer().blob(value)
+            is_done = true
+        }
+
+        none: function (self) nothing {
+            self.writer().byte(0)
+        }
+
+        begin_some: function (self, _may_be_none: Bool) nothing {
+            self.writer().byte(1)
+        }
+
+        end_some: function (self, _may_be_none: Bool) nothing {}
+    }
+
+    byte_saver: SaverTable[ByteSaving] {
+        begin = ref ByteSaving.begin
+        end = ref ByteSaving.end
+        one_value = ref ByteSaving.one_value
+        begin_either = ref ByteSaving.begin_either
+        variant = ref ByteSaving.variant_is
+        field = ref ByteSaving.field
+        begin_list = ref ByteSaving.begin_list
+        end_list = ref ByteSaving.end_list
+        begin_map = ref ByteSaving.begin_list
+        key = ref ByteSaving.key
+        end_map = ref ByteSaving.end_list
+        bool = ref ByteSaving.bool
+        int = ref ByteSaving.int
+        uint = ref ByteSaving.uint
+        float = ref ByteSaving.float
+        float32 = ref ByteSaving.float32
+        text = ref ByteSaving.text
+        blob = ref ByteSaving.blob
+        none = ref ByteSaving.none
+        begin_some = ref ByteSaving.begin_some
+        end_some = ref ByteSaving.end_some
+    }
+
+    ByteLoading: structure {
+        // A `ByteReader`.
+        input: ref unknown
+        types: KnownTypes
+        lists: List[ListPlace]
+        error: Optional[ByteError]
+        problem: Optional[LoadProblem]
+
+        reader: function (self) ref ByteReader => self.input as ref ByteReader
+
+        // Keeps why something failed, for `problem_of`.
+        failed: function (self, error: ByteError) went_well: Bool {
+            self.error = .Some(error)
+            went_well = false
+        }
+
+        changed: function (self, what: String) went_well: Bool {
+            self.problem = .Some(.Changed(what))
+            went_well = false
+        }
+
+        // Reads a name into `name`.
+        name: function (self, name: ref String) went_well: Bool {
+            went_well = true
+
+            name = self.reader().text() else -> error: ByteError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        begin: function (self, type_name: @byte_buffer) went_well: Bool {
+            self.types.enter(type_name)
+            went_well = true
+        }
+
+        end: function (self) went_well: Bool {
+            went_well = true
+
+            if not self.types.is_as_before() {
+                @unlikely()
+                went_well = self.end_first()
+            }
+
+            self.types.leave()
+        }
+
+        // The end of a value that is the first of its type, or that isn't as it should be.
+        end_first: function (self) went_well: Bool {
+            went_well = true
+            level: KnownLevel = self.types.level
+            type: ref KnownType = ref self.types.type()
+
+            if type.is_either {
+                if level.is_first and not level.is_full {
+                    found: String = ""
+                    went_well = self.name(ref found)
+
+                    if went_well and not found.is_empty() {
+                        went_well = self.changed(
+                            $"`{type.name}.{type.parts.get(level.part).name}` had a `{found}` in it"
+                        )
+                    }
+                }
+            } else if level.part + 1 < type.parts.get_count() {
+                went_well = self.changed(
+                    $"`{type.name}` had the field `{type.parts.get(level.part + 1).name}`"
+                )
+            } else if not type.is_whole {
+                found: String = ""
+                went_well = self.name(ref found)
+
+                if went_well and not found.is_empty() {
+                    went_well = self.changed($"`{type.name}` had the field `{found}`")
+                }
+
+                type.is_whole = true
+            }
+        }
+
+        // Compares the next part of the value with what was written.
+        part: function (self, name: @byte_buffer, type_name: @byte_buffer) went_well: Bool {
+            went_well = true
+
+            if not self.types.is_next_part(name, type_name) {
+                @unlikely()
+                went_well = self.first_part(name, type_name)
+            }
+        }
+
+        // A part that no value of the type had before, or one that isn't what it should be.
+        first_part: function (self, name: @byte_buffer, type_name: @byte_buffer) went_well: Bool {
+            went_well = true
+            level: ref KnownLevel = ref self.types.level
+            type: ref KnownType = ref self.types.type()
+
+            if level.part < type.parts.get_count() {
+                known: ref KnownPart = ref type.parts.get(level.part)
+
+                went_well = self.changed(
+                    $"`{type.name}` had the field `{known.name}`, a `{known.type_name}`"
+                )
+                return
+            }
+
+            if type.is_whole {
+                went_well = self.changed($"`{type.name}` had no field `{name}`")
+                return
+            }
+
+            old_name: String = ""
+            went_well = self.name(ref old_name)
+
+            if not went_well {
+                return
+            }
+
+            if not Memory.equal_bytes(old_name.byte_slice(), name) {
+                if old_name.is_empty() {
+                    went_well = self.changed($"`{type.name}` had no field `{name}`")
+                } else {
+                    went_well =
+                        self.changed($"`{type.name}` had `{old_name}` where it has `{name}`")
+                }
+
+                return
+            }
+
+            old_type: String = ""
+            went_well = self.name(ref old_type)
+
+            if not went_well {
+                return
+            }
+
+            if not Memory.equal_bytes(old_type.byte_slice(), type_name) {
+                went_well =
+                    self.changed($"`{type.name}.{name}` was a `{old_type}` and is a `{type_name}`")
+                return
+            }
+
+            type.parts.add(KnownPart { name = name, type_name = type_name, type = -1 })
+        }
+
+        one_value: function (self, type_name: @byte_buffer) Bool => self.part("=", type_name)
+
+        variant: function (
+            self,
+            names: ref function (index: Int) @byte_buffer,
+            index: ref Int
+        ) went_well: Bool {
+            went_well = true
+            type: ref KnownType = ref self.types.type()
+
+            if not type.is_whole {
+                @unlikely()
+                went_well = self.first_either(names)
+
+                if not went_well {
+                    return
+                }
+            }
+
+            raw: Uint64 = self.reader().compact_uint() else -> error: ByteError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+
+            if raw >= type.parts.get_count() as Int64 as @bit64 as Uint64 {
+                went_well = self.changed($"`{type.name}` has no variant {raw}")
+                return
+            }
+
+            index = raw.to_int_wrapping()
+            level: ref KnownLevel = ref self.types.level
+            known: ref KnownPart = ref type.parts.get(index)
+            level.part = index
+
+            if @byte_buffer_len(known.name) == 0x0 {
+                @unlikely()
+                went_well = self.first_variant(index, names(index))
+            }
+        }
+
+        // An either that is the first of its type.
+        first_either: function (
+            self,
+            names: ref function (index: Int) @byte_buffer
+        ) went_well: Bool {
+            type: ref KnownType = ref self.types.type()
+            mark: String = ""
+            went_well = self.name(ref mark)
+
+            if went_well and not Memory.equal_bytes(mark.byte_slice(), "|") {
+                went_well = self.changed($"`{type.name}` was no either")
+            }
+
+            learn_variants(ref type, names)
+        }
+
+        // A variant that nobody met before.
+        first_variant: function (self, index: Int, name: @byte_buffer) went_well: Bool {
+            type: ref KnownType = ref self.types.type()
+            old_name: String = ""
+            went_well = self.name(ref old_name)
+
+            if went_well and not Memory.equal_bytes(old_name.byte_slice(), name) {
+                went_well = self.changed(
+                    $"`{type.name}` had the variant `{old_name}` where it has `{name}`"
+                )
+            }
+
+            type.parts.get(index).name = name
+            self.types.level.is_first = true
+        }
+
+        field: function (
+            self,
+            name: @byte_buffer,
+            type_name: @byte_buffer,
+            is_there: ref Bool
+        ) went_well: Bool {
+            is_there = true
+            level: ref KnownLevel = ref self.types.level
+
+            if not self.types.type().is_either {
+                went_well = self.part(name, type_name)
+                return
+            }
+
+            went_well = true
+            level.is_full = true
+
+            if level.is_first {
+                @unlikely()
+                went_well = self.first_payload(name, type_name)
+            }
+        }
+
+        // What is in a variant that nobody met before.
+        first_payload: function (
+            self,
+            name: @byte_buffer,
+            type_name: @byte_buffer
+        ) went_well: Bool {
+            old_type: String = ""
+            went_well = self.name(ref old_type)
+
+            if went_well and not Memory.equal_bytes(old_type.byte_slice(), type_name) {
+                what: String = $"was a `{old_type}`"
+
+                if old_type.is_empty() {
+                    what = "had nothing in it"
+                }
+
+                went_well =
+                    self.changed($"`{self.types.type().name}.{name}` {what} and is a `{type_name}`")
+            }
+        }
+
+        begin_list: function (self, count: ref Optional[Int]) went_well: Bool {
+            went_well = true
+
+            found: Int = self.reader().count(1) else -> error: ByteError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+
+            self.lists.add(ListPlace {
+                start = self.reader().get_place()
+                count = found
+                left = found
+            })
+
+            count = .Some(found)
+        }
+
+        next_item: function (self, has_more: ref Bool) went_well: Bool {
+            went_well = true
+            list: ref ListPlace = ref self.lists.get(self.lists.get_count() - 1)
+            has_more = list.left > 0
+
+            if has_more {
+                list.left -= 1
+                return
+            }
+
+            // Behind what `end_list` filled up.
+            rest: Int = list.count - (self.reader().get_place() - list.start)
+
+            if self.lists.pop() -> _list: ListPlace {}
+
+            if rest > 0 {
+                self.reader().skip(rest) else -> error: ByteError {
+                    @unlikely()
+                    went_well = self.failed(error)
+                    return
+                }
+            }
+        }
+
+        begin_map: function (self) went_well: Bool {
+            _count: Optional[Int] = .None
+            went_well = self.begin_list(ref _count)
+        }
+
+        next_key: function (self, key: ref Optional[String]) went_well: Bool {
+            has_more: Bool = false
+            went_well = self.next_item(ref has_more)
+            key = .None
+
+            if went_well and has_more {
+                text: String = ""
+                went_well = self.name(ref text)
+                key = .Some(text)
+            }
+        }
+
+        bool: function (self, value: ref Bool) went_well: Bool {
+            went_well = true
+
+            value = self.reader().bool() else -> error: ByteError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        int: function (self, size: Int, value: ref Int64) went_well: Bool {
+            went_well = true
+
+            match size {
+                0 => {
+                    value = self.reader().compact_int() else -> error: ByteError {
+                        @unlikely()
+                        went_well = self.failed(error)
+                        return
+                    }
+                }
+                1 => {
+                    small: Int8 = self.reader().int8() else -> error: ByteError {
+                        @unlikely()
+                        went_well = self.failed(error)
+                        return
+                    }
+
+                    value = small
+                }
+                2 => {
+                    small: Int16 = self.reader().int16() else -> error: ByteError {
+                        @unlikely()
+                        went_well = self.failed(error)
+                        return
+                    }
+
+                    value = small
+                }
+                4 => {
+                    small: Int32 = self.reader().int32() else -> error: ByteError {
+                        @unlikely()
+                        went_well = self.failed(error)
+                        return
+                    }
+
+                    value = small
+                }
+            } else {
+                value = self.reader().int64() else -> error: ByteError {
+                    @unlikely()
+                    went_well = self.failed(error)
+                    return
+                }
+            }
+        }
+
+        uint: function (self, size: Int, value: ref Uint64) went_well: Bool {
+            went_well = true
+
+            match size {
+                0 => {
+                    value = self.reader().compact_uint() else -> error: ByteError {
+                        @unlikely()
+                        went_well = self.failed(error)
+                        return
+                    }
+                }
+                1 => {
+                    small: Byte = self.reader().byte() else -> error: ByteError {
+                        @unlikely()
+                        went_well = self.failed(error)
+                        return
+                    }
+
+                    value = small
+                }
+                2 => {
+                    small: Uint16 = self.reader().uint16() else -> error: ByteError {
+                        @unlikely()
+                        went_well = self.failed(error)
+                        return
+                    }
+
+                    value = small
+                }
+                4 => {
+                    small: Uint32 = self.reader().uint32() else -> error: ByteError {
+                        @unlikely()
+                        went_well = self.failed(error)
+                        return
+                    }
+
+                    value = small
+                }
+            } else {
+                value = self.reader().uint64() else -> error: ByteError {
+                    @unlikely()
+                    went_well = self.failed(error)
+                    return
+                }
+            }
+        }
+
+        float: function (self, value: ref Float64) went_well: Bool {
+            went_well = true
+
+            value = self.reader().float64() else -> error: ByteError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        float32: function (self, value: ref Float32) went_well: Bool {
+            went_well = true
+
+            value = self.reader().float32() else -> error: ByteError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        text: function (self, value: ref String) went_well: Bool {
+            went_well = true
+
+            value = self.reader().text() else -> error: ByteError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        blob: function (self, value: ref Optional[List[Byte]]) went_well: Bool {
+            went_well = true
+
+            bytes: List[Byte] = self.reader().blob() else -> error: ByteError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+
+            value = .Some(bytes)
+        }
+
+        begin_some: function (self, _may_be_none: Bool, is_there: ref Bool) went_well: Bool {
+            went_well = true
+
+            is_there = self.reader().bool() else -> error: ByteError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        end_some: function (self, _may_be_none: Bool) Bool => true
+
+        problem_of: function (self) problem: LoadProblem {
+            if self.problem.read() -> own: readonly LoadProblem {
+                problem = own
+            } else if self.error.read() -> error: readonly ByteError {
+                problem = .Damaged($"{error.problem}")
+            } else {
+                problem = .Missing
+            }
+        }
+
+        position: function (self) text: String {
+            at: Int = self.reader().get_place()
+
+            if self.error.read() -> error: readonly ByteError {
+                at = error.at
+            }
+
+            text = $"byte {at}"
+        }
+    }
+
+    byte_loader: LoaderTable[ByteLoading] {
+        begin = ref ByteLoading.begin
+        end = ref ByteLoading.end
+        one_value = ref ByteLoading.one_value
+        variant = ref ByteLoading.variant
+        field = ref ByteLoading.field
+        begin_list = ref ByteLoading.begin_list
+        next_item = ref ByteLoading.next_item
+        begin_map = ref ByteLoading.begin_map
+        next_key = ref ByteLoading.next_key
+        bool = ref ByteLoading.bool
+        int = ref ByteLoading.int
+        uint = ref ByteLoading.uint
+        float = ref ByteLoading.float
+        float32 = ref ByteLoading.float32
+        text = ref ByteLoading.text
+        blob = ref ByteLoading.blob
+        begin_some = ref ByteLoading.begin_some
+        end_some = ref ByteLoading.end_some
+        problem = ref ByteLoading.problem_of
+        position = ref ByteLoading.position
+    }
+
+    // An either has a part for each variant, whose name is empty until one is met.
+    learn_variants: function (
+        type: ref KnownType,
+        names: ref function (index: Int) @byte_buffer
+    ) nothing {
+        type.is_whole = true
+        type.is_either = true
+
+        loop if @byte_buffer_len(names(type.parts.get_count())) != 0x0 {
+            type.parts.add(KnownPart { name = "", type_name = "", type = -1 })
+        }
+    }
+
+    // A type's own `save` wrote other fields than for an earlier value.
+    differs: function (type_name: @byte_buffer) never {
+        @panic(
+            $"The `save` of `{type_name}` has to write the same fields every time. An `Optional` is for one that may be missing."
+        )
+    }
+}

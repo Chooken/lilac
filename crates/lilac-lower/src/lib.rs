@@ -64,6 +64,9 @@ pub struct Lowered {
     /// LIR symbol -> name as written in source (`Holder[@bit32].make`);
     /// stack traces print these.
     pub names: HashMap<String, String>,
+    /// The calls that `@fields` and `@build` wrote out, with the fields they
+    /// are for ([`HirProgram::field_calls`]).
+    pub field_calls: lilac_ir::FieldCalls,
     /// LIR symbol of every function instance.
     pub symbols: HashMap<FuncKey, Symbol>,
     /// LIR symbol -> the function's named variables, for debug
@@ -116,6 +119,19 @@ pub fn lower(
             lower.symbols.get(&key).cloned()
         })
         .collect();
+    let symbol = |key: &FuncKey| {
+        lower
+            .symbols
+            .get(key)
+            .map(|symbol| symbol.as_str().to_owned())
+    };
+    let field_calls = hir
+        .field_calls
+        .iter()
+        .filter_map(|((caller, callee), fields)| {
+            Some(((symbol(caller)?, symbol(callee)?), fields.join(" and ")))
+        })
+        .collect();
     let type_names = lower
         .type_names
         .iter()
@@ -127,6 +143,7 @@ pub fn lower(
     Lowered {
         module,
         names: lower.names,
+        field_calls,
         symbols: Arc::unwrap_or_clone(lower.symbols),
         variables: lower.variables,
         type_names,

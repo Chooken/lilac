@@ -143,6 +143,57 @@ never used twice. Here the names do that. Each is written once for a file, so it
 
 **To decide when it is built:** its name, and how `load` asks for an old name.
 
+## What others do, and what we took from it
+
+Looked up before 30.4 was built. *Read* is the page or the code itself; *summary* is only what a search says of it.
+
+| Who | What they do | What we took |
+|---|---|---|
+| [Serde](https://serde.rs/deserialize-struct.html), Rust (read) | Every field goes into an `Option` first, then the structure is made. A name twice and one that is missing are errors. A unit in between any type and any format | The same order: fields first, the value last. A name twice is an error in `load` |
+| [Zig's `std.json`](https://raw.githubusercontent.com/ziglang/zig/master/lib/std/json/static.zig) (read) | Walks the fields when compiling. Fills an `undefined` structure, and notes which fields it saw. Defaults from the type. An either is an object with one name | An either as an object with one name, and defaults from the type. Not the half filled structure |
+| [Swift's plan for a new `Codable`](https://forums.swift.org/t/the-future-of-serialization-deserialization-apis/78585) (read) | Away from asking for fields in any order through a dictionary, and from types that are only known while running | Fields are taken in the order they stand in. Only when that isn't ours is there an index |
+| [Reflection in C++26](https://arxiv.org/abs/2611.30250) (read) | 200 structures walked by the compiler take 0.6 s, where libraries that do it with templates take about 4 | The compiler writes the walk out, not templates |
+| [simdjson with C++26](https://simdjson.github.io/simdjson_talks/cppcon2025/cppcon_2025_slides.pdf) (summary) | Code made for each type at the speed of hand-written code | The aim, for `Json` |
+| [facet](https://fasterthanli.me/articles/introducing-facet-reflection-for-rust), Rust (summary) | One table for each type instead of code. Builds faster and runs 3 to 6 times slower | Not taken. It is the way out if 200 types cost too much to build |
+| [Serde's `cautious`](https://docs.rs/crate/serde/1.0.195/source/src/de/size_hint.rs) (summary) | Room for 1 MiB at most from a count that nobody checked | The same, with 4 KiB, since lists are in lists |
+
+Nothing speaks against the plan. What Swift warns of, one abstraction over every format, is there: `Saver` calls a format through a table, as
+`Io.Writer` does. That costs a jump for each value.
+
+## How it was built (30.4)
+
+- **The compiler's part** is as above. `@read_variant` gives a `@bit_native`, not an `Int`, since the compiler knows no type of a library.
+- **The error names the field** by itself: the compiler remembers which of the calls it wrote is for which field, and an error reached
+  through one says so. No library has to do anything for it.
+- **A library that is mounted no longer reaches the private fields of a type in the project's root namespace.** By the rule
+  as it was written, everything is under the root, so `Standard` did, and saved them. They are refused now, like all others.
+- **`LoadError` is small** and has the rest behind it, made only when something fails. With all of it in place, a number took twice as long to load.
+- **Types in one another** go about 60 deep, or 30 with a `List` at each step, before the compiler's limit for generics stops it (`E051`).
+  That is a chain of 60 different types, not a value that is 60 deep.
+
+The best of a few dozen runs, taking turns, on a computer that was in use:
+
+| 200,000 records, Release | By hand | By itself |
+|---|---|---|
+| Bytes, written | 15 ms | 21 ms |
+| Bytes, read | 19 ms | 37 ms |
+| JSON, written | 244 ms | 235 ms |
+| JSON, read | 275 ms | 275 ms |
+
+The bytes are 9.6 MB by itself and 14.7 MB by hand, since `save` writes an `Int` in as few bytes as it needs. JSON is held up by its floats (30.6).
+
+**200 made-up structures and 40 eithers, with a list of each**, in one program:
+
+| | Nothing saved | JSON by hand | JSON by itself | JSON and bytes by itself |
+|---|---|---|---|---|
+| Lines of code | 2,570 | 22,080 | 2,590 | 2,590 |
+| Debug, from nothing | 3 to 8 s, 2.1 MB | | 6 s, 10.4 MB | 7 s, 10.6 MB |
+| Release, from nothing | 7 to 10 s, 0.3 MB | 52 s, 2.8 MB | 50 s, 3.4 MB | 50 s, 3.5 MB |
+
+So a saved type costs about 0.2 s and 13 KB in Release, and no less when it is written by hand. A second format is nearly free, since it is a table and not
+more code. `@build` was slow at first for structures with many fields: with a way out for each field, all the
+fields before it were dropped there again. There is one way out now, and the code grows with the fields and not with their square.
+
 ## What was considered
 
 - **A word on the type**, such as `saved structure`. It is one more thing on every definition, and says little that the call doesn't.

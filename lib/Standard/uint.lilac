@@ -607,4 +607,22 @@ Uint: structure {
 
     /// The bits in binary, at this type's width: `{n.binary()}`.
     binary: function (self: Uint) Binary => Binary { value = @extend_zero(self.data) }
+
+    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
+    WRITES_ONE_VALUE: Bool => true
+
+    /// Writes it for `Json.save`, `Bytes.save` and every other format.
+    save: function (self: readonly Uint, to: ref Saving.Saver) nothing {
+        to.uint(self as Uint64, 0)
+    }
+
+    /// Reads what `save` wrote.
+    load: function (from: ref Saving.Loader) value: Uint else error: Saving.LoadError {
+        wide: Uint64 = from.uint(0) else fail
+
+        value = wide.to_uint() else {
+            error = from.too_large()
+            fail
+        }
+    }
 }

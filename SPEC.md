@@ -673,7 +673,11 @@ Numeric intrinsic names are width-suffixed: `_8`/`_16`/`_32`/`_64` select the `@
 | **`@layout_offset`** | `(T, index: @bit_native): @bit_native` | Leaf `index`'s offset in bytes from the start of `T`, in its C layout. Past the last traps. |
 | **`@layout_size`** | `(T, index: @bit_native): @bit_native` | Leaf `index`'s size in bytes. Past the last traps. |
 | **`@layout_scalar`** | `(T, index: @bit_native): @byte_buffer` | Leaf `index`'s type as written (`"@fbit32"`, `"ref Node"`). Past the last traps. |
-| **`@fields`** | `(value, visitor)`, a statement | For each field of the structure `value` the call can see, in order, calls the hook `@field(visitor, name: @byte_buffer, ref field)`: the overload whose parameters are exactly the visitor's type, `@byte_buffer` and the field's type (a `ref` field passes the reference it holds). Each operand is a place or a `ref` of one; a call it reads through runs once. A field with no overload, a value that is not a structure, and `@fields` as a value are `E098`. |
+| **`@fields`** | `(value, visitor)`, a statement | For each field of the structure `value` the call can see, in order, calls the hook `@field(visitor, name: @byte_buffer, ref field)`: the overload whose parameters are exactly the visitor's type, `@byte_buffer` and the field's type (a `ref` field passes the reference it holds). Each operand is a place or a `ref` of one; a call it reads through runs once. A type of field with no overload goes to the visitor's own `@field[T]`, if its body has one ([Any type at all](#any-type-at-all)). Of an `either`, it calls the visitor's `@variant`, then `@field` for what is in it. A field that neither takes, a value of another kind, and `@fields` as a value are `E098`. |
+| **`@build`** | `(T, source): T else E` | A new `T`, made of what `source` gives for each field ([Any type at all](#any-type-at-all)). A call that can fail. |
+| **`@sees_all_fields`** | `(T)` or `(value)` | Whether `@fields` walks all of a `T` from here, as a `@bit8` constant: `T` is a structure with no private field that this code can't reach, or an `either`. Behind it where it is false, `@fields` and `@build` ask for nothing. |
+| **`@variant_count`** | `(T)` or `(value)` | How many variants the `either` `T` has, as a `@bit_native` constant; 0 for any other type. |
+| **`@variant_name`** | `(T, index: @bit_native): @byte_buffer` | The name of variant `index` of the `either` `T`, counting from 0. Past the last traps. |
 | **`@embed_file`** | `(path): @byte_buffer` | The bytes of the file at `path`, a constant. `path` is a string literal, relative to the folder of the source file it is written in; a file that cannot be read is `E104` where the call is checked. The bytes of one with 16 or more start at an address that is a multiple of 16, so it may hold a table of numbers. |
 | **`@type_name`** | `(T): @byte_buffer` | `T` as written, with its namespace and generic arguments (`"Standard.Collections.List[Standard.Int]"`), a constant. |
 
@@ -1906,8 +1910,9 @@ and the root is always in it. Loading a namespace also loads its ancestors
 another import. A namespace automatically sees every item of its
 ancestor namespaces — public items by *ancestor reach* and private items by
 *descendant reach* (a `private` item is visible to its defining namespace and its
-descendants). The root is an ancestor of all, so root declarations are usable
-everywhere with no import. `using` is only needed for **non-ancestor**
+descendants). The root is an ancestor of all the project's own, so root declarations are usable
+everywhere in it with no import. A mounted library doesn't see them, so a program may have a
+`List` or a `Map` of its own (`@root` names the program where a library has to). `using` is only needed for **non-ancestor**
 namespaces, and it imports only their public items.
 
 **`private`.** `private { … }` may wrap items at file top level and at
@@ -2270,6 +2275,38 @@ arguments (an operator, a conversion, a direct `@hook(...)` call): a
 since every drop or copy of the type uses them. A hook no instance uses is
 checked like an unused generic, with `T` left abstract.
 A top-level hook may not be generic: a blanket `@add[T](T, T)` stays `E052`.
+
+### Any type at all
+
+A library can take a value of any type apart, and make one, with functions in the bodies of its own types.
+Like `@from_values` they are no hooks: the compiler finds them in that one body, no call names them, and
+they may be generic and may fail.
+
+```lilac
+Visitor: scoped structure {
+    @field[T]: function (self, name: @byte_buffer, value: readonly T) nothing { … }
+    @variant: function (self, name: @byte_buffer, index: @bit_native) nothing { … }
+}
+
+Source: scoped structure {
+    @read_field[T]: function (self, name: @byte_buffer) value: T else error: E { … }
+    @read_variant[T]: function (self) index: @bit_native else error: E { … }
+}
+```
+
+- **`@fields(value, visitor)`** calls `@field[T]` for each field whose type has no `@field` hook of its own for that
+  visitor. A field that is a reference has no `T`, so it is `E098`. When `value` is an `either`, `@variant` is
+  called first with the name and the place of the variant it holds, then `@field` with the same name for what is in it.
+- **`@build(T, source)`** is a new `T`, as if its literal were written out where the call stands. For a structure, each
+  field in order is what `@read_field[F](source, "name")` gives, with `F` the field's type. For an `either`, `@read_variant[T]`
+  says which variant, by its place, and `@read_field` with the variant's name gives what is in it. When one fails, the call fails with its
+  error, and what was made before that is dropped. So nobody sees half a value, and none is ever made of zeros.
+- `@build` needs to reach every field of `T`, and none may be a reference (`E098`). It is a call that can fail, so the failure has
+  to be handled (`E057`). A place that `@read_variant` gives and `T` doesn't have traps.
+- Another shape of one of these functions is `E022`.
+
+A `@compile_error` that a program reaches through such a call names the field it is about, in `E031`: "this is about the
+field `Player.weapon`, a `File`".
 
 ### Inline Declarations
 

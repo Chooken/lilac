@@ -201,6 +201,16 @@ Numbers, texts and runs of bytes, one after another, for a file or another progr
   and its numbers a `JsonNumber`, which keeps every digit.
 - A `JsonError` says which line and column, and which `JsonProblem`.
 
+## `Standard.Saving`
+
+Any value, saved and loaded whole, with nothing to write for a type that has no private fields.
+
+- **`Json.save(player)`** and **`Json.load[Player](text)`** go by the names of the fields, so a save outlives most changes
+  to a type. **`Bytes.save`** and **`Bytes.load`** are several times smaller and quicker, and only for a type that is still the same.
+- A type with private fields has two methods: `save` with a **`Saver`** and `load` with a **`Loader`**, a line each.
+- A **`LoadError`** says where, such as `bag[3].price`, and which **`LoadProblem`**.
+- A **`SaverTable`** and a **`LoaderTable`** are a format of your own.
+
 ## `Standard.Terminal`
 
 - **Color and style:** `red(text)`, `bold(text)` and the others, or a `Style` with

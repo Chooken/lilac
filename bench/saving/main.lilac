@@ -7,10 +7,13 @@
 
 using Standard
 using Standard.Bytes
+using Standard.Bytes as Bytes
 using Standard.Collections
 using Standard.Io
 using Standard.Json
+using Standard.Json as Json
 using Standard.Random
+using Standard.Saving
 using Standard.Os as Os
 
 RECORDS: Int => 200000
@@ -31,6 +34,7 @@ main: function () nothing {
     loop if round < 3 {
         time_bytes(records)
         time_json(records)
+        time_automatic(records)
         round += 1
     }
 }
@@ -130,6 +134,34 @@ read_bytes: function (bytes: MemoryView[Byte]) records: List[Record] else ByteEr
     }
 
     input.finish() else fail
+}
+
+// The same records by `save` and `load`, which nothing was written for.
+time_automatic: function (records: readonly List[Record]) nothing {
+    start: @bit64 = Os.monotonic_nanos()
+    bytes: List[Byte] = Bytes.save(records)
+    report("bytes, saved", bytes.get_count(), start)
+
+    start = Os.monotonic_nanos()
+    read: List[Record] = Bytes.load[List[Record]](bytes.view()) else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    report("bytes, loaded", bytes.get_count(), start)
+    check(records, read)
+
+    start = Os.monotonic_nanos()
+    text: String = Json.save(records)
+    size: Int = text.bytes().get_count()
+    report("JSON, saved", size, start)
+
+    start = Os.monotonic_nanos()
+    again: List[Record] = Json.load[List[Record]](text) else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    report("JSON, loaded", size, start)
+    check(records, again)
 }
 
 time_json: function (records: readonly List[Record]) nothing {

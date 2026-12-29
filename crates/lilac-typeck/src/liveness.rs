@@ -275,6 +275,7 @@ impl Walk {
             | HirExprKind::SizeOf(_)
             | HirExprKind::AlignOf(_)
             | HirExprKind::Unanswered
+            | HirExprKind::Unset
             | HirExprKind::Assumed { base: None, .. }
             | HirExprKind::CompileError { .. }
             | HirExprKind::Poison => live,

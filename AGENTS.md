@@ -370,6 +370,21 @@
   (`PoolRegion.not_queued`). A lock nobody may panic under is taken by `lock_briefly`.
   `own_memory.lilac` is the memory that goes whole. Change `RawMutex`, `Condvar` or `RwLock` together with
   `lock_models.rs`, and run `tests/contained` (`contained.rs`) some twenty times after a change.
+- Taking apart and making values of any type (SPEC "Any type at all", `docs/saving-plan.md`): `@field[T]`, `@variant`,
+  `@read_field[T]` and `@read_variant[T]` in a type's body are `DefKind::Func`s like `@from_values`
+  (`lilac_resolve::is_body_function`), found by `Checker::body_function`, their shapes checked by `check_body_function`
+  (`fields.rs`). `@fields` takes an exact `@field` hook first, then the visitor's `@field[T]`, and makes a `match` of an
+  either. `@build(T, source)` (`build.rs`) is a call of the generated `@builtin.build[T, S, E]`, whose body per instance
+  is `build_body`'s: `read_field`s, each passing its failure on, then the literal. So ownership and failures are the ordinary rules.
+  What is private is judged where `@build` stands, not in that body. `HirProgram::field_calls` says which of these calls is for which
+  field, and an `E031` names it (`dce::fields_behind`). A member test that is known true rules out the code where it would have to be
+  false (`Assumption::never`), and `@fields` and `@build` in ruled out code of an instance do nothing (`Checker::is_left_out`).
+- `Standard.Saving` (`docs/saving-plan.md`): `Saver` and `Loader` are handles over a format's table, as `Io.Writer` is.
+  `value[T]` takes a type's `save`/`load` methods, else its fields if it sees all, else is a `@compile_error`. A type whose methods write
+  one value says so with `WRITES_ONE_VALUE`; `may_be_none` is for one that could look like an empty `Optional`. The formats are
+  `Json/saving.lilac` and `Bytes/saving.lilac`: in bytes each type's fields are written with its first value (`KnownTypes`),
+  the loader learns them in the same order, and the first-time paths are functions of their own, called behind `@unlikely()`.
+  A failure is `false` in the tables and a `LoadError` in the handles. The integers' methods come from `numeric_types.pl`.
 - Reflection tests (`lilac-typeck/src/reflect.rs`, `docs/reflection-plan.md`):
   `@has_field`/`@has_method`/`@has_function`/`@has_constant`
   (`T, name, type`), `@has_variant` (`T, Name`, then the payload type

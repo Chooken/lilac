@@ -1,0 +1,156 @@
+// `@build(T, source)` makes a `T` of what `source`'s `@read_field` and
+// `@read_variant` give, `@fields` walks an either through `@variant` and takes a
+// visitor's own `@field[T]`, and `@variant_count`, `@variant_name` and
+// `@sees_all_fields` say what a type is. No library has a part in it.
+
+using Standard
+using Standard.Collections
+using Transcript
+using *.Safe
+
+/// Says when it is dropped.
+Noisy: structure {
+    name: String
+
+    @on_drop: function (self) nothing {
+        if not self.name.is_empty() {
+            print($"-{self.name} ")
+        }
+    }
+}
+
+Point: structure {
+    x: Int
+    y: Int
+}
+
+Shape: either {
+    Nothing
+    Dot: Point
+    Both: Trio
+}
+
+Trio: structure {
+    first: Noisy
+    second: Noisy
+    third: Noisy
+}
+
+Pair[A, B]: structure {
+    one: A
+    two: B
+}
+
+/// Gives each field, and fails at the `stop`th.
+Source: structure {
+    count: Int
+    stop: Int
+    variant: @bit_native
+
+    @read_field[T]: function (self, name: @byte_buffer) value: T else reason: String {
+        self.count += 1
+        print($"{name} ")
+
+        if self.count == self.stop {
+            reason = $"no {name}"
+            fail
+        }
+
+        value = make[T](ref self) else fail
+    }
+
+    @read_variant[T]: function (self) index: @bit_native else reason: String {
+        print($"{@variant_name(T, self.variant)}? ")
+        index = self.variant
+        reason = ""
+    }
+}
+
+make[T]: function (from: ref Source) value: T else reason: String {
+    if @is_same(T, Int) {
+        value = @read(ref from.count as ref unknown as ref T)
+    } else if @is_same(T, Noisy) {
+        noisy: Noisy = Noisy { name = $"n{from.count}" }
+        value = @read(ref noisy as ref unknown as ref T)
+        @write(ref noisy, Noisy { name = "" })
+    } else if @sees_all_fields(T) {
+        value = @build(T, from) else fail
+    } else {
+        reason = "nothing makes one"
+        fail
+    }
+}
+
+try[T]: function (stop: Int, variant: @bit_native) nothing {
+    source: Source = Source { count = 0, stop = stop, variant = variant }
+
+    if make[T](ref source) -> value: T {
+        show(value)
+        print("| ")
+    } else -> reason: String {
+        print($"{reason} ")
+    }
+
+    print("\n")
+}
+
+/// Takes every type of field, and `Int`s in a way of their own.
+Shower: structure {
+    depth: Int
+
+    @field[T]: function (self, name: @byte_buffer, value: readonly T) nothing {
+        print($"{name}")
+        show_in(value, ref self)
+    }
+
+    @variant: function (self, name: @byte_buffer, index: @bit_native) nothing {
+        print($"#{index as Uint}{name} ")
+    }
+}
+
+@field: function (_visitor: ref Shower, name: @byte_buffer, value: readonly Int) nothing {
+    print($"{name}={value} ")
+}
+
+show[T]: function (value: readonly T) nothing {
+    shower: Shower = Shower { depth = 0 }
+    show_in(value, ref shower)
+}
+
+show_in[T]: function (value: readonly T, shower: ref Shower) nothing {
+    if @sees_all_fields(T) {
+        print("( ")
+        @fields(value, shower)
+        print(") ")
+    } else {
+        print("? ")
+    }
+}
+
+program: function () nothing {
+    try[Point](0, 0x0)
+    try[Pair[Point, Int]](0, 0x0)
+
+    // What was made before a field fails is dropped, and nothing else is.
+    try[Trio](3, 0x0)
+    try[Trio](0, 0x0)
+
+    try[Shape](0, 0x0)
+    try[Shape](0, 0x1)
+    try[Shape](3, 0x2)
+    try[Shape](0, 0x2)
+
+    print(
+        $"{@variant_count(Shape) as Uint} {@variant_count(Point) as Uint} {@variant_count(Int) as Uint} {@variant_name(Shape, 0x2)}\n"
+    )
+    print(
+        $"{@sees_all_fields(Point) as Bool} {@sees_all_fields(Shape) as Bool} {@sees_all_fields(Locked) as Bool} {@sees_all_fields(Int) as Bool} {sees_itself() as Bool}\n"
+    )
+}
+
+test "build_values" {
+    program()
+    expect_printed(
+        "x y ( x=1 y=2 ) | \none x y two ( one( x=2 y=3 ) two=4 ) | \nfirst second third -n2 -n1 no third \nfirst second third ( first( name? ) second( name? ) third( name? ) ) | -n1 -n2 -n3 \nNothing? ( #0Nothing ) | \nDot? Dot x y ( #1Dot Dot( x=2 y=3 ) ) | \nBoth? Both first second -n2 no second \nBoth? Both first second third ( #2Both Both( first( name? ) second( name? ) third( name? ) ) ) | -n2 -n3 -n4 \n3 0 0 Both\ntrue true false false true\n"
+    )
+}

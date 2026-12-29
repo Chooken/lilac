@@ -1323,6 +1323,19 @@ String: structure {
             equal = Unicode.canonically_equal(text, literal)
         }
     }
+
+    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
+    WRITES_ONE_VALUE: Bool => true
+
+    /// Writes it for `Json.save`, `Bytes.save` and every other format.
+    save: function (self: readonly String, to: ref Saving.Saver) nothing {
+        to.text(self)
+    }
+
+    /// Reads what `save` wrote.
+    load: function (from: ref Saving.Loader) value: String else error: Saving.LoadError {
+        value = from.text() else fail
+    }
 }
 
 private {

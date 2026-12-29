@@ -161,6 +161,33 @@ sub hex_max {
     return '0x' . ($signed ? '7' . ('F' x ($digits - 1)) : 'F' x $digits);
 }
 
+# The two methods that save and load, for a type whose `$read` gives a `$wide`.
+sub saving {
+    my ($name, $save, $read, $wide, $narrow, $may_fail) = @_;
+    my $text = "\n    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.\n    WRITES_ONE_VALUE: Bool => true\n";
+    $text .= "\n    /// Writes it for `Json.save`, `Bytes.save` and every other format.\n";
+    $text .= "    save: function (self: readonly $name, to: ref Saving.Saver) nothing {\n        $save\n    }\n";
+    $text .= "\n    /// Reads what `save` wrote.\n";
+    $text .= "    load: function (from: ref Saving.Loader) value: $name else error: Saving.LoadError {\n";
+    if ($wide eq $name) {
+        $text .= "        value = $read else fail\n";
+    } elsif ($may_fail) {
+        $text .= "        wide: $wide = $read else fail\n\n        value = $narrow else {\n            error = from.too_large()\n            fail\n        }\n";
+    } else {
+        $text .= "        wide: $wide = $read else fail\n        value = $narrow\n";
+    }
+    return $text . "    }\n";
+}
+
+# `saving` for an integer of `$bits`.
+sub int_saving {
+    my ($name, $bits, $signed) = @_;
+    my $size = $bits eq 'native' ? 0 : $bits / 8;
+    my ($kind, $wide) = $signed ? ('int', 'Int64') : ('uint', 'Uint64');
+    return saving($name, "to.$kind(self" . ($wide eq $name ? '' : " as $wide") . ", $size)",
+        "from.$kind($size)", $wide, 'wide.to_' . method_name($name) . '()', 1);
+}
+
 sub int_file {
     my ($t) = @_;
     my ($name, $bits, $signed) = @$t;
@@ -713,6 +740,8 @@ sub int_file {
     $text .= "    hex: function (self: $name) Hex => Hex { value = $bits64 }\n\n";
     $text .= "    /// The bits in binary, at this type's width: `{n.binary()}`.\n";
     $text .= "    binary: function (self: $name) Binary => Binary { value = $bits64 }\n}\n";
+    $text =~ s/\n\}\n\z/\n/ or die "no end of $name";
+    $text .= int_saving($name, $bits, $signed) . "}\n";
     return $text;
 }
 
@@ -1347,6 +1376,11 @@ sub float_file {
     $text .= "    hex: function (self: $name) Hex => Hex { value = $bits64 }\n\n";
     $text .= "    /// The IEEE 754 bits in binary: `{x.binary()}`.\n";
     $text .= "    binary: function (self: $name) Binary => Binary { value = $bits64 }\n}\n";
+    $text =~ s/\n\}\n\z/\n/ or die "no end of $name";
+    $text .= ($bits == 64
+        ? saving($name, 'to.float(self)', 'from.float()', $name, '', 0)
+        : saving($name, 'to.float32(self' . ($bits == 16 ? ' as Float32' : '') . ')', 'from.float32()', 'Float32',
+            'wide.to_float16_rounded()', 0)) . "}\n";
     return $text;
 }
 
@@ -1455,6 +1489,8 @@ sub bits_file {
     $text .= "    hex: function (self: $name) Hex => Hex { value = $bits64 }\n\n";
     $text .= "    /// The bits in binary, no leading zeros: `{bits.binary()}`.\n";
     $text .= "    binary: function (self: $name) Binary => Binary { value = $bits64 }\n}\n";
+    $text =~ s/\n\}\n\z/\n/ or die "no end of $name";
+    $text .= saving($name, "self.to_uint$bits().save(ref to)", "$u.load(ref from)", $u, 'wide.to_bits()', 0) . "}\n";
     return $text;
 }
 

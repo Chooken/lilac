@@ -1,0 +1,596 @@
+// `Loader`: how a value of any type is made again from what a `Saver` wrote.
+
+using Standard
+using Standard.Collections
+using Standard.Memory
+
+/// What a value is loaded from, whatever the format: `Json.load` and `Bytes.load` make one. A
+/// type meets it in its method `load`, which `Saver` shows. There, `@build(Account, from)` is a new
+/// `Account` with each field read, and `from.field[Int]("balance")` reads one alone.
+///
+/// Nothing it reads is trusted. Whatever is wrong is a `LoadError` that says where.
+Loader: scoped structure {
+    private {
+        target: ref unknown
+        functions: ref LoaderFunctions
+        depth: Int
+        // Whether a type's own `load` was called and hasn't read anything yet.
+        is_fresh: Bool
+        // The `DEFAULT` of the type that is being loaded, if it has one.
+        default: ref function (name: @byte_buffer, into: ref unknown) Bool
+    }
+
+    /// A loader from `target`, whose format is what `table` does: for a format of your own.
+    over[T]: function (target: ref T, table: readonly LoaderTable[T]) loader: Loader {
+        loader = Loader {
+            target = ref target as ref unknown
+            functions = ref table as ref unknown as ref LoaderFunctions
+            depth = 0
+            is_fresh = false
+            default = ref no_default
+        }
+    }
+
+    /// Reads the field `name`. When it is missing it is what it is in the
+    /// type's constant `DEFAULT`, or `.None` for an `Optional`. Otherwise that
+    /// is an error.
+    field[T]: function (self, name: @byte_buffer) value: T else error: LoadError {
+        self.is_fresh = false
+        is_there: Bool = false
+
+        if not self.functions.field(self.target, name, @type_name(T), ref is_there) {
+            @unlikely()
+            error = self.problem()
+            fail
+        }
+
+        if not is_there {
+            @unlikely()
+            value = missing[T](ref self, name) else fail
+            return
+        }
+
+        value = self.value[T]() else -> why: LoadError {
+            @unlikely()
+            error = why
+            error.within_field(name)
+            fail
+        }
+    }
+
+    /// Reads what stands here as a `T`, which `Saver.value` wrote.
+    value[T]: function (self) value: T else LoadError {
+        self.note_one_value(@type_name(T)) else fail
+
+        if @has_function(T, load, function (ref Loader) T else LoadError) {
+            check_both_ways[T]()
+
+            if writes_one_value[T]() {
+                value = T.load(ref self) else fail
+                return
+            }
+
+            outer: ref function (name: @byte_buffer, into: ref unknown) Bool = self.default
+            self.begin(@type_name(T)) else fail
+            self.default = ref default_of[T]
+            self.is_fresh = true
+            value = T.load(ref self) else fail
+            self.is_fresh = false
+            self.default = outer
+            self.end() else fail
+        } else if @sees_all_fields(T) {
+            outer: ref function (name: @byte_buffer, into: ref unknown) Bool = self.default
+            self.begin(@type_name(T)) else fail
+            self.default = ref default_of[T]
+            value = @build(T, self) else fail
+            self.default = outer
+            self.end() else fail
+        } else {
+            value = refuse_to_load[T]()
+        }
+    }
+
+    /// `why` as the error of what is read here: for a value that is there and
+    /// can't be right, such as an age below 0.
+    refuse: function (self, why: String) LoadError =>
+        self.fault(.Refused(why))
+
+    /// What `@build` calls for each field.
+    @read_field[T]: function (self, name: @byte_buffer) value: T else LoadError {
+        value = self.field[T](name) else fail
+    }
+
+    /// What `@build` calls to know which variant of an either to make.
+    @read_variant[T]: function (self) index: @bit_native else error: LoadError {
+        self.is_fresh = false
+        found: Int = 0
+
+        if not self.functions.variant(self.target, ref variant_names[T], ref found) {
+            @unlikely()
+            error = self.problem()
+            fail
+        }
+
+        // The format looked it up by those names.
+        if found < 0 or found >= (@variant_count(T) as Int) {
+            @panic("the format gave a variant that isn't there")
+        }
+
+        index = found as @bit_native
+    }
+
+    /// Before the items of a list: how many there are, if the format says so before.
+    begin_list: function (self) count: Optional[Int] else error: LoadError {
+        self.note_one_value("a list") else fail
+        self.deepen() else fail
+        count = .None
+
+        if not self.functions.begin_list(self.target, ref count) {
+            @unlikely()
+            error = self.problem()
+            fail
+        }
+    }
+
+    /// Whether there is another item. After the last one, the list is behind.
+    next_item: function (self) has_more: Bool else error: LoadError {
+        has_more = false
+
+        if not self.functions.next_item(self.target, ref has_more) {
+            @unlikely()
+            error = self.problem()
+            fail
+        }
+
+        if not has_more {
+            self.depth -= 1
+        }
+    }
+
+    /// Before the values of a map, each of which `next_key` goes to.
+    begin_map: function (self) nothing else error: LoadError {
+        self.note_one_value("a map") else fail
+        self.deepen() else fail
+
+        if not self.functions.begin_map(self.target) {
+            @unlikely()
+            error = self.problem()
+            fail
+        }
+    }
+
+    /// The next key, whose value then follows. After the last one, the map is behind.
+    next_key: function (self) key: Optional[String] else error: LoadError {
+        key = .None
+
+        if not self.functions.next_key(self.target, ref key) {
+            @unlikely()
+            error = self.problem()
+            fail
+        }
+
+        if key.is_none() {
+            self.depth -= 1
+        }
+    }
+
+    /// Reads `true` or `false`.
+    bool: function (self) value: Bool else error: LoadError {
+        self.note_one_value("a bool") else fail
+        value = false
+
+        if not self.functions.bool(self.target, ref value) {
+            @unlikely()
+            error = self.problem()
+            fail
+        }
+    }
+
+    /// Reads what `Saver.int` wrote with the same `size`.
+    int: function (self, size: Int) value: Int64 else error: LoadError {
+        self.note_one_value("an int") else fail
+        value = 0
+
+        if not self.functions.int(self.target, size, ref value) {
+            @unlikely()
+            error = self.problem()
+            fail
+        }
+    }
+
+    /// Reads what `Saver.uint` wrote with the same `size`.
+    uint: function (self, size: Int) value: Uint64 else error: LoadError {
+        self.note_one_value("a uint") else fail
+        value = 0
+
+        if not self.functions.uint(self.target, size, ref value) {
+            @unlikely()
+            error = self.problem()
+            fail
+        }
+    }
+
+    /// Reads what `Saver.float` wrote.
+    float: function (self) value: Float64 else error: LoadError {
+        self.note_one_value("a float") else fail
+        value = 0.0
+
+        if not self.functions.float(self.target, ref value) {
+            @unlikely()
+            error = self.problem()
+            fail
+        }
+    }
+
+    /// Reads what `Saver.float32` wrote.
+    float32: function (self) value: Float32 else error: LoadError {
+        self.note_one_value("a float32") else fail
+        value = 0.0
+
+        if not self.functions.float32(self.target, ref value) {
+            @unlikely()
+            error = self.problem()
+            fail
+        }
+    }
+
+    /// Reads a text.
+    text: function (self) value: String else error: LoadError {
+        self.note_one_value("a text") else fail
+        value = String.EMPTY
+
+        if not self.functions.text(self.target, ref value) {
+            @unlikely()
+            error = self.problem()
+            fail
+        }
+    }
+
+    /// Bytes in a row, or `.None` when the format has them as a list of numbers.
+    blob: function (self) value: Optional[List[Byte]] else error: LoadError {
+        self.note_one_value("a list") else fail
+        value = .None
+
+        if not self.functions.blob(self.target, ref value) {
+            @unlikely()
+            error = self.problem()
+            fail
+        }
+    }
+
+    /// Whether an `Optional` has something in it, which then follows.
+    begin_some: function (self, may_be_none: Bool) is_there: Bool else error: LoadError {
+        self.note_one_value("an optional") else fail
+        is_there = false
+
+        if not self.functions.begin_some(self.target, may_be_none, ref is_there) {
+            @unlikely()
+            error = self.problem()
+            fail
+        }
+    }
+
+    /// After a value that `begin_some` said is there.
+    end_some: function (self, may_be_none: Bool) nothing else error: LoadError {
+        if not self.functions.end_some(self.target, may_be_none) {
+            @unlikely()
+            error = self.problem()
+            fail
+        }
+    }
+
+    /// The error for a number that doesn't fit where it belongs.
+    too_large: function (self) LoadError => self.fault(.TooLarge)
+
+    private {
+        // What went wrong, after a function of the format said so.
+        problem: function (self) error: LoadError {
+            error = self.fault(self.functions.problem(self.target))
+        }
+
+        // `problem` as an error, where the format is now.
+        fault: function (self, problem: LoadProblem) error: LoadError {
+            error = LoadError.new(problem, self.functions.position(self.target))
+        }
+
+        deepen: function (self) nothing else error: LoadError {
+            self.depth += 1
+
+            if self.depth > MOST_NESTING {
+                @unlikely()
+                error = self.fault(.TooDeep)
+                fail
+            }
+        }
+
+        begin: function (self, type_name: @byte_buffer) nothing else error: LoadError {
+            self.deepen() else fail
+
+            if not self.functions.begin(self.target, type_name) {
+                @unlikely()
+                error = self.problem()
+                fail
+            }
+        }
+
+        // Before the one value that a type's own `load` reads.
+        note_one_value: function (self, type_name: @byte_buffer) nothing else error: LoadError {
+            if self.is_fresh {
+                self.is_fresh = false
+
+                if not self.functions.one_value(self.target, type_name) {
+                    @unlikely()
+                    error = self.problem()
+                    fail
+                }
+            }
+        }
+
+        end: function (self) nothing else error: LoadError {
+            self.depth -= 1
+
+            if not self.functions.end(self.target) {
+                @unlikely()
+                error = self.problem()
+                fail
+            }
+        }
+    }
+}
+
+/// How a format reads what a `SaverTable` wrote. Each function answers whether
+/// it went well, and puts what it read where it is told. After a no, `problem`
+/// says why, and nothing else is asked for.
+LoaderTable[T]: structure {
+    begin: ref function (target: ref T, type_name: @byte_buffer) Bool
+    end: ref function (target: ref T) Bool
+    one_value: ref function (target: ref T, type_name: @byte_buffer) Bool
+    /// Which variant of an either is there. `names` gives the name of each, and an empty one after
+    /// the last.
+    variant: ref function (
+        target: ref T,
+        names: ref function (index: Int) @byte_buffer,
+        index: ref Int
+    ) Bool
+    /// Goes to the value of the field `name`, unless it isn't there.
+    field: ref function (
+        target: ref T,
+        name: @byte_buffer,
+        type_name: @byte_buffer,
+        is_there: ref Bool
+    ) Bool
+    begin_list: ref function (target: ref T, count: ref Optional[Int]) Bool
+    next_item: ref function (target: ref T, has_more: ref Bool) Bool
+    begin_map: ref function (target: ref T) Bool
+    next_key: ref function (target: ref T, key: ref Optional[String]) Bool
+    bool: ref function (target: ref T, value: ref Bool) Bool
+    int: ref function (target: ref T, size: Int, value: ref Int64) Bool
+    uint: ref function (target: ref T, size: Int, value: ref Uint64) Bool
+    float: ref function (target: ref T, value: ref Float64) Bool
+    float32: ref function (target: ref T, value: ref Float32) Bool
+    text: ref function (target: ref T, value: ref String) Bool
+    blob: ref function (target: ref T, value: ref Optional[List[Byte]]) Bool
+    begin_some: ref function (target: ref T, may_be_none: Bool, is_there: ref Bool) Bool
+    end_some: ref function (target: ref T, may_be_none: Bool) Bool
+    /// What went wrong.
+    problem: ref function (target: ref T) LoadProblem
+    /// Where in the input that was, such as `line 2, column 7`.
+    position: ref function (target: ref T) String
+}
+
+/// What is wrong with something that was to be loaded, and where. Printed, it is a sentence:
+/// `bag[3].price: this has to be a whole number (line 2, column 7)`.
+LoadError: structure {
+    private {
+        // Nearly every call that can fail doesn't, so an error is small until there is one.
+        report: Box[LoadReport]
+    }
+
+    /// `problem`, for a format of your own to say what is wrong outside of any value. `position` is
+    /// where in the input that is, such as `byte 12`.
+    new: function (problem: LoadProblem, position: String) LoadError => LoadError {
+        report = Box[LoadReport].new(LoadReport {
+            place = ""
+            problem = problem
+            position = position
+        })
+    }
+
+    /// The value in question, such as `bag[3].price`. Empty for the whole.
+    get_place: function (self: readonly LoadError) readonly String => ref self.report.read().place
+
+    /// What is wrong with it.
+    get_problem: function (self: readonly LoadError) readonly LoadProblem =>
+        ref self.report.read().problem
+
+    /// Where that is in the input, as the format counts.
+    get_position: function (self: readonly LoadError) readonly String =>
+        ref self.report.read().position
+
+    @on_copy: function (self) copy: LoadError {
+        copy = LoadError { report = Box[LoadReport].new(self.report.value()) }
+    }
+
+    @format: function (self: readonly LoadError, out: ref Formatter) nothing {
+        if not self.get_place().is_empty() {
+            out.write($"{self.get_place()}: ")
+        }
+
+        out.write($"{self.get_problem()}")
+
+        if not self.get_position().is_empty() {
+            out.write($" ({self.get_position()})")
+        }
+    }
+
+    /// It is in a value that the field `name` is.
+    within_field: function (self, name: @byte_buffer) nothing {
+        self.within($"{name}")
+    }
+
+    /// It is in item `index` of a list.
+    within_item: function (self, index: Int) nothing {
+        self.within($"[{index}]")
+    }
+
+    /// It is in what a map has for `key`.
+    within_key: function (self, key: readonly String) nothing {
+        self.within($"[\"{key}\"]")
+    }
+
+    private {
+        within: function (self, outer: String) nothing {
+            if not self.get_place().is_empty() and not self.get_place().starts_with("[") {
+                outer.add(".")
+            }
+
+            outer.add($"{self.get_place()}")
+            self.report.value().place = outer
+        }
+    }
+}
+
+/// What can be wrong with something that is loaded.
+LoadProblem: either {
+    /// The input isn't right in its format, or something else is where this
+    /// value has to be. This says what.
+    Damaged: String
+    /// There is no such field.
+    Missing
+    /// The same name is there twice.
+    Repeated: String
+    /// The either has no variant of this name.
+    UnknownVariant: String
+    /// The number doesn't fit in its type.
+    TooLarge
+    /// The type had other fields or variants when this was saved. This says which it was.
+    Changed: String
+    /// More than 256 values are in one another.
+    TooDeep
+    /// A type's own `load` wouldn't have it, for this reason.
+    Refused: String
+
+    @format: function (self: readonly LoadProblem, out: ref Formatter) nothing {
+        match self {
+            .Damaged -> what: readonly String => out.write($"{what}")
+            .Missing => out.write_bytes("this is missing")
+            .Repeated -> name: readonly String => out.write($"\"{name}\" is there twice")
+            .UnknownVariant -> name: readonly String => out.write($"there is no variant \"{name}\"")
+            .TooLarge => out.write_bytes("this number is out of range")
+            .Changed -> what: readonly String => out.write(
+                $"the type was another when this was saved: {what}"
+            )
+            .TooDeep => out.write_bytes("more than 256 values are in one another")
+            .Refused -> why: readonly String => out.write($"{why}")
+        }
+    }
+}
+
+/// How many of `count` items to make room for before any is read. The count may
+/// be damaged, and lists may be in lists, so that is 4 KiB at most. A list that
+/// needs more grows as they come.
+first_room[T]: function (count: Int) Int => count.min(0x1000 / (@size_of(T) as Int).max(1)).max(0)
+
+private {
+    LoadReport: structure {
+        place: String
+        problem: LoadProblem
+        position: String
+    }
+
+    /// `LoaderTable[T]` with `T` erased: the same layout for every `T`.
+    LoaderFunctions: structure {
+        begin: ref function (target: ref unknown, type_name: @byte_buffer) Bool
+        end: ref function (target: ref unknown) Bool
+        one_value: ref function (target: ref unknown, type_name: @byte_buffer) Bool
+        variant: ref function (
+            target: ref unknown,
+            names: ref function (index: Int) @byte_buffer,
+            index: ref Int
+        ) Bool
+        field: ref function (
+            target: ref unknown,
+            name: @byte_buffer,
+            type_name: @byte_buffer,
+            is_there: ref Bool
+        ) Bool
+        begin_list: ref function (target: ref unknown, count: ref Optional[Int]) Bool
+        next_item: ref function (target: ref unknown, has_more: ref Bool) Bool
+        begin_map: ref function (target: ref unknown) Bool
+        next_key: ref function (target: ref unknown, key: ref Optional[String]) Bool
+        bool: ref function (target: ref unknown, value: ref Bool) Bool
+        int: ref function (target: ref unknown, size: Int, value: ref Int64) Bool
+        uint: ref function (target: ref unknown, size: Int, value: ref Uint64) Bool
+        float: ref function (target: ref unknown, value: ref Float64) Bool
+        float32: ref function (target: ref unknown, value: ref Float32) Bool
+        text: ref function (target: ref unknown, value: ref String) Bool
+        blob: ref function (target: ref unknown, value: ref Optional[List[Byte]]) Bool
+        begin_some: ref function (target: ref unknown, may_be_none: Bool, is_there: ref Bool) Bool
+        end_some: ref function (target: ref unknown, may_be_none: Bool) Bool
+        problem: ref function (target: ref unknown) LoadProblem
+        position: ref function (target: ref unknown) String
+    }
+
+    // A field that isn't in the input.
+    missing[T]: function (from: ref Loader, name: @byte_buffer) value: T else error: LoadError {
+        // Nothing is in it until `default` puts it there.
+        room: @array(T, 1) = @uninitialized()
+
+        if from.default(name, ref @array_at(ref room, 0x0) as ref unknown) {
+            value = @read(ref @array_at(ref room, 0x0))
+            @discard(room)
+            return
+        }
+
+        @discard(room)
+
+        if @has_function(T, when_missing, function () T) {
+            value = T.when_missing()
+        } else {
+            error = from.fault(.Missing)
+            error.within_field(name)
+            fail
+        }
+    }
+
+    no_default: function (_name: @byte_buffer, _into: ref unknown) Bool => false
+
+    // Copies the field `name` of `T.DEFAULT` to `into`: whether there is one.
+    default_of[T]: function (name: @byte_buffer, into: ref unknown) is_there: Bool {
+        is_there = false
+
+        if @has_constant(T, DEFAULT, T) and @sees_all_fields(T) and @variant_count(T) == 0x0 {
+            default: T = T.DEFAULT
+            finder: DefaultFinder = DefaultFinder { name = name, into = into, is_there = false }
+            @fields(default, ref finder)
+            is_there = finder.is_there
+        }
+    }
+
+    DefaultFinder: structure {
+        name: @byte_buffer
+        into: ref unknown
+        is_there: Bool
+
+        @field[T]: function (self, name: @byte_buffer, value: readonly T) nothing {
+            if @is_copyable(T) {
+                if same_text(name, self.name) {
+                    copy: T = value
+                    @write(self.into as ref T, @move(copy))
+                    self.is_there = true
+                }
+            }
+        }
+
+        // An either's fields have no defaults.
+        @variant: function (self, _name: @byte_buffer, _index: @bit_native) nothing {}
+    }
+
+    refuse_to_load[T]: function () T =>
+        @compile_error(
+            "this type can't be loaded, since part of it is private: give it the methods `save` and `load`, or save something in its place"
+        )
+
+    // Whether two names are the same.
+    same_text: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) Bool => equal_bytes(a, b)
+}

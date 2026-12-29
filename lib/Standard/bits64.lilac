@@ -126,4 +126,18 @@ Bits64: structure {
 
     /// The bits in binary, no leading zeros: `{bits.binary()}`.
     binary: function (self: Bits64) Binary => Binary { value = self.data }
+
+    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
+    WRITES_ONE_VALUE: Bool => true
+
+    /// Writes it for `Json.save`, `Bytes.save` and every other format.
+    save: function (self: readonly Bits64, to: ref Saving.Saver) nothing {
+        self.to_uint64().save(ref to)
+    }
+
+    /// Reads what `save` wrote.
+    load: function (from: ref Saving.Loader) value: Bits64 else error: Saving.LoadError {
+        wide: Uint64 = Uint64.load(ref from) else fail
+        value = wide.to_bits()
+    }
 }

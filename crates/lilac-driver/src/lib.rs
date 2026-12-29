@@ -843,7 +843,12 @@ impl Session {
             },
         );
         self.report(Stage::Verify, StageEvent::Begin);
-        lilac_ir::check_live_compile_errors(&lir, &lowered.names, &mut self.diags)?;
+        lilac_ir::check_live_compile_errors(
+            &lir,
+            &lowered.names,
+            &lowered.field_calls,
+            &mut self.diags,
+        )?;
         lilac_ir::check_live_wide_floats(&lir, &lowered.names, &mut self.diags)?;
         if self.config.testing {
             self.find_test_inputs(&lir, &lowered.symbols, resolved);
@@ -1717,7 +1722,13 @@ main: function () nothing {
             .compile_lir("t.lilac", src)
             .unwrap_or_else(|_| panic!("{}", session.render_diagnostics()));
         let analysis = session.analysis().expect("analysis kept");
-        let [template] = analysis.templates.as_slice() else {
+        // `@builtin.build` is another.
+        let own = analysis.templates.iter();
+        let own = own.filter(|func| {
+            let ns = analysis.resolved.def(func.key.def).ns;
+            analysis.resolved.origin(ns) == lilac_module::Origin::Project
+        });
+        let [template] = own.collect::<Vec<_>>()[..] else {
             panic!("one template: {:?}", analysis.templates);
         };
         assert_eq!(analysis.resolved.def(template.key.def).name, "same");

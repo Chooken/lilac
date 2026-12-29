@@ -1,0 +1,712 @@
+// `Json.save` and `Json.load`: JSON as a format for `Standard.Saving`.
+//
+// A structure is an object with its fields by name. An either is the name of
+// its variant, or an object with that one name when something is in it. An
+// `Optional` with nothing in it is `null`.
+
+using Standard
+using Standard.Collections
+using Standard.Saving
+
+/// `value` as JSON, with all that is in it. Nothing has to be written for that but in a type with
+/// private fields: see `Saving.Saver`.
+///
+///     text: String = Json.save(player)
+///     again: Player = Json.load[Player](text) else -> problem: LoadError { ... }
+///
+/// A type that has something which can't be saved, such as a reference or an open file, is an error
+/// when the program is compiled.
+save[T]: function (value: readonly T) text: String {
+    out: JsonWriter = JsonWriter.new()
+    save_to[T](value, ref out)
+    text = out.to_string()
+}
+
+/// `save`, for people to read, as `JsonWriter.indented` lays it out.
+save_indented[T]: function (value: readonly T) text: String {
+    out: JsonWriter = JsonWriter.indented()
+    save_to[T](value, ref out)
+    text = out.to_string()
+}
+
+/// Writes `value` as the next value of `out`.
+save_to[T]: function (value: readonly T, out: ref JsonWriter) nothing {
+    target: JsonSaving = JsonSaving {
+        out = ref out as ref unknown
+        level = .One
+        outer = List[SavingLevel].new()
+        variant = ""
+    }
+
+    saver: Saver = Saver.over[JsonSaving](ref target, ref json_saver)
+    saver.value[T](value)
+}
+
+/// The `T` that `text` is, whoever wrote it. The fields may be in any order.
+/// One that `T` doesn't have is passed over. One that is missing is what it is
+/// in `T.DEFAULT`, if `T` has such a constant, else `.None` for an `Optional`,
+/// else an error.
+load[T]: function (text: readonly String) value: T else LoadError {
+    input: JsonReader = JsonReader.of(text)
+    value = load_whole[T](ref input) else fail
+}
+
+/// `load` for the bytes of a file, which have to be UTF-8.
+load_bytes[T]: function (bytes: MemoryView[Byte]) value: T else LoadError {
+    input: JsonReader = JsonReader.of_bytes(bytes)
+    value = load_whole[T](ref input) else fail
+}
+
+/// The `T` that the next value of `input` is.
+load_from[T]: function (input: ref JsonReader) value: T else LoadError {
+    target: JsonLoading = JsonLoading {
+        input = ref input as ref unknown
+        level = LoadingLevel.new()
+        outer = List[LoadingLevel].new()
+        error = .None
+        problem = .None
+    }
+
+    loader: Loader = Loader.over[JsonLoading](ref target, ref json_loader)
+    value = loader.value[T]() else fail
+}
+
+private {
+    load_whole[T]: function (input: ref JsonReader) value: T else error: LoadError {
+        value = load_from[T](ref input) else fail
+
+        input.finish() else -> why: JsonError {
+            error = LoadError.new(
+                .Damaged($"{why.problem}"),
+                $"line {why.line}, column {why.column}"
+            )
+            fail
+        }
+    }
+
+    // What has been written of a value.
+    SavingLevel: either {
+        // Nothing yet.
+        Fresh
+        // `{` and some fields.
+        Fields
+        // It is one value, which takes care of itself.
+        One
+        // Nothing, but it is the variant `JsonSaving.variant`.
+        Variant
+    }
+
+    JsonSaving: structure {
+        // A `JsonWriter`.
+        out: ref unknown
+        level: SavingLevel
+        outer: List[SavingLevel]
+        variant: @byte_buffer
+
+        writer: function (self) ref JsonWriter => self.out as ref JsonWriter
+
+        begin: function (self, _type_name: @byte_buffer) nothing {
+            self.outer.add(self.level)
+            self.level = .Fresh
+        }
+
+        end: function (self) nothing {
+            match self.level {
+                .Fresh => {
+                    self.writer().begin_object()
+                    self.writer().end_object()
+                }
+                .Fields => self.writer().end_object()
+                .One => {}
+                .Variant => self.writer().text_bytes(self.variant)
+            }
+
+            self.level = self.outer.pop() else {
+                return
+            }
+        }
+
+        one_value: function (self, _type_name: @byte_buffer) nothing {
+            self.level = .One
+        }
+
+        begin_either: function (self, _names: ref function (index: Int) @byte_buffer) nothing {}
+
+        variant_is: function (self, name: @byte_buffer, _index: Int) nothing {
+            self.level = .Variant
+            self.variant = name
+        }
+
+        field: function (self, name: @byte_buffer, _type_name: @byte_buffer) nothing {
+            if self.level != .Fields {
+                self.writer().begin_object()
+                self.level = .Fields
+            }
+
+            self.writer().name_bytes(name)
+        }
+
+        begin_list: function (self, _count: Int) nothing {
+            self.writer().begin_array()
+        }
+
+        end_list: function (self) nothing {
+            self.writer().end_array()
+        }
+
+        begin_map: function (self, _count: Int) nothing {
+            self.writer().begin_object()
+        }
+
+        key: function (self, key: readonly String) nothing {
+            self.writer().name(key)
+        }
+
+        end_map: function (self) nothing {
+            self.writer().end_object()
+        }
+
+        bool: function (self, value: Bool) nothing {
+            self.writer().bool(value)
+        }
+
+        int: function (self, value: Int64, _size: Int) nothing {
+            self.writer().int64(value)
+        }
+
+        uint: function (self, value: Uint64, _size: Int) nothing {
+            self.writer().uint64(value)
+        }
+
+        float: function (self, value: Float64) nothing {
+            self.writer().float(value)
+        }
+
+        float32: function (self, value: Float32) nothing {
+            self.writer().float32(value)
+        }
+
+        text: function (self, value: readonly String) nothing {
+            self.writer().text(value)
+        }
+
+        blob: function (self, _value: MemoryView[Byte]) Bool => false
+
+        none: function (self) nothing {
+            self.writer().null()
+        }
+
+        // `[null]` is something, and `null` is nothing.
+        begin_some: function (self, may_be_none: Bool) nothing {
+            if may_be_none {
+                self.writer().begin_array()
+            }
+        }
+
+        end_some: function (self, may_be_none: Bool) nothing {
+            if may_be_none {
+                self.writer().end_array()
+            }
+        }
+    }
+
+    json_saver: SaverTable[JsonSaving] {
+        begin = ref JsonSaving.begin
+        end = ref JsonSaving.end
+        one_value = ref JsonSaving.one_value
+        begin_either = ref JsonSaving.begin_either
+        variant = ref JsonSaving.variant_is
+        field = ref JsonSaving.field
+        begin_list = ref JsonSaving.begin_list
+        end_list = ref JsonSaving.end_list
+        begin_map = ref JsonSaving.begin_map
+        key = ref JsonSaving.key
+        end_map = ref JsonSaving.end_map
+        bool = ref JsonSaving.bool
+        int = ref JsonSaving.int
+        uint = ref JsonSaving.uint
+        float = ref JsonSaving.float
+        float32 = ref JsonSaving.float32
+        text = ref JsonSaving.text
+        blob = ref JsonSaving.blob
+        none = ref JsonSaving.none
+        begin_some = ref JsonSaving.begin_some
+        end_some = ref JsonSaving.end_some
+    }
+
+    // What has been read of a value.
+    LoadingState: either {
+        // Nothing yet.
+        Fresh
+        // It is an object, and the next name in it is the next field.
+        InOrder
+        // It is an object, and `LoadingLevel.places` has where each name is.
+        Listed
+        // It is an object that is behind, with nothing found in another order.
+        Behind
+        // It is one value, which takes care of itself.
+        One
+        // It is a variant with nothing in it.
+        Bare
+        // It is a variant, and the reader is at what is in it.
+        Full
+        // The same, after that was read.
+        Emptied
+    }
+
+    LoadingLevel: structure {
+        state: LoadingState
+        // Before the first name.
+        start: JsonPlace
+        // After the object, once that is known.
+        end: JsonPlace
+        // Where the value of each name is.
+        places: Map[String, Int]
+
+        new: function () LoadingLevel => LoadingLevel {
+            state = .One
+            start = JsonPlace.START
+            end = JsonPlace.START
+            places = Map[String, Int].new()
+        }
+    }
+
+    JsonLoading: structure {
+        // A `JsonReader`.
+        input: ref unknown
+        level: LoadingLevel
+        outer: List[LoadingLevel]
+        error: Optional[JsonError]
+        problem: Optional[LoadProblem]
+
+        reader: function (self) ref JsonReader => self.input as ref JsonReader
+
+        // Keeps why something failed, for `problem_of`.
+        failed: function (self, error: JsonError) went_well: Bool {
+            self.error = .Some(error)
+            went_well = false
+        }
+
+        wrong: function (self, problem: LoadProblem) went_well: Bool {
+            self.problem = .Some(problem)
+            went_well = false
+        }
+
+        begin: function (self, _type_name: @byte_buffer) went_well: Bool {
+            level: LoadingLevel = LoadingLevel.new()
+            level.state = .Fresh
+            self.outer.add(@read(ref self.level))
+            @write(ref self.level, @move(level))
+            went_well = true
+        }
+
+        end: function (self) went_well: Bool {
+            went_well = self.pass_rest()
+
+            if went_well {
+                self.level = self.outer.pop() else {
+                    return
+                }
+            }
+        }
+
+        // Past what is left of the value.
+        pass_rest: function (self) went_well: Bool {
+            went_well = true
+
+            if self.level.state == .Fresh {
+                went_well = self.enter()
+
+                if not went_well {
+                    return
+                }
+            }
+
+            match self.level.state {
+                .InOrder => {
+                    name: Optional[String] = self.reader().next_name() else -> error: JsonError {
+                        @unlikely()
+                        went_well = self.failed(error)
+                        return
+                    }
+
+                    if name.is_some() {
+                        // One that nobody asked for, or one that is there twice.
+                        went_well = self.list_names()
+                    }
+                }
+                .Listed => self.reader().return_to(self.level.end)
+                .Full => went_well = self.wrong(.Damaged("nothing belongs in this variant"))
+                .Emptied => {
+                    name: Optional[String] = self.reader().next_name() else -> error: JsonError {
+                        @unlikely()
+                        went_well = self.failed(error)
+                        return
+                    }
+
+                    if name.is_some() {
+                        went_well = self.wrong(.Damaged("only one variant can be here"))
+                    }
+                }
+            } else {}
+        }
+
+        // Into the object that the value has to be.
+        enter: function (self) went_well: Bool {
+            went_well = true
+
+            self.reader().begin_object() else -> error: JsonError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+
+            self.level.state = .InOrder
+            self.level.start = self.reader().get_place()
+        }
+
+        // Finds where each name of the object is, from its beginning, and goes behind it.
+        list_names: function (self) went_well: Bool {
+            went_well = true
+            self.reader().return_to(self.level.start)
+
+            loop {
+                next: Optional[String] = self.reader().next_name() else -> error: JsonError {
+                    @unlikely()
+                    went_well = self.failed(error)
+                    return
+                }
+
+                name: String = next.get() else {
+                    break
+                }
+
+                if self.level.places.contains(name) {
+                    // Where the second one is.
+                    self.error = .Some(self.reader().problem_at(self.reader().place.at, .NoValue))
+                    went_well = self.wrong(.Repeated(name))
+                    return
+                }
+
+                self.level.places.add(name, self.reader().get_place().at)
+
+                self.reader().skip() else -> error: JsonError {
+                    @unlikely()
+                    went_well = self.failed(error)
+                    return
+                }
+            }
+
+            self.level.end = self.reader().get_place()
+            self.level.state = .Listed
+        }
+
+        one_value: function (self, _type_name: @byte_buffer) went_well: Bool {
+            self.level.state = .One
+            went_well = true
+        }
+
+        field: function (
+            self,
+            name: @byte_buffer,
+            _type_name: @byte_buffer,
+            is_there: ref Bool
+        ) went_well: Bool {
+            went_well = true
+            is_there = false
+
+            match self.level.state {
+                .Bare => return
+                .Full => {
+                    is_there = true
+                    self.level.state = .Emptied
+                    return
+                }
+                .Fresh => {
+                    went_well = self.enter()
+
+                    if not went_well {
+                        return
+                    }
+                }
+            } else {}
+
+            if self.level.state == .InOrder {
+                next: Optional[String] = self.reader().next_name() else -> error: JsonError {
+                    @unlikely()
+                    went_well = self.failed(error)
+                    return
+                }
+
+                found: String = next.get() else {
+                    self.level.state = .Behind
+                    return
+                }
+
+                if Memory.equal_bytes(found.byte_slice(), name) {
+                    is_there = true
+                    return
+                }
+
+                went_well = self.list_names()
+
+                if not went_well {
+                    return
+                }
+            }
+
+            if self.level.state == .Listed {
+                if self.level.places.read($"{name}") -> at: readonly Int {
+                    place: JsonPlace = self.level.start
+                    place.at = at
+                    place.state = .Value
+                    self.reader().return_to(place)
+                    is_there = true
+                }
+            }
+        }
+
+        variant: function (
+            self,
+            names: ref function (index: Int) @byte_buffer,
+            index: ref Int
+        ) went_well: Bool {
+            went_well = true
+
+            kind: JsonKind = self.reader().kind() else -> error: JsonError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+
+            name: String = ""
+
+            if kind == .Object {
+                self.reader().begin_object() else -> error: JsonError {
+                    @unlikely()
+                    went_well = self.failed(error)
+                    return
+                }
+
+                next: Optional[String] = self.reader().next_name() else -> error: JsonError {
+                    @unlikely()
+                    went_well = self.failed(error)
+                    return
+                }
+
+                name = next.get() else {
+                    went_well = self.wrong(.Damaged("there has to be a variant here"))
+                    return
+                }
+
+                self.level.state = .Full
+            } else {
+                name = self.reader().text() else -> error: JsonError {
+                    @unlikely()
+                    went_well = self.failed(error)
+                    return
+                }
+
+                self.level.state = .Bare
+            }
+
+            index = 0
+
+            loop {
+                candidate: @byte_buffer = names(index)
+
+                if @byte_buffer_len(candidate) == 0x0 {
+                    went_well = self.wrong(.UnknownVariant(name))
+                    return
+                }
+
+                if Memory.equal_bytes(name.byte_slice(), candidate) {
+                    return
+                }
+
+                index += 1
+            }
+        }
+
+        begin_list: function (self, _count: ref Optional[Int]) went_well: Bool {
+            went_well = true
+
+            self.reader().begin_array() else -> error: JsonError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        next_item: function (self, has_more: ref Bool) went_well: Bool {
+            went_well = true
+
+            has_more = self.reader().next_item() else -> error: JsonError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        begin_map: function (self) went_well: Bool {
+            went_well = true
+
+            self.reader().begin_object() else -> error: JsonError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        next_key: function (self, key: ref Optional[String]) went_well: Bool {
+            went_well = true
+
+            key = self.reader().next_name() else -> error: JsonError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        bool: function (self, value: ref Bool) went_well: Bool {
+            went_well = true
+
+            value = self.reader().bool() else -> error: JsonError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        int: function (self, _size: Int, value: ref Int64) went_well: Bool {
+            went_well = true
+
+            value = self.reader().int64() else -> error: JsonError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        uint: function (self, _size: Int, value: ref Uint64) went_well: Bool {
+            went_well = true
+
+            value = self.reader().uint64() else -> error: JsonError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        float: function (self, value: ref Float64) went_well: Bool {
+            went_well = true
+
+            value = self.reader().float() else -> error: JsonError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        float32: function (self, value: ref Float32) went_well: Bool {
+            went_well = true
+
+            value = self.reader().float32() else -> error: JsonError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        text: function (self, value: ref String) went_well: Bool {
+            went_well = true
+
+            value = self.reader().text() else -> error: JsonError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        blob: function (self, _value: ref Optional[List[Byte]]) Bool => true
+
+        begin_some: function (self, may_be_none: Bool, is_there: ref Bool) went_well: Bool {
+            went_well = true
+
+            was_null: Bool = self.reader().skip_null() else -> error: JsonError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+
+            is_there = not was_null
+
+            if is_there and may_be_none {
+                count: Optional[Int] = .None
+                went_well = self.begin_list(ref count)
+                has_more: Bool = false
+                went_well = went_well and self.next_item(ref has_more)
+
+                if went_well and not has_more {
+                    went_well = self.wrong(.Damaged("there has to be a value here"))
+                }
+            }
+        }
+
+        end_some: function (self, may_be_none: Bool) went_well: Bool {
+            went_well = true
+
+            if may_be_none {
+                has_more: Bool = false
+                went_well = self.next_item(ref has_more)
+
+                if went_well and has_more {
+                    went_well = self.wrong(.Damaged("only one value belongs here"))
+                }
+            }
+        }
+
+        problem_of: function (self) problem: LoadProblem {
+            if self.problem.read() -> own: readonly LoadProblem {
+                problem = own
+            } else if self.error.read() -> error: readonly JsonError {
+                problem = .Damaged($"{error.problem}")
+            } else {
+                problem = .Missing
+            }
+        }
+
+        position: function (self) text: String {
+            error: JsonError = self.reader().problem_here(.NoValue)
+
+            if self.error.read() -> own: readonly JsonError {
+                error = own
+            }
+
+            text = $"line {error.line}, column {error.column}"
+        }
+    }
+
+    json_loader: LoaderTable[JsonLoading] {
+        begin = ref JsonLoading.begin
+        end = ref JsonLoading.end
+        one_value = ref JsonLoading.one_value
+        variant = ref JsonLoading.variant
+        field = ref JsonLoading.field
+        begin_list = ref JsonLoading.begin_list
+        next_item = ref JsonLoading.next_item
+        begin_map = ref JsonLoading.begin_map
+        next_key = ref JsonLoading.next_key
+        bool = ref JsonLoading.bool
+        int = ref JsonLoading.int
+        uint = ref JsonLoading.uint
+        float = ref JsonLoading.float
+        float32 = ref JsonLoading.float32
+        text = ref JsonLoading.text
+        blob = ref JsonLoading.blob
+        begin_some = ref JsonLoading.begin_some
+        end_some = ref JsonLoading.end_some
+        problem = ref JsonLoading.problem_of
+        position = ref JsonLoading.position
+    }
+}

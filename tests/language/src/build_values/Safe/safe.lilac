@@ -1,0 +1,9 @@
+using Standard
+
+Locked: structure {
+    private {
+        code: Int
+    }
+}
+
+sees_itself: function () @bit8 => @sees_all_fields(Locked)

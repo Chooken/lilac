@@ -136,6 +136,9 @@ pub struct HirProgram {
     /// `x: T = T.new()`: the type's span and the value's. The declaration may say
     /// the type once (an editor hint).
     pub repeated_types: Vec<(Span, Span)>,
+    /// The calls that `@fields` and `@build` wrote out, by who calls whom,
+    /// with the fields they are for ("`Player.name`, a `String`"), for traces.
+    pub field_calls: HashMap<(FuncKey, FuncKey), Vec<String>>,
     /// Expression statements whose value has no effect (no call anywhere
     /// in them, like `5 + 5`): an editor hint; they are still lowered.
     pub no_effect: Vec<Span>,
@@ -639,7 +642,8 @@ pub struct HirBlock {
 /// Checked statements.
 #[derive(Clone, Debug)]
 pub enum HirStmt {
-    /// `name: T = value`: initializes a fresh local owned by this block.
+    /// `name: T = value`: initializes a fresh local owned by this block, or with
+    /// [`HirExprKind::Unset`] one that gets its value later.
     Let {
         /// The local.
         local: LocalId,
@@ -985,6 +989,9 @@ pub enum HirExprKind {
     /// cannot answer, since the answer depends on its arguments: a
     /// `@bit8` only templates hold, never lowered.
     Unanswered,
+    /// No value yet: what a [`HirStmt::Let`] begins a local with that is assigned
+    /// later. Nowhere else, and only in what the checker writes itself.
+    Unset,
     /// A stand-in for the field or constant `name` a reflection test
     /// assumes where it holds and is not known true, of the test's type:
     /// a field of the object place `base` (a place, read and written as
@@ -1158,6 +1165,7 @@ macro_rules! walkers {
                 | HirExprKind::SizeOf(_)
                 | HirExprKind::AlignOf(_)
                 | HirExprKind::Unanswered
+                | HirExprKind::Unset
                 | HirExprKind::Assumed { base: None, .. }
                 | HirExprKind::CompileError { .. }
                 | HirExprKind::Poison => {}

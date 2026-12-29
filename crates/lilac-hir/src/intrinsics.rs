@@ -671,6 +671,17 @@ pub enum Intrinsic {
     Fields,
     /// `@type_name(T)`: `T` as written, a `@byte_buffer` constant.
     TypeName,
+    /// `@build(T, source)`: a new `T` of what `source` gives for each field,
+    /// a call that can fail.
+    Build,
+    /// `@variant_count(T)`: how many variants the either `T` has, 0 for any
+    /// other type.
+    VariantCount,
+    /// `@variant_name(T, index)`: variant `index`'s name.
+    VariantName,
+    /// `@sees_all_fields(T)`: whether `@fields` walks all of a `T`, from
+    /// here.
+    SeesAllFields,
 }
 
 /// A parameter or result type in an intrinsic signature.
@@ -798,7 +809,7 @@ impl Signature {
 
 impl Intrinsic {
     /// The intrinsics with a fixed name.
-    const PLAIN: [(&'static str, Self); 89] = [
+    const PLAIN: [(&'static str, Self); 93] = [
         ("@vector_splat", Self::VectorSplat),
         ("@vector_extract", Self::VectorExtract),
         ("@vector_insert", Self::VectorInsert),
@@ -888,6 +899,10 @@ impl Intrinsic {
         ("@layout_scalar", Self::LayoutScalar),
         ("@fields", Self::Fields),
         ("@type_name", Self::TypeName),
+        ("@build", Self::Build),
+        ("@variant_count", Self::VariantCount),
+        ("@variant_name", Self::VariantName),
+        ("@sees_all_fields", Self::SeesAllFields),
     ];
 
     /// Whether this is a memory builtin: `@move`, `@write`, `@read`, `@drop`,
@@ -904,7 +919,7 @@ impl Intrinsic {
     /// Whether this is a reflection test: `@has_field`, `@has_method`,
     /// `@has_function`, `@has_constant`, `@has_variant`, `@has_hook`,
     /// `@is_copyable`, `@compares_bits`, `@copies_bits`, `@is_same`, `@is_sendable`,
-    /// `@is_shareable` or `@is_scoped` (checked specially, by typeck's
+    /// `@is_shareable`, `@is_scoped` or `@sees_all_fields` (checked specially, by typeck's
     /// `reflect.rs`).
     #[must_use]
     pub fn is_reflection(self) -> bool {
@@ -923,6 +938,7 @@ impl Intrinsic {
                 | Self::IsSendable
                 | Self::IsShareable
                 | Self::IsScoped
+                | Self::SeesAllFields
         )
     }
 
@@ -1180,6 +1196,9 @@ impl Intrinsic {
                     | Self::IsTag
                     | Self::Fields
                     | Self::TypeName
+                    | Self::Build
+                    | Self::VariantCount
+                    | Self::VariantName
                     | Self::VectorSplat
                     | Self::VectorExtract
                     | Self::VectorInsert
@@ -1279,7 +1298,7 @@ impl Intrinsic {
             Self::IntToFloat | Self::UintToFloat => sig(&[("value", AnyBit)], Some(ExpectedFloat)),
             Self::FloatToInt | Self::FloatToUint => sig(&[("value", AnyFloat)], Some(ExpectedBit)),
             Self::FloatConvert => sig(&[("value", AnyFloat)], Some(ExpectedFloat)),
-            Self::SizeOf | Self::AlignOf | Self::LayoutCount => {
+            Self::SizeOf | Self::AlignOf | Self::LayoutCount | Self::VariantCount => {
                 sig(&[("type", Type)], Some(native))
             }
             Self::Uninitialized => sig(&[], Some(Slot::Param("T"))),
@@ -1294,7 +1313,8 @@ impl Intrinsic {
             | Self::CopiesBits
             | Self::IsSendable
             | Self::IsShareable
-            | Self::IsScoped => sig(&[("type", Type)], Some(Builtin(Ty::Bit8))),
+            | Self::IsScoped
+            | Self::SeesAllFields => sig(&[("type", Type)], Some(Builtin(Ty::Bit8))),
             Self::RequireSendable | Self::RequireShareable => sig(&[("type", Type)], None),
             Self::CompileError => sig(&[("message", StringLiteral)], None),
             Self::EmbedFile => sig(&[("path", StringLiteral)], Some(Builtin(Ty::ByteBuffer))),
@@ -1308,7 +1328,11 @@ impl Intrinsic {
             Self::TestCount | Self::ThreadLocalSize => sig(&[], Some(native)),
             Self::TestName => sig(&[("index", Slot::TestIndex)], Some(Builtin(Ty::ByteBuffer))),
             Self::TestFunction => sig(&[("index", Slot::TestIndex)], Some(Slot::TestFunction)),
-            Self::LayoutPath | Self::LayoutScalar => sig(
+            Self::Build => sig(
+                &[("type", Type), ("source", Slot::Param("S"))],
+                Some(Slot::Param("T")),
+            ),
+            Self::LayoutPath | Self::LayoutScalar | Self::VariantName => sig(
                 &[("type", Type), ("index", native)],
                 Some(Builtin(Ty::ByteBuffer)),
             ),
@@ -1660,7 +1684,19 @@ impl Intrinsic {
                 "Leaf `index`'s type as written: `\"@fbit32\"`, `\"@bit32\"`, or the name of an `either`, `ref` or other leaf no shader type matches; traps past the last."
             }
             Self::Fields => {
-                "Calls `@field(visitor, name, ref field)` once for each field of the structure `value` the call can see, in order; `name` is the field's name as a `@byte_buffer`. A statement."
+                "Calls `@field(visitor, name, ref field)` once for each field of the structure `value` the call can see, in order; `name` is the field's name as a `@byte_buffer`. Of an `either`, calls the visitor's `@variant(name, index)` for the variant it holds, then `@field` for what is in it. A statement."
+            }
+            Self::Build => {
+                "A new `type`, made as its literal would be: each field, in order, is what `source`'s `@read_field(name)` gives. Of an `either`, `source`'s `@read_variant` says which. Fails when one of them does, with its error; what was made before that is dropped."
+            }
+            Self::VariantCount => {
+                "How many variants the `either` `type` has; 0 for any other type. A constant `@bit_native`."
+            }
+            Self::VariantName => {
+                "The name of variant `index` of the `either` `type`, a `@byte_buffer`; traps past the last."
+            }
+            Self::SeesAllFields => {
+                "Whether `@fields` walks all of a `type` from here: a structure with no private field that this code can't reach, or an `either`."
             }
             Self::TypeName => {
                 "The `type` as written, with its namespace and generic arguments (`\"Standard.List[Standard.Int]\"`): a `@byte_buffer` constant."

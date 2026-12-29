@@ -1,0 +1,34 @@
+// expect-stdout: 3 of 2 by 1, a b has 2 parts, {"width":5}
+// A program's types may have the names that a library uses inside: the library
+// goes on with its own.
+
+using Standard
+using Standard.Io
+using Standard.Json as Json
+
+List: structure {
+    width: Int
+}
+
+Map: structure {
+    width: Int
+}
+
+Loader: structure {
+    width: Int
+}
+
+Optional: structure {
+    width: Int
+}
+
+main: function () nothing {
+    list: List = List { width = 3 }
+    map: Map = Map { width = 2 }
+    optional: Optional = Optional { width = 1 }
+    loader: Loader = Loader { width = 5 }
+    letters: String = "a b"
+    print_line(
+        $"{list.width} of {map.width} by {optional.width}, {letters} has {letters.split(" ").get_count()} parts, {Json.save(loader)}"
+    )
+}

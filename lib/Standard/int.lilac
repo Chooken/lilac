@@ -642,4 +642,22 @@ Int: structure {
 
     /// The bits in binary, at this type's width: `{n.binary()}`.
     binary: function (self: Int) Binary => Binary { value = @extend_zero(self.data) }
+
+    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
+    WRITES_ONE_VALUE: Bool => true
+
+    /// Writes it for `Json.save`, `Bytes.save` and every other format.
+    save: function (self: readonly Int, to: ref Saving.Saver) nothing {
+        to.int(self as Int64, 0)
+    }
+
+    /// Reads what `save` wrote.
+    load: function (from: ref Saving.Loader) value: Int else error: Saving.LoadError {
+        wide: Int64 = from.int(0) else fail
+
+        value = wide.to_int() else {
+            error = from.too_large()
+            fail
+        }
+    }
 }

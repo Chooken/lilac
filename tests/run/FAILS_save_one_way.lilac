@@ -1,0 +1,33 @@
+// expect-error: E031
+// expect-stderr: error[E031]: a type that saves itself has both `save: function (self: readonly T, to: ref Saver) nothing` and `load: function (from: ref Loader) value: T else LoadError`
+// expect-stderr:     = note: this is about the field `Player.part`, a `Half`
+// Written one way and read another, a value would come back wrong.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Json as Json
+using Standard.Saving
+
+Half: structure {
+    code: Int
+
+    save: function (self: readonly Half, to: ref Saver) nothing {
+        @fields(self, to)
+    }
+}
+
+Player: structure {
+    name: String
+    part: Half
+}
+
+save_it: function (player: readonly Player) nothing {
+    print_line($"{Json.save(player)}")
+}
+
+main: function () nothing {
+    if Json.load[Player]("{}") -> player: Player {
+        save_it(player)
+    }
+}

@@ -1,0 +1,6 @@
+using Standard
+using Standard.Saving
+
+main: function () nothing {
+    // example
+}

@@ -878,3 +878,14 @@ and `tests/standard/src/Collections/for_each.lilac`.
   terminals' sizes, and starting threads: a test that uses one always runs.
 - **Why.** Roadmap 23.1.
 - **Tests.** `crates/lilac-cli/tests/skipped_tests.rs`.
+
+## `Standard.Saving`: any type saves itself
+
+- **What.** `Json.save`, `save_indented`, `save_to`, `load`, `load_bytes`, `load_from`, and `Bytes.save`, `save_to`, `load`, `load_from`.
+  They take a value of any type, with nothing written for it. In `Standard.Saving`: `Saver` and `Loader`, which a type with private fields
+  gets in its methods `save` and `load`; `LoadError` and `LoadProblem`; `SaverTable` and `LoaderTable` for another format.
+- **In the types.** Numbers, `Bool`, `Bits8` to `Bits64`, `Scalar`, `Character`, `String`, `Optional`, `Box`, `List`, `Array`, `Map` and `Set`
+  have the methods `save` and `load`. Those of `Shared` and `Weak` are errors that say what to do.
+- **Also.** `JsonReader.int64` and `uint64`, `JsonWriter.int64` and `uint64`.
+- **Why.** `docs/saving-plan.md`, part 2.
+- **Tests.** `tests/standard`'s `Saving`, `tests/run/FAILS_save_*`, `bench/saving`.

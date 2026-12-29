@@ -391,6 +391,10 @@ impl Checker<'_> {
         let assumed = self.assume_condition(&mut fcx, key);
         let body = match &decl.body {
             None => None,
+            Some(_) if self.is_build(key) => {
+                let failure = failure.map(|failure| failure.flag);
+                Some(self.build_body(&mut fcx, key, params[0], (returns[0], failure), span))
+            }
             Some(FuncBody::Block(block)) => {
                 let mut stmts = Vec::new();
                 if let Some(failure) = failure {

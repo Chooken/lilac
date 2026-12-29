@@ -1,0 +1,14 @@
+using Standard
+using Standard.Bytes as Bytes
+using Standard.Collections
+using Standard.Json as Json
+using Standard.Saving
+
+Player: structure {
+    name: String
+}
+
+main: function () nothing {
+    player: Player = Player { name = "Ada" }
+    // example
+}

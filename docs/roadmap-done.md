@@ -3227,6 +3227,21 @@ joined first. A panic in a library that was loaded still ends the program.
   17 digits is a large part of that: writing one takes over half a microsecond, since `Standard` works those out with large integers.
 - A number with more than 780 digits before the point was read ten times too large. That is fixed. Floats with few digits are written and read without large integers.
 
+### 30.4 Any type saves itself
+
+- **`Json.save(player)`, `Json.load[Player](text)`, `Bytes.save` and `Bytes.load`**, with nothing to write for a type without private fields. One with
+  private fields has the methods `save` and `load`, a line each. How others do it and what came of that is in the [saving plan](saving-plan.md).
+- **The compiler** got `@build`, `@variant_count`, `@variant_name` and `@sees_all_fields`, and `@fields` takes eithers and any type of field. It knows no name
+  of `Standard`: `tests/language`'s `build_values` does all of it with types of its own.
+- **What can't be saved is an error that names the field**: "this is about the field `Player.part`, a `File`". One test for each kind.
+- **100,000 damaged saves** never panicked or hung, and took at most twice the memory that the good one needs.
+- **Waffle, on a copy:** 2,000 objects with all their parts, with two methods of a line each in `Object`. Bytes took 5 ms to save and 9 ms to load, where its
+  hand-written saves take 10 and 12. **The Lost Grammar, on a copy:** a grimoire with its pages came back the same.
+- **Speed**: JSON as quick as by hand. Bytes take 1.4 times as long to save and 1.9 times as long to load. 200 types add as much to a build as when they are
+  written by hand.
+- **Two rules changed for libraries.** A mounted library can't reach what is `private` in the project's root, and doesn't look for names there. A program that had a
+  type called `List` didn't build before.
+
 ---
 
 ## Stage 32: An API for tools that read and change code

@@ -1,11 +1,11 @@
 // expect-error: E098
 // expect-stderr: error[E098]: `Printer` has no `@field` for `Player.speed`, a `Standard.Float32`
-// expect-stderr: error[E098]: `@fields` walks a structure; `Shape` is not one
+// expect-stderr: error[E098]: `Printer` has no `@variant`, so it can't walk `Shape`, an either
 // expect-stderr: error[E098]: `@fields` is a statement, not a value
 // expect-stderr: error[E098]: `@fields` walks a place; this value is not one
 // `@fields` walks a structure's fields through the visitor's `@field`
-// overloads: a field with none, a value that is not a structure or has no
-// place, and `@fields` used as a value are each `E098`.
+// overloads: a field with none, an either whose variant it doesn't take, a value
+// with no place, and `@fields` used as a value are each `E098`.
 
 using Standard
 using Standard.Io

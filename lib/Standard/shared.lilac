@@ -102,6 +102,16 @@ Shared[T]: structure {
             @check_failed("a `Shared` value changes while a reference into it is still in use")
         }
     }
+
+    /// It can't be: this is the error when a program tries.
+    save: function (self: readonly Shared[T], _to: ref Saving.Saver) nothing {
+        @compile_error("a value with several owners can't be saved, or each would come back with its own: save it once, and its number or name where it is used")
+    }
+
+    /// It can't be: this is the error when a program tries.
+    load: function (_from: ref Saving.Loader) Shared[T] else Saving.LoadError {
+        @compile_error("a value with several owners can't be saved, or each would come back with its own: save it once, and its number or name where it is used")
+    }
 }
 
 /// A handle to a `Shared` value that does not keep it alive: the value is
@@ -151,6 +161,16 @@ Weak[T]: structure {
 
     @on_drop: function (self) nothing {
         release[T](ref self.ptr)
+    }
+
+    /// It can't be: this is the error when a program tries.
+    save: function (self: readonly Weak[T], _to: ref Saving.Saver) nothing {
+        @compile_error("a `Weak` owns nothing, so nothing would keep what is loaded: save a number or a name for what it refers to")
+    }
+
+    /// It can't be: this is the error when a program tries.
+    load: function (_from: ref Saving.Loader) Weak[T] else Saving.LoadError {
+        @compile_error("a `Weak` owns nothing, so nothing would keep what is loaded: save a number or a name for what it refers to")
     }
 }
 

@@ -142,8 +142,12 @@ impl Checker<'_> {
                 returns.push(Builtin::Bit8.value());
             }
             let sig = ok.then_some(FuncSig { params, returns })?;
-            if c.res.def(def).name == FROM_VALUES {
-                c.check_maker(def, &sig).ok()?;
+            if matches!(c.res.def(def).kind, DefKind::Func(_)) {
+                match c.res.def(def).name.as_str() {
+                    FROM_VALUES => c.check_maker(def, &sig).ok()?,
+                    name if name.starts_with('@') => c.check_body_function(def, &sig).ok()?,
+                    _ => {}
+                }
             }
             Some(sig)
         })

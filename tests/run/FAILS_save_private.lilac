@@ -1,0 +1,36 @@
+// expect-error: E031
+// expect-stderr: error[E031]: this type can't be saved, since part of it is private: give it the methods `save` and `load`, or save something in its place
+// expect-stderr: error[E031]: this type can't be loaded, since part of it is private: give it the methods `save` and `load`, or save something in its place
+// expect-stderr:     = note: this is about the field `Player.part`, a `Standard.Collections.List[Safe]`
+// A type with a private field is refused until it has the two methods, and the
+// error names the field it was met in, however deep. (In the root namespace, which
+// a library is under but no part of.)
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Json as Json
+using Standard.Saving
+
+Safe: structure {
+    label: String
+
+    private {
+        code: Int
+    }
+}
+
+Player: structure {
+    name: String
+    part: List[Safe]
+}
+
+save_it: function (player: readonly Player) nothing {
+    print_line($"{Json.save(player)}")
+}
+
+main: function () nothing {
+    if Json.load[Player]("{}") -> player: Player {
+        save_it(player)
+    }
+}

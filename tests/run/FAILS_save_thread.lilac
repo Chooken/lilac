@@ -1,0 +1,30 @@
+// expect-error: E031
+// expect-stderr: error[E031]: this type can't be saved, since part of it is private: give it the methods `save` and `load`, or save something in its place
+// expect-stderr:     = note: this is about the field `Player.part`, a `Standard.Threads.Thread[Job]`
+// And a thread.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Json as Json
+using Standard.Saving
+using Standard.Threads
+
+Job: structure {
+    @call: function (self) nothing {}
+}
+
+Player: structure {
+    name: String
+    part: Thread[Job]
+}
+
+save_it: function (player: readonly Player) nothing {
+    print_line($"{Json.save(player)}")
+}
+
+main: function () nothing {
+    if Json.load[Player]("{}") -> player: Player {
+        save_it(player)
+    }
+}

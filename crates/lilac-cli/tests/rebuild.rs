@@ -821,6 +821,18 @@ fn a_watch_checks_what_an_edit_reached() {
     );
     watch.until_fresh("a closure's body");
     assert_eq!(project.run(), "2 8 9");
+
+    // What saves a type and makes it again is written by the compiler.
+    let grams = "grams = both.grams + 1 + moved.get_count()\n";
+    let saved = "grams = both.grams + 1 + moved.get_count()\n    \
+                 text: String = Standard.Json.save(both)\n    \
+                 if Standard.Json.load[Weight](text) -> again: Weight { grams += again.grams }\n";
+    watch.replace(tools, grams, saved);
+    watch.until_fresh("a type that is saved");
+    assert_eq!(project.run(), "2 15 9");
+    watch.replace(tools, "Json.save(both)", "Json.save_indented(both)");
+    watch.until_fresh("the same, saved otherwise");
+    assert_eq!(project.run(), "2 15 9");
 }
 
 /// The diagnostics in what a build said, without its progress.

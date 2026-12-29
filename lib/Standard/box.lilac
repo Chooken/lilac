@@ -49,4 +49,21 @@ Box[T]: structure {
     @on_drop: function(self) nothing {
         self.allocator.unsafe_destroy[T](ref self.data)
     }
+
+    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
+    WRITES_ONE_VALUE: Bool => true
+
+    /// Writes it for `Json.save`, `Bytes.save` and every other format.
+    save: function (self: readonly Box[T], to: ref Saving.Saver) nothing {
+        to.value[T](self.read())
+    }
+
+    /// Reads what `save` wrote.
+    load: function (from: ref Saving.Loader) box: Box[T] else error: Saving.LoadError {
+        value: T = from.value[T]() else fail
+        box = Box[T].new(value)
+    }
+
+    /// Whether it may be written as an `Optional` with nothing in it is.
+    may_be_none: function () Bool => Saving.may_be_none[T]()
 }

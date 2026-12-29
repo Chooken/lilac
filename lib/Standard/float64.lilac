@@ -1239,4 +1239,17 @@ Float64: structure {
 
     /// The IEEE 754 bits in binary: `{x.binary()}`.
     binary: function (self: Float64) Binary => Binary { value = @fbit_to_bits_64(self.data) }
+
+    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
+    WRITES_ONE_VALUE: Bool => true
+
+    /// Writes it for `Json.save`, `Bytes.save` and every other format.
+    save: function (self: readonly Float64, to: ref Saving.Saver) nothing {
+        to.float(self)
+    }
+
+    /// Reads what `save` wrote.
+    load: function (from: ref Saving.Loader) value: Float64 else error: Saving.LoadError {
+        value = from.float() else fail
+    }
 }

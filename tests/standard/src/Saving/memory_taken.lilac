@@ -1,0 +1,114 @@
+// How much memory loading takes, whatever the input says.
+
+using Standard
+using Standard.Bytes as Bytes
+using Standard.Collections
+using Standard.Heap as Heap
+using Standard.Json as Json
+using Standard.Random
+using Standard.Saving
+using Standard.Testing
+
+private {
+    // Counts what is taken from the allocator behind it.
+    Counted: structure {
+        inner: Heap.Allocator
+        now: Int
+        most: Int
+
+        note: function (self, more: Int) nothing {
+            self.now += more
+            self.most = self.most.max(self.now)
+        }
+
+        allocate: function (self, size: Int, alignment: Int) memory: ref unknown {
+            self.note(size)
+            memory = self.inner.allocate_raw(size, alignment)
+        }
+
+        reallocate: function (
+            self,
+            old: ref unknown,
+            old_size: Int,
+            size: Int,
+            alignment: Int
+        ) memory: ref unknown {
+            self.note(size - old_size)
+            memory = self.inner.reallocate_raw(old, old_size, size, alignment)
+        }
+
+        free: function (self, memory: ref unknown, size: Int, alignment: Int) nothing {
+            self.note(0 - size)
+            self.inner.free_raw(memory, size, alignment)
+        }
+
+        ALLOCATOR_TABLE: ref Heap.AllocatorTable[Counted] => ref counted_table
+    }
+
+    counted_table: Heap.AllocatorTable[Counted] = Heap.AllocatorTable[Counted] {
+        allocate = ref Counted.allocate
+        reallocate = ref Counted.reallocate
+        free = ref Counted.free
+    }
+
+    // Each list in it could claim to be long.
+    Nest: structure {
+        inner: List[Nest]
+        numbers: List[Float64]
+        names: Map[String, Float64]
+    }
+
+    nest: function (depth: Int) made: Nest {
+        made = Nest {
+            inner = List[Nest].new()
+            numbers = List[Float64] { 1.0 }
+            names = Map[String, Float64].new()
+        }
+
+        made.names.add("a", 1.0)
+
+        if depth > 0 {
+            made.inner.add(nest(depth - 1))
+        }
+    }
+}
+
+test "damaged input takes no more memory than good input does" {
+    inner: Heap.Allocator = Heap.get_default_allocator()
+    counted: Counted = Counted { inner = inner, now = 0, most = 0 }
+    good: List[Byte] = Bytes.save(nest(100))
+    random: Random = Random.seeded(305)
+    needed: Int = 0
+    worst: Int = 0
+
+    round: Int = 0
+    loop if round < 3000 {
+        round += 1
+        bytes: List[Byte] = good
+
+        // Many of these become the counts of lists. The first input stays as it is.
+        left: Int = if round == 1 then 0 else random.int_in(Range.of(1, 5))
+        loop if left > 0 {
+            bytes.get(random.int_in(Range.of(0, bytes.get_count()))) =
+                random.int_in(Range.of(0, 128)).to_uint8_wrapping()
+            left -= 1
+        }
+
+        counted.now = 0
+        counted.most = 0
+        Heap.default_allocator = .Some(Heap.Allocator.unsafe_from[Counted](ref counted))
+        if Bytes.load[Nest](bytes.view()) -> _value: Nest {}
+        Heap.default_allocator = .Some(inner)
+
+        expect_equal(counted.now, 0)
+        worst = worst.max(counted.most)
+
+        if round == 1 {
+            needed = worst
+        }
+    }
+
+    // The value itself is what takes the memory: a map alone has room for eight.
+    expect_with(needed < 60 * good.get_count(), $"{needed} for {good.get_count()} bytes")
+    expect_with(worst < needed * 2, $"{worst}, not {needed}")
+}

@@ -72,4 +72,50 @@ Set[K]: structure {
             item = .Some(self.map.read_slot(found).key)
         }
     }
+
+    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
+    WRITES_ONE_VALUE: Bool => true
+
+    /// Writes it for `Json.save`, `Bytes.save` and every other format.
+    save: function (self: readonly Set[K], to: ref Saving.Saver) nothing {
+        to.begin_list(self.get_count())
+        at: Int = 0
+
+        loop if self.map.find_occupied(at) -> found: Int {
+            to.value[K](self.map.read_slot(found).key)
+            at = found + 1
+        }
+
+        to.end_list()
+    }
+
+    /// Reads what `save` wrote.
+    load: function (from: ref Saving.Loader) set: Set[K] else error: Saving.LoadError {
+        _count: Optional[Int] = from.begin_list() else fail
+        set = Set[K].new()
+        index: Int = 0
+
+        loop {
+            has_more: Bool = from.next_item() else fail
+
+            if not has_more {
+                break
+            }
+
+            item: K = from.value[K]() else -> why: Saving.LoadError {
+                error = why
+                error.within_item(index)
+                fail
+            }
+
+            if set.map.contains(item) {
+                error = from.refuse("the same item is there twice")
+                error.within_item(index)
+                fail
+            }
+
+            set.map.add(item, Empty {})
+            index += 1
+        }
+    }
 }

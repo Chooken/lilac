@@ -167,6 +167,30 @@ pub const CLOSURE: &str = "closure";
 /// static function like any other, whose name no call can write.
 pub const FROM_VALUES: &str = "@from_values";
 
+/// What `@fields` calls for every type of field the visitor has no `@field`
+/// hook for, when it is generic: `@field[T]` in the visitor's body.
+pub const FIELD: &str = "@field";
+
+/// What `@fields` calls for the variant that an either holds.
+pub const VARIANT: &str = "@variant";
+
+/// What `@build` calls for each field.
+pub const READ_FIELD: &str = "@read_field";
+
+/// What `@build` calls to know which variant of an either to make.
+pub const READ_VARIANT: &str = "@read_variant";
+
+/// Whether the function `name` in a type's body is no hook, though its name
+/// begins with `@`: one that is found in that body alone, by what the
+/// compiler writes out.
+fn is_body_function(name: &str, is_generic: bool) -> bool {
+    match name {
+        FROM_VALUES | VARIANT | READ_FIELD | READ_VARIANT => true,
+        FIELD => is_generic,
+        _ => false,
+    }
+}
+
 /// The hooks whose body is the condition under which they hold.
 const HAS_CONDITION: [&str; 2] = ["@sendable", "@shareable"];
 
@@ -608,13 +632,14 @@ impl Resolved {
     }
 
     /// Whether code in `from` reaches `to`'s private items: `to` is `from`
-    /// or one of its ancestors.
+    /// or one of its ancestors. A mounted library is under the root, but it is
+    /// no part of the project, so it reaches nothing private there.
     #[must_use]
     pub fn reaches(&self, from: NsId, to: NsId) -> bool {
         let mut current = Some(from);
         while let Some(ns) = current {
             if ns == to {
-                return true;
+                return self.origin(from) == self.origin(to);
             }
             current = self
                 .namespaces
@@ -1155,7 +1180,8 @@ impl Collector<'_> {
         let kind = match &item.kind {
             ItemKind::Func(decl)
                 if item.name.starts_with('@')
-                    && !(parent.is_some() && item.name == FROM_VALUES) =>
+                    && !(parent.is_some()
+                        && is_body_function(&item.name, !decl.generic_params.is_empty())) =>
             {
                 DefKind::Hook(decl.clone())
             }
@@ -1343,9 +1369,9 @@ impl Collector<'_> {
                 if matches!(item.kind, ItemKind::Error { .. }) {
                     continue;
                 }
-                let is_hook = matches!(item.kind, ItemKind::Func(_))
-                    && item.name.starts_with('@')
-                    && item.name != FROM_VALUES;
+                let is_hook = matches!(&item.kind, ItemKind::Func(decl)
+                    if item.name.starts_with('@')
+                        && !is_body_function(&item.name, !decl.generic_params.is_empty()));
                 if !is_hook || HAS_CONDITION.contains(&item.name.as_str()) {
                     self.not_a_hook(item);
                     continue;
@@ -1519,12 +1545,13 @@ fn compute_visible(
     visible
 }
 
-/// `ns` and its ancestors, nearest first.
+/// `ns` and its ancestors, nearest first. A mounted library is under the root,
+/// but the project's names are not its own: a program may call a type `List`.
 fn ancestry(resolved: &Resolved, ns: NsId) -> Vec<NsId> {
     let mut chain = vec![ns];
     let mut current = resolved.namespaces[ns.0 as usize].parent;
     while let Some(ancestor) = current {
-        if chain.contains(&ancestor) {
+        if chain.contains(&ancestor) || resolved.origin(ancestor) != resolved.origin(ns) {
             break;
         }
         chain.push(ancestor);

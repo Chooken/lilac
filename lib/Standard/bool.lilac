@@ -15,6 +15,19 @@ Bool: structure {
             out.write_bytes("true")
         }
     }
+
+    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
+    WRITES_ONE_VALUE: Bool => true
+
+    /// Writes it for `Json.save`, `Bytes.save` and every other format.
+    save: function (self: readonly Bool, to: ref Saving.Saver) nothing {
+        to.bool(self)
+    }
+
+    /// Reads what `save` wrote.
+    load: function (from: ref Saving.Loader) value: Bool else error: Saving.LoadError {
+        value = from.bool() else fail
+    }
 }
 
 true: Bool => Bool { data = 0x1 }

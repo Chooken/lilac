@@ -1,0 +1,25 @@
+// expect-error: E031
+// expect-stderr: error[E031]: a `Weak` owns nothing, so nothing would keep what is loaded: save a number or a name for what it refers to
+// expect-stderr:     = note: this is about the field `Player.part`, a `Standard.Weak[Standard.Int]`
+// A `Weak` keeps nothing alive.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Json as Json
+using Standard.Saving
+
+Player: structure {
+    name: String
+    part: Weak[Int]
+}
+
+save_it: function (player: readonly Player) nothing {
+    print_line($"{Json.save(player)}")
+}
+
+main: function () nothing {
+    if Json.load[Player]("{}") -> player: Player {
+        save_it(player)
+    }
+}

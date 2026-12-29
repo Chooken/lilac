@@ -577,6 +577,11 @@ impl Pass<'_, '_> {
                 if self.local_ty(local).is_readonly {
                     self.access = Some(Access::Read);
                 }
+                if matches!(value.kind, HirExprKind::Unset) {
+                    self.init(local, Own::Empty(None));
+                    out.push(HirStmt::Let { local, value });
+                    return;
+                }
                 self.expr(&mut value, true);
                 self.init(local, Own::Full);
                 self.bind_sources(local, &value);
@@ -1332,6 +1337,7 @@ impl Pass<'_, '_> {
             | HirExprKind::SizeOf(_)
             | HirExprKind::AlignOf(_)
             | HirExprKind::Unanswered
+            | HirExprKind::Unset
             | HirExprKind::Assumed { .. }
             | HirExprKind::CompileError { .. }
             | HirExprKind::Poison => {}

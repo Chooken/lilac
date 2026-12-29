@@ -398,6 +398,133 @@ Map[K, V]: structure {
             }
         }
     }
+
+    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
+    WRITES_ONE_VALUE: Bool => true
+
+    /// Writes it for `Json.save`, `Bytes.save` and every other format.
+    save: function (self: readonly Map[K, V], to: ref Saving.Saver) nothing {
+        at: Int = 0
+
+        if @is_same(K, String) {
+            to.begin_map(self.used)
+
+            loop if self.find_occupied(at) -> found: Int {
+                slot: readonly MapSlot[K, V] = ref self.read_slot(found)
+                key: readonly String = ref slot.key as ref unknown as ref String
+                to.key(key)
+                to.value[V](slot.value)
+                at = found + 1
+            }
+
+            to.end_map()
+            return
+        }
+
+        to.begin_list(self.used)
+
+        loop if self.find_occupied(at) -> found: Int {
+            slot: readonly MapSlot[K, V] = ref self.read_slot(found)
+            to.begin_list(2)
+            to.value[K](slot.key)
+            to.value[V](slot.value)
+            to.end_list()
+            at = found + 1
+        }
+
+        to.end_list()
+    }
+
+    /// Reads what `save` wrote.
+    load: function (from: ref Saving.Loader) map: Map[K, V] else error: Saving.LoadError {
+        map = Map[K, V].new()
+
+        if @is_same(K, String) {
+            from.begin_map() else fail
+
+            loop {
+                next: Optional[String] = from.next_key() else fail
+
+                name: String = next.get() else {
+                    break
+                }
+
+                key: K = @read(ref name as ref unknown as ref K)
+                @write(ref name, "")
+
+                if map.contains(key) {
+                    error = from.refuse("the same name is there twice")
+                    error.within_key(ref key as ref unknown as ref String)
+                    fail
+                }
+
+                value: V = from.value[V]() else -> why: Saving.LoadError {
+                    error = why
+                    error.within_key(ref key as ref unknown as ref String)
+                    fail
+                }
+
+                map.add(key, value)
+            }
+
+            return
+        }
+
+        _count: Optional[Int] = from.begin_list() else fail
+        index: Int = 0
+
+        loop {
+            has_more: Bool = from.next_item() else fail
+
+            if not has_more {
+                break
+            }
+
+            load_pair(ref map, ref from) else -> why: Saving.LoadError {
+                error = why
+                error.within_item(index)
+                fail
+            }
+
+            index += 1
+        }
+    }
+
+    private {
+        // A key and its value, which are a list of two.
+        load_pair: function (map: ref Map[K, V], from: ref Saving.Loader) nothing else error: Saving.LoadError {
+            _count: Optional[Int] = from.begin_list() else fail
+            has_key: Bool = from.next_item() else fail
+
+            if not has_key {
+                error = from.refuse("there has to be a key and a value")
+                fail
+            }
+
+            key: K = from.value[K]() else fail
+            has_value: Bool = from.next_item() else fail
+
+            if not has_value {
+                error = from.refuse("there has to be a key and a value")
+                fail
+            }
+
+            value: V = from.value[V]() else fail
+            has_more: Bool = from.next_item() else fail
+
+            if has_more {
+                error = from.refuse("there has to be a key and a value, and no more")
+                fail
+            }
+
+            if map.contains(key) {
+                error = from.refuse("the same key is there twice")
+                fail
+            }
+
+            map.add(key, value)
+        }
+    }
 }
 
 /// A key and the value it is to have, for listing what a [`Map`] holds.

@@ -129,4 +129,28 @@ Scalar: structure {
     @greater_than: function (lhs: @bit32, rhs: Scalar) Bool => @i_greater_than_u_32(lhs, rhs.bits)
     @less_than_or_equal: function (lhs: @bit32, rhs: Scalar) Bool => @i_less_than_or_equal_u_32(lhs, rhs.bits)
     @greater_than_or_equal: function (lhs: @bit32, rhs: Scalar) Bool => @i_greater_than_or_equal_u_32(lhs, rhs.bits)
+
+    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
+    WRITES_ONE_VALUE: Bool => true
+
+    /// Writes it for `Json.save`, `Bytes.save` and every other format.
+    save: function (self: readonly Scalar, to: ref Saving.Saver) nothing {
+        to.text(String.new($"{self}"))
+    }
+
+    /// Reads what `save` wrote.
+    load: function (from: ref Saving.Loader) value: Scalar else error: Saving.LoadError {
+        text: String = from.text() else fail
+        all: StringScalarView = text.scalars()
+
+        value = all.next() else {
+            error = from.refuse("this has to be one character")
+            fail
+        }
+
+        if all.next() -> _more: Scalar {
+            error = from.refuse("this has to be one character")
+            fail
+        }
+    }
 }

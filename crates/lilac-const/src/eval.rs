@@ -535,6 +535,7 @@ impl<'a, F: Facts> Evaluator<'a, F> {
             | HirExprKind::Format(_)
             | HirExprKind::CompileError { .. }
             | HirExprKind::Unanswered
+            | HirExprKind::Unset
             | HirExprKind::Assumed { .. }
             | HirExprKind::AssumedVariant { .. }
             | HirExprKind::Poison

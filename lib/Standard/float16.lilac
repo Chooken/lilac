@@ -1202,4 +1202,18 @@ Float16: structure {
 
     /// The IEEE 754 bits in binary: `{x.binary()}`.
     binary: function (self: Float16) Binary => Binary { value = @extend_zero(@fbit_to_bits_16(self.data)) }
+
+    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
+    WRITES_ONE_VALUE: Bool => true
+
+    /// Writes it for `Json.save`, `Bytes.save` and every other format.
+    save: function (self: readonly Float16, to: ref Saving.Saver) nothing {
+        to.float32(self as Float32)
+    }
+
+    /// Reads what `save` wrote.
+    load: function (from: ref Saving.Loader) value: Float16 else error: Saving.LoadError {
+        wide: Float32 = from.float32() else fail
+        value = wide.to_float16_rounded()
+    }
 }

@@ -67,6 +67,11 @@ pub fn sources(facts: Facts) -> [(&'static str, String); 4] {
     types.push_str(
         "}\n\nMode: either {\n    Debug\n    Release\n    ReleaseSmall\n    ReleaseUnsafe\n}\n",
     );
+    // What `@build(T, source)` calls. The checker writes the body of each
+    // instance (`lilac-typeck/src/build.rs`).
+    types.push_str(
+        "\nbuild[T, S, E]: function (source: ref S) value: T else error: E {\n    @trap()\n}\n",
+    );
 
     let libc = u8::from(libc(target, entry));
     let target_src = format!(

@@ -187,6 +187,39 @@ impl CallGraph {
 }
 
 /// `func`'s source name, else the symbol itself.
+/// The calls that `@fields` and `@build` wrote out, by the symbols of who calls
+/// whom, with the fields they are for.
+pub type FieldCalls = HashMap<(String, String), String>;
+
+/// The fields that a message about `func` is about: on each way out of it, those
+/// of the first call that is for a field, the nearest first.
+pub(crate) fn fields_behind<'a>(
+    graph: &CallGraph,
+    func: &str,
+    fields: &'a FieldCalls,
+) -> Vec<&'a String> {
+    let mut found = Vec::new();
+    if fields.is_empty() {
+        return found;
+    }
+    let mut seen = HashSet::from_iter([func.to_owned()]);
+    let mut queue = VecDeque::from([func.to_owned()]);
+    while let Some(callee) = queue.pop_front() {
+        for edge in graph.callers(&callee) {
+            let caller = edge.caller.as_str().to_owned();
+            let call = (caller.clone(), callee.clone());
+            if let Some(field) = fields.get(&call) {
+                if !found.contains(&field) {
+                    found.push(field);
+                }
+            } else if seen.insert(caller.clone()) {
+                queue.push_back(caller);
+            }
+        }
+    }
+    found
+}
+
 fn display(func: &str, names: &HashMap<String, String>) -> String {
     names.get(func).cloned().unwrap_or_else(|| func.to_owned())
 }

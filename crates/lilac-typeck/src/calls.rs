@@ -1494,6 +1494,10 @@ impl Checker<'_> {
             Intrinsic::Uninitialized => self.check_uninitialized(args, span, expected),
             Intrinsic::ArrayAt => self.check_array_at(fcx, args, span),
             Intrinsic::TypeName => self.check_type_name(fcx, args, span),
+            Intrinsic::Build => self.check_build(fcx, args, span),
+            Intrinsic::VariantCount | Intrinsic::VariantName => {
+                self.check_variant_list(fcx, intrinsic, name, args, span)
+            }
             Intrinsic::VectorSplat
             | Intrinsic::VectorExtract
             | Intrinsic::VectorInsert

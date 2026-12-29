@@ -104,6 +104,17 @@ pub(crate) struct FailingCall {
 }
 
 impl FailingCall {
+    /// The call `call`, whose outs are `outs`, the first of them its success
+    /// out. `name` is for messages.
+    pub(crate) fn of_one(call: HirExpr, outs: Vec<TypeRef>, name: &str) -> Self {
+        Self {
+            call,
+            outs,
+            success: 1,
+            name: name.to_owned(),
+        }
+    }
+
     /// How many outs are failure outs.
     fn failure(&self) -> usize {
         self.outs.len() - self.success - 1
@@ -586,7 +597,7 @@ impl Checker<'_> {
     /// Binds every out of `call` to a hidden local, in `out`: the locals (but
     /// the flag's), and the flag as a condition. What a scoped out borrows from a
     /// temporary lives as long as they do.
-    fn bind_outs(
+    pub(crate) fn bind_outs(
         &mut self,
         fcx: &mut FnCx,
         call: &FailingCall,

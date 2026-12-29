@@ -6,19 +6,24 @@ use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 use lilac_target::Scalar;
 
+use crate::dce::fields_behind;
 use crate::print::print_op;
 use crate::ConvertOp;
 use crate::{
     builtin_fields, fields_of, format_template_layout, is_c_abi_type, is_variadic_arg_type,
-    size_align, AddressTarget, ArithOp, AtomicOrdering, CallGraph, LirBlock, LirCallee, LirConst,
-    LirExport, LirFunc, LirInst, LirLayout, LirModule, LirOperand, LirTerm, LirTy, PlaceName, Reg,
-    Symbol, UnaryOp, VectorOp, LILAC_IR_VERSION,
+    size_align, AddressTarget, ArithOp, AtomicOrdering, CallGraph, FieldCalls, LirBlock, LirCallee,
+    LirConst, LirExport, LirFunc, LirInst, LirLayout, LirModule, LirOperand, LirTerm, LirTy,
+    PlaceName, Reg, Symbol, UnaryOp, VectorOp, LILAC_IR_VERSION,
 };
+
+/// How many fields one error names.
+const SHOWN_FIELDS: usize = 5;
 
 /// Reports every `@compile_error` site in `module` as `E031`. Run after DCE:
 /// a site is an error exactly when its function is reachable. The diagnostic
 /// labels both the message literal and the call, and traces every live call
-/// site that reaches it ([`CallGraph::trace`], names from `names`).
+/// site that reaches it ([`CallGraph::trace`], names from `names`). `fields` says
+/// which of the calls are for a field, and the error names those.
 ///
 /// # Errors
 ///
@@ -26,6 +31,7 @@ use crate::{
 pub fn check_live_compile_errors(
     module: &LirModule,
     names: &HashMap<String, String>,
+    fields: &FieldCalls,
     diags: &mut Diags,
 ) -> Result<(), ErrorGuaranteed> {
     let mut graph = None;
@@ -40,12 +46,19 @@ pub fn check_live_compile_errors(
             {
                 failed = true;
                 let graph = graph.get_or_insert_with(|| CallGraph::new(module));
-                diags.emit(
-                    Diagnostic::error(codes::E031, msg.clone())
-                        .label(*msg_span, true, "message here".to_owned())
-                        .label(*call_span, false, "evaluated here".to_owned())
-                        .trace(graph.trace(func.name.as_str(), *call_span, names)),
-                );
+                let mut diagnostic = Diagnostic::error(codes::E031, msg.clone())
+                    .label(*msg_span, true, "message here".to_owned())
+                    .label(*call_span, false, "evaluated here".to_owned())
+                    .trace(graph.trace(func.name.as_str(), *call_span, names));
+                let about = fields_behind(graph, func.name.as_str(), fields);
+                for field in about.iter().take(SHOWN_FIELDS) {
+                    diagnostic = diagnostic.note(format!("this is about the field {field}"));
+                }
+                if about.len() > SHOWN_FIELDS {
+                    let rest = about.len() - SHOWN_FIELDS;
+                    diagnostic = diagnostic.note(format!("and about {rest} more fields"));
+                }
+                diags.emit(diagnostic);
             }
         }
     }

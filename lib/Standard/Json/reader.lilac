@@ -197,6 +197,16 @@ JsonReader: scoped structure {
     /// Reads a whole number, exactly. `5.0` and `5e0` are 5. Fails for one with a fraction, and for
     /// one that an `Int` can't have.
     int: function (self) value: Int else error: JsonError {
+        wide: Int64 = self.int64() else fail
+
+        value = wide.to_int() else {
+            error = self.problem_here(.TooLarge)
+            fail
+        }
+    }
+
+    /// `int`, for an `Int64`.
+    int64: function (self) value: Int64 else error: JsonError {
         self.expect(.Number) else fail
         start: Int = self.place.at
         self.pass_number() else fail
@@ -211,6 +221,16 @@ JsonReader: scoped structure {
 
     /// `int`, for a number that is never negative and may be twice as large.
     uint: function (self) value: Uint else error: JsonError {
+        wide: Uint64 = self.uint64() else fail
+
+        value = wide.to_uint() else {
+            error = self.problem_here(.TooLarge)
+            fail
+        }
+    }
+
+    /// `uint`, for a `Uint64`.
+    uint64: function (self) value: Uint64 else error: JsonError {
         self.expect(.Number) else fail
         start: Int = self.place.at
         self.pass_number() else fail

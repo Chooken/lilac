@@ -473,4 +473,65 @@ List[T]: structure {
 
         }
     }
+
+    /// Tells [`Saving.Saver`] that `save` writes one value and no fields.
+    WRITES_ONE_VALUE: Bool => true
+
+    /// Writes it for `Json.save`, `Bytes.save` and every other format.
+    save: function (self: readonly List[T], to: ref Saving.Saver) nothing {
+        if @is_same(T, Byte) {
+            bytes: readonly List[Byte] = ref self as ref unknown as ref List[Byte]
+
+            if to.blob(bytes.view()) {
+                return
+            }
+        }
+
+        to.begin_list(self.count)
+        items: MemoryView[T] = self.view()
+
+        loop if items.next() -> item: readonly T {
+            to.value[T](item)
+        }
+
+        to.end_list()
+    }
+
+    /// Reads what `save` wrote.
+    load: function (from: ref Saving.Loader) list: List[T] else error: Saving.LoadError {
+        list = List[T].new()
+
+        if @is_same(T, Byte) {
+            whole: Optional[List[Byte]] = from.blob() else fail
+
+            if whole.get() -> bytes: List[Byte] {
+                // The two types are the same one.
+                list = @read(ref bytes as ref unknown as ref List[T])
+                @write(ref bytes, List[Byte].new())
+                return
+            }
+        }
+
+        count: Optional[Int] = from.begin_list() else fail
+
+        if count.read() -> expected: readonly Int {
+            list.reserve(Saving.first_room[T](expected))
+        }
+
+        loop {
+            has_more: Bool = from.next_item() else fail
+
+            if not has_more {
+                break
+            }
+
+            item: T = from.value[T]() else -> why: Saving.LoadError {
+                error = why
+                error.within_item(list.get_count())
+                fail
+            }
+
+            list.add(item)
+        }
+    }
 }

@@ -33,6 +33,9 @@ impl Lower<'_> {
     /// Binds `local` to `value`.
     fn bind_local(&mut self, state: &mut FnState, func: &HirFunc, local: LocalId, value: &HirExpr) {
         let place = self.declare(state, func, local);
+        if matches!(value.kind, HirExprKind::Unset) {
+            return;
+        }
         let operand = self.read(state, func, value);
         state.emit(LirInst::CopyPlace {
             src: operand,

@@ -1,0 +1,343 @@
+// `Saver`: how a value of any type says what is in it, to be written down in some format.
+//
+// A type with nothing private needs none of this: `Json.save(value)` and `Bytes.save(value)` walk
+// its fields. The compiler writes that walk out (`@fields`), with a call of `@field` for each.
+
+using Standard
+using Standard.Collections
+
+/// What a value is saved to, whatever the format: `Json.save` and `Bytes.save` make one. A
+/// type meets it when it has private fields or saves itself in a way of its own, in its
+/// methods `save` and `load`:
+///
+///     Account: structure {
+///         name: String
+///
+///         private {
+///             balance: Int
+///         }
+///
+///         save: function (self: readonly Account, to: ref Saver) nothing {
+///             @fields(self, to)
+///         }
+///
+///         load: function (from: ref Loader) account: Account else LoadError {
+///             account = @build(Account, from) else fail
+///         }
+///     }
+///
+/// `save` either writes fields, all of them with `@fields` or one at a time
+/// with `field`, or it writes one value in its own place, with `value`. It has
+/// to write the same fields each time, with an `Optional` for one that may be
+/// missing.
+Saver: scoped structure {
+    private {
+        target: ref unknown
+        functions: ref SaverFunctions
+        depth: Int
+        // Whether a type's own `save` was called and hasn't written anything yet.
+        is_fresh: Bool
+    }
+
+    /// A saver to `target`, whose format is what `table` does: for a format of your own.
+    over[T]: function (target: ref T, table: readonly SaverTable[T]) saver: Saver {
+        // Every slot of a table is a `ref`, so the erased layout is the same for every `T`.
+        saver = Saver {
+            target = ref target as ref unknown
+            functions = ref table as ref unknown as ref SaverFunctions
+            depth = 0
+            is_fresh = false
+        }
+    }
+
+    /// Writes `value` as the field `name`.
+    field[T]: function (self, name: @byte_buffer, value: readonly T) nothing {
+        self.is_fresh = false
+        self.functions.field(self.target, name, @type_name(T))
+        self.value[T](value)
+    }
+
+    /// Writes `value` where this one stands, as if it were in its place.
+    value[T]: function (self, value: readonly T) nothing {
+        self.note_one_value(@type_name(T))
+
+        if @has_method(T, save, function (readonly T, ref Saver) nothing) {
+            check_both_ways[T]()
+
+            if writes_one_value[T]() {
+                value.save(ref self)
+                return
+            }
+
+            self.begin(@type_name(T))
+            self.is_fresh = true
+            value.save(ref self)
+            self.is_fresh = false
+            self.end()
+        } else if @sees_all_fields(T) {
+            self.begin(@type_name(T))
+
+            if @variant_count(T) != 0x0 {
+                self.functions.begin_either(self.target, ref variant_names[T])
+            }
+
+            @fields(value, self)
+            self.end()
+        } else {
+            refuse[T]()
+        }
+    }
+
+    /// What `@fields` calls for each field.
+    @field[T]: function (self, name: @byte_buffer, value: readonly T) nothing {
+        self.field[T](name, value)
+    }
+
+    /// What `@fields` calls for the variant that an either holds.
+    @variant: function (self, name: @byte_buffer, index: @bit_native) nothing {
+        self.is_fresh = false
+        self.functions.variant(self.target, name, index as Int)
+    }
+
+    /// Before the items of a list, `count` of them, each written with `value`.
+    begin_list: function (self, count: Int) nothing {
+        self.note_one_value("a list")
+        self.deepen()
+        self.functions.begin_list(self.target, count)
+    }
+
+    /// After the last item of the list begun last.
+    end_list: function (self) nothing {
+        self.functions.end_list(self.target)
+        self.depth -= 1
+    }
+
+    /// Before `count` values that each have a text for a key: `key`, then `value`.
+    begin_map: function (self, count: Int) nothing {
+        self.note_one_value("a map")
+        self.deepen()
+        self.functions.begin_map(self.target, count)
+    }
+
+    /// The key of the value that is written next.
+    key: function (self, key: readonly String) nothing {
+        self.functions.key(self.target, key)
+    }
+
+    /// After the last value of the map begun last.
+    end_map: function (self) nothing {
+        self.functions.end_map(self.target)
+        self.depth -= 1
+    }
+
+    /// Writes `true` or `false`.
+    bool: function (self, value: Bool) nothing {
+        self.note_one_value("a bool")
+        self.functions.bool(self.target, value)
+    }
+
+    /// Writes a number that takes `size` bytes in memory. 0 is for one that takes more on some
+    /// processors than on others.
+    int: function (self, value: Int64, size: Int) nothing {
+        self.note_one_value("an int")
+        self.functions.int(self.target, value, size)
+    }
+
+    /// `int`, for a number that is never negative.
+    uint: function (self, value: Uint64, size: Int) nothing {
+        self.note_one_value("a uint")
+        self.functions.uint(self.target, value, size)
+    }
+
+    /// Writes a number that comes back the same to the last bit.
+    float: function (self, value: Float64) nothing {
+        self.note_one_value("a float")
+        self.functions.float(self.target, value)
+    }
+
+    /// `float`, in the fewer digits or bytes that a `Float32` needs.
+    float32: function (self, value: Float32) nothing {
+        self.note_one_value("a float32")
+        self.functions.float32(self.target, value)
+    }
+
+    /// Writes a text.
+    text: function (self, value: readonly String) nothing {
+        self.note_one_value("a text")
+        self.functions.text(self.target, value)
+    }
+
+    /// Writes bytes in a row, if the format has a way of its own for them:
+    /// whether it has. Otherwise they are a list of numbers.
+    blob: function (self, value: MemoryView[Byte]) is_done: Bool {
+        self.note_one_value("a list")
+        is_done = self.functions.blob(self.target, value)
+    }
+
+    /// Writes that there is no value, as an `Optional` does.
+    none: function (self) nothing {
+        self.note_one_value("an optional")
+        self.functions.none(self.target)
+    }
+
+    /// Before a value that might not have been there. `may_be_none` when it
+    /// could itself be written as `none` is, so that the two can be told apart.
+    begin_some: function (self, may_be_none: Bool) nothing {
+        self.note_one_value("an optional")
+        self.functions.begin_some(self.target, may_be_none)
+    }
+
+    /// After that value.
+    end_some: function (self, may_be_none: Bool) nothing {
+        self.functions.end_some(self.target, may_be_none)
+    }
+
+    private {
+        deepen: function (self) nothing {
+            self.depth += 1
+
+            if self.depth > MOST_NESTING {
+                @panic($"A value that is saved nests at most {MOST_NESTING} deep.")
+            }
+        }
+
+        // Around the fields of one value.
+        begin: function (self, type_name: @byte_buffer) nothing {
+            self.deepen()
+            self.functions.begin(self.target, type_name)
+        }
+
+        // Before the one value that a type's own `save` writes, which is of the type `type_name`.
+        note_one_value: function (self, type_name: @byte_buffer) nothing {
+            if self.is_fresh {
+                self.is_fresh = false
+                self.functions.one_value(self.target, type_name)
+            }
+        }
+
+        end: function (self) nothing {
+            self.functions.end(self.target)
+            self.depth -= 1
+        }
+    }
+}
+
+/// How a format writes what a `Saver` is given: a function for each kind of value, all of which get
+/// the target. What a type's name or a field's is good for is up to the format.
+SaverTable[T]: structure {
+    /// The fields of a value of the type `type_name` follow, or its variant, or neither.
+    begin: ref function (target: ref T, type_name: @byte_buffer) nothing
+    /// They ended.
+    end: ref function (target: ref T) nothing
+    /// The value writes no fields, but one value in its place, of the type `type_name` or of a kind
+    /// such as `a text`.
+    one_value: ref function (target: ref T, type_name: @byte_buffer) nothing
+    /// The value is an either. `names` gives the name of each of its variants,
+    /// and an empty one after the last.
+    begin_either: ref function (
+        target: ref T,
+        names: ref function (index: Int) @byte_buffer
+    ) nothing
+    /// It holds this variant. When something is in it, a field of the same name follows.
+    variant: ref function (target: ref T, name: @byte_buffer, index: Int) nothing
+    /// The value of this field follows. It is of the type `type_name`.
+    field: ref function (target: ref T, name: @byte_buffer, type_name: @byte_buffer) nothing
+    /// `count` values follow.
+    begin_list: ref function (target: ref T, count: Int) nothing
+    end_list: ref function (target: ref T) nothing
+    /// `count` keys follow, each with a value after it.
+    begin_map: ref function (target: ref T, count: Int) nothing
+    key: ref function (target: ref T, key: readonly String) nothing
+    end_map: ref function (target: ref T) nothing
+    bool: ref function (target: ref T, value: Bool) nothing
+    /// A number that takes `size` bytes in memory; 0 for an `Int`, which takes fewer on some
+    /// processors.
+    int: ref function (target: ref T, value: Int64, size: Int) nothing
+    uint: ref function (target: ref T, value: Uint64, size: Int) nothing
+    float: ref function (target: ref T, value: Float64) nothing
+    float32: ref function (target: ref T, value: Float32) nothing
+    text: ref function (target: ref T, value: readonly String) nothing
+    /// Many bytes. Answers no, and writes nothing, when they are to be a list of numbers.
+    blob: ref function (target: ref T, value: MemoryView[Byte]) Bool
+    /// An `Optional` with nothing in it.
+    none: ref function (target: ref T) nothing
+    /// What is in an `Optional` follows. It could itself be written as `none`
+    /// is when `may_be_none`.
+    begin_some: ref function (target: ref T, may_be_none: Bool) nothing
+    end_some: ref function (target: ref T, may_be_none: Bool) nothing
+}
+
+/// The most values that may be in one another, in every format.
+MOST_NESTING: Int => 256
+
+/// Whether a `T` may be written as an `Optional` with nothing in it is: what a type like `Box` asks
+/// about what it holds. A type that may has a function of this name that says so.
+may_be_none[T]: function () is: Bool {
+    is = false
+
+    if @has_function(T, may_be_none, function () Bool) {
+        is = T.may_be_none()
+    }
+}
+
+private {
+    /// `SaverTable[T]` with `T` erased: the same layout for every `T`.
+    SaverFunctions: structure {
+        begin: ref function (target: ref unknown, type_name: @byte_buffer) nothing
+        end: ref function (target: ref unknown) nothing
+        one_value: ref function (target: ref unknown, type_name: @byte_buffer) nothing
+        begin_either: ref function (
+            target: ref unknown,
+            names: ref function (index: Int) @byte_buffer
+        ) nothing
+        variant: ref function (target: ref unknown, name: @byte_buffer, index: Int) nothing
+        field: ref function (
+            target: ref unknown,
+            name: @byte_buffer,
+            type_name: @byte_buffer
+        ) nothing
+        begin_list: ref function (target: ref unknown, count: Int) nothing
+        end_list: ref function (target: ref unknown) nothing
+        begin_map: ref function (target: ref unknown, count: Int) nothing
+        key: ref function (target: ref unknown, key: readonly String) nothing
+        end_map: ref function (target: ref unknown) nothing
+        bool: ref function (target: ref unknown, value: Bool) nothing
+        int: ref function (target: ref unknown, value: Int64, size: Int) nothing
+        uint: ref function (target: ref unknown, value: Uint64, size: Int) nothing
+        float: ref function (target: ref unknown, value: Float64) nothing
+        float32: ref function (target: ref unknown, value: Float32) nothing
+        text: ref function (target: ref unknown, value: readonly String) nothing
+        blob: ref function (target: ref unknown, value: MemoryView[Byte]) Bool
+        none: ref function (target: ref unknown) nothing
+        begin_some: ref function (target: ref unknown, may_be_none: Bool) nothing
+        end_some: ref function (target: ref unknown, may_be_none: Bool) nothing
+    }
+
+    // Whether `T` says that its methods never write a field, so that nothing
+    // has to be around them, which is quicker: a number's, a list's and so on.
+    writes_one_value[T]: function () Bool => @has_constant(T, WRITES_ONE_VALUE, Bool)
+
+    variant_names[T]: function (index: Int) name: @byte_buffer {
+        name = ""
+
+        if index < (@variant_count(T) as Int) {
+            name = @variant_name(T, index as @bit_native)
+        }
+    }
+
+    // A type that is written one way and read another gives wrong values.
+    check_both_ways[T]: function () nothing {
+        if not (@has_method(T, save, function (readonly T, ref Saver) nothing)
+                and @has_function(T, load, function (ref Loader) T else LoadError)) {
+            @compile_error(
+                "a type that saves itself has both `save: function (self: readonly T, to: ref Saver) nothing` and `load: function (from: ref Loader) value: T else LoadError`"
+            )
+        }
+    }
+
+    refuse[T]: function () nothing {
+        @compile_error(
+            "this type can't be saved, since part of it is private: give it the methods `save` and `load`, or save something in its place"
+        )
+    }
+}
