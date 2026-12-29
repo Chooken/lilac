@@ -63,7 +63,7 @@ private {
         search: @bit_native
 
         // So tests may use globals as if there were no threads, since there is one at a time.
-        STARTER_WAITS: Bool => true
+        UNSAFE_STARTER_WAITS: Bool => true
 
         run: function (self) nothing {
             search: ref Search = @address_to_ptr(self.search) as ref Search

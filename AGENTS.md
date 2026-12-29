@@ -1778,7 +1778,7 @@
   `smaller.lilac` the search, which changes choices and never knows what they make. A new way to make a value has to give the
   simpler one for smaller and fewer choices, and record the choice it used, not the one it was given. `for_any` starts the search when
   `lilac test` asks for one, and it runs the whole test again for each try. So a program with no `for_any` has none of it, and
-  `[test] repeatable` names it: it only runs after a failure. That thread has its turn while the runner waits (`STARTER_WAITS`, `Os.unsafe_spawn_in_turn`), so `E103` isn't told of it.
+  `[test] repeatable` names it: it only runs after a failure. That thread has its turn while the runner waits (`UNSAFE_STARTER_WAITS`, `Os.unsafe_spawn_in_turn`), so `E103` isn't told of it.
   `lilac-cli/src/made_up.rs` runs one test, and knows an input only as text it hands back. A type with a new kind of list
   whose `load` counts its items needs a line in `MadeUp.begin_list`. `crates/lilac-cli/tests/made_up_inputs.rs` has the
   planted mistakes, each with the input that has to be shown: add new ones there.

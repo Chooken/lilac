@@ -176,9 +176,9 @@ private {
         header.is_joined = false
         begin_kin(block)
         stack_size: @bit_native = options.stack_size as @bit_native
-        // A job of `Standard`'s own may say that who starts it only waits.
+        // A job may say that who starts it does nothing but wait. Then `E103` isn't told of it, so it is as unsafe as it sounds.
         started: Result[Os.Thread, Os.Error] =
-            if @has_constant(T, STARTER_WAITS, Bool) then Os.unsafe_spawn_in_turn(ref run_job[T], memory, stack_size)
+            if @has_constant(T, UNSAFE_STARTER_WAITS, Bool) then Os.unsafe_spawn_in_turn(ref run_job[T], memory, stack_size)
             else Os.spawn_with(ref run_job[T], memory, stack_size)
 
         header.thread = started.get() else -> reason: Os.Error {
