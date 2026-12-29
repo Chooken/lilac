@@ -223,10 +223,16 @@ other panic still ends the program.
 
 ### 30.4 Any type saves itself (L)
 
-- `Bytes.save(player)` and `Json.save(player)`, with nothing to write for a simple type. Part 2 of the [saving plan](saving-plan.md), **not agreed yet**: it
+- `Bytes.save(player)` and `Json.save(player)`, with nothing to write for a simple type. Part 2 of the [saving plan](saving-plan.md): it
   adds to `@fields` and brings `@build`.
 - Before stage 4 of the [self-hosting plan](self-host-plan.md), where the new compiler begins to save its answers.
 - **Done when** the plan's checks hold, on copies of Waffle and The Lost Grammar too.
+
+### 30.5 Bytes that survive a change (M)
+
+- A format as small as bytes that an older or newer program can read, by the names of fields. Part 3 of the
+  [saving plan](saving-plan.md). Not needed for the new compiler, so it can wait for a game's saves.
+- **Done when** each row of the plan's table has a test, with a save from before the change.
 
 ## Stage 31: The compiler is a library
 

@@ -1,7 +1,7 @@
 # Saving and loading values
 
-> **Proposed** (2026-12-29), not agreed yet. Steps 30.3 and 30.4 of the [roadmap](roadmap.md). Part 1 changes
-> only `Standard`. Part 2 changes the language, so it waits for a yes. The names are a first try.
+> **Agreed** (2026-12-29), as steps 30.3 to 30.5 of the [roadmap](roadmap.md). Nothing is built yet. Parts 1 and 3 change
+> only `Standard`. Part 2 changes the language.
 
 Waffle has a writer of bytes, a second way of saving the parts of an object, and a JSON reader. The Lost Grammar saves
 its spell books by hand. The new compiler will have hundreds of types to save. By hand, a field that is added
@@ -108,13 +108,32 @@ No name of `Standard` is in it. Each piece is a hook that any library can use.
 
 `List[T]` and the others have the two methods, for whatever `T` can do.
 
+## Part 3: bytes that survive a change (30.5)
+
+A third format over the same `Saver` and `Loader`, for saves of a game and anything else that outlives the program that wrote
+it. It is what Protocol Buffers are for, without their numbers: there, each field has a number that is written by hand and
+never used twice. Here the names do that. Each is written once for a file, so it costs little.
+
+| The type changed | What happens |
+|---|---|
+| A new field | It has its value from `DEFAULT`, else a `LoadError`, as in JSON |
+| A field is gone | It is passed over: each value says how long it is |
+| The order changed | Nothing |
+| A number got wider, such as `Int32` to `Int` | It is read, when it fits |
+| A field has another type | A `LoadError` with the place |
+| A new variant, read by an old program | A `LoadError` with its name |
+| A field or a type has a new name | A field is a new one, and the old is gone. The type's `load` can ask for the old name |
+
+`Bytes` stays strict beside it. It is smaller and quicker, and right for what is only made again, such as the compiler's kept answers.
+
+**To decide when it is built:** its name, and how `load` asks for an old name.
+
 ## What was considered
 
 - **A word on the type**, such as `saved structure`. It is one more thing on every definition, and says little that the call doesn't.
 - **Copying memory as it is.** Quick, but wrong for anything with an address in it, and different on each system.
 - **Making a `T` from zeros and filling it in.** It breaks the rule that no value is made of zeros.
-- **Bytes that survive a changed type.** They can: the names are in there. It costs a way to pass over what isn't known. JSON has it
-  from the start, and bytes get it when a game needs it.
+- **Numbers for fields**, as Protocol Buffers have. A new name for a field is free then, but every definition is full of numbers.
 
 ## How we know it is right
 
@@ -125,8 +144,8 @@ No name of `Standard` is in it. Each piece is a hook that any library can use.
 - Measured: time and size against Waffle's hand-written code, and what 200 saved types add to a build. Automatic saving may take at most twice as long
   as by hand.
 
-## To decide
+## Decided
 
-1. **Private fields are refused** until the type has the two methods. I recommend it: a private field is often a cache or a handle.
-2. **Bytes are strict** when a type changed, and JSON is not. I recommend starting so.
-3. **The words**: `save` and `load`, `Saver` and `Loader`, `@build`.
+1. **Private fields are refused** until the type has the two methods.
+2. **Bytes are strict** when a type changed, and a format that isn't comes later (part 3).
+3. **The words** are `save` and `load`, `Saver` and `Loader`, and `@build`.
