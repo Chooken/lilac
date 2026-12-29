@@ -200,6 +200,18 @@ impl Fs for WatchedFs<'_> {
     }
 }
 
+/// Whether the settings have the linker search folders, or take arguments from a
+/// file: nobody here knows then which files it reads.
+pub fn searches(settings: &Settings) -> bool {
+    settings.link_args.iter().any(|arg| {
+        let arg = arg.to_ascii_lowercase();
+        arg == "-l"
+            || arg.starts_with("-l") && arg.contains(['/', '\\', '.', ':'])
+            || arg.starts_with('@')
+            || arg.contains("libpath")
+    })
+}
+
 /// What a build is asked for.
 pub struct Request<'a> {
     pub session: &'a Session,
@@ -223,15 +235,8 @@ impl Request<'_> {
     fn can_skip(&self) -> bool {
         let config = &self.session.config;
         let by_c_compiler = config.entry == Entry::CMain && self.emit != Emit::Library;
-        let searches = self.settings.link_args.iter().any(|arg| {
-            let arg = arg.to_ascii_lowercase();
-            arg == "-l"
-                || arg.starts_with("-l") && arg.contains(['/', '\\', '.', ':'])
-                || arg.starts_with('@')
-                || arg.contains("libpath")
-        });
         let is_linked = self.emit != Emit::Object && config.target.os != Os::Ios;
-        is_linked && !by_c_compiler && !searches && !config.testing
+        is_linked && !by_c_compiler && !searches(self.settings) && !config.testing
     }
 
     /// Everything asked for, as a number.

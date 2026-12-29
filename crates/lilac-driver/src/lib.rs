@@ -14,7 +14,7 @@ use lilac_error::{
 };
 use lilac_ir::LirModule;
 use lilac_module::Fs;
-use lilac_span::hash::HashSet;
+use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::{FileId, SourceMap, Span};
 
 mod again;
@@ -22,6 +22,7 @@ mod builds;
 pub mod builtin;
 mod fixes;
 mod imports;
+mod outside;
 mod report;
 mod settings;
 
@@ -29,7 +30,7 @@ pub use again::LastCompile;
 pub use fixes::Fix;
 pub use imports::{import_kind, SystemImport};
 
-pub use lilac_ir::Entry;
+pub use lilac_ir::{Entry, TestInputs};
 pub use lilac_target::{
     Arch, CodeModel, Cpu, LinkFlavor, LinkInfo, OptimizeMode, Os, Target, LIB_SYSTEM,
 };
@@ -237,6 +238,8 @@ pub struct TestInfo {
     pub namespace: String,
     /// Where it is declared (`file:line:col`).
     pub location: String,
+    /// What its answer depends on, once the program is lowered.
+    pub inputs: Option<TestInputs>,
 }
 
 /// What to compile for and how: set before a compile, which only reads it.
@@ -289,6 +292,9 @@ pub struct Config {
     /// relative to the root namespace. Each mounted library's are read
     /// from its own manifest when it loads.
     pub imports: Vec<lilac_manifest::Import>,
+    /// The project's own `[test]`, its names relative to the root namespace and
+    /// their spans in [`Session::source_map`].
+    pub test: Option<lilac_manifest::TestCode>,
     /// The build folder, which a folder compile does not load as a
     /// namespace; `None` means `<root>/build`. A manifest names it
     /// ([`Session::configure`]).
@@ -357,6 +363,7 @@ impl Default for Config {
             keep_compile: false,
             libraries: Vec::new(),
             imports: Vec::new(),
+            test: None,
             build_dir: None,
             usings: Vec::new(),
             require_entry: false,
@@ -692,6 +699,7 @@ impl Session {
             return Err(stopped());
         }
         self.select_tests(&mut resolved);
+        self.check_test_code(&resolved);
         if self.diags.has_errors() && strict {
             return Err(self.diags.already_reported());
         }
@@ -788,6 +796,9 @@ impl Session {
         self.report(Stage::Verify, StageEvent::Begin);
         lilac_ir::check_live_compile_errors(&lir, &lowered.names, &mut self.diags)?;
         lilac_ir::check_live_wide_floats(&lir, &lowered.names, &mut self.diags)?;
+        if self.config.testing {
+            self.find_test_inputs(&lir, &lowered.symbols, resolved);
+        }
         if self.config.stack_traces {
             lilac_ir::trace::instrument(&mut lir, &self.source_map, &lowered.names);
         }
@@ -918,8 +929,33 @@ impl Session {
                     name: resolved.tests[index].name.clone(),
                     namespace: path,
                     location,
+                    inputs: None,
                 });
             }
+        }
+    }
+
+    /// Says of each test what its answer depends on ([`TestInfo::inputs`]).
+    fn find_test_inputs(
+        &mut self,
+        lir: &LirModule,
+        symbols: &HashMap<lilac_hir::FuncKey, lilac_ir::Symbol>,
+        resolved: &lilac_resolve::Resolved,
+    ) {
+        let outside = self.outside(resolved, symbols);
+        let entry = lilac_ir::entry_roots(self.config.entry, self.config.target);
+        let run = resolved.tests.iter().filter(|test| test.run);
+        let tests = run.map(|test| {
+            let key = lilac_hir::FuncKey {
+                def: test.def,
+                args: Vec::new(),
+            };
+            symbols.get(&key).cloned().unwrap_or_default()
+        });
+        let tests: Vec<lilac_ir::Symbol> = tests.collect();
+        let inputs = lilac_ir::test_inputs(lir, &tests, &entry, &outside, &self.source_map);
+        for (test, inputs) in self.output.tests.iter_mut().zip(inputs) {
+            test.inputs = Some(inputs);
         }
     }
 

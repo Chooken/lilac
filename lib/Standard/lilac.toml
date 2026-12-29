@@ -9,6 +9,37 @@
 "api-ms-win-core-synch-l1-2-0.dll" = ["Os.Windows.Synchronization"]
 "/usr/lib/libSystem.B.dylib" = ["Os", "Os.MacOs", "C"]
 
+# What `lilac test` cannot see: these call the system, but a test gets the
+# same answer from them every time, so using them is no reason to run it
+# again. What reads a file, a clock, the environment, another program or
+# the system's random bytes is not here.
+[test]
+repeatable = [
+    # Memory.
+    "Os.map_pages",
+    "Os.unmap_pages",
+    # Writing. A test's standard streams are never a terminal, and a file has
+    # to be opened first, which counts.
+    "Os.standard_output",
+    "Os.standard_error",
+    "Os.write",
+    "Os.write_console",
+    "Os.is_terminal",
+    "Os.close",
+    "Os.exit",
+    # `Testing.run` turns the colors off, whatever the environment says.
+    "Io.detect_handle",
+    # Locks: a wait ends when another thread ends it, or asks this one to stop. One with a time limit
+    # counts, and so does starting a thread, since no two runs go alike.
+    "Sync.holder_id",
+    "Os.wait_on_address",
+    "Os.wait_on_address_unless",
+    "Os.wake_one",
+    "Os.wake_all",
+]
+# The environment is here from the start, where the system isn't asked for it.
+varying = ["Os.environment_vector"]
+
 # How Windows debuggers and lldb show the types here.
 [link]
 natvis = "standard.natvis"

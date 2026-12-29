@@ -78,6 +78,15 @@ args = []
 # build writes the import stubs. Libraries name their own.
 # "kernel32.dll" = ["Os.Windows"]
 
+[test]
+# `lilac test` always runs a test that calls C or the system, since it
+# can't see what changed there. These functions do, but give a test the
+# same answer every time.
+repeatable = []
+# Functions and global variables that read the outside world without
+# calling anything: a test that uses one always runs.
+varying = []
+
 [ios]
 # Used when the target is iOS: aarch64-apple-ios, or
 # aarch64-apple-ios-simulator.

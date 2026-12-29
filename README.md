@@ -301,7 +301,10 @@ needed; `lilac build` leaves them out) with `lilac build`'s options, runs
 each in its own process, in parallel, and prints each result, the output
 of every failure and a summary; it exits 1 when one fails. `--filter=TEXT`
 (repeatable) runs only the tests whose name or namespace contains a
-`TEXT`. Tests of mounted libraries are not run. `Standard`'s own tests
+`TEXT`. A test that passed is skipped while nothing it reaches changes,
+unless it reads something outside the program (a file, a clock, the
+environment, C): the summary counts the skipped ones, `--all` runs them too,
+and `--timings` lists why the others always run. Tests of mounted libraries are not run. `Standard`'s own tests
 are `tests/standard`.
 
 ## Checking a program

@@ -295,6 +295,8 @@ pub fn cmd_build(args: &[String]) -> ExitCode {
 pub struct Built {
     /// Where it is.
     pub exe: PathBuf,
+    /// Its first object file.
+    pub object: PathBuf,
     /// The app bundle holding it, for an iOS target.
     pub app: Option<PathBuf>,
     /// The target it is for.
@@ -452,6 +454,7 @@ impl Plan {
         }
         Built {
             exe,
+            object: self.paths.obj,
             app,
             target: self.session.config.target,
             settings: self.settings,

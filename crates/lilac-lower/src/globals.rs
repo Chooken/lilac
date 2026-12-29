@@ -3,12 +3,24 @@
 
 use lilac_hir::{Layout, Value};
 use lilac_ir::{AddressTarget, LirAddress, LirGlobal, LirInst, LirTy, Symbol};
-use lilac_resolve::DefId;
+use lilac_resolve::{DefId, Resolved};
 use lilac_span::Span;
 use lilac_ty::TypeRef;
 
 use crate::symbols::namespace_prefix;
 use crate::{FnState, Lower, Place};
+
+/// The symbol of global `def`: its qualified name, with a root global
+/// under `.root` (never a C symbol).
+#[must_use]
+pub fn global_symbol(res: &Resolved, def: DefId) -> Symbol {
+    let data = res.def(def);
+    if data.parent.is_some() {
+        return Symbol::new(res.qualified_name(def));
+    }
+    let prefix = namespace_prefix(res.namespace_path(data.ns));
+    Symbol::new(format!("{prefix}.{}", data.name))
+}
 
 impl Lower<'_> {
     /// Adds every global to the module, with the value typeck found for its
@@ -35,16 +47,9 @@ impl Lower<'_> {
         }
     }
 
-    /// The symbol of global `def`: its qualified name, with a root global
-    /// under `.root` (never a C symbol).
+    /// [`global_symbol`].
     pub(crate) fn global_symbol(&self, def: DefId) -> Symbol {
-        let data = self.res.def(def);
-        if data.parent.is_some() {
-            return Symbol::new(self.res.qualified_name(def));
-        }
-        let path = self.res.namespace_path(data.ns);
-        let prefix = namespace_prefix(path);
-        Symbol::new(format!("{prefix}.{}", data.name))
+        global_symbol(self.res, def)
     }
 
     /// The place global `def` names: its address in a fresh `ref` place.

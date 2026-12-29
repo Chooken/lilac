@@ -2874,6 +2874,15 @@ test "adding two numbers" {
   standard error (as `Standard.Testing.expect_panic` does) passes only by
   exiting 101 with `panic: <message>` (or `panic in thread "name": <message>`) after them; anything else fails. Any runtime library may run
   tests so (`tests/libs/TinyRuntime` does, with nothing of `Standard`).
+- **`lilac test` skips a test that passed** when all it reaches is as it was:
+  the functions, global variables, constants and layouts, and what runs around
+  every test. A test that reaches an `extern` or an `assembly function` always
+  runs, since what is behind those can change unseen. The `lilac.toml` of a
+  library or a project may say otherwise of its own functions, under `[test]`:
+  `repeatable` lists those that give a test the same answer every time,
+  whatever they call, and `varying` functions and global variables that
+  don't, though they call nothing. Where a function is in its file doesn't
+  count, but for a test that uses `@trace_site`.
 
 ## 9. Foreign functions and async
 

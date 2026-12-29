@@ -2902,6 +2902,30 @@ program's speed counts.
 
 ## Stage 23: Quicker and better tests, and code that updates itself
 
+### 23.1 `lilac test` skips what can't have changed
+
+A test that passed is skipped while nothing it reaches has changed. The summary counts
+them, and `--all` runs every test.
+
+| | Tests | Can be skipped | Read the world |
+|---|---:|---:|---:|
+| The Lost Grammar | 326 | 176 | 150 |
+| Waffle | 449 | 246 | 203 |
+
+- **It saves less time than it skips tests.** The 176 take 27 s of the 313 s that The Lost Grammar's tests
+  take one by one: its long ones read its pictures and rooms, and a test that reads a file always runs.
+- **Each test has a number** made from the program's IR (`lilac-ir/src/test_inputs.rs`): every function,
+  global variable, constant and layout it reaches, and all that runs around every test. Moving a
+  line changes no number, but for a test that uses `@trace_site`. Making them takes 0.1 s for 13,600 functions.
+- **`lilac.toml` says which system calls don't count.** `[test] repeatable` lists functions that give a test
+  the same answer every time: in `Standard`, taking memory, writing, ending the program and locks.
+  Any other `extern` or `assembly function` makes a test always run. `varying` lists what reads the
+  world without calling anything.
+- **Starting a thread counts as the world**, since no two runs go alike: 29 of Waffle's tests.
+- `lilac test --timings` lists what the tests that always run read.
+- **One gap is known.** The function that lists the tests (`Testing.run`) counts by the text of its file, since
+  its code changes with each new test. A constant from another file that only it uses would go unseen. It uses none.
+
 ### 23.3 `lilac fix` (S-M)
 
 **Done** (2026-12-29), except for names that a library has changed, which is in the roadmap.

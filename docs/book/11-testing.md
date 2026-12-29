@@ -118,6 +118,17 @@ test result: ok. 1 passed; 0 failed; 2 filtered out
 
 Give `--filter` more than once to run tests matching any of them.
 
+`lilac test` also leaves out what it needn't run. A test that passed passes
+again while nothing it reaches has changed, so after an edit only the tests
+that the edit could break run:
+
+```text,varies
+test result: ok. 4 passed; 0 failed; 0 filtered out; 120 skipped, since nothing they reach changed
+```
+
+A failed test runs every time, and so does one that reads something outside
+your program, such as a file or the time. `--all` runs every test.
+
 ## Testing private code
 
 A test belongs to the namespace of its file, so it can use that
@@ -208,6 +219,7 @@ runs: write one test per panic.
   `expect_with`, `expect_equal[T]` and `expect_text` check results,
   `expect_panic` expects a panic, and `fail_with` fails a test outright.
 - `lilac test` builds and runs every test of your project, each on its
-  own; `--filter` picks some.
+  own, but for those that passed before and that nothing has changed for;
+  `--filter` picks some, and `--all` runs all.
 - Tests can use their namespace's private items, and never end up in the
   built program.

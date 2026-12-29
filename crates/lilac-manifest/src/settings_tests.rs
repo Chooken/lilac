@@ -764,6 +764,7 @@ fn an_empty_manifest_is_the_defaults() {
             lldb: None,
             link_entry: None,
             imports: Vec::new(),
+            test: None,
             ios: Ios::default(),
         }
     );
@@ -1293,4 +1294,26 @@ fn a_processor_is_named() {
         ..Overrides::default()
     };
     assert_eq!(resolve(&flag), Cpu::Baseline);
+}
+
+/// `[test]` names functions; whether they are there is for the compile to say.
+#[test]
+fn test_code_is_named_by_its_path() {
+    let read = manifest(
+        "[test]\nrepeatable = [\"Os.map_pages\", \"add\"]\nvarying = []\n",
+        &[],
+    );
+    assert!(read.is_library());
+    let test = read.test.expect("a `[test]`");
+    let names: Vec<&str> = test.repeatable.iter().map(|n| n.value.as_str()).collect();
+    assert_eq!(names, ["Os.map_pages", "add"]);
+    assert!(test.varying.is_empty());
+
+    let (message, at) = error("[test]\nrepeatable = [\"Os.\"]\n");
+    assert_eq!(message, "`Os.` is not a function's name");
+    assert_eq!(at, "\"Os.\"");
+    let (message, _) = error("[test]\nvarying = [\"a\", \"a\"]\n");
+    assert_eq!(message, "`a` is listed twice");
+    let (message, _) = error("[test]\nvarying = \"a\"\n");
+    assert_eq!(message, "`test.varying` takes an array of functions");
 }

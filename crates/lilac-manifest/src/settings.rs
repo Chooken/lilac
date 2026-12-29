@@ -18,9 +18,11 @@ use lilac_toml::{Entry as TomlEntry, Table, Value, ValueKind};
 
 mod imports;
 mod ios;
+mod test;
 
 pub use imports::{Import, ImportKind};
 pub use ios::{Devices, InfoValue, Ios, IosManifest, Orientation, WRITTEN_INFO};
+pub use test::TestCode;
 
 /// The environment variable naming the folder of bundled libraries.
 pub const LIB_DIR_VAR: &str = "LILAC_LIB_DIR";
@@ -64,6 +66,8 @@ pub enum Kind {
     Paths,
     /// An `[imports]` entry: an array of namespaces.
     Namespaces,
+    /// An array of functions, by their paths in the manifest's code.
+    Functions,
     /// A table of `Info.plist` keys, each a string, a boolean or an array
     /// of strings.
     Info,
@@ -131,7 +135,15 @@ impl Emit {
 }
 
 /// The sections of a manifest, in the order a template writes them.
-pub const SECTIONS: &[&str] = &["project", "build", "libraries", "link", "imports", "ios"];
+pub const SECTIONS: &[&str] = &[
+    "project",
+    "build",
+    "libraries",
+    "link",
+    "imports",
+    "test",
+    "ios",
+];
 
 /// Every setting a manifest takes: what `Manifest::read` checks keys
 /// against, and what `lilac init`'s template (`templates/project/`) and
@@ -314,6 +326,22 @@ pub const SETTINGS: &[Setting] = &[
         default: None,
         flag: None,
         about: "\"system.dll\" = [\"Namespace\"]: the system library a namespace's `extern`s come from in a native link.",
+    },
+    Setting {
+        section: "test",
+        key: "repeatable",
+        kind: Kind::Functions,
+        default: Some("[]"),
+        flag: None,
+        about: "Functions that call the system or C but give a test the same answer every time, so `lilac test` may skip a test that uses them.",
+    },
+    Setting {
+        section: "test",
+        key: "varying",
+        kind: Kind::Functions,
+        default: Some("[]"),
+        flag: None,
+        about: "Functions and global variables that read the outside world without calling anything: a test that uses one always runs.",
     },
     Setting {
         section: "ios",
@@ -561,6 +589,8 @@ pub struct Manifest {
     pub link_entry: Option<Spanned<String>>,
     /// `[imports]`, in the file's order.
     pub imports: Vec<Import>,
+    /// `[test]`, when it names anything.
+    pub test: Option<TestCode>,
     /// `[ios]`.
     pub ios: IosManifest,
 }
@@ -594,29 +624,32 @@ impl Manifest {
             lldb: None,
             link_entry: None,
             imports: Vec::new(),
+            test: None,
             ios: IosManifest::default(),
         }
     }
 
     /// Whether this is a library's manifest: it says only what a library
-    /// says (`[imports]`, `ios.frameworks`, `link.natvis`, `link.lldb`), and says
-    /// something. The editor takes no such manifest as a project's.
+    /// says (`[imports]`, `[test]`, `ios.frameworks`, `link.natvis`, `link.lldb`),
+    /// and says something. The editor takes no such manifest as a project's.
     #[must_use]
     pub fn is_library(&self) -> bool {
         self.says_only_library()
             && (!self.imports.is_empty()
+                || self.test.is_some()
                 || self.ios.frameworks.is_some()
                 || self.natvis.is_some()
                 || self.lldb.is_some())
     }
 
     /// Whether it says nothing a library does not say: no setting but
-    /// `[imports]`, `ios.frameworks`, `link.natvis` and `link.lldb`. A mounted
+    /// `[imports]`, `[test]`, `ios.frameworks`, `link.natvis` and `link.lldb`. A mounted
     /// library's manifest that says more is a project's, and the build reads none of it.
     #[must_use]
     pub fn says_only_library(&self) -> bool {
         let mut rest = self.clone();
         rest.imports.clear();
+        rest.test = None;
         rest.ios.frameworks = None;
         rest.natvis = None;
         rest.lldb = None;
@@ -758,9 +791,10 @@ impl Reader<'_> {
         let name = format!("{section}.{}", setting.key);
         let value = &entry.value;
         let span = value.span;
-        if section == "ios" {
-            self.ios_setting(setting, &name, value);
-            return;
+        match section {
+            "ios" => return self.ios_setting(setting, &name, value),
+            "test" => return self.test_setting(setting.key, &name, value),
+            _ => {}
         }
         match setting.key {
             "name" => {
@@ -1469,6 +1503,8 @@ pub struct Settings {
     pub link_entry: Option<String>,
     /// The project's own `[imports]`.
     pub imports: Vec<Import>,
+    /// The project's own `[test]`.
+    pub test: Option<TestCode>,
     /// `[ios]`, its paths joined to the manifest's folder.
     pub ios: Ios,
 }
@@ -1559,6 +1595,7 @@ impl Settings {
             settings.link_args = spanned_value(manifest.link_args.as_ref()).unwrap_or_default();
             settings.resolve_output(manifest, overrides);
             settings.imports.clone_from(&manifest.imports);
+            settings.test.clone_from(&manifest.test);
             settings.ios = Ios::resolve(&manifest.ios, dir);
         }
         if let Some(device) = &overrides.device {

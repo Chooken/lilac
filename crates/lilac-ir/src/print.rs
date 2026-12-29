@@ -531,6 +531,51 @@ pub(crate) fn term_span(term: &LirTerm) -> Span {
     }
 }
 
+/// [`inst_span`], to change.
+pub(crate) fn inst_span_mut(inst: &mut LirInst) -> &mut Span {
+    match inst {
+        LirInst::CopyReg { span, .. }
+        | LirInst::CopyPlace { span, .. }
+        | LirInst::Const { span, .. }
+        | LirInst::CopyDeref { span, .. }
+        | LirInst::Load { span, .. }
+        | LirInst::Addr { span, .. }
+        | LirInst::AddrFunc { span, .. }
+        | LirInst::AddrGlobal { span, .. }
+        | LirInst::Call { span, .. }
+        | LirInst::Field { span, .. }
+        | LirInst::StoreField { span, .. }
+        | LirInst::Store { span, .. }
+        | LirInst::Convert { span, .. }
+        | LirInst::FieldAddr { span, .. }
+        | LirInst::ElemAddr { span, .. }
+        | LirInst::Alloca { span, .. }
+        | LirInst::Drop { span, .. }
+        | LirInst::Arith { span, .. }
+        | LirInst::Unary { span, .. }
+        | LirInst::MulAdd { span, .. }
+        | LirInst::Vector { span, .. }
+        | LirInst::Zero { span, .. }
+        | LirInst::AtomicLoad { span, .. }
+        | LirInst::AtomicStore { span, .. }
+        | LirInst::AtomicRmw { span, .. }
+        | LirInst::CmpXchg { span, .. }
+        | LirInst::Fence { span, .. }
+        | LirInst::Format { span, .. } => span,
+        LirInst::CompileError { call_span, .. } => call_span,
+    }
+}
+
+/// [`term_span`], to change.
+pub(crate) fn term_span_mut(term: &mut LirTerm) -> &mut Span {
+    match term {
+        LirTerm::Return { span, .. }
+        | LirTerm::Branch { span, .. }
+        | LirTerm::BranchIf { span, .. }
+        | LirTerm::Unreachable { span, .. } => span,
+    }
+}
+
 pub(crate) fn print_func(func: &LirFunc) -> Vec<(String, Option<Span>)> {
     let header = if func.is_extern {
         format!("extern {}", func.name)

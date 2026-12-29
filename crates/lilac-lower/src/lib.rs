@@ -37,6 +37,7 @@ mod tables;
 mod tags;
 mod vectors;
 
+pub use globals::global_symbol;
 use shares::Joined;
 pub use symbols::check_extern_signatures;
 use symbols::extern_symbol;

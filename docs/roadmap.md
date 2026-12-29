@@ -3,7 +3,7 @@
 > Everything still to do, and nothing that is done (last tidied on
 > 2026-12-28). [The record of what is finished](roadmap-done.md) has stages
 > 0 to 10, 12 to 15, 20 to 22 and 24 to 28, plus the finished steps of 11, 16,
-> 17, 29 and 30. Steps keep their numbers when they move there.
+> 17, 23, 29 and 30. Steps keep their numbers when they move there.
 
 The goals behind it:
 
@@ -38,8 +38,7 @@ CI is what shows it working.
 
 17 and 18 wait for hardware.
 
-**29 is next.** Everybody waits for it many times a day, and it makes 23.1 smaller: a
-test that runs several times quicker needn't be skipped as often. Then 23, 30, 31, 32 and 33. None of them needs anybody.
+**29 is next.** Everybody waits for it many times a day. Then 23, 30, 31, 32 and 33. None of them needs anybody.
 31 could come sooner, since the Rust compiler already survives its own panics.
 [The compiler in Lilac](self-host-plan.md) comes after these, and needs 29 to 31 first.
 
@@ -112,26 +111,6 @@ Studio once and look.
 ## Stage 23: Quicker and better tests, and code that updates itself
 
 Three ideas from looking at Blood (https://blood-lang.org), agreed 2026-12-28.
-
-### 23.1 `lilac test` skips what can't have changed (M)
-
-The Lost Grammar's 326 tests take about five minutes in Debug, after any change.
-`lilac test` keeps which tests passed, and runs one again only when something it reaches
-has changed.
-
-- **What a test reaches** is what the call graph says after pruning: the functions, the
-  tables and globals they use, and what those call. The compiler already follows contents
-  rather than numbers for its kept objects (22.3 and 22.5), and a test's number is made the
-  same way, with the compiler, the target, the mode and `@embed_file`'s files in it.
-- **A test that reads the world always runs:** one that reaches a file, a clock, the
-  environment, another program or randomness from the system. The compiler names no
-  library function, so it goes by what every one of those ends in: an `extern` or an
-  `assembly function`. Memory comes from the system too, so `Standard` has to be able to say
-  which of its own don't count. How it says so is the first thing to settle.
-- **A failed test always runs again.** `--all` runs everything, and CI does.
-- The summary says how many were skipped, so nobody takes a skipped test for a run one.
-- **Done when** a change to one function of The Lost Grammar runs only the tests that reach
-  it, and a list of edits, each tried with and without skipping, gives the same failures.
 
 ### 23.2 Tests with made-up inputs (M)
 

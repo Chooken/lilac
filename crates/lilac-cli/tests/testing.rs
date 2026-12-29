@@ -194,6 +194,7 @@ fn results_failures_and_filters_are_reported() {
         &[
             "test",
             "-q",
+            "--all",
             "--filter=add",
             "--filter=text",
             &standard,

@@ -327,6 +327,9 @@ private {
 
     /// The calling thread's id, low 32 bits (Debug checks only).
     thread_id: function () id: @bit32 {
-        id = @truncate(Os.current_thread_id())
+        id = @truncate(holder_id())
     }
+
+    /// This thread, as the locks know who holds one: they only compare it.
+    holder_id: function () @bit64 => Os.current_thread_id()
 }

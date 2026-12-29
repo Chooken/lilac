@@ -861,3 +861,15 @@ and `tests/standard/src/Collections/for_each.lilac`.
   without large integers. The digits are the same.
 - **Why.** `docs/roadmap-done.md`, 30.3: `save` and `load` for any type (30.4) and the profiler (33) stand on them.
 - **Tests.** `tests/standard`'s `Bytes`, `Json` and `Floats.short`, `bench/saving`.
+
+## Which system calls don't count for a test
+
+- **What.** `lilac.toml`'s `[test]` lists the functions of `Standard` that call the system but give a
+  test the same answer every time: taking pages, writing, ending the program and locks. `lilac test`
+  may skip a test that uses nothing else of the system.
+- **Also.** `Testing.run` turns the standard streams' colors off for `lilac test`, so `FORCE_COLOR`
+  no longer changes what a test prints.
+- **Not in it.** Reading or opening files, clocks, the environment, random bytes, processes,
+  terminals' sizes, and starting threads: a test that uses one always runs.
+- **Why.** Roadmap 23.1.
+- **Tests.** `crates/lilac-cli/tests/skipped_tests.rs`.

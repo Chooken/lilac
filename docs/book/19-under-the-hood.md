@@ -282,6 +282,18 @@ for exactly the functions the program uses, so a library of yours can
 call any system function the same way: declare it, and list its
 namespace.
 
+`lilac test` skips a test that passed when nothing it reaches has changed
+(chapter 11), but it can't see into C or the system, so a test that calls
+either always runs. A function of yours may give a test the same answer every
+time even so. If it does, say so in the same file:
+
+```toml
+[test]
+repeatable = ["Compression.unpack"]
+```
+
+`Standard` says it of taking memory, printing and locking.
+
 ## Code that depends on the target
 
 Chapter 14 showed `@builtin.Build.mode` in an `if`. The `@builtin`

@@ -211,7 +211,7 @@ to: `@entry` (the program starts), `@exit` (it ends), `@compiler_print`
 | `lilac init [folder]` | starts a new project |
 | `lilac run` | builds the project and runs it (`lilac run -- arguments`) |
 | `lilac build` | builds the project (`--release`, `--target=...`) |
-| `lilac test` | builds and runs the tests (`--filter=TEXT`) |
+| `lilac test` | builds and runs the tests (`--filter=TEXT`, `--all`) |
 | `lilac check` | checks the project without building |
 | `lilac fix` | makes the fixes the compiler is sure of, such as a missing `ref` or `using` (`--check` only shows them) |
 | `lilac fmt` | lays out the project's code in the one style there is (`--check` only names what would change) |

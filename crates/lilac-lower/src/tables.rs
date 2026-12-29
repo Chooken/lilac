@@ -162,7 +162,7 @@ impl Lower<'_> {
     /// Adds `table` to the module under the next table's name.
     pub(crate) fn name_table(&mut self, table: LirGlobal) -> Symbol {
         self.tables += 1;
-        let name = Symbol::new(format!(".lilac.table.{}", self.tables));
+        let name = Symbol::new(format!("{}{}", lilac_ir::TABLE_PREFIX, self.tables));
         self.module.globals.push(LirGlobal {
             name: name.clone(),
             ..table

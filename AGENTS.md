@@ -1737,6 +1737,16 @@
   variable, since native Windows passes no arguments), and prints the
   results in order, each failure's output and a summary
   (`--filter=TEXT`, repeatable, on the name or namespace).
+  It skips one that passed when nothing it reaches changed (`docs/roadmap-done.md` 23.1):
+  `lilac_ir::test_inputs` (`test_inputs.rs`) gives each test a number from the LIR
+  before `trace::instrument`, `TestInfo::inputs`, and `passed.rs` keeps those of the tests that passed
+  (`obj/<name>.passed`). **Whatever a function's LIR says must be in its node**, by
+  contents and never by number (`c12`), and never by where it is: a new thing LIR
+  names is followed there as in `reads.rs`. An `extern` reached makes a test always run,
+  unless a manifest's `[test]` calls a function on the way `repeatable` (`outside.rs`);
+  a new wrapper of a system call in `Standard` that every test reaches needs a
+  line there, and `lilac test --timings` says what stands in the way.
+  `crates/lilac-cli/tests/skipped_tests.rs` has the edits meant to fool it: add new ones there.
   `LILAC_TEST` and the exit code (and the panic mark below) are the only
   agreement between `lilac test` and a runtime: `tests/tiny` runs its
   tests on `tests/libs/TinyRuntime`, which shares nothing with `Standard`
@@ -1806,7 +1816,7 @@
   namespaces, relative to it (`"."` its own), whose `extern`s it gives.
   Only `extern`s declared directly in one count; a DLL and a dylib may
   share a namespace, since a target links one kind. A mounted library's
-  manifest that says more than `[imports]`, `ios.frameworks`,
+  manifest that says more than `[imports]`, `[test]`, `ios.frameworks`,
   `link.natvis` and `link.lldb`
   (`Manifest::says_only_library`) is a project's and is not read, and
   the editor passes over a library's (`Manifest::is_library`) when it

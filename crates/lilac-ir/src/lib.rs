@@ -25,6 +25,7 @@ mod names;
 pub mod natvis;
 mod print;
 pub mod runtime;
+mod test_inputs;
 pub mod trace;
 mod ty;
 mod vectors;
@@ -38,6 +39,7 @@ pub use runtime::{
     build_runtime, entry_point, entry_roots, hook_externs, panic_runtime, test_entry_point, Entry,
     PanicMessage, PanicRuntime, THREAD_LOCAL_SETUP,
 };
+pub use test_inputs::{test_inputs, Outside, TestInputs};
 pub use ty::LirTy;
 pub use vectors::{LaneOp, VectorOp};
 pub use verify::{check_live_compile_errors, check_live_wide_floats, verify};
@@ -45,6 +47,10 @@ pub use written::written_first;
 
 /// IR version header; bump on any normative IR change.
 pub const LILAC_IR_VERSION: &str = "0.5";
+
+/// What the names of the tables lowering makes start with, before their
+/// numbers: constant arrays, which nothing writes to.
+pub const TABLE_PREFIX: &str = ".lilac.table.";
 
 /// An IR module: versioned header plus data, functions, and layouts.
 #[derive(Clone, Debug)]
@@ -1256,6 +1262,14 @@ impl LirInst {
         print::inst_span(self)
     }
 
+    /// The same instruction, from nowhere in the source.
+    #[must_use]
+    pub fn without_span(&self) -> Self {
+        let mut inst = self.clone();
+        *print::inst_span_mut(&mut inst) = Span::dummy();
+        inst
+    }
+
     /// The type it names, if any.
     #[must_use]
     pub fn ty(&self) -> Option<&LirTy> {
@@ -1273,6 +1287,14 @@ impl LirTerm {
             | Self::BranchIf { span, .. }
             | Self::Unreachable { span } => *span,
         }
+    }
+
+    /// The same terminator, from nowhere in the source.
+    #[must_use]
+    pub fn without_span(&self) -> Self {
+        let mut term = self.clone();
+        *print::term_span_mut(&mut term) = Span::dummy();
+        term
     }
 }
 

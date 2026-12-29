@@ -1,5 +1,3 @@
-using Standard.Os as Os
-
 /// A lock with no data that the thread holding it may take again: each
 /// `lock` from the holder counts, and the lock is free once each has
 /// had its `unlock`. Prefer `ReentrantMutex[T]`, which owns what it
@@ -46,7 +44,7 @@ RawReentrantMutex: structure {
     /// Holds the lock: at once when this thread already does, else once
     /// no other thread does.
     lock: function (self: readonly RawReentrantMutex) nothing {
-        me: @bit64 = Os.current_thread_id()
+        me: @bit64 = holder_id()
         if self.relock(me) {
             return
         }
@@ -57,7 +55,7 @@ RawReentrantMutex: structure {
     /// Holds the lock if no other thread does, without waiting: `true`
     /// when this thread already holds it.
     try_lock: function (self: readonly RawReentrantMutex) acquired: Bool {
-        me: @bit64 = Os.current_thread_id()
+        me: @bit64 = holder_id()
         acquired = true
         if self.relock(me) {
             return
@@ -71,7 +69,7 @@ RawReentrantMutex: structure {
     /// Like `lock`, but gives up once about `nanos` nanoseconds have
     /// passed: `false` when it did not get the lock.
     lock_timeout: function (self: readonly RawReentrantMutex, nanos: @bit64) acquired: Bool {
-        me: @bit64 = Os.current_thread_id()
+        me: @bit64 = holder_id()
         acquired = true
         if self.relock(me) {
             return
@@ -86,7 +84,7 @@ RawReentrantMutex: structure {
     /// thread if there is one. The calling thread must hold it.
     unlock: function (self: readonly RawReentrantMutex) nothing {
         if @builtin.Build.mode == .Debug {
-            if @atomic_load_relaxed_64(ref self.owner) != Os.current_thread_id() {
+            if @atomic_load_relaxed_64(ref self.owner) != holder_id() {
                 @panic("unlocked a lock this thread does not hold")
             }
         }

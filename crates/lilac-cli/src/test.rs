@@ -6,16 +6,20 @@
 //! One that called `Standard.Testing.expect_panic` wrote `PANIC_MARK` and
 //! the message to standard error, and passes when it then panicked with
 //! that message.
-//! The tests of mounted libraries are not run.
+//! The tests of mounted libraries are not run, nor is one that passed before
+//! when nothing it reaches has changed since ([`crate::passed`]).
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Command, ExitCode, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 
-use lilac_driver::TestInfo;
+use lilac_driver::{Session, TestInfo, TestInputs};
 
 use crate::build;
+use crate::passed::{self, Passed};
+use crate::unchanged::searches;
 
 /// The variable the test executable reads (`Standard.Testing.run`).
 const TEST_VAR: &str = "LILAC_TEST";
@@ -88,21 +92,32 @@ fn judge(outcome: Result<Output, String>) -> Result<(), String> {
     Err(format!("{stdout}{own}{why}({end})\n"))
 }
 
-/// Splits `--filter=TEXT` (any number) off `args`.
-fn parse_test_flags(args: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
-    let mut filters = Vec::new();
+/// Which tests to run.
+#[derive(Debug, Default)]
+struct Asked {
+    /// `--filter=`s: those whose name or namespace holds one, or every test.
+    filters: Vec<String>,
+    /// `--all`: also those that can only pass again.
+    all: bool,
+}
+
+/// Splits `--filter=TEXT` (any number) and `--all` off `args`.
+fn parse_test_flags(args: &[String]) -> Result<(Asked, Vec<String>), String> {
+    let mut asked = Asked::default();
     let mut rest = Vec::new();
     for arg in args {
         if let Some(text) = arg.strip_prefix("--filter=") {
             if text.is_empty() {
                 return Err("--filter= needs a value".to_owned());
             }
-            filters.push(text.to_owned());
+            asked.filters.push(text.to_owned());
+        } else if arg == "--all" {
+            asked.all = true;
         } else {
             rest.push(arg.clone());
         }
     }
-    Ok((filters, rest))
+    Ok((asked, rest))
 }
 
 /// Whether a test runs: every test without a filter, else one whose name
@@ -124,8 +139,42 @@ fn title(test: &TestInfo) -> String {
     }
 }
 
+/// How many of `tests` read the outside world, by what they read, the most
+/// first: these always run.
+fn world_report(session: &Session) -> String {
+    let source_name = |symbol: &str| {
+        let name = session.names().get(symbol);
+        name.map_or(symbol, String::as_str).to_owned()
+    };
+    let tests = &session.output.tests;
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for test in tests {
+        let Some(TestInputs::World { through, user }) = &test.inputs else {
+            continue;
+        };
+        let through = source_name(through.as_str());
+        let reason = match user {
+            Some(user) => format!("{through}, called by {}", source_name(user.as_str())),
+            None => through,
+        };
+        *counts.entry(reason).or_default() += 1;
+    }
+
+    let total: usize = counts.values().sum();
+    let mut counts: Vec<(String, usize)> = counts.into_iter().collect();
+    counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    let rows = counts
+        .iter()
+        .map(|(reason, count)| format!("\n    {count:>8}  {reason}"));
+    format!(
+        "{total} of {} tests always run, since they reach something outside the program{}",
+        tests.len(),
+        rows.collect::<String>()
+    )
+}
+
 pub fn cmd_test(args: &[String]) -> ExitCode {
-    let (filters, rest) = match parse_test_flags(args) {
+    let (asked, rest) = match parse_test_flags(args) {
         Ok(parsed) => parsed,
         Err(message) => {
             eprintln!("{message}\n{}", crate::HELP_HINT);
@@ -137,10 +186,18 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
         Err(code) => return code,
     };
     let tests = &built.session.output.tests;
-    let chosen: Vec<usize> = (0..tests.len())
-        .filter(|&i| selected(&tests[i], &filters))
+    if built.reporter.is_timing() {
+        eprintln!("{}", world_report(&built.session));
+    }
+    let mut known = Passed::read(&built.object, passed::key(&built));
+    let mut chosen: Vec<usize> = (0..tests.len())
+        .filter(|&i| selected(&tests[i], &asked.filters))
         .collect();
     let filtered = tests.len() - chosen.len();
+    if !asked.all && !searches(&built.settings) {
+        chosen.retain(|&i| !known.has(&tests[i]));
+    }
+    let skipped = tests.len() - filtered - chosen.len();
     let noun = if chosen.len() == 1 { "test" } else { "tests" };
     built.reporter.status(
         "Running",
@@ -154,7 +211,9 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
     let mut passed = 0;
     run_each(&built.exe, &chosen, |slot, outcome| {
         let test = &tests[chosen[slot]];
-        match judge(outcome) {
+        let verdict = judge(outcome);
+        known.note(test, verdict.is_ok());
+        match verdict {
             Ok(()) => {
                 passed += 1;
                 println!("{} ... ok", title(test));
@@ -165,6 +224,7 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
             }
         }
     });
+    known.write(tests);
     if !failures.is_empty() {
         println!("\nfailures:");
         for (test, report) in &failures {
@@ -173,8 +233,12 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
         }
     }
     let verdict = if failures.is_empty() { "ok" } else { "FAILED" };
+    let skipped = match skipped {
+        0 => String::new(),
+        _ => format!("; {skipped} skipped, since nothing they reach changed"),
+    };
     println!(
-        "\ntest result: {verdict}. {passed} passed; {} failed; {filtered} filtered out",
+        "\ntest result: {verdict}. {passed} passed; {} failed; {filtered} filtered out{skipped}",
         failures.len()
     );
     if failures.is_empty() {
@@ -234,6 +298,7 @@ mod tests {
             name: name.to_owned(),
             namespace: namespace.to_owned(),
             location: String::new(),
+            inputs: None,
         }
     }
 
@@ -270,12 +335,13 @@ mod tests {
 
     #[test]
     fn filters_split_from_the_rest() {
-        let args: Vec<String> = ["--filter=add", "--release", "--filter=sub", "src"]
+        let args: Vec<String> = ["--filter=add", "--release", "--all", "--filter=sub", "src"]
             .iter()
             .map(|s| (*s).to_owned())
             .collect();
-        let (filters, rest) = parse_test_flags(&args).expect("valid");
-        assert_eq!(filters, ["add", "sub"]);
+        let (asked, rest) = parse_test_flags(&args).expect("valid");
+        assert_eq!(asked.filters, ["add", "sub"]);
+        assert!(asked.all);
         assert_eq!(rest, ["--release", "src"]);
         assert!(parse_test_flags(&["--filter=".to_owned()]).is_err());
     }

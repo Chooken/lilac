@@ -9,8 +9,8 @@ use crate::Session;
 
 impl Session {
     /// Takes what a compile reads from `settings`: the
-    /// libraries, the global `using`s (the manifest's text added to the
-    /// source map, so their spans are the session's), the target, the
+    /// libraries, the global `using`s and `[test]` (the manifest's text added to
+    /// the source map, so their spans are the session's), the target, the
     /// mode, the entry (from `libc`) and, with a manifest, the build
     /// folder the loader skips. A setting given by
     /// neither the flags nor a manifest leaves the session's own; without a
@@ -19,6 +19,13 @@ impl Session {
     pub fn configure(&mut self, settings: &Settings) {
         self.config.libraries.clone_from(&settings.libraries);
         self.config.imports.clone_from(&settings.imports);
+        self.config.test = settings.test.clone().map(|mut test| {
+            let file = self.source_map.add_file(MANIFEST_FILE, &test.source);
+            for name in test.repeatable.iter_mut().chain(&mut test.varying) {
+                name.span.file = file;
+            }
+            test
+        });
         self.config.usings = settings.usings.as_ref().map_or_else(Vec::new, |globals| {
             let file = self.source_map.add_file(MANIFEST_FILE, &globals.source);
             let moved = |span: Span| Span::new(span.lo.0, span.hi.0, file);

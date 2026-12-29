@@ -12,6 +12,7 @@ mod init;
 mod ios;
 mod kept;
 mod link;
+mod passed;
 mod progress;
 mod report;
 mod run;
@@ -56,7 +57,7 @@ const COMMANDS: [&str; 14] = [
 ];
 
 /// Every flag any command takes (without its `=value`), for did-you-mean.
-const FLAGS: [&str; 27] = [
+const FLAGS: [&str; 28] = [
     "--error-format",
     "--verify-ir",
     "--color",
@@ -80,6 +81,7 @@ const FLAGS: [&str; 27] = [
     "--linker",
     "--link-arg",
     "--filter",
+    "--all",
     "--device",
     watch::WATCH_FLAG,
     "-h",
@@ -114,7 +116,7 @@ fn usage() -> &'static str {
     "usage:\n  lilac check [<file-or-dir>] [--error-format=human|json] [--color=auto|always|never] [--target=<triple>|host] [--verbose] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-ir [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]\n  lilac emit-llvm [<file-or-dir>] [--check] [--target=<triple>|host] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--dump-lir=<dir>] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--timings] [--verify-ir] [-q|--quiet]
   lilac build [<file-or-dir>] [--watch[=until-input-ends]] [-o <path>] [--build-dir=<dir>] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--debug-info=on|off] [--check-unused=on|off] [--target=<triple>|host] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--linker=<path>] [--link-arg=<arg>]... [--timings] [--verify-ir] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never] [--dump-lir=<dir>]
   lilac run [<file-or-dir>] [--device=<id>] and `lilac build`'s options [-- <arguments>...]
-  lilac test [<file-or-dir>] [--filter=<text>]... and `lilac build`'s options
+  lilac test [<file-or-dir>] [--filter=<text>]... [--all] and `lilac build`'s options
   lilac fix [<file-or-dir>] [--check] and `lilac check`'s options
   lilac fmt [<file-or-dir>] [--check] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never]
   lilac init [<dir>] [-q|--quiet]
@@ -132,8 +134,9 @@ it stops when its standard input ends, and prints `build finished` or
 `build failed` on standard output after each build.
 `lilac run` builds, then runs the program, or installs and launches an iOS
 app in the Simulator or on the device (`--device` picks one).
-`lilac test` builds the program's `test \"name\" { … }` blocks and runs each;
-`--filter` runs those whose name contains its text.
+`lilac test` builds the program's `test \"name\" { … }` blocks and runs each,
+but for those that passed before when nothing they reach has changed since:
+`--all` runs these too. `--filter` runs those whose name contains its text.
 `lilac fix` makes every fix the compiler is sure of in the project's own files
 (a missing `ref` or `using`, an old keyword), and lists the errors left.
 `--check` shows what it would do, writes nothing, and fails if there is anything.

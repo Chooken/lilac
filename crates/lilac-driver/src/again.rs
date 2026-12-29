@@ -132,8 +132,13 @@ impl Session {
         };
         let config = &self.config;
         format!(
-            "{facts:?} {} {} {} {:?}",
-            config.require_entry, config.library, config.check_unused, config.libraries
+            "{facts:?} {} {} {} {:?} {:?} {:?}",
+            config.require_entry,
+            config.library,
+            config.check_unused,
+            config.libraries,
+            config.test,
+            self.output.libraries.test
         )
     }
 

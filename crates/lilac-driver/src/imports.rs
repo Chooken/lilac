@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use lilac_error::Diags;
 use lilac_ir::LirModule;
-use lilac_manifest::{Import, ImportKind, Manifest};
+use lilac_manifest::{Import, ImportKind, Manifest, TestCode};
 use lilac_module::Fs;
 use lilac_span::hash::HashMap;
 use lilac_span::SourceMap;
@@ -41,6 +41,8 @@ pub(crate) struct LibraryManifests {
     pub natvis: Vec<PathBuf>,
     /// `link.lldb` of each library, in mount order.
     pub lldb: Vec<PathBuf>,
+    /// `[test]` of each library, with its mount name.
+    pub test: Vec<(String, TestCode)>,
 }
 
 /// The kind of system library `target`'s native link imports from: a DLL
@@ -71,6 +73,7 @@ impl Session {
             frameworks: Vec::new(),
             natvis: Vec::new(),
             lldb: Vec::new(),
+            test: Vec::new(),
         };
         let mut failed = false;
         for (name, dir) in self.config.libraries.clone() {
@@ -104,6 +107,8 @@ impl Session {
             found.natvis.extend(natvis);
             let lldb = manifest.lldb.map(|file| dir.join(file.value));
             found.lldb.extend(lldb);
+            let test = manifest.test.map(|test| (name.clone(), test));
+            found.test.extend(test);
             if let Some(frameworks) = manifest.ios.frameworks {
                 found.frameworks.extend(frameworks.value);
             }

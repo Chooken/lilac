@@ -17,6 +17,11 @@ run: function () nothing {
     found: Optional[@bit_native] = Os.environment_variable("LILAC_TEST", (ref text) as ref unknown as ref @bit8, @array_len(text))
     match found {
         .Some -> length: @bit_native {
+            // The same output on every machine, which `lilac.toml` promises
+            // for `Io.detect_handle`.
+            Io.set_colors(.Output, .None)
+            Io.set_colors(.Error, .None)
+
             index: @bit_native = test_index((ref text) as ref unknown as ref @bit8, length, count)
             test: ref function () nothing = @test_function(index)
             test()
