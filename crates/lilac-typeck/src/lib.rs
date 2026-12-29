@@ -61,6 +61,7 @@ mod suggest;
 mod tags;
 mod testing;
 mod threads;
+mod tried;
 mod types;
 mod value_args;
 mod vectors;
@@ -122,12 +123,23 @@ pub struct Options {
     /// The files whose functions call `@note` (`build.notes`), when the program
     /// has one.
     pub notes: HashMap<FileId, Arc<SourceFile>>,
+    /// Set when one function is tried and nothing else is wanted.
+    pub tried: Option<Tried>,
     /// Whether to keep what is known for the next check ([`recheck()`]).
     pub retain: bool,
     /// Stops the check when set (a newer compile is due): the worklist
     /// checks it before each instance and the template pass before each
     /// template, and the output is then incomplete. `None`: never.
     pub cancel: Option<Arc<AtomicBool>>,
+}
+
+/// A program that is compiled to try one function.
+#[derive(Clone, Debug)]
+pub struct Tried {
+    /// What runs in the place of the function that `@entry` calls. It takes nothing.
+    pub call: DefId,
+    /// The namespace whose `@note` is called, whatever others there are.
+    pub notes: String,
 }
 
 impl Options {
@@ -461,9 +473,12 @@ impl Checker<'_> {
     /// Whether `id` is checked only once something uses it: what a library
     /// declares, without [`Options::check_unused`]. An `export` or `assembly`
     /// function is used from outside (C, a linker script), and a global's
-    /// place is made whether or not it is named.
+    /// place is made whether or not it is named. All waits when one function is tried.
     pub(crate) fn waits_for_use(&self, id: DefId) -> bool {
         let def = self.res.def(id);
+        if self.options.tried.is_some() {
+            return true;
+        }
         let is_library = self.res.origin(def.ns) == Origin::Library;
         if self.options.check_unused || !is_library {
             return false;
@@ -494,7 +509,8 @@ impl Checker<'_> {
             && self.diags.error_count() == 0
             && self.generics.failures.is_empty()
             && self.bad_constants.is_empty();
-        if is_sound {
+        // One that is tried starts no thread.
+        if is_sound && self.options.tried.is_none() {
             self.check_races();
         }
 
@@ -531,6 +547,9 @@ impl Checker<'_> {
     /// Checks every queued body, and what is known once all are.
     pub(crate) fn finish_bodies(&mut self) {
         self.drain_queue();
+        if self.options.tried.is_some() {
+            self.use_glue();
+        }
         if self.cancelled() {
             return;
         }

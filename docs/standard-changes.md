@@ -29,6 +29,11 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Below**, `Os` has `process_memory` and `each_region`, which say what the system knows. `Threads.ThreadName` can be compared.
 - **Tests.** `tests/standard`'s `Profiling` (`memory.lilac`), `crates/lilac-cli/tests/profiling.rs`, `bench/profiling`.
 
+## A list prints as its elements (32.5)
+
+- **What.** `print_line($"{list}")` writes `[1, 2, 3]` for a `List` whose elements have a `@format`, as an `Array` and a `MemoryView` do.
+- **Test.** `tests/standard/src/Collections/list/list_searching.lilac`.
+
 ## Starting programs, and environment variables (30.2)
 
 - **What.** `Process.Command` is a program to run: its name or path, its arguments as a list,

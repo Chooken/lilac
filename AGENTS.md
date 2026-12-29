@@ -2293,6 +2293,24 @@
   (`Loose`). Lists of numbers go as in source maps.
 - `lilac-format` lays out by this tree.
 
+## Trying a function (`lilac-interpret`)
+
+- `lilac/try` (`lilac-lsp/src/trying.rs`, `docs/code-api-plan.md`) runs a function without a build. `trying/call.rs` writes one more function into the
+  file, which makes the inputs and calls it. Then the project is compiled with `Config::tried`, and `lilac-interpret` runs its LIR. A
+  `TryWorker`, a thread of its own, does all of that. `lilac` has none of it: the crate is a dev-dependency of `lilac-cli`.
+- **`Options::tried` checks only what that function uses** (`lilac-typeck/src/tried.rs`): everything waits for a use, globals, exports and the hooks that
+  drop and copy among it, which `use_glue` finds by the types of the values in the bodies. A new hook that lowering calls with no
+  use to see belongs in `is_raii_hook`, or a try ends in an ICE. `trying.rs`'s `programs_of_the_language_are_tried` would show it.
+- The interpreter turns a function into flat code when it is first called (`translate.rs`), over registers of 8 bytes, and runs that in one loop (`run.rs`).
+  **It must give what the backend gives**: a new `LirInst`, operation or leaf goes in both, and a change to what one does too.
+  `crates/lilac-cli/tests/interpret.rs` runs the tests of `tests/language` and `tests/standard` in it, and `numeric_differential.rs` and `vectors.rs` have it run their programs.
+- Its memory is one row of bytes whose addresses are numbers (`memory.rs`), so nothing it does can reach the program around it. Every loop in it
+  that a function can make long counts `steps`, and whatever takes memory asks `Memory::take`.
+- What isn't known has a flag beside its byte or register (`run/unknown.rs`), and `is_passed_on` asks before each instruction, but only once there
+  is something unknown (`KEEPS`). A new `Op` needs its line there.
+- It names nothing of `Standard`: `libraries/Lilac/answers.json` says which functions aren't run and what comes of them, and `reporter.txt` has the
+  `@note`s. **A change to `Os.map_pages`, `Os.write` or another one named there has to fit what `Answer` says it gives.**
+
 ## Pipeline
 
 `lilac-module` load, which lexes and parses each file once

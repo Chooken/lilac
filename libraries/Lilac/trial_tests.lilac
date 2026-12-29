@@ -1,0 +1,75 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Testing
+
+private {
+    LIGHT: String => "using Standard\nusing Standard.Process\n\nlight_of: function (oil: Float32, lamps: Int) light: Float32 {\n    light = 0.0\n    row: Int = 0\n\n    loop if row < lamps {\n        light += oil / 4.0\n        row += 1\n    }\n}\n\nleave: function () nothing {\n    exit(3)\n}\n\nendless: function () nothing {\n    loop {\n    }\n}\n\nmain: function () nothing {}\n"
+
+    try_function: function (
+        file: ref CodeFile,
+        name: String,
+        inputs: List[String]
+    ) trial: Trial {
+        question: Question[Trial] = file.ask_try(place_in(LIGHT, name, 0), inputs)
+        trial = question.wait(LONG) else {
+            @panic("there is no answer")
+        }
+    }
+}
+
+test "a function is tried with some inputs" {
+    folder: String = make_project("trial", LAMP)
+    code: Workspace = open_project(folder)
+    file: CodeFile = lamp_file(ref code)
+    file.set_text(LIGHT)
+
+    trial: Trial = try_function(ref file, "light_of", List[String] { "2.0", "3" })
+    expect(trial.end == .Returned)
+    expect(not trial.has_failed)
+    expect_equal(trial.gives.get_count(), 1)
+    expect(trial.gives.read(0).made == .Some("1.5"))
+    expect_equal(trial.gives.read(0).type, "Float32")
+
+    around: readonly TrialNote = trial.note_at(place_in(LIGHT, "row += 1", 0)) else {
+        @panic("it went around")
+    }
+
+    expect_equal(around.rounds, 3)
+    expect(around.made == .Some("3"))
+    expect_equal(around.type, "Standard.Int")
+
+    // What is wrong, and in which input.
+    trial = try_function(ref file, "light_of", List[String] { "2.0", "\"three\"" })
+
+    match trial.end {
+        .NotTried -> problem: TrialProblem => expect(problem.input == .Some(1))
+    } else {
+        @panic("a text is no number")
+    }
+
+    expect(try_function(ref file, "leave", List[String].new()).end == .Exited(3))
+    trial = try_function(ref file, "endless", List[String].new())
+    expect(trial.end == .TooLong)
+    expect(trial.stopped_at.is_some())
+
+    remove_project(folder)
+}
+
+test "a question that is dropped is taken back" {
+    folder: String = make_project("trial-dropped", LAMP)
+    code: Workspace = open_project(folder)
+    file: CodeFile = lamp_file(ref code)
+    file.set_text(LIGHT)
+
+    round: Int = 0
+    loop if round < 20 {
+        _dropped: Question[Trial] =
+            file.ask_try(place_in(LIGHT, "endless", 0), List[String].new())
+        round += 1
+    }
+
+    trial: Trial = try_function(ref file, "light_of", List[String] { "4.0", "1" })
+    expect(trial.gives.read(0).made == .Some("1"))
+    remove_project(folder)
+}

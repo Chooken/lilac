@@ -126,6 +126,11 @@ test "strings sort, and are found" {
     Testing.expect_equal[Int](index, 2)
 }
 
+test "a list prints as its elements" {
+    Testing.expect_text($"{List[Int] { 1, 2, 3 }}", "[1, 2, 3]")
+    Testing.expect_text($"{List[String].new()}", "[]")
+}
+
 test "first, last, reverse and clear" {
     list: List[Int] = list_of(5, ref scattered)
     list.reverse()

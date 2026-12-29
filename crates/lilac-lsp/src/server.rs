@@ -1,7 +1,7 @@
 //! Server state: documents, compile loop, and diagnostics publishing.
 
 use std::error::Error;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use lilac_driver::{Planted, Target};
 use lilac_manifest::{Manifest, Overrides, Settings};
 use lilac_span::hash::{HashMap, HashSet};
-use lsp_server::{Connection, Message, Notification, Request, Response};
+use lsp_server::{Connection, Message, Notification, Request, RequestId, Response};
 use lsp_types::{
     Diagnostic as LspDiagnostic, DidChangeConfigurationParams, DidChangeTextDocumentParams,
     DidChangeWatchedFilesParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
@@ -22,6 +22,7 @@ use crate::index::Retained;
 use crate::manifest::{self, ManifestFile};
 use crate::roots::{self, canonical_file_uri};
 use crate::trees::Trees;
+use crate::trying::{TryJob, TryWorker, Wanted};
 
 /// Quiet time after the last change before recompiling. Requests (hover,
 /// tokens) do not extend it.
@@ -110,6 +111,8 @@ pub struct Server {
     running: Option<Arc<AtomicBool>>,
     /// The compile thread.
     worker: Worker,
+    /// Tries functions. It starts with the first `lilac/try`.
+    tries: Option<TryWorker>,
     /// Set by whoever wants the server to end now: messages that still wait are
     /// left.
     closing: Arc<AtomicBool>,
@@ -228,6 +231,7 @@ impl Server {
             first_generation: 0,
             running: None,
             worker: compile::spawn_worker(),
+            tries: None,
             closing: Arc::new(AtomicBool::new(false)),
             reported_panic: None,
             published: HashSet::default(),
@@ -339,6 +343,8 @@ impl Server {
                 (Some(deadline), _) => crossbeam_channel::at(deadline),
                 (None, _) => crossbeam_channel::never(),
             };
+            let never = crossbeam_channel::never();
+            let tried = self.tries.as_ref().map_or(&never, |tries| &tries.results);
             let message = crossbeam_channel::select! {
                 recv(self.connection.receiver) -> message => match message {
                     Ok(message) => message,
@@ -347,6 +353,12 @@ impl Server {
                 recv(self.worker.results) -> result => {
                     if let Ok((generation, compiled)) = result {
                         self.finish_compile(generation, compiled);
+                    }
+                    continue;
+                }
+                recv(tried) -> result => {
+                    if let Ok((id, result)) = result {
+                        self.end_try(id, result);
                     }
                     continue;
                 }
@@ -391,6 +403,9 @@ impl Server {
             running.store(true, Ordering::Relaxed);
         }
         self.worker.stop();
+        if let Some(tries) = self.tries {
+            tries.stop();
+        }
     }
 
     fn handle_request(&mut self, request: Request) -> Result<(), Box<dyn Error + Send + Sync>> {
@@ -407,6 +422,10 @@ impl Server {
         if request.method == "lilac/tree" {
             let result = compile::guarded(|| self.tree_response(&request));
             return self.answer(request, result.map(|tree| Some(Ok(tree))));
+        }
+        if request.method == "lilac/try" {
+            self.start_try(request);
+            return Ok(());
         }
         let wait = self
             .dot_completion(&request)
@@ -788,6 +807,50 @@ impl Server {
             .or(self.project.as_ref())
     }
 
+    /// Has `lilac/try` ([`crate::trying`]) answered on its own thread, from the texts of now.
+    /// The answer is `null` for one that names no file, or outside of a project.
+    fn start_try(&mut self, request: Request) {
+        let uri = request.params.pointer("/textDocument/uri");
+        let uri = uri.and_then(|uri| Url::parse(uri.as_str()?).ok());
+        let path = uri.and_then(|uri| {
+            let open = self.documents.path_of(&uri).map(Path::to_path_buf);
+            open.or_else(|| roots::url_to_path(&uri))
+        });
+        let wanted = path.and_then(|path| Wanted::from_json(path, &request.params));
+        if self.tries.is_none() {
+            self.tries = TryWorker::start();
+        }
+        let (Some(wanted), Some(root), Some(tries)) = (wanted, &self.root, &mut self.tries) else {
+            let response = Response::new_ok(request.id, serde_json::Value::Null);
+            let _ = self.connection.sender.send(Message::Response(response));
+            return;
+        };
+        let job = TryJob {
+            overlay: self.documents.overlay(),
+            root: root.clone(),
+            settings: self.settings.clone(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            wanted,
+        };
+        tries.ask(request.id, job);
+    }
+
+    fn end_try(&mut self, id: RequestId, result: Result<Option<serde_json::Value>, String>) {
+        if let Some(tries) = &mut self.tries {
+            tries.end(&id);
+        }
+        let response = match result {
+            Ok(Some(answer)) => Response::new_ok(id, answer),
+            Ok(None) => Response::new_err(id, REQUEST_CANCELLED, "cancelled".to_owned()),
+            Err(panic) => Response::new_err(
+                id,
+                INTERNAL_ERROR,
+                format!("the Lilac compiler hit an internal error: {panic}"),
+            ),
+        };
+        let _ = self.connection.sender.send(Message::Response(response));
+    }
+
     /// The `lilac/tree` reply ([`crate::trees`]): `null` for a file that can't be read.
     fn tree_response(&mut self, request: &Request) -> serde_json::Value {
         let params =
@@ -829,6 +892,22 @@ impl Server {
             return serde_json::Value::Null;
         };
         crate::lir::lir_payload(retained, &uri, stage).unwrap_or(serde_json::Value::Null)
+    }
+
+    /// Takes back a request that isn't answered yet.
+    fn cancel_request(&mut self, id: &RequestId) {
+        self.tries.iter().for_each(|tries| tries.cancel(id));
+        if let Some(at) = self.parked.iter().position(|request| request.id == *id) {
+            self.parked.remove(at);
+            let _ = self
+                .connection
+                .sender
+                .send(Message::Response(Response::new_err(
+                    id.clone(),
+                    REQUEST_CANCELLED,
+                    "cancelled".to_owned(),
+                )));
+        }
     }
 
     fn handle_notification(&mut self, notification: Notification) {
@@ -925,17 +1004,7 @@ impl Server {
                         lsp_types::NumberOrString::Number(id) => id.into(),
                         lsp_types::NumberOrString::String(id) => id.into(),
                     };
-                    if let Some(at) = self.parked.iter().position(|request| request.id == id) {
-                        self.parked.remove(at);
-                        let _ = self
-                            .connection
-                            .sender
-                            .send(Message::Response(Response::new_err(
-                                id,
-                                REQUEST_CANCELLED,
-                                "cancelled".to_owned(),
-                            )));
-                    }
+                    self.cancel_request(&id);
                 }
             }
             _ => {}

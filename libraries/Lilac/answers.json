@@ -1,0 +1,19 @@
+{
+    "answers": {
+        "LilacTrying.begins": "begins",
+        "LilacTrying.made": "made",
+        "LilacTrying.text": "text",
+        "Standard.Os.map_pages": "memory",
+        "Standard.Os.unmap_pages": "nothing",
+        "Standard.Os.write": "write",
+        "Standard.Os.exit": "exit",
+        "Standard.Os.standard_output": "one",
+        "Standard.Os.standard_error": "one",
+        "Standard.Os.is_terminal": "nothing",
+        "Standard.Io.detect_handle": "nothing",
+        "Standard.Os.current_thread_id": "one",
+        "Standard.Os.wake_one": "nothing",
+        "Standard.Os.wake_all": "nothing"
+    },
+    "guarded": ["LilacTrying.write_value"]
+}

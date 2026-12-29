@@ -62,7 +62,7 @@ impl Checker<'_> {
 
         self.layouts.decides_hooks = true;
         for (key, span) in there {
-            if is_raii_hook(&self.res.def(key.def).name) && !self.work.park_hooks {
+            if is_raii_hook(&self.res.def(key.def).name) && self.checks_glue() {
                 let _ = self.request(key, span);
             }
         }

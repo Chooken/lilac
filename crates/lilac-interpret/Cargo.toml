@@ -1,0 +1,12 @@
+[package]
+name = "lilac-interpret"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lilac-float = { path = "../lilac-float" }
+lilac-ir = { path = "../lilac-ir" }
+lilac-span = { path = "../lilac-span" }
+
+[lints]
+workspace = true

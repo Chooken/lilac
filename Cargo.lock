@@ -301,6 +301,7 @@ dependencies = [
  "lilac-driver",
  "lilac-error",
  "lilac-format",
+ "lilac-interpret",
  "lilac-ir",
  "lilac-manifest",
  "lilac-module",
@@ -396,6 +397,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lilac-interpret"
+version = "0.2.0"
+dependencies = [
+ "lilac-float",
+ "lilac-ir",
+ "lilac-span",
+]
+
+[[package]]
 name = "lilac-ir"
 version = "0.2.0"
 dependencies = [
@@ -450,6 +460,7 @@ dependencies = [
  "lilac-error",
  "lilac-format",
  "lilac-hir",
+ "lilac-interpret",
  "lilac-ir",
  "lilac-lex",
  "lilac-manifest",

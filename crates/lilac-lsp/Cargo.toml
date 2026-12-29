@@ -13,6 +13,7 @@ lilac-driver = { path = "../lilac-driver" }
 lilac-error = { path = "../lilac-error" }
 lilac-format = { path = "../lilac-format" }
 lilac-hir = { path = "../lilac-hir" }
+lilac-interpret = { path = "../lilac-interpret" }
 lilac-ir = { path = "../lilac-ir" }
 lilac-lex = { path = "../lilac-lex" }
 lilac-parse = { path = "../lilac-parse" }

@@ -5,6 +5,9 @@
 
 mod support;
 
+#[path = "support/interpret.rs"]
+mod interpret;
+
 use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
@@ -508,14 +511,27 @@ fn lanes_agree_with_scalars() {
             eprintln!("skipping: no lld");
             return;
         };
-        let last = output.lines().last().unwrap_or_default();
-        assert!(last.ends_with(" with 0 wrong"), "{mode}:\n{output}");
-        let checks = last.split(' ').nth(1).and_then(|n| n.parse::<u64>().ok());
-        assert!(
-            checks.is_some_and(|checks| checks > 200_000),
-            "{mode}: {last}"
-        );
+        expect_all_right(mode, &output);
     });
+}
+
+fn expect_all_right(mode: &str, output: &str) {
+    let last = output.lines().last().unwrap_or_default();
+    assert!(last.ends_with(" with 0 wrong"), "{mode}:\n{output}");
+    let checks = last.split(' ').nth(1).and_then(|n| n.parse::<u64>().ok());
+    assert!(
+        checks.is_some_and(|checks| checks > 200_000),
+        "{mode}: {last}"
+    );
+}
+
+/// The interpreter gives what the processor does.
+#[test]
+fn lanes_agree_without_a_build() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vectors-interpreted");
+    std::fs::create_dir_all(&dir).expect("creates");
+    std::fs::write(dir.join("vectors.lilac"), program()).expect("writes the program");
+    expect_all_right("interpreted", &interpret::output(&dir));
 }
 
 #[test]

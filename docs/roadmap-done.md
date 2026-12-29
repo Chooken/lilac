@@ -3326,6 +3326,26 @@ style is that of Waffle's guide and of the script that kept it there.
   were in their script's style, 68 of 194,750 lines changed.
 - `Standard` and the examples are not laid out yet: the owner looks at the style first.
 
+### 32.5 Trying a function (L)
+
+**Done** (2026-12-30). `file.ask_try(place, List[String] { "4.0", "\"a lamp\"" })` runs a function without a build, and says what it gave, what each
+statement made last, how often each went by, and where it stopped. It is for an editor that shows this while somebody types.
+
+- **Nothing outside changes.** `lilac-interpret` runs LIR in memory of its own. It opens no file and starts nothing. What would come from
+  outside isn't known, nor is what is worked out from that. A wild address, an endless loop, a stack or a memory without end
+  all end the try and nothing else.
+- **It agrees with a build.** All 214 tests of `tests/language` pass in it, and 624 of the 773 of `tests/standard`; the others need threads, files or
+  the time, or take more than 20 million steps. More than 100,000 operations on numbers of every width match Rust's bit for bit, and 200,000 lanes of vectors the
+  operations on one number. All 107 programs of `tests/language` can be tried one by one.
+- **Size.** 3,200 lines, and 0.3 MB more in the compiler's library (10.5 to 10.8). `lilac` has none of it.
+- **How quick.** A try takes 0.14 s for a small file and 0.4 s for one in Waffle, most of it the compile. The first is 0.2 and 0.8. These are the best of twelve, on a
+  computer that was busy. The function itself runs 100 to 500 times slower than compiled in Debug: 150 million steps a second, and at most 50 million of them.
+- **What can't be tried:** a function that is generic or belongs to a generic type.
+- **Waffle's cards.** The functions tried of `Waffle/Audio`, `Waffle/Characters` and `Flow` give what they should. `trying.lilac` knows numbers, texts and
+  17 functions of `Standard`; this knows whatever the function calls.
+- **Also:** a `List` prints as its elements, as an `Array` does. A question that `libraries/Lilac` drops is taken back, so the compiler
+  doesn't answer it.
+
 ### 32.6 What a running program made (M)
 
 **Done** (2026-12-29). `build.notes = ["Enemies/bat.lilac"]`, or `--notes=`, has a file say what it does as it runs.

@@ -205,7 +205,7 @@ impl Checker<'_> {
             let key = FuncKey::plain(def);
             // Glue and the program's start call these, with no use to see.
             let is_called_unseen =
-                is_raii_hook(&d.name) || lilac_hir::platform_hook_symbol(&d.name).is_some();
+                is_raii_hook(&d.name) && self.checks_glue() || self.is_entered(&d.name);
             let waits = self.waits_for_use(def) && !is_called_unseen;
             let registered = if self.work.park_hooks || waits {
                 self.park(key.clone(), span)

@@ -139,6 +139,22 @@ private {
             self.asked.remove(id)
         }
 
+        // Nobody wants the answer any more.
+        stop_asking: function (self, id: Int) nothing {
+            slot: readonly Optional[JsonValue] = self.asked.read(id) else {
+                return
+            }
+
+            is_waiting: Bool = slot.is_none()
+            self.asked.remove(id)
+
+            if is_waiting {
+                params: JsonObject = JsonObject.new()
+                params.set("id", .from_int(id))
+                self.tell("$/cancelRequest", params)
+            }
+        }
+
         // Takes all messages there are, the first one after at most so long. Whether there was one.
         listen: function (self, milliseconds: Int) has_heard: Bool {
             has_heard = false

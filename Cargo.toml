@@ -25,3 +25,7 @@ implicit_hasher = "allow"
 # stay on.
 [profile.dev]
 opt-level = 1
+
+# The tests run whole programs in it.
+[profile.dev.package.lilac-interpret]
+opt-level = 3

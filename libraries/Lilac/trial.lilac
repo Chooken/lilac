@@ -1,0 +1,214 @@
+using Standard
+using Standard.Collections
+using Standard.Json
+
+/// How a tried function ended.
+TrialEnd: either {
+    /// It came to its end, or failed as functions may ([Trial.has_failed]).
+    Returned
+    /// It panicked, and what it said then.
+    Panicked: String
+    /// It ended the program, with this code.
+    Exited: Int
+    /// How it goes on hangs on something that nobody knows here: what is in a file, what time it
+    /// is, what another program says. The text says what.
+    NotKnown: String
+    /// It went on for too long. Most likely a loop has no end.
+    TooLong
+    /// It took too much memory.
+    TooMuchMemory
+    /// Too many functions were running, each called by another. Most likely one calls itself
+    /// without end.
+    TooDeep
+    /// It did what no function may: it used memory that isn't there, or gave up by `@trap`.
+    Broken
+    /// It wasn't tried at all.
+    NotTried: TrialProblem
+}
+
+/// Why a function wasn't tried.
+TrialProblem: structure {
+    /// What is wrong.
+    text: String
+    /// Which of the inputs it is about, from 0 on. `None` when it is the function itself, or what
+    /// it uses.
+    input: Optional[Int]
+}
+
+/// One of the values that a tried function gave.
+TrialValue: structure {
+    /// Its name. Empty for one without a name.
+    name: String
+    /// Its type, as the function says it.
+    type: String
+    /// What it is, as a text. `None` when nobody knows, or nothing says what such a value is.
+    made: Optional[String]
+    /// Whether it is given when the function fails.
+    is_failure: Bool
+}
+
+/// What a tried function did at one place in its file: where a function, a statement or a new
+/// variable begins.
+TrialNote: structure {
+    place: CodePlace
+    /// How often it came by. A place where it never was has no note.
+    rounds: Int
+    /// What was made here the last time, as a text. `None` when nothing was, when nobody knows, or
+    /// nothing says what such a value is.
+    made: Optional[String]
+    /// The whole name of that value's type. Empty when nothing was made.
+    type: String
+}
+
+/// What a function did with some inputs (`CodeFile.ask_try`).
+Trial: structure {
+    end: TrialEnd
+    /// Whether it failed, as functions with an `else` may.
+    has_failed: Bool
+    /// What it gives, in the order it says them, then what it gives when it fails.
+    gives: List[TrialValue]
+    /// What its parts did, and those of every function in the same file that it called, by
+    /// their places.
+    notes: List[TrialNote]
+    /// The last place in its file that it came to, when it didn't return.
+    stopped_at: Optional[CodePlace]
+    /// All that it would have written, to the screen or a file.
+    written: String
+
+    /// The note at `place`. Fails when it never came there.
+    note_at: function (
+        self: readonly Trial,
+        place: CodePlace
+    ) note: readonly TrialNote else nothing {
+        row: Int = 0
+        loop if row < self.notes.get_count() {
+            if self.notes.read(row).place == place {
+                note = ref self.notes.read(row)
+                return
+            }
+
+            row += 1
+        }
+
+        fail
+    }
+
+    private {
+        from_json: function (json: readonly JsonValue) trial: Trial {
+            trial = Trial {
+                end = end_in(json)
+                has_failed = bool_in(json, "hasFailed")
+                gives = List[TrialValue].new()
+                notes = List[TrialNote].new()
+                stopped_at = place_in_field(json, "stoppedAt")
+                written = text_in(json, "written")
+            }
+
+            if json.find_array("gives") -> gives: readonly List[JsonValue] {
+                gives.view().for_each((value: readonly JsonValue) {
+                    trial.gives.add(value_in(value))
+                })
+            }
+
+            if json.find_array("notes") -> notes: readonly List[JsonValue] {
+                notes.view().for_each((note: readonly JsonValue) {
+                    if place_in_field(note, "position").get() -> place: CodePlace {
+                        trial.notes.add(TrialNote {
+                            place = place
+                            rounds = int_in(note, "rounds")
+                            made = made_in(note)
+                            type = text_in(note, "type")
+                        })
+                    }
+                })
+            }
+        }
+    }
+}
+
+private {
+    // What the compiler does for a try: the code that says what a value is, and the functions of
+    // `Standard` that would leave the program.
+    REPORTER: @byte_buffer => @embed_file("reporter.txt")
+    ANSWERS: @byte_buffer => @embed_file("answers.json")
+
+    // The question's words, beside the file and the place.
+    ask_with: function (params: ref JsonObject, inputs: readonly List[String]) nothing {
+        texts: List[JsonValue] = List[JsonValue].new()
+        inputs.view().for_each((input: readonly String) {
+            texts.add(.Text(input))
+        })
+
+        params.set("inputs", .Array(texts))
+        params.set("reporter", .Text(REPORTER))
+
+        if JsonValue.parse(ANSWERS) -> all: JsonValue {
+            copy_field(all, "answers", ref params)
+            copy_field(all, "guarded", ref params)
+        }
+    }
+
+    copy_field: function (from: readonly JsonValue, name: String, to: ref JsonObject) nothing {
+        if from.find(name) -> value: readonly JsonValue {
+            to.set(name, value)
+        }
+    }
+
+    trial_in: function (answer: readonly JsonValue) Trial => Trial.from_json(answer)
+
+    end_in: function (json: readonly JsonValue) end: TrialEnd {
+        if json.find("problem") -> problem: readonly JsonValue {
+            input: Optional[Int] = .None
+
+            if problem.find_int("input") -> index: Int {
+                input = .Some(index)
+            }
+
+            end = .NotTried(TrialProblem { text = text_in(problem, "message"), input = input })
+            return
+        }
+
+        message: String = text_in(json, "message")
+
+        end = match text_in(json, "end") {
+            "returned" => .Returned
+            "panicked" => .Panicked(message)
+            "exited" => .Exited(int_in(json, "code"))
+            "notKnown" => .NotKnown(message)
+            "tooLong" => .TooLong
+            "tooMuchMemory" => .TooMuchMemory
+            "tooDeep" => .TooDeep
+            "broken" => .Broken
+        } else .NotTried(TrialProblem {
+            text = if message == "" then "the file isn't in a project" else message
+            input = .None
+        })
+    }
+
+    value_in: function (json: readonly JsonValue) value: TrialValue {
+        value = TrialValue {
+            name = text_in(json, "name")
+            type = text_in(json, "type")
+            made = made_in(json)
+            is_failure = bool_in(json, "isFailure")
+        }
+    }
+
+    made_in: function (json: readonly JsonValue) made: Optional[String] {
+        made = .None
+
+        if json.find_text("made") -> text: String {
+            made = .Some(text)
+        }
+    }
+
+    place_in_field: function (json: readonly JsonValue, name: String) place: Optional[CodePlace] {
+        place = .None
+
+        if json.find(name) -> found: readonly JsonValue {
+            if found.find("line") -> _line: readonly JsonValue {
+                place = .Some(CodePlace.from_json(found))
+            }
+        }
+    }
+}

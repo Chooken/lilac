@@ -187,13 +187,52 @@ change: CodeChange = file.extract_function(statements, "light_up") else -> why: 
 
 ## Trying a function
 
-`file.try(function, inputs)` gives what each part made, how often each loop went around, and which way was taken. The
-compiler's own evaluator doesn't run loops or change a local, so this needs something new: a small interpreter of LIR,
-with memory of its own and a limit on steps. A call that leaves Lilac (an `extern`) makes the value "not
+**Built** (2026-12-30, `roadmap-done.md`, 32.5). `file.ask_try(place, inputs)` gives what each part made, how often each loop went
+around, and which way was taken. The compiler's own evaluator doesn't run loops or change a local, so a small interpreter of LIR
+does it (`lilac-interpret`), with memory of its own and a limit on steps. A call that leaves Lilac (an `extern`) makes the value "not
 known", as Waffle does today. So nothing is written, sent or started.
 
-It is a step by itself, with a trial before it. If an interpreter of all of LIR gets large, `trying.lilac` stays
-and reads its types and trees from here.
+A trial came first, since an interpreter of all of LIR might have got large. It didn't: 2,700 lines, all of LIR but arithmetic on floats
+of 128 bits, which no processor has. All tests of `tests/language` passed the first time they ran in it.
+
+### How a try is made
+
+1. The function's file gets one more function: a variable for each input, set to the Lilac code that was given for it, then the
+   call. So an input can be anything that code can say, and a mistake in one is the compiler's own message.
+2. The project is compiled to LIR with the file's notes on ("What a running program made"), and what `@entry` calls is that function.
+   Only what it uses is checked: 3,500 functions of Waffle's 27,000, so what is wrong elsewhere doesn't matter either.
+3. The interpreter runs it from the start of the program on, so that the default allocator and all else is there.
+4. It runs once more, and says what the values are. The first run counts, so only the last value at each place is described.
+
+**The compiler knows no library here either.** Whoever asks sends the two `@note`s, which say what a value is, and a list of
+functions that aren't run, each with what comes of it: `Standard.Os.map_pages` gives memory of the interpreter's, what
+`Standard.Os.write` gets is kept. `libraries/Lilac` has both for `Standard` (`reporter.txt`, `answers.json`).
+
+**What isn't known** is passed on through numbers and memory. A function of another file that hangs on it is left, and what it
+gives isn't known, nor are the variables it was lent; so `now + 1` is not known, and the next line still runs. The
+function itself stops where its own way hangs on it. A wrong answer is possible in one case: a function of another file that is left halfway may
+have changed what a `Shared` holds, and would have changed it further.
+
+
+### How others run code that isn't compiled
+
+Looked up on 2026-12-30, before the trial. *Read* is the page itself, *summary* only what a search said of it.
+
+| Who | How it runs | What keeps it in | What we take |
+|---|---|---|---|
+| [Rust's constants](https://rustc-dev-guide.rust-lang.org/const-eval/interpret.html) and [Miri](https://github.com/rust-lang/miri) (read) | Its middle code, instruction by instruction. Each variable is a memory of its own, and an address is which one and how far in it | A call of something foreign is an error. It isn't meant as a sandbox | An address never means one of ours. Not a memory for each variable: that finds mistakes in unsafe code, which isn't asked here |
+| [llubi](https://llvm.org/docs/CommandGuide/llubi.html), LLVM's newest interpreter (read) | LLVM's code, to find where it is undefined | 256 calls deep, 4 GB, and as many steps as one says | A limit for each of the three |
+| [Zig's `comptime`](https://ziggit.dev/t/what-is-the-eval-branch-quota/7852) (summary) | The checker works values out as it goes | 1,000 jumps back, unless the code asks for more | Nothing. It is slow, and we have code that is already lowered |
+| [wasm3](https://github.com/wasm3/wasm3/blob/main/docs/Interpreter.md) (read) | First makes its own flat code, over registers and not a stack. 4 to 15 times slower than compiled code | One memory, whose addresses are numbers from 0 | Flat code over registers, and the one memory |
+| [Wasmi 0.32](https://wasmi-labs.github.io/blog/posts/wasmi-v0.32/), in Rust (read) | The same, with a loop around one `match`. Changing from a stack to registers made it nearly twice as quick. A function is made only when it is called | The same, and a count of steps | All of it. It is as quick as wasm3 on some processors, and half as quick on others |
+| [Tail calls in Rust](https://mattkeeter.com/blog/2026-04-05-tailcall), 2026 (summary) | A function for each instruction, which jumps to the next: 1.5 times as quick as a `match` | | Not yet: `become` isn't in stable Rust |
+| [Wizard](https://arxiv.org/abs/2205.01183) (summary) | The code as it is, with a table beside it. It starts at once | | Nothing. Ours are functions of a few dozen instructions |
+| [Hazel](https://arxiv.org/abs/1805.00155) (summary) | Goes on around what isn't known, and says what everything else is | | A value that isn't known is passed on. Only a choice that hangs on one stops it |
+| [Projection boxes](https://cseweb.ucsd.edu/~lerner/pb/) (read) | Shows the values of each line, in each round of a loop | | What a part made, and how often. Their advice for a loop that never gets going is to ask for a value to begin it with |
+
+**What goes wrong with them:** an endless loop, a stack or a memory without end (limits); a foreign call that writes where it is told, so that what it
+wrote isn't known either (the whole variable it was given isn't); results that aren't the compiled ones, mostly in floats, conversions and shifts
+(compared below).
 
 ## What a running program made
 
@@ -268,7 +307,7 @@ can be given.
 3. **The formatter** (M). Done: `roadmap-done.md`, 32.3. Waffle's `format.py` can go once Waffle uses it.
 4. **Changes** (L), `would_accept` among them. *Done when* a thousand random changes from each function here to real files compile, or say
    why not, and nothing but the chosen words differs.
-5. **Trying** (L, after a trial). *Done when* it agrees with the compiled function on every one in `tests/language` it can run.
+5. **Trying** (L, after a trial). Done: `roadmap-done.md`, 32.5. Waffle's `trying.lilac` can go once Waffle uses it.
 6. **Notes** (M). Done: `roadmap-done.md`, 32.6. Waffle's `noted_code` and `noted_build` can go once Waffle uses it: the editor gives the
    running game a table from places to cards, and `@note` looks there.
 

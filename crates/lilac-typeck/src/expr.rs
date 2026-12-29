@@ -646,6 +646,9 @@ impl Checker<'_> {
             // The type's own error was reported at the declaration.
             return HirExpr::poison(span);
         }
+        if self.is_waiting_global(def) && !self.out.globals.contains_key(&def) {
+            self.work.constants.push(def);
+        }
         HirExpr::new(ty, span, HirExprKind::Global(def))
     }
 
@@ -1078,6 +1081,7 @@ impl Checker<'_> {
         self.res.def(member).vis == Visibility::Private
             && self.env.owner != Some(owner)
             && !self.res.reaches(self.file_ns(), self.res.def(owner).ns)
+            && !self.reports_on(owner)
     }
 
     /// `obj.field` as a value: a field read, or a variant of a named enum.
@@ -2744,7 +2748,11 @@ impl Checker<'_> {
 
     /// Checks the constant `def` unless it is checked already.
     pub(crate) fn ensure_const(&mut self, def: DefId) {
-        if !self.out.consts.contains_key(&def) {
+        if matches!(self.res.def(def).kind, DefKind::Global { .. }) {
+            if !self.out.globals.contains_key(&def) {
+                self.check_global(def);
+            }
+        } else if !self.out.consts.contains_key(&def) {
             self.check_const(def);
         }
     }

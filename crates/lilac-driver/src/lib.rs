@@ -292,6 +292,9 @@ pub struct Config {
     /// the program does not reach. Off, but for a `lilac build` in which only the
     /// program can name one: no linker script or entry of its own.
     pub drop_unused_assembly: bool,
+    /// Compiles one function to try it, and only what that uses: the name of a function
+    /// of the program, which nothing else has, and the library whose `@note` it calls.
+    pub tried: Option<(String, String)>,
     /// Whether the next compile may start from what this one knew
     /// ([`Session::last`]): that of a compiler that stays open.
     pub keep_compile: bool,
@@ -386,6 +389,7 @@ impl Default for Config {
             check_unused: true,
             notes: Vec::new(),
             drop_unused_assembly: false,
+            tried: None,
             keep_compile: false,
             libraries: Vec::new(),
             imports: Vec::new(),
@@ -712,12 +716,13 @@ impl Session {
         if project.report_syntax(&mut self.diags, strict) && strict {
             return Err(self.diags.already_reported());
         }
-        let options = lilac_typeck::Options {
+        let mut options = lilac_typeck::Options {
             target: self.config.target,
             // A test build may have no `main`: its `@entry` is dropped.
             require_entry: self.config.require_entry && !self.config.testing,
             check_unused: self.config.check_unused,
             notes: self.noted_files(&project),
+            tried: None,
             retain: self.config.keep_compile,
             cancel: self.config.cancel.clone(),
         };
@@ -727,6 +732,13 @@ impl Session {
         }
 
         let mut resolved = lilac_resolve::resolve(&project, &mut self.diags);
+        if let Some((name, notes)) = &self.config.tried {
+            let call = resolved.ids().find(|id| resolved.def(*id).name == *name);
+            options.tried = call.map(|call| lilac_typeck::Tried {
+                call,
+                notes: notes.clone(),
+            });
+        }
         if !options.notes.is_empty() {
             self.check_note_hooks(&resolved);
         }

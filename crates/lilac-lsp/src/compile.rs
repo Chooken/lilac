@@ -546,7 +546,7 @@ fn declares_root(text: &str, roots: &[String]) -> bool {
 }
 
 /// `text` parsed, its errors ignored.
-fn parse(text: &str) -> lilac_ast::Program {
+pub(crate) fn parse(text: &str) -> lilac_ast::Program {
     let (tokens, _) = Lexer::lex_all(text, FileId(0));
     let mut ignore = Diags::new();
     Parser::new(tokens, FileId(0)).parse_program(&mut ignore)

@@ -1,7 +1,7 @@
 # Lilac
 
 The compiler inside a Lilac program: what is wrong in a project, what a file is made of, what can stand at a place in it,
-and where a name is declared. It checks again after each change, on threads of its own.
+where a name is declared, and what a function does. It checks again after each change, on threads of its own.
 
 ```lilac
 code: Workspace = Workspace.open("games/lamp") else -> problem: OpenProblem {
@@ -41,6 +41,20 @@ if statements.first() -> first: ref Node {
 }
 ```
 
+What a function does with some values, without a build:
+
+```lilac
+asked: Question[Trial] = file.ask_try(place, List[String] { "4.0", "Lamp { oil = 2 }" })
+
+// Later, in `trial`: what it gave, and what each line made and how often it went by.
+if trial.gives.first() -> light: ref TrialValue {
+    print_line($"{light.name}: {light.made}")
+}
+```
+
+It runs beside your program, never in it: no file is written and nothing is sent. What hangs on such a thing isn't known, and an
+endless loop ends.
+
 Code in no file, such as what somebody types into a slot, is read at once by a `CodeReader`.
 
 `examples/workspace` is a whole program. Its README says where the compiler's shared library is looked for.
@@ -50,7 +64,7 @@ Code in no file, such as what somebody types into a slot, is read at once by a `
   or its stack ran out) still ends the program.
 - **It needs memory**: about half a gigabyte for a small game with Waffle, and more than twice that during a check
   after a change.
-- **It reads and checks.** `lilac build` builds.
+- **It reads, checks and tries.** `lilac build` builds.
 - Each `Workspace`, `CodeFile` and `Question` stays on one thread.
 - On Linux the program needs `--libc`.
 

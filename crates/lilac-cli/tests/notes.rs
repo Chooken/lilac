@@ -94,12 +94,8 @@ const PRINTING: &str =
 }
 ";
 
-#[test]
-fn each_function_and_statement_is_noted() {
-    if sysroot().is_none() {
-        return;
-    }
-    let game = "Ball: structure {
+/// A bit of every statement.
+const GAME: &str = "Ball: structure {
     x: Int
 
     @format: function (self: readonly Ball, out: ref Formatter) nothing {
@@ -137,16 +133,27 @@ run: function () nothing {
         3 => number = 7
     } else {}
     list.for_each((item) { count += item })
+    mute: Mute = Mute { x = 1 }
     number = half(3) else { return }
 }
+
+Mute: structure {
+    x: Int
+}
 ";
+
+#[test]
+fn each_function_and_statement_is_noted() {
+    if sysroot().is_none() {
+        return;
+    }
     let main = "main: function () nothing {\n    Game.run()\n}\n";
     let project = Project::new(
         "each",
         "notes = [\"Game/game.lilac\"]",
         &[
             ("main.lilac", main),
-            ("Game/game.lilac", game),
+            ("Game/game.lilac", GAME),
             ("notes.lilac", PRINTING),
         ],
     );
@@ -156,7 +163,7 @@ Game/game.lilac:23:5
 Game/game.lilac:24:5
 24:5 = 4
 Game/game.lilac:25:5
-25:5 is a Standard.Collections.List[Standard.Int]
+25:5 = [4]
 Game/game.lilac:26:5
 Game/game.lilac:27:5
 Game/game.lilac:28:5
@@ -189,10 +196,12 @@ Game/game.lilac:38:19
 Game/game.lilac:38:28
 38:28 = 8
 Game/game.lilac:39:5
+39:5 is a Game.Mute
+Game/game.lilac:40:5
 Game/game.lilac:10:1
 Game/game.lilac:11:5
 Game/game.lilac:11:25
-Game/game.lilac:39:29
+Game/game.lilac:40:29
 ";
     for mode in ["--mode=debug", "--mode=release"] {
         assert_eq!(project.run(&[mode]), wanted, "{mode}");

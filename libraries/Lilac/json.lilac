@@ -19,4 +19,12 @@ private {
             return
         }
     }
+
+    // Whether field `name` is true.
+    bool_in: function (json: readonly JsonValue, name: readonly String) is: Bool {
+        is = json.find_bool(name) else {
+            is = false
+            return
+        }
+    }
 }

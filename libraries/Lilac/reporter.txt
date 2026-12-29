@@ -1,0 +1,94 @@
+using Standard
+
+// What the file of a tried function calls (`CodeFile.ask_try`). It is compiled with that file
+// alone. The interpreter keeps what `begins`, `made` and `text` are told, and runs none of the three.
+// `write_value` may go wrong: then nobody knows what the value is.
+
+@note: function (_file: @byte_buffer, line: @bit_native, column: @bit_native) nothing {
+    begins(line, column)
+}
+
+@note[T]: function (
+    _file: @byte_buffer,
+    line: @bit_native,
+    column: @bit_native,
+    value: readonly T
+) nothing {
+    type_name: @byte_buffer = @type_name(T)
+    made(line, column, ref @byte_buffer_ptr(type_name), @byte_buffer_len(type_name))
+
+    place: NotePlace = NotePlace { line = line, column = column }
+    write_value[T](value, ref place)
+}
+
+begins: function (_line: @bit_native, _column: @bit_native) nothing {}
+
+made: function (
+    _line: @bit_native,
+    _column: @bit_native,
+    _type_name: ref @bit8,
+    _length: @bit_native
+) nothing {}
+
+text: function (
+    _line: @bit_native,
+    _column: @bit_native,
+    _part: ref @bit8,
+    _length: @bit_native
+) nothing {}
+
+NotePlace: structure {
+    line: @bit_native
+    column: @bit_native
+
+    add: function (self, bytes: UnsafeSlice[Byte]) nothing {
+        text(self.line, self.column, ref bytes.base() as ref unknown as ref @bit8, bytes.get_count() as @bit_native)
+    }
+}
+
+write_value[T]: function (value: readonly T, place: ref NotePlace) nothing {
+    out: Formatter = Formatter.over[NotePlace](ref place, ref NotePlace.add)
+    write_any[T](value, ref out)
+}
+
+// As its `@format` says, else its parts by their names.
+write_any[T]: function (value: readonly T, out: ref Formatter) nothing {
+    if @has_hook(@format, function (readonly T, ref Formatter) nothing) {
+        out.write(value)
+    } else if @has_hook(@format, function (ref T, ref Formatter) nothing) and @is_copyable(T) {
+        copy: T = value
+        out.write(copy)
+    } else if @sees_all_fields(T) {
+        parts: PartWriter = PartWriter { out = ref out, count = 0, is_variant = false }
+        @fields(value, parts)
+        parts.end()
+    }
+}
+
+PartWriter: scoped structure {
+    out: ref Formatter
+    count: Int
+    is_variant: Bool
+
+    @variant: function (self, name: @byte_buffer, _index: @bit_native) nothing {
+        self.is_variant = true
+        self.out.write(name)
+    }
+
+    @field[T]: function (self, name: @byte_buffer, value: readonly T) nothing {
+        if self.is_variant {
+            self.out.write("(")
+        } else {
+            self.out.write(if self.count == 0 then $"{{ {name} = " else $", {name} = ")
+        }
+
+        write_any[T](value, ref self.out)
+        self.count += 1
+    }
+
+    end: function (self) nothing {
+        if self.count > 0 {
+            self.out.write(if self.is_variant then ")" else " }")
+        }
+    }
+}

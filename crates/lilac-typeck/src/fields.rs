@@ -312,8 +312,14 @@ impl Checker<'_> {
         if ty.is_ref || self.is_union(ty.id) {
             return Some(false);
         }
-        if self.variants_of(ty.id).is_some() {
-            return Some(true);
+        if let Some(variants) = self.variants_of(ty.id) {
+            let has_reference = variants
+                .iter()
+                .any(|(_, payload)| payload.is_some_and(|payload| payload.is_ref));
+            let is_reported = self
+                .type_parts(ty.id)
+                .is_some_and(|(owner, _)| self.reports_on(owner));
+            return Some(!(has_reference && is_reported));
         }
         let (Some(fields), Some((owner, _))) = (self.fields_of(ty.id), self.type_parts(ty.id))
         else {
@@ -385,6 +391,7 @@ impl Checker<'_> {
                 .into_iter()
                 .enumerate()
                 .filter(|(_, (name, _))| self.sees_field(owner, name))
+                .filter(|(_, (_, field))| !field.is_ref || !self.reports_on(owner))
                 .map(|(index, (name, field))| {
                     (u32::try_from(index).unwrap_or(u32::MAX), name, field)
                 })

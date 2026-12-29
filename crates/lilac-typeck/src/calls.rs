@@ -306,13 +306,19 @@ impl Checker<'_> {
             self.callee(fcx, args, receiver)?;
             return Err(self.type_call(fcx, name, args, span));
         }
+        let is_root_call = self.in_entry() && name.starts_with("@root.");
+        if let (true, Some(tried)) = (is_root_call, &self.options.tried) {
+            let call = tried.call;
+            self.work.entry_roots.push(call);
+            return self.func_call(fcx, call, Vec::new(), &[], &[], span, None);
+        }
         let found = self.lookup_item(name, name_span);
         let Some(def) = self.callee(fcx, args, found)? else {
             let error = self.unresolved_callee(fcx, name, name_span);
             return Err(self.callee_failed(fcx, args, error));
         };
         self.record_use(crate::paths::path_tail(name_span, name), def);
-        if self.in_entry() && name.starts_with("@root.") {
+        if is_root_call {
             let checked = self.entry_root(fcx, def, span, generic_args, args);
             self.callee(fcx, args, checked)?;
         }

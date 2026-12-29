@@ -13,6 +13,9 @@
 
 mod support;
 
+#[path = "support/interpret.rs"]
+mod interpret;
+
 use std::fmt::Write as _;
 use std::path::Path;
 use std::process::Command;
@@ -908,7 +911,6 @@ fn numeric_operations_match_rust() {
     std::fs::write(dir.join("numeric.lilac"), program()).expect("writes the program");
     let standard = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/Standard");
     let failures = support::parallel(&["debug", "release", "native"], |mode| {
-        let mut failures = Vec::new();
         let exe = dir.join(format!("numeric-{mode}{}", std::env::consts::EXE_SUFFIX));
         let build = Command::new(env!("CARGO_BIN_EXE_lilac"))
             .args(["build", "-q"])
@@ -934,18 +936,28 @@ fn numeric_operations_match_rust() {
         let run = Command::new(&exe).output().expect("runs the program");
         assert!(run.status.success(), "{mode} run failed: {:?}", run.status);
         let output = String::from_utf8_lossy(&run.stdout);
-        let mut cases = 0;
-        for line in output.lines() {
-            cases += 1;
-            if let Err(error) = check(line.trim_end()) {
-                failures.push(format!("{mode}: {error}"));
-            }
-        }
-        assert!(cases > 100_000, "{mode}: only {cases} cases ran");
-        failures
+        failures_in(mode, &output)
     })
     .concat();
     let _ = std::fs::remove_dir_all(&dir);
+    expect_none(&failures);
+}
+
+/// The wrong lines of what the program printed.
+fn failures_in(mode: &str, output: &str) -> Vec<String> {
+    let mut failures = Vec::new();
+    let mut cases = 0;
+    for line in output.lines() {
+        cases += 1;
+        if let Err(error) = check(line.trim_end()) {
+            failures.push(format!("{mode}: {error}"));
+        }
+    }
+    assert!(cases > 100_000, "{mode}: only {cases} cases ran");
+    failures
+}
+
+fn expect_none(failures: &[String]) {
     let shown: Vec<_> = failures.iter().take(40).cloned().collect();
     assert!(
         failures.is_empty(),
@@ -953,6 +965,15 @@ fn numeric_operations_match_rust() {
         failures.len(),
         shown.join("\n")
     );
+}
+
+/// The interpreter gives what the processor does.
+#[test]
+fn numeric_operations_match_without_a_build() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("numeric-interpreted");
+    std::fs::create_dir_all(&dir).expect("creates");
+    std::fs::write(dir.join("numeric.lilac"), program()).expect("writes the program");
+    expect_none(&failures_in("interpreted", &interpret::output(&dir)));
 }
 
 #[test]

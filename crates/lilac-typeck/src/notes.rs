@@ -41,6 +41,11 @@ impl Checker<'_> {
 
     /// Takes the `@note` `def`: its shape (`E022`), and one of each (`E034`).
     pub(crate) fn collect_note(&mut self, def: DefId, waits: bool) {
+        if let Some(tried) = &self.options.tried {
+            if self.res.namespace_path(self.res.def(def).ns) != tried.notes {
+                return;
+            }
+        }
         let Ok(sig) = self.sig_of(def) else {
             return;
         };

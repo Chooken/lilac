@@ -105,6 +105,28 @@ CodeFile: structure {
         }
     }
 
+    /// Runs the function whose name is at `place`, without building anything, to see what it does
+    /// with `inputs`. Each is Lilac code that could stand behind `name: Type =` in this file, in the
+    /// order of the function's inputs. The object that a method belongs to comes first.
+    ///
+    /// ```
+    /// asked: Question[Trial] = file.ask_try(place, List[String] { "4.0", "\"a lamp\"" })
+    /// ```
+    ///
+    /// Nothing outside of the function changes: no file is written, nothing is sent and no program
+    /// starts. Whatever hangs on such a thing isn't known. It takes the texts of now, and only what the
+    /// function uses needs to be right. One that belongs to a generic type, or is generic itself, can't be tried.
+    ask_try: function (
+        self,
+        place: CodePlace,
+        inputs: readonly List[String]
+    ) question: Question[Trial] {
+        params: JsonObject = self.params_at(place)
+        ask_with(ref params, inputs)
+        id: Int = self.state.value().ask("lilac/try", params)
+        question = Question[Trial] { state = self.state, id = id, reader = ref trial_in }
+    }
+
     private {
         params: function (self: readonly CodeFile) params: JsonObject {
             document: JsonObject = JsonObject.new()
@@ -160,7 +182,7 @@ Question[T]: structure {
     }
 
     @on_drop: function (self) nothing {
-        self.state.value().asked.remove(self.id)
+        self.state.value().stop_asking(self.id)
     }
 }
 

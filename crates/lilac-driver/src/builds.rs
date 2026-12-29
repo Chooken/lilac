@@ -171,6 +171,7 @@ impl Session {
             check_unused: true,
             notes: lilac_span::hash::HashMap::default(),
             retain: false,
+            tried: None,
             cancel: self.config.cancel.clone(),
         }
     }

@@ -31,7 +31,7 @@
  *                                         `failed` is there when the compiler made a
  *                                         mistake, and says what happened
  *
- * Two requests are Lilac's own:
+ * Three requests are Lilac's own:
  *
  *     "lilac/tree"     { "textDocument": { "uri": … } }: all of the file's code as a tree, from
  *                      its text alone. `text` is that text. `pieces` has three numbers for
@@ -47,6 +47,15 @@
  *     "lilac/items"    { "namespace": "A.B" }: what it has for everybody, each as a
  *                      completion's item with a `uri` and a `range`. Null when there is
  *                      no such namespace
+ *     "lilac/try"      { "textDocument": { "uri": … }, "position": …, "inputs": [text],
+ *                      "reporter": text, "answers": {…}, "guarded": [text] }: what the function
+ *                      with its name at `position` does with some inputs, each Lilac code.
+ *                      Nothing is built, and nothing outside changes. `end` says how it ended,
+ *                      `gives` what it gave and `notes` what each place in the file made last,
+ *                      and in how many `rounds`. With `problem` nothing ran. The last three of
+ *                      the parameters say what is particular to the project's standard library:
+ *                      `libraries/Lilac/reporter.txt` and `answers.json` are those for `Standard`.
+ *                      Null for a file that is in no project
  *
  * A mistake in the compiler ends nothing: what was known before stays, and the workspace goes
  * on with the next change. It is a `window/showMessage` of type 1 (an error), or with

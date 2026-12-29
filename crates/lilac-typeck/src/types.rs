@@ -865,7 +865,7 @@ impl Checker<'_> {
                 continue;
             }
             let raii = is_raii_hook(&self.res.def(hook).name);
-            let registered = if raii && !self.work.park_hooks {
+            let registered = if raii && self.checks_glue() {
                 self.request(key.clone(), span)
             } else {
                 self.park(key.clone(), span)
