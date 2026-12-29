@@ -1,6 +1,6 @@
 # Profiling: where the time and the memory go
 
-> **Wanted** (2026-12-29), as stage 33 of the [roadmap](roadmap.md). Nothing is built yet. Most of it exists in Waffle
+> **Agreed** (2026-12-29), as stage 33 of the [roadmap](roadmap.md). Nothing is built yet. Most of it exists in Waffle
 > (`src/Waffle/Profiling`, 2,600 lines) and works on Windows. It moves here, for every program and every system, and Waffle's
 > window becomes one way to look at it.
 
@@ -13,12 +13,17 @@ $ lilac profile
     Finished release in 0.9s
      Running search
 
-2.41 s, 2,204 looks at 5 threads
+2.41 s, 2,204 looks at 5 threads, 1.02 s of it waiting
 
 Where the time went                         itself     with calls
   count_words            words.lilac:41      38.2%        61.0%
   String.contains        Standard             17.5%        17.5%
   ...
+Memory                                       now     at most
+  owned by the process                     41 MB       212 MB
+  held by allocators                       18 MB       180 MB
+  used by the program                       3 MB       171 MB
+
 Look at words.lilac:47: it asks for memory 120,000 times a second, in a loop.
 Kept in build/profile/search.profile
 ```
@@ -48,18 +53,88 @@ So a program from another computer, or one that has crashed, can be looked at la
 `lilac profile` is a viewer, Waffle's window another. The profile can also be written as Chrome's trace format, which
 several free viewers read: there is something to look at from the first step on.
 
-## What is recorded
+## Memory
+
+One number for "memory" answers no question. There are four, each a part of the one above it, and what lies between two of them is
+what one looks for:
+
+| | What it is | Where it comes from |
+|---|---|---|
+| **Reserved** | Addresses the process keeps for itself. Costs nothing yet | the system |
+| **Owned** | What the system has promised the process: what the task manager blames it for | the system |
+| **Held** | What Lilac's allocators took from the system | `Os.map_pages`, by who asked |
+| **Used** | What the allocators have given out and not got back | each allocator |
+
+Beside them is what is **in RAM** right now, which the system decides, and the **highest** each has been.
+
+- **Owned but not held** is everything that isn't Lilac's heap, by kind: the program's code and globals, each thread's stack, mapped files,
+  and what C libraries and drivers took for themselves. In a game that is often most of it, and today nothing shows it.
+- **Held but not used** is what the allocators keep back, and why: slots that are free now, the rest of a slot that was larger than
+  asked for, space at a block's end, and headers. `GeneralAllocator` never gives back the memory of small blocks, so after a
+  peak this stays high. The profiler shows by size which blocks keep it, and whether giving some back would be worth building.
+- **Used but empty**: a `List` with room for 1,000 and 3 in it. The collections know both numbers.
+
+**Every allocator by its name.** `ArenaAllocator.new()` takes a name (`.named("level")`), and each shows what it holds, uses and has used at most, as a tree: an
+arena stands under the allocator its blocks came from, so nothing counts twice. An allocator of one's own joins with two functions,
+`get_used` and `get_capacity`, which `Standard`'s have already.
+
+**Who has it**, for what is in use now and for what passed through:
+
+- by function and line, with those that called it;
+- by type (`Enemy`, `List[Tile]`), which `unsafe_create[T]` and the others know and no profiler for C can;
+- by size, and by how long it lived. Much that lives for less than a frame is what an arena is for, and the advice says so;
+- by thread, and how much one thread frees of what another took.
+
+**What changed.** A snapshot now and one later: what came and stayed, by function and type. That is how a slow leak is found. At the end of a
+program, what is still in use is listed the same way, if one asks.
+
+**All or some.** Counts and sums are exact. The way to each allocation is noted for one in so many bytes (a large one always, small ones by chance in proportion),
+which stays honest about bytes where "every 61st" isn't. `--memory=all` notes every one, for finding a leak. The recorder's own
+memory is counted apart, and never shown as the program's.
+
+## Time
 
 - **Which function each thread is in**, about a thousand times a second. The thread stands still only while its stack is copied, and
   nothing may allocate or lock then. Waffle sees the main thread only. This sees all, with the names `Threads.set_name` gave them.
-- **Parts with names**, on any thread, one inside the other. When nobody records, one costs a look at one global.
-- **Rounds**: `Profiling.begin_frame()` for a game's frames, or a server's requests. A viewer can then show the slow ones instead of
-  an average.
-- **Memory**: how often, how much, by whom, and what is still in use. `count_memory()`, which had to come first in `main`, goes:
-  the runtime sets it up, or `GeneralAllocator` asks one global on each call, whichever measures as free.
-- **Waiting**: for a lock and which one, for a thread, a channel or the disk. `Sync` knows, and a sampler alone can't tell waiting from working.
-- **Numbers over time**: `Profiling.count("enemies", 40)`.
-- **What the program needs of the computer**: processor and memory.
+- **The whole way there**, not only the function: who called it, as a tree and as a flame graph. The same function is slow from one
+  place and quick from another. Waffle keeps one's own functions and what they call.
+- **Generics together or apart**: `List[Int].add` and `List[Tile].add` are one function to a reader of code, and two to the processor.
+- **Parts with names**, on any thread, one inside the other. When nobody records, one costs a look at one global. For each name: how often, the middle one, the
+  slowest of a hundred, and the slowest of all. An average hides what a player notices.
+- **Rounds**: `Profiling.begin_frame()` for a game's frames, or a server's requests. The slow ones are kept whole with all their samples, so that the one
+  frame in a thousand that took 40 ms can be opened.
+- **Before and after**: how long it took until `main`, and until the first round.
+
+## Waiting
+
+A thread that waits costs no processor, so a list of busy functions leaves out half of the slow programs. For each thread, over time:
+
+| It is | Known from |
+|---|---|
+| working | samples |
+| waiting for a lock: which one, who had it, and where that one was | `Sync`, when a lock is taken |
+| waiting for a thread, a channel or a `Condvar` | `Threads` and `Sync` |
+| reading or writing: which file, how many bytes, how long | `Os` |
+| asleep by its own wish | `Os.sleep` |
+| ready, and waiting for a core | what is left over: its processor time says so |
+
+From that: the locks by the time lost at them, how many of the threads in a pool really work, and tasks too small to be worth sharing out.
+
+## The computer
+
+- Processor time of the program and of each thread, cores used, page faults (memory touched for the first time, which a frame feels), and
+  how often a thread lost its core.
+- **Cache misses, wrong guesses at branches and instructions in a cycle**, by function, where the system lets a program ask: Linux mostly does, Windows
+  only an administrator, macOS doesn't. Where it can't, it says so and shows no zero. It comes last.
+- **Numbers over time** of one's own: `Profiling.count("enemies", 40)`, drawn above the frames.
+
+## Numbers one can trust
+
+- **How sure it is.** A thousand samples say "38%, give or take 3". Two runs that differ by less than chance aren't called quicker: `--compare` runs both
+  several times, in turn.
+- **What measuring costs** is measured too, and shown.
+- **What it doesn't know, it says**: a function in a C library without names is "in d3d12.dll", not "?", and time nobody saw is listed as that.
+- Which build, processor and system it was, in every profile.
 
 ## What stays in Waffle
 
@@ -91,6 +166,9 @@ functions and what was inlined into what. It is the largest new piece, and only 
 **Code that goes.** A library that is unloaded takes its functions with it. Waffle has to say so today (`code_goes`, `code_came`). `Runtime.load` and `unload`
 know it already, so they say it themselves.
 
+**Counting memory from the first allocation.** `count_memory()` had to come first in `main`, since it puts a counter in front of the allocator. That goes. The runtime sets it
+up, or `GeneralAllocator` asks one global on each call: whichever measures as free. The numbers of step 2 need neither, since the allocators keep them already.
+
 **How `lilac profile` turns it on.** As `lilac test` picks its test: an environment variable that `Standard.Runtime`'s entry reads, in a build made
 for it only (a constant in `@builtin.Build`). An ordinary program has none of it. The compiler learns no name in `Standard`, and
 another runtime can do the same.
@@ -99,30 +177,37 @@ another runtime can do the same.
 
 ## Steps
 
-1. **Parts, rounds, numbers and memory** (M): `Standard.Profiling`, the profile's format and Chrome's. From Waffle's `timeline`, `profiler` and
-   `allocations`. *Done when* a part costs under 2 ns while nobody records and under 50 ns while somebody does, eight threads record at once,
+1. **Parts, rounds and numbers** (M): `Standard.Profiling`, the profile's format and Chrome's. From Waffle's `timeline` and `profiler`.
+   *Done when* a part costs under 2 ns while nobody records and under 50 ns while somebody does, eight threads record at once,
    and a program that uses none of it is no byte larger.
-2. **Which function** (L): the sampler for all threads on the three systems, frame pointers, unloaded libraries. *Done when* a program whose shares are
+2. **How much memory, and whose** (M): the four numbers and what lies between them, the kinds of memory that aren't Lilac's, allocators by name, and
+   types and sizes. It needs no stacks, so it comes early. *Done when* the numbers agree with the system's own tools within 1% on each system, each byte held is
+   either used or has a reason, and `bench/arena` and `bench/threads` are no slower while nobody records.
+3. **Which function** (L): the sampler for all threads on the three systems, frame pointers, unloaded libraries. *Done when* a program whose shares are
    known by design is measured within 2% of them on each system in CI, and a program that allocates and locks on eight threads
    while it is sampled for ten minutes never hangs.
-3. **The reader** (L): names and lines from `.pdb` and DWARF, inlined functions too, the sums and the advice. *Done when* it agrees with
-   `llvm-symbolizer` on every function of `tests/standard`, on each system.
-4. **`lilac profile`** (M): build, run, say it in words, keep it, compare two. It is written in Lilac: the first tool here that
+4. **Who allocates, and who waits** (M): the way to each allocation, lifetimes, snapshots and what changed; locks, threads, channels and files. *Done when* a planted leak of 16
+   bytes in a million allocations is named by function and type, and a planted lock that everybody waits for by its holder.
+5. **The reader** (L): the library `Profile`: names and lines from `.pdb` and DWARF, inlined functions too, trees, sums, how sure they are, and the
+   advice. *Done when* it agrees with `llvm-symbolizer` on every function of `tests/standard`, on each system.
+6. **`lilac profile`** (M): build, run, say it in words, keep it, compare two. It is written in Lilac: the first tool here that
    is, built by `scripts/package.sh`, and `lilac profile` starts it. In Rust the reader would have to be written twice. *Done when* the book's chapter that makes a program
    faster uses it.
-5. **Live** (M): the same profile over a pipe while the program runs. *Done when* a second program shows the first one's functions half a
+7. **Live** (M): the same profile over a pipe while the program runs. *Done when* a second program shows the first one's functions half a
    second later.
-6. **Waffle** (M, in its own repository): `Waffle.Profiling` keeps the card, its kinds and its advice. The window becomes a program
-   of its own too. *Done when* it shows a Lilac program that has nothing of Waffle, and the editor's profiler can do all it does today.
+8. **Waffle** (M, in its own repository): `Waffle.Profiling` keeps the card, its kinds and its advice. The window becomes a program
+   of its own too, with pages for memory, waiting and the tree. *Done when* it shows a Lilac program that has nothing of Waffle, and the editor's profiler can do all it does today.
+9. **The processor's own counters** (M), where they can be had.
 
-1 needs 30.3 (bytes), and 4 and 5 need 30.2 (starting a program). None waits for the others in stages 31 and 32. The names of `Profiling`'s functions are
+1 and 2 need 30.3 (bytes), and 6 and 7 need 30.2 (starting a program). None waits for the others in stages 31 and 32. The names of `Profiling`'s functions are
 settled in step 1.
 
 **Not here:** measuring how long one small function takes, over and over, as `bench/` does by hand. It is another tool (a `bench` beside `test`), and can use
 the same recorder later. iOS and Android come with their stages.
 
-## To decide
+## Decided
 
-1. **`lilac profile` is written in Lilac.** Recommended, for the reason in step 4. It is also the first real test of 30.2, and of the package without a Rust program for each tool.
-2. **Is the profiler part of `Standard`, or a bundled library beside it?** Recommended: the recorder in `Standard`, since `Sync`, `Heap` and
-   `Runtime` have to talk to it. The reader is a bundled library (`Profile`), so that `Standard` doesn't grow by a debug format.
+1. **`lilac profile` is written in Lilac.** Waffle needs the reader in Lilac anyway. It is also the first real test of 30.2, and of a tool in
+   the package that isn't Rust.
+2. **The recorder is in `Standard`**, since `Sync`, `Heap`, `Os` and `Runtime` have to talk to it. **The reader is a bundled library**, `Profile`, so that `Standard` doesn't
+   grow by a debug format.
