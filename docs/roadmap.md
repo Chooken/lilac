@@ -214,8 +214,19 @@ other panic still ends the program.
 - Starting another program, with its input, output and exit code.
 - Any environment variable by its name.
 - The stack size of a `ThreadPool`'s threads.
-- Reading and writing JSON. Waffle has a reader to start from.
 - **Done when** a small Lilac program starts `lld`, reads what it says and passes on its exit code, on all three systems.
+
+### 30.3 Bytes and JSON (M)
+
+- Writing and reading both by hand, from what Waffle has. Part 1 of the [saving plan](saving-plan.md), which changes no language.
+- **Done when** 100,000 damaged inputs give an error each and never a panic, and Waffle's `Data/binary` and `Data/document` could go.
+
+### 30.4 Any type saves itself (L)
+
+- `Bytes.save(player)` and `Json.save(player)`, with nothing to write for a simple type. Part 2 of the [saving plan](saving-plan.md), **not agreed yet**: it
+  adds to `@fields` and brings `@build`.
+- Before stage 4 of the [self-hosting plan](self-host-plan.md), where the new compiler begins to save its answers.
+- **Done when** the plan's checks hold, on copies of Waffle and The Lost Grammar too.
 
 ## Stage 31: The compiler is a library
 

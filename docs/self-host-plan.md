@@ -278,6 +278,7 @@ the library in a program of its own, so the choice can be changed in a day.
 | Any environment variable by name | `LILAC_SYSROOT`, `LILAC_LINKER`, `PATH` | 2 |
 | The stack size of a `ThreadPool`'s threads | Compiles run on 64 MiB stacks. A `Thread` can ask for that, a pool only for a count | 2 |
 | JSON | The server's messages, `--error-format=json`. Waffle has a reader to start from | 2 |
+| Saving any type by itself | Kept answers go to disk, and a field that is forgotten would be a wrong build | 2 |
 
 **A `match` that leaves a variant out says nothing.** In Rust, a new kind of expression
 lists every place that has to handle it. In Lilac a statement `match` skips it silently, which in a compiler

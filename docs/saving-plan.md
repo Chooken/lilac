@@ -1,0 +1,132 @@
+# Saving and loading values
+
+> **Proposed** (2026-12-29), not agreed yet. Steps 30.3 and 30.4 of the [roadmap](roadmap.md). Part 1 changes
+> only `Standard`. Part 2 changes the language, so it waits for a yes. The names are a first try.
+
+Waffle has a writer of bytes, a second way of saving the parts of an object, and a JSON reader. The Lost Grammar saves
+its spell books by hand. The new compiler will have hundreds of types to save. By hand, a field that is added
+later and forgotten is lost without a word.
+
+## How it should feel
+
+```lilac
+Player: structure {
+    name: String
+    health: Int
+    bag: List[Item]
+}
+
+bytes: List[Byte] = Bytes.save(player)
+text: String = Json.save(player)
+
+player: Player = Bytes.load[Player](bytes) else problem: LoadError {
+    print_line($"The save can't be read: {problem}")
+    return
+}
+```
+
+- **A simple type needs nothing more.** Its fields are saved, and theirs, and so on. So are an either, `List`, `Map`, `Set`,
+  `Array`, `Optional`, `Box`, texts and numbers.
+- **Nothing is left out without a word.** What can't be saved is an error when the program is compiled, and names the field.
+- **Loading never panics and never trusts what it reads.** Damaged data is a `LoadError` with the place: `bag[3].price`.
+- **A type may do it its own way**, with two methods.
+
+## Part 1: writing and reading by hand (30.3)
+
+- `ByteWriter` and `ByteReader`, from Waffle's `Data/binary.lilac`: numbers of every size, lowest byte first, texts and runs of bytes.
+- JSON: a writer, a reader that goes from piece to piece, and `JsonValue` for data whose shape isn't known. Waffle's
+  `Data/document.lilac` is the start.
+- **Limits.** A count is checked against the bytes that are left before any memory is taken, and values nest at most 256 deep.
+- **Numbers in JSON.** A whole number is read back exactly, though JavaScript rounds past 2^53. JSON has no word for infinity or
+  for what isn't a number, so those are the texts `"Infinity"`, `"-Infinity"` and `"NaN"`.
+
+## Part 2: any type by itself (30.4)
+
+### What the user of a library sees
+
+**One pair of methods for both formats.** `Saver` and `Loader` are scoped handles over a format, as `Io.Writer` is over
+a target. A type with these methods is saved by them:
+
+```lilac
+Account: structure {
+    name: String
+
+    private {
+        balance: Int
+    }
+
+    save: function (self: readonly Account, to: ref Saver) nothing {
+        @fields(self, to)
+    }
+
+    load: function (from: ref Loader) account: Account else LoadError {
+        account = @build(Account, from) else fail
+    }
+}
+```
+
+That is also **how private fields are allowed**: inside the type they can be reached, so no new word is needed. The same two methods
+are the place for a file that is opened again by its path, or for a save from an older version.
+
+**What is refused, when compiling:**
+
+| Field | Why | What to do |
+|---|---|---|
+| Private, in a type without the two methods | It would be missing | Write them |
+| `unsafe ref`, `ref unknown`, a function | An address means nothing in another run | Save a name or a number for it |
+| `Shared`, `Weak` | Two owners would come back as two values | Save it once, and who has it by number |
+| A file, thread or lock | It belongs to this run | Write the two methods |
+
+**A type that changed.** JSON and bytes differ here:
+
+- **JSON goes by names.** A field that isn't known is passed over. A missing one takes its value from the type's `DEFAULT`,
+  if it has such a constant, as Waffle's parts do. Otherwise it is a `LoadError`.
+- **Bytes are small and strict.** The first time a type is met, its name and those of its fields and their types are written once. When they
+  don't match, that is a `LoadError` and never wrong values.
+
+### What the compiler needs
+
+No name of `Standard` is in it. Each piece is a hook that any library can use.
+
+1. **A visitor for every type.** Today `@field` has to be written for each type of field, and a generic hook is `E052`. A visitor may have
+   one in its body for all the others:
+
+   ```lilac
+   @field[T]: function (self, name: @byte_buffer, value: readonly T) nothing { … }
+   ```
+
+   It belongs to one visitor and isn't in the table of hooks, just like `@from_values`. An exact `@field` still comes
+   first. A field that is a reference has no `T`, so it stays `E098`.
+2. **`@fields` on an either** calls the visitor's `@variant(self, name, index)` for the variant it holds, then `@field` for what is in it.
+3. **`@build(T, source)`** is a new `T`, as if its literal were written out. Each field is what the source's
+   `@read_field[F](self, name) value: F else E` gives, in order. When one fails, those before it are dropped and the whole fails.
+   So nothing half made is ever seen. For an either, the source's `@read_variant[T](self) index: Int else E` picks which. These two are functions
+   in the source's body as well, since a hook in the table can't fail.
+4. **`@variant_count(T)` and `@variant_name(T, index)`**, so that a source can find a variant by its name.
+5. **`@sees_all_fields(T)`**: whether the code that asks reaches every field. `@fields` passes over private ones, and without this
+   the library couldn't refuse them.
+
+`List[T]` and the others have the two methods, for whatever `T` can do.
+
+## What was considered
+
+- **A word on the type**, such as `saved structure`. It is one more thing on every definition, and says little that the call doesn't.
+- **Copying memory as it is.** Quick, but wrong for anything with an address in it, and different on each system.
+- **Making a `T` from zeros and filling it in.** It breaks the rule that no value is made of zeros.
+- **Bytes that survive a changed type.** They can: the names are in there. It costs a way to pass over what isn't known. JSON has it
+  from the start, and bytes get it when a game needs it.
+
+## How we know it is right
+
+- Every type in the tests is saved, loaded and compared, by both formats, in Debug and Release.
+- 100,000 damaged saves, cut short or with changed bytes: none panics, hangs or takes more memory than a small multiple of its size.
+- One test for each row of what is refused, with the words of its error.
+- Waffle's object parts and The Lost Grammar's spell books saved with it, on copies, with old saves still read by the code there is.
+- Measured: time and size against Waffle's hand-written code, and what 200 saved types add to a build. Automatic saving may take at most twice as long
+  as by hand.
+
+## To decide
+
+1. **Private fields are refused** until the type has the two methods. I recommend it: a private field is often a cache or a handle.
+2. **Bytes are strict** when a type changed, and JSON is not. I recommend starting so.
+3. **The words**: `save` and `load`, `Saver` and `Loader`, `@build`.
