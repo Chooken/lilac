@@ -6,42 +6,22 @@ target triple = "x86_64-unknown-none"
 ; Function Attrs: noredzone
 define void @.root.main() #0 {
 entry:
-  %number = alloca [8 x i8], align 4
-  store i64 0, ptr %number, align 4
-  %tmp.1 = alloca [8 x i8], align 4
-  store i64 0, ptr %tmp.1, align 4
-  %some = alloca i32, align 4
-  store i32 0, ptr %some, align 4
-  %tmp.2 = alloca ptr, align 8
-  store ptr null, ptr %tmp.2, align 8
-  store i64 0, ptr %tmp.1, align 4
-  store i8 0, ptr %tmp.1, align 1
-  %0 = getelementptr inbounds i8, ptr %tmp.1, i64 4
-  store i32 1, ptr %0, align 4
-  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %number, ptr align 4 %tmp.1, i64 8, i1 false)
   br label %l.3
 
 l.3:                                              ; preds = %entry
-  %1 = load i8, ptr %number, align 1
-  %2 = icmp eq i8 %1, 0
-  %3 = zext i1 %2 to i8
-  %4 = icmp ne i8 %3, 0
-  br i1 %4, label %l.4, label %l.5
+  %0 = icmp eq i8 0, 0
+  %1 = zext i1 %0 to i8
+  %2 = icmp ne i8 %1, 0
+  br i1 %2, label %l.4, label %l.5
 
 l.4:                                              ; preds = %l.3
-  %5 = getelementptr inbounds i8, ptr %number, i64 4
-  store ptr %5, ptr %tmp.2, align 8
-  %6 = load ptr, ptr %tmp.2, align 8
-  %7 = load i32, ptr %6, align 4
-  store i32 %7, ptr %some, align 4
   br label %l.1
 
 l.5:                                              ; preds = %l.3
-  %8 = load i8, ptr %number, align 1
-  %9 = icmp eq i8 %8, 1
-  %10 = zext i1 %9 to i8
-  %11 = icmp ne i8 %10, 0
-  br i1 %11, label %l.6, label %l.2
+  %3 = icmp eq i8 0, 1
+  %4 = zext i1 %3 to i8
+  %5 = icmp ne i8 %4, 0
+  br i1 %5, label %l.6, label %l.2
 
 l.6:                                              ; preds = %l.5
   ret void

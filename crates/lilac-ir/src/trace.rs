@@ -48,6 +48,9 @@ pub fn site_text(func: &str, location: Option<&str>) -> String {
 ///   register).
 /// - **Before each `return`**: `*head ← frame.prev`.
 ///
+/// A function that can only be in a trace once it fails ([`links_late`]) links its
+/// frame there, and does neither at its start nor at its `return`s.
+///
 /// `.lilac.*` runtime functions, `extern`s and [`silent`] functions are
 /// skipped. `names` maps a
 /// LIR symbol to its source name (`lilac_lower::Lowered::names`); a missing
@@ -198,12 +201,9 @@ impl<'a> Sites<'a> {
     }
 }
 
-/// Allocates the frame and links it: `frame.prev ← *head`, `*head ← addr
-/// frame`, through the registers `top` and `me`; then keeps `frame.site`'s
-/// address in `.lilac.site`, through `site`.
-fn prologue(top: Reg, me: Reg, site: Reg, span: Span) -> [LirInst; 10] {
+/// The frame's place and the two that [`link`] fills.
+fn places(span: Span) -> [LirInst; 3] {
     let frame_ref = LirTy::trace_frame().to_ref();
-    let site_ref = LirTy::byte_buffer().to_ref();
     [
         LirInst::Alloca {
             ty: LirTy::trace_frame(),
@@ -211,15 +211,25 @@ fn prologue(top: Reg, me: Reg, site: Reg, span: Span) -> [LirInst; 10] {
             span,
         },
         LirInst::Alloca {
-            ty: frame_ref.clone().to_ref(),
+            ty: frame_ref.to_ref(),
             place: HEAD.into(),
             span,
         },
         LirInst::Alloca {
-            ty: site_ref.clone(),
+            ty: LirTy::byte_buffer().to_ref(),
             place: SITE.into(),
             span,
         },
+    ]
+}
+
+/// Links the frame: `frame.prev ← *head`, `*head ← addr frame`, through the
+/// registers `top` and `me`; then keeps `frame.site`'s address in
+/// `.lilac.site`, through `site`.
+fn link(top: Reg, me: Reg, site: Reg, span: Span) -> [LirInst; 7] {
+    let frame_ref = LirTy::trace_frame().to_ref();
+    let site_ref = LirTy::byte_buffer().to_ref();
+    [
         LirInst::Call {
             func: LirCallee::Builtin(Leaf::TraceHead),
             ins: Vec::new(),
@@ -266,6 +276,29 @@ fn prologue(top: Reg, me: Reg, site: Reg, span: Span) -> [LirInst; 10] {
     ]
 }
 
+/// Whether nothing can read the trace while `inst` runs: it is no call, or one
+/// to a leaf builtin or a [`silent`] function.
+fn is_quiet(inst: &LirInst, silent: &HashSet<Symbol>) -> bool {
+    match inst {
+        LirInst::Call { func, .. } => match func {
+            LirCallee::Builtin(_) => true,
+            LirCallee::Func(name) => silent.contains(name),
+            _ => false,
+        },
+        _ => true,
+    }
+}
+
+/// Whether the trace can be read only in blocks that never return, as in an
+/// `+` that panics when it overflows. Those link the frame themselves, so the
+/// function costs nothing when it doesn't fail.
+fn links_late(func: &LirFunc, silent: &HashSet<Symbol>) -> bool {
+    func.blocks.iter().all(|block| {
+        matches!(block.term, LirTerm::Unreachable { .. })
+            || block.insts.iter().all(|inst| is_quiet(inst, silent))
+    })
+}
+
 fn instrument_func(
     func: &mut LirFunc,
     name: &str,
@@ -279,8 +312,10 @@ fn instrument_func(
         regs += 1;
         Reg::new(format!(".lilac.t{regs}"))
     };
+    let late = links_late(func, silent);
     for (index, block) in func.blocks.iter_mut().enumerate() {
         let span = block.span;
+        let mut is_linked = !late;
         let mut old = std::mem::take(&mut block.insts).into_iter().peekable();
         let mut insts = Vec::new();
         if index == 0 {
@@ -290,35 +325,32 @@ fn instrument_func(
             // At the function's start, for a debugger, not at the `return`.
             let start = insts.iter().chain(old.peek()).map(LirInst::span);
             let start = start.chain([span]).find(|span| !span.is_dummy());
-            insts.extend(prologue(reg(), reg(), reg(), start.unwrap_or(span)));
+            let start = start.unwrap_or(span);
+            insts.extend(places(start));
+            if !late {
+                insts.extend(link(reg(), reg(), reg(), start));
+            }
         }
         for inst in old {
-            if let LirInst::Call {
-                func: callee,
-                span: call_span,
-                ..
-            } = &inst
-            {
-                let is_silent = match callee {
-                    LirCallee::Builtin(_) => true,
-                    LirCallee::Func(name) => silent.contains(name),
-                    _ => false,
-                };
-                if !is_silent {
-                    let location = sources.location(*call_span);
-                    let (data, len) = sites.intern(site_text(name, location.as_deref()));
-                    insts.extend(fill_byte_buffer(
-                        &SITE.into(),
-                        data,
-                        len,
-                        (reg(), reg()),
-                        *call_span,
-                    ));
+            if !is_quiet(&inst, silent) {
+                let call_span = inst.span();
+                if !is_linked {
+                    insts.extend(link(reg(), reg(), reg(), call_span));
+                    is_linked = true;
                 }
+                let location = sources.location(call_span);
+                let (data, len) = sites.intern(site_text(name, location.as_deref()));
+                insts.extend(fill_byte_buffer(
+                    &SITE.into(),
+                    data,
+                    len,
+                    (reg(), reg()),
+                    call_span,
+                ));
             }
             insts.push(inst);
         }
-        if matches!(block.term, LirTerm::Return { .. }) {
+        if !late && matches!(block.term, LirTerm::Return { .. }) {
             let prev = reg();
             insts.extend([
                 LirInst::Field {
@@ -587,6 +619,51 @@ mod tests {
         assert_eq!(
             insts("caller").iter().filter(|inst| stored(inst)).count(),
             2
+        );
+    }
+
+    #[test]
+    fn a_function_that_only_fails_links_its_frame_there() {
+        let mut sources = SourceMap::new();
+        let mut module = module(&mut sources);
+        let at = Span::dummy();
+        let fails = |label: &str| {
+            let insts = vec![call(".lilac.x", at), call(".lilac.x", at)];
+            block(label, insts, LirTerm::Unreachable { span: at })
+        };
+        let start = || {
+            let term = LirTerm::Branch {
+                target: "last".into(),
+                span: at,
+            };
+            block("entry", Vec::new(), term)
+        };
+        let returns = block("last", Vec::new(), ret());
+        let blocks = vec![start(), fails("fails"), returns];
+        module.funcs.push(func("late", blocks));
+        // It can be traced in a block that goes on, so it links at once.
+        let goes_on = block("last", vec![call(".lilac.x", at)], ret());
+        let blocks = vec![start(), fails("fails"), goes_on];
+        module.funcs.push(func("early", blocks));
+        instrument(&mut module, &sources, &HashMap::default());
+
+        let links = |name: &str| -> Vec<usize> {
+            let func = module.funcs.iter().find(|func| func.name == *name);
+            let blocks = &func.expect("function kept").blocks;
+            let count = |block: &LirBlock| {
+                let insts = block.insts.iter();
+                insts.filter(|inst| calls_trace_head(inst)).count()
+            };
+            blocks.iter().map(count).collect()
+        };
+        assert_eq!(links("late"), [0, 1, 0]);
+        assert_eq!(links("early"), [1, 0, 0]);
+
+        let mut diags = lilac_error::Diags::new();
+        assert!(
+            verify(&module, &mut diags).is_ok(),
+            "{:?}",
+            diags.diagnostics()
         );
     }
 }

@@ -13,15 +13,14 @@ List[T]: structure {
         count: Int
 
         /// Panics unless `0 <= index < count`.
-        check_index: function (self: readonly List[T], index: Int) nothing {
-
-            if index >= self.count {
-                @check_failed($"Tried to get index {index} when the list only has {self.count}")
-            }
+        /// Panics for an `index` that has no element.
+        fail_index: function (self: readonly List[T], index: Int) never {
 
             if index < 0 {
                 @check_failed($"Tried to get index {index} indexes must be non negative.")
             }
+
+            @check_failed($"Tried to get index {index} when the list only has {self.count}")
         }
     }
 
@@ -66,16 +65,22 @@ List[T]: structure {
     /// `0 <= index < count`. The reference lasts until the list next
     /// grows, shrinks or shifts its elements.
     get: function (self, index: Int) value: ref T {
-        self.check_index(index)
-        value = ref self.data.get(index)
+        if index < 0 or index >= self.count {
+            self.fail_index(index)
+        }
+
+        value = ref self.data.get_slice().unsafe_get(index)
     }
 
     /// Element `index`, in place, to read; panics unless
     /// `0 <= index < count`. The reference lasts until the list next
     /// grows, shrinks or shifts its elements.
     read: function (self: readonly List[T], index: Int) value: readonly T {
-        self.check_index(index)
-        value = ref self.data.read(index)
+        if index < 0 or index >= self.count {
+            self.fail_index(index)
+        }
+
+        value = ref self.data.get_slice().unsafe_get(index)
     }
 
     /// Calls `work` on each element in place, from first to last.

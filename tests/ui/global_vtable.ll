@@ -20,97 +20,53 @@ entry:
 ; Function Attrs: noredzone
 define void @.root.add(ptr %in0, ptr %in1) #1 {
 entry:
-  %count = alloca ptr, align 8
-  store ptr null, ptr %count, align 8
   %0 = load ptr, ptr %in0, align 8
-  store ptr %0, ptr %count, align 8
-  %1 = load ptr, ptr %count, align 8
-  %2 = load i32, ptr %1, align 4
-  %3 = load i32, ptr %in1, align 4
-  %4 = add i32 %2, %3
-  %5 = load ptr, ptr %count, align 8
-  store i32 %4, ptr %5, align 4
+  %1 = load i32, ptr %0, align 4
+  %2 = load i32, ptr %in1, align 4
+  %3 = add i32 %1, %2
+  store i32 %3, ptr %0, align 4
   ret void
 }
 
 ; Function Attrs: noredzone
 define void @.root.total(ptr %in0, ptr %out0) #1 {
 entry:
-  %count = alloca ptr, align 8
-  store ptr null, ptr %count, align 8
   store i32 0, ptr %out0, align 4
   %0 = load ptr, ptr %in0, align 8
-  store ptr %0, ptr %count, align 8
-  %1 = load ptr, ptr %count, align 8
-  %2 = load i32, ptr %1, align 4
-  store i32 %2, ptr %out0, align 4
+  %1 = load i32, ptr %0, align 4
+  store i32 %1, ptr %out0, align 4
   ret void
 }
 
 ; Function Attrs: noredzone
 define void @.root.main() #1 {
 entry:
-  %tmp.1 = alloca ptr, align 8
-  store ptr null, ptr %tmp.1, align 8
-  %tmp.2 = alloca ptr, align 8
-  store ptr null, ptr %tmp.2, align 8
-  %tmp.3 = alloca ptr, align 8
-  store ptr null, ptr %tmp.3, align 8
-  %tmp.4 = alloca ptr, align 8
-  store ptr null, ptr %tmp.4, align 8
   %tmp.5 = alloca ptr, align 8
-  store ptr null, ptr %tmp.5, align 8
   %tmp.6 = alloca i32, align 4
-  store i32 0, ptr %tmp.6, align 4
   %tmp.7 = alloca i32, align 4
   store i32 0, ptr %tmp.7, align 4
-  %tmp.8 = alloca ptr, align 8
-  store ptr null, ptr %tmp.8, align 8
-  %tmp.9 = alloca ptr, align 8
-  store ptr null, ptr %tmp.9, align 8
-  %tmp.10 = alloca ptr, align 8
-  store ptr null, ptr %tmp.10, align 8
-  %tmp.11 = alloca ptr, align 8
-  store ptr null, ptr %tmp.11, align 8
   %tmp.12 = alloca ptr, align 8
-  store ptr null, ptr %tmp.12, align 8
-  store ptr @.root.sink, ptr %tmp.1, align 8
-  %0 = load ptr, ptr %tmp.1, align 8
-  %1 = getelementptr inbounds i8, ptr %0, i64 8
+  %0 = getelementptr inbounds i8, ptr @.root.sink, i64 8
+  %1 = load ptr, ptr %0, align 8
   %2 = load ptr, ptr %1, align 8
-  store ptr %2, ptr %tmp.2, align 8
-  %3 = load ptr, ptr %tmp.2, align 8
-  %4 = load ptr, ptr %3, align 8
-  store ptr %4, ptr %tmp.3, align 8
-  store ptr @.root.sink, ptr %tmp.4, align 8
-  %5 = load ptr, ptr %tmp.4, align 8
-  %6 = load ptr, ptr %5, align 8
-  store ptr %6, ptr %tmp.5, align 8
+  %3 = load ptr, ptr @.root.sink, align 8
+  store ptr %3, ptr %tmp.5, align 8
   store i32 3, ptr %tmp.6, align 4
-  %7 = load ptr, ptr %tmp.3, align 8
-  call void %7(ptr %tmp.5, ptr %tmp.6)
-  store ptr @.root.sink, ptr %tmp.8, align 8
-  %8 = load ptr, ptr %tmp.8, align 8
-  %9 = getelementptr inbounds i8, ptr %8, i64 8
-  %10 = load ptr, ptr %9, align 8
-  store ptr %10, ptr %tmp.9, align 8
-  %11 = load ptr, ptr %tmp.9, align 8
-  %12 = getelementptr inbounds i8, ptr %11, i64 8
-  %13 = load ptr, ptr %12, align 8
-  store ptr %13, ptr %tmp.10, align 8
-  store ptr @.root.sink, ptr %tmp.11, align 8
-  %14 = load ptr, ptr %tmp.11, align 8
-  %15 = load ptr, ptr %14, align 8
-  store ptr %15, ptr %tmp.12, align 8
-  %16 = load ptr, ptr %tmp.10, align 8
-  call void %16(ptr %tmp.12, ptr %tmp.7)
-  %17 = load i32, ptr %tmp.7, align 4
-  %18 = icmp eq i32 %17, 5
-  %19 = zext i1 %18 to i8
-  %20 = icmp eq i8 %19, 0
-  %21 = zext i1 %20 to i8
-  %22 = icmp ne i8 %21, 0
-  br i1 %22, label %l.1, label %l.2
+  call void %2(ptr %tmp.5, ptr %tmp.6)
+  %4 = getelementptr inbounds i8, ptr @.root.sink, i64 8
+  %5 = load ptr, ptr %4, align 8
+  %6 = getelementptr inbounds i8, ptr %5, i64 8
+  %7 = load ptr, ptr %6, align 8
+  %8 = load ptr, ptr @.root.sink, align 8
+  store ptr %8, ptr %tmp.12, align 8
+  call void %7(ptr %tmp.12, ptr %tmp.7)
+  %9 = load i32, ptr %tmp.7, align 4
+  %10 = icmp eq i32 %9, 5
+  %11 = zext i1 %10 to i8
+  %12 = icmp eq i8 %11, 0
+  %13 = zext i1 %12 to i8
+  %14 = icmp ne i8 %13, 0
+  br i1 %14, label %l.1, label %l.2
 
 l.1:                                              ; preds = %entry
   call void @.lilac.abort()

@@ -398,6 +398,10 @@ alloca #type %name : zeroed
 ```
 Legacy text `allocate #, %` means the same as `alloca`.
 
+A backend may leave out the zeroing where nothing can tell: for a place whose first
+mention in every block writes all of it (`lilac_ir::written_first`), and for a
+`#.lilac.frame`, whose fields are written before anything reads them.
+
 `zero %x` re-zeroes a place (a function's out slots and drop flags at entry,
 a struct literal's temporary before its fields are written); an aggregate
 place is a `memset` of its size at its alignment:
@@ -671,6 +675,10 @@ non-`extern` function outside the `.lilac.` namespace:
 * before each non-builtin `call`, `frame.site ← !.lilac.site.N`, that call's
   preformatted `"  at <function> (<file:line:col>)\n"` line;
 * before each `return`, `*head ← frame.prev`.
+
+A function whose calls that can be traced are all in blocks that end `unreachable`, such as an
+addition that panics when it overflows, links its frame in those blocks, just before the first such
+call, and never unlinks it. So it costs nothing until it fails.
 
 `.lilac.panic` walks the list from `*@trace_head`, writing each `site`
 (innermost first, at most 128, then `  ...`). With no frame pushed it writes

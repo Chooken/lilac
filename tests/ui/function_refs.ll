@@ -36,32 +36,18 @@ entry:
 ; Function Attrs: noredzone
 define void @.root.main() #1 {
 entry:
-  %a = alloca ptr, align 8
-  store ptr null, ptr %a, align 8
-  %b = alloca ptr, align 8
-  store ptr null, ptr %b, align 8
   %tmp.1 = alloca i32, align 4
   store i32 0, ptr %tmp.1, align 4
-  %tmp.2 = alloca ptr, align 8
-  store ptr null, ptr %tmp.2, align 8
   %tmp.3 = alloca i32, align 4
-  store i32 0, ptr %tmp.3, align 4
   %tmp.4 = alloca i32, align 4
   store i32 0, ptr %tmp.4, align 4
-  %tmp.5 = alloca ptr, align 8
-  store ptr null, ptr %tmp.5, align 8
   %tmp.6 = alloca i32, align 4
-  store i32 0, ptr %tmp.6, align 4
-  store ptr @.root.one, ptr %a, align 8
-  store ptr @.root.same, ptr %b, align 8
-  %0 = load ptr, ptr %a, align 8
-  %1 = load ptr, ptr %b, align 8
-  %2 = ptrtoint ptr %0 to i64
-  %3 = ptrtoint ptr %1 to i64
-  %4 = icmp eq i64 %2, %3
-  %5 = zext i1 %4 to i8
-  %6 = icmp ne i8 %5, 0
-  br i1 %6, label %l.1, label %l.2
+  %0 = ptrtoint ptr @.root.one to i64
+  %1 = ptrtoint ptr @.root.same to i64
+  %2 = icmp eq i64 %0, %1
+  %3 = zext i1 %2 to i8
+  %4 = icmp ne i8 %3, 0
+  br i1 %4, label %l.1, label %l.2
 
 l.1:                                              ; preds = %entry
   call void @.lilac.abort()
@@ -71,14 +57,13 @@ l.2:                                              ; preds = %entry
   br label %l.3
 
 l.3:                                              ; preds = %l.2
-  %7 = load ptr, ptr %a, align 8
-  %8 = ptrtoint ptr %7 to i64
-  %9 = icmp eq i64 %8, ptrtoint (ptr @.root.one to i64)
-  %10 = zext i1 %9 to i8
-  %11 = icmp eq i8 %10, 0
-  %12 = zext i1 %11 to i8
-  %13 = icmp ne i8 %12, 0
-  br i1 %13, label %l.4, label %l.5
+  %5 = ptrtoint ptr @.root.one to i64
+  %6 = icmp eq i64 %5, ptrtoint (ptr @.root.one to i64)
+  %7 = zext i1 %6 to i8
+  %8 = icmp eq i8 %7, 0
+  %9 = zext i1 %8 to i8
+  %10 = icmp ne i8 %9, 0
+  br i1 %10, label %l.4, label %l.5
 
 l.4:                                              ; preds = %l.3
   call void @.lilac.abort()
@@ -88,24 +73,18 @@ l.5:                                              ; preds = %l.3
   br label %l.6
 
 l.6:                                              ; preds = %l.5
-  %14 = load ptr, ptr %a, align 8
-  store ptr %14, ptr %tmp.2, align 8
   store i32 1, ptr %tmp.3, align 4
-  %15 = load ptr, ptr %tmp.2, align 8
-  call void %15(ptr %tmp.3, ptr %tmp.1)
-  %16 = load ptr, ptr %b, align 8
-  store ptr %16, ptr %tmp.5, align 8
+  call void @.root.one(ptr %tmp.3, ptr %tmp.1)
   store i32 1, ptr %tmp.6, align 4
-  %17 = load ptr, ptr %tmp.5, align 8
-  call void %17(ptr %tmp.6, ptr %tmp.4)
-  %18 = load i32, ptr %tmp.1, align 4
-  %19 = load i32, ptr %tmp.4, align 4
-  %20 = icmp eq i32 %18, %19
-  %21 = zext i1 %20 to i8
-  %22 = icmp eq i8 %21, 0
-  %23 = zext i1 %22 to i8
-  %24 = icmp ne i8 %23, 0
-  br i1 %24, label %l.7, label %l.8
+  call void @.root.same(ptr %tmp.6, ptr %tmp.4)
+  %11 = load i32, ptr %tmp.1, align 4
+  %12 = load i32, ptr %tmp.4, align 4
+  %13 = icmp eq i32 %11, %12
+  %14 = zext i1 %13 to i8
+  %15 = icmp eq i8 %14, 0
+  %16 = zext i1 %15 to i8
+  %17 = icmp ne i8 %16, 0
+  br i1 %17, label %l.7, label %l.8
 
 l.7:                                              ; preds = %l.6
   call void @.lilac.abort()

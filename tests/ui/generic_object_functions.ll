@@ -7,22 +7,13 @@ target triple = "x86_64-unknown-none"
 define void @.root.main() #0 {
 entry:
   %variable = alloca [4 x i8], align 4
-  store i32 0, ptr %variable, align 4
-  %tmp.1 = alloca [4 x i8], align 4
-  store i32 0, ptr %tmp.1, align 4
-  %value = alloca i32, align 4
-  store i32 0, ptr %value, align 4
   %tmp.2 = alloca i32, align 4
   store i32 0, ptr %tmp.2, align 4
   %tmp.3 = alloca ptr, align 8
-  store ptr null, ptr %tmp.3, align 8
-  store i32 0, ptr %tmp.1, align 4
-  store i32 0, ptr %tmp.1, align 4
-  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %variable, ptr align 4 %tmp.1, i64 4, i1 false)
+  store i32 0, ptr %variable, align 4
   store ptr %variable, ptr %tmp.3, align 8
   call void @"GenObject[m].get"(ptr %tmp.3, ptr %tmp.2)
   %0 = load i32, ptr %tmp.2, align 4
-  store i32 %0, ptr %value, align 4
   ret void
 }
 

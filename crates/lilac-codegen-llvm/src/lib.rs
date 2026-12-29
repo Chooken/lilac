@@ -163,12 +163,18 @@ impl LlvmBackend {
     }
 
     /// The codegen [`OptLevel`]'s optimization level and new-pass-manager
-    /// pipeline, together. `O0` only inlines what is marked `alwaysinline`
-    /// (`=>` functions and leaves such as `@spin_hint`); every other level builds LLVM's `default<O*>`
-    /// pipeline.
+    /// pipeline, together. `O0` inlines what is marked `alwaysinline` (`=>` functions
+    /// and leaves such as `@spin_hint`), then puts temporaries in registers (`sroa`),
+    /// which makes a program several times quicker and is paid for by the
+    /// machine code there no longer is. That runs before the inlining too, so that
+    /// what is copied is small already. Variables stay in memory, for a debugger
+    /// (`crate::debug`). Every other level builds LLVM's `default<O*>` pipeline.
     fn optimize_settings(&self) -> (OptimizationLevel, &'static str) {
         match self.optimize {
-            OptLevel::O0 => (OptimizationLevel::None, "always-inline"),
+            OptLevel::O0 => (
+                OptimizationLevel::None,
+                "function(sroa),always-inline,function(sroa)",
+            ),
             OptLevel::O1 => (OptimizationLevel::Less, "default<O1>"),
             OptLevel::O2 => (OptimizationLevel::Default, "default<O2>"),
             OptLevel::O3 => (OptimizationLevel::Aggressive, "default<O3>"),
@@ -713,6 +719,33 @@ mod tests {
         c.abi = LirAbi::C;
         let linux = target("x86_64-unknown-linux-gnu");
         assert_eq!(crate::elf::symbol(&c, linux), "open@GLIBC_2.2.5");
+    }
+
+    /// A temporary of a debug build is in a register, not in memory.
+    #[test]
+    fn a_debug_build_keeps_no_temporaries_in_memory() {
+        let mut module = LirModule::new(target("x86_64-pc-windows-msvc"));
+        let mut insts = Vec::new();
+        alloca(&mut insts, "temporary", "#bit32");
+        for (src, dst) in [("in", "temporary"), ("temporary", "out")] {
+            insts.push(LirInst::CopyPlace {
+                src: lilac_ir::LirOperand::Place(src.into()),
+                dst: dst.into(),
+                span: span(),
+            });
+        }
+        module.funcs.push(func(
+            "copies",
+            &[("in", "#bit32")],
+            &[("out", "#bit32")],
+            vec![ret_block("entry", insts)],
+        ));
+        let before = emit(&module);
+        assert!(before.contains("%temporary = alloca"), "{before}");
+        // It is written before it is read, so it isn't zeroed.
+        assert!(!before.contains("store i32 0"), "{before}");
+        let text = backend().emit_llvm(&module).expect("emits");
+        assert!(!text.contains("alloca"), "{text}");
     }
 
     /// Debug builds run no optimizations, but a `=>` function is no call.
@@ -2057,9 +2090,17 @@ mod tests {
             &[],
             vec![ret_block("entry", insts)],
         ));
-        let text = lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O0)
-            .emit_llvm(&module)
-            .expect("emits");
+        let context = inkwell::context::Context::create();
+        let (lowered, _) = lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O0)
+            .lower_module(
+                &context,
+                &module,
+                inkwell::targets::RelocMode::Default,
+                Entry::CMain,
+                &mut |_| {},
+            )
+            .expect("lowers");
+        let text = lowered.print_to_string().to_string();
         assert!(text.contains("%bb = alloca [8 x i8], align 4"), "{text}");
         assert!(text.contains("%fa = alloca [8 x i8], align 4"), "{text}");
     }

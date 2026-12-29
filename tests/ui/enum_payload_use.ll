@@ -6,20 +6,9 @@ target triple = "x86_64-unknown-none"
 ; Function Attrs: noredzone
 define void @.root.main() #0 {
 entry:
-  %variable = alloca [8 x i8], align 4
-  store i64 0, ptr %variable, align 4
-  %tmp.1 = alloca [8 x i8], align 4
-  store i64 0, ptr %tmp.1, align 4
-  %tmp.2 = alloca [8 x i8], align 4
-  store i64 0, ptr %tmp.2, align 4
-  store i64 0, ptr %tmp.1, align 4
-  store i8 0, ptr %tmp.1, align 1
-  %0 = getelementptr inbounds i8, ptr %tmp.1, i64 4
-  store i32 0, ptr %0, align 4
-  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %variable, ptr align 4 %tmp.1, i64 8, i1 false)
-  store i64 0, ptr %tmp.2, align 4
-  store i8 1, ptr %tmp.2, align 1
-  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %variable, ptr align 4 %tmp.2, i64 8, i1 false)
+  %variable.sroa.2.1.extract.trunc = trunc i56 0 to i24
+  %variable.sroa.4.1.extract.shift = lshr i56 0, 24
+  %variable.sroa.4.1.extract.trunc = trunc i56 %variable.sroa.4.1.extract.shift to i32
   ret void
 }
 

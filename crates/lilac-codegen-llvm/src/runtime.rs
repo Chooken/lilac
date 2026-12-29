@@ -61,10 +61,8 @@ pub(crate) fn emit_runtime(lower: &Lower<'_, '_>) {
         (Leaf::TraceHead, trace_head as fn(&Lower<'_, '_>)),
         (Leaf::PanicDepth, panic_depth),
     ] {
-        if shared && lower.program_uses(leaf) {
+        if used.contains(&leaf) || (shared && lower.program_uses(leaf)) {
             define(lower);
-        } else if used.contains(&leaf) {
-            lower.declare_leaf(leaf);
         }
     }
 }
@@ -104,16 +102,27 @@ fn panic_depth(lower: &Lower<'_, '_>) {
     thread_slot(lower, ".lilac.panic_depth", lower.native_int().into());
 }
 
-/// Defines `name`, returning the address of `name.slot`, a zeroed internal
-/// global of `ty`, one per thread on an operating system.
+/// Defines `name`, returning the address of `name.slot`, a zeroed
+/// global of `ty`, one per thread on an operating system. In a split module the
+/// slot is the first part's, and the others have a copy of the function to inline.
 fn thread_slot<'ctx>(lower: &Lower<'ctx, '_>, name: &str, ty: BasicTypeEnum<'ctx>) {
     let ptr = lower.ptr_type();
     let slot = lower.module().add_global(ty, None, &format!("{name}.slot"));
-    slot.set_linkage(Linkage::Internal);
-    slot.set_initializer(&ty.const_zero());
+    if lower.is_split() {
+        slot.set_visibility(GlobalVisibility::Hidden);
+    } else {
+        slot.set_linkage(Linkage::Internal);
+    }
+    if lower.defines_shared() {
+        slot.set_initializer(&ty.const_zero());
+    }
     make_thread_local(lower, slot);
 
     let function = lower.runtime_fn(name, ptr.fn_type(&[], false));
+    lower.always_inline(function);
+    if !lower.defines_shared() {
+        function.set_linkage(Linkage::AvailableExternally);
+    }
     let builder = entry(lower, function);
     checked(
         builder.build_return(Some(&slot.as_pointer_value())),

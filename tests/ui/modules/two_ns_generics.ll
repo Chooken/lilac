@@ -7,22 +7,13 @@ target triple = "x86_64-unknown-none"
 define void @.root.b_use() #0 {
 entry:
   %x = alloca [8 x i8], align 8
-  store i64 0, ptr %x, align 8
-  %tmp.1 = alloca [8 x i8], align 8
-  store i64 0, ptr %tmp.1, align 8
-  %y = alloca i64, align 8
-  store i64 0, ptr %y, align 8
   %tmp.2 = alloca i64, align 8
   store i64 0, ptr %tmp.2, align 8
   %tmp.3 = alloca ptr, align 8
-  store ptr null, ptr %tmp.3, align 8
-  store i64 0, ptr %tmp.1, align 8
-  store i64 2, ptr %tmp.1, align 8
-  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %x, ptr align 8 %tmp.1, i64 8, i1 false)
+  store i64 2, ptr %x, align 8
   store ptr %x, ptr %tmp.3, align 8
   call void @"b.GenBox[y].get"(ptr %tmp.3, ptr %tmp.2)
   %0 = load i64, ptr %tmp.2, align 8
-  store i64 %0, ptr %y, align 8
   ret void
 }
 
@@ -30,22 +21,13 @@ entry:
 define void @.root.main() #0 {
 entry:
   %x = alloca [4 x i8], align 4
-  store i32 0, ptr %x, align 4
-  %tmp.1 = alloca [4 x i8], align 4
-  store i32 0, ptr %tmp.1, align 4
-  %y = alloca i32, align 4
-  store i32 0, ptr %y, align 4
   %tmp.2 = alloca i32, align 4
   store i32 0, ptr %tmp.2, align 4
   %tmp.3 = alloca ptr, align 8
-  store ptr null, ptr %tmp.3, align 8
-  store i32 0, ptr %tmp.1, align 4
-  store i32 1, ptr %tmp.1, align 4
-  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %x, ptr align 4 %tmp.1, i64 4, i1 false)
+  store i32 1, ptr %x, align 4
   store ptr %x, ptr %tmp.3, align 8
   call void @"a.GenBox[m].get"(ptr %tmp.3, ptr %tmp.2)
   %0 = load i32, ptr %tmp.2, align 4
-  store i32 %0, ptr %y, align 4
   call void @.root.b_use()
   ret void
 }

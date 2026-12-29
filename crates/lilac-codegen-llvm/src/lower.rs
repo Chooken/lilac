@@ -74,6 +74,8 @@ struct FnState<'ctx> {
     regs: HashMap<Reg, BasicValueEnum<'ctx>>,
     /// The blocks that seldom run (`@unlikely`).
     unlikely: HashSet<Label>,
+    /// The places that need no zeroing.
+    written_first: HashSet<PlaceName>,
 }
 
 /// What a module holds, by name. The parts of a split one share it.
@@ -240,6 +242,11 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// and the assembly. The whole module does, and the first part.
     pub(crate) fn defines_shared(&self) -> bool {
         self.part.as_ref().is_none_or(crate::parts::Part::is_first)
+    }
+
+    /// Whether this is one part of a split module.
+    pub(crate) fn is_split(&self) -> bool {
+        self.part.is_some()
     }
 
     /// The function `name`. A part declares it when it is first asked for, so
@@ -424,7 +431,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// In a part other than the first, makes each function the backend
     /// wrote itself private to the part: the first part defines the ones
     /// other objects link to, and these hold no state (the thread-local
-    /// slots' functions are only declared here).
+    /// slots' functions are copies to inline).
     fn keep_own_routines(&self) {
         for function in self.module.get_functions() {
             let name = function.get_name().to_string_lossy();
@@ -530,22 +537,6 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
     /// Whether any function of the program calls `leaf`, in whichever part.
     pub(crate) fn program_uses(&self, leaf: Leaf) -> bool {
         self.index.leaves.contains(&leaf)
-    }
-
-    /// Declares the routine `leaf` calls, which another part of a split
-    /// module defines.
-    pub(crate) fn declare_leaf(&self, leaf: Leaf) {
-        let sig = leaf.sig();
-        let params: Vec<BasicMetadataTypeEnum<'ctx>> = sig
-            .ins
-            .iter()
-            .map(|slot| BasicMetadataTypeEnum::from(self.lir_type(slot)))
-            .collect();
-        let fn_type = match sig.outs.first() {
-            None => self.context.void_type().fn_type(&params, false),
-            Some(result) => self.lir_type(result).fn_type(&params, false),
-        };
-        self.runtime_fn(builtin_symbol(leaf), fn_type);
     }
 
     /// Emits the fixed in-module builtin runtime.
@@ -984,6 +975,13 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         }
     }
 
+    /// Has `function` inlined in every mode.
+    pub(crate) fn always_inline(&self, function: FunctionValue<'ctx>) {
+        let kind = Attribute::get_named_enum_kind_id("alwaysinline");
+        let attribute = self.context.create_enum_attribute(kind, 0);
+        function.add_attribute(AttributeLoc::Function, attribute);
+    }
+
     /// Declares one function without lowering its body. Internal functions get
     /// the pointer-place ABI `void @name(ptr %in0, …, ptr %out0, …)`; an
     /// `extern` function gets its platform C signature under its **unmangled**
@@ -1022,9 +1020,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         let fn_type = self.context.void_type().fn_type(&param_types, false);
         let function = self.module.add_function(func.name.as_str(), fn_type, None);
         if func.inline {
-            let kind = Attribute::get_named_enum_kind_id("alwaysinline");
-            let attribute = self.context.create_enum_attribute(kind, 0);
-            function.add_attribute(AttributeLoc::Function, attribute);
+            self.always_inline(function);
         }
         if let Some(export) = &func.export {
             let sig = self.export_signature(export);
@@ -1095,6 +1091,7 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             place_types: HashMap::default(),
             regs: HashMap::default(),
             unlikely: unlikely_blocks(func),
+            written_first: self.written_first(func),
         };
         for (index, (place, ty)) in func.ins.iter().enumerate() {
             if let Some(value) = params.get(index).copied() {
@@ -1665,6 +1662,19 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
         state.regs.insert(dst.to_owned(), value);
     }
 
+    /// The places of `func` that need no zeroing, since they are written before
+    /// they are read. A debugger can look at a variable before that, so those of
+    /// a function that keeps its variables in memory aren't among them.
+    fn written_first(&self, func: &LirFunc) -> HashSet<PlaceName> {
+        let mut places = lilac_ir::written_first(func);
+        if let (Some(debug), false) = (&self.debug, func.inline) {
+            for variable in debug.variables(func) {
+                places.remove(&variable.place);
+            }
+        }
+        places.into_iter().cloned().collect()
+    }
+
     /// Allocates a zeroed place of `ty`, aligned to its layout, and binds it
     /// under `place`.
     fn lower_alloca(
@@ -1679,7 +1689,11 @@ impl<'ctx, 'a> Lower<'ctx, 'a> {
             "alloca",
         );
         self.aligned(ptr.as_instruction(), self.align_of(ty), "alloca");
-        self.zero_bytes(builder, ptr, ty);
+        // Each field of a trace's frame is written before anything reads it.
+        let is_written = state.written_first.contains(place) && !matches!(ty, LirTy::Vector(..));
+        if !is_written && *ty != LirTy::trace_frame() {
+            self.zero_bytes(builder, ptr, ty);
+        }
         state.places.insert(place.to_owned(), ptr);
         state.place_types.insert(place.to_owned(), ty.clone());
     }

@@ -13,9 +13,6 @@ entry:
 ; Function Attrs: noredzone
 define void @util.helper() #0 {
 entry:
-  %x = alloca i32, align 4
-  store i32 0, ptr %x, align 4
-  store i32 1, ptr %x, align 4
   ret void
 }
 

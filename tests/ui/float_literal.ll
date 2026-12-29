@@ -6,18 +6,6 @@ target triple = "x86_64-unknown-none"
 ; Function Attrs: noredzone
 define void @.root.main() #0 {
 entry:
-  %int_exp = alloca double, align 8
-  store double 0.000000e+00, ptr %int_exp, align 8
-  %big_exp = alloca double, align 8
-  store double 0.000000e+00, ptr %big_exp, align 8
-  %frac = alloca double, align 8
-  store double 0.000000e+00, ptr %frac, align 8
-  %single = alloca float, align 4
-  store float 0.000000e+00, ptr %single, align 4
-  store double 1.000000e+03, ptr %int_exp, align 8
-  store double 2.000000e+10, ptr %big_exp, align 8
-  store double 1.500000e-04, ptr %frac, align 8
-  store float 0x40091EB860000000, ptr %single, align 4
   ret void
 }
 

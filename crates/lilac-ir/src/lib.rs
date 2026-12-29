@@ -29,6 +29,7 @@ pub mod trace;
 mod ty;
 mod vectors;
 mod verify;
+mod written;
 
 pub use dce::{drop_unused_failures, prune_unreachable, reach, CallGraph, Edge, EdgeKind, Reach};
 pub use lilac_float::{FloatBits, FloatWidth};
@@ -40,6 +41,7 @@ pub use runtime::{
 pub use ty::LirTy;
 pub use vectors::{LaneOp, VectorOp};
 pub use verify::{check_live_compile_errors, check_live_wide_floats, verify};
+pub use written::written_first;
 
 /// IR version header; bump on any normative IR change.
 pub const LILAC_IR_VERSION: &str = "0.5";
@@ -855,7 +857,8 @@ pub enum LirInst {
         /// Instruction span.
         span: Span,
     },
-    /// `alloca #t %x : zeroed` (every place starts zeroed).
+    /// `alloca #t %x : zeroed` (every place starts zeroed, as far as anything
+    /// can tell: [`written_first`]).
     Alloca {
         /// Place type.
         ty: LirTy,

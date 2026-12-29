@@ -36,15 +36,8 @@ entry:
 ; Function Attrs: noredzone
 define void @.root.main() #0 {
 entry:
-  %os = alloca [1 x i8], align 1
-  store i8 0, ptr %os, align 1
-  %tmp.1 = alloca [1 x i8], align 1
-  store i8 0, ptr %tmp.1, align 1
   call void @.root.on_bare()
   call void @.root.with_libc()
-  store i8 0, ptr %tmp.1, align 1
-  store i8 4, ptr %tmp.1, align 1
-  call void @llvm.memcpy.p0.p0.i64(ptr align 1 %os, ptr align 1 %tmp.1, i64 1, i1 false)
   ret void
 }
 

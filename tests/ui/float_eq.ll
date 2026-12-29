@@ -20,34 +20,10 @@ entry:
 ; Function Attrs: noredzone
 define void @.root.main() #1 {
 entry:
-  %a = alloca float, align 4
-  store float 0.000000e+00, ptr %a, align 4
-  %b = alloca float, align 4
-  store float 0.000000e+00, ptr %b, align 4
-  %eq = alloca i8, align 1
-  store i8 0, ptr %eq, align 1
-  %tmp.1 = alloca i8, align 1
-  store i8 0, ptr %tmp.1, align 1
-  %tmp.2 = alloca float, align 4
-  store float 0.000000e+00, ptr %tmp.2, align 4
-  %tmp.3 = alloca float, align 4
-  store float 0.000000e+00, ptr %tmp.3, align 4
-  store float 5.250000e+00, ptr %a, align 4
-  store float 5.250000e+00, ptr %b, align 4
-  %0 = load float, ptr %a, align 4
-  store float %0, ptr %tmp.2, align 4
-  %1 = load float, ptr %b, align 4
-  store float %1, ptr %tmp.3, align 4
-  store i8 0, ptr %tmp.1, align 1
-  %2 = load float, ptr %tmp.2, align 4
-  %3 = load float, ptr %tmp.3, align 4
-  %4 = bitcast float %2 to i32
-  %5 = bitcast float %3 to i32
-  %6 = icmp eq i32 %4, %5
-  %7 = zext i1 %6 to i8
-  store i8 %7, ptr %tmp.1, align 1
-  %8 = load i8, ptr %tmp.1, align 1
-  store i8 %8, ptr %eq, align 1
+  %0 = bitcast float 5.250000e+00 to i32
+  %1 = bitcast float 5.250000e+00 to i32
+  %2 = icmp eq i32 %0, %1
+  %3 = zext i1 %2 to i8
   ret void
 }
 

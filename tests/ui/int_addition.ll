@@ -6,9 +6,6 @@ target triple = "x86_64-unknown-none"
 ; Function Attrs: noredzone
 define void @.root.main() #0 {
 entry:
-  %addition = alloca i32, align 4
-  store i32 0, ptr %addition, align 4
-  store i32 3, ptr %addition, align 4
   ret void
 }
 

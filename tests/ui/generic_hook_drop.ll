@@ -7,14 +7,8 @@ target triple = "x86_64-unknown-none"
 define void @.root.main() #0 {
 entry:
   %box = alloca [4 x i8], align 4
-  store i32 0, ptr %box, align 4
-  %tmp.1 = alloca [4 x i8], align 4
-  store i32 0, ptr %tmp.1, align 4
   %tmp.2 = alloca ptr, align 8
-  store ptr null, ptr %tmp.2, align 8
-  store i32 0, ptr %tmp.1, align 4
-  store i32 0, ptr %tmp.1, align 4
-  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %box, ptr align 4 %tmp.1, i64 4, i1 false)
+  store i32 0, ptr %box, align 4
   store ptr %box, ptr %tmp.2, align 8
   call void @"GenBox[m].@on_drop(RI6GenBoxmEE)"(ptr %tmp.2)
   ret void
@@ -23,12 +17,8 @@ entry:
 ; Function Attrs: noredzone
 define void @"GenBox[m].@on_drop(RI6GenBoxmEE)"(ptr %in0) #0 {
 entry:
-  %tmp.1 = alloca ptr, align 8
-  store ptr null, ptr %tmp.1, align 8
   %0 = load ptr, ptr %in0, align 8
-  store ptr %0, ptr %tmp.1, align 8
-  %1 = load ptr, ptr %tmp.1, align 8
-  store i32 0, ptr %1, align 4
+  store i32 0, ptr %0, align 4
   ret void
 }
 

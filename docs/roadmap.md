@@ -170,18 +170,7 @@ need a script. Moving Waffle to `Standard.Math` took three.
 Measured on 2026-12-29, on a machine in use, with loops like a compiler's (`docs/self-host-plan.md`, "What was measured
 first").
 
-29.1, a quicker `Map`, [is done](roadmap-done.md).
-
-### 29.2 Debug programs are quicker (L)
-
-A loop over bytes takes 1,570 ms in Debug and 19 ms in Release. Rust's unoptimized build takes 42 ms. Without stack traces, overflow
-checks and debug information it is still 1,450 ms, so it is the code itself.
-
-- **Find why first.** Values copied through memory (`memcpy` for a few bytes) and a call for each small step are the suspects.
-- **Then the cheapest thing that helps:** better code from lowering, before any pass of LLVM's. Then a few cheap passes for each part.
-- Stepping goes line by line as now, and every variable can be read. `tests/lldb.rs` and the PDB tests say so.
-- A Debug build takes at most a tenth longer than now.
-- **Done when** that loop is five times quicker, and The Lost Grammar's tests (about five minutes in Debug) are measured before and after.
+29.1, a quicker `Map`, and 29.2, quicker Debug programs, [are done](roadmap-done.md).
 
 ### 29.3 Release builds use every core (L)
 

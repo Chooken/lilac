@@ -8,11 +8,7 @@ declare void @srand(i32)
 ; Function Attrs: noredzone
 define void @.root.main() #0 {
 entry:
-  %tmp.1 = alloca i32, align 4
-  store i32 0, ptr %tmp.1, align 4
-  store i32 1, ptr %tmp.1, align 4
-  %0 = load i32, ptr %tmp.1, align 4
-  call void @srand(i32 %0)
+  call void @srand(i32 1)
   ret void
 }
 

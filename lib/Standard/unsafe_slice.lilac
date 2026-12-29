@@ -38,12 +38,7 @@ UnsafeSlice[T]: structure {
     }
 
     /// The view of the `count` `T`s from `ptr`.
-    new: function (ptr: ref T, count: Int) slice: UnsafeSlice[T] {
-        slice = UnsafeSlice[T] {
-            ptr = ref ptr
-            count = count
-        }
-    }
+    new: function (ptr: ref T, count: Int) UnsafeSlice[T] => UnsafeSlice[T] { ptr = ref ptr, count = count }
 
     /// How many elements the view holds.
     get_count: function (self: readonly UnsafeSlice[T]) Int => self.count
@@ -63,6 +58,11 @@ UnsafeSlice[T]: structure {
     read: function (self: readonly UnsafeSlice[T], index: Int) value: readonly T {
         value = self.element(index) as ref T
     }
+
+    /// Element `index` without a check, for code that has just made one. Any
+    /// other index is memory that isn't this view's.
+    unsafe_get: function (self: readonly UnsafeSlice[T], index: Int) ref T =>
+        @ptr_add(ref self.ptr as ref unknown, index.wrapping_multiply(@size_of(T)) as @bit_native) as ref T
 
     /// The view of the elements `range` covers; panics unless it lies
     /// inside this one.

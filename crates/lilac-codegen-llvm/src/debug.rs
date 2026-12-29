@@ -12,7 +12,7 @@ use inkwell::debug_info::{
 };
 use inkwell::module::{FlagBehavior, Linkage, Module};
 use inkwell::values::FunctionValue;
-use inkwell::values::{InstructionOpcode, PointerValue};
+use inkwell::values::{InstructionOpcode, InstructionValue, PointerValue};
 use inkwell::AddressSpace;
 use lilac_ir::debug::DebugSources;
 use lilac_ir::{LirFunc, LirLayoutKind, LirModule, LirOrigin, LirTy, PlaceName};
@@ -375,6 +375,11 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
             .as_type()
     }
 
+    /// The variables of `func` that the source named.
+    pub(crate) fn variables(&self, func: &LirFunc) -> &[lilac_ir::debug::LirVariable] {
+        self.sources.variables(func.name.as_str())
+    }
+
     /// Declares `func`'s variables, held at `places`, in `scope`: each
     /// parameter and local the source named, with its type, so a debugger
     /// shows them. The declarations go after the entry block's
@@ -387,7 +392,7 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
         places: &HashMap<PlaceName, PointerValue<'ctx>>,
         types: &HashMap<PlaceName, LirTy>,
     ) {
-        let variables = self.sources.variables(func.name.as_str());
+        let variables = self.variables(func);
         if variables.is_empty() {
             return;
         }
@@ -451,7 +456,44 @@ impl<'ctx, 'a> Debug<'ctx, 'a> {
                 .create_debug_location(self.context, line, 0, own, None);
             self.builder
                 .insert_declare_before_instruction(*storage, Some(info), None, at, before);
+            // A parameter is the caller's already. A `=>` function's variables are
+            // part of the function around it, which is the point of it.
+            let own = storage.as_instruction().filter(|_| !func.inline);
+            if let Some(next) = own.and_then(InstructionValue::get_next_instruction) {
+                self.keep_in_memory(*storage, next, at);
+            }
         }
+    }
+
+    /// Keeps the variable at `storage` in memory: an empty line of assembly before
+    /// `before` that is given its address, so that no pass puts it in a register, where a
+    /// debugger could lose it. It is no instruction in the program.
+    fn keep_in_memory(
+        &self,
+        storage: PointerValue<'ctx>,
+        before: InstructionValue<'ctx>,
+        at: inkwell::debug_info::DILocation<'ctx>,
+    ) {
+        let builder = self.context.create_builder();
+        builder.position_before(&before);
+        builder.set_current_debug_location(at);
+        let ty = self
+            .context
+            .void_type()
+            .fn_type(&[storage.get_type().into()], false);
+        let nothing = self.context.create_inline_asm(
+            ty,
+            String::new(),
+            "r".to_owned(),
+            true,
+            false,
+            None,
+            false,
+        );
+        crate::lower::checked(
+            builder.build_indirect_call(ty, nothing, &[storage.into()], ""),
+            "a variable's place",
+        );
     }
 
     /// The `DIFile` of `sources`' file `index`.

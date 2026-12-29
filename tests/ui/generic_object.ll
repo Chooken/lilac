@@ -6,13 +6,6 @@ target triple = "x86_64-unknown-none"
 ; Function Attrs: noredzone
 define void @.root.main() #0 {
 entry:
-  %variable = alloca [4 x i8], align 4
-  store i32 0, ptr %variable, align 4
-  %tmp.1 = alloca [4 x i8], align 4
-  store i32 0, ptr %tmp.1, align 4
-  store i32 0, ptr %tmp.1, align 4
-  store i32 0, ptr %tmp.1, align 4
-  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %variable, ptr align 4 %tmp.1, i64 4, i1 false)
   ret void
 }
 

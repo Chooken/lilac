@@ -6,6 +6,11 @@ each can be reviewed apart from the engine. Every one is beginner
 friendly, names no engine, SDL or Slang concept, and is tested in
 `tests/standard` in Debug and Release.
 
+## `UnsafeSlice.unsafe_get` (29.2)
+
+An element without a check, for code that has just made one. `List.get` and `List.read` use it, so they check an index
+once and not twice. Their panics say what they said.
+
 ## A quicker `Map` (29.1)
 
 - **What.** Finding a number takes about 4 ns, from 14, and filling a map half the time. Text is found

@@ -19,30 +19,11 @@ define void @.root.main() #0 {
 entry:
   %0 = alloca [8 x i8], align 8
   %part = alloca [16 x i8], align 8
-  store i64 0, ptr %part, align 8
-  %1 = getelementptr inbounds i8, ptr %part, i64 8
-  store i64 0, ptr %1, align 8
-  %tmp.1 = alloca [16 x i8], align 8
-  store i64 0, ptr %tmp.1, align 8
-  %2 = getelementptr inbounds i8, ptr %tmp.1, i64 8
-  store i64 0, ptr %2, align 8
-  %msg = alloca [16 x i8], align 8
-  store i64 0, ptr %msg, align 8
-  %3 = getelementptr inbounds i8, ptr %msg, i64 8
-  store i64 0, ptr %3, align 8
-  %tmp.2 = alloca [16 x i8], align 8
-  store i64 0, ptr %tmp.2, align 8
-  %4 = getelementptr inbounds i8, ptr %tmp.2, i64 8
-  store i64 0, ptr %4, align 8
-  %5 = getelementptr inbounds i8, ptr %tmp.1, i64 8
-  store ptr @c0, ptr %5, align 8
-  store i64 1, ptr %tmp.1, align 8
-  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %part, ptr align 8 %tmp.1, i64 16, i1 false)
+  store i64 1, ptr %part, align 8
+  %tmp.1.sroa.3.0.part.sroa_idx = getelementptr inbounds i8, ptr %part, i64 8
+  store i64 ptrtoint (ptr @c0 to i64), ptr %tmp.1.sroa.3.0.part.sroa_idx, align 8
   store ptr %part, ptr %0, align 8
-  store ptr @fmt0, ptr %tmp.2, align 8
-  %6 = getelementptr inbounds i8, ptr %tmp.2, i64 8
-  store ptr %0, ptr %6, align 8
-  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %msg, ptr align 8 %tmp.2, i64 16, i1 false)
+  %1 = ptrtoint ptr %0 to i64
   ret void
 }
 

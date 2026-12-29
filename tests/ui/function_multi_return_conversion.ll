@@ -30,22 +30,15 @@ entry:
   store i32 0, ptr %l.0, align 4
   %l.1 = alloca i32, align 4
   store i32 0, ptr %l.1, align 4
-  %condition = alloca i8, align 1
-  store i8 0, ptr %condition, align 1
   %tmp.1 = alloca i8, align 1
   store i8 0, ptr %tmp.1, align 1
   %tmp.2 = alloca i32, align 4
-  store i32 0, ptr %tmp.2, align 4
-  %return_val = alloca i32, align 4
-  store i32 0, ptr %return_val, align 4
   call void @.root.get_multi(ptr %l.0, ptr %l.1)
   %0 = load i32, ptr %l.0, align 4
   store i32 %0, ptr %tmp.2, align 4
   call void @"@conversion(mEh)"(ptr %tmp.2, ptr %tmp.1)
   %1 = load i8, ptr %tmp.1, align 1
-  store i8 %1, ptr %condition, align 1
   %2 = load i32, ptr %l.1, align 4
-  store i32 %2, ptr %return_val, align 4
   ret void
 }
 

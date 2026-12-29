@@ -986,10 +986,14 @@
   `noinline`: inlined, it makes the small functions around it too big to inline.
 - 64-bit Arm with no OS is `+strict-align`: before a program sets up the
   memory unit, an unaligned access faults.
-- Debug builds (`O0`) run one pass, `always-inline`, so a
-  `=>` function is no call, and zero a place of up to 64
+- Debug builds (`O0`) run two passes, `always-inline`, so a
+  `=>` function is no call, and before and after it `sroa`, which puts temporaries in registers (a loop is
+  8 times quicker for it, 29.2). Named variables stay in memory for the debugger:
+  `Debug::keep_in_memory` gives their addresses to an empty line of assembly.
+  They zero a place of up to 64
   bytes with stores (`Lower::zero_with_stores`): without optimizations LLVM
-  calls the `memset` function for every `llvm.memset`, even of one byte.
+  calls the `memset` function for every `llvm.memset`, even of one byte. A place
+  that every block writes before it reads (`lilac_ir::written_first`) isn't zeroed at all.
 - Checking the compiler's own output (`docs/roadmap-done.md` 7.4):
   `lilac_ir::verify` and LLVM's `Module::verify` run only under
   `Config::verify_ir` (`LlvmBackend::with_verify`): on in a compiler built
@@ -1048,12 +1052,12 @@
   by name and its private data has no names (`forget_private_names`), so
   numbers like `c12` do not reach it. Up to `MOST_THREADS` threads share the parts
   (`parts::shares`), each lowering, checking, inlining
-  (`always-inline,globaldce`) and writing its own, in a `Context` per part, and meet at a
+  (`optimize_settings`, then `globaldce`) and writing its own, in a `Context` per part, and meet at a
   `Barrier` after each step (`parts::Steps`, which a thread that panics
   meets too) so `--timings` times the steps. Part 0 defines what there is one
   of (`Lower::defines_shared`): the globals (external there, declared
-  elsewhere), the thread-slot and thread-clone leaves (`declare_leaf`
-  elsewhere), `native::define`, the entry, exports' C entries and assembly;
+  elsewhere), the thread slots (elsewhere declared, with a copy of
+  the function that finds one, to inline), `native::define`, the entry, exports' C entries and assembly;
   another part makes the backend's other routines internal
   (`keep_own_routines`). The objects are `name.obj`, `name.1.obj`, ...
   (`build::part_path`), linked together.
