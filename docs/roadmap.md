@@ -126,6 +126,15 @@ the runner looks for a smaller input that fails too, and shows that one.
 - **Done when** `tests/standard`'s `Math` uses it, and a planted mistake is shown with an input a
   person would have picked.
 
+### 23.4 A test that only reads files can be skipped too (M)
+
+- Agreed: the runtime tells `lilac test` which files and folders a test looked at, and what is in them joins the test's number. Of The Lost
+  Grammar's 326 tests 142 always run for that alone, and they take most of the time.
+- It is one small agreement between `lilac test` and a runtime, like the mark of a panic, so the compiler still knows nothing of `Standard`. A runtime
+  that says nothing has such tests run always, as now.
+- A file that wasn't there counts too, and so does one a test wrote itself. A test that starts a thread or reads a clock always runs.
+- **Done when** a changed picture runs the tests that read it and no others, and a list of edits to files gives the same failures with and without skipping.
+
 ---
 
 ## Stage 29: Debug, Release and `Map` are quick
