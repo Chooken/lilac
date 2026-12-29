@@ -57,14 +57,32 @@ Quaternion: structure {
             return
         }
 
-        // Half way between them is half the angle from each.
-        half: Vector3 = from + to
+        // In 64 bits, since the sum of two that point nearly apart is about as small as what
+        // rounding to 32 takes from each.
+        a_length: Float64 = a.exact_length()
+        a_x: Float64 = a.x as Float64 / a_length
+        a_y: Float64 = a.y as Float64 / a_length
+        a_z: Float64 = a.z as Float64 / a_length
+        b_length: Float64 = b.exact_length()
+        b_x: Float64 = b.x as Float64 / b_length
+        b_y: Float64 = b.y as Float64 / b_length
+        b_z: Float64 = b.z as Float64 / b_length
 
-        if half.length() < NO_SIDE {
+        // Half way between them is half the angle from each. The sum is twice that angle's cosine long.
+        x: Float64 = a_x + b_x
+        y: Float64 = a_y + b_y
+        z: Float64 = a_z + b_z
+        sum: Float64 = Float64.sqrt(x * x + y * y + z * z)
+
+        if sum < NO_SUM {
             turn = Quaternion.from_parts(axes_along(from, Vector3.Y).x, 0.0)
         } else {
-            middle: Vector3 = half.normalized()
-            turn = Quaternion.from_parts(Vector3.cross(from, middle), Vector3.dot(from, middle))
+            turn = Quaternion {
+                x = ((a_y * b_z - a_z * b_y) / sum) as Float32
+                y = ((a_z * b_x - a_x * b_z) / sum) as Float32
+                z = ((a_x * b_y - a_y * b_x) / sum) as Float32
+                w = (sum / 2.0) as Float32
+            }
         }
 
         turn = turn.normalized()
@@ -167,7 +185,7 @@ Quaternion: structure {
 
     /// The angles that `from_yaw_pitch_roll` makes it from. `pitch` is from a quarter turn
     /// down to a quarter turn up. At either end `yaw` and `roll` turn the same way, and it
-    /// is all `yaw`.
+    /// is all `yaw`. Close to those ends the three together may be 0.0005 off.
     to_yaw_pitch_roll: function (self: Quaternion) (yaw: Float32, pitch: Float32, roll: Float32) {
         axes: Matrix3 = self.to_matrix3()
         ahead: Vector2 = Vector2.new(axes.z.z, axes.z.x)
@@ -196,6 +214,9 @@ Quaternion: structure {
     }
 
     private {
+        // Two directions whose sum is shorter point exactly apart, but for rounding.
+        NO_SUM: Float64 => 0.000000001
+
         from_parts: function (axis: Vector3, w: Float32) Quaternion =>
             Quaternion { x = axis.x y = axis.y z = axis.z w = w }
 

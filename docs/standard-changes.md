@@ -906,6 +906,20 @@ and `tests/standard/src/Collections/for_each.lilac`.
   whatever had one in it. A test with made-up inputs (23.2) found that.
 - **Tests.** `tests/standard`'s `Equality`.
 
+## A space that carries a mark is no whitespace
+
+- **Changed.** `trim`, `trimmed`, `words` and `Character.is_whitespace` leave a space alone that a combining mark stands on, such as
+  `" \u{301}"`. They took both away before.
+- **Tests.** `tests/standard`'s `Strings`.
+
+## Turns are exact where two directions are nearly on one line
+
+- **Fixed.** `Quaternion.between` was off by 0.0002 where they were 0.001 short of opposite, and by a whole degree at 0.00001. Now it is
+  0.0000004 at most everywhere. `Quaternion.look_along` and `Matrix4`'s ways to look at something had the same with `up`. A test with
+  made-up inputs (23.2) led to it.
+- **Also.** `to_yaw_pitch_roll` says how far off it may be close to straight up and down.
+- **Tests.** `tests/standard`'s `Math`.
+
 ## `Testing.for_any`: tests with made-up inputs
 
 - **What.** `for_any`, `for_any_from`, `MadeUp` and `set_input_count` in `Standard.Testing`.

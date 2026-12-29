@@ -159,6 +159,38 @@ test "remove_prefix and remove_suffix" {
     expect_same(accented, E_ACUTE)
 }
 
+test "a space that carries a mark is not whitespace" {
+    text: String = "  \u{301}x \u{301} \r\n"
+    expect_same(text.trimmed(), " \u{301}x \u{301}")
+
+    changed: String = text
+    changed.trim()
+    expect_same(changed, " \u{301}x \u{301}")
+
+    seen: StringView = text.view()
+    seen.trim()
+    expect_same(seen.to_string(), " \u{301}x \u{301}")
+
+    // It is a word, or a part of one.
+    words: List[String] = text.words()
+    expect_equal(words.get_count(), 1)
+    expect_same(words.get(0), " \u{301}x \u{301}")
+
+    row: String = " \u{301}"
+    marked: StringCharacterView = row.characters()
+
+    if marked.next() -> character: Character {
+        expect(not character.is_whitespace())
+    }
+
+    row = "\r\n"
+    ends: StringCharacterView = row.characters()
+
+    if ends.next() -> character: Character {
+        expect(character.is_whitespace())
+    }
+}
+
 test "trim removes Unicode whitespace from the ends" {
     text: String = String.new("  \x09 hi there \n")
     expect_same(text.trimmed(), "hi there")
@@ -182,12 +214,9 @@ test "trim removes Unicode whitespace from the ends" {
     blank.trim()
     expect(blank.is_empty())
     expect_same(String.new("").trimmed(), "")
-
-    // A space with an accent on it is one whitespace character.
-    expect_same(String.new(" \xCC\x81x").trimmed(), "x")
 }
 
-test "a character is whitespace or a newline by its first scalar" {
+test "a character is whitespace or a newline" {
     text: String = String.new("a \x0D\n\xE2\x80\xA8\xC2\xA0")
     view: StringCharacterView = text.characters()
     letter: Character = view.next() else {

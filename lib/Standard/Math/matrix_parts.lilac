@@ -92,7 +92,15 @@ private {
     /// it can be. Where they are on one line, another way is up.
     axes_along: function (direction: Vector3, up: Vector3) axes: Matrix3 {
         z: Vector3 = direction.normalized_or(Vector3.Z)
-        side: Vector3 = Vector3.cross(up.normalized(), z)
+        above: Vector3 = up.normalized()
+
+        // Their cross product. Where they are nearly on one line little is left of it, which
+        // has to be at a right angle to `z` all the same.
+        side: Vector3 = Vector3 {
+            x = product_gap(above.y, z.z, above.z, z.y) as Float32
+            y = product_gap(above.z, z.x, above.x, z.z) as Float32
+            z = product_gap(above.x, z.y, above.y, z.x) as Float32
+        }
 
         if side.length() < NO_SIDE {
             other: Vector3 = if z.y.abs() < 0.9 then Vector3.Y else Vector3.Z

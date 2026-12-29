@@ -91,9 +91,10 @@ Character: structure {
     /// It in small letters.
     lowercased: function (self: readonly Character) String => self.text.lowercased()
 
-    /// Whether it is whitespace: its first scalar has Unicode's
-    /// White_Space property (a space, a tab, a line break, U+00A0, ...).
-    is_whitespace: function (self: readonly Character) Bool => Unicode.is_white_space(self.first_scalar())
+    /// Whether it is whitespace: Unicode's White_Space property (a space, a
+    /// tab, a line break, U+00A0, ...). A space that carries a mark is not.
+    is_whitespace: function (self: readonly Character) Bool =>
+        String.white_space_at(self.text.byte_slice(), 0)
 
     /// Whether it breaks a line: `\n`, `\r\n`, `\r`, U+000B, U+000C,
     /// U+0085, U+2028 or U+2029.

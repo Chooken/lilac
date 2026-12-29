@@ -41,7 +41,9 @@ test "turns become angles and back" {
         expect_same_turn(Quaternion.from_axis_angle(axis, angle), a)
 
         yaw: Float32, pitch: Float32, roll: Float32 = a.to_yaw_pitch_roll()
-        expect_same_turn(Quaternion.from_yaw_pitch_roll(yaw, pitch, roll), a)
+        // What rounding takes grows towards straight up and down.
+        most: Float32 = (0.000003 + 0.000001 / Float32.cos(pitch).max(0.002)).min(0.0005)
+        expect_with(Quaternion.angle_between(Quaternion.from_yaw_pitch_roll(yaw, pitch, roll), a) < most, $"{a}")
 
         // Straight up and down, where two of them turn the same way.
         steep: Quaternion = Quaternion.from_yaw_pitch_roll(any_number(ref from, -3.0, 3.0), Float32.PI / 2.0, any_number(ref from, -3.0, 3.0))
@@ -64,7 +66,17 @@ test "the shortest turn between two directions" {
 
         ahead: Quaternion = Quaternion.look_along(a, b)
         expect_close(ahead.rotate(Vector3.Z), a.normalized())
-        expect(Vector3.dot(ahead.rotate(Vector3.Y), b) >= 0.0)
+        expect(Vector3.dot(ahead.rotate(Vector3.Y), b.normalized()) >= -0.000001)
+    })
+
+    // Nearly apart, where little is left of the sum of the two.
+    for_many((from: ref MadeUp) {
+        a: Vector3 = any_direction(ref from).normalized()
+        aside: Vector3 = Vector3.cross(a, any_direction(ref from)).normalized_or(Vector3.ZERO)
+        gap: Float32 = Float64.exp(from.float_in(-16.0, 0.0)) as Float32
+        b: Vector3 = -a + aside * gap
+        expect_close(Quaternion.between(a, b).rotate(a), b.normalized())
+        expect_close(Quaternion.look_along(a, b).rotate(Vector3.Z), a)
     })
 
     expect_close(Quaternion.between(Vector3.X, -Vector3.X).rotate(Vector3.X), -Vector3.X)

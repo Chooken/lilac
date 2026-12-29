@@ -1145,9 +1145,18 @@ String: structure {
             value = scalar
         }
 
-        /// Whether the character starting at byte `at` is whitespace: its
-        /// first scalar has White_Space.
-        white_space_at: function (bytes: UnsafeSlice[Byte], at: Int) Bool => Unicode.is_white_space(scalar_at(bytes, at))
+        /// Whether the character starting at byte `at` is whitespace. A space
+        /// that carries a mark is not: there is something to see.
+        white_space_at: function (bytes: UnsafeSlice[Byte], at: Int) is_blank: Bool {
+            first: Uint32, length: Int = Unicode.decode_valid(bytes, at)
+            is_blank = Unicode.is_white_space(first)
+            next: Int = at + length
+
+            // Of the characters of several scalars, only `\r\n` is blank.
+            if is_blank and next < Unicode.next_grapheme_boundary(bytes, at) {
+                is_blank = Unicode.is_white_space(scalar_at(bytes, next))
+            }
+        }
 
         /// Where the whitespace characters at the start end.
         leading_white_space: function (self: readonly String) at: Int {
