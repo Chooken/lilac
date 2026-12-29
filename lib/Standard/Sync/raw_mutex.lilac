@@ -133,6 +133,14 @@ RawMutex: structure {
             self.keep()
         }
 
+        /// `lock` for a thread that woke at a `Condvar`. It may have got the only
+        /// notify, so a contained one doesn't end here: another waiter would
+        /// sleep on. The room to note the lock is there from when it had it.
+        lock_after_wait: function (self: readonly RawMutex) nothing {
+            self.lock_briefly()
+            self.keep()
+        }
+
         /// Notes that this thread holds the lock, where a panic would end
         /// only the thread.
         keep: function (self: readonly RawMutex) nothing {

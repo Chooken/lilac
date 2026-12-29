@@ -64,7 +64,7 @@ Condvar: structure {
         }
         end_sleep(ref sleeper)
         self.end_if_asked()
-        mutex.lock()
+        mutex.lock_after_wait()
     }
 
     /// Like `wait_raw`, but returns once about `nanos` nanoseconds have
@@ -95,7 +95,7 @@ Condvar: structure {
         }
         end_sleep(ref sleeper)
         self.end_if_asked()
-        mutex.lock()
+        mutex.lock_after_wait()
     }
 
     /// Wakes one thread waiting here, if any.

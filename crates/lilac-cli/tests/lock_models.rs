@@ -542,6 +542,8 @@ enum Permit {
     Inside,
     /// Was asked to stop in its wait: passes on the notify it may have got.
     PassOn,
+    /// Was not asked yet when it looked: takes the mutex again.
+    Retake,
     /// Gave its permit back; the counter is up, and it wakes one sleeper.
     Wake,
     Done,
@@ -553,7 +555,7 @@ struct SemaphoreState {
     count: u8,
     /// What each thread does, and how often it still goes in.
     threads: Vec<(Permit, u8)>,
-    /// The thread that is asked to stop, wherever it waits.
+    /// The thread that is asked to stop, at any time while it waits.
     stops: Option<usize>,
 }
 
@@ -566,6 +568,8 @@ enum SemaphoreMistake {
     SilentRelease,
     /// A thread that stops in its wait keeps the notify it got.
     KeptNotify,
+    /// A thread asked to stop after it looked ends as it takes the mutex again.
+    StopAtRetake,
 }
 
 struct Semaphore {
@@ -587,9 +591,20 @@ impl Semaphore {
         let mut next = state.clone();
         let blind = self.mistake == SemaphoreMistake::BlindSleep;
         let stops = state.stops == Some(who);
+        if stops && state.threads[who].0 == Permit::Woken {
+            // It is asked before it looks, or after.
+            let mut later = next.clone();
+            later.threads[who].0 = Permit::Retake;
+            next.threads[who].0 = if self.mistake == SemaphoreMistake::KeptNotify {
+                Permit::Done
+            } else {
+                Permit::PassOn
+            };
+            return vec![next, later];
+        }
         next.threads[who].0 = match state.threads[who].0 {
-            // It looks for itself whether it is asked, and woken or not.
-            Permit::Asleep | Permit::Woken if stops => {
+            // It looks for itself whether it is asked, though nobody woke it.
+            Permit::Asleep if stops => {
                 if self.mistake == SemaphoreMistake::KeptNotify {
                     Permit::Done
                 } else {
@@ -601,6 +616,8 @@ impl Semaphore {
                 next.threads[who].1 = 0;
                 Permit::Wake
             }
+            Permit::Retake if self.mistake == SemaphoreMistake::StopAtRetake => Permit::Done,
+            Permit::Retake => Permit::Look,
             Permit::Done | Permit::Asleep => return Vec::new(),
             Permit::Look if state.available > 0 => {
                 next.available -= 1;
@@ -694,6 +711,7 @@ fn the_semaphore_model_finds_mistakes() {
         SemaphoreMistake::BlindSleep,
         SemaphoreMistake::SilentRelease,
         SemaphoreMistake::KeptNotify,
+        SemaphoreMistake::StopAtRetake,
     ] {
         let found = SEMAPHORE_CASES.iter().any(|(permits, threads, stops)| {
             let semaphore = Semaphore {
