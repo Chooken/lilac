@@ -148,6 +148,19 @@ system library's functions need no file at all: list the namespace that
 declares them under `[imports]` in `lilac.toml`, and the build writes
 the import stub.
 
+A library that renames something says so in its `lilac.toml`, and programs that use the old
+name are told the new one, which `lilac fix` writes:
+
+```toml
+[renamed."0.3"]
+"Shapes.Dot" = "Shapes.Point"
+"Shapes.Point.size" = "Shapes.Point.length"
+```
+
+An entry for a namespace or a type covers what is in it. Each entry is under the release that
+renamed it, and only the last two releases that renamed anything are kept. `lilac check` of a project that uses the library
+finds an entry whose new name isn't there, or whose old one still is.
+
 `--libc` links through a C compiler (`cc` or `clang` on `PATH`, or
 `--linker=<path>`) with the C library instead. Use it to link static C
 libraries, or code that still uses `Standard.C`.
@@ -328,6 +341,7 @@ mean ...?") and a fix that gives something up (`as`, `@move`, `unsafe`) are neve
 - Only the project's own files change, never a mounted library's; given a file, only that
   one. A file keeps its line endings, and is written whole or not at all.
 - If the fixes leave more errors than there were, they are taken back.
+- What a library renamed is followed too, when its `lilac.toml` says so (below).
 
 Commit first, so you can look at what changed.
 

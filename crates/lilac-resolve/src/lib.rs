@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 use lilac_ast::{ArmTest, Closure, Conditional, Expr, FuncDecl, Item, ItemKind, Type as AstType};
 use lilac_error::{codes, Diagnostic, Diags};
+pub use lilac_module::renames;
 pub use lilac_module::Origin;
 use lilac_module::{Project, Using};
 use lilac_span::hash::{HashMap, HashSet};
@@ -384,6 +385,8 @@ pub struct Resolved {
     pub tests: Vec<Test>,
     /// Every file an `@embed_file` names, by its path literal's span.
     pub embedded: HashMap<Span, lilac_module::Embedded>,
+    /// What the libraries, and the project itself, say was renamed.
+    pub renames: renames::Renames,
     /// Every top-level conditional, an outer one before those in its arms.
     pub conditions: Vec<Condition>,
     /// The arms of `conditions`.
@@ -515,6 +518,51 @@ impl Resolved {
         let ns = self.namespaces.iter().find(|data| data.path == ns)?;
         let id = *ns.items.get(name)?;
         (self.def(id).vis == Visibility::Public).then_some(id)
+    }
+
+    /// What the path `path` from the root names: a namespace, a public item, or
+    /// a public member of one.
+    #[must_use]
+    pub fn find(&self, path: &str) -> Option<Segment> {
+        if let Some(ns) = self.ns_by_path.get(path) {
+            return Some(Segment::Ns(*ns));
+        }
+        let (holder, name) = renames::split(path);
+        let id = match self.find(holder)? {
+            Segment::Ns(ns) => *self.namespaces.get(ns.0 as usize)?.items.get(name)?,
+            Segment::Def(owner) => self.member(owner, name)?,
+        };
+        (self.def(id).vis == Visibility::Public).then_some(Segment::Def(id))
+    }
+
+    /// The namespaces a bare name in `file` is looked for in: those its live `using`s
+    /// import, then its own and the ones around that.
+    #[must_use]
+    pub fn searched(&self, file: FileId) -> Vec<NsId> {
+        let mut declared = self.declared.files.iter();
+        let Some(declared) = declared.find(|declared| declared.file == file) else {
+            return Vec::new();
+        };
+        let globals = match self.origin(declared.ns) {
+            Origin::Project => self.declared.globals.as_slice(),
+            _ => &[],
+        };
+        let own = declared.usings.iter();
+        let own = own.filter(|(_, arm)| self.arm_is_live(*arm));
+        let usings = own.map(|(using, _)| using).chain(globals);
+        let mut found: Vec<NsId> = usings
+            .filter(|using| using.alias.is_none())
+            .filter_map(|using| self.ns_by_path.get(&using.path).copied())
+            .collect();
+        let mut around = Some(declared.ns);
+        while let Some(ns) = around {
+            found.push(ns);
+            around = self
+                .namespaces
+                .get(ns.0 as usize)
+                .and_then(|data| data.parent);
+        }
+        found
     }
 
     /// The namespace a path's first segment `name` names from namespace
@@ -720,6 +768,7 @@ fn collect(project: &Project, diags: &mut Diags) -> Resolved {
     }
     resolved.ns_by_path = by_path;
     resolved.declared.globals.clone_from(&project.usings);
+    resolved.renames.clone_from(&project.renames);
 
     for unit in &project.files {
         let embedded = unit.embedded.iter().map(|file| (file.span, file.clone()));
@@ -1665,6 +1714,7 @@ mod tests {
             namespaces,
             files,
             usings: globals.iter().map(|u| using(u)).collect(),
+            renames: renames::Renames::default(),
         };
         project.report_syntax(&mut diags, false);
         let resolved = resolve(&project, &mut diags);

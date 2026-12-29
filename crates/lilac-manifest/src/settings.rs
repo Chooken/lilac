@@ -18,10 +18,12 @@ use lilac_toml::{Entry as TomlEntry, Table, Value, ValueKind};
 
 mod imports;
 mod ios;
+mod renamed;
 mod test;
 
 pub use imports::{Import, ImportKind};
 pub use ios::{Devices, InfoValue, Ios, IosManifest, Orientation, WRITTEN_INFO};
+pub use renamed::Renamed;
 pub use test::TestCode;
 
 /// The environment variable naming the folder of bundled libraries.
@@ -68,6 +70,8 @@ pub enum Kind {
     Namespaces,
     /// An array of functions, by their paths in the manifest's code.
     Functions,
+    /// A `[renamed]` entry: a table of old names and new ones.
+    Renames,
     /// A table of `Info.plist` keys, each a string, a boolean or an array
     /// of strings.
     Info,
@@ -97,11 +101,11 @@ impl Setting {
         self.kind == Kind::Library
     }
 
-    /// Whether its key stands for any name: a `[libraries]` or
-    /// `[imports]` entry.
+    /// Whether its key stands for any name: a `[libraries]`,
+    /// `[imports]` or `[renamed]` entry.
     #[must_use]
     pub fn takes_any_key(&self) -> bool {
-        matches!(self.kind, Kind::Library | Kind::Namespaces)
+        matches!(self.kind, Kind::Library | Kind::Namespaces | Kind::Renames)
     }
 }
 
@@ -142,6 +146,7 @@ pub const SECTIONS: &[&str] = &[
     "link",
     "imports",
     "test",
+    "renamed",
     "ios",
 ];
 
@@ -342,6 +347,14 @@ pub const SETTINGS: &[Setting] = &[
         default: Some("[]"),
         flag: None,
         about: "Functions and global variables that read the outside world without calling anything: a test that uses one always runs.",
+    },
+    Setting {
+        section: "renamed",
+        key: "<version>",
+        kind: Kind::Renames,
+        default: None,
+        flag: None,
+        about: "\"0.3\" = { \"Shapes.Dot\" = \"Shapes.Point\" }: what names are called since that release, for programs that use the old ones.",
     },
     Setting {
         section: "ios",
@@ -591,6 +604,8 @@ pub struct Manifest {
     pub imports: Vec<Import>,
     /// `[test]`, when it names anything.
     pub test: Option<TestCode>,
+    /// `[renamed]`, when it names any.
+    pub renamed: Option<Renamed>,
     /// `[ios]`.
     pub ios: IosManifest,
 }
@@ -625,31 +640,34 @@ impl Manifest {
             link_entry: None,
             imports: Vec::new(),
             test: None,
+            renamed: None,
             ios: IosManifest::default(),
         }
     }
 
     /// Whether this is a library's manifest: it says only what a library
-    /// says (`[imports]`, `[test]`, `ios.frameworks`, `link.natvis`, `link.lldb`),
+    /// says (`[imports]`, `[renamed]`, `[test]`, `ios.frameworks`, `link.natvis`, `link.lldb`),
     /// and says something. The editor takes no such manifest as a project's.
     #[must_use]
     pub fn is_library(&self) -> bool {
         self.says_only_library()
             && (!self.imports.is_empty()
                 || self.test.is_some()
+                || self.renamed.is_some()
                 || self.ios.frameworks.is_some()
                 || self.natvis.is_some()
                 || self.lldb.is_some())
     }
 
     /// Whether it says nothing a library does not say: no setting but
-    /// `[imports]`, `[test]`, `ios.frameworks`, `link.natvis` and `link.lldb`. A mounted
+    /// `[imports]`, `[renamed]`, `[test]`, `ios.frameworks`, `link.natvis` and `link.lldb`. A mounted
     /// library's manifest that says more is a project's, and the build reads none of it.
     #[must_use]
     pub fn says_only_library(&self) -> bool {
         let mut rest = self.clone();
         rest.imports.clear();
         rest.test = None;
+        rest.renamed = None;
         rest.ios.frameworks = None;
         rest.natvis = None;
         rest.lldb = None;
@@ -741,6 +759,10 @@ impl Reader<'_> {
                 } else if entry.key == "imports" {
                     for import in &section.entries {
                         self.import(import);
+                    }
+                } else if entry.key == "renamed" {
+                    for group in &section.entries {
+                        self.renamed(group);
                     }
                 } else {
                     for setting in &section.entries {
@@ -1505,6 +1527,8 @@ pub struct Settings {
     pub imports: Vec<Import>,
     /// The project's own `[test]`.
     pub test: Option<TestCode>,
+    /// The project's own `[renamed]`.
+    pub renamed: Option<Renamed>,
     /// `[ios]`, its paths joined to the manifest's folder.
     pub ios: Ios,
 }
@@ -1619,9 +1643,13 @@ impl Settings {
 }
 
 impl Settings {
-    /// What to make and how to link it: `build.emit`, `build.code-model`,
-    /// `link.script` and `link.entry`, each under its flag.
+    /// The project's list of renames, then what to make and how to link it: `build.emit`,
+    /// `build.code-model`, `link.script` and `link.entry`, each under its flag.
     fn resolve_output(&mut self, manifest: &Manifest, overrides: &Overrides) {
+        self.renamed = manifest.renamed.clone().map(|renamed| Renamed {
+            is_library: manifest.says_only_library(),
+            ..renamed
+        });
         if overrides.emit.is_none() {
             self.emit = spanned_value(manifest.emit.as_ref()).unwrap_or_default();
         }

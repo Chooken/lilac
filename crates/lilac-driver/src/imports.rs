@@ -10,9 +10,10 @@ use std::path::PathBuf;
 use lilac_error::Diags;
 use lilac_ir::LirModule;
 use lilac_manifest::{Import, ImportKind, Manifest, TestCode};
+use lilac_module::renames::Rename;
 use lilac_module::Fs;
 use lilac_span::hash::HashMap;
-use lilac_span::SourceMap;
+use lilac_span::{FileId, SourceMap};
 use lilac_target::{Os, Target};
 
 use crate::Session;
@@ -43,6 +44,10 @@ pub(crate) struct LibraryManifests {
     pub lldb: Vec<PathBuf>,
     /// `[test]` of each library, with its mount name.
     pub test: Vec<(String, TestCode)>,
+    /// `[renamed]` of each library that has one, with its mount name.
+    pub renamed: Vec<(String, Vec<Rename>)>,
+    /// The manifests of those, by the file their spans are in.
+    pub files: Vec<(FileId, PathBuf)>,
 }
 
 /// The kind of system library `target`'s native link imports from: a DLL
@@ -74,6 +79,8 @@ impl Session {
             natvis: Vec::new(),
             lldb: Vec::new(),
             test: Vec::new(),
+            renamed: Vec::new(),
+            files: Vec::new(),
         };
         let mut failed = false;
         for (name, dir) in self.config.libraries.clone() {
@@ -103,6 +110,11 @@ impl Session {
                     .into_iter()
                     .map(|import| (name.clone(), import)),
             );
+            if let Some(renamed) = manifest.renamed {
+                let file = renamed.entries.first().map(|entry| entry.old_span.file);
+                found.files.extend(file.map(|file| (file, manifest.path)));
+                found.renamed.push((name.clone(), renamed.entries));
+            }
             let natvis = manifest.natvis.map(|file| dir.join(file.value));
             found.natvis.extend(natvis);
             let lldb = manifest.lldb.map(|file| dir.join(file.value));

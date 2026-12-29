@@ -188,13 +188,22 @@ struct Rounds {
     kept: State,
     /// The first state's errors, and those of them in how files are written.
     first: Option<(usize, usize)>,
+    /// Whether the files could not be loaded so far.
+    was_unloaded: bool,
 }
 
 impl Rounds {
     /// Counts the errors of the files as they are now, and keeps the files so when
     /// there are no more than at first: a fix that makes more is a mistake.
+    ///
+    /// While loading fails (a `using` of nothing), no other error is seen. So the count
+    /// starts over with the first state that loads.
     fn judge(&mut self, session: &Session) {
         let found = (session.diags.error_count(), session.syntax_error_count());
+        if !session.output.is_unloaded && std::mem::take(&mut self.was_unloaded) {
+            self.first = None;
+        }
+        self.was_unloaded |= session.output.is_unloaded;
         let first = *self.first.get_or_insert(found);
         self.now.errors = found.0;
         if found.0 <= first.0 && found.1 <= first.1 {

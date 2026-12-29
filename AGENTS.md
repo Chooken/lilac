@@ -1817,7 +1817,7 @@
   namespaces, relative to it (`"."` its own), whose `extern`s it gives.
   Only `extern`s declared directly in one count; a DLL and a dylib may
   share a namespace, since a target links one kind. A mounted library's
-  manifest that says more than `[imports]`, `[test]`, `ios.frameworks`,
+  manifest that says more than `[imports]`, `[renamed]`, `[test]`, `ios.frameworks`,
   `link.natvis` and `link.lldb`
   (`Manifest::says_only_library`) is a project's and is not read, and
   the editor passes over a library's (`Manifest::is_library`) when it
@@ -2892,6 +2892,12 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   `using` asked for twice). `Rounds::judge` keeps the last state with no more errors than the
   first. The language server's `source.fixAll.lilac` (`actions::fix_all`) is one round of the same.
   `lent` is no error, so the parser lists it (`Program::old_words`).
+- Renamed names (`[renamed."0.3"]` in a `lilac.toml`; `lilac_module::renames`): the driver puts the project's
+  list and each mounted library's together (`lilac-driver/src/renames.rs`), the loader reads it for a missing
+  `using`, and typeck for a missing name (`renamed.rs`), before any other guess. **When a public name of a library here
+  is renamed, `Standard` among them, add its entry**; `check_renames` finds one that is wrong, under
+  `Config::check_arms` (so in `check`, `test` and the editor, never in `build`). A new place that looks a member up
+  by name calls `suggest_member` or `renamed_member`. Reflection tests (`@has_field`) report nothing, so nothing follows a name in one.
 - `lilac fmt` (`lilac-cli/src/fmt.rs`: which files; the editor's "Format Document" is `actions::format`)
   lays out with `lilac-format`, which has no settings. It works on tokens and comments
   (`page.rs`: a `Piece` each, an f-string one whole), and the parser says where statements start and what

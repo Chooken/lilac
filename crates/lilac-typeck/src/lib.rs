@@ -49,6 +49,7 @@ mod races;
 mod readonly;
 mod recheck;
 mod reflect;
+mod renamed;
 mod sigs;
 mod sink;
 mod state;

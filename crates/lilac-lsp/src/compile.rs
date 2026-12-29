@@ -596,6 +596,7 @@ fn retain(
     let file_uris: HashMap<FileId, Url> = session
         .project_files()
         .iter()
+        .chain(session.manifest_files())
         .filter_map(|(id, path)| {
             Url::from_file_path(path)
                 .ok()

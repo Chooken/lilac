@@ -26,7 +26,32 @@ pub(crate) fn suggest<'a>(
     }
 }
 
+/// Adds the fix that writes `using` where the file takes one, or only the help when it
+/// takes none.
+pub(crate) fn add_using(
+    checker: &Checker,
+    diagnostic: Diagnostic,
+    is_sure: bool,
+    using: &str,
+    help: &str,
+) -> Diagnostic {
+    match checker.using_site() {
+        Some(UsingSite::After(span)) => {
+            diagnostic.fix_if(is_sure, span, format!("\n{using}"), help)
+        }
+        Some(UsingSite::Before(span)) => {
+            diagnostic.fix_if(is_sure, span, format!("{using}\n\n"), help)
+        }
+        None => diagnostic.help(help),
+    }
+}
+
 impl Checker<'_> {
+    /// Where the file being checked takes another `using`.
+    pub(crate) fn using_site(&self) -> Option<UsingSite> {
+        self.res.files.get(&self.file())?.using_site
+    }
+
     /// The names a value can be spelled with here: locals in scope, the
     /// own type's constants and static functions, and the file's visible
     /// functions and constants.
@@ -91,6 +116,9 @@ impl Checker<'_> {
         span: Span,
         takes_function: bool,
     ) -> Diagnostic {
+        if let Some(renamed) = self.renamed_item(&diagnostic, name, span) {
+            return renamed;
+        }
         if name.contains('.') {
             return self.suggest_path(diagnostic, name, span, |kind| {
                 matches!(
@@ -117,6 +145,9 @@ impl Checker<'_> {
         name: &str,
         span: Span,
     ) -> Diagnostic {
+        if let Some(renamed) = self.renamed_item(&diagnostic, name, span) {
+            return renamed;
+        }
         if name.contains('.') {
             return self.suggest_path(diagnostic, name, span, |kind| {
                 matches!(
@@ -216,7 +247,7 @@ impl Checker<'_> {
         wanted: impl Fn(&DefKind) -> bool,
         takes_function: bool,
     ) -> Option<Diagnostic> {
-        let site = self.res.files.get(&self.file())?.using_site?;
+        self.using_site()?;
         let mut holders: Vec<(bool, &str)> = Vec::new();
         let mut named: Vec<(bool, &str)> = Vec::new();
         let mut fits = true;
@@ -260,14 +291,7 @@ impl Checker<'_> {
                 let help = format!("`{name}` is in `{path}`; add `{using}`");
                 (using, help)
             };
-            diagnostic = match site {
-                UsingSite::After(span) => {
-                    diagnostic.fix_if(is_sure, span, format!("\n{using}"), help)
-                }
-                UsingSite::Before(span) => {
-                    diagnostic.fix_if(is_sure, span, format!("{using}\n\n"), help)
-                }
-            };
+            diagnostic = add_using(self, diagnostic, is_sure, &using, &help);
         }
         Some(diagnostic)
     }
@@ -328,6 +352,9 @@ impl Checker<'_> {
         span: Span,
         called: bool,
     ) -> Diagnostic {
+        if let Some(renamed) = self.renamed_member(&diagnostic, owner, name, span) {
+            return renamed;
+        }
         let names = self.member_names(owner, |kind| match kind {
             DefKind::Func(_) | DefKind::Variant { .. } => called,
             DefKind::Field(_) => !called,

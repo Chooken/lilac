@@ -87,6 +87,11 @@ repeatable = []
 # calling anything: a test that uses one always runs.
 varying = []
 
+[renamed]
+# For a library: what its names are called since a release, so that
+# `lilac fix` updates the programs that use the old ones.
+# "0.3" = { "Shapes.Dot" = "Shapes.Point" }
+
 [ios]
 # Used when the target is iOS: aarch64-apple-ios, or
 # aarch64-apple-ios-simulator.

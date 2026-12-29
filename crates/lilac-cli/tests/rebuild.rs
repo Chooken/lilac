@@ -292,6 +292,24 @@ fn an_unchanged_program_is_not_built_again() {
     assert!(compiles(), "a setting");
     assert!(!compiles());
 
+    // What the project or a library says was renamed: a program that failed for an old
+    // name may build now, and the other way round.
+    let with_library = quiet.replace("[libraries]", "[libraries]\nEdges = \"Edges\"");
+    project.write("Edges/shapes.lilac", "NEAR: @bit8 => 0x1\n");
+    project.write("lilac.toml", &with_library);
+    assert!(compiles(), "a library");
+    let list = "[renamed.\"0.3\"]\n\"Edges.CLOSE\" = \"Edges.NEAR\"\n";
+    project.write("Edges/lilac.toml", list);
+    assert!(compiles(), "a library's list");
+    assert!(!compiles());
+    project.write("Edges/lilac.toml", &list.replace("CLOSE", "BY"));
+    assert!(compiles(), "a change in it");
+    assert!(!compiles());
+    let own = "\n[renamed.\"0.3\"]\n\"greet\" = \"main\"\n";
+    project.write("lilac.toml", &format!("{with_library}{own}"));
+    assert!(compiles(), "the project's own list");
+    assert!(!compiles());
+
     // The program was deleted, and then was cut short.
     let name = format!("{}{}", project.name(), std::env::consts::EXE_SUFFIX);
     let program = project.dir.join("build/debug").join(name);

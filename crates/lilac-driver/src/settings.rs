@@ -43,6 +43,20 @@ impl Session {
                 })
                 .collect()
         });
+        self.config.renamed = settings.renamed.clone().map(|mut renamed| {
+            let file = self.source_map.add_file(MANIFEST_FILE, &renamed.source);
+            for entry in &mut renamed.entries {
+                let spans = [
+                    &mut entry.version_span,
+                    &mut entry.old_span,
+                    &mut entry.new_span,
+                ];
+                for span in spans {
+                    span.file = file;
+                }
+            }
+            renamed
+        });
         if let Some(target) = settings.target {
             self.config.target = target;
         }

@@ -40,6 +40,19 @@ repeatable = [
 # The environment is here from the start, where the system isn't asked for it.
 varying = ["Os.environment_vector"]
 
+# What names are called since a release, which `lilac fix` tells a program that uses
+# the old ones. A name that changes again has its entry changed, and a release's
+# names go when it is two releases old. Checking the library finds an entry that is wrong.
+[renamed."0.3"]
+"Standard.Io.ByteReader" = "Standard.Io.MemoryReader"
+"Standard.Memory.MemoryView" = "Standard.MemoryView"
+"Standard.Optional.unwrap_or" = "Standard.Optional.get_or"
+"Standard.Optional.unwrap_or_default" = "Standard.Optional.get_or_default"
+"Standard.Optional.unwrap_or_panic" = "Standard.Optional.get_or_panic"
+"Standard.Result.error" = "Standard.Result.get_error"
+"Standard.Result.unwrap_or" = "Standard.Result.get_or"
+"Standard.String.repeating" = "Standard.String.repeat"
+
 # How Windows debuggers and lldb show the types here.
 [link]
 natvis = "standard.natvis"

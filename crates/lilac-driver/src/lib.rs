@@ -23,6 +23,7 @@ pub mod builtin;
 mod fixes;
 mod imports;
 mod outside;
+mod renames;
 mod report;
 mod settings;
 
@@ -295,6 +296,9 @@ pub struct Config {
     /// The project's own `[test]`, its names relative to the root namespace and
     /// their spans in [`Session::source_map`].
     pub test: Option<lilac_manifest::TestCode>,
+    /// The project's own `[renamed]` (`lilac.toml`), its spans in the session's
+    /// source map. Each mounted library's is read from its own manifest.
+    pub renamed: Option<lilac_manifest::Renamed>,
     /// The build folder, which a folder compile does not load as a
     /// namespace; `None` means `<root>/build`. A manifest names it
     /// ([`Session::configure`]).
@@ -364,6 +368,7 @@ impl Default for Config {
             libraries: Vec::new(),
             imports: Vec::new(),
             test: None,
+            renamed: None,
             build_dir: None,
             usings: Vec::new(),
             require_entry: false,
@@ -391,6 +396,10 @@ pub struct Output {
     pub tests: Vec<TestInfo>,
     /// Where the files say `lent`, the old name for `ref`.
     pub old_words: Vec<Span>,
+    /// The files that are the user's own.
+    own_files: HashSet<FileId>,
+    /// Whether loading failed, so nothing in the files was looked at.
+    pub is_unloaded: bool,
     /// The namespace [`Session::compile_namespace_with_stages`] compiles:
     /// its code is the user's own, though a library's.
     own_namespace: Option<String>,
@@ -514,6 +523,7 @@ impl Session {
         let (project, failed) = lilac_module::load_with_status(
             root,
             &self.config.libraries,
+            &self.renames(),
             self.config.build_dir.as_deref(),
             &self.config.usings,
             fs,
@@ -540,6 +550,7 @@ impl Session {
             name,
             src,
             &self.config.libraries,
+            &self.renames(),
             fs,
             &mut self.source_map,
             &mut self.diags,
@@ -568,6 +579,7 @@ impl Session {
             .iter()
             .map(|file| (file.file, file.path.clone()))
             .collect();
+        self.output.own_files = self.own_files(&project);
         self.output.old_words = project
             .files
             .iter()
@@ -580,6 +592,7 @@ impl Session {
             },
         );
         if failed {
+            self.output.is_unloaded = true;
             return Err(self.diags.already_reported());
         }
         self.run(project, on_stage)
@@ -602,6 +615,7 @@ impl Session {
             root,
             namespace,
             &self.config.libraries,
+            &self.renames(),
             fs,
             &mut self.source_map,
             &mut self.diags,
@@ -706,6 +720,9 @@ impl Session {
         self.report(Stage::Conditions, DONE);
         self.report(Stage::Check, StageEvent::Begin);
         let checked = lilac_typeck::check(&resolved, &mut types, &mut self.diags, options);
+        if self.config.check_arms {
+            self.check_renames(&resolved);
+        }
         if let Some(undecided) = undecided {
             self.check_other_builds(&undecided, &resolved, facts);
         }

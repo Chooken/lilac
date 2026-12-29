@@ -128,13 +128,10 @@ fn publishes(client: &Connection, done: impl Fn(&Published) -> bool) -> Publishe
             {
                 let params: PublishDiagnosticsParams =
                     serde_json::from_value(notification.params).expect("decode");
-                let name = params
-                    .uri
-                    .path()
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or("")
-                    .to_owned();
+                let name = params.uri.path().rsplit('/').next().unwrap_or("");
+                // A library's own is not the project's.
+                let is_library = params.uri.path().ends_with("/lib/lilac.toml");
+                let name = if is_library { "lib/lilac.toml" } else { name }.to_owned();
                 found.insert(name, params);
                 quiet = done(&found);
             }
@@ -227,6 +224,50 @@ fn saving_lilac_toml_recompiles() {
     });
     assert!(has(&fixed, "main.lilac", &[]), "{fixed:?}");
 
+    shutdown(&client, handle);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A library's `[renamed]` list says what an old name is called now, and a change to it
+/// is seen. A mistake in it is shown in the library's own `lilac.toml`.
+#[test]
+fn a_changed_list_of_renames_is_seen() {
+    let dir = temp_project("renamed");
+    let (main, text) = with_library(&dir);
+    let text = text.replace("helper()", "aide()");
+    std::fs::write(dir.join("main.lilac"), &text).expect("write");
+    std::fs::write(dir.join("lilac.toml"), "[libraries]\nLib = \"lib\"\n").expect("write");
+
+    let (client, handle) = start_server();
+    initialize(&client, &dir);
+    did_open(&client, &main, &text);
+    let published = publishes(&client, |found| has(found, "main.lilac", &["E021"]));
+    let says_new = |published: &Published| {
+        let message = &published["main.lilac"].diagnostics[0].message;
+        message.contains("`Lib.aide` is `Lib.helper` since 0.3")
+    };
+    assert!(!says_new(&published), "{published:?}");
+
+    let list = dir.join("lib/lilac.toml");
+    let entry = "[renamed.\"0.3\"]\n\"Lib.aide\" = \"Lib.helper\"\n";
+    std::fs::write(&list, entry).expect("write");
+    changed_on_disk(&client, &list);
+    let published = publishes(&client, |found| has(found, "main.lilac", &["E021"]));
+    assert!(says_new(&published), "{published:?}");
+
+    std::fs::write(&list, entry.replace("Lib.helper", "Lib.hepler")).expect("write");
+    changed_on_disk(&client, &list);
+    let published = publishes(&client, |found| {
+        has(found, "main.lilac", &["E021"]) && has(found, "lib/lilac.toml", &["E076"])
+    });
+    assert_eq!(
+        published["lib/lilac.toml"].diagnostics[0].range.start,
+        lsp_types::Position::new(1, 13)
+    );
+
+    std::fs::write(&list, entry).expect("write");
+    changed_on_disk(&client, &list);
+    publishes(&client, |found| has(found, "lib/lilac.toml", &[]));
     shutdown(&client, handle);
     let _ = std::fs::remove_dir_all(&dir);
 }

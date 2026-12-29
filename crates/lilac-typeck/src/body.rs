@@ -20,7 +20,7 @@ use lilac_ty::{Builtin, FuncSig, TypeId, TypeRef};
 
 use crate::calls::Called;
 use crate::closures::Bound;
-use crate::expr::{hook_name, is_literal};
+use crate::expr::{hook_name, is_literal, tail_span};
 use crate::failure::GuardElse;
 use crate::readonly::{is_readonly_place, is_readonly_value, Slot};
 use crate::reflect::Assumption;
@@ -1209,7 +1209,7 @@ impl Checker<'_> {
                     // A stand-in tag: the variant the test states.
                     Some(assumed) => Ok((HirPattern::Assumed(name.clone()), assumed.ty)),
                     None => self
-                        .variant(scrutinee, name, arm.span)
+                        .variant(scrutinee, name, tail_span(*span, name))
                         .map(|(index, payload)| (HirPattern::Variant(index), payload)),
                 };
                 let Ok((pattern, payload)) = pattern else {
@@ -1371,7 +1371,10 @@ impl Checker<'_> {
             // Only a span holding just the name can take the fix.
             if (span.hi.0 - span.lo.0) as usize == name.len() {
                 let names = variants.iter().map(|(variant, _)| variant.as_str());
-                diagnostic = crate::suggest::suggest(diagnostic, name, span, names);
+                let def = self.type_parts(ty).map(|(def, _)| def);
+                let renamed = def.and_then(|def| self.renamed_member(&diagnostic, def, name, span));
+                diagnostic = renamed
+                    .unwrap_or_else(|| crate::suggest::suggest(diagnostic, name, span, names));
             }
             return Err(self.diags.emit(diagnostic));
         };

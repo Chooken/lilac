@@ -81,6 +81,7 @@ pub fn key(built: &Built) -> u128 {
         usings: None,
         imports: Vec::new(),
         test: None,
+        renamed: None,
         ..built.settings.clone()
     };
     add(&format!("{settings:?}"));

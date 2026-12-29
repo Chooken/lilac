@@ -1211,12 +1211,12 @@ impl Checker<'_> {
         let owner_def = self.type_parts(ty.id).map(|(def, _)| def);
         if let Some(def) = owner_def {
             let names = self.member_names(def, |kind| matches!(kind, DefKind::Const { .. }));
-            diagnostic = crate::suggest::suggest(
-                diagnostic,
-                field,
-                tail_span(span, field),
-                names.iter().map(String::as_str),
-            );
+            let at = tail_span(span, field);
+            let renamed = self.renamed_member(&diagnostic, def, field, at);
+            diagnostic = renamed.unwrap_or_else(|| {
+                let names = names.iter().map(String::as_str);
+                crate::suggest::suggest(diagnostic, field, at, names)
+            });
             // A field or method of that name is reached another way.
             diagnostic = match self.res.member(def, field).map(|id| &self.res.def(id).kind) {
                 Some(DefKind::Field(_)) => diagnostic.help(format!(
@@ -2496,13 +2496,13 @@ impl Checker<'_> {
                     "only fields initialize here",
                 );
                 if !is_member {
-                    let fields = layout.iter().map(|(name, _)| name.as_str());
-                    diagnostic = crate::suggest::suggest(
-                        diagnostic,
-                        &field.name,
-                        leading_field(field),
-                        fields,
-                    );
+                    let at = leading_field(field);
+                    let renamed = owner
+                        .and_then(|def| self.renamed_member(&diagnostic, def, &field.name, at));
+                    diagnostic = renamed.unwrap_or_else(|| {
+                        let fields = layout.iter().map(|(name, _)| name.as_str());
+                        crate::suggest::suggest(diagnostic, &field.name, at, fields)
+                    });
                 }
                 self.diags.emit(diagnostic);
                 failed = true;

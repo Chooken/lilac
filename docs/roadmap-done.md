@@ -2928,7 +2928,7 @@ them, and `--all` runs every test.
 
 ### 23.3 `lilac fix` (S-M)
 
-**Done** (2026-12-29), except for names that a library has changed, which is in the roadmap.
+**Done** (2026-12-29).
 `lilac fix` makes every fix the compiler is sure of in the project's own files, and
 `--check` shows them.
 
@@ -2947,6 +2947,41 @@ them, and `--all` runs every test.
   1,348 fixes brought back every `ref` and keyword, and five of the folders compiled again at once. The
   other two needed a person to pick between namespaces that share a name, which hid 5 more fixes. What was not
   fixed was a `using` that nothing needed.
+
+**What a library renamed.** A library lists it in its `lilac.toml`, by the release that did it:
+
+```toml
+[renamed."0.3"]
+"Standard.Io.ByteReader" = "Standard.Io.MemoryReader"
+```
+
+- A program that says the old name gets the new one in its error, and that fix is sure. It works for
+  namespaces, types, functions, globals and constants, and for what a type has: fields, functions, variants. An
+  entry covers what is inside. A name that moved to another namespace gets its `using` as well.
+- **The list is looked at before any other guess.** `Bytes.ByteReader` is a new type, so `lilac fix` was sure
+  that a program with the old `Io.ByteReader` wanted `using Standard.Bytes`. It didn't.
+- **It can't go stale.** `lilac check`, `lilac test` and the editor find an entry whose new name isn't there, or whose
+  old one is, in the list of the project or of any library it uses. `lilac build` doesn't, so a library's mistake
+  stops no program. Names in another system's arm count.
+- **It stays short.** A third release in a list is an error that says to take the oldest out.
+- A library's paths start with its own name, whatever it is mounted as. A project can have a list too.
+- `Standard` starts with eight entries, for what it renamed since `0.2.0`. The allocators'
+  functions that became `unsafe_…` are not among them: no fix writes `unsafe` unasked.
+- **What others do** (read on 2026-12-29):
+  - [Go](https://go.dev/blog/inliner) keeps the old function, marked `//go:fix inline`, with a call of the new one as its body. That can
+    change arguments too, and one kept name is one more to keep. It taught us that a file's `using`s are part of the fix.
+  - [Rust](https://doc.rust-lang.org/reference/attributes/diagnostics.html) has only words on `#[deprecated]`; a replacement that `cargo fix` can write is
+    [still unstable](https://doc.rust-lang.org/unstable-book/language-features/deprecated-suggestion.html). It once
+    [replaced a whole path by its last name](https://github.com/rust-lang/rust/issues/84637). Here only the part that changed is
+    written, and there is a test for each way to say a name.
+  - [Swift](https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/ReferenceManual/Attributes.md) says it on an alias with the old name, which may be `unavailable`, so that using it is an error with
+    the new name. That is what a missing name is here, without the alias.
+  - [Kotlin](https://kotlinlang.org/docs/api-guidelines-backward-compatibility.html) goes from a warning to an error to hidden over several releases. Lilac takes a name out at
+    once, so the list has to say it.
+  - [Dart](https://github.com/flutter/flutter/blob/master/docs/contributing/Data-driven-Fixes.md) is closest: a data file in the library, looked at through the
+    file's imports even when the old name is gone. It has no end to its list and doesn't notice an entry that is wrong; its tests do.
+  - [Rules mined from pull requests](https://arxiv.org/html/2308.14687v2) went wrong in a third of cases. Among the
+    reasons were types they didn't know and arguments that changed. So a name is looked up with its type here, and arguments are left alone.
 
 ## Stage 25: Less copying, and the rest of the review
 

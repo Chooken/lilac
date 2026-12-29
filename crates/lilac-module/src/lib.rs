@@ -33,12 +33,15 @@
 #![forbid(unsafe_code)]
 
 pub mod outline;
+pub mod renames;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+use renames::Renames;
 
 use lilac_ast::{Item, ItemKind, Program};
 use lilac_error::{codes, Diagnostic, Diags, ErrorGuaranteed};
@@ -307,6 +310,8 @@ pub struct Project {
     /// The global `using`s (`lilac.toml`'s `project.usings`): every file of
     /// an [`Origin::Project`] namespace has them after its own.
     pub usings: Vec<Using>,
+    /// What the libraries, and the project itself, say was renamed.
+    pub renames: Renames,
 }
 
 impl Project {
@@ -363,7 +368,16 @@ pub fn load(
     sources: &mut SourceMap,
     diags: &mut Diags,
 ) -> Result<Project, ErrorGuaranteed> {
-    let (project, failed) = load_with_status(root, &[], None, &[], fs, sources, diags);
+    let (project, failed) = load_with_status(
+        root,
+        &[],
+        &Renames::default(),
+        None,
+        &[],
+        fs,
+        sources,
+        diags,
+    );
     if failed {
         Err(diags.already_reported())
     } else {
@@ -379,9 +393,11 @@ pub fn load(
 /// is in the project's tree. `usings` are the global `using`s
 /// ([`Project::usings`]): each target is loaded (`E025` at the `using`
 /// when it is missing), and every project file has them.
+#[allow(clippy::too_many_arguments)]
 pub fn load_with_status(
     root: &Path,
     libraries: &[(String, PathBuf)],
+    renames: &Renames,
     build_dir: Option<&Path>,
     usings: &[Using],
     fs: &mut dyn Fs,
@@ -399,6 +415,7 @@ pub fn load_with_status(
                 namespaces: Vec::new(),
                 files: Vec::new(),
                 usings: Vec::new(),
+                renames: Renames::default(),
             },
             true,
         );
@@ -410,6 +427,7 @@ pub fn load_with_status(
         None,
         Walk::Whole { build_dir, usings },
         libraries,
+        renames,
         fs,
         sources,
         diags,
@@ -424,6 +442,7 @@ pub fn load_file(
     name: &str,
     src: &str,
     libraries: &[(String, PathBuf)],
+    renames: &Renames,
     fs: &mut dyn Fs,
     sources: &mut SourceMap,
     diags: &mut Diags,
@@ -445,6 +464,7 @@ pub fn load_file(
         None,
         Walk::Usings,
         libraries,
+        renames,
         fs,
         sources,
         diags,
@@ -478,6 +498,7 @@ pub fn load_namespace(
     root: &Path,
     namespace: &str,
     libraries: &[(String, PathBuf)],
+    renames: &Renames,
     fs: &mut dyn Fs,
     sources: &mut SourceMap,
     diags: &mut Diags,
@@ -489,6 +510,7 @@ pub fn load_namespace(
         Some(namespace),
         Walk::Usings,
         libraries,
+        renames,
         fs,
         sources,
         diags,
@@ -509,6 +531,7 @@ fn load_from(
     seed: Option<&str>,
     walk: Walk<'_>,
     libraries: &[(String, PathBuf)],
+    renames: &Renames,
     fs: &mut dyn Fs,
     sources: &mut SourceMap,
     diags: &mut Diags,
@@ -536,6 +559,7 @@ fn load_from(
     let mut loader = Loader {
         root,
         libraries,
+        renames,
         root_folder,
         library_folders,
         build_folder,
@@ -589,6 +613,7 @@ fn load_from(
     failed |= !loader.again.is_empty();
     let mut project = loader.project(files);
     project.usings = usings.to_vec();
+    project.renames = renames.clone();
     (project, failed)
 }
 
@@ -596,6 +621,7 @@ fn load_from(
 struct Loader<'a> {
     root: &'a Path,
     libraries: &'a [(String, PathBuf)],
+    renames: &'a Renames,
     /// The root folder, canonical ([`Fs::canonicalize`]).
     root_folder: PathBuf,
     /// Each library's folder, canonical, in `libraries` order.
@@ -653,15 +679,48 @@ impl Loader<'_> {
     fn reach_using(&mut self, using: &Using, fs: &mut dyn Fs, diags: &mut Diags) -> bool {
         let missing = self.reach(&using.path, Some(using.span), fs, diags) == Reach::Missing;
         if missing {
-            diags.emit(
-                Diagnostic::error(
-                    codes::E025,
-                    format!("cannot find module folder `{}`", using.path),
-                )
-                .label(using.span, true, "imported here"),
-            );
+            let diagnostic = Diagnostic::error(
+                codes::E025,
+                format!("cannot find module folder `{}`", using.path),
+            )
+            .label(using.span, true, "imported here");
+            diags.emit(self.renamed_using(diagnostic, using, fs));
         }
         missing
+    }
+
+    /// `diagnostic`, about the missing target of `using`, with what that is called now.
+    fn renamed_using(
+        &mut self,
+        diagnostic: Diagnostic,
+        using: &Using,
+        fs: &mut dyn Fs,
+    ) -> Diagnostic {
+        let Some((now, entry)) = self.renames.current(&using.path) else {
+            return diagnostic;
+        };
+        // A list can be wrong, and a type may have taken the namespace's place.
+        let dir = resolve_dir(self.root, self.libraries, &now);
+        if fs.list_dir(&dir).is_err() {
+            return diagnostic;
+        }
+
+        let old: Vec<&str> = using.path.split('.').collect();
+        let new: Vec<&str> = now.split('.').collect();
+        let same = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+        let same = same.min(old.len() - 1).min(new.len() - 1);
+        // A relative one doesn't write where it starts from.
+        let unwritten = old.len().saturating_sub(using.segments.len());
+        let first = same
+            .checked_sub(unwritten)
+            .and_then(|at| using.segments.get(at));
+        match (first, using.segments.last()) {
+            (Some(first), Some(last)) => {
+                let span = Span::new(first.lo.0, last.hi.0, first.file);
+                diagnostic.fix(span, new[same..].join("."), entry.says())
+            }
+            _ => diagnostic.help(entry.says()),
+        }
     }
 
     /// Queues the namespace at dotted `path` and its ancestors (each once).
@@ -966,6 +1025,7 @@ impl Loader<'_> {
             namespaces: self.namespaces,
             files,
             usings: Vec::new(),
+            renames: Renames::default(),
         }
     }
 }
@@ -1010,6 +1070,7 @@ pub fn single_file(name: &str, src: &str, sources: &mut SourceMap) -> Project {
             sources,
         )],
         usings: Vec::new(),
+        renames: Renames::default(),
     }
 }
 
@@ -1440,6 +1501,7 @@ mod tests {
         let (project, failed) = super::load_with_status(
             &root,
             &libraries,
+            &Renames::default(),
             None,
             &[],
             &mut fs,
@@ -1479,6 +1541,7 @@ mod tests {
             Path::new("proj"),
             "Std.Heap",
             &libraries,
+            &Renames::default(),
             &mut fs,
             &mut sources,
             &mut diags,
@@ -1523,6 +1586,7 @@ mod tests {
         let (project, failed) = super::load_with_status(
             &root,
             &libraries,
+            &Renames::default(),
             None,
             &[],
             &mut fs,
@@ -1554,6 +1618,7 @@ mod tests {
             &main.display().to_string(),
             "using Std.Io\n",
             &libraries,
+            &Renames::default(),
             &mut fs,
             &mut sources,
             &mut diags,
@@ -1620,6 +1685,7 @@ mod tests {
         let (project, failed) = super::load_with_status(
             &root,
             &libraries,
+            &Renames::default(),
             None,
             &[],
             &mut fs,
@@ -1698,6 +1764,7 @@ mod tests {
         let (project, failed) = super::load_with_status(
             &root,
             &libraries,
+            &Renames::default(),
             None,
             &[],
             &mut fs,
@@ -1732,8 +1799,16 @@ mod tests {
         );
         let mut sources = SourceMap::new();
         let mut diags = Diags::new();
-        let (project, failed) =
-            super::load_with_status(&root, &[], None, &[], &mut fs, &mut sources, &mut diags);
+        let (project, failed) = super::load_with_status(
+            &root,
+            &[],
+            &Renames::default(),
+            None,
+            &[],
+            &mut fs,
+            &mut sources,
+            &mut diags,
+        );
         assert!(!failed, "{diags:?}");
         assert_eq!(project.namespaces.len(), 1);
         assert!(project.files.is_empty());
@@ -1758,6 +1833,7 @@ mod tests {
             let (project, failed) = super::load_with_status(
                 &root,
                 &[],
+                &Renames::default(),
                 build_dir,
                 &[],
                 fs,
@@ -1807,6 +1883,7 @@ mod tests {
         let (_, failed) = super::load_with_status(
             &root,
             &libraries,
+            &Renames::default(),
             None,
             &[],
             &mut fs,
@@ -1943,6 +2020,7 @@ mod tests {
         let (project, failed) = super::load_with_status(
             &root,
             &libraries,
+            &Renames::default(),
             None,
             &[],
             &mut fs,
@@ -1984,8 +2062,16 @@ mod tests {
 
         let mut sources = SourceMap::new();
         let mut diags = Diags::new();
-        let (project, failed) =
-            super::load_with_status(&root, &[], None, &[], &mut fs, &mut sources, &mut diags);
+        let (project, failed) = super::load_with_status(
+            &root,
+            &[],
+            &Renames::default(),
+            None,
+            &[],
+            &mut fs,
+            &mut sources,
+            &mut diags,
+        );
         assert!(failed);
         assert_eq!(
             e025_messages(&diags),
@@ -2014,8 +2100,16 @@ mod tests {
 
         let mut sources = SourceMap::new();
         let mut diags = Diags::new();
-        let (project, failed) =
-            super::load_with_status(&root, &[], None, &[], &mut fs, &mut sources, &mut diags);
+        let (project, failed) = super::load_with_status(
+            &root,
+            &[],
+            &Renames::default(),
+            None,
+            &[],
+            &mut fs,
+            &mut sources,
+            &mut diags,
+        );
         assert!(failed);
         assert_eq!(
             e025_messages(&diags),
@@ -2044,8 +2138,16 @@ mod tests {
 
         let mut sources = SourceMap::new();
         let mut diags = Diags::new();
-        let (project, failed) =
-            super::load_with_status(&root, &[], None, &[], &mut fs, &mut sources, &mut diags);
+        let (project, failed) = super::load_with_status(
+            &root,
+            &[],
+            &Renames::default(),
+            None,
+            &[],
+            &mut fs,
+            &mut sources,
+            &mut diags,
+        );
         assert!(failed);
         assert_eq!(
             e025_messages(&diags),
@@ -2074,6 +2176,7 @@ mod tests {
             "lib/io.lilac",
             "print: function () nothing {}\n",
             &libraries,
+            &Renames::default(),
             &mut fs,
             &mut sources,
             &mut diags,
@@ -2112,6 +2215,7 @@ mod tests {
         let (project, failed) = super::load_with_status(
             &root,
             &libraries,
+            &Renames::default(),
             None,
             &[],
             &mut fs,
@@ -2140,6 +2244,7 @@ mod tests {
         let (project, failed) = super::load_with_status(
             &root,
             &libraries,
+            &Renames::default(),
             None,
             &[],
             &mut fs,
@@ -2174,6 +2279,7 @@ mod tests {
         let (_, failed) = super::load_with_status(
             &root,
             &libraries,
+            &Renames::default(),
             None,
             &[],
             &mut fs,
@@ -2205,6 +2311,7 @@ mod tests {
         let (_, failed) = super::load_with_status(
             &root,
             &libraries,
+            &Renames::default(),
             None,
             &[],
             &mut fs,

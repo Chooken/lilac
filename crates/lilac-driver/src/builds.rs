@@ -19,6 +19,7 @@ use lilac_error::{codes, Diagnostic, Diags, Level};
 use lilac_ir::Entry;
 use lilac_module::{FileUnit, Origin};
 use lilac_resolve::{ArmId, Resolved};
+use lilac_span::hash::HashSet;
 use lilac_span::{SourceMap, Span};
 use lilac_target::{Features, Os, Target};
 
@@ -29,27 +30,33 @@ impl Session {
     /// The program before its conditionals are decided, when one of the
     /// user's own has to be checked as other builds.
     pub(crate) fn undecided(&self, resolved: &Resolved) -> Option<Resolved> {
-        let own = |condition: &lilac_resolve::Condition| self.is_own(resolved, condition);
+        let own = |condition: &lilac_resolve::Condition| self.is_own(condition);
         (self.config.check_arms && resolved.conditions.iter().any(own)).then(|| resolved.clone())
     }
 
     /// Whether `condition` is in the project, or in the library being
     /// compiled on its own.
-    fn is_own(&self, resolved: &Resolved, condition: &lilac_resolve::Condition) -> bool {
-        self.is_own_file(resolved, condition.file)
+    fn is_own(&self, condition: &lilac_resolve::Condition) -> bool {
+        self.is_own_file(condition.file)
     }
 
     /// Whether `file` is the project's, or the library's being compiled on its own.
-    pub(crate) fn is_own_file(&self, resolved: &Resolved, file: lilac_span::FileId) -> bool {
-        let Some(scope) = resolved.files.get(&file) else {
-            return false;
+    pub(crate) fn is_own_file(&self, file: lilac_span::FileId) -> bool {
+        self.output.own_files.contains(&file)
+    }
+
+    /// The files of `project` that are the user's own.
+    pub(crate) fn own_files(&self, project: &lilac_module::Project) -> HashSet<lilac_span::FileId> {
+        let is_own = |namespace: &lilac_module::Namespace| {
+            namespace.origin == Origin::Project
+                || self.output.own_namespace.as_deref().is_some_and(|own| {
+                    let rest = namespace.path.strip_prefix(own);
+                    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+                })
         };
-        let path = resolved.namespace_path(scope.ns);
-        resolved.origin(scope.ns) == Origin::Project
-            || self.output.own_namespace.as_deref().is_some_and(|own| {
-                path.strip_prefix(own)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-            })
+        let own = project.files.iter();
+        let own = own.filter(|unit| is_own(&project.namespaces[unit.ns]));
+        own.map(|unit| unit.file).collect()
     }
 
     /// Checks the user's arms that are not live in `built`, this build's
@@ -67,7 +74,7 @@ impl Session {
                 .filter(|(_, arm)| {
                     !arm.live
                         && arm.span.is_some()
-                        && self.is_own(built, &built.conditions[arm.condition.0])
+                        && self.is_own(&built.conditions[arm.condition.0])
                 })
                 .map(|(id, _)| id)
                 .collect(),

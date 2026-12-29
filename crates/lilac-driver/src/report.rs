@@ -76,7 +76,7 @@ impl Session {
                         MAY_COPY => Some("may copy"),
                         _ => None,
                     },
-                    is_own: self.is_own_file(&analysis.resolved, file),
+                    is_own: self.is_own_file(file),
                 }
             })
             .collect()

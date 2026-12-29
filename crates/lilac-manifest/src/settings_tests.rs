@@ -765,6 +765,7 @@ fn an_empty_manifest_is_the_defaults() {
             link_entry: None,
             imports: Vec::new(),
             test: None,
+            renamed: None,
             ios: Ios::default(),
         }
     );
@@ -1087,6 +1088,7 @@ fn the_template_has_every_setting() {
         let key = match setting.kind {
             Kind::Library => "Standard",
             Kind::Namespaces => "\"kernel32.dll\"",
+            Kind::Renames => "\"0.3\"",
             _ => setting.key,
         };
         let section = text
@@ -1180,6 +1182,65 @@ fn reading_a_template() {
         crate::template_dir(Some(PathBuf::from("t")), Some(Path::new("bin"))),
         Some(PathBuf::from("t"))
     );
+}
+
+/// `[renamed]` lists old names and new ones by release, and is a library's to have.
+#[test]
+fn renamed_lists_names_by_release() {
+    let read = manifest(
+        "[renamed.\"0.3\"]\n\"Shapes.Dot\" = \"Shapes.Point\"\n[renamed]\n\"0.2\" = { \"Shapes.a.b\" = \"Shapes.c\" }\n",
+        &[],
+    );
+    let renamed = read.renamed.clone().expect("a list");
+    let entries: Vec<_> = renamed
+        .entries
+        .iter()
+        .map(|entry| (&*entry.version, &*entry.old, &*entry.new))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            ("0.3", "Shapes.Dot", "Shapes.Point"),
+            ("0.2", "Shapes.a.b", "Shapes.c")
+        ]
+    );
+    assert!(read.is_library());
+    let settings = Settings::resolve(Some(&read), &Overrides::default(), host());
+    assert!(settings.renamed.is_some_and(|renamed| renamed.is_library));
+
+    let project = manifest(
+        "[project]\nname = \"game\"\n[renamed.\"1\"]\n\"a\" = \"b\"\n",
+        &[],
+    );
+    assert!(!project.is_library());
+    let settings = Settings::resolve(Some(&project), &Overrides::default(), host());
+    assert!(settings.renamed.is_some_and(|renamed| !renamed.is_library));
+}
+
+#[test]
+fn renamed_refuses_what_is_no_entry() {
+    for (text, wanted) in [
+        ("[renamed]\n\"A.b\" = \"A.c\"\n", "`A.b` is not a release"),
+        (
+            "[renamed.\"0.3\"]\n\"A.@add\" = \"A.c\"\n",
+            "`A.@add` is not the path of a name",
+        ),
+        (
+            "[renamed.\"0.3\"]\n\"A.b\" = \"A.\"\n",
+            "`A.` is not the path of a name",
+        ),
+        (
+            "[renamed.\"0.3\"]\n\"A.b\" = \"A.b\"\n",
+            "`A.b` is renamed to itself",
+        ),
+        (
+            "[renamed.\"0.3\"]\n\"A.b\" = \"A.c\"\n[renamed.\"0.4\"]\n\"A.b\" = \"A.d\"\n",
+            "`A.b` is renamed twice",
+        ),
+    ] {
+        let (message, _) = error(text);
+        assert_eq!(message, wanted, "{text}");
+    }
 }
 
 /// `[imports]` maps each system library to its namespaces, its kind read
