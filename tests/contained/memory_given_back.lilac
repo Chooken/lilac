@@ -54,13 +54,47 @@ Failing: structure {
     }
 }
 
+/// Is asked to stop just as it takes back a thread that had much memory of its own. It
+/// has none itself, so nobody frees that after it.
+Interrupted: structure {
+    run: function (self) nothing {
+        inner: ContainedThread[Hungry] =
+            ContainedThread[Hungry].unsafe_start_in_own_memory(Hungry { numbers = List[Int].new() })
+
+        loop if not inner.is_finished() {
+            sleep(1)
+        }
+
+        failing: Thread[Failing] = Thread[Failing].start(Failing {})
+
+        loop if not is_stopping() {
+            @spin_hint()
+        }
+
+        if inner.join() -> _job: Hungry {
+            return
+        } else -> _panic: PanicReport {
+            failing.join()
+        }
+    }
+}
+
 run_all: function (count: Int) nothing {
     index: Int = 0
 
     loop if index < count {
         expect_panic[Hungry](Hungry { numbers = List[Int].new() })
         expect_panic[Forgetful](Forgetful {})
+        interrupt()
         index += 1
+    }
+}
+
+interrupt: function () nothing {
+    if ContainedThread[Interrupted].start(Interrupted {}).join() -> _job: Interrupted {
+        @panic("the job came back")
+    } else -> _panic: PanicReport {
+        return
     }
 }
 
@@ -81,7 +115,7 @@ main: function () nothing {
 
     // One forgotten report each would be 12 MB.
     if grown > 4000000 {
-        @panic($"400 jobs left {grown} bytes behind")
+        @panic($"600 jobs left {grown} bytes behind")
     }
 
     print_line("nothing stays")

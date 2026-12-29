@@ -478,6 +478,45 @@ Sleepy: structure {
     }
 }
 
+/// Starts a thread as it is dropped, and lets it go.
+Parting: structure {
+    is_done: Shared[Sync.AtomicBool]
+
+    run: function (self) nothing {}
+
+    @on_drop: function (self) nothing {
+        Thread[Late].start(Late { is_done = self.is_done }).detach()
+    }
+}
+
+Late: structure {
+    is_done: Shared[Sync.AtomicBool]
+
+    run: function (self) nothing {
+        sleep(200)
+        self.is_done.read().set(true)
+    }
+}
+
+Leaving: structure {
+    is_done: Shared[Sync.AtomicBool]
+
+    @call: function (self) nothing {
+        Thread[Parting].start(Parting { is_done = self.is_done }).detach()
+    }
+}
+
+test "a thread that a dropped job started is waited for" {
+    is_done: Shared[Sync.AtomicBool].new(Sync.AtomicBool.new(false))
+    task: Task[Leaving] { name = "leaving", work = Leaving { is_done = is_done } }
+
+    if ContainedThread[Task[Leaving]].start(task).join() -> _back: Task[Leaving] {
+        expect(is_done.read().get())
+    } else -> panic: PanicReport {
+        @panic($"{panic}")
+    }
+}
+
 test "a panic in a pool made inside ends the thread" {
     report: PanicReport = panic_of("owner", {
         pool: ThreadPool = ThreadPool.with_count(3)

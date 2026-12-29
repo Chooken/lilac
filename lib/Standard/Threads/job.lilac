@@ -207,6 +207,12 @@ private {
         } else {
             // Detached: nobody takes the job.
             @drop(ref job)
+
+            if is_kin {
+                // Dropping it may have started a thread.
+                finish_kin()
+            }
+
             state.set(finished)
         }
         if is_kin {

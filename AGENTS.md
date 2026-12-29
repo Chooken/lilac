@@ -364,7 +364,8 @@
   program with none. `kin.lilac` is the tree of threads: each waits for those it started before
   its stack goes, and `end_if_asked` ends one that was asked to stop. **So any lock or
   allocation in `Standard` may end a contained thread** where it holds no lock, and any wait
-  where it does: count nothing in a local across one that others depend on
+  where it does: what a thread took over is noted (`hold`) or handed on before the next one, and nothing others
+  depend on is counted in a local across one
   (`PoolRegion.not_queued`). A lock nobody may panic under is taken by `lock_briefly`.
   `own_memory.lilac` is the memory that goes whole. Change `RawMutex`, `Condvar` or `RwLock` together with
   `lock_models.rs`, and run `tests/contained` (`contained.rs`) some twenty times after a change.

@@ -29,8 +29,15 @@ private {
         memory = @address_to_ptr(address) as ref OwnMemory
     }
 
-    /// Every one there is, the newest first.
-    own_memories: Sync.Mutex[OwnMemories] = Sync.Mutex[OwnMemories].new(OwnMemories { first = 0x0 })
+    /// Every one there is, the newest first, and the lock around the list. It is
+    /// taken by `lock_briefly`: a thread that is asked to stop must not end between
+    /// joining another and giving back what that one had.
+    own_memories: OwnMemories = OwnMemories { first = 0x0 }
+    own_memories_lock: Sync.RawMutex
+
+    /// `own_memories`, to change with the lock held.
+    listed_memories: function () ref OwnMemories =>
+        ref own_memories as ref unknown as ref OwnMemories
 
     OwnMemories: structure {
 
@@ -131,23 +138,27 @@ private {
 
         kept: ref OwnMemory = ref Heap.get_program_allocator().unsafe_create(@move(memory))
         address = @ptr_to_address(ref kept as ref unknown)
-        own_memories.lock().value().add(address)
+
+        own_memories_lock.lock_briefly()
+        listed_memories().add(address)
+        own_memories_lock.unlock()
     }
 
     /// The threads in `address` (0 for none) are done: after a panic all of it
     /// goes, else each part when nothing uses it.
     leave_memory: function (address: @bit_native, has_panicked: Bool) nothing {
 
-        guard: Sync.MutexGuard[OwnMemories] = own_memories.lock()
+        own_memories_lock.lock_briefly()
 
         if address != 0x0 {
             if has_panicked {
-                guard.value().free(address)
+                listed_memories().free(address)
             } else {
                 memory_at(address).is_left = true
             }
         }
 
-        guard.value().free_unused()
+        listed_memories().free_unused()
+        own_memories_lock.unlock()
     }
 }

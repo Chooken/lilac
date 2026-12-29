@@ -108,19 +108,21 @@ ContainedThread[T]: structure {
     join: function (self: ContainedThread[T]) job: T else panic: PanicReport {
 
         @discard(self)
+        has_job: Bool = join_job(self.block)
 
-        if join_job(self.block) {
+        // First, since this thread may be asked to stop at any of the rest.
+        leave_memory(self.memory, not has_job)
+
+        if has_job {
             job = @read(ref job_of[T](self.block))
             free_block(self.block)
             free_containment(self.containment)
-            leave_memory(self.memory, false)
             return
         }
 
         panic = PanicReport.take(self.containment)
         free_block(self.block)
         free_containment(self.containment)
-        leave_memory(self.memory, true)
         fail
     }
 
@@ -130,6 +132,7 @@ ContainedThread[T]: structure {
     @on_drop: function (self) nothing {
 
         has_job: Bool = join_job(self.block)
+        leave_memory(self.memory, not has_job)
 
         if has_job {
             @drop(ref job_of[T](self.block))
@@ -139,7 +142,6 @@ ContainedThread[T]: structure {
 
         free_block(self.block)
         free_containment(self.containment)
-        leave_memory(self.memory, not has_job)
     }
 }
 
@@ -191,6 +193,8 @@ PanicReport: structure {
                 return
             }
 
+            // Copying the texts allocates, where this thread may be asked to stop.
+            hold(address, ref leave_report, .Work)
             written: ref ReportText = ref report_at(address)
             message: UnsafeSlice[Byte] = written.text().slice(Range.of(0, written.message_size))
             trace: UnsafeSlice[Byte] = written.text().slice(Range.of(written.message_size, written.size))
@@ -206,6 +210,7 @@ PanicReport: structure {
                 trace = String.from_bytes_lossy(trace)
             }
 
+            let_go(address)
             free_report(address)
         }
     }
@@ -247,6 +252,10 @@ private {
         }
 
         thread = ContainedThread[T] { block = block, containment = address, memory = memory }
+    }
+
+    leave_report: function (address: @bit_native, _number: @bit32) nothing {
+        free_report(address)
     }
 
     free_containment: function (address: @bit_native) nothing {

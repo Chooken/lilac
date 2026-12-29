@@ -4,6 +4,9 @@ using Standard
 /// steps where each step needs the whole of the last one: `wait` returns on
 /// every thread once `count` of them have called it. It can be used again
 /// at once, for the next step.
+///
+/// Every thread has to come: one that ended by a panic (`Threads.ContainedThread`)
+/// before it did leaves the others waiting.
 Barrier: structure {
 
     private {
