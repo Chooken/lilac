@@ -1,0 +1,308 @@
+// The two files that a recording writes, read again. The profile is read as
+// `docs/profile-format.md` says, with nothing of `Standard.Profiling`.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Json
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Standard.Threads
+
+record_something: function () recording: Profiling.Recording {
+    recording = Profiling.start()
+    set_name("the \"main\" one")
+
+    index: Int = 0
+    loop if index < 3 {
+        Profiling.begin_frame()
+        _part: Profiling.Part = Profiling.measure_as("drawing\n", "a \"kind\"")
+        Profiling.measure("shadows").end()
+        Profiling.count("enemies", index)
+        index += 1
+    }
+
+    Profiling.add_part("card", "bloom", "", Profiling.now(), 1500)
+}
+
+/// How many events have that phase and name.
+count_events: function (
+    events: readonly List[JsonValue],
+    phase: readonly String,
+    name: readonly String
+) count: Int {
+    count = 0
+
+    index: Int = 0
+    loop if index < events.get_count() {
+        event: readonly JsonValue = ref events.read(index)
+        its_phase: String = event.find_text("ph") else {
+            @panic("an event has no phase")
+        }
+
+        its_name: String = event.find_text("name") else {
+            @panic("an event has no name")
+        }
+
+        if its_phase == phase and its_name == name {
+            count += 1
+        }
+
+        index += 1
+    }
+}
+
+test "Chrome's trace is right JSON, with everything in it" {
+    recording: Profiling.Recording = record_something()
+    bytes: List[Byte] = List[Byte].new()
+    sink: Io.ByteListWriter = Io.ByteListWriter.over(ref bytes)
+    recording.write_trace(sink.writer()) else {
+        @panic("it wasn't written")
+    }
+
+    trace: JsonValue = JsonValue.parse_bytes(bytes.view()) else -> error: JsonError {
+        @panic($"it is no JSON: {error}")
+    }
+
+    value: readonly JsonValue = trace.find("traceEvents") else {
+        @panic("there are no events")
+    }
+
+    events: readonly List[JsonValue] = value.as_array() else {
+        @panic("the events are no list")
+    }
+
+    expect_equal(count_events(events, "X", "drawing\n"), 3)
+    expect_equal(count_events(events, "X", "shadows"), 3)
+    expect_equal(count_events(events, "X", "frame 2"), 1)
+    expect_equal(count_events(events, "X", "bloom"), 1)
+    expect_equal(count_events(events, "C", "enemies"), 3)
+    expect_equal(count_events(events, "M", "thread_name"), 3)
+}
+
+/// What a reader finds that knows the format alone.
+ReadProfile: structure {
+    system: String
+    names: List[String]
+    kinds: List[String]
+    threads: List[String]
+    nanos_per_tick: Float
+
+    /// How many records of each kind, by its number.
+    records: List[Int]
+
+    /// The names of the parts that began.
+    began: List[String]
+
+    /// The numbers that `enemies` had.
+    enemies: List[Float]
+    is_ended: Bool
+
+    read: function (bytes: readonly List[Byte]) profile: ReadProfile else error: ByteError {
+        profile = ReadProfile {
+            system = ""
+            names = List[String].new()
+            kinds = List[String].new()
+            threads = List[String].new()
+            nanos_per_tick = 0.0
+            records = List[Int].new()
+            began = List[String].new()
+            enemies = List[Float].new()
+            is_ended = false
+        }
+
+        loop if profile.records.get_count() < 10 {
+            profile.records.add(0)
+        }
+
+        input: ByteReader = ByteReader.of(bytes.view())
+        mark: List[Byte] = input.raw(8) else fail
+        expect_text($"{String.from_bytes_lossy(mark.get_unsafe_slice())}", "LILACPRF")
+        version: Uint32 = input.uint32() else fail
+        expect_equal(version, 1)
+
+        loop if not input.is_at_end() {
+            kind: Byte = input.byte() else fail
+            size: Uint32 = input.uint32() else fail
+            end: Int = input.get_place() + (size as Uint64).to_int_wrapping()
+
+            match kind {
+                1 => {
+                    profile.system = input.text() else fail
+                    _processor: String = input.text() else fail
+                    _mode: String = input.text() else fail
+                    _fingerprint: Uint64 = input.uint64() else fail
+                    cores: Int = input.int() else fail
+                    expect(cores > 0)
+                }
+                2 => {
+                    _ticks: Uint64 = input.uint64() else fail
+                    _nanos: Uint64 = input.uint64() else fail
+                    profile.nanos_per_tick = input.float64() else fail
+                    _now: Uint64 = input.uint64() else fail
+                    _date: Uint64 = input.uint64() else fail
+                }
+                3 => {
+                    profile.read_names(ref input) else fail
+                }
+                4 => {
+                    profile.read_threads(ref input) else fail
+                }
+                5 => {
+                    profile.read_records(ref input) else fail
+                }
+                7 => {
+                    profile.is_ended = true
+                }
+            } else {
+                input.skip(end - input.get_place()) else fail
+            }
+
+            expect_equal(input.get_place(), end)
+        }
+    }
+
+    read_names: function (self, input: ref ByteReader) nothing else error: ByteError {
+        left: Int = input.count(2) else fail
+        loop if left > 0 {
+            name: String = input.text() else fail
+            kind: String = input.text() else fail
+            self.names.add(name)
+            self.kinds.add(kind)
+            left -= 1
+        }
+    }
+
+    read_threads: function (self, input: ref ByteReader) nothing else error: ByteError {
+        left: Int = input.count(5) else fail
+        loop if left > 0 {
+            number: Uint32 = input.uint32() else fail
+            name: String = input.text() else fail
+            self.threads.add(name)
+            expect_equal((number as Uint64).to_int_wrapping(), self.threads.get_count())
+            left -= 1
+        }
+    }
+
+    read_records: function (self, input: ref ByteReader) nothing else error: ByteError {
+        _log: Int = input.int() else fail
+        _sequence: Int = input.int() else fail
+        _thread: Uint32 = input.uint32() else fail
+        left: Int = input.count(16) else fail
+        last_name: String = ""
+
+        loop if left > 0 {
+            ticks: Uint64 = input.uint64() else fail
+            what: Uint32 = input.uint32() else fail
+            number: Uint32 = input.uint32() else fail
+            kind: Int = (what as Uint64).to_int_wrapping() % 256
+            name: Int = (number as Uint64).to_int_wrapping() - 1
+            self.records.get(kind) += 1
+
+            if kind == 1 {
+                self.began.add(self.names.get(name))
+            } else if kind == 4 {
+                last_name = self.names.get(name)
+            } else if kind == 5 and last_name == "enemies" {
+                self.enemies.add(@bits_to_fbit_64(ticks as @bit64) as Float)
+            }
+
+            left -= 1
+        }
+    }
+}
+
+test "a profile is read again as its format says" {
+    recording: Profiling.Recording = record_something()
+    bytes: List[Byte] = List[Byte].new()
+    sink: Io.ByteListWriter = Io.ByteListWriter.over(ref bytes)
+    recording.write_to(sink.writer()) else {
+        @panic("it wasn't written")
+    }
+
+    profile: ReadProfile = ReadProfile.read(bytes) else -> error: ByteError {
+        @panic($"it is wrong: {error}")
+    }
+
+    expect(profile.is_ended)
+    expect(not profile.system.is_empty())
+    expect(profile.nanos_per_tick > 0.0)
+    expect_equal(profile.began.get_count(), 6)
+    expect_text($"{profile.began.get(0)}", "drawing\n")
+    drawing: Int = profile.names.index_of("drawing\n") else {
+        @panic("no name")
+    }
+
+    expect_text($"{profile.kinds.get(drawing)}", "a \"kind\"")
+    expect_text($"{profile.began.get(5)}", "shadows")
+    expect_equal(profile.records.get(2), 6)
+    expect_equal(profile.records.get(3), 3)
+    expect_equal(profile.records.get(8), 1)
+    expect_equal(profile.records.get(9), 1)
+    expect_equal(profile.enemies.get_count(), 3)
+    expect_equal(profile.enemies.get(2), 2.0)
+    expect_text($"{profile.threads.get(0)}", "the \"main\" one")
+}
+
+/// Takes the first bytes, then is full.
+SmallDisk: structure {
+    left: Int
+
+    WRITER_TABLE: ref Io.WriterTable[SmallDisk] => ref small_disk
+
+    writer: function (self) Io.Writer => Io.Writer.from[SmallDisk](ref self)
+
+    write: function (self, bytes: UnsafeSlice[Byte]) result: Result[Int, Io.Error] {
+        if self.left == 0 {
+            result = .Error(.NoSpace)
+            return
+        }
+
+        taken: Int = bytes.get_count().min(self.left)
+        self.left -= taken
+        result = .Ok(taken)
+    }
+
+    flush: function (self) Result[Empty, Io.Error] => .Ok(Empty {})
+}
+
+small_disk: Io.WriterTable[SmallDisk] = Io.WriterTable {
+    write = ref SmallDisk.write
+    flush = ref SmallDisk.flush
+    support = ref Io.plain_support[SmallDisk]
+}
+
+test "a disk that is full is an error, for both files" {
+    recording: Profiling.Recording = record_something()
+
+    left: Int = 0
+    loop if left < 400 {
+        disk: SmallDisk { left = left }
+
+        if recording.write_to(disk.writer()) {
+            @panic("nothing was said")
+        } else -> error: Io.Error {
+            expect(error == .NoSpace)
+        }
+
+        disk.left = left
+
+        if recording.write_trace(disk.writer()) {
+            @panic("nothing was said")
+        } else -> error: Io.Error {
+            expect(error == .NoSpace)
+        }
+
+        left += 37
+    }
+}
+
+test "a report is a table for people" {
+    recording: Profiling.Recording = record_something()
+    text: String = $"{recording.report()}"
+    expect(text.contains("drawing"))
+    expect(text.contains("slowest of 100"))
+    expect(text.contains("enemies: 2 at the end, from 0 to 2"))
+    expect(text.contains("2 frames"))
+}

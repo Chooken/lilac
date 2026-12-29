@@ -3326,6 +3326,33 @@ style is that of Waffle's guide and of the script that kept it there.
 
 ---
 
+## Stage 33: Profiling
+
+The rest of it is on the roadmap.
+
+### 33.1 Parts, frames and numbers
+
+`Standard.Profiling` measures what you name (`docs/profiling-plan.md`). `Profiling.measure("Finding paths")` ends with its block. A `Recording`
+gives a report that prints as a table, a timeline, a trace that Chrome's and Perfetto's viewers open, and a profile in Lilac's own
+[format](profile-format.md).
+
+- **What it costs** (`bench/profiling`, on a computer that was never idle): 0.5 to 0.8 ns while nobody records. While somebody does, 15 to 30 ns
+  on one thread, and 25 to 40 on eight. A thread's outermost part takes 20 to 45, and 30 to 60 on eight. With every core busy with other work all of
+  that can double. A name with a hole in it takes 40 to 100, since the text has to be put together.
+- **The clock was the hard part.** Windows' own takes 20 to 30 ns, and each part needs two looks. The processor's counter takes 9, and is used where the
+  processor says that it is steady.
+- **A program without it is no byte larger**: `bench/threads` has the same size as before, section for section, for Windows, Linux and
+  macOS, in Debug and Release. One that unloads libraries has a counter more, and up to 80 bytes for its name.
+- **Unused assembly of a library is left out of a program now.** It never was, so the clock's few lines would have been in every program, and each build
+  would have started a second compiler to check them.
+- **When the memory is full** the oldest goes, but the slowest frames stay whole. Every block says which parts are open, so nothing
+  that is left becomes wrong.
+- **Two mistakes that the tests found.** With one clock scale for each block, a part could end after the one around it. And who looked while threads went from one log to another
+  could miss a part's end.
+- **It has run on Windows only.** It is linked for all six native targets.
+
+---
+
 ## Stage 24: Collections of things that can't be copied
 
 The plan was `docs/conditional-hooks-plan.md`.

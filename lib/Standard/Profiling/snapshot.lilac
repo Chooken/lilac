@@ -1,0 +1,137 @@
+// The blocks of a recording at one moment, to read while the threads go on.
+
+using Standard
+using Standard.Collections
+using Standard.Threads as Threads
+
+private {
+    /// A block with the records that were written when somebody looked.
+    SeenBlock: structure {
+        address: @bit_native
+        log: Int
+        sequence: Int
+        count: Int
+        thread: @bit32
+
+        records: function (self: readonly SeenBlock) UnsafeSlice[Record] =>
+            records_of(self.address).slice(Range.of(0, self.count))
+    }
+
+    SeenThread: structure {
+        number: @bit32
+        name: String
+    }
+
+    /// While there is one, no full block is used again.
+    Snapshot: structure {
+        /// By log, and in each by age.
+        blocks: List[SeenBlock]
+        threads: List[SeenThread]
+        scale: TickScale
+
+        /// Records after this moment don't count.
+        now: Moment
+        blocks_given_up: Int
+        lost_records: Int
+
+        /// The bytes that the recorder holds.
+        memory: Int
+
+        take: function () snapshot: Snapshot {
+            recorder_lock.lock_briefly()
+            shared().readers += 1
+            seen: Recorder = shared()
+            first_thread: @bit_native = threads().first
+            recorder_lock.unlock()
+
+            snapshot = Snapshot {
+                blocks = List[SeenBlock].new()
+                threads = List[SeenThread].new()
+                scale = TickScale { began = seen.began, nanos_per_tick = 1.0 }
+                now = seen.began
+                blocks_given_up = seen.blocks_given_up
+                lost_records = seen.lost_records
+                memory = seen.block_count * BLOCK_SIZE + seen.log_count * @size_of(ThreadLog)
+            }
+
+            // Room first: nothing may be allocated under the lock. What comes meanwhile is too new.
+            snapshot.blocks.reserve(seen.block_count + seen.log_count)
+            most: Int = snapshot.blocks.get_capacity()
+
+            // Before the first look at a block. A thread may have moved from one log to another
+            // between the looks at them, so only what is older than this fits together: whoever
+            // reads the records leaves out the rest.
+            snapshot.now = Moment.now()
+            snapshot.scale = TickScale.between(seen.began, snapshot.now)
+            recorder_lock.lock_briefly()
+
+            address: @bit_native = shared().oldest
+            loop if address != 0x0 and snapshot.blocks.get_count() < most {
+                snapshot.blocks.add(see_block(address))
+                address = block_at(address).next
+            }
+
+            address = shared().kept
+
+            loop if address != 0x0 and snapshot.blocks.get_count() < most {
+                snapshot.blocks.add(see_block(address))
+                address = block_at(address).next
+            }
+
+            address = shared().logs
+
+            loop if address != 0x0 and snapshot.blocks.get_count() < most {
+                log: readonly ThreadLog = ref log_at(address)
+
+                if log.recording == current_recording() and log.block != 0x0 {
+                    snapshot.blocks.add(see_block(log.block))
+                }
+
+                address = log.next
+            }
+
+            recorder_lock.unlock()
+
+            snapshot.blocks.sort_by((a, b) =>
+                    a.log < b.log or a.log == b.log and a.sequence < b.sequence)
+
+            snapshot.add_threads(first_thread)
+        }
+
+        is_after: function (self: readonly Snapshot, ticks: @bit64) Bool =>
+            @i_greater_than_u_64(ticks, self.now.ticks)
+
+        @on_drop: function (self) nothing {
+            recorder_lock.lock_briefly()
+            shared().readers -= 1
+            recorder_lock.unlock()
+        }
+
+        private {
+            // The threads are never changed once they are in the list.
+            add_threads: function (self, first: @bit_native) nothing {
+                address: @bit_native = first
+                loop if address != 0x0 {
+                    thread: readonly KnownThread = ref thread_at(address)
+                    self.threads.add(SeenThread { number = thread.number, name = $"{thread.name}" })
+                    address = thread.next
+                }
+
+                self.threads.reverse()
+            }
+        }
+    }
+
+    see_block: function (address: @bit_native) seen: SeenBlock {
+        block: readonly Block = ref block_at(address)
+        used: @bit_native = @extend_zero(@atomic_load_acquire_32(ref block.used))
+
+        seen = SeenBlock {
+            address = address
+            log = block.log
+            sequence = block.sequence
+            count = used as Int
+            thread = block.thread
+        }
+    }
+}

@@ -1,0 +1,197 @@
+// `Standard.Profiling` on many threads at once.
+
+using Standard
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Standard.Sync as Sync
+using Standard.Testing
+using Standard.Threads
+
+/// `rounds` times two parts, one in the other.
+Worker: structure {
+    name: Int
+    rounds: Int
+
+    run: function (self) nothing {
+        set_name($"worker {self.name}")
+
+        index: Int = 0
+        loop if index < self.rounds {
+            _outer: Profiling.Part = Profiling.measure("outer")
+            Profiling.measure($"inner {self.name}").end()
+            index += 1
+        }
+    }
+}
+
+test "eight threads record at once, and nothing is lost or mixed up" {
+    recording: Profiling.Recording = Profiling.start()
+    group: ThreadGroup[Worker] = ThreadGroup[Worker].new()
+
+    index: Int = 0
+    loop if index < 8 {
+        group.start(Worker { name = index, rounds = 50000 })
+        index += 1
+    }
+
+    // Somebody looks meanwhile. What is there then is right as well.
+    looks: Int = 0
+    loop if looks < 5 {
+        check_threads(recording.timeline())
+        looks += 1
+    }
+
+    group.join()
+
+    timeline: Profiling.Timeline = recording.timeline()
+    check_threads(timeline)
+    expect_equal(timeline.parts.get_count(), 800000)
+    expect_equal(timeline.recorder.given_up, 0)
+    expect_equal(timeline.tracks.get_count(), 8)
+
+    report: Profiling.ProfileReport = timeline.report()
+    outer: Profiling.PartReport = report.part("outer") else {
+        @panic("it is missing")
+    }
+
+    expect_equal(outer.times.count, 400000)
+    inner: Profiling.PartReport = report.part("inner 5") else {
+        @panic("it is missing")
+    }
+
+    expect_equal(inner.times.count, 50000)
+}
+
+/// Each inner part lies in an outer one, on the thread that its name says.
+check_threads: function (timeline: readonly Profiling.Timeline) nothing {
+    index: Int = 0
+    loop if index < timeline.parts.get_count() {
+        part: readonly Profiling.TimelinePart = ref timeline.parts.read(index)
+        name: readonly String = ref timeline.names.read(part.name).name
+
+        if name == "outer" {
+            expect_equal(part.depth, 0)
+        } else {
+            expect_equal(part.depth, 1)
+            thread: readonly Profiling.TimelineTrack = ref timeline.tracks.read(part.track)
+            expect(name.ends_with($"{thread.name.dropping_first(7)}"))
+        }
+
+        index += 1
+    }
+}
+
+test "a thousand short threads share the memory of a few" {
+    recording: Profiling.Recording = Profiling.start()
+
+    index: Int = 0
+    loop if index < 1000 {
+        Thread[Worker].start(Worker { name = index, rounds = 1 }).join()
+        index += 1
+    }
+
+    timeline: Profiling.Timeline = recording.timeline()
+    expect_equal(timeline.parts.get_count(), 2000)
+    expect_equal(timeline.tracks.get_count(), 1000)
+    expect_text($"{timeline.tracks.get(999).name}", "worker 999")
+    expect(timeline.recorder.memory < 0x80000)
+}
+
+/// Records without an end, while recordings come and go.
+Restless: structure {
+    is_over: Shared[Sync.AtomicBool]
+
+    run: function (self) nothing {
+        loop if not self.is_over.read().get() {
+            _outer: Profiling.Part = Profiling.measure("outer")
+            Profiling.begin_frame()
+            Profiling.count("a number", 1)
+            Profiling.measure("inner").end()
+        }
+    }
+}
+
+test "recordings come and go while threads are at it" {
+    is_over: Shared[Sync.AtomicBool] = Shared[Sync.AtomicBool].new(Sync.AtomicBool.new(false))
+    group: ThreadGroup[Restless] = ThreadGroup[Restless].new()
+
+    index: Int = 0
+    loop if index < 6 {
+        group.start(Restless { is_over = is_over })
+        index += 1
+    }
+
+    index = 0
+
+    loop if index < 200 {
+        recording: Profiling.Recording =
+            Profiling.start_with(Profiling.RecordingOptions { most_memory = 0x100000 })
+        // The computer may be busy, and none of them at work yet.
+        loop if recording.timeline().parts.get_count() < 10 {
+            sleep(0)
+        }
+
+        timeline: Profiling.Timeline = recording.timeline()
+
+        at: Int = 0
+        loop if at < timeline.parts.get_count() {
+            part: readonly Profiling.TimelinePart = ref timeline.parts.read(at)
+            expect_with(
+                part.depth <= 1 and part.began >= 0 and part.length >= 0 and part.own >= 0,
+                $"part {at} is {part.depth} deep, from {part.began}, {part.length} long"
+            )
+            at += 1
+        }
+
+        index += 1
+    }
+
+    is_over.read().set(true)
+    group.join()
+}
+
+/// Panics in the middle of a part, or waits there until it is stopped.
+Failing: structure {
+    is_first: Bool
+
+    run: function (self) nothing {
+        _part: Profiling.Part = Profiling.measure("a part that fails")
+        _inner: Profiling.Part = Profiling.measure("inside it")
+
+        if self.is_first {
+            @panic("as planned")
+        }
+    }
+}
+
+test "a contained thread that panics in a part leaves its log to the next" {
+    recording: Profiling.Recording = Profiling.start()
+
+    index: Int = 0
+    loop if index < 100 {
+        if ContainedThread[Failing].start(Failing { is_first = true }).join() -> _job: Failing {
+            @panic("it came back")
+        }
+
+        index += 1
+    }
+
+    Profiling.measure("afterwards").end()
+
+    timeline: Profiling.Timeline = recording.timeline()
+    report: Profiling.ProfileReport = timeline.report()
+    failed: Profiling.PartReport = report.part("a part that fails") else {
+        @panic("it is missing")
+    }
+
+    expect_equal(failed.times.count, 100)
+    expect_equal(failed.open, 0)
+    afterwards: Profiling.PartReport = report.part("afterwards") else {
+        @panic("it is missing")
+    }
+
+    expect_equal(afterwards.times.count, 1)
+
+    // Not a log for each.
+    expect(timeline.recorder.memory < 0x80000)
+}

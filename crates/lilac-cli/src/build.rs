@@ -370,7 +370,7 @@ impl Plan {
             paths = paths.absolute();
         }
 
-        set_product(&mut session, &settings, emit == Emit::Library, testing);
+        set_product(&mut session, &settings, emit, testing);
         Ok(Self {
             settings,
             session,
@@ -575,7 +575,11 @@ fn compile(
 
 /// Sets what `session` compiles: a program, its tests, or a shared
 /// library, and how it enters.
-fn set_product(session: &mut Session, settings: &Settings, library: bool, testing: bool) {
+fn set_product(session: &mut Session, settings: &Settings, emit: Emit, testing: bool) {
+    let library = emit == Emit::Library;
+    // A linker script and an entry may name one, and so may what an object is linked with.
+    session.config.drop_unused_assembly =
+        emit != Emit::Object && settings.link_script.is_none() && settings.link_entry.is_none();
     session.config.require_entry = !library;
     session.config.library = library;
     session.config.testing = testing;

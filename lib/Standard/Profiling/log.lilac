@@ -1,0 +1,331 @@
+// Who writes where. A thread claims a `ThreadLog` with its outermost part and lets it go with that
+// one. So nobody else writes to it meanwhile, a thread that ends leaves nothing behind, and
+// thousands of short threads share a few logs. The log fills one block at a time. `Block.used` is
+// published after each record, so that a `Snapshot` can read a block that is still being filled,
+// with no lock for the one who fills it.
+
+using Standard
+using Standard.Os as Os
+
+private {
+    /// How many open parts a block restates. Deeper ones are lost when their beginning is given up.
+    OPEN_PARTS: Int => 32
+
+    OpenPart: structure {
+        ticks: @bit64
+        name: @bit32
+    }
+
+    /// What the threads write their records to, one at a time.
+    ThreadLog: structure {
+        /// The log made before it, 0 for none. Logs are never freed.
+        next: @bit_native
+        number: Int
+
+        /// 1 while a thread has it.
+        is_claimed: @bit32
+
+        /// The recording that its block belongs to, and the thread it wrote for last.
+        recording: @bit32
+        thread: @bit32
+
+        /// The block it fills, 0 for none.
+        block: @bit_native
+
+        /// How many it has begun in this recording.
+        blocks_begun: Int
+
+        /// How many parts are open, and the outermost ones.
+        depth: Int
+        open: @array(OpenPart, 32)
+
+        /// Names it met, each at a place that its text leads to.
+        names: @array(MetName, 256)
+
+        /// How many libraries had gone when it met them.
+        libraries_gone: @bit32
+    }
+
+    log_at: function (address: @bit_native) log: ref ThreadLog {
+        log = @address_to_ptr(address) as ref ThreadLog
+    }
+
+    /// What a thread knows of itself. Only its log, while it has one, is seen by others.
+    ThreadState: structure {
+        /// The log it has claimed, 0 for none, and the one it had last.
+        log: @bit_native
+        last_log: @bit_native
+
+        /// Its number, in the recording `recording`.
+        number: @bit32
+        recording: @bit32
+    }
+
+    state: thread_local ThreadState = ThreadState {
+        log = 0x0
+        last_log = 0x0
+        number = 0x0
+        recording = 0x0
+    }
+
+    /// Gives this thread a log for the recording that goes on, unless it has one: false when none
+    /// does, or there is no memory.
+    has_log: function () Bool =>
+        state.log != 0x0 and log_at(state.log).recording == current_recording() or prepare_log()
+
+    /// A part may be open since an earlier recording. Its log is started again, and it isn't in
+    /// this one.
+    prepare_log: function () is_ready: Bool {
+        current: @bit32 = current_recording()
+        is_ready = state.log != 0x0 or claim_log()
+
+        if not is_ready {
+            return
+        }
+
+        if current == 0x0 {
+            @unlikely()
+            is_ready = false
+
+            if log_at(state.log).depth == 0 {
+                release_log()
+            }
+
+            return
+        }
+
+        log: ref ThreadLog = ref log_at(state.log)
+
+        if log.recording != current {
+            begin_log(ref log, current)
+        }
+
+        if state.recording != current {
+            @unlikely()
+            number_thread(current)
+        }
+
+        if log.thread != state.number {
+            log.thread = state.number
+            add_record(
+                ref log,
+                Record { ticks = now_ticks(), what = what_of(.Thread, 0), name = state.number }
+            )
+        }
+    }
+
+    /// Claims a log for this thread, the one it had last if it can; false when there is no memory
+    /// for one. `prepare_to_hold` comes first, since a contained thread may end there.
+    claim_log: function () is_claimed: Bool {
+        prepare_to_hold()
+        address: @bit_native = state.last_log
+
+        if address == 0x0 or not is_claimed_now(address) {
+            address = find_log()
+        }
+
+        is_claimed = address != 0x0
+
+        if is_claimed {
+            state.log = address
+            state.last_log = address
+            log_at(address).depth = 0
+            hold(address, ref leave_log, .Work)
+        }
+    }
+
+    is_claimed_now: function (address: @bit_native) Bool =>
+        @atomic_compare_swap_acquire_32(ref log_at(address).is_claimed, 0x0, 0x1) == 0x0
+
+    /// Lets this thread's log go, for whichever thread wants it next.
+    release_log: function () nothing {
+        address: @bit_native = state.log
+        state.log = 0x0
+
+        log: ref ThreadLog = ref log_at(address)
+
+        if log.recording != current_recording() {
+            @unlikely()
+            // The recording ended meanwhile, and left the block to its writer.
+            give_back(ref log)
+        }
+
+        @atomic_store_release_32(ref log.is_claimed, 0x0)
+        let_go(address)
+    }
+
+    /// What a contained thread does with its log when a panic ends it: its open parts end there.
+    leave_log: function (_address: @bit_native, _number: @bit32) nothing {
+        if state.log != 0x0 {
+            log: ref ThreadLog = ref log_at(state.log)
+
+            if log.depth > 0 {
+                log.depth = 0
+                add_record(
+                    ref log,
+                    Record { ticks = now_ticks(), what = what_of(.PartEnds, 1), name = 0x0 }
+                )
+            }
+
+            release_log()
+        }
+    }
+
+    /// A log that no thread has, or a new one; 0 when there is no memory.
+    find_log: function () address: @bit_native {
+        recorder_lock.lock_briefly()
+        address = shared().logs
+
+        loop if address != 0x0 and not is_claimed_now(address) {
+            address = log_at(address).next
+        }
+
+        if address == 0x0 {
+            address = make_log()
+        }
+
+        recorder_lock.unlock()
+    }
+
+    make_log: function () address: @bit_native {
+        address = 0x0
+
+        pages: ref unknown = Os.map_pages(@size_of(ThreadLog)) else {
+            return
+        }
+
+        address = @ptr_to_address(pages)
+        shared().log_count += 1
+
+        @write(
+            ref log_at(address),
+            ThreadLog {
+                next = shared().logs
+                number = shared().log_count
+                is_claimed = 0x1
+                recording = 0x0
+                thread = 0x0
+                block = 0x0
+                blocks_begun = 0
+                depth = 0
+                open = @array(OpenPart, 32) {}
+                names = @array(MetName, 256) {}
+                libraries_gone = Os.libraries_gone()
+            }
+        )
+
+        shared().logs = address
+    }
+
+    /// Starts a log again, for another recording.
+    begin_log: function (log: ref ThreadLog, current: @bit32) nothing {
+        // Under the lock, since a `Snapshot` looks at the block and its recording.
+        recorder_lock.lock_briefly()
+        give_back(ref log)
+        log.recording = current
+        log.thread = 0x0
+        log.blocks_begun = 0
+        log.depth = 0
+        recorder_lock.unlock()
+    }
+
+    /// Gives the block of a log back, whose recording is over.
+    give_back: function (log: ref ThreadLog) nothing {
+        block: @bit_native = log.block
+        log.block = 0x0
+
+        if block != 0x0 {
+            Os.unmap_pages(@address_to_ptr(block), BLOCK_SIZE)
+        }
+    }
+
+    /// Writes one record to a log that this thread has.
+    add_record: function (log: ref ThreadLog, record: Record) nothing {
+        if make_room(ref log, 1, record.ticks) {
+            write_record(ref log, record)
+        }
+    }
+
+    /// Writes two that belong together, to the same block.
+    add_pair: function (log: ref ThreadLog, first: Record, second: Record) nothing {
+        if make_room(ref log, 2, now_ticks()) {
+            write_record(ref log, first)
+            write_record(ref log, second)
+        }
+    }
+
+    /// Whether the log's block has room for `count` more. Begins another block when it hasn't.
+    make_room: function (log: ref ThreadLog, count: Int, ticks: @bit64) Bool =>
+        log.block != 0x0 and used_in(log.block) + count <= MOST_RECORDS or begin_block(
+            ref log,
+            ticks
+        )
+
+    write_record: function (log: ref ThreadLog, record: Record) nothing {
+        used: Int = used_in(log.block)
+        records_of(log.block).unsafe_get(used) = record
+        @atomic_store_release_32(ref block_at(log.block).used, @truncate((used + 1) as @bit_native))
+    }
+
+    /// Puts the log's block with the full ones and begins another one, for a record of `ticks`;
+    /// false when there is no memory for it.
+    begin_block: function (log: ref ThreadLog, ticks: @bit64) has_block: Bool {
+        @unlikely()
+        recorder_lock.lock_briefly()
+        has_block = false
+
+        // One that ended meanwhile gets nothing more.
+        if log.recording == current_recording() {
+            if log.block != 0x0 {
+                block_at(log.block).last = ticks
+                add_full(log.block)
+                log.block = 0x0
+            }
+
+            address: @bit_native = take_block()
+
+            if address == 0x0 {
+                shared().lost_records += 1
+            } else {
+                has_block = true
+                log.blocks_begun += 1
+
+                @write(
+                    ref block_at(address),
+                    Block {
+                        next = 0x0
+                        log = log.number
+                        sequence = log.blocks_begun
+                        thread = log.thread
+                        used = 0x0
+                        first = ticks
+                        last = ticks
+                    }
+                )
+
+                log.block = address
+                restate_open(ref log)
+            }
+        }
+
+        recorder_lock.unlock()
+    }
+
+    restate_open: function (log: ref ThreadLog) nothing {
+        index: Int = 0
+        loop if index < log.depth.min(OPEN_PARTS) {
+            part: OpenPart = @array_at(ref log.open, index as @bit_native)
+
+            write_record(
+                ref log,
+                Record {
+                    ticks = part.ticks
+                    what = what_of(.PartGoesOn, index + 1)
+                    name = part.name
+                }
+            )
+
+            index += 1
+        }
+    }
+}

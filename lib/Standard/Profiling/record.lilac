@@ -1,0 +1,104 @@
+// What the recorder writes down: records of 16 bytes, in blocks. The numbers here are in every
+// profile too (`docs/profile-format.md`).
+
+using Standard
+
+private {
+    /// What a `Record` says. The numbers are in every profile (`docs/profile-format.md`): never
+    /// give one away again.
+    RecordKind: either(@bit8) {
+        /// The part `name` begins.
+        PartBegins = 1
+        /// A part ends, and those inside it.
+        PartEnds = 2
+        /// The frame number `name` begins.
+        FrameBegins = 3
+        /// The number `name` has a value, which the next record says.
+        Number = 4
+        /// `ticks` is the bits of that value.
+        NumberValue = 5
+        /// The thread `name` has the log from here on.
+        Thread = 6
+        /// A part that began in an earlier block goes on. A block starts with those, so that it can
+        /// be read alone.
+        PartGoesOn = 7
+        /// The next record is about the track `name`, and began at `ticks` nanoseconds.
+        Track = 8
+        /// It was the part `name`, and took `ticks` nanoseconds.
+        TrackPart = 9
+
+        /// Whether `ticks` is when it was.
+        has_time: function (self: RecordKind) Bool => match self {
+            .NumberValue => false
+            .Track => false
+            .TrackPart => false
+        } else true
+    }
+
+    Record: structure {
+        ticks: @bit64
+
+        /// The kind in the lowest byte, and for a part how deep it is in the others: 1 for one in
+        /// no other.
+        what: @bit32
+        name: @bit32
+    }
+
+    what_of: function (kind: RecordKind, depth: Int) @bit32 =>
+        @bit_or_32(
+            @extend_zero(@tag(kind)),
+            @bit_shift_left_32(@truncate(depth as @bit_native), 0x8)
+        )
+
+    kind_of: function (what: @bit32) kind: RecordKind {
+        number: @bit8 = @truncate(what)
+        kind = @from_tag(RecordKind, number)
+    }
+
+    depth_of: function (what: @bit32) depth: Int {
+        wide: @bit_native = @extend_zero(@bit_shift_right_u_32(what, 0x8))
+        depth = wide as Int
+    }
+
+    BLOCK_SIZE: Int => 0x10000
+
+    /// The start of a block. The records follow it.
+    Block: structure {
+        /// The block after it in the list that it is in, 0 for none.
+        next: @bit_native
+
+        /// The log that filled it, and how many that one had filled before.
+        log: Int
+        sequence: Int
+
+        /// The thread that had the log at its beginning.
+        thread: @bit32
+
+        /// How many records are written.
+        used: @bit32
+
+        /// The ticks of the first record made for it, and of the last one once it is full.
+        first: @bit64
+        last: @bit64
+    }
+
+    block_at: function (address: @bit_native) block: ref Block {
+        block = @address_to_ptr(address) as ref Block
+    }
+
+    MOST_RECORDS: Int => (BLOCK_SIZE - RECORDS_OFFSET) / @size_of(Record)
+
+    /// A multiple of a record's alignment, past the block's own fields.
+    RECORDS_OFFSET: Int => 64
+
+    records_of: function (block: @bit_native) records: UnsafeSlice[Record] {
+        start: @bit_native = @i_add_native(block, RECORDS_OFFSET as @bit_native)
+        first: ref Record = @address_to_ptr(start) as ref Record
+        records = UnsafeSlice[Record].new(ref first, MOST_RECORDS)
+    }
+
+    used_in: function (block: @bit_native) used: Int {
+        wide: @bit_native = @extend_zero(block_at(block).used)
+        used = wide as Int
+    }
+}

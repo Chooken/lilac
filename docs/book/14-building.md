@@ -214,6 +214,59 @@ main: function () nothing {
 The condition is known while compiling, so in a release build the whole
 `if` is left out of the program.
 
+### Where the time goes
+
+When a program is too slow, measure before you change anything. `Standard.Profiling` measures the parts that you
+name. A part begins where you write it and ends with its block:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Profiling as Profiling
+using Standard.Threads
+
+load_level: function () nothing {
+    _part: Profiling.Part = Profiling.measure("Loading the level")
+    sleep(20)
+}
+
+update: function () nothing {
+    _part: Profiling.Part = Profiling.measure("Updating")
+    sleep(2)
+}
+
+main: function () nothing {
+    recording: Profiling.Recording = Profiling.start()
+    load_level()
+    frame: Int = 0
+
+    loop if frame < 5 {
+        Profiling.begin_frame()
+        update()
+        frame += 1
+    }
+
+    print_line($"{recording.report()}")
+}
+```
+
+```text,varies
+35.10 ms recorded, 4 frames: 2.71 ms in the middle, 2.90 ms the slowest of 100, 2.90 ms the slowest
+
+part                   times    middle   slowest of 100   slowest       own time
+Loading the level          1  20.48 ms         20.48 ms  20.48 ms       20.48 ms   58.3%
+Updating                   5   2.71 ms          2.90 ms   2.90 ms       13.41 ms   38.2%
+
+Recording cost about 162 ns, and holds 0.2 MiB.
+```
+
+"Own time" leaves out what the parts inside a part took. Look at the slowest as well as the middle: a game that
+stops for a moment every second has a fine middle.
+
+You can leave the parts in your program. When nobody records, one costs less than a nanosecond. To see everything in order, write
+`recording.save_trace("trace.json")` and open the file at https://ui.perfetto.dev. Measure a release build: a debug build is slow in
+other places.
+
 ### Quicker builds
 
 A debug build keeps what it made. The next one writes again only the parts of the

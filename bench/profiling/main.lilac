@@ -1,0 +1,158 @@
+// What a part of `Standard.Profiling` costs (roadmap 33.1), while nobody records and while somebody
+// does, on one thread and on several at once. Hand-run, not a gate:
+//
+//     lilac build bench/profiling --release --lib=Standard=lib/Standard
+//     build/release/profiling.exe
+//
+// Each number is nanoseconds for one part, the best of seven runs. The same work without a part is
+// taken off.
+
+using Standard
+using Standard.Io
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Standard.Sync as Sync
+using Standard.Threads
+
+PARTS: Int => 1000000
+
+/// Work that the compiler can't leave out, and that no thread waits for another at.
+seen: thread_local Sync.AtomicInt = Sync.AtomicInt.new(0)
+
+/// How a run names its parts.
+Shape: either {
+    /// No part at all: what the loop itself costs.
+    Nothing
+    /// Each lies in another part, as nearly all do.
+    Inside
+    /// Each is the outermost of its thread.
+    Alone
+    /// Each has a kind.
+    WithKind
+    /// Each has a text with a hole for a name.
+    WithHole
+}
+
+run_nothing: function () nothing {
+    index: Int = 0
+    loop if index < PARTS {
+        seen.set_with(index, .Relaxed)
+        index += 1
+    }
+}
+
+run_parts: function () nothing {
+    index: Int = 0
+    loop if index < PARTS {
+        _part: Profiling.Part = Profiling.measure("a part")
+        seen.set_with(index, .Relaxed)
+        index += 1
+    }
+}
+
+run_kinds: function () nothing {
+    index: Int = 0
+    loop if index < PARTS {
+        _part: Profiling.Part = Profiling.measure_as("a part", "of a kind")
+        seen.set_with(index, .Relaxed)
+        index += 1
+    }
+}
+
+run_holes: function () nothing {
+    index: Int = 0
+    loop if index < PARTS {
+        _part: Profiling.Part = Profiling.measure($"part {index % 8}")
+        seen.set_with(index, .Relaxed)
+        index += 1
+    }
+}
+
+run_shape: function (shape: Shape) nothing {
+    match shape {
+        .Nothing => {
+            run_nothing()
+        }
+        .Inside => {
+            _around: Profiling.Part = Profiling.measure("around")
+            run_parts()
+        }
+        .Alone => {
+            run_parts()
+        }
+        .WithKind => {
+            _around: Profiling.Part = Profiling.measure("around")
+            run_kinds()
+        }
+        .WithHole => {
+            _around: Profiling.Part = Profiling.measure("around")
+            run_holes()
+        }
+    }
+}
+
+/// Runs a shape at the same time as the others, and says how long it took itself.
+ShapeJob: structure {
+    line: Shared[Sync.Barrier]
+    shape: Shape
+    took: Shared[Sync.AtomicInt]
+
+    run: function (self) nothing {
+        self.line.read().wait()
+        began: Int = Profiling.now()
+        run_shape(self.shape)
+        self.took.read().get_then_add(Profiling.now() - began)
+    }
+}
+
+/// Nanoseconds for one part, with that many threads at it.
+measure_shape: function (shape: Shape, threads: Int) nanos: Float {
+    nanos = Float.MAX
+
+    round: Int = 0
+    loop if round < 7 {
+        line: Shared[Sync.Barrier] = Shared[Sync.Barrier].new(Sync.Barrier.new(threads))
+        took: Shared[Sync.AtomicInt] = Shared[Sync.AtomicInt].new(Sync.AtomicInt.new(0))
+        group: ThreadGroup[ShapeJob] = ThreadGroup[ShapeJob].new()
+
+        index: Int = 0
+        loop if index < threads {
+            group.start(ShapeJob { line = line, shape = shape, took = took })
+            index += 1
+        }
+
+        group.join()
+        nanos = nanos.min(took.read().get() as Float / (PARTS * threads) as Float)
+        round += 1
+    }
+}
+
+print_shapes: function (threads: Int) nothing {
+    nothing_at_all: Float = measure_shape(.Nothing, threads)
+    inside: Float = measure_shape(.Inside, threads) - nothing_at_all
+    alone: Float = measure_shape(.Alone, threads) - nothing_at_all
+    with_kind: Float = measure_shape(.WithKind, threads) - nothing_at_all
+    with_hole: Float = measure_shape(.WithHole, threads) - nothing_at_all
+
+    print($"  {threads} threads: inside another {inside.fixed(2)}, alone {alone.fixed(2)}, ")
+    print_line($"with a kind {with_kind.fixed(2)}, with a hole {with_hole.fixed(2)}")
+}
+
+main: function () nothing {
+    print_line("While nobody records:")
+    print_shapes(1)
+    print_shapes(8)
+
+    recording: Profiling.Recording = Profiling.start()
+    print_line("While somebody records:")
+    print_shapes(1)
+    print_shapes(8)
+
+    began: Int = Profiling.now()
+    report: Profiling.ProfileReport = recording.report()
+    took: Float = (Profiling.now() - began) as Float / 1000000.0
+    memory: Float = report.recorder.memory as Float / 1048576.0
+    cost: Float = report.recorder.part_cost
+    print_line($"A report of {memory.fixed(0)} MiB took {took.fixed(0)} ms.")
+    print_line($"It says that a part costs {cost.fixed(1)} ns.")
+}

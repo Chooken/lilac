@@ -288,6 +288,10 @@ pub struct Config {
     /// The files whose functions call `@note` (`build.notes`), their spans in
     /// [`Session::source_map`].
     pub notes: Vec<lilac_manifest::Spanned<String>>,
+    /// Whether to leave out the `assembly` functions of mounted libraries that
+    /// the program does not reach. Off, but for a `lilac build` in which only the
+    /// program can name one: no linker script or entry of its own.
+    pub drop_unused_assembly: bool,
     /// Whether the next compile may start from what this one knew
     /// ([`Session::last`]): that of a compiler that stays open.
     pub keep_compile: bool,
@@ -381,6 +385,7 @@ impl Default for Config {
             debug_info: false,
             check_unused: true,
             notes: Vec::new(),
+            drop_unused_assembly: false,
             keep_compile: false,
             libraries: Vec::new(),
             imports: Vec::new(),
@@ -1113,6 +1118,9 @@ impl Session {
                 .map(|func| func.name.clone())
                 .collect();
             lilac_ir::prune_unreachable(lir);
+        }
+        if self.config.drop_unused_assembly {
+            lilac_ir::drop_unused_assembly(lir, |assembly| self.is_own_file(assembly.span.file));
         }
         Ok(())
     }

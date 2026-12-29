@@ -92,9 +92,17 @@ unload_library: function (library: LibraryHandle) nothing {
             closed: @bit32 = dlclose(@address_to_ptr(library.value))
         }
     }
+
+    before: @bit32 = @atomic_add_32(ref unloaded_libraries as ref unknown as ref @bit32, 0x1)
 }
 
+/// How many libraries this program has unloaded. Who keeps an address of a text for later looks at
+/// it: after another one went, something else may lie there.
+libraries_gone: function () @bit32 => @atomic_load_acquire_32(ref unloaded_libraries)
+
 private {
+    unloaded_libraries: @bit32 = 0x0
+
     /// `dlopen` with `RTLD_NOW` (2 on Linux and macOS).
     posix_load: function (path: @byte_buffer) library: LibraryHandle else nothing {
 

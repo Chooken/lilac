@@ -1,0 +1,442 @@
+// `Standard.Profiling`. How long something takes depends on what else the computer does, so the
+// tests look at what lies in what, how many there are, and at least how long.
+
+using Standard
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Profiling as Profiling
+using Standard.Sync as Sync
+using Standard.Testing
+using Standard.Threads
+
+MILLISECOND: Int => 1000000
+
+/// The index of the only part with that name.
+index_of: function (timeline: readonly Profiling.Timeline, name: readonly String) index: Int {
+    index = -1
+
+    at: Int = 0
+    loop if at < timeline.parts.get_count() {
+        if timeline.names.read(timeline.parts.read(at).name).name == name {
+            expect_with(index < 0, $"there are two of {name}")
+            index = at
+        }
+
+        at += 1
+    }
+
+    expect_with(index >= 0, $"there is no {name}")
+}
+
+count_of: function (report: readonly Profiling.ProfileReport, name: readonly String) count: Int {
+    part: Profiling.PartReport = report.part(name) else {
+        count = 0
+        return
+    }
+
+    count = part.times.count
+}
+
+/// The parts of a pretended frame, one in the other.
+do_work: function () nothing {
+    _part: Profiling.Part = Profiling.measure("work")
+    do_half("first half")
+    do_half("second half")
+}
+
+do_half: function (name: Format) nothing {
+    _part: Profiling.Part = Profiling.measure_as(name, "half")
+    sleep(2)
+}
+
+test "nothing is recorded while nobody asks" {
+    expect(not Profiling.is_recording())
+    do_work()
+    Profiling.begin_frame()
+    Profiling.count("a number", 1)
+    Profiling.add_part("a track", "a part", "", 0, 5)
+
+    recording: Profiling.Recording = Profiling.start()
+    expect(Profiling.is_recording())
+
+    timeline: Profiling.Timeline = recording.timeline()
+    expect_equal(timeline.parts.get_count(), 0)
+    expect_equal(timeline.tracks.get_count(), 0)
+    expect_equal(timeline.frames.get_count(), 0)
+    expect_equal(timeline.numbers.get_count(), 0)
+}
+
+test "a part lies in the one around it, and its time is not that one's own" {
+    recording: Profiling.Recording = Profiling.start()
+    do_work()
+
+    timeline: Profiling.Timeline = recording.timeline()
+    expect_equal(timeline.parts.get_count(), 3)
+    work: Profiling.TimelinePart = timeline.parts.get(0)
+    first: Profiling.TimelinePart = timeline.parts.get(1)
+    second: Profiling.TimelinePart = timeline.parts.get(2)
+
+    expect_text($"{timeline.names.get(first.name).name}", "first half")
+    expect_text($"{timeline.names.get(first.name).kind}", "half")
+    expect_text($"{timeline.names.get(work.name).kind}", "")
+    expect_equal(work.depth, 0)
+    expect_equal(first.depth, 1)
+    expect_equal(second.depth, 1)
+    expect(work.is_whole and first.is_whole and second.is_whole)
+
+    expect(first.length >= 2 * MILLISECOND)
+    expect(first.began >= work.began)
+    expect(second.began >= first.began + first.length)
+    expect(work.began + work.length >= second.began + second.length)
+    expect_equal(work.own, work.length - first.length - second.length)
+    expect_equal(first.own, first.length)
+    expect(timeline.end >= work.began + work.length)
+}
+
+test "a part can end before its block does, and ends those inside it" {
+    recording: Profiling.Recording = Profiling.start()
+    outer: Profiling.Part = Profiling.measure("outer")
+    inner: Profiling.Part = Profiling.measure("inner")
+    outer.end()
+
+    // It has ended already.
+    inner.end()
+
+    _next: Profiling.Part = Profiling.measure("next")
+    timeline: Profiling.Timeline = recording.timeline()
+    expect_equal(timeline.parts.get_count(), 3)
+    expect_equal(timeline.parts.get(index_of(timeline, "inner")).depth, 1)
+    expect_equal(timeline.parts.get(index_of(timeline, "next")).depth, 0)
+    expect(not timeline.parts.get(index_of(timeline, "next")).is_whole)
+}
+
+test "a part that goes on is as long as it is until now" {
+    recording: Profiling.Recording = Profiling.start()
+    _part: Profiling.Part = Profiling.measure("the whole program")
+    sleep(3)
+
+    report: Profiling.ProfileReport = recording.report()
+    part: Profiling.PartReport = report.part("the whole program") else {
+        @panic("it is missing")
+    }
+
+    expect_equal(part.open, 1)
+    expect_equal(part.times.count, 0)
+    expect(part.total >= 3 * MILLISECOND)
+}
+
+test "a part from before the recording is not in it, but those inside it are" {
+    _before: Profiling.Part = Profiling.measure("before")
+    recording: Profiling.Recording = Profiling.start()
+    do_work()
+
+    timeline: Profiling.Timeline = recording.timeline()
+    expect_equal(timeline.parts.get_count(), 3)
+    expect_equal(timeline.parts.get(0).depth, 0)
+}
+
+record_open_part: function () part: Profiling.Part {
+    _recording: Profiling.Recording = Profiling.start()
+    part = Profiling.measure("over two recordings")
+}
+
+test "a part that is open over two recordings does not get in the way of the second" {
+    old: Profiling.Part = record_open_part()
+    expect(not Profiling.is_recording())
+
+    recording: Profiling.Recording = Profiling.start()
+    do_work()
+    do_work()
+    old.end()
+    do_work()
+
+    timeline: Profiling.Timeline = recording.timeline()
+    expect_equal(timeline.parts.get_count(), 9)
+    expect_equal(timeline.parts.get(0).depth, 0)
+    expect_equal(count_of(timeline.report(), "over two recordings"), 0)
+    expect_equal(count_of(timeline.report(), "work"), 3)
+}
+
+test "a recording knows nothing of the one before" {
+    record_open_part().end()
+    recording: Profiling.Recording = Profiling.start()
+    expect_equal(recording.timeline().parts.get_count(), 0)
+}
+
+test "only one recording can go on" {
+    _first: Profiling.Recording = Profiling.start()
+    expect_panic("somebody records already: only one `Recording` can go on at a time")
+    _second: Profiling.Recording = Profiling.start()
+}
+
+// Frames and numbers.
+
+test "a frame ends where the next one begins" {
+    recording: Profiling.Recording = Profiling.start()
+
+    index: Int = 0
+    loop if index < 3 {
+        Profiling.begin_frame()
+        do_work()
+        index += 1
+    }
+
+    timeline: Profiling.Timeline = recording.timeline()
+    expect_equal(timeline.frames.get_count(), 3)
+    first: Profiling.TimelineFrame = timeline.frames.get(0)
+    second: Profiling.TimelineFrame = timeline.frames.get(1)
+    last: Profiling.TimelineFrame = timeline.frames.get(2)
+
+    expect_equal(first.number, 1)
+    expect_equal(second.number, 2)
+    expect(first.is_whole and second.is_whole and not last.is_whole)
+    expect_equal(first.began + first.length, second.began)
+    expect(first.length >= 4 * MILLISECOND)
+    expect_equal(timeline.report().frames.count, 2)
+}
+
+test "a number is what it was told, over time" {
+    recording: Profiling.Recording = Profiling.start()
+    Profiling.count("enemies", 40)
+    Profiling.count("enemies", -3)
+    Profiling.count_float("temperature", 21.5)
+    Profiling.count("enemies", 12)
+
+    timeline: Profiling.Timeline = recording.timeline()
+    expect_equal(timeline.numbers.get_count(), 4)
+    expect_equal(timeline.numbers.get(1).value, -3.0)
+    expect(timeline.numbers.get(3).at >= timeline.numbers.get(0).at)
+
+    report: Profiling.ProfileReport = timeline.report()
+    expect_equal(report.numbers.get_count(), 2)
+    enemies: Profiling.NumberReport = report.numbers.get(0)
+    expect_text($"{enemies.name} {enemies.count}", "enemies 3")
+    expect_equal(enemies.lowest, -3.0)
+    expect_equal(enemies.highest, 40.0)
+    expect_equal(enemies.last, 12.0)
+}
+
+// Parts that no thread did.
+
+test "parts from outside lie on their own track, however late they are told" {
+    recording: Profiling.Recording = Profiling.start()
+    now: Int = Profiling.now()
+    Profiling.add_part("graphics card", "bloom", "drawing", now + 700, 200)
+    Profiling.add_part("graphics card", "the frame", "", now, 1000)
+    Profiling.add_part("graphics card", "shadows", "drawing", now + 100, 500)
+    Profiling.add_part("sound card", "music", "", now + 50, 5000)
+
+    timeline: Profiling.Timeline = recording.timeline()
+    expect_equal(timeline.parts.get_count(), 4)
+    frame: Profiling.TimelinePart = timeline.parts.get(index_of(timeline, "the frame"))
+    shadows: Profiling.TimelinePart = timeline.parts.get(index_of(timeline, "shadows"))
+    bloom: Profiling.TimelinePart = timeline.parts.get(index_of(timeline, "bloom"))
+    music: Profiling.TimelinePart = timeline.parts.get(index_of(timeline, "music"))
+
+    expect_equal(frame.length, 1000)
+    expect_equal(frame.own, 300)
+    expect_equal(shadows.depth, 1)
+    expect_equal(bloom.depth, 1)
+    expect_equal(bloom.began - shadows.began, 600)
+    expect_equal(music.depth, 0)
+    expect(music.track != frame.track)
+
+    track: Profiling.TimelineTrack = timeline.tracks.get(frame.track)
+    expect_text($"{track.name}", "graphics card")
+    expect(not track.is_thread)
+}
+
+test "the middle and the slow ones are counted right" {
+    recording: Profiling.Recording = Profiling.start()
+    now: Int = Profiling.now()
+
+    index: Int = 1
+    // 1 to 200 nanoseconds, backwards.
+    loop if index <= 200 {
+        Profiling.add_part("a track", "a part", "", now + index * 1000, 201 - index)
+        index += 1
+    }
+
+    part: Profiling.PartReport = recording.report().part("a part") else {
+        @panic("it is missing")
+    }
+
+    expect_equal(part.times.count, 200)
+    expect_equal(part.times.middle, 100)
+    expect_equal(part.times.slow, 198)
+    expect_equal(part.times.slowest, 200)
+    expect_equal(part.total, 20100)
+}
+
+// Names.
+
+test "a name is its text, wherever that comes from" {
+    recording: Profiling.Recording = Profiling.start()
+
+    index: Int = 0
+    loop if index < 6 {
+        _part: Profiling.Part = Profiling.measure($"level {index % 2}")
+        index += 1
+    }
+
+    Profiling.measure("level 1").end()
+    Profiling.measure_as("level 1", "another kind").end()
+
+    report: Profiling.ProfileReport = recording.report()
+    expect_equal(report.parts.get_count(), 3)
+    expect_equal(count_of(report, "level 0"), 3)
+}
+
+test "a long name is cut, but never inside a character" {
+    recording: Profiling.Recording = Profiling.start()
+    text: String = "x"
+
+    index: Int = 0
+    loop if index < 200 {
+        text.add("é")
+        index += 1
+    }
+
+    Profiling.measure($"{text}").end()
+
+    timeline: Profiling.Timeline = recording.timeline()
+    name: String = timeline.names.get(timeline.parts.get(0).name).name
+    expect_equal(name.bytes().get_count(), 127)
+    expect_equal(name.get_count(), 64)
+    expect(text.starts_with(name))
+}
+
+test "too many names go together, and nothing breaks" {
+    recording: Profiling.Recording = Profiling.start()
+
+    index: Int = 0
+    loop if index < 20000 {
+        Profiling.measure($"made up {index}").end()
+        index += 1
+    }
+
+    report: Profiling.ProfileReport = recording.report()
+    expect_equal(count_of(report, "made up 7"), 1)
+    expect_equal(count_of(report, "made up 19999"), 0)
+    expect(count_of(report, "other names") > 3000)
+}
+
+// When the memory is full.
+
+/// Records about `megabytes` of small parts.
+fill_memory: function (megabytes: Int) nothing {
+    index: Int = 0
+    loop if index < megabytes * 32768 {
+        Profiling.measure("filling").end()
+        index += 1
+    }
+}
+
+test "the newest is kept when the memory is full, and what is open stays right" {
+    recording: Profiling.Recording =
+        Profiling.start_with(Profiling.RecordingOptions { most_memory = 0x200000 })
+
+    _around: Profiling.Part = Profiling.measure("all of it")
+    Profiling.measure("the first").end()
+    sleep(5)
+    fill_memory(8)
+    Profiling.measure("the last").end()
+
+    timeline: Profiling.Timeline = recording.timeline()
+    report: Profiling.ProfileReport = timeline.report()
+    expect_equal(count_of(report, "the first"), 0)
+    expect_equal(count_of(report, "the last"), 1)
+    expect(count_of(report, "filling") > 40000)
+    expect(report.recorder.given_up > 0x500000)
+    expect(report.recorder.memory < 0x280000)
+
+    // Its beginning was given up long ago.
+    around: Profiling.TimelinePart = timeline.parts.get(index_of(timeline, "all of it"))
+    expect_equal(around.depth, 0)
+    expect(around.length >= 5 * MILLISECOND)
+    expect(around.began + around.length == timeline.end)
+    expect_equal(timeline.parts.get(index_of(timeline, "the last")).depth, 1)
+}
+
+test "the slowest frames are kept whole when the memory is full" {
+    recording: Profiling.Recording =
+        Profiling.start_with(Profiling.RecordingOptions { most_memory = 0x200000 })
+
+    index: Int = 0
+    loop if index < 400 {
+        Profiling.begin_frame()
+
+        if index == 20 {
+            slow: Profiling.Part = Profiling.measure("a slow one")
+            Profiling.measure("the reason").end()
+            sleep(60)
+            slow.end()
+        }
+
+        fill_part: Int = 0
+        loop if fill_part < 1000 {
+            Profiling.measure("filling").end()
+            fill_part += 1
+        }
+
+        index += 1
+    }
+
+    timeline: Profiling.Timeline = recording.timeline()
+    expect(timeline.recorder.given_up > 0x500000)
+    slow: Profiling.TimelinePart = timeline.parts.get(index_of(timeline, "a slow one"))
+    expect(slow.is_whole)
+    expect_equal(timeline.parts.get(index_of(timeline, "the reason")).depth, 1)
+
+    found: Bool = false
+
+    timeline.frames.view().for_each((frame) {
+        if frame.number == 21 {
+            found = true
+            expect(frame.is_whole)
+            expect(frame.length >= 60 * MILLISECOND)
+        }
+    })
+
+    expect(found)
+    expect(timeline.frames.get(timeline.frames.get_count() - 1).number == 400)
+}
+
+test "a part whose end was given up does not get another one's" {
+    recording: Profiling.Recording =
+        Profiling.start_with(Profiling.RecordingOptions { most_memory = 0x200000 })
+
+    around: Profiling.Part = Profiling.measure("around")
+    Profiling.begin_frame()
+    sleep(60)
+
+    // It begins in a slow frame, which is kept, and ends in one that is not.
+    without_end: Profiling.Part = Profiling.measure("without an end")
+    Profiling.begin_frame()
+    fill_memory(1)
+    without_end.end()
+    fill_memory(8)
+    around.end()
+
+    report: Profiling.ProfileReport = recording.report()
+    expect_equal(count_of(report, "around"), 1)
+    expect_equal(count_of(report, "without an end"), 0)
+}
+
+test "the last seconds begin where they begin" {
+    recording: Profiling.Recording = Profiling.start()
+    _around: Profiling.Part = Profiling.measure("around")
+    Profiling.measure("early").end()
+    Profiling.count("a number", 1)
+    sleep(60)
+    Profiling.measure("late").end()
+
+    timeline: Profiling.Timeline = recording.timeline_last(0.05)
+    expect_equal(timeline.end - timeline.start, 50 * MILLISECOND)
+    expect_equal(timeline.parts.get_count(), 2)
+    expect_equal(timeline.numbers.get_count(), 0)
+    expect_equal(timeline.parts.get(0).began, timeline.start)
+    expect_equal(timeline.parts.get(0).length, 50 * MILLISECOND)
+    expect_equal(timeline.report().length, 50 * MILLISECOND)
+    expect_equal(recording.timeline_last(1000.0).parts.get_count(), 3)
+}

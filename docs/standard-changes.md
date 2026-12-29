@@ -6,6 +6,18 @@ each can be reviewed apart from the engine. Every one is beginner
 friendly, names no engine, SDL or Slang concept, and is tested in
 `tests/standard` in Debug and Release.
 
+## Named parts, frames and numbers: `Standard.Profiling` (33.1)
+
+- **What.** `Profiling.start()` records until its `Recording` drops. `Profiling.measure("a name")` measures until its block ends, on any
+  thread. `begin_frame`, `count`, `count_float` and `add_part` add frames, numbers, and parts that no thread did.
+- **Out of it** come a `report()`, which prints as a table, a `timeline()` to draw, a trace for Chrome's viewers, and a profile in
+  [a format of its own](profile-format.md).
+- **Off, it is one look at a global.** A program that uses none of it has none of it.
+- **The memory has a limit**, 64 MiB unless you say otherwise. Then the oldest goes, but not the eight slowest frames, which may keep half of it.
+- **Below**, `Os` has `processor_ticks` and `has_steady_ticks`, the processor's own counter, and `libraries_gone`.
+- **A library that was loaded** (`Runtime.load`) has a recorder of its own, so the program's recording has nothing of its parts.
+- **Tests.** `tests/standard`'s `Profiling`, `crates/lilac-cli/tests/profiling.rs`, `bench/profiling`.
+
 ## Starting programs, and environment variables (30.2)
 
 - **What.** `Process.Command` is a program to run: its name or path, its arguments as a list,

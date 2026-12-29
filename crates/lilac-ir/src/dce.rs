@@ -17,8 +17,8 @@ use lilac_span::Span;
 
 use crate::verify::cannot_compile;
 use crate::{
-    AddressTarget, LirCallee, LirConst, LirFormat, LirFunc, LirGlobal, LirInst, LirModule, LirTy,
-    Symbol,
+    AddressTarget, LirAssembly, LirCallee, LirConst, LirFormat, LirFunc, LirGlobal, LirInst,
+    LirModule, LirTy, Symbol,
 };
 
 /// How a caller reaches a callee: a direct `call`, or a taken address
@@ -339,6 +339,44 @@ pub fn prune_unreachable(module: &mut LirModule) -> Option<Reach> {
         .retain(|global| live_globals.contains(&global.name));
     prune_layouts(module);
     Some(reach)
+}
+
+/// Drops the `assembly` functions that nothing left in a pruned module calls or
+/// takes the address of, and that no line of the others names. Those for which
+/// `keeps` is true stay.
+pub fn drop_unused_assembly(module: &mut LirModule, keeps: impl Fn(&LirAssembly) -> bool) {
+    let declared: HashSet<&str> = module.funcs.iter().map(|func| func.name.as_str()).collect();
+    let mut stays: Vec<bool> = module
+        .assembly
+        .iter()
+        .map(|assembly| keeps(assembly) || declared.contains(assembly.symbol.as_str()))
+        .collect();
+
+    // One that stays keeps those it names, and they keep others.
+    let mut waiting: Vec<usize> = (0..stays.len()).filter(|index| stays[*index]).collect();
+    while let Some(index) = waiting.pop() {
+        let named: HashSet<&str> = module.assembly[index]
+            .lines
+            .iter()
+            .flat_map(|(line, _)| {
+                line.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+            })
+            .collect();
+        for (other, assembly) in module.assembly.iter().enumerate() {
+            // Apple and 32-bit Windows put a `_` before a symbol.
+            let is_named = named
+                .iter()
+                .any(|word| word.strip_prefix('_') == Some(&assembly.symbol))
+                || named.contains(assembly.symbol.as_str());
+            if is_named && !stays[other] {
+                stays[other] = true;
+                waiting.push(other);
+            }
+        }
+    }
+
+    let mut stays = stays.into_iter();
+    module.assembly.retain(|_| stays.next().unwrap_or(true));
 }
 
 /// For a module with no program in it (a library checked alone), which
@@ -791,6 +829,27 @@ mod tests {
         prune(&mut module, &roots);
         let names: Vec<&str> = module.funcs.iter().map(|f| f.name.as_str()).collect();
         assert_eq!(names, ["api"]);
+    }
+
+    #[test]
+    fn assembly_stays_when_something_names_it() {
+        let mut module = module_with(&["main", "used"], &[]);
+        let assembly = |symbol: &str, line: &str| LirAssembly {
+            symbol: symbol.to_owned(),
+            lines: vec![(line.to_owned(), Span::dummy())],
+            span: Span::dummy(),
+        };
+        module.assembly = vec![
+            assembly("unused", "call used"),
+            assembly("used", "callq _named"),
+            assembly("named", "jmp named_too"),
+            assembly("named_too", "ret"),
+            assembly("own", "ret"),
+            assembly("name", "ret"),
+        ];
+        drop_unused_assembly(&mut module, |assembly| assembly.symbol == "own");
+        let left: Vec<&str> = module.assembly.iter().map(|a| a.symbol.as_str()).collect();
+        assert_eq!(left, ["used", "named", "named_too", "own"]);
     }
 
     /// `func [&] [^] (callers...)` for a trace, one level per parenthesis.

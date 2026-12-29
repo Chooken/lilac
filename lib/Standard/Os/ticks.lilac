@@ -1,0 +1,62 @@
+// The processor's own counter: the quickest clock there is, and the finest.
+
+/// The processor's counter, which goes up at a steady pace while the computer runs. It says nothing
+/// about how long a tick is: compare it with `monotonic_nanos` now and then. Only where
+/// `has_steady_ticks` says so; elsewhere it is always 0.
+processor_ticks: function () ticks: @bit64 {
+    ticks = lilac_processor_ticks()
+}
+
+/// Whether `processor_ticks` goes at one pace and is the same on every core. Old processors and
+/// some virtual machines have none like that.
+has_steady_ticks: function () is_steady: Bool {
+    is_steady = lilac_steady_ticks() != 0x0
+}
+
+private {
+    if @builtin.Target.arch == .X86_64 {
+        lilac_processor_ticks: assembly function () ticks: @bit64 {
+            "rdtsc"
+            "shlq $32, %rdx"
+            "orq %rdx, %rax"
+            "retq"
+        }
+
+        // The processor says by itself whether its counter is steady: `cpuid` 0x80000007, bit 8.
+        lilac_steady_ticks: assembly function () is_steady: @bit32 {
+            "pushq %rbx"
+            "movl $0x80000000, %eax"
+            "cpuid"
+            "cmpl $0x80000007, %eax"
+            "jb 1f"
+            "movl $0x80000007, %eax"
+            "cpuid"
+            "movl %edx, %eax"
+            "andl $0x100, %eax"
+            "popq %rbx"
+            "retq"
+            "1:"
+            "xorl %eax, %eax"
+            "popq %rbx"
+            "retq"
+        }
+    } else if @builtin.Target.arch == .Aarch64 {
+        lilac_processor_ticks: assembly function () ticks: @bit64 {
+            "mrs x0, cntvct_el0"
+            "ret"
+        }
+
+        // The architecture promises it.
+        lilac_steady_ticks: function () is_steady: @bit32 {
+            is_steady = 0x1
+        }
+    } else {
+        lilac_processor_ticks: function () ticks: @bit64 {
+            ticks = 0x0
+        }
+
+        lilac_steady_ticks: function () is_steady: @bit32 {
+            is_steady = 0x0
+        }
+    }
+}

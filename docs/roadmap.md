@@ -3,7 +3,7 @@
 > Everything still to do, and nothing that is done (last tidied on
 > 2026-12-28). [The record of what is finished](roadmap-done.md) has stages
 > 0 to 10, 12 to 15, 20 to 22, 24 to 28 and 31, plus the finished steps of 11, 16,
-> 17, 23, 29 and 30. Steps keep their numbers when they move there.
+> 17, 23, 29, 30, 32 and 33. Steps keep their numbers when they move there.
 
 The goals behind it:
 
@@ -176,7 +176,7 @@ and trying a function (L).
 
 The plan is `docs/profiling-plan.md`. Waffle measures functions, memory and named parts of a frame, on Windows. That moves to `Standard`, for
 every program and system, and `lilac profile` runs a program and says where its time went. Waffle keeps what is about games, and ships its
-window as a viewer for any Lilac program. In steps: named parts (M), how much memory and whose (M), which function each thread is in (L), who
+window as a viewer for any Lilac program. Named parts are [done](roadmap-done.md) (33.1). What is left, in steps: how much memory and whose (M), which function each thread is in (L), who
 allocates and who waits (M), names and lines (L), `lilac profile` (M), live (M), Waffle's side (M), and the processor's counters (M).
 
 ---

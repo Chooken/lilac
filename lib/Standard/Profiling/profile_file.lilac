@@ -1,0 +1,148 @@
+// Lilac's own profile, as `docs/profile-format.md` says: sections that each begin with what they
+// are and how long, so that a reader passes over those it doesn't know, and can start before the
+// last one is written.
+//
+// No closure in this file, and no `=>` that reads the fingerprint: `lilac build --watch` would
+// check the whole program again after each edit of a library (`AGENTS.md`, "Compiling again").
+
+using Standard
+using Standard.Bytes as Bytes
+using Standard.Io as Io
+using Standard.Os as Os
+
+private {
+    PROFILE_VERSION: Uint32 => 1
+
+    SECTION_PROGRAM: Byte => 1
+    SECTION_CLOCK: Byte => 2
+    SECTION_NAMES: Byte => 3
+    SECTION_THREADS: Byte => 4
+    SECTION_RECORDS: Byte => 5
+    SECTION_RECORDER: Byte => 6
+    SECTION_END: Byte => 7
+
+    write_profile: function (out: Io.Writer, cost: Float) nothing else error: Io.Error {
+        snapshot: Snapshot = Snapshot.take()
+        file: ProfileWriter = ProfileWriter { out = out, body = Bytes.ByteWriter.new() }
+        out.write_bytes("LILACPRF") else fail
+        head: Bytes.ByteWriter = Bytes.ByteWriter.new()
+        head.uint32(PROFILE_VERSION)
+        head.pass_on(out) else fail
+
+        write_program(ref file.body)
+        file.end_section(SECTION_PROGRAM) else fail
+
+        write_clock(ref file.body, snapshot)
+        file.end_section(SECTION_CLOCK) else fail
+
+        write_names(ref file.body)
+        file.end_section(SECTION_NAMES) else fail
+
+        write_threads(ref file.body, snapshot)
+        file.end_section(SECTION_THREADS) else fail
+
+        index: Int = 0
+        loop if index < snapshot.blocks.get_count() {
+            write_records(ref file.body, snapshot.blocks.get(index))
+            file.end_section(SECTION_RECORDS) else fail
+            index += 1
+        }
+
+        file.body.int(snapshot.blocks_given_up * BLOCK_SIZE)
+        file.body.int(snapshot.lost_records)
+        file.body.int(snapshot.memory)
+        file.body.float64(cost)
+        file.end_section(SECTION_RECORDER) else fail
+        file.end_section(SECTION_END) else fail
+        out.flush() else fail
+    }
+
+    ProfileWriter: scoped structure {
+        out: Io.Writer
+
+        /// The section that is being written.
+        body: Bytes.ByteWriter
+
+        end_section: function (self, kind: Byte) nothing else error: Io.Error {
+            head: Bytes.ByteWriter = Bytes.ByteWriter.new()
+            head.byte(kind)
+            head.uint32(self.body.bytes.get_count().to_uint32_wrapping())
+            head.pass_on(self.out) else fail
+            self.body.pass_on(self.out) else fail
+        }
+    }
+
+    write_program: function (out: ref Bytes.ByteWriter) nothing {
+        out.text(SYSTEM_NAME)
+        out.text(PROCESSOR_NAME)
+        out.text(MODE_NAME)
+        out.uint64(@builtin.Build.fingerprint as Uint64)
+        out.int(Os.available_parallelism())
+    }
+
+    write_clock: function (out: ref Bytes.ByteWriter, snapshot: readonly Snapshot) nothing {
+        out.uint64(snapshot.scale.began.ticks as Uint64)
+        out.uint64(snapshot.scale.began.nanos)
+        out.float64(snapshot.scale.nanos_per_tick)
+        out.uint64(snapshot.now.ticks as Uint64)
+        out.uint64(Os.wall_clock_nanos() as Uint64)
+    }
+
+    /// Every name there is, in the order of their numbers: the first has the number 1.
+    write_names: function (out: ref Bytes.ByteWriter) nothing {
+        count: @bit32 = @atomic_load_acquire_32(ref name_count)
+        number: @bit32 = 0x1
+        out.count(number_as_int(count))
+
+        loop if not @i_greater_than_u_32(number, count) {
+            out.text(name_text(number))
+            out.text(kind_text(number))
+            number = @i_add_32(number, 0x1)
+        }
+    }
+
+    write_threads: function (out: ref Bytes.ByteWriter, snapshot: readonly Snapshot) nothing {
+        out.count(snapshot.threads.get_count())
+
+        index: Int = 0
+
+        loop if index < snapshot.threads.get_count() {
+            thread: readonly SeenThread = ref snapshot.threads.read(index)
+            out.uint32(thread.number as Uint32)
+            out.text(thread.name)
+            index += 1
+        }
+    }
+
+    write_records: function (out: ref Bytes.ByteWriter, block: SeenBlock) nothing {
+        out.int(block.log)
+        out.int(block.sequence)
+        out.uint32(block.thread as Uint32)
+        out.count(block.count)
+
+        records: UnsafeSlice[Record] = block.records()
+        out.bytes.add_slice(bytes_of(
+            ref records.base() as ref unknown,
+            block.count * @size_of(Record)
+        ))
+    }
+
+    SYSTEM_NAME: String => match @builtin.Target.os {
+        .Windows => "Windows"
+        .Linux => "Linux"
+        .MacOs => "macOS"
+        .Ios => "iOS"
+    } else "none"
+
+    PROCESSOR_NAME: String => match @builtin.Target.arch {
+        .X86_64 => "x86-64"
+        .Aarch64 => "Arm 64"
+    } else "another"
+
+    MODE_NAME: String => match @builtin.Build.mode {
+        .Debug => "Debug"
+        .Release => "Release"
+        .ReleaseSmall => "Release-Small"
+        .ReleaseUnsafe => "Release-Unsafe"
+    }
+}

@@ -3156,6 +3156,10 @@ if @builtin.Target.arch == .X86_64 {
   assembler rejects is `E096` at its string; `check` does not assemble.
 - Code for one target goes in a top-level `if` or `match` on
   `@builtin.Target`, since each architecture reads its own syntax.
+- One that a mounted library declares and the program doesn't reach is left out of a built program,
+  as an `extern` is. What other assembly names stays, and so does all of it
+  in an object file, or with `link.script` or `link.entry`, which may name it. C code that calls one
+  finds it only when the program uses it too: `export` is for that.
 
 ### Async lives in the standard library
 

@@ -385,6 +385,17 @@
   `Json/saving.lilac` and `Bytes/saving.lilac`: in bytes each type's fields are written with its first value (`KnownTypes`),
   the loader learns them in the same order, and the first-time paths are functions of their own, called behind `@unlikely()`.
   A failure is `false` in the tables and a `LoadError` in the handles. The integers' methods come from `numeric_types.pl`.
+- `Standard.Profiling` (`docs/profiling-plan.md`, `docs/profile-format.md`): a thread claims a
+  `ThreadLog` with its outermost part (`has_log`) and lets it go with that one, so nothing
+  is left of a thread that ends; a contained one that panics lets it go by `leave_log`. A
+  record is 16 bytes, published by `Block.used`, and a full block goes behind `recorder_lock`, taken by
+  `lock_briefly`: nothing there may panic or allocate, so memory is pages. Each block restates the
+  open parts (`restate_open`), so any may be given up. A `Snapshot` keeps blocks from being
+  used again while it is read, and **what is after its `now` doesn't count**: a thread moves between
+  logs, so without that a part's end may be missing. There is one clock scale for all
+  records (`TickScale`); one for each block puts parts out of the ones around them. A name's number
+  is found by its literal's address, forgotten when a library went (`Os.libraries_gone`).
+  `RecordKind`'s numbers are in files. `bench/profiling` has the costs: under 2 ns off, under 50 on.
 - Reflection tests (`lilac-typeck/src/reflect.rs`, `docs/reflection-plan.md`):
   `@has_field`/`@has_method`/`@has_function`/`@has_constant`
   (`T, name, type`), `@has_variant` (`T, Name`, then the payload type
@@ -1559,6 +1570,8 @@
   (`check_exports`, `E055`: top-level, not generic, defines its symbol).
   The backend appends each as module assembly (`assembly.rs`: `.globl`,
   ELF `.type`/`.size`, COFF `.def`, `_` on Apple and 32-bit Windows).
+  A mounted library's that a built program doesn't reach is dropped
+  (`drop_unused_assembly` in `dce.rs`), so most programs start no child.
   `lilac build` first assembles them in a child `lilac assemble-check
   <triple>` (`build::check_assembly`, `LlvmBackend::assembly_text`,
   `assemble`): an assembler error ends the process LLVM reports it in,

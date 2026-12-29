@@ -1,0 +1,143 @@
+// Chrome's trace format, which many viewers read:
+// https://docs.google.com/document/d/1CvAClvFfyA5R-PhYUmn5OOQtYMH4h6I0nSsKchNAySU
+
+using Standard
+using Standard.Io as Io
+using Standard.Json as Json
+
+private {
+    /// All of it is one program, whatever the viewer calls that.
+    TRACE_PROGRAM: Int => 1
+
+    write_chrome_trace: function (
+        timeline: readonly Timeline,
+        out: Io.Writer
+    ) nothing else error: Io.Error {
+        stream: Json.JsonStream = Json.JsonStream.over(out)
+        stream.writer().begin_object()
+        stream.writer().name("displayTimeUnit")
+        stream.writer().text("ms")
+        stream.writer().name("traceEvents")
+        stream.writer().begin_array()
+
+        index: Int = 0
+        loop if index < timeline.tracks.get_count() {
+            write_track(ref stream.writer(), timeline.tracks.read(index), index)
+            index += 1
+        }
+
+        index = 0
+
+        loop if index < timeline.parts.get_count() {
+            part: readonly TimelinePart = ref timeline.parts.read(index)
+            write_part(ref stream.writer(), part, timeline.names.read(part.name))
+            index += 1
+        }
+
+        index = 0
+
+        loop if index < timeline.frames.get_count() {
+            frame: readonly TimelineFrame = ref timeline.frames.read(index)
+            write_frame(ref stream.writer(), frame, timeline.tracks.get_count())
+            index += 1
+        }
+
+        index = 0
+
+        loop if index < timeline.numbers.get_count() {
+            number: readonly TimelineNumber = ref timeline.numbers.read(index)
+            write_number(ref stream.writer(), number, timeline.names.read(number.name).name)
+            index += 1
+        }
+
+        if timeline.frames.get_count() > 0 {
+            frames: TimelineTrack = TimelineTrack { name = "frames", is_thread = false }
+            write_track(ref stream.writer(), frames, timeline.tracks.get_count())
+        }
+
+        stream.writer().end_array()
+        stream.writer().end_object()
+        stream.finish() else fail
+    }
+
+    /// The start of every event: `phase` is Chrome's letter for what it is.
+    begin_event: function (
+        out: ref Json.JsonWriter,
+        phase: readonly String,
+        name: readonly String,
+        track: Int
+    ) nothing {
+        out.begin_object()
+        out.name("ph")
+        out.text(phase)
+        out.name("name")
+        out.text(name)
+        out.name("pid")
+        out.int(TRACE_PROGRAM)
+        out.name("tid")
+        out.int(track)
+    }
+
+    /// Chrome counts in microseconds.
+    write_time: function (out: ref Json.JsonWriter, name: readonly String, nanos: Int) nothing {
+        out.name(name)
+        out.float(nanos as Float / 1000.0)
+    }
+
+    write_track: function (
+        out: ref Json.JsonWriter,
+        track: readonly TimelineTrack,
+        index: Int
+    ) nothing {
+        begin_event(ref out, "M", "thread_name", index)
+        out.name("args")
+        out.begin_object()
+        out.name("name")
+        out.text(track.name)
+        out.end_object()
+        out.end_object()
+    }
+
+    write_part: function (
+        out: ref Json.JsonWriter,
+        part: readonly TimelinePart,
+        name: readonly PartName
+    ) nothing {
+        begin_event(ref out, "X", name.name, part.track)
+
+        if not name.kind.is_empty() {
+            out.name("cat")
+            out.text(name.kind)
+        }
+
+        write_time(ref out, "ts", part.began)
+        write_time(ref out, "dur", part.length)
+        out.end_object()
+    }
+
+    write_frame: function (
+        out: ref Json.JsonWriter,
+        frame: readonly TimelineFrame,
+        track: Int
+    ) nothing {
+        begin_event(ref out, "X", $"frame {frame.number}", track)
+        write_time(ref out, "ts", frame.began)
+        write_time(ref out, "dur", frame.length)
+        out.end_object()
+    }
+
+    write_number: function (
+        out: ref Json.JsonWriter,
+        number: readonly TimelineNumber,
+        name: readonly String
+    ) nothing {
+        begin_event(ref out, "C", name, 0)
+        write_time(ref out, "ts", number.at)
+        out.name("args")
+        out.begin_object()
+        out.name("value")
+        out.float(number.value)
+        out.end_object()
+        out.end_object()
+    }
+}

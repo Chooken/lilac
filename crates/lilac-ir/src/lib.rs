@@ -33,7 +33,8 @@ mod verify;
 mod written;
 
 pub use dce::{
-    drop_unused_failures, prune_unreachable, reach, CallGraph, Edge, EdgeKind, FieldCalls, Reach,
+    drop_unused_assembly, drop_unused_failures, prune_unreachable, reach, CallGraph, Edge,
+    EdgeKind, FieldCalls, Reach,
 };
 pub use lilac_float::{FloatBits, FloatWidth};
 pub use names::{Label, PlaceName, Reg, Symbol};

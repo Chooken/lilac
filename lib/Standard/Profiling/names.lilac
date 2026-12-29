@@ -1,0 +1,313 @@
+// The names of parts and numbers. Each is kept once and has a number from then on, for as long as
+// the program runs. A literal's place in the code finds its number again with no lock, but the text
+// is compared all the same: a library may have gone, and another one lie there.
+
+using Standard
+using Standard.Memory as Memory
+using Standard.Os as Os
+using Standard.Sync as Sync
+
+private {
+    LONGEST_NAME: Int => 128
+    LONGEST_KIND: Int => 32
+
+    /// A name and what it is of, each cut to what fits.
+    KnownName: structure {
+        hash: @bit64
+        name_size: Int
+        kind_size: Int
+        name: @array(Byte, 128)
+        kind: @array(Byte, 32)
+
+        name_bytes: function (self: readonly KnownName) UnsafeSlice[Byte] =>
+            bytes_of(ref @array_at(ref self.name, 0x0) as ref unknown, self.name_size)
+
+        kind_bytes: function (self: readonly KnownName) UnsafeSlice[Byte] =>
+            bytes_of(ref @array_at(ref self.kind, 0x0) as ref unknown, self.kind_size)
+    }
+
+    bytes_of: function (address: ref unknown, count: Int) bytes: UnsafeSlice[Byte] {
+        first: ref Byte = address as ref Byte
+        bytes = UnsafeSlice[Byte].new(ref first, count)
+    }
+
+    /// 256 to a group, 64 groups. A program that makes up more names than that puts the rest
+    /// together.
+    NAMES_IN_GROUP: Int => 256
+    MOST_NAMES: Int => 0x4000
+    NAME_SLOTS: @bit64 => 0x8000
+
+    /// The number of the names that there was no room for.
+    OTHER_NAMES: @bit32 => 0x1
+
+    /// Changed with `names_lock` held. A group is there for good once it is there.
+    names_lock: Sync.RawMutex
+    name_groups: @array(@bit_native, 64) = @array(@bit_native, 64) {}
+    name_slots: @array(@bit32, 0x8000) = @array(@bit32, 0x8000) {}
+    name_count: @bit32 = 0x1
+
+    known_name: function (number: @bit32) known: ref KnownName {
+        index: @bit_native = @extend_zero(@i_sub_32(number, 0x2))
+        group: @bit_native = @array_at(ref name_groups, @i_div_u_native(index, 0x100))
+        offset: @bit_native = @i_mul_native(@i_mod_u_native(index, 0x100), @size_of(KnownName))
+        known = @address_to_ptr(@i_add_native(group, offset)) as ref KnownName
+    }
+
+    /// A name that a log met before.
+    MetName: structure {
+        /// Where the texts of two literals lie and how long they are. For a name that was put
+        /// together: its hash, and 0.
+        name: @bit64
+        kind: @bit64
+        sizes: @bit64
+
+        /// 0 for none.
+        number: @bit32
+    }
+
+    /// The number of `name`, a part or number of the kind `kind`.
+    number_of: function (log: ref ThreadLog, name: Format, kind: Format) number: @bit32 {
+        if @format_args_holes(name) != 0x0 or @format_args_holes(kind) != 0x0 {
+            @unlikely()
+            number = number_of_text(ref log, name, kind)
+            return
+        }
+
+        name_text: UnsafeSlice[Byte] = @format_args_piece(name, 0x0)
+        kind_text: UnsafeSlice[Byte] = @format_args_piece(kind, 0x0)
+
+        // What lay in a library that went may be another text now.
+        if log.libraries_gone != Os.libraries_gone() {
+            @unlikely()
+            log.libraries_gone = Os.libraries_gone()
+            log.names = @array(MetName, 256) {}
+        }
+
+        met: MetName {
+            name = address_of(name_text)
+            kind = address_of(kind_text)
+            sizes = @bit_or_64(@bit_shift_left_64(size_of(name_text), 0x20), size_of(kind_text))
+            number = 0x0
+        }
+
+        place: ref MetName = ref place_of(ref log, @bit_xor_64(met.name, @i_mul_64(met.kind, 0x11)))
+        number = place.number
+
+        if number == 0x0
+                or place.name != met.name
+                or place.kind != met.kind
+                or place.sizes != met.sizes {
+            @unlikely()
+            number = find_name(name_text, kind_text)
+            met.number = number
+            place = met
+        }
+    }
+
+    /// `number_of`, for one that has to be put together first.
+    number_of_text: function (log: ref ThreadLog, name: Format, kind: Format) number: @bit32 {
+        name_writer: TextWriter = TextWriter.EMPTY
+        kind_writer: TextWriter = TextWriter.EMPTY
+        name_writer.write(name)
+        kind_writer.write(kind)
+
+        name_text: UnsafeSlice[Byte] = name_writer.bytes()
+        kind_text: UnsafeSlice[Byte] = cut(kind_writer.bytes(), LONGEST_KIND)
+        hash: @bit64 = hash_of(name_text, kind_text)
+        place: ref MetName = ref place_of(ref log, hash)
+        number = place.number
+        is_met: Bool = number != 0x0 and place.name == hash and place.kind == 0x0
+
+        if not is_met or number == OTHER_NAMES or not is_named(number, name_text, kind_text) {
+            @unlikely()
+            number = find_name(name_text, kind_text)
+            place = MetName { name = hash, kind = 0x0, sizes = 0x0, number = number }
+        }
+    }
+
+    place_of: function (log: ref ThreadLog, mixed: @bit64) place: ref MetName {
+        folded: @bit64 = @bit_xor_64(mixed, @bit_shift_right_u_64(mixed, 0x8))
+        place = ref @array_at(ref log.names, @truncate(@bit_and_64(folded, 0xFF)))
+    }
+
+    size_of: function (bytes: UnsafeSlice[Byte]) size: @bit64 {
+        size = bytes.get_count() as Int64 as @bit64
+    }
+
+    address_of: function (bytes: UnsafeSlice[Byte]) address: @bit64 {
+        native: @bit_native = @ptr_to_address(ref bytes.base() as ref unknown)
+        address = (native as Uint) as Uint64 as @bit64
+    }
+
+    is_named: function (number: @bit32, name: UnsafeSlice[Byte], kind: UnsafeSlice[Byte]) Bool =>
+        is_name(ref known_name(number), name, kind)
+
+    is_name: function (
+        known: readonly KnownName,
+        name: UnsafeSlice[Byte],
+        kind: UnsafeSlice[Byte]
+    ) Bool =>
+        Memory.equal_bytes(known.name_bytes(), cut(name, LONGEST_NAME))
+            and Memory.equal_bytes(known.kind_bytes(), cut(kind, LONGEST_KIND))
+
+    /// As much of `bytes` as `most` has room for, up to a whole scalar.
+    cut: function (bytes: UnsafeSlice[Byte], most: Int) part: UnsafeSlice[Byte] {
+        part = bytes
+
+        if bytes.get_count() <= most {
+            return
+        }
+
+        end: Int = most
+        // A scalar's first byte is no `10xxxxxx`.
+        loop if end > 0 and @bit_and_8(bytes.read(end) as @bit8, 0xC0) == 0x80 {
+            end -= 1
+        }
+
+        part = bytes.slice(Range.of(0, end))
+    }
+
+    find_name: function (name: UnsafeSlice[Byte], kind: UnsafeSlice[Byte]) number: @bit32 {
+        hash: @bit64 = hash_of(cut(name, LONGEST_NAME), cut(kind, LONGEST_KIND))
+        slot: @bit64 = @i_mod_u_64(hash, NAME_SLOTS)
+        names_lock.lock_briefly()
+
+        loop {
+            place: ref @bit32 = ref slot_at(slot)
+            number = place
+
+            if number == 0x0 {
+                number = add_name(hash, cut(name, LONGEST_NAME), cut(kind, LONGEST_KIND))
+
+                if number != OTHER_NAMES {
+                    place = number
+                }
+
+                break
+            }
+
+            if known_name(number).hash == hash and is_named(number, name, kind) {
+                break
+            }
+
+            slot = @i_mod_u_64(@i_add_64(slot, 0x1), NAME_SLOTS)
+        }
+
+        names_lock.unlock()
+    }
+
+    slot_at: function (slot: @bit64) place: ref @bit32 {
+        slots: ref @array(@bit32, 0x8000) =
+            ref name_slots as ref unknown as ref @array(@bit32, 0x8000)
+        place = ref @array_at(ref slots, @truncate(slot))
+    }
+
+    /// FNV-1a over both, which is enough for names.
+    hash_of: function (name: UnsafeSlice[Byte], kind: UnsafeSlice[Byte]) hash: @bit64 {
+        hash = hash_more(0xCBF29CE484222325, name)
+        hash = hash_more(@bit_xor_64(hash, 0xFF), kind)
+    }
+
+    hash_more: function (before: @bit64, bytes: UnsafeSlice[Byte]) hash: @bit64 {
+        hash = before
+
+        index: Int = 0
+        loop if index < bytes.get_count() {
+            hash = @i_mul_64(
+                @bit_xor_64(hash, @extend_zero(bytes.read(index) as @bit8)),
+                0x100000001B3
+            )
+            index += 1
+        }
+    }
+
+    /// Keeps a name, with `names_lock` held. No more than that may be missing: memory, or a number.
+    add_name: function (
+        hash: @bit64,
+        name: UnsafeSlice[Byte],
+        kind: UnsafeSlice[Byte]
+    ) number: @bit32 {
+        number = OTHER_NAMES
+        count: @bit_native = @extend_zero(name_count)
+
+        if count as Int > MOST_NAMES - 1 {
+            return
+        }
+
+        groups: ref @array(@bit_native, 64) =
+            ref name_groups as ref unknown as ref @array(@bit_native, 64)
+        group: ref @bit_native = ref @array_at(
+            ref groups,
+            @i_div_u_native(@i_sub_native(count, 0x1), 0x100)
+        )
+
+        if group == 0x0 {
+            pages: ref unknown = Os.map_pages(NAMES_IN_GROUP * @size_of(KnownName)) else {
+                return
+            }
+
+            group = @ptr_to_address(pages)
+        }
+
+        last: ref @bit32 = ref name_count as ref unknown as ref @bit32
+        next: @bit32 = @i_add_32(last, 0x1)
+        known: ref KnownName = ref known_name(next)
+
+        known.hash = hash
+        known.name_size = name.get_count()
+        known.kind_size = kind.get_count()
+        name.copy_to(known.name_bytes(), 0)
+        kind.copy_to(known.kind_bytes(), 0)
+
+        // A thread that finds the number in a log of its own reads the name with no lock.
+        @atomic_store_release_32(ref last, next)
+        number = next
+    }
+
+    /// Text with holes, formatted in place.
+    TextWriter: structure {
+        size: Int
+        is_cut: Bool
+        text: @array(Byte, 128)
+
+        EMPTY: TextWriter => TextWriter { size = 0, is_cut = false, text = @array(Byte, 128) {} }
+
+        write: function (self, format: Format) nothing {
+            out: Formatter.over[TextWriter](ref self, ref TextWriter.push)
+            out.write(format)
+        }
+
+        push: function (self, bytes: UnsafeSlice[Byte]) nothing {
+            if self.is_cut {
+                return
+            }
+
+            room: Int = LONGEST_NAME - self.size
+            fitting: UnsafeSlice[Byte] = cut(bytes, room)
+            fitting.copy_to(self.all(), self.size)
+            self.size += fitting.get_count()
+            self.is_cut = bytes.get_count() > room
+        }
+
+        all: function (self) UnsafeSlice[Byte] =>
+            bytes_of(ref @array_at(ref self.text, 0x0) as ref unknown, LONGEST_NAME)
+
+        bytes: function (self) UnsafeSlice[Byte] => self.all().slice(Range.of(0, self.size))
+    }
+
+    name_text: function (number: @bit32) text: String {
+        text = "other names"
+
+        if number != OTHER_NAMES {
+            text = String.from_bytes_lossy(known_name(number).name_bytes())
+        }
+    }
+
+    kind_text: function (number: @bit32) text: String {
+        text = ""
+
+        if number != OTHER_NAMES {
+            text = String.from_bytes_lossy(known_name(number).kind_bytes())
+        }
+    }
+}

@@ -190,6 +190,22 @@ Numbers, texts and runs of bytes, one after another, for a file or another progr
   same order. Whatever is wrong with the bytes is a `ByteError`: where, and which `ByteProblem`.
 - **`ByteStream`** writes them to a `Writer`, so a long file never has to be in memory.
 
+## `Standard.Profiling`
+
+Where a program's time goes, by names that you give.
+
+- **`start`** gives a `Recording`, which goes on until it drops. `start_with` takes `RecordingOptions`: how
+  much memory it may use.
+- **`measure("Finding paths")`** gives a `Part`, which ends with its block. `measure_as` adds a kind. When nobody records,
+  it costs less than a nanosecond.
+- **`begin_frame`** marks a game's frames or a server's requests, and **`count`** and `count_float` a number over time.
+- **`add_part`** adds what no thread did, such as the graphics card's work, on the clock of `now`.
+- **`recording.report()`** is a `ProfileReport`: a table in an f-string, and in code a `PartReport` for each name with a `SpreadOfTimes`, a
+  `NumberReport` for each number, and a `RecorderUse`, what measuring cost.
+- **`recording.timeline()`** is everything in order, for a program that draws it: a `Timeline` of `TimelinePart`s with a `PartName`,
+  `TimelineTrack`s, `TimelineFrame`s and `TimelineNumber`s.
+- **`recording.save_trace("it.json")`** is for https://ui.perfetto.dev, and `save` writes [Lilac's own format](docs/profile-format.md).
+
 ## `Standard.Json`
 
 - **`JsonWriter`** writes JSON a piece at a time, for programs or, `indented`, for people.

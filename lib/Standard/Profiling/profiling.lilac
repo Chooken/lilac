@@ -1,0 +1,345 @@
+// Named parts of a program, its frames and its numbers over time: `docs/profiling-plan.md`.
+
+using Standard
+using Standard.Io as Io
+using Standard.Os as Os
+
+/// Starts to record: the parts that [measure] names, on every thread, the frames and the numbers.
+/// Before that and after it they cost next to nothing.
+///
+///     recording: Profiling.Recording = Profiling.start()
+///     draw_everything()
+///     print_line($"{recording.report()}")
+///
+/// It ends when the `Recording` drops. Only one can go on at a time: this panics while another one
+/// does. See [is_recording].
+start: function () Recording => start_with(RecordingOptions.DEFAULT)
+
+/// [start], with a say in how much is kept.
+start_with: function (options: RecordingOptions) recording: Recording {
+    blocks: Int = options.most_memory / BLOCK_SIZE
+    choose_clock()
+    begin_only(blocks)
+    cost: Float = measure_cost()
+
+    // Again, without what that left.
+    end_recording()
+    begin_only(blocks)
+    recording = Recording { cost = cost }
+}
+
+/// What [start_with] is told.
+RecordingOptions: structure {
+    /// How many bytes of records are kept. When they are full, the oldest go, but not those of the
+    /// slowest frames. A part takes 32 bytes, so 64 MiB are two million of them. A program with
+    /// many threads or slow frames may need a little more than it says.
+    most_memory: Int
+
+    /// 64 MiB.
+    DEFAULT: RecordingOptions => RecordingOptions { most_memory = 0x4000000 }
+}
+
+/// Whether somebody records. [measure] and the others look by themselves: this is for work that is
+/// only done for them.
+is_recording: function () Bool => @atomic_load_relaxed_32(ref recording) != 0x0
+
+/// Measures what comes next, until the end of the block, under a name.
+///
+///     find_paths: function () nothing {
+///         _part: Profiling.Part = Profiling.measure("Finding paths")
+///         search()
+///     }
+///
+/// Parts can lie in each other, and each thread has its own. When nobody records it costs a look at
+/// one global. A plain text is quickest; one with holes, such as `$"level {number}"`, is a name for
+/// each value it has, so keep them few. A name is cut after 128 bytes.
+measure: function (name: Format) Part => if is_recording() then open_part(name, "") else Part.NONE
+
+/// [measure], for a part of some kind: a word of your own, such as "drawing", that viewers can
+/// color or add up parts by. It is cut after 32 bytes.
+///
+///     _part: Profiling.Part = Profiling.measure_as("Shadows", "drawing")
+measure_as: function (name: Format, kind: Format) Part =>
+    if is_recording() then open_part(name, kind) else Part.NONE
+
+/// Says that a frame begins, and that the one before ends: once in each round of a game's loop, for
+/// each request of a server, or whatever comes again and again. The slowest ones are kept whole,
+/// however long the recording goes on.
+///
+/// Frames are the program's, not a thread's. Call it from one place.
+begin_frame: function () nothing {
+    if is_recording() {
+        @unlikely()
+        record_frame()
+    }
+}
+
+/// Notes what a number of yours is right now, to see it over time.
+///
+///     Profiling.count("enemies", 40)
+count: function (name: Format, value: Int) nothing {
+    if is_recording() {
+        @unlikely()
+        record_number(name, value as Float)
+    }
+}
+
+/// [count], for a number with a fraction.
+///
+///     Profiling.count_float("temperature", 21.5)
+count_float: function (name: Format, value: Float) nothing {
+    if is_recording() {
+        @unlikely()
+        record_number(name, value)
+    }
+}
+
+/// The time that [add_part] is told: in nanoseconds, by a clock that never goes back.
+now: function () nanos: Int {
+    nanos = (Os.monotonic_nanos() as Uint64).to_int_wrapping()
+}
+
+/// Adds a part that something else than a thread did, such as the graphics card, to a track of its
+/// own. `began` is by [now], and `length` in nanoseconds. It may be told late, and in any order.
+///
+///     Profiling.add_part("graphics card", "Shadows", "drawing", began, 2400000)
+add_part: function (track: Format, name: Format, kind: Format, began: Int, length: Int) nothing {
+    if is_recording() {
+        @unlikely()
+        record_outside(track, name, kind, began, length.max(0))
+    }
+}
+
+/// A part while it is measured. It ends when this drops, and with it those that began inside it.
+Part: structure {
+    private {
+        /// The log it is in, 0 when nobody records.
+        log: @bit_native
+        recording: @bit32
+        depth: Int
+
+        /// One that measures nothing.
+        NONE: Part => Part { log = 0x0, recording = 0x0, depth = 0 }
+    }
+
+    /// A part belongs to the thread that began it.
+    @sendable: function () yes: @bit8 => 0x0
+
+    /// Ends it now, before its block does.
+    end: function (self: Part) nothing {}
+
+    @on_drop: function (self) nothing {
+        if self.log != 0x0 {
+            @unlikely()
+            close_part(self.log, self.recording, self.depth)
+        }
+    }
+}
+
+/// A recording that goes on. It ends when this drops, and what it knows is gone then.
+Recording: structure {
+    private {
+        /// How many nanoseconds one part costs on this computer.
+        cost: Float
+    }
+
+    /// What there is until now: how long each part takes, the frames and the numbers. The threads
+    /// go on meanwhile.
+    report: function (self: readonly Recording) ProfileReport => self.timeline().report()
+
+    /// [report], about the last `seconds` alone.
+    report_last: function (self: readonly Recording, seconds: Float) ProfileReport =>
+        self.timeline_last(seconds).report()
+
+    /// Everything that is kept, one thing after the other: for a program that draws it.
+    timeline: function (self: readonly Recording) Timeline => Timeline.of_last(Float.MAX, self.cost)
+
+    /// [timeline], of the last `seconds` alone. A part that began before is in it when it hadn't
+    /// ended.
+    timeline_last: function (self: readonly Recording, seconds: Float) Timeline =>
+        Timeline.of_last(seconds, self.cost)
+
+    /// Writes what is kept to a file, as a profile that every viewer of Lilac's reads: see
+    /// `docs/profile-format.md`.
+    save: function (self: readonly Recording, path: readonly String) nothing else error: Io.Error {
+        file: Io.File = Io.File.create(path) else fail
+        self.write_to(file.writer()) else fail
+    }
+
+    /// [save], to a pipe or whatever else a writer is over.
+    write_to: function (self: readonly Recording, out: Io.Writer) nothing else error: Io.Error {
+        write_profile(out, self.cost) else fail
+    }
+
+    /// Writes what is kept in Chrome's trace format, which https://ui.perfetto.dev and several
+    /// other viewers open.
+    save_trace: function (
+        self: readonly Recording,
+        path: readonly String
+    ) nothing else error: Io.Error {
+        file: Io.File = Io.File.create(path) else fail
+        self.write_trace(file.writer()) else fail
+    }
+
+    /// [save_trace], to a pipe or whatever else a writer is over.
+    write_trace: function (self: readonly Recording, out: Io.Writer) nothing else error: Io.Error {
+        write_chrome_trace(self.timeline(), out) else fail
+    }
+
+    /// It ends once.
+    @on_drop: function (self) nothing {
+        end_recording()
+    }
+}
+
+private {
+    /// Less than one for each thread at work is of no use.
+    FEWEST_BLOCKS: Int => 4
+
+    begin_only: function (blocks: Int) nothing {
+        if not begin_recording(blocks.max(FEWEST_BLOCKS)) {
+            @panic("somebody records already: only one `Recording` can go on at a time")
+        }
+    }
+
+    /// How many nanoseconds a part takes from its beginning to its end, the quickest of a few
+    /// tries.
+    measure_cost: function () cost: Float {
+        cost = Float.MAX
+
+        tries: Int = 0
+        loop if tries < 5 {
+            _around: Part = measure("what a part costs")
+            began: Int = now()
+
+            index: Int = 0
+            loop if index < 200 {
+                _part: Part = measure("what a part costs")
+                index += 1
+            }
+
+            cost = cost.min((now() - began) as Float / 200.0)
+            tries += 1
+        }
+    }
+
+    open_part: function (name: Format, kind: Format) part: Part {
+        part = Part.NONE
+
+        if not has_log() {
+            return
+        }
+
+        log: ref ThreadLog = ref log_at(state.log)
+        number: @bit32 = number_of(ref log, name, kind)
+        depth: Int = log.depth + 1
+
+        // As late as can be, so that the part doesn't measure its own beginning.
+        ticks: @bit64 = now_ticks()
+        add_record(
+            ref log,
+            Record { ticks = ticks, what = what_of(.PartBegins, depth), name = number }
+        )
+        log.depth = depth
+
+        if depth <= OPEN_PARTS {
+            @array_at(ref log.open, (depth - 1) as @bit_native) = OpenPart {
+                ticks = ticks
+                name = number
+            }
+        }
+
+        part = Part { log = state.log, recording = log.recording, depth = depth }
+    }
+
+    close_part: function (address: @bit_native, part_recording: @bit32, depth: Int) nothing {
+        ticks: @bit64 = now_ticks()
+        log: ref ThreadLog = ref log_at(address)
+
+        // One that the end of a part around it has ended already.
+        if state.log != address or log.depth < depth or log.recording != part_recording {
+            return
+        }
+
+        add_record(ref log, Record { ticks = ticks, what = what_of(.PartEnds, depth), name = 0x0 })
+        log.depth = depth - 1
+
+        if log.depth == 0 {
+            release_log()
+        }
+    }
+
+    record_frame: function () nothing {
+        moment: Moment = Moment.now()
+
+        with_log((log) {
+            number: Int = begin_frame_at(moment)
+
+            add_record(
+                ref log,
+                Record {
+                    ticks = moment.ticks
+                    what = what_of(.FrameBegins, 0)
+                    name = @truncate(number as @bit_native)
+                }
+            )
+        })
+    }
+
+    record_number: function (name: Format, value: Float) nothing {
+        with_log((log) {
+            number: @bit32 = number_of(ref log, name, "")
+
+            add_pair(
+                ref log,
+                Record { ticks = now_ticks(), what = what_of(.Number, 0), name = number },
+                Record {
+                    ticks = @fbit_to_bits_64(value as @fbit64)
+                    what = what_of(.NumberValue, 0)
+                    name = 0x0
+                }
+            )
+        })
+    }
+
+    record_outside: function (
+        track: Format,
+        name: Format,
+        kind: Format,
+        began: Int,
+        length: Int
+    ) nothing {
+        with_log((log) {
+            track_number: @bit32 = number_of(ref log, track, "")
+            number: @bit32 = number_of(ref log, name, kind)
+
+            add_pair(
+                ref log,
+                Record {
+                    ticks = began as Int64 as @bit64
+                    what = what_of(.Track, 0)
+                    name = track_number
+                },
+                Record {
+                    ticks = length as Int64 as @bit64
+                    what = what_of(.TrackPart, 0)
+                    name = number
+                }
+            )
+        })
+    }
+
+    /// Does `work` with this thread's log, which is claimed for it when no part is open.
+    with_log: function (work: scoped function (ref ThreadLog) nothing) nothing {
+        if not has_log() {
+            return
+        }
+
+        work(ref log_at(state.log))
+
+        // No part keeps it.
+        if log_at(state.log).depth == 0 {
+            release_log()
+        }
+    }
+}

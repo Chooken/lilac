@@ -1,0 +1,87 @@
+// The threads that a recording met, with the names that they had then.
+
+using Standard
+using Standard.Os as Os
+using Standard.Threads as Threads
+
+private {
+    KnownThread: structure {
+        next: @bit_native
+        number: @bit32
+        name: Threads.ThreadName
+    }
+
+    /// The newest one, and pages with room for more. Behind `recorder_lock`.
+    KnownThreads: structure {
+        first: @bit_native
+        count: @bit32
+        pages: @bit_native
+        used: Int
+    }
+
+    THREADS_SIZE: Int => 0x10000
+
+    known_threads: KnownThreads
+
+    threads: function () ref KnownThreads =>
+        ref known_threads as ref unknown as ref KnownThreads
+
+    thread_at: function (address: @bit_native) thread: ref KnownThread {
+        thread = @address_to_ptr(address) as ref KnownThread
+    }
+
+    /// Gives this thread its number in the recording `current`. 0, for no name, when there is no
+    /// memory.
+    number_thread: function (current: @bit32) nothing {
+        recorder_lock.lock_briefly()
+        threads().count = @i_add_32(threads().count, 0x1)
+        state.number = threads().count
+        state.recording = current
+        place: @bit_native = room_for_thread()
+
+        if place != 0x0 {
+            @write(
+                ref thread_at(place),
+                KnownThread {
+                    next = threads().first
+                    number = state.number
+                    name = Threads.current_name()
+                }
+            )
+
+            threads().first = place
+        }
+
+        recorder_lock.unlock()
+    }
+
+    /// The pages are a list too: each begins with the address of the ones before.
+    room_for_thread: function () place: @bit_native {
+        place = 0x0
+
+        if threads().pages == 0x0 or threads().used + @size_of(KnownThread) > THREADS_SIZE {
+            pages: ref unknown = Os.map_pages(THREADS_SIZE) else {
+                return
+            }
+
+            before: ref @bit_native = pages as ref @bit_native
+            before = threads().pages
+            threads().pages = @ptr_to_address(pages)
+            threads().used = 16
+        }
+
+        place = @i_add_native(threads().pages, threads().used as @bit_native)
+        threads().used += @size_of(KnownThread)
+    }
+
+    forget_threads: function () nothing {
+        pages: @bit_native = threads().pages
+        loop if pages != 0x0 {
+            before: @bit_native = @address_to_ptr(pages) as ref @bit_native
+            Os.unmap_pages(@address_to_ptr(pages), THREADS_SIZE)
+            pages = before
+        }
+
+        threads() = KnownThreads { first = 0x0, count = 0x0, pages = 0x0, used = 0 }
+    }
+}

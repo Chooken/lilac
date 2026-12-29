@@ -1,0 +1,322 @@
+// What all threads share: the full blocks, the free ones, and the slowest frames, whose blocks stay
+// when older ones go.
+//
+// Blocks are pages, not memory of an allocator: a contained thread's allocator may go away whole,
+// and nothing here may panic, since `recorder_lock` is taken by `lock_briefly`.
+
+using Standard
+using Standard.Os as Os
+using Standard.Sync as Sync
+
+private {
+    /// The frame that took `nanos`, for the blocks that are kept because it was slow.
+    SlowFrame: structure {
+        began: @bit64
+        ended: @bit64
+        nanos: Uint64
+
+        NONE: SlowFrame => SlowFrame { began = 0x0, ended = 0x0, nanos = 0 }
+    }
+
+    SLOW_FRAMES: Int => 8
+
+    /// All that the threads share. Everything but `recording` is behind `recorder_lock`.
+    Recorder: structure {
+        /// The newest log.
+        logs: @bit_native
+        log_count: Int
+
+        /// The blocks that are full, the oldest first, and those that nobody uses.
+        oldest: @bit_native
+        newest: @bit_native
+        free: @bit_native
+
+        /// Full blocks of the slowest frames, which stay when older ones go.
+        kept: @bit_native
+        kept_count: Int
+
+        block_count: Int
+        most_blocks: Int
+
+        /// While somebody reads, no full block is used again.
+        readers: Int
+
+        /// Blocks of records that were given up for newer ones, and records with no memory left for
+        /// them.
+        blocks_given_up: Int
+        lost_records: Int
+
+        began: Moment
+
+        /// The last frame that began, and the slowest ones that ended.
+        frame: Int
+        frame_began: Moment
+        slow: @array(SlowFrame, 8)
+    }
+
+    recorder_lock: Sync.RawMutex
+
+    /// The number of the recording that goes on, 0 for none. Each has another one.
+    recording: @bit32 = 0x0
+
+    last_recording: @bit32 = 0x0
+
+    recorder: Recorder
+
+    /// `recorder`, to use with `recorder_lock` held.
+    shared: function () ref Recorder => ref recorder as ref unknown as ref Recorder
+
+    current_recording: function () @bit32 => @atomic_load_acquire_32(ref recording)
+
+    add_full: function (address: @bit_native) nothing {
+        block_at(address).next = 0x0
+
+        if shared().newest == 0x0 {
+            shared().oldest = address
+        } else {
+            block_at(shared().newest).next = address
+        }
+
+        shared().newest = address
+    }
+
+    /// A block nobody uses, a new one while there may be more, or the oldest one; 0 for none.
+    take_block: function () address: @bit_native {
+        address = shared().free
+
+        if address != 0x0 {
+            shared().free = block_at(address).next
+            return
+        }
+
+        if shared().block_count >= shared().most_blocks and shared().readers == 0 {
+            address = take_oldest()
+
+            if address != 0x0 {
+                shared().blocks_given_up += 1
+                return
+            }
+        }
+
+        pages: ref unknown = Os.map_pages(BLOCK_SIZE) else {
+            return
+        }
+
+        address = @ptr_to_address(pages)
+        shared().block_count += 1
+    }
+
+    /// Takes the oldest full block that has nothing of the slowest frames; 0 for none. Those may
+    /// fill half of the memory: then the oldest of them goes.
+    take_oldest: function () address: @bit_native {
+        loop {
+            address = shared().oldest
+
+            if address == 0x0 {
+                return
+            }
+
+            shared().oldest = block_at(address).next
+
+            if shared().oldest == 0x0 {
+                shared().newest = 0x0
+            }
+
+            if not is_of_slow_frame(address) {
+                return
+            }
+
+            // The newest first, so the oldest is at the end.
+            block_at(address).next = shared().kept
+            shared().kept = address
+            shared().kept_count += 1
+
+            if shared().kept_count > shared().most_blocks / 2 {
+                address = take_last_kept()
+                return
+            }
+        }
+    }
+
+    take_last_kept: function () address: @bit_native {
+        before: @bit_native = 0x0
+        address = shared().kept
+
+        loop if block_at(address).next != 0x0 {
+            before = address
+            address = block_at(address).next
+        }
+
+        if before == 0x0 {
+            shared().kept = 0x0
+        } else {
+            block_at(before).next = 0x0
+        }
+
+        shared().kept_count -= 1
+    }
+
+    /// Frees the kept blocks whose frame isn't one of the slowest any more.
+    sort_out_kept: function () nothing {
+        address: @bit_native = shared().kept
+        shared().kept = 0x0
+        shared().kept_count = 0
+        last: @bit_native = 0x0
+
+        loop if address != 0x0 {
+            next: @bit_native = block_at(address).next
+            block_at(address).next = 0x0
+
+            if not is_of_slow_frame(address) {
+                block_at(address).next = shared().free
+                shared().free = address
+                shared().blocks_given_up += 1
+            } else {
+                if last == 0x0 {
+                    shared().kept = address
+                } else {
+                    block_at(last).next = address
+                }
+
+                last = address
+                shared().kept_count += 1
+            }
+
+            address = next
+        }
+    }
+
+    /// Whether a full block has records from one of the slowest frames.
+    is_of_slow_frame: function (address: @bit_native) is_of_one: Bool {
+        block: readonly Block = ref block_at(address)
+        is_of_one = false
+
+        index: Int = 0
+        loop if index < SLOW_FRAMES and not is_of_one {
+            frame: readonly SlowFrame = ref slow_frame(index)
+            is_before: Bool = @i_less_than_u_64(block.last, frame.began)
+            is_after: Bool = @i_greater_than_u_64(block.first, frame.ended)
+            is_of_one = frame.nanos > 0 and not is_before and not is_after
+            index += 1
+        }
+    }
+
+    slow_frame: function (index: Int) ref SlowFrame =>
+        ref @array_at(ref shared().slow, index as @bit_native)
+
+    /// Notes that a frame begins, and how long the one before took: its number.
+    begin_frame_at: function (moment: Moment) number: Int {
+        recorder_lock.lock_briefly()
+
+        if shared().frame > 0 {
+            keep_if_slow(SlowFrame {
+                began = shared().frame_began.ticks
+                ended = moment.ticks
+                nanos = moment.nanos.saturating_subtract(shared().frame_began.nanos)
+            })
+        }
+
+        shared().frame += 1
+        shared().frame_began = moment
+        number = shared().frame
+        recorder_lock.unlock()
+    }
+
+    /// Puts `frame` in the place of the quickest of the slowest ones, if it was slower.
+    keep_if_slow: function (frame: SlowFrame) nothing {
+        quickest: Int = 0
+
+        index: Int = 1
+        loop if index < SLOW_FRAMES {
+            if slow_frame(index).nanos < slow_frame(quickest).nanos {
+                quickest = index
+            }
+
+            index += 1
+        }
+
+        if frame.nanos > slow_frame(quickest).nanos {
+            slow_frame(quickest) = frame
+
+            // While somebody reads, what they read stays.
+            if shared().readers == 0 {
+                sort_out_kept()
+            }
+        }
+    }
+
+    /// Begins a recording that keeps `most_blocks` blocks; false when one goes on already.
+    begin_recording: function (most_blocks: Int) has_begun: Bool {
+        moment: Moment = Moment.now()
+        recorder_lock.lock_briefly()
+        has_begun = current_recording() == 0x0
+
+        if has_begun {
+            shared() = Recorder {
+                logs = shared().logs
+                log_count = shared().log_count
+                oldest = 0x0
+                newest = 0x0
+                free = 0x0
+                kept = 0x0
+                kept_count = 0
+                block_count = 0
+                most_blocks = most_blocks
+                readers = 0
+                blocks_given_up = 0
+                lost_records = 0
+                began = moment
+                frame = 0
+                frame_began = moment
+                slow = @array(SlowFrame, 8) {}
+            }
+
+            forget_threads()
+
+            next: ref @bit32 = ref last_recording as ref unknown as ref @bit32
+            next = @i_add_32(next, 0x1)
+            @atomic_store_release_32(ref recording as ref unknown as ref @bit32, next)
+        }
+
+        recorder_lock.unlock()
+    }
+
+    /// Ends the recording and gives its memory back. A thread in the middle of a part gives its own
+    /// block back when that ends.
+    end_recording: function () nothing {
+        recorder_lock.lock_briefly()
+        @atomic_store_release_32(ref recording as ref unknown as ref @bit32, 0x0)
+        unmap_all(shared().oldest)
+        unmap_all(shared().free)
+        unmap_all(shared().kept)
+        shared().oldest = 0x0
+        shared().newest = 0x0
+        shared().free = 0x0
+        shared().kept = 0x0
+
+        address: @bit_native = shared().logs
+        loop if address != 0x0 {
+            log: ref ThreadLog = ref log_at(address)
+
+            if is_claimed_now(address) {
+                give_back(ref log)
+                @atomic_store_release_32(ref log.is_claimed, 0x0)
+            }
+
+            address = log.next
+        }
+
+        recorder_lock.unlock()
+    }
+
+    unmap_all: function (first: @bit_native) nothing {
+        address: @bit_native = first
+        loop if address != 0x0 {
+            next: @bit_native = block_at(address).next
+            Os.unmap_pages(@address_to_ptr(address), BLOCK_SIZE)
+            address = next
+        }
+    }
+
+    // The threads that a recording met.
+}

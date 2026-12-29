@@ -1,0 +1,12 @@
+using Standard
+using Standard.Io
+using Standard.Profiling as Profiling
+
+draw_everything: function () nothing {}
+search: function () nothing {}
+
+main: function () nothing {
+    level: Int = 3
+    began: Int = Profiling.now()
+    // example
+}

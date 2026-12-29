@@ -1,0 +1,335 @@
+// How long each part takes: a `Timeline` in, a few numbers for each name out.
+
+using Standard
+using Standard.Collections
+using Standard.Terminal as Terminal
+
+/// How long the parts of a program take. In an f-string it is a table for people:
+///
+///     print_line($"{recording.report()}")
+///
+/// Times are nanoseconds.
+ProfileReport: structure {
+    /// How long a time it is about.
+    length: Int
+
+    /// Each name and kind of a part, the one that took the most time of its own first.
+    parts: List[PartReport]
+
+    /// The frames. None when [begin_frame] was never called.
+    frames: SpreadOfTimes
+
+    /// Each name that [count] was told.
+    numbers: List[NumberReport]
+
+    /// What it cost to record that, and what is missing.
+    recorder: RecorderUse
+
+    /// How long the parts of a [Timeline] take.
+    of: function (timeline: readonly Timeline) report: ProfileReport {
+        report = ProfileReport {
+            length = timeline.end - timeline.start
+            parts = List[PartReport].new()
+            frames = SpreadOfTimes.NONE
+            numbers = List[NumberReport].new()
+            recorder = timeline.recorder
+        }
+
+        report.add_parts(timeline)
+        report.add_frames(timeline)
+        report.add_numbers(timeline)
+    }
+
+    /// What is known of the part `name`, of any kind. Fails when there was none.
+    part: function (
+        self: readonly ProfileReport,
+        name: readonly String
+    ) part: PartReport else nothing {
+        index: Int = 0
+        loop if index < self.parts.get_count() {
+            if self.parts.read(index).name == name {
+                part = self.parts.read(index)
+                return
+            }
+
+            index += 1
+        }
+
+        fail
+    }
+
+    @format: function (self: readonly ProfileReport, out: ref Formatter) nothing {
+        out.write($"{time_text(self.length)} recorded")
+
+        if self.frames.count > 0 {
+            out.write($", {self.frames.count} frames: {self.frames}")
+        }
+
+        out.write("\n")
+
+        if self.parts.get_count() > 0 {
+            self.write_parts(ref out)
+        }
+
+        if self.numbers.get_count() > 0 {
+            self.write_numbers(ref out)
+        }
+
+        self.write_recorder(ref out)
+    }
+
+    private {
+        add_parts: function (self, timeline: readonly Timeline) nothing {
+            lengths: List[List[Int]] = List[List[Int]].new()
+
+            timeline.names.view().for_each((name) {
+                lengths.add(List[Int].new())
+
+                self.parts.add(PartReport {
+                    name = name.name
+                    kind = name.kind
+                    times = SpreadOfTimes.NONE
+                    total = 0
+                    own = 0
+                    open = 0
+                })
+            })
+
+            timeline.parts.view().for_each((part) {
+                report: ref PartReport = ref self.parts.get(part.name)
+                report.total += part.length
+                report.own += part.own
+
+                if part.is_whole {
+                    lengths.get(part.name).add(part.length)
+                } else {
+                    report.open += 1
+                }
+            })
+
+            used: List[PartReport] = List[PartReport].new()
+
+            index: Int = 0
+            loop if index < self.parts.get_count() {
+                report: PartReport = self.parts.get(index)
+                report.times = SpreadOfTimes.of(ref lengths.get(index))
+
+                if report.times.count + report.open > 0 {
+                    used.add(report)
+                }
+
+                index += 1
+            }
+
+            used.sort_by((a, b) => a.own > b.own)
+            self.parts = @move(used)
+        }
+
+        add_frames: function (self, timeline: readonly Timeline) nothing {
+            lengths: List[Int] = List[Int].new()
+
+            timeline.frames.view().for_each((frame) {
+                if frame.is_whole {
+                    lengths.add(frame.length)
+                }
+            })
+
+            self.frames = SpreadOfTimes.of(ref lengths)
+        }
+
+        add_numbers: function (self, timeline: readonly Timeline) nothing {
+            places: List[Int] = List[Int].new()
+
+            timeline.names.view().for_each((_name) {
+                places.add(-1)
+            })
+
+            timeline.numbers.view().for_each((number) {
+                if places.get(number.name) < 0 {
+                    places.get(number.name) = self.numbers.get_count()
+
+                    self.numbers.add(NumberReport {
+                        name = timeline.names.read(number.name).name
+                        count = 0
+                        lowest = number.value
+                        highest = number.value
+                        last = number.value
+                    })
+                }
+
+                report: ref NumberReport = ref self.numbers.get(places.get(number.name))
+                report.count += 1
+                report.lowest = report.lowest.min(number.value)
+                report.highest = report.highest.max(number.value)
+                report.last = number.value
+            })
+        }
+
+        write_parts: function (self: readonly ProfileReport, out: ref Formatter) nothing {
+            width: Int = 4
+
+            self.parts.view().for_each((part) {
+                width = width.max(part.title_width())
+            })
+
+            width = width.min(48)
+            out.write($"\n{Terminal.pad("part", width)}")
+            out.write("     times    middle   slowest of 100   slowest       own time\n")
+
+            self.parts.view().for_each((part) {
+                share: Float =
+                    if self.length > 0 then part.own as Float * 100.0 / self.length as Float
+                    else 0.0
+                out.write(
+                    $"{Terminal.pad($"{Terminal.truncate($"{part.title()}", width)}", width)}"
+                )
+                write_right(ref out, $"{part.times.count}", 10)
+                write_right(ref out, $"{time_text(part.times.middle)}", 10)
+                write_right(ref out, $"{time_text(part.times.slow)}", 17)
+                write_right(ref out, $"{time_text(part.times.slowest)}", 10)
+                write_right(ref out, $"{time_text(part.own)}", 15)
+                write_right(ref out, $"{share.fixed(1)}%", 8)
+                out.write("\n")
+            })
+        }
+
+        write_numbers: function (self: readonly ProfileReport, out: ref Formatter) nothing {
+            out.write("\n")
+
+            self.numbers.view().for_each((number) {
+                out.write(
+                    $"{number.name}: {number.last} at the end, from {number.lowest} to {number.highest}\n"
+                )
+            })
+        }
+
+        write_recorder: function (self: readonly ProfileReport, out: ref Formatter) nothing {
+            count: Int = 0
+
+            self.parts.view().for_each((part) {
+                count += part.times.count
+            })
+
+            cost: Int = (count as Float * self.recorder.part_cost).to_int_truncated()
+            memory: Float = self.recorder.memory as Float / 1048576.0
+            out.write(
+                $"\nRecording cost about {time_text(cost)}, and holds {memory.fixed(1)} MiB.\n"
+            )
+
+            if self.recorder.given_up > 0 {
+                given_up: Float = self.recorder.given_up as Float / 1048576.0
+                out.write(
+                    $"{given_up.fixed(1)} MiB of older records were given up for newer ones.\n"
+                )
+            }
+
+            if self.recorder.lost > 0 {
+                out.write(
+                    $"{self.recorder.lost} records are missing: there was no memory for them.\n"
+                )
+            }
+        }
+    }
+}
+
+/// How long a part took, over all the times that it ran.
+PartReport: structure {
+    /// Its name.
+    name: String
+    /// Its kind, or nothing.
+    kind: String
+    /// The times that it ran and ended.
+    times: SpreadOfTimes
+    /// How long all of them took together, with those that still go on. A part in another one of
+    /// the same name counts twice here.
+    total: Int
+    /// How much of that no part inside it took.
+    own: Int
+    /// How many still went on when somebody looked.
+    open: Int
+
+    private {
+        title: function (self: readonly PartReport) String =>
+            if self.kind.is_empty() then self.name else $"{self.name} ({self.kind})"
+
+        title_width: function (self: readonly PartReport) Int => Terminal.width($"{self.title()}")
+    }
+}
+
+/// How many times something happened, and how many nanoseconds it took: the middle one, and the
+/// slow ones, which an average hides.
+SpreadOfTimes: structure {
+    /// How many there were.
+    count: Int
+    /// Half of them were quicker.
+    middle: Int
+    /// The slowest of a hundred: 99 of a hundred were quicker.
+    slow: Int
+    /// The slowest of all.
+    slowest: Int
+
+    /// Nothing happened.
+    NONE: SpreadOfTimes => SpreadOfTimes { count = 0, middle = 0, slow = 0, slowest = 0 }
+
+    @format: function (self: readonly SpreadOfTimes, out: ref Formatter) nothing {
+        out.write($"{time_text(self.middle)} in the middle, ")
+        out.write($"{time_text(self.slow)} the slowest of 100, ")
+        out.write($"{time_text(self.slowest)} the slowest")
+    }
+
+    private {
+        /// Sorts `lengths`.
+        of: function (lengths: ref List[Int]) spread: SpreadOfTimes {
+            spread = NONE
+            count: Int = lengths.get_count()
+
+            if count == 0 {
+                return
+            }
+
+            lengths.sort()
+
+            spread = SpreadOfTimes {
+                count = count
+                middle = lengths.get((count - 1) / 2)
+                slow = lengths.get((count * 99 + 99) / 100 - 1)
+                slowest = lengths.get(count - 1)
+            }
+        }
+    }
+}
+
+/// What a number was over time.
+NumberReport: structure {
+    /// Its name.
+    name: String
+    /// How often it was told.
+    count: Int
+    /// The lowest it was.
+    lowest: Float
+    /// The highest it was.
+    highest: Float
+    /// What it was in the end.
+    last: Float
+}
+
+private {
+    /// Writes `text` with spaces before it, to `width` characters.
+    write_right: function (out: ref Formatter, text: Format, width: Int) nothing {
+        out.write($"{pad_left(ref text, width)}")
+    }
+
+    /// Nanoseconds in the unit that suits them: `12.3 ms`.
+    time_text: function (nanos: Int) text: String {
+        value: Float = nanos as Float
+        text = $"{nanos} ns"
+
+        if nanos >= 1000000000 {
+            text = $"{(value / 1000000000.0).fixed(2)} s"
+        } else if nanos >= 1000000 {
+            text = $"{(value / 1000000.0).fixed(2)} ms"
+        } else if nanos >= 1000 {
+            text = $"{(value / 1000.0).fixed(2)} µs"
+        }
+    }
+}

@@ -1,0 +1,485 @@
+// What a recording holds, put in order: `Snapshot` in, parts with a beginning and a length out.
+
+using Standard
+using Standard.Collections
+
+/// Everything that a recording kept, for a program that draws it. Times are nanoseconds since the
+/// recording began.
+///
+/// To know how long things take, a [ProfileReport] is quicker to read.
+Timeline: structure {
+    /// The moment that it begins with, 0 for the recording's own beginning.
+    start: Int
+
+    /// The moment that somebody looked.
+    end: Int
+
+    /// The threads, and what [add_part] named besides.
+    tracks: List[TimelineTrack]
+
+    /// Every name of a part, a number or a track, for [TimelinePart.name].
+    names: List[PartName]
+
+    /// The parts, by track, and in each by when they began. A part comes before those inside it.
+    parts: List[TimelinePart]
+
+    /// The frames, the first one first. Where some are missing they were given up for newer ones.
+    frames: List[TimelineFrame]
+
+    /// What [count] was told, by when it was.
+    numbers: List[TimelineNumber]
+
+    /// What it cost, and what is missing.
+    recorder: RecorderUse
+
+    /// How long each part takes, the frames and the numbers.
+    report: function (self: readonly Timeline) ProfileReport => ProfileReport.of(self)
+
+    private {
+        of_last: function (seconds: Float, cost: Float) timeline: Timeline {
+            snapshot: Snapshot = Snapshot.take()
+            reader: TimelineReader = TimelineReader.new(snapshot, cost)
+
+            index: Int = 0
+            loop if index < snapshot.blocks.get_count() {
+                reader.read_block(snapshot, snapshot.blocks.get(index))
+                index += 1
+            }
+
+            reader.finish_parts()
+            timeline = @move(reader.timeline)
+            timeline.sort_parts()
+            timeline.end_frames()
+
+            if seconds < timeline.end as Float / 1000000000.0 {
+                timeline.leave_out(
+                    timeline.end - (seconds.max(0.0) * 1000000000.0).to_int_truncated()
+                )
+            }
+
+            timeline.nest_parts()
+        }
+
+        sort_parts: function (self) nothing {
+            self.numbers.sort_by((a, b) => a.at < b.at)
+            self.frames.sort_by((a, b) => a.number < b.number)
+
+            self.parts.sort_by((a, b) => a.comes_before(b))
+        }
+
+        /// A frame ends where the next one begins. The last one goes on.
+        end_frames: function (self) nothing {
+            index: Int = 0
+            loop if index < self.frames.get_count() {
+                frame: TimelineFrame = self.frames.get(index)
+                end: Int = self.end
+
+                if index + 1 < self.frames.get_count() {
+                    next: TimelineFrame = self.frames.get(index + 1)
+                    frame.is_whole = next.number == frame.number + 1
+                    end = if frame.is_whole then next.began else frame.began
+                }
+
+                frame.length = (end - frame.began).max(0)
+                self.frames.get(index) = frame
+                index += 1
+            }
+        }
+
+        /// Leaves out what was over before `start`, and cuts off what began before it.
+        leave_out: function (self, start: Int) nothing {
+            parts: List[TimelinePart] = List[TimelinePart].new()
+
+            self.parts.view().for_each((part) {
+                if part.began >= start {
+                    parts.add(part)
+                } else if part.began + part.length > start {
+                    rest: TimelinePart = part
+                    rest.length = part.began + part.length - start
+                    rest.began = start
+                    rest.is_whole = false
+                    parts.add(rest)
+                }
+            })
+
+            frames: List[TimelineFrame] = List[TimelineFrame].new()
+
+            self.frames.view().for_each((frame) {
+                if frame.began >= start {
+                    frames.add(frame)
+                }
+            })
+
+            numbers: List[TimelineNumber] = List[TimelineNumber].new()
+
+            self.numbers.view().for_each((number) {
+                if number.at >= start {
+                    numbers.add(number)
+                }
+            })
+
+            self.start = start
+            self.parts = @move(parts)
+            self.frames = @move(frames)
+            self.numbers = @move(numbers)
+        }
+
+        /// How deep each part is, and how much of its time was its own.
+        nest_parts: function (self) nothing {
+            around: List[Int] = List[Int].new()
+
+            index: Int = 0
+            loop if index < self.parts.get_count() {
+                part: TimelinePart = self.parts.get(index)
+
+                loop if around.get_count() > 0 {
+                    outer: readonly TimelinePart =
+                        ref self.parts.read(around.read(around.get_count() - 1))
+
+                    if outer.track == part.track and outer.holds(part) {
+                        break
+                    }
+
+                    around.remove(around.get_count() - 1)
+                }
+
+                part.depth = around.get_count()
+                part.own = part.length
+
+                if part.depth > 0 {
+                    self.parts.get(around.read(part.depth - 1)).own -= part.length
+                }
+
+                self.parts.get(index) = part
+                around.add(index)
+                index += 1
+            }
+        }
+    }
+}
+
+/// A thread, or something else that parts were added for.
+TimelineTrack: structure {
+    /// The thread's name, or a number when it has none.
+    name: String
+    /// Whether it is a thread.
+    is_thread: Bool
+}
+
+/// What a part was called.
+PartName: structure {
+    /// Its name.
+    name: String
+    /// Its kind, or nothing.
+    kind: String
+}
+
+/// A part, from its beginning to its end.
+TimelinePart: structure {
+    /// The index of its name in [Timeline.names].
+    name: Int
+    /// The index of its thread in [Timeline.tracks].
+    track: Int
+    /// How many parts it lies in.
+    depth: Int
+    /// When it began, in nanoseconds since the recording did.
+    began: Int
+    /// How many nanoseconds it took.
+    length: Int
+    /// How many of them no part inside it took.
+    own: Int
+    /// Whether all of it is there. One that still goes on ends when somebody looked, and one that
+    /// began before [Timeline.start] begins there.
+    is_whole: Bool
+
+    private {
+        comes_before: function (self: readonly TimelinePart, other: readonly TimelinePart) Bool =>
+            if self.track != other.track then self.track < other.track
+            else if self.began != other.began then self.began < other.began
+            else if self.length != other.length then self.length > other.length
+            else self.depth < other.depth
+
+        holds: function (self: readonly TimelinePart, other: readonly TimelinePart) Bool =>
+            other.began >= self.began and other.began + other.length <= self.began + self.length
+    }
+}
+
+/// A frame, or a request, or whatever [begin_frame] is called for.
+TimelineFrame: structure {
+    /// The first one is 1.
+    number: Int
+    /// When it began, in nanoseconds since the recording did.
+    began: Int
+    /// How many nanoseconds it took.
+    length: Int
+    /// Whether its end is known. The last one still goes on.
+    is_whole: Bool
+}
+
+/// What a number was at one moment.
+TimelineNumber: structure {
+    /// The index of its name in [Timeline.names].
+    name: Int
+    /// When it was, in nanoseconds since the recording began.
+    at: Int
+    /// What it was.
+    value: Float
+}
+
+/// What the recorder itself needed, and what it had to leave out.
+RecorderUse: structure {
+    /// How many nanoseconds a part costs the program, measured when the recording began.
+    part_cost: Float
+    /// The bytes that the recorder holds. They are none of the program's own.
+    memory: Int
+    /// How many bytes of old records were given up for newer ones. More of them are kept with a
+    /// larger [RecordingOptions.most_memory].
+    given_up: Int
+    /// How many records are missing since the system had no memory for them.
+    lost: Int
+}
+
+private {
+    /// A part whose end hasn't been read yet.
+    WaitingPart: structure {
+        name: Int
+        began: Int
+    }
+
+    TimelineReader: structure {
+        timeline: Timeline
+        scale: TickScale
+
+        /// By the number of a name, its index in `names`, and by a thread's number, that in
+        /// `tracks`: one more than it, and 0 for one that wasn't met yet.
+        name_places: List[Int]
+        thread_places: List[Int]
+
+        /// The parts that are open where it reads, on this track and in this log.
+        waiting: List[WaitingPart]
+        track: Int
+        log: Int
+
+        /// How many blocks the log had filled with the one that was read last.
+        sequence: Int
+
+        new: function (snapshot: readonly Snapshot, cost: Float) reader: TimelineReader {
+            reader = TimelineReader {
+                timeline = Timeline {
+                    start = 0
+                    end = snapshot.scale.nanos_at(snapshot.now.ticks)
+                    tracks = List[TimelineTrack].new()
+                    names = List[PartName].new()
+                    parts = List[TimelinePart].new()
+                    frames = List[TimelineFrame].new()
+                    numbers = List[TimelineNumber].new()
+                    recorder = RecorderUse {
+                        part_cost = cost
+                        memory = snapshot.memory
+                        given_up = snapshot.blocks_given_up * BLOCK_SIZE
+                        lost = snapshot.lost_records
+                    }
+                }
+                scale = snapshot.scale
+                name_places = List[Int].new()
+                thread_places = List[Int].new()
+                waiting = List[WaitingPart].new()
+                track = 0
+                log = 0
+                sequence = 0
+            }
+
+            snapshot.threads.view().for_each((thread) {
+                name: String = thread.name
+
+                if name.is_empty() {
+                    name = $"thread {number_as_int(thread.number)}"
+                }
+
+                reader.timeline.tracks.add(TimelineTrack { name = name, is_thread = true })
+                put(ref reader.thread_places, thread.number, reader.timeline.tracks.get_count())
+            })
+        }
+
+        read_block: function (self, snapshot: readonly Snapshot, block: SeenBlock) nothing {
+            if block.log != self.log {
+                self.finish_parts()
+                self.log = block.log
+            } else if block.sequence != self.sequence + 1 {
+                // Those between were given up, with the ends of these. The block says what still
+                // goes on.
+                self.waiting.clear()
+            }
+
+            self.sequence = block.sequence
+            self.go_to_thread(block.thread)
+            records: UnsafeSlice[Record] = block.records()
+
+            index: Int = 0
+            loop if index < records.get_count() {
+                record: Record = records.unsafe_get(index)
+                index += 1
+
+                if kind_of(record.what).has_time() and snapshot.is_after(record.ticks) {
+                    return
+                }
+
+                match kind_of(record.what) {
+                    .PartBegins => {
+                        self.open(record, self.scale.nanos_at(record.ticks))
+                    }
+                    .PartGoesOn => {
+                        self.open(record, self.scale.nanos_at(record.ticks))
+                    }
+                    .PartEnds => {
+                        self.close(depth_of(record.what), self.scale.nanos_at(record.ticks))
+                    }
+                    .Thread => {
+                        self.go_to_thread(record.name)
+                    }
+                    .FrameBegins => {
+                        self.timeline.frames.add(TimelineFrame {
+                            number = number_as_int(record.name)
+                            began = self.scale.nanos_at(record.ticks)
+                            length = 0
+                            is_whole = false
+                        })
+                    }
+                    .Number => {
+                        if index < records.get_count() {
+                            self.timeline.numbers.add(TimelineNumber {
+                                name = self.name_index(record.name)
+                                at = self.scale.nanos_at(record.ticks)
+                                value = @bits_to_fbit_64(records.unsafe_get(index).ticks) as Float
+                            })
+                        }
+                    }
+                    .Track => {
+                        if index < records.get_count() {
+                            self.add_outside(record, records.unsafe_get(index))
+                        }
+                    }
+                }
+            }
+        }
+
+        /// Ends what is still open: it goes on now.
+        finish_parts: function (self) nothing {
+            loop if self.waiting.pop() -> part: WaitingPart {
+                self.add_part(part, self.timeline.end, false)
+            }
+        }
+
+        private {
+            go_to_thread: function (self, number: @bit32) nothing {
+                place: Int = place_of_number(self.thread_places, number)
+                self.track = if place > 0 then place - 1 else self.unknown_track()
+            }
+
+            /// For a thread that the snapshot is too old for.
+            unknown_track: function (self) Int => self.outside_track("other threads", true)
+
+            /// One that is `depth` deep ends those that are as deep: their end was given up.
+            open: function (self, record: Record, began: Int) nothing {
+                depth: Int = depth_of(record.what)
+                name: Int = self.name_index(record.name)
+
+                // Said again at the start of a block, for a reader that has only that.
+                if kind_of(record.what) == .PartGoesOn and self.waiting.get_count() >= depth {
+                    return
+                }
+
+                loop if self.waiting.get_count() >= depth {
+                    self.waiting.remove(self.waiting.get_count() - 1)
+                }
+
+                self.waiting.add(WaitingPart { name = name, began = began })
+            }
+
+            close: function (self, depth: Int, ended: Int) nothing {
+                loop if self.waiting.get_count() >= depth {
+                    if self.waiting.pop() -> part: WaitingPart {
+                        self.add_part(part, ended, true)
+                    }
+                }
+            }
+
+            add_part: function (self, part: WaitingPart, ended: Int, is_whole: Bool) nothing {
+                self.timeline.parts.add(TimelinePart {
+                    name = part.name
+                    track = self.track
+                    depth = self.waiting.get_count()
+                    began = part.began
+                    length = (ended - part.began).max(0)
+                    own = 0
+                    is_whole = is_whole
+                })
+            }
+
+            add_outside: function (self, track: Record, part: Record) nothing {
+                began: Int = (track.ticks as Uint64).to_int_wrapping()
+                start: Int = self.scale.began.nanos.to_int_wrapping()
+                name: PartName = self.timeline.names.get(self.name_index(track.name))
+
+                self.timeline.parts.add(TimelinePart {
+                    name = self.name_index(part.name)
+                    track = self.outside_track(name.name, false)
+                    depth = 0
+                    began = began.wrapping_subtract(start)
+                    length = (part.ticks as Uint64).to_int_wrapping()
+                    own = 0
+                    is_whole = true
+                })
+            }
+
+            outside_track: function (self, name: String, is_thread: Bool) index: Int {
+                index = self.timeline.tracks.get_count() - 1
+
+                loop if index >= 0 {
+                    track: readonly TimelineTrack = ref self.timeline.tracks.read(index)
+
+                    if track.is_thread == is_thread and track.name == name {
+                        return
+                    }
+
+                    index -= 1
+                }
+
+                index = self.timeline.tracks.get_count()
+                self.timeline.tracks.add(TimelineTrack { name = name, is_thread = is_thread })
+            }
+
+            name_index: function (self, number: @bit32) index: Int {
+                index = place_of_number(self.name_places, number) - 1
+
+                if index < 0 {
+                    index = self.timeline.names.get_count()
+                    self.timeline.names.add(PartName {
+                        name = name_text(number)
+                        kind = kind_text(number)
+                    })
+                    put(ref self.name_places, number, index + 1)
+                }
+            }
+        }
+    }
+
+    number_as_int: function (number: @bit32) value: Int {
+        wide: @bit_native = @extend_zero(number)
+        value = wide as Int
+    }
+
+    place_of_number: function (places: readonly List[Int], number: @bit32) place: Int {
+        index: Int = number_as_int(number)
+        place = if index < places.get_count() then places.read(index) else 0
+    }
+
+    put: function (places: ref List[Int], number: @bit32, place: Int) nothing {
+        index: Int = number_as_int(number)
+        loop if places.get_count() <= index {
+            places.add(0)
+        }
+
+        places.get(index) = place
+    }
+}

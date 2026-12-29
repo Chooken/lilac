@@ -200,10 +200,33 @@ another runtime can do the same.
 9. **The processor's own counters** (M), where they can be had.
 
 1 and 2 need 30.3 (bytes), and 6 and 7 need 30.2 (starting a program). None waits for the others in stages 31 and 32. The names of `Profiling`'s functions are
-settled in step 1.
+settled in step 1: `start`, `measure`, `measure_as`, `begin_frame`, `count`, `count_float`, `add_part` and `now`, and a `Recording` with `report`, `timeline`, `save` and
+`save_trace`.
 
 **Not here:** measuring how long one small function takes, over and over, as `bench/` does by hand. It is another tool (a `bench` beside `test`), and can use
 the same recorder later. iOS and Android come with their stages.
+
+## What others do (looked up on 2026-12-29, for step 1)
+
+| | How | What we take |
+|---|---|---|
+| [Tracy](https://github.com/wolfpld/tracy/blob/master/manual/tracy.tex) (parts of the manual read) | The processor's counter (`rdtsc`), a fixed address for each place, 2.25 ns a zone in its own test. A zone ends on its thread, inside the one around it. Without a viewer it can fill gigabytes | The counter. A literal's address finds its name at once. Not the gigabytes: a limit |
+| [Perfetto](https://perfetto.dev/docs/concepts/buffers) (read) | Each thread writes into a block of its own, and gives it away when it is full. Names are written once and then numbered. What is lost is counted and shown | All three |
+| [Go's tracer](https://go.googlesource.com/proposal/+/refs/heads/master/design/60773-execution-tracer-overhaul.md) and its [flight recorder](https://go.dev/blog/flight-recorder) (read) | Blocks of a thread, sections that can be read alone, and the last seconds kept instead of everything. It left the processor's counter, which wasn't in order between cores, except on Windows, whose clock was too slow | The newest is kept, the oldest goes. Records with a length in front, so a reader can pass over what it doesn't know |
+| [BTrace, ASPLOS 2025](https://mingmfu.github.io/papers/btrace.pdf) (its first pages read) | A ring for each core or thread loses the newest of a busy one while a quiet one keeps old things. One store of blocks, given to who needs them, kept twice as long a stretch without a gap | One store of blocks for all threads |
+| [Windows' clock](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps) (read) | It ticks every 100 ns now, and Microsoft advises against the processor's own counter, which isn't steady everywhere: old processors, virtual machines that move | The counter only where the processor says that it is steady, tied to the system's clock at the beginning and the end. Else the system's clock |
+| [Chrome's trace format](https://perfetto.dev/docs/getting-started/other-formats) in Perfetto (read) | Called [a legacy format](https://github.com/google/perfetto/blob/main/docs/faq.md), and kept. Parts have to lie inside each other | It stays our second format. Perfetto's own can be written from the same data if Chrome's ever goes |
+
+ETW ([read](https://learn.microsoft.com/en-us/windows/win32/etw/about-event-tracing)) needs a session that somebody controls, and exists on Windows only. Superluminal marks parts through its own library on
+Windows. No comparison of today's tracers by nanoseconds was found.
+
+Measured here: Windows' clock takes 20 ns and the processor's counter 9. A native Linux program asks its clock with a system call. So the counter
+isn't only finer: without it a part couldn't cost under 50 ns.
+
+**How step 1 works.** Each record has 16 bytes: when, what and which name. A thread claims a log with its outermost part and lets it go with that, so a
+thread that ends leaves nothing behind, and thousands of short ones share a few logs. A log fills blocks of 64 KiB, from pages and not from an allocator, since a
+contained thread's allocator may go away. How far a block is written is published with each record, so that a report can be made while
+the others go on, with no lock for them. When the memory allowed is full, the oldest block is used again, but not those of the slowest frames.
 
 ## Decided
 
