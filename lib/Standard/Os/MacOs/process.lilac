@@ -7,6 +7,7 @@ _exit: extern function (status: @bit32) never
 abort: extern function () never
 getpid: extern function () pid: @bit32
 kill: extern function (pid: @bit32, sig: @bit32) result: @bit32
+waitpid: extern function (pid: @bit32, stat_loc: ref @bit32, options: @bit32) result: @bit32
 getenv: extern function (name: ref @bit8) value: ref @bit8
 sysconf: extern function (name: @bit32) value: @bit_native
 
@@ -18,6 +19,21 @@ errno: function () @bit32 => __error()
 _NSGetArgc: extern function () argc: ref @bit32
 _NSGetArgv: extern function () argv: ref unknown
 _NSGetEnviron: extern function () environ: ref unknown
+
+// Starting a program. A `posix_spawn_file_actions_t` and a
+// `posix_spawnattr_t` are each a pointer. These return an `errno` value and
+// leave `errno()` alone.
+posix_spawn: extern function (pid: ref @bit32, path: ref @bit8, file_actions: ref @bit_native, attrp: ref @bit_native, argv: ref unknown, envp: ref unknown) result: @bit32
+posix_spawnattr_init: extern function (attr: ref @bit_native) result: @bit32
+posix_spawnattr_destroy: extern function (attr: ref @bit_native) result: @bit32
+/// `flags` is a C `short`.
+posix_spawnattr_setflags: extern function (attr: ref @bit_native, flags: @bit32) result: @bit32
+posix_spawn_file_actions_init: extern function (file_actions: ref @bit_native) result: @bit32
+posix_spawn_file_actions_destroy: extern function (file_actions: ref @bit_native) result: @bit32
+posix_spawn_file_actions_adddup2: extern function (file_actions: ref @bit_native, fildes: @bit32, newfildes: @bit32) result: @bit32
+posix_spawn_file_actions_addinherit_np: extern function (file_actions: ref @bit_native, fildes: @bit32) result: @bit32
+/// Since macOS 10.15, and on no iPhone.
+posix_spawn_file_actions_addchdir_np: extern function (file_actions: ref @bit_native, path: ref @bit8) result: @bit32
 
 // Threads. A `pthread_t` is a pointer-sized `@bit_native`; `start_routine`
 // is a C-ABI `void *(*)(void *)`.

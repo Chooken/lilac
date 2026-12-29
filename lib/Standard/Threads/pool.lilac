@@ -25,14 +25,20 @@ ThreadPool: structure {
     }
 
     /// A pool with `count` threads, or one for a count below 1.
-    with_count: function (count: Int) pool: ThreadPool {
+    with_count: function (count: Int) ThreadPool => with_options(count, ThreadOptions.DEFAULT)
+
+    /// `with_count`, with threads that start as `options` says: with more stack, say, for work
+    /// that calls deeper than 8 MiB allow.
+    ///
+    ///     pool: ThreadPool = ThreadPool.with_options(4, ThreadOptions.with_stack_size(0x4000000))
+    with_options: function (count: Int, options: ThreadOptions) pool: ThreadPool {
 
         tasks: Shared[PoolTasks].new(PoolTasks.new())
         threads: ThreadGroup[PoolWorker].new()
         started: Int = 0
 
         loop if started < count.max(1) {
-            threads.start(PoolWorker { tasks = tasks })
+            threads.blocks.start_with[PoolWorker](PoolWorker { tasks = tasks }, options)
             started += 1
         }
 

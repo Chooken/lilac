@@ -18,6 +18,10 @@ GetCurrentProcessId: extern function () id: @bit32
 GetCurrentThread: extern function () thread: ref unknown
 GetCurrentThreadId: extern function () id: @bit32
 CreateProcessW: extern function (lpApplicationName: ref @bit16, lpCommandLine: ref @bit16, lpProcessAttributes: ref unknown, lpThreadAttributes: ref unknown, bInheritHandles: @bit32, dwCreationFlags: @bit32, lpEnvironment: ref unknown, lpCurrentDirectory: ref @bit16, lpStartupInfo: ref STARTUPINFOW, lpProcessInformation: ref PROCESS_INFORMATION) ok: @bit32
+/// Says with a null `lpAttributeList` how much memory a list takes.
+InitializeProcThreadAttributeList: extern function (lpAttributeList: ref unknown, dwAttributeCount: @bit32, dwFlags: @bit32, lpSize: ref @bit_native) ok: @bit32
+UpdateProcThreadAttribute: extern function (lpAttributeList: ref unknown, dwFlags: @bit32, Attribute: @bit_native, lpValue: ref unknown, cbSize: @bit_native, lpPreviousValue: ref unknown, lpReturnSize: ref unknown) ok: @bit32
+DeleteProcThreadAttributeList: extern function (lpAttributeList: ref unknown) nothing
 TerminateProcess: extern function (hProcess: ref unknown, uExitCode: @bit32) ok: @bit32
 GetExitCodeProcess: extern function (hProcess: ref unknown, lpExitCode: ref @bit32) ok: @bit32
 
@@ -49,6 +53,12 @@ STARTUPINFOW: structure {
     hStdInput: ref unknown
     hStdOutput: ref unknown
     hStdError: ref unknown
+}
+
+/// What `CreateProcessW` takes with `EXTENDED_STARTUPINFO_PRESENT`.
+STARTUPINFOEXW: structure {
+    StartupInfo: STARTUPINFOW
+    lpAttributeList: ref unknown
 }
 
 PROCESS_INFORMATION: structure {

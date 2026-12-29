@@ -3093,6 +3093,22 @@ The time that is left is mostly LLVM's, on the largest part.
 
 ---
 
+## Stage 30: A panic can stay in its thread, and programs can start others
+
+The rest of it is on the roadmap.
+
+### 30.2 What `Standard` lacks for tools
+
+- **`Process.Command` starts another program**, with its arguments as a list and no shell. What it writes is taken while its input
+  is written, on one thread, so neither waits for the other for ever. A program that isn't there is an error that says so.
+- **A dropped `ChildProcess` ends its program.** `detach` lets it go on.
+- **`Process.environment_variable`** gives any variable, and **`ThreadPool.with_options`** takes the stack size.
+- A small program starts `lld`, and has the same output, errors and exit code as `lld` alone (`start_program.rs`). Waffle's
+  `GameBuild`, which starts the compiler through SDL, worked on a copy with a `Command` in its place.
+- **It has run on Windows only.** The programs are linked for all six native targets, and CI runs them on Linux and macOS.
+
+---
+
 ## Stage 24: Collections of things that can't be copied
 
 The plan was `docs/conditional-hooks-plan.md`.

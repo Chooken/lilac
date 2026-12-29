@@ -99,6 +99,29 @@ split_command_line: function (line: readonly String) arguments: List[String] {
     }
 }
 
+/// A Windows command line that [split_command_line] takes apart into `arguments`
+/// again, the program's name first. Starting a program does this by itself
+/// (`Command`). A `"` in the program's name is left out: there is no way to
+/// write one, and no file has one.
+join_command_line: function (arguments: readonly List[String]) line: String {
+
+    written: List[Byte] = List[Byte].new()
+    index: Int = 0
+
+    loop if index < arguments.get_count() {
+        if index == 0 {
+            add_program_name(ref written, arguments.read(0))
+        } else {
+            written.add(SPACE)
+            add_quoted(ref written, arguments.read(index))
+        }
+
+        index += 1
+    }
+
+    line = String.from_bytes_lossy(written.get_unsafe_slice())
+}
+
 private {
     QUOTE: Byte => 0x22
     BACKSLASH: Byte => 0x5C
@@ -112,6 +135,58 @@ private {
         loop if left > 0 {
             argument.add(BACKSLASH)
             left -= 1
+        }
+    }
+
+    add_program_name: function (line: ref List[Byte], name: readonly String) nothing {
+
+        line.add(QUOTE)
+        bytes: StringByteView = name.bytes()
+
+        loop if bytes.next() -> byte: Byte {
+            if byte != QUOTE {
+                line.add(byte)
+            }
+        }
+
+        line.add(QUOTE)
+    }
+
+    add_quoted: function (line: ref List[Byte], argument: readonly String) nothing {
+
+        if not needs_quotes(argument) {
+            line.add_slice(argument.byte_slice())
+            return
+        }
+
+        line.add(QUOTE)
+        backslashes: Int = 0
+        bytes: StringByteView = argument.bytes()
+
+        // Those before a quote count half, and every other one is itself.
+        loop if bytes.next() -> byte: Byte {
+            if byte == QUOTE {
+                add_backslashes(ref line, backslashes + 1)
+            }
+
+            backslashes = if byte == BACKSLASH then backslashes + 1 else 0
+            line.add(byte)
+        }
+
+        add_backslashes(ref line, backslashes)
+        line.add(QUOTE)
+    }
+
+    needs_quotes: function (argument: readonly String) needs: Bool {
+
+        needs = argument.is_empty()
+        bytes: StringByteView = argument.bytes()
+
+        loop if bytes.next() -> byte: Byte {
+            if is_blank(byte) or byte == QUOTE {
+                needs = true
+                return
+            }
         }
     }
 

@@ -1,0 +1,42 @@
+using Standard
+using Standard.Process as Process
+using Standard.Testing
+
+// `crates/lilac-cli/tests/start_program/children.lilac` asks for those it was given itself.
+
+test "a variable that is there" {
+    // `lilac test` gives it, and every system has this one.
+    path: String = Process.environment_variable("PATH") else {
+        @panic("there is no PATH")
+    }
+
+    expect(not path.is_empty())
+}
+
+test "a variable that isn't there" {
+    is_there: Bool = false
+
+    if Process.environment_variable("LILAC_NO_SUCH_VARIABLE") {
+        is_there = true
+    }
+
+    expect(not is_there)
+}
+
+test "a name no variable can have" {
+    names: Int = 0
+
+    if Process.environment_variable("") {
+        names += 1
+    }
+
+    if Process.environment_variable("PATH=") {
+        names += 1
+    }
+
+    if Process.environment_variable("PATH\0") {
+        names += 1
+    }
+
+    expect_equal(names, 0)
+}

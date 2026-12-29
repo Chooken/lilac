@@ -3,7 +3,7 @@
 > Everything still to do, and nothing that is done (last tidied on
 > 2026-12-28). [The record of what is finished](roadmap-done.md) has stages
 > 0 to 10, 12 to 15, 20 to 22 and 24 to 28, plus the finished steps of 11, 16,
-> 17 and 29. Steps keep their numbers when they move there.
+> 17, 29 and 30. Steps keep their numbers when they move there.
 
 The goals behind it:
 
@@ -190,12 +190,7 @@ other panic still ends the program.
 - **Done when** a program that starts a thousand jobs, a third of which panic at random places with locks, threads and memory in hand, goes
   on, never hangs, and with the `unsafe` choice uses no more memory at the end.
 
-### 30.2 What `Standard` lacks for tools (M)
-
-- Starting another program, with its input, output and exit code.
-- Any environment variable by its name.
-- The stack size of a `ThreadPool`'s threads.
-- **Done when** a small Lilac program starts `lld`, reads what it says and passes on its exit code, on all three systems.
+30.2, starting programs, [is done](roadmap-done.md).
 
 ### 30.3 Bytes and JSON (M)
 

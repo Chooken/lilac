@@ -48,6 +48,10 @@ rt_sigaction: function (signum: @bit32, act: ref unknown, oldact: ref unknown, s
 
 rt_sigprocmask: function (how: @bit32, set: ref unknown, oldset: ref unknown, sigsetsize: @bit_native) @bit_native => system_call(call_number(14, 135), @extend_sign(how), @ptr_to_address(set), @ptr_to_address(oldset), sigsetsize, 0x0, 0x0)
 
+/// Takes a signal of `set` that waits, or waits for one until `timeout` (a
+/// `Timespec`): which it was. `info` may be null, and `sigsetsize` is 8.
+rt_sigtimedwait: function (set: ref unknown, info: ref unknown, timeout: ref unknown, sigsetsize: @bit_native) @bit_native => system_call(call_number(128, 137), @ptr_to_address(set), @ptr_to_address(info), @ptr_to_address(timeout), sigsetsize, 0x0, 0x0)
+
 /// Sets the thread pointer on x86-64 (`ARCH_SET_FS`: the `%fs` base).
 /// 64-bit Arm sets `tpidr_el0` from user code instead, so has no such call.
 arch_prctl: function (code: @bit32, addr: @bit_native) result: @bit_native {

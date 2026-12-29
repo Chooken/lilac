@@ -1,0 +1,23 @@
+// Starts the linker that its first argument names with the rest of its arguments, says what the
+// linker said, and ends with the linker's exit code.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Process
+
+main: function () nothing {
+    given: List[String] = arguments()
+    linker: String = given.read(0)
+    given.remove(0)
+
+    command: Command = Command.new(linker, given)
+    result: ProgramResult = command.capture() else -> error: CommandError {
+        print_error_line($"{error}")
+        exit(101)
+    }
+
+    print($"it says: {result.output_text()}")
+    print_error($"it complains: {result.errors_text()}")
+    exit(result.code)
+}

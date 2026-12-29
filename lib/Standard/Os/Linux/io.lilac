@@ -13,6 +13,11 @@ openat: function (dirfd: @bit32, pathname: ref @bit8, flags: @bit32, mode: @bit3
 
 close: function (fd: @bit32) @bit_native => system_call(call_number(3, 57), @extend_sign(fd), 0x0, 0x0, 0x0, 0x0, 0x0)
 
+/// Closes the descriptors from `first` to `last`, or with
+/// `CLOSE_RANGE_CLOEXEC` marks them to close in a new program. Since Linux 5.9,
+/// and that flag since 5.11.
+close_range: function (first: @bit32, last: @bit32, flags: @bit32) @bit_native => system_call(call_number(436, 436), @extend_zero(first), @extend_zero(last), @extend_zero(flags), 0x0, 0x0, 0x0)
+
 lseek: function (fd: @bit32, offset: @bit_native, whence: @bit32) @bit_native => system_call(call_number(8, 62), @extend_sign(fd), offset, @extend_zero(whence), 0x0, 0x0, 0x0)
 
 fsync: function (fd: @bit32) @bit_native => system_call(call_number(74, 82), @extend_sign(fd), 0x0, 0x0, 0x0, 0x0, 0x0)

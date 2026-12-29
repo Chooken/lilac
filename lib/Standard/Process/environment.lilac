@@ -1,0 +1,183 @@
+// The environment: this program's, and the one a program is started with.
+
+using Standard
+using Standard.Collections
+using Standard.Os as Os
+
+/// The value of the environment variable `name`, of any length. Fails when there is no
+/// such variable, which isn't the same as one that is empty. Bytes that aren't valid
+/// UTF-8 become `U+FFFD`. On Windows upper and lower case are the same in a name.
+///
+///     folder: String = "."
+///     if environment_variable("SAVES") -> chosen: String {
+///         folder = chosen
+///     }
+environment_variable: function (name: readonly String) value: String else nothing {
+    if not is_variable_name(name) {
+        fail
+    }
+
+    // Another thread or program part may make it longer between two looks.
+    capacity: Int = 0x100
+
+    loop {
+        buffer: List[Byte] = list_of_zeros(capacity)
+        found: Optional[@bit_native] = Os.environment_variable(
+            name.byte_slice(),
+            ref buffer.get(0) as ref unknown as ref @bit8,
+            capacity as @bit_native
+        )
+
+        length: Int = found.get() else fail
+
+        if length <= capacity {
+            value = String.from_bytes_lossy(buffer.get_unsafe_slice().slice(Range.of(0, length)))
+            return
+        }
+
+        capacity = length.max(capacity * 2)
+    }
+}
+
+private {
+    EQUALS: Byte => 0x3D
+
+    // Whether the systems can have a variable called this.
+    is_variable_name: function (name: readonly String) Bool =>
+        not name.is_empty() and not has_byte(name, 0) and not has_byte(name, EQUALS)
+
+    has_byte: function (text: readonly String, wanted: Byte) found: Bool {
+        found = false
+
+        bytes: StringByteView = text.bytes()
+        loop if bytes.next() -> byte: Byte {
+            if byte == wanted {
+                found = true
+                return
+            }
+        }
+    }
+
+    list_of_zeros: function (count: Int) list: List[Byte] {
+        list = List[Byte].new()
+        list.reserve(count)
+
+        loop if list.get_count() < count {
+            list.add(0)
+        }
+    }
+
+    // What a new program's environment has that this one's hasn't.
+    EnvironmentChange: structure {
+        name: String
+        // `.None` takes it out.
+        value: Optional[String]
+    }
+
+    EnvironmentEntry: structure {
+        name: String
+        // Its name, `=` and value as they are, since a value may be no UTF-8.
+        bytes: List[Byte]
+    }
+
+    // The environment with `changes` made to it, or to an empty one with `starts_empty`: each
+    // variable with a zero byte after it.
+    changed_environment: function (
+        changes: readonly List[EnvironmentChange],
+        starts_empty: Bool
+    ) bytes: List[Byte] {
+        entries: List[EnvironmentEntry] = List[EnvironmentEntry].new()
+
+        if not starts_empty {
+            entries = own_environment()
+        }
+
+        view: MemoryView[EnvironmentChange] = changes.view()
+        loop if view.next() -> change: readonly EnvironmentChange {
+            make_change(ref entries, change)
+        }
+
+        // Windows looks for a name as if they were in order.
+        if Os.PLATFORM == .Windows {
+            entries.sort_by((a, b) => a.name.uppercased() < b.name.uppercased())
+        }
+
+        bytes = List[Byte].new()
+
+        all: MemoryView[EnvironmentEntry] = entries.view()
+        loop if all.next() -> entry: readonly EnvironmentEntry {
+            bytes.add_slice(entry.bytes.get_unsafe_slice())
+            bytes.add(0)
+        }
+    }
+
+    make_change: function (
+        entries: ref List[EnvironmentEntry],
+        change: readonly EnvironmentChange
+    ) nothing {
+        index: Int = entries.get_count() - 1
+        loop if index >= 0 {
+            if is_same_name(entries.read(index).name, change.name) {
+                entries.remove(index)
+            }
+
+            index -= 1
+        }
+
+        if change.value.read() -> value: readonly String {
+            whole: String = $"{change.name}={value}"
+            bytes: List[Byte] = List[Byte].new()
+            bytes.add_slice(whole.byte_slice())
+            entries.add(EnvironmentEntry { name = change.name, bytes = bytes })
+        }
+    }
+
+    is_same_name: function (a: readonly String, b: readonly String) Bool =>
+        if Os.PLATFORM == .Windows then a.equals_ignoring_case($"{b}") else a == b
+
+    own_environment: function () entries: List[EnvironmentEntry] {
+        entries = List[EnvironmentEntry].new()
+        bytes: List[Byte] = environment_bytes()
+        all: UnsafeSlice[Byte] = bytes.get_unsafe_slice()
+        start: Int = 0
+
+        end: Int = 0
+        loop if end < all.get_count() {
+            if all.read(end) == 0 {
+                entries.add(entry_of(all.slice(Range.of(start, end))))
+                start = end + 1
+            }
+
+            end += 1
+        }
+    }
+
+    entry_of: function (whole: UnsafeSlice[Byte]) entry: EnvironmentEntry {
+        // Windows has some that begin with `=`, which belongs to the name.
+        end: Int = whole.get_count().min(1)
+        loop if end < whole.get_count() and whole.read(end) != EQUALS {
+            end += 1
+        }
+
+        bytes: List[Byte] = List[Byte].new()
+        bytes.add_slice(whole)
+        entry = EnvironmentEntry {
+            name = String.from_bytes_lossy(whole.slice(Range.of(0, end)))
+            bytes = bytes
+        }
+    }
+
+    environment_bytes: function () bytes: List[Byte] {
+        loop {
+            capacity: Int = Os.environment_length()
+            bytes = list_of_zeros(capacity.max(1))
+            length: Int =
+                Os.read_environment(ref bytes.get(0) as ref unknown as ref @bit8, capacity)
+
+            if length <= capacity {
+                bytes.remove_range(Range.of(length, bytes.get_count()))
+                return
+            }
+        }
+    }
+}

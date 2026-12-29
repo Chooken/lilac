@@ -146,3 +146,28 @@ test "work on a pool may share out more on the same pool" {
         expect_counted(row, 1)
     }
 }
+
+/// Takes 256 KiB of stack for each of `depth` calls.
+sum_deep: function (depth: Int) sum: Int {
+
+    room: @array(Int, 0x8000) = @array(Int, 0x8000) {}
+    @array_at(ref room, depth) = depth
+    sum = 0
+
+    if depth > 0 {
+        sum = sum_deep(depth - 1)
+    }
+
+    sum += @array_at(ref room, depth)
+}
+
+test "a pool's threads have the stack they were given" {
+    // 10 MiB, where a thread has 8 unless it is said.
+    pool: ThreadPool = ThreadPool.with_options(2, ThreadOptions.with_stack_size(0x2000000))
+    sender: Sync.Sender[Int], receiver: Sync.Receiver[Int] = Sync.Channel[Int].new()
+    pool.start({ sender.send(sum_deep(40)) })
+    sum: Int = receiver.receive() else {
+        @panic("the job sent nothing")
+    }
+    expect_equal(sum, 820)
+}

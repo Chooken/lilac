@@ -21,6 +21,10 @@ GetFileSizeEx: extern function (hFile: ref unknown, lpFileSize: ref @bit64) ok: 
 SetEndOfFile: extern function (hFile: ref unknown) ok: @bit32
 GetFileType: extern function (hFile: ref unknown) kind: @bit32
 CreatePipe: extern function (hReadPipe: ref unknown, hWritePipe: ref unknown, lpPipeAttributes: ref unknown, nSize: @bit32) ok: @bit32
+CreateNamedPipeW: extern function (lpName: ref @bit16, dwOpenMode: @bit32, dwPipeMode: @bit32, nMaxInstances: @bit32, nOutBufferSize: @bit32, nInBufferSize: @bit32, nDefaultTimeOut: @bit32, lpSecurityAttributes: ref unknown) handle: ref unknown
+CreateEventW: extern function (lpEventAttributes: ref unknown, bManualReset: @bit32, bInitialState: @bit32, lpName: ref unknown) event: ref unknown
+GetOverlappedResult: extern function (hFile: ref unknown, lpOverlapped: ref OVERLAPPED, lpNumberOfBytesTransferred: ref @bit32, bWait: @bit32) ok: @bit32
+CancelIoEx: extern function (hFile: ref unknown, lpOverlapped: ref OVERLAPPED) ok: @bit32
 DuplicateHandle: extern function (hSourceProcessHandle: ref unknown, hSourceHandle: ref unknown, hTargetProcessHandle: ref unknown, lpTargetHandle: ref unknown, dwDesiredAccess: @bit32, bInheritHandle: @bit32, dwOptions: @bit32) ok: @bit32
 
 DeleteFileW: extern function (lpFileName: ref @bit16) ok: @bit32
@@ -44,6 +48,8 @@ WriteConsoleW: extern function (hConsoleOutput: ref unknown, lpBuffer: ref unkno
 ReadConsoleW: extern function (hConsoleInput: ref unknown, lpBuffer: ref unknown, nNumberOfCharsToRead: @bit32, lpNumberOfCharsRead: ref @bit32, pInputControl: ref unknown) ok: @bit32
 PeekConsoleInputW: extern function (hConsoleInput: ref unknown, lpBuffer: ref INPUT_RECORD, nLength: @bit32, lpNumberOfEventsRead: ref @bit32) ok: @bit32
 ReadConsoleInputW: extern function (hConsoleInput: ref unknown, lpBuffer: ref INPUT_RECORD, nLength: @bit32, lpNumberOfEventsRead: ref @bit32) ok: @bit32
+/// 0 for a process that has no console.
+GetConsoleCP: extern function () codePage: @bit32
 GetConsoleOutputCP: extern function () codePage: @bit32
 SetConsoleOutputCP: extern function (wCodePageID: @bit32) ok: @bit32
 
@@ -55,6 +61,16 @@ WideCharToMultiByte: extern function (CodePage: @bit32, dwFlags: @bit32, lpWideC
 FILETIME: structure {
     dwLowDateTime: @bit32
     dwHighDateTime: @bit32
+}
+
+/// The state of a read or write that goes on after its call. It stays where
+/// it is until that is over.
+OVERLAPPED: structure {
+    Internal: @bit_native
+    InternalHigh: @bit_native
+    Offset: @bit32
+    OffsetHigh: @bit32
+    hEvent: ref unknown
 }
 
 WIN32_FIND_DATAW: structure {

@@ -37,6 +37,8 @@ F_GETFD: @bit32 => 0x1
 F_SETFD: @bit32 => 0x2
 F_GETFL: @bit32 => 0x3
 F_SETFL: @bit32 => 0x4
+F_DUPFD_CLOEXEC: @bit32 => 0x43
+F_SETNOSIGPIPE: @bit32 => 0x49
 FD_CLOEXEC: @bit32 => 0x1
 
 // `ioctl` requests.
@@ -69,6 +71,7 @@ VTIME: @bit_native => 0x11
 
 // `poll` events.
 POLLIN: @bit16 => 0x1
+POLLOUT: @bit16 => 0x4
 
 // `mmap` protections and flags.
 PROT_NONE: @bit32 => 0x0
@@ -104,6 +107,13 @@ CLOCK_THREAD_CPUTIME_ID: @bit32 => 0x10
 // `sysconf` names.
 _SC_PAGESIZE: @bit32 => 0x1D
 _SC_NPROCESSORS_ONLN: @bit32 => 0x3A
+
+// `posix_spawn` flags: every descriptor closes in the new program but those
+// the file actions name.
+POSIX_SPAWN_CLOEXEC_DEFAULT: @bit32 => 0x4000
+
+// `waitpid` options.
+WNOHANG: @bit32 => 0x1
 
 // Signals.
 SIGHUP: @bit32 => 0x1

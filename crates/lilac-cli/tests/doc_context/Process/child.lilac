@@ -1,0 +1,11 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Process
+
+main: function () nothing {
+    talk: Command = Command.new("sort", List[String].new())
+    talk.output = .Pipe
+    child: ChildProcess = talk.start() else { return }
+    // example
+}

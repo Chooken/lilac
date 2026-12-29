@@ -1,6 +1,7 @@
 using Standard
 using Standard.Collections
 using Standard.Process as Process
+using Standard.Random
 using Standard.Testing as Testing
 
 // Each row's arguments, in brackets, are what Windows' own
@@ -73,6 +74,43 @@ test "the test program's own arguments" {
     // `lilac test` passes none.
     Testing.expect_equal[Int](Process.arguments().get_count(), 0)
     Testing.expect(Process.program_name().contains("standard-test"))
+}
+
+test "a command line comes apart as it was put together" {
+    // What matters to Windows, and something that takes more than one byte.
+    letters: List[String] = List[String] { "a", " ", "\t", "\"", "\\", "é", "*" }
+    random: Random = Random.seeded(7)
+    round: Int = 0
+
+    loop if round < 3000 {
+        arguments: List[String] = List[String] { "C:\\my programs\\seek" }
+
+        loop if arguments.get_count() < 6 {
+            argument: String = ""
+            left: Int = random.int_in(Range.of(0, 8))
+
+            loop if left > 0 {
+                argument.add(letters.read(random.int_in(Range.of(0, letters.get_count()))))
+                left -= 1
+            }
+
+            arguments.add(argument)
+        }
+
+        line: String = Process.join_command_line(arguments)
+        Testing.expect_with(
+            Process.split_command_line(line) == arguments,
+            $"it comes apart otherwise: {line}"
+        )
+        round += 1
+    }
+}
+
+test "a command line has quotes only where they are needed" {
+    arguments: List[String] = List[String] { "seek", "a\\b\\", "", "a b\\", "\"", "-o=c:\\d" }
+    line: String = Process.join_command_line(arguments)
+    Testing.expect_text($"{line}", "\"seek\" a\\b\\ \"\" \"a b\\\\\" \"\\\"\" -o=c:\\d")
+    Testing.expect(Process.join_command_line(List[String].new()).is_empty())
 }
 
 private {

@@ -1,0 +1,535 @@
+// `Command`: a program to run, with everything it is started with.
+
+using Standard
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Os as Os
+
+/// Where a program that is started reads its input from.
+ProgramInput: either {
+    /// Whatever this program reads: the keyboard, say.
+    Inherit
+    /// Nothing. It finds the end at once.
+    Empty
+    /// This text, and then the end.
+    Text: String
+    /// What this program writes to it while it runs (`ChildProcess.input`).
+    Pipe
+}
+
+/// Where a program that is started writes what it prints.
+ProgramOutput: either {
+    /// Where this program prints: the terminal, say.
+    Inherit
+    /// Nowhere.
+    Discard
+    /// To this program, which finds it in the `ProgramResult`, or reads it while the other one
+    /// runs (`ChildProcess.output`).
+    Pipe
+}
+
+/// Where a program that is started writes its errors: what it prints to standard error.
+ProgramErrors: either {
+    /// Where this program's errors go.
+    Inherit
+    /// Nowhere.
+    Discard
+    /// To this program, apart from the output.
+    Pipe
+    /// Where its output goes, in the order it wrote both.
+    WithOutput
+}
+
+/// A program to run, and how. Each argument is a text of its own, which arrives as it is: spaces,
+/// quotes and stars mean nothing, since no shell is involved.
+///
+///     command: Command = Command.new("git", List[String] { "log", "-1", "--format=%s" })
+///     result: ProgramResult = command.capture() else -> problem: CommandError {
+///         print_error_line($"{problem}")
+///         return
+///     }
+///     print_line($"The last change: {result.output_text()}")
+///
+/// It can be run as often as you like.
+Command: structure {
+    /// A name, which is looked for in the folders of `PATH`, or a path, which begins from the
+    /// folder this program runs in. On Windows it needs no `.exe`.
+    program: String
+
+    /// What it is told, in order, without its own name.
+    arguments: List[String]
+
+    /// The folder it runs in, or `.None` for the one this program runs in.
+    folder: Optional[String]
+
+    /// Where its input comes from.
+    input: ProgramInput
+
+    /// Where its output goes.
+    output: ProgramOutput
+
+    /// Where its errors go.
+    errors: ProgramErrors
+
+    private {
+        changes: List[EnvironmentChange]
+        starts_empty: Bool
+    }
+
+    /// `program` with `arguments`, which shares this program's input, output, folder and
+    /// environment.
+    new: function (program: String, arguments: List[String]) command: Command {
+        command = Command {
+            program = program
+            arguments = arguments
+            folder = .None
+            input = .Inherit
+            output = .Inherit
+            errors = .Inherit
+            changes = List[EnvironmentChange].new()
+            starts_empty = false
+        }
+    }
+
+    /// Gives it the environment variable `name`, in place of the one it would have had.
+    set_variable: function (self, name: String, value: String) nothing {
+        self.changes.add(EnvironmentChange { name = name, value = .Some(value) })
+    }
+
+    /// Leaves the environment variable `name` out.
+    remove_variable: function (self, name: String) nothing {
+        self.changes.add(EnvironmentChange { name = name, value = .None })
+    }
+
+    /// Leaves out every environment variable but those that `set_variable` gives after this.
+    /// On Windows many programs need `SystemRoot`.
+    clear_variables: function (self) nothing {
+        self.changes.clear()
+        self.starts_empty = true
+    }
+
+    /// Runs it, and waits until it has ended. That it says it failed isn't a failure here: see
+    /// the `code` of the result.
+    run: function (self: readonly Command) result: ProgramResult else error: CommandError {
+        child: ChildProcess = self.start() else fail
+
+        result = @move(child).wait() else -> problem: Io.Error {
+            error = self.failed(.System(problem))
+            fail
+        }
+    }
+
+    /// `run`, but what it prints and its errors come back in the result instead of going where
+    /// this program's go. When its input is `.Inherit` it gets none, since nobody would see it
+    /// ask.
+    capture: function (self: readonly Command) result: ProgramResult else error: CommandError {
+        command: Command = self
+        command.output = .Pipe
+
+        if command.errors != .WithOutput {
+            command.errors = .Pipe
+        }
+
+        match command.input {
+            .Inherit => {
+                command.input = .Empty
+            }
+        }
+
+        result = command.run() else fail
+    }
+
+    /// Starts it and goes on while it runs.
+    start: function (self: readonly Command) child: ChildProcess else error: CommandError {
+        self.check_texts() else -> reason: CommandProblem {
+            error = self.failed(reason)
+            fail
+        }
+
+        path: String = program_path(self.program) else -> reason: CommandProblem {
+            error = self.failed(reason)
+            fail
+        }
+
+        streams: ProgramStreams = ProgramStreams.of(self) else -> problem: Os.Error {
+            error = self.failed(.System(problem))
+            fail
+        }
+
+        // What this program printed before comes before what the other one prints.
+        if self.output == .Inherit or self.errors == .Inherit {
+            Io.flush_standard()
+        }
+
+        program: Os.Program = self.start_with(path, streams) else -> reason: CommandProblem {
+            error = self.failed(reason)
+            fail
+        }
+
+        child = ChildProcess.of(program, ref streams, self.input)
+    }
+
+    private {
+        failed: function (self: readonly Command, reason: CommandProblem) CommandError =>
+            CommandError { program = self.program, reason = reason }
+
+        // The systems end a text at a zero byte.
+        check_texts: function (self: readonly Command) nothing else reason: CommandProblem {
+            view: MemoryView[String] = self.arguments.view()
+            loop if view.next() -> argument: readonly String {
+                if has_byte(argument, 0) {
+                    reason = .ZeroByte
+                    fail
+                }
+            }
+
+            changes: MemoryView[EnvironmentChange] = self.changes.view()
+            loop if changes.next() -> change: readonly EnvironmentChange {
+                if not is_variable_name(change.name) {
+                    reason = .VariableName(change.name)
+                    fail
+                }
+
+                if change.value.read() -> value: readonly String {
+                    if has_byte(value, 0) {
+                        reason = .ZeroByte
+                        fail
+                    }
+                }
+            }
+
+            if self.folder.read() -> folder: readonly String {
+                if not is_folder(folder) {
+                    reason = .FolderNotFound(folder)
+                    fail
+                }
+            }
+        }
+
+        start_with: function (
+            self: readonly Command,
+            path: readonly String,
+            streams: readonly ProgramStreams
+        ) program: Os.Program else reason: CommandProblem {
+            arguments: List[Byte] = self.argument_bytes()
+            variables: List[Byte] = List[Byte].new()
+            environment: Optional[@byte_buffer] = .None
+
+            if self.starts_empty or self.changes.get_count() > 0 {
+                variables = changed_environment(self.changes, self.starts_empty)
+                environment = .Some(variables.get_unsafe_slice())
+            }
+
+            folder: Optional[@byte_buffer] = .None
+
+            if self.folder.read() -> place: readonly String {
+                folder = .Some(place.byte_slice())
+            }
+
+            start: Os.ProgramStart = Os.ProgramStart {
+                path = path.byte_slice()
+                arguments = arguments.get_unsafe_slice()
+                environment = environment
+                folder = folder
+                input = streams.input.theirs
+                output = streams.output.theirs
+                errors = streams.errors.theirs
+                joins_errors = self.errors == .WithOutput
+            }
+
+            program = Os.start_program(start) else -> why: Os.StartError {
+                reason = match why {
+                    .NotAProgram => .NotAProgram
+                    .TooLong => .TooLong
+                    .System -> problem: Os.Error => .System(problem)
+                }
+
+                fail
+            }
+
+            // They are only looked at until here.
+            arguments.clear()
+            variables.clear()
+        }
+
+        // Its name and arguments as `Os.ProgramStart` wants them.
+        argument_bytes: function (self: readonly Command) bytes: List[Byte] {
+            all: List[String] = List[String].new()
+            all.add(self.program)
+            all.add_view(self.arguments.view())
+            bytes = List[Byte].new()
+
+            if Os.PLATFORM == .Windows {
+                bytes.add_slice(join_command_line(all).byte_slice())
+                return
+            }
+
+            view: MemoryView[String] = all.view()
+            loop if view.next() -> argument: readonly String {
+                bytes.add_slice(argument.byte_slice())
+                bytes.add(0)
+            }
+        }
+    }
+}
+
+/// Why a program could not be run. Printed, it is a sentence that names the program.
+CommandError: structure {
+    /// The program, as it was asked for.
+    program: String
+    /// What is wrong.
+    reason: CommandProblem
+
+    @format: function (self: readonly CommandError, out: ref Formatter) nothing {
+        out.write($"can't run `{self.program}`: {self.reason}")
+    }
+}
+
+/// What can be wrong with a `Command`.
+CommandProblem: either {
+    /// No file is at its path, or for a name alone, in the folders of `PATH`.
+    NotFound
+    /// The file is there, but it isn't a program for this system.
+    NotAProgram
+    /// It is a Windows batch file, which a shell would have to run. A shell takes arguments
+    /// apart in its own way, so run `cmd` yourself if you trust them.
+    BatchFile
+    /// The folder it should run in, which isn't there.
+    FolderNotFound: String
+    /// An environment variable can't have this name: it is empty, or has a `=` or a zero byte.
+    VariableName: String
+    /// An argument or a variable has a zero byte in it, where the system would end it.
+    ZeroByte
+    /// The arguments are longer than the system takes: 32,767 letters together on Windows, and
+    /// on Linux and macOS, with the environment, a million or so, or 131,071 bytes for one on
+    /// Linux. Put them in a file, or give them as input.
+    TooLong
+    /// What the system says.
+    System: Io.Error
+
+    @format: function (self: readonly CommandProblem, out: ref Formatter) nothing {
+        match self {
+            .NotFound => out.write_bytes("there is no such program")
+            .NotAProgram => out.write_bytes("it isn't a program for this system")
+            .BatchFile => out.write_bytes("it is a batch file, which only a shell can run")
+            .FolderNotFound -> folder: String => out.write($"there is no folder `{folder}`")
+            .VariableName -> name: String =>
+                out.write($"no environment variable can be called `{name}`")
+            .ZeroByte => out.write_bytes("an argument or a variable has a zero byte in it")
+            .TooLong => out.write_bytes("its arguments are too long")
+            .System -> error: Io.Error => out.write($"{error}")
+        }
+    }
+}
+
+/// Where the program `name` is: what `Command` would run. Fails when there is none.
+///
+///     if find_program("git") -> path: String {
+///         print_line($"Found {path}")
+///     }
+find_program: function (name: readonly String) path: String else nothing {
+    path = program_path(name) else {
+        fail
+    }
+}
+
+private {
+    // The ends of the pipes and files that a program is started with. What nobody took
+    // closes when it drops.
+    ProgramStreams: structure {
+        input: StreamEnds
+        output: StreamEnds
+        errors: StreamEnds
+
+        of: function (command: readonly Command) streams: ProgramStreams else error: Os.Error {
+            input: StreamEnds = StreamEnds.open(match command.input {
+                .Inherit => .Inherited
+                .Empty => .Nothing
+                .Text => .PipeTo
+                .Pipe => .PipeTo
+            }) else fail
+
+            output: StreamEnds = StreamEnds.open(match command.output {
+                .Inherit => .Inherited
+                .Discard => .Nothing
+                .Pipe => .PipeFrom
+            }) else fail
+
+            errors: StreamEnds = StreamEnds.open(match command.errors {
+                .Inherit => .Inherited
+                .WithOutput => .Inherited
+                .Discard => .Nothing
+                .Pipe => .PipeFrom
+            }) else fail
+
+            streams = ProgramStreams { input = input, output = output, errors = errors }
+        }
+    }
+
+    StreamKind: either {
+        Inherited
+        Nothing
+        // What this program writes, and what it reads.
+        PipeTo
+        PipeFrom
+    }
+
+    StreamEnds: structure {
+        ours: Optional[Os.Pipe]
+        theirs: Optional[Os.Handle]
+
+        open: function (kind: StreamKind) ends: StreamEnds else error: Os.Error {
+            ends = StreamEnds { ours = .None, theirs = .None }
+
+            match kind {
+                .Inherited {
+                    return
+                }
+                .Nothing {
+                    handle: Os.Handle = Os.open_nothing().get() else fail
+                    ends.theirs = .Some(handle)
+                    return
+                }
+            }
+
+            made: Os.PipeEnds = Os.create_pipe(kind == .PipeTo) else fail
+            ends.ours = .Some(made.ours)
+            ends.theirs = .Some(made.theirs)
+        }
+
+        // This program's end, which is then somebody else's to close.
+        take_ours: function (self) Optional[Os.Pipe] => self.ours.take()
+
+        @on_drop: function (self) nothing {
+            if self.ours.get() -> pipe: Os.Pipe {
+                Os.close_pipe(pipe)
+            }
+
+            if self.theirs.get() -> handle: Os.Handle {
+                Os.close(handle)
+            }
+        }
+    }
+
+    is_folder: function (path: readonly String) is_there: Bool {
+        is_there = false
+
+        if Io.path_info($"{path}") -> info: Io.PathInfo {
+            is_there = info.kind == .Folder
+        }
+    }
+
+    is_file: function (path: readonly String) is_there: Bool {
+        is_there = false
+
+        if Io.path_info($"{path}") -> info: Io.PathInfo {
+            is_there = info.kind == .File
+        }
+    }
+
+    // What the system is asked to run for `program`.
+    program_path: function (
+        program: readonly String
+    ) path: String else reason: CommandProblem {
+        if names_a_place(program) {
+            path = program_at(program) else fail
+            return
+        }
+
+        reason = .NotFound
+
+        if program.is_empty() {
+            fail
+        }
+
+        folders: String = environment_variable("PATH") else {
+            fail
+        }
+
+        separator: String = if Os.PLATFORM == .Windows then ";" else ":"
+        all: List[String] = folders.split(separator)
+
+        view: MemoryView[String] = all.view()
+        loop if view.next() -> folder: readonly String {
+            // An empty one means the folder this program runs in, where anybody may have put
+            // something.
+            if folder.is_empty() {
+                continue
+            }
+
+            place: String = $"{folder}/{program}"
+
+            if program_at(place) -> found: String {
+                if Os.can_run(found.byte_slice()) {
+                    path = found
+                    return
+                }
+            } else -> why: CommandProblem {
+                if why == .BatchFile {
+                    reason = why
+                    fail
+                }
+            }
+        }
+
+        fail
+    }
+
+    // Whether `program` says where it is, instead of only what it is called.
+    names_a_place: function (program: readonly String) Bool =>
+        program.contains("/")
+        or Os.PLATFORM == .Windows and (program.contains("\\") or program.contains(":"))
+
+    // The file that `place` means: on Windows the end `.exe` may be left out.
+    program_at: function (place: readonly String) path: String else reason: CommandProblem {
+        path = place
+
+        if Os.PLATFORM != .Windows {
+            if not is_file(place) {
+                reason = .NotFound
+                fail
+            }
+
+            return
+        }
+
+        path.replace("/", "\\")
+        whole: String = path + ".exe"
+
+        if not has_ending(place, ".exe") and is_file(whole) {
+            path = whole
+            return
+        }
+
+        if is_batch_file(path) or is_file(path + ".cmd") or is_file(path + ".bat") {
+            reason = .BatchFile
+            fail
+        }
+
+        // Without an end it is most often a script for another system.
+        if not last_part(path).contains(".") or not is_file(path) {
+            reason = .NotFound
+            fail
+        }
+    }
+
+    // Windows passes over dots and spaces at the end of a name.
+    is_batch_file: function (path: readonly String) Bool =>
+        (has_ending(path, ".bat") or has_ending(path, ".cmd")) and is_file(path)
+
+    has_ending: function (path: readonly String, ending: @byte_buffer) has: Bool {
+        name: String = path.lowercased()
+
+        loop if name.remove_suffix(".") or name.remove_suffix(" ") {}
+
+        has = name.ends_with(ending)
+    }
+
+    last_part: function (path: readonly String) part: String {
+        part = path
+
+        if path.split("\\").last() -> last: ref String {
+            part = last
+        }
+    }
+}

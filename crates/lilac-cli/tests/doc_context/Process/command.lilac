@@ -1,0 +1,8 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Process
+
+main: function () nothing {
+    // example
+}

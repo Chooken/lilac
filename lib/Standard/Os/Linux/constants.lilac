@@ -106,6 +106,7 @@ VMIN: @bit_native => 0x6
 
 // `poll` events.
 POLLIN: @bit16 => 0x1
+POLLOUT: @bit16 => 0x4
 
 // `fcntl` commands.
 F_DUPFD: @bit32 => 0x0
@@ -115,6 +116,9 @@ F_GETFL: @bit32 => 0x3
 F_SETFL: @bit32 => 0x4
 F_DUPFD_CLOEXEC: @bit32 => 0x406
 FD_CLOEXEC: @bit32 => 0x1
+
+// `close_range` flags.
+CLOSE_RANGE_CLOEXEC: @bit32 => 0x4
 
 // `mmap` protections and flags.
 PROT_NONE: @bit32 => 0x0

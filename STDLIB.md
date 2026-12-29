@@ -207,7 +207,7 @@ A job is a structure with a `run: function (self) nothing`.
 | `Thread[T]` | a thread that owns its job, and gives it back when joined |
 | `ThreadGroup[T]` | several |
 | `ScopedThread[T]`, `ScopedThreadGroup[T]` | the same for a job that borrows what this function has |
-| `ThreadPool` | threads that stay ready for work |
+| `ThreadPool` | threads that stay ready for work, with `ThreadOptions` if you like |
 | `parallel(ref list)` | a `ParallelItems`, whose `for_each` has several threads work on a list |
 | `ThreadOptions` | a stack size and a name |
 | `ThreadName`, `ThreadId` | which thread this is |
@@ -237,7 +237,10 @@ In Debug, a program whose threads all wait on each other panics.
 
 ## `Standard.Process`, `Standard.Random`, `Standard.Debug`
 
-- `Process.arguments()`, `program_name()`, `exit(code)`.
+- `Process.arguments()`, `program_name()`, `exit(code)`, `environment_variable(name)`.
+- `Process.Command` starts another program, with its `ProgramInput`, `ProgramOutput` and `ProgramErrors`. `run` and
+  `capture` give a `ProgramResult`, and `start` a `ChildProcess`. A `CommandError` has the `CommandProblem`.
+  `find_program(name)` says where one is.
 - `Random` gives numbers, picks and shuffles, from the system's randomness or
   from a seed.
 - `Debug.assert` panics when a condition doesn't hold.
@@ -286,7 +289,8 @@ How a program starts, ends and reports a panic: the hooks the compiler asks for
 One function per thing a system does, the same everywhere: files (`Handle`,
 `OpenMode`, `SeekFrom`), folders (`OpenFolder`, `FoundEntry`), pages of memory, time, randomness, threads (`Thread`,
 `ThreadEntry`), waiting on an address, the terminal (`TerminalSize`,
-`TerminalMode`), shared libraries (`LibraryHandle`). `Error` names what went
+`TerminalMode`), shared libraries (`LibraryHandle`), other programs (`ProgramStart`, `Program`,
+`StartError`) and pipes to them (`Pipe`, `PipeEnds`). `Error` names what went
 wrong. Prefer the namespaces above, which are built on it.
 
 Below it each system's own interface is spelled as its documentation spells it,

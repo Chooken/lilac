@@ -25,7 +25,84 @@ environment_variable: function (name: @byte_buffer, buffer: ref @bit8, capacity:
     }
 }
 
+/// How many bytes `read_environment` writes.
+environment_length: function () length: Int {
+    length = copy_environment(null() as ref @bit8, 0)
+}
+
+/// Writes every environment variable to `buffer`, which holds `capacity` bytes: each
+/// `name=value` as UTF-8 with a zero byte after it. How many bytes they take, more than
+/// `capacity` when there is no room, and `buffer` then holds only some.
+read_environment: function (buffer: ref @bit8, capacity: Int) length: Int {
+    length = copy_environment(ref buffer, capacity)
+}
+
 private {
+    copy_environment: function (buffer: ref @bit8, capacity: Int) length: Int {
+
+        length = 0
+
+        match PLATFORM {
+            .Windows => {
+                block: ref @bit16 = ref Windows.GetEnvironmentStringsW()
+
+                if @ptr_to_address(ref block as ref unknown) == 0x0 {
+                    return
+                }
+
+                // The last one is empty.
+                units: Int = 0
+                loop {
+                    next: ref @bit16 =
+                        @ptr_add(ref block as ref unknown, (units * 2).data) as ref @bit16
+                    count: Int = zero_ended_units(ref next)
+
+                    if count == 0 {
+                        break
+                    }
+
+                    units += count + 1
+                }
+
+                if units > 0 {
+                    length = to_utf8(ref block, units, null() as ref @bit8, 0)
+                }
+
+                if length > 0 and length <= capacity {
+                    to_utf8(ref block, units, ref buffer, capacity)
+                }
+
+                Windows.FreeEnvironmentStringsW(ref block)
+            }
+        } else {
+            if @ptr_to_address(environment_vector) == 0x0 {
+                return
+            }
+
+            index: Int = 0
+            loop {
+                slot: ref @bit_native = @ptr_add(
+                    environment_vector,
+                    @i_mul_native(index.data, @size_of(@bit_native))
+                ) as ref @bit_native
+
+                if slot == 0x0 {
+                    return
+                }
+
+                entry: ref unknown = @address_to_ptr(slot)
+                size: Int = length_to_zero(entry) + 1
+
+                if length + size <= capacity {
+                    @memcpy(@ptr_add(ref buffer as ref unknown, length.data), entry, size.data)
+                }
+
+                length += size
+                index += 1
+            }
+        }
+    }
+
     /// `GetEnvironmentVariableW` into UTF-16 pages, then UTF-8 into
     /// `buffer`. The value fits in at most `capacity` UTF-16 units when it
     /// fits in `capacity` bytes.

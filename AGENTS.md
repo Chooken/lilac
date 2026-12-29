@@ -530,6 +530,18 @@
   `WaitOnAddress` API set, `Os.Windows.BcryptPrimitives`), which
   `lib/Standard/lilac.toml`'s `[imports]` names, with `libSystem` for
   `Os`, `Os.MacOs` and `C`; nothing else lists them.
+- Other programs (`Process.Command`, `Process/child.lilac`; below them `Os/program.lilac` and
+  `Os/pipe.lilac`). This program's end of a pipe never waits: overlapped on Windows, where a pipe
+  so has a name and each end memory of its own, else `O_NONBLOCK` and `poll`. So one thread
+  can write a child's input and take its output (`ChildProcess.pump`, which everything that waits
+  goes through: `pause`). An idle input pipe is always ready, so wait on it only with something to write. When
+  the child has ended, a pipe that a grandchild holds isn't waited for. Linux copies the
+  process (`clone` with no stack, so a `fork`), and the copy makes only system calls, then says over a pipe
+  why it couldn't `execve`. macOS is `posix_spawn`, which closes every other descriptor; Windows
+  gets a list of handles. The path is looked for in `Process/command.lilac` (`program_path`), never by the
+  system, which would also look in the current folder. A pipe here gives `.BrokenPipe`,
+  never the signal (`write_without_signal`, `F_SETNOSIGPIPE`).
+  `crates/lilac-cli/tests/start_program/children.lilac` starts itself in every way: add new ones there.
 - `thread_local` globals (`docs/roadmap-done.md` 9.14; `ItemKind::Global`,
   `HirGlobal` and `LirGlobal` each say so, `Checker::is_thread_local`):
   lowered like any global, and the backend gives them the trace head's

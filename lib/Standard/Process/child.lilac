@@ -1,0 +1,586 @@
+// `ChildProcess`: a program that `Command.start` started.
+//
+// Its pipes hold only so much. A program that writes waits when one is full, and if this one waited
+// at the same time for it to read, neither would ever go on. So whatever this one waits for, it
+// takes what comes in the meantime and keeps it until it is asked for (`pump`).
+
+using Standard
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Os as Os
+
+/// How a program ended, and what it wrote.
+ProgramResult: structure {
+    /// The exit code: 0 says it worked, anything else that it failed. `exit`
+    /// passes it on. A program that a signal ended on Linux or macOS has 128
+    /// and the signal's number, as in a shell. One that crashed on Windows has
+    /// a large negative number.
+    code: Int32
+
+    /// What it wrote and nobody has read yet, when its output was `.Pipe`.
+    output: List[Byte]
+
+    /// The errors it wrote and nobody has read yet, when its errors were `.Pipe`.
+    errors: List[Byte]
+
+    /// Whether it says that it worked.
+    succeeded: function (self: readonly ProgramResult) Bool => self.code == 0
+
+    /// `output` as text. Bytes that aren't valid UTF-8 become `U+FFFD`.
+    output_text: function (self: readonly ProgramResult) String =>
+        String.from_bytes_lossy(self.output.get_unsafe_slice())
+
+    /// `errors` as text, like `output_text`.
+    errors_text: function (self: readonly ProgramResult) String =>
+        String.from_bytes_lossy(self.errors.get_unsafe_slice())
+}
+
+/// A program that runs beside this one, from `Command.start`.
+///
+///     command: Command = Command.new("sort", List[String].new())
+///     command.input = .Pipe
+///     command.output = .Pipe
+///     child: ChildProcess = command.start() else -> problem: CommandError { ... }
+///     child.input().write_line("pear") else -> problem: Error { ... }
+///     child.input().write_line("apple") else -> problem: Error { ... }
+///     result: ProgramResult = child.wait() else -> problem: Error { ... }
+///
+/// **When it drops while the program runs, the program is ended** and is gone afterwards, so none
+/// is left behind by mistake. `wait` for it, or `detach` it. Programs it started itself go on.
+///
+/// Reading and writing never lock up, however much there is of both.
+ChildProcess: structure {
+    private {
+        program: Os.Program
+        state: ChildState
+        writing: ChildInput
+        reading: ChildOutput
+        reading_errors: ChildOutput
+    }
+
+    /// Writes to the program's input, which has to be `.Pipe` (else it fails with `.Unsupported`).
+    /// It fails with `.BrokenPipe` once the program has ended or reads no more.
+    input: function (self) Io.Writer => Io.Writer.over[ChildProcess](ref self, ref input_table)
+
+    /// Ends the program's input, once it has taken what was written. Most programs that read
+    /// everything wait for that. `wait` does it too.
+    close_input: function (self) nothing {
+        self.writing.is_closing = true
+
+        loop if self.writing.is_open() {
+            if self.pause(false) {
+                self.writing.close()
+            }
+        }
+    }
+
+    /// Reads what the program prints, which has to be `.Pipe` (else it fails with `.Unsupported`).
+    /// A read waits until there is something, and the end comes when the program has ended.
+    ///
+    ///     lines: BufferedReader = BufferedReader.over(child.output())
+    ///     line: String = ""
+    ///     loop if lines.read_line(ref line) {
+    ///         print_line($"it says {line}")
+    ///         line.clear()
+    ///     }
+    output: function (self) Io.Reader => Io.Reader.over[ChildProcess](ref self, ref output_table)
+
+    /// Reads the program's errors, as `output` does what it prints.
+    errors: function (self) Io.Reader => Io.Reader.over[ChildProcess](ref self, ref errors_table)
+
+    /// What the program has printed until now and nobody has read. It doesn't wait, so it suits a
+    /// program that draws while the other one works. Once `exit_code` gave a code, this is all of
+    /// the rest.
+    take_output: function (self) bytes: List[Byte] {
+        self.pump_all()
+        bytes = self.reading.take_all()
+    }
+
+    /// The program's errors until now, like `take_output`.
+    take_errors: function (self) bytes: List[Byte] {
+        self.pump_all()
+        bytes = self.reading_errors.take_all()
+    }
+
+    /// Whether the program still runs.
+    is_running: function (self) is_running: Bool {
+        // It may wait for this one to take something.
+        self.pump()
+        is_running = not self.has_ended()
+    }
+
+    /// The program's exit code (`ProgramResult.code`). Fails while it runs, without waiting.
+    exit_code: function (self) code: Int32 else nothing {
+        self.pump()
+        self.has_ended()
+
+        match self.state {
+            .Ended -> found: Int32 {
+                code = found
+            }
+        } else {
+            fail
+        }
+    }
+
+    /// Ends its input, waits until the program has ended, and gives the exit code and what it
+    /// wrote that nobody has read. Fails only when the system can't say. Programs that it started
+    /// may go on, and what they write afterwards isn't waited for.
+    wait: function (self: ChildProcess) result: ProgramResult else error: Io.Error {
+        self.writing.is_closing = true
+
+        loop if self.has_open_pipe() {
+            if self.pause(false) {
+                self.pump_all()
+                break
+            }
+        }
+
+        code: Int32 = self.wait_for_code() else fail
+        self.reading.check() else fail
+        self.reading_errors.check() else fail
+
+        result = ProgramResult {
+            code = code
+            output = self.reading.take_all()
+            errors = self.reading_errors.take_all()
+        }
+    }
+
+    /// Ends the program at once, without asking it, and returns when it is gone.
+    kill: function (self) nothing {
+        if not self.has_ended() {
+            Os.kill_program(self.program)
+            // It is gone either way.
+            if self.wait_for_code() {}
+        }
+    }
+
+    /// Lets the program go on alone. Its pipes close, so it finds the end of
+    /// its input, and can write to this program no more.
+    detach: function (self: ChildProcess) nothing {
+        @discard(self)
+        Os.release_program(self.program)
+    }
+
+    @on_drop: function (self) nothing {
+        self.kill()
+        Os.release_program(self.program)
+    }
+
+    private {
+        of: function (
+            program: Os.Program,
+            streams: ref ProgramStreams,
+            input: readonly ProgramInput
+        ) child: ChildProcess {
+            child = ChildProcess {
+                program = program
+                state = .Running
+                writing = ChildInput.of(streams.input.take_ours(), input)
+                reading = ChildOutput.of(streams.output.take_ours())
+                reading_errors = ChildOutput.of(streams.errors.take_ours())
+            }
+
+            child.pump()
+        }
+
+        has_open_pipe: function (self: readonly ChildProcess) Bool =>
+            self.writing.is_open() or self.reading.is_open() or self.reading_errors.is_open()
+
+        // Moves what can be moved without waiting, on every pipe: whether that was anything.
+        pump: function (self) moved: Bool {
+            sent: Bool = self.writing.send()
+            read: Bool = self.reading.gather()
+            read_errors: Bool = self.reading_errors.gather()
+            moved = sent or read or read_errors
+        }
+
+        // More than a pipe holds, so of a program that has ended nothing is missed. One that writes
+        // without end doesn't keep this here.
+        pump_all: function (self) nothing {
+            turns: Int = 0
+            loop if turns < 256 and self.pump() {
+                turns += 1
+            }
+        }
+
+        // Moves something, or waits until that is possible: whether the program has ended
+        // instead. A pipe can stay open then, by a program that this one started.
+        //
+        // `is_writing` says that this program has something for its input.
+        pause: function (self, is_writing: Bool) has_ended: Bool {
+            has_ended = false
+
+            if self.pump() {
+                return
+            }
+
+            if self.has_ended() {
+                has_ended = true
+                return
+            }
+
+            Os.wait_for_pipes(
+                self.writing.waiting_pipe(is_writing),
+                self.reading.pipe,
+                self.reading_errors.pipe,
+                PAUSE_MILLISECONDS
+            )
+        }
+
+        has_ended: function (self) has_ended: Bool {
+            if self.state == .Running {
+                self.ask(false)
+            }
+
+            has_ended = self.state != .Running
+        }
+
+        // Asks the system whether it has ended, or with `waits` until it has.
+        ask: function (self, waits: Bool) nothing {
+            code: Optional[@bit32] = Os.wait_program(self.program, waits) else -> why: Os.Error {
+                self.state = .Lost(why)
+                return
+            }
+
+            if code.get() -> found: @bit32 {
+                self.state = .Ended(found as Int32)
+            }
+        }
+
+        wait_for_code: function (self) code: Int32 else error: Io.Error {
+            if self.state == .Running {
+                self.ask(true)
+            }
+
+            match self.state {
+                .Ended -> found: Int32 {
+                    code = found
+                }
+                .Lost -> why: Io.Error {
+                    error = why
+                    fail
+                }
+                .Running {
+                    @panic("the system didn't wait for a program")
+                }
+            }
+        }
+
+        write_input: function (self, bytes: UnsafeSlice[Byte]) result: Result[Int, Io.Error] {
+            loop {
+                match self.writing.write(bytes) {
+                    .Ok -> count: Int {
+                        result = .Ok(count)
+                        return
+                    }
+                    .Error -> why: Io.Error {
+                        if why != .WouldBlock {
+                            result = .Error(why)
+                            return
+                        }
+                    }
+                }
+
+                if self.pause(true) {
+                    result = .Error(.BrokenPipe)
+                    return
+                }
+            }
+        }
+
+        // Nothing is held back here: what the pipe took is on its way.
+        flush_input: function (_self: ref ChildProcess) Result[Empty, Io.Error] => .Ok(Empty {})
+
+        read_output: function (self, into: UnsafeSlice[Byte]) result: Result[Int, Io.Error] {
+            loop if self.reading.needs_more() {
+                if self.pause(false) {
+                    self.pump_all()
+                    break
+                }
+            }
+
+            result = self.reading.read(into)
+        }
+
+        read_errors: function (self, into: UnsafeSlice[Byte]) result: Result[Int, Io.Error] {
+            loop if self.reading_errors.needs_more() {
+                if self.pause(false) {
+                    self.pump_all()
+                    break
+                }
+            }
+
+            result = self.reading_errors.read(into)
+        }
+    }
+}
+
+private {
+    // Only a pipe that another program keeps open takes this long to be noticed.
+    PAUSE_MILLISECONDS: @bit32 => 0x32
+
+    ChildState: either {
+        Running
+        Ended: Int32
+        // The system can't say how it ended.
+        Lost: Io.Error
+    }
+
+    input_table: Io.WriterTable[ChildProcess] = Io.WriterTable[ChildProcess] {
+        write = ref ChildProcess.write_input
+        flush = ref ChildProcess.flush_input
+        support = ref Io.plain_support[ChildProcess]
+    }
+
+    output_table: Io.ReaderTable[ChildProcess] = Io.ReaderTable[ChildProcess] {
+        read = ref ChildProcess.read_output
+    }
+
+    errors_table: Io.ReaderTable[ChildProcess] = Io.ReaderTable[ChildProcess] {
+        read = ref ChildProcess.read_errors
+    }
+
+    ChildInput: structure {
+        pipe: Optional[Os.Pipe]
+        // Whether this program writes it, and not a text that was given.
+        is_ours: Bool
+        // The text, and how much of it the program has.
+        text: String
+        sent: Int
+        // Whether the pipe closes once all is sent.
+        is_closing: Bool
+
+        of: function (pipe: Optional[Os.Pipe], input: readonly ProgramInput) state: ChildInput {
+            state = ChildInput {
+                pipe = pipe
+                is_ours = false
+                text = ""
+                sent = 0
+                is_closing = true
+            }
+
+            match input {
+                .Text -> text: readonly String {
+                    state.text = text
+                }
+                .Pipe {
+                    state.is_ours = true
+                    state.is_closing = false
+                }
+            }
+        }
+
+        is_open: function (self: readonly ChildInput) Bool => self.pipe.is_some()
+
+        close: function (self) nothing {
+            if self.pipe.take().get() -> pipe: Os.Pipe {
+                Os.close_pipe(pipe)
+            }
+        }
+
+        // The pipe, when there is something to do with it. An empty one is always ready, so
+        // waiting for it as well would be no wait.
+        waiting_pipe: function (
+            self: readonly ChildInput,
+            is_writing: Bool
+        ) Optional[Os.Pipe] => if self.is_closing or is_writing then self.pipe else .None
+
+        // Sends more of the text, and closes the pipe after the last of it.
+        send: function (self) moved: Bool {
+            moved = false
+            pipe: Os.Pipe = self.pipe.get() else {
+                return
+            }
+
+            rest: UnsafeSlice[Byte] = self.text.byte_slice()
+            rest = rest.slice(Range.of(self.sent, rest.get_count()))
+
+            if rest.get_count() > 0 {
+                if write_to(pipe, rest) -> count: Int {
+                    self.sent += count
+                    moved = true
+                } else -> why: Os.Error {
+                    moved = self.close_unless_full(why)
+                }
+
+                return
+            }
+
+            if not self.is_closing {
+                return
+            }
+
+            Os.flush_pipe(pipe) else -> why: Os.Error {
+                moved = self.close_unless_full(why)
+                return
+            }
+
+            self.close()
+            moved = true
+        }
+
+        // A program needn't read all it is given, so one that reads no more is no
+        // error.
+        close_unless_full: function (self, why: Os.Error) closed: Bool {
+            closed = why != .WouldBlock
+
+            if closed {
+                self.close()
+            }
+        }
+
+        write: function (self, bytes: UnsafeSlice[Byte]) result: Result[Int, Io.Error] {
+            if not self.is_ours {
+                result = .Error(.Unsupported)
+                return
+            }
+
+            pipe: Os.Pipe = self.pipe.get() else {
+                result = .Error(.BrokenPipe)
+                return
+            }
+
+            if bytes.get_count() == 0 {
+                result = .Ok(0)
+                return
+            }
+
+            if write_to(pipe, bytes) -> count: Int {
+                result = .Ok(count)
+            } else -> why: Os.Error {
+                result = .Error(why)
+            }
+        }
+
+        @on_drop: function (self) nothing {
+            self.close()
+        }
+    }
+
+    write_to: function (
+        pipe: Os.Pipe,
+        bytes: UnsafeSlice[Byte]
+    ) count: Int else why: Os.Error {
+        written: @bit_native = Os.write_pipe(
+            pipe,
+            ref bytes.base() as ref unknown,
+            bytes.get_count() as @bit_native
+        ) else fail
+
+        count = written as Int
+    }
+
+    ChildOutput: structure {
+        pipe: Optional[Os.Pipe]
+        is_ours: Bool
+        // What came and nobody has read, from `start` on.
+        bytes: List[Byte]
+        start: Int
+        // Why reading ended early.
+        problem: Optional[Io.Error]
+
+        of: function (pipe: Optional[Os.Pipe]) ChildOutput => ChildOutput {
+            pipe = pipe
+            is_ours = pipe.is_some()
+            bytes = List[Byte].new()
+            start = 0
+            problem = .None
+        }
+
+        is_open: function (self: readonly ChildOutput) Bool => self.pipe.is_some()
+
+        needs_more: function (self: readonly ChildOutput) Bool =>
+            self.is_open() and self.start == self.bytes.get_count()
+
+        check: function (self: readonly ChildOutput) nothing else error: Io.Error {
+            if self.problem.read() -> why: readonly Io.Error {
+                error = why
+                fail
+            }
+        }
+
+        close: function (self) nothing {
+            if self.pipe.take().get() -> pipe: Os.Pipe {
+                Os.close_pipe(pipe)
+            }
+        }
+
+        // Takes some of what is in the pipe, without waiting: whether there was any, or
+        // its end.
+        gather: function (self) moved: Bool {
+            moved = false
+            pipe: Os.Pipe = self.pipe.get() else {
+                return
+            }
+
+            chunk: @array(Byte, 0x4000) = @array(Byte, 0x4000) {}
+            whole: UnsafeSlice[Byte] =
+                UnsafeSlice[Byte].new(ref @array_at(ref chunk, 0x0), @array_len(chunk))
+
+            count: @bit_native = Os.read_pipe(
+                pipe,
+                ref whole.base() as ref unknown,
+                whole.get_count() as @bit_native
+            ) else -> why: Os.Error {
+                if why == .WouldBlock or why == .Interrupted {
+                    return
+                }
+
+                self.problem = .Some(why)
+                self.close()
+                moved = true
+                return
+            }
+
+            moved = true
+
+            if count == 0x0 {
+                self.close()
+                return
+            }
+
+            self.bytes.add_slice(whole.slice(Range.of(0, count as Int)))
+        }
+
+        // What it has, and nothing only at the end.
+        read: function (self, into: UnsafeSlice[Byte]) result: Result[Int, Io.Error] {
+            if not self.is_ours {
+                result = .Error(.Unsupported)
+                return
+            }
+
+            all: UnsafeSlice[Byte] = self.bytes.get_unsafe_slice()
+            count: Int = (all.get_count() - self.start).min(into.get_count())
+
+            if count == 0 and into.get_count() > 0 {
+                self.check() else -> why: Io.Error {
+                    result = .Error(why)
+                    return
+                }
+            }
+
+            all.slice(Range.of(self.start, self.start + count)).copy_to(into, 0)
+            self.start += count
+
+            if self.start == all.get_count() {
+                self.bytes.clear()
+                self.start = 0
+            }
+
+            result = .Ok(count)
+        }
+
+        take_all: function (self) taken: List[Byte] {
+            self.bytes.remove_range(Range.of(0, self.start))
+            self.start = 0
+            taken = @read(ref self.bytes)
+            @write(ref self.bytes, List[Byte].new())
+        }
+
+        @on_drop: function (self) nothing {
+            self.close()
+        }
+    }
+}

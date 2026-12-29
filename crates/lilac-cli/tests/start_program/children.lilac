@@ -1,0 +1,499 @@
+// Starts itself in every way that `Process.Command` has, and says what went wrong. With
+// arguments it is the program that is started, and the first one says what to do.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Process
+using Standard.Random
+using Standard.Threads as Threads
+
+main: function () nothing {
+    given: List[String] = arguments()
+
+    if given.get_count() > 0 {
+        be_child(given.read(0), given)
+        return
+    }
+
+    check_arguments()
+    check_codes()
+    check_errors()
+    check_big_streams()
+    check_streaming()
+    check_joined_errors()
+    check_environment()
+    check_folder()
+    check_nothing_is_inherited()
+    check_endings()
+    check_pipe_kept_open()
+    print_line("done")
+}
+
+// The program that is started.
+
+be_child: function (what: readonly String, given: readonly List[String]) nothing {
+    if what == "arguments" {
+        index: Int = 1
+        loop if index < given.get_count() {
+            print($"{given.read(index)}\0")
+            index += 1
+        }
+    } else if what == "code" {
+        code: Int32 = Int32.parse(given.read(1)) else {
+            return
+        }
+
+        exit(code)
+    } else if what == "echo" {
+        echo()
+    } else if what == "both" {
+        print_line("one")
+        print_error_line("two")
+        print_line("three")
+    } else if what == "variable" {
+        // Windows says why it found nothing only until the next question.
+        if environment_variable("LILAC_NO_SUCH_VARIABLE") {}
+
+        if environment_variable(given.read(1)) -> value: String {
+            print($"[{value}]")
+        } else {
+            print("none")
+        }
+    } else if what == "has file" {
+        print($"{exists(given.read(1))}")
+    } else if what == "late" {
+        Threads.sleep(400)
+        if write_file(given.read(1), "late") {}
+    } else if what == "answer" {
+        line: String = read_line() else {
+            return
+        }
+
+        Threads.sleep(300)
+        print($"{line} yourself")
+    } else if what == "sleep" {
+        Threads.sleep(20000)
+    } else if what == "leave one behind" {
+        print_line("before")
+        late: Command = Command.new(program_name(), List[String] { "sleep for a while" })
+
+        if late.start() -> child: ChildProcess {
+            child.detach()
+        }
+    } else if what == "sleep for a while" {
+        Threads.sleep(3000)
+    } else if what == "count" {
+        count: Int = 0
+        loop if count < 5 {
+            print_line($"{count}")
+            Threads.sleep(20)
+            count += 1
+        }
+    }
+}
+
+// Writes what it reads to both streams, a piece at a time.
+echo: function () nothing {
+    chunk: @array(Byte, 0x3000) = @array(Byte, 0x3000) {}
+    whole: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref chunk, 0x0), 0x3000)
+    input: File = File.standard_input()
+    output: File = File.standard_output()
+    errors: File = File.standard_error()
+
+    loop if input.read(whole) -> count: Int {
+        if count == 0 {
+            return
+        }
+
+        if output.write_bytes(whole.slice(Range.of(0, count))) {}
+        if errors.write_bytes(whole.slice(Range.of(0, count))) {}
+    }
+}
+
+// The one that starts them.
+
+check: function (name: Format, is_right: Bool) nothing {
+    if not is_right {
+        print_line($"WRONG: {name}")
+    }
+}
+
+check_text: function (name: Format, text: String, expected: String) nothing {
+    check(name, text == expected)
+}
+
+own: function (given: List[String]) Command => Command.new(program_name(), given)
+
+captured: function (command: readonly Command) result: ProgramResult {
+    result = command.capture() else -> error: CommandError {
+        @panic($"{error}")
+    }
+}
+
+started: function (command: readonly Command) child: ChildProcess {
+    child = command.start() else -> error: CommandError {
+        @panic($"{error}")
+    }
+}
+
+ended: function (child: ChildProcess) result: ProgramResult {
+    result = @move(child).wait() else -> error: Error {
+        @panic($"{error}")
+    }
+}
+
+check_arguments: function () nothing {
+    random: Random = Random.seeded(30)
+
+    letters: List[String] = List[String] {
+        "a",
+        " ",
+        "\"",
+        "\\",
+        "\t",
+        "é",
+        "*",
+        "%",
+        "$",
+        "'",
+        "^"
+    }
+
+    round: Int = 0
+    loop if round < 12 {
+        given: List[String] = List[String] { "arguments", "", "two words", "\\", "a\\\\\"b\\" }
+        expected: String = ""
+
+        loop if given.get_count() < 40 {
+            text: String = ""
+
+            count: Int = random.int_in(Range.of(0, 9))
+            loop if count > 0 {
+                text.add(letters.read(random.int_in(Range.of(0, letters.get_count()))))
+                count -= 1
+            }
+
+            given.add(text)
+        }
+
+        index: Int = 1
+        loop if index < given.get_count() {
+            expected.add($"{given.read(index)}\0")
+            index += 1
+        }
+
+        result: ProgramResult = captured(own(given))
+        check($"arguments {round}", result.output_text() == expected)
+        round += 1
+    }
+}
+
+check_codes: function () nothing {
+    check("code 0", captured(own(List[String] { "code", "0" })).succeeded())
+    result: ProgramResult = captured(own(List[String] { "code", "7" }))
+    check("code 7", result.code == 7 and not result.succeeded())
+}
+
+fails_with: function (command: readonly Command, text: String) nothing {
+    if command.run() {
+        print_line($"WRONG: it ran, without {text}")
+    } else -> error: CommandError {
+        words: String = $"{error}"
+
+        if words != text {
+            print_line($"WRONG: {error}, and not {text}")
+        }
+    }
+}
+
+check_errors: function () nothing {
+    missing: Command = Command.new("no-such-program", List[String].new())
+    fails_with(missing, "can't run `no-such-program`: there is no such program")
+    missing.program = "./no/such/program"
+    fails_with(missing, "can't run `./no/such/program`: there is no such program")
+    missing.program = ""
+    fails_with(missing, "can't run ``: there is no such program")
+
+    command: Command = own(List[String] { "a\0b" })
+    command.program = program_name()
+    name: String = program_name()
+    fails_with(command, $"can't run `{name}`: an argument or a variable has a zero byte in it")
+
+    command.arguments.clear()
+    command.folder = .Some("no such folder")
+    fails_with(command, $"can't run `{name}`: there is no folder `no such folder`")
+
+    command.folder = .None
+    command.set_variable("a=b", "")
+    fails_with(command, $"can't run `{name}`: no environment variable can be called `a=b`")
+
+    long: Command = own(List[String] { String.repeat("long", 1000000) })
+    fails_with(long, $"can't run `{name}`: its arguments are too long")
+
+    if write_file("not-a-program.exe", "This is a text.") {}
+    text: Command = Command.new("./not-a-program.exe", List[String].new())
+
+    if text.run() {
+        check("a text ran", false)
+    } else -> error: CommandError {
+        // Without the mark that it may run, Linux and macOS say another thing.
+        is_other: Bool = @builtin.Target.os != .Windows
+        check($"{error}", is_other or error.reason == .NotAProgram)
+    }
+
+    if @builtin.Target.os == .Windows {
+        if write_file("batch.bat", "echo it ran") {}
+        batch: Command = Command.new("./batch", List[String] { "a" })
+        words: String = "it is a batch file, which only a shell can run"
+        fails_with(batch, $"can't run `./batch`: {words}")
+        batch.program = "./batch.bat"
+        fails_with(batch, $"can't run `./batch.bat`: {words}")
+        batch.program = "./batch.bat. ."
+        fails_with(batch, $"can't run `./batch.bat. .`: {words}")
+    }
+}
+
+// Each stream is many times what a pipe holds, and all three are full at once.
+check_big_streams: function () nothing {
+    text: String = String.repeat("0123456789abcdef", 200000)
+    command: Command = own(List[String] { "echo" })
+    command.input = .Text(text)
+    result: ProgramResult = captured(command)
+    check("the output comes back", result.output_text() == text)
+    check("the errors come back", result.errors_text() == text)
+
+    // A program that reads nothing of it.
+    ignored: Command = own(List[String] { "code", "3" })
+    ignored.input = .Text(text)
+    check("it needn't read", captured(ignored).code == 3)
+}
+
+send: function (child: ref ChildProcess, text: readonly String) nothing {
+    child.input().write($"{text}") else -> error: Error {
+        print_line($"WRONG: sending: {error}")
+        return
+    }
+}
+
+check_streaming: function () nothing {
+    // Writes everything before it reads anything.
+    command: Command = own(List[String] { "echo" })
+    command.input = .Pipe
+    command.output = .Pipe
+    command.errors = .Pipe
+    child: ChildProcess = started(command)
+    expected: String = ""
+
+    round: Int = 0
+    loop if round < 30000 {
+        line: String = $"line {round} of a long text\n"
+        expected.add(line)
+        send(ref child, line)
+        round += 1
+    }
+
+    child.close_input()
+    lines: BufferedReader = BufferedReader.over(child.output())
+    line: String = ""
+    count: Int = 0
+
+    loop if lines.read_line(ref line) {
+        check_text("a line comes in order", line, $"line {count} of a long text")
+        line.clear()
+        count += 1
+    }
+
+    check("all lines come", count == 30000)
+    result: ProgramResult = ended(@move(child))
+    check("what was read isn't there again", result.output.get_count() == 0)
+    check("the errors waited", result.errors_text() == expected)
+
+    // Asks without waiting, as a program with a window does.
+    counting: Command = own(List[String] { "count" })
+    counting.output = .Pipe
+    counter: ChildProcess = started(counting)
+    seen: List[Byte] = List[Byte].new()
+
+    loop {
+        code: Optional[Int32] = .None
+
+        if counter.exit_code() -> found: Int32 {
+            code = .Some(found)
+        }
+
+        seen.add_view(counter.take_output().view())
+
+        if code.is_some() {
+            break
+        }
+
+        Threads.sleep(1)
+    }
+
+    text: String = String.from_bytes_lossy(seen.get_unsafe_slice())
+    check("it counted", text == "0\n1\n2\n3\n4\n")
+
+    // A write after the end is an error, and nothing ends this program for it.
+    early: Command = own(List[String] { "code", "0" })
+    early.input = .Pipe
+
+    gone: ChildProcess = started(early)
+    loop if gone.is_running() {
+        Threads.sleep(1)
+    }
+
+    is_broken: Bool = false
+
+    tries: Int = 0
+    loop if tries < 10 and not is_broken {
+        if gone.input().write_line("anybody?") {
+        } else -> error: Error {
+            is_broken = error == .BrokenPipe
+        }
+
+        tries += 1
+    }
+
+    check("nobody reads any more", is_broken)
+
+    // A talk, where each waits for the other.
+    talk: Command = own(List[String] { "answer" })
+    talk.input = .Pipe
+    talk.output = .Pipe
+    talker: ChildProcess = started(talk)
+    send(ref talker, "hello\n")
+    answer: List[Byte] = List[Byte].new()
+    talker.output().read_all(ref answer) else -> error: Error {
+        print_line($"WRONG: it doesn't answer: {error}")
+        return
+    }
+
+    check("the answer", String.from_bytes_lossy(answer.get_unsafe_slice()) == "hello yourself")
+
+    // One that shares this program's streams has none to read.
+    plain: ChildProcess = started(own(List[String] { "code", "0" }))
+    chunk: List[Byte] = List[Byte].new()
+
+    if plain.output().read_all(ref chunk) {
+        check("there was no pipe", false)
+    } else -> error: Error {
+        check("no pipe to read", error == .Unsupported)
+    }
+}
+
+check_joined_errors: function () nothing {
+    command: Command = own(List[String] { "both" })
+    command.errors = .WithOutput
+    result: ProgramResult = captured(command)
+    check("both in order", result.output_text() == "one\ntwo\nthree\n")
+    check("no errors apart", result.errors.get_count() == 0)
+
+    command.errors = .Discard
+    command.output = .Pipe
+    dropped: ProgramResult = ended(started(command))
+    check("only the output", dropped.output_text() == "one\nthree\n")
+}
+
+variable: function (command: readonly Command) String => captured(command).output_text()
+
+check_environment: function () nothing {
+    command: Command = own(List[String] { "variable", "LILAC_CHILD" })
+    check_text("no variable", variable(command), "none")
+
+    command.set_variable("LILAC_CHILD", "")
+    check_text("an empty one", variable(command), "[]")
+
+    long: String = String.repeat("é日本", 1000)
+    command.set_variable("LILAC_CHILD", long)
+    check_text("a long one", variable(command), $"[{long}]")
+
+    command.remove_variable("LILAC_CHILD")
+    check_text("taken out", variable(command), "none")
+
+    path: String = ""
+
+    if environment_variable("PATH") -> value: String {
+        path = value
+    }
+
+    own_path: Command = own(List[String] { "variable", "PATH" })
+    check_text("it has ours", variable(own_path), $"[{path}]")
+    own_path.set_variable("LILAC_CHILD", "a")
+    check_text("it has ours beside another", variable(own_path), $"[{path}]")
+    own_path.clear_variables()
+    check_text("it has none of ours", variable(own_path), "none")
+    own_path.set_variable("PATH", "here")
+    check_text("it has only this", variable(own_path), "[here]")
+
+    if @builtin.Target.os == .Windows {
+        other_case: Command = own(List[String] { "variable", "Path" })
+        other_case.set_variable("pAtH", "there")
+        check_text("a name in any case", variable(other_case), "[there]")
+    }
+}
+
+check_folder: function () nothing {
+    if create_folder("a folder") {}
+    if write_file("a folder/inside.txt", "") {}
+    command: Command = own(List[String] { "has file", "inside.txt" })
+    check_text("not here", variable(command), "false")
+    command.folder = .Some("a folder")
+    check_text("in the folder", variable(command), "true")
+}
+
+// One that runs beside another has none of its pipes, which would keep them open.
+check_nothing_is_inherited: function () nothing {
+    command: Command = own(List[String] { "echo" })
+    command.input = .Pipe
+    command.output = .Pipe
+    command.errors = .Discard
+    child: ChildProcess = started(command)
+
+    sleeping: Command = own(List[String] { "sleep" })
+    sleeping.output = .Pipe
+    other: ChildProcess = started(sleeping)
+
+    send(ref child, "hello")
+    result: ProgramResult = ended(@move(child))
+    check("the end came", result.output_text() == "hello")
+    check("the other one still runs", other.is_running())
+    other.kill()
+    check("it is gone", not other.is_running())
+
+    if other.exit_code() -> code: Int32 {
+        check("it didn't end well", code != 0)
+    } else {
+        check("it has a code", false)
+    }
+}
+
+check_endings: function () nothing {
+    // Dropped, waited for, and let go. Only the first never writes its file.
+    dropped: Command = own(List[String] { "late", "dropped.txt" })
+
+    if dropped.start() -> child: ChildProcess {
+        check("it runs", child.is_running())
+    }
+
+    started(own(List[String] { "late", "detached.txt" })).detach()
+    waited: ProgramResult = ended(started(own(List[String] { "late", "waited.txt" })))
+    check("it ended well", waited.succeeded())
+    check("the file is there", exists("waited.txt"))
+
+    tries: Int = 0
+    loop if not exists("detached.txt") and tries < 500 {
+        Threads.sleep(10)
+        tries += 1
+    }
+
+    check("the detached one went on", exists("detached.txt"))
+    check("the dropped one didn't", not exists("dropped.txt"))
+}
+
+// A program can leave another behind that holds its pipe.
+check_pipe_kept_open: function () nothing {
+    result: ProgramResult = captured(own(List[String] { "leave one behind" }))
+    check("what it wrote", result.output_text() == "before\n")
+    check("it ended well too", result.succeeded())
+}

@@ -73,7 +73,11 @@ private {
         get: function (self: readonly JobBlocks, index: Int) @bit_native => self.list.read(index)
 
         start[T]: function (self, job: T) nothing {
-            block: @bit_native = start_job[T](job, ThreadOptions.DEFAULT) else -> why: Os.Error {
+            self.start_with[T](job, ThreadOptions.DEFAULT)
+        }
+
+        start_with[T]: function (self, job: T, options: ThreadOptions) nothing {
+            block: @bit_native = start_job[T](job, options) else -> why: Os.Error {
                 @panic($"cannot start a thread: {why}")
             }
             self.list.add(block)

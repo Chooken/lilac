@@ -414,6 +414,62 @@ one that is there already. `remove_folder` only removes an empty folder, so it
 can't take your files with it. There are also `rename`, `exists`, and
 `path_info`, which gives a file's size and when it last changed.
 
+## Starting another program
+
+Many tools let another program do a part of the work. `Process.Command` is a
+program to run, with what you want to tell it. Its arguments are a list, and each
+of them arrives just as it is. No shell looks at them, so a space, a quote or a `*`
+in a file's name can't do any harm.
+
+This one starts itself, so that you can try it anywhere:
+
+```lilac
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Process as Process
+
+main: function () nothing {
+    arguments: List[String] = Process.arguments()
+
+    if arguments.get_count() > 0 {
+        print_line($"you said {arguments.read(0)}")
+        Process.exit(3)
+    }
+
+    command: Process.Command = Process.Command.new(
+        Process.program_name(),
+        List[String] { "two words" }
+    )
+
+    result: Process.ProgramResult = command.capture() else -> error: Process.CommandError {
+        print_error_line($"{error}")
+        Process.exit(1)
+    }
+
+    print($"It printed: {result.output_text()}")
+    print_line($"Its exit code: {result.code}")
+}
+```
+
+```text
+It printed: you said two words
+Its exit code: 3
+```
+
+`capture` waits until the program has ended, and gives you its exit code, what it printed and its
+errors. With `run` the program prints on the screen, like yours. A program
+that ends with another code than 0 isn't a failure of either: they fail when
+the program can't be run at all, such as when there is none by that name.
+
+A `Command` also has the `folder` the program runs in, its `input` (such as
+`.Text("some text")`), and `set_variable`, which gives it an environment variable. Your own
+program reads one with `Process.environment_variable("EDITOR")`, which fails when there is none.
+
+To do something else while the program runs, use `start`. You get a `ChildProcess`, which you
+can write to, read from and `wait` for. If you drop it, the program is ended, so
+none is left behind by mistake.
+
 ## What we did
 
 - `main` only talks to the world outside and decides the exit code.

@@ -1,0 +1,911 @@
+// Other programs: starting one, waiting for it and ending it.
+//
+// A new program gets three handles, its standard streams, and no others, whatever
+// is open here: one it knows nothing of would keep a pipe from ending or a file from being
+// removed. Windows is given a list of them. Linux and macOS close all the rest as the
+// program starts.
+
+using Standard.Os.Windows as Windows
+using Standard.Os.Linux as Linux
+using Standard.Os.MacOs as MacOs
+
+/// A program that `start_program` started: a Windows process handle, else a process
+/// id. After `wait_program` gave its code, end it with `release_program` and use it no more.
+Program: structure {
+    value: @bit_native
+}
+
+/// What `start_program` starts, and how.
+ProgramStart: structure {
+    /// The program's file. Nothing looks for it elsewhere.
+    path: @byte_buffer
+    /// Its own name and its arguments. For Windows that is one command line, else
+    /// each of them with a zero byte after it.
+    arguments: @byte_buffer
+    /// Its environment: each `name=value` with a zero byte after it. `.None` gives it
+    /// this program's.
+    environment: Optional[@byte_buffer]
+    /// The folder it runs in, or `.None` for this program's.
+    folder: Optional[@byte_buffer]
+    /// What it reads, or `.None` for this program's standard input.
+    input: Optional[Handle]
+    /// Where it writes, or `.None` for this program's standard output.
+    output: Optional[Handle]
+    /// Where its errors go, or `.None` for this program's standard error.
+    errors: Optional[Handle]
+    /// Whether its errors go where its output goes, instead of to `errors`.
+    joins_errors: Bool
+}
+
+/// Why `start_program` failed.
+StartError: either {
+    /// What the system says.
+    System: Error
+    /// The file isn't a program this system can run.
+    NotAProgram
+    /// The arguments, or they and the environment, are more than the system takes.
+    TooLong
+}
+
+/// Starts a program.
+start_program: function (start: readonly ProgramStart) program: Program else why: StartError {
+    match PLATFORM {
+        .Windows => {
+            program = start_windows_program(start) else fail
+        }
+        .Linux => {
+            program = start_linux_program(start) else fail
+        }
+        .Darwin => {
+            program = start_darwin_program(start) else fail
+        }
+    } else {
+        why = .System(.Unsupported)
+        fail
+    }
+}
+
+/// The exit code of `program`, once it has ended. While it runs this is `.None`, or
+/// with `waits` it takes until then. A program that a signal ended has 128 and the signal's
+/// number, as in a shell. Ask no more once it gave a code.
+wait_program: function (program: Program, waits: Bool) code: Optional[@bit32] else why: Error {
+    code = .None
+
+    match PLATFORM {
+        .Windows => {
+            process: ref unknown = @address_to_ptr(program.value)
+            millis: @bit32 = if waits then Windows.INFINITE else 0x0
+            answer: @bit32 = Windows.WaitForSingleObject(process, millis)
+
+            if answer == Windows.WAIT_TIMEOUT {
+                return
+            }
+
+            found: @bit32 = 0x0
+
+            if Windows.GetExitCodeProcess(process, ref found) == Windows.FALSE {
+                why = error_of_windows(Windows.GetLastError())
+                fail
+            }
+
+            code = .Some(found)
+        }
+        .Linux => {
+            loop {
+                status: @bit32 = 0x0
+                options: @bit32 = if waits then 0x0 else Linux.WNOHANG
+                result: @bit_native = Linux.wait4(
+                    @truncate(program.value),
+                    ref status as ref unknown,
+                    options,
+                    null()
+                )
+
+                if not Linux.is_error(result) {
+                    if result != 0x0 {
+                        code = .Some(code_of_status(status))
+                    }
+
+                    return
+                }
+
+                if Linux.errno_of(result) != Linux.EINTR {
+                    why = error_of_errno(Linux.errno_of(result))
+                    fail
+                }
+            }
+        }
+        .Darwin => {
+            loop {
+                status: @bit32 = 0x0
+                options: @bit32 = if waits then 0x0 else MacOs.WNOHANG
+                result: @bit32 = MacOs.waitpid(@truncate(program.value), ref status, options)
+                errno: @bit32 = MacOs.errno()
+
+                if result != 0xFFFFFFFF {
+                    if result != 0x0 {
+                        code = .Some(code_of_status(status))
+                    }
+
+                    return
+                }
+
+                if errno != MacOs.EINTR {
+                    why = error_of_errno(errno)
+                    fail
+                }
+            }
+        }
+    } else {
+        why = .Unsupported
+        fail
+    }
+}
+
+/// Ends `program` at once, wherever it is. Not after `wait_program` gave its code: another
+/// program may have its number then. It has ended once `wait_program` says so.
+kill_program: function (program: Program) nothing {
+    match PLATFORM {
+        .Windows => {
+            Windows.TerminateProcess(@address_to_ptr(program.value), 0x1)
+        }
+        .Linux => {
+            Linux.kill(@truncate(program.value), Linux.SIGKILL)
+        }
+        .Darwin => {
+            MacOs.kill(@truncate(program.value), MacOs.SIGKILL)
+        }
+    }
+}
+
+/// Gives back what this program knows `program` by. That doesn't end it.
+release_program: function (program: Program) nothing {
+    match PLATFORM {
+        .Windows => {
+            Windows.CloseHandle(@address_to_ptr(program.value))
+        }
+    }
+}
+
+/// A file with nothing in it that takes whatever is written to it: `NUL` or
+/// `/dev/null`.
+open_nothing: function () result: Result[Handle, Error] {
+    path: @byte_buffer = match PLATFORM {
+        .Windows => "NUL"
+    } else "/dev/null"
+
+    result = open(path, .ReadWrite)
+
+    match PLATFORM {
+        .Linux => {
+            result = above_first_three(result)
+        }
+        .Darwin => {
+            result = above_first_three(result)
+        }
+    }
+}
+
+/// Whether the file at `path` may be run. Windows has no such mark, so there every
+/// file is.
+can_run: function (path: @byte_buffer) allowed: Bool {
+    allowed = true
+
+    match PLATFORM {
+        .Linux => {
+            text: SystemText.path(path) else {
+                allowed = false
+                return
+            }
+
+            answer: @bit_native =
+                Linux.faccessat(Linux.AT_FDCWD, ref text.narrow(), Linux.X_OK)
+            allowed = not Linux.is_error(answer)
+        }
+        .Darwin => {
+            text: SystemText.path(path) else {
+                allowed = false
+                return
+            }
+
+            allowed = MacOs.access(ref text.narrow(), MacOs.X_OK) == 0x0
+        }
+    }
+}
+
+private {
+    above_first_three: function (opened: Result[Handle, Error]) result: Result[Handle, Error] {
+        handle: Handle = opened.get() else -> why: Error {
+            result = .Error(why)
+            return
+        }
+
+        result = above_standard(fd(handle))
+    }
+
+    // Both systems keep the signal in the low 7 bits and the code in the 8 above.
+    code_of_status: function (status: @bit32) code: @bit32 {
+        signal: @bit32 = @bit_and_32(status, 0x7F)
+
+        if signal != 0x0 {
+            code = @i_add_32(signal, 0x80)
+            return
+        }
+
+        code = @bit_and_32(@bit_shift_right_u_32(status, 0x8), 0xFF)
+    }
+
+    // Windows.
+
+    start_windows_program: function (
+        start: readonly ProgramStart
+    ) program: Program else why: StartError {
+        text: WindowsStart = WindowsStart.of(start) else -> problem: Error {
+            why = .System(problem)
+            fail
+        }
+
+        streams: InheritedStreams = InheritedStreams.of(start) else -> problem: Error {
+            why = .System(problem)
+            fail
+        }
+
+        list: InheritList = InheritList.of(ref streams) else -> problem: Error {
+            why = .System(problem)
+            fail
+        }
+
+        startup: Windows.STARTUPINFOEXW = startup_info(ref streams, ref list)
+
+        made: Windows.PROCESS_INFORMATION = Windows.PROCESS_INFORMATION {
+            hProcess = null()
+            hThread = null()
+            dwProcessId = 0x0
+            dwThreadId = 0x0
+        }
+
+        flags: @bit32 =
+            @bit_or_32(Windows.EXTENDED_STARTUPINFO_PRESENT, Windows.CREATE_UNICODE_ENVIRONMENT)
+
+        // Without a console here, the new program would open a window with one.
+        if Windows.GetConsoleCP() == 0x0 {
+            flags = @bit_or_32(flags, Windows.CREATE_NO_WINDOW)
+        }
+
+        ok: @bit32 = Windows.CreateProcessW(
+            ref text.path.wide(),
+            ref text.arguments.wide(),
+            null(),
+            null(),
+            if streams.count > 0 then Windows.TRUE else Windows.FALSE,
+            flags,
+            wide_or_null(ref text.environment),
+            wide_or_null(ref text.folder) as ref @bit16,
+            ref startup.StartupInfo,
+            ref made
+        )
+
+        code: @bit32 = Windows.GetLastError()
+
+        if ok == Windows.FALSE {
+            why = start_error_of_windows(code)
+            fail
+        }
+
+        Windows.CloseHandle(made.hThread)
+        program = Program { value = @ptr_to_address(made.hProcess) }
+    }
+
+    start_error_of_windows: function (code: @bit32) error: StartError {
+        is_no_program: Bool =
+            code == Windows.ERROR_BAD_EXE_FORMAT
+            or code == Windows.ERROR_INVALID_EXE_SIGNATURE
+            or code == Windows.ERROR_EXE_MACHINE_TYPE_MISMATCH
+
+        if is_no_program {
+            error = .NotAProgram
+        } else if code == Windows.ERROR_FILENAME_EXCED_RANGE {
+            error = .TooLong
+        } else {
+            error = .System(error_of_windows(code))
+        }
+    }
+
+    // The texts of a start in UTF-16. `CreateProcessW` writes in its command line.
+    WindowsStart: structure {
+        path: SystemText
+        arguments: SystemText
+        environment: Optional[SystemText]
+        folder: Optional[SystemText]
+
+        of: function (start: readonly ProgramStart) text: WindowsStart else why: Error {
+            path: SystemText = SystemText.path(start.path) else fail
+            arguments: SystemText = SystemText.wide_of(start.arguments, "") else fail
+
+            // Its end is a second zero, which the pages have.
+            environment: Optional[SystemText] = .None
+
+            if start.environment.get() -> variables: @byte_buffer {
+                wide: SystemText = SystemText.wide_of(variables, "\0") else fail
+                environment = .Some(wide)
+            }
+
+            folder: Optional[SystemText] = .None
+
+            if start.folder.get() -> place: @byte_buffer {
+                wide: SystemText = SystemText.path(place) else fail
+                folder = .Some(wide)
+            }
+
+            text = WindowsStart {
+                path = path
+                arguments = arguments
+                environment = environment
+                folder = folder
+            }
+        }
+    }
+
+    wide_or_null: function (text: ref Optional[SystemText]) address: ref unknown {
+        address = null()
+
+        if text.get_ref() -> found: ref SystemText {
+            address = found.memory
+        }
+    }
+
+    // The new program's three streams as copies that it may inherit, which go
+    // once it has started. Only this start names them.
+    InheritedStreams: structure {
+        input: @bit_native
+        output: @bit_native
+        errors: @bit_native
+        // Those that aren't 0.
+        copies: @array(@bit_native, 3)
+        count: Int
+
+        of: function (start: readonly ProgramStart) streams: InheritedStreams else why: Error {
+            streams = InheritedStreams {
+                input = 0x0
+                output = 0x0
+                errors = 0x0
+                copies = @array(@bit_native, 3) {}
+                count = 0
+            }
+
+            streams.input = streams.copy(start.input.get_or(standard_input())) else fail
+            streams.output = streams.copy(start.output.get_or(standard_output())) else fail
+
+            if start.joins_errors {
+                streams.errors = streams.output
+            } else {
+                streams.errors = streams.copy(start.errors.get_or(standard_error())) else fail
+            }
+        }
+
+        // A program without a window for text may have no standard stream to pass on.
+        copy: function (self, handle: Handle) copied: @bit_native else why: Error {
+            copied = 0x0
+            value: @bit_native = handle.value
+
+            if value == 0x0 or value == Windows.INVALID_HANDLE_VALUE {
+                return
+            }
+
+            own: ref unknown = Windows.GetCurrentProcess()
+            ok: @bit32 = Windows.DuplicateHandle(
+                own,
+                handle_ptr(handle),
+                own,
+                ref copied as ref unknown,
+                0x0,
+                Windows.TRUE,
+                Windows.DUPLICATE_SAME_ACCESS
+            )
+
+            if ok == Windows.FALSE {
+                why = error_of_windows(Windows.GetLastError())
+                fail
+            }
+
+            @array_at(ref self.copies, self.count) = copied
+            self.count += 1
+        }
+
+        @on_drop: function (self) nothing {
+            index: Int = 0
+            loop if index < self.count {
+                Windows.CloseHandle(@address_to_ptr(@array_at(ref self.copies, index)))
+                index += 1
+            }
+        }
+    }
+
+    // The attribute that says which handles are inherited. It keeps the address of the
+    // `InheritedStreams`' copies.
+    InheritList: structure {
+        // Windows asks for 48 bytes on 64 bits.
+        memory: @array(@bit64, 32)
+        is_made: Bool
+
+        of: function (streams: ref InheritedStreams) list: InheritList else why: Error {
+            list = InheritList { memory = @array(@bit64, 32) {}, is_made = false }
+
+            if streams.count == 0 {
+                return
+            }
+
+            size: @bit_native = 0x100
+            address: ref unknown = ref list.memory as ref unknown
+
+            if Windows.InitializeProcThreadAttributeList(
+                address,
+                0x1,
+                0x0,
+                ref size
+            ) == Windows.FALSE {
+                why = error_of_windows(Windows.GetLastError())
+                fail
+            }
+
+            list.is_made = true
+
+            ok: @bit32 = Windows.UpdateProcThreadAttribute(
+                address,
+                0x0,
+                Windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                ref streams.copies as ref unknown,
+                @i_mul_native(streams.count.data, @size_of(@bit_native)),
+                null(),
+                null()
+            )
+
+            if ok == Windows.FALSE {
+                why = error_of_windows(Windows.GetLastError())
+                fail
+            }
+        }
+
+        @on_drop: function (self) nothing {
+            if self.is_made {
+                Windows.DeleteProcThreadAttributeList(ref self.memory as ref unknown)
+            }
+        }
+    }
+
+    startup_info: function (
+        streams: readonly InheritedStreams,
+        list: ref InheritList
+    ) startup: Windows.STARTUPINFOEXW {
+        attributes: ref unknown = null()
+
+        if list.is_made {
+            attributes = ref list.memory as ref unknown
+        }
+
+        startup = Windows.STARTUPINFOEXW {
+            StartupInfo = Windows.STARTUPINFOW {
+                cb = @truncate(@size_of(Windows.STARTUPINFOEXW))
+                lpReserved = null() as ref @bit16
+                lpDesktop = null() as ref @bit16
+                lpTitle = null() as ref @bit16
+                dwX = 0x0
+                dwY = 0x0
+                dwXSize = 0x0
+                dwYSize = 0x0
+                dwXCountChars = 0x0
+                dwYCountChars = 0x0
+                dwFillAttribute = 0x0
+                dwFlags = Windows.STARTF_USESTDHANDLES
+                wShowWindow = 0x0
+                cbReserved2 = 0x0
+                lpReserved2 = null() as ref @bit8
+                hStdInput = @address_to_ptr(streams.input)
+                hStdOutput = @address_to_ptr(streams.output)
+                hStdError = @address_to_ptr(streams.errors)
+            }
+            lpAttributeList = attributes
+        }
+    }
+
+    // Linux and macOS.
+
+    // The texts of a start as those systems take them.
+    PosixStart: structure {
+        path: SystemText
+        arguments: TextTable
+        // Its own is `environment_vector`.
+        environment: Optional[TextTable]
+        folder: Optional[SystemText]
+
+        of: function (start: readonly ProgramStart) text: PosixStart else why: Error {
+            path: SystemText = SystemText.path(start.path) else fail
+            arguments: TextTable = TextTable.of(start.arguments) else fail
+
+            environment: Optional[TextTable] = .None
+
+            if start.environment.get() -> variables: @byte_buffer {
+                table: TextTable = TextTable.of(variables) else fail
+                environment = .Some(table)
+            }
+
+            folder: Optional[SystemText] = .None
+
+            if start.folder.get() -> place: @byte_buffer {
+                narrow: SystemText = SystemText.path(place) else fail
+                folder = .Some(narrow)
+
+                // It would be looked for from the new folder.
+                whole: SystemText = whole_path(start.path) else fail
+                path = whole
+            }
+
+            text = PosixStart {
+                path = path
+                arguments = arguments
+                environment = environment
+                folder = folder
+            }
+        }
+
+        variables: function (self) vector: ref unknown {
+            vector = environment_vector
+
+            if self.environment.get_ref() -> table: ref TextTable {
+                vector = table.vector.memory
+            }
+        }
+    }
+
+    // Texts with a zero byte after each, and an array of their addresses that ends
+    // with a null one.
+    TextTable: structure {
+        texts: SystemText
+        vector: SystemText
+
+        of: function (texts: @byte_buffer) table: TextTable else why: Error {
+            copy: SystemText = SystemText.narrow_of(texts) else fail
+            length: Int = @byte_buffer_len(texts)
+            count: Int = count_zeros(ref copy.narrow(), length)
+
+            size: @bit_native = @i_mul_native((count + 1).data, @size_of(@bit_native))
+            memory: ref unknown = map_pages(size) else fail
+            vector: SystemText = SystemText { memory = memory, size = size }
+
+            at: Int = 0
+
+            index: Int = 0
+            loop if index < count {
+                slot: ref @bit_native =
+                    @ptr_add(
+                        memory,
+                        @i_mul_native(index.data, @size_of(@bit_native))
+                    ) as ref @bit_native
+
+                slot = @ptr_to_address(@ptr_add(copy.memory, at.data))
+                at += length_to_zero(@ptr_add(copy.memory, at.data)) + 1
+                index += 1
+            }
+
+            table = TextTable { texts = copy, vector = vector }
+        }
+    }
+
+    count_zeros: function (bytes: ref @bit8, length: Int) count: Int {
+        count = 0
+
+        at: Int = 0
+        loop if at < length {
+            if @load_u8(ref bytes, at.data) == 0x0 {
+                count += 1
+            }
+
+            at += 1
+        }
+    }
+
+    length_to_zero: function (text: ref unknown) length: Int {
+        length = 0
+
+        bytes: ref @bit8 = text as ref @bit8
+        loop if @load_u8(ref bytes, length.data) != 0x0 {
+            length += 1
+        }
+    }
+
+    // `path` from the root, where it isn't yet: from the folder this program runs in.
+    whole_path: function (path: @byte_buffer) whole: SystemText else why: Error {
+        length: @bit_native = @byte_buffer_len(path)
+
+        if length != 0x0 and @load_u8(ref @byte_buffer_ptr(path), 0x0) == 0x2F {
+            whole = SystemText.path(path) else fail
+            return
+        }
+
+        // The longest that Linux gives. macOS has 1 KiB.
+        folder_size: @bit_native = 0x1000
+        size: @bit_native = @i_add_native(folder_size, @i_add_native(length, 0x2))
+        memory: ref unknown = map_pages(size) else fail
+        whole = SystemText { memory = memory, size = size }
+        read_current_folder(memory, folder_size) else fail
+
+        end: @bit_native = length_to_zero(memory).data
+        text: ref @bit8 = memory as ref @bit8
+        @store_u8(ref text, end, 0x2F)
+
+        @memcpy(
+            @ptr_add(memory, @i_add_native(end, 0x1)),
+            ref @byte_buffer_ptr(path) as ref unknown,
+            length
+        )
+    }
+
+    read_current_folder: function (
+        memory: ref unknown,
+        size: @bit_native
+    ) nothing else why: Error {
+        match PLATFORM {
+            .Linux => {
+                result: @bit_native = Linux.getcwd(memory, size)
+
+                if Linux.is_error(result) {
+                    why = error_of_errno(Linux.errno_of(result))
+                    fail
+                }
+            }
+            .Darwin => {
+                found: ref @bit8 = ref MacOs.getcwd(memory as ref @bit8, size)
+
+                if @ptr_to_address(ref found as ref unknown) == 0x0 {
+                    why = error_of_errno(MacOs.errno())
+                    fail
+                }
+            }
+        }
+    }
+
+    // 7 and 8 are `E2BIG` and `ENOEXEC` on both systems.
+    start_error_of_errno: function (code: @bit32) error: StartError {
+        if code == Linux.ENOEXEC {
+            error = .NotAProgram
+        } else if code == Linux.E2BIG {
+            error = .TooLong
+        } else {
+            error = .System(error_of_errno(code))
+        }
+    }
+
+    // A copy of this process that becomes the program. The copy says through a pipe why it
+    // couldn't: the pipe closes when it could.
+    start_linux_program: function (
+        start: readonly ProgramStart
+    ) program: Program else why: StartError {
+        text: PosixStart = PosixStart.of(start) else -> problem: Error {
+            why = .System(problem)
+            fail
+        }
+
+        ends: @array(@bit32, 2) = @array(@bit32, 2) {}
+        piped: @bit_native = Linux.pipe2(ref ends as ref unknown, Linux.O_CLOEXEC)
+
+        if Linux.is_error(piped) {
+            why = .System(error_of_errno(Linux.errno_of(piped)))
+            fail
+        }
+
+        report: Handle = Handle { value = @extend_zero(@array_at(ref ends, 0x0)) }
+        reporter: Handle = above_standard(@array_at(ref ends, 0x1)).get() else -> problem: Error {
+            why = .System(problem)
+            close(report)
+            fail
+        }
+
+        child: @bit_native =
+            Linux.clone(@extend_zero(Linux.SIGCHLD), null(), null(), null(), 0x0)
+
+        if child == 0x0 {
+            become_program(start, ref text, reporter)
+        }
+
+        close(reporter)
+
+        if Linux.is_error(child) {
+            why = .System(error_of_errno(Linux.errno_of(child)))
+            close(report)
+            fail
+        }
+
+        program = Program { value = child }
+        problem: @bit32 = 0x0
+        read_report(report, ref problem)
+        close(report)
+
+        if problem != 0x0 {
+            // It is over, and only waits to be asked about.
+            if wait_program(program, true) {}
+            why = start_error_of_errno(problem)
+            fail
+        }
+    }
+
+    // Leaves `problem` alone when the pipe ends first.
+    read_report: function (report: Handle, problem: ref @bit32) nothing {
+        loop {
+            got: Result[@bit_native, Error] = read(report, ref problem as ref unknown, 0x4)
+
+            if got.get_error() -> why: Error {
+                if why == .Interrupted {
+                    continue
+                }
+            }
+
+            return
+        }
+    }
+
+    // What the copy does, with system calls alone: a lock of this program may be held for ever
+    // here, by a thread that wasn't copied.
+    become_program: function (
+        start: readonly ProgramStart,
+        text: ref PosixStart,
+        reporter: Handle
+    ) never {
+        problem: @bit32 = 0x0
+        put_stream(start.input, 0x0, ref problem)
+        put_stream(start.output, 0x1, ref problem)
+
+        if start.joins_errors {
+            put_descriptor(0x1, 0x2, ref problem)
+        } else {
+            put_stream(start.errors, 0x2, ref problem)
+        }
+
+        // What a C library left open to be inherited. An old kernel refuses, and then
+        // only what this program opened itself is closed.
+        Linux.close_range(0x3, 0xFFFFFFFF, Linux.CLOSE_RANGE_CLOEXEC)
+
+        if text.folder.get_ref() -> folder: ref SystemText {
+            note_failure(Linux.chdir(ref folder.narrow()), ref problem)
+        }
+
+        if problem == 0x0 {
+            answer: @bit_native = Linux.execve(
+                ref text.path.narrow(),
+                text.arguments.vector.memory,
+                text.variables()
+            )
+
+            note_failure(answer, ref problem)
+        }
+
+        Linux.write(fd(reporter), ref problem as ref unknown, 0x4)
+        Linux.exit_group(0x7F)
+        @trap()
+    }
+
+    put_stream: function (
+        stream: Optional[Handle],
+        place: @bit32,
+        problem: ref @bit32
+    ) nothing {
+        if stream.get() -> handle: Handle {
+            put_descriptor(fd(handle), place, ref problem)
+        }
+    }
+
+    put_descriptor: function (from: @bit32, to: @bit32, problem: ref @bit32) nothing {
+        note_failure(Linux.dup3(from, to, 0x0), ref problem)
+    }
+
+    // The first failure is the one that is told.
+    note_failure: function (answer: @bit_native, problem: ref @bit32) nothing {
+        if problem == 0x0 and Linux.is_error(answer) {
+            problem = Linux.errno_of(answer)
+        }
+    }
+
+    start_darwin_program: function (
+        start: readonly ProgramStart
+    ) program: Program else why: StartError {
+        // An iPhone lets no app start a program, and lacks a function for it.
+        if @builtin.Target.os == .Ios {
+            why = .System(.Unsupported)
+            fail
+        } else {
+            program = start_mac_program(start) else fail
+        }
+    }
+
+    start_mac_program: function (
+        start: readonly ProgramStart
+    ) program: Program else why: StartError {
+        text: PosixStart = PosixStart.of(start) else -> problem: Error {
+            why = .System(problem)
+            fail
+        }
+
+        actions: @bit_native = 0x0
+        attributes: @bit_native = 0x0
+        child: @bit32 = 0x0
+        code: @bit32 = MacOs.posix_spawn_file_actions_init(ref actions)
+
+        if code == 0x0 {
+            code = MacOs.posix_spawnattr_init(ref attributes)
+
+            if code == 0x0 {
+                code = spawn_darwin(start, ref text, ref actions, ref attributes, ref child)
+                MacOs.posix_spawnattr_destroy(ref attributes)
+            }
+
+            MacOs.posix_spawn_file_actions_destroy(ref actions)
+        }
+
+        if code != 0x0 {
+            why = start_error_of_errno(code)
+            fail
+        }
+
+        program = Program { value = @extend_zero(child) }
+    }
+
+    // The first problem's `errno`, or 0.
+    spawn_darwin: function (
+        start: readonly ProgramStart,
+        text: ref PosixStart,
+        actions: ref @bit_native,
+        attributes: ref @bit_native,
+        child: ref @bit32
+    ) code: @bit32 {
+        code = MacOs.posix_spawnattr_setflags(ref attributes, MacOs.POSIX_SPAWN_CLOEXEC_DEFAULT)
+        add_stream(ref actions, start.input, 0x0, ref code)
+        add_stream(ref actions, start.output, 0x1, ref code)
+
+        if start.joins_errors {
+            note_code(MacOs.posix_spawn_file_actions_adddup2(ref actions, 0x1, 0x2), ref code)
+        } else {
+            add_stream(ref actions, start.errors, 0x2, ref code)
+        }
+
+        if text.folder.get_ref() -> folder: ref SystemText {
+            note_code(
+                MacOs.posix_spawn_file_actions_addchdir_np(ref actions, ref folder.narrow()),
+                ref code
+            )
+        }
+
+        if code == 0x0 {
+            code = MacOs.posix_spawn(
+                ref child,
+                ref text.path.narrow(),
+                ref actions,
+                ref attributes,
+                text.arguments.vector.memory,
+                text.variables()
+            )
+        }
+    }
+
+    // A stream that isn't given stays, which has to be said here too.
+    add_stream: function (
+        actions: ref @bit_native,
+        stream: Optional[Handle],
+        place: @bit32,
+        code: ref @bit32
+    ) nothing {
+        if stream.get() -> handle: Handle {
+            note_code(
+                MacOs.posix_spawn_file_actions_adddup2(ref actions, fd(handle), place),
+                ref code
+            )
+            return
+        }
+
+        note_code(MacOs.posix_spawn_file_actions_addinherit_np(ref actions, place), ref code)
+    }
+
+    note_code: function (answer: @bit32, code: ref @bit32) nothing {
+        if code == 0x0 {
+            code = answer
+        }
+    }
+}

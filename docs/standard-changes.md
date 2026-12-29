@@ -6,6 +6,24 @@ each can be reviewed apart from the engine. Every one is beginner
 friendly, names no engine, SDL or Slang concept, and is tested in
 `tests/standard` in Debug and Release.
 
+## Starting programs, and environment variables (30.2)
+
+- **What.** `Process.Command` is a program to run: its name or path, its arguments as a list,
+  the folder, input, output and environment. `run` waits for it, `capture` also gives back what it wrote, and
+  `start` gives a `ChildProcess` to write to, read from, `wait` for, `kill` or `detach`. No shell is
+  involved, so a Windows batch file is refused.
+- **Nothing locks up.** While a program is waited for in any way, what it writes is taken and kept.
+- **Nothing is inherited** but the three streams. On Linux before 5.11, a file that C code left open for it is.
+- **Dropping a `ChildProcess` ends its program**, and returns when that is gone.
+- **Why it failed** is a `CommandError`, which prints as a sentence with the program's name.
+- `Process.environment_variable` gives any variable as a `String`, and fails when there is none.
+  `Process.find_program` says what a name would run, and `Process.join_command_line` is `split_command_line` the
+  other way round.
+- `ThreadPool.with_options` starts a pool's threads with `ThreadOptions`, so with a stack of any size.
+- **Below**, `Os` has `start_program`, `wait_program`, `kill_program`, `create_pipe` and the other functions of `Os/program.lilac` and
+  `Os/pipe.lilac`, and `environment_length` and `read_environment`.
+- **Tests.** `crates/lilac-cli/tests/start_program.rs`, `tests/standard/src/Process` and `Threads/pool.lilac`.
+
 ## `UnsafeSlice.unsafe_get` (29.2)
 
 An element without a check, for code that has just made one. `List.get` and `List.read` use it, so they check an index
