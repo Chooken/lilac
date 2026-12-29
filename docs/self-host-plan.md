@@ -126,6 +126,27 @@ text → tree → outline ─┬→ names → signatures ─┬→ body → owne
 | LIR, or a `=>` body | The parts it is in |
 | Only positions | Debug information, traces, the editor's index |
 
+### Kept on disk: a compiled library
+
+A library that is compiled already is its kept answers in a file (decided 2026-12-29). There is no second format
+beside them, and the Rust compiler doesn't get one. Three rules hold from the first question on, since they
+are hard to add later:
+
+1. **Every kept answer can be saved**, and none depends on the order things were compiled in. What a
+   file names, it names by path and by content, never by a number that one run handed out.
+2. **A library's answers depend on that library, the ones it uses and the build's settings**, never on the
+   program that uses it. What a program asks of a library, such as `List[Player]`, is an answer of the program.
+3. **The file is a cache.** It belongs to one version of the compiler, and is made again when anything in it doesn't
+   match. A damaged one is made again too, and is never an error. The source is still the library.
+
+It holds whole bodies, since generics and `=>` functions are built in the program, and what each function does to what it is
+given. There is one for each system, mode and choice of C library. A library without its source would need a
+format that stays the same between versions. That waits until somebody needs it.
+
+**What it is worth** (measured 2026-12-29, one small program in Debug): 433 ms today, 273 ms with `check-unused = false`,
+of which 87 ms are loading, names and conditions. So it helps the first build and single commands. A compiler that keeps
+running has all of it in memory.
+
 ### What has to change shape for that
 
 Only this. All else is carried over as it is, names and comments too, however tempting.
@@ -333,6 +354,7 @@ Each is worth it without a new compiler, so they are stages of the [roadmap](roa
 - The engine: questions, what they read, versions, circles, cancelling, limits on memory, and `--verify-reuse`. It is
   tested alone first, with made-up questions and random changes.
 - The lexer, the parser with its recovery, outlines, projects, `lilac.toml`, names, and error messages.
+- Answers are saved and read back from here on. A test does so after every change, and wants the same answers.
 - **Done when** trees, names and errors are the same as Rust's for every source there is and for 100,000
   changed ones; an edit in a body reads one file and leaves every outline; and asking through the engine costs
   at most a tenth more than not keeping anything.
@@ -385,6 +407,7 @@ This is the stage Waffle feels most.
 
 ## Stage 9: A whole compiler (L)
 
+- `Standard` and other libraries are kept on disk, compiled.
 - The commands, `--watch`, the language server and the program beside it. iOS is last, since only a Mac can test it.
 - **Goals for Waffle's editor**, 95 times out of 100, set again from stage 0's numbers:
 
