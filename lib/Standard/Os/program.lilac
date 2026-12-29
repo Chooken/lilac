@@ -627,10 +627,9 @@ private {
         size: @bit_native = @i_add_native(folder_size, @i_add_native(length, 0x2))
         memory: ref unknown = map_pages(size) else fail
         whole = SystemText { memory = memory, size = size }
-        read_current_folder(memory, folder_size) else fail
-
-        end: @bit_native = length_to_zero(memory).data
         text: ref @bit8 = memory as ref @bit8
+        folder: Int = current_folder(ref text, Int { data = folder_size }) else fail
+        end: @bit_native = folder.data
         @store_u8(ref text, end, 0x2F)
 
         @memcpy(
@@ -638,30 +637,6 @@ private {
             ref @byte_buffer_ptr(path) as ref unknown,
             length
         )
-    }
-
-    read_current_folder: function (
-        memory: ref unknown,
-        size: @bit_native
-    ) nothing else why: Error {
-        match PLATFORM {
-            .Linux => {
-                result: @bit_native = Linux.getcwd(memory, size)
-
-                if Linux.is_error(result) {
-                    why = error_of_errno(Linux.errno_of(result))
-                    fail
-                }
-            }
-            .Darwin => {
-                found: ref @bit8 = ref MacOs.getcwd(memory as ref @bit8, size)
-
-                if @ptr_to_address(ref found as ref unknown) == 0x0 {
-                    why = error_of_errno(MacOs.errno())
-                    fail
-                }
-            }
-        }
     }
 
     // 7 and 8 are `E2BIG` and `ENOEXEC` on both systems.
