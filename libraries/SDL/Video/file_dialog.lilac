@@ -81,6 +81,21 @@ FileDialog: structure {
         )
     }
 
+    /// Asks for a folder that is there. `location` is the one it starts at, or empty for
+    /// one the system picks.
+    open_folder: function (window: readonly Window, location: String) dialog: FileDialog {
+        filter: FileFilter = FileFilter { name = "", extensions = "" }
+        question: ref FileQuestion, answers: Sync.Receiver[FileAnswer] = ask(filter, location)
+        dialog = FileDialog { answers = answers }
+        C.SDL_ShowOpenFolderDialog(
+            ref sdl_file_dialog_answer,
+            ref question as ref unknown,
+            ref window.raw(),
+            question.start(),
+            false
+        )
+    }
+
     /// What the person did, once. After that it is `Cancelled`.
     answer: function (self: readonly FileDialog) answer: FileAnswer {
         answer = if self.answers.is_finished() then FileAnswer.Cancelled else FileAnswer.Waiting
