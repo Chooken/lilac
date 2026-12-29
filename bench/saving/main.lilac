@@ -6,6 +6,7 @@
 // `docs/roadmap-done.md`, 30.3, has the times beside those of Rust's `serde_json`.
 
 using Standard
+using Standard.Archive as Archive
 using Standard.Bytes
 using Standard.Bytes as Bytes
 using Standard.Collections
@@ -136,6 +137,16 @@ read_bytes: function (bytes: MemoryView[Byte]) records: List[Record] else ByteEr
     input.finish() else fail
 }
 
+// A record of a later program: other fields, in another order.
+LaterRecord: structure {
+    name: String
+    number: Int
+    is_alive: Bool
+    luck: Optional[Int]
+    y: Float64
+    scores: List[Int]
+}
+
 // The same records by `save` and `load`, which nothing was written for.
 time_automatic: function (records: readonly List[Record]) nothing {
     start: @bit64 = Os.monotonic_nanos()
@@ -149,6 +160,30 @@ time_automatic: function (records: readonly List[Record]) nothing {
 
     report("bytes, loaded", bytes.get_count(), start)
     check(records, read)
+
+    start = Os.monotonic_nanos()
+    archive: List[Byte] = Archive.save(records)
+    report("archive, saved", archive.get_count(), start)
+
+    start = Os.monotonic_nanos()
+    kept: List[Record] = Archive.load[List[Record]](archive.view()) else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    report("archive, loaded", archive.get_count(), start)
+    check(records, kept)
+
+    start = Os.monotonic_nanos()
+    later: List[LaterRecord] = Archive.load[List[LaterRecord]](archive.view())
+            else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    report("archive, loaded as another type", archive.get_count(), start)
+
+    if later.get_count() != records.get_count() {
+        @panic("not all records came back")
+    }
 
     start = Os.monotonic_nanos()
     text: String = Json.save(records)

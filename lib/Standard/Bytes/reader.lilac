@@ -29,6 +29,16 @@ ByteReader: scoped structure {
     /// How many bytes have been read.
     get_place: function (self: readonly ByteReader) Int => self.place
 
+    /// Goes to `place`, which `get_place` gave: back, or on. Panics for one that is outside of the
+    /// bytes.
+    seek: function (self, place: Int) nothing {
+        if place < 0 or place > self.whole.get_count() {
+            @check_failed($"There is no place {place} in {self.whole.get_count()} bytes.")
+        }
+
+        self.place = place
+    }
+
     /// How many are left.
     get_left: function (self: readonly ByteReader) Int => self.whole.get_count() - self.place
 

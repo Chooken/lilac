@@ -133,13 +133,7 @@ first").
 The design is in `docs/self-host-plan.md`, "A panic that stays in its thread". It changes the decision of 2026-12-21 for a thread that asks for it. Any
 other panic still ends the program.
 
-30.1, a contained thread, 30.2, starting programs, 30.3, bytes and JSON, and 30.4, any type saves itself, [are done](roadmap-done.md).
-
-### 30.5 Bytes that survive a change (M)
-
-- A format as small as bytes that an older or newer program can read, by the names of fields. Part 3 of the
-  [saving plan](saving-plan.md). Not needed for the new compiler, so it can wait for a game's saves.
-- **Done when** each row of the plan's table has a test, with a save from before the change.
+30.1, a contained thread, 30.2, starting programs, 30.3, bytes and JSON, 30.4, any type saves itself, and 30.5, bytes that survive a change, [are done](roadmap-done.md).
 
 ### 30.6 Quicker floats as text (S-M)
 

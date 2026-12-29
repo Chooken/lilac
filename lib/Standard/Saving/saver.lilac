@@ -37,6 +37,8 @@ Saver: scoped structure {
         depth: Int
         // Whether a type's own `save` was called and hasn't written anything yet.
         is_fresh: Bool
+        // The names of the variants of that type.
+        variants: ref function (index: Int) @byte_buffer
     }
 
     /// A saver to `target`, whose format is what `table` does: for a format of your own.
@@ -47,6 +49,7 @@ Saver: scoped structure {
             functions = ref table as ref unknown as ref SaverFunctions
             depth = 0
             is_fresh = false
+            variants = ref no_variants
         }
     }
 
@@ -71,6 +74,7 @@ Saver: scoped structure {
 
             self.begin(@type_name(T))
             self.is_fresh = true
+            self.variants = ref variant_names[T]
             value.save(ref self)
             self.is_fresh = false
             self.end()
@@ -95,7 +99,12 @@ Saver: scoped structure {
 
     /// What `@fields` calls for the variant that an either holds.
     @variant: function (self, name: @byte_buffer, index: @bit_native) nothing {
-        self.is_fresh = false
+        // An either with a `save` of its own, which `value` couldn't know to write its variant.
+        if self.is_fresh {
+            self.functions.begin_either(self.target, self.variants)
+            self.is_fresh = false
+        }
+
         self.functions.variant(self.target, name, index as Int)
     }
 
@@ -324,6 +333,8 @@ private {
             name = @variant_name(T, index as @bit_native)
         }
     }
+
+    no_variants: function (_index: Int) @byte_buffer => ""
 
     // A type that is written one way and read another gives wrong values.
     check_both_ways[T]: function () nothing {

@@ -1,0 +1,102 @@
+// `Archive.save` and `Archive.load`: bytes for what outlives the program that wrote them.
+//
+// What values are made of, their shapes, stands once in front. After that only
+// values are. So the bytes are as few as those of `Bytes.save`, and a loader
+// still knows what each of them is, whatever its own types are by now.
+//
+// How an archive is written:
+//
+//     1            the number of this layout
+//     the types    how many; then for each: 0 for a structure or 1 for an either, how many
+//                  parts, and the name and the shape of each part
+//     a shape      what kind it is, and for one with values in it, the shapes of those
+//     a value      as its shape says; one byte at least, so a structure without fields is a 0
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Saving
+
+/// `value` as bytes that can still be loaded when its types are others by then. Nothing has to be
+/// written for that but in a type with private fields: see `Saving.Saver`.
+///
+///     bytes: List[Byte] = Archive.save(player)
+///     again: Player = Archive.load[Player](bytes.view()) else -> problem: LoadError { ... }
+///
+/// It is for saved games, settings and all else that is kept. For what is only
+/// made again when a type changed, there is `Bytes.save`.
+///
+/// A type that has something which can't be saved, such as a reference or an open file, is an error
+/// when the program is compiled.
+save[T]: function (value: readonly T) bytes: List[Byte] {
+    out: ByteWriter = ByteWriter.new()
+    save_to[T](value, ref out)
+    bytes = @read(ref out.bytes)
+    @write(ref out.bytes, List[Byte].new())
+}
+
+/// Writes `value` to `out`, after what is there. `load_from` reads it.
+save_to[T]: function (value: readonly T, out: ref ByteWriter) nothing {
+    start: Int = out.bytes.get_count()
+
+    target: ArchiveSaving = ArchiveSaving {
+        out = ref out as ref unknown
+        types = List[SavedType].new()
+        by_name = Map[String, Int].new()
+        slots = List[Slot] { Slot.EMPTY }
+        place = SavingPlace.outermost(0)
+        around = List[SavingPlace].new()
+        has_to_repeat = false
+    }
+
+    loop {
+        saver: Saver = Saver.over[ArchiveSaving](ref target, ref archive_saver)
+        saver.value[T](value)
+
+        if not target.has_to_repeat {
+            break
+        }
+
+        // Something that was always of one kind turned out to be of several,
+        // which each of them has to say. Now that is known from the start.
+        out.bytes.remove_range(Range.of(start, out.bytes.get_count()))
+        target.has_to_repeat = false
+        target.place = SavingPlace.outermost(0)
+    }
+
+    front: ByteWriter = target.front()
+    out.bytes.replace_range(Range.of(start, start), front.bytes.get_unsafe_slice())
+}
+
+/// The `T` that `save` wrote, even if `T` was another then:
+///
+/// - The fields may have been in any order. One that `T` doesn't have is passed over. One that is
+///   missing is what it is in `T.DEFAULT`, if `T` has such a constant, else `.None` for an
+///   `Optional`, else an error.
+/// - A number may have been of another type, if it fits. A value may have been an `Optional`, or may
+///   be one now.
+/// - What has another name now is found when the `load` of its type calls `Loader.renamed`.
+///
+/// That is the same as for JSON. Whatever is wrong with the bytes is an error that says where.
+load[T]: function (bytes: MemoryView[Byte]) value: T else error: LoadError {
+    input: ByteReader = ByteReader.of(bytes)
+    value = load_from[T](ref input) else fail
+
+    input.finish() else -> why: ByteError {
+        error = LoadError.new(.Damaged($"{why.problem}"), $"byte {why.at}")
+        fail
+    }
+}
+
+/// The next `T` of `input`, which `save_to` wrote.
+load_from[T]: function (input: ref ByteReader) value: T else error: LoadError {
+    target: ArchiveLoading = ArchiveLoading.of(ref input as ref unknown)
+
+    if not target.read_front() {
+        error = LoadError.new(target.problem_of(), target.position())
+        fail
+    }
+
+    loader: Loader = Loader.over[ArchiveLoading](ref target, ref archive_loader)
+    value = loader.value[T]() else fail
+}

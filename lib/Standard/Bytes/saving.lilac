@@ -28,8 +28,8 @@ using Standard.Saving
 ///     again: Player = Bytes.load[Player](bytes.view()) else -> problem: LoadError { ... }
 ///
 /// They are small, and only for a program whose types are the same: a field
-/// that came, went or is something else makes loading fail. `Json.save` is for
-/// what outlives that.
+/// that came, went or is something else makes loading fail. `Archive.save` is
+/// for what outlives that, and for people there is `Json.save`.
 ///
 /// A type that has something which can't be saved, such as a reference or an open file, is an error
 /// when the program is compiled.

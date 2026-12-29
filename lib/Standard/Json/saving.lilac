@@ -669,6 +669,8 @@ private {
         problem_of: function (self) problem: LoadProblem {
             if self.problem.read() -> own: readonly LoadProblem {
                 problem = own
+                // A variant that isn't known may have had another name, and then all is well.
+                self.problem = .None
             } else if self.error.read() -> error: readonly JsonError {
                 problem = .Damaged($"{error.problem}")
             } else {

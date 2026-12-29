@@ -3254,6 +3254,18 @@ joined first. A panic in a library that was loaded still ends the program.
 - **Two rules changed for libraries.** A mounted library can't reach what is `private` in the project's root, and doesn't look for names there. A program that had a
   type called `List` didn't build before.
 
+### 30.5 Bytes that survive a change
+
+- **`Archive.save(player)` and `Archive.load[Player](bytes)`**, with nothing to write in a type and nothing to remember: a save is read when fields came, went or
+  moved, when a number got wider or a field became an `Optional`. What comes of a change is what comes of it in JSON.
+- **What everything is made of stands once in front**, and only values after it, as in Avro. How others do it, and why no numbers for fields are
+  needed, is in the [saving plan](saving-plan.md).
+- **A new name** is the one thing that needs a line, in the type's `load`: `from.renamed("hitpoints", "health")`. It works for JSON too.
+- **As small as bytes:** 9,607,088 bytes for `bench/saving`'s 200,000 records, where `Bytes.save` has 9,607,189. A small save is less than half as large, since
+  no names of types are in it. Saving takes 1.2 times as long as `Bytes`, loading 1.15 times, and loading as another type 1.7 times.
+- **50,000 damaged archives** never did more than fail. What is passed over takes time for its bytes only, whatever they claim.
+- **Fixed.** `Bytes.save` panicked for an either with a `save` of its own.
+
 ---
 
 ## Stage 32: An API for tools that read and change code

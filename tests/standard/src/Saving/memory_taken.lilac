@@ -1,6 +1,7 @@
 // How much memory loading takes, whatever the input says.
 
 using Standard
+using Standard.Archive as Archive
 using Standard.Bytes as Bytes
 using Standard.Collections
 using Standard.Heap as Heap
@@ -73,42 +74,92 @@ private {
     }
 }
 
+private {
+    // The most memory that `load` takes for `good`, and for 3,000 damaged ones like it.
+    check_memory: function (
+        good: readonly List[Byte],
+        load: function (MemoryView[Byte]) nothing
+    ) nothing {
+        inner: Heap.Allocator = Heap.get_default_allocator()
+        counted: Counted = Counted { inner = inner, now = 0, most = 0 }
+        random: Random = Random.seeded(305)
+        needed: Int = 0
+        worst: Int = 0
+
+        round: Int = 0
+        loop if round < 3000 {
+            round += 1
+            bytes: List[Byte] = List[Byte].new()
+            bytes.add_view(good.view())
+
+            // Many of these become the counts of lists. The first input stays as it is.
+            left: Int = if round == 1 then 0 else random.int_in(Range.of(1, 5))
+            loop if left > 0 {
+                bytes.get(random.int_in(Range.of(0, bytes.get_count()))) =
+                    random.int_in(Range.of(0, 128)).to_uint8_wrapping()
+                left -= 1
+            }
+
+            counted.now = 0
+            counted.most = 0
+            Heap.default_allocator = .Some(Heap.Allocator.unsafe_from[Counted](ref counted))
+            load(bytes.view())
+            Heap.default_allocator = .Some(inner)
+
+            expect_equal(counted.now, 0)
+            worst = worst.max(counted.most)
+
+            if round == 1 {
+                needed = worst
+            }
+        }
+
+        // The value itself is what takes the memory: a map alone has room for eight.
+        expect_with(needed < 60 * good.get_count(), $"{needed} for {good.get_count()} bytes")
+        expect_with(worst < needed * 2, $"{worst}, not {needed}")
+    }
+}
+
 test "damaged input takes no more memory than good input does" {
+    check_memory(
+        Bytes.save(nest(100)),
+        (bytes) {
+            if Bytes.load[Nest](bytes) -> _value: Nest {}
+        }
+    )
+}
+
+test "a damaged archive takes no more memory than a good one does" {
+    check_memory(
+        Archive.save(nest(100)),
+        (bytes) {
+            if Archive.load[Nest](bytes) -> _value: Nest {}
+        }
+    )
+}
+
+// What stands in front is taken in before anything is known to need it.
+test "the front of an archive takes no more memory than it may" {
     inner: Heap.Allocator = Heap.get_default_allocator()
     counted: Counted = Counted { inner = inner, now = 0, most = 0 }
-    good: List[Byte] = Bytes.save(nest(100))
-    random: Random = Random.seeded(305)
-    needed: Int = 0
-    worst: Int = 0
 
-    round: Int = 0
-    loop if round < 3000 {
-        round += 1
-        bytes: List[Byte] = good
+    // One type with a million fields, each with a name of one letter.
+    out: Bytes.ByteWriter = Bytes.ByteWriter.new()
+    out.byte(1)
+    out.count(1)
+    out.byte(0)
+    out.count(1000000)
 
-        // Many of these become the counts of lists. The first input stays as it is.
-        left: Int = if round == 1 then 0 else random.int_in(Range.of(1, 5))
-        loop if left > 0 {
-            bytes.get(random.int_in(Range.of(0, bytes.get_count()))) =
-                random.int_in(Range.of(0, 128)).to_uint8_wrapping()
-            left -= 1
-        }
-
-        counted.now = 0
-        counted.most = 0
-        Heap.default_allocator = .Some(Heap.Allocator.unsafe_from[Counted](ref counted))
-        if Bytes.load[Nest](bytes.view()) -> _value: Nest {}
-        Heap.default_allocator = .Some(inner)
-
-        expect_equal(counted.now, 0)
-        worst = worst.max(counted.most)
-
-        if round == 1 {
-            needed = worst
-        }
+    left: Int = 1000000
+    loop if left > 0 {
+        out.text("a")
+        out.byte(1)
+        left -= 1
     }
 
-    // The value itself is what takes the memory: a map alone has room for eight.
-    expect_with(needed < 60 * good.get_count(), $"{needed} for {good.get_count()} bytes")
-    expect_with(worst < needed * 2, $"{worst}, not {needed}")
+    Heap.default_allocator = .Some(Heap.Allocator.unsafe_from[Counted](ref counted))
+    if Archive.load[Int](out.bytes.view()) -> _value: Int {}
+    Heap.default_allocator = .Some(inner)
+    expect_equal(counted.now, 0)
+    expect_with(counted.most < 100000000, $"{counted.most}")
 }

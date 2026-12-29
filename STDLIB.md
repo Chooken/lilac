@@ -222,7 +222,9 @@ Where a program's time goes, by names that you give.
 Any value, saved and loaded whole, with nothing to write for a type that has no private fields.
 
 - **`Json.save(player)`** and **`Json.load[Player](text)`** go by the names of the fields, so a save outlives most changes
-  to a type. **`Bytes.save`** and **`Bytes.load`** are several times smaller and quicker, and only for a type that is still the same.
+  to a type. **`Archive.save`** and **`Archive.load`** outlive the same changes in bytes, several times smaller and quicker: that is the one
+  for saved games. **`Bytes.save`** and **`Bytes.load`** are a little quicker still, and only for a type that is still the same.
+- A field that has another name now is found when the type's `load` says `from.renamed("hitpoints", "health")`.
 - A type with private fields has two methods: `save` with a **`Saver`** and `load` with a **`Loader`**, a line each.
 - A **`LoadError`** says where, such as `bag[3].price`, and which **`LoadProblem`**.
 - A **`SaverTable`** and a **`LoaderTable`** are a format of your own.

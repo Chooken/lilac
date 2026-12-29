@@ -1,0 +1,10 @@
+using Standard
+using Standard.Saving
+
+Player: structure {
+    health: Int
+}
+
+main: function () nothing {
+    // example
+}

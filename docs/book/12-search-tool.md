@@ -567,8 +567,9 @@ main: function () nothing {
 A type with private fields says that it wants to be saved, with two methods that are a line each. What can't be saved, such
 as an open file or a reference, is an error when you build, and it names the field. `Saver` in `Standard.Saving` has both.
 
-`Bytes.save` and `Bytes.load` do the same with bytes, which are smaller and much quicker, but only for a program whose types
-are still the same. To write bytes by hand, `ByteWriter` and `ByteReader` in `Standard.Bytes`
+`Archive.save` and `Archive.load`, in `Standard.Archive`, do the same with bytes, which are smaller and much quicker. As with
+JSON, a save can still be loaded when a type has other fields by then, so it is right for a saved game. `Bytes.save` and
+`Bytes.load` are for a type that is still the same. To write bytes by hand, `ByteWriter` and `ByteReader` in `Standard.Bytes`
 write the numbers as they are in memory, with nothing to say
 what each one is, so a program has to read them in the order they were written.
 

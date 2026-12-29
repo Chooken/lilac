@@ -384,6 +384,10 @@
   one value says so with `WRITES_ONE_VALUE`; `may_be_none` is for one that could look like an empty `Optional`. The formats are
   `Json/saving.lilac` and `Bytes/saving.lilac`: in bytes each type's fields are written with its first value (`KnownTypes`),
   the loader learns them in the same order, and the first-time paths are functions of their own, called behind `@unlikely()`.
+  `Archive` is the third, for what is kept: the shapes of all values stand in front, learned while they were written (`Slot`s; a slot whose
+  values turn out to be of several kinds has all written once more), and its loader goes by them, not by the types it is asked for. **Every
+  value there takes a byte at least**: that is what keeps passing over one linear in the bytes. What it makes of a changed type is what
+  JSON makes of it (`Saving/archive.lilac` in `tests/standard` compares them), and `first.archive` there has to stay readable.
   A failure is `false` in the tables and a `LoadError` in the handles. The integers' methods come from `numeric_types.pl`.
 - `Standard.Profiling` (`docs/profiling-plan.md`, `docs/profile-format.md`): a thread claims a
   `ThreadLog` with its outermost part (`has_log`) and lets it go with that one, so nothing

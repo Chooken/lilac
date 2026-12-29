@@ -1,6 +1,6 @@
 # Saving and loading values
 
-> **Agreed** (2026-12-29), as steps 30.3 to 30.5 of the [roadmap](roadmap.md). Part 1 is built. Parts 1 and 3 change
+> **Agreed** (2026-12-29), as steps 30.3 to 30.5 of the [roadmap](roadmap.md). All three parts are built. Parts 1 and 3 change
 > only `Standard`. Part 2 changes the language.
 
 Waffle has a writer of bytes, a second way of saving the parts of an object, and a JSON reader. The Lost Grammar saves
@@ -125,23 +125,92 @@ No name of `Standard` is in it. Each piece is a hook that any library can use.
 
 ## Part 3: bytes that survive a change (30.5)
 
-A third format over the same `Saver` and `Loader`, for saves of a game and anything else that outlives the program that wrote
-it. It is what Protocol Buffers are for, without their numbers: there, each field has a number that is written by hand and
-never used twice. Here the names do that. Each is written once for a file, so it costs little.
+`Standard.Archive` is a third format over the same `Saver` and `Loader`, for saves of a game and anything else that outlives the program
+that wrote it:
+
+```lilac
+bytes: List[Byte] = Archive.save(player)
+player: Player = Archive.load[Player](bytes.view()) else -> problem: LoadError { ... }
+```
+
+**There is nothing to remember and nothing to write in a type.** An archive answers a change just as JSON does:
 
 | The type changed | What happens |
 |---|---|
-| A new field | It has its value from `DEFAULT`, else a `LoadError`, as in JSON |
-| A field is gone | It is passed over: each value says how long it is |
-| The order changed | Nothing |
-| A number got wider, such as `Int32` to `Int` | It is read, when it fits |
-| A field has another type | A `LoadError` with the place |
+| A new field | It has its value from `DEFAULT`, an `Optional` is `.None`, else a `LoadError` |
+| A field is gone | It is passed over |
+| The order changed, of fields or of variants | Nothing |
+| A number got wider or narrower, or became a float | It is read when it fits |
+| A field became an `Optional`, or is none any more | It is read. `.None` where a value has to be is a `LoadError` |
+| A `List` became an `Array` or a `Set` | It is read |
+| A field has another type otherwise | A `LoadError` with the place |
 | A new variant, read by an old program | A `LoadError` with its name |
-| A field or a type has a new name | A field is a new one, and the old is gone. The type's `load` can ask for the old name |
+| A type has a new name | Nothing: names of types aren't in it |
+| A field or a variant has a new name | It is a new one, unless the type's `load` says what it was |
 
-`Bytes` stays strict beside it. It is smaller and quicker, and right for what is only made again, such as the compiler's kept answers.
+The last one is the only one that needs a line, in the two methods that a type may have anyway. It works for JSON too:
 
-**To decide when it is built:** its name, and how `load` asks for an old name.
+```lilac
+load: function (from: ref Loader) player: Player else LoadError {
+    from.renamed("hitpoints", "health")
+    player = @build(Player, from) else fail
+}
+```
+
+### How the bytes are laid out
+
+**The shapes of all types stand once in front, and after them only values**, as in Avro's files. A shape is what a value is made of: a whole
+number of four bytes, a list of such, fields with their names. So a value costs what it does in `Bytes`, and a reader still knows how to
+pass over what it doesn't want.
+
+- The shapes are learned from what `save` does, so an empty list has a shape without items, and only the variants that are there are named.
+- Every value takes a byte at least. What reads or passes over an archive so takes time for its bytes, and never for what they claim.
+- A value is passed over at most 256 deep, as one is read.
+- The first byte is the number of the layout, 1, for the day when there is another.
+
+- A list whose items are of several kinds, which only a `save` written by hand can make, says for each item which it is. That is noticed at
+  the first item of another kind, and then everything is written once more.
+
+### How it was built
+
+The best of nine runs, on a computer that was in use, for the 200,000 records of `bench/saving`:
+
+| | Saved | Loaded | Loaded as another type | Size |
+|---|---|---|---|---|
+| `Bytes` | 25 ms | 52 ms | an error | 9,607,189 |
+| `Archive` | 32 ms | 59 ms | 88 ms | 9,607,088 |
+| `Json` | 294 ms | 362 ms | | 25,870,704 |
+
+The other type has its fields in another order, one gone, one new, and two of other types. A small value, a player with two things in the bag, is 81 bytes,
+where `Bytes` has 201 and JSON 100: the names of types aren't in an archive.
+
+**So `Bytes.save` has little left that an archive doesn't do.** It is a fifth quicker, and it refuses a type that changed, which a cache may want.
+
+### What the others do about a change
+
+Looked up before 30.5 was built. *Read* is the page itself; *summary* is only what a search says of it.
+
+| Who | How a field is found again | What it asks for | What we took |
+|---|---|---|---|
+| [Protocol Buffers](https://protobuf.dev/programming-guides/encoding/) (read) | A number before each value, with how long it is | A number for each field, never used twice | Passing over what isn't known |
+| [Cap'n Proto](https://capnproto.org/language.html), [FlatBuffers](https://flatbuffers.dev/evolution/) (read) | A place that is fixed by the number, or by the order | Numbers, or new fields at the end only. A field is never taken out, and a default never changes | Nothing. Reading without unpacking is what they are for |
+| [Bond](https://microsoft.github.io/bond/manual/bond_cpp.html) (read; given up in March 2025) | Two layouts: a number before each value, or the shape once beside the data. Its makers say the second is for what is stored | Numbers | The second |
+| [Avro](https://avro.apache.org/docs/1.12.0/specification/) (read) | By name. The writer's shape is in front of the file, and is compared with the reader's | Defaults in the type, and aliases for old names | All of that |
+| [Fory](https://raw.githubusercontent.com/apache/fory/main/docs/specification/xlang_serialization_spec.md) (read), the newest of them | By name, or by number. A shape is written when its type is first met, and by its number after that | Nothing | A field of another type is an error, never one that is missing |
+| [arrow-avro](https://arrow.apache.org/blog/2025/10/23/introducing-arrow-avro/), 2025 (read) | Avro's way, with what is to be done worked out once for each pair of shapes: about ten times as quick as working it out for each value | Nothing | What a field's name was found to be is kept with the shape |
+| [hyperpb](https://mcyoung.xyz/2025/07/16/hyperpb/), 2025 (read) | Protocol Buffers with a guess which field is next, and a table when it is wrong | Numbers | The same guess, for names |
+| [Typical](https://github.com/stepchowfun/typical) (read) | Numbers | Each field says whether only the writer has to have it, for programs of two versions that talk to each other | Nothing. A save is read by a newer program, seldom by an older one |
+| [Unity](https://docs.unity.com/en-us/engine/current/script-reference/unityengine/serialization/formerlyserializedasattribute), [Unreal](https://dev.epicgames.com/documentation/en-us/unreal-engine/core-redirects-in-unreal-engine), [Serde](https://serde.rs/field-attrs.html) (read) | By name | The old name: beside the field, or in a file for the project (Unreal) | The old name, but in `load` |
+
+**What goes wrong with them:**
+
+- Passing over what isn't known without a limit for how deep it goes was a [hole in Protocol Buffers](https://nvd.nist.gov/vuln/detail/CVE-2024-7254)
+  (summary). There is a limit here.
+- A name that was changed loses its values without a word in Unity and Unreal. Here it is a `LoadError`, unless the field has a default.
+- An older program that loads a newer save and saves it again loses what it didn't know. Protocol Buffers and Bond can keep that. It would
+  need a place for it in every type, so it isn't kept here.
+- No study from the last three years was found of how types that are saved change. [One of 2011](https://arxiv.org/abs/1103.0711) (summary) is on
+  classes of Java and Eiffel.
 
 ## What others do, and what we took from it
 

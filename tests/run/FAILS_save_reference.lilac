@@ -1,7 +1,7 @@
 // expect-error: E042
 // expect-stderr: error[E042]: type `Player` does not satisfy `Saver.value[T]` requirements
 // expect-stderr:    | |             -------------------- `Standard.Saving.Saver` can't take `Player.part`, a `ref Standard.Int`
-// expect-stderr:    | |                     --------------- `@build` can't make a `Player`: `part` is a reference, and nothing says to what
+// expect-stderr:     | |                     --------------- `@build` can't make a `Player`: `part` is a reference, and nothing says to what
 // An address means nothing in another run.
 
 using Standard

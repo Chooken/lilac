@@ -1,0 +1,625 @@
+// `Standard.Archive`: what is saved with one type and loaded with another.
+
+using Standard
+using Standard.Archive as Archive
+using Standard.Bytes as Bytes
+using Standard.Collections
+using Standard.Json as Json
+using Standard.Random
+using Standard.Saving
+using Standard.Testing
+
+private {
+    // The types of a game when it was saved.
+    Weapon: either {
+        Fists
+        Sword: Int32
+        Bow: List[String]
+        Whip
+    }
+
+    Pet: structure {
+        name: String
+        age: Int
+    }
+
+    OldHero: structure {
+        name: String
+        hitpoints: Int32
+        speed: Float32
+        // Gone later, with something of every kind in it.
+        diary: List[OldPage]
+        weapon: Weapon
+        pet: Pet
+        scores: List[Int]
+        nickname: Optional[String]
+    }
+
+    OldPage: structure {
+        text: String
+        words: Map[String, Int]
+        numbers: Map[Int, Bool]
+        inner: List[OldPage]
+        empty: Empty
+        small: Array[Int16, 3]
+        raw: List[Byte]
+        maybe: Optional[Optional[Weapon]]
+        letter: Character
+        weapons: List[Weapon]
+        point: Point
+    }
+
+    // And what became of them.
+    Arm: either {
+        Whip
+        Longbow: List[String]
+        Fists
+        Axe: Item
+        Sword: Int
+
+        save: function (self: readonly Arm, to: ref Saver) nothing {
+            @fields(self, to)
+        }
+
+        load: function (from: ref Loader) arm: Arm else LoadError {
+            from.renamed("Bow", "Longbow")
+            arm = @build(Arm, from) else fail
+        }
+    }
+
+    Friend: structure {
+        age: Float64
+        name: String
+        // The name of another field that was changed is no concern of this one.
+        health: Optional[Int]
+    }
+
+    NewHero: structure {
+        weapon: Arm
+        scores: Set[Int]
+        speed: Float64
+        level: Int
+        health: Int
+        nickname: String
+        guild: Optional[String]
+        pet: Friend
+        name: Optional[String]
+
+        DEFAULT: NewHero => NewHero {
+            weapon = .Fists
+            scores = Set[Int].new()
+            speed = 0.0
+            level = 1
+            health = 100
+            nickname = ""
+            guild = .None
+            pet = Friend { age = 0.0, name = "", health = .None }
+            name = .None
+        }
+
+        save: function (self: readonly NewHero, to: ref Saver) nothing {
+            @fields(self, to)
+        }
+
+        load: function (from: ref Loader) hero: NewHero else LoadError {
+            from.renamed("life", "health")
+            from.renamed("hitpoints", "health")
+            hero = @build(NewHero, from) else fail
+        }
+    }
+
+    page: function (depth: Int) made: OldPage {
+        made = OldPage {
+            text = $"page {depth}"
+            words = Map[String, Int].new()
+            numbers = Map[Int, Bool].new()
+            inner = List[OldPage].new()
+            empty = Empty {}
+            small = Array[Int16, 3] { 1, 2, 3 }
+            raw = List[Byte] { 1, 2, 3, 4 }
+            maybe = .Some(.Some(.Sword(4)))
+            letter = 'x'
+            weapons = List[Weapon] { .Whip, .Bow(List[String] { "a", "b" }), .Fists }
+            point = Point { x = 1, y = 2 }
+        }
+
+        made.words.add("one", 1)
+        made.words.add("two", 2)
+        made.numbers.add(3, true)
+
+        if depth > 0 {
+            made.inner.add(page(depth - 1))
+            made.inner.add(page(depth - 1))
+        }
+    }
+
+    old_hero: function () OldHero => OldHero {
+        name = "Ann"
+        hitpoints = 7
+        speed = 1.5
+        diary = List[OldPage] { page(2), page(0) }
+        weapon = .Bow(List[String] { "elm", "oak" })
+        pet = Pet { name = "Rex", age = 3 }
+        scores = List[Int] { 5, 6 }
+        nickname = .Some("Annie")
+    }
+
+    // `value` saved as a `From` and loaded as a `To`, which has to be what JSON makes of it.
+    becomes[From, To]: function (value: From) text: String {
+        archive: List[Byte] = Archive.save(value)
+
+        made: To = Archive.load[To](archive.view()) else -> error: LoadError {
+            @panic($"{error}")
+        }
+
+        text = Json.save(made)
+
+        same: To = Json.load[To](Json.save(value)) else -> error: LoadError {
+            @panic($"{error}")
+        }
+
+        expect_equal(text, Json.save(same))
+    }
+
+    // The error of a `From` that is loaded as a `To`, which JSON has one for too.
+    archive_error[From, To]: function (value: From) error: String {
+        error = ""
+        archive: List[Byte] = Archive.save(value)
+
+        if Archive.load[To](archive.view()) -> _value: To {
+        } else -> why: LoadError {
+            error = $"{why.get_place()}: {why.get_problem()}"
+        }
+
+        if Json.load[To](Json.save(value)) -> _value: To {
+            @panic("JSON would have it")
+        }
+    }
+
+    One[T]: structure {
+        value: T
+    }
+
+    one[T]: function (value: T) One[T] => One[T] { value = value }
+
+    // Whether a `From` is read as the same number in a `To`.
+    fits[From, To]: function (value: From, text: String) nothing {
+        expect_equal(becomes[One[From], One[To]](one[From](value)), $"{{\"value\":{text}}}")
+    }
+
+    WAS: String => "the type was another when this was saved: "
+}
+
+test "a type that changed in every way" {
+    text: String = becomes[OldHero, NewHero](old_hero())
+
+    expect_equal(
+        text,
+        "{\"weapon\":{\"Longbow\":[\"elm\",\"oak\"]},\"scores\":[5,6],\"speed\":1.5,\"level\":1,\"health\":7,\"nickname\":\"Annie\",\"guild\":null,\"pet\":{\"age\":3,\"name\":\"Rex\",\"health\":null},\"name\":\"Ann\"}"
+    )
+}
+
+test "a new field" {
+    old: Old = Old { size = 1, color = "red" }
+    expect_equal(archive_error[Old, Added](old), "weight: this is missing")
+
+    // From `DEFAULT`, or nothing for an `Optional`.
+    expect_equal(
+        becomes[Empty, Settings](Empty {}),
+        "{\"volume\":7,\"name\":\"nobody\",\"nickname\":\"x\"}"
+    )
+    expect_equal(becomes[Empty, One[Optional[Int]]](Empty {}), "{\"value\":null}")
+}
+
+test "a field that is gone, and another order" {
+    old: Old = Old { size = 1, color = "red" }
+    expect_equal(becomes[Old, Gone](old), "{\"size\":1}")
+    expect_equal(becomes[Old, Turned](old), "{\"color\":\"red\",\"size\":1}")
+    expect_equal(becomes[Old, Empty](old), "{}")
+
+    many: List[Old] = List[Old] { old, old, old }
+    expect_equal(becomes[List[Old], List[Gone]](many), "[{\"size\":1},{\"size\":1},{\"size\":1}]")
+}
+
+test "a number of another type" {
+    fits[Int8, Int](-5, "-5")
+    fits[Int, Int8](-5, "-5")
+    fits[Int32, Uint64](7, "7")
+    fits[Uint64, Int16](7, "7")
+    fits[Uint16, Uint](65535, "65535")
+    fits[Uint, Uint32](5, "5")
+    fits[Int64, Float64](-3, "-3")
+    fits[Uint8, Float32](200, "200")
+    fits[Float32, Float64](0.5, "0.5")
+    fits[Float64, Float32](0.5, "0.5")
+    fits[Float64, Int](-4.0, "-4")
+    fits[Float32, Uint8](4.0, "4")
+
+    range: String = "value: this number is out of range"
+    expect_equal(archive_error[One[Int], One[Int8]](one[Int](200)), range)
+    expect_equal(archive_error[One[Int], One[Uint]](one[Int](-1)), range)
+    expect_equal(archive_error[One[Uint64], One[Int64]](one(Uint64.MAX)), range)
+    expect_equal(archive_error[One[Float64], One[Int]](one[Float64](1e30)), range)
+    expect_equal(archive_error[One[Float64], One[Float32]](one[Float64](1e300)), range)
+    expect_equal(
+        archive_error[One[Float64], One[Int]](one[Float64](0.5)),
+        "value: this has to be a whole number"
+    )
+}
+
+test "a value that became an optional, or is none any more" {
+    some: Optional[Int] = .Some(5)
+    none: Optional[Int] = .None
+    twice: Optional[Optional[Int]] = .Some(.Some(5))
+    expect_equal(becomes[One[Int], One[Optional[Int]]](one[Int](5)), "{\"value\":5}")
+    expect_equal(becomes[One[Optional[Int]], One[Int]](one(some)), "{\"value\":5}")
+    expect_equal(
+        becomes[List[Optional[Int]], List[Int]](List[Optional[Int]] { some, some }),
+        "[5,5]"
+    )
+    expect_equal(
+        archive_error[One[Optional[Int]], One[Int]](one(none)),
+        $"value: {WAS}it was an `Optional` with nothing in it"
+    )
+
+    archive: List[Byte] = Archive.save(twice)
+
+    if Archive.load[Int](archive.view()) -> value: Int {
+        expect_equal(value, 5)
+    } else {
+        @panic("it is there")
+    }
+}
+
+test "one kind of list for another" {
+    list: List[Int] = List[Int] { 3, 4 }
+    expect_equal(becomes[List[Int], Set[Int]](list), "[3,4]")
+    expect_equal(becomes[List[Int], Array[Int, 2]](list), "[3,4]")
+    expect_equal(becomes[List[Int], List[Byte]](list), "[3,4]")
+    expect_equal(becomes[List[Byte], List[Int]](List[Byte] { 3, 255 }), "[3,255]")
+    expect_equal(becomes[List[Int], List[String]](List[Int].new()), "[]")
+}
+
+test "a field that is something else" {
+    old: Old = Old { size = 1, color = "red" }
+    expect_equal(archive_error[Old, Retyped](old), $"color: {WAS}it was a text")
+    expect_equal(
+        archive_error[One[Int], One[String]](one[Int](5)),
+        $"value: {WAS}it was a whole number"
+    )
+    expect_equal(
+        archive_error[One[Int], One[Bool]](one[Int](5)),
+        $"value: {WAS}it was a whole number"
+    )
+    expect_equal(
+        archive_error[One[Old], One[Int]](one(old)),
+        $"value: {WAS}it was a value with fields or variants"
+    )
+    expect_equal(
+        archive_error[One[Int], One[Old]](one[Int](5)),
+        $"value: {WAS}it was a whole number"
+    )
+    expect_equal(
+        archive_error[One[Int], One[List[Int]]](one[Int](5)),
+        $"value: {WAS}it was a whole number"
+    )
+    expect_equal(
+        archive_error[List[Old], List[Retyped]](List[Old] { old }),
+        $"[0].color: {WAS}it was a text"
+    )
+    expect_equal(
+        archive_error[One[Old], One[OldShape]](one(old)),
+        $"value: {WAS}it was a structure"
+    )
+}
+
+test "the variants of an either" {
+    square: OldShape = .Square(1)
+    none: OldShape = .None
+
+    // They are known by their names, wherever they stand.
+    expect_equal(becomes[Weapon, Arm](.Whip), "\"Whip\"")
+    expect_equal(becomes[Weapon, Arm](.Sword(3)), "{\"Sword\":3}")
+    expect_equal(becomes[Weapon, Arm](.Bow(List[String].new())), "{\"Longbow\":[]}")
+    expect_equal(
+        becomes[List[Weapon], List[Arm]](List[Weapon] { .Whip, .Fists, .Sword(1), .Whip }),
+        "[\"Whip\",\"Fists\",{\"Sword\":1},\"Whip\"]"
+    )
+
+    // An old program and a variant that is new.
+    expect_equal(archive_error[OldShape, OneShape](square), ": there is no variant \"Square\"")
+    expect_equal(archive_error[OldShape, NewShape](square), $"Square: {WAS}it was a whole number")
+    expect_equal(archive_error[OldShape, FilledShape](none), "None: this is missing")
+}
+
+test "an either with a `save` of its own" {
+    survives(Arm.Sword(3))
+    survives(List[Arm] { .Whip, .Longbow(List[String] { "a" }), .Whip, .Fists })
+}
+
+test "an old name, by JSON too" {
+    old: String = "{\"life\":3}"
+
+    hero: NewHero = Json.load[NewHero](old) else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    expect_equal(hero.health, 3)
+
+    // The new name comes first.
+    hero = Json.load[NewHero]("{\"life\":3,\"health\":4}") else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    expect_equal(hero.health, 4)
+
+    // After an old name that was found, an error is that error and no other.
+    expect_equal(
+        json_error[List[Arm]]("[{\"Bow\":[]},5]"),
+        "[1]: this has to be a text (line 1, column 13)"
+    )
+    expect_equal(
+        json_error[List[Arm]]("[{\"Bow\":[]},\"Bo\"]"),
+        "[1]: there is no variant \"Bo\" (line 1, column 13)"
+    )
+}
+
+private {
+    // A list whose items are of several kinds, from a `save` of its own.
+    Medley: structure {
+        count: Int
+
+        save: function (self: readonly Medley, to: ref Saver) nothing {
+            to.begin_list(self.count)
+
+            index: Int = 0
+            loop if index < self.count {
+                match index % 5 {
+                    0 => to.int(index as Int64, 0)
+                    1 => to.value[String]($"{index}")
+                    2 => to.value[Item](Item { name = "m", price = index })
+                    3 => to.value[Old](Old { size = index, color = "" })
+                } else {
+                    to.value[List[Bool]](List[Bool] { true })
+                }
+
+                index += 1
+            }
+
+            to.end_list()
+        }
+
+        load: function (from: ref Loader) medley: Medley else LoadError {
+            medley = Medley { count = 0 }
+            _count: Optional[Int] = from.begin_list() else fail
+
+            loop {
+                has_more: Bool = from.next_item() else fail
+
+                if not has_more {
+                    break
+                }
+
+                index: Int = medley.count
+
+                match index % 5 {
+                    0 => {
+                        value: Int64 = from.int(0) else fail
+                        expect_equal(value, index as Int64)
+                    }
+                    1 => {
+                        text: String = from.text() else fail
+                        expect_equal(text, $"{index}")
+                    }
+                    2 => {
+                        item: Item = from.value[Item]() else fail
+                        expect_equal(item.price, index)
+                    }
+                    3 => {
+                        old: Old = from.value[Old]() else fail
+                        expect_equal(old.size, index)
+                    }
+                } else {
+                    bools: List[Bool] = from.value[List[Bool]]() else fail
+                    expect_equal(bools.get_count(), 1)
+                }
+
+                medley.count += 1
+            }
+        }
+    }
+}
+
+test "a list with items of several kinds" {
+    survives(Medley { count = 23 })
+    survives(List[Medley] { Medley { count = 1 }, Medley { count = 0 }, Medley { count = 9 } })
+
+    expect_equal(
+        becomes[Pair[Medley, Int], One[Optional[Int]]](Pair[Medley, Int] {
+            first = Medley { count = 12 }
+            second = 1
+        }),
+        "{\"value\":null}"
+    )
+}
+
+test "an archive in the middle of something written by hand" {
+    bytes: Bytes.ByteWriter = Bytes.ByteWriter.new()
+    bytes.int(1)
+    // Which has to be written twice.
+    Archive.save_to(Medley { count = 9 }, ref bytes)
+    bytes.int(2)
+
+    input: Bytes.ByteReader = Bytes.ByteReader.of(bytes.bytes.view())
+
+    if input.int() -> first: Int {
+        expect_equal(first, 1)
+    }
+
+    medley: Medley = Archive.load_from[Medley](ref input) else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    expect_equal(medley.count, 9)
+
+    if input.int() -> second: Int {
+        expect_equal(second, 2)
+    }
+
+    expect(input.is_at_end())
+}
+
+test "an archive is about as small as bytes" {
+    items: List[Item] = List[Item].new()
+    loop if items.get_count() < 1000 {
+        items.add(Item { name = "axe", price = 5 })
+    }
+
+    expect(Archive.save(items).get_count() < 1000 * 5 + 40)
+
+    // Names of types aren't in it.
+    all: Everything = everything()
+    expect(Archive.save(all).get_count() < Bytes.save(all).get_count())
+}
+
+private {
+    // What `Archive.save` made of `OldHero`'s first program, when its layout was new.
+    FIRST_ARCHIVE: @byte_buffer => @embed_file("first.archive")
+
+    first_archive: function () bytes: List[Byte] {
+        bytes = List[Byte].new()
+        bytes.add_slice(FIRST_ARCHIVE)
+    }
+}
+
+// What is kept in files stays readable. When this fails, the layout is another,
+// and has to have another number and a way to read this one.
+test "an archive from the first day" {
+    first: List[Byte] = first_archive()
+
+    hero: OldHero = Archive.load[OldHero](first.view()) else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    expect_equal(Json.save(hero), Json.save(old_hero()))
+
+    later: NewHero = Archive.load[NewHero](first.view()) else -> error: LoadError {
+        @panic($"{error}")
+    }
+
+    expect_equal(later.health, 7)
+}
+
+private {
+    // The error of bytes that are no archive of an `Item`, or of what is passed over.
+    raw_error[T]: function (bytes: List[Byte]) error: String {
+        error = ""
+
+        if Archive.load[T](bytes.view()) -> _value: T {
+        } else -> why: LoadError {
+            error = $"{why}"
+        }
+    }
+}
+
+test "what is no archive" {
+    no_kind: String = "there is no such kind of value"
+    expect_equal(raw_error[Int](List[Byte].new()), "the bytes end too early (byte 0)")
+    expect_equal(
+        raw_error[Int](List[Byte] { 2, 0, 2, 5 }),
+        "this is no archive, or one of a newer program (byte 1)"
+    )
+
+    // A kind that isn't, a type that isn't, and a number of a kind that isn't.
+    expect_equal(raw_error[Int](List[Byte] { 1, 0, 21, 5 }), $"{no_kind} (byte 3)")
+    expect_equal(raw_error[Item](List[Byte] { 1, 0, 19, 0, 5 }), "there is no such type (byte 4)")
+    expect_equal(raw_error[Int](List[Byte] { 1, 0, 20, 1, 2, 1, 5 }), $"{no_kind} (byte 6)")
+
+    // Nothing is known of the items, and there is one.
+    expect(raw_error[List[Int]](List[Byte] { 1, 0, 17, 0, 0, 1, 5 }).contains("it was nothing"))
+    // More after it.
+    expect_equal(
+        raw_error[Int](List[Byte] { 1, 0, 2, 10, 5 }),
+        "there is more than was asked for (byte 4)"
+    )
+}
+
+test "what is passed over can't take long or go too deep" {
+    // 60 types, each with two of the next: 2^60 values, if any took no bytes.
+    out: Bytes.ByteWriter = Bytes.ByteWriter.new()
+    out.byte(1)
+    out.count(61)
+
+    type: Int = 0
+    loop if type < 60 {
+        out.byte(0)
+        out.count(2)
+        out.text("a")
+        out.byte(19)
+        out.count(type + 1)
+        out.text("b")
+        out.byte(19)
+        out.count(type + 1)
+        type += 1
+    }
+
+    out.byte(0)
+    out.count(0)
+    out.byte(19)
+    out.count(0)
+
+    left: Int = 0
+    loop if left < 1000 {
+        out.byte(0)
+        left += 1
+    }
+
+    expect(raw_error[Empty](out.bytes).starts_with("the bytes end too early"))
+
+    // A type that always holds itself.
+    endless: List[Byte] = List[Byte] { 1, 1, 0, 1, 1, 97, 19, 0, 19, 0, 0, 0 }
+    expect(raw_error[Empty](endless).starts_with("more than 256 values are in one another"))
+
+    // A list in a list, and so on.
+    deep: List[Byte] = List[Byte] { 1, 0 }
+    loop if deep.get_count() < 2000 {
+        deep.add(16)
+    }
+
+    expect(raw_error[Empty](deep).starts_with("there is no such kind of value"))
+}
+
+test "50,000 damaged archives never do more than fail" {
+    random: Random = Random.seeded(306)
+    all: List[Byte] = Archive.save(everything())
+    hero: List[Byte] = Archive.save(old_hero())
+    failed: Int = 0
+
+    round: Int = 0
+    loop if round < 25000 {
+        damaged: List[Byte] = damage(all, ref random)
+
+        if Archive.load[Everything](damaged.view()) -> again: Everything {
+            if round % 64 == 0 {
+                _saved: List[Byte] = Archive.save(again)
+            }
+        } else -> _error: LoadError {
+            failed += 1
+        }
+
+        // Most of this one is passed over.
+        damaged = damage(hero, ref random)
+
+        if Archive.load[NewHero](damaged.view()) -> again: NewHero {
+            if round % 64 == 0 {
+                _saved: List[Byte] = Archive.save(again)
+            }
+        } else -> _error: LoadError {
+            failed += 1
+        }
+
+        round += 1
+    }
+
+    expect(failed > 25000 and failed < 50000)
+}

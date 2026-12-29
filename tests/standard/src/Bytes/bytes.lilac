@@ -202,6 +202,26 @@ test "a count is never larger than what is left" {
     }
 }
 
+test "a reader goes back and on" {
+    out: ByteWriter = ByteWriter.new()
+    out.byte(1)
+    out.byte(2)
+    out.byte(3)
+    input: ByteReader = ByteReader.of(out.bytes.view())
+    input.seek(2)
+
+    if input.byte() -> third: Byte {
+        expect_equal(third, 3)
+    }
+
+    input.seek(3)
+    expect(input.is_at_end())
+    input.seek(0)
+    expect_equal(input.get_left(), 3)
+    expect_check_failed("There is no place 4 in 3 bytes.")
+    input.seek(4)
+}
+
 test "errors say what is wrong and where" {
     out: ByteWriter = ByteWriter.new()
     out.int(5)

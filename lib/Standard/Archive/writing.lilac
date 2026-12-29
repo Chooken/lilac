@@ -1,0 +1,514 @@
+// The writer of `Archive.save`. It learns the shapes while it writes the values.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Saving
+
+private {
+    /// A field of a type, or a variant of an either.
+    SavedPart: structure {
+        name: @byte_buffer
+        /// The slot of its value.
+        slot: Int
+    }
+
+    SavedType: structure {
+        name: @byte_buffer
+        parts: List[SavedPart]
+        is_either: Bool
+        /// Whether a value of it is behind, so that there are no more fields.
+        is_whole: Bool
+        /// For an either, which part each variant is, by its place in the type. -1 for one that
+        /// nobody met.
+        numbers: List[Int]
+    }
+
+    /// What has been written of a value.
+    SavingState: either {
+        /// Nothing yet, so nobody knows whether it has fields.
+        Fresh
+        /// Some of its fields.
+        Fields
+        /// Its variant.
+        Variant
+        /// It is one value, which takes care of itself.
+        One
+    }
+
+    /// Where the writer is: in a structure, a list or an `Optional`.
+    SavingPlace: structure {
+        /// The slot of the next value, and that of the one after it. -1 where none can be.
+        slot: Int
+        slot_after: Int
+        state: SavingState
+        type: Int
+        /// The part that was written last.
+        part: Int
+
+        outermost: function (slot: Int) SavingPlace => SavingPlace {
+            slot = slot
+            slot_after = -1
+            state = .One
+            type = -1
+            part = -1
+        }
+    }
+
+    ArchiveSaving: structure {
+        /// A `ByteWriter`.
+        out: ref unknown
+        types: List[SavedType]
+        by_name: Map[String, Int]
+        slots: List[Slot]
+        place: SavingPlace
+        around: List[SavingPlace]
+        /// Whether a slot became a `Mixed` when values were already in it.
+        has_to_repeat: Bool
+
+        writer: function (self) ref ByteWriter => self.out as ref ByteWriter
+
+        // Goes into something whose values are in `slot`, and after it in `slot_after`.
+        enter: function (self, slot: Int, slot_after: Int) nothing {
+            self.around.add(self.place)
+            self.place = SavingPlace.outermost(slot)
+            self.place.slot_after = slot_after
+        }
+
+        leave: function (self) nothing {
+            self.place = self.around.pop() else {
+                return
+            }
+        }
+
+        // Takes the slot of the next value.
+        take: function (self) slot: Int {
+            place: ref SavingPlace = ref self.place
+            slot = place.slot
+
+            if slot < 0 {
+                @panic("A `save` that writes no fields has to write one value.")
+            }
+
+            place.slot = place.slot_after
+            place.slot_after = if place.slot < 0 then -1 else slot
+        }
+
+        // The slot of the next value, which is of this kind.
+        next: function (self, kind: Kind) slot: Int {
+            slot = self.take()
+
+            if self.slots.get(slot).kind != kind {
+                @unlikely()
+                slot = self.learn(slot, kind, -1)
+            }
+        }
+
+        // `next`, for a value of the type `type`.
+        next_typed: function (self, type: Int) nothing {
+            slot: Int = self.take()
+            known: ref Slot = ref self.slots.get(slot)
+
+            if known.kind != .Typed or known.first != type {
+                @unlikely()
+                _slot: Int = self.learn(slot, .Typed, type)
+            }
+        }
+
+        // A value of another kind than the one before it in `slot`, or the first one. Gives the slot
+        // that it has.
+        learn: function (self, slot: Int, kind: Kind, type: Int) found: Int {
+            known: Slot = self.slots.get(slot)
+            found = slot
+
+            if known.kind == .Nothing {
+                self.shape(slot, kind, type)
+                return
+            }
+
+            if known.kind != .Mixed {
+                self.has_to_repeat = true
+                only: Int = self.slots.get_count()
+                self.slots.add(known)
+
+                self.slots.get(slot) = Slot {
+                    kind = .Mixed
+                    first = only
+                    second = -1
+                    next = known.next
+                }
+
+                self.slots.get(only).next = -1
+            }
+
+            number: Int = 0
+            found = self.slots.get(slot).first
+
+            loop {
+                candidate: Slot = self.slots.get(found)
+
+                if candidate.kind == kind and (kind != .Typed or candidate.first == type) {
+                    break
+                }
+
+                if candidate.next < 0 {
+                    last: Int = found
+                    found = self.slots.get_count()
+                    self.slots.add(Slot.EMPTY)
+                    self.slots.get(last).next = found
+                    self.shape(found, kind, type)
+                } else {
+                    found = candidate.next
+                }
+
+                number += 1
+            }
+
+            self.writer().count(number)
+        }
+
+        // Makes `slot` one for values of this kind.
+        shape: function (self, slot: Int, kind: Kind, type: Int) nothing {
+            made: Slot = self.slots.get(slot)
+            made.kind = kind
+            made.first = type
+
+            if kind == .Optional or kind == .Map or kind == .List {
+                made.first = self.slots.get_count()
+                self.slots.add(Slot.EMPTY)
+            }
+
+            if kind == .List {
+                made.second = self.slots.get_count()
+                self.slots.add(Slot.EMPTY)
+            }
+
+            self.slots.get(slot) = made
+        }
+
+        // The number of the type `name`.
+        type_of: function (self, name: @byte_buffer) type: Int {
+            slot: Int = self.place.slot
+
+            // It is nearly always that of the value before.
+            if slot >= 0 and self.slots.get(slot).kind == .Typed {
+                type = self.slots.get(slot).first
+
+                if is_same_text(self.types.get(type).name, name) {
+                    return
+                }
+            }
+
+            key: String = $"{name}"
+
+            if self.by_name.read(key) -> known: readonly Int {
+                type = known
+                return
+            }
+
+            type = self.types.get_count()
+
+            self.types.add(SavedType {
+                name = name
+                parts = List[SavedPart].new()
+                is_either = false
+                is_whole = false
+                numbers = List[Int].new()
+            })
+
+            self.by_name.add(key, type)
+        }
+
+        begin: function (self, type_name: @byte_buffer) nothing {
+            type: Int = self.type_of(type_name)
+            slot: Int = self.place.slot
+            self.enter(slot, -1)
+            self.place.state = .Fresh
+            self.place.type = type
+        }
+
+        end: function (self) nothing {
+            place: ref SavingPlace = ref self.place
+
+            if place.state == .Fresh {
+                self.next_typed(place.type)
+                self.writer().byte(0)
+                place.state = .Fields
+            }
+
+            if place.state == .Fields {
+                type: ref SavedType = ref self.types.get(place.type)
+
+                if place.part + 1 < type.parts.get_count() {
+                    differs(type.name)
+                }
+
+                type.is_whole = true
+            }
+
+            self.leave()
+
+            // The value had the slot of the place around it.
+            _slot: Int = self.take()
+        }
+
+        // The value takes care of itself, wherever it is.
+        one_value: function (self, _type_name: @byte_buffer) nothing {
+            self.place.state = .One
+        }
+
+        begin_either: function (self, names: ref function (index: Int) @byte_buffer) nothing {
+            place: ref SavingPlace = ref self.place
+            type: ref SavedType = ref self.types.get(place.type)
+            type.is_either = true
+            place.state = .Variant
+
+            loop if @byte_buffer_len(names(type.numbers.get_count())) != 0x0 {
+                type.numbers.add(-1)
+            }
+
+            self.next_typed(place.type)
+        }
+
+        variant: function (self, name: @byte_buffer, index: Int) nothing {
+            place: ref SavingPlace = ref self.place
+            type: ref SavedType = ref self.types.get(place.type)
+            place.part = type.numbers.get(index)
+
+            if place.part < 0 {
+                @unlikely()
+                place.part = type.parts.get_count()
+                type.numbers.get(index) = place.part
+                type.parts.add(SavedPart { name = name, slot = self.slots.get_count() })
+                self.slots.add(Slot.EMPTY)
+            }
+
+            self.writer().count(place.part)
+        }
+
+        field: function (self, name: @byte_buffer, _type_name: @byte_buffer) nothing {
+            place: ref SavingPlace = ref self.place
+
+            if place.state == .Fresh {
+                self.next_typed(place.type)
+                place.state = .Fields
+            }
+
+            type: ref SavedType = ref self.types.get(place.type)
+
+            if place.state == .Fields {
+                place.part += 1
+                is_known: Bool = place.part < type.parts.get_count()
+
+                if not is_known or not is_same_text(type.parts.get(place.part).name, name) {
+                    @unlikely()
+
+                    if is_known or type.is_whole {
+                        differs(type.name)
+                    }
+
+                    type.parts.add(SavedPart { name = name, slot = self.slots.get_count() })
+                    self.slots.add(Slot.EMPTY)
+                }
+            }
+
+            place.slot = type.parts.get(place.part).slot
+            place.slot_after = -1
+        }
+
+        begin_list: function (self, count: Int) nothing {
+            known: Slot = self.slots.get(self.next(.List))
+            self.writer().count(count)
+            self.enter(known.first, known.second)
+        }
+
+        begin_map: function (self, count: Int) nothing {
+            known: Slot = self.slots.get(self.next(.Map))
+            self.writer().count(count)
+            self.enter(known.first, known.first)
+        }
+
+        key: function (self, key: readonly String) nothing {
+            self.writer().text(key)
+        }
+
+        bool: function (self, value: Bool) nothing {
+            _slot: Int = self.next(.Bool)
+            self.writer().bool(value)
+        }
+
+        int: function (self, value: Int64, size: Int) nothing {
+            match size {
+                0 => {
+                    _slot: Int = self.next(.CompactInt)
+                    self.writer().compact_int(value)
+                }
+                1 => {
+                    _slot: Int = self.next(.Int8)
+                    self.writer().int8(value.to_int8_wrapping())
+                }
+                2 => {
+                    _slot: Int = self.next(.Int16)
+                    self.writer().int16(value.to_int16_wrapping())
+                }
+                4 => {
+                    _slot: Int = self.next(.Int32)
+                    self.writer().int32(value.to_int32_wrapping())
+                }
+            } else {
+                _slot: Int = self.next(.Int64)
+                self.writer().int64(value)
+            }
+        }
+
+        uint: function (self, value: Uint64, size: Int) nothing {
+            match size {
+                0 => {
+                    _slot: Int = self.next(.CompactUint)
+                    self.writer().compact_uint(value)
+                }
+                1 => {
+                    _slot: Int = self.next(.Uint8)
+                    self.writer().byte(value.to_uint8_wrapping())
+                }
+                2 => {
+                    _slot: Int = self.next(.Uint16)
+                    self.writer().uint16(value.to_uint16_wrapping())
+                }
+                4 => {
+                    _slot: Int = self.next(.Uint32)
+                    self.writer().uint32(value.to_uint32_wrapping())
+                }
+            } else {
+                _slot: Int = self.next(.Uint64)
+                self.writer().uint64(value)
+            }
+        }
+
+        float: function (self, value: Float64) nothing {
+            _slot: Int = self.next(.Float64)
+            self.writer().float64(value)
+        }
+
+        float32: function (self, value: Float32) nothing {
+            _slot: Int = self.next(.Float32)
+            self.writer().float32(value)
+        }
+
+        text: function (self, value: readonly String) nothing {
+            _slot: Int = self.next(.Text)
+            self.writer().text(value)
+        }
+
+        blob: function (self, value: MemoryView[Byte]) is_done: Bool {
+            _slot: Int = self.next(.Blob)
+            self.writer().blob(value)
+            is_done = true
+        }
+
+        none: function (self) nothing {
+            _slot: Int = self.next(.Optional)
+            self.writer().byte(0)
+        }
+
+        begin_some: function (self, _may_be_none: Bool) nothing {
+            slot: Int = self.next(.Optional)
+            self.writer().byte(1)
+            self.enter(self.slots.get(slot).first, -1)
+        }
+
+        end_some: function (self, _may_be_none: Bool) nothing {
+            self.leave()
+        }
+
+        // What stands before the values.
+        front: function (self) out: ByteWriter {
+            if self.slots.get_count() > MOST_SLOTS {
+                @panic($"An archive has room for {MOST_SLOTS} fields of different types.")
+            }
+
+            out = ByteWriter.new()
+            out.byte(LAYOUT)
+            out.count(self.types.get_count())
+
+            types: MemoryView[SavedType] = self.types.view()
+            loop if types.next() -> type: readonly SavedType {
+                out.bool(type.is_either)
+                out.count(type.parts.get_count())
+
+                parts: MemoryView[SavedPart] = type.parts.view()
+                loop if parts.next() -> part: readonly SavedPart {
+                    name: UnsafeSlice[Byte] = part.name
+                    out.count(name.get_count())
+                    out.bytes.add_slice(name)
+                    self.write_shape(part.slot, ref out)
+                }
+            }
+
+            self.write_shape(0, ref out)
+        }
+
+        write_shape: function (self, slot: Int, out: ref ByteWriter) nothing {
+            known: Slot = self.slots.get(slot)
+            out.byte(known.kind.number())
+
+            match known.kind {
+                .Optional => self.write_shape(known.first, ref out)
+                .Map => self.write_shape(known.first, ref out)
+                .List => {
+                    self.write_shape(known.first, ref out)
+                    self.write_shape(known.second, ref out)
+                }
+                .Typed => out.count(known.first)
+                .Mixed => {
+                    count: Int = 0
+
+                    at: Int = known.first
+                    loop if at >= 0 {
+                        count += 1
+                        at = self.slots.get(at).next
+                    }
+
+                    out.count(count)
+                    at = known.first
+
+                    loop if at >= 0 {
+                        self.write_shape(at, ref out)
+                        at = self.slots.get(at).next
+                    }
+                }
+            } else {}
+        }
+    }
+
+    archive_saver: SaverTable[ArchiveSaving] {
+        begin = ref ArchiveSaving.begin
+        end = ref ArchiveSaving.end
+        one_value = ref ArchiveSaving.one_value
+        begin_either = ref ArchiveSaving.begin_either
+        variant = ref ArchiveSaving.variant
+        field = ref ArchiveSaving.field
+        begin_list = ref ArchiveSaving.begin_list
+        end_list = ref ArchiveSaving.leave
+        begin_map = ref ArchiveSaving.begin_map
+        key = ref ArchiveSaving.key
+        end_map = ref ArchiveSaving.leave
+        bool = ref ArchiveSaving.bool
+        int = ref ArchiveSaving.int
+        uint = ref ArchiveSaving.uint
+        float = ref ArchiveSaving.float
+        float32 = ref ArchiveSaving.float32
+        text = ref ArchiveSaving.text
+        blob = ref ArchiveSaving.blob
+        none = ref ArchiveSaving.none
+        begin_some = ref ArchiveSaving.begin_some
+        end_some = ref ArchiveSaving.end_some
+    }
+
+    // A type's own `save` wrote other fields than for an earlier value.
+    differs: function (type_name: @byte_buffer) never {
+        @panic(
+            $"The `save` of `{type_name}` has to write the same fields every time. An `Optional` is for one that may be missing."
+        )
+    }
+}

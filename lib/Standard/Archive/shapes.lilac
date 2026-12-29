@@ -1,0 +1,113 @@
+// What the values of an archive are made of.
+
+using Standard
+using Standard.Memory as Memory
+
+private {
+    LAYOUT: Byte => 1
+
+    /// The most slots in one archive. Each takes a few bytes there and 32 in memory, so this is what
+    /// keeps a damaged one from taking more than some megabytes.
+    MOST_SLOTS: Int => 0x40000
+
+    /// What kind of value it is. The numbers are what stands in an archive, so they stay.
+    Kind: either(@bit8) {
+        /// Not known, since there was no such value.
+        Nothing = 0
+        Bool = 1
+        CompactInt = 2
+        Int8 = 3
+        Int16 = 4
+        Int32 = 5
+        Int64 = 6
+        CompactUint = 7
+        Uint8 = 8
+        Uint16 = 9
+        Uint32 = 10
+        Uint64 = 11
+        Float32 = 12
+        Float64 = 13
+        Text = 14
+        Blob = 15
+        /// 0, or 1 and the value.
+        Optional = 16
+        /// A count and the items.
+        List = 17
+        /// A count and the values, each after its key.
+        Map = 18
+        /// A structure or an either.
+        Typed = 19
+        /// Now this and now that: a number says which, and the value follows.
+        Mixed = 20
+
+        /// How it is called in an error.
+        describe: function (self: readonly Kind) text: @byte_buffer {
+            text = "a whole number"
+
+            match self {
+                .Nothing => text = "nothing"
+                .Bool => text = "a `Bool`"
+                .Float32 => text = "a number"
+                .Float64 => text = "a number"
+                .Text => text = "a text"
+                .Blob => text = "a list of bytes"
+                .Optional => text = "an `Optional`"
+                .List => text = "a list"
+                .Map => text = "a map"
+                .Typed => text = "a value with fields or variants"
+                .Mixed => text = "one of several kinds"
+            } else {}
+        }
+
+        number: function (self: readonly Kind) Byte => @tag(self) as Byte
+
+        is_signed: function (self: readonly Kind) Bool =>
+            self.number() >= 2 and self.number() <= 6
+
+        is_unsigned: function (self: readonly Kind) Bool =>
+            self.number() >= 7 and self.number() <= 11
+
+        is_float: function (self: readonly Kind) Bool => self == .Float32 or self == .Float64
+
+        /// How many bytes each value takes, if that is always the same, else 0.
+        size: function (self: readonly Kind) bytes: Int {
+            bytes = match self {
+                .Bool => 1
+                .Int8 => 1
+                .Uint8 => 1
+                .Int16 => 2
+                .Uint16 => 2
+                .Int32 => 4
+                .Uint32 => 4
+                .Float32 => 4
+                .Int64 => 8
+                .Uint64 => 8
+                .Float64 => 8
+            } else 0
+        }
+    }
+
+    /// A place where values stand, all of them of one shape: a field, the items of a list. What is in
+    /// them has slots of its own, by their numbers.
+    Slot: structure {
+        kind: Kind
+        /// For an `Optional` or a map, the slot of what is in it. For a list, that of the items at
+        /// even places. For a `Typed`, its type. For a `Mixed`, the slot for the first kind, or in
+        /// the loader where its kinds begin in `ArchiveLoading.choices`.
+        first: Int
+        /// For a list, the slot of the items at odd places: a key and its value are a list of two.
+        /// For a `Mixed` in the loader, how many kinds.
+        second: Int
+        /// For one kind of a `Mixed` in the writer, the slot for the next kind. -1 after the last.
+        next: Int
+
+        EMPTY: Slot => Slot { kind = .Nothing, first = -1, second = -1, next = -1 }
+    }
+
+    // Names are constants, so nearly always it is the same memory.
+    is_same_text: function (a: UnsafeSlice[Byte], b: UnsafeSlice[Byte]) Bool =>
+        a.get_count() == b.get_count() and ((ref a.get(0)) == (ref b.get(0)) or Memory.equal_bytes(
+            a,
+            b
+        ))
+}

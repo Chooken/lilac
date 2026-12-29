@@ -938,3 +938,11 @@ and `tests/standard/src/Collections/for_each.lilac`.
 - **Inside.** `Os.unsafe_spawn_in_turn` starts a thread that has its turn while its starter waits.
 - **Why.** Roadmap 23.2, `docs/made-up-inputs-plan.md`.
 - **Tests.** `tests/standard`'s `MadeUp` and `Math`, `crates/lilac-cli/tests/made_up_inputs.rs`.
+
+## `Standard.Archive`: bytes that outlive a change
+
+- **What.** `Archive.save`, `save_to`, `load` and `load_from`, beside those of `Bytes` and `Json`. A type may have other fields when it is loaded.
+- **Also.** `Loader.renamed(old, new)` for a field or variant with another name now, in every format but `Bytes`. `ByteReader.seek`.
+- **Fixed.** `Bytes.save` panicked for an either with a `save` of its own.
+- **Why.** `docs/saving-plan.md`, part 3.
+- **Tests.** `tests/standard`'s `Saving/archive`, `bench/saving`.

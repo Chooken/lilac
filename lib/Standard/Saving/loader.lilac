@@ -18,6 +18,10 @@ Loader: scoped structure {
         is_fresh: Bool
         // The `DEFAULT` of the type that is being loaded, if it has one.
         default: ref function (name: @byte_buffer, into: ref unknown) Bool
+        // What `renamed` was told, of this type and of those around it.
+        old_names: List[OldName]
+        // Where in it this type begins.
+        first_old_name: Int
     }
 
     /// A loader from `target`, whose format is what `table` does: for a format of your own.
@@ -28,7 +32,23 @@ Loader: scoped structure {
             depth = 0
             is_fresh = false
             default = ref no_default
+            old_names = List[OldName].new()
+            first_old_name = 0
         }
+    }
+
+    /// Says that the field or variant `new` was called `old` once. In a type's `load`, before
+    /// `@build`:
+    ///
+    ///     load: function (from: ref Loader) player: Player else LoadError {
+    ///         from.renamed("hitpoints", "health")
+    ///         player = @build(Player, from) else fail
+    ///     }
+    ///
+    /// The old name is only looked for where the new one isn't, so it can stay for as long as there
+    /// are saves with it. `Bytes.load` knows no old names: it is only for types that are the same.
+    renamed: function (self, old: @byte_buffer, new: @byte_buffer) nothing {
+        self.old_names.add(OldName { old = old, new = new })
     }
 
     /// Reads the field `name`. When it is missing it is what it is in the
@@ -42,6 +62,11 @@ Loader: scoped structure {
             @unlikely()
             error = self.problem()
             fail
+        }
+
+        if not is_there and self.old_names.get_count() > self.first_old_name {
+            @unlikely()
+            is_there = self.find_old_field(name, @type_name(T)) else fail
         }
 
         if not is_there {
@@ -71,19 +96,25 @@ Loader: scoped structure {
             }
 
             outer: ref function (name: @byte_buffer, into: ref unknown) Bool = self.default
+            outer_names: Int = self.first_old_name
             self.begin(@type_name(T)) else fail
             self.default = ref default_of[T]
+            self.first_old_name = self.old_names.get_count()
             self.is_fresh = true
             value = T.load(ref self) else fail
             self.is_fresh = false
             self.default = outer
+            self.forget_old_names(outer_names)
             self.end() else fail
         } else if @sees_all_fields(T) {
             outer: ref function (name: @byte_buffer, into: ref unknown) Bool = self.default
+            outer_names: Int = self.first_old_name
             self.begin(@type_name(T)) else fail
             self.default = ref default_of[T]
+            self.first_old_name = self.old_names.get_count()
             value = @build(T, self) else fail
             self.default = outer
+            self.first_old_name = outer_names
             self.end() else fail
         } else {
             value = refuse_to_load[T]()
@@ -107,8 +138,12 @@ Loader: scoped structure {
 
         if not self.functions.variant(self.target, ref variant_names[T], ref found) {
             @unlikely()
-            error = self.problem()
-            fail
+            problem: LoadProblem = self.functions.problem(self.target)
+
+            found = self.find_old_variant(problem, ref variant_names[T]) else {
+                error = self.fault(problem)
+                fail
+            }
         }
 
         // The format looked it up by those names.
@@ -283,6 +318,79 @@ Loader: scoped structure {
     too_large: function (self) LoadError => self.fault(.TooLarge)
 
     private {
+        // Goes to the field that is `name` now, by a name it had once.
+        find_old_field: function (
+            self,
+            name: @byte_buffer,
+            type_name: @byte_buffer
+        ) is_there: Bool else error: LoadError {
+            is_there = false
+
+            index: Int = self.first_old_name
+            loop if index < self.old_names.get_count() and not is_there {
+                known: OldName = self.old_names.get(index)
+                index += 1
+
+                if same_text(known.new, name)
+                        and not self.functions.field(
+                            self.target,
+                            known.old,
+                            type_name,
+                            ref is_there
+                        ) {
+                    error = self.problem()
+                    fail
+                }
+            }
+        }
+
+        // Which variant it is, if `problem` is only that it had another name once.
+        find_old_variant: function (
+            self,
+            problem: readonly LoadProblem,
+            names: ref function (index: Int) @byte_buffer
+        ) found: Int else nothing {
+            found = 0
+
+            old_name: String = ""
+
+            match problem {
+                .UnknownVariant -> name: readonly String => old_name = name
+            } else {
+                fail
+            }
+
+            index: Int = self.first_old_name
+            loop if index < self.old_names.get_count() {
+                known: OldName = self.old_names.get(index)
+                index += 1
+
+                if same_text(known.old, old_name.byte_slice()) {
+                    found = 0
+
+                    loop if @byte_buffer_len(names(found)) != 0x0 {
+                        if same_text(names(found), known.new) {
+                            return
+                        }
+
+                        found += 1
+                    }
+                }
+            }
+
+            fail
+        }
+
+        forget_old_names: function (self, outer: Int) nothing {
+            if self.old_names.get_count() > self.first_old_name {
+                self.old_names.remove_range(
+                    Range.of(self.first_old_name, self.old_names.get_count())
+                )
+            }
+
+            self.first_old_name = outer
+        }
+
         // What went wrong, after a function of the format said so.
         problem: function (self) error: LoadError {
             error = self.fault(self.functions.problem(self.target))
@@ -372,7 +480,8 @@ LoaderTable[T]: structure {
     blob: ref function (target: ref T, value: ref Optional[List[Byte]]) Bool
     begin_some: ref function (target: ref T, may_be_none: Bool, is_there: ref Bool) Bool
     end_some: ref function (target: ref T, may_be_none: Bool) Bool
-    /// What went wrong.
+    /// What went wrong. After an `.UnknownVariant` the value may be read all the same, as if
+    /// `variant` had gone well: the type may know the name as an old one.
     problem: ref function (target: ref T) LoadProblem
     /// Where in the input that was, such as `line 2, column 7`.
     position: ref function (target: ref T) String
@@ -492,6 +601,12 @@ LoadProblem: either {
 first_room[T]: function (count: Int) Int => count.min(0x1000 / (@size_of(T) as Int).max(1)).max(0)
 
 private {
+    // A name that a field or a variant had once.
+    OldName: structure {
+        old: @byte_buffer
+        new: @byte_buffer
+    }
+
     LoadReport: structure {
         place: String
         problem: LoadProblem

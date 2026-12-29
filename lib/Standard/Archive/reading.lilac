@@ -1,0 +1,1137 @@
+// The reader of `Archive.load`. It goes by the shapes that stand in front of the
+// values, and by the types it is asked for only where the two meet.
+//
+// Every value takes a byte at least, and so does every shape. So all of this
+// takes time for the bytes that are there, and not for what they claim.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Saving
+
+private {
+    /// A field of a type as it was, or a variant of an either.
+    LoadedPart: structure {
+        name: String
+        /// The slot of its value.
+        slot: Int
+        /// The same name as the program has it, once it was compared.
+        known: @byte_buffer
+        /// The part that was asked for after this one, the last time.
+        after: Int
+        /// For a variant: which one it is in the either whose names are `variants`.
+        index: Int
+        variants: ref function (index: Int) @byte_buffer
+    }
+
+    LoadedType: structure {
+        is_either: Bool
+        parts: List[LoadedPart]
+        /// The part that was asked for first, the last time.
+        first: Int
+        /// A name that was asked for and isn't there.
+        missing: @byte_buffer
+        /// The parts by name, made when a field wasn't where it was looked for.
+        by_name: Map[String, Int]
+    }
+
+    /// What has been read of a value.
+    LoadingState: either {
+        /// Nothing yet.
+        Fresh
+        /// It is one value, which takes care of itself.
+        One
+        /// The fields up to `LoadingPlace.part`, one after another.
+        InOrder
+        /// All fields were passed over, and where each begins is in `ArchiveLoading.starts`.
+        Listed
+        /// The variant of an either that has something in it.
+        Full
+        /// An either, and all that is in it.
+        Emptied
+    }
+
+    /// Where the loader is in a value.
+    LoadingPlace: structure {
+        state: LoadingState
+        slot: Int
+        type: Int
+        /// The part that was read last.
+        part: Int
+        /// Where the first field begins.
+        start: Int
+        /// Once they are listed: where the first of them is in `ArchiveLoading.starts`.
+        first_start: Int
+        /// And where the value ends.
+        end: Int
+
+        outermost: function () LoadingPlace => LoadingPlace {
+            state = .One
+            slot = -1
+            type = -1
+            part = -1
+            start = 0
+            first_start = 0
+            end = 0
+        }
+    }
+
+    /// A list or a map that is being read.
+    LoadingList: structure {
+        left: Int
+        /// The slot of the next item, and of the one after it.
+        slot: Int
+        slot_after: Int
+    }
+
+    ArchiveLoading: structure {
+        /// A `ByteReader`.
+        input: ref unknown
+        types: List[LoadedType]
+        slots: List[Slot]
+        /// For each `Mixed`, the slots of its kinds, one after another.
+        choices: List[Int]
+        /// The slot of the next value.
+        slot: Int
+        place: LoadingPlace
+        around: List[LoadingPlace]
+        lists: List[LoadingList]
+        starts: List[Int]
+        error: Optional[ByteError]
+        problem: Optional[LoadProblem]
+
+        of: function (input: ref unknown) ArchiveLoading => ArchiveLoading {
+            input = input
+            types = List[LoadedType].new()
+            slots = List[Slot] { RAW_BYTE }
+            choices = List[Int].new()
+            slot = -1
+            place = LoadingPlace.outermost()
+            around = List[LoadingPlace].new()
+            lists = List[LoadingList].new()
+            starts = List[Int].new()
+            error = .None
+            problem = .None
+        }
+
+        reader: function (self) ref ByteReader => self.input as ref ByteReader
+
+        // Keeps why something failed, for `problem_of`.
+        failed: function (self, error: ByteError) went_well: Bool {
+            self.error = .Some(error)
+            went_well = false
+        }
+
+        wrong: function (self, problem: LoadProblem) went_well: Bool {
+            self.problem = .Some(problem)
+            went_well = false
+        }
+
+        // Another kind of value is here than the one that is asked for.
+        differs: function (self) went_well: Bool {
+            kind: Kind = self.slots.get(self.slot).kind
+            went_well = self.wrong(.Changed($"it was {kind.describe()}"))
+        }
+
+        count: function (self, smallest: Int, value: ref Int) went_well: Bool {
+            went_well = true
+
+            value = self.reader().count(smallest) else -> error: ByteError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        flag: function (self, value: ref Bool) went_well: Bool {
+            went_well = true
+
+            value = self.reader().bool() else -> error: ByteError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        name: function (self, name: ref String) went_well: Bool {
+            went_well = true
+
+            name = self.reader().text() else -> error: ByteError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        // Passes over bytes that needn't be looked at.
+        pass: function (self, count: Int) went_well: Bool {
+            went_well = true
+
+            self.reader().skip(count) else -> error: ByteError {
+                @unlikely()
+                went_well = self.failed(error)
+                return
+            }
+        }
+
+        // Reads all that stands before the values.
+        read_front: function (self) went_well: Bool {
+            went_well = true
+
+            layout: Byte = self.reader().byte() else -> error: ByteError {
+                went_well = self.failed(error)
+                return
+            }
+
+            if layout != LAYOUT {
+                went_well = self.wrong(.Damaged("this is no archive, or one of a newer program"))
+                return
+            }
+
+            count: Int = 0
+            went_well = self.count(2, ref count)
+
+            loop if went_well and self.types.get_count() < count {
+                went_well = self.read_type(count)
+            }
+
+            went_well = went_well and self.read_shape(count, 0, ref self.slot)
+        }
+
+        read_type: function (self, type_count: Int) went_well: Bool {
+            type: LoadedType = LoadedType {
+                is_either = false
+                parts = List[LoadedPart].new()
+                first = 0
+                missing = ""
+                by_name = Map[String, Int].new()
+            }
+
+            count: Int = 0
+            went_well = self.flag(ref type.is_either) and self.count(2, ref count)
+
+            loop if went_well and type.parts.get_count() < count {
+                name: String = ""
+                slot: Int = 0
+                went_well = self.name(ref name) and self.read_shape(type_count, 0, ref slot)
+
+                type.parts.add(LoadedPart {
+                    name = name
+                    slot = slot
+                    known = ""
+                    after = type.parts.get_count() + 1
+                    index = 0
+                    variants = ref no_variants
+                })
+            }
+
+            self.types.add(type)
+        }
+
+        // Reads a shape into a new slot, `slot`.
+        read_shape: function (self, type_count: Int, depth: Int, slot: ref Int) went_well: Bool {
+            slot = self.slots.get_count()
+
+            raw: Byte = self.reader().byte() else -> error: ByteError {
+                went_well = self.failed(error)
+                return
+            }
+
+            if not @is_tag(Kind, raw as @bit8) or depth > MOST_NESTING or slot >= MOST_SLOTS {
+                went_well = self.wrong(.Damaged("there is no such kind of value"))
+                return
+            }
+
+            made: Slot = Slot.EMPTY
+            made.kind = @from_tag(Kind, raw as @bit8)
+            self.slots.add(made)
+            went_well = true
+
+            match made.kind {
+                .Optional => went_well = self.read_shape(type_count, depth + 1, ref made.first)
+                .Map => went_well = self.read_shape(type_count, depth + 1, ref made.first)
+                .List => {
+                    went_well = self.read_shape(type_count, depth + 1, ref made.first)
+                        and self.read_shape(type_count, depth + 1, ref made.second)
+                }
+                .Typed => {
+                    type: Uint64 = self.reader().compact_uint() else -> error: ByteError {
+                        went_well = self.failed(error)
+                        return
+                    }
+
+                    if type >= type_count as Int64 as @bit64 as Uint64 {
+                        went_well = self.wrong(.Damaged("there is no such type"))
+                        return
+                    }
+
+                    made.first = type.to_int_wrapping()
+                }
+                .Mixed => {
+                    count: Int = 0
+                    went_well = self.count(1, ref count)
+
+                    choices: List[Int] = List[Int].new()
+                    loop if went_well and choices.get_count() < count {
+                        next: Int = 0
+                        went_well = self.read_shape(type_count, depth + 1, ref next)
+                        choices.add(next)
+                    }
+
+                    made.first = self.choices.get_count()
+                    made.second = count
+                    self.choices.add_view(choices.view())
+                }
+            } else {}
+
+            self.slots.get(slot) = made
+        }
+
+        // Goes from a `Mixed` to the kind that is here.
+        choose: function (self) went_well: Bool {
+            went_well = true
+
+            loop if self.slots.get(self.slot).kind == .Mixed {
+                number: Uint64 = self.reader().compact_uint() else -> error: ByteError {
+                    went_well = self.failed(error)
+                    return
+                }
+
+                known: Slot = self.slots.get(self.slot)
+
+                if number >= known.second as Int64 as @bit64 as Uint64 {
+                    went_well = self.wrong(.Damaged("there is no such kind of value"))
+                    return
+                }
+
+                self.slot = self.choices.get(known.first + number.to_int_wrapping())
+            }
+        }
+
+        // The kind of the value that is here, for one who doesn't ask for an `Optional`.
+        kind: function (self, kind: ref Kind) went_well: Bool {
+            went_well = true
+            kind = self.slots.get(self.slot).kind
+
+            if kind == .Optional or kind == .Mixed {
+                @unlikely()
+                went_well = self.unwrap(ref kind)
+            }
+        }
+
+        unwrap: function (self, kind: ref Kind) went_well: Bool {
+            went_well = true
+
+            loop if kind == .Optional or kind == .Mixed {
+                if kind == .Mixed {
+                    went_well = self.choose()
+                } else {
+                    is_there: Bool = false
+                    went_well = self.flag(ref is_there)
+
+                    if went_well and not is_there {
+                        went_well = self.wrong(.Changed("it was an `Optional` with nothing in it"))
+                    }
+
+                    self.slot = self.slots.get(self.slot).first
+                }
+
+                if not went_well {
+                    return
+                }
+
+                kind = self.slots.get(self.slot).kind
+            }
+        }
+
+        begin: function (self, _type_name: @byte_buffer) went_well: Bool {
+            self.around.add(self.place)
+            self.place.state = .Fresh
+            self.place.slot = self.slot
+            went_well = true
+        }
+
+        end: function (self) went_well: Bool {
+            went_well = true
+            place: ref LoadingPlace = ref self.place
+
+            match place.state {
+                .Fresh => went_well = self.pass_value(place.slot, 0)
+                .InOrder => {
+                    count: Int = self.types.get(place.type).parts.get_count()
+
+                    if place.part + 1 < count {
+                        went_well = self.pass_parts(count)
+                    }
+                }
+                .Listed => {
+                    self.reader().seek(place.end)
+                    self.starts.remove_range(
+                        Range.of(place.first_start, self.starts.get_count())
+                    )
+                }
+                .Full => {
+                    slot: Int = self.types.get(place.type).parts.get(place.part).slot
+                    went_well = self.pass_value(slot, 0)
+                }
+            } else {}
+
+            self.place = self.around.pop() else {
+                return
+            }
+        }
+
+        one_value: function (self, _type_name: @byte_buffer) went_well: Bool {
+            self.place.state = .One
+            went_well = true
+        }
+
+        // Goes into the structure or the either that has to be here.
+        open: function (self, is_either: Bool) went_well: Bool {
+            kind: Kind = .Nothing
+            self.slot = self.place.slot
+            went_well = self.kind(ref kind)
+
+            if not went_well {
+                return
+            }
+
+            type: Int = self.slots.get(self.slot).first
+
+            if kind != .Typed {
+                went_well = self.differs()
+                return
+            }
+
+            if self.types.get(type).is_either != is_either {
+                what: @byte_buffer = if is_either then "a structure" else "an either"
+                went_well = self.wrong(.Changed($"it was {what}"))
+                return
+            }
+
+            place: ref LoadingPlace = ref self.place
+            place.state = .InOrder
+            place.type = type
+            place.part = -1
+            place.start = self.reader().get_place()
+
+            if not is_either and self.types.get(type).parts.get_count() == 0 {
+                went_well = self.pass(1)
+            }
+        }
+
+        // Passes over the fields up to `part`, which isn't.
+        pass_parts: function (self, part: Int) went_well: Bool {
+            went_well = true
+
+            place: ref LoadingPlace = ref self.place
+            loop if went_well and place.part + 1 < part {
+                place.part += 1
+                slot: Int = self.types.get(place.type).parts.get(place.part).slot
+                went_well = self.pass_value(slot, 0)
+            }
+        }
+
+        // Finds where each field begins, and goes behind the last.
+        list_parts: function (self) went_well: Bool {
+            went_well = true
+            place: ref LoadingPlace = ref self.place
+            place.first_start = self.starts.get_count()
+            place.state = .Listed
+            self.reader().seek(place.start)
+            count: Int = self.types.get(place.type).parts.get_count()
+
+            part: Int = 0
+            loop if went_well and part < count {
+                self.starts.add(self.reader().get_place())
+                slot: Int = self.types.get(place.type).parts.get(part).slot
+                went_well = self.pass_value(slot, 0)
+                part += 1
+            }
+
+            place.end = self.reader().get_place()
+        }
+
+        field: function (
+            self,
+            name: @byte_buffer,
+            _type_name: @byte_buffer,
+            is_there: ref Bool
+        ) went_well: Bool {
+            went_well = true
+            is_there = false
+            place: ref LoadingPlace = ref self.place
+
+            if place.state == .Fresh {
+                went_well = self.open(false)
+
+                if not went_well {
+                    return
+                }
+            }
+
+            if place.state == .Full {
+                self.slot = self.types.get(place.type).parts.get(place.part).slot
+                place.state = .Emptied
+                is_there = true
+                return
+            }
+
+            if place.state == .Emptied or place.state == .One {
+                return
+            }
+
+            part: Int = self.find(name)
+
+            if part < 0 {
+                return
+            }
+
+            is_there = true
+
+            if place.state == .InOrder and part <= place.part {
+                went_well = self.list_parts()
+            } else if place.state == .InOrder and part > place.part + 1 {
+                went_well = self.pass_parts(part)
+            }
+
+            if not went_well {
+                return
+            }
+
+            if place.state == .Listed {
+                self.reader().seek(self.starts.get(place.first_start + part))
+            }
+
+            place.part = part
+            self.slot = self.types.get(place.type).parts.get(part).slot
+        }
+
+        // The part of this name, or -1.
+        find: function (self, name: @byte_buffer) part: Int {
+            type: ref LoadedType = ref self.types.get(self.place.type)
+            before: Int = self.place.part
+            part = if before < 0 then type.first else type.parts.get(before).after
+
+            // It is nearly always the one that was asked for here the last time.
+            if part < type.parts.get_count() {
+                guess: ref LoadedPart = ref type.parts.get(part)
+
+                if is_same_text(guess.known, name) {
+                    return
+                }
+
+                if Memory.equal_bytes(guess.name.byte_slice(), name) {
+                    guess.known = name
+                    return
+                }
+            }
+
+            part = -1
+
+            if is_same_text(type.missing, name) {
+                return
+            }
+
+            if type.by_name.get_count() == 0 {
+                index: Int = 0
+                loop if index < type.parts.get_count() {
+                    type.by_name.add(type.parts.get(index).name, index)
+                    index += 1
+                }
+            }
+
+            if type.by_name.read($"{name}") -> found: readonly Int {
+                part = found
+                type.parts.get(part).known = name
+
+                if before < 0 {
+                    type.first = part
+                } else {
+                    type.parts.get(before).after = part
+                }
+            } else {
+                type.missing = name
+            }
+        }
+
+        variant: function (
+            self,
+            names: ref function (index: Int) @byte_buffer,
+            index: ref Int
+        ) went_well: Bool {
+            went_well = self.open(true)
+            index = 0
+
+            if not went_well {
+                return
+            }
+
+            number: Uint64 = self.reader().compact_uint() else -> error: ByteError {
+                went_well = self.failed(error)
+                return
+            }
+
+            place: ref LoadingPlace = ref self.place
+            type: ref LoadedType = ref self.types.get(place.type)
+
+            if number >= type.parts.get_count() as Int64 as @bit64 as Uint64 {
+                went_well = self.wrong(.Damaged("there is no such variant"))
+                return
+            }
+
+            place.part = number.to_int_wrapping()
+            part: ref LoadedPart = ref type.parts.get(place.part)
+            place.state = if self.slots.get(part.slot).kind == .Nothing then .Emptied else .Full
+
+            if part.variants != names {
+                found: Int = 0
+                loop if not Memory.equal_bytes(part.name.byte_slice(), names(found)) {
+                    found += 1
+
+                    if @byte_buffer_len(names(found)) == 0x0 {
+                        went_well = self.wrong(.UnknownVariant(part.name))
+                        return
+                    }
+                }
+
+                part.index = found
+                part.variants = names
+            }
+
+            index = part.index
+        }
+
+        begin_list: function (self, count: ref Optional[Int]) went_well: Bool {
+            kind: Kind = .Nothing
+            went_well = self.kind(ref kind)
+
+            if not went_well {
+                return
+            }
+
+            list: LoadingList = LoadingList { left = 0, slot = 0, slot_after = 0 }
+
+            if kind == .List {
+                known: Slot = self.slots.get(self.slot)
+                list.slot = known.first
+                list.slot_after = known.second
+            } else if kind == .Blob {
+                // Its bytes are numbers for whoever wants them so.
+                list.slot = 0
+                list.slot_after = 0
+            } else {
+                went_well = self.differs()
+                return
+            }
+
+            went_well = self.count(1, ref list.left)
+            count = .Some(list.left)
+            self.lists.add(list)
+        }
+
+        next_item: function (self, has_more: ref Bool) went_well: Bool {
+            list: ref LoadingList = ref self.lists.get(self.lists.get_count() - 1)
+            has_more = list.left > 0
+            went_well = true
+
+            if not has_more {
+                if self.lists.pop() -> _list: LoadingList {}
+                return
+            }
+
+            list.left -= 1
+            self.slot = list.slot
+            list.slot = list.slot_after
+            list.slot_after = self.slot
+        }
+
+        begin_map: function (self) went_well: Bool {
+            kind: Kind = .Nothing
+            went_well = self.kind(ref kind)
+
+            if not went_well {
+                return
+            }
+
+            if kind != .Map {
+                went_well = self.differs()
+                return
+            }
+
+            slot: Int = self.slots.get(self.slot).first
+            left: Int = 0
+            went_well = self.count(2, ref left)
+            self.lists.add(LoadingList { left = left, slot = slot, slot_after = slot })
+        }
+
+        next_key: function (self, key: ref Optional[String]) went_well: Bool {
+            has_more: Bool = false
+            went_well = self.next_item(ref has_more)
+            key = .None
+
+            if has_more {
+                text: String = ""
+                went_well = self.name(ref text)
+                key = .Some(text)
+            }
+        }
+
+        bool: function (self, value: ref Bool) went_well: Bool {
+            kind: Kind = .Nothing
+            went_well = self.kind(ref kind)
+
+            if went_well and kind != .Bool {
+                went_well = self.differs()
+            }
+
+            went_well = went_well and self.flag(ref value)
+        }
+
+        int: function (self, _size: Int, value: ref Int64) went_well: Bool {
+            kind: Kind = .Nothing
+            went_well = self.kind(ref kind)
+
+            if not went_well {
+                return
+            }
+
+            if kind.is_signed() {
+                went_well = self.signed(kind, ref value)
+            } else if kind.is_unsigned() {
+                whole: Uint64 = 0
+                went_well = self.unsigned(kind, ref whole)
+
+                if went_well {
+                    value = whole.to_int64() else {
+                        went_well = self.wrong(.TooLarge)
+                        return
+                    }
+                }
+            } else {
+                number: Float64 = 0.0
+                went_well = self.whole_float(kind, ref number)
+
+                if went_well {
+                    value = number.to_int64() else {
+                        went_well = self.wrong(.TooLarge)
+                        return
+                    }
+                }
+            }
+        }
+
+        uint: function (self, _size: Int, value: ref Uint64) went_well: Bool {
+            kind: Kind = .Nothing
+            went_well = self.kind(ref kind)
+
+            if not went_well {
+                return
+            }
+
+            if kind.is_unsigned() {
+                went_well = self.unsigned(kind, ref value)
+            } else if kind.is_signed() {
+                whole: Int64 = 0
+                went_well = self.signed(kind, ref whole)
+
+                if went_well {
+                    value = whole.to_uint64() else {
+                        went_well = self.wrong(.TooLarge)
+                        return
+                    }
+                }
+            } else {
+                number: Float64 = 0.0
+                went_well = self.whole_float(kind, ref number)
+
+                if went_well {
+                    value = number.to_uint64() else {
+                        went_well = self.wrong(.TooLarge)
+                        return
+                    }
+                }
+            }
+        }
+
+        // A float that has to be a whole number.
+        whole_float: function (self, kind: Kind, value: ref Float64) went_well: Bool {
+            went_well = self.wide(kind, ref value)
+
+            if went_well and value != value.floor() {
+                went_well = self.wrong(.Damaged("this has to be a whole number"))
+            }
+        }
+
+        // Reads a number of one of the kinds with a sign.
+        signed: function (self, kind: Kind, value: ref Int64) went_well: Bool {
+            went_well = true
+            reader: ref ByteReader = ref self.reader()
+
+            match kind {
+                .Int8 => {
+                    small: Int8 = reader.int8() else -> error: ByteError {
+                        went_well = self.failed(error)
+                        return
+                    }
+
+                    value = small
+                }
+                .Int16 => {
+                    small: Int16 = reader.int16() else -> error: ByteError {
+                        went_well = self.failed(error)
+                        return
+                    }
+
+                    value = small
+                }
+                .Int32 => {
+                    small: Int32 = reader.int32() else -> error: ByteError {
+                        went_well = self.failed(error)
+                        return
+                    }
+
+                    value = small
+                }
+                .Int64 => {
+                    value = reader.int64() else -> error: ByteError {
+                        went_well = self.failed(error)
+                        return
+                    }
+                }
+            } else {
+                value = reader.compact_int() else -> error: ByteError {
+                    went_well = self.failed(error)
+                    return
+                }
+            }
+        }
+
+        // Reads a number of one of the kinds without a sign.
+        unsigned: function (self, kind: Kind, value: ref Uint64) went_well: Bool {
+            went_well = true
+            reader: ref ByteReader = ref self.reader()
+
+            match kind {
+                .Uint8 => {
+                    small: Byte = reader.byte() else -> error: ByteError {
+                        went_well = self.failed(error)
+                        return
+                    }
+
+                    value = small
+                }
+                .Uint16 => {
+                    small: Uint16 = reader.uint16() else -> error: ByteError {
+                        went_well = self.failed(error)
+                        return
+                    }
+
+                    value = small
+                }
+                .Uint32 => {
+                    small: Uint32 = reader.uint32() else -> error: ByteError {
+                        went_well = self.failed(error)
+                        return
+                    }
+
+                    value = small
+                }
+                .Uint64 => {
+                    value = reader.uint64() else -> error: ByteError {
+                        went_well = self.failed(error)
+                        return
+                    }
+                }
+            } else {
+                value = reader.compact_uint() else -> error: ByteError {
+                    went_well = self.failed(error)
+                    return
+                }
+            }
+        }
+
+        // Reads any number as the nearest float.
+        wide: function (self, kind: Kind, value: ref Float64) went_well: Bool {
+            went_well = true
+
+            if kind == .Float64 {
+                value = self.reader().float64() else -> error: ByteError {
+                    went_well = self.failed(error)
+                    return
+                }
+            } else if kind == .Float32 {
+                small: Float32 = self.reader().float32() else -> error: ByteError {
+                    went_well = self.failed(error)
+                    return
+                }
+
+                value = small
+            } else if kind.is_signed() {
+                whole: Int64 = 0
+                went_well = self.signed(kind, ref whole)
+                value = whole.to_float64_rounded()
+            } else if kind.is_unsigned() {
+                whole: Uint64 = 0
+                went_well = self.unsigned(kind, ref whole)
+                value = whole.to_float64_rounded()
+            } else {
+                went_well = self.differs()
+            }
+        }
+
+        float: function (self, value: ref Float64) went_well: Bool {
+            kind: Kind = .Nothing
+            went_well = self.kind(ref kind) and self.wide(kind, ref value)
+        }
+
+        float32: function (self, value: ref Float32) went_well: Bool {
+            kind: Kind = .Nothing
+            went_well = self.kind(ref kind)
+
+            if not went_well {
+                return
+            }
+
+            // Each bit as it was, which it wouldn't be by way of a `Float64`.
+            if kind == .Float32 {
+                value = self.reader().float32() else -> error: ByteError {
+                    went_well = self.failed(error)
+                    return
+                }
+
+                return
+            }
+
+            number: Float64 = 0.0
+            went_well = self.wide(kind, ref number)
+            value = number.to_float32_rounded()
+
+            if went_well and value.is_infinite() and not number.is_infinite() {
+                went_well = self.wrong(.TooLarge)
+            }
+        }
+
+        text: function (self, value: ref String) went_well: Bool {
+            kind: Kind = .Nothing
+            went_well = self.kind(ref kind)
+
+            if went_well and kind != .Text {
+                went_well = self.differs()
+            }
+
+            went_well = went_well and self.name(ref value)
+        }
+
+        blob: function (self, value: ref Optional[List[Byte]]) went_well: Bool {
+            kind: Kind = .Nothing
+            went_well = self.kind(ref kind)
+
+            // A list of numbers is asked for as one, after this.
+            if not went_well or kind != .Blob {
+                return
+            }
+
+            bytes: List[Byte] = self.reader().blob() else -> error: ByteError {
+                went_well = self.failed(error)
+                return
+            }
+
+            value = .Some(bytes)
+        }
+
+        begin_some: function (self, _may_be_none: Bool, is_there: ref Bool) went_well: Bool {
+            went_well = self.choose()
+
+            // What was no `Optional` then was always there.
+            is_there = true
+
+            if went_well and self.slots.get(self.slot).kind == .Optional {
+                went_well = self.flag(ref is_there)
+                self.slot = self.slots.get(self.slot).first
+            }
+        }
+
+        end_some: function (self, _may_be_none: Bool) Bool => true
+
+        // Passes over the value in `slot`, which is in `depth` others that are passed over.
+        pass_value: function (self, slot: Int, depth: Int) went_well: Bool {
+            self.slot = slot
+            went_well = self.choose()
+
+            // In a loop, since any number of these may be in one another.
+            loop if went_well and self.slots.get(self.slot).kind == .Optional {
+                is_there: Bool = false
+                went_well = self.flag(ref is_there)
+
+                if went_well and not is_there {
+                    return
+                }
+
+                self.slot = self.slots.get(self.slot).first
+                went_well = went_well and self.choose()
+            }
+
+            if not went_well {
+                return
+            }
+
+            known: Slot = self.slots.get(self.slot)
+            size: Int = known.kind.size()
+
+            if size > 0 {
+                went_well = self.pass(size)
+                return
+            }
+
+            if depth >= MOST_NESTING {
+                went_well = self.wrong(.TooDeep)
+                return
+            }
+
+            if known.kind == .Text or known.kind == .Blob {
+                count: Int = 0
+                went_well = self.count(1, ref count) and self.pass(count)
+                return
+            }
+
+            // The other whole numbers have a size.
+            if known.kind.is_signed() or known.kind.is_unsigned() {
+                _value: Uint64 = self.reader().compact_uint() else -> error: ByteError {
+                    went_well = self.failed(error)
+                    return
+                }
+
+                return
+            }
+
+            match known.kind {
+                .List => went_well = self.pass_list(known, depth)
+                .Map => went_well = self.pass_map(known.first, depth)
+                .Typed => went_well = self.pass_typed(known.first, depth)
+            } else {
+                went_well = self.wrong(.Damaged("there can't be a value here"))
+            }
+        }
+
+        pass_list: function (self, list: Slot, depth: Int) went_well: Bool {
+            size: Int = self.slots.get(list.first).kind.size()
+            left: Int = 0
+
+            if size > 0 and self.slots.get(list.second).kind.size() == size {
+                went_well = self.count(size, ref left) and self.pass(left * size)
+                return
+            }
+
+            went_well = self.count(1, ref left)
+            next: Int = list.first
+
+            loop if went_well and left > 0 {
+                went_well = self.pass_value(next, depth + 1)
+                next = if next == list.first then list.second else list.first
+                left -= 1
+            }
+        }
+
+        pass_map: function (self, slot: Int, depth: Int) went_well: Bool {
+            left: Int = 0
+            went_well = self.count(2, ref left)
+
+            loop if went_well and left > 0 {
+                size: Int = 0
+                went_well = self.count(1, ref size) and self.pass(size)
+                went_well = went_well and self.pass_value(slot, depth + 1)
+                left -= 1
+            }
+        }
+
+        pass_typed: function (self, type: Int, depth: Int) went_well: Bool {
+            went_well = true
+            count: Int = self.types.get(type).parts.get_count()
+
+            if self.types.get(type).is_either {
+                number: Uint64 = self.reader().compact_uint() else -> error: ByteError {
+                    went_well = self.failed(error)
+                    return
+                }
+
+                if number >= count as Int64 as @bit64 as Uint64 {
+                    went_well = self.wrong(.Damaged("there is no such variant"))
+                    return
+                }
+
+                slot: Int = self.types.get(type).parts.get(number.to_int_wrapping()).slot
+
+                if self.slots.get(slot).kind != .Nothing {
+                    went_well = self.pass_value(slot, depth + 1)
+                }
+
+                return
+            }
+
+            if count == 0 {
+                went_well = self.pass(1)
+                return
+            }
+
+            part: Int = 0
+            loop if went_well and part < count {
+                went_well = self.pass_value(self.types.get(type).parts.get(part).slot, depth + 1)
+                part += 1
+            }
+        }
+
+        // What went wrong. It is forgotten, since a name that isn't known may yet be found.
+        problem_of: function (self) problem: LoadProblem {
+            problem = .Missing
+
+            if self.error.read() -> error: readonly ByteError {
+                problem = .Damaged($"{error.problem}")
+            }
+
+            if self.problem.read() -> own: readonly LoadProblem {
+                problem = own
+            }
+
+            self.problem = .None
+        }
+
+        position: function (self) text: String {
+            at: Int = self.reader().get_place()
+
+            if self.error.read() -> error: readonly ByteError {
+                at = error.at
+            }
+
+            text = $"byte {at}"
+        }
+    }
+
+    archive_loader: LoaderTable[ArchiveLoading] {
+        begin = ref ArchiveLoading.begin
+        end = ref ArchiveLoading.end
+        one_value = ref ArchiveLoading.one_value
+        variant = ref ArchiveLoading.variant
+        field = ref ArchiveLoading.field
+        begin_list = ref ArchiveLoading.begin_list
+        next_item = ref ArchiveLoading.next_item
+        begin_map = ref ArchiveLoading.begin_map
+        next_key = ref ArchiveLoading.next_key
+        bool = ref ArchiveLoading.bool
+        int = ref ArchiveLoading.int
+        uint = ref ArchiveLoading.uint
+        float = ref ArchiveLoading.float
+        float32 = ref ArchiveLoading.float32
+        text = ref ArchiveLoading.text
+        blob = ref ArchiveLoading.blob
+        begin_some = ref ArchiveLoading.begin_some
+        end_some = ref ArchiveLoading.end_some
+        problem = ref ArchiveLoading.problem_of
+        position = ref ArchiveLoading.position
+    }
+
+    // The first slot, for each byte of a blob that is asked for as a number.
+    RAW_BYTE: Slot => Slot { kind = .Uint8, first = -1, second = -1, next = -1 }
+
+    no_variants: function (_index: Int) @byte_buffer => ""
+}

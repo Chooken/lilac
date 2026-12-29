@@ -15,3 +15,6 @@
 # The compiler holds these pages (`lilac explain`), so it is built from the
 # same bytes everywhere.
 docs/errors/*.md text eol=lf
+
+# A save from the first day of `Standard.Archive`.
+*.archive binary

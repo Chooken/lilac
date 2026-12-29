@@ -1,6 +1,7 @@
 // Saving any type by itself, as JSON and as bytes (`docs/saving-plan.md`, part 2).
 
 using Standard
+using Standard.Archive as Archive
 using Standard.Bytes as Bytes
 using Standard.Collections
 using Standard.Json as Json
@@ -295,7 +296,7 @@ private {
         all.tree.others.add(leaf("other"))
     }
 
-    // Saves and loads `value` both ways, and compares what is saved of what came back.
+    // Saves and loads `value` in every way, and compares what is saved of what came back.
     survives[T]: function (value: readonly T) nothing {
         text: String = Json.save(value)
 
@@ -313,6 +314,15 @@ private {
 
         expect_equal(Json.save(third), text)
         expect(Bytes.save(third) == bytes)
+
+        archive: List[Byte] = Archive.save(value)
+
+        fourth: T = Archive.load[T](archive.view()) else -> error: LoadError {
+            @panic($"{error}")
+        }
+
+        expect_equal(Json.save(fourth), text)
+        expect(Archive.save(fourth) == archive)
     }
 
     // The error of a text that is no `T`.
@@ -337,7 +347,7 @@ private {
     }
 }
 
-test "everything comes back, by JSON and by bytes" {
+test "everything comes back, in every format" {
     survives(everything())
 }
 
