@@ -292,6 +292,7 @@ dependencies = [
  "lilac-codegen-llvm",
  "lilac-driver",
  "lilac-error",
+ "lilac-format",
  "lilac-ir",
  "lilac-manifest",
  "lilac-module",
@@ -365,6 +366,17 @@ name = "lilac-float"
 version = "0.2.0"
 
 [[package]]
+name = "lilac-format"
+version = "0.2.0"
+dependencies = [
+ "lilac-ast",
+ "lilac-error",
+ "lilac-lex",
+ "lilac-parse",
+ "lilac-span",
+]
+
+[[package]]
 name = "lilac-hir"
 version = "0.2.0"
 dependencies = [
@@ -427,6 +439,7 @@ dependencies = [
  "lilac-ast",
  "lilac-driver",
  "lilac-error",
+ "lilac-format",
  "lilac-hir",
  "lilac-ir",
  "lilac-lex",

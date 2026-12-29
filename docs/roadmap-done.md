@@ -3147,6 +3147,32 @@ The rest of it is on the roadmap.
 
 ---
 
+## Stage 32: An API for tools that read and change code
+
+The rest of it is on the roadmap.
+
+### 32.3 `lilac fmt` (M)
+
+**Done** (2026-12-29). `lilac fmt` lays out a project's code in one style, with no settings. The
+style is that of Waffle's guide and of the script that kept it there.
+
+- **What it does.** One statement on a line, blank lines around blocks and between functions, one
+  space or none between tokens, and lines of at most 100 characters: a long call has a line for each part, a long
+  condition breaks at its `and`s, a long value goes under its `=>`. Fields on one line have commas, and
+  no list has one at its end.
+- **What it leaves.** Which calls are on several lines, blank lines between steps, comments, docs and text.
+- **It never changes a program.** Each file is read again: the same tokens but for commas, the same comments, the
+  same syntax tree, or the file stays as it is. No file here, in Waffle or in The Lost Grammar was refused.
+- `--check` is for CI. The editor has "Format Document". A file that a program wrote says so on its first line, which every
+  generator here did already, and is left alone.
+- **Tried on everything:** the 900 files here, the same with their space scrambled, and 3,000 made-up programs
+  come out the same the second time. With `Standard` and its tests laid out, all 864 tests of `tests/standard`
+  and `tests/language` passed, in Debug and in Release. In Waffle and The Lost Grammar, which
+  were in their script's style, 68 of 194,750 lines changed.
+- `Standard` and the examples are not laid out yet: the owner looks at the style first.
+
+---
+
 ## Stage 24: Collections of things that can't be copied
 
 The plan was `docs/conditional-hooks-plan.md`.

@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use lilac_span::{Doc, Span};
+use lilac_span::{BytePos, Doc, Span};
 
 /// A whole file: one namespace unit (folders share namespaces, see `SPEC.md` §6).
 #[derive(Clone, Debug)]
@@ -20,6 +20,30 @@ pub struct Program {
     pub span: Span,
     /// Where it says `lent`, the old name for `ref`.
     pub old_words: Vec<Span>,
+    /// What stands on a line of its own, for a formatter.
+    pub marks: Marks,
+}
+
+/// Where the parts of a file are that each get a line of their own, in no order.
+#[derive(Clone, Debug, Default)]
+pub struct Marks {
+    /// Where each statement, declaration, variant, arm and line of assembly starts.
+    pub starts: Vec<BytePos>,
+    /// Each `{` that opens some of those.
+    pub bodies: Vec<(BytePos, Body)>,
+}
+
+/// What a `{` opens, where that is not a literal.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Body {
+    /// Statements, or lines of assembly.
+    Block,
+    /// A `match`'s arms.
+    Match,
+    /// A type's members or variants.
+    Type,
+    /// Declarations: a `private` block, or an arm of a condition over them.
+    Items,
 }
 
 /// One named declaration: `name: <kind>`.

@@ -214,6 +214,7 @@ to: `@entry` (the program starts), `@exit` (it ends), `@compiler_print`
 | `lilac test` | builds and runs the tests (`--filter=TEXT`) |
 | `lilac check` | checks the project without building |
 | `lilac fix` | makes the fixes the compiler is sure of, such as a missing `ref` or `using` (`--check` only shows them) |
+| `lilac fmt` | lays out the project's code in the one style there is (`--check` only names what would change) |
 | `lilac calls draw List.add` | shows every way `draw` reaches `List.add` |
 | `lilac report copies` | lists copies that may cost something (also `matches`, `unsafe`) |
 | `lilac explain E063` | explains an error code |

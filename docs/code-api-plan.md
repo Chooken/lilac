@@ -161,8 +161,7 @@ can be given.
    Waffle and The Lost Grammar comes back from its tree byte for byte, and `Flow/tokens` and `Flow/expression` are gone.
 2. **Meaning** (M). Everything in the table but `would_accept`. *Done when* the flow tool takes every type from here,
    and a card of a function in another file has its real words.
-3. **The formatter** (M). *Done when* formatting twice changes nothing the second time, no file means something else after it, and
-   Waffle's `format.py` is gone.
+3. **The formatter** (M). Done: `roadmap-done.md`, 32.3. Waffle's `format.py` can go once Waffle uses it.
 4. **Changes** (L), `would_accept` among them. *Done when* a thousand random changes from each function here to real files compile, or say
    why not, and nothing but the chosen words differs.
 5. **Trying** (L, after a trial). *Done when* it agrees with the compiled function on every one in `tests/language` it can run.

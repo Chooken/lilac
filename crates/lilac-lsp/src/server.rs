@@ -625,6 +625,11 @@ impl Server {
                         )
                     }))
             }
+            "textDocument/formatting" => {
+                let params = params!(request, lsp_types::DocumentFormattingParams);
+                let document = self.documents.get(&params.text_document.uri);
+                value!(document.and_then(|document| crate::actions::format(&document.lines())))
+            }
             "textDocument/codeAction" => {
                 let params = params!(request, lsp_types::CodeActionParams);
                 let mut actions = crate::actions::code_actions(&params);

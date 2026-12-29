@@ -12,6 +12,7 @@ use lilac_error::edits::{self, Edit};
 use lilac_module::Fs;
 use lilac_span::Span;
 
+use crate::write::{write_all, Rewrite};
 use crate::{Common, StdFs};
 
 /// The most rounds of fixes one run makes. A round finds what the one before it hid,
@@ -51,7 +52,15 @@ fn fix(args: &[String], common: &Common) -> Result<ExitCode, ExitCode> {
 
     let kept = &rounds.kept;
     if !common.check_only {
-        write_all(&kept.texts, &rounds.originals).map_err(|problem| {
+        let texts = kept.texts.iter().map(|(path, text)| Rewrite {
+            path,
+            before: rounds
+                .originals
+                .get(path)
+                .map(|original| original.text.as_str()),
+            after: text,
+        });
+        write_all(texts).map_err(|problem| {
             eprintln!("error: {problem}");
             ExitCode::from(1)
         })?;
@@ -247,65 +256,6 @@ impl Rounds {
     }
 }
 
-/// Writes `texts`: first each beside its file, then, once all are there, each in
-/// its file's place, so no file is ever half written.
-fn write_all(
-    texts: &BTreeMap<PathBuf, String>,
-    originals: &BTreeMap<PathBuf, Original>,
-) -> Result<(), String> {
-    let mut beside = Vec::new();
-    let written = texts.iter().try_for_each(|(path, text)| {
-        let original = originals.get(path).map(|original| original.text.as_str());
-        beside.push(write_beside(path, text, original)?);
-        Ok(())
-    });
-    let written = written.and_then(|()| {
-        beside.iter().try_for_each(|(temporary, target)| {
-            std::fs::rename(temporary, target)
-                .map_err(|error| format!("cannot write {}: {error}", target.display()))
-        })
-    });
-    if written.is_err() {
-        for (temporary, _) in &beside {
-            // Those already in place are gone from here.
-            let _ = std::fs::remove_file(temporary);
-        }
-    }
-    written
-}
-
-/// Writes `text` to a new file beside `path`. Returns the two, `path` with its links
-/// followed, so that a link stays one.
-fn write_beside(
-    path: &Path,
-    text: &str,
-    original: Option<&str>,
-) -> Result<(PathBuf, PathBuf), String> {
-    let shown = path.display();
-    let failed = |error: io::Error| format!("cannot write {shown}: {error}");
-    let target = std::fs::canonicalize(path).map_err(failed)?;
-    if std::fs::read_to_string(&target).ok().as_deref() != original {
-        return Err(format!(
-            "{shown} changed while it was being fixed; nothing was written"
-        ));
-    }
-    let permissions = std::fs::metadata(&target).map_err(failed)?.permissions();
-    if permissions.readonly() {
-        return Err(format!("{shown} is read-only; nothing was written"));
-    }
-
-    let mut name = target.file_name().unwrap_or_default().to_owned();
-    name.push(format!(".fix-{}", std::process::id()));
-    let temporary = target.with_file_name(name);
-    let written = std::fs::write(&temporary, text)
-        .and_then(|()| std::fs::set_permissions(&temporary, permissions));
-    if let Err(error) = written {
-        let _ = std::fs::remove_file(&temporary);
-        return Err(failed(error));
-    }
-    Ok((temporary, target))
-}
-
 /// Prints a line for each fix, by its place before any was made, then how many.
 fn print_made(state: &State, originals: &BTreeMap<PathBuf, Original>, is_check: bool) {
     let mut sources = lilac_span::SourceMap::new();
@@ -364,7 +314,7 @@ fn print_left(last: &Compiled, common: &Common, took_back: usize, rounds: &Round
 }
 
 /// `1 file`, `2 files`.
-fn counted(count: usize, noun: &str) -> String {
+pub fn counted(count: usize, noun: &str) -> String {
     match (count, noun) {
         (1, _) => format!("1 {noun}"),
         (_, "fix") => format!("{count} fixes"),

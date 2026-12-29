@@ -7,13 +7,14 @@ use std::fmt::Write as _;
 
 use lilac_error::edits;
 use lilac_hir::MatchSite;
-use lilac_span::BytePos;
+use lilac_span::{BytePos, FileId};
 use lsp_types::{
     CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams, Range, TextEdit, Url,
     WorkspaceEdit,
 };
 
 use crate::convert::LineIndex;
+use crate::documents::Edit;
 use crate::handlers::file_for;
 use crate::index::Retained;
 
@@ -126,6 +127,25 @@ pub fn fix_all(
         }),
         ..CodeAction::default()
     }))
+}
+
+/// The edits that lay a document out as `lilac fmt` does: one, from the first character that
+/// changes to the last. `None` for one that doesn't parse, whose errors are shown
+/// already, or that a program wrote.
+#[must_use]
+pub fn format(lines: &LineIndex) -> Option<Vec<TextEdit>> {
+    let text = lines.text();
+    if lilac_format::is_generated(text) {
+        return None;
+    }
+    let laid_out = lilac_format::format(text, FileId(0)).ok()?;
+    if laid_out == text {
+        return Some(Vec::new());
+    }
+    let change = Edit::between(text, &laid_out, 0);
+    let range = Range::new(lines.position(change.start), lines.position(change.end));
+    let new = &laid_out[change.start..change.start + change.len];
+    Some(vec![TextEdit::new(range, new.to_owned())])
 }
 
 /// One quick fix per fix of each diagnostic in the request's context.

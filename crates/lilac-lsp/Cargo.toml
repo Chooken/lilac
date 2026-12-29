@@ -11,6 +11,7 @@ path = "src/main.rs"
 lilac-ast = { path = "../lilac-ast" }
 lilac-driver = { path = "../lilac-driver" }
 lilac-error = { path = "../lilac-error" }
+lilac-format = { path = "../lilac-format" }
 lilac-hir = { path = "../lilac-hir" }
 lilac-ir = { path = "../lilac-ir" }
 lilac-lex = { path = "../lilac-lex" }

@@ -1,5 +1,5 @@
 //! The `lilac` binary: `check` / `emit-ir` / `emit-llvm` / `build` /
-//! `run` / `test` / `fix` / `init` / `explain` / `demangle`.
+//! `run` / `test` / `fix` / `fmt` / `init` / `explain` / `demangle`.
 
 #![forbid(unsafe_code)]
 
@@ -7,6 +7,7 @@ mod assembly;
 mod build;
 mod calls;
 mod fix;
+mod fmt;
 mod init;
 mod ios;
 mod kept;
@@ -20,6 +21,7 @@ mod test;
 mod unchanged;
 mod watch;
 mod weights;
+mod write;
 
 use lilac_codegen::Backend as _;
 use lilac_driver::{Cpu, ErrorFormat, LirStage, OptimizeMode, Progress, Session, Target};
@@ -36,7 +38,7 @@ static ALLOCATOR: lilac_alloc::Allocator = lilac_alloc::Allocator;
 use std_fs::StdFs;
 
 /// The commands, for did-you-mean.
-const COMMANDS: [&str; 13] = [
+const COMMANDS: [&str; 14] = [
     "check",
     "emit-ir",
     "emit-llvm",
@@ -44,6 +46,7 @@ const COMMANDS: [&str; 13] = [
     "run",
     "test",
     "fix",
+    "fmt",
     "init",
     "calls",
     "report",
@@ -113,6 +116,7 @@ fn usage() -> &'static str {
   lilac run [<file-or-dir>] [--device=<id>] and `lilac build`'s options [-- <arguments>...]
   lilac test [<file-or-dir>] [--filter=<text>]... and `lilac build`'s options
   lilac fix [<file-or-dir>] [--check] and `lilac check`'s options
+  lilac fmt [<file-or-dir>] [--check] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never]
   lilac init [<dir>] [-q|--quiet]
   lilac calls <from> <to> [<file-or-dir>] and `lilac check`'s options
   lilac report matches|unsafe|copies [<file-or-dir>] and `lilac check`'s options
@@ -133,6 +137,8 @@ app in the Simulator or on the device (`--device` picks one).
 `lilac fix` makes every fix the compiler is sure of in the project's own files
 (a missing `ref` or `using`, an old keyword), and lists the errors left.
 `--check` shows what it would do, writes nothing, and fails if there is anything.
+`lilac fmt` lays out the project's own files in the one style there is. `--check`
+names those that would change, writes nothing, and fails if there are any.
 `lilac calls` prints every way one function reaches another.
 `lilac report` lists places worth a look: matches that leave variants out,
 code whose safety rests on its author, or copies and moves."
@@ -174,6 +180,7 @@ fn run() -> ExitCode {
         "run" => run::cmd_run(&args[1..]),
         "test" => test::cmd_test(&args[1..]),
         "fix" => fix::cmd_fix(&args[1..]),
+        "fmt" => fmt::cmd_fmt(&args[1..]),
         "init" => init::cmd_init(&args[1..]),
         "calls" => calls::cmd_calls(&args[1..]),
         "report" => report::cmd_report(&args[1..]),

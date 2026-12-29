@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use lilac_ast::{
-    ArmTest, AssemblyLine, Closure, Conditional, EnumVariant, Expr, FuncBody, FuncDecl, Item,
+    ArmTest, AssemblyLine, Body, Closure, Conditional, EnumVariant, Expr, FuncBody, FuncDecl, Item,
     ItemArm, ItemKind, MatchPattern, Param, Type,
 };
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
@@ -701,12 +701,14 @@ impl Parser {
         what: &str,
     ) -> Result<Vec<Item>, ErrorGuaranteed> {
         let open = self.expect(diags, TokenKind::LBrace, &format!("`{{` to open {what}"))?;
+        self.mark_body(open.span, Body::Items);
         let mut items = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
                 return Err(Self::unclosed(diags, &open, what, self.peek()));
             }
             let before = self.pos;
+            self.mark_start();
             if let Ok(item) = self.parse_item(diags, in_object) {
                 items.push(item);
             } else {
@@ -804,11 +806,13 @@ impl Parser {
         self.bump();
         let scrutinee = self.with_struct_lit(false, |p| p.parse_expr(diags))?;
         let open = self.expect(diags, TokenKind::LBrace, "`{` to open match arms")?;
+        self.mark_body(open.span, Body::Match);
         let mut arms = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
                 return Err(Self::unclosed(diags, &open, "match", self.peek()));
             }
+            self.mark_start();
             let (pattern, start) = self.parse_match_pattern(diags)?;
             let pattern_span = join_spans(start, self.prev_span());
             let items = match self.peek().kind {
@@ -863,12 +867,14 @@ impl Parser {
         diags: &mut lilac_error::Diags,
     ) -> Result<Vec<Item>, ErrorGuaranteed> {
         let open = self.expect(diags, TokenKind::LBrace, "`{` to open structure body")?;
+        self.mark_body(open.span, Body::Type);
         let mut members = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
                 return Err(Self::unclosed(diags, &open, "structure body", self.peek()));
             }
             let before = self.pos;
+            self.mark_start();
             if let Ok(item) = self.parse_item(diags, true) {
                 members.push(item);
             } else {
@@ -895,12 +901,14 @@ impl Parser {
         diags: &mut lilac_error::Diags,
     ) -> Result<(Vec<EnumVariant>, Vec<Item>), ErrorGuaranteed> {
         let open = self.expect(diags, TokenKind::LBrace, "`{` to open either body")?;
+        self.mark_body(open.span, Body::Type);
         let mut variants = Vec::new();
         let mut members = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
                 return Err(Self::unclosed(diags, &open, "either body", self.peek()));
             }
+            self.mark_start();
             let is_member = matches!(
                 self.peek().kind,
                 TokenKind::At | TokenKind::KwPrivate | TokenKind::KwIf | TokenKind::KwMatch
@@ -1081,8 +1089,10 @@ impl Parser {
         diags: &mut lilac_error::Diags,
     ) -> Result<Vec<AssemblyLine>, ErrorGuaranteed> {
         let open = self.expect(diags, TokenKind::LBrace, "`{` to open the assembly")?;
+        self.mark_body(open.span, Body::Block);
         let mut lines = Vec::new();
         while self.peek().kind == TokenKind::StringLit {
+            self.mark_start();
             let token = self.bump();
             match String::from_utf8(token.bytes) {
                 Ok(text) if !text.contains(['\0', '\n', '\r']) => lines.push(AssemblyLine {

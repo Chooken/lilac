@@ -1,8 +1,8 @@
 //! Blocks and statements.
 
 use lilac_ast::{
-    BinOp, Block, Expr, LetBinding, MatchArm, MatchArmBody, MatchPattern, Param, PatternLiteral,
-    Stmt, Type, TypeShape,
+    BinOp, Block, Body, Expr, LetBinding, MatchArm, MatchArmBody, MatchPattern, Param,
+    PatternLiteral, Stmt, Type, TypeShape,
 };
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_lex::TokenKind;
@@ -32,6 +32,7 @@ impl Parser {
         diags: &mut lilac_error::Diags,
     ) -> Result<Block, ErrorGuaranteed> {
         let open = self.expect(diags, TokenKind::LBrace, "`{` to open block")?;
+        self.mark_body(open.span, Body::Block);
         let recoveries_at_entry = self.recoveries;
         let mut stmts = Vec::new();
         loop {
@@ -51,6 +52,7 @@ impl Parser {
                 return Err(Self::unclosed(diags, &open, "block", self.peek()));
             }
             let before = self.pos;
+            self.mark_start();
             if let Ok(stmt) = self.parse_stmt(diags) {
                 stmts.push(stmt);
             } else {
@@ -286,11 +288,13 @@ impl Parser {
         let keyword = self.bump();
         let scrutinee = self.with_struct_lit(false, |p| p.parse_expr(diags))?;
         let open = self.expect(diags, TokenKind::LBrace, "`{` to open match arms")?;
+        self.mark_body(open.span, Body::Match);
         let mut arms = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
                 return Err(Self::unclosed(diags, &open, "match", self.peek()));
             }
+            self.mark_start();
             arms.push(self.parse_match_arm(diags)?);
         }
         self.bump();
@@ -463,11 +467,13 @@ impl Parser {
     ) -> Result<Expr, ErrorGuaranteed> {
         let scrutinee = self.with_struct_lit(false, |p| p.parse_expr(diags))?;
         let open = self.expect(diags, TokenKind::LBrace, "`{` to open match arms")?;
+        self.mark_body(open.span, Body::Match);
         let mut arms = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
                 return Err(Self::unclosed(diags, &open, "match", self.peek()));
             }
+            self.mark_start();
             arms.push(self.parse_match_arm(diags)?);
         }
         let mut span = join_spans(keyword_span, self.bump().span);
