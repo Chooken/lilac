@@ -15,16 +15,18 @@ use lilac_error::{
 use lilac_ir::LirModule;
 use lilac_module::Fs;
 use lilac_span::hash::HashSet;
-use lilac_span::{FileId, SourceMap};
+use lilac_span::{FileId, SourceMap, Span};
 
 mod again;
 mod builds;
 pub mod builtin;
+mod fixes;
 mod imports;
 mod report;
 mod settings;
 
 pub use again::LastCompile;
+pub use fixes::Fix;
 pub use imports::{import_kind, SystemImport};
 
 pub use lilac_ir::Entry;
@@ -380,6 +382,8 @@ pub struct Output {
     /// The run set: the project's tests, in the order `@test_name` and
     /// `@test_function` number them.
     pub tests: Vec<TestInfo>,
+    /// Where the files say `lent`, the old name for `ref`.
+    pub old_words: Vec<Span>,
     /// The namespace [`Session::compile_namespace_with_stages`] compiles:
     /// its code is the user's own, though a library's.
     own_namespace: Option<String>,
@@ -556,6 +560,11 @@ impl Session {
             .files
             .iter()
             .map(|file| (file.file, file.path.clone()))
+            .collect();
+        self.output.old_words = project
+            .files
+            .iter()
+            .flat_map(|file| file.program.old_words.iter().copied())
             .collect();
         self.report(
             Stage::Load,

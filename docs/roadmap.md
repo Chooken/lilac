@@ -149,20 +149,11 @@ the runner looks for a smaller input that fails too, and shows that one.
 - **Done when** `tests/standard`'s `Math` uses it, and a planted mistake is shown with an input a
   person would have picked.
 
-### 23.3 `lilac fix` (S-M)
+### 23.3 `lilac fix` follows a new name (S)
 
-The compiler already knows the fix for many errors, and the editor offers it. `lilac fix`
-applies them to a whole project, so that a change to the language or to `Standard` doesn't
-need a script. Moving Waffle to `Standard.Math` took three.
-
-- Only fixes that are sure: a missing `ref`, a missing `using`, an old keyword. A
-  did-you-mean is a guess, and stays a suggestion.
-- It applies what doesn't overlap, compiles again, and stops when nothing is left or
-  nothing changes. `--check` shows what it would do.
-- `Standard` can say what something renamed is called now, and `lilac fix` follows it. That
-  needs a word in the language, so it is decided before it is built.
-- **Done when** the old names of the last few renames update a small project, and running
-  it twice changes nothing the second time.
+`lilac fix` itself [is done](roadmap-done.md). What is left is that `Standard` can say
+what something renamed is called now, and `lilac fix` follows it. How it says so has to be
+decided before it is built.
 
 ---
 

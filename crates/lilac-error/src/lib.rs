@@ -15,6 +15,7 @@ use lilac_span::{SourceMap, Span};
 
 mod closest;
 pub mod codes;
+pub mod edits;
 mod human;
 
 pub use closest::closest;
@@ -52,13 +53,16 @@ pub struct Label {
 }
 
 /// A machine-applicable fix: replace `span` with `replacement` (an editor
-/// quick fix).
+/// quick fix, and what `lilac fix` applies when it is sure).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Suggestion {
     /// The source range to replace.
     pub span: Span,
     /// The text to put there.
     pub replacement: String,
+    /// Whether it is what anyone would write here: `lilac fix` applies it
+    /// unasked. A guess, or one of several ways out, is not.
+    pub is_sure: bool,
 }
 
 /// One `help: ...` line, with the fix it describes when it has one.
@@ -181,23 +185,48 @@ impl Diagnostic {
         self
     }
 
-    /// Adds a fix replacing `span` with `replacement`, shown as
-    /// `help: did you mean `replacement`?` (builder style).
+    /// Adds a guess: a fix replacing `span` with `replacement`, shown as
+    /// `help: did you mean `replacement`?` (builder style). Never sure.
     #[must_use]
     pub fn suggest(mut self, span: Span, replacement: impl Into<String>) -> Self {
         let replacement = replacement.into();
         self.helps.push(Help {
             text: format!("did you mean `{replacement}`?"),
-            fix: Some(Suggestion { span, replacement }),
+            fix: Some(Suggestion {
+                span,
+                replacement,
+                is_sure: false,
+            }),
         });
         self
     }
 
-    /// Adds a fix replacing `span` with `replacement`, shown as the `help:`
-    /// line `help` (builder style).
+    /// Adds a sure fix replacing `span` with `replacement`, shown as the
+    /// `help:` line `help` (builder style). `lilac fix` applies it unasked, so
+    /// it must be the one thing to write here, and mean what was meant: what
+    /// changes the program's meaning, or gives something up, is an
+    /// [`Self::offer`].
     #[must_use]
-    pub fn fix(
+    pub fn fix(self, span: Span, replacement: impl Into<String>, help: impl Into<String>) -> Self {
+        self.fix_if(true, span, replacement, help)
+    }
+
+    /// Adds a fix as [`Self::fix`] does, but one that a person has to choose.
+    #[must_use]
+    pub fn offer(
+        self,
+        span: Span,
+        replacement: impl Into<String>,
+        help: impl Into<String>,
+    ) -> Self {
+        self.fix_if(false, span, replacement, help)
+    }
+
+    /// [`Self::fix`] when `is_sure`, else [`Self::offer`].
+    #[must_use]
+    pub fn fix_if(
         mut self,
+        is_sure: bool,
         span: Span,
         replacement: impl Into<String>,
         help: impl Into<String>,
@@ -207,6 +236,7 @@ impl Diagnostic {
             fix: Some(Suggestion {
                 span,
                 replacement: replacement.into(),
+                is_sure,
             }),
         });
         self
@@ -495,9 +525,10 @@ impl Emitter for EmitterJson {
                         },
                     );
                 format!(
-                    "{{\"file\":\"{}\",\"line\":{line},\"col\":{col},\"end_line\":{end_line},\"end_col\":{end_col},\"replacement\":\"{}\"}}",
+                    "{{\"file\":\"{}\",\"line\":{line},\"col\":{col},\"end_line\":{end_line},\"end_col\":{end_col},\"replacement\":\"{}\",\"sure\":{}}}",
                     escape_json(&file),
                     escape_json(&suggestion.replacement),
+                    suggestion.is_sure,
                 )
             })
             .collect::<Vec<_>>()

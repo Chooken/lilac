@@ -413,7 +413,7 @@ impl Pass<'_, '_> {
             Some(_) => diagnostic.help(format!(
                 "{first}, or capture it by reference (`ref {shown}`)"
             )),
-            None if may_promise => diagnostic.fix(
+            None if may_promise => diagnostic.offer(
                 moved.span,
                 format!("@move({name})"),
                 format!("{first}, or write `@move({name})` if what it points at stays where it is"),

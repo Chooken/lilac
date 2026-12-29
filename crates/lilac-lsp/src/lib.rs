@@ -78,6 +78,7 @@ pub fn run(connection: Connection) -> Result<(), Box<dyn Error + Send + Sync>> {
             code_action_kinds: Some(vec![
                 CodeActionKind::QUICKFIX,
                 CodeActionKind::REFACTOR_REWRITE,
+                CodeActionKind::from(actions::FIX_ALL),
             ]),
             ..CodeActionOptions::default()
         })),

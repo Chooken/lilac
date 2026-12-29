@@ -7,7 +7,6 @@
 //! They are keyed by span, not by `ExprId`: a hint is about source text,
 //! which every instance of a generic shares, each with numbers of its own.
 
-use lilac_ast::{Param, TypeShape};
 use lilac_error::Level;
 use lilac_hir::LocalKind;
 use lilac_resolve::{DefKind, Visibility};
@@ -174,33 +173,15 @@ fn unused_private_items(retained: &Retained, hints: &mut Vec<Hint>) {
     }
 }
 
-/// `lent T` in a function's slots: the old name for `ref T`, which still
-/// means the same.
+/// `lent T`: the old name for `ref T`, which still means the same.
 fn old_reference_words(retained: &Retained, hints: &mut Vec<Hint>) {
-    let Some(analysis) = retained.session.analysis() else {
-        return;
-    };
-    let mut slots: Vec<&Param> = Vec::new();
-    for id in analysis.resolved.ids() {
-        if let Some(func) = analysis.resolved.def(id).func() {
-            slots.extend(&func.params);
-            slots.extend(&func.returns);
-        }
-    }
-    while let Some(slot) = slots.pop() {
-        if let TypeShape::Function(func) = &slot.ty.shape {
-            slots.extend(&func.params);
-            slots.extend(&func.returns);
-        }
-        let at = slot.ty.span;
-        if slot.ty.is_lent && !at.is_dummy() {
-            hints.push(Hint {
-                span: Span::new(at.lo.0, at.lo.0 + 4, at.file),
-                message: "`lent` is the old name for `ref`: a `ref` parameter lends for the call"
-                    .to_owned(),
-                replacement: Some("ref"),
-            });
-        }
+    for word in &retained.session.output.old_words {
+        hints.push(Hint {
+            span: *word,
+            message: "`lent` is the old name for `ref`: a `ref` parameter lends for the call"
+                .to_owned(),
+            replacement: Some("ref"),
+        });
     }
 }
 

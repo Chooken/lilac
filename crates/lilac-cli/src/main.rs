@@ -1,11 +1,12 @@
 //! The `lilac` binary: `check` / `emit-ir` / `emit-llvm` / `build` /
-//! `run` / `test` / `init` / `explain` / `demangle`.
+//! `run` / `test` / `fix` / `init` / `explain` / `demangle`.
 
 #![forbid(unsafe_code)]
 
 mod assembly;
 mod build;
 mod calls;
+mod fix;
 mod init;
 mod ios;
 mod kept;
@@ -35,13 +36,14 @@ static ALLOCATOR: lilac_alloc::Allocator = lilac_alloc::Allocator;
 use std_fs::StdFs;
 
 /// The commands, for did-you-mean.
-const COMMANDS: [&str; 12] = [
+const COMMANDS: [&str; 13] = [
     "check",
     "emit-ir",
     "emit-llvm",
     "build",
     "run",
     "test",
+    "fix",
     "init",
     "calls",
     "report",
@@ -110,6 +112,7 @@ fn usage() -> &'static str {
   lilac build [<file-or-dir>] [--watch[=until-input-ends]] [-o <path>] [--build-dir=<dir>] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--debug-info=on|off] [--check-unused=on|off] [--target=<triple>|host] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--linker=<path>] [--link-arg=<arg>]... [--timings] [--verify-ir] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never] [--dump-lir=<dir>]
   lilac run [<file-or-dir>] [--device=<id>] and `lilac build`'s options [-- <arguments>...]
   lilac test [<file-or-dir>] [--filter=<text>]... and `lilac build`'s options
+  lilac fix [<file-or-dir>] [--check] and `lilac check`'s options
   lilac init [<dir>] [-q|--quiet]
   lilac calls <from> <to> [<file-or-dir>] and `lilac check`'s options
   lilac report matches|unsafe|copies [<file-or-dir>] and `lilac check`'s options
@@ -127,6 +130,9 @@ it stops when its standard input ends, and prints `build finished` or
 app in the Simulator or on the device (`--device` picks one).
 `lilac test` builds the program's `test \"name\" { … }` blocks and runs each;
 `--filter` runs those whose name contains its text.
+`lilac fix` makes every fix the compiler is sure of in the project's own files
+(a missing `ref` or `using`, an old keyword), and lists the errors left.
+`--check` shows what it would do, writes nothing, and fails if there is anything.
 `lilac calls` prints every way one function reaches another.
 `lilac report` lists places worth a look: matches that leave variants out,
 code whose safety rests on its author, or copies and moves."
@@ -167,6 +173,7 @@ fn run() -> ExitCode {
         "build" => build::cmd_build(&args[1..]),
         "run" => run::cmd_run(&args[1..]),
         "test" => test::cmd_test(&args[1..]),
+        "fix" => fix::cmd_fix(&args[1..]),
         "init" => init::cmd_init(&args[1..]),
         "calls" => calls::cmd_calls(&args[1..]),
         "report" => report::cmd_report(&args[1..]),

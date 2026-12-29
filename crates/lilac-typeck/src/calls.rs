@@ -17,7 +17,7 @@ use crate::body::FnCx;
 use crate::expr::{tail_span, Receiver};
 use crate::literals::is_foldable_literal;
 use crate::paths::shadowed_alias_note;
-use crate::readonly::borrow;
+use crate::readonly::{self, borrow};
 use crate::sigs::NEGATE_HOOK;
 use crate::{Checker, Hook, Requirement};
 
@@ -214,7 +214,7 @@ impl Checker<'_> {
             "not a local, item, or intrinsic",
         );
         let diagnostic = self.own_instance_help(fcx, diagnostic, name);
-        let diagnostic = self.suggest_value(fcx, diagnostic, name, name_span);
+        let diagnostic = self.suggest_value(fcx, diagnostic, name, name_span, true);
         self.diags.emit(diagnostic)
     }
 
@@ -1699,12 +1699,8 @@ impl Checker<'_> {
                 .label(span, false, format!("expected `ref {name}` here"))
                 .label(arg.span(), true, "needs an explicit `ref`");
                 if !value.ty.is_ref && value.ty.id == id && value.is_place() {
-                    let at = value.span;
-                    diagnostic = diagnostic.fix(
-                        Span::new(at.lo.0, at.lo.0, at.file),
-                        "ref ",
-                        "write `ref` to pass a reference to it",
-                    );
+                    let help = "write `ref` to pass a reference to it";
+                    diagnostic = readonly::write_ref(diagnostic, &value, false, help);
                 }
                 let requirement = Requirement::Mismatch { expected_ref: true };
                 self.emit_requirement(diagnostic, requirement, &[value.ty.id]);

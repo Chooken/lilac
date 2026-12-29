@@ -213,6 +213,7 @@ to: `@entry` (the program starts), `@exit` (it ends), `@compiler_print`
 | `lilac build` | builds the project (`--release`, `--target=...`) |
 | `lilac test` | builds and runs the tests (`--filter=TEXT`) |
 | `lilac check` | checks the project without building |
+| `lilac fix` | makes the fixes the compiler is sure of, such as a missing `ref` or `using` (`--check` only shows them) |
 | `lilac calls draw List.add` | shows every way `draw` reaches `List.add` |
 | `lilac report copies` | lists copies that may cost something (also `matches`, `unsafe`) |
 | `lilac explain E063` | explains an error code |

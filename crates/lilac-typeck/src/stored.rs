@@ -78,7 +78,7 @@ impl Checker<'_> {
             }
         }
         let at = Span::new(syntax.span.lo.0, syntax.span.lo.0, syntax.span.file);
-        diagnostic = diagnostic.fix(
+        diagnostic = diagnostic.offer(
             at,
             "unsafe ",
             format!(

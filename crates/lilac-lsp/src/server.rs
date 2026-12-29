@@ -632,6 +632,7 @@ impl Server {
                 if let Some((document, [], retained)) = self.document_and_compile(uri) {
                     let lines = document.lines();
                     actions.extend(crate::actions::missing_arms(&params, retained, &lines));
+                    actions.extend(crate::actions::fix_all(&params, retained, &lines));
                 }
                 value!(Some(actions))
             }

@@ -296,7 +296,7 @@ fn capabilities_advertise_editing() {
     );
     assert_eq!(
         capabilities["codeActionProvider"]["codeActionKinds"],
-        serde_json::json!(["quickfix", "refactor.rewrite"])
+        serde_json::json!(["quickfix", "refactor.rewrite", "source.fixAll.lilac"])
     );
     shutdown(&client);
     handle.join().expect("server thread");
@@ -898,6 +898,45 @@ fn did_you_mean_is_a_quick_fix() {
     assert_eq!(edits[0].new_text, "count");
     assert_eq!(edits[0].range.start, lsp_types::Position::new(2, 19));
     assert_eq!(edits[0].range.end, lsp_types::Position::new(2, 24));
+
+    shutdown(&client);
+    handle.join().expect("server thread");
+}
+
+/// "Fix all", which an editor asks for by name: the sure fixes of the document in one
+/// edit, and no guess.
+#[test]
+fn fix_all_makes_every_sure_fix() {
+    let (client, handle) = start_server();
+    initialize(&client, serde_json::json!({ "capabilities": {} }));
+    let uri = Url::parse("file:///c:/main.lilac").expect("uri");
+    let text = "set: function (n: ref @bit8) nothing {\n    n = 0x1\n}\n\nmain: function () nothing {\n    count: @bit8 = 0x1\n    set(count)\n    held: ref @bit8 = count\n    set(cuont)\n}\n";
+    did_open(&client, &uri, text);
+    let published = publish_for(&client, &uri);
+    assert_eq!(published.diagnostics.len(), 3, "{published:?}");
+    let ask = |context: serde_json::Value| -> Vec<CodeActionOrCommand> {
+        let start = serde_json::json!({ "line": 0, "character": 0 });
+        let params = serde_json::json!({
+            "textDocument": { "uri": uri.as_str() },
+            "range": { "start": start, "end": start },
+            "context": context,
+        });
+        let result = request(&client, "textDocument/codeAction", params);
+        serde_json::from_value(result.expect("code actions")).expect("actions")
+    };
+    assert!(ask(serde_json::json!({ "diagnostics": [] })).is_empty());
+
+    let actions = ask(serde_json::json!({ "diagnostics": [], "only": ["source.fixAll"] }));
+    let [CodeActionOrCommand::CodeAction(action)] = actions.as_slice() else {
+        panic!("one action: {actions:?}");
+    };
+    let changes = action.edit.as_ref().and_then(|edit| edit.changes.as_ref());
+    let edits: Vec<(lsp_types::Position, &str)> = changes.expect("changes")[&uri]
+        .iter()
+        .map(|edit| (edit.range.start, edit.new_text.as_str()))
+        .collect();
+    let at = lsp_types::Position::new;
+    assert_eq!(edits, [(at(6, 8), "ref "), (at(7, 22), "ref ")]);
 
     shutdown(&client);
     handle.join().expect("server thread");

@@ -93,7 +93,7 @@ impl Checker<'_> {
             c.check_used(&value);
             Evaluator::new(&*c).constant(&value)
         });
-        drop(self.diags.release(outer));
+        self.diags.release_outside(outer, condition.span());
         !matches!(holds, Some(Value::Int(0, _)))
     }
 
@@ -141,7 +141,7 @@ impl Checker<'_> {
         let outer = self.diags.hold();
         let mut scratch = FnCx::new(condition.span());
         let (_, facts) = self.check_condition(&mut scratch, &condition, "if");
-        drop(self.diags.release(outer));
+        self.diags.release_outside(outer, condition.span());
         self.assume(fcx, &facts.when_true)
     }
 

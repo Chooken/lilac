@@ -57,6 +57,8 @@ pub struct Parser {
     /// The closures read in the function being parsed
     /// ([`lilac_ast::FuncDecl::closures`]).
     closures: Vec<lilac_ast::Closure>,
+    /// [`Program::old_words`], some perhaps twice: a type may be read again.
+    old_words: Vec<Span>,
 }
 
 /// A chain being built left to right in a loop (`a + b + c`, `a.b().c`,
@@ -90,6 +92,7 @@ impl Parser {
             too_deep_reported: false,
             failed_header: None,
             closures: Vec::new(),
+            old_words: Vec::new(),
         }
     }
 
@@ -132,7 +135,14 @@ impl Parser {
             .map_or_else(Span::dummy, |(first, last)| {
                 join_spans(first.span, last.span)
             });
-        Program { items, span }
+        let mut old_words = std::mem::take(&mut self.old_words);
+        old_words.sort_by_key(|word| word.lo);
+        old_words.dedup();
+        Program {
+            items,
+            span,
+            old_words,
+        }
     }
 
     /// An [`ItemKind::Error`] item spanning the tokens consumed for a failed

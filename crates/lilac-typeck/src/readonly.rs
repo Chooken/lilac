@@ -41,6 +41,21 @@ pub(crate) fn is_through_readonly(place: &HirExpr) -> bool {
     }
 }
 
+/// `diagnostic` with the fix that writes `ref` before the place `value`. It is
+/// sure where a reference to it is all that is missing: a readonly place gives
+/// a readonly reference, which does only where one is taken (`takes_readonly`).
+pub(crate) fn write_ref(
+    diagnostic: Diagnostic,
+    value: &HirExpr,
+    takes_readonly: bool,
+    help: &str,
+) -> Diagnostic {
+    let at = value.span;
+    let is_sure = takes_readonly || !is_readonly_place(value);
+    let before = Span::new(at.lo.0, at.lo.0, at.file);
+    diagnostic.fix_if(is_sure, before, "ref ", help)
+}
+
 /// Whether `place` is a fixed local or a field inside one: part of its
 /// value. What a `ref` it holds points at is not.
 fn is_in_fixed(place: &HirExpr) -> bool {
@@ -154,11 +169,8 @@ impl Checker<'_> {
             format!("this is a `{found}`, not a reference to one"),
         );
         diagnostic = if value.is_place() {
-            diagnostic.fix(
-                Span::new(span.lo.0, span.lo.0, span.file),
-                "ref ",
-                "write `ref` to point it here",
-            )
+            let help = "write `ref` to point it here";
+            write_ref(diagnostic, &value, want.is_readonly, help)
         } else {
             diagnostic.help("only a place has an address: put the value in a variable first")
         };

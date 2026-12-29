@@ -263,7 +263,7 @@ impl Parser {
                     ),
                 )
                 .label(kind_token.span, true, String::new())
-                .suggest(kind_token.span, keyword),
+                .fix(kind_token.span, keyword, format!("write `{keyword}`")),
             );
             self.recover();
             // The body still parses, so the rest of the file does too.

@@ -176,8 +176,10 @@ impl Checker<'_> {
         )
         .label(arg.span(), true, label);
         diagnostic = if !pointer.ty.is_ref && pointer.is_place() {
+            // The type says nothing here: an address held as a number would
+            // be written over itself.
             let at = pointer.span;
-            diagnostic.fix(
+            diagnostic.offer(
                 Span::new(at.lo.0, at.lo.0, at.file),
                 "ref ",
                 "write `ref` to pass its address",

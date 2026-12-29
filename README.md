@@ -314,6 +314,20 @@ explain <code>` prints its page:
 lilac explain E042
 ```
 
+`lilac fix [<file-or-dir>]` makes every fix the compiler is sure of: a missing `ref`,
+the `using` of a name that only one namespace has, a keyword's old name (`object`,
+`enum`, `lent`), and a few other slips of the pen. It compiles again after each round, since one error hides
+others, prints a line for each fix, then the errors that are left for you. A guess ("did you
+mean ...?") and a fix that gives something up (`as`, `@move`, `unsafe`) are never made.
+
+- `--check` writes nothing: it shows what would be done, and exits 1 when there is anything,
+  or an error is left.
+- Only the project's own files change, never a mounted library's; given a file, only that
+  one. A file keeps its line endings, and is written whole or not at all.
+- If the fixes leave more errors than there were, they are taken back.
+
+Commit first, so you can look at what changed.
+
 `lilac calls <from> <to> [<file-or-dir>]` prints every way one function
 reaches another, such as from a game's `draw` to `List.add`. Calls through
 function values are listed, not followed.

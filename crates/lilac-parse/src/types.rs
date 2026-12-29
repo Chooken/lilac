@@ -202,6 +202,7 @@ impl Parser {
         ty.is_ref = true;
         if word == "lent" {
             ty.is_lent = true;
+            self.old_words.push(start);
         } else {
             ty.is_readonly = true;
         }

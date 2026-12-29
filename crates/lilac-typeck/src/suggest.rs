@@ -81,13 +81,15 @@ impl Checker<'_> {
     }
 
     /// Adds a fix for a misspelled value name, or for the misspelled
-    /// segment of a path (`span` starts at its head).
+    /// segment of a path (`span` starts at its head). `takes_function`: a
+    /// function may stand there (it is called, or behind `ref`).
     pub(crate) fn suggest_value(
         &self,
         fcx: &FnCx,
         diagnostic: Diagnostic,
         name: &str,
         span: Span,
+        takes_function: bool,
     ) -> Diagnostic {
         if name.contains('.') {
             return self.suggest_path(diagnostic, name, span, |kind| {
@@ -98,7 +100,7 @@ impl Checker<'_> {
             });
         }
         // A type or a namespace is the start of a path (`File.open()`).
-        if let Some(missing) = self.missing_using(&diagnostic, name, |_| true) {
+        if let Some(missing) = self.missing_using(&diagnostic, name, |_| true, takes_function) {
             return missing;
         }
         // A misspelled bare name may be a path's head (`Mth.pow()`).
@@ -129,7 +131,7 @@ impl Checker<'_> {
                 DefKind::Object { .. } | DefKind::Enum { .. } | DefKind::Alias(_)
             )
         };
-        if let Some(missing) = self.missing_using(&diagnostic, name, is_type) {
+        if let Some(missing) = self.missing_using(&diagnostic, name, is_type, false) {
             return missing;
         }
         let names = self.type_names();
@@ -169,7 +171,7 @@ impl Checker<'_> {
                 None => {
                     let missing = current
                         .is_none()
-                        .then(|| self.missing_using(&diagnostic, segment, |_| true));
+                        .then(|| self.missing_using(&diagnostic, segment, |_| true, false));
                     if let Some(Some(missing)) = missing {
                         return missing;
                     }
@@ -203,15 +205,21 @@ impl Checker<'_> {
     /// holding a public item of that name `wanted` accepts, or the
     /// `using … as` for a namespace so named when no item is. `None` when
     /// nothing has the name.
+    ///
+    /// It is sure when there is one such namespace and what it holds can stand
+    /// here: a raw C function, or a function where none is taken
+    /// (`takes_function`), more likely has the name of a missing variable.
     fn missing_using(
         &self,
         diagnostic: &Diagnostic,
         name: &str,
         wanted: impl Fn(&DefKind) -> bool,
+        takes_function: bool,
     ) -> Option<Diagnostic> {
         let site = self.res.files.get(&self.file())?.using_site?;
         let mut holders: Vec<(bool, &str)> = Vec::new();
         let mut named: Vec<(bool, &str)> = Vec::new();
+        let mut fits = true;
         for namespace in &self.res.namespaces {
             let path = namespace.path.as_str();
             // The root has no name to write, and `@builtin` takes no `using`.
@@ -223,6 +231,8 @@ impl Checker<'_> {
                 // A raw C function comes after a Lilac one.
                 let raw = item
                     .is_some_and(|def| matches!(&def.kind, DefKind::Func(func) if func.is_extern));
+                let is_function = item.is_some_and(|def| matches!(def.kind, DefKind::Func(_)));
+                fits &= !raw && (takes_function || !is_function);
                 holders.push((raw, path));
             }
             if path.rsplit_once('.').is_some_and(|(_, last)| last == name) {
@@ -238,6 +248,7 @@ impl Checker<'_> {
             return None;
         }
         paths.sort_by_key(|(raw, path)| (*raw, path.matches('.').count(), *path));
+        let is_sure = fits && paths.len() == 1;
         let mut diagnostic = diagnostic.clone();
         for (_, path) in paths.iter().take(SHOWN_NAMESPACES) {
             let (using, help) = if alias {
@@ -250,8 +261,12 @@ impl Checker<'_> {
                 (using, help)
             };
             diagnostic = match site {
-                UsingSite::After(span) => diagnostic.fix(span, format!("\n{using}"), help),
-                UsingSite::Before(span) => diagnostic.fix(span, format!("{using}\n\n"), help),
+                UsingSite::After(span) => {
+                    diagnostic.fix_if(is_sure, span, format!("\n{using}"), help)
+                }
+                UsingSite::Before(span) => {
+                    diagnostic.fix_if(is_sure, span, format!("{using}\n\n"), help)
+                }
             };
         }
         Some(diagnostic)

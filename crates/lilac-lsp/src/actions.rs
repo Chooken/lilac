@@ -1,11 +1,13 @@
 //! `textDocument/codeAction`: quick fixes over the fixes a published
 //! diagnostic carries in its `data` (`convert::fixes`), so no compile is
-//! consulted, and "add the missing arms" over the last compile's `match`
-//! statements.
+//! consulted, "add the missing arms" over the last compile's `match`
+//! statements, and "fix all" over its sure fixes.
 
 use std::fmt::Write as _;
 
+use lilac_error::edits;
 use lilac_hir::MatchSite;
+use lilac_span::BytePos;
 use lsp_types::{
     CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams, Range, TextEdit, Url,
     WorkspaceEdit,
@@ -14,6 +16,9 @@ use lsp_types::{
 use crate::convert::LineIndex;
 use crate::handlers::file_for;
 use crate::index::Retained;
+
+/// The kind of [`fix_all`], under the protocol's `source.fixAll`.
+pub const FIX_ALL: &str = "source.fixAll.lilac";
 
 /// Whether the request takes actions of `kind`.
 fn wants(params: &CodeActionParams, kind: &CodeActionKind) -> bool {
@@ -77,6 +82,46 @@ pub fn missing_arms(
         kind: Some(CodeActionKind::REFACTOR_REWRITE),
         edit: Some(WorkspaceEdit {
             changes: Some([(uri.clone(), vec![edit])].into()),
+            ..WorkspaceEdit::default()
+        }),
+        ..CodeAction::default()
+    }))
+}
+
+/// "Fix all": every sure fix in the document at once, as one round of
+/// `lilac fix` makes them. Only for a request that asks for it by name, such as an
+/// editor's "Fix All" or its actions on save. `retained` is a compile of `lines`'
+/// text.
+#[must_use]
+pub fn fix_all(
+    params: &CodeActionParams,
+    retained: &Retained,
+    lines: &LineIndex,
+) -> Option<CodeActionOrCommand> {
+    params.context.only.as_ref()?;
+    let kind = CodeActionKind::from(FIX_ALL);
+    if !wants(params, &kind) {
+        return None;
+    }
+    let uri = &params.text_document.uri;
+    let file = file_for(retained, uri)?;
+    let mut fixes = retained.session.sure_fixes();
+    fixes.retain(|fix| fix.suggestion.span.file == file);
+
+    let chosen = edits::together(lines.text(), fixes.iter().map(|fix| &fix.suggestion));
+    if chosen.is_empty() {
+        return None;
+    }
+    let position = |at: BytePos| lines.position(at.0 as usize);
+    let chosen = chosen.into_iter().map(|edit| {
+        let range = Range::new(position(edit.span.lo), position(edit.span.hi));
+        TextEdit::new(range, edit.text)
+    });
+    Some(CodeActionOrCommand::CodeAction(CodeAction {
+        title: "Fix everything the compiler is sure of".to_owned(),
+        kind: Some(kind),
+        edit: Some(WorkspaceEdit {
+            changes: Some([(uri.clone(), chosen.collect())].into()),
             ..WorkspaceEdit::default()
         }),
         ..CodeAction::default()

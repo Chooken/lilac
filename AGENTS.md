@@ -2844,6 +2844,22 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   `Diags::already_reported` (debug-asserts an error was recorded) for
   poison passed along. Typeck uses `Sink::already_reported`, which also
   accepts an error it holds (`ErrorGuaranteed::held`).
+- A fix says whether it is sure (`Suggestion::is_sure`), since `lilac fix` makes
+  the sure ones unasked. `Diagnostic::fix` is sure: the one thing anyone would write there,
+  confirmed by a type or the grammar. `offer` is for a person to choose: one of several ways
+  out, or one that gives something up or that nothing confirms (`as`, `@move`, `unsafe`, the `ref` of
+  `@write(x, v)`). `suggest` is a guess. `readonly::write_ref` is the one place that offers a
+  missing `ref`, and `missing_using` is sure when one namespace has the name and what
+  it has can stand there. A new fix needs that decision, and a case in
+  `crates/lilac-cli/tests/fix.rs`.
+- `lilac fix` (`lilac-cli/src/fix.rs`): rounds in memory (`EditedFs`) over tolerant
+  compiles (`Keep::Partial`, arms checked), then each file written beside itself and renamed. `Session::sure_fixes`
+  (`lilac-driver/src/fixes.rs`) says what may be made: own files only, only syntax while
+  a file does not parse (what it declares is missing), and nothing where an error without a fix is too.
+  `lilac_error::edits` says what goes together and where (line endings, comments, one
+  `using` asked for twice). `Rounds::judge` keeps the last state with no more errors than the
+  first. The language server's `source.fixAll.lilac` (`actions::fix_all`) is one round of the same.
+  `lent` is no error, so the parser lists it (`Program::old_words`).
 - A did-you-mean is a fix, not prose: `Diagnostic::suggest(span, name)`
   adds the `help: did you mean ...?` line and the `Suggestion` the editor
   applies (and the JSON emitter's `suggestions`). `span` must cover just

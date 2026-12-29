@@ -43,6 +43,10 @@ dashed line a possible copy. Hover over the value for details. The setting
 is off by default. In `workbench.colorCustomizations`, set `lilac.copy`,
 `lilac.move` and `lilac.mayCopy` to choose the three colors.
 
+**Fix All** makes every fix in the file that the compiler is sure of, as `lilac fix`
+does for a project (a missing `ref` or `using`, an old keyword). To have that on each
+save, set `"editor.codeActionsOnSave": { "source.fixAll.lilac": "explicit" }`.
+
 The `lilac.libraries` setting mounts libraries as `{ "Name": "dir" }`
 (a relative `dir` is taken from the workspace folder); each replaces the
 manifest's library of that name, as `--lib=` does on the command line.

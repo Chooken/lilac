@@ -1,0 +1,28 @@
+// The error of a type that is first looked at for a hook's condition is reported.
+// expect-error: E023
+// expect-stderr: error[E023]: unknown type `Missing`
+// expect-stderr:   --> FAILS_type_a_hook_condition_asks_about.lilac:24:12
+Holder[T]: structure {
+    address: ref unknown
+
+    if @is_copyable(T) {
+        @on_copy: function (self: readonly Holder[T]) copy: Holder[T] {
+            @trap()
+        }
+    }
+}
+
+Outer: structure {
+    held: Holder[Middle]
+}
+
+Middle: structure {
+    inner: Inner
+}
+
+Inner: structure {
+    items: Missing
+}
+
+main: function () nothing {
+}

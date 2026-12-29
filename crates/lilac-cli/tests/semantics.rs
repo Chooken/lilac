@@ -372,7 +372,7 @@ fn misspellings_suggest_the_closest_name() {
     // `q.totl()`: the fix covers `totl` only.
     assert!(
         stderr.contains(
-            r#"FAILS_did_you_mean.lilac","line":25,"col":18,"end_line":25,"end_col":22,"replacement":"total"}]"#
+            r#"FAILS_did_you_mean.lilac","line":25,"col":18,"end_line":25,"end_col":22,"replacement":"total","sure":false}]"#
         ),
         "{stderr}"
     );

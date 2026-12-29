@@ -1,6 +1,7 @@
 //! Where the checker's diagnostics go ([`Sink`]).
 
 use lilac_error::{Diagnostic, Diags, ErrorGuaranteed, Level};
+use lilac_span::Span;
 
 use crate::Requirement;
 
@@ -147,6 +148,22 @@ impl<'a> Sink<'a> {
     /// `outer` again.
     pub(crate) fn release(&mut self, outer: Option<Vec<Pending>>) -> Vec<Pending> {
         std::mem::replace(&mut self.held, outer).unwrap_or_default()
+    }
+
+    /// Ends a [`Sink::hold`] around a look at the code at `span`, whose own errors
+    /// are reported elsewhere. Others are passed on: a type the code names
+    /// may have been laid out just then, and that reports once.
+    pub(crate) fn release_outside(&mut self, outer: Option<Vec<Pending>>, span: Span) {
+        for pending in self.release(outer) {
+            let mut labels = pending.diagnostic.labels.iter();
+            let at = labels.find(|label| label.primary).map(|label| label.span);
+            let is_inside = at.is_some_and(|at| {
+                at.file == span.file && span.lo.0 <= at.lo.0 && at.hi.0 <= span.hi.0
+            });
+            if !is_inside {
+                self.push(pending);
+            }
+        }
     }
 }
 

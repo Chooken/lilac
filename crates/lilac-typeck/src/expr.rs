@@ -22,7 +22,7 @@ use crate::calls::Called;
 use crate::failure::{bound, Head};
 use crate::literals::is_foldable_literal;
 use crate::paths::{path_expr, path_tail, shadowed_alias_note};
-use crate::readonly::{is_readonly_place, is_through_readonly, Slot};
+use crate::readonly::{self, is_readonly_place, is_through_readonly, Slot};
 use crate::reflect::{stand_in_field, Assumption, Facts};
 use crate::sigs::{BINARY_HOOKS, CAST_HOOK, CONVERSION_HOOK, EQL_HOOK, NEGATE_HOOK};
 use crate::stored::Holder;
@@ -51,6 +51,8 @@ pub(crate) enum Receiver {
 pub(crate) struct Naming<'a> {
     /// Under `ref`, or a place.
     pub(crate) behind_ref: bool,
+    /// Where a function value is expected, so only the `ref` is missing.
+    pub(crate) wants_function: bool,
     /// The function's own generic arguments.
     pub(crate) generic_args: &'a [AstType],
 }
@@ -59,11 +61,13 @@ impl Naming<'_> {
     /// A plain value.
     pub(crate) const VALUE: Naming<'static> = Naming {
         behind_ref: false,
+        wants_function: false,
         generic_args: &[],
     };
     /// `ref`'s operand, or a place.
     pub(crate) const PLACE: Naming<'static> = Naming {
         behind_ref: true,
+        wants_function: false,
         generic_args: &[],
     };
 }
@@ -101,7 +105,7 @@ impl Checker<'_> {
     /// through.
     fn check_named(&mut self, fcx: &mut FnCx, expr: &Expr, expected: Option<TypeId>) -> HirExpr {
         match expr {
-            Expr::Ident(name, span) => self.check_ident(fcx, name, *span),
+            Expr::Ident(name, span) => self.check_ident(fcx, name, *span, expected),
             Expr::Tag(name, span) => self.check_tag(fcx, name, *span, expected),
             Expr::Number(bytes, span) => self.check_number(bytes, *span, expected),
             Expr::Str(bytes, span) => HirExpr::new(
@@ -122,7 +126,7 @@ impl Checker<'_> {
             Expr::Cast(operand, target, keyword) => self.check_cast(fcx, operand, target, *keyword),
             Expr::Member { obj, field, span } => {
                 if let Some((name, span)) = self.qualified_name(fcx, expr) {
-                    return self.check_ident(fcx, &name, span);
+                    return self.check_ident(fcx, &name, span, expected);
                 }
                 self.check_member(fcx, obj, field, *span, expected)
             }
@@ -329,11 +333,8 @@ impl Checker<'_> {
         let span = value.span;
         let mut diagnostic = self.mismatch_diagnostic(want, value.ty, want_span, span);
         if !value.ty.is_ref && value.ty.id == want.id && value.is_place() {
-            diagnostic = diagnostic.fix(
-                Span::new(span.lo.0, span.lo.0, span.file),
-                "ref ",
-                "write `ref` to pass a reference to it",
-            );
+            let help = "write `ref` to pass a reference to it";
+            diagnostic = readonly::write_ref(diagnostic, value, want.is_readonly, help);
         }
         self.emit_mismatch(diagnostic, want, value.ty);
     }
@@ -408,7 +409,7 @@ impl Checker<'_> {
         ));
         if let Some(cast) = cast {
             for (name, _) in methods.iter().filter(|(_, fails)| !fails) {
-                diagnostic = diagnostic.fix(
+                diagnostic = diagnostic.offer(
                     cast,
                     format!(".{name}()"),
                     format!("replace the `as` with `.{name}()`"),
@@ -452,7 +453,7 @@ impl Checker<'_> {
         }
 
         let end = Span::new(expr.span.hi.0, expr.span.hi.0, expr.span.file);
-        diagnostic.fix(
+        diagnostic.offer(
             end,
             format!(" as {name}"),
             format!("write `as {name}` to convert it, which may lose something"),
@@ -543,8 +544,22 @@ impl Checker<'_> {
 
     // ---- names -----------------------------------------------------------
 
-    fn check_ident(&mut self, fcx: &mut FnCx, name: &str, span: Span) -> HirExpr {
-        self.check_name(fcx, name, span, Naming::VALUE)
+    fn check_ident(
+        &mut self,
+        fcx: &mut FnCx,
+        name: &str,
+        span: Span,
+        expected: Option<TypeId>,
+    ) -> HirExpr {
+        self.check_name(fcx, name, span, self.naming_value(expected))
+    }
+
+    /// A plain value where `expected` is.
+    fn naming_value(&self, expected: Option<TypeId>) -> Naming<'static> {
+        Naming {
+            wants_function: expected.is_some_and(|ty| self.types.is_func(ty)),
+            ..Naming::VALUE
+        }
     }
 
     /// A name or path as a value. Under `ref` (or as a place, `naming`) a
@@ -578,7 +593,8 @@ impl Checker<'_> {
                 self.owner_param_note(diagnostic, name)
             } else {
                 let diagnostic = self.own_instance_help(fcx, diagnostic, name);
-                self.suggest_value(fcx, diagnostic, name, span)
+                let takes_function = naming.behind_ref || naming.wants_function;
+                self.suggest_value(fcx, diagnostic, name, span, takes_function)
             };
             self.diags.emit(diagnostic);
             return HirExpr::poison(span);
@@ -722,7 +738,8 @@ impl Checker<'_> {
                     format!("`{name}` is a function, a value only behind `ref`"),
                 )
                 .label(span, true, "write `ref` before it")
-                .fix(
+                .fix_if(
+                    naming.wants_function,
                     Span::new(span.lo.0, span.lo.0, span.file),
                     "ref ",
                     "a function value is a reference to its code: add `ref`",
@@ -1073,7 +1090,8 @@ impl Checker<'_> {
             let Ok(receiver) = receiver else {
                 return HirExpr::poison(span);
             };
-            return self.static_member(fcx, receiver, field, span, expected, Naming::VALUE);
+            let naming = self.naming_value(expected);
+            return self.static_member(fcx, receiver, field, span, expected, naming);
         }
         let base = self.check_expr(fcx, obj, None);
         if base.ty.is_error() {
@@ -1496,6 +1514,7 @@ impl Checker<'_> {
     ) -> HirExpr {
         let naming = Naming {
             behind_ref,
+            wants_function: false,
             generic_args,
         };
         let (item, name) = match callee {
@@ -1658,12 +1677,15 @@ impl Checker<'_> {
             if fits && !value.ty.is_ref && value.is_place() {
                 // A `ref` variable reads as what it points to: `ref r` is
                 // the reference to cast.
-                let at = value.span;
-                diagnostic = diagnostic.fix(
-                    Span::new(at.lo.0, at.lo.0, at.file),
-                    "ref ",
-                    "write `ref` to cast a reference to it",
-                );
+                let help = "write `ref` to cast a reference to it";
+                diagnostic = if value.ty.id == target.id {
+                    readonly::write_ref(diagnostic, &value, false, help)
+                } else {
+                    // `ref unknown` takes any place, so the type says nothing.
+                    let at = value.span;
+                    let before = Span::new(at.lo.0, at.lo.0, at.file);
+                    diagnostic.offer(before, "ref ", help)
+                };
             }
             self.emit_mismatch(diagnostic, target, value.ty);
             return HirExpr::poison(span);

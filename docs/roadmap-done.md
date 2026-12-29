@@ -2900,6 +2900,30 @@ program's speed counts.
 
 ---
 
+## Stage 23: Quicker and better tests, and code that updates itself
+
+### 23.3 `lilac fix` (S-M)
+
+**Done** (2026-12-29), except for names that a library has changed, which is in the roadmap.
+`lilac fix` makes every fix the compiler is sure of in the project's own files, and
+`--check` shows them.
+
+- **Each fix says whether it is sure.** Sure: a missing `ref` where the type says so, the
+  `using` of a name that one namespace has, `object`, `enum` and `lent`, `:` for `=` in a
+  structure's fields, `()` for `nothing`, `never` in a function type, and `function` left out of a closure. Not
+  sure, and left with their errors: a misspelled name, a lone `}` in an f-string, a name that several namespaces
+  have, and what gives something up (`as`, `@move`, `unsafe`, a `ref` that no type asks for).
+- **Rounds.** One error hides others, so it compiles again after each round, in memory, and
+  writes the files once at the end. While a file doesn't parse only its syntax is
+  fixed: what it declares is missing, and a `using` for that would be wrong.
+- **It never leaves more errors than there were.** Fixes that do are taken back, and it says so.
+- Line endings and a byte-order mark stay. Arms for other systems are fixed too.
+- The editor's "Fix All" does one round of the same for a file.
+- **Tried on Waffle's sources:** 1,373 mistakes planted in seven folders, some 200 in each.
+  1,348 fixes brought back every `ref` and keyword, and five of the folders compiled again at once. The
+  other two needed a person to pick between namespaces that share a name, which hid 5 more fixes. What was not
+  fixed was a `using` that nothing needed.
+
 ## Stage 25: Less copying, and the rest of the review
 
 ### 25.1 The book and the spec

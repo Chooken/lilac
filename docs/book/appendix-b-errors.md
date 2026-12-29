@@ -28,7 +28,9 @@ error[E063]: `first.name` is used after it was moved
 4. **Notes** (`= note:`) say why the rule applies here.
 5. **Help** (`= help:`) suggests a fix. When the fix is exact (a
    misspelled name, a missing `ref`), the editor can apply it for you as a
-   quick fix.
+   quick fix. `lilac fix` makes those it is sure of in the whole project
+   at once: a missing `ref` or `using`, but not a misspelled name, which
+   is a guess.
 
 `lilac explain E063` prints a longer page about any code, with examples.
 

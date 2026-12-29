@@ -13,6 +13,7 @@ use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 use crate::body::FnCx;
 use crate::calls::Called;
 use crate::hooks::RAII_HOOKS;
+use crate::readonly;
 use crate::{Checker, Requirement};
 
 impl Checker<'_> {
@@ -108,12 +109,8 @@ impl Checker<'_> {
                 .label(args[0].span(), true, "pass `ref array`");
                 let is_array = matches!(self.types.kind(array.ty.id), TypeKind::Array { .. });
                 if is_array && !array.ty.is_ref && array.is_place() {
-                    let at = array.span;
-                    diagnostic = diagnostic.fix(
-                        Span::new(at.lo.0, at.lo.0, at.file),
-                        "ref ",
-                        "write `ref` to pass a reference to it",
-                    );
+                    let help = "write `ref` to pass a reference to it";
+                    diagnostic = readonly::write_ref(diagnostic, &array, true, help);
                 }
                 return Err(self.emit_requirement(
                     diagnostic,

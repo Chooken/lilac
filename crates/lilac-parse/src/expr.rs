@@ -408,22 +408,28 @@ impl Parser {
                 ));
             }
             let name = self.expect(diags, TokenKind::Ident, "field name")?;
-            if self.peek().kind == TokenKind::Colon {
-                let colon = self.bump();
+            let colon = (self.peek().kind == TokenKind::Colon).then(|| self.bump().span);
+            if colon.is_none() {
+                self.expect(diags, TokenKind::Eq, "`=` after field name")?;
+            }
+            let value = self.with_struct_lit(true, |p| p.parse_expr(diags));
+            if let Some(colon) = colon {
                 let field = &name.text;
+                // In `x: Int = 3` the `:` does declare a type.
+                let is_sure = value.is_ok() && self.peek().kind != TokenKind::Eq;
+                let equals = if name.span.hi == colon.lo { " =" } else { "=" };
                 diags.emit(
                     Diagnostic::error(codes::E001, "a field's value is written with `=`")
-                        .label(colon.span, true, "`:` declares a type")
-                        .fix(
-                            colon.span,
-                            " =",
+                        .label(colon, true, "`:` declares a type")
+                        .fix_if(
+                            is_sure,
+                            colon,
+                            equals,
                             format!("write `{field} = ...` to set the field `{field}`"),
                         ),
                 );
-            } else {
-                self.expect(diags, TokenKind::Eq, "`=` after field name")?;
             }
-            let value = self.with_struct_lit(true, |p| p.parse_expr(diags))?;
+            let value = value?;
             fields.push(StructField {
                 name: name.text,
                 span: join_spans(name.span, value.span()),

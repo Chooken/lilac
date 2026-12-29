@@ -18,6 +18,8 @@ pub struct Program {
     pub items: Vec<Item>,
     /// Whole-file span.
     pub span: Span,
+    /// Where it says `lent`, the old name for `ref`.
+    pub old_words: Vec<Span>,
 }
 
 /// One named declaration: `name: <kind>`.

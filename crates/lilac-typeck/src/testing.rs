@@ -64,11 +64,7 @@ impl Checker<'_> {
                     HirExprKind::Str(test.into_bytes()),
                 )
             } else {
-                let naming = Naming {
-                    behind_ref: true,
-                    generic_args: &[],
-                };
-                self.func_value(def, Vec::new(), &test, span, naming)
+                self.func_value(def, Vec::new(), &test, span, Naming::PLACE)
             };
             if value.ty.is_error() {
                 // `func_value` reported it.

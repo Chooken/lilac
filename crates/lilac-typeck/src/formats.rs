@@ -19,7 +19,7 @@ use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
 use crate::body::FnCx;
 use crate::calls::Called;
-use crate::readonly::borrow;
+use crate::readonly::{self, borrow};
 use crate::{Checker, Requirement};
 
 /// Why a format may not be somewhere (`E072`).
@@ -347,12 +347,8 @@ impl Checker<'_> {
                     format!("the format writes into `{into}`"),
                 );
                 if !out.ty.is_ref && out.ty.id == writer && out.is_place() {
-                    let at = out.span;
-                    diagnostic = diagnostic.fix(
-                        Span::new(at.lo.0, at.lo.0, at.file),
-                        "ref ",
-                        "write `ref` to pass a reference to it",
-                    );
+                    let help = "write `ref` to pass a reference to it";
+                    diagnostic = readonly::write_ref(diagnostic, &out, false, help);
                 }
                 return Err(self.emit_requirement(
                     diagnostic,
