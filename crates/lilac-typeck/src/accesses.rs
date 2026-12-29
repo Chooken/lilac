@@ -159,7 +159,9 @@ impl Plan<'_> {
     fn stmt(&mut self, stmt: &HirStmt, mut on: Set) -> Option<Set> {
         let at = address(stmt);
         let made = match stmt {
-            HirStmt::Let { value, .. } | HirStmt::Expr(value) => self.made(&[value]),
+            HirStmt::Let { value, .. } | HirStmt::Expr(value) | HirStmt::Note(value) => {
+                self.made(&[value])
+            }
             HirStmt::MultiLet { call, .. } => self.made(&[call]),
             HirStmt::Assign { place, value, .. } => self.made(&[place, value]),
             HirStmt::If { cond, .. } => self.made(&[cond]),
@@ -207,7 +209,8 @@ impl Plan<'_> {
             HirStmt::Let { .. }
             | HirStmt::MultiLet { .. }
             | HirStmt::Assign { .. }
-            | HirStmt::Expr(_) => {
+            | HirStmt::Expr(_)
+            | HirStmt::Note(_) => {
                 self.after.entry(at).or_default().end_old.extend(&again);
                 Some(on)
             }

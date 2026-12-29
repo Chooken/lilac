@@ -132,7 +132,8 @@ impl<'e, 'a, F: Facts> Walk<'e, 'a, F> {
             | HirStmt::Fail(_)
             | HirStmt::Break(_)
             | HirStmt::Continue(_)
-            | HirStmt::Drop { .. } => {}
+            | HirStmt::Drop { .. }
+            | HirStmt::Note(_) => {}
             HirStmt::If { cond, then, els } => match self.condition(cond) {
                 Some(taken) => self.block(if taken { then } else { els }),
                 None if self.skips(cond) => {}

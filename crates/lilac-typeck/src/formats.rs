@@ -223,7 +223,16 @@ impl Checker<'_> {
                 format!("`{shown}` cannot be formatted into `{into}`"),
             )
             .label(span, true, format!("no `@format` for `{shown}`"));
-            let diagnostic = if self.is_declared_type(target) {
+            let conditional = self.type_parts(target).and_then(|(def, _)| {
+                let hooks = self.res.def(def).hooks().iter();
+                let mut hooks = hooks.map(|hook| self.res.def(*hook));
+                hooks.find(|hook| hook.name == "@format" && hook.condition.is_some())
+            });
+            let diagnostic = if let Some(hook) = conditional {
+                diagnostic
+                    .label(hook.span, false, "it has this one only for some types")
+                    .help("give the type it holds a `@format`")
+            } else if self.is_declared_type(target) {
                 diagnostic.help(format!(
                     "add `@format: function (self: readonly {shown}, out: ref {into}) nothing` \
                      to `{shown}`"

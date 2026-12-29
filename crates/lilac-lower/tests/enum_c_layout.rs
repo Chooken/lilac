@@ -111,6 +111,7 @@ fn lower_on(src: &str, target: Target) -> (LirModule, HashMap<String, bool>) {
         target,
         require_entry: false,
         check_unused: true,
+        notes: lilac_span::hash::HashMap::default(),
         cancel: None,
     };
     let checked = lilac_typeck::check(&res, &mut types, &mut diags, options);

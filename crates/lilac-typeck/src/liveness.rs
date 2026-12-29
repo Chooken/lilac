@@ -124,6 +124,9 @@ impl Walk {
                 }
                 self.expr(expr, live)
             }
+            // Where a value moves is decided as if there were no notes.
+            HirStmt::Note(call) if self.notes => self.expr(call, live),
+            HirStmt::Note(_) => live,
             HirStmt::Return(_) | HirStmt::Fail(_) => self.outs.clone(),
             HirStmt::Break(_) => self.loops.last().map_or(live, |frame| frame.breaks.clone()),
             HirStmt::Continue(_) => self

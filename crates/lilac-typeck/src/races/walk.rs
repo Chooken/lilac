@@ -559,7 +559,8 @@ impl Walk<'_, '_, '_> {
         match stmt {
             HirStmt::Let { value, .. }
             | HirStmt::MultiLet { call: value, .. }
-            | HirStmt::Expr(value) => self.expr(value),
+            | HirStmt::Expr(value)
+            | HirStmt::Note(value) => self.expr(value),
             HirStmt::Assign { place, value, .. } => {
                 self.expr(value);
                 if HirPath::of(place).is_none() {

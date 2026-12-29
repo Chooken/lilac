@@ -3268,6 +3268,29 @@ style is that of Waffle's guide and of the script that kept it there.
   were in their script's style, 68 of 194,750 lines changed.
 - `Standard` and the examples are not laid out yet: the owner looks at the style first.
 
+### 32.6 What a running program made (M)
+
+**Done** (2026-12-29). `build.notes = ["Enemies/bat.lilac"]`, or `--notes=`, has a file say what it does as it runs.
+
+- **`@note`** is called as each function and statement begins, and `@note[T]` with what a statement made. It gets the value
+  itself, lent where it lies. It is the one top-level hook that may be generic. The program defines it; `Standard` has none.
+- **Nothing the program does changes.** The calls are left out where moves, copies and drops are decided. All 213 tests of
+  `tests/language` pass with all of their 132 files noted, in Debug and in Release, and so do 715 of the 716 of
+  `tests/standard`. The last has a `@format` that panics on purpose, which it does for `@note` too.
+- **Off, it is no code.** Six whole programs, the two test projects among them, are byte for byte what the compiler before this
+  made of them, in Debug and in Release.
+- **It never notes itself:** nothing is noted on a thread while that runs `@note`.
+- **What it costs.** A loop of a million rounds with three statements, 5 million calls, in Release: 0.16 ms without notes, 0.3 ms
+  with a `@note` that does nothing, 34 ms with one that counts and keeps the bits, 101 ms with one that writes each value as text. In
+  Debug 1.6, 23, 505 and 1,707 ms. How much is kept is up to `@note`: those kept one entry for each line.
+- **Size.** `tests/language`, 132 files and 449 types, with a `@note` that does nothing: 1.66 MB to 2.41 in Debug and 0.64 to 0.75 in Release. One
+  that writes text: 2.57 and 1.07 MB. A type by itself is 80 bytes in Debug for the empty one and 1,070 for the one with text. In Release it is
+  nothing measurable, since the calls are inlined, and each statement counts instead.
+- **Waffle's cards without a copy of the script.** On a copy of Waffle a script ran for five frames both ways. Every card had the
+  same count and value, and one more had its value: a card behind `=>`, where the copy had no room to say it. 320 lines
+  (`noted_code`, `noted_build`) become 60 that say where the cards are.
+- **Also:** an `Optional[T]` had a `@format` whatever `T` was, so asking first was no use (`docs/standard-changes.md`).
+
 ---
 
 ## Stage 24: Collections of things that can't be copied

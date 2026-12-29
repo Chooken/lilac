@@ -18,11 +18,13 @@ use lilac_toml::{Entry as TomlEntry, Table, Value, ValueKind};
 
 mod imports;
 mod ios;
+mod notes;
 mod renamed;
 mod test;
 
 pub use imports::{Import, ImportKind};
 pub use ios::{Devices, InfoValue, Ios, IosManifest, Orientation, WRITTEN_INFO};
+pub use notes::NotedFiles;
 pub use renamed::Renamed;
 pub use test::TestCode;
 
@@ -70,6 +72,8 @@ pub enum Kind {
     Namespaces,
     /// An array of functions, by their paths in the manifest's code.
     Functions,
+    /// An array of the project's files, relative to its root.
+    Files,
     /// A `[renamed]` entry: a table of old names and new ones.
     Renames,
     /// A table of `Info.plist` keys, each a string, a boolean or an array
@@ -225,6 +229,14 @@ pub const SETTINGS: &[Setting] = &[
         default: Some("true"),
         flag: Some("--check-unused="),
         about: "Check the parts of libraries the program does not use too. Off makes `lilac build` quicker; `lilac check` and `lilac test` check them whatever this says.",
+    },
+    Setting {
+        section: "build",
+        key: "notes",
+        kind: Kind::Files,
+        default: Some("[]"),
+        flag: Some("--notes="),
+        about: "Files whose functions say what they do as they run, by calling the program's `@note`, such as \"Enemies/bat.lilac\".",
     },
     Setting {
         section: "build",
@@ -576,6 +588,8 @@ pub struct Manifest {
     pub debug_info: Option<Spanned<bool>>,
     /// `build.check-unused`.
     pub check_unused: Option<Spanned<bool>>,
+    /// `build.notes`.
+    pub notes: Option<NotedFiles>,
     /// `build.dir`, as written.
     pub build_dir: Option<Spanned<PathBuf>>,
     /// `build.emit`.
@@ -626,6 +640,7 @@ impl Manifest {
             overflow_checks: None,
             debug_info: None,
             check_unused: None,
+            notes: None,
             build_dir: None,
             emit: None,
             code_model: None,
@@ -852,6 +867,7 @@ impl Reader<'_> {
                 let read = self.boolean(&name, value);
                 self.manifest.check_unused = read.map(|value| Spanned { value, span });
             }
+            "notes" => self.manifest.notes = self.noted_files(&name, value),
             "dir" => {
                 let read = self.folder(&name, value, false);
                 self.manifest.build_dir = read.map(|value| Spanned { value, span });
@@ -1443,6 +1459,8 @@ pub struct Overrides {
     pub debug_info: Option<bool>,
     /// `--check-unused=`.
     pub check_unused: Option<bool>,
+    /// `--notes=`, in order: they replace the manifest's.
+    pub notes: Vec<String>,
     /// `--build-dir=`.
     pub build_dir: Option<PathBuf>,
     /// `--lib=Name=dir`, in order: each replaces the manifest's `Name`.
@@ -1498,6 +1516,8 @@ pub struct Settings {
     /// Whether `build` checks what no program uses of a library:
     /// `--check-unused=` over `build.check-unused`, else on.
     pub check_unused: Option<bool>,
+    /// The files to note: `--notes=` over `build.notes`.
+    pub notes: Option<NotedFiles>,
     /// The build folder.
     pub build_dir: Option<PathBuf>,
     /// The mounted libraries.
@@ -1550,12 +1570,12 @@ impl Settings {
             overflow_checks: overrides.overflow_checks,
             debug_info: overrides.debug_info,
             check_unused: overrides.check_unused,
+            notes: NotedFiles::from_flags(&overrides.notes),
             build_dir: overrides.build_dir.clone(),
             emit: overrides.emit.unwrap_or_default(),
             code_model: overrides.code_model,
             cpu: overrides.cpu.unwrap_or_default(),
             link_script: overrides.link_script.clone(),
-            natvis: None,
             link_entry: overrides.link_entry.clone(),
             libc: overrides.libc,
             linker: overrides
@@ -1650,6 +1670,9 @@ impl Settings {
             is_library: manifest.says_only_library(),
             ..renamed
         });
+        if self.notes.is_none() {
+            self.notes.clone_from(&manifest.notes);
+        }
         if overrides.emit.is_none() {
             self.emit = spanned_value(manifest.emit.as_ref()).unwrap_or_default();
         }

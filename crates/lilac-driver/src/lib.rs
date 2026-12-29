@@ -22,6 +22,7 @@ mod builds;
 pub mod builtin;
 mod fixes;
 mod imports;
+mod notes;
 mod outside;
 mod renames;
 mod report;
@@ -284,6 +285,9 @@ pub struct Config {
     /// not use. On, but for a `lilac build` told otherwise
     /// (`build.check-unused`).
     pub check_unused: bool,
+    /// The files whose functions call `@note` (`build.notes`), their spans in
+    /// [`Session::source_map`].
+    pub notes: Vec<lilac_manifest::Spanned<String>>,
     /// Whether the next compile may start from what this one knew
     /// ([`Session::last`]): that of a compiler that stays open.
     pub keep_compile: bool,
@@ -376,6 +380,7 @@ impl Default for Config {
             verify_ir: cfg!(debug_assertions),
             debug_info: false,
             check_unused: true,
+            notes: Vec::new(),
             keep_compile: false,
             libraries: Vec::new(),
             imports: Vec::new(),
@@ -707,6 +712,7 @@ impl Session {
             // A test build may have no `main`: its `@entry` is dropped.
             require_entry: self.config.require_entry && !self.config.testing,
             check_unused: self.config.check_unused,
+            notes: self.noted_files(&project),
             retain: self.config.keep_compile,
             cancel: self.config.cancel.clone(),
         };
@@ -716,6 +722,9 @@ impl Session {
         }
 
         let mut resolved = lilac_resolve::resolve(&project, &mut self.diags);
+        if !options.notes.is_empty() {
+            self.check_note_hooks(&resolved);
+        }
         self.report(Stage::Resolve, DONE);
         self.report(Stage::Conditions, StageEvent::Begin);
         let mut types = lilac_ty::Types::new();

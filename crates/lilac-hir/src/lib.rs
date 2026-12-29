@@ -53,6 +53,12 @@ pub const PLATFORM_HOOKS: [(&str, &str); 7] = [
 /// in place of `panic: `: which thread it is, for one.
 pub const PANIC_HEAD_HOOK: &str = ".lilac.panic_head";
 
+/// The hook a build with `build.notes` calls as a function or a statement of the
+/// files it names begins, and with what a statement made. That one is generic,
+/// as no other top-level hook may be: there is one `@note`, which is never
+/// looked up by a type.
+pub const NOTE_HOOK: &str = "@note";
+
 /// The optional platform hooks a shared library exports, by their fixed
 /// symbol, with the C symbol each is exported as.
 pub const LIBRARY_HOOKS: [(&str, &str); 2] = [
@@ -709,6 +715,10 @@ pub enum HirStmt {
     },
     /// A nested `{ }` scope.
     Block(HirBlock),
+    /// A call of the program's `@note` (`build.notes`). The ownership pass
+    /// passes it by, so moves, drops and borrows are those of a build without
+    /// it; what follows references and threads takes it as the call it is.
+    Note(HirExpr),
 }
 
 /// One statement `match` arm.
@@ -1187,7 +1197,9 @@ macro_rules! walkers {
             pub fn $walk_exprs(& $($mut)? self, f: &mut dyn FnMut(& $($mut)? HirExpr)) {
             for stmt in & $($mut)? self.stmts {
                 match stmt {
-                    HirStmt::Let { value, .. } | HirStmt::Expr(value) => value.$walk(f),
+                    HirStmt::Let { value, .. }
+                    | HirStmt::Expr(value)
+                    | HirStmt::Note(value) => value.$walk(f),
                     HirStmt::MultiLet { call, .. } => call.$walk(f),
                     HirStmt::Assign { place, value, .. } => {
                         place.$walk(f);

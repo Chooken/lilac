@@ -42,6 +42,7 @@ mod listed;
 mod literals;
 mod liveness;
 mod memory;
+mod notes;
 mod own;
 mod ownership;
 mod paths;
@@ -79,7 +80,7 @@ use lilac_error::{codes, Diagnostic, Diags, ErrorGuaranteed};
 use lilac_hir::{FuncKey, HirFunc, HirProgram};
 use lilac_resolve::{ArmId, DefId, DefKind, Origin, Resolved};
 use lilac_span::hash::{HashMap, HashSet};
-use lilac_span::{FileId, Span};
+use lilac_span::{FileId, SourceFile, Span};
 use lilac_target::Target;
 use lilac_ty::{Builtin, FuncSig, TypeId, TypeKind, TypeRef, Types};
 use sink::{Pending, Sink};
@@ -118,6 +119,9 @@ pub struct Options {
     /// Whether to check what a mounted library declares and nothing uses
     /// (`build.check-unused`). When not, a mistake in it goes unreported.
     pub check_unused: bool,
+    /// The files whose functions call `@note` (`build.notes`), when the program
+    /// has one.
+    pub notes: HashMap<FileId, Arc<SourceFile>>,
     /// Whether to keep what is known for the next check ([`recheck()`]).
     pub retain: bool,
     /// Stops the check when set (a newer compile is due): the worklist
@@ -603,9 +607,9 @@ impl Checker<'_> {
                 && def
                     .parent
                     .is_some_and(|parent| !self.res.def(parent).generic_params.is_empty());
-            if !(matches!(def.kind, DefKind::Func(_)) || member_hook)
-                || self.generics.instantiated.contains(&id)
-            {
+            let is_checked =
+                matches!(def.kind, DefKind::Func(_)) || member_hook || self.is_note_hook(id);
+            if !is_checked || self.generics.instantiated.contains(&id) {
                 continue;
             }
             let args = self.template_args(id);

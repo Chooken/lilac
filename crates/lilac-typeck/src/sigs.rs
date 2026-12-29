@@ -63,7 +63,8 @@ impl Checker<'_> {
     pub(crate) fn collect_sig(&mut self, def: DefId) -> Option<FuncSig> {
         let d = self.res.def(def);
         let decl = d.func()?.clone();
-        if matches!(d.kind, DefKind::Hook(_)) && !d.generic_params.is_empty() {
+        let is_generic = matches!(d.kind, DefKind::Hook(_)) && !d.generic_params.is_empty();
+        if is_generic && !self.is_note_hook(def) {
             self.diags.emit(
                 Diagnostic::error(
                     codes::E052,
@@ -183,6 +184,10 @@ impl Checker<'_> {
         for &def in hooks {
             if is_read_hook(&self.res.def(def).name) {
                 self.check_thread_hook(def);
+            }
+            if self.is_note_hook(def) {
+                self.collect_note(def, self.work.park_hooks || self.waits_for_use(def));
+                continue;
             }
             let d = self.res.def(def);
             let generic_owner = d

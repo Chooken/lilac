@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use lilac_const::{BadKind, ConstantPanic};
 use lilac_error::{Diagnostic, Diags};
 use lilac_hir::{HirExprKind, HirProgram, HirStmt};
+use lilac_span::hash::HashMap;
 use lilac_span::SourceMap;
 use lilac_ty::Types;
 
@@ -24,6 +25,7 @@ fn run_native(
         target: target_of_width(native_bits),
         require_entry: false,
         check_unused: true,
+        notes: HashMap::default(),
         cancel: None,
     };
     let checked = crate::check(&res, &mut types, &mut diags, options);
@@ -3317,6 +3319,7 @@ fn a_cancelled_check_stops() {
         target: lilac_target::Target::default(),
         require_entry: false,
         check_unused: true,
+        notes: HashMap::default(),
         cancel: Some(Arc::new(AtomicBool::new(true))),
     };
     let checked = crate::check(&res, &mut types, &mut diags, options);
@@ -4202,6 +4205,7 @@ fn bad_constants(src: &str) -> Vec<(String, BadKind)> {
         target: target_of_width(64),
         require_entry: false,
         check_unused: true,
+        notes: HashMap::default(),
         cancel: None,
     };
     let checked = crate::check(&res, &mut Types::new(), &mut diags, options);

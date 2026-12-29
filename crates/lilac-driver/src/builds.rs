@@ -169,6 +169,7 @@ impl Session {
             target: facts.target,
             require_entry: false,
             check_unused: true,
+            notes: lilac_span::hash::HashMap::default(),
             retain: false,
             cancel: self.config.cancel.clone(),
         }

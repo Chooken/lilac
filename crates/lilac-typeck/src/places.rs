@@ -610,6 +610,10 @@ impl Pass<'_, '_> {
                 self.expr(&mut expr, false);
                 out.push(HirStmt::Expr(expr));
             }
+            HirStmt::Note(call) => {
+                self.note_lent(call.span);
+                out.push(HirStmt::Note(call));
+            }
             HirStmt::Return(span) | HirStmt::Fail(span) => {
                 let fails = matches!(stmt, HirStmt::Fail(_));
                 self.returns_never(span, "it returns here");

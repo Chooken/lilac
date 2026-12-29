@@ -211,22 +211,24 @@ MemoryView[T]: scoped structure {
         slice = self.memory.slice(Range.of(self.front, self.back))
     }
 
-    @format: function (self: readonly MemoryView[T], out: ref Formatter) nothing {
-        out.write_bytes("[")
+    if @has_hook(@format, function (readonly T, ref Formatter) nothing) {
+        @format: function (self: readonly MemoryView[T], out: ref Formatter) nothing {
+            out.write_bytes("[")
 
-        index: Int = 0
+            index: Int = 0
 
-        loop if index < self.get_count() {
+            loop if index < self.get_count() {
 
-            if index != 0 {
-                out.write_bytes(", ")
+                if index != 0 {
+                    out.write_bytes(", ")
+                }
+
+                out.write($"{self.read(index)}")
+
+                index += 1
             }
 
-            out.write($"{self.read(index)}")
-
-            index += 1
+            out.write_bytes("]")
         }
-
-        out.write_bytes("]")
     }
 }

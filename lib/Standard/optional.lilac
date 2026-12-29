@@ -132,14 +132,17 @@ Optional[T]: either {
         }
     }
 
-    /// `Some(value)` or `None`; usable when `T` copies and has a `@format`
-    /// (checked where it is used).
-    @format: function (self: readonly Optional[T], out: ref Formatter) nothing {
-        match self {
-            .Some -> some_value: T {
-                out.write($"Some({some_value})")
+    if can_write_value[T]() {
+        /// `Some(value)` or `None`, for a `T` with a `@format`.
+        @format: function (self: readonly Optional[T], out: ref Formatter) nothing {
+            match self {
+                .Some -> some_value: readonly T {
+                    out.write_bytes("Some(")
+                    write_value[T](some_value, ref out)
+                    out.write_bytes(")")
+                }
+                .None => out.write_bytes("None")
             }
-            .None => out.write_bytes("None")
         }
     }
 

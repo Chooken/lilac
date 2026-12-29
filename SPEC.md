@@ -2274,7 +2274,8 @@ arguments (an operator, a conversion, a direct `@hook(...)` call): a
 `@on_drop`, `@on_copy` and `@on_override` are checked with the instance,
 since every drop or copy of the type uses them. A hook no instance uses is
 checked like an unused generic, with `T` left abstract.
-A top-level hook may not be generic: a blanket `@add[T](T, T)` stays `E052`.
+A top-level hook may not be generic: a blanket `@add[T](T, T)` stays `E052`. The one
+exception is `@note` ([Notes](#notes)).
 
 ### Any type at all
 
@@ -2330,7 +2331,8 @@ Hook bindings must be concrete. No conversion, operator, or RAII hook may declar
 generic parameters or mention an unsubstituted generic parameter in its signature —
 a blanket `@add[T](T, T)` is rejected with `E052`. Compatibility checking is then
 always an exact registry lookup over concrete signatures, never
-instantiation-time proving. The one allowance is hooks declared inside a generic
+instantiation-time proving. (`@note`, [Notes](#notes), may be generic: a program has one,
+and nothing looks it up by a type.) The one other allowance is hooks declared inside a generic
 body: they monomorphize with the parent and register once per concrete
 instantiation, so `GenBox[T]` can still define `@on_drop` for each
 `GenBox[@bit32]`-style instance. Hooks written explicitly against concrete
@@ -2803,6 +2805,49 @@ them, or exports them for another program to; a runtime library (normally
   it defines is kept. A missing `@exit` or `@compiler_print` is declared as
   an external symbol under its fixed name, so the panics of code linked into
   another program resolve against that program's hooks.
+
+### Notes
+
+A build can have some files say what they do as they run, for an editor that shows it beside the
+code. `build.notes` in `lilac.toml` names them, or `--notes=` for one run, each from the
+project's root on (a library's from its name on). In those, and nowhere else, the
+compiler calls the program's `@note`:
+
+```lilac
+// A function or a statement begins, here.
+@note: function (file: @byte_buffer, line: @bit_native, column: @bit_native) nothing { /* ... */ }
+
+// The statement here made this.
+@note[T]: function (
+    file: @byte_buffer,
+    line: @bit_native,
+    column: @bit_native,
+    made: readonly T
+) nothing { /* ... */ }
+```
+
+- **The program defines both**, or a library it mounts does: `Standard` has none, since a
+  program has only one of each (`E034`). With files to note, a missing one is `E033`. Another shape
+  is `E022`. What it does with what it is told is up to it.
+- **`@note[T]` is the only top-level hook that may be generic.** Every other hook is found by the types
+  it takes, where a generic one could fit anything. There is one `@note`, so there is nothing to find.
+  It gets the value itself and not its text, so it can tell what it is, with the reflection tests.
+- **What begins:** each function and closure with a block, at its name or its first word, and each
+  statement, before it does anything. So the last one that was said to begin is where a program stopped.
+  A `=>` function has no statements.
+- **What was made:** each new variable, at its name, and the place that an assignment (`=`, `+=`, or
+  one with an `else`) set, at the start of the statement. A reference is only another
+  name, so making or pointing one says nothing; assigning through it does. Nothing is said for a
+  scoped value, which cannot be a generic argument, for `@uninitialized()`, or for a place reached
+  through a call (`list.get(0) = 1`), which would have to be called again.
+- **It changes nothing the program does.** `made` is lent where it lies: nothing is copied or moved,
+  and what drops does so when it did. The rest is what `@note` does itself: a `@format` that prints, or
+  panics, does so when `@note` writes the value.
+- **`@note` is a call like any other** for what it changes: a reference into a global that it changes is
+  `E099`, and one that threads share is `E103`.
+- **It never notes itself.** While a thread runs `@note`, nothing is noted on that thread, whatever it calls.
+  A `@note`'s own statements are never noted.
+- **Without files to note there is no call**, and the program is byte for byte what it is with no `@note`.
 
 ### A machine with no OS
 

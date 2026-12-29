@@ -701,6 +701,7 @@ impl Checker<'_> {
                     return None;
                 }
                 let mut stmts = Vec::new();
+                self.note_begins(closure.keyword, &mut stmts);
                 self.check_stmts(inner, &block.stmts, &mut stmts);
                 let span = block.span;
                 return Some((HirBlock { stmts, span }, returns));

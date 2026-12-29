@@ -32,6 +32,9 @@ target = "host"
 # (--check-unused=). Off makes `lilac build` quicker; `lilac check` and
 # `lilac test` check them whatever this says.
 check-unused = true
+# Files that say what they do as they run, by calling the program's
+# `@note` (--notes=), such as "Enemies/bat.lilac".
+notes = []
 # Where builds go, relative to this file (--build-dir=).
 dir = "build"
 # "program", "library" for a shared library, or "object" to stop at the

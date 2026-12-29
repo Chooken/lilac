@@ -109,6 +109,7 @@ Common flags:
 | `--watch` | Stay open and build again each time a file is saved (`lilac build` only). |
 | `--watch=until-input-ends` | The same for a program that starts `lilac`, such as an editor: it stops when its standard input ends, and prints `build finished` or `build failed` on standard output after each build. |
 | `--check-unused=off` | Leave out the parts of libraries the program doesn't use when checking: a quicker build. `lilac check` and `lilac test` always check everything. |
+| `--notes=<file>` | Have this file say what it does as it runs, by calling the program's `@note`: for an editor that shows it. May be given again for more files; `--notes=` alone notes none. |
 | `-q`, `--timings` | Print nothing, or print how long each stage took, and which generics and functions are the biggest. |
 | `--verify-ir` | Check the code the compiler makes before writing it: finds compiler bugs, never the program's. On in a compiler built for debugging. |
 
@@ -202,6 +203,7 @@ args = ["-lm", "vendor/libgreet.a"]
 | `build.mode` | `"debug"`, `"release"`, `"release-small"` | `"debug"` | `--mode=`, `--release` |
 | `build.target` | a triple, or `"host"` | `"host"` | `--target=` |
 | `build.stack-traces` | `true` or `false` | on in debug builds only | `--stack-traces=` |
+| `build.notes` | files that say what they do as they run, by calling the program's `@note`, such as `"Enemies/bat.lilac"` | `[]` | `--notes=` |
 | `build.dir` | where builds go | `"build"` | `--build-dir=` |
 | `build.emit` | `"program"`, `"library"` (a shared library showing only its `export`s), `"object"` | `"program"` | `--emit=` |
 | `build.code-model` | `"small"`, `"kernel"`, `"medium"`, `"large"` | the target's | `--code-model=` |

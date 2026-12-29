@@ -12,6 +12,7 @@ use lilac_ty::{FuncSig, TypeId, TypeRef};
 use crate::closures::Bound;
 use crate::copying::CopyRules;
 use crate::hooks::Hooks;
+use crate::notes::NoteHooks;
 use crate::ownership::Waiting;
 use crate::{aliases, generics, reflect, Instance, TypeState};
 
@@ -28,6 +29,8 @@ pub(crate) struct Declarations {
     pub failed_sigs: HashSet<DefId>,
     /// The concrete hook table.
     pub hooks: Hooks,
+    /// The program's `@note`s.
+    pub notes: NoteHooks,
     /// Declared types of module constants.
     pub const_types: HashMap<DefId, TypeRef>,
     /// The type of the value each generic parameter takes that takes one, by

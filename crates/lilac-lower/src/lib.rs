@@ -29,6 +29,7 @@ mod equality;
 mod expr;
 mod globals;
 mod intrinsics;
+mod notes;
 mod numeric;
 mod ownership;
 mod shares;
@@ -108,6 +109,7 @@ pub fn lower(
     for share in shares {
         lower.join(share, &mut joined);
     }
+    lower.add_noting();
     let roots = hir
         .roots
         .iter()
@@ -196,6 +198,7 @@ impl<'a> Lower<'a> {
             names: HashMap::default(),
             target,
             checks: true,
+            notes: false,
             module: LirModule::new(target),
             layouts: Arc::default(),
             data_names: HashMap::default(),
@@ -309,6 +312,8 @@ struct Lower<'a> {
     target: Target,
     /// Whether the program checks for its own mistakes as it runs.
     checks: bool,
+    /// Whether something lowered here calls `@note`.
+    notes: bool,
     /// What was lowered so far; its layouts are in `layouts`.
     module: LirModule,
     /// Each layout, by name. This and the other [`Arc`]s are whole before the
@@ -633,7 +638,7 @@ fn stmt_span(stmt: &HirStmt) -> Span {
             file: place.span.file,
         },
         HirStmt::Let { value, .. } | HirStmt::Assign { value, .. } => value.span,
-        HirStmt::Expr(expr) => expr.span,
+        HirStmt::Expr(expr) | HirStmt::Note(expr) => expr.span,
         HirStmt::Return(span)
         | HirStmt::Fail(span)
         | HirStmt::Break(span)

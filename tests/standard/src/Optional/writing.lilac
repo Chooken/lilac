@@ -1,0 +1,83 @@
+// `Optional` and `Result` write what they hold where that has a `@format`, and have
+// none themselves where it has none.
+
+using Standard
+using Standard.Collections
+using Standard.Testing
+
+copies: Int = 0
+
+Copied: structure {
+    value: Int
+
+    @on_copy: function (self) copy: Copied {
+        copies += 1
+        copy = Copied { value = self.value }
+    }
+
+    @format: function (self: readonly Copied, out: ref Formatter) nothing {
+        out.write($"copied {self.value}")
+    }
+}
+
+// It drops and has no copy hook, so it only moves.
+Moved: structure {
+    value: Int
+
+    @on_drop: function (self) nothing {}
+
+    @format: function (self: readonly Moved, out: ref Formatter) nothing {
+        out.write($"moved {self.value}")
+    }
+}
+
+// Its `@format` could change it.
+Changing: structure {
+    value: Int
+
+    @format: function (self, out: ref Formatter) nothing {
+        self.value += 1
+        out.write($"changing {self.value}")
+    }
+}
+
+// It only moves, so its `@format` can't be given a copy either.
+Both: structure {
+    value: Int
+
+    @on_drop: function (self) nothing {}
+
+    @format: function (self, out: ref Formatter) nothing {
+        out.write($"both {self.value}")
+    }
+}
+
+Silent: structure {
+    value: Int
+}
+
+writes[T]: function () Bool => @has_hook(@format, function (readonly T, ref Formatter) nothing)
+
+test "what is held is written where it is" {
+    before: Int = copies
+    copied: Optional[Copied] = .Some(Copied { value = 1 })
+    moved: Optional[Moved] = .Some(Moved { value = 2 })
+    result: Result[Copied, Moved] = .Error(Moved { value = 3 })
+    expect_text($"{copied} {moved} {result}", "Some(copied 1) Some(moved 2) Error(moved 3)")
+    expect_equal(copies, before)
+}
+
+test "a format that may change what it writes gets a copy" {
+    changing: Optional[Changing] = .Some(Changing { value = 1 })
+    result: Result[Changing, Int] = .Ok(Changing { value = 5 })
+    expect_text($"{changing} {changing} {result}", "Some(changing 2) Some(changing 2) Ok(changing 6)")
+}
+
+test "a container says whether it can be written" {
+    expect(writes[Optional[Int]]() and writes[Result[Int, String]]())
+    expect(writes[Array[Int, 2]]() and writes[UnsafeSlice[Int]]())
+    expect(not writes[Optional[Silent]]() and not writes[Optional[Optional[Silent]]]())
+    expect(not writes[Result[Int, Silent]]() and not writes[Result[Silent, Int]]())
+    expect(not writes[Optional[Both]]())
+    expect(not writes[Array[Silent, 2]]() and not writes[UnsafeSlice[Silent]]())
+}

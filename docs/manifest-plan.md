@@ -110,6 +110,7 @@ args = ["-lm", "vendor/libgreet.a"]
 | `build.stack-traces` | a boolean | on in `debug` only | `--stack-traces=on\|off` | `build` |
 | `build.debug-info` | a boolean | on in `debug` only | `--debug-info=on\|off` | `build` |
 | `build.check-unused` | a boolean | `true` | `--check-unused=on\|off` | `build` |
+| `build.notes` | an array of files | `[]` | `--notes=`, instead of the array | `build` and `check` |
 | `build.dir` | a folder | `"build"` | `--build-dir=` | `build`; every load skips it |
 | `libraries.<Name>` | `"folder"`, `{ path = "folder" }` or `{ bundled = true }` | none | `--lib=Name=dir` | all |
 | `link.libc` | a boolean | `false` | `--libc[=on\|off]` | all, since it sets `@builtin.Target.libc` |

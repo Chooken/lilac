@@ -751,6 +751,7 @@ fn an_empty_manifest_is_the_defaults() {
             overflow_checks: None,
             debug_info: None,
             check_unused: Some(true),
+            notes: None,
             build_dir: Some(dir.join("build")),
             libraries: Vec::new(),
             libc: Some(false),
@@ -789,6 +790,7 @@ stack-traces = false
 overflow-checks = true
 debug-info = false
 check-unused = false
+notes = [\"a.lilac\", \"./Parts/b.lilac\"]
 dir = \"out\"
 emit = \"object\"
 code-model = \"kernel\"
@@ -810,6 +812,12 @@ fn full() -> Manifest {
     )
 }
 
+/// The files that `settings` notes.
+fn noted(settings: &Settings) -> Vec<&str> {
+    let files = settings.notes.iter().flat_map(|notes| &notes.files);
+    files.map(|file| file.value.as_str()).collect()
+}
+
 #[test]
 fn the_manifest_over_the_defaults() {
     let settings = Settings::resolve(Some(&full()), &Overrides::default(), host());
@@ -825,6 +833,7 @@ fn the_manifest_over_the_defaults() {
     assert_eq!(settings.overflow_checks, Some(true));
     assert_eq!(settings.debug_info, Some(false));
     assert_eq!(settings.check_unused, Some(false));
+    assert_eq!(noted(&settings), ["a.lilac", "Parts/b.lilac"]);
     assert_eq!(settings.build_dir, Some(dir.join("out")));
     assert_eq!(
         settings.libraries,
@@ -851,6 +860,7 @@ fn every_flag_overrides_its_key() {
         overflow_checks: Some(false),
         debug_info: Some(true),
         check_unused: Some(true),
+        notes: vec!["b.lilac".to_owned(), ".\\c\\d.lilac".to_owned()],
         build_dir: Some(PathBuf::from("elsewhere")),
         libraries: vec![
             ("Json".to_owned(), PathBuf::from("other/json")),
@@ -876,6 +886,14 @@ fn every_flag_overrides_its_key() {
     assert_eq!(settings.overflow_checks, Some(false));
     assert_eq!(settings.debug_info, Some(true));
     assert_eq!(settings.check_unused, Some(true));
+    // They are instead of the manifest's, and an empty one is none at all.
+    assert_eq!(noted(&settings), ["b.lilac", "c/d.lilac"]);
+    let none = Overrides {
+        notes: vec![String::new()],
+        ..Overrides::default()
+    };
+    let none = Settings::resolve(Some(&full()), &none, host());
+    assert!(noted(&none).is_empty());
     // A flag's path is the working folder's, not the manifest's.
     assert_eq!(settings.build_dir, Some(PathBuf::from("elsewhere")));
     // `--lib` replaces a name in place and adds the others.

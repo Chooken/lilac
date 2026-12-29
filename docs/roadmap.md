@@ -175,8 +175,8 @@ other panic still ends the program.
 ## Stage 32: An API for tools that read and change code
 
 The plan is `docs/code-api-plan.md`. Waffle's visual editor has a lexer, a parser, a guess at types and an
-interpreter of its own, because it can't ask. In steps: the whole tree of a file (M), what it means (M), changes (L),
-trying a function (L), and what a running program made (M).
+interpreter of its own, because it can't ask. In steps: the whole tree of a file (M), what it means (M), changes (L)
+and trying a function (L).
 
 ---
 

@@ -401,6 +401,7 @@ impl Checker<'_> {
                     // Set until a `fail` clears it.
                     stmts.push(set_flag(failure.flag, true, block.span));
                 }
+                self.note_begins(span, &mut stmts);
                 self.check_stmts(&mut fcx, &block.stmts, &mut stmts);
                 Some(HirBlock {
                     stmts,
@@ -492,6 +493,8 @@ impl Checker<'_> {
         let mut reached = true;
         let start = self.assume(fcx, &[]);
         for (index, stmt) in stmts.iter().enumerate() {
+            self.note_statement(stmt, out);
+            let from = out.len();
             self.check_stmt(fcx, stmt, out);
             let proved = std::mem::take(&mut fcx.proved);
             if let (Stmt::If { .. }, Some(HirStmt::If { cond, .. })) = (stmt, out.last()) {
@@ -509,6 +512,7 @@ impl Checker<'_> {
                         .push(Span::new(first.lo.0, last.hi.0, first.file));
                 }
             }
+            self.note_made(fcx, stmt, from, out);
         }
         self.unassume(fcx, start);
     }
@@ -520,7 +524,10 @@ impl Checker<'_> {
         }
         fcx.open(stmt.span());
         let mut stmts = Vec::new();
+        self.note_statement(stmt, &mut stmts);
+        let from = stmts.len();
         self.check_stmt(fcx, stmt, &mut stmts);
+        self.note_made(fcx, stmt, from, &mut stmts);
         fcx.close();
         HirBlock {
             stmts,

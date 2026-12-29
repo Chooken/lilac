@@ -1,0 +1,25 @@
+using Standard
+
+// A `@note` that looks at everything it is given, as an editor's would, and shows none of
+// it: what a program does must be the same with it (`crates/lilac-cli/tests/notes.rs`).
+
+private {
+    LINES: thread_local Int = 0
+    LETTERS: thread_local Int = 0
+}
+
+@note: function (file: @byte_buffer, line: @bit_native, column: @bit_native) nothing {
+    LINES = LINES.wrapping_add(line as Int)
+}
+
+@note[T]: function (
+    file: @byte_buffer,
+    line: @bit_native,
+    column: @bit_native,
+    made: readonly T
+) nothing {
+    if @has_hook(@format, function (readonly T, ref Formatter) nothing) {
+        text: String = $"{made}"
+        LETTERS = LETTERS.wrapping_add(text.get_count())
+    }
+}

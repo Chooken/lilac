@@ -116,6 +116,24 @@ Formatter: scoped structure {
     }
 }
 
+private {
+    // Whether something that holds a `T` can write it.
+    can_write_value[T]: function () @bit8 =>
+        @has_hook(@format, function (readonly T, ref Formatter) nothing)
+            or @has_hook(@format, function (ref T, ref Formatter) nothing) and @is_copyable(T)
+
+    // Writes a value that something else holds. A `@format` that takes a plain `ref`
+    // may change what it writes, so that one gets a copy.
+    write_value[T]: function (value: readonly T, out: ref Formatter) nothing {
+        if @has_hook(@format, function (readonly T, ref Formatter) nothing) {
+            out.write(value)
+        } else if @is_copyable(T) {
+            copy: T = value
+            out.write(copy)
+        }
+    }
+}
+
 // The bit containers format as unsigned decimal.
 @format: function (value: readonly @bit8, out: ref Formatter) nothing {
     write_unsigned(ref out, @extend_zero(value), 0xA)

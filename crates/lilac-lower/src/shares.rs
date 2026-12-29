@@ -19,6 +19,7 @@ use crate::Lower;
 /// What one run of functions was lowered to.
 pub(crate) struct Share {
     module: LirModule,
+    notes: bool,
     variables: HashMap<String, Vec<LirVariable>>,
 }
 
@@ -59,6 +60,7 @@ impl Lower<'_> {
         }
         Share {
             module: lower.module,
+            notes: lower.notes,
             variables: lower.variables,
         }
     }
@@ -118,6 +120,7 @@ impl Lower<'_> {
         }
         self.module.assembly.extend(module.assembly);
         self.variables.extend(share.variables);
+        self.notes |= share.notes;
     }
 }
 

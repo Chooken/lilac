@@ -362,7 +362,7 @@ impl<'w, 'c, 'a> Walk<'w, 'c, 'a> {
                 self.bind(locals, call);
             }
             HirStmt::Assign { place, value, old } => self.assign(place, value, old),
-            HirStmt::Expr(value) => self.eval(value),
+            HirStmt::Expr(value) | HirStmt::Note(value) => self.eval(value),
             HirStmt::Drop { drops, span } => {
                 for drop in drops {
                     // An `@on_drop` of its own may read what it points at.

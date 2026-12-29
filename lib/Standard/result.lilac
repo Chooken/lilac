@@ -57,15 +57,20 @@ Result[T, E]: either {
         fail
     }
 
-    /// `Ok(value)` or `Error(error)`; usable when `T` and `E` copy and have
-    /// a `@format` (checked where it is used).
-    @format: function (self: readonly Result[T, E], out: ref Formatter) nothing {
-        match self {
-            .Ok -> ok_value: T {
-                out.write($"Ok({ok_value})")
-            }
-            .Error -> why: E {
-                out.write($"Error({why})")
+    if can_write_value[T]() and can_write_value[E]() {
+        /// `Ok(value)` or `Error(error)`, for a `T` and an `E` with a `@format`.
+        @format: function (self: readonly Result[T, E], out: ref Formatter) nothing {
+            match self {
+                .Ok -> ok_value: readonly T {
+                    out.write_bytes("Ok(")
+                    write_value[T](ok_value, ref out)
+                    out.write_bytes(")")
+                }
+                .Error -> why: readonly E {
+                    out.write_bytes("Error(")
+                    write_value[E](why, ref out)
+                    out.write_bytes(")")
+                }
             }
         }
     }

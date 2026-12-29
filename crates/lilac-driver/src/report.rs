@@ -357,7 +357,8 @@ impl Values<'_, '_> {
             | HirStmt::Return(_)
             | HirStmt::Fail(_)
             | HirStmt::Break(_)
-            | HirStmt::Continue(_) => {}
+            | HirStmt::Continue(_)
+            | HirStmt::Note(_) => {}
         }
     }
 

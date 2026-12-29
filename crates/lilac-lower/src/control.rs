@@ -231,6 +231,7 @@ impl Lower<'_> {
                 els,
             } => self.lower_match(state, func, scrutinee, arms, els),
             HirStmt::Block(block) => self.lower_block(state, func, block),
+            HirStmt::Note(call) => self.lower_note(state, func, call),
         }
         if state.open {
             let temps: Vec<(PlaceName, TypeRef)> = state.scopes[scope].temps[mark..]

@@ -292,7 +292,7 @@ impl<'c, 'a> Builder<'c, 'a> {
                     self.bind(at, locals, call);
                 }
                 HirStmt::Assign { place, value, .. } => self.assign(at, place, value),
-                HirStmt::Expr(value) => self.expr(at, value),
+                HirStmt::Expr(value) | HirStmt::Note(value) => self.expr(at, value),
                 HirStmt::If { cond, then, els } => {
                     self.expr(at, cond);
                     self.block(at, then);

@@ -252,6 +252,39 @@ out the same, only sooner. Your own code is always checked, used or not.
 `lilac check`, `lilac test` and the editor check everything whatever the setting
 says, so run one of them before you share a library you've changed.
 
+## A program that says what it does
+
+An editor can show beside your code what each line did, if the program tells it. Name the files
+to watch, and the compiler calls your `@note` each time a function or a statement in them begins, and
+once more with what the statement made:
+
+```lilac,ignore
+@note: function (file: @byte_buffer, line: @bit_native, column: @bit_native) nothing {
+    print_line($"line {line}")
+}
+
+@note[T]: function (
+    file: @byte_buffer,
+    line: @bit_native,
+    column: @bit_native,
+    made: readonly T
+) nothing {
+    if @has_hook(@format, function (readonly T, ref Formatter) nothing) {
+        print_line($"line {line} made {made}")
+    }
+}
+```
+
+```text,varies
+lilac build --notes=game.lilac
+```
+
+or put `notes = ["game.lilac"]` under `[build]` in `lilac.toml`. You write both `@note`s yourself, since only you know
+where it should go: `Standard` has none. A long loop calls them very often, so keep little, and write
+text only when somebody looks.
+
+Your program does exactly what it does without them. When no file is named, they're no code at all.
+
 ## Where builds go
 
 Everything a build makes goes in the project's `build` folder:

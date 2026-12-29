@@ -26,6 +26,15 @@ impl Session {
             }
             test
         });
+        self.config.notes = settings.notes.clone().map_or_else(Vec::new, |mut notes| {
+            if !notes.source.is_empty() {
+                let file = self.source_map.add_file(MANIFEST_FILE, &notes.source);
+                for name in &mut notes.files {
+                    name.span.file = file;
+                }
+            }
+            notes.files
+        });
         self.config.usings = settings.usings.as_ref().map_or_else(Vec::new, |globals| {
             let file = self.source_map.add_file(MANIFEST_FILE, &globals.source);
             let moved = |span: Span| Span::new(span.lo.0, span.hi.0, file);

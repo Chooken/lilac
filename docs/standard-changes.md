@@ -867,6 +867,16 @@ and `tests/standard/src/Collections/for_each.lilac`.
 - **Why.** `docs/roadmap-done.md`, 30.3: `save` and `load` for any type (30.4) and the profiler (33) stand on them.
 - **Tests.** `tests/standard`'s `Bytes`, `Json` and `Floats.short`, `bench/saving`.
 
+## A container has a `@format` only when what it holds has one
+
+- **What.** The `@format` of `Optional`, `Result`, `Array`, `MemoryView` and `UnsafeSlice` is there
+  only for elements that have one, so `@has_hook(@format, ...)` is right about them. It said yes for an
+  `Optional[File]`, and writing one was then an error.
+- **Also.** Writing an `Optional` or a `Result` no longer copies what it holds, so one of what only moves can be written. A `@format`
+  that takes a plain `self` could change it, and still gets a copy.
+- **Why.** `docs/roadmap-done.md`, 32.6: a `@note` is given values of every type, and asks first.
+- **Tests.** `tests/standard`'s `Optional`, and `tests/language` with every file noted (`crates/lilac-cli/tests/notes.rs`).
+
 ## Which system calls don't count for a test
 
 - **What.** `lilac.toml`'s `[test]` lists the functions of `Standard` that call the system but give a

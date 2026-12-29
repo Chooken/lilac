@@ -191,9 +191,11 @@ Array[T, N: Int]: structure {
         }
     }
 
-    /// The elements in brackets: `[1, 2, 3]`.
-    @format: function (self: readonly Array[T, N], out: ref Formatter) nothing {
-        out.write($"{self.view()}")
+    if @has_hook(@format, function (readonly T, ref Formatter) nothing) {
+        /// The elements in brackets: `[1, 2, 3]`.
+        @format: function (self: readonly Array[T, N], out: ref Formatter) nothing {
+            out.write($"{self.view()}")
+        }
     }
 
     /// Tells [`Saving.Saver`] that `save` writes one value and no fields.

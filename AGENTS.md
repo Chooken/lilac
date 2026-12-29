@@ -580,6 +580,15 @@
   since `JsonWriter.number` writes it as it is.
 - `float_format.lilac` tries a number of few digits without its large integers first (`write_float_short`, `parse_float_short`), where
   one rounding is exact. `float_format_differential.rs` compares with Rust.
+- Notes (`build.notes`, `--notes=`; SPEC "Notes"; `lilac-driver/src/notes.rs`,
+  `lilac-typeck/src/notes.rs`, `lilac-lower/src/notes.rs`): in the files of `Options::notes`,
+  `check_stmts` puts a `HirStmt::Note` (a call of the program's `@note`) before each statement and after
+  one that made something; an editor's compile has none. **The ownership pass and `last_uses` pass it by**, so it
+  moves and keeps nothing; `stays.rs`, `races` and `live_at` take it as the call it is. A new pass must pick
+  one of the two. It reads only what was just set, never through a call. `@note[T]` is the one top-level hook with
+  parameters of its own (`Declarations::notes`, outside the hook table). Lowering calls it only while the thread-local
+  `.lilac.noting` is 0. `crates/lilac-cli/tests/notes.rs` runs `tests/language` with every file noted
+  (`tests/libs/Noting`).
 - `thread_local` globals (`docs/roadmap-done.md` 9.14; `ItemKind::Global`,
   `HirGlobal` and `LirGlobal` each say so, `Checker::is_thread_local`):
   lowered like any global, and the backend gives them the trace head's
