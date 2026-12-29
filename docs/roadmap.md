@@ -151,9 +151,25 @@ the runner looks for a smaller input that fails too, and shows that one.
 
 ### 23.3 `lilac fix` follows a new name (S)
 
-`lilac fix` itself [is done](roadmap-done.md). What is left is that `Standard` can say
-what something renamed is called now, and `lilac fix` follows it. How it says so has to be
-decided before it is built.
+`lilac fix` itself [is done](roadmap-done.md). What is left is that a library can say what
+something renamed is called now, and `lilac fix` follows it. Agreed: a list in the library's
+`lilac.toml`, with no new syntax, the same for every library.
+
+```toml
+[renamed."0.3"]
+"Standard.Math.lerp" = "Standard.Math.mix"
+"Standard.Text" = "Standard.Strings"
+```
+
+- **It stays short.** An entry for a type or a namespace covers everything in it. Entries are
+  grouped by the version that renamed them, and a group goes when it is two releases old. A
+  project older than that is updated one release at a time.
+- **It can't go stale.** Checking the library is an error where a new name isn't there, or an
+  old one still is. So a name that changes twice has its entry changed, not a second one.
+- Only public names, and only the name: changed arguments aren't said here.
+- The compiler reads it only when a name is missing. The error says the new name, and that fix is sure.
+- **Done when** the old names of the last few renames update a small project, and running it
+  twice changes nothing the second time.
 
 ---
 
