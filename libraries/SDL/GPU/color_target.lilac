@@ -23,6 +23,9 @@ ColorTarget: scoped structure {
     /// Whether a texture the GPU still reads hands back fresh memory
     /// instead of waiting. Only with `.Clear` or `.DontCare`.
     cycle: Bool
+    /// What the samples of `texture` become one texel of at the end, with
+    /// `.Resolve` or `.ResolveAndStore`. Any other `store` ignores it.
+    resolve: readonly Texture
 
     new: function (texture: readonly Texture) target: ColorTarget {
         target = ColorTarget {
@@ -33,6 +36,22 @@ ColorTarget: scoped structure {
             store = .Store
             clear_color = Color.TRANSPARENT
             cycle = false
+            resolve = ref texture
+        }
+    }
+
+    /// The same for a texture with several samples per texel. They become one
+    /// in `resolve` at the end, and are kept as well, for a later pass.
+    resolving: function (texture: readonly Texture, resolve: readonly Texture) target: ColorTarget {
+        target = ColorTarget {
+            texture = ref texture
+            level = 0
+            layer = 0
+            load = .Load
+            store = .ResolveAndStore
+            clear_color = Color.TRANSPARENT
+            cycle = false
+            resolve = ref resolve
         }
     }
 
@@ -68,7 +87,7 @@ ColorTarget: scoped structure {
         target.cycle = cycle
     }
 
-    /// The `SDL_GPUColorTargetInfo`, with no resolve texture.
+    /// The `SDL_GPUColorTargetInfo`.
     to_c: function (self: readonly ColorTarget) info: C.SDL_GPUColorTargetInfo {
         info = C.SDL_GPUColorTargetInfo {
             texture = ref self.texture.raw()
@@ -84,6 +103,10 @@ ColorTarget: scoped structure {
             cycle_resolve_texture = false
             padding1 = 0
             padding2 = 0
+        }
+
+        if self.store == .Resolve or self.store == .ResolveAndStore {
+            info.resolve_texture = ref self.resolve.raw()
         }
     }
 }
