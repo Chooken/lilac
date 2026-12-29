@@ -52,6 +52,7 @@ pub mod render;
 mod requirements;
 pub mod roots;
 pub mod server;
+pub mod trees;
 pub mod workspace;
 
 /// Runs the server over `connection` until the client sends `exit`.

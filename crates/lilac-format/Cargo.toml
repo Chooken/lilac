@@ -9,6 +9,7 @@ lilac-error = { path = "../lilac-error" }
 lilac-lex = { path = "../lilac-lex" }
 lilac-parse = { path = "../lilac-parse" }
 lilac-span = { path = "../lilac-span" }
+lilac-tree = { path = "../lilac-tree" }
 
 [lints]
 workspace = true

@@ -1,6 +1,6 @@
 //! What goes on a line of its own, and where a blank line goes.
 
-use lilac_ast::Body;
+use lilac_ast::NodeKind;
 use lilac_lex::TokenKind;
 
 use crate::page::{Kind, Page, Piece, Role};
@@ -207,7 +207,7 @@ struct Part {
     start: usize,
     end: usize,
     /// What holds it: none for the file.
-    holder: Option<Body>,
+    holder: Option<NodeKind>,
 }
 
 /// Every part, in the order they start.
@@ -264,9 +264,9 @@ fn space_out(page: &mut Page) {
         let mut before = parts[..index].iter().rev();
         let before = before.find(|before| before.end == above(page, part.start));
         match part.holder {
-            Some(Body::Block) => set_apart_statement(page, part, before),
-            Some(Body::Match) => {}
-            Some(Body::Type | Body::Items) | None => set_apart_item(page, part),
+            Some(NodeKind::Block) => set_apart_statement(page, part, before),
+            Some(NodeKind::Arms) => {}
+            _ => set_apart_item(page, part),
         }
     }
     part_long_runs(page, &parts);
@@ -377,7 +377,9 @@ fn is_function(page: &Page, part: &Part) -> bool {
 fn part_long_runs(page: &mut Page, parts: &[Part]) {
     let mut run: Vec<&Part> = Vec::new();
     let mut last_end = None;
-    let statements = parts.iter().filter(|part| part.holder == Some(Body::Block));
+    let statements = parts
+        .iter()
+        .filter(|part| part.holder == Some(NodeKind::Block));
     for part in statements {
         let top = above(page, part.start);
         let is_simple = !(part.start..part.end).any(|at| page.pieces[at].opens_body());

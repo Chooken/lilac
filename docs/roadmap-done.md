@@ -3248,6 +3248,27 @@ joined first. A panic in a library that was loaded still ends the program.
 
 The rest of it is on the roadmap.
 
+### 32.1 The tree of a file (M)
+
+**Done** (2026-12-29). A program can ask for all of a file as a tree: its statements, values and names, with the comments, and with
+code that is broken. The compiler's own parser makes it, so there is no second one to teach new syntax.
+
+- **`libraries/Lilac` has it** as `CodeTree` and `Node`: `file.ask_tree()`, or `CodeReader` for code that is in no file.
+  `code.ask_public_items("Waffle.Game")` lists what a namespace offers, with its documentation. In C it is `lilac_compiler_read`, and the
+  door is at version 2.
+- **Every byte is in it.** All 13.8 MB of code here, in Waffle and in The Lost Grammar come back as they were, and so do 3,000
+  files damaged at random.
+- **A node outlives an edit.** Of 130,000 statements that single random edits should have left alone, 28 were lost and none was taken for
+  another one. An undo brings back what was gone. Several edits before the next look can mix some up: 80 of 226,000 after eight.
+- **It takes 14 ms after an edit**, and 1.4 MB, for Waffle's largest file (142 KB). A normal build does no
+  work for it: `lilac check` of a small program takes 0.42 s with and without.
+- **`lilac fmt` lays out by it**, in place of marks that the parser made for it alone. The marks are gone.
+- **Waffle's cards read their code with it**, on a copy so far: `Flow/tokens` and `Flow/expression` (940 lines) are gone, for 840 that
+  turn the tree into what the cards know. All words of 618 files came out the same, and of 75,355 values 78 differ. Those were
+  read wrongly before: closures, `\u{…}` in a text, and values inside of a list. A value takes 14 µs, where it took 3.
+
+It has run on Windows only.
+
 ### 32.3 `lilac fmt` (M)
 
 **Done** (2026-12-29). `lilac fmt` lays out a project's code in one style, with no settings. The

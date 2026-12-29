@@ -1,0 +1,332 @@
+using Standard
+using Standard.Collections
+using Standard.Json
+using Standard.Memory
+
+/// All of a file's code as a tree of [Node]s, as it was when it was asked for
+/// ([CodeFile.ask_tree]).
+///
+/// Everything in the file is in it: the comments too, and code with mistakes, where a node of
+/// kind `Error` is what can't be read. So the text can be put together again from its pieces.
+///
+/// It never changes. After an edit there is a new one, and [CodeTree.same] finds a node of an
+/// older one in it. Copies are the same tree. Places in the text are counted in bytes.
+CodeTree: structure {
+    private {
+        data: Shared[TreeData]
+    }
+
+    /// A tree of no code at all.
+    empty: function () CodeTree => CodeTree.from_json(.Null)
+
+    /// The file: the node that everything is in.
+    root: function (self: readonly CodeTree) Node => Node { tree = self, row = 0 }
+
+    /// The text it was made from.
+    get_text: function (self: readonly CodeTree) String => self.data.read().text
+
+    /// What a node of an older or newer tree of the same file is in this one. Fails when it isn't
+    /// there.
+    ///
+    /// A node is the same one wherever it moved to, and also when something in it changed. Of two
+    /// lines that say the same, only the order tells which one is which.
+    same: function (self: readonly CodeTree, node: readonly Node) found: Node else nothing {
+        data: readonly TreeData = ref self.data.read()
+        other: readonly TreeData = ref node.tree.data.read()
+
+        // Loose code has none, and is in no other tree.
+        if data.workspace != other.workspace or data.workspace == "" {
+            fail
+        }
+
+        id: Int = other.nodes.read(node.row).id
+        row: Int = data.ids.index_of(id) else fail
+        found = Node { tree = self, row = row }
+    }
+
+    /// The smallest node at the byte `offset`: around it, or just before or behind it.
+    node_at: function (self: readonly CodeTree, offset: Int) Node =>
+        self.node_around(Range.of(offset, offset))
+
+    /// The smallest node around all bytes of `range`, such as what somebody has selected.
+    node_around: function (self: readonly CodeTree, range: Range) node: Node {
+        data: readonly TreeData = ref self.data.read()
+        row: Int = 0
+
+        candidate: Int = 1
+        loop if candidate < data.nodes.read(row).next {
+            place: Range = data.range_of(candidate)
+
+            if place.min() <= range.min() and place.max() >= range.max() {
+                row = candidate
+                candidate += 1
+            } else {
+                candidate = data.nodes.read(candidate).next
+            }
+        }
+
+        node = Node { tree = self, row = row }
+    }
+
+    /// All functions that are declared in the file, those of types and hooks too, in the order of
+    /// the text.
+    functions: function (self: readonly CodeTree) List[Node] => self.nodes_of(.Function)
+
+    /// All nodes of one kind, in the order of the text.
+    nodes_of: function (self: readonly CodeTree, kind: NodeKind) found: List[Node] {
+        found = List[Node].new()
+        data: readonly TreeData = ref self.data.read()
+
+        row: Int = 0
+        loop if row < data.nodes.get_count() {
+            if data.nodes.read(row).kind == kind {
+                found.add(Node { tree = self, row = row })
+            }
+
+            row += 1
+        }
+    }
+
+    private {
+        // Of a file that can't be read it is empty.
+        from_json: function (json: readonly JsonValue) CodeTree =>
+            CodeTree { data = Shared[TreeData].new(TreeData.from_json(json)) }
+    }
+}
+
+/// A word, a number, a bracket or a comment in the code.
+Piece: structure {
+    /// What it is.
+    kind: PieceKind
+    /// What it says.
+    text: String
+    /// The bytes of the text where it is.
+    range: Range
+}
+
+private {
+    NodeRow: structure {
+        kind: NodeKind
+        part: NodePart
+        // It stays with the node, and no other one in the workspace has it.
+        id: Int
+        // The node around it, and its own row for the file.
+        parent: Int
+        // Its pieces: from `first` up to `end`.
+        first: Int
+        end: Int
+        // The row behind all that are in it.
+        next: Int
+    }
+
+    PieceRow: structure {
+        kind: PieceKind
+        start: Int
+        end: Int
+    }
+
+    TreeData: structure {
+        // Numbers of nodes count only among trees of one workspace.
+        workspace: String
+        text: String
+        pieces: List[PieceRow]
+        nodes: List[NodeRow]
+        // Those of `nodes` again, to search in.
+        ids: List[Int]
+        // Where each line begins.
+        lines: List[Int]
+
+        from_json: function (json: readonly JsonValue) data: TreeData {
+            data = TreeData {
+                workspace = text_in(json, "workspace")
+                text = text_in(json, "text")
+                pieces = List[PieceRow].new()
+                nodes = List[NodeRow].new()
+                ids = List[Int].new()
+                lines = List[Int].new()
+            }
+
+            data.read_pieces(text_in(json, "pieces"))
+            data.read_nodes(text_in(json, "nodes"))
+            data.find_lines()
+        }
+
+        read_pieces: function (self, written: String) nothing {
+            numbers: List[Int] = numbers_in(written)
+            end: Int = 0
+
+            at: Int = 0
+            loop if at + 2 < numbers.get_count() {
+                start: Int = end + numbers.read(at)
+                end = start + numbers.read(at + 1)
+                self.pieces.add(PieceRow {
+                    kind = PieceKind.from_int(numbers.read(at + 2))
+                    start = start
+                    end = end
+                })
+                at += 3
+            }
+        }
+
+        // One around others comes before them, so those that aren't over yet are around the next.
+        read_nodes: function (self, written: String) nothing {
+            numbers: List[Int] = numbers_in(written)
+            open: List[Int] = List[Int].new()
+            id: Int = 0
+            first: Int = 0
+
+            at: Int = 0
+            loop if at + 4 < numbers.get_count() {
+                id += numbers.read(at + 2)
+                first += numbers.read(at + 3)
+
+                row: Int = self.nodes.get_count()
+                self.close_until(ref open, first)
+                parent: Int = 0
+
+                if open.last() -> around: ref Int {
+                    parent = around
+                }
+
+                self.ids.add(id)
+
+                self.nodes.add(NodeRow {
+                    kind = NodeKind.from_int(numbers.read(at))
+                    part = NodePart.from_int(numbers.read(at + 1))
+                    id = id
+                    parent = parent
+                    first = first
+                    end = first + numbers.read(at + 4)
+                    next = 0
+                })
+
+                open.add(row)
+                at += 5
+            }
+
+            // There always is a file.
+            if self.nodes.get_count() == 0 {
+                self.ids.add(-1)
+
+                self.nodes.add(NodeRow {
+                    kind = .File
+                    part = .Item
+                    id = -1
+                    parent = 0
+                    first = 0
+                    end = 0
+                    next = 1
+                })
+            }
+
+            self.close_until(ref open, Int.MAX)
+        }
+
+        // Takes out those that end before piece `first`: all behind them is in none of them.
+        close_until: function (self, open: ref List[Int], first: Int) nothing {
+            loop if open.last() -> last: ref Int {
+                row: Int = last
+
+                if self.nodes.read(row).end > first {
+                    return
+                }
+
+                self.nodes.get(row).next = self.nodes.get_count()
+                open.remove(open.get_count() - 1)
+            }
+        }
+
+        find_lines: function (self) nothing {
+            self.lines.add(0)
+            offset: Int = 0
+
+            bytes: StringByteView = self.text.bytes()
+            loop if bytes.next() -> byte: Byte {
+                offset += 1
+
+                if letter_of(byte) == '\n' {
+                    self.lines.add(offset)
+                }
+            }
+        }
+
+        range_of: function (self: readonly TreeData, row: Int) range: Range {
+            node: readonly NodeRow = ref self.nodes.read(row)
+
+            if node.first == node.end {
+                range = Range.of(0, 0)
+                return
+            }
+
+            start: Int = self.pieces.read(node.first).start
+            range = Range.of(start, self.pieces.read(node.end - 1).end)
+        }
+
+        text_in: function (self: readonly TreeData, range: Range) String =>
+            String.from_bytes_lossy(self.text.bytes().view(range).unsafe_slice())
+
+        piece: function (self: readonly TreeData, row: Int) piece: Piece {
+            own: readonly PieceRow = ref self.pieces.read(row)
+            range: Range = Range.of(own.start, own.end)
+            piece = Piece { kind = own.kind, text = self.text_in(range), range = range }
+        }
+
+        // The line of a byte, from 0 on.
+        line_at: function (self: readonly TreeData, offset: Int) line: Int {
+            line = 0
+
+            end: Int = self.lines.get_count()
+            loop if end - line > 1 {
+                middle: Int = (line + end) / 2
+
+                if self.lines.read(middle) <= offset {
+                    line = middle
+                } else {
+                    end = middle
+                }
+            }
+        }
+
+        place_at: function (self: readonly TreeData, offset: Int) place: CodePlace {
+            line: Int = self.line_at(offset)
+            start: Int = self.lines.read(line)
+            before: String = self.text_in(Range.of(start, offset))
+            place = CodePlace.at_byte(before, offset - start)
+            place.line = line + 1
+        }
+    }
+
+    // The numbers of a text that has them as source maps do: five bits to a letter, the
+    // lowest first, and one more that says whether another letter follows. The lowest bit of a
+    // number is its sign.
+    numbers_in: function (written: readonly String) numbers: List[Int] {
+        numbers = List[Int].new()
+        number: Int = 0
+        place: Int = 1
+
+        letters: StringByteView = written.bytes()
+        loop if letters.next() -> letter: Byte {
+            digit: Int = digit_of(letter)
+            number += (digit % 32) * place
+            place *= 32
+
+            if digit < 32 {
+                numbers.add(if number % 2 == 1 then -(number / 2) else number / 2)
+                number = 0
+                place = 1
+            }
+        }
+    }
+
+    // `A` to `Z`, `a` to `z`, `0` to `9`, `+` and `/`.
+    digit_of: function (letter: Byte) Int =>
+        if letter >= 97
+            then letter as Int - 97 + 26
+        else if letter >= 65
+            then letter as Int - 65
+        else if letter >= 48
+            then letter as Int - 48 + 52
+        else if letter == 43
+            then 62
+        else 63
+}

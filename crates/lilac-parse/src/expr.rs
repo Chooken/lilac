@@ -1,6 +1,6 @@
 //! Expressions: operators by precedence, postfix chains and primaries.
 
-use lilac_ast::{BinOp, Expr, FStrPart, StructField, Type, TypeShape};
+use lilac_ast::{BinOp, Expr, FStrPart, NodeKind, Part, StructField, Type, TypeShape};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_lex::{Token, TokenKind};
 use lilac_span::Span;
@@ -37,6 +37,7 @@ impl Parser {
             return Ok(expr);
         }
         self.recover();
+        self.done(NodeKind::Error, before);
         let span = if self.pos == before {
             self.peek().span
         } else {
@@ -60,15 +61,20 @@ impl Parser {
         diags: &mut lilac_error::Diags,
         min_power: u8,
     ) -> Result<Expr, ErrorGuaranteed> {
+        let first = self.pos;
         self.chain(diags, |p, diags, chain| {
             let mut expr = p.parse_unary(diags)?;
             while let Some(power) = binary_power(p.peek().kind) {
                 if power < min_power || p.negative_arm_follows() {
                     break;
                 }
+                let is_cast = p.peek().kind == TokenKind::KwAs;
+                p.part(if is_cast { Part::Value } else { Part::Left });
                 let op = p.bump();
                 let wrapped = if let Some(bin) = binary_op(op.kind) {
                     let rhs = p.parse_binary(diags, power + 1)?;
+                    p.part(Part::Right);
+                    p.link_done(chain, NodeKind::Binary, first);
                     Expr::BinOp {
                         span: join_spans(expr.span(), rhs.span()),
                         lhs: Box::new(expr),
@@ -77,6 +83,8 @@ impl Parser {
                     }
                 } else {
                     let ty = p.parse_type(diags);
+                    p.part(Part::Type);
+                    p.link_done(chain, NodeKind::Cast, first);
                     Expr::Cast(Box::new(expr), Box::new(ty), op.span)
                 };
                 expr = p.link(diags, chain, op.span, wrapped);
@@ -96,11 +104,18 @@ impl Parser {
                 p.peek().kind,
                 TokenKind::Minus | TokenKind::KwRef | TokenKind::KwNot
             ) {
-                prefixes.push(p.bump());
+                prefixes.push((p.pos, p.bump()));
             }
             let mut expr = p.parse_postfix(diags)?;
-            for prefix in prefixes.into_iter().rev() {
+            for (first, prefix) in prefixes.into_iter().rev() {
                 let span = join_spans(prefix.span, expr.span());
+                p.part(Part::Value);
+                let kind = match prefix.kind {
+                    TokenKind::Minus => NodeKind::Negate,
+                    TokenKind::KwNot => NodeKind::Not,
+                    _ => NodeKind::Reference,
+                };
+                p.link_done(chain, kind, first);
                 let wrapped = match prefix.kind {
                     TokenKind::Minus => Expr::Call {
                         callee: Box::new(Expr::Ident("@negate".to_owned(), prefix.span)),
@@ -135,18 +150,20 @@ impl Parser {
         diags: &mut lilac_error::Diags,
         chain: &mut Chain,
     ) -> Result<Expr, ErrorGuaranteed> {
+        let first = self.pos;
         let mut expr = self.parse_primary(diags)?;
         loop {
             match self.peek().kind {
                 // A `.` on a new line starts the next match arm (`.Tag`), not
                 // a member access.
                 TokenKind::Dot if !self.peek().newline_before => {
+                    self.part(Part::Owner);
                     let dot = self.bump();
                     // A `.` with no name after it (mid-edit) accesses an
                     // empty name, so the rest still parses and the editor
                     // can complete it.
                     let field = if self.name_follows() {
-                        self.bump()
+                        self.bump_name()
                     } else {
                         self.nameless(diags, dot.span, "member name after `.`");
                         Token::new(
@@ -157,6 +174,7 @@ impl Parser {
                             self.file,
                         )
                     };
+                    self.link_done(chain, NodeKind::Member, first);
                     let span = join_spans(expr.span(), field.span);
                     let member = Expr::Member {
                         obj: Box::new(expr),
@@ -167,7 +185,9 @@ impl Parser {
                 }
                 TokenKind::LParen => {
                     let at = self.peek().span;
+                    self.part(Part::Callee);
                     let call = self.finish_call(diags, expr, Vec::new())?;
+                    self.link_done(chain, NodeKind::Call, first);
                     expr = self.link(diags, chain, at, call);
                 }
                 TokenKind::LBrace => {
@@ -186,15 +206,19 @@ impl Parser {
                         },
                     };
                     let at = self.peek().span;
+                    self.part(Part::Type);
                     let literal = self.parse_struct_lit(diags, ty)?;
+                    self.link_done(chain, NodeKind::Build, first);
                     expr = self.link(diags, chain, at, literal);
                 }
                 TokenKind::LBracket => {
                     let open = self.peek().span;
+                    self.part(Part::Callee);
                     let generic_args = self.parse_generic_args(diags)?;
                     if self.peek().kind == TokenKind::LParen {
                         let at = self.peek().span;
                         let call = self.finish_call(diags, expr, generic_args)?;
+                        self.link_done(chain, NodeKind::Call, first);
                         expr = self.link(diags, chain, at, call);
                         continue;
                     }
@@ -203,6 +227,7 @@ impl Parser {
                     // literal head (`Box[T] { ... }`) or a generic function's
                     // instance (`ref id[T]`). Past anything but a path it can
                     // only be an instance (`ref Box[T].convert[U]`).
+                    self.link_done(chain, NodeKind::Instance, first);
                     let Some((name, name_span)) = path_of(&expr) else {
                         let span = join_spans(expr.span(), self.prev_span());
                         let instance = Expr::Instance {
@@ -239,6 +264,7 @@ impl Parser {
             let before = self.pos;
             if let Ok(arg) = self.with_struct_lit(true, |p| p.parse_argument(diags)) {
                 args.push(arg);
+                self.part(Part::Argument);
                 if self.peek().kind == TokenKind::Comma {
                     self.bump();
                 } else if self.peek().kind != TokenKind::RParen {
@@ -260,6 +286,8 @@ impl Parser {
                 if self.pos == before {
                     self.pos += 1;
                 }
+                self.done(NodeKind::Error, before);
+                self.part(Part::Argument);
                 // The failed argument already reported the malformed tail;
                 // continue only when a separator is actually present, never
                 // emit a follow-on `,`/`)` diagnostic.
@@ -294,15 +322,33 @@ impl Parser {
         if !self.short_closure_follows() {
             return self.parse_expr(diags);
         }
-        self.nested(
+        let first = self.pos;
+        let closure = self.nested(
             diags,
             Self::skip_expr,
             |span| Expr::Error { span },
             Self::parse_short_closure,
-        )
+        )?;
+        self.expr_done(&closure, first);
+        Ok(closure)
     }
 
     pub(crate) fn parse_primary(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+    ) -> Result<Expr, ErrorGuaranteed> {
+        let first = self.pos;
+        let is_group = self.peek().kind == TokenKind::LParen;
+        let expr = self.parse_primary_body(diags)?;
+        if is_group && !matches!(expr, Expr::Closure(_)) {
+            self.done(NodeKind::Group, first);
+        } else {
+            self.expr_done(&expr, first);
+        }
+        Ok(expr)
+    }
+
+    fn parse_primary_body(
         &mut self,
         diags: &mut lilac_error::Diags,
     ) -> Result<Expr, ErrorGuaranteed> {
@@ -331,6 +377,7 @@ impl Parser {
                     return self.parse_function_value(diags, token.span);
                 }
                 let expr = self.with_struct_lit(true, |p| p.parse_expr(diags))?;
+                self.part(Part::Value);
                 self.expect(diags, TokenKind::RParen, "`)` to close group")?;
                 Ok(expr)
             }
@@ -349,7 +396,7 @@ impl Parser {
                     self.nameless(diags, token.span, "tag name after `.`");
                     return Ok(Expr::Tag(String::new(), token.span));
                 }
-                let tag = self.bump();
+                let tag = self.bump_name();
                 let span = join_spans(token.span, tag.span);
                 Ok(Expr::Tag(tag.text, span))
             }
@@ -372,7 +419,11 @@ impl Parser {
             span.hi.0 as usize,
             self.file,
         );
+        // `@` and the name were read.
+        let first = self.pos - 2;
         let ty = self.parse_array_type(diags, &token)?;
+        self.done(NodeKind::Type, first);
+        self.part(Part::Type);
         if self.peek().kind != TokenKind::LBrace {
             return Err(Self::err(
                 diags,
@@ -407,7 +458,9 @@ impl Parser {
                     self.peek(),
                 ));
             }
+            let first = self.pos;
             let name = self.expect(diags, TokenKind::Ident, "field name")?;
+            self.name_done(first);
             let colon = (self.peek().kind == TokenKind::Colon).then(|| self.bump().span);
             if colon.is_none() {
                 self.expect(diags, TokenKind::Eq, "`=` after field name")?;
@@ -430,6 +483,8 @@ impl Parser {
                 );
             }
             let value = value?;
+            self.part(Part::Value);
+            self.done(NodeKind::FieldValue, first);
             fields.push(StructField {
                 name: name.text,
                 span: join_spans(name.span, value.span()),
@@ -492,7 +547,8 @@ impl Parser {
     ) -> Result<Expr, ErrorGuaranteed> {
         let recoveries = self.recoveries;
         let cond = self.with_struct_lit(false, |p| p.parse_expr(diags))?;
-        let captures = self.parse_captures(diags)?;
+        self.part(Part::Condition);
+        let captures = self.parse_captures(diags, Part::Capture)?;
         if self.peek().kind == TokenKind::LBrace {
             return Err(Self::err(
                 diags,
@@ -517,13 +573,16 @@ impl Parser {
         let (then, els) = if self.peek().kind == TokenKind::KwThen {
             self.bump();
             let then = self.parse_expr(diags)?;
+            self.part(Part::Body);
             let els = if self.peek().kind == TokenKind::KwElse {
                 self.bump();
-                else_captures = self.parse_captures(diags)?;
+                else_captures = self.parse_captures(diags, Part::ElseCapture)?;
                 if !else_captures.is_empty() {
                     self.expect(diags, TokenKind::FatArrow, "`=>` after `else` captures")?;
                 }
-                self.parse_expr(diags)?
+                let els = self.parse_expr(diags)?;
+                self.part(Part::Else);
+                els
             } else {
                 missing(self, diags, "`else` in `if` value")
             };
@@ -560,13 +619,16 @@ impl Parser {
                     });
                 }
                 TokenKind::LBrace => {
+                    let first = self.pos;
                     let open = self.bump();
                     let expr = self.with_struct_lit(true, |p| p.parse_expr(diags))?;
+                    self.part(Part::Value);
                     if matches!(self.peek().kind, TokenKind::Colon | TokenKind::Comma) {
                         self.format_spec(diags);
                     }
                     let close =
                         self.expect(diags, TokenKind::RBrace, "`}` to close f-string hole")?;
+                    self.done(NodeKind::Hole, first);
                     parts.push(FStrPart::Hole {
                         expr,
                         span: join_spans(open.span, close.span),

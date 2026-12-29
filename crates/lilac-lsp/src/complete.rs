@@ -12,7 +12,7 @@ use lilac_ast::{FuncType, Param, Type as AstType, TypeShape};
 use lilac_driver::Analysis;
 use lilac_hir::intrinsics::Intrinsic;
 use lilac_hir::{Layout, LocalSite, MemberReceiver};
-use lilac_resolve::{DefId, DefKind, Lookup, NsId, Segment, Visibility};
+use lilac_resolve::{DefId, DefKind, Lookup, NsId, Resolved, Segment, Visibility};
 use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::FileId;
 use lilac_ty::{TypeKind, TypeRef};
@@ -271,25 +271,10 @@ impl<'a> Scope<'a> {
 
     /// An item's completion entry.
     fn item_entry(&self, id: DefId) -> Option<Entry> {
-        let info = self.retained.index.defs.get(&id)?;
         let resolved = &self.analysis.resolved;
-        let kind = match &resolved.def(id).kind {
-            // `@from_values`: a literal calls it.
-            DefKind::Func(_) if info.name.starts_with('@') => return None,
-            DefKind::Func(_) if info.parent.is_some() => CompletionItemKind::METHOD,
-            DefKind::Func(_) => CompletionItemKind::FUNCTION,
-            DefKind::Hook(_) => return None,
-            DefKind::Object { .. } => CompletionItemKind::STRUCT,
-            DefKind::Enum { .. } => CompletionItemKind::ENUM,
-            DefKind::Alias(_) => CompletionItemKind::TYPE_PARAMETER,
-            DefKind::Const { .. } => CompletionItemKind::CONSTANT,
-            DefKind::Global { .. } => CompletionItemKind::VARIABLE,
-            DefKind::Field(_) => CompletionItemKind::FIELD,
-            DefKind::Variant { .. } => CompletionItemKind::ENUM_MEMBER,
-        };
         Some(Entry {
-            label: info.name.clone(),
-            kind,
+            label: self.retained.index.defs.get(&id)?.name.clone(),
+            kind: item_kind(self.retained, resolved, id)?,
             documentation: crate::docs::markdown(self.retained, resolved, id),
             detail: Some(render::declaration(resolved, id, 0).text),
         })
@@ -582,6 +567,58 @@ impl<'a> Scope<'a> {
             })
             .collect()
     }
+}
+
+/// What an item is; none for a hook, which nobody names.
+fn item_kind(retained: &Retained, resolved: &Resolved, id: DefId) -> Option<CompletionItemKind> {
+    let info = retained.index.defs.get(&id)?;
+    Some(match &resolved.def(id).kind {
+        // `@from_values`: a literal calls it.
+        DefKind::Func(_) if info.name.starts_with('@') => return None,
+        DefKind::Func(_) if info.parent.is_some() => CompletionItemKind::METHOD,
+        DefKind::Func(_) => CompletionItemKind::FUNCTION,
+        DefKind::Hook(_) => return None,
+        DefKind::Object { .. } => CompletionItemKind::STRUCT,
+        DefKind::Enum { .. } => CompletionItemKind::ENUM,
+        DefKind::Alias(_) => CompletionItemKind::TYPE_PARAMETER,
+        DefKind::Const { .. } => CompletionItemKind::CONSTANT,
+        DefKind::Global { .. } => CompletionItemKind::VARIABLE,
+        DefKind::Field(_) => CompletionItemKind::FIELD,
+        DefKind::Variant { .. } => CompletionItemKind::ENUM_MEMBER,
+    })
+}
+
+/// `lilac/items`: what the namespace `path` holds for everybody, in the order of its files
+/// and their lines. None when there is no such namespace. The documentation is as it was
+/// written, for whoever looks for something in it.
+#[must_use]
+pub fn public_items(retained: &Retained, path: &str) -> Option<Vec<serde_json::Value>> {
+    let resolved = &retained.session.analysis()?.resolved;
+    let namespace = resolved.ns_by_path.get(path)?;
+    let items = resolved
+        .namespaces
+        .get(namespace.0 as usize)?
+        .items
+        .values();
+    let public = items.filter(|id| resolved.def(**id).vis == Visibility::Public);
+    let mut found: Vec<_> = public
+        .filter_map(|id| {
+            let def = resolved.def(*id);
+            let place = crate::navigate::location(retained, def.span)?;
+            let item = serde_json::json!({
+                "label": retained.index.defs.get(id)?.name,
+                "kind": item_kind(retained, resolved, *id)?,
+                "detail": render::declaration(resolved, *id, 0).text,
+                "documentation": def.doc.as_ref().map(|doc| doc.text.as_str()),
+                "uri": place.uri,
+                "range": place.range,
+            });
+            let start = place.range.start;
+            Some(((place.uri, start.line, start.character), item))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    Some(found.into_iter().map(|(_, item)| item).collect())
 }
 
 /// One completion before it is placed in the document.

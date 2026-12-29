@@ -21,6 +21,7 @@ use crate::documents::{Document, Documents, Edit};
 use crate::index::Retained;
 use crate::manifest::{self, ManifestFile};
 use crate::roots::{self, canonical_file_uri};
+use crate::trees::Trees;
 
 /// Quiet time after the last change before recompiling. Requests (hover,
 /// tokens) do not extend it.
@@ -136,6 +137,8 @@ pub struct Server {
     parked: Vec<Request>,
     /// Whether compiles keep their IR stages, and whether the one held did.
     ir_view: IrView,
+    /// What `lilac/tree` was asked for.
+    trees: Trees,
     options: Options,
 }
 
@@ -235,6 +238,7 @@ impl Server {
             compiled_versions: HashMap::default(),
             parked: Vec::new(),
             ir_view: IrView::Unused,
+            trees: Trees::default(),
             options,
         };
         server.read_manifest();
@@ -400,6 +404,10 @@ impl Server {
                 )))?;
             return Ok(());
         }
+        if request.method == "lilac/tree" {
+            let result = compile::guarded(|| self.tree_response(&request));
+            return self.answer(request, result.map(|tree| Some(Ok(tree))));
+        }
         let wait = self
             .dot_completion(&request)
             .or_else(|| self.lir_wait(&request));
@@ -488,7 +496,17 @@ impl Server {
     fn respond(&self, request: Request) -> Result<(), Box<dyn Error + Send + Sync>> {
         // A handler that panics answers with an internal error, and the
         // server keeps running.
-        let response = match compile::guarded(|| self.query_response(&request)) {
+        let result = compile::guarded(|| self.query_response(&request));
+        self.answer(request, result)
+    }
+
+    /// Sends what a request led to: an answer, no such method, or a panic.
+    fn answer(
+        &self,
+        request: Request,
+        result: Result<Option<Result<serde_json::Value, String>>, String>,
+    ) -> Result<(), Box<dyn Error + Send + Sync>> {
+        let response = match result {
             Ok(Some(Ok(value))) => Response::new_ok(request.id, value),
             Ok(Some(Err(message))) => Response::new_err(request.id, REQUEST_FAILED, message),
             Ok(None) => {
@@ -662,10 +680,18 @@ impl Server {
         Ok(result.unwrap_or(null))
     }
 
-    /// The replies to completion, signature help and quick fixes (`None`
+    /// The replies to `lilac/items`, completion, signature help and quick fixes (`None`
     /// for another method).
     fn editing_response(&self, request: &Request) -> Option<Result<serde_json::Value, String>> {
         let result = match request.method.as_str() {
+            "lilac/items" => {
+                let name = request.params.get("namespace");
+                let name = name.and_then(serde_json::Value::as_str).unwrap_or("");
+                value!(self
+                    .project
+                    .as_ref()
+                    .and_then(|project| crate::complete::public_items(project, name)))
+            }
             "textDocument/completion" => {
                 let params = params!(request, lsp_types::CompletionParams);
                 let position = &params.text_document_position;
@@ -760,6 +786,29 @@ impl Server {
             .get(&canonical_file_uri(uri))
             .map(|retained| &**retained)
             .or(self.project.as_ref())
+    }
+
+    /// The `lilac/tree` reply ([`crate::trees`]): `null` for a file that can't be read.
+    fn tree_response(&mut self, request: &Request) -> serde_json::Value {
+        let params =
+            serde_json::from_value::<lsp_types::DocumentSymbolParams>(request.params.clone());
+        let Ok(uri) = params.map(|params| params.text_document.uri) else {
+            return serde_json::Value::Null;
+        };
+        let saved;
+        let text = if let Some(document) = self.documents.get(&uri) {
+            &document.text
+        } else {
+            let read = roots::url_to_path(&uri).map(std::fs::read_to_string);
+            let Some(Ok(text)) = read else {
+                return serde_json::Value::Null;
+            };
+            saved = text;
+            &saved
+        };
+        let documents = &self.documents;
+        self.trees
+            .answer(&uri, text, |file| documents.get(file).is_some())
     }
 
     /// The `lilac/lir` reply: a stage payload, or `null`.

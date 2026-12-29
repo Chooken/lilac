@@ -9,6 +9,7 @@ private {
         send_message: ref export function (CUlongLong, CString, Uint) CBool
         receive_message: ref export function (CUlongLong, CUint) CString
         is_running: ref export function (CUlongLong) CBool
+        read_code: ref export function (CString, Uint, CUint) CString
         free_message: ref export function (CString) nothing
         close_workspace: ref export function (CUlongLong) nothing
         // The functions are in it, so it goes last.
@@ -39,6 +40,7 @@ private {
             send: ref unknown = library.find("lilac_compiler_send") else fail
             receive: ref unknown = library.find("lilac_compiler_receive") else fail
             is_running: ref unknown = library.find("lilac_compiler_is_running") else fail
+            read: ref unknown = library.find("lilac_compiler_read") else fail
             free: ref unknown = library.find("lilac_compiler_free") else fail
             close: ref unknown = library.find("lilac_compiler_close") else fail
 
@@ -47,6 +49,7 @@ private {
                 send_message = send as ref export function (CUlongLong, CString, Uint) CBool
                 receive_message = receive as ref export function (CUlongLong, CUint) CString
                 is_running = is_running as ref export function (CUlongLong) CBool
+                read_code = read as ref export function (CString, Uint, CUint) CString
                 free_message = free as ref export function (CString) nothing
                 close_workspace = close as ref export function (CUlongLong) nothing
                 library = @move(library)
@@ -63,6 +66,22 @@ private {
         ) is_taken: Bool {
             size: Uint = text.bytes().get_count() as Uint
             is_taken = self.send_message(workspace, text, size)
+        }
+
+        // A tree as a message has it. Fails when the system gives no thread for a long text.
+        read: function (
+            self: readonly Compiler,
+            code: String,
+            kind: CUint
+        ) text: String else nothing {
+            message: CString = self.read_code(code, code.bytes().get_count() as Uint, kind)
+
+            if message.is_null() {
+                fail
+            }
+
+            text = $"{message}"
+            self.free_message(message)
         }
 
         // The next message, waited for at most so long. Fails when there is none.
@@ -82,5 +101,5 @@ private {
         }
     }
 
-    VERSION: CUint => 1
+    VERSION: CUint => 2
 }

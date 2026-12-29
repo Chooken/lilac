@@ -19,6 +19,7 @@ lilac-parse = { path = "../lilac-parse" }
 lilac-resolve = { path = "../lilac-resolve" }
 lilac-alloc = { path = "../lilac-alloc" }
 lilac-span = { path = "../lilac-span" }
+lilac-tree = { path = "../lilac-tree" }
 lilac-manifest = { path = "../lilac-manifest" }
 lilac-module = { path = "../lilac-module" }
 lilac-ty = { path = "../lilac-ty" }

@@ -31,14 +31,31 @@
  *                                         `failed` is there when the compiler made a
  *                                         mistake, and says what happened
  *
+ * Two requests are Lilac's own:
+ *
+ *     "lilac/tree"     { "textDocument": { "uri": … } }: all of the file's code as a tree, from
+ *                      its text alone. `text` is that text. `pieces` has three numbers for
+ *                      each word, bracket and comment: the bytes between it and the one
+ *                      before, its length, and its kind. `nodes` has five for each
+ *                      node, one around others before them: its kind, what it is to the one
+ *                      around it, how much its number and its first piece are past those of
+ *                      the node before, and how many pieces it has. The numbers are
+ *                      written as in source maps (Base64 VLQ), and the kinds are in
+ *                      `libraries/Lilac/node_kind.lilac`. A node keeps its number while the
+ *                      text changes. `workspace` is the same in all trees whose numbers
+ *                      can be compared. Null when the file can't be read
+ *     "lilac/items"    { "namespace": "A.B" }: what it has for everybody, each as a
+ *                      completion's item with a `uri` and a `range`. Null when there is
+ *                      no such namespace
+ *
  * A mistake in the compiler ends nothing: what was known before stays, and the workspace goes
  * on with the next change. It is a `window/showMessage` of type 1 (an error), or with
  * `reportChecks` the `failed` of its check. The standard error output has where it happened.
  * Two things end the whole program all the same: no memory left, and a stack that ran out, which
  * the compiler's limit on nesting is there for.
  *
- * Memory: what `lilac_compiler_receive` returns is the library's, and goes back to it with
- * `lilac_compiler_free`. What you give `lilac_compiler_send` stays yours, and isn't
+ * Memory: what `lilac_compiler_receive` and `lilac_compiler_read` return is the library's, and
+ * goes back to it with `lilac_compiler_free`. What you give a function stays yours, and isn't
  * looked at any more once it returns.
  *
  * Threads: every function may be called from any thread, and at the same time as every
@@ -59,7 +76,7 @@ extern "C" {
 #endif
 
 /* What `lilac_compiler_version` returns for this header. */
-#define LILAC_COMPILER_VERSION 1
+#define LILAC_COMPILER_VERSION 2
 
 /* The version of the library's interface. Use it only when it is the header's. */
 uint32_t lilac_compiler_version(void);
@@ -80,7 +97,13 @@ char *lilac_compiler_receive(uint64_t workspace, uint32_t milliseconds);
  * `initialize`, and when it is closed. What it said before can still be received. */
 bool lilac_compiler_is_running(uint64_t workspace);
 
-/* Frees a message that `lilac_compiler_receive` returned. Null is allowed. */
+/* Reads `length` bytes of code that is in no file of a workspace, at once: all of it as a tree,
+ * as the request `lilac/tree` answers for a file. `kind` is 0 for all of a file, 1 for statements,
+ * and 2 for values with commas between them. Code with mistakes has a tree too. Null when it isn't
+ * UTF-8. */
+char *lilac_compiler_read(const char *code, size_t length, uint32_t kind);
+
+/* Frees what `lilac_compiler_receive` or `lilac_compiler_read` returned. Null is allowed. */
 void lilac_compiler_free(char *message);
 
 /* Closes the workspace, whatever it is doing. When it returns, all of the workspace's threads

@@ -1,11 +1,12 @@
 //! A file as a list of [`Piece`]s, and the text they make.
 
-use lilac_ast::{Body, Program};
+use lilac_ast::{NodeKind, Program};
 use lilac_error::{Diagnostic, Diags};
 use lilac_lex::{Lexer, Token, TokenKind};
 use lilac_parse::Parser;
 use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::FileId;
+use lilac_tree::Tree;
 
 /// How far each level goes in.
 pub const INDENT: usize = 4;
@@ -16,6 +17,7 @@ pub struct Source {
     pub text: String,
     pub tokens: Vec<Token>,
     pub program: Program,
+    pub tree: Tree,
     /// Where each comment is.
     comments: Vec<(usize, usize)>,
 }
@@ -38,16 +40,21 @@ pub fn read(text: &str, file: FileId) -> Result<Source, Vec<Diagnostic>> {
     for problem in found {
         diags.emit(problem);
     }
-    let program = Parser::new(tokens.clone(), file).parse_program(&mut diags);
+    let mut program = Parser::new(tokens.clone(), file)
+        .with_nodes()
+        .parse_program(&mut diags);
     if diags.has_errors() {
         return Err(diags.diagnostics().to_vec());
     }
+    let parsed = std::mem::take(&mut program.nodes);
+    let tree = Tree::of(text, &tokens, &comments, parsed);
     tokens.retain(|token| token.kind != TokenKind::Eof);
     let place = |at: lilac_span::Span| (at.lo.0 as usize, at.hi.0 as usize);
     Ok(Source {
         text: text.to_owned(),
         tokens,
         program,
+        tree,
         comments: comments.iter().map(|comment| place(comment.span)).collect(),
     })
 }
@@ -55,8 +62,8 @@ pub fn read(text: &str, file: FileId) -> Result<Source, Vec<Diagnostic>> {
 /// What an opening bracket holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Role {
-    /// Parts of the program with a line each.
-    Body(Body),
+    /// Parts of the program with a line each: what this kind of node holds.
+    Body(NodeKind),
     /// The `{ … }` of a value.
     Literal,
     /// `( … )` and `[ … ]`.
@@ -387,13 +394,25 @@ pub fn operator_level(kind: TokenKind) -> Option<usize> {
 
 /// The tokens and comments of `source`, in order.
 fn pieces(source: &Source) -> Vec<Piece> {
-    let marks = &source.program.marks;
-    let starts: HashSet<usize> = marks.starts.iter().map(|at| at.0 as usize).collect();
-    let bodies: HashMap<usize, Body> = marks
-        .bodies
-        .iter()
-        .map(|(at, body)| (at.0 as usize, *body))
-        .collect();
+    let mut starts: HashSet<usize> = HashSet::default();
+    let mut bodies: HashMap<usize, NodeKind> = HashMap::default();
+    for (at, node) in source.tree.nodes.iter().enumerate() {
+        let is_body = matches!(
+            node.kind,
+            NodeKind::Block | NodeKind::Arms | NodeKind::Members | NodeKind::Items
+        );
+        if is_body {
+            bodies.insert(source.tree.place(at).0, node.kind);
+        }
+        if is_body || node.kind == NodeKind::File {
+            starts.extend(
+                source
+                    .tree
+                    .children(at)
+                    .map(|part| source.tree.place(part).0),
+            );
+        }
+    }
 
     let mut pieces: Vec<Piece> = Vec::new();
     let mut end = 0;

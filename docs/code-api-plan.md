@@ -1,7 +1,7 @@
 # Code as data: an API for tools that read and change Lilac
 
-> **Agreed** (2026-12-29), as stage 32 of the [roadmap](roadmap.md). The formatter and the notes are built. It stands on stage 31, the compiler as a
-> library. The names below are a first try.
+> **Agreed** (2026-12-29), as stage 32 of the [roadmap](roadmap.md). The tree, the formatter and the notes are built (steps 1, 3 and 6). It stands
+> on stage 31, the compiler as a library. The names in the parts that aren't built are a first try.
 
 Waffle's visual editor shows Lilac code as cards. To do that it reads Lilac by itself, with a lexer, a parser, a guess at
 types and an interpreter of its own. Whatever Lilac learns, Waffle has to learn again, and where the
@@ -63,28 +63,86 @@ the last answers stay until there are new ones.
 
 ## Reading
 
-A `Node` is a small value to keep in a list. It knows its file and version, so one from before an edit is found
-out, and `file.same(node)` finds what it is now.
+Built (step 1), in `libraries/Lilac`. `file.ask_tree()` asks for a `CodeTree`, which comes a moment later and is of one text for good. A `Node`
+is a small value to keep in a list, and belongs to its tree. After an edit, `tree.same(node)` finds in the new tree what it is now, or says
+that it is gone.
 
 ```lilac
 show_cards: function (body: Node) nothing {
-    body.children().for_each((statement: Node) {
-        match statement.kind() {
-            .If => add_split(statement.condition(), statement.lanes())
-            .Loop => add_frame(statement.body())
-            .Local => add_card(statement.name(), statement.value())
+    statements: List[Node] = body.statements()
+    statements.for_each((statement) {
+        match statement.get_kind() {
+            .If => add_split(statement.lanes())
+            .Loop => add_frame(statement.statements())
+            .Variable => add_card(statement.get_name(), statement.get_text())
         } else {
-            add_card("", statement)
+            add_card("", statement.get_text())
         }
     })
 }
 ```
 
-- **Tree:** `kind`, `parent`, `children`, `text`, `place`, and the parts of each kind by name.
+- **Tree:** `get_kind`, `parent`, `children`, `get_text`, `get_range`, and the parts of each kind by name: `condition`, `value`, `lanes`, or
+  `child_as(.Left)`.
 - **Around it:** `comments_before`, `has_empty_line_before`.
-- **Places:** `file.node_at(offset)`, and the smallest node around a selection.
-- **Declarations:** `file.functions()`, `code.public_items("Waffle.Game")` with documentation. A doc's lines can be asked for by their
-  first word (`doc.lines("Card:")`), so Waffle's sentences for cards stay beside the functions they are for. Lilac doesn't know what a card is.
+- **Places:** `tree.node_at(offset)`, and `tree.node_around(range)` for a selection.
+- **Declarations:** `tree.functions()`, `code.ask_public_items("Waffle.Game")` with documentation. A doc's lines can be asked for by their
+  first word (`node.get_documentation().lines("Card:")`), so Waffle's sentences for cards stay beside the functions they are for. Lilac doesn't know what a card is.
+- **Code in no file**, such as what somebody types into a slot: `CodeReader`, at once and without a project.
+
+### How the tree is made
+
+Looked up on 2026-12-29, before step 1. "Read" is the page or paper itself, "summary" only what a search said of it.
+
+| Who | All of the text | A node after an edit | Cost |
+|---|---|---|---|
+| [rust-analyzer's rowan](https://github.com/rust-lang/rust-analyzer/blob/master/docs/book/src/contributing/syntax.md) (read) | A tree without places, and one with places made while walking. Spaces and comments are leaves | Nothing: a place, looked up again. [Items have a number](https://github.com/rust-lang/rust-analyzer/blob/master/crates/span/src/ast_id.rs) from their kind, name and parent (read) | Remembering the second tree more than doubled the memory. Reading only a part again "doesn't actually matter much" |
+| [Roslyn](https://learn.microsoft.com/en-us/dotnet/csharp/roslyn-sdk/work-with-syntax) (read) | Spaces and comments hang on the token beside them. What is missing is an empty token, what is too much is kept | [`TrackNodes`](https://learn.microsoft.com/en-us/dotnet/api/microsoft.codeanalysis.syntaxnodeextensions) before a change of the tree itself (summary) | |
+| [SwiftSyntax](https://sources.debian.org/src/swiftlang/6.2.3-1/swift-syntax/Sources/SwiftSyntax/SyntaxIdentifier.swift) (summary) | As Roslyn | Every change of a tree gives new numbers | |
+| [tree-sitter](https://tree-sitter.github.io/tree-sitter/using-parsers/3-advanced-parsing.html) (read) | Leaves with and without a name, spaces are left out | A node that happens to be used again keeps its number, and nobody promises which. [Emacs](https://debbugs.gnu.org/db/60/60656.html) can't bring its nodes along (summary) | |
+| [Zig](https://mitchellh.com/zig/parser) (read) | Flat lists: tokens, and nodes that name tokens by number | | A few numbers a node |
+| [Hazel, September to December 2026](https://github.com/hazelgrove/hazel/pull/2593) (read) | | Compares the old and the new tree from the top: equal parts first, then what lies between them by its place | 5% of reading. **A review found 60 of 61 `let`s with another one's number**, after one was added in a long list |
+
+[truediff](https://www.pl.informatik.uni-mainz.de/files/2021/06/truediff.pdf) (summary) finds equal parts by a hash of their text, in linear time, also when they moved.
+[Wagner's thesis](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1997/5885.html) (summary) says what the best reuse is, for parsers that read a part again.
+Nothing newer was found that keeps nodes over edits of text; [tall tylr, 2025](https://arxiv.org/abs/2508.16848) (summary) is about broken code.
+
+What was taken, and what not:
+
+- **Flat lists, as Zig has.** A piece is a token or a comment, and a node is a run of pieces. The text is there once, so every byte is in the
+  tree by itself. There is no second tree with places to remember.
+- **Comments are pieces of the smallest node around them, and spaces are what lies between.** Roslyn's rule for whose a comment is belongs to
+  the question (`comments_before`), not to the tree.
+- **The compiler's own parser makes it, by saying where each thing ended.** It says so only when asked. What was finished inside of a broken
+  statement is there, which a tree made from the compiler's own wouldn't have.
+- **All of a file is read again.** It takes less than sending the answer.
+- **A number for each node, kept by comparing**: what nothing changed around first; then equal text, wherever it is now; then what the one
+  change is inside of; then what has the same name; then what has most of its words, in the same gap. **When that says nothing, the node is gone.** A wrong one is worse than none, and Hazel's shows how it comes about:
+  pairing what is left over by counting.
+- **What went away is remembered**, so an undo, a paste, and a line that was half typed for a moment give it its number back.
+- Two equal lines next to each other can't be told apart from the text alone. When one goes, the first ones stay.
+
+How well it keeps them, over thousands of random edits whose outcome is known (`crates/lilac-tree/tests/edits.rs`):
+
+| Edits before the next look | Statements that should stay | Lost | Taken for another one |
+|---:|---:|---:|---:|
+| 1 | 130,000 | 28 | 0 |
+| 2 | 145,000 | | 2 |
+| 4 | 173,000 | | 13 |
+| 8 | 226,000 | | 80 |
+
+An editor asks after each edit. Those programs are of seven words, so that many statements look alike. In real files, a random piece of damage
+leaves 97.2% of all nodes their number, and undoing it 99.96%.
+
+What it costs, on Waffle's largest files:
+
+| File | Size | Kept in memory | First | After an edit | In the asking program, from the question to the tree |
+|---|---:|---:|---:|---:|---:|
+| `scene_editor.lilac` | 142 KB | 1.4 MB | 13 ms | 14 ms | 22 ms |
+| `ui.lilac` | 117 KB | 1.2 MB | 7 ms | 9 ms | 19 ms |
+| `flow_board.lilac` | 72 KB | 0.7 MB | 4 ms | 7 ms | 11 ms |
+
+The program waits for none of it, but for the 3 to 5 ms of making the tree out of the answer.
 
 ## Meaning
 
@@ -204,8 +262,7 @@ can be given.
 
 ## Steps
 
-1. **The tree** (M). All of a file, with comments and places, and nodes that outlive an edit. *Done when* every file of `Standard`,
-   Waffle and The Lost Grammar comes back from its tree byte for byte, and `Flow/tokens` and `Flow/expression` are gone.
+1. **The tree** (M). Done: `roadmap-done.md`, 32.1.
 2. **Meaning** (M). Everything in the table but `would_accept`. *Done when* the flow tool takes every type from here,
    and a card of a function in another file has its real words.
 3. **The formatter** (M). Done: `roadmap-done.md`, 32.3. Waffle's `format.py` can go once Waffle uses it.

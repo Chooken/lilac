@@ -68,6 +68,14 @@ CodeFile: structure {
         text = read_file(self.path) else fail
     }
 
+    /// Asks for all of the file's code as a tree. The answer is about the text of now: it never
+    /// waits for a check, and it doesn't matter what is wrong in the text. When the file can't be
+    /// read, the tree is empty.
+    ask_tree: function (self) question: Question[CodeTree] {
+        id: Int = self.state.value().ask("lilac/tree", self.params())
+        question = Question[CodeTree] { state = self.state, id = id, reader = ref tree_in }
+    }
+
     /// Asks what can stand at `place`: behind a point the fields and functions of what is before
     /// it, elsewhere all names that can be used there.
     ask_members: function (self, place: CodePlace) question: Question[List[Member]] {
@@ -157,6 +165,8 @@ Question[T]: structure {
 }
 
 private {
+    tree_in: function (answer: readonly JsonValue) CodeTree => CodeTree.from_json(answer)
+
     members_in: function (answer: readonly JsonValue) members: List[Member] {
         members = List[Member].new()
         items: readonly List[JsonValue] = answer.as_array() else {
@@ -166,6 +176,22 @@ private {
         row: Int = 0
         loop if row < items.get_count() {
             members.add(Member.from_json(items.read(row)))
+            row += 1
+        }
+    }
+
+    items_in: function (answer: readonly JsonValue) items: List[PublicItem] {
+        items = List[PublicItem].new()
+        found: readonly List[JsonValue] = answer.as_array() else {
+            return
+        }
+
+        row: Int = 0
+        loop if row < found.get_count() {
+            if PublicItem.from_json(found.read(row)) -> item: PublicItem {
+                items.add(item)
+            }
+
             row += 1
         }
     }

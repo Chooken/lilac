@@ -1,7 +1,7 @@
 //! Blocks and statements.
 
 use lilac_ast::{
-    BinOp, Block, Body, Expr, LetBinding, MatchArm, MatchArmBody, MatchPattern, Param,
+    BinOp, Block, Expr, LetBinding, MatchArm, MatchArmBody, MatchPattern, NodeKind, Param, Part,
     PatternLiteral, Stmt, Type, TypeShape,
 };
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
@@ -31,8 +31,8 @@ impl Parser {
         &mut self,
         diags: &mut lilac_error::Diags,
     ) -> Result<Block, ErrorGuaranteed> {
+        let first = self.pos;
         let open = self.expect(diags, TokenKind::LBrace, "`{` to open block")?;
-        self.mark_body(open.span, Body::Block);
         let recoveries_at_entry = self.recoveries;
         let mut stmts = Vec::new();
         loop {
@@ -52,7 +52,6 @@ impl Parser {
                 return Err(Self::unclosed(diags, &open, "block", self.peek()));
             }
             let before = self.pos;
-            self.mark_start();
             if let Ok(stmt) = self.parse_stmt(diags) {
                 stmts.push(stmt);
             } else {
@@ -64,12 +63,14 @@ impl Parser {
                         self.pos += 1;
                     }
                 }
+                self.done(NodeKind::Error, before);
                 stmts.push(Stmt::Error { span });
             }
         }
         if self.peek().kind == TokenKind::RBrace {
             self.bump();
         }
+        self.done(NodeKind::Block, first);
         Ok(Block {
             stmts,
             span: join_spans(open.span, self.prev_span()),
@@ -80,12 +81,15 @@ impl Parser {
         &mut self,
         diags: &mut lilac_error::Diags,
     ) -> Result<Stmt, ErrorGuaranteed> {
-        self.nested(
+        let first = self.pos;
+        let stmt = self.nested(
             diags,
             Self::skip_stmt,
             |span| Stmt::Error { span },
             Self::parse_stmt_body,
-        )
+        )?;
+        self.stmt_done(&stmt, first);
+        Ok(stmt)
     }
 
     pub(crate) fn parse_stmt_body(
@@ -147,7 +151,8 @@ impl Parser {
         let keyword = self.bump();
         let recoveries = self.recoveries;
         let cond = self.with_struct_lit(false, |p| p.parse_expr(diags))?;
-        let captures = self.parse_captures(diags)?;
+        self.part(Part::Condition);
+        let captures = self.parse_captures(diags, Part::Capture)?;
         if self.peek().kind != TokenKind::LBrace {
             // An `if` still waiting for its block (mid-edit): keep it with
             // an empty one, so its condition is checked (and completes).
@@ -170,15 +175,18 @@ impl Parser {
             });
         }
         let then = self.parse_block(diags)?;
+        self.part(Part::Body);
         let mut else_captures = Vec::new();
         let els = if self.peek().kind == TokenKind::KwElse {
             self.bump();
-            else_captures = self.parse_captures(diags)?;
-            if else_captures.is_empty() {
+            else_captures = self.parse_captures(diags, Part::ElseCapture)?;
+            let els = if else_captures.is_empty() {
                 Some(Box::new(self.parse_stmt(diags)?))
             } else {
                 Some(Box::new(Stmt::Block(self.parse_capture_block(diags)?)))
-            }
+            };
+            self.part(Part::Else);
+            els
         } else {
             None
         };
@@ -198,6 +206,7 @@ impl Parser {
     pub(crate) fn parse_captures(
         &mut self,
         diags: &mut lilac_error::Diags,
+        part: Part,
     ) -> Result<Vec<Param>, ErrorGuaranteed> {
         let mut captures = Vec::new();
         if self.peek().kind != TokenKind::Arrow {
@@ -205,9 +214,14 @@ impl Parser {
         }
         self.bump();
         loop {
+            let first = self.pos;
             let name = self.expect(diags, TokenKind::Ident, "capture name")?;
+            self.name_done(first);
             self.expect(diags, TokenKind::Colon, "`:` after capture name")?;
             let ty = self.parse_type(diags);
+            self.part(Part::Type);
+            self.done(NodeKind::Slot, first);
+            self.part(part);
             captures.push(Param {
                 name: name.text,
                 span: join_spans(name.span, ty.span),
@@ -245,16 +259,20 @@ impl Parser {
         value: Expr,
         start: Span,
     ) -> Result<Stmt, ErrorGuaranteed> {
+        self.part(Part::Value);
         self.bump();
+        let first = self.pos;
         let passes_on = self.peek().kind == TokenKind::KwFail;
         let (captures, els) = if passes_on {
             let span = self.bump().span;
+            self.done(NodeKind::Fail, first);
             let stmts = vec![Stmt::Fail { span }];
             (Vec::new(), Block { stmts, span })
         } else {
-            let captures = self.parse_captures(diags)?;
+            let captures = self.parse_captures(diags, Part::Capture)?;
             (captures, self.parse_capture_block(diags)?)
         };
+        self.part(Part::Else);
         let span = join_spans(start, els.span);
         Ok(Stmt::Guard {
             bindings,
@@ -274,6 +292,7 @@ impl Parser {
     ) -> Result<Stmt, ErrorGuaranteed> {
         let keyword = self.bump();
         let body = self.parse_stmt(diags)?;
+        self.part(Part::Body);
         let span = join_spans(keyword.span, body.span());
         Ok(Stmt::Loop {
             body: Box::new(body),
@@ -287,20 +306,24 @@ impl Parser {
     ) -> Result<Stmt, ErrorGuaranteed> {
         let keyword = self.bump();
         let scrutinee = self.with_struct_lit(false, |p| p.parse_expr(diags))?;
+        self.part(Part::Value);
+        let first = self.pos;
         let open = self.expect(diags, TokenKind::LBrace, "`{` to open match arms")?;
-        self.mark_body(open.span, Body::Match);
         let mut arms = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
                 return Err(Self::unclosed(diags, &open, "match", self.peek()));
             }
-            self.mark_start();
             arms.push(self.parse_match_arm(diags)?);
         }
         self.bump();
+        self.done(NodeKind::Arms, first);
+        self.part(Part::Body);
         let els = if self.peek().kind == TokenKind::KwElse {
             self.bump();
-            Some(self.parse_block(diags)?)
+            let els = self.parse_block(diags)?;
+            self.part(Part::Else);
+            Some(els)
         } else {
             None
         };
@@ -319,10 +342,13 @@ impl Parser {
         &mut self,
         diags: &mut lilac_error::Diags,
     ) -> Result<MatchArm, ErrorGuaranteed> {
+        let first = self.pos;
         let (pattern, start) = self.parse_match_pattern(diags)?;
         let capture = if self.peek().kind == TokenKind::Arrow {
             self.bump();
-            Some(self.parse_param(diags)?)
+            let capture = self.parse_param(diags)?;
+            self.part(Part::Capture);
+            Some(capture)
         } else {
             None
         };
@@ -361,6 +387,8 @@ impl Parser {
                 "`=>` or `{` for match arm body",
             ));
         };
+        self.part(Part::Body);
+        self.done(NodeKind::Arm, first);
         Ok(MatchArm {
             pattern,
             capture,
@@ -375,12 +403,23 @@ impl Parser {
         &mut self,
         diags: &mut lilac_error::Diags,
     ) -> Result<(MatchPattern, Span), ErrorGuaranteed> {
+        let first = self.pos;
+        let pattern = self.parse_pattern_body(diags)?;
+        self.done(NodeKind::Pattern, first);
+        self.part(Part::Pattern);
+        Ok(pattern)
+    }
+
+    fn parse_pattern_body(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+    ) -> Result<(MatchPattern, Span), ErrorGuaranteed> {
         Ok(match self.peek().kind {
             TokenKind::Dot => {
                 let dot = self.bump();
                 // A `.` with no name (mid-edit) is an empty tag.
                 let (name, span) = if self.name_follows() {
-                    let tag = self.bump();
+                    let tag = self.bump_name();
                     (tag.text, join_spans(dot.span, tag.span))
                 } else {
                     self.nameless(diags, dot.span, "match tag after `.`");
@@ -404,6 +443,8 @@ impl Parser {
                     split_tag(&mut qualifier)
                 };
                 let tag = if let Some(tag) = swallowed {
+                    self.shorten_type(self.pos - 2);
+                    self.name_done(self.pos - 1);
                     tag
                 } else {
                     self.expect(
@@ -411,8 +452,9 @@ impl Parser {
                         TokenKind::Dot,
                         "`.` after the either name in a pattern",
                     )?;
-                    self.expect(diags, TokenKind::Ident, "match tag after `.`")?
-                        .text
+                    let tag = self.expect(diags, TokenKind::Ident, "match tag after `.`")?;
+                    self.name_done(self.pos - 1);
+                    tag.text
                 };
                 (
                     MatchPattern::Tag {
@@ -466,21 +508,24 @@ impl Parser {
         keyword_span: Span,
     ) -> Result<Expr, ErrorGuaranteed> {
         let scrutinee = self.with_struct_lit(false, |p| p.parse_expr(diags))?;
+        self.part(Part::Value);
+        let first = self.pos;
         let open = self.expect(diags, TokenKind::LBrace, "`{` to open match arms")?;
-        self.mark_body(open.span, Body::Match);
         let mut arms = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
                 return Err(Self::unclosed(diags, &open, "match", self.peek()));
             }
-            self.mark_start();
             arms.push(self.parse_match_arm(diags)?);
         }
         let mut span = join_spans(keyword_span, self.bump().span);
+        self.done(NodeKind::Arms, first);
+        self.part(Part::Body);
         let mut els = None;
         if self.peek().kind == TokenKind::KwElse {
             self.bump();
             let value = self.parse_expr(diags)?;
+            self.part(Part::Else);
             span = join_spans(span, value.span());
             els = Some(Box::new(value));
         }
@@ -497,85 +542,14 @@ impl Parser {
         diags: &mut lilac_error::Diags,
     ) -> Result<Stmt, ErrorGuaranteed> {
         if self.peek().kind == TokenKind::Ident && self.peek_at(1).kind == TokenKind::Colon {
-            let name = self.bump();
-            self.bump();
-            let ty = self.parse_type(diags);
-            let mut poisoned = ty.is_error();
-            let mut bindings = vec![LetBinding {
-                name: name.text,
-                span: join_spans(name.span, ty.span),
-                ty,
-                fixed: false,
-            }];
-            while self.peek().kind == TokenKind::Comma {
-                if poisoned {
-                    break;
-                }
-                self.bump();
-                let next = self.expect(diags, TokenKind::Ident, "binding name")?;
-                self.expect(diags, TokenKind::Colon, "`:` after binding name")?;
-                let next_ty = self.parse_type(diags);
-                poisoned = next_ty.is_error();
-                bindings.push(LetBinding {
-                    name: next.text,
-                    span: join_spans(next.span, next_ty.span),
-                    ty: next_ty,
-                    fixed: false,
-                });
-            }
-            if poisoned {
-                // A poison type already reported the syntax error. Continue
-                // only when a real `=` and a present initializer follow, so the
-                // binding survives tolerantly; never run a follow-on
-                // expectation that would cascade a second diagnostic at the
-                // same span.
-                if self.peek().kind == TokenKind::Eq && starts_expression(self.peek_at(1).kind) {
-                    self.bump();
-                    let value = self.parse_expr_recover(diags)?;
-                    return self.finish_let(diags, bindings, value);
-                }
-                return Err(diags.already_reported());
-            }
-            if let [only] = bindings.as_mut_slice() {
-                // `name: function (…) … { … }`: a function of this one, which
-                // may use its variables.
-                let opens = matches!(self.peek().kind, TokenKind::FatArrow | TokenKind::LBrace);
-                if opens && only.ty.takes_any_function() {
-                    let value = self.parse_local_function(diags, &mut only.ty)?;
-                    only.fixed = true;
-                    return self.finish_let(diags, bindings, value);
-                }
-            }
-            if self.peek().kind == TokenKind::FatArrow {
-                // `name: Type => value`: set once.
-                self.bump();
-                let value = self.parse_expr_recover(diags)?;
-                for binding in &mut bindings {
-                    binding.fixed = true;
-                }
-                return self.finish_let(diags, bindings, value);
-            }
-            let value = if bindings.len() == 1 && self.at_decl_shorthand() {
-                self.parse_decl_shorthand(diags, &mut bindings[0].ty)?
-            } else if bindings.len() == 1
-                && self.peek().kind != TokenKind::Eq
-                && ends_with_empty_segment(&bindings[0].ty)
-            {
-                // `name: Type.` mid-edit (the `.` is reported): keep the
-                // declaration, so its type's path completes.
-                Expr::Error {
-                    span: bindings[0].ty.span,
-                }
-            } else {
-                self.expect(diags, TokenKind::Eq, "`=` after variable type")?;
-                self.parse_expr_recover(diags)?
-            };
-            return self.finish_let(diags, bindings, value);
+            return self.parse_let(diags);
         }
         let target = self.parse_expr_recover(diags)?;
         if self.peek().kind == TokenKind::Eq {
+            self.part(Part::Target);
             self.bump();
             let value = self.parse_expr_recover(diags)?;
+            self.part(Part::Value);
             let start = target.span();
             if self.peek().kind == TokenKind::KwElse {
                 return self.parse_guard(diags, Vec::new(), Some(target), value, start);
@@ -588,8 +562,10 @@ impl Parser {
             });
         }
         if let Some(op) = compound_op(self.peek().kind) {
+            self.part(Part::Target);
             let op_span = self.bump().span;
             let value = self.parse_expr_recover(diags)?;
+            self.part(Part::Value);
             let span = join_spans(target.span(), value.span());
             return Ok(Stmt::CompoundAssign {
                 target,
@@ -606,6 +582,91 @@ impl Parser {
         Ok(Stmt::ExprStmt(target))
     }
 
+    /// `name: Type = value`, with one name or several, and its shorthands.
+    fn parse_let(&mut self, diags: &mut lilac_error::Diags) -> Result<Stmt, ErrorGuaranteed> {
+        let first = self.pos;
+        let name = self.bump_name();
+        self.bump();
+        let ty = self.parse_type(diags);
+        self.part(Part::Type);
+        self.done(NodeKind::Slot, first);
+        let mut poisoned = ty.is_error();
+        let mut bindings = vec![LetBinding {
+            name: name.text,
+            span: join_spans(name.span, ty.span),
+            ty,
+            fixed: false,
+        }];
+        while self.peek().kind == TokenKind::Comma {
+            if poisoned {
+                break;
+            }
+            self.bump();
+            let first = self.pos;
+            let next = self.expect(diags, TokenKind::Ident, "binding name")?;
+            self.name_done(first);
+            self.expect(diags, TokenKind::Colon, "`:` after binding name")?;
+            let next_ty = self.parse_type(diags);
+            self.part(Part::Type);
+            self.done(NodeKind::Slot, first);
+            poisoned = next_ty.is_error();
+            bindings.push(LetBinding {
+                name: next.text,
+                span: join_spans(next.span, next_ty.span),
+                ty: next_ty,
+                fixed: false,
+            });
+        }
+        if poisoned {
+            // A poison type already reported the syntax error. Continue
+            // only when a real `=` and a present initializer follow, so the
+            // binding survives tolerantly; never run a follow-on
+            // expectation that would cascade a second diagnostic at the
+            // same span.
+            if self.peek().kind == TokenKind::Eq && starts_expression(self.peek_at(1).kind) {
+                self.bump();
+                let value = self.parse_expr_recover(diags)?;
+                return self.finish_let(diags, bindings, value);
+            }
+            return Err(diags.already_reported());
+        }
+        if let [only] = bindings.as_mut_slice() {
+            // `name: function (…) … { … }`: a function of this one, which
+            // may use its variables.
+            let opens = matches!(self.peek().kind, TokenKind::FatArrow | TokenKind::LBrace);
+            if opens && only.ty.takes_any_function() {
+                let value = self.parse_local_function(diags, &mut only.ty)?;
+                only.fixed = true;
+                return self.finish_let(diags, bindings, value);
+            }
+        }
+        if self.peek().kind == TokenKind::FatArrow {
+            // `name: Type => value`: set once.
+            self.bump();
+            let value = self.parse_expr_recover(diags)?;
+            for binding in &mut bindings {
+                binding.fixed = true;
+            }
+            return self.finish_let(diags, bindings, value);
+        }
+        let value = if bindings.len() == 1 && self.at_decl_shorthand() {
+            self.parse_decl_shorthand(diags, &mut bindings[0].ty)?
+        } else if bindings.len() == 1
+            && self.peek().kind != TokenKind::Eq
+            && ends_with_empty_segment(&bindings[0].ty)
+        {
+            // `name: Type.` mid-edit (the `.` is reported): keep the
+            // declaration, so its type's path completes.
+            Expr::Error {
+                span: bindings[0].ty.span,
+            }
+        } else {
+            self.expect(diags, TokenKind::Eq, "`=` after variable type")?;
+            self.parse_expr_recover(diags)?
+        };
+        self.finish_let(diags, bindings, value)
+    }
+
     /// `bindings = value` as a `let`, a multi-`let`, or a guard when `else`
     /// follows.
     fn finish_let(
@@ -614,6 +675,7 @@ impl Parser {
         mut bindings: Vec<LetBinding>,
         value: Expr,
     ) -> Result<Stmt, ErrorGuaranteed> {
+        self.part(Part::Value);
         let start = bindings[0].span;
         if self.peek().kind == TokenKind::KwElse {
             return self.parse_guard(diags, bindings, None, value, start);
@@ -672,12 +734,17 @@ impl Parser {
                     .help("`Type { ... }` and `Type.function(...)` shorthands need a named type"),
             ));
         }
+        let first = self.pos;
         match self.peek().kind {
-            TokenKind::LBrace => self.parse_struct_lit(diags, ty.clone()),
+            TokenKind::LBrace => {
+                let literal = self.parse_struct_lit(diags, ty.clone())?;
+                self.done(NodeKind::Build, first);
+                Ok(literal)
+            }
             TokenKind::Dot => {
                 let dot = self.bump();
                 let (function, function_span) = if self.name_follows() {
-                    let name = self.bump();
+                    let name = self.bump_name();
                     (name.text, name.span)
                 } else {
                     // Mid-edit: an empty name, which the editor completes
@@ -688,19 +755,30 @@ impl Parser {
                         Span::new(dot.span.hi.0, dot.span.hi.0, dot.span.file),
                     )
                 };
+                self.done(NodeKind::Tag, first);
+                self.part(Part::Callee);
                 let generic_args = if self.peek().kind == TokenKind::LBracket {
                     self.parse_generic_args(diags)?
                 } else {
                     Vec::new()
                 };
-                self.finish_construct(diags, ty, function, function_span, generic_args)
+                let construct =
+                    self.finish_construct(diags, ty, function, function_span, generic_args)?;
+                self.done(NodeKind::Call, first);
+                Ok(construct)
             }
             _ => {
                 if let Some((function, function_span, generic_args)) = split_function(ty) {
-                    return self.finish_construct(diags, ty, function, function_span, generic_args);
+                    let first = self.split_tag_off(function_span);
+                    let construct =
+                        self.finish_construct(diags, ty, function, function_span, generic_args)?;
+                    self.done(NodeKind::Call, first);
+                    return Ok(construct);
                 }
                 let callee = type_expr(ty);
-                self.finish_call(diags, callee, Vec::new())
+                let call = self.finish_call(diags, callee, Vec::new())?;
+                self.done(NodeKind::Call, first);
+                Ok(call)
             }
         }
     }

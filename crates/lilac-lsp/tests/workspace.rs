@@ -217,3 +217,67 @@ fn closing_is_quick_and_wakes_who_waits() {
         assert!(!workspace.send("{\"method\":\"a\"}"));
     }
 }
+
+#[test]
+fn a_tree_is_that_of_the_text_of_now() {
+    let folder = project(
+        "tree",
+        "main: function () nothing {\n    one()\n    two()\n}\n",
+    );
+    let workspace = open(&folder, &json!({}));
+    let file = uri(&folder.join("main.lilac"));
+    let about = json!({ "textDocument": { "uri": file } });
+
+    // It waits for no check, and not for the file to be open.
+    let first = ask(&workspace, "lilac/tree", &about)["result"].clone();
+    assert!(first["text"].as_str().expect("text").contains("one()"));
+
+    // With a space more, every node keeps its number, and with two pieces less some are gone.
+    let text = "main:  function () nothing {\n    one()\n    two()\n}\n";
+    let document = json!({ "uri": file, "languageId": "lilac", "version": 1, "text": text });
+    let opened = json!({ "textDocument": document });
+    say(&workspace, "textDocument/didOpen", &opened);
+    let second = ask(&workspace, "lilac/tree", &about)["result"].clone();
+    assert_eq!(second["text"], text);
+    assert_eq!(first["nodes"], second["nodes"]);
+    assert_ne!(first["pieces"], second["pieces"]);
+    assert_eq!(first["workspace"], second["workspace"]);
+
+    // Deeper than any thread's own stack goes.
+    let deep = format!("main: function () nothing {{ {} }}", "(".repeat(100_000));
+    let changed = json!({
+        "textDocument": { "uri": file, "version": 2 },
+        "contentChanges": [{ "text": deep }],
+    });
+    say(&workspace, "textDocument/didChange", &changed);
+    let third = ask(&workspace, "lilac/tree", &about)["result"].clone();
+    assert_eq!(third["text"], deep);
+
+    let gone = json!({ "textDocument": { "uri": uri(&folder.join("gone.lilac")) } });
+    assert!(ask(&workspace, "lilac/tree", &gone)["result"].is_null());
+    workspace.close();
+}
+
+#[test]
+fn what_a_namespace_offers_has_its_documentation() {
+    let code = "main: function () nothing {\n}\n\n/// Lights it.\n/// Card: Light\nlight: function (by: @bit8) nothing {\n}\n\nprivate {\n    hidden: function () nothing {\n    }\n}\n";
+    let folder = project("items", code);
+    let workspace = open(&folder, &json!({}));
+    hear(&workspace, is_checked);
+    let answer = ask(&workspace, "lilac/items", &json!({ "namespace": "" }));
+    let items = answer["result"].as_array().expect("a list");
+    let named = |name: &str| items.iter().find(|item| item["label"] == name);
+    let light = named("light").expect("it is public");
+    assert!(light.to_string().contains("Card: Light"), "{light}");
+    assert!(named("hidden").is_none(), "{answer}");
+    let answer = ask(
+        &workspace,
+        "lilac/items",
+        &json!({ "namespace": "No.Such" }),
+    );
+    assert!(
+        answer["result"].as_array().is_none_or(Vec::is_empty),
+        "{answer}"
+    );
+    workspace.close();
+}

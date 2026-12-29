@@ -1,0 +1,375 @@
+using Standard
+using Standard.Collections
+using Standard.Memory
+
+/// A part of a file's code: a declaration, a statement, a value, a type.
+///
+/// It is a small value to keep in a list. It belongs to the [CodeTree] it came from, which it
+/// keeps, so it goes on saying what it said after the file has changed. [CodeTree.same] finds
+/// it in a newer one.
+///
+/// ```
+/// show_cards: function (body: Node) nothing {
+///     statements: List[Node] = body.children()
+///     statements.for_each((statement: ref Node) {
+///         match statement.get_kind() {
+///             .If => add_split(statement)
+///             .Loop => add_frame(statement)
+///             .Variable => add_card(statement.get_name(), statement.get_text())
+///         } else add_card("", statement.get_text())
+///     })
+/// }
+/// ```
+Node: structure {
+    private {
+        tree: CodeTree
+        row: Int
+    }
+
+    /// What it is.
+    get_kind: function (self: readonly Node) NodeKind => self.own().kind
+
+    /// What it is to the node it is in.
+    get_part: function (self: readonly Node) NodePart => self.own().part
+
+    /// The tree it belongs to.
+    get_tree: function (self: readonly Node) CodeTree => self.tree
+
+    /// A number that stays with it through all edits, and that no other node in the workspace
+    /// gets. So it can be a key for what a program keeps about nodes.
+    get_id: function (self: readonly Node) Int => self.own().id
+
+    /// Its code, with the comments in it.
+    get_text: function (self: readonly Node) String => self.data().text_in(self.get_range())
+
+    /// The bytes of the file's text where it is.
+    get_range: function (self: readonly Node) Range => self.data().range_of(self.row)
+
+    /// Where it begins.
+    get_start: function (self: readonly Node) CodePlace =>
+        self.data().place_at(self.get_range().min())
+
+    /// The place behind its last letter.
+    get_end: function (self: readonly Node) CodePlace =>
+        self.data().place_at(self.get_range().max())
+
+    /// The name that it declares, sets a field to, or takes from a value: `oil` of `oil: Int`,
+    /// `oil = 3` in a `Lamp { … }`, and `lamp.oil`. Empty without one.
+    get_name: function (self: readonly Node) name: String {
+        name = ""
+
+        if self.child_as(.Name) -> own: Node {
+            name = own.get_text()
+            return
+        }
+
+        // Of a variable, the first one.
+        slots: List[Node] = self.children()
+
+        if slots.first() -> slot: ref Node {
+            if slot.get_kind() == .Slot and self.get_kind() != .Slot {
+                name = slot.get_name()
+            }
+        }
+    }
+
+    /// Its documentation, for a declaration. Empty without any.
+    get_documentation: function (self: readonly Node) documentation: Documentation {
+        lines: List[String] = List[String].new()
+        data: readonly TreeData = ref self.data()
+
+        row: Int = self.first_comment()
+        loop if row < self.own().first {
+            piece: Piece = data.piece(row)
+
+            if piece.kind == .Doc {
+                line: String = piece.text
+                line.remove_prefix("///")
+                line.remove_prefix(" ")
+                lines.add(line)
+            }
+
+            row += 1
+        }
+
+        documentation = Documentation { text = String.join(lines, "\n") }
+    }
+
+    /// The comments on the lines right above it, as they are written, the `///` ones too. An
+    /// empty line ends them.
+    comments_before: function (self: readonly Node) comments: List[String] {
+        comments = List[String].new()
+
+        row: Int = self.first_comment()
+        loop if row < self.own().first {
+            comments.add(self.data().piece(row).text)
+            row += 1
+        }
+    }
+
+    /// Whether an empty line is before it and the comments above it.
+    has_empty_line_before: function (self: readonly Node) is_there: Bool {
+        is_there = false
+        data: readonly TreeData = ref self.data()
+        first: Int = self.first_comment()
+
+        if first > 0 and first < data.pieces.get_count() {
+            before: Int = data.line_at(data.pieces.read(first - 1).end)
+            is_there = data.line_at(data.pieces.read(first).start) > before + 1
+        }
+    }
+
+    /// The node it is in. Fails for the file.
+    parent: function (self: readonly Node) parent: Node else nothing {
+        if self.row == 0 {
+            fail
+        }
+
+        parent = self.at(self.own().parent)
+    }
+
+    /// The nodes right inside of it, in the order of the text.
+    children: function (self: readonly Node) children: List[Node] {
+        children = List[Node].new()
+
+        row: Int = self.row + 1
+        loop if row < self.own().next {
+            children.add(self.at(row))
+            row = self.data().nodes.read(row).next
+        }
+    }
+
+    /// The first node right inside of it that is this to it. Fails without one, as while it is
+    /// still being typed.
+    child_as: function (self: readonly Node, part: NodePart) child: Node else nothing {
+        row: Int = self.row + 1
+        loop if row < self.own().next {
+            other: readonly NodeRow = ref self.data().nodes.read(row)
+
+            if other.part == part {
+                child = self.at(row)
+                return
+            }
+
+            row = other.next
+        }
+
+        fail
+    }
+
+    /// All nodes right inside of it that are this to it, in the order of the text.
+    children_as: function (self: readonly Node, part: NodePart) found: List[Node] {
+        found = List[Node].new()
+
+        row: Int = self.row + 1
+        loop if row < self.own().next {
+            other: readonly NodeRow = ref self.data().nodes.read(row)
+
+            if other.part == part {
+                found.add(self.at(row))
+            }
+
+            row = other.next
+        }
+    }
+
+    /// What an `if` asks.
+    condition: function (self: readonly Node) condition: Node else nothing {
+        condition = self.child_as(.Condition) else fail
+    }
+
+    /// What a variable, a field or a constant is set to, what a `match` looks at, and what a sign
+    /// or a word before a value is for.
+    value: function (self: readonly Node) value: Node else nothing {
+        value = self.child_as(.Value) else fail
+    }
+
+    /// The type that a slot, a field or a constant is declared with, or that a value is built or
+    /// changed to. Of a variable it is that of its first name.
+    type: function (self: readonly Node) type: Node else nothing {
+        if self.child_as(.Type) -> own: Node {
+            type = own
+            return
+        }
+
+        slots: List[Node] = self.children()
+        slot: ref Node = slots.first() else fail
+
+        if slot.get_kind() != .Slot {
+            fail
+        }
+
+        type = slot.child_as(.Type) else fail
+    }
+
+    /// What belongs to a function, a type, a `loop`, an `if` or an arm: mostly a block, a type's
+    /// members or a `match`'s arms, and the value itself behind a `=>`.
+    body: function (self: readonly Node) body: Node else nothing {
+        body = self.child_as(.Body) else fail
+    }
+
+    /// What is in its body, or in it when it is a body itself: statements, members, arms.
+    statements: function (self: readonly Node) statements: List[Node] {
+        if self.body() -> body: Node {
+            if body.is_body() {
+                statements = body.children()
+                return
+            }
+
+            statements = List[Node].new()
+            statements.add(body)
+            return
+        }
+
+        statements = if self.is_body() then self.children() else List[Node].new()
+    }
+
+    /// The ways that an `if` or a `match` goes on, one of which is taken: the block of the `if`
+    /// and what is behind its `else`; or the arms, and then the `else`.
+    lanes: function (self: readonly Node) lanes: List[Node] {
+        lanes = List[Node].new()
+
+        if self.body() -> body: Node {
+            if body.get_kind() == .Arms {
+                lanes = body.children()
+            } else {
+                lanes.add(body)
+            }
+        }
+
+        if self.child_as(.Else) -> other: Node {
+            lanes.add(other)
+        }
+    }
+
+    /// The names a function takes, each a node with a name and a type.
+    parameters: function (self: readonly Node) List[Node] => self.children_as(.Parameter)
+
+    /// What a function gives, each a node with a type and maybe a name.
+    outs: function (self: readonly Node) List[Node] => self.children_as(.Out)
+
+    /// What a call is given.
+    arguments: function (self: readonly Node) List[Node] => self.children_as(.Argument)
+
+    /// Whether one of its own words is this, such as `export` of a function, or `+=` of an
+    /// assignment. Those of the nodes in it don't count.
+    has_word: function (self: readonly Node, word: readonly String) is_there: Bool {
+        is_there = false
+        data: readonly TreeData = ref self.data()
+
+        inner: Int = self.row + 1
+
+        row: Int = self.own().first
+        loop if row < self.own().end {
+            if inner < self.own().next and row == data.nodes.read(inner).first {
+                row = data.nodes.read(inner).end
+                inner = data.nodes.read(inner).next
+                continue
+            }
+
+            if data.piece(row).text == word {
+                is_there = true
+                return
+            }
+
+            row += 1
+        }
+    }
+
+    /// All words, numbers, brackets and comments in it, those of the nodes in it too. What is
+    /// between two of them is white space.
+    pieces: function (self: readonly Node) pieces: List[Piece] {
+        pieces = List[Piece].new()
+
+        row: Int = self.own().first
+        loop if row < self.own().end {
+            pieces.add(self.data().piece(row))
+            row += 1
+        }
+    }
+
+    /// Whether `other` is in it, or is the same.
+    contains: function (self: readonly Node, other: readonly Node) Bool =>
+        other.row >= self.row and other.row < self.own().next
+
+    /// Writes its code.
+    @format: function (self: readonly Node, out: ref Formatter) nothing {
+        out.write($"{self.get_text()}")
+    }
+
+    private {
+        data: function (self: readonly Node) readonly TreeData => ref self.tree.data.read()
+
+        own: function (self: readonly Node) readonly NodeRow => ref self.data().nodes.read(self.row)
+
+        at: function (self: readonly Node, row: Int) Node => Node { tree = self.tree, row = row }
+
+        is_body: function (self: readonly Node) Bool => match self.get_kind() {
+            .Block => true
+            .Items => true
+            .Members => true
+            .Arms => true
+            .File => true
+        } else false
+
+        // The first piece of the comments right above it, or its own first one without any.
+        first_comment: function (self: readonly Node) first: Int {
+            data: readonly TreeData = ref self.data()
+            first = self.own().first
+
+            if self.row == 0 or first >= data.pieces.get_count() {
+                return
+            }
+
+            line: Int = data.line_at(data.pieces.read(first).start)
+
+            loop if first > 0 {
+                before: readonly PieceRow = ref data.pieces.read(first - 1)
+                is_comment: Bool = before.kind == .Comment or before.kind == .Doc
+                start: Int = data.line_at(before.start)
+
+                if not is_comment or start != line - 1 {
+                    return
+                }
+
+                // One behind other code on its line is about that.
+                is_behind: Bool =
+                    first > 1 and data.line_at(data.pieces.read(first - 2).end) == start
+
+                if is_behind {
+                    return
+                }
+
+                line = start
+                first -= 1
+            }
+        }
+    }
+}
+
+/// What the `///` lines above a declaration say, in Markdown.
+Documentation: structure {
+    /// All of it, without the `///`.
+    text: String
+
+    /// What is behind `beginning` on each line that begins with it. So a program can have notes
+    /// of its own in a documentation, such as `/// Card: turn {lamp} on`.
+    lines: function (self: readonly Documentation, beginning: readonly String) found: List[String] {
+        found = List[String].new()
+        all: List[String] = self.text.split("\n")
+
+        view: MemoryView[String] = all.view()
+        loop if view.next() -> line: readonly String {
+            rest: String = line.trimmed()
+
+            if rest.remove_prefix(beginning) {
+                found.add(rest.trimmed())
+            }
+        }
+    }
+
+    /// Writes all of it.
+    @format: function (self: readonly Documentation, out: ref Formatter) nothing {
+        out.write($"{self.text}")
+    }
+}

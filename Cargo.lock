@@ -382,6 +382,7 @@ dependencies = [
  "lilac-lex",
  "lilac-parse",
  "lilac-span",
+ "lilac-tree",
 ]
 
 [[package]]
@@ -456,6 +457,7 @@ dependencies = [
  "lilac-parse",
  "lilac-resolve",
  "lilac-span",
+ "lilac-tree",
  "lilac-ty",
  "lsp-server",
  "lsp-types",
@@ -517,6 +519,17 @@ name = "lilac-toml"
 version = "0.2.0"
 dependencies = [
  "lilac-error",
+ "lilac-span",
+]
+
+[[package]]
+name = "lilac-tree"
+version = "0.2.0"
+dependencies = [
+ "lilac-ast",
+ "lilac-error",
+ "lilac-lex",
+ "lilac-parse",
  "lilac-span",
 ]
 

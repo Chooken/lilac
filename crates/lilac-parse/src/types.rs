@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use lilac_ast::{Closure, Expr, FuncDecl, FuncType, Param, Type, TypeShape};
+use lilac_ast::{Closure, Expr, FuncDecl, FuncType, NodeKind, Param, Part, Type, TypeShape};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_lex::{Token, TokenKind};
 use lilac_span::Span;
@@ -24,6 +24,7 @@ impl Parser {
         } else {
             self.error_span(start)
         };
+        self.done(NodeKind::Error, start);
         self.poison_type(span)
     }
 
@@ -44,8 +45,11 @@ impl Parser {
         if !starts_type(self.peek().kind) {
             return Err(Self::expected(diags, self.peek(), "a type"));
         }
+        let start = self.pos;
         let first = self.bump();
-        self.parse_type_starting(diags, first)
+        let ty = self.parse_type_starting(diags, first)?;
+        self.done(NodeKind::Type, start);
+        Ok(ty)
     }
 
     pub(crate) fn parse_type_starting(
@@ -115,6 +119,7 @@ impl Parser {
         if name_token.text == "@format_args" && self.peek().kind == TokenKind::LParen {
             self.bump();
             let writer = self.parse_type_inner(diags)?;
+            self.part(Part::GenericArgument);
             let close = self.expect(diags, TokenKind::RParen, "`)` to close `@format_args`")?;
             let shape = TypeShape::FormatArgs {
                 writer: Box::new(writer),
@@ -246,6 +251,7 @@ impl Parser {
         let mut args = Vec::new();
         loop {
             args.push(self.parse_generic_arg(diags)?);
+            self.part(Part::GenericArgument);
             match self.peek().kind {
                 TokenKind::Comma => {
                     self.bump();
@@ -340,12 +346,14 @@ impl Parser {
         let kind = &name.text;
         self.expect(diags, TokenKind::LParen, &format!("`(` after `{kind}`"))?;
         let elem = self.parse_type_inner(diags)?;
+        self.part(Part::Element);
         self.expect(
             diags,
             TokenKind::Comma,
             &format!("`,` before the `{kind}`'s length"),
         )?;
         let len = self.parse_expr(diags)?;
+        self.part(Part::Length);
         let close = self.expect(diags, TokenKind::RParen, &format!("`)` to close `{kind}`"))?;
         let (element, len) = (Box::new(elem), Box::new(len));
         let shape = if kind == "@vector" {
@@ -390,6 +398,7 @@ impl Parser {
     pub(crate) fn parse_type_outs(
         &mut self,
         diags: &mut lilac_error::Diags,
+        part: Part,
     ) -> Result<Vec<Param>, ErrorGuaranteed> {
         if self.at_never() {
             // Read as `nothing`, so the rest parses.
@@ -425,6 +434,7 @@ impl Parser {
                         return Ok(outs);
                     }
                     outs.push(self.parse_param(diags)?);
+                    self.part(part);
                     match self.peek().kind {
                         TokenKind::Comma => {
                             self.bump();
@@ -443,7 +453,11 @@ impl Parser {
                     }
                 }
             }
-            _ => Ok(vec![self.parse_param(diags)?]),
+            _ => {
+                let out = self.parse_param(diags)?;
+                self.part(part);
+                Ok(vec![out])
+            }
         }
     }
 
@@ -460,11 +474,11 @@ impl Parser {
         let returns = if self.peek().kind == TokenKind::KwElse {
             Vec::new()
         } else {
-            self.parse_type_outs(diags)?
+            self.parse_type_outs(diags, Part::Out)?
         };
         let failures = if self.peek().kind == TokenKind::KwElse {
             self.bump();
-            Some(self.parse_type_outs(diags)?)
+            Some(self.parse_type_outs(diags, Part::Failure)?)
         } else {
             None
         };
@@ -501,6 +515,7 @@ impl Parser {
                 ));
             }
             params.push(self.parse_param(diags)?);
+            self.part(Part::Parameter);
             if self.peek().kind == TokenKind::Comma {
                 self.bump();
             } else if self.peek().kind != TokenKind::RParen {
@@ -535,11 +550,11 @@ impl Parser {
         let returns = if self.peek().kind == TokenKind::KwElse {
             Vec::new()
         } else {
-            self.parse_type_outs(diags)?
+            self.parse_type_outs(diags, Part::Out)?
         };
         let failures = if self.peek().kind == TokenKind::KwElse {
             self.bump();
-            Some(self.parse_type_outs(diags)?)
+            Some(self.parse_type_outs(diags, Part::Failure)?)
         } else {
             None
         };
@@ -686,7 +701,10 @@ impl Parser {
         while first > 0 && self.tokens[first - 1].span.lo.0 >= ty.span.lo.0 {
             first -= 1;
         }
-        self.parse_closure(diags, ty.name_span, first, func, true)
+        let body = self.pos;
+        let closure = self.parse_closure(diags, ty.name_span, first, func, true)?;
+        self.done(NodeKind::Closure, body);
+        Ok(closure)
     }
 
     /// A closure's body, after its parameters and outs, `func`; its tokens
@@ -700,6 +718,7 @@ impl Parser {
         writes_outs: bool,
     ) -> Result<Expr, ErrorGuaranteed> {
         let body = self.with_struct_lit(true, |p| p.parse_func_body(diags, false))?;
+        self.part(Part::Body);
         let span = join_spans(keyword, self.prev_span());
         let is_name = |token: &&Token| matches!(token.kind, TokenKind::Ident | TokenKind::KwSelf);
         let mut names: Vec<String> = self.tokens[first..self.pos]
@@ -709,11 +728,13 @@ impl Parser {
             .collect();
         names.sort();
         names.dedup();
+        let params: Vec<Param> = func.params.into_iter().map(closure_param).collect();
+        self.untyped_params_done(&params, first);
         let decl = FuncDecl {
             generic_params: Vec::new(),
             generic_spans: Vec::new(),
             generic_types: Vec::new(),
-            params: func.params.into_iter().map(closure_param).collect(),
+            params,
             returns: func.returns,
             failures: func.failures,
             never: false,

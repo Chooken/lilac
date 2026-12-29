@@ -243,7 +243,7 @@ pub fn highlights(retained: &Retained, uri: &Url, position: Position) -> Vec<Doc
 }
 
 /// The location of `span`, when its file is a document.
-fn location(retained: &Retained, span: Span) -> Option<Location> {
+pub(crate) fn location(retained: &Retained, span: Span) -> Option<Location> {
     Some(Location {
         uri: retained.file_uris.get(&span.file)?.clone(),
         range: span_range(&retained.session.source_map, span)?,

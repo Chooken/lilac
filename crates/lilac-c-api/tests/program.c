@@ -64,6 +64,7 @@ static uint64_t (*open_one)(void);
 static bool (*give)(uint64_t, const char *, size_t);
 static char *(*receive)(uint64_t, uint32_t);
 static bool (*is_running)(uint64_t);
+static char *(*read_code)(const char *, size_t, uint32_t);
 static void (*free_message)(char *);
 static void (*close_one)(uint64_t);
 
@@ -103,6 +104,13 @@ static uint64_t begin(const char *folder, const char *libraries) {
     return workspace;
 }
 
+/* Reads code of the kind `kind`, and wants `wanted` in what comes. */
+static void read_one(const char *code, uint32_t kind, const char *wanted) {
+    char *tree = read_code(code, strlen(code), kind);
+    need(tree && strstr(tree, wanted) && strstr(tree, "\"nodes\""), code);
+    free_message(tree);
+}
+
 static THREAD_RESULT wait_long(void *workspace) {
     char *message;
     while ((message = receive(*(uint64_t *)workspace, 60000))) free_message(message);
@@ -128,7 +136,8 @@ int main(int count, char **given) {
     open_one = (void *)find(library, "lilac_compiler_open");
     free_message = (void *)find(library, "lilac_compiler_free");
     close_one = (void *)find(library, "lilac_compiler_close");
-    need(give && open_one && free_message && close_one, "all functions are there");
+    read_code = (void *)find(library, "lilac_compiler_read");
+    need(read_code && give && open_one && free_message && close_one, "all functions are there");
     need(version() == LILAC_COMPILER_VERSION, "the version is the header's");
 
     /* What isn't open, and what is no message. */
@@ -141,6 +150,16 @@ int main(int count, char **given) {
     close_one(idle);
     need(!is_running(idle) && !give(idle, "{}", 2), "it is closed");
     close_one(idle);
+
+    /* Code that is in no workspace, deep and broken too. */
+    read_one("main: function () nothing {\n}\n", 0, "main: function");
+    read_one("a = 1\nb()", 1, "a = 1");
+    read_one("a + b, c", 2, "a + b, c");
+    read_one("", 2, "\"text\":\"\"");
+    static char deep[100000];
+    memset(deep, '(', sizeof deep - 1);
+    read_one(deep, 2, "((((");
+    need(!read_code("a", 1, 3) && !read_code("\xff", 1, 2) && !read_code(0, 1, 0), "no code");
     int before = threads();
 
     /* Problems, while others ask and wait. */

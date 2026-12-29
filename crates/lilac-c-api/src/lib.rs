@@ -1,9 +1,10 @@
 //! The compiler as a shared library for C (`include/lilac_compiler.h` says how it is used):
-//! `lilac_lsp`'s [`Workspace`] behind five functions, and the one that frees a message.
+//! `lilac_lsp`'s [`Workspace`] behind five functions, one that reads code without any, and
+//! the one that frees what they return.
 //!
 //! C sees a workspace as a number and never as an address. So a closed one is only
 //! unknown, whoever still asks for it, and the functions with something unsafe in them are
-//! the two that are given text. A panic would end the program at the border, so each function
+//! those that are given text. A panic would end the program at the border, so each function
 //! catches its own ([`caught`]).
 
 #![allow(unsafe_code)]
@@ -16,6 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use lilac_lsp::trees::{self, Loose};
 use lilac_lsp::workspace::Workspace;
 
 /// The open workspaces by their numbers.
@@ -25,7 +27,7 @@ static OPEN: Mutex<BTreeMap<u64, Arc<Workspace>>> = Mutex::new(BTreeMap::new());
 static LAST: AtomicU64 = AtomicU64::new(0);
 
 /// Raised when what is in the header changes.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 // SAFETY, of every `no_mangle` here: no other library has names that begin with
 // `lilac_compiler_`.
@@ -61,11 +63,10 @@ pub unsafe extern "C" fn lilac_compiler_send(
     message: *const u8,
     length: usize,
 ) -> bool {
-    if message.is_null() || isize::try_from(length).is_err() {
+    // SAFETY: the caller promises it.
+    let Some(bytes) = (unsafe { bytes_at(message, length) }) else {
         return false;
-    }
-    // SAFETY: it isn't null and not too long, and the caller promises the rest.
-    let bytes = unsafe { std::slice::from_raw_parts(message, length) };
+    };
     caught(false, || {
         let text = std::str::from_utf8(bytes).ok();
         text.zip(find(workspace))
@@ -93,16 +94,62 @@ pub extern "C" fn lilac_compiler_is_running(workspace: u64) -> bool {
     })
 }
 
-/// Frees a message.
+/// Reads code: its tree, or null.
 ///
 /// # Safety
 ///
-/// `message` is null, or came from [`lilac_compiler_receive`], as it was then, and is freed
-/// only once.
+/// As for [`lilac_compiler_send`].
+#[no_mangle]
+pub unsafe extern "C" fn lilac_compiler_read(
+    code: *const u8,
+    length: usize,
+    kind: u32,
+) -> *mut c_char {
+    let loose = match kind {
+        0 => None,
+        1 => Some(Loose::Statements),
+        2 => Some(Loose::Values),
+        _ => return null_mut(),
+    };
+    // SAFETY: the caller promises it.
+    let Some(bytes) = (unsafe { bytes_at(code, length) }) else {
+        return null_mut();
+    };
+    caught(null_mut(), || {
+        std::str::from_utf8(bytes)
+            .ok()
+            .and_then(|text| trees::read(text, loose))
+            .and_then(|text| CString::new(text).ok())
+            .map_or(null_mut(), CString::into_raw)
+    })
+}
+
+/// The `length` bytes at `text`. None when that can't be.
+///
+/// # Safety
+///
+/// As for [`lilac_compiler_send`].
+unsafe fn bytes_at<'a>(text: *const u8, length: usize) -> Option<&'a [u8]> {
+    if length == 0 {
+        return Some(&[]);
+    }
+    if text.is_null() || isize::try_from(length).is_err() {
+        return None;
+    }
+    // SAFETY: it isn't null and not too long, and the caller promises the rest.
+    Some(unsafe { std::slice::from_raw_parts(text, length) })
+}
+
+/// Frees a message or a tree.
+///
+/// # Safety
+///
+/// `message` is null, or came from [`lilac_compiler_receive`] or [`lilac_compiler_read`], as it
+/// was then, and is freed only once.
 #[no_mangle]
 pub unsafe extern "C" fn lilac_compiler_free(message: *mut c_char) {
     if !message.is_null() {
-        // SAFETY: `lilac_compiler_receive` made it with `CString::into_raw`, and the caller
+        // SAFETY: one of those two made it with `CString::into_raw`, and the caller
         // promises that it is still whole.
         drop(unsafe { CString::from_raw(message) });
     }

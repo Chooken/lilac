@@ -1,7 +1,7 @@
 # Lilac
 
-The compiler inside a Lilac program: what is wrong in a project, what can stand at a place in it, and where a
-name is declared. It checks again after each change, on threads of its own.
+The compiler inside a Lilac program: what is wrong in a project, what a file is made of, what can stand at a place in it,
+and where a name is declared. It checks again after each change, on threads of its own.
 
 ```lilac
 code: Workspace = Workspace.open("games/lamp") else -> problem: OpenProblem {
@@ -17,6 +17,31 @@ loop if code.next_news() -> news: News {
     }
 }
 ```
+
+What a file is made of, comments and broken code included, is its `CodeTree`:
+
+```lilac
+file: CodeFile = code.file("src/lamp.lilac") else {
+    return
+}
+
+asked: Question[CodeTree] = file.ask_tree()
+
+// Later, when `asked` has its answer:
+functions: List[Node] = tree.functions()
+statements: List[Node] = functions.read(0).statements()
+
+if statements.first() -> first: ref Node {
+    print_line(first.get_text())
+
+    // What it is after an edit, in the file's next tree. Fails when it is gone.
+    now: Node = next_tree.same(first) else {
+        return
+    }
+}
+```
+
+Code in no file, such as what somebody types into a slot, is read at once by a `CodeReader`.
 
 `examples/workspace` is a whole program. Its README says where the compiler's shared library is looked for.
 

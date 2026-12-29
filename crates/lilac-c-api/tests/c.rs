@@ -113,7 +113,7 @@ fn it_shows_nothing_but_the_header() {
             }
         })
         .collect();
-    assert_eq!(shown.len(), 7, "{shown:?}");
+    assert_eq!(shown.len(), 8, "{shown:?}");
     for name in shown {
         let name = name.trim_start_matches('_');
         assert!(header.contains(&format!("{name}(")), "{name}");

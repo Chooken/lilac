@@ -119,6 +119,22 @@ Workspace: structure {
         file = CodeFile { state = self.state, path = whole }
     }
 
+    /// Asks what the namespace `path`, such as `Standard.Io`, has for everybody: its functions,
+    /// types, constants and globals, in the order of its files and their lines. What belongs to
+    /// a type isn't in it. There are none when there is no such namespace.
+    ///
+    /// While the project is being checked, the answer comes after that.
+    ask_public_items: function (self, path: String) question: Question[List[PublicItem]] {
+        params: JsonObject = JsonObject.new()
+        params.set("namespace", .Text(path))
+        id: Int = self.state.value().ask_checked("lilac/items", params)
+        question = Question[List[PublicItem]] {
+            state = self.state
+            id = id
+            reader = ref items_in
+        }
+    }
+
     private {
         // With a mistake in the compiler, which only one built for tests makes.
         open_planted: function (

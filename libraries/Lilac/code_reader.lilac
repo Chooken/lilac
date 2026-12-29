@@ -1,0 +1,73 @@
+using Standard
+using Standard.C
+using Standard.Json
+using Standard.Memory
+
+/// Reads code that is in no file, such as what somebody types into a slot, and says at once what
+/// it is made of. It knows nothing of a project: a [Workspace] does.
+///
+/// ```
+/// reader: CodeReader = CodeReader.open() else -> problem: OpenProblem {
+///     print_line($"{problem}")
+///     return
+/// }
+///
+/// tree: CodeTree = reader.read_values("speed * 2, 5")
+/// ```
+///
+/// Copies are the same reader. The compiler's library is unloaded with the last one.
+CodeReader: structure {
+    private {
+        compiler: Shared[Compiler]
+    }
+
+    /// One with the compiler that [CompilerPlace.find] finds.
+    open: function () reader: CodeReader else problem: OpenProblem {
+        place: CompilerPlace = CompilerPlace.find() else {
+            problem = .NoCompiler("neither LILAC_LIBRARY nor PATH leads to one")
+            fail
+        }
+
+        reader = CodeReader.open_with(place) else fail
+    }
+
+    /// One with the compiler at `place`.
+    open_with: function (
+        place: readonly CompilerPlace
+    ) reader: CodeReader else problem: OpenProblem {
+        compiler: Compiler = Compiler.load(place.library) else fail
+        reader = CodeReader { compiler = Shared[Compiler].new(@move(compiler)) }
+    }
+
+    /// Reads all of a file's code.
+    read_file: function (self: readonly CodeReader, code: String) CodeTree =>
+        self.read(code, FILE)
+
+    /// Reads statements. They are the children of the tree's root.
+    read_statements: function (self: readonly CodeReader, code: String) CodeTree =>
+        self.read(code, STATEMENTS)
+
+    /// Reads a value, or several with commas between them. They are the children of the tree's
+    /// root.
+    read_values: function (self: readonly CodeReader, code: String) CodeTree =>
+        self.read(code, VALUES)
+
+    private {
+        read: function (self: readonly CodeReader, code: String, kind: CUint) tree: CodeTree {
+            tree = CodeTree.empty()
+
+            if self.compiler.read().read(code, kind) -> text: String {
+                if JsonValue.parse(text) -> json: JsonValue {
+                    tree = CodeTree.from_json(json)
+                }
+            }
+        }
+    }
+}
+
+private {
+    // What `lilac_compiler_read` calls them.
+    FILE: CUint => 0
+    STATEMENTS: CUint => 1
+    VALUES: CUint => 2
+}

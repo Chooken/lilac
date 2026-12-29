@@ -10,10 +10,13 @@
 
 mod expr;
 mod items;
+mod nodes;
 mod stmt;
 mod types;
 
-use lilac_ast::{Body, Expr, Item, ItemKind, Marks, Program, Type};
+pub use nodes::Loose;
+
+use lilac_ast::{Expr, Item, ItemKind, NodeKind, ParsedNode, Program, Type};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_lex::{Token, TokenKind};
 use lilac_span::{FileId, Span};
@@ -59,8 +62,8 @@ pub struct Parser {
     closures: Vec<lilac_ast::Closure>,
     /// [`Program::old_words`], some perhaps twice: a type may be read again.
     old_words: Vec<Span>,
-    /// [`Program::marks`].
-    marks: Marks,
+    /// [`Program::nodes`], when somebody wants them ([`Parser::with_nodes`]).
+    nodes: Option<Vec<ParsedNode>>,
 }
 
 /// A chain being built left to right in a loop (`a + b + c`, `a.b().c`,
@@ -95,19 +98,8 @@ impl Parser {
             failed_header: None,
             closures: Vec::new(),
             old_words: Vec::new(),
-            marks: Marks::default(),
+            nodes: None,
         }
-    }
-
-    /// Notes that the next token starts a part with a line of its own.
-    fn mark_start(&mut self) {
-        let at = self.peek().span.lo;
-        self.marks.starts.push(at);
-    }
-
-    /// Notes what the `{` at `open` holds.
-    fn mark_body(&mut self, open: Span, body: Body) {
-        self.marks.bodies.push((open.lo, body));
     }
 
     /// Records a recovered construct failure (statement, expression, or type);
@@ -132,7 +124,6 @@ impl Parser {
         while self.peek().kind != TokenKind::Eof {
             let before = self.pos;
             self.too_deep_reported = false;
-            self.mark_start();
             if let Ok(item) = self.parse_item(diags, false) {
                 items.push(item);
             } else {
@@ -141,6 +132,7 @@ impl Parser {
                 if self.pos == before {
                     self.pos += 1;
                 }
+                self.done(NodeKind::Error, before);
                 items.push(self.error_item(before));
             }
         }
@@ -157,7 +149,7 @@ impl Parser {
             items,
             span,
             old_words,
-            marks: std::mem::take(&mut self.marks),
+            nodes: self.nodes.take().unwrap_or_default(),
         }
     }
 
@@ -232,6 +224,7 @@ impl Parser {
         let span = self.peek().span;
         if !self.descend(diags, span) {
             skip(self);
+            self.done(NodeKind::Error, start);
             let span = if self.pos == start {
                 span
             } else {

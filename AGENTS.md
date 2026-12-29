@@ -2205,7 +2205,7 @@
 ## The compiler as a library (`lilac-c-api`)
 
 - `lilac_compiler.dll` (`liblilac_compiler.so`, `.dylib`; stage 31) is the language server for
-  other programs: seven C functions (`crates/lilac-c-api/include/lilac_compiler.h`) that pass
+  other programs: eight C functions (`crates/lilac-c-api/include/lilac_compiler.h`) that pass
   JSON messages to `lilac_lsp::workspace::Workspace`, which runs `Server::main_loop` on a thread of its
   own over `Connection::memory`. There is no second server: what it answers goes in `lilac-lsp`. It may not
   link LLVM (`tests/c.rs` checks).
@@ -2217,14 +2217,34 @@
 - `initializationOptions` has what only it needs (`server::Options`): `bundledLibraries`, since the program's
   own folder says nothing there, and `reportChecks`, the notification `lilac/checked` with how many
   changes a check knew of and what went wrong in the compiler. `lilac-lsp` sends nothing new without them.
+- `lilac/tree`, `lilac/items` and `lilac_compiler_read` are its own ("The tree of a file"). **A change of what a
+  function or one of these messages gives raises `VERSION`**, in the crate, the header and `compiler.lilac`.
 - `Config::planted` is a mistake for tests: a panic, or a check without end, at a function of a given
   name. Only a compiler with debug assertions reads it (`plantedPanic`, `plantedEndless`, `LILAC_PLANTED_PANIC`).
-- `libraries/Lilac` is the safe wrapper: `Workspace`, `CodeFile`, `Question[T]`, `CompilerPlace`. It loads
+- `libraries/Lilac` is the safe wrapper: `Workspace`, `CodeFile`, `Question[T]`, `CompilerPlace`, and `CodeTree`,
+  `Node` and `CodeReader`. It loads
   the library while the program runs (`Runtime.load`), so on Linux it needs `--libc`. All that comes in goes through
   `WorkspaceState.listen`; a question about the last check waits in `held` until that knows the
   last change. Its `lilac.toml` makes it a project for its own tests,
   which `crates/lilac-cli/tests/compiler_library.rs` runs, with `examples/workspace`.
   `tests/program.c` uses the header, unloads the library and counts threads.
+
+## The tree of a file (`lilac-tree`)
+
+- All of a file for tools (stage 32, `docs/code-api-plan.md`, "How the tree is made"): `Tree::pieces` are the tokens and
+  comments, and a `Node` is a run of them, in the order of their beginnings. Spaces are what lies between two pieces, so the text
+  comes back whole, however broken it is (`tests/files.rs`).
+- **There is one parser.** With `Parser::with_nodes` it notes a `ParsedNode` (`lilac_ast::nodes`) as each thing ends
+  (`lilac-parse/src/nodes.rs`), and nothing else pays for it but one `if` each. **New syntax calls `done` with its `NodeKind` and
+  `part` for what each part is to it**; the matches in `stmt_done`, `expr_done` and `item_done` don't compile without. Names
+  there, in `PieceKind` and in `libraries/Lilac/node_kind.lilac` go as numbers, in one order (`the_lilac_library_has_the_same_kinds`).
+- `Known` keeps a number for each node over edits (`same.rs`, whose head has the rules): by comparing the two trees, never by
+  what the edit was. **When nothing says which one a node was, it is gone**: a wrong one is worse. What went away is
+  remembered, so it has its number again after an undo. `tests/edits.rs` makes thousands of edits and
+  knows what each did: run it after any change of a rule.
+- `lilac-lsp/src/trees.rs` answers `lilac/tree` from the text alone, at once, with no compile. `read` is for code in no file
+  (`Loose`). Lists of numbers go as in source maps.
+- `lilac-format` lays out by this tree.
 
 ## Pipeline
 
@@ -2951,9 +2971,9 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   by name calls `suggest_member` or `renamed_member`. Reflection tests (`@has_field`) report nothing, so nothing follows a name in one.
 - `lilac fmt` (`lilac-cli/src/fmt.rs`: which files; the editor's "Format Document" is `actions::format`)
   lays out with `lilac-format`, which has no settings. It works on tokens and comments
-  (`page.rs`: a `Piece` each, an f-string one whole), and the parser says where statements start and what
-  each `{` opens (`Program::marks`): **new syntax that holds statements, items or arms calls
-  `mark_start` and `mark_body`**, and one with new spacing goes in `page::spaces`. `arrange.rs` gives lines and
+  (`page.rs`: a `Piece` each, an f-string one whole), and `lilac-tree` says where statements start and what
+  each `{` opens (`page::Role`): **a new node that holds statements, items or arms goes there**,
+  and one with new spacing in `page::spaces`. `arrange.rs` gives lines and
   blank lines, `wrap.rs` breaks long ones, until a round changes nothing. `check.rs` then
   wants the same tokens but for commas, the same comments and the same tree, places counted in tokens; what fails
   is a bug there and the file stays. `tests/style.rs` is the style as cases, and `tests/corpus.rs` runs it on every

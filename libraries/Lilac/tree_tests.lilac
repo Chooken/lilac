@@ -1,0 +1,270 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Testing
+
+private {
+    // Declarations of each kind, with comments, and a mistake at its end.
+    HOUSE: String => "using Standard\n\n/// A house.\n/// Card: the house {self}\nHouse: structure {\n    // How many.\n    rooms: Int\n\n    is_large: function (self) Bool => self.rooms > 5\n}\n\nmain: function () nothing {\n    house: House { rooms = 2 + 3 }\n    // Let in.\n    count: Int = 0\n    count += house.rooms // each\n\n    if count == 0 {\n        print(\"empty\")\n    } else if house.is_large() {\n        print($\"{count} rooms\")\n    } else {\n        count = 1\n    }\n\n    match count {\n        1 => print(\"one\")\n    } else {\n        print(\"more\")\n    }\n}\n\nbroken: function ( nothing {\n"
+
+    tree_of: function (file: ref CodeFile, text: String) tree: CodeTree {
+        file.set_text(text)
+        question: Question[CodeTree] = file.ask_tree()
+        tree = question.wait(LONG) else {
+            @panic("there is no answer")
+        }
+    }
+
+    // What the first one is that is `part` to `node`.
+    part_of: function (node: Node, part: NodePart) text: String {
+        text = "missing"
+
+        if node.child_as(part) -> child: Node {
+            text = child.get_text()
+        }
+    }
+
+    // The smallest node around `words`, which are in the text.
+    node_of: function (tree: readonly CodeTree, words: String) node: Node {
+        text: String = tree.get_text()
+        place: StringRange = text.find(words) else {
+            @panic($"there is no {words}")
+        }
+
+        node = tree.node_around(place.get_byte_range())
+    }
+}
+
+test "a file's code is a tree, whatever is wrong in it" {
+    folder: String = make_project("tree", LAMP)
+    code: Workspace = open_project(folder)
+    file: CodeFile = lamp_file(ref code)
+    tree: CodeTree = tree_of(ref file, HOUSE)
+    root: Node = tree.root()
+
+    // Everything is in it.
+    expect(root.get_kind() == .File)
+    expect_equal(tree.get_text(), HOUSE)
+    again: String = ""
+    end: Int = 0
+    pieces: List[Piece] = root.pieces()
+    pieces.for_each((piece: ref Piece) {
+        gap: String = String.from_bytes_lossy(
+            HOUSE.bytes().view(Range.of(end, piece.range.min())).unsafe_slice()
+        )
+        expect_equal(gap.trimmed(), "")
+        again.add($"{gap}{piece.text}")
+        end = piece.range.max()
+    })
+
+    expect_equal(again + "\n", HOUSE)
+
+    declared: List[Node] = root.children()
+    expect(declared.read(0).get_kind() == .Using)
+    house: Node = declared.read(1)
+
+    expect(house.get_kind() == .Structure)
+    expect_equal(house.get_name(), "House")
+    expect_equal(house.get_documentation().text, "A house.\nCard: the house {self}")
+    notes: List[String] = house.get_documentation().lines("Card:")
+
+    expect_equal(notes.get_count(), 1)
+    expect_equal(notes.read(0), "the house {self}")
+    expect(house.has_empty_line_before())
+    expect(house.get_start() == CodePlace { line = 5, column = 1 })
+
+    members: List[Node] = house.statements()
+    expect_equal(members.get_count(), 2)
+    expect(members.read(0).get_kind() == .Field)
+    comments: List[String] = members.read(0).comments_before()
+    expect_equal(comments.get_count(), 1)
+    expect_equal(comments.read(0), "// How many.")
+
+    main: Node = declared.read(2)
+    expect_equal(main.get_name(), "main")
+    statements: List[Node] = main.statements()
+    expect_equal(statements.get_count(), 5)
+
+    first: Node = statements.read(0)
+    expect(first.get_kind() == .Variable)
+    expect_equal(first.get_name(), "house")
+    type: Node = first.type() else {
+        @panic("it has a type")
+    }
+
+    expect_equal(type.get_text(), "House")
+
+    second: Node = statements.read(1)
+    expect_equal(part_of(second, .Value), "0")
+    expect_equal(second.comments_before().read(0), "// Let in.")
+    expect(not second.has_empty_line_before())
+
+    // The comment behind it is no part of the next one.
+    added: Node = statements.read(2)
+    expect(added.get_kind() == .Assign)
+    expect(added.has_word("+="))
+    expect(not added.has_word("house"))
+    choice: Node = statements.read(3)
+
+    expect_equal(choice.comments_before().get_count(), 0)
+    expect(choice.has_empty_line_before())
+    expect_equal(part_of(choice, .Condition), "count == 0")
+
+    lanes: List[Node] = choice.lanes()
+    expect_equal(lanes.get_count(), 2)
+    expect_equal(lanes.read(0).statements().read(0).get_text(), "print(\"empty\")")
+    expect(lanes.read(1).get_kind() == .If)
+    expect_equal(lanes.read(1).lanes().get_count(), 2)
+    expect_equal(statements.read(4).lanes().get_count(), 2)
+
+    last: Node = declared.read(declared.get_count() - 1)
+    expect(last.get_kind() == .Error)
+    expect_equal(tree.functions().get_count(), 2)
+    remove_project(folder)
+}
+
+test "a node is found at a place, and around what is selected" {
+    folder: String = make_project("tree-places", LAMP)
+    code: Workspace = open_project(folder)
+    file: CodeFile = lamp_file(ref code)
+    tree: CodeTree = tree_of(ref file, HOUSE)
+
+    value: Node = node_of(tree, "2 + 3")
+    expect(value.get_kind() == .Binary)
+    expect_equal(value.get_text(), "2 + 3")
+    expect_equal(node_of(tree, "+ 3").get_text(), "2 + 3")
+    expect_equal(tree.node_at(value.get_range().max()).get_text(), "3")
+    expect_equal(tree.node_at(0).get_text(), "using Standard")
+    expect(tree.node_at(100000).get_kind() == .File)
+
+    field: Node = value.parent() else {
+        @panic("it is in a field")
+    }
+
+    expect(field.get_kind() == .FieldValue)
+    expect_equal(field.get_name(), "rooms")
+    expect(field.contains(value))
+    expect(not value.contains(field))
+
+    if tree.root().parent() -> _none: Node {
+        @panic("nothing is around the file")
+    }
+
+    remove_project(folder)
+}
+
+test "a node stays the same one through edits" {
+    folder: String = make_project("tree-edits", LAMP)
+    code: Workspace = open_project(folder)
+    file: CodeFile = lamp_file(ref code)
+
+    // Before anybody gave it a text.
+    question: Question[CodeTree] = file.ask_tree()
+    before: CodeTree = question.wait(LONG) else {
+        @panic("there is no answer")
+    }
+
+    expect_equal(before.get_text(), LAMP)
+    call: Node = node_of(before, "lamp.fill()")
+    fill: Node = node_of(before, "fill: function (self) nothing")
+
+    longer: String =
+        LAMP.replacing("10\n", "10\n        light = 1\n").replacing("oil = light", "oil = 7")
+    after: CodeTree = tree_of(ref file, longer)
+    now: Node = after.same(call) else {
+        @panic("the call is still there")
+    }
+
+    expect_equal(now.get_text(), "lamp.fill()")
+    expect_equal(now.get_id(), call.get_id())
+    expect(now.get_range().min() > call.get_range().min())
+    changed: Node = after.same(fill) else {
+        @panic("the function is still there")
+    }
+
+    expect(changed.get_text().contains("light = 1"))
+    // The old one goes on saying what it said.
+    expect(not fill.get_text().contains("light = 1"))
+
+    gone: CodeTree = tree_of(ref file, longer.replacing("    lamp.fill()\n", ""))
+
+    if gone.same(call) -> _other: Node {
+        @panic("the call is gone")
+    }
+
+    // A node of another workspace is none of this one.
+    other_code: Workspace = open_project(folder)
+    other_file: CodeFile = lamp_file(ref other_code)
+
+    if tree_of(ref other_file, LAMP).same(call) -> _other: Node {
+        @panic("it is another workspace's")
+    }
+
+    remove_project(folder)
+}
+
+test "a namespace says what it has for everybody" {
+    folder: String = make_project("tree-items", LAMP)
+    code: Workspace = open_project(folder)
+    question: Question[List[PublicItem]] = code.ask_public_items("Standard.Io")
+    items: List[PublicItem] = question.wait(LONG) else {
+        @panic("there is no answer")
+    }
+
+    has_print: Bool = false
+    items.for_each((item: ref PublicItem) {
+        expect(not item.name.starts_with("@"))
+
+        if item.name == "print_line" {
+            has_print = true
+            expect(item.kind == .Function)
+            expect(item.declaration.starts_with("print_line: function"))
+            expect(item.documentation.text != "")
+            expect(item.place.path.contains("/Io/"))
+        }
+    })
+
+    expect(has_print)
+
+    nothing_there: Question[List[PublicItem]] = code.ask_public_items("Standard.Nowhere")
+    none: List[PublicItem] = nothing_there.wait(LONG) else {
+        @panic("there is no answer")
+    }
+
+    expect_equal(none.get_count(), 0)
+    remove_project(folder)
+}
+
+test "code that is in no file is read at once" {
+    reader: CodeReader = CodeReader.open() else -> problem: OpenProblem {
+        @panic($"{problem}")
+    }
+
+    values: List[Node] = reader.read_values("speed * 2, .Red, lamp., n as Int").root().children()
+    expect_equal(values.get_count(), 4)
+    expect(values.read(0).get_kind() == .Binary)
+    expect_equal(part_of(values.read(0), .Left), "speed")
+    expect(values.read(1).get_kind() == .Tag)
+    expect_equal(values.read(1).get_name(), "Red")
+
+    // Still being typed.
+    expect(values.read(2).get_kind() == .Member)
+    expect_equal(values.read(2).get_name(), "")
+    expect_equal(part_of(values.read(3), .Value), "n")
+    expect_equal(part_of(values.read(3), .Type), "Int")
+
+    statements: CodeTree = reader.read_statements("count += 1\nloop if ready { wait() }")
+    found: List[Node] = statements.root().children()
+    expect_equal(found.get_count(), 2)
+    expect(found.read(0).get_kind() == .Assign)
+    expect(found.read(1).get_kind() == .Loop)
+
+    file: CodeTree = reader.read_file(HOUSE)
+    expect_equal(file.functions().get_count(), 2)
+    expect_equal(reader.read_file("").root().children().get_count(), 0)
+
+    // A tree of loose code has nothing to do with another one.
+    if reader.read_values("speed * 2").same(values.read(0)) -> _other: Node {
+        @panic("it is another tree's")
+    }
+}

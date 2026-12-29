@@ -119,6 +119,34 @@ Member: structure {
     }
 }
 
+/// Something that a namespace has for everybody.
+PublicItem: structure {
+    /// Its name.
+    name: String
+    /// What it is.
+    kind: MemberKind
+    /// Its declaration as Lilac writes it, in one line.
+    declaration: String
+    /// Its documentation.
+    documentation: Documentation
+    /// Where it is, from its name to its end.
+    place: Definition
+
+    private {
+        // Fails when it is in no file.
+        from_json: function (json: readonly JsonValue) item: PublicItem else nothing {
+            place: Definition = Definition.from_json(json) else fail
+            item = PublicItem {
+                name = text_in(json, "label")
+                kind = Member.kind_of(int_in(json, "kind"))
+                declaration = text_in(json, "detail")
+                documentation = Documentation { text = text_in(json, "documentation") }
+                place = place
+            }
+        }
+    }
+}
+
 /// Where something is declared.
 Definition: structure {
     /// The whole path of the file.

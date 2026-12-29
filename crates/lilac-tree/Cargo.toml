@@ -1,0 +1,14 @@
+[package]
+name = "lilac-tree"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lilac-ast = { path = "../lilac-ast" }
+lilac-error = { path = "../lilac-error" }
+lilac-lex = { path = "../lilac-lex" }
+lilac-parse = { path = "../lilac-parse" }
+lilac-span = { path = "../lilac-span" }
+
+[lints]
+workspace = true
