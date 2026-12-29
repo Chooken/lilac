@@ -145,7 +145,7 @@ struct Walk<'w, 'c, 'a> {
 
 /// Which way a branch on `cond` goes, when that is known, and whether `cond`
 /// still runs.
-fn branch(cond: &HirExpr) -> Option<(bool, bool)> {
+pub(super) fn branch(cond: &HirExpr) -> Option<(bool, bool)> {
     match cond.known {
         Some(Known::Goes { taken, runs }) => Some((taken, runs)),
         _ => None,

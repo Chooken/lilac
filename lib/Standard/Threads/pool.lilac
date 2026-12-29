@@ -127,10 +127,16 @@ private {
     /// thread whose items take long leaves the rest to others.
     PIECES_PER_THREAD: Int => 8
 
+    /// What a task works on. It is a type of its own so that the check of globals (`E103`) can tell what
+    /// a pool runs from what a thread starts with, which takes a `ref unknown`.
+    PoolData: structure {
+        address: ref unknown
+    }
+
     /// Something for a thread of a pool to do: `run(data)`.
     PoolTask: structure {
-        run: ref function (ref unknown) nothing
-        data: ref unknown
+        run: ref function (data: PoolData) nothing
+        data: PoolData
 
         /// `ThreadPool.start` checks what `data` is, and `share_out` too.
         @sendable: function () yes: @bit8 => 0x1
@@ -214,7 +220,7 @@ private {
 
             loop if index >= first {
 
-                if @ptr_to_address(tasks.get(index).data) == data {
+                if @ptr_to_address(tasks.get(index).data.address) == data {
                     tasks.remove(index)
                     count += 1
                 }
@@ -256,12 +262,12 @@ private {
         owned: ref OwnedJob[T] = ref allocator.unsafe_create(@move(kept))
         data: ref unknown = ref owned as ref unknown
 
-        tasks.add(PoolTask { run = ref run_owned_job[T], data = data })
+        tasks.add(PoolTask { run = ref run_owned_job[T], data = PoolData { address = data } })
     }
 
-    run_owned_job[T]: function (data: ref unknown) nothing {
+    run_owned_job[T]: function (data: PoolData) nothing {
 
-        owned: ref OwnedJob[T] = data as ref OwnedJob[T]
+        owned: ref OwnedJob[T] = data.address as ref OwnedJob[T]
         owned.job()
 
         allocator: Heap.Allocator = owned.allocator
@@ -373,7 +379,7 @@ private {
         hold(@ptr_to_address(data), ref leave_region, .Work)
 
         loop if region.not_queued > 0 {
-            pool.tasks.read().add(PoolTask { run = ref help[E, W], data = data })
+            pool.tasks.read().add(PoolTask { run = ref help[E, W], data = PoolData { address = data } })
             region.not_queued -= 1
         }
 
@@ -407,16 +413,16 @@ private {
         region.helpers.done()
     }
 
-    help[E, W]: function (data: ref unknown) nothing {
-        region: ref PoolRegion = data as ref PoolRegion
+    help[E, W]: function (data: PoolData) nothing {
+        region: ref PoolRegion = data.address as ref PoolRegion
 
-        hold(@ptr_to_address(data), ref leave_help, .Work)
+        hold(@ptr_to_address(data.address), ref leave_help, .Work)
         run_region[E, W](ref region)
 
         // `done` takes a lock, where this thread may end. The region may be gone
         // after it, so only its address is used.
         region.helpers.done()
-        let_go(@ptr_to_address(data))
+        let_go(@ptr_to_address(data.address))
     }
 
     /// Takes pieces of `region` until none are left.

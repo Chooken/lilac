@@ -91,6 +91,7 @@ const CASES: &[Case] = &[
     ("a field of one", "table.n", "run()\ntable.n = 2", "Table: structure { n: Int }\ntable: Table = Table { n = 3 }", RACE),
     ("used by a function a thread calls by value", "through(ref peek)", "run()\nscore = 1", "through: function (f: ref function () Int) Int => f()\npeek: function () Int => score", RACE),
     ("a function no thread calls", "through(ref plain)", "run()\nscore = 1\nprint_line($\"{through(ref peek)}\")", "through: function (f: ref function () Int) Int => f()\npeek: function () Int => score\nplain: function () Int => 1", RACE),
+    ("a function handed on in an arm a constant rules out", "through(ref plain)", "run()\nscore = 1\nif @builtin.Target.pointer_size == 0x3 { print_line($\"{through(ref peek)}\") }\nn: Int = if @builtin.Target.pointer_size == 0x3 then through(ref peek) else 1", "through: function (f: ref function () Int) Int => f()\npeek: function () Int => score\nplain: function () Int => 1", &[]),
     ("of the same type, elsewhere", "1", "run()\npeek: ref function () Int = ref look\nscore = peek()", "look: function () Int => score", &[]),
     ("read by a format hook", "show()", "run()\nscore = 1", "Shown: structure { @format: function (self: readonly Shown, w: ref Formatter) nothing { w.write($\"{score}\") } }\nshow: function () n: Int { print_line($\"{Shown {}}\")\nn = 1 }", RACE),
     // ---- how it changes ------------------------------------------------

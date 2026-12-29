@@ -16,6 +16,7 @@ use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::parallel;
 use lilac_ty::{TypeId, TypeRef};
 
+use super::walk::branch;
 use crate::Checker;
 
 /// Somewhere a function value is kept.
@@ -214,6 +215,14 @@ fn sources(of: Lookup, at: usize, expr: &HirExpr, out: usize) -> Vec<From> {
     found
 }
 
+/// Whether each side of an `if` on `cond` may run: a constant rules one out.
+fn arms(cond: &HirExpr) -> (bool, bool) {
+    match branch(cond) {
+        Some((taken, _)) => (taken, !taken),
+        None => (true, true),
+    }
+}
+
 impl<'c, 'a> Builder<'c, 'a> {
     fn new(of: Lookup<'c, 'a>) -> Self {
         Self {
@@ -295,8 +304,13 @@ impl<'c, 'a> Builder<'c, 'a> {
                 HirStmt::Expr(value) | HirStmt::Note(value) => self.expr(at, value),
                 HirStmt::If { cond, then, els } => {
                     self.expr(at, cond);
-                    self.block(at, then);
-                    self.block(at, els);
+                    let (then_runs, else_runs) = arms(cond);
+                    if then_runs {
+                        self.block(at, then);
+                    }
+                    if else_runs {
+                        self.block(at, els);
+                    }
                 }
                 HirStmt::Loop(body) | HirStmt::Block(body) => self.block(at, body),
                 HirStmt::Match {
@@ -405,8 +419,13 @@ impl<'c, 'a> Builder<'c, 'a> {
             }
             HirExprKind::If { cond, then, els } => {
                 self.expr(at, cond);
-                self.expr(at, then);
-                self.expr(at, els);
+                let (then_runs, else_runs) = arms(cond);
+                if then_runs {
+                    self.expr(at, then);
+                }
+                if else_runs {
+                    self.expr(at, els);
+                }
             }
             _ => {}
         }
