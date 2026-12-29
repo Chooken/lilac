@@ -26,6 +26,7 @@ The goals behind it:
 | 30 | A panic can stay in its thread, and programs can start others | nothing | L |
 | 31 | The compiler is a library | nothing | M |
 | 32 | An API for tools that read and change code | 31 | XL |
+| 33 | Profiling, from Waffle, for every program | 30.2 and 30.3 | XL |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
 | 18 | Android | 17's surface | XL |
 | 19 | Checked builds | a reason | L |
@@ -38,7 +39,7 @@ CI is what shows it working.
 17 and 18 wait for hardware.
 
 **29 is next.** Everybody waits for it many times a day, and it makes 23.1 smaller: a
-test that runs several times quicker needn't be skipped as often. Then 23, 30, 31 and 32. None of them needs anybody.
+test that runs several times quicker needn't be skipped as often. Then 23, 30, 31, 32 and 33. None of them needs anybody.
 31 could come sooner, since the Rust compiler already survives its own panics.
 [The compiler in Lilac](self-host-plan.md) comes after these, and needs 29 to 31 first.
 
@@ -231,6 +232,15 @@ other panic still ends the program.
 The plan is `docs/code-api-plan.md`. Waffle's visual editor has a lexer, a parser, a guess at types and an
 interpreter of its own, because it can't ask. In steps: the whole tree of a file (M), what it means (M), `lilac fmt` (M), changes (L),
 trying a function (L), and what a running program made (M).
+
+---
+
+## Stage 33: Profiling
+
+The plan is `docs/profiling-plan.md`. Waffle measures functions, memory and named parts of a frame, on Windows. That moves to `Standard`, for
+every program and system, and `lilac profile` runs a program and says where its time went. Waffle keeps what is about games, and ships its
+window as a viewer for any Lilac program. In steps: named parts and memory (M), which function each thread is in (L), names and lines (L), `lilac profile` (M),
+live (M), and Waffle's side (M).
 
 ---
 
