@@ -1,0 +1,30 @@
+using Standard
+using Standard.Testing
+
+test "floats with few digits are written with just those" {
+    expect_text($"{0.5} {-0.25} {0.001} {-0.0} {1.05} {100.0}", "0.5 -0.25 0.001 -0 1.05 100")
+    expect_text(
+        $"{999999999999.999} {1e12} {0.0001} {0.0625}",
+        "999999999999.999 1000000000000 0.0001 0.0625"
+    )
+    expect_text(
+        $"{0.1 as Float32} {9999.999 as Float32} {12345.5 as Float32}",
+        "0.1 9999.999 12345.5"
+    )
+}
+
+test "a number of more digits than are kept is still read right" {
+    ones: String = String.repeat("1", 900)
+
+    if Float64.parse($"{ones}e-899") -> value: Float64 {
+        expect_equal(value, 1.1111111111111112)
+    } else {
+        fail_with("this is a number")
+    }
+
+    if Float64.parse($"{ones}.5e-899") -> value: Float64 {
+        expect_equal(value, 1.1111111111111112)
+    } else {
+        fail_with("this is a number")
+    }
+}

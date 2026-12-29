@@ -832,3 +832,15 @@ and `tests/standard/src/Collections/for_each.lilac`.
   is in one of them. Waffle's world `Rect` had all four.
 - **Why.** `docs/math-types-plan.md`, step 5.
 - **Tests.** `tests/standard`'s `Math.shapes`.
+
+## `Standard.Bytes` and `Standard.Json`
+
+- **What.** `ByteWriter`, `ByteReader`, `ByteStream` and `ByteError`; `JsonWriter`, `JsonReader`, `JsonStream`, `JsonValue`,
+  `JsonObject`, `JsonNumber` and `JsonError`.
+- **Renamed.** `Io.ByteReader`, a `Reader` over bytes in memory, is `Io.MemoryReader`, since a file often uses
+  both namespaces.
+- **Fixed.** A number with more than 780 digits before the point was read ten times too large.
+- **Also.** `Float32` and `Float64` with at most three digits after the point are written, and ones of up to 7 and 15 digits are read,
+  without large integers. The digits are the same.
+- **Why.** `docs/roadmap-done.md`, 30.3: `save` and `load` for any type (30.4) and the profiler (33) stand on them.
+- **Tests.** `tests/standard`'s `Bytes`, `Json` and `Floats.short`, `bench/saving`.

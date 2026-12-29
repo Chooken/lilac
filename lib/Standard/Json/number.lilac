@@ -1,0 +1,205 @@
+// `JsonNumber`: a number just as a JSON text has it.
+
+using Standard
+
+/// A number just as it is written, so nothing of it is lost: not a digit of a large one, and not
+/// the `.0` of `5.0`. Two are equal when they are written alike.
+JsonNumber: structure {
+    private {
+        // As JSON has it, always.
+        text: String
+    }
+
+    /// A whole number.
+    from_int: function (value: Int) JsonNumber => JsonNumber { text = $"{value}" }
+
+    /// The number `value`, with as few digits as give it back. Fails for one
+    /// that isn't finite, for which JSON has no number.
+    from_float: function (value: Float64) number: JsonNumber else nothing {
+        if not value.is_finite() {
+            fail
+        }
+
+        number = JsonNumber { text = $"{value}" }
+    }
+
+    /// It as a whole number, exactly, as `JsonReader.int` reads one. Fails for one with a fraction,
+    /// and for one that is too large.
+    to_int: function (self: readonly JsonNumber) value: Int else nothing {
+        value = int_of(self.text.byte_slice()) else {
+            fail
+        }
+    }
+
+    /// The nearest `Float64`. Fails for one that is too large.
+    to_float: function (self: readonly JsonNumber) value: Float64 else nothing {
+        value = Float64.parse_bytes(self.text.byte_slice()) else {
+            fail
+        }
+    }
+
+    @format: function (self: readonly JsonNumber, out: ref Formatter) nothing {
+        out.write($"{self.text}")
+    }
+}
+
+private {
+    int_of: function (number: UnsafeSlice[Byte]) value: Int else problem: JsonProblem {
+        size: Uint = size_of_whole(number) else fail
+        is_negative: Bool = number.get(0) == 0x2D
+
+        // The lowest one is one further from 0 than the highest.
+        most: Uint = Int.MAX as @bit_native as Uint
+
+        if is_negative {
+            most += 1
+        }
+
+        if size > most {
+            problem = .TooLarge
+            fail
+        }
+
+        value = size as @bit_native as Int
+
+        if is_negative {
+            value = value.wrapping_negate()
+        }
+    }
+
+    uint_of: function (number: UnsafeSlice[Byte]) value: Uint else problem: JsonProblem {
+        value = size_of_whole(number) else fail
+
+        if number.get(0) == 0x2D and value != 0 {
+            problem = .TooLarge
+            fail
+        }
+    }
+
+    // How far a number of JSON is from 0, when it is whole.
+    size_of_whole: function (number: UnsafeSlice[Byte]) size: Uint else problem: JsonProblem {
+        if only_digits(number) -> found: Uint {
+            size = found
+            return
+        }
+
+        size = 0
+        // How many zeros to add at the end, or below 0 how many digits have to be zeros.
+        zeros: Int = exponent_of(number)
+        digits: Int = 0
+
+        at: Int = 0
+        is_fraction: Bool = false
+
+        loop if at < number.get_count() and not is_exponent(number.get(at)) {
+            if number.get(at) == 0x2E {
+                is_fraction = true
+            } else if is_digit(number.get(at)) {
+                digits += 1
+
+                if is_fraction {
+                    zeros -= 1
+                }
+            }
+
+            at += 1
+        }
+
+        kept: Int = digits + zeros.min(0)
+        at = 0
+
+        loop if at < number.get_count() and not is_exponent(number.get(at)) {
+            byte: Byte = number.get(at)
+            at += 1
+
+            if not is_digit(byte) {
+                continue
+            }
+
+            if kept > 0 {
+                size = shift_in(size, byte) else fail
+            } else if byte != 0x30 {
+                problem = .NotWhole
+                fail
+            }
+
+            kept -= 1
+        }
+
+        loop if zeros > 0 and size != 0 {
+            size = shift_in(size, 0x30) else fail
+            zeros -= 1
+        }
+    }
+
+    // The quick way for nearly every number: a sign at most, and so few digits that any fit.
+    only_digits: function (number: UnsafeSlice[Byte]) size: Uint else nothing {
+        count: Int = number.get_count()
+        at: Int = if number.get(0) == 0x2D then 1 else 0
+        size = 0
+
+        if count - at > 9 {
+            fail
+        }
+
+        loop if at < count {
+            byte: Byte = number.unsafe_get(at)
+
+            if not is_digit(byte) {
+                fail
+            }
+
+            size = size * 10 + ((byte - 0x30) as Uint)
+            at += 1
+        }
+    }
+
+    is_exponent: function (byte: Byte) Bool => byte == 0x65 or byte == 0x45
+
+    // One digit more at the end.
+    shift_in: function (size: Uint, digit: Byte) larger: Uint else problem: JsonProblem {
+        tens: Optional[Uint] = .None
+
+        if size.checked_multiply(10) -> found: Uint {
+            tens = .Some(found)
+        }
+
+        if tens.get() -> found: Uint {
+            if found.checked_add((digit - 0x30) as Uint) -> sum: Uint {
+                larger = sum
+                return
+            }
+        }
+
+        problem = .TooLarge
+        fail
+    }
+
+    // What comes after the `e`, or 0. One that no number needs stays far out of reach.
+    exponent_of: function (number: UnsafeSlice[Byte]) exponent: Int {
+        exponent = 0
+
+        at: Int = 0
+        loop if at < number.get_count() and not is_exponent(number.get(at)) {
+            at += 1
+        }
+
+        is_negative: Bool = false
+
+        loop if at < number.get_count() {
+            byte: Byte = number.get(at)
+
+            if byte == 0x2D {
+                is_negative = true
+            } else if is_digit(byte) and exponent < 0x10000000 {
+                exponent = exponent * 10 + ((byte - 0x30) as Int)
+            }
+
+            at += 1
+        }
+
+        if is_negative {
+            exponent = -exponent
+        }
+    }
+}

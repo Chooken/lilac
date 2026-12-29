@@ -470,6 +470,59 @@ To do something else while the program runs, use `start`. You get a `ChildProces
 can write to, read from and `wait` for. If you drop it, the program is ended, so
 none is left behind by mistake.
 
+## Results other programs can read
+
+People read what our tool prints, but another program would rather have JSON. A `JsonWriter`
+puts in the commas and quotes. A `JsonReader` goes the other way and believes nothing: whatever is
+wrong with a text, it says where. When you don't know what is in a text, or want only a little of
+it, `JsonValue` reads all of it at once:
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Json
+
+main: function () nothing {
+    out: JsonWriter = JsonWriter.new()
+    out.begin_object()
+    out.name("file")
+    out.text("poem \"one\".txt")
+    out.name("lines")
+    out.begin_array()
+    out.int(3)
+    out.int(14)
+    out.end_array()
+    out.end_object()
+
+    text: String = out.to_string()
+    print_line($"{text}")
+
+    found: JsonValue = JsonValue.parse(text) else -> problem: JsonError {
+        print_line($"{problem}")
+        return
+    }
+
+    if found.find_text("file") -> file: String {
+        print_line($"It is in {file}")
+    }
+
+    if JsonValue.parse("[1, 2,]") {
+    } else -> problem: JsonError {
+        print_line($"{problem}")
+    }
+}
+```
+
+```text
+{"file":"poem \"one\".txt","lines":[3,14]}
+It is in poem "one".txt
+line 1, column 7: there has to be a value here
+```
+
+For files that only your own programs read, `ByteWriter` and `ByteReader` in `Standard.Bytes` are
+smaller and much quicker. They write the numbers as they are in memory, with nothing to say
+what each one is, so a program has to read them in the order they were written.
+
 ## What we did
 
 - `main` only talks to the world outside and decides the exit code.

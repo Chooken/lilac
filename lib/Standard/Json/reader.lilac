@@ -1,0 +1,902 @@
+// `JsonReader`: JSON (RFC 8259) a piece at a time, with nothing kept.
+
+using Standard
+using Standard.Collections
+
+/// Goes through JSON from piece to piece and keeps nothing, so it is the quick way, and takes no
+/// memory but for the texts. For JSON whose shape isn't known, see `JsonValue`.
+///
+///     input: JsonReader = JsonReader.of("{\"name\": \"Ada\", \"health\": 90}")
+///     name: String = ""
+///     health: Int = 0
+///     input.begin_object() else -> problem: JsonError { ... }
+///     loop {
+///         field: Optional[String] = input.next_name() else -> problem: JsonError { ... }
+///         found: String = field.get() else { break }
+///
+///         if found == "name" {
+///             name = input.text() else -> problem: JsonError { ... }
+///         } else if found == "health" {
+///             health = input.int() else -> problem: JsonError { ... }
+///         } else {
+///             input.skip() else -> problem: JsonError { ... }
+///         }
+///     }
+///     input.finish() else -> problem: JsonError { ... }
+///
+/// Whatever is wrong with the text, a read fails and says in which line and column. After an error
+/// there is nothing more to read, but `return_to` an earlier place works. A name that comes twice
+/// is handed out twice. Objects and arrays may be 256 deep.
+///
+/// Asking in an order that no JSON has, such as for a value of an object before its name, is a
+/// mistake in the program and panics.
+JsonReader: scoped structure {
+    private {
+        // It reads one of the two. The other is only an address, which nothing
+        // looks at: a global in its place would be one that threads share. A
+        // `String` is always UTF-8.
+        string: readonly String
+        list: MemoryView[Byte]
+        is_string: Bool
+        place: JsonPlace
+    }
+
+    /// One before the first value of `text`.
+    of: function (text: readonly String) reader: JsonReader {
+        nothing_yet: ref Byte = ref text as ref unknown as ref Byte
+
+        reader = JsonReader {
+            string = ref text
+            list = MemoryView[Byte].fixed(nothing_yet, Range.of(0, 0), 0)
+            is_string = true
+            place = JsonPlace.START
+        }
+    }
+
+    /// One over the bytes of a file, say. They have to be UTF-8, and may begin with the mark that
+    /// some programs put in front of it.
+    of_bytes: function (bytes: MemoryView[Byte]) reader: JsonReader {
+        nothing_there: ref String = bytes.run(0, bytes.get_count()) as ref String
+
+        reader = JsonReader {
+            string = ref nothing_there
+            list = bytes
+            is_string = false
+            place = JsonPlace.START
+        }
+
+        all: UnsafeSlice[Byte] = reader.bytes()
+        has_mark: Bool = all.get_count() >= 3
+            and all.get(0) == 0xEF
+            and all.get(1) == 0xBB
+            and all.get(2) == 0xBF
+
+        if has_mark {
+            reader.place.at = 3
+        }
+    }
+
+    /// What kind of value comes next. It stays there.
+    kind: function (self) kind: JsonKind else error: JsonError {
+        self.find_value() else fail
+
+        found: Optional[JsonKind] = match self.byte() {
+            0x7B => .Some(.Object)
+            0x5B => .Some(.Array)
+            0x22 => .Some(.Text)
+            0x74 => .Some(.Bool)
+            0x66 => .Some(.Bool)
+            0x6E => .Some(.Null)
+            0x2D => .Some(.Number)
+        } else if is_digit(self.byte()) then .Some(.Number) else .None
+
+        kind = found.get() else {
+            error = self.missing(.NoValue)
+            fail
+        }
+    }
+
+    /// Goes into the object that comes next, before its first name.
+    begin_object: function (self) nothing else error: JsonError {
+        self.begin(0x7B, .Object) else fail
+    }
+
+    /// The next name in the object, and then its value has to be read or passed over. `.None` after
+    /// the last one, and then the object is behind this.
+    next_name: function (self) name: Optional[String] else error: JsonError {
+        if not self.place.nest.is_in_object() {
+            @check_failed("The JSON reader isn't in an object, so there is no name to ask for.")
+        }
+
+        name = .None
+        has_more: Bool = self.next_in(0x7D) else fail
+
+        if not has_more {
+            return
+        }
+
+        if self.byte() != QUOTE {
+            error = self.missing(.NoName)
+            fail
+        }
+
+        found: String = self.read_text() else fail
+        self.skip_space()
+
+        if self.byte() != 0x3A {
+            error = self.missing(.NoColon)
+            fail
+        }
+
+        self.place.at += 1
+        self.place.state = .Value
+        name = .Some(found)
+    }
+
+    /// Goes into the array that comes next, before its first value.
+    begin_array: function (self) nothing else error: JsonError {
+        self.begin(0x5B, .Array) else fail
+    }
+
+    /// Whether the array has another value, which then has to be read or passed over. After the
+    /// last one the array is behind this.
+    next_item: function (self) has_more: Bool else error: JsonError {
+        if self.place.nest.depth == 0 or self.place.nest.is_in_object() {
+            @check_failed("The JSON reader isn't in an array, so there is no item to ask for.")
+        }
+
+        has_more = self.next_in(0x5D) else fail
+
+        if has_more {
+            self.place.state = .Value
+        }
+    }
+
+    /// Reads a text.
+    text: function (self) value: String else error: JsonError {
+        self.expect(.Text) else fail
+        value = self.read_text() else fail
+        self.end_value()
+    }
+
+    /// Reads `true` or `false`.
+    bool: function (self) value: Bool else error: JsonError {
+        self.expect(.Bool) else fail
+        value = self.byte() == 0x74
+        self.word(if value then "true" else "false") else fail
+        self.end_value()
+    }
+
+    /// Reads `null`.
+    null: function (self) nothing else error: JsonError {
+        self.expect(.Null) else fail
+        self.word("null") else fail
+        self.end_value()
+    }
+
+    /// Passes a `null`, if there is one: whether there was. Otherwise the value
+    /// is still to be read.
+    skip_null: function (self) was_null: Bool else error: JsonError {
+        kind: JsonKind = self.kind() else fail
+        was_null = kind == .Null
+
+        if was_null {
+            self.null() else fail
+        }
+    }
+
+    /// Reads a number as it is written.
+    number: function (self) value: JsonNumber else error: JsonError {
+        self.expect(.Number) else fail
+        start: Int = self.place.at
+        self.pass_number() else fail
+        value = JsonNumber { text = String.of_valid(self.part(start)) }
+        self.end_value()
+    }
+
+    /// Reads a whole number, exactly. `5.0` and `5e0` are 5. Fails for one with a fraction, and for
+    /// one that an `Int` can't have.
+    int: function (self) value: Int else error: JsonError {
+        self.expect(.Number) else fail
+        start: Int = self.place.at
+        self.pass_number() else fail
+
+        value = int_of(self.part(start)) else -> problem: JsonProblem {
+            error = self.problem_at(start, problem)
+            fail
+        }
+
+        self.end_value()
+    }
+
+    /// `int`, for a number that is never negative and may be twice as large.
+    uint: function (self) value: Uint else error: JsonError {
+        self.expect(.Number) else fail
+        start: Int = self.place.at
+        self.pass_number() else fail
+
+        value = uint_of(self.part(start)) else -> problem: JsonProblem {
+            error = self.problem_at(start, problem)
+            fail
+        }
+
+        self.end_value()
+    }
+
+    /// Reads a number as the nearest `Float64`, so one that `JsonWriter.float`
+    /// wrote is the same to the last bit. The texts `"NaN"`, `"Infinity"` and
+    /// `"-Infinity"` are numbers here. Fails for one that is too large, instead
+    /// of giving an infinite one.
+    float: function (self) value: Float64 else error: JsonError {
+        kind: JsonKind = self.kind() else fail
+        start: Int = self.place.at
+
+        if kind == .Text {
+            value = self.special() else fail
+            return
+        }
+
+        self.expect(.Number) else fail
+        self.pass_number() else fail
+
+        value = Float64.parse_bytes(self.part(start)) else {
+            error = self.problem_at(start, .TooLarge)
+            fail
+        }
+
+        self.end_value()
+    }
+
+    /// `float`, as the nearest `Float32`. Reading a `Float64` first and rounding that could give
+    /// the one beside it.
+    float32: function (self) value: Float32 else error: JsonError {
+        kind: JsonKind = self.kind() else fail
+        start: Int = self.place.at
+
+        if kind == .Text {
+            wide: Float64 = self.special() else fail
+            value = wide.to_float32_rounded()
+            return
+        }
+
+        self.expect(.Number) else fail
+        self.pass_number() else fail
+
+        value = Float32.parse_bytes(self.part(start)) else {
+            error = self.problem_at(start, .TooLarge)
+            fail
+        }
+
+        self.end_value()
+    }
+
+    /// Passes over the next value, with all that is in it. It has to be right all the same.
+    skip: function (self) nothing else error: JsonError {
+        depth: Int = self.place.nest.depth
+
+        loop {
+            // Into a value, or past it.
+            kind: JsonKind = self.kind() else fail
+
+            match kind {
+                .Object => {
+                    self.begin_object() else fail
+                }
+                .Array => {
+                    self.begin_array() else fail
+                }
+                .Text => {
+                    self.pass_text() else fail
+                    self.end_value()
+                }
+                .Number => {
+                    self.pass_number() else fail
+                    self.end_value()
+                }
+                .Bool => {
+                    _value: Bool = self.bool() else fail
+                }
+                .Null => {
+                    self.null() else fail
+                }
+            }
+
+            // To the next one, out of all that ends here.
+            loop {
+                if self.place.nest.depth == depth {
+                    return
+                }
+
+                has_more: Bool = self.next_to_skip() else fail
+
+                if has_more {
+                    break
+                }
+            }
+        }
+    }
+
+    /// Fails when anything but space comes after the value. Ask this at the
+    /// end, or what comes there goes unnoticed. Panics while something is still
+    /// to be read.
+    finish: function (self) nothing else error: JsonError {
+        if self.place.state != .Done {
+            @check_failed("The JSON reader isn't at the end: a value is still to be read.")
+        }
+
+        self.skip_space()
+
+        if self.place.at < self.get_count() {
+            error = self.problem_at(self.place.at, .Leftover)
+            fail
+        }
+    }
+
+    /// Where the reader is, to come back later.
+    get_place: function (self: readonly JsonReader) JsonPlace => self.place
+
+    /// Goes back to a place that `get_place` gave, of the same text.
+    return_to: function (self, place: readonly JsonPlace) nothing {
+        if place.at > self.get_count() {
+            @check_failed("This place is of another JSON text.")
+        }
+
+        self.place = place
+    }
+
+    /// `problem` at the value that comes next, or the last one that was read: for an error of your
+    /// own, such as a number that is too small.
+    problem_here: function (self: readonly JsonReader, problem: JsonProblem) JsonError =>
+        self.problem_at(self.place.value, problem)
+
+    private {
+        bytes: function (self: readonly JsonReader) bytes: UnsafeSlice[Byte] {
+            if self.is_string {
+                bytes = self.string.byte_slice()
+                return
+            }
+
+            count: Int = self.list.get_count()
+            first: ref Byte = self.list.run(0, count) as ref Byte
+            bytes = UnsafeSlice[Byte].new(ref first, count)
+        }
+
+        get_count: function (self: readonly JsonReader) Int => self.bytes().get_count()
+
+        // The bytes from `start` to where the reader is.
+        part: function (self: readonly JsonReader, start: Int) UnsafeSlice[Byte] =>
+            self.bytes().slice(Range.of(start, self.place.at))
+
+        // The next byte, or 0 at the end, which begins nothing in JSON.
+        byte: function (self: readonly JsonReader) byte: Byte {
+            byte = 0
+            bytes: UnsafeSlice[Byte] = self.bytes()
+
+            if self.place.at < bytes.get_count() {
+                byte = bytes.unsafe_get(self.place.at)
+            }
+        }
+
+        skip_space: function (self) nothing {
+            bytes: UnsafeSlice[Byte] = self.bytes()
+
+            at: Int = self.place.at
+            loop if at < bytes.get_count() and is_space(bytes.unsafe_get(at)) {
+                at += 1
+            }
+
+            self.place.at = at
+        }
+
+        problem_at: function (self: readonly JsonReader, at: Int, problem: JsonProblem) JsonError =>
+            JsonError.at(self.bytes(), at, problem)
+
+        // `problem`, or that the text ends when it does.
+        missing: function (self: readonly JsonReader, problem: JsonProblem) error: JsonError {
+            is_at_end: Bool = self.place.at >= self.get_count()
+            error = self.problem_at(self.place.at, if is_at_end then .Ended else problem)
+        }
+
+        find_value: function (self) nothing else error: JsonError {
+            if self.place.state != .Value {
+                @check_failed("No value comes next in the JSON: ask for a name or an item first.")
+            }
+
+            self.skip_space()
+            self.place.value = self.place.at
+
+            if self.place.at >= self.get_count() {
+                error = self.problem_at(self.place.at, .Ended)
+                fail
+            }
+        }
+
+        expect: function (self, wanted: JsonKind) nothing else error: JsonError {
+            kind: JsonKind = self.kind() else fail
+
+            if kind != wanted {
+                error = self.problem_at(self.place.at, .WrongKind(wanted))
+                fail
+            }
+        }
+
+        end_value: function (self) nothing {
+            self.place.state = if self.place.nest.depth == 0 then .Done else .After
+        }
+
+        begin: function (self, sign: Byte, kind: JsonKind) nothing else error: JsonError {
+            self.expect(kind) else fail
+
+            if not self.place.nest.enter(kind == .Object) {
+                error = self.problem_at(self.place.at, .TooDeep)
+                fail
+            }
+
+            self.place.at += 1
+            self.place.state = .First
+        }
+
+        // To the next thing in an object or array that ends with `end`: whether there is one.
+        next_in: function (self, end: Byte) has_more: Bool else error: JsonError {
+            if self.place.state == .Value {
+                @check_failed("The JSON reader is at a value: read it, or `skip` it, first.")
+            }
+
+            has_more = false
+            self.skip_space()
+
+            if self.byte() == end {
+                self.place.at += 1
+                self.place.nest.leave()
+                self.end_value()
+                return
+            }
+
+            if self.place.state == .After {
+                if self.byte() != 0x2C {
+                    error = self.missing(.NoComma)
+                    fail
+                }
+
+                self.place.at += 1
+                self.skip_space()
+            }
+
+            if self.place.at >= self.get_count() {
+                error = self.problem_at(self.place.at, .Ended)
+                fail
+            }
+
+            has_more = true
+        }
+
+        // `next_name` or `next_item`, without the name.
+        next_to_skip: function (self) has_more: Bool else error: JsonError {
+            if not self.place.nest.is_in_object() {
+                has_more = self.next_item() else fail
+                return
+            }
+
+            has_more = self.next_in(0x7D) else fail
+
+            if not has_more {
+                return
+            }
+
+            if self.byte() != QUOTE {
+                error = self.missing(.NoName)
+                fail
+            }
+
+            self.pass_text() else fail
+            self.skip_space()
+
+            if self.byte() != 0x3A {
+                error = self.missing(.NoColon)
+                fail
+            }
+
+            self.place.at += 1
+            self.place.state = .Value
+        }
+
+        word: function (self, word: @byte_buffer) nothing else error: JsonError {
+            wanted: UnsafeSlice[Byte] = word
+
+            index: Int = 0
+            loop if index < wanted.get_count() {
+                if self.byte() != wanted.get(index) {
+                    error = self.missing(.NoValue)
+                    fail
+                }
+
+                self.place.at += 1
+                index += 1
+            }
+        }
+
+        special: function (self) value: Float64 else error: JsonError {
+            start: Int = self.place.at
+            word: String = self.text() else fail
+
+            if word == "NaN" {
+                value = Float64.NAN
+            } else if word == "Infinity" {
+                value = Float64.INFINITY
+            } else if word == "-Infinity" {
+                value = Float64.NEG_INFINITY
+            } else {
+                error = self.problem_at(start, .WrongKind(.Number))
+                fail
+            }
+        }
+
+        // Past a number, which has to look like one of JSON's.
+        pass_number: function (self) nothing else error: JsonError {
+            if self.byte() == 0x2D {
+                self.place.at += 1
+            }
+
+            if self.byte() == 0x30 {
+                self.place.at += 1
+
+                if is_digit(self.byte()) {
+                    error = self.problem_at(self.place.at, .BadNumber)
+                    fail
+                }
+            } else {
+                self.pass_digits() else fail
+            }
+
+            if self.byte() == 0x2E {
+                self.place.at += 1
+                self.pass_digits() else fail
+            }
+
+            if self.byte() == 0x65 or self.byte() == 0x45 {
+                self.place.at += 1
+
+                if self.byte() == 0x2B or self.byte() == 0x2D {
+                    self.place.at += 1
+                }
+
+                self.pass_digits() else fail
+            }
+        }
+
+        // One digit or more.
+        pass_digits: function (self) nothing else error: JsonError {
+            bytes: UnsafeSlice[Byte] = self.bytes()
+            start: Int = self.place.at
+
+            at: Int = start
+            loop if at < bytes.get_count() and is_digit(bytes.unsafe_get(at)) {
+                at += 1
+            }
+
+            self.place.at = at
+
+            if at == start {
+                error = self.missing(.BadNumber)
+                fail
+            }
+        }
+
+        // To the first byte from here on that isn't simply a part of a text.
+        pass_plain: function (self) nothing {
+            bytes: UnsafeSlice[Byte] = self.bytes()
+
+            at: Int = self.place.at
+            loop if at < bytes.get_count() and is_plain(bytes.unsafe_get(at)) {
+                at += 1
+            }
+
+            self.place.at = at
+        }
+
+        // The text whose first quote is next.
+        read_text: function (self) value: String else error: JsonError {
+            self.place.at += 1
+            start: Int = self.place.at
+            self.pass_plain()
+
+            // Nearly every text is just what is between the quotes.
+            if self.byte() == QUOTE {
+                self.check_utf8(start) else fail
+                value = String.of_valid(self.part(start))
+                self.place.at += 1
+                return
+            }
+
+            value = ""
+
+            loop {
+                self.check_utf8(start) else fail
+                value.append_raw(self.part(start))
+
+                if self.byte() == QUOTE {
+                    self.place.at += 1
+                    return
+                }
+
+                scalar: Scalar = self.read_escape() else fail
+                value.add($"{scalar}")
+                start = self.place.at
+                self.pass_plain()
+            }
+        }
+
+        // `read_text` for nobody.
+        pass_text: function (self) nothing else error: JsonError {
+            self.place.at += 1
+
+            loop {
+                start: Int = self.place.at
+                self.pass_plain()
+                self.check_utf8(start) else fail
+
+                if self.byte() == QUOTE {
+                    self.place.at += 1
+                    return
+                }
+
+                _scalar: Scalar = self.read_escape() else fail
+            }
+        }
+
+        check_utf8: function (self, start: Int) nothing else error: JsonError {
+            if self.is_string {
+                return
+            }
+
+            Unicode.validate(self.part(start)) else -> why: Unicode.Utf8Error {
+                error = self.problem_at(start + why.offset, .NotUtf8)
+                fail
+            }
+        }
+
+        // What a `\` and the letters after it stand for. Anything else that
+        // ends the plain part of a text is an error.
+        read_escape: function (self) scalar: Scalar else error: JsonError {
+            start: Int = self.place.at
+
+            if self.byte() != BACKSLASH {
+                error = self.missing(.ControlCharacter)
+                fail
+            }
+
+            self.place.at += 1
+            letter: Byte = self.byte()
+
+            if letter == 0x75 {
+                self.place.at += 1
+                scalar = self.read_unicode(start) else fail
+                return
+            }
+
+            meaning: Byte = match letter {
+                0x22 => 0x22
+                0x5C => 0x5C
+                0x2F => 0x2F
+                0x62 => 0x08
+                0x66 => 0x0C
+                0x6E => 0x0A
+                0x72 => 0x0D
+                0x74 => 0x09
+            } else 0
+
+            if meaning == 0 {
+                error = self.missing(.BadEscape)
+                fail
+            }
+
+            self.place.at += 1
+            wide: @bit32 = @extend_zero(meaning as @bit8)
+            scalar = wide as Scalar
+        }
+
+        // After `\u`. A character past U+FFFF is two of them, each half of a
+        // pair, and half a pair is no character.
+        read_unicode: function (self, start: Int) scalar: Scalar else error: JsonError {
+            first: Uint32 = self.read_hex() else fail
+            value: Uint32 = first
+
+            if first >= 0xD800 and first < 0xDC00 {
+                if self.byte() == BACKSLASH {
+                    self.place.at += 1
+
+                    if self.byte() == 0x75 {
+                        self.place.at += 1
+                        second: Uint32 = self.read_hex() else fail
+
+                        if second >= 0xDC00 and second < 0xE000 {
+                            value = 0x10000 + (first - 0xD800) * 0x400 + (second - 0xDC00)
+                        }
+                    }
+                }
+            }
+
+            scalar = Scalar.from(value) else {
+                error = self.problem_at(start, .HalfPair)
+                fail
+            }
+        }
+
+        read_hex: function (self) value: Uint32 else error: JsonError {
+            value = 0
+
+            count: Int = 0
+            loop if count < 4 {
+                digit: Uint32 = hex_value(self.byte()) else {
+                    error = self.missing(.BadEscape)
+                    fail
+                }
+
+                value = value * 16 + digit
+                self.place.at += 1
+                count += 1
+            }
+        }
+    }
+}
+
+/// A place in a JSON text, from `JsonReader.get_place`.
+JsonPlace: structure {
+    private {
+        at: Int
+        // Where the last value began.
+        value: Int
+        state: JsonState
+        nest: JsonNest
+
+        START: JsonPlace => JsonPlace { at = 0, value = 0, state = .Value, nest = JsonNest.NONE }
+    }
+}
+
+/// The six kinds of values in JSON.
+JsonKind: either {
+    Object
+    Array
+    Text
+    Number
+    Bool
+    Null
+
+    @format: function (self: readonly JsonKind, out: ref Formatter) nothing {
+        match self {
+            .Object => out.write_bytes("an object")
+            .Array => out.write_bytes("an array")
+            .Text => out.write_bytes("a text")
+            .Number => out.write_bytes("a number")
+            .Bool => out.write_bytes("true or false")
+            .Null => out.write_bytes("null")
+        }
+    }
+}
+
+/// What is wrong with a JSON text, and where. Printed, it is a sentence.
+JsonError: structure {
+    /// The line, from 1 on.
+    line: Int
+    /// The column in it, from 1 on, in characters of Unicode.
+    column: Int
+    /// What is wrong.
+    problem: JsonProblem
+
+    @format: function (self: readonly JsonError, out: ref Formatter) nothing {
+        out.write($"line {self.line}, column {self.column}: {self.problem}")
+    }
+
+    private {
+        at: function (bytes: UnsafeSlice[Byte], at: Int, problem: JsonProblem) error: JsonError {
+            error = JsonError { line = 1, column = 1, problem = problem }
+
+            index: Int = 0
+            loop if index < at {
+                byte: Byte = bytes.get(index)
+                index += 1
+
+                // The return in front of a new line is a part of the same end.
+                is_return: Bool = byte == 0x0D and not (index < at and bytes.get(index) == 0x0A)
+
+                if byte == 0x0A or is_return {
+                    error.line += 1
+                    error.column = 1
+                } else if byte < 0x80 or byte >= 0xC0 {
+                    error.column += 1
+                }
+            }
+        }
+    }
+}
+
+/// What can be wrong with a JSON text.
+JsonProblem: either {
+    /// It ends in the middle.
+    Ended
+    /// Something else is where a value has to be.
+    NoValue
+    /// Something else is where a name in quotes has to be, perhaps after one comma too many.
+    NoName
+    /// There is no `:` after a name.
+    NoColon
+    /// There is no `,` after a value that isn't the last.
+    NoComma
+    /// A number has a zero in front, or a digit is missing.
+    BadNumber
+    /// A new line, or another character below U+0020, is in a text, where it has to be written with
+    /// a `\`.
+    ControlCharacter
+    /// What comes after a `\` means nothing.
+    BadEscape
+    /// A `\u` is half of a character past U+FFFF, and the other half isn't
+    /// there. RFC 8259 leaves it open what to do with one. No text in Lilac can
+    /// hold it, so it is an error.
+    HalfPair
+    /// The bytes of a text aren't UTF-8.
+    NotUtf8
+    /// More than 256 objects and arrays are in one another.
+    TooDeep
+    /// Another kind of value was asked for: this one.
+    WrongKind: JsonKind
+    /// A whole number was asked for, and this one has a fraction.
+    NotWhole
+    /// The number doesn't fit in the type that was asked for.
+    TooLarge
+    /// There is more after the value.
+    Leftover
+
+    @format: function (self: readonly JsonProblem, out: ref Formatter) nothing {
+        match self {
+            .Ended => out.write_bytes("the text ends too early")
+            .NoValue => out.write_bytes("there has to be a value here")
+            .NoName => out.write_bytes("there has to be a name in quotes here")
+            .NoColon => out.write_bytes("there has to be a `:` after the name")
+            .NoComma => out.write_bytes("there has to be a `,` or an end here")
+            .BadNumber => out.write_bytes("this isn't how a number is written")
+            .ControlCharacter => out.write_bytes("this character needs a `\\` in a text")
+            .BadEscape => out.write_bytes("this means nothing after a `\\`")
+            .HalfPair => out.write_bytes("this is only half of a character")
+            .NotUtf8 => out.write_bytes("this isn't valid UTF-8")
+            .TooDeep => out.write_bytes("more than 256 objects and arrays are in one another")
+            .WrongKind -> wanted: JsonKind => out.write($"this has to be {wanted}")
+            .NotWhole => out.write_bytes("this has to be a whole number")
+            .TooLarge => out.write_bytes("this number is out of range")
+            .Leftover => out.write_bytes("there is more after the value")
+        }
+    }
+}
+
+private {
+    // Where a reader is.
+    JsonState: either {
+        // Before a value.
+        Value
+        // Before the first name or item.
+        First
+        // After a value, inside an object or array.
+        After
+        // After the whole value.
+        Done
+    }
+
+    is_space: function (byte: Byte) Bool =>
+        byte == 0x20 or byte == 0x0A or byte == 0x0D or byte == 0x09
+
+    is_digit: function (byte: Byte) Bool => byte >= 0x30 and byte <= 0x39
+
+    is_plain: function (byte: Byte) Bool =>
+        byte >= SPACE and byte != QUOTE and byte != BACKSLASH
+
+    hex_value: function (byte: Byte) value: Uint32 else nothing {
+        if is_digit(byte) {
+            value = (byte - 0x30) as Uint32
+        } else if byte >= 0x61 and byte <= 0x66 {
+            value = (byte - 0x57) as Uint32
+        } else if byte >= 0x41 and byte <= 0x46 {
+            value = (byte - 0x37) as Uint32
+        } else {
+            fail
+        }
+    }
+}

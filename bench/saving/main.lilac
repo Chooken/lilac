@@ -1,0 +1,272 @@
+// How long bytes and JSON take, written and read: 200,000 records of each. Run by hand:
+//
+//     lilac build bench/saving --release --lib=Standard=lib/Standard
+//     build/release/saving.exe
+//
+// `docs/roadmap-done.md`, 30.3, has the times beside those of Rust's `serde_json`.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Io
+using Standard.Json
+using Standard.Random
+using Standard.Os as Os
+
+RECORDS: Int => 200000
+
+Record: structure {
+    number: Int
+    name: String
+    x: Float64
+    y: Float32
+    is_alive: Bool
+    scores: List[Int]
+}
+
+main: function () nothing {
+    records: List[Record] = make_records()
+
+    round: Int = 0
+    loop if round < 3 {
+        time_bytes(records)
+        time_json(records)
+        round += 1
+    }
+}
+
+report: function (what: String, bytes: Int, start: @bit64) nothing {
+    nanos: Uint64 = @i_sub_64(Os.monotonic_nanos(), start) as Uint64
+    millis: Float64 = nanos.to_float64_rounded() / 1000000.0
+    speed: Float64 = bytes.to_float64_rounded() / 1000.0 / millis
+    print_line($"{what}: {millis.fixed(1)} ms, {speed.fixed(0)} MB/s")
+}
+
+make_records: function () records: List[Record] {
+    records = List[Record].new()
+    random: Random = Random.seeded(1)
+
+    loop if records.get_count() < RECORDS {
+        number: Int = records.get_count()
+
+        scores: List[Int] = List[Int].new()
+        loop if scores.get_count() < 4 {
+            scores.add(random.int_in(Range.of(-1000, 100000)))
+        }
+
+        records.add(Record {
+            number = number
+            name = $"thing number {number}"
+            x = random.float() * 1000.0
+            y = random.int_in(Range.of(0, 1000)).to_float32_rounded() / 8.0
+            is_alive = number % 3 == 0
+            scores = scores
+        })
+    }
+}
+
+time_bytes: function (records: readonly List[Record]) nothing {
+    start: @bit64 = Os.monotonic_nanos()
+    out: ByteWriter = ByteWriter.new()
+    out.count(records.get_count())
+
+    view: MemoryView[Record] = records.view()
+    loop if view.next() -> record: readonly Record {
+        out.int(record.number)
+        out.text(record.name)
+        out.float64(record.x)
+        out.float32(record.y)
+        out.bool(record.is_alive)
+        out.count(record.scores.get_count())
+
+        scores: MemoryView[Int] = record.scores.view()
+        loop if scores.next() -> score: Int {
+            out.int(score)
+        }
+    }
+
+    size: Int = out.bytes.get_count()
+    report("bytes, written", size, start)
+
+    start = Os.monotonic_nanos()
+    read: List[Record] = read_bytes(out.bytes.view()) else -> error: ByteError {
+        @panic($"{error}")
+    }
+
+    report("bytes, read", size, start)
+    check(records, read)
+}
+
+read_bytes: function (bytes: MemoryView[Byte]) records: List[Record] else ByteError {
+    input: ByteReader = ByteReader.of(bytes)
+    records = List[Record].new()
+
+    left: Int = input.count(24) else fail
+    loop if left > 0 {
+        number: Int = input.int() else fail
+        name: String = input.text() else fail
+        x: Float64 = input.float64() else fail
+        y: Float32 = input.float32() else fail
+        is_alive: Bool = input.bool() else fail
+        scores: List[Int] = List[Int].new()
+
+        more: Int = input.count(8) else fail
+        loop if more > 0 {
+            score: Int = input.int() else fail
+            scores.add(score)
+            more -= 1
+        }
+
+        records.add(Record {
+            number = number
+            name = name
+            x = x
+            y = y
+            is_alive = is_alive
+            scores = scores
+        })
+
+        left -= 1
+    }
+
+    input.finish() else fail
+}
+
+time_json: function (records: readonly List[Record]) nothing {
+    start: @bit64 = Os.monotonic_nanos()
+    out: JsonWriter = JsonWriter.new()
+    out.begin_array()
+
+    view: MemoryView[Record] = records.view()
+    loop if view.next() -> record: readonly Record {
+        out.begin_object()
+        out.name("number")
+        out.int(record.number)
+        out.name("name")
+        out.text(record.name)
+        out.name("x")
+        out.float(record.x)
+        out.name("y")
+        out.float32(record.y)
+        out.name("is_alive")
+        out.bool(record.is_alive)
+        out.name("scores")
+        out.begin_array()
+
+        scores: MemoryView[Int] = record.scores.view()
+        loop if scores.next() -> score: Int {
+            out.int(score)
+        }
+
+        out.end_array()
+        out.end_object()
+    }
+
+    out.end_array()
+    text: String = out.to_string()
+    size: Int = text.bytes().get_count()
+    report("JSON, written", size, start)
+
+    start = Os.monotonic_nanos()
+    read: List[Record] = read_json(text) else -> error: JsonError {
+        @panic($"{error}")
+    }
+
+    report("JSON, read into records", size, start)
+    check(records, read)
+
+    start = Os.monotonic_nanos()
+    value: JsonValue = JsonValue.parse(text) else -> error: JsonError {
+        @panic($"{error}")
+    }
+
+    report("JSON, read as a JsonValue", size, start)
+
+    start = Os.monotonic_nanos()
+    again: String = value.to_json()
+    report("JSON, written from one", size, start)
+
+    if again != text {
+        @panic("the JSON came out otherwise")
+    }
+
+    start = Os.monotonic_nanos()
+    reader: JsonReader = JsonReader.of(text)
+    reader.skip() else -> error: JsonError {
+        @panic($"{error}")
+    }
+
+    report("JSON, only passed over", size, start)
+}
+
+read_json: function (text: readonly String) records: List[Record] else JsonError {
+    input: JsonReader = JsonReader.of(text)
+    records = List[Record].new()
+    input.begin_array() else fail
+
+    loop {
+        has_more: Bool = input.next_item() else fail
+
+        if not has_more {
+            break
+        }
+
+        record: Record = read_record(ref input) else fail
+        records.add(record)
+    }
+
+    input.finish() else fail
+}
+
+read_record: function (input: ref JsonReader) record: Record else JsonError {
+    record = Record {
+        number = 0
+        name = ""
+        x = 0.0
+        y = 0.0
+        is_alive = false
+        scores = List[Int].new()
+    }
+
+    input.begin_object() else fail
+
+    loop {
+        next: Optional[String] = input.next_name() else fail
+        name: String = next.get() else {
+            return
+        }
+
+        if name == "number" {
+            record.number = input.int() else fail
+        } else if name == "name" {
+            record.name = input.text() else fail
+        } else if name == "x" {
+            record.x = input.float() else fail
+        } else if name == "y" {
+            record.y = input.float32() else fail
+        } else if name == "is_alive" {
+            record.is_alive = input.bool() else fail
+        } else if name == "scores" {
+            input.begin_array() else fail
+
+            loop {
+                has_more: Bool = input.next_item() else fail
+
+                if not has_more {
+                    break
+                }
+
+                score: Int = input.int() else fail
+                record.scores.add(score)
+            }
+        } else {
+            input.skip() else fail
+        }
+    }
+}
+
+check: function (records: readonly List[Record], read: readonly List[Record]) nothing {
+    if records != read {
+        @panic("the records came back otherwise")
+    }
+}

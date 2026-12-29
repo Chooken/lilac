@@ -1,0 +1,378 @@
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Io
+using Standard.Random
+using Standard.Testing
+
+// A value of every kind, as `write_all` writes it.
+write_all: function (out: ref ByteWriter) nothing {
+    out.byte(0xAB)
+    out.uint16(0x1234)
+    out.uint32(0x12345678)
+    out.uint64(Uint64.MAX)
+    out.uint(7)
+    out.int8(-1)
+    out.int16(-2)
+    out.int32(-3)
+    out.int64(Int64.MIN)
+    out.int(-5)
+    out.float16(1.5)
+    out.float32(0.1)
+    out.float64(-0.0)
+    out.bool(true)
+    out.bool(false)
+    out.compact_uint(300)
+    out.compact_int(-65)
+    out.text("héllo")
+    out.blob(List[Byte] { 1, 2, 3 }.view())
+}
+
+// Reads what `write_all` wrote, whatever has happened to it. Gives the bytes that writing the same
+// values gives.
+read_all: function (bytes: MemoryView[Byte]) again: ByteWriter else ByteError {
+    input: ByteReader = ByteReader.of(bytes)
+    again = ByteWriter.new()
+
+    byte: Byte = input.byte() else fail
+    again.byte(byte)
+    uint16: Uint16 = input.uint16() else fail
+    again.uint16(uint16)
+    uint32: Uint32 = input.uint32() else fail
+    again.uint32(uint32)
+    uint64: Uint64 = input.uint64() else fail
+    again.uint64(uint64)
+    uint: Uint = input.uint() else fail
+    again.uint(uint)
+    int8: Int8 = input.int8() else fail
+    again.int8(int8)
+    int16: Int16 = input.int16() else fail
+    again.int16(int16)
+    int32: Int32 = input.int32() else fail
+    again.int32(int32)
+    int64: Int64 = input.int64() else fail
+    again.int64(int64)
+    int: Int = input.int() else fail
+    again.int(int)
+    float16: Float16 = input.float16() else fail
+    again.float16(float16)
+    float32: Float32 = input.float32() else fail
+    again.float32(float32)
+    float64: Float64 = input.float64() else fail
+    again.float64(float64)
+    yes: Bool = input.bool() else fail
+    again.bool(yes)
+    no: Bool = input.bool() else fail
+    again.bool(no)
+    compact_uint: Uint64 = input.compact_uint() else fail
+    again.compact_uint(compact_uint)
+    compact_int: Int64 = input.compact_int() else fail
+    again.compact_int(compact_int)
+    text: String = input.text() else fail
+    again.text(text)
+    blob: List[Byte] = input.blob() else fail
+
+    again.blob(blob.view())
+    input.finish() else fail
+}
+
+// What went wrong while reading `bytes` with `read_all`.
+error_of: function (bytes: MemoryView[Byte]) error: ByteError {
+    if read_all(bytes) {
+        fail_with("these bytes are wrong, but they were read")
+    } else -> why: ByteError {
+        error = why
+    }
+}
+
+test "every kind of value comes back as it was" {
+    out: ByteWriter = ByteWriter.new()
+    write_all(ref out)
+
+    again: ByteWriter = read_all(out.bytes.view()) else -> error: ByteError {
+        fail_with($"{error}")
+    }
+
+    expect(again.bytes == out.bytes)
+}
+
+test "numbers are written lowest byte first" {
+    out: ByteWriter = ByteWriter.new()
+    out.uint32(0x12345678)
+    out.int16(-2)
+    out.bool(true)
+    out.text("ab")
+    expect(out.bytes == List[Byte] { 0x78, 0x56, 0x34, 0x12, 0xFE, 0xFF, 1, 2, 0x61, 0x62 })
+}
+
+test "compact numbers take what they need" {
+    values: List[Int64] = List[Int64] {
+        0, -1, 1, 63, -64, 64, 8191, -8192, 8192, 1000000000000, Int64.MAX, Int64.MIN
+    }
+    sizes: List[Int] = List[Int] { 1, 1, 1, 1, 1, 2, 2, 2, 3, 6, 10, 10 }
+
+    index: Int = 0
+    loop if index < values.get_count() {
+        out: ByteWriter = ByteWriter.new()
+        out.compact_int(values.read(index))
+        expect_equal(out.bytes.get_count(), sizes.read(index))
+
+        input: ByteReader = ByteReader.of(out.bytes.view())
+        value: Int64 = input.compact_int() else -> error: ByteError {
+            fail_with($"{error}")
+        }
+
+        expect_equal(value, values.read(index))
+        index += 1
+    }
+}
+
+compact_problem: function (bytes: List[Byte]) problem: ByteProblem {
+    input: ByteReader = ByteReader.of(bytes.view())
+
+    if input.compact_uint() -> value: Uint64 {
+        fail_with($"this was read as {value}")
+    } else -> error: ByteError {
+        expect_equal(error.at, 0)
+        expect_equal(input.get_place(), 0)
+        problem = error.problem
+    }
+}
+
+test "a compact number has one way to be written" {
+    // One that is cut off, 0 in two bytes, 1 in three, and more than 64 bits.
+    expect(compact_problem(List[Byte] { 0x80 }) == .Ended)
+    expect(compact_problem(List[Byte] { 0x80, 0 }) == .BadNumber)
+    expect(compact_problem(List[Byte] { 0x81, 0x80, 0 }) == .BadNumber)
+    expect(
+        compact_problem(List[Byte] { 255, 255, 255, 255, 255, 255, 255, 255, 255, 2 }) == .BadNumber
+    )
+
+    expect(
+        compact_problem(List[Byte] {
+            255,
+            255,
+            255,
+            255,
+            255,
+            255,
+            255,
+            255,
+            255,
+            129,
+            0
+        }) == .BadNumber
+    )
+}
+
+test "a count is never larger than what is left" {
+    out: ByteWriter = ByteWriter.new()
+    out.count(Int.MAX)
+    out.uint64(0)
+
+    input: ByteReader = ByteReader.of(out.bytes.view())
+
+    if input.count(1) {
+        fail_with("so many aren't there")
+    } else -> error: ByteError {
+        expect(error.problem == .TooMany)
+        expect_equal(input.get_place(), 0)
+    }
+
+    if input.text() {
+        fail_with("so many aren't there")
+    } else -> error: ByteError {
+        expect(error.problem == .TooMany)
+    }
+
+    // Two of 8 bytes don't fit in 15, and one does.
+    out = ByteWriter.new()
+    out.count(2)
+    out.raw(List[Byte] { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }.view())
+    input = ByteReader.of(out.bytes.view())
+
+    if input.count(8) {
+        fail_with("two don't fit")
+    }
+
+    if input.count(7) -> count: Int {
+        expect_equal(count, 2)
+    } else {
+        fail_with("two of 7 fit")
+    }
+}
+
+test "errors say what is wrong and where" {
+    out: ByteWriter = ByteWriter.new()
+    out.int(5)
+    out.byte(2)
+    input: ByteReader = ByteReader.of(out.bytes.view())
+    input.skip(8) else {
+        fail_with("there are 9 bytes")
+    }
+
+    if input.bool() {
+        fail_with("2 is no Bool")
+    } else -> error: ByteError {
+        expect_text($"{error}", "at byte 8, a true or false is neither")
+    }
+
+    if input.finish() {
+        fail_with("one byte is left")
+    } else -> error: ByteError {
+        expect(error.problem == .Leftover)
+    }
+
+    if input.uint16() {
+        fail_with("one byte is left")
+    } else -> error: ByteError {
+        expect_text($"{error}", "at byte 8, the bytes end too early")
+    }
+
+    // A text that isn't UTF-8.
+    broken: List[Byte] = List[Byte] { 2, 0xC3, 0x28 }
+    other: ByteReader = ByteReader.of(broken.view())
+
+    if other.text() {
+        fail_with("this is no text")
+    } else -> error: ByteError {
+        expect(error.problem == .NotUtf8)
+        expect_equal(other.get_place(), 0)
+    }
+}
+
+test "every beginning of good bytes fails" {
+    out: ByteWriter = ByteWriter.new()
+    write_all(ref out)
+
+    count: Int = 0
+    loop if count < out.bytes.get_count() {
+        error: ByteError = error_of(out.bytes.view_range(Range.of(0, count)))
+        expect(error.at <= count)
+        count += 1
+    }
+}
+
+test "100,000 damaged inputs never do more than fail" {
+    random: Random = Random.seeded(303)
+    good: ByteWriter = ByteWriter.new()
+    write_all(ref good)
+    whole: Int = good.bytes.get_count()
+
+    failed: Int = 0
+
+    round: Int = 0
+    loop if round < 100000 {
+        round += 1
+        bytes: List[Byte] = good.bytes
+
+        match random.int_in(Range.of(0, 3)) {
+            // Cut in two, and joined to the end of another.
+            0 => {
+                bytes.remove_range(Range.of(random.int_in(Range.of(0, whole)), whole))
+                bytes.add_view(good.bytes.view_range(Range.of(
+                    random.int_in(Range.of(0, whole)),
+                    whole
+                )))
+            }
+            // Cut off.
+            1 => bytes.remove_range(Range.of(random.int_in(Range.of(0, whole)), whole))
+        } else {
+            // A few bytes changed.
+            left: Int = random.int_in(Range.of(1, 5))
+            loop if left > 0 {
+                bytes.get(random.int_in(Range.of(0, whole))) =
+                    random.int_in(Range.of(0, 256)).to_uint8_wrapping()
+                left -= 1
+            }
+        }
+
+        // What can be read is what the bytes say, to the last bit.
+        if read_all(bytes.view()) -> again: ByteWriter {
+            expect(again.bytes == bytes)
+        } else -> error: ByteError {
+            expect(error.at >= 0 and error.at <= bytes.get_count())
+            failed += 1
+        }
+    }
+
+    expect(failed > 50000 and failed < 100000)
+}
+
+// Takes `room` bytes and then refuses.
+Narrow: structure {
+    room: Int
+    taken: List[Byte]
+
+    WRITER_TABLE: ref WriterTable[Narrow] => ref narrow_table
+
+    write: function (self, bytes: UnsafeSlice[Byte]) result: Result[Int, Error] {
+        count: Int = bytes.get_count().min(self.room)
+
+        if count == 0 {
+            result = .Error(.NoSpace)
+            return
+        }
+
+        self.taken.add_slice(bytes.slice(Range.of(0, count)))
+        self.room -= count
+        result = .Ok(count)
+    }
+
+    flush: function (self) result: Result[Empty, Error] {
+        result = .Ok(Empty {})
+    }
+}
+
+narrow_table: WriterTable[Narrow] {
+    write = ref Narrow.write
+    flush = ref Narrow.flush
+    support = ref plain_support[Narrow]
+}
+
+test "a stream passes on what a writer would have" {
+    whole: ByteWriter = ByteWriter.new()
+    target: Narrow = Narrow { room = Int.MAX, taken = List[Byte].new() }
+    stream: ByteStream = ByteStream.over(Writer.from(ref target))
+
+    index: Int = 0
+    loop if index < 30000 {
+        whole.int(index)
+        stream.writer().int(index)
+        index += 1
+    }
+
+    expect(target.taken.get_count() > 0)
+    expect(target.taken.get_count() < whole.bytes.get_count())
+
+    stream.finish() else -> error: Error {
+        fail_with($"{error}")
+    }
+
+    expect(target.taken == whole.bytes)
+}
+
+test "a stream says at the end that something didn't arrive" {
+    target: Narrow = Narrow { room = 100000, taken = List[Byte].new() }
+    stream: ByteStream = ByteStream.over(Writer.from(ref target))
+
+    index: Int = 0
+    loop if index < 100000 {
+        stream.writer().int(index)
+        index += 1
+    }
+
+    if stream.finish() {
+        fail_with("there was no room")
+    } else -> error: Error {
+        expect(error == .NoSpace)
+    }
+
+    expect_equal(target.taken.get_count(), 100000)
+}
+
+test "a negative count is a mistake" {
+    expect_check_failed("There can't be -1 of something.")
+    out: ByteWriter = ByteWriter.new()
+    out.count(-1)
+}

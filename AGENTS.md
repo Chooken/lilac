@@ -542,6 +542,14 @@
   system, which would also look in the current folder. A pipe here gives `.BrokenPipe`,
   never the signal (`write_without_signal`, `F_SETNOSIGPIPE`).
   `crates/lilac-cli/tests/start_program/children.lilac` starts itself in every way: add new ones there.
+- `Standard.Bytes` and `Standard.Json` (`docs/saving-plan.md`): each has a plain writer, a scoped reader over a
+  `MemoryView` that holds nothing, and a scoped stream over an `Io.Writer`. Nothing a reader is given may lead to a panic, or decide how much
+  memory is taken: `ByteReader.count` has the check. `JsonReader` finds its bytes anew for each piece (`bytes`), and names no global in its
+  fields: a thread that handed the reader on would be `E103`. The parser is this one alone: `JsonValue` and `skip` go through it, and
+  `tests/standard`'s `Json` has both read each damaged text. A `JsonNumber` is only ever made of what the grammar allows,
+  since `JsonWriter.number` writes it as it is.
+- `float_format.lilac` tries a number of few digits without its large integers first (`write_float_short`, `parse_float_short`), where
+  one rounding is exact. `float_format_differential.rs` compares with Rust.
 - `thread_local` globals (`docs/roadmap-done.md` 9.14; `ItemKind::Global`,
   `HirGlobal` and `LirGlobal` each say so, `Checker::is_thread_local`):
   lowered like any global, and the backend gives them the trace head's

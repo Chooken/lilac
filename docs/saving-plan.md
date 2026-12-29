@@ -1,6 +1,6 @@
 # Saving and loading values
 
-> **Agreed** (2026-12-29), as steps 30.3 to 30.5 of the [roadmap](roadmap.md). Nothing is built yet. Parts 1 and 3 change
+> **Agreed** (2026-12-29), as steps 30.3 to 30.5 of the [roadmap](roadmap.md). Part 1 is built. Parts 1 and 3 change
 > only `Standard`. Part 2 changes the language.
 
 Waffle has a writer of bytes, a second way of saving the parts of an object, and a JSON reader. The Lost Grammar saves
@@ -19,7 +19,7 @@ Player: structure {
 bytes: List[Byte] = Bytes.save(player)
 text: String = Json.save(player)
 
-player: Player = Bytes.load[Player](bytes) else problem: LoadError {
+player: Player = Bytes.load[Player](bytes) else -> problem: LoadError {
     print_line($"The save can't be read: {problem}")
     return
 }
@@ -39,6 +39,20 @@ player: Player = Bytes.load[Player](bytes) else problem: LoadError {
 - **Limits.** A count is checked against the bytes that are left before any memory is taken, and values nest at most 256 deep.
 - **Numbers in JSON.** A whole number is read back exactly, though JavaScript rounds past 2^53. JSON has no word for infinity or
   for what isn't a number, so those are the texts `"Infinity"`, `"-Infinity"` and `"NaN"`.
+
+What `Standard.Json` takes is what RFC 8259 says, and all of that. Where the RFC leaves it open:
+
+| Input | What happens |
+|---|---|
+| A name twice in an object | `JsonReader` hands out both. A `JsonValue` has the later value in the earlier one's place, as in JavaScript |
+| Half of a surrogate pair, as `\ud83d` alone | An error, since no text in Lilac can hold it |
+| Bytes that aren't UTF-8 | An error. The mark `EF BB BF` at the very beginning is passed over |
+| More than 256 objects and arrays in one another | An error. Writing so many is a panic |
+| A whole number, where one is asked for | Exact, and an error when it doesn't fit. `5.0` and `5e0` are 5, and 5.5 is an error |
+| A number past the largest float | An error where a float is asked for. A `JsonNumber` keeps it as it is written |
+| A number too small for a float | The nearest one, which is 0 |
+
+In bytes, a compact number has only one way to be written, a `Bool` is 0 or 1, and a text is UTF-8. Anything else is an error.
 
 ## Part 2: any type by itself (30.4)
 

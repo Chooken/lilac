@@ -26,14 +26,14 @@ lines: function (reader: Reader) text: String {
 
 // The lines of `bytes`, as `lines` shows them.
 lines_of: function (bytes: UnsafeSlice[Byte]) text: String {
-    input: ByteReader = ByteReader.over(bytes)
+    input: MemoryReader = MemoryReader.over(bytes)
     text = lines(input.reader())
 }
 
 // The byte count of each line `bytes` holds, each followed by `|`.
 line_counts: function (bytes: UnsafeSlice[Byte]) text: String {
     text = $""
-    input: ByteReader = ByteReader.over(bytes)
+    input: MemoryReader = MemoryReader.over(bytes)
     buffered: BufferedReader = BufferedReader.over(input.reader())
     loop {
         line: String = $""
@@ -58,7 +58,7 @@ add_repeated: function (list: ref List[Byte], byte: Byte, count: Int) nothing {
 
 // A reader that hands out one byte per read.
 Dribble: structure {
-    input: ByteReader
+    input: MemoryReader
 }
 
 dribble_read: function (dribble: ref Dribble, into: UnsafeSlice[Byte]) result: Result[Int, Error] {
@@ -71,7 +71,7 @@ dribble_table: ReaderTable[Dribble] = ReaderTable {
 
 // A reader whose first read is cut short by a signal.
 Interrupted: structure {
-    input: ByteReader
+    input: MemoryReader
     interrupted: Bool
 }
 
@@ -155,7 +155,7 @@ test "read_line fails on a line that is not UTF-8 and goes on with the next" {
 }
 
 test "read_line leaves the string unchanged on a line that is not UTF-8" {
-    input: ByteReader = ByteReader.over("b\xFF\n")
+    input: MemoryReader = MemoryReader.over("b\xFF\n")
     buffered: BufferedReader = BufferedReader.over(input.reader())
     line: String = $"a"
     buffered.read_line(ref line) else -> line_error: Optional[Error] {
@@ -167,7 +167,7 @@ test "read_line leaves the string unchanged on a line that is not UTF-8" {
 }
 
 test "read_line appends to the string" {
-    input: ByteReader = ByteReader.over("b\n")
+    input: MemoryReader = MemoryReader.over("b\n")
     buffered: BufferedReader = BufferedReader.over(input.reader())
     line: String = $"a"
     buffered.read_line(ref line) else {
@@ -178,7 +178,7 @@ test "read_line appends to the string" {
 }
 
 test "read_line_lossy repairs a line that is not UTF-8" {
-    input: ByteReader = ByteReader.over("a\xFFb\nc")
+    input: MemoryReader = MemoryReader.over("a\xFFb\nc")
     buffered: BufferedReader = BufferedReader.over(input.reader())
     text: String = $""
     loop {
@@ -192,12 +192,12 @@ test "read_line_lossy repairs a line that is not UTF-8" {
 }
 
 test "read_line reads from a reader that gives one byte at a time" {
-    dribble: Dribble = Dribble { input = ByteReader.over("ab\x0D\ncd\n\xC3\xA9") }
+    dribble: Dribble = Dribble { input = MemoryReader.over("ab\x0D\ncd\n\xC3\xA9") }
     expect_text($"{lines(Reader.over[Dribble](ref dribble, ref dribble_table))}", "ab|cd|\xC3\xA9|")
 }
 
 test "a BufferedReader's reader hands out what read_line left buffered" {
-    input: ByteReader = ByteReader.over("first\nrest")
+    input: MemoryReader = MemoryReader.over("first\nrest")
     buffered: BufferedReader = BufferedReader.over(input.reader())
     line: String = $""
     buffered.read_line(ref line) else {
@@ -215,7 +215,7 @@ test "a BufferedReader's reader hands out what read_line left buffered" {
 test "a BufferedReader reads a large request straight through" {
     bytes: List[Byte] = List[Byte].new()
     add_repeated(ref bytes, 0x61, 10000)
-    input: ByteReader = ByteReader.over(bytes.get_unsafe_slice())
+    input: MemoryReader = MemoryReader.over(bytes.get_unsafe_slice())
     buffered: BufferedReader = BufferedReader.over(input.reader())
     into: List[Byte] = List[Byte].new()
     add_repeated(ref into, 0x0, 9000)
@@ -227,7 +227,7 @@ test "a BufferedReader reads a large request straight through" {
 }
 
 test "Reader.read retries a read a signal cut short" {
-    source: Interrupted = Interrupted { input = ByteReader.over("ok"), interrupted = false }
+    source: Interrupted = Interrupted { input = MemoryReader.over("ok"), interrupted = false }
     text: String = $""
     Reader.over[Interrupted](ref source, ref interrupted_table).read_all_text(ref text) else -> error: Error {
         expect_with(false, $"read failed: {error}")
@@ -237,7 +237,7 @@ test "Reader.read retries a read a signal cut short" {
 }
 
 test "read_all appends every byte" {
-    input: ByteReader = ByteReader.over("a\x00\xFFb")
+    input: MemoryReader = MemoryReader.over("a\x00\xFFb")
     bytes: List[Byte] = List[Byte].new()
     bytes.add(0x7A)
     input.reader().read_all(ref bytes) else -> error: Error {
@@ -248,7 +248,7 @@ test "read_all appends every byte" {
 }
 
 test "read_all_text fails on bytes that are not UTF-8 and leaves the string unchanged" {
-    input: ByteReader = ByteReader.over("a\xFF")
+    input: MemoryReader = MemoryReader.over("a\xFF")
     text: String = $"x"
     input.reader().read_all_text(ref text) else -> error: Error {
         expect_text($"{error}", "invalid UTF-8")

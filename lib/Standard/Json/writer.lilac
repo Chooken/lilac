@@ -1,0 +1,479 @@
+// `JsonWriter`: JSON (RFC 8259) a piece at a time.
+
+using Standard
+using Standard.Collections
+using Standard.Io as Io
+
+/// Writes JSON a piece at a time. Commas, quotes and what needs a `\` are its job.
+///
+///     out: JsonWriter = JsonWriter.new()
+///     out.begin_object()
+///     out.name("name")
+///     out.text("Ada")
+///     out.name("scores")
+///     out.begin_array()
+///     out.int(90)
+///     out.float(7.5)
+///     out.end_array()
+///     out.end_object()
+///     print_line($"{out.to_string()}")
+///
+/// That gives `{"name":"Ada","scores":[90,7.5]}`. Writing what can't come next, such as a value of
+/// an object without its name, is a mistake in the program and panics.
+///
+/// It is an ordinary value, so a thread or a global can keep one. For more than should be in
+/// memory at once there is `JsonStream`.
+JsonWriter: structure {
+    private {
+        bytes: List[Byte]
+        nest: JsonNest
+        is_indented: Bool
+        // Whether something is already in the innermost object or array.
+        has_items: Bool
+        // Whether a name was written, and its value wasn't.
+        needs_value: Bool
+        is_done: Bool
+    }
+
+    /// One that writes no space it doesn't need.
+    new: function () JsonWriter => JsonWriter.with_layout(false)
+
+    /// One that puts each value on a line of its own, 4 spaces in for each object and array around
+    /// it, for people to read.
+    indented: function () JsonWriter => JsonWriter.with_layout(true)
+
+    /// Begins an object: names, each with a value. Panics when it is the 257th inside
+    /// another, since no reader here takes so many.
+    begin_object: function (self) nothing {
+        self.begin(true, 0x7B)
+    }
+
+    /// Ends the object begun last.
+    end_object: function (self) nothing {
+        self.end(true, 0x7D)
+    }
+
+    /// Begins an array: values in a row. Panics like `begin_object`.
+    begin_array: function (self) nothing {
+        self.begin(false, 0x5B)
+    }
+
+    /// Ends the array begun last.
+    end_array: function (self) nothing {
+        self.end(false, 0x5D)
+    }
+
+    /// Writes the name of the value that is written next. An object should have each name once, and
+    /// this doesn't check that.
+    name: function (self, name: readonly String) nothing {
+        if not self.nest.is_in_object() or self.needs_value {
+            @check_failed("A name in JSON belongs in an object, before a value.")
+        }
+
+        self.separate()
+        self.quote(name.byte_slice())
+        self.bytes.add(0x3A)
+
+        if self.is_indented {
+            self.bytes.add(SPACE)
+        }
+
+        self.needs_value = true
+    }
+
+    /// Writes a text.
+    text: function (self, value: readonly String) nothing {
+        self.begin_value()
+        self.quote(value.byte_slice())
+        self.end_value()
+    }
+
+    /// Writes a whole number, with all its digits. `JsonReader` reads it back exactly, but
+    /// JavaScript and others round one past 9,007,199,254,740,992.
+    int: function (self, value: Int) nothing {
+        // How far it is from 0, which for the lowest one is no `Int`.
+        size: Uint = value as @bit_native as Uint
+
+        if value < 0 {
+            size = size.wrapping_negate()
+        }
+
+        self.digits(size, value < 0)
+    }
+
+    /// `int`, for a number that is never negative.
+    uint: function (self, value: Uint) nothing {
+        self.digits(value, false)
+    }
+
+    /// Writes a number with as few digits as give the very same one back. JSON has no word for
+    /// what isn't finite, so those are the texts `"NaN"`, `"Infinity"` and `"-Infinity"`, which
+    /// `JsonReader.float` knows.
+    float: function (self, value: Float64) nothing {
+        if value.is_finite() {
+            self.format($"{value}")
+        } else {
+            self.special(value)
+        }
+    }
+
+    /// `float`, with the digits that a `Float32` needs, which are fewer.
+    float32: function (self, value: Float32) nothing {
+        if value.is_finite() {
+            self.format($"{value}")
+        } else {
+            self.special(value as Float64)
+        }
+    }
+
+    /// Writes `true` or `false`.
+    bool: function (self, value: Bool) nothing {
+        self.word(if value then "true" else "false")
+    }
+
+    /// Writes `null`: there is no value.
+    null: function (self) nothing {
+        self.word("null")
+    }
+
+    /// Writes a number just as it was read.
+    number: function (self, value: readonly JsonNumber) nothing {
+        self.begin_value()
+        self.bytes.add_slice(value.text.byte_slice())
+        self.end_value()
+    }
+
+    /// Whether one whole value has been written.
+    is_complete: function (self: readonly JsonWriter) Bool => self.is_done
+
+    /// What has been written. Panics when that isn't one whole value yet.
+    to_string: function (self: readonly JsonWriter) text: String {
+        if not self.is_done {
+            @check_failed("The JSON isn't finished: something in it has no end or no value.")
+        }
+
+        text = String.of_valid(self.bytes.get_unsafe_slice())
+    }
+
+    /// Passes what was written until now on to `out` and forgets it, but goes on from there, and
+    /// keeps the memory for more.
+    pass_on: function (self, out: Io.Writer) nothing else error: Io.Error {
+        out.write_bytes(self.bytes.get_unsafe_slice()) else fail
+        self.bytes.clear()
+    }
+
+    private {
+        with_layout: function (is_indented: Bool) JsonWriter => JsonWriter {
+            bytes = List[Byte].new()
+            nest = JsonNest.NONE
+            is_indented = is_indented
+            has_items = false
+            needs_value = false
+            is_done = false
+        }
+
+        begin: function (self, is_object: Bool, sign: Byte) nothing {
+            self.begin_value()
+            self.bytes.add(sign)
+
+            if not self.nest.enter(is_object) {
+                @check_failed($"JSON nests at most {MOST_NESTING} objects and arrays.")
+            }
+
+            self.has_items = false
+        }
+
+        end: function (self, is_object: Bool, sign: Byte) nothing {
+            is_right: Bool = self.nest.depth > 0
+                and self.nest.is_in_object() == is_object
+                and not self.needs_value
+
+            if not is_right {
+                @check_failed(
+                    "This isn't what was begun last in the JSON, or its last name has no value."
+                )
+            }
+
+            self.nest.leave()
+
+            if self.has_items {
+                self.new_line()
+            }
+
+            self.bytes.add(sign)
+            self.end_value()
+        }
+
+        // What comes before a value.
+        begin_value: function (self) nothing {
+            if self.is_done or self.nest.is_in_object() and not self.needs_value {
+                @check_failed(
+                    "No value belongs here in the JSON: it is finished, or a name is missing."
+                )
+            }
+
+            if self.nest.depth > 0 and not self.needs_value {
+                self.separate()
+            }
+
+            self.needs_value = false
+        }
+
+        end_value: function (self) nothing {
+            self.has_items = true
+            self.is_done = self.nest.depth == 0
+        }
+
+        separate: function (self) nothing {
+            if self.has_items {
+                self.bytes.add(0x2C)
+            }
+
+            self.new_line()
+        }
+
+        new_line: function (self) nothing {
+            if not self.is_indented {
+                return
+            }
+
+            self.bytes.add(0x0A)
+
+            left: Int = self.nest.depth * 4
+            loop if left > 0 {
+                self.bytes.add(SPACE)
+                left -= 1
+            }
+        }
+
+        word: function (self, word: @byte_buffer) nothing {
+            self.begin_value()
+            self.bytes.add_slice(word)
+            self.end_value()
+        }
+
+        format: function (self, number: Format) nothing {
+            self.begin_value()
+            out: Formatter = Formatter.over[JsonWriter](ref self, ref JsonWriter.push)
+            out.write(number)
+            self.end_value()
+        }
+
+        // A number from its last digit to its first.
+        digits: function (self, value: Uint, is_negative: Bool) nothing {
+            made: @array(Byte, 24) = @array(Byte, 24) {}
+            all: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref @array_at(ref made, 0x0), 24)
+            start: Int = 24
+            rest: Uint = value
+
+            loop {
+                start -= 1
+                all.unsafe_get(start) = (rest % 10).to_uint8_wrapping() + 0x30
+                rest = rest / 10
+
+                if rest == 0 {
+                    break
+                }
+            }
+
+            if is_negative {
+                start -= 1
+                all.get(start) = 0x2D
+            }
+
+            self.begin_value()
+            self.bytes.add_slice(all.slice(Range.of(start, 24)))
+            self.end_value()
+        }
+
+        push: function (self, bytes: UnsafeSlice[Byte]) nothing {
+            self.bytes.add_slice(bytes)
+        }
+
+        special: function (self, value: Float64) nothing {
+            if value.is_nan() {
+                self.word("\"NaN\"")
+            } else if value > 0.0 {
+                self.word("\"Infinity\"")
+            } else {
+                self.word("\"-Infinity\"")
+            }
+        }
+
+        quote: function (self, text: UnsafeSlice[Byte]) nothing {
+            self.bytes.add(QUOTE)
+            count: Int = text.get_count()
+
+            // From here on nothing is written yet.
+            start: Int = 0
+
+            at: Int = 0
+            loop if at < count {
+                byte: Byte = text.unsafe_get(at)
+
+                if byte >= SPACE and byte != QUOTE and byte != BACKSLASH {
+                    at += 1
+                    continue
+                }
+
+                self.bytes.add_slice(text.slice(Range.of(start, at)))
+                self.escape(byte)
+                at += 1
+                start = at
+            }
+
+            self.bytes.add_slice(text.slice(Range.of(start, count)))
+            self.bytes.add(QUOTE)
+        }
+
+        escape: function (self, byte: Byte) nothing {
+            self.bytes.add(BACKSLASH)
+
+            short: Byte = match byte {
+                0x22 => 0x22
+                0x5C => 0x5C
+                0x08 => 0x62
+                0x09 => 0x74
+                0x0A => 0x6E
+                0x0C => 0x66
+                0x0D => 0x72
+            } else 0
+
+            if short != 0 {
+                self.bytes.add(short)
+                return
+            }
+
+            self.bytes.add_slice("u00")
+            self.bytes.add(hex_digit(byte / 16))
+            self.bytes.add(hex_digit(byte % 16))
+        }
+    }
+}
+
+/// Writes JSON to a file, a pipe or whatever else an `Io.Writer` is over, 64 KiB at a time, so no
+/// more than that waits in memory.
+///
+///     stream: JsonStream = JsonStream.over(file.writer())
+///     stream.writer().begin_array()
+///     stream.writer().text("one of many")
+///     stream.writer().end_array()
+///     stream.finish() else -> error: Error { ... }
+///
+/// **`finish` it at the end.** That writes the rest, and says whether everything arrived. What
+/// waits when it drops is lost.
+JsonStream: scoped structure {
+    private {
+        out: Io.Writer
+        waiting: JsonWriter
+        problem: Optional[Io.Error]
+    }
+
+    /// A stream to `out`.
+    over: function (out: Io.Writer) JsonStream => JsonStream.with(out, JsonWriter.new())
+
+    /// A stream to `out` that lays it out like `JsonWriter.indented`.
+    indented: function (out: Io.Writer) JsonStream => JsonStream.with(out, JsonWriter.indented())
+
+    /// What to write the next piece with. Ask again for each piece, or each few: this is where
+    /// the ones before them are passed on.
+    writer: function (self) next: ref JsonWriter {
+        if self.waiting.bytes.get_count() >= STREAM_BYTES {
+            @unlikely()
+            self.pass_on()
+        }
+
+        next = ref self.waiting
+    }
+
+    /// Writes all that waits. Fails with the first error there was since the beginning, which
+    /// `writer` keeps quiet about. Panics when what was written isn't one whole value.
+    finish: function (self) nothing else error: Io.Error {
+        if not self.waiting.is_done {
+            @check_failed("The JSON isn't finished: something in it has no end or no value.")
+        }
+
+        self.pass_on()
+
+        if self.problem.is_none() {
+            if self.out.flush() {
+            } else -> why: Io.Error {
+                self.problem = .Some(why)
+            }
+        }
+
+        if self.problem.get() -> why: Io.Error {
+            error = why
+            fail
+        }
+    }
+
+    private {
+        with: function (out: Io.Writer, writer: JsonWriter) JsonStream => JsonStream {
+            out = out
+            waiting = writer
+            problem = .None
+        }
+
+        // After an error nothing more is written, and nothing piles up.
+        pass_on: function (self) nothing {
+            if self.problem.is_none() {
+                if self.waiting.pass_on(self.out) {
+                } else -> why: Io.Error {
+                    self.problem = .Some(why)
+                }
+            }
+
+            self.waiting.bytes.clear()
+        }
+    }
+}
+
+private {
+    STREAM_BYTES: Int => 0x10000
+    MOST_NESTING: Int => 256
+    SPACE: Byte => 0x20
+    QUOTE: Byte => 0x22
+    BACKSLASH: Byte => 0x5C
+
+    hex_digit: function (value: Byte) Byte => if value < 10 then value + 0x30 else value + 0x57
+
+    // The objects and arrays around a place, which are at most `MOST_NESTING`.
+    JsonNest: structure {
+        depth: Int
+        // A bit for each, 1 for an object.
+        kinds: @array(@bit64, 4)
+
+        NONE: JsonNest => JsonNest { depth = 0, kinds = @array(@bit64, 4) {} }
+
+        // Whether there was room for one more.
+        enter: function (self, is_object: Bool) has_room: Bool {
+            has_room = self.depth < MOST_NESTING
+
+            if not has_room {
+                return
+            }
+
+            word: ref @bit64 = ref @array_at(ref self.kinds, self.depth / 64)
+            bit: @bit64 = bit_of(self.depth)
+            word = if is_object then @bit_or_64(word, bit) else @bit_and_64(word, @bit_not_64(bit))
+            self.depth += 1
+        }
+
+        leave: function (self) nothing {
+            self.depth -= 1
+        }
+
+        is_in_object: function (self: readonly JsonNest) is: Bool {
+            is = false
+
+            if self.depth > 0 {
+                word: @bit64 = @array_at(ref self.kinds, (self.depth - 1) / 64)
+                is = @bit_and_64(word, bit_of(self.depth - 1)) != 0x0
+            }
+        }
+    }
+
+    bit_of: function (index: Int) @bit64 =>
+        @bit_shift_left_64(0x1, (index % 64) as Int64 as @bit64)
+}

@@ -1,0 +1,234 @@
+// `ByteWriter`: values as bytes, one after another. `ByteReader` reads them back.
+//
+// Every number is lowest byte first, which is how each processor Lilac knows keeps it.
+
+using Standard
+using Standard.Collections
+using Standard.Io as Io
+
+/// Writes values as bytes, one after another. Nothing says what each of them is, so
+/// a `ByteReader` has to ask for the same ones in the same order.
+///
+///     out: ByteWriter = ByteWriter.new()
+///     out.text("Ada")
+///     out.int(90)
+///     input: ByteReader = ByteReader.of(out.bytes.view())
+///     name: String = input.text() else -> problem: ByteError { ... }
+///     health: Int = input.int() else -> problem: ByteError { ... }
+///
+/// It is an ordinary value, so a thread or a global can keep one. For more than should
+/// be in memory at once there is `ByteStream`.
+ByteWriter: structure {
+    /// What has been written.
+    bytes: List[Byte]
+
+    /// One that has written nothing yet.
+    new: function () ByteWriter => ByteWriter { bytes = List[Byte].new() }
+
+    /// Writes one byte.
+    byte: function (self, value: Byte) nothing {
+        self.bytes.add(value)
+    }
+
+    /// Writes 2 bytes.
+    uint16: function (self, value: Uint16) nothing {
+        self.add(ref value as ref unknown, 2)
+    }
+
+    /// Writes 4 bytes.
+    uint32: function (self, value: Uint32) nothing {
+        self.add(ref value as ref unknown, 4)
+    }
+
+    /// Writes 8 bytes.
+    uint64: function (self, value: Uint64) nothing {
+        self.add(ref value as ref unknown, 8)
+    }
+
+    /// Writes 8 bytes, on every processor.
+    uint: function (self, value: Uint) nothing {
+        self.uint64(value as Uint64)
+    }
+
+    /// Writes one byte.
+    int8: function (self, value: Int8) nothing {
+        self.add(ref value as ref unknown, 1)
+    }
+
+    /// Writes 2 bytes.
+    int16: function (self, value: Int16) nothing {
+        self.add(ref value as ref unknown, 2)
+    }
+
+    /// Writes 4 bytes.
+    int32: function (self, value: Int32) nothing {
+        self.add(ref value as ref unknown, 4)
+    }
+
+    /// Writes 8 bytes.
+    int64: function (self, value: Int64) nothing {
+        self.add(ref value as ref unknown, 8)
+    }
+
+    /// Writes 8 bytes, on every processor. `compact_int` often takes fewer.
+    int: function (self, value: Int) nothing {
+        self.int64(value as Int64)
+    }
+
+    /// Writes the exact 2 bytes of `value`.
+    float16: function (self, value: Float16) nothing {
+        self.add(ref value as ref unknown, 2)
+    }
+
+    /// Writes the exact 4 bytes of `value`.
+    float32: function (self, value: Float32) nothing {
+        self.add(ref value as ref unknown, 4)
+    }
+
+    /// Writes the exact 8 bytes of `value`.
+    float64: function (self, value: Float64) nothing {
+        self.add(ref value as ref unknown, 8)
+    }
+
+    /// Writes one byte, 1 or 0.
+    bool: function (self, value: Bool) nothing {
+        self.byte(if value then 1 else 0)
+    }
+
+    /// Writes as few bytes as `value` needs: one below 128, two below 16,384, and 10 at
+    /// most.
+    compact_uint: function (self, value: Uint64) nothing {
+        rest: @bit64 = value as @bit64
+        loop if @i_greater_than_u_64(rest, 0x7F) {
+            low: @bit8 = @truncate(rest)
+            self.bytes.add(@bit_or_8(low, 0x80) as Byte)
+            rest = @bit_shift_right_u_64(rest, 0x7)
+        }
+
+        last: @bit8 = @truncate(rest)
+        self.bytes.add(last as Byte)
+    }
+
+    /// Writes as few bytes as `value` needs: one from -64 to 63, and 10 at most.
+    compact_int: function (self, value: Int64) nothing {
+        // The sign goes to the lowest bit, so a small negative number is small too.
+        bits: @bit64 = value as @bit64
+        signs: @bit64 = @bit_shift_right_64(bits, 0x3F)
+        self.compact_uint(@bit_xor_64(@bit_shift_left_64(bits, 0x1), signs) as Uint64)
+    }
+
+    /// Writes how many of something follow, as `compact_uint` does. `ByteReader.count` checks
+    /// it before anybody believes it. Panics for a negative one.
+    count: function (self, value: Int) nothing {
+        if value < 0 {
+            @check_failed($"There can't be {value} of something.")
+        }
+
+        self.compact_uint(value as Int64 as @bit64 as Uint64)
+    }
+
+    /// Writes how many bytes `value` has, then the text as UTF-8.
+    text: function (self, value: readonly String) nothing {
+        bytes: UnsafeSlice[Byte] = value.byte_slice()
+        self.count(bytes.get_count())
+        self.bytes.add_slice(bytes)
+    }
+
+    /// Writes how many there are, then the bytes.
+    blob: function (self, value: MemoryView[Byte]) nothing {
+        self.count(value.get_count())
+        self.raw(value)
+    }
+
+    /// Writes the bytes alone, for a reader that knows how many there are.
+    raw: function (self, value: MemoryView[Byte]) nothing {
+        count: Int = value.get_count()
+        first: ref Byte = value.run(0, count) as ref Byte
+        self.bytes.add_slice(UnsafeSlice[Byte].new(ref first, count))
+    }
+
+    /// Passes what was written on to `out` and forgets it, but keeps the memory for more.
+    pass_on: function (self, out: Io.Writer) nothing else error: Io.Error {
+        out.write_bytes(self.bytes.get_unsafe_slice()) else fail
+        self.bytes.clear()
+    }
+
+    private {
+        add: function (self, value: ref unknown, size: Int) nothing {
+            first: ref Byte = value as ref Byte
+            self.bytes.add_slice(UnsafeSlice[Byte].new(ref first, size))
+        }
+    }
+}
+
+/// Writes values as bytes to a file, a pipe or whatever else an `Io.Writer` is over, 64 KiB
+/// at a time. So nothing is held for each value, and no more than that waits in memory.
+///
+///     stream: ByteStream = ByteStream.over(file.writer())
+///     stream.writer().int(7)
+///     stream.writer().text("and so on")
+///     stream.finish() else -> error: Error { ... }
+///
+/// **`finish` it at the end.** That writes the rest, and says whether everything arrived. What
+/// waits when it drops is lost.
+ByteStream: scoped structure {
+    private {
+        out: Io.Writer
+        waiting: ByteWriter
+        problem: Optional[Io.Error]
+    }
+
+    /// A stream to `out`.
+    over: function (out: Io.Writer) ByteStream => ByteStream {
+        out = out
+        waiting = ByteWriter.new()
+        problem = .None
+    }
+
+    /// What to write the next value with. Ask again for each value, or each few: this is
+    /// where the ones before them are passed on.
+    writer: function (self) next: ref ByteWriter {
+        if self.waiting.bytes.get_count() >= STREAM_BYTES {
+            @unlikely()
+            self.pass_on()
+        }
+
+        next = ref self.waiting
+    }
+
+    /// Writes all that waits. Fails with the first error there was since the beginning, which
+    /// `writer` keeps quiet about.
+    finish: function (self) nothing else error: Io.Error {
+        self.pass_on()
+
+        if self.problem.is_none() {
+            if self.out.flush() {
+            } else -> why: Io.Error {
+                self.problem = .Some(why)
+            }
+        }
+
+        if self.problem.get() -> why: Io.Error {
+            error = why
+            fail
+        }
+    }
+
+    private {
+        // After an error nothing more is written, and nothing piles up.
+        pass_on: function (self) nothing {
+            if self.problem.is_none() {
+                if self.waiting.pass_on(self.out) {
+                } else -> why: Io.Error {
+                    self.problem = .Some(why)
+                }
+            }
+
+            self.waiting.bytes.clear()
+        }
+    }
+}
+
+private {
+    STREAM_BYTES: Int => 0x10000
+}

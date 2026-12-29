@@ -1,0 +1,9 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Bytes
+
+main: function () nothing {
+    file: File = File.create("out") else { return }
+    // example
+}

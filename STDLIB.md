@@ -175,12 +175,31 @@ bit.
   drops. `seek` takes a `SeekFrom`.
 - **Anything bytes go to or come from** is a `Writer` or a `Reader`, whatever is
   behind it: a file, the console, or memory (`ByteListWriter`, `StringWriter`,
-  `ByteReader`). A type becomes one with a `WriterTable` or a `ReaderTable`.
+  `MemoryReader`). A type becomes one with a `WriterTable` or a `ReaderTable`.
 - **In large pieces:** `BufferedWriter` and `BufferedReader`.
 - **The end of the program:** `at_exit`.
 - `Error` says why a call failed.
 - Seldom needed: `StandardInput`, `StandardStream`, `SharedStreams` (for a
   shared library), and `DetectFacts` (whether a terminal shows colors).
+
+## `Standard.Bytes`
+
+Numbers, texts and runs of bytes, one after another, for a file or another program.
+
+- **`ByteWriter`** writes them into a list, and **`ByteReader`** reads them back in the
+  same order. Whatever is wrong with the bytes is a `ByteError`: where, and which `ByteProblem`.
+- **`ByteStream`** writes them to a `Writer`, so a long file never has to be in memory.
+
+## `Standard.Json`
+
+- **`JsonWriter`** writes JSON a piece at a time, for programs or, `indented`, for people.
+  **`JsonStream`** does it to a `Writer`.
+- **`JsonReader`** goes from piece to piece and keeps nothing. `kind` says what comes
+  next (a `JsonKind`), and `get_place` and `return_to` (a `JsonPlace`) go back.
+- **`JsonValue`** is any JSON at all, for when you don't know its shape: `JsonValue.parse(text)`,
+  `find_int("width")`, `to_json()`. Its objects are a `JsonObject` of `JsonField`s, in order,
+  and its numbers a `JsonNumber`, which keeps every digit.
+- A `JsonError` says which line and column, and which `JsonProblem`.
 
 ## `Standard.Terminal`
 

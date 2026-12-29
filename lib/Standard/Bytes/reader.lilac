@@ -1,0 +1,311 @@
+// `ByteReader`: reads what a `ByteWriter` wrote, and believes none of it.
+
+using Standard
+using Standard.Collections
+using Standard.Io as Io
+
+/// Reads what a `ByteWriter` wrote, in the same order. Nothing in the bytes is trusted: whatever
+/// is wrong with them, a read fails and says where, and no count in them decides how much memory
+/// is taken.
+///
+/// A structure is read by a function that passes the error on:
+///
+///     read_player: function (input: ref ByteReader) player: Player else ByteError {
+///         name: String = input.text() else fail
+///         health: Int = input.int() else fail
+///         player = Player { name = name, health = health }
+///     }
+///
+/// After an error the reader is where it was before that value.
+ByteReader: scoped structure {
+    private {
+        whole: MemoryView[Byte]
+        place: Int
+    }
+
+    /// One at the start of `bytes`.
+    of: function (bytes: MemoryView[Byte]) ByteReader => ByteReader { whole = bytes, place = 0 }
+
+    /// How many bytes have been read.
+    get_place: function (self: readonly ByteReader) Int => self.place
+
+    /// How many are left.
+    get_left: function (self: readonly ByteReader) Int => self.whole.get_count() - self.place
+
+    /// Whether all have been read.
+    is_at_end: function (self: readonly ByteReader) Bool => self.get_left() == 0
+
+    /// Fails when there is anything left, which is worth a look after the last value.
+    finish: function (self: readonly ByteReader) nothing else error: ByteError {
+        if not self.is_at_end() {
+            error = self.problem(.Leftover)
+            fail
+        }
+    }
+
+    /// Reads one byte.
+    byte: function (self) value: Byte else error: ByteError {
+        value = 0
+        self.take(ref value as ref unknown, 1) else fail
+    }
+
+    /// Reads 2 bytes.
+    uint16: function (self) value: Uint16 else error: ByteError {
+        value = 0
+        self.take(ref value as ref unknown, 2) else fail
+    }
+
+    /// Reads 4 bytes.
+    uint32: function (self) value: Uint32 else error: ByteError {
+        value = 0
+        self.take(ref value as ref unknown, 4) else fail
+    }
+
+    /// Reads 8 bytes.
+    uint64: function (self) value: Uint64 else error: ByteError {
+        value = 0
+        self.take(ref value as ref unknown, 8) else fail
+    }
+
+    /// Reads 8 bytes. Fails for a number that a `Uint` can't have, on a 32-bit processor.
+    uint: function (self) value: Uint else error: ByteError {
+        start: Int = self.place
+        wide: Uint64 = self.uint64() else fail
+        value = wide.to_uint() else {
+            self.place = start
+            error = self.problem(.TooLarge)
+            fail
+        }
+    }
+
+    /// Reads one byte.
+    int8: function (self) value: Int8 else error: ByteError {
+        value = 0
+        self.take(ref value as ref unknown, 1) else fail
+    }
+
+    /// Reads 2 bytes.
+    int16: function (self) value: Int16 else error: ByteError {
+        value = 0
+        self.take(ref value as ref unknown, 2) else fail
+    }
+
+    /// Reads 4 bytes.
+    int32: function (self) value: Int32 else error: ByteError {
+        value = 0
+        self.take(ref value as ref unknown, 4) else fail
+    }
+
+    /// Reads 8 bytes.
+    int64: function (self) value: Int64 else error: ByteError {
+        value = 0
+        self.take(ref value as ref unknown, 8) else fail
+    }
+
+    /// Reads 8 bytes. Fails for a number that an `Int` can't have, on a 32-bit processor.
+    int: function (self) value: Int else error: ByteError {
+        start: Int = self.place
+        wide: Int64 = self.int64() else fail
+        value = wide.to_int() else {
+            self.place = start
+            error = self.problem(.TooLarge)
+            fail
+        }
+    }
+
+    /// Reads 2 bytes, each bit as it was.
+    float16: function (self) value: Float16 else error: ByteError {
+        value = 0.0
+        self.take(ref value as ref unknown, 2) else fail
+    }
+
+    /// Reads 4 bytes, each bit as it was.
+    float32: function (self) value: Float32 else error: ByteError {
+        value = 0.0
+        self.take(ref value as ref unknown, 4) else fail
+    }
+
+    /// Reads 8 bytes, each bit as it was.
+    float64: function (self) value: Float64 else error: ByteError {
+        value = 0.0
+        self.take(ref value as ref unknown, 8) else fail
+    }
+
+    /// Reads one byte, which has to be 1 or 0.
+    bool: function (self) value: Bool else error: ByteError {
+        raw: Byte = self.byte() else fail
+
+        if raw > 1 {
+            self.place -= 1
+            error = self.problem(.NotABool)
+            fail
+        }
+
+        value = raw == 1
+    }
+
+    /// Reads what `ByteWriter.compact_uint` wrote. A number that is written longer than it has to
+    /// be is an error.
+    compact_uint: function (self) value: Uint64 else error: ByteError {
+        left: Int = self.get_left()
+        bytes: ref Byte = self.whole.run(self.place, left) as ref Byte
+        all: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(ref bytes, left)
+        bits: @bit64 = 0x0
+        count: Int = 0
+
+        loop {
+            if count >= left {
+                error = self.problem(.Ended)
+                fail
+            }
+
+            byte: @bit8 = all.unsafe_get(count) as @bit8
+            wide: @bit64 = @extend_zero(@bit_and_8(byte, 0x7F))
+            bits = @bit_or_64(bits, @bit_shift_left_64(wide, (count * 7) as Int64 as @bit64))
+            count += 1
+            is_last: Bool = @bit_and_8(byte, 0x80) == 0x0
+
+            // The tenth has room for the highest bit alone.
+            if (count == 10 and byte != 0x1) or (is_last and count > 1 and byte == 0x0) {
+                error = self.problem(.BadNumber)
+                fail
+            }
+
+            if is_last {
+                break
+            }
+        }
+
+        self.place += count
+        value = bits as Uint64
+    }
+
+    /// Reads what `ByteWriter.compact_int` wrote.
+    compact_int: function (self) value: Int64 else error: ByteError {
+        raw: Uint64 = self.compact_uint() else fail
+        bits: @bit64 = raw as @bit64
+        sign: @bit64 = @i_negate_64(@bit_and_64(bits, 0x1))
+        value = @bit_xor_64(@bit_shift_right_u_64(bits, 0x1), sign) as Int64
+    }
+
+    /// Reads how many of something follow, each of which takes `smallest` bytes or more. Fails
+    /// when so many can't be left, so a list may `reserve` room for what this gives. Panics for a
+    /// `smallest` below 1: things that take no bytes could be any number.
+    count: function (self, smallest: Int) value: Int else error: ByteError {
+        if smallest < 1 {
+            @check_failed("Each thing that is counted takes at least one byte.")
+        }
+
+        start: Int = self.place
+        raw: Uint64 = self.compact_uint() else fail
+
+        if raw > (self.get_left() / smallest) as Int64 as @bit64 as Uint64 {
+            self.place = start
+            error = self.problem(.TooMany)
+            fail
+        }
+
+        value = raw.to_int_wrapping()
+    }
+
+    /// Reads what `ByteWriter.text` wrote.
+    text: function (self) value: String else error: ByteError {
+        start: Int = self.place
+        count: Int = self.count(1) else fail
+        first: ref Byte = self.whole.run(self.place, count) as ref Byte
+
+        value = String.from_bytes(UnsafeSlice[Byte].new(ref first, count)) else {
+            self.place = start
+            error = self.problem(.NotUtf8)
+            fail
+        }
+
+        self.place += count
+    }
+
+    /// Reads what `ByteWriter.blob` wrote.
+    blob: function (self) value: List[Byte] else error: ByteError {
+        count: Int = self.count(1) else fail
+        value = self.raw(count) else fail
+    }
+
+    /// Reads `count` bytes. Panics for a negative one.
+    raw: function (self, count: Int) value: List[Byte] else error: ByteError {
+        self.check_left(count) else fail
+        first: ref Byte = self.whole.run(self.place, count) as ref Byte
+        value = List[Byte].new()
+        value.add_slice(UnsafeSlice[Byte].new(ref first, count))
+        self.place += count
+    }
+
+    /// Passes over `count` bytes. Panics for a negative one.
+    skip: function (self, count: Int) nothing else error: ByteError {
+        self.check_left(count) else fail
+        self.place += count
+    }
+
+    private {
+        problem: function (self: readonly ByteReader, what: ByteProblem) ByteError =>
+            ByteError { at = self.place, problem = what }
+
+        check_left: function (self: readonly ByteReader, count: Int) nothing else error: ByteError {
+            if count < 0 {
+                @check_failed($"There are no {count} bytes to read.")
+            }
+
+            if count > self.get_left() {
+                @unlikely()
+                error = self.problem(.Ended)
+                fail
+            }
+        }
+
+        take: function (self, value: ref unknown, size: Int) nothing else error: ByteError {
+            self.check_left(size) else fail
+            @memcpy(value, self.whole.run(self.place, size), size as @bit_native)
+            self.place += size
+        }
+    }
+}
+
+/// What is wrong with some bytes, and where. Printed, it is a sentence.
+ByteError: structure {
+    /// How many bytes come before the value that is wrong.
+    at: Int
+    /// What is wrong.
+    problem: ByteProblem
+
+    @format: function (self: readonly ByteError, out: ref Formatter) nothing {
+        out.write($"at byte {self.at}, {self.problem}")
+    }
+}
+
+/// What can be wrong with bytes.
+ByteProblem: either {
+    /// They end before the value does.
+    Ended
+    /// A count is more than the bytes that are left can hold.
+    TooMany
+    /// A text isn't valid UTF-8.
+    NotUtf8
+    /// A `Bool` is neither 1 nor 0.
+    NotABool
+    /// A compact number doesn't end where one has to.
+    BadNumber
+    /// A number is too large for its type on this processor.
+    TooLarge
+    /// There are bytes after the last value.
+    Leftover
+
+    @format: function (self: readonly ByteProblem, out: ref Formatter) nothing {
+        match self {
+            .Ended => out.write_bytes("the bytes end too early")
+            .TooMany => out.write_bytes("a count is larger than what is left")
+            .NotUtf8 => out.write_bytes("a text isn't valid UTF-8")
+            .NotABool => out.write_bytes("a true or false is neither")
+            .BadNumber => out.write_bytes("a number isn't one")
+            .TooLarge => out.write_bytes("a number is too large")
+            .Leftover => out.write_bytes("there is more than was asked for")
+        }
+    }
+}

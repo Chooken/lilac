@@ -3131,6 +3131,20 @@ The rest of it is on the roadmap.
   `GameBuild`, which starts the compiler through SDL, worked on a copy with a `Command` in its place.
 - **It has run on Windows only.** The programs are linked for all six native targets, and CI runs them on Linux and macOS.
 
+### 30.3 Bytes and JSON
+
+- **`Standard.Bytes`** has `ByteWriter`, `ByteReader` and, over an `Io.Writer`, `ByteStream`. **`Standard.Json`** has the same three, and
+  `JsonValue` for JSON whose shape isn't known. The table of what each does with odd input is in the [saving plan](saving-plan.md).
+- **Nothing in the input is believed.** A count is checked against the bytes that are left before memory is taken.
+- 100,000 damaged inputs of each, from fixed seeds, were an error with a place, or were still right and read back the same. 400,000 more
+  JSON texts were taken and refused just as Python's `json` does.
+- **Waffle, on a copy:** `Data/binary` went, and `Data/document` and `Models/json` keep only what is Waffle's own. All 458 tests passed.
+  `Data/document` can't go whole: its files are lines of `name = "value"` with remarks, not JSON.
+- **Speed**, 200,000 records against Rust with `serde_json`, on a computer in use, so roughly: bytes 17 ms to write and 22 ms to read (Rust 11 and 21).
+  JSON 260 ms to write and 320 ms to read (Rust 50 and 68), 235 ms as a `JsonValue` (Rust 200). A `Float64` with
+  17 digits is a large part of that: writing one takes over half a microsecond, since `Standard` works those out with large integers.
+- A number with more than 780 digits before the point was read ten times too large. That is fixed. Floats with few digits are written and read without large integers.
+
 ---
 
 ## Stage 24: Collections of things that can't be copied

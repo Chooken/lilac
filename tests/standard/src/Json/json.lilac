@@ -1,0 +1,657 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Json
+using Standard.Random
+using Standard.Testing
+using Standard.Threads
+
+bytes_of: function (text: readonly String) bytes: List[Byte] {
+    bytes = List[Byte].new()
+
+    all: StringByteView = text.bytes()
+    loop if all.next() -> byte: Byte {
+        bytes.add(byte)
+    }
+}
+
+// `bytes` read and written again, or what is wrong with them. Passing over them
+// has to find the same.
+again: function (bytes: readonly List[Byte]) result: String {
+    passed: String = ""
+    reader: JsonReader = JsonReader.of_bytes(bytes.view())
+
+    if reader.skip() {
+        if reader.finish() {
+        } else -> error: JsonError {
+            passed = $"{error}"
+        }
+    } else -> error: JsonError {
+        passed = $"{error}"
+    }
+
+    if JsonValue.parse_bytes(bytes.view()) -> value: JsonValue {
+        result = value.to_json()
+        expect_text($"{passed}", "")
+    } else -> error: JsonError {
+        result = $"{error}"
+        expect(passed == result)
+    }
+}
+
+expect_again: function (text: String, expected: @byte_buffer) nothing {
+    expect_text($"{again(bytes_of(text))}", expected)
+
+    // A `String` goes the same way.
+    if JsonValue.parse(text) -> value: JsonValue {
+        expect_text($"{value}", expected)
+    } else -> error: JsonError {
+        expect_text($"{error}", expected)
+    }
+}
+
+test "a writer puts in what belongs between the pieces" {
+    out: JsonWriter = JsonWriter.new()
+    out.begin_object()
+    out.name("name")
+    out.text("Ada \"the first\"\n\u{1}\\")
+    out.name("scores")
+    out.begin_array()
+    out.int(Int.MIN)
+    out.uint(Uint.MAX)
+    out.float(0.1)
+    out.float32(0.1)
+    out.float(-0.0)
+    out.bool(true)
+    out.null()
+    out.end_array()
+    out.name("none")
+    out.begin_array()
+    out.end_array()
+    out.end_object()
+    expect(out.is_complete())
+    expect_text(
+        $"{out.to_string()}",
+        "{\"name\":\"Ada \\\"the first\\\"\\n\\u0001\\\\\",\"scores\":[-9223372036854775808,18446744073709551615,0.1,0.1,-0,true,null],\"none\":[]}"
+    )
+}
+
+test "an indented writer puts each value on a line" {
+    value: JsonValue = JsonValue.parse("{\"a\":[1,{}],\"b\":[]}") else {
+        fail_with("this is right")
+    }
+
+    expect_text(
+        $"{value.to_indented_json()}",
+        "{\n    \"a\": [\n        1,\n        {}\n    ],\n    \"b\": []\n}"
+    )
+}
+
+test "what isn't finite is a text" {
+    out: JsonWriter = JsonWriter.new()
+    out.begin_array()
+    out.float(Float64.INFINITY)
+    out.float(Float64.NEG_INFINITY)
+    out.float32(Float32.NAN)
+    out.end_array()
+    text: String = out.to_string()
+    expect_text($"{text}", "[\"Infinity\",\"-Infinity\",\"NaN\"]")
+
+    input: JsonReader = JsonReader.of(text)
+    if input.begin_array() {}
+    if input.next_item() {}
+
+    if input.float() -> value: Float64 {
+        expect_equal(value, Float64.INFINITY)
+    } else {
+        fail_with("a number")
+    }
+
+    if input.next_item() {}
+
+    if input.float32() -> value: Float32 {
+        expect_equal(value, Float32.NEG_INFINITY)
+    } else {
+        fail_with("a number")
+    }
+
+    if input.next_item() {}
+
+    if input.float() -> value: Float64 {
+        expect(value.is_nan())
+    } else {
+        fail_with("a number")
+    }
+}
+
+test "right JSON is read" {
+    expect_again(" \t\r\n[ ] ", "[]")
+    expect_again("null", "null")
+    expect_again("{ \"a\" : 1 , \"b\" : [ true , false ] }", "{\"a\":1,\"b\":[true,false]}")
+    expect_again("\"\\u0041\\/\\b\\f\\n\\r\\t\\\"\\\\\"", "\"A/\\b\\f\\n\\r\\t\\\"\\\\\"")
+    expect_again("\"\\uD83D\\ude00\"", "\"😀\"")
+    expect_again("\"\\u0000\"", "\"\\u0000\"")
+    expect_again("\"é\u{7f}\"", "\"é\u{7f}\"")
+
+    // A number stays as it is written.
+    expect_again(
+        "[0,-0,1.50,1E+2,123456789012345678901234567890,1e999]",
+        "[0,-0,1.50,1E+2,123456789012345678901234567890,1e999]"
+    )
+}
+
+test "wrong JSON says where and what" {
+    expect_again("", "line 1, column 1: the text ends too early")
+    expect_again("[1,\n 2", "line 2, column 3: the text ends too early")
+    expect_again("[1,\r\n\r ]", "line 3, column 2: there has to be a value here")
+    expect_again("[1 2]", "line 1, column 4: there has to be a `,` or an end here")
+    expect_again("[,1]", "line 1, column 2: there has to be a value here")
+    expect_again("[1}", "line 1, column 3: there has to be a `,` or an end here")
+    expect_again("{\"é\" 1}", "line 1, column 6: there has to be a `:` after the name")
+    expect_again("{\"a\":1,}", "line 1, column 8: there has to be a name in quotes here")
+    expect_again("{a:1}", "line 1, column 2: there has to be a name in quotes here")
+    expect_again("nul", "line 1, column 4: the text ends too early")
+    expect_again("nulL", "line 1, column 4: there has to be a value here")
+    expect_again("NaN", "line 1, column 1: there has to be a value here")
+    expect_again("[1] 2", "line 1, column 5: there is more after the value")
+    expect_again("// no", "line 1, column 1: there has to be a value here")
+
+    expect_again("01", "line 1, column 2: this isn't how a number is written")
+    expect_again("-", "line 1, column 2: the text ends too early")
+    expect_again("[-]", "line 1, column 3: this isn't how a number is written")
+    expect_again("[1.]", "line 1, column 4: this isn't how a number is written")
+    expect_again("[.5]", "line 1, column 2: there has to be a value here")
+    expect_again("[1e+]", "line 1, column 5: this isn't how a number is written")
+    expect_again("[+1]", "line 1, column 2: there has to be a value here")
+    expect_again("[1_0]", "line 1, column 3: there has to be a `,` or an end here")
+    expect_again("[0x1]", "line 1, column 3: there has to be a `,` or an end here")
+
+    expect_again("\"a\nb\"", "line 1, column 3: this character needs a `\\` in a text")
+    expect_again("\"\\x\"", "line 1, column 3: this means nothing after a `\\`")
+    expect_again("\"\\u12g4\"", "line 1, column 6: this means nothing after a `\\`")
+    expect_again("\"abc", "line 1, column 5: the text ends too early")
+}
+
+test "half a character is an error" {
+    expect_again("\"\\ud83d\"", "line 1, column 2: this is only half of a character")
+    expect_again("\"a\\ude00\"", "line 1, column 3: this is only half of a character")
+    expect_again("\"\\ud83d\\n\"", "line 1, column 2: this is only half of a character")
+    expect_again("\"\\ud83d\\ud83d\"", "line 1, column 2: this is only half of a character")
+}
+
+test "bytes that aren't UTF-8 are an error" {
+    expect_text(
+        $"{again(List[Byte] { 0x22, 0x61, 0xFF, 0x22 })}",
+        "line 1, column 3: this isn't valid UTF-8"
+    )
+
+    // Half of a pair, written as if it were a character.
+    expect_text(
+        $"{again(List[Byte] { 0x22, 0xED, 0xA0, 0x80, 0x22 })}",
+        "line 1, column 2: this isn't valid UTF-8"
+    )
+
+    // Outside a text it begins nothing.
+    expect_text($"{again(List[Byte] { 0xFF })}", "line 1, column 1: there has to be a value here")
+
+    // The mark in front that some programs write is passed over.
+    expect_text($"{again(List[Byte] { 0xEF, 0xBB, 0xBF, 0x31 })}", "1")
+}
+
+test "256 may be in one another, and no more" {
+    deep: String = $"{String.repeat("[", 256)}{String.repeat("]", 256)}"
+    expect(again(bytes_of(deep)) == deep)
+
+    expect_again(
+        String.repeat("[", 257),
+        "line 1, column 257: more than 256 objects and arrays are in one another"
+    )
+    expect_again(
+        String.repeat("{\"a\":", 100000),
+        "line 1, column 1281: more than 256 objects and arrays are in one another"
+    )
+}
+
+test "a name that comes twice has the later value in the earlier place" {
+    expect_again("{\"a\":1,\"b\":2,\"a\":3}", "{\"a\":3,\"b\":2}")
+
+    // The reader hands out both.
+    input: JsonReader = JsonReader.of("{\"a\":1,\"a\":3}")
+    if input.begin_object() {}
+    seen: Int = 0
+
+    loop {
+        name: Optional[String] = input.next_name() else {
+            fail_with("this is right")
+        }
+
+        if name.is_none() {
+            break
+        }
+
+        seen += 1
+        if input.skip() {}
+    }
+
+    expect_equal(seen, 2)
+}
+
+int_of: function (text: String) result: String {
+    input: JsonReader = JsonReader.of(text)
+
+    if input.int() -> value: Int {
+        result = $"{value}"
+    } else -> error: JsonError {
+        result = $"{error.problem}"
+    }
+}
+
+test "whole numbers are read exactly" {
+    // One more than what a `Float64` can tell from its neighbour.
+    expect_text($"{int_of("9007199254740993")}", "9007199254740993")
+    expect_text($"{int_of("9223372036854775807")}", "9223372036854775807")
+    expect_text($"{int_of("-9223372036854775808")}", "-9223372036854775808")
+    expect_text($"{int_of("9223372036854775808")}", "this number is out of range")
+    expect_text($"{int_of("-9223372036854775809")}", "this number is out of range")
+    expect_text($"{int_of(String.repeat("9", 5000))}", "this number is out of range")
+
+    expect_text($"{int_of("5.0")}", "5")
+    expect_text($"{int_of("-0")}", "0")
+    expect_text($"{int_of("1.25e2")}", "125")
+    expect_text($"{int_of("12300e-2")}", "123")
+    expect_text($"{int_of("922337203685477580.7e1")}", "9223372036854775807")
+    expect_text($"{int_of("5.5")}", "this has to be a whole number")
+    expect_text($"{int_of("1e-1")}", "this has to be a whole number")
+
+    // Powers that would take years to work out.
+    expect_text($"{int_of("1e999999999999999999999")}", "this number is out of range")
+    expect_text($"{int_of("0e999999999999999999999")}", "0")
+    expect_text($"{int_of("1e-999999999999999999999")}", "this has to be a whole number")
+    expect_text($"{int_of("\"5\"")}", "this has to be a number")
+}
+
+test "a uint takes the upper half too" {
+    input: JsonReader = JsonReader.of("18446744073709551615")
+
+    if input.uint() -> value: Uint {
+        expect_equal(value, Uint.MAX)
+    } else {
+        fail_with("it fits")
+    }
+
+    below: JsonReader = JsonReader.of("-1")
+
+    if below.uint() {
+        fail_with("it is negative")
+    } else -> error: JsonError {
+        expect(error.problem == .TooLarge)
+    }
+}
+
+test "floats come back bit for bit" {
+    random: Random = Random.seeded(30)
+
+    round: Int = 0
+    loop if round < 20000 {
+        round += 1
+
+        // Any bits at all, which are mostly far from 1, and then some that people write.
+        wide: Float64 = Float64.from_bits(random.next())
+        narrow: Float32 = Float32.from_bits(random.next().to_uint32_wrapping())
+
+        if round % 2 == 0 {
+            wide = random.int_in(Range.of(-1000000, 1000000)).to_float64_rounded() / 1000.0
+            narrow = random.int_in(Range.of(-100000, 100000)).to_float32_rounded() / 100.0
+        }
+
+        if wide.is_nan() or narrow.is_nan() {
+            continue
+        }
+
+        out: JsonWriter = JsonWriter.new()
+        out.begin_array()
+        out.float(wide)
+        out.float32(narrow)
+        out.end_array()
+        text: String = out.to_string()
+
+        input: JsonReader = JsonReader.of(text)
+        if input.begin_array() {}
+        if input.next_item() {}
+
+        if input.float() -> found: Float64 {
+            expect_with(found.to_bits() == wide.to_bits(), $"{text}")
+        } else {
+            fail_with($"{text}")
+        }
+
+        if input.next_item() {}
+
+        if input.float32() -> found: Float32 {
+            expect_with(found.to_bits() == narrow.to_bits(), $"{text}")
+        } else {
+            fail_with($"{text}")
+        }
+    }
+}
+
+test "a float that is too large is an error" {
+    input: JsonReader = JsonReader.of("1e999")
+
+    if input.float() {
+        fail_with("it isn't finite")
+    } else -> error: JsonError {
+        expect_text($"{error}", "line 1, column 1: this number is out of range")
+    }
+
+    narrow: JsonReader = JsonReader.of("1e39")
+
+    if narrow.float32() {
+        fail_with("it isn't finite")
+    }
+
+    tiny: JsonReader = JsonReader.of("1e-999")
+
+    if tiny.float() -> value: Float64 {
+        expect_equal(value, 0.0)
+    } else {
+        fail_with("the nearest one is 0")
+    }
+}
+
+test "a reader goes back to a place it was at" {
+    input: JsonReader = JsonReader.of("{\"a\":[1,2],\"b\":3}")
+    if input.begin_object() {}
+    if input.next_name() {}
+    place: JsonPlace = input.get_place()
+    if input.skip() {}
+    if input.next_name() {}
+
+    if input.int() -> value: Int {
+        expect_equal(value, 3)
+    } else {
+        fail_with("it is 3")
+    }
+
+    input.return_to(place)
+    if input.begin_array() {}
+    if input.next_item() {}
+
+    if input.int() -> value: Int {
+        expect_equal(value, 1)
+    } else {
+        fail_with("it is 1")
+    }
+
+    error: JsonError = input.problem_here(.TooLarge)
+    expect_text($"{error}", "line 1, column 7: this number is out of range")
+}
+
+test "a value answers by name" {
+    value: JsonValue = JsonValue.parse(
+        "{\"name\":\"Ada\",\"age\":36,\"height\":1.5,\"is_alive\":false,\"tags\":[1],\"none\":null}"
+    ) else {
+        fail_with("this is right")
+    }
+
+    if value.find_text("name") -> name: String {
+        expect_text($"{name}", "Ada")
+    } else {
+        fail_with("name")
+    }
+
+    if value.find_int("age") -> age: Int {
+        expect_equal(age, 36)
+    } else {
+        fail_with("age")
+    }
+
+    if value.find_float("height") -> height: Float64 {
+        expect_equal(height, 1.5)
+    } else {
+        fail_with("height")
+    }
+
+    if value.find_bool("is_alive") -> is_alive: Bool {
+        expect(not is_alive)
+    } else {
+        fail_with("is_alive")
+    }
+
+    if value.find_array("tags") -> tags: readonly List[JsonValue] {
+        expect_equal(tags.get_count(), 1)
+    } else {
+        fail_with("tags")
+    }
+
+    if value.find("none") -> none: readonly JsonValue {
+        expect(none.kind() == .Null)
+    } else {
+        fail_with("none")
+    }
+
+    if value.find_int("name") {
+        fail_with("it is a text")
+    }
+
+    if value.find_int("height") {
+        fail_with("it isn't whole")
+    }
+
+    if value.find("missing") {
+        fail_with("it isn't there")
+    }
+}
+
+test "an object of many names keeps their order" {
+    object: JsonObject = JsonObject.new()
+
+    index: Int = 0
+    loop if index < 100 {
+        object.set($"name {index}", JsonValue.from_int(index))
+        index += 1
+    }
+
+    object.set("name 50", .Null)
+    expect(object.remove("name 3"))
+    expect(not object.remove("name 3"))
+    expect_equal(object.get_count(), 99)
+    expect(not object.contains("name 3"))
+    expect(object.view().read(3).name == "name 4")
+
+    if object.read("name 99") -> value: readonly JsonValue {
+        if value.as_int() -> number: Int {
+            expect_equal(number, 99)
+        } else {
+            fail_with("it is 99")
+        }
+    } else {
+        fail_with("it is there")
+    }
+
+    // Down to where they aren't sorted any more, and up again.
+    index = 0
+
+    loop if index < 95 {
+        object.remove($"name {index}")
+        index += 1
+    }
+
+    expect_equal(object.get_count(), 5)
+    expect(object.contains("name 97"))
+
+    loop if index < 115 {
+        object.set($"name {index}", .Null)
+        index += 1
+    }
+
+    expect_equal(object.get_count(), 20)
+    expect(object.contains("name 114"))
+}
+
+test "100,000 damaged texts are an error with a place, or are JSON" {
+    good: List[List[Byte]] = List[List[Byte]] {
+        bytes_of(
+            "{\"name\": \"Ada\",\n \"bag\": [{\"price\": -1.5e3, \"is_new\": true}, null, []], \"é\\ud83d\\ude00\": \"\\u00e9\\n\"}"
+        ),
+        bytes_of(
+            "[[[[0.1, 12, \"a\\\\b\"], {}], false], 9223372036854775807, {\"a\": {\"a\": {\"a\": 1}, \"a\": 2}}]"
+        ),
+        bytes_of("  \"just a text, a longer one, with \\\"quotes\\\" and 😀\"  "),
+        bytes_of("-0.0000012345E-10")
+    }
+
+    // What is worth putting in the way.
+    signs: List[Byte] = bytes_of("{}[]\",:\\/0123456789.eE+-truefalsnu dDbB\n")
+    signs.add(0xFF)
+    signs.add(0x00)
+    signs.add(0xED)
+    signs.add(0x80)
+
+    random: Random = Random.seeded(8259)
+    failed: Int = 0
+
+    round: Int = 0
+    loop if round < 100000 {
+        round += 1
+        bytes: List[Byte] = random_good(ref random, good)
+
+        match random.int_in(Range.of(0, 4)) {
+            0 => {
+                other: List[Byte] = random_good(ref random, good)
+                cut: Int = random.int_in(Range.of(0, bytes.get_count()))
+                bytes.remove_range(Range.of(cut, bytes.get_count()))
+                bytes.add_view(other.view_range(Range.of(
+                    random.int_in(Range.of(0, other.get_count())),
+                    other.get_count()
+                )))
+            }
+            1 => {
+                cut: Int = random.int_in(Range.of(0, bytes.get_count()))
+                bytes.remove_range(Range.of(cut, bytes.get_count()))
+            }
+        } else {
+            left: Int = random.int_in(Range.of(1, 4))
+            loop if left > 0 {
+                sign: Byte = signs.read(random.int_in(Range.of(0, signs.get_count())))
+                bytes.get(random.int_in(Range.of(0, bytes.get_count()))) = sign
+                left -= 1
+            }
+        }
+
+        if JsonValue.parse_bytes(bytes.view()) -> value: JsonValue {
+            // What was read says the same when it is written and read again.
+            text: String = value.to_json()
+            expect(again(bytes_of(text)) == text)
+        } else -> error: JsonError {
+            expect(error.line >= 1 and error.line <= 3)
+            expect(error.column >= 1 and error.column <= bytes.get_count() + 1)
+            failed += 1
+
+            // Passing over finds the same mistake.
+            wanted: String = $"{error}"
+            expect(again(bytes) == wanted)
+        }
+    }
+
+    expect_with(failed > 50000 and failed < 100000, $"{failed} failed")
+}
+
+random_good: function (random: ref Random, good: readonly List[List[Byte]]) bytes: List[Byte] {
+    bytes = good.read(random.int_in(Range.of(0, good.get_count())))
+}
+
+test "a stream passes on what a writer would have" {
+    whole: JsonWriter = JsonWriter.new()
+    target: List[Byte] = List[Byte].new()
+    sink: ByteListWriter = ByteListWriter.over(ref target)
+    stream: JsonStream = JsonStream.over(sink.writer())
+
+    whole.begin_array()
+    stream.writer().begin_array()
+
+    index: Int = 0
+    loop if index < 30000 {
+        whole.int(index)
+        stream.writer().int(index)
+        index += 1
+    }
+
+    whole.end_array()
+    stream.writer().end_array()
+    stream.finish() else -> error: Error {
+        fail_with($"{error}")
+    }
+
+    expect(target == bytes_of(whole.to_string()))
+}
+
+test "a value without its name is a mistake" {
+    expect_check_failed("No value belongs here in the JSON: it is finished, or a name is missing.")
+    out: JsonWriter = JsonWriter.new()
+    out.begin_object()
+    out.int(1)
+}
+
+test "JSON with an open end is a mistake" {
+    expect_check_failed("The JSON isn't finished: something in it has no end or no value.")
+    out: JsonWriter = JsonWriter.new()
+    out.begin_object()
+    text: String = out.to_string()
+    expect(text.is_empty())
+}
+
+test "asking for a value before its name is a mistake" {
+    expect_check_failed("No value comes next in the JSON: ask for a name or an item first.")
+    input: JsonReader = JsonReader.of("{\"a\":1}")
+    if input.begin_object() {}
+    if input.int() {}
+}
+
+test "a reader works in a thread" {
+    count: Thread[CountItems] = Thread[CountItems].start(CountItems {
+        text = "[1, [2, 3], {}]"
+        count = 0
+    })
+    done: CountItems = @move(count).join()
+    expect_equal(done.count, 3)
+}
+
+CountItems: structure {
+    text: String
+    count: Int
+
+    run: function (self) nothing {
+        input: JsonReader = JsonReader.of(self.text)
+        self.count = count_items(ref input) else {
+            return
+        }
+
+        bytes: List[Byte] = bytes_of(self.text)
+        same: JsonReader = JsonReader.of_bytes(bytes.view())
+        count: Int = count_items(ref same) else {
+            return
+        }
+
+        expect_equal(count, self.count)
+    }
+}
+
+// What the reader points at has to be nobody else's, or a thread can't hand it on.
+count_items: function (input: ref JsonReader) count: Int else JsonError {
+    count = 0
+    input.begin_array() else fail
+
+    loop {
+        has_more: Bool = input.next_item() else fail
+
+        if not has_more {
+            break
+        }
+
+        input.skip() else fail
+        count += 1
+    }
+
+    input.finish() else fail
+}

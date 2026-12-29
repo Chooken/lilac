@@ -1,0 +1,8 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Json
+
+main: function () nothing {
+    // example
+}

@@ -197,12 +197,7 @@ other panic still ends the program.
 - **Done when** a program that starts a thousand jobs, a third of which panic at random places with locks, threads and memory in hand, goes
   on, never hangs, and with the `unsafe` choice uses no more memory at the end.
 
-30.2, starting programs, [is done](roadmap-done.md).
-
-### 30.3 Bytes and JSON (M)
-
-- Writing and reading both by hand, from what Waffle has. Part 1 of the [saving plan](saving-plan.md), which changes no language.
-- **Done when** 100,000 damaged inputs give an error each and never a panic, and Waffle's `Data/binary` and `Data/document` could go.
+30.2, starting programs, and 30.3, bytes and JSON, [are done](roadmap-done.md).
 
 ### 30.4 Any type saves itself (L)
 

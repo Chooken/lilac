@@ -1,0 +1,440 @@
+// `JsonValue`: JSON whose shape isn't known before it is read.
+
+using Standard
+using Standard.Collections
+
+/// Any value of JSON, with all that is in it: for a text whose shape isn't known, or of which only
+/// little is needed. `JsonReader` is quicker, and takes no memory for what isn't wanted.
+///
+///     settings: JsonValue = JsonValue.parse("{\"window\": {\"width\": 640}}")
+///     else -> problem: JsonError { ... } if settings.find("window") -> window:
+///     readonly JsonValue {
+///         width: Int = window.find_int("width") else { ... }
+///     }
+JsonValue: either {
+    /// There is no value.
+    Null
+    Bool: Bool
+    Number: JsonNumber
+    Text: String
+    Array: List[JsonValue]
+    Object: JsonObject
+
+    /// A whole number.
+    from_int: function (value: Int) JsonValue => .Number(JsonNumber.from_int(value))
+
+    /// The number `value`. One that isn't finite is the text that `JsonWriter.float` writes for it.
+    from_float: function (value: Float64) made: JsonValue {
+        if JsonNumber.from_float(value) -> number: JsonNumber {
+            made = .Number(number)
+        } else if value.is_nan() {
+            made = .Text("NaN")
+        } else {
+            made = .Text(if value > 0.0 then "Infinity" else "-Infinity")
+        }
+    }
+
+    /// The one value in `text`. When an object has a name twice, the later value counts, in the
+    /// earlier one's place, as in JavaScript.
+    parse: function (text: readonly String) value: JsonValue else error: JsonError {
+        reader: JsonReader = JsonReader.of(text)
+        value = parse_whole(ref reader) else fail
+    }
+
+    /// `parse` for the bytes of a file, which have to be UTF-8.
+    parse_bytes: function (bytes: MemoryView[Byte]) value: JsonValue else error: JsonError {
+        reader: JsonReader = JsonReader.of_bytes(bytes)
+        value = parse_whole(ref reader) else fail
+    }
+
+    /// The value that comes next in `reader`.
+    read_from: function (reader: ref JsonReader) value: JsonValue else error: JsonError {
+        value = read_value(ref reader) else fail
+    }
+
+    /// Writes it as a part of what `out` writes. Panics when that nests more than 256 deep.
+    write_to: function (self: readonly JsonValue, out: ref JsonWriter) nothing {
+        match self {
+            .Null => out.null()
+            .Bool -> value: Bool => out.bool(value)
+            .Number -> value: readonly JsonNumber => out.number(value)
+            .Text -> value: readonly String => out.text(value)
+            .Array -> items: readonly List[JsonValue] => {
+                out.begin_array()
+
+                view: MemoryView[JsonValue] = items.view()
+                loop if view.next() -> item: readonly JsonValue {
+                    item.write_to(ref out)
+                }
+
+                out.end_array()
+            }
+            .Object -> object: readonly JsonObject => {
+                out.begin_object()
+
+                view: MemoryView[JsonField] = object.view()
+                loop if view.next() -> field: readonly JsonField {
+                    out.name(field.name)
+                    field.value.write_to(ref out)
+                }
+
+                out.end_object()
+            }
+        }
+    }
+
+    /// It as JSON, with no space that isn't needed.
+    to_json: function (self: readonly JsonValue) text: String {
+        out: JsonWriter = JsonWriter.new()
+        self.write_to(ref out)
+        text = out.to_string()
+    }
+
+    /// It as JSON for people to read, as `JsonWriter.indented` lays it out.
+    to_indented_json: function (self: readonly JsonValue) text: String {
+        out: JsonWriter = JsonWriter.indented()
+        self.write_to(ref out)
+        text = out.to_string()
+    }
+
+    /// What kind it is.
+    kind: function (self: readonly JsonValue) JsonKind => match self {
+        .Null => .Null
+        .Bool => .Bool
+        .Number => .Number
+        .Text => .Text
+        .Array => .Array
+        .Object => .Object
+    }
+
+    /// The value of the field `name`. Fails when it isn't there, and when this is no object.
+    find: function (
+        self: readonly JsonValue,
+        name: readonly String
+    ) value: readonly JsonValue else nothing {
+        match self {
+            .Object -> object: readonly JsonObject {
+                value = object.read(name) else fail
+                return
+            }
+        }
+
+        fail
+    }
+
+    /// The text that the field `name` is. Fails when it is something else, or isn't there.
+    find_text: function (
+        self: readonly JsonValue,
+        name: readonly String
+    ) text: String else nothing {
+        value: readonly JsonValue = self.find(name) else fail
+        text = value.as_text() else fail
+    }
+
+    /// The whole number that the field `name` is, like `as_int`.
+    find_int: function (self: readonly JsonValue, name: readonly String) number: Int else nothing {
+        value: readonly JsonValue = self.find(name) else fail
+        number = value.as_int() else fail
+    }
+
+    /// The number that the field `name` is, like `as_float`.
+    find_float: function (
+        self: readonly JsonValue,
+        name: readonly String
+    ) number: Float64 else nothing {
+        value: readonly JsonValue = self.find(name) else fail
+        number = value.as_float() else fail
+    }
+
+    /// The `true` or `false` that the field `name` is.
+    find_bool: function (self: readonly JsonValue, name: readonly String) is: Bool else nothing {
+        value: readonly JsonValue = self.find(name) else fail
+        is = value.as_bool() else fail
+    }
+
+    /// The values of the array that the field `name` is.
+    find_array: function (
+        self: readonly JsonValue,
+        name: readonly String
+    ) items: readonly List[JsonValue] else nothing {
+        value: readonly JsonValue = self.find(name) else fail
+        items = value.as_array() else fail
+    }
+
+    /// The text that it is. Fails when it is something else.
+    as_text: function (self: readonly JsonValue) text: String else nothing {
+        match self {
+            .Text -> found: String {
+                text = found
+                return
+            }
+        }
+
+        fail
+    }
+
+    /// The whole number that it is, as `JsonReader.int` reads one. Fails when it is something else.
+    as_int: function (self: readonly JsonValue) number: Int else nothing {
+        match self {
+            .Number -> found: readonly JsonNumber {
+                number = found.to_int() else fail
+                return
+            }
+        }
+
+        fail
+    }
+
+    /// The nearest `Float64` to the number that it is. The texts for what isn't finite count too.
+    as_float: function (self: readonly JsonValue) number: Float64 else nothing {
+        match self {
+            .Number -> found: readonly JsonNumber {
+                number = found.to_float() else fail
+                return
+            }
+            .Text -> word: readonly String {
+                if word == "NaN" {
+                    number = Float64.NAN
+                    return
+                } else if word == "Infinity" {
+                    number = Float64.INFINITY
+                    return
+                } else if word == "-Infinity" {
+                    number = Float64.NEG_INFINITY
+                    return
+                }
+            }
+        }
+
+        fail
+    }
+
+    /// The `true` or `false` that it is. Fails when it is something else.
+    as_bool: function (self: readonly JsonValue) is: Bool else nothing {
+        match self {
+            .Bool -> found: Bool {
+                is = found
+                return
+            }
+        }
+
+        fail
+    }
+
+    /// The values of the array that it is. Fails when it is something else.
+    as_array: function (self: readonly JsonValue) items: readonly List[JsonValue] else nothing {
+        match self {
+            .Array -> found: readonly List[JsonValue] {
+                items = ref found
+                return
+            }
+        }
+
+        fail
+    }
+
+    /// Writes it as JSON.
+    @format: function (self: readonly JsonValue, out: ref Formatter) nothing {
+        out.write($"{self.to_json()}")
+    }
+}
+
+/// One name of a `JsonObject`, and its value.
+JsonField: structure {
+    name: String
+    value: JsonValue
+}
+
+/// An object of JSON: names, each with a value, in the order they were added.
+/// Each name is there once.
+///
+///     object: JsonObject = JsonObject.new()
+///     object.set("name", .Text("Ada"))
+///     object.set("health", JsonValue.from_int(90))
+JsonObject: structure {
+    private {
+        fields: List[JsonField]
+        // Where each name is, once there are more than `MOST_UNSORTED` and looking takes long.
+        places: Map[String, Int]
+    }
+
+    /// One with nothing in it.
+    new: function () JsonObject => JsonObject {
+        fields = List[JsonField].new()
+        places = Map[String, Int].new()
+    }
+
+    /// How many names it has.
+    get_count: function (self: readonly JsonObject) Int => self.fields.get_count()
+
+    /// Walks its fields, in order.
+    view: function (self: readonly JsonObject) MemoryView[JsonField] => self.fields.view()
+
+    /// Whether it has this name.
+    contains: function (self: readonly JsonObject, name: readonly String) has: Bool {
+        has = false
+
+        if self.index_of(name) -> _index: Int {
+            has = true
+        }
+    }
+
+    /// The value of `name`. Fails when it isn't there.
+    read: function (
+        self: readonly JsonObject,
+        name: readonly String
+    ) value: readonly JsonValue else nothing {
+        index: Int = self.index_of(name) else fail
+        value = ref self.fields.read(index).value
+    }
+
+    /// The value of `name`, to change. Fails when it isn't there.
+    get: function (self, name: readonly String) value: ref JsonValue else nothing {
+        index: Int = self.index_of(name) else fail
+        value = ref self.fields.get(index).value
+    }
+
+    /// Gives `name` this value, in its place, or at the end when it is new.
+    set: function (self, name: String, value: JsonValue) nothing {
+        if self.index_of(name) -> index: Int {
+            self.fields.get(index).value = value
+            return
+        }
+
+        self.fields.add(JsonField { name = name, value = value })
+        self.note_last()
+    }
+
+    /// Takes `name` out: whether it was there.
+    remove: function (self, name: readonly String) was_there: Bool {
+        was_there = false
+
+        index: Int = self.index_of(name) else {
+            return
+        }
+
+        was_there = true
+        self.fields.remove(index)
+        self.places.clear()
+
+        if self.fields.get_count() > MOST_UNSORTED {
+            self.note_all()
+        }
+    }
+
+    private {
+        index_of: function (
+            self: readonly JsonObject,
+            name: readonly String
+        ) index: Int else nothing {
+            count: Int = self.fields.get_count()
+
+            if count > MOST_UNSORTED {
+                index = self.places.read(name) else fail
+                return
+            }
+
+            index = 0
+
+            loop if index < count {
+                if self.fields.read(index).name == name {
+                    return
+                }
+
+                index += 1
+            }
+
+            fail
+        }
+
+        note_last: function (self) nothing {
+            last: Int = self.fields.get_count() - 1
+
+            if last > MOST_UNSORTED {
+                self.places.add(self.fields.read(last).name, last)
+            } else if last == MOST_UNSORTED {
+                self.note_all()
+            }
+        }
+
+        note_all: function (self) nothing {
+            index: Int = 0
+            loop if index < self.fields.get_count() {
+                self.places.add(self.fields.read(index).name, index)
+                index += 1
+            }
+        }
+    }
+}
+
+private {
+    MOST_UNSORTED: Int => 8
+
+    parse_whole: function (reader: ref JsonReader) value: JsonValue else error: JsonError {
+        value = read_value(ref reader) else fail
+        reader.finish() else fail
+    }
+
+    // It calls itself for what is inside, at most `MOST_NESTING` deep.
+    read_value: function (reader: ref JsonReader) value: JsonValue else error: JsonError {
+        kind: JsonKind = reader.kind() else fail
+
+        match kind {
+            .Null => {
+                reader.null() else fail
+                value = .Null
+            }
+            .Bool => {
+                found: Bool = reader.bool() else fail
+                value = .Bool(found)
+            }
+            .Number => {
+                found: JsonNumber = reader.number() else fail
+                value = .Number(found)
+            }
+            .Text => {
+                found: String = reader.text() else fail
+                value = .Text(found)
+            }
+            .Array => {
+                items: List[JsonValue] = read_items(ref reader) else fail
+                value = .Array(items)
+            }
+            .Object => {
+                object: JsonObject = read_object(ref reader) else fail
+                value = .Object(object)
+            }
+        }
+    }
+
+    read_items: function (reader: ref JsonReader) items: List[JsonValue] else error: JsonError {
+        items = List[JsonValue].new()
+        reader.begin_array() else fail
+
+        loop {
+            has_more: Bool = reader.next_item() else fail
+
+            if not has_more {
+                return
+            }
+
+            item: JsonValue = read_value(ref reader) else fail
+            items.add(item)
+        }
+    }
+
+    read_object: function (reader: ref JsonReader) object: JsonObject else error: JsonError {
+        object = JsonObject.new()
+        reader.begin_object() else fail
+
+        loop {
+            next: Optional[String] = reader.next_name() else fail
+            name: String = next.get() else {
+                return
+            }
+
+            value: JsonValue = read_value(ref reader) else fail
+            object.set(name, value)
+        }
+    }
+}

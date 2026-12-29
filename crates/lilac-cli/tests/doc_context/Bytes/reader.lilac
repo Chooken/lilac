@@ -1,0 +1,13 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Bytes
+
+Player: structure {
+    name: String
+    health: Int
+}
+
+main: function () nothing {
+    // example
+}

@@ -438,6 +438,62 @@ private {
         }
     }
 
+    /// Writes what `raw` has besides its sign, when that is a number with at most three digits after
+    /// the point below 10^12 (10^4 at 32 bits), and says whether it was. Floats are closer together
+    /// than a thousandth there, so each of these numbers has a float of its own, and no shorter one gives
+    /// the same.
+    write_float_short: function (out: ref Formatter, raw: @bit64, width: @bit32) written: Bool {
+        written = false
+        thousands: Int64 = 0
+
+        if width == 64 {
+            value: Float64 = Float64.from_bits(raw as Uint64).abs()
+
+            if value >= 1000000000000.0 {
+                return
+            }
+
+            scaled: Float64 = (value * 1000.0).round()
+
+            if scaled / 1000.0 != value {
+                return
+            }
+
+            thousands = scaled.to_int64_truncated()
+        } else if width == 32 {
+            bits: @bit32 = @truncate(raw)
+            value: Float32 = Float32.from_bits(bits as Uint32).abs()
+
+            if value >= 10000.0 {
+                return
+            }
+
+            scaled: Float32 = (value * 1000.0).round()
+
+            if scaled / 1000.0 != value {
+                return
+            }
+
+            thousands = scaled.to_int64_truncated()
+        } else {
+            return
+        }
+
+        written = true
+        whole: Int64 = thousands / 1000
+        rest: Int64 = thousands % 1000
+
+        if rest == 0 {
+            out.write($"{whole}")
+        } else if rest % 100 == 0 {
+            out.write($"{whole}.{rest / 100}")
+        } else if rest % 10 == 0 {
+            out.write($"{whole}.{rest / 100}{rest / 10 % 10}")
+        } else {
+            out.write($"{whole}.{rest / 100}{rest / 10 % 10}{rest % 10}")
+        }
+    }
+
     write_float_shortest: function (out: ref Formatter, raw: @bit64, width: @bit32) nothing {
         sign: @bit8, is_inf: @bit8, is_nan: @bit8, is_zero: @bit8, f: @bit64, e: Int32, lowest_e: Int32, mant_bits: Int32 = decode_float_bits(raw, width)
         if is_nan {
@@ -453,6 +509,10 @@ private {
             return
         }
         if sign { out.write_bytes("-") }
+
+        if write_float_short(ref out, raw, width) {
+            return
+        }
 
         even: @bit8 = @bit_and_64(f, 0x1) == 0x0
         hidden: @bit64 = @bit_shift_left_64(0x1, (mant_bits as Int64) as @bit64)
@@ -906,6 +966,55 @@ private {
         }
     }
 
+    /// The float of `count` digits and `exponent` more tens, when the digits and the power of ten are
+    /// both exact floats: then one multiplication or division rounds once, and right. Fails for others.
+    parse_float_short: function (
+        digits: readonly @bit8,
+        count: Int32,
+        exponent: Int32,
+        width: @bit32
+    ) bits: @bit64 else nothing {
+        is_short: Bool = (width == 64 and count <= 15 and exponent.abs() <= 22)
+            or (width == 32 and count <= 7 and exponent.abs() <= 10)
+
+        if not is_short {
+            fail
+        }
+
+        number: Int64 = 0
+        index: Int = 0
+        loop if index < (count as Int) {
+            digit: @bit8 = @load_u8(ref digits, index as @bit_native)
+            number = number * 10 + (((digit as Uint8) as Int32) as Int64)
+            index += 1
+        }
+
+        // Every power of ten up to the 22nd is exact in 64 bits, and up to the 10th in 32.
+        if width == 64 {
+            power: Float64 = 1.0
+            left: Int32 = exponent.abs()
+            loop if left > 0 {
+                power *= 10.0
+                left -= 1
+            }
+
+            exact: Float64 = number.to_float64_rounded()
+            value: Float64 = if exponent < 0 then exact / power else exact * power
+            bits = value.to_bits() as @bit64
+        } else {
+            power: Float32 = 1.0
+            left: Int32 = exponent.abs()
+            loop if left > 0 {
+                power *= 10.0
+                left -= 1
+            }
+
+            exact: Float32 = number.to_float32_rounded()
+            value: Float32 = if exponent < 0 then exact / power else exact * power
+            bits = @extend_zero(value.to_bits() as @bit32)
+        }
+    }
+
     parse_float_bits: function (text: @byte_buffer, width: @bit32) bits: @bit64 else error: ParseError {
         len: @bit_native = @byte_buffer_len(text)
         if len == 0x0 {
@@ -987,7 +1096,11 @@ private {
                     } else {
                         if d != 0x0 {
                             @store_u8(ref dfirst, 780, 0x1)
-                            if dcount == 780 { dcount = 781 }
+                            // The 1 is a digit of its own, after which so many less are missing.
+                            if dcount == 780 {
+                                dcount = 781
+                                exp10 = exp10 - 1
+                            }
                         }
                         exp10 = exp10 + 1
                     }
@@ -1102,6 +1215,11 @@ private {
         }
         if dcount == 0 {
             bits = sign_bit
+            return
+        }
+
+        if parse_float_short(ref dfirst, dcount, exp10, width) -> found: @bit64 {
+            bits = @bit_or_64(sign_bit, found)
             return
         }
 
