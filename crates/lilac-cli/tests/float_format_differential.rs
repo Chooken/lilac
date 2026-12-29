@@ -17,6 +17,9 @@
 //! `Float16`'s text is read exactly ([`half_of_decimal`]) and must be as
 //! short as the shortest of Rust's correctly rounded `{:.n$e}` that reads
 //! back.
+//!
+//! Last come the inputs that are hardest to round ([`hard_cases`]): floats, printed as above, and
+//! texts, whose line has what `Float64.parse` and `Float32.parse` make of them.
 
 mod support;
 
@@ -29,6 +32,27 @@ const COUNT: u32 = 3000;
 /// The processes each mode's run is split over: a Debug run takes
 /// seconds, and each shard prints every `SHARDS`th case.
 const SHARDS: u32 = 8;
+
+/// Texts that lie very near the middle of two floats, or exactly on it, or broke a program once: most
+/// are from Vern Paxson's "A Program for Testing IEEE Decimal-Binary Conversion" (1991).
+const KNOWN: &str = "5e125 69e267 999e-26 7861e-34 75569e-254 928609e-261 9210917e80
+84863171e114 653777767e273 5232604057e-298 27235667517e-109 653532977297e-123 3142213164987e-294
+46202199371337e-72 231010996856685e-73 9324754620109615e212 78459735791271921e49
+272104041512242479e200 6802601037806061975e198 20505426358836677347e-221
+836168422905420598437e-234 4891559871276714924261e222 9e-265 85e-37 623e100 3571e263 81661e153
+920657e-23 4603285e-24 87575437e-309 245540327e122 6138508175e120 83356057653e193
+619534293513e124 2335141086879e218 36167929443327e-159 609610927149051e-255 3743626360493413e-165
+94080055902682397e-242 899810892172646163e283 7120190517612959703e120 25188282901709339043e-252
+308984926168550152811e-52 6372891218502368041059e64 2.2250738585072011e-308
+2.2250738585072012e-308 2.2250738585072014e-308 4.9406564584124654e-324 2.4703282292062327e-324
+2.4703282292062328e-324 1.7976931348623157e308 1.7976931348623158e308 1.7976931348623159e308
+9007199254740991 9007199254740992 9007199254740993 9007199254740993.00001 9007199254740994
+9007199254740995 1.00000005960464477539062499 1.000000059604644775390625
+1.00000005960464477539062501 1.1754943e-38 1.17549435e-38 7.0064923216240853e-46
+7.0064923216240854e-46 7.0064923216240862e-46 3.4028235677973366e38 3.4028234e38 16777217 16777219
+0.000000000000000000000000000000000000000000001 123456789012345678901234567890e-10
+0000000000000000000000001.5 1.5000000000000000000000000000000000000000000 0.0e5 0e999999 -0.0
+1e400 1e-400 1e99999 1e-99999 1e999999999999 +7.25 100000000000000000000000 1e23 8.5e22";
 
 const PROGRAM: &str = r#"using Standard
 using Standard.Io
@@ -219,6 +243,44 @@ shard: function () k: @bit32 {
     @panic("LILAC_SHARD is not one digit")
 }
 
+// `read text`, then whether Lilac parses it at 64 and at 32 bits, and to what bits.
+case_text: function (text: @byte_buffer) nothing {
+    ok64: @bit8, bits64: Uint64 = parse64(text)
+    ok32: @bit8, bits32: Uint32 = parse32(text)
+    print_line($"read {text} {ok64} {bits64} {ok32} {bits32}")
+}
+
+// This shard's lines of `hard.txt`: the bits of a `Float64`, printed with the ones on both sides
+// of it, or a text.
+hard: function (k: @bit32) nothing {
+    all: @byte_buffer = @embed_file("hard.txt")
+    start: ref @bit8 = ref @byte_buffer_ptr(all)
+    from: @bit_native = 0x0
+    at: @bit_native = 0x0
+    line: @bit32 = 0x0
+    loop {
+        if at == @byte_buffer_len(all) { break }
+        if @load_u8(ref start, at) == 0xA {
+            first: ref @bit8 = @ptr_add(ref start as ref unknown, from) as ref @bit8
+            text: @byte_buffer = @byte_buffer_from(ref first, @i_sub_native(at, from))
+            if @i_mod_u_32(line, %SHARDS%) == k {
+                if @load_u8(ref start, @i_add_native(from, 0x1)) == 0x78 {
+                    bits: Uint64 = Uint64.parse(text) else { @panic("not a number") }
+                    raw: @bit64 = bits as @bit64
+                    case64(@i_sub_64(raw, 0x1), 0x11)
+                    case64(raw, 0x2)
+                    case64(@i_add_64(raw, 0x1), 0x7)
+                } else {
+                    case_text(text)
+                }
+            }
+            line = @i_add_32(line, 0x1)
+            from = @i_add_native(at, 0x1)
+        }
+        at = @i_add_native(at, 0x1)
+    }
+}
+
 // Every input and precision is drawn in every shard, so case `i` is the
 // same whichever shard prints it.
 main: function () nothing {
@@ -235,6 +297,7 @@ main: function () nothing {
         if mine { case32(raw32, p32) }
         i = @i_add_32(i, 0x1)
     }
+    hard(k)
     h: @bit32 = 0x0
     loop {
         if h == 0x10000 { break }
@@ -614,12 +677,85 @@ fn check_half(fields: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
+/// Checks one line of a text that was read.
+fn check_text(fields: &[&str]) -> Result<(), String> {
+    let [_, text, ok64, bits64, ok32, bits32] = fields else {
+        return Err("wrong field count".to_owned());
+    };
+    let number = |text: &str| text.parse::<u64>().map_err(|_| "bad number".to_owned());
+    check_parse(Float::F64(0.0), text, ok64, number(bits64)?)?;
+    check_parse(Float::F32(0.0), text, ok32, number(bits32)?)
+}
+
+/// `odd * 2^-halvings` in all its digits.
+fn exact_decimal(odd: u64, halvings: usize) -> String {
+    // Each half is five tenths.
+    let mut digits: Vec<u8> = odd.to_string().bytes().map(|digit| digit - b'0').collect();
+    for _ in 0..halvings {
+        let mut carry = 0;
+        for digit in digits.iter_mut().rev() {
+            let product = *digit * 5 + carry;
+            *digit = product % 10;
+            carry = product / 10;
+        }
+        if carry != 0 {
+            digits.insert(0, carry);
+        }
+    }
+    let text: String = digits
+        .iter()
+        .map(|&digit| char::from(digit + b'0'))
+        .collect();
+    format!("{text}e-{halvings}")
+}
+
+/// The lines of `hard.txt`: what `gen_powers.py` found to be hardest, [`KNOWN`], and the exact
+/// middles of floats, with one just above and one just below each.
+fn hard_cases() -> Vec<String> {
+    let found = include_str!("../../../tools/math-reference/hard_floats.txt");
+    let mut lines: Vec<String> = found.split_whitespace().map(str::to_owned).collect();
+    // Powers of two, where the float below is nearer than the one above.
+    lines.extend(
+        (1..2047_u64)
+            .step_by(3)
+            .map(|field| format!("{:#018x}", field << 52)),
+    );
+    lines.extend(KNOWN.split_whitespace().map(str::to_owned));
+
+    let mut seed = 0x2545_F491_4F6C_DD1D_u64;
+    let middles = (0..60).map(|index| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        let halvings = [1075, 1074, 1022, 800, 400, 150, 149, 126, 80, 60][index % 10];
+        // 54 bits are the middle of two `Float64`s, and 25 that of two `Float32`s.
+        let kept = [10, 39, 54][index % 3];
+        (seed >> kept | 1, halvings)
+    });
+    let edges = [
+        (1, 1075),
+        ((1 << 53) - 1, 1075),
+        (1, 150),
+        ((1 << 24) - 1, 150),
+    ];
+    for (odd, halvings) in middles.chain(edges) {
+        let exact = exact_decimal(odd, halvings);
+        let digits = exact.split('e').next().expect("the digits");
+        let less = digits.strip_suffix('5').expect("ends in 5");
+        lines.push(format!("{digits}1e-{}", halvings + 1));
+        lines.push(format!("{less}49e-{}", halvings + 1));
+        lines.push(exact);
+    }
+    lines
+}
+
 /// Checks one printed line, or says why it is wrong.
 fn check(line: &str) -> Result<(), String> {
     let fields: Vec<&str> = line.split(' ').collect();
     match fields.first() {
         Some(&"f64" | &"f32") => check_float(&fields),
         Some(&"f16") => check_half(&fields),
+        Some(&"read") => check_text(&fields),
         _ => Err("unknown case".to_owned()),
     }
     .map_err(|error| format!("{}: {error}", line.chars().take(200).collect::<String>()))
@@ -638,6 +774,11 @@ fn float_formatting_matches_rust() {
         .replace("%COUNT%", &format!("{COUNT:#x}"))
         .replace("%SHARDS%", &format!("{SHARDS:#x}"));
     std::fs::write(dir.join("format.lilac"), program).expect("writes the program");
+    let hard = hard_cases();
+    std::fs::write(dir.join("hard.txt"), hard.join("\n") + "\n").expect("writes the hard cases");
+    let hard_floats = hard.iter().filter(|line| line.starts_with("0x")).count();
+    let hard_floats = u32::try_from(hard_floats).expect("few");
+    let hard_texts = u32::try_from(hard.len()).expect("few") - hard_floats;
     let standard = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/Standard");
     let modes = ["debug", "release"];
     let exes = support::parallel(&modes, |mode| {
@@ -697,7 +838,11 @@ fn float_formatting_matches_rust() {
         let mine = runs.iter().zip(&results).filter(|((m, _), _)| *m == index);
         let floats: u32 = mine.clone().map(|(_, (floats, _, _))| floats).sum();
         let halves: u32 = mine.map(|(_, (_, halves, _))| halves).sum();
-        assert_eq!(floats, 2 * COUNT, "{mode}: float cases");
+        assert_eq!(
+            floats,
+            2 * COUNT + 3 * hard_floats + hard_texts,
+            "{mode}: float cases"
+        );
         assert_eq!(halves, 0x10000, "{mode}: Float16 cases");
     }
     let failures: Vec<String> = results
@@ -741,6 +886,10 @@ fn the_checker_catches_a_wrong_result() {
     ] {
         assert!(check(bad).is_err(), "{bad}");
     }
+    assert_eq!(check("read 1.5 1 4609434218613702656 1 1069547520"), Ok(()));
+    assert!(check("read 1.5 1 4609434218613702657 1 1069547520").is_err());
+    assert!(check("read 1.5 1 4609434218613702656 0 0").is_err());
+    assert_eq!(exact_decimal(3, 2), "75e-2");
     // 2^-24 is 5.9604645e-8; `6e-8` reads back as the same half.
     assert_eq!(check("f16 1 6e-8 1 1"), Ok(()));
     assert!(check("f16 1 5.96e-8 1 1").is_err());

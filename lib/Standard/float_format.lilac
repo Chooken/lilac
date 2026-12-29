@@ -281,35 +281,6 @@ private {
         big_trim(ref b)
     }
 
-    big_add: function (a: readonly Big, b: readonly Big) out: Big {
-        out = big_zero()
-        max_len: @bit_native = if @i_greater_than_u_native(a.len, b.len) then a.len else b.len
-        carry: @bit8 = 0x0
-        idx: @bit_native = 0x0
-        loop {
-            if idx == max_len { break }
-            la: @bit64 = if @i_less_than_u_native(idx, a.len) then @array_at(ref a.limbs, idx) else 0x0
-            lb: @bit64 = if @i_less_than_u_native(idx, b.len) then @array_at(ref b.limbs, idx) else 0x0
-            s1: @bit64 = @i_add_64(la, lb)
-            o1: @bit8 = @i_add_overflows_u_64(la, lb)
-            cbit: @bit64 = if carry then 0x1 else 0x0
-            s2: @bit64 = @i_add_64(s1, cbit)
-            o2: @bit8 = @i_add_overflows_u_64(s1, cbit)
-            slot: ref @bit64 = ref @array_at(ref out.limbs, idx)
-            slot = s2
-            carry = o1 or o2
-            idx = @i_add_native(idx, 0x1)
-        }
-        if carry {
-            slot: ref @bit64 = ref @array_at(ref out.limbs, max_len)
-            slot = 0x1
-            out.len = @i_add_native(max_len, 0x1)
-        } else {
-            out.len = max_len
-        }
-        big_trim(ref out)
-    }
-
     big_sub_assign: function (a: ref Big, b: ref Big) nothing {
         borrow: @bit8 = 0x0
         idx: @bit_native = 0x0
@@ -438,62 +409,6 @@ private {
         }
     }
 
-    /// Writes what `raw` has besides its sign, when that is a number with at most three digits after
-    /// the point below 10^12 (10^4 at 32 bits), and says whether it was. Floats are closer together
-    /// than a thousandth there, so each of these numbers has a float of its own, and no shorter one gives
-    /// the same.
-    write_float_short: function (out: ref Formatter, raw: @bit64, width: @bit32) written: Bool {
-        written = false
-        thousands: Int64 = 0
-
-        if width == 64 {
-            value: Float64 = Float64.from_bits(raw as Uint64).abs()
-
-            if value >= 1000000000000.0 {
-                return
-            }
-
-            scaled: Float64 = (value * 1000.0).round()
-
-            if scaled / 1000.0 != value {
-                return
-            }
-
-            thousands = scaled.to_int64_truncated()
-        } else if width == 32 {
-            bits: @bit32 = @truncate(raw)
-            value: Float32 = Float32.from_bits(bits as Uint32).abs()
-
-            if value >= 10000.0 {
-                return
-            }
-
-            scaled: Float32 = (value * 1000.0).round()
-
-            if scaled / 1000.0 != value {
-                return
-            }
-
-            thousands = scaled.to_int64_truncated()
-        } else {
-            return
-        }
-
-        written = true
-        whole: Int64 = thousands / 1000
-        rest: Int64 = thousands % 1000
-
-        if rest == 0 {
-            out.write($"{whole}")
-        } else if rest % 100 == 0 {
-            out.write($"{whole}.{rest / 100}")
-        } else if rest % 10 == 0 {
-            out.write($"{whole}.{rest / 100}{rest / 10 % 10}")
-        } else {
-            out.write($"{whole}.{rest / 100}{rest / 10 % 10}{rest % 10}")
-        }
-    }
-
     write_float_shortest: function (out: ref Formatter, raw: @bit64, width: @bit32) nothing {
         sign: @bit8, is_inf: @bit8, is_nan: @bit8, is_zero: @bit8, f: @bit64, e: Int32, lowest_e: Int32, mant_bits: Int32 = decode_float_bits(raw, width)
         if is_nan {
@@ -508,160 +423,12 @@ private {
             if sign { out.write_bytes("-0") } else { out.write_bytes("0") }
             return
         }
-        if sign { out.write_bytes("-") }
 
-        if write_float_short(ref out, raw, width) {
-            return
-        }
-
-        even: @bit8 = @bit_and_64(f, 0x1) == 0x0
         hidden: @bit64 = @bit_shift_left_64(0x1, (mant_bits as Int64) as @bit64)
-        lower_closer: @bit8 = f == hidden and e > lowest_e
-        scale_two: Int32 = if lower_closer then 2 else 1
-        pos_e: Int32 = if e > 0 then e else 0
-        neg_e: Int32 = if e < 0 then -e else 0
-
-        r: Big = big_from_u64(f)
-        big_shl(ref r, scale_two + pos_e)
-        s: Big = big_from_u64(0x1)
-        big_shl(ref s, scale_two + neg_e)
-        m_plus: Big = big_from_u64(0x1)
-        big_shl(ref m_plus, if lower_closer then pos_e + 1 else pos_e)
-        m_minus: Big = big_from_u64(0x1)
-        big_shl(ref m_minus, pos_e)
-
-        f_bits: Int32 = 64 - (@bit_leading_zeros_64(f) as Uint64).to_int32_wrapping()
-        bit_len: Int32 = e + f_bits
-        k: Int32 = ((bit_len - 1) * 30103).div_floor(100000)
-        if k >= 0 {
-            big_mul_pow10(ref s, k)
-        } else {
-            big_mul_pow10(ref r, -k)
-            big_mul_pow10(ref m_plus, -k)
-            big_mul_pow10(ref m_minus, -k)
-        }
-
-        top: Big = big_add(ref r, ref m_plus)
-        s10: Big = s
-        big_mul_small(ref s10, 0xA)
-        reaches_s10: @bit8 = if even then (big_cmp(ref top, ref s10) != .Less) else (big_cmp(ref top, ref s10) == .Greater)
-        below_s: @bit8 = if even then (big_cmp(ref top, ref s) == .Less) else (big_cmp(ref top, ref s) != .Greater)
-        if reaches_s10 {
-            s = s10
-            k = k + 1
-        } else if below_s {
-            big_mul_small(ref r, 0xA)
-            big_mul_small(ref m_plus, 0xA)
-            big_mul_small(ref m_minus, 0xA)
-            k = k - 1
-        }
-
-        digits: @array(@bit8, 32) {}
-        first: ref @bit8 = ref @array_at(ref digits, 0x0)
-        count: Int32 = 0
-        loop {
-            d: @bit8 = 0x0
-            loop {
-                if big_cmp(ref r, ref s) == .Less { break }
-                big_sub_assign(ref r, ref s)
-                d = @i_add_8(d, 0x1)
-            }
-            low: @bit8 = if even then (big_cmp(ref r, ref m_minus) != .Greater) else (big_cmp(ref r, ref m_minus) == .Less)
-            rmp: Big = big_add(ref r, ref m_plus)
-            high: @bit8 = if even then (big_cmp(ref rmp, ref s) != .Less) else (big_cmp(ref rmp, ref s) == .Greater)
-            if low and not high {
-                @store_u8(ref first, (count as Int) as @bit_native, d)
-                count = count + 1
-                break
-            }
-            if high and not low {
-                @store_u8(ref first, (count as Int) as @bit_native, @i_add_8(d, 0x1))
-                count = count + 1
-                break
-            }
-            if low and high {
-                twice_r: Big = r
-                big_shl_one(ref twice_r)
-                cmp_mid: Ordering = big_cmp(ref twice_r, ref s)
-                pick_up: @bit8 = cmp_mid == .Greater or (cmp_mid == .Equal and @bit_and_8(d, 0x1) == 0x1)
-                @store_u8(ref first, (count as Int) as @bit_native, if pick_up then @i_add_8(d, 0x1) else d)
-                count = count + 1
-                break
-            }
-            @store_u8(ref first, (count as Int) as @bit_native, d)
-            count = count + 1
-            big_mul_small(ref r, 0xA)
-            big_mul_small(ref m_plus, 0xA)
-            big_mul_small(ref m_minus, 0xA)
-        }
-
-        // Propagate any carry from the last rounded digit.
-        idx: Int32 = count - 1
-        loop {
-            if idx <= 0 { break }
-            cur_pos: @bit_native = (idx as Int) as @bit_native
-            if @i_greater_than_or_equal_u_8(@load_u8(ref first, cur_pos), 0xA) {
-                @store_u8(ref first, cur_pos, @i_sub_8(@load_u8(ref first, cur_pos), 0xA))
-                prev_pos: @bit_native = ((idx - 1) as Int) as @bit_native
-                @store_u8(ref first, prev_pos, @i_add_8(@load_u8(ref first, prev_pos), 0x1))
-            }
-            idx = idx - 1
-        }
-        if @i_greater_than_or_equal_u_8(@load_u8(ref first, 0x0), 0xA) {
-            @store_u8(ref first, 0x0, 0x1)
-            count = 1
-            k = k + 1
-        }
-        loop {
-            if count <= 1 { break }
-            last_pos: @bit_native = ((count - 1) as Int) as @bit_native
-            if @load_u8(ref first, last_pos) == 0x0 {
-                count = count - 1
-            } else {
-                break
-            }
-        }
-        pos: Int32 = 0
-        loop {
-            if pos == count { break }
-            p: @bit_native = (pos as Int) as @bit_native
-            @store_u8(ref first, p, @i_add_8(0x30, @load_u8(ref first, p)))
-            pos = pos + 1
-        }
-
-        if k >= 0 and k < 16 {
-            if k + 1 >= count {
-                out.write_bytes(@byte_buffer_from(ref first, (count as Int) as @bit_native))
-                write_repeated(ref out, 0x0, (k + 1 - count) as Int64)
-            } else {
-                int_len: @bit_native = ((k + 1) as Int) as @bit_native
-                out.write_bytes(@byte_buffer_from(ref first, int_len))
-                out.write_bytes(".")
-                frac_ptr: ref @bit8 = @ptr_add(ref first as ref unknown, int_len) as ref @bit8
-                out.write_bytes(@byte_buffer_from(ref frac_ptr, ((count - (k + 1)) as Int) as @bit_native))
-            }
-        } else if k < 0 and k >= (-4 as Int32) {
-            out.write_bytes("0.")
-            write_repeated(ref out, 0x0, (-k - 1) as Int64)
-            out.write_bytes(@byte_buffer_from(ref first, (count as Int) as @bit_native))
-        } else {
-            out.write_bytes(@byte_buffer_from(ref first, 0x1))
-            if count > 1 {
-                out.write_bytes(".")
-                rest_ptr: ref @bit8 = @ptr_add(ref first as ref unknown, 0x1) as ref @bit8
-                out.write_bytes(@byte_buffer_from(ref rest_ptr, ((count - 1) as Int) as @bit_native))
-            }
-            out.write_bytes("e")
-            write_signed(ref out, (k as Int64) as @bit64)
-        }
+        is_lower_near: @bit8 = f == hidden and e > lowest_e
+        digits: @bit64, power: Int32 = shortest_decimal(f, e, is_lower_near)
+        write_shortest_decimal(ref out, sign, digits, power)
     }
-
-    // `write_float_scientific` and `write_float_fixed` make one digit at a
-    // time from the exact value. The last digit that is not a 9 waits, with
-    // the 9s after it, until a later digit or the final rounding says
-    // whether a carry reaches it, so no digit is stored. A float's decimal
-    // expansion is finite: once the remainder is zero every later digit is
-    // 0, so any precision is exact.
 
     write_float_scientific: function (out: ref Formatter, raw: @bit64, width: @bit32, precision: @bit32) nothing {
         sign: @bit8, is_inf: @bit8, is_nan: @bit8, is_zero: @bit8, f: @bit64, e: Int32, _le: Int32, _mb: Int32 = decode_float_bits(raw, width)
@@ -673,15 +440,29 @@ private {
             if sign { out.write_bytes("-inf") } else { out.write_bytes("inf") }
             return
         }
-        prec: Int64 = (precision as Uint32) as Int64
-        if sign { out.write_bytes("-") }
         if is_zero {
+            if sign { out.write_bytes("-") }
             out.write_bytes("0")
-            write_digit_run(ref out, 0x0, prec, 1, 1)
+            write_digit_run(ref out, 0x0, (precision as Uint32) as Int64, 1, 1)
             out.write_bytes("e0")
             return
         }
+        if not write_scientific_quickly(ref out, sign, f, e, precision) {
+            @unlikely()
+            if sign { out.write_bytes("-") }
+            write_scientific_exactly(ref out, f, e, (precision as Uint32) as Int64)
+        }
+    }
 
+    // `write_scientific_exactly` and `write_fixed_exactly`, for more digits than
+    // `float_decimal.lilac` works out, make one digit at a time from the
+    // exact value. The last digit that is not a 9 waits, with
+    // the 9s after it, until a later digit or the final rounding says
+    // whether a carry reaches it, so no digit is stored. A float's decimal
+    // expansion is finite: once the remainder is zero every later digit is
+    // 0, so any precision is exact.
+
+    write_scientific_exactly: function (out: ref Formatter, f: @bit64, e: Int32, prec: Int64) nothing {
         r: Big = big_from_u64(f)
         if e > 0 { big_shl(ref r, e) }
         s: Big = big_from_u64(0x1)
@@ -763,13 +544,20 @@ private {
             if sign { out.write_bytes("-inf") } else { out.write_bytes("inf") }
             return
         }
-        prec: Int64 = (precision as Uint32) as Int64
-        if sign { out.write_bytes("-") }
         if is_zero {
+            if sign { out.write_bytes("-") }
             out.write_bytes("0")
-            write_digit_run(ref out, 0x0, prec, 0, 0)
+            write_digit_run(ref out, 0x0, (precision as Uint32) as Int64, 0, 0)
             return
         }
+        if not write_fixed_quickly(ref out, sign, f, e, precision) {
+            @unlikely()
+            if sign { out.write_bytes("-") }
+            write_fixed_exactly(ref out, f, e, (precision as Uint32) as Int64)
+        }
+    }
+
+    write_fixed_exactly: function (out: ref Formatter, f: @bit64, e: Int32, prec: Int64) nothing {
         if e >= 0 {
             whole_big: Big = big_from_u64(f)
             big_shl(ref whole_big, e)
@@ -966,56 +754,18 @@ private {
         }
     }
 
-    /// The float of `count` digits and `exponent` more tens, when the digits and the power of ten are
-    /// both exact floats: then one multiplication or division rounds once, and right. Fails for others.
-    parse_float_short: function (
-        digits: readonly @bit8,
-        count: Int32,
-        exponent: Int32,
-        width: @bit32
-    ) bits: @bit64 else nothing {
-        is_short: Bool = (width == 64 and count <= 15 and exponent.abs() <= 22)
-            or (width == 32 and count <= 7 and exponent.abs() <= 10)
-
-        if not is_short {
-            fail
-        }
-
-        number: Int64 = 0
-        index: Int = 0
-        loop if index < (count as Int) {
-            digit: @bit8 = @load_u8(ref digits, index as @bit_native)
-            number = number * 10 + (((digit as Uint8) as Int32) as Int64)
-            index += 1
-        }
-
-        // Every power of ten up to the 22nd is exact in 64 bits, and up to the 10th in 32.
-        if width == 64 {
-            power: Float64 = 1.0
-            left: Int32 = exponent.abs()
-            loop if left > 0 {
-                power *= 10.0
-                left -= 1
-            }
-
-            exact: Float64 = number.to_float64_rounded()
-            value: Float64 = if exponent < 0 then exact / power else exact * power
-            bits = value.to_bits() as @bit64
+    parse_float_bits: function (text: @byte_buffer, width: @bit32) bits: @bit64 else error: ParseError {
+        if parse_float_quickly(text, width) -> found: @bit64 {
+            bits = found
         } else {
-            power: Float32 = 1.0
-            left: Int32 = exponent.abs()
-            loop if left > 0 {
-                power *= 10.0
-                left -= 1
-            }
-
-            exact: Float32 = number.to_float32_rounded()
-            value: Float32 = if exponent < 0 then exact / power else exact * power
-            bits = @extend_zero(value.to_bits() as @bit32)
+            @unlikely()
+            bits = parse_float_carefully(text, width) else fail
         }
     }
 
-    parse_float_bits: function (text: @byte_buffer, width: @bit32) bits: @bit64 else error: ParseError {
+    // Any text: with underscores or words, with something wrong in it, or with so many digits that
+    // only large integers say which float is nearest.
+    parse_float_carefully: function (text: @byte_buffer, width: @bit32) bits: @bit64 else error: ParseError {
         len: @bit_native = @byte_buffer_len(text)
         if len == 0x0 {
             error = .Empty
@@ -1215,11 +965,6 @@ private {
         }
         if dcount == 0 {
             bits = sign_bit
-            return
-        }
-
-        if parse_float_short(ref dfirst, dcount, exp10, width) -> found: @bit64 {
-            bits = @bit_or_64(sign_bit, found)
             return
         }
 

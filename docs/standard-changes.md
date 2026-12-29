@@ -957,3 +957,9 @@ and `tests/standard/src/Collections/for_each.lilac`.
 - **Fixed.** `Bytes.save` panicked for an either with a `save` of its own.
 - **Why.** `docs/saving-plan.md`, part 3.
 - **Tests.** `tests/standard`'s `Saving/archive`, `bench/saving`.
+
+## Floats are written and read without large integers
+
+- **What.** `{x}`, `x.fixed(2)`, `x.scientific(4)` and `parse` give the same text and the same numbers as before, sooner. Nothing has a new name.
+- **How.** `lib/Standard/float_decimal.lilac`, with a table of 840 bytes. `docs/math-plan.md`, phase 6, has what it was chosen from.
+- **Tests.** `float_format_differential.rs` with `tools/math-reference/hard_floats.txt`, `tests/standard`'s `Floats`, `bench/floats`.

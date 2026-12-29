@@ -1,0 +1,685 @@
+// Floats to and from decimal, quickly and exactly: what `float_format.lilac` tries before it works with
+// large integers.
+//
+// It all rests on `scale`, which multiplies a number with a power of two and one of ten and says how
+// much is left after the point: nothing, less than half, half, or more. That is enough to
+// find the shortest text of a float, to round one to so many digits, and to round a text to a float.
+// The power has 128 bits, which is always enough: `tools/math-reference/gen_powers.py` proves it and writes the
+// table. The method is Russ Cox's (https://research.swtch.com/fp); `docs/math-plan.md` has what it was
+// compared with.
+
+private {
+    // The powers of ten that there are.
+    LOWEST_POWER: Int32 => -351
+    HIGHEST_POWER: Int32 => 350
+
+    // 26 powers of 192 bits, every 27th from the lowest on, and then `5^0` to `5^26` with their
+    // highest bit at the top.
+    powers_table: function () readonly @array(@bit64, 105) =>
+        ref @byte_buffer_ptr(@embed_file("tables/powers_of_ten.bin")) as ref unknown as ref @array(@bit64, 105)
+
+    // `floor(log2(10^power))`.
+    log2_of_power: function (power: Int32) Int32 =>
+        @bit_shift_right_32(@i_mul_32(power as @bit32, 0x1A935), 0xF) as Int32
+
+    // `floor(log10(2^exponent))`.
+    log10_of_two: function (exponent: Int32) Int32 =>
+        @bit_shift_right_32(@i_mul_32(exponent as @bit32, 0x13441), 0x12) as Int32
+
+    // `floor(log10(2^exponent * 3 / 4))`.
+    log10_of_less: function (exponent: Int32) Int32 =>
+        @bit_shift_right_32(@i_sub_32(@i_mul_32(exponent as @bit32, 0x9A209), 0x3FE1F), 0x15) as Int32
+
+    // Multiplies with `2^exponent * 10^power`. That is `(top * 2^64 - low) / 2^(128 + shift)`, times
+    // four, a little too large at most.
+    Scale: structure {
+        top: @bit64
+        low: @bit64
+        shift: @bit64
+
+        // `power` has to be one of the table, and the result below 2^62.
+        new: function (exponent: Int32, power: Int32) scale: Scale {
+            table: readonly @array(@bit64, 105) = ref powers_table()
+            index: @bit32 = (power - LOWEST_POWER) as @bit32
+            row: @bit32 = @i_div_u_32(index, 0x1B)
+            rest: @bit32 = @i_sub_32(index, @i_mul_32(row, 0x1B))
+            at: @bit_native = @extend_zero(@i_mul_32(row, 0x3))
+
+            five: @bit64 = @array_at(ref table, @i_add_native(@extend_zero(rest), 0x4E))
+            lowest: @bit64 = @array_at(ref table, at)
+            middle: @bit64 = @array_at(ref table, @i_add_native(at, 0x1))
+            highest: @bit64 = @array_at(ref table, @i_add_native(at, 0x2))
+
+            // The product of the two, without its lowest 64 bits.
+            third: @bit64 = @i_mul_64(middle, five)
+            part: @bit64 = @i_multiply_high_u_64(lowest, five)
+            second: @bit64 = @i_multiply_high_u_64(middle, five)
+            carry: @bit64 = @extend_zero(@i_add_overflows_u_64(third, part))
+            third = @i_add_64(third, part)
+            second = @i_add_64(second, carry)
+
+            part = @i_mul_64(highest, five)
+            carry = @extend_zero(@i_add_overflows_u_64(second, part))
+            second = @i_add_64(second, part)
+            first: @bit64 = @i_add_64(@i_multiply_high_u_64(highest, five), carry)
+
+            // Its highest bit is one or the next one.
+            if @i_greater_than_or_equal_64(first, 0x0) {
+                first = @bit_or_64(@bit_shift_left_64(first, 0x1), @bit_shift_right_u_64(second, 0x3F))
+                second = @bit_or_64(@bit_shift_left_64(second, 0x1), @bit_shift_right_u_64(third, 0x3F))
+            }
+
+            // One more than these 128 bits, as something that only takes away: then a
+            // product seldom needs the second half.
+            scale = Scale {
+                top = @i_add_64(first, 0x1)
+                low = @bit_not_64(second)
+                shift = @extend_zero((-(exponent + log2_of_power(power) + 3)) as @bit32)
+            }
+        }
+
+        // Four times the scaled number, rounded down, and in the lowest bit also whether anything
+        // was left. So the lowest two bits are the half and whether there is more. `number` has its highest
+        // bits in use, or is a little below that.
+        of: function (self: readonly Scale, number: @bit64) scaled: @bit64 {
+            high: @bit64 = @i_multiply_high_u_64(number, self.top)
+
+            // Something is left, which also stops the 1 that the second half may take.
+            if @bit_shift_left_64(high, @i_sub_64(0x40, self.shift)) != 0x0 {
+                scaled = @bit_or_64(@bit_shift_right_u_64(high, self.shift), 0x1)
+                return
+            }
+
+            middle: @bit64 = @i_mul_64(number, self.top)
+            less: @bit64 = @i_multiply_high_u_64(number, self.low)
+
+            if @i_less_than_u_64(middle, less) {
+                high = @i_sub_64(high, 0x1)
+            }
+
+            is_left: @bit8 = @i_greater_than_u_64(@i_sub_64(middle, less), 0x1)
+            scaled = @bit_or_64(@bit_shift_right_u_64(high, self.shift), @extend_zero(is_left))
+        }
+    }
+
+    // What `Scale.of` gives, to the nearest whole number, and to the even one of two.
+    round_scaled: function (scaled: @bit64) @bit64 =>
+        @bit_shift_right_u_64(
+            @i_add_64(@i_add_64(scaled, 0x1), @bit_and_64(@bit_shift_right_u_64(scaled, 0x2), 0x1)),
+            0x2
+        )
+
+    // The shortest `digits * 10^power` that is nearer to `fraction * 2^exponent` than to any other
+    // float, and the nearest one of those. The digits may end in zeros. `is_lower_near` says that the next
+    // float below is only half as far away as the one above.
+    shortest_decimal: function (
+        fraction: @bit64,
+        exponent: Int32,
+        is_lower_near: @bit8
+    ) (digits: @bit64, power: Int32) {
+        zeros: @bit64 = @bit_leading_zeros_64(fraction)
+        number: @bit64 = @bit_shift_left_64(fraction, zeros)
+        half: @bit64 = @bit_shift_right_u_64(@bit_shift_left_64(0x1, zeros), 0x1)
+        half_below: @bit64 = if is_lower_near then @bit_shift_right_u_64(half, 0x1) else half
+
+        // At least one whole number is near enough then, and at most ten are.
+        more: Int32 = if is_lower_near then -log10_of_less(exponent) else -log10_of_two(exponent)
+        low_zeros: @bit32 = @truncate(zeros)
+        scale: Scale = Scale.new(exponent - (low_zeros as Int32), more)
+
+        // An odd float doesn't get what is right between it and another.
+        odd: @bit64 = @bit_and_64(fraction, 0x1)
+        lowest: @bit64 = @bit_shift_right_u_64(
+            @i_add_64(@i_add_64(scale.of(@i_sub_64(number, half_below)), odd), 0x3),
+            0x2
+        )
+        highest: @bit64 = @bit_shift_right_u_64(
+            @i_sub_64(scale.of(@i_add_64(number, half)), odd),
+            0x2
+        )
+
+        // At most one of them ends in a zero.
+        tenth: @bit64 = @i_div_u_64(highest, 0xA)
+
+        if @i_greater_than_or_equal_u_64(@i_mul_64(tenth, 0xA), lowest) {
+            digits = tenth
+            power = 1 - more
+            return
+        }
+
+        power = -more
+        digits = round_scaled(scale.of(number))
+
+        if @i_less_than_u_64(digits, lowest) {
+            digits = lowest
+        } else if @i_greater_than_u_64(digits, highest) {
+            digits = highest
+        }
+    }
+
+    // `value * 10^power` as a float of `width` bits, which `value` below 2^64 rounds to. Fails for one
+    // that is too large.
+    nearest_float: function (value: @bit64, power: Int32, width: @bit32) bits: @bit64 else nothing {
+        precision: Int32 = if width == 0x40 then 53 else if width == 0x20 then 24 else 11
+        // The highest exponent, and what is added to one.
+        bias: Int32 = if width == 0x40 then 1023 else if width == 0x20 then 127 else 15
+
+        if power > HIGHEST_POWER {
+            fail
+        }
+
+        // Even 10^19 is nearer to 0 than to any float then.
+        if power < LOWEST_POWER {
+            bits = 0x0
+            return
+        }
+
+        zeros: @bit64 = @bit_leading_zeros_64(value)
+        low_zeros: @bit32 = @truncate(zeros)
+        length: Int32 = 64 - (low_zeros as Int32)
+
+        // Two to this times the result is one that has all the bits, or one bit more, but for those near 0,
+        // which have fewer.
+        exponent: Int32 = (precision - length - log2_of_power(power)).min(bias + precision - 2)
+        scale: Scale = Scale.new(exponent - (low_zeros as Int32), power)
+
+        if @i_greater_than_u_64(scale.shift, 0x3F) {
+            bits = 0x0
+            return
+        }
+
+        scaled: @bit64 = scale.of(@bit_shift_left_64(value, zeros))
+        hidden: @bit64 = @bit_shift_left_64(0x1, @extend_zero((precision - 1) as @bit32))
+
+        if @i_greater_than_or_equal_u_64(scaled, @i_sub_64(@bit_shift_left_64(hidden, 0x3), 0x2)) {
+            scaled = @bit_or_64(@bit_shift_right_u_64(scaled, 0x1), @bit_and_64(scaled, 0x1))
+            exponent -= 1
+        }
+
+        digits: @bit64 = round_scaled(scaled)
+
+        if @i_less_than_u_64(digits, hidden) {
+            bits = digits
+            return
+        }
+
+        biased: Int32 = precision - 1 + bias - exponent
+
+        if biased > 2 * bias {
+            fail
+        }
+
+        bits = @i_add_64(
+            @i_mul_64(@extend_zero((biased - 1) as @bit32), hidden),
+            digits
+        )
+    }
+
+    // A number below 10^8 as eight digits, the first one in the lowest byte.
+    eight_digits: function (value: @bit64) digits: @bit64 {
+        // Halves, then quarters, then single digits, all at once: a division is a multiplication
+        // that is exact for numbers so small.
+        high: @bit64 = @i_div_u_64(value, 0x2710)
+        fours: @bit64 = @bit_or_64(high, @bit_shift_left_64(@i_sub_64(value, @i_mul_64(high, 0x2710)), 0x20))
+
+        hundreds: @bit64 = @bit_and_64(@bit_shift_right_u_64(@i_mul_64(fours, 0x147B), 0x13), 0x7F0000007F)
+        twos: @bit64 = @bit_or_64(hundreds, @bit_shift_left_64(@i_sub_64(fours, @i_mul_64(hundreds, 0x64)), 0x10))
+
+        tens: @bit64 = @bit_and_64(@bit_shift_right_u_64(@i_mul_64(twos, 0x67), 0xA), 0xF000F000F000F)
+        digits = @bit_or_64(tens, @bit_shift_left_64(@i_sub_64(twos, @i_mul_64(tens, 0xA)), 0x8))
+    }
+
+    // The digits of a number as text: 24 of them, with zeros before it, and 24 zeros more.
+    Digits: structure {
+        text: @array(@bit64, 6)
+        // How many zeros come before the first digit.
+        before: @bit_native
+        // How many digits there are without the zeros on both sides, or 0.
+        count: @bit_native
+
+        new: function (value: @bit64) digits: Digits {
+            top: @bit64 = 0x0
+            middle: @bit64 = 0x0
+            low: @bit64 = value
+
+            if @i_greater_than_or_equal_u_64(value, 0x5F5E100) {
+                rest: @bit64 = @i_div_u_64(value, 0x5F5E100)
+                low = @i_sub_64(value, @i_mul_64(rest, 0x5F5E100))
+                highest: @bit64 = @i_div_u_64(rest, 0x5F5E100)
+                middle = eight_digits(@i_sub_64(rest, @i_mul_64(highest, 0x5F5E100)))
+                top = eight_digits(highest)
+            }
+
+            low = eight_digits(low)
+
+            before: @bit64 = 0x18
+
+            if top != 0x0 {
+                before = @bit_shift_right_u_64(@bit_trailing_zeros_64(top), 0x3)
+            } else if middle != 0x0 {
+                before = @i_add_64(@bit_shift_right_u_64(@bit_trailing_zeros_64(middle), 0x3), 0x8)
+            } else if low != 0x0 {
+                before = @i_add_64(@bit_shift_right_u_64(@bit_trailing_zeros_64(low), 0x3), 0x10)
+            }
+
+            after: @bit64 = 0x0
+
+            if low != 0x0 {
+                after = @bit_shift_right_u_64(@bit_leading_zeros_64(low), 0x3)
+            } else if middle != 0x0 {
+                after = @i_add_64(@bit_shift_right_u_64(@bit_leading_zeros_64(middle), 0x3), 0x8)
+            } else if top != 0x0 {
+                after = @i_add_64(@bit_shift_right_u_64(@bit_leading_zeros_64(top), 0x3), 0x10)
+            }
+
+            digits = Digits {
+                text = @array(@bit64, 6) {}
+                before = @truncate(before)
+                count = @truncate(@i_sub_64(@i_sub_64(0x18, before), after))
+            }
+
+            @write(ref @array_at(ref digits.text, 0x0), @bit_or_64(top, 0x3030303030303030))
+            @write(ref @array_at(ref digits.text, 0x1), @bit_or_64(middle, 0x3030303030303030))
+            @write(ref @array_at(ref digits.text, 0x2), @bit_or_64(low, 0x3030303030303030))
+            @write(ref @array_at(ref digits.text, 0x3), 0x3030303030303030)
+            @write(ref @array_at(ref digits.text, 0x4), 0x3030303030303030)
+            @write(ref @array_at(ref digits.text, 0x5), 0x3030303030303030)
+        }
+    }
+
+    // A number's text while it is put together: at most 48 bytes.
+    NumberText: structure {
+        bytes: @array(@bit8, 48)
+        count: @bit_native
+
+        new: function (is_negative: @bit8) text: NumberText {
+            text = NumberText { bytes = @array(@bit8, 48) {}, count = 0x0 }
+
+            if is_negative {
+                text.add(0x2D)
+            }
+        }
+
+        add: function (self, byte: @bit8) nothing {
+            @store_u8(ref @array_at(ref self.bytes, 0x0), self.count, byte)
+            self.count = @i_add_native(self.count, 0x1)
+        }
+
+        // `count` of the digits, at most 24, from `from` on. A copy of a known size is a few instructions.
+        add_digits: function (self, digits: readonly Digits, from: @bit_native, count: @bit_native) nothing {
+            @memcpy(
+                @ptr_add(ref self.bytes as ref unknown, self.count),
+                @ptr_add(ref digits.text as ref unknown, from),
+                0x18
+            )
+            self.count = @i_add_native(self.count, count)
+        }
+
+        // `e` and the exponent.
+        add_exponent: function (self, exponent: Int32) nothing {
+            self.add(0x65)
+            left: @bit32 = exponent as @bit32
+
+            if exponent < 0 {
+                self.add(0x2D)
+                left = @i_negate_32(left)
+            }
+
+            if @i_greater_than_or_equal_u_32(left, 0x64) {
+                self.add(@i_add_8(@truncate(@i_div_u_32(left, 0x64)), 0x30))
+                left = @i_mod_u_32(left, 0x64)
+                self.add(@i_add_8(@truncate(@i_div_u_32(left, 0xA)), 0x30))
+            } else if @i_greater_than_or_equal_u_32(left, 0xA) {
+                self.add(@i_add_8(@truncate(@i_div_u_32(left, 0xA)), 0x30))
+            }
+
+            self.add(@i_add_8(@truncate(@i_mod_u_32(left, 0xA)), 0x30))
+        }
+
+        write_to: function (self, out: ref Formatter) nothing {
+            out.write_bytes(@byte_buffer_from(ref @array_at(ref self.bytes, 0x0), self.count))
+        }
+    }
+
+    // The digits as `Float64` writes them: plain from 0.0001 up to 10^16, else with an exponent.
+    write_shortest_decimal: function (out: ref Formatter, is_negative: @bit8, value: @bit64, power: Int32) nothing {
+        digits: Digits = Digits.new(value)
+        text: NumberText = NumberText.new(is_negative)
+
+        // What the first digit counts: tens to this.
+        last: @bit32 = @truncate(digits.before)
+        first: Int32 = 23 - (last as Int32) + power
+
+        if first >= 0 and first < 16 {
+            whole: @bit_native = @i_add_native(@extend_zero(first as @bit32), 0x1)
+            text.add_digits(digits, digits.before, whole)
+
+            if @i_less_than_u_native(whole, digits.count) {
+                text.add(0x2E)
+                text.add_digits(digits, @i_add_native(digits.before, whole), @i_sub_native(digits.count, whole))
+            }
+        } else if first < 0 and first >= (-4 as Int32) {
+            // Zeros from those after the digits.
+            text.add(0x30)
+            text.add(0x2E)
+            text.add_digits(digits, 0x18, @extend_zero((-1 - first) as @bit32))
+            text.add_digits(digits, digits.before, digits.count)
+        } else {
+            text.add_digits(digits, digits.before, 0x1)
+
+            if @i_greater_than_u_native(digits.count, 0x1) {
+                text.add(0x2E)
+                text.add_digits(digits, @i_add_native(digits.before, 0x1), @i_sub_native(digits.count, 0x1))
+            }
+
+            text.add_exponent(first)
+        }
+
+        text.write_to(ref out)
+    }
+
+    // Writes `fraction * 2^exponent`, which isn't 0, with `precision` digits after the point, and says
+    // whether it did: a number with too many digits is for large integers.
+    write_fixed_quickly: function (
+        out: ref Formatter,
+        is_negative: @bit8,
+        fraction: @bit64,
+        exponent: Int32,
+        precision: @bit32
+    ) is_written: @bit8 {
+        is_written = 0x0
+
+        if @i_greater_than_u_32(precision, 0x12) {
+            return
+        }
+
+        zeros: @bit64 = @bit_leading_zeros_64(fraction)
+        low_zeros: @bit32 = @truncate(zeros)
+        shifted: Int32 = exponent - (low_zeros as Int32)
+
+        // Up to 2^60, which has 19 digits.
+        if shifted + log2_of_power(precision as Int32) > (-5 as Int32) {
+            return
+        }
+
+        scale: Scale = Scale.new(shifted, precision as Int32)
+        // Less than a quarter is nothing.
+        value: @bit64 = 0x0
+
+        if @i_less_than_u_64(scale.shift, 0x40) {
+            value = round_scaled(scale.of(@bit_shift_left_64(fraction, zeros)))
+        }
+
+        digits: Digits = Digits.new(value)
+        text: NumberText = NumberText.new(is_negative)
+
+        // The digits before the point end here, and there is always one.
+        point: @bit_native = @i_sub_native(0x18, @extend_zero(precision))
+        start: @bit_native = if @i_less_than_u_native(digits.before, point) then digits.before else @i_sub_native(point, 0x1)
+        text.add_digits(digits, start, @i_sub_native(point, start))
+
+        if precision != 0x0 {
+            text.add(0x2E)
+            text.add_digits(digits, point, @extend_zero(precision))
+        }
+
+        text.write_to(ref out)
+        is_written = 0x1
+    }
+
+    // The same with one digit before the point, `precision` after it, and an exponent.
+    write_scientific_quickly: function (
+        out: ref Formatter,
+        is_negative: @bit8,
+        fraction: @bit64,
+        exponent: Int32,
+        precision: @bit32
+    ) is_written: @bit8 {
+        is_written = 0x0
+
+        if @i_greater_than_u_32(precision, 0x10) {
+            return
+        }
+
+        zeros: @bit64 = @bit_leading_zeros_64(fraction)
+        low_zeros: @bit32 = @truncate(zeros)
+        shifted: Int32 = exponent - (low_zeros as Int32)
+
+        // That many digits, or one more.
+        power: Int32 = precision as Int32 - log10_of_two(shifted + 63)
+        scaled: @bit64 = Scale.new(shifted, power).of(@bit_shift_left_64(fraction, zeros))
+        digits: Digits = Digits.new(round_scaled(scaled))
+        count: @bit_native = @i_add_native(@extend_zero(precision), 0x1)
+
+        if @i_greater_than_u_native(@i_sub_native(0x18, digits.before), count) {
+            tenth: @bit64 = @i_div_u_64(scaled, 0xA)
+            is_left: @bit64 = @extend_zero(@i_mul_64(tenth, 0xA) != scaled)
+            digits = Digits.new(round_scaled(@bit_or_64(@bit_or_64(tenth, is_left), @bit_and_64(scaled, 0x1))))
+            power -= 1
+        }
+
+        text: NumberText = NumberText.new(is_negative)
+        text.add_digits(digits, digits.before, 0x1)
+
+        if precision != 0x0 {
+            text.add(0x2E)
+            text.add_digits(digits, @i_add_native(digits.before, 0x1), @extend_zero(precision))
+        }
+
+        text.add_exponent(precision as Int32 - power)
+        text.write_to(ref out)
+        is_written = 0x1
+    }
+
+    is_decimal_digit: function (byte: @bit8) @bit8 => @i_less_than_u_8(@i_sub_8(byte, 0x30), 0xA)
+
+    // `10^power`, up to 10^22, which is the last that is exact as a float.
+    exact_power: function (power: Int32) ten: Float64 {
+        five: @bit64 = @bit_shift_right_u_64(@array_at(ref powers_table(), @i_add_native(@extend_zero(power as @bit32), 0x4E)), 0xB)
+        twos: @bit64 = @extend_zero((log2_of_power(power) - 52) as @bit32)
+        number: Float64 = (five as Int64).to_float64_rounded()
+        ten = Float64.from_bits(@i_add_64(number.to_bits() as @bit64, @bit_shift_left_64(twos, 0x34)) as Uint64)
+    }
+
+    // Whether each of eight bytes is a digit: its high half is 3, and still is when 6 is added.
+    are_eight_digits: function (bytes: @bit64) @bit8 =>
+        @bit_or_64(
+            @bit_and_64(bytes, 0xF0F0F0F0F0F0F0F0),
+            @bit_shift_right_u_64(@bit_and_64(@i_add_64(bytes, 0x606060606060606), 0xF0F0F0F0F0F0F0F0), 0x4)
+        ) == 0x3333333333333333
+
+    // The number that eight digits are, the first one in the lowest byte: pairs, then fours, then all.
+    value_of_eight: function (bytes: @bit64) value: @bit64 {
+        digits: @bit64 = @i_sub_64(bytes, 0x3030303030303030)
+        twos: @bit64 = @bit_and_64(
+            @bit_shift_right_u_64(@i_mul_64(digits, 0xA01), 0x8),
+            0xFF00FF00FF00FF
+        )
+        fours: @bit64 = @bit_and_64(
+            @bit_shift_right_u_64(@i_mul_64(twos, 0x640001), 0x10),
+            0xFFFF0000FFFF
+        )
+        value = @bit_shift_right_u_64(@i_mul_64(fours, 0x271000000001), 0x20)
+    }
+
+    // `value` with the digits from `start` on added at its end, and where they stop. Too many of them
+    // wrap around.
+    add_run: function (
+        text: readonly @bit8,
+        start: @bit_native,
+        length: @bit_native,
+        value: @bit64
+    ) (longer: @bit64, end: @bit_native) {
+        longer = value
+        end = start
+
+        // Eight at once, while there are so many.
+        loop if @i_greater_than_or_equal_u_native(@i_sub_native(length, end), 0x8) {
+            eight: @bit64 = 0x0
+            @memcpy(ref eight as ref unknown, @ptr_add(ref text as ref unknown, end), 0x8)
+
+            if not are_eight_digits(eight) { break }
+
+            longer = @i_add_64(@i_mul_64(longer, 0x5F5E100), value_of_eight(eight))
+            end = @i_add_native(end, 0x8)
+        }
+
+        loop {
+            if end == length { break }
+
+            byte: @bit8 = @load_u8(ref text, end)
+
+            if not is_decimal_digit(byte) { break }
+
+            longer = @i_add_64(@i_mul_64(longer, 0xA), @extend_zero(@i_sub_8(byte, 0x30)))
+            end = @i_add_native(end, 0x1)
+        }
+    }
+
+    // The first 19 digits of a number, without the zeros in front.
+    FirstDigits: structure {
+        value: @bit64
+        count: Int32
+        // Digits past those, which only move the point.
+        extra: Int32
+        // Whether one of those isn't 0.
+        is_more: @bit8
+
+        // Takes the digits from `start` to `end`.
+        take: function (self, text: readonly @bit8, start: @bit_native, end: @bit_native) nothing {
+            at: @bit_native = start
+
+            loop {
+                if at == end { break }
+
+                digit: @bit8 = @i_sub_8(@load_u8(ref text, at), 0x30)
+
+                if self.count < 19 {
+                    self.value = @i_add_64(@i_mul_64(self.value, 0xA), @extend_zero(digit))
+
+                    if self.value != 0x0 {
+                        self.count += 1
+                    }
+                } else {
+                    self.extra += 1
+
+                    if digit != 0x0 {
+                        self.is_more = 0x1
+                    }
+                }
+
+                at = @i_add_native(at, 0x1)
+            }
+        }
+    }
+
+    // The bits of the float that `text` is, or fails when that isn't a plain number, is too
+    // large, or has so many digits that these don't say which float is nearest.
+    parse_float_quickly: function (text: @byte_buffer, width: @bit32) bits: @bit64 else nothing {
+        length: @bit_native = @byte_buffer_len(text)
+
+        if length == 0x0 {
+            fail
+        }
+
+        bytes: ref @bit8 = ref @byte_buffer_ptr(text)
+        at: @bit_native = 0x0
+        first: @bit8 = @load_u8(ref bytes, 0x0)
+
+        if first == 0x2D or first == 0x2B {
+            at = 0x1
+        }
+
+        start: @bit_native = at
+        value: @bit64, whole_end: @bit_native = add_run(ref bytes, at, length, 0x0)
+
+        whole: @bit_native = @i_sub_native(whole_end, start)
+
+        // A text of a million digits is for the careful way too.
+        if whole == 0x0 or @i_greater_than_u_native(whole, 0xFFFFF) {
+            fail
+        }
+
+        at = whole_end
+        fraction: @bit_native = 0x0
+
+        if at != length and @load_u8(ref bytes, at) == 0x2E {
+            at = @i_add_native(at, 0x1)
+            longer: @bit64, end: @bit_native = add_run(ref bytes, at, length, value)
+            value = longer
+            fraction = @i_sub_native(end, at)
+            at = end
+
+            if fraction == 0x0 or @i_greater_than_u_native(fraction, 0xFFFFF) {
+                fail
+            }
+        }
+
+        places: @bit32 = @truncate(fraction)
+        power: Int32 = -(places as Int32)
+        is_more: @bit8 = 0x0
+
+        // Then `value` has wrapped around, unless they start with zeros.
+        if @i_greater_than_u_native(@i_add_native(whole, fraction), 0x13) {
+            digits: FirstDigits = FirstDigits { value = 0x0, count = 0, extra = 0, is_more = 0x0 }
+            digits.take(ref bytes, start, whole_end)
+            digits.take(ref bytes, @i_sub_native(at, fraction), at)
+            value = digits.value
+            power += digits.extra
+            is_more = digits.is_more
+        }
+
+        if at != length {
+            if @bit_or_8(@load_u8(ref bytes, at), 0x20) != 0x65 {
+                fail
+            }
+
+            at = @i_add_native(at, 0x1)
+            is_below: @bit8 = 0x0
+
+            if at != length {
+                sign: @bit8 = @load_u8(ref bytes, at)
+
+                if sign == 0x2D or sign == 0x2B {
+                    is_below = sign == 0x2D
+                    at = @i_add_native(at, 0x1)
+                }
+            }
+
+            // An exponent of more digits is left to the careful way.
+            tens: @bit64, end: @bit_native = add_run(ref bytes, at, length, 0x0)
+
+            if end == at or end != length or @i_greater_than_u_native(@i_sub_native(end, at), 0x5) {
+                fail
+            }
+
+            low_tens: @bit32 = @truncate(tens)
+            power += if is_below then -(low_tens as Int32) else low_tens as Int32
+        }
+
+        bits = 0x0
+
+        if width == 0x40 and @i_less_than_u_64(value, 0x20000000000000) and power.abs() <= 22 {
+            // Both are exact as floats, so one operation rounds once.
+            number: Float64 = (value as Int64).to_float64_rounded()
+            ten: Float64 = exact_power(power.abs())
+            nearest: Float64 = if power < 0 then number / ten else number * ten
+            bits = nearest.to_bits() as @bit64
+        } else if value != 0x0 {
+            bits = nearest_float(value, power, width) else fail
+
+            if is_more {
+                // It lies between these two.
+                above: @bit64 = nearest_float(@i_add_64(value, 0x1), power, width) else fail
+
+                if above != bits {
+                    fail
+                }
+            }
+        }
+
+        if first == 0x2D {
+            bits = @bit_or_64(bits, @bit_shift_left_64(0x1, @i_sub_64(@extend_zero(width), 0x1)))
+        }
+    }
+}

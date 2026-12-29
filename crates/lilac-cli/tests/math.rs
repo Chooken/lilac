@@ -553,12 +553,17 @@ fn library_tables_match_their_generators() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("math-quick");
     std::fs::create_dir_all(&out).expect("creates the folder");
-    for (script, target) in [
-        ("gen_quick.py", out.clone()),
-        ("gen_kernels.py", out.join("float_tables.lilac")),
+    let reference = root.join("tools/math-reference");
+    for (script, option, target) in [
+        ("gen_quick.py", None, out.clone()),
+        ("gen_kernels.py", None, out.join("float_tables.lilac")),
+        // This one also proves that its table is exact enough.
+        ("gen_powers.py", None, out.clone()),
+        ("gen_powers.py", Some("--hard"), out.join("hard_floats.txt")),
     ] {
         let output = Command::new("python")
-            .arg(root.join("tools/math-reference").join(script))
+            .arg(reference.join(script))
+            .args(option)
             .arg(target)
             .output();
         let output = match output {
@@ -590,6 +595,11 @@ fn library_tables_match_their_generators() {
         );
     }
 
+    assert!(
+        read(out.join("hard_floats.txt")) == read(reference.join("hard_floats.txt")),
+        "hard_floats.txt is stale: run gen_powers.py --hard"
+    );
+
     let tables = std::fs::read_dir(out.join("tables")).expect("wrote the tables");
     for table in tables {
         let table = table.expect("reads the folder");
@@ -597,7 +607,7 @@ fn library_tables_match_their_generators() {
         let ours = library.join("tables").join(table.file_name());
         assert!(
             bytes(table.path()) == bytes(ours),
-            "{} is stale: run gen_quick.py and gen_kernels.py",
+            "{} is stale: run gen_quick.py, gen_kernels.py and gen_powers.py",
             table.path().display()
         );
     }

@@ -608,8 +608,13 @@
   fields: a thread that handed the reader on would be `E103`. The parser is this one alone: `JsonValue` and `skip` go through it, and
   `tests/standard`'s `Json` has both read each damaged text. A `JsonNumber` is only ever made of what the grammar allows,
   since `JsonWriter.number` writes it as it is.
-- `float_format.lilac` tries a number of few digits without its large integers first (`write_float_short`, `parse_float_short`), where
-  one rounding is exact. `float_format_differential.rs` compares with Rust.
+- Floats as text: `float_decimal.lilac` does nearly every number with one exact step, `Scale.of` (a number times a power of two and one of ten, and
+  what is left after the point), and says when it can't: more than 18 digits after the point, 17 in all for `scientific`, or a text of more than 19 digits
+  that lies too near the middle of two floats. Those, and texts with underscores, words or mistakes, go to the large integers of `float_format.lilac`, in
+  functions of their own behind `@unlikely()`: their stack would slow the quick way. `tables/powers_of_ten.bin` (840 bytes) is written by
+  `python tools/math-reference/gen_powers.py lib/Standard`, which first proves that 128 bits of each power are enough for the ways it is used; another
+  use (more bits of a number, or fewer left out: `Scale.shift`) needs that proof again. `float_format_differential.rs` compares with Rust, on
+  `hard_floats.txt` (`--hard`) too. `bench/floats` has the times.
 - Notes (`build.notes`, `--notes=`; SPEC "Notes"; `lilac-driver/src/notes.rs`,
   `lilac-typeck/src/notes.rs`, `lilac-lower/src/notes.rs`): in the files of `Options::notes`,
   `check_stmts` puts a `HirStmt::Note` (a call of the program's `@note`) before each statement and after
@@ -2862,7 +2867,7 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   methods, float constants/classification (`FloatClass` in
   `float_class.lilac`), exact/bit/ULP/comparison/interpolation methods,
   `fixed`/`scientific`/`@format`/`parse` (`float_format.lilac`,
-  `ParseError`, over a stack 64-limb big integer)
+  `float_decimal.lilac`, `ParseError`)
   and `compare` (`Ordering` in `ordering.lilac`) take `self` by
   value so the `=>` ones fold as constants, and `Standard` code that
   means to wrap (address arithmetic in `Heap`) uses `wrapping_*`. A `@conversion` exists only where exact,

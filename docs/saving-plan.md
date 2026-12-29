@@ -249,7 +249,7 @@ The best of a few dozen runs, taking turns, on a computer that was in use:
 | JSON, written | 244 ms | 235 ms |
 | JSON, read | 275 ms | 275 ms |
 
-The bytes are 9.6 MB by itself and 14.7 MB by hand, since `save` writes an `Int` in as few bytes as it needs. JSON is held up by its floats (30.6).
+The bytes are 9.6 MB by itself and 14.7 MB by hand, since `save` writes an `Int` in as few bytes as it needs. JSON was held up by its floats then (30.6 made them quicker).
 
 **200 made-up structures and 40 eithers, with a list of each**, in one program:
 

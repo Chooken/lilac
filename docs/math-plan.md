@@ -727,6 +727,52 @@ Tests:
 - `tests/standard/src/Numbers/parse.lilac`: integer and float parsing,
   `ParseError` variants, and IEEE halfway points.
 
+### Quicker, and just as exact (30.6)
+
+Nearly every number is now written and read with one exact step instead of large integers (`lib/Standard/float_decimal.lilac`). The
+results are the same to the last digit. Read on 2026-12-29:
+
+| Way | What it is | Here |
+|---|---|---|
+| [Unrounded scaling](https://research.swtch.com/fp), Russ Cox, January 2026 ([proof](https://research.swtch.com/fp-proof); both read) | One step, a number times powers of two and ten with "is anything left" kept in a bit. It writes the shortest text, writes so many digits, and reads. By his measurements about even with Ryū and Dragonbox at writing and ahead of Eisel-Lemire at reading | **Taken**: one table and one proof for all three |
+| [Zig's change to it](https://codeberg.org/ziglang/zig/pulls/37793), merged on 2 December 2026 (read) | 14 ns to write where its Ryū took 29, and 16 to read where Eisel-Lemire took 19. It keeps a small table only where size matters | A second program that relies on it |
+| [Żmij](https://github.com/vitaut/zmij) (its page) and [xjb](https://www.mdpi.com/2073-431X/15/5/280) (most of the paper), 2025 and 2026 | The quickest at writing, from Schubfach: one multiplication, and digits by vector instructions. They only write. xjb's table is 9.9 KB, and parts of it rest on tests instead of a proof | Their lesson, that writing the digits is what is left to gain: eight at a time, in ordinary integers |
+| [Dragonbox, Schubfach, Ryū and others compared](https://arxiv.org/html/2603.06581v1), Gareau and Lemire, 2026 (most of it) | 210 to 320 instructions a number for the best, 1,500 to 5,000 for large integers as we had them. A third of the time goes to writing the digits | |
+| Eisel-Lemire ([no fallback needed](https://arxiv.org/abs/2212.06644): the abstract) | What Rust, Go and fast_float read with. A table of about 10 KB, only for reading | Not needed beside the first |
+| [Integers in under two nanoseconds](https://arxiv.org/abs/2604.26019), 2026 (the abstract) | Digits by instructions that only new processors have | Not taken: the same code runs everywhere |
+
+- **The table is 840 bytes**: every 27th power of ten in 192 bits, and the powers of five up to the 26th. Two of them multiplied give any other.
+  All 702 powers in 128 bits would be 11 KB and save 4 to 5 ns a number in a loop that does nothing else. A program that prints a float now and then would
+  pay for that with its size.
+- **The proof is run, not cited.** `tools/math-reference/gen_powers.py` looks, for each power, for the number whose product comes closest to a whole one,
+  and writes the table only when none comes too close. One number of 64 bits, 17520334089668519934 at 10^-93, does, and it rounds right.
+- **Adding the low half of a power is wrong, taking it away is right.** A carry can run through a row of ones that a quick test has passed already. The first
+  version did that, and a random test of the script found it.
+- **Large integers stay** for more than 18 digits after the point, for `scientific` with more than 17, and for a text of more than 19 digits that lies too near the middle of two
+  floats. They have functions of their own: in the same function, clearing their stack took longer than the quick way itself.
+- A number of up to 15 digits and a small power of ten is read with one division, which is exact then.
+
+**Times** in nanoseconds a number, the best of 75 runs or more, on a computer that other work shared (Ryzen 7 7700X). `bench/floats` writes with `text.add($"{x}")` and reads
+with `Float64.parse($"{text}")`, so each also has the way through a format:
+
+| | Before | Now | Rust | Debug, before | Debug, now |
+|---|---|---|---|---|---|
+| write 1.5 | 92 | 45 | 45 | 1,010 | 351 |
+| write 0.1 + 0.2 | 183 | 46 | 63 | 2,506 | 360 |
+| write 17 digits | 837 | 46 | 57 | 9,651 | 342 |
+| write any bits | 2,065 | 53 | 90 | 19,398 | 389 |
+| `fixed(2)` | 82 to 102 | 40 to 42 | 52 to 72 | 1,560 to 1,855 | 335 to 343 |
+| `scientific(6)` | 169 to 598 | 45 to 56 | 71 to 226 | 2,684 to 6,855 | 317 to 379 |
+| read 1.5 | 73 | 24 | 8 | 675 | 196 |
+| read 0.1 + 0.2 | 145 | 26 | 12 | 1,285 | 252 |
+| read 17 digits | 664 | 31 | 14 | 3,874 | 230 |
+| JSON, 17 digits, write | 708 | 49 | 19 (`serde_json`) | 8,110 | 233 |
+| JSON, 17 digits, read | 644 | 43 | 17 (`serde_json`) | 3,178 | 569 |
+
+Reading by itself, with `parse_bytes` and no format around it, takes 9 ns for a short number (Rust 7) and 17 for a long one (Rust 14). `Float32` is much
+the same. Beside it, the Rust package `ryu` writes 17 digits in 22 ns and `zmij` in 16, without a format.
+`fixed` for a number past 2^60 still takes large integers, 1.6 µs (Rust 3.5).
+
 ## Phase 7: `Standard.Math.Random`
 
 - **`Random`.** A fast, small generator with no global state:

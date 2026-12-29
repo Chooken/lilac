@@ -133,15 +133,7 @@ first").
 The design is in `docs/self-host-plan.md`, "A panic that stays in its thread". It changes the decision of 2026-12-21 for a thread that asks for it. Any
 other panic still ends the program.
 
-30.1, a contained thread, 30.2, starting programs, 30.3, bytes and JSON, 30.4, any type saves itself, and 30.5, bytes that survive a change, [are done](roadmap-done.md).
-
-### 30.6 Quicker floats as text (S-M)
-
-- `Standard` works out a float of many digits with large integers, about 0.65 µs to write one. That is a large part of why
-  JSON is 4 to 6 times slower than Rust's. Writing and reading with a table of powers of ten needs them for hardly any number.
-- Look first at what the quickest libraries do now and at the newest papers, for both directions.
-- Every result stays as it is: `float_format_differential.rs` compares with Rust, and it gets the hardest known inputs.
-- **Done when** `bench/saving` and a benchmark of printed floats show the gain, and no program is larger for a float it doesn't print.
+30.1, a contained thread, 30.2, starting programs, 30.3, bytes and JSON, 30.4, any type saves itself, 30.5, bytes that survive a change, and 30.6, quicker floats as text, [are done](roadmap-done.md).
 
 ### 30.7 Waffle on `Standard.Bytes` and `Standard.Json` (S)
 

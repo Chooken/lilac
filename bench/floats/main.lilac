@@ -1,0 +1,245 @@
+// A benchmark of floats written as text and read back, run by hand:
+//
+//     lilac build bench/floats --release --lib=Standard=lib/Standard
+//     build/release/floats.exe
+//
+// `rust.rs` beside it does the same work with Rust's `write!` and `parse`:
+//
+//     rustc -O bench/floats/rust.rs -o bench-rust && bench-rust
+//
+// Each line is the best of several runs, in nanoseconds for one number.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Json
+using Standard.Os as Os
+
+/// How often each measurement runs; the best counts.
+RUNS: Int => 15
+
+NUMBERS: Int => 20000
+
+/// What the work computes, so that none of it is left out.
+kept: Int = 0
+
+seed: Uint64 = 0x9E3779B97F4A7C15
+
+// xorshift64, as in `rust.rs`.
+next: function () number: Uint64 {
+    bits: Bits64 = seed.to_bits()
+    bits = bits.toggle(bits.shift_left(13))
+    bits = bits.toggle(bits.shift_right(7))
+    bits = bits.toggle(bits.shift_left(17))
+    seed = bits.to_uint64()
+    number = seed
+}
+
+/// One of 0 up to `count`.
+below: function (count: Uint64) number: Float64 {
+    number = (next() % count).to_float64_rounded()
+}
+
+/// Keeps the best time of several runs.
+Timer: structure {
+    name: String
+    best: Uint64
+    started: Uint64
+
+    new: function (name: Format) timer: Timer {
+        timer = Timer { name = String.new(name), best = Uint64.MAX, started = 0 }
+    }
+
+    start: function (self) nothing {
+        self.started = Os.monotonic_nanos()
+    }
+
+    stop: function (self) nothing {
+        self.best = self.best.min(Os.monotonic_nanos() - self.started)
+    }
+
+    show: function (self: readonly Timer) nothing {
+        each: Float64 = self.best.to_float64_rounded() / NUMBERS.to_float64_rounded()
+        print_line($"{self.name}\t{each.fixed(1)}")
+    }
+}
+
+main: function () nothing {
+    short: List[Float64] = List[Float64].new()
+    typical: List[Float64] = List[Float64].new()
+    long: List[Float64] = List[Float64].new()
+    any: List[Float64] = List[Float64].new()
+
+    loop if short.get_count() < NUMBERS {
+        short.add(below(1000) / 10.0)
+        typical.add(below(100) / 10.0 + below(100) / 10.0)
+        long.add(below(9007199254740992) / 9007199254740992.0 * 1000.0)
+
+        bits: Float64 = Float64.from_bits(next())
+        any.add(if bits.is_finite() then bits else 0.5)
+    }
+
+    measure("short", short)
+    measure("typical", typical)
+    measure("long", long)
+    measure("any", any)
+    measure_json(long)
+    print_line($"({kept})")
+}
+
+measure: function (kind: String, numbers: List[Float64]) nothing {
+    write: Timer = Timer.new($"{kind} write")
+    fixed: Timer = Timer.new($"{kind} fixed(2)")
+    scientific: Timer = Timer.new($"{kind} scientific(6)")
+    read: Timer = Timer.new($"{kind} read")
+    write32: Timer = Timer.new($"{kind} write Float32")
+    read32: Timer = Timer.new($"{kind} read Float32")
+
+    singles: List[Float32] = List[Float32].new()
+    texts: List[String] = List[String].new()
+    texts32: List[String] = List[String].new()
+
+    index: Int = 0
+    loop if index < NUMBERS {
+        single: Float32 = numbers.read(index) as Float32
+
+        if not single.is_finite() {
+            single = 0.5
+        }
+
+        singles.add(single)
+        texts.add($"{numbers.read(index)}")
+        texts32.add($"{single}")
+        index += 1
+    }
+
+    text: String = String.new("")
+    text.reserve(64)
+
+    run: Int = 0
+    loop if run < RUNS {
+        write.start()
+        index = 0
+        loop if index < NUMBERS {
+            text.clear()
+            text.add($"{numbers.read(index)}")
+            index += 1
+        }
+        write.stop()
+        kept += text.bytes().get_count()
+
+        fixed.start()
+        index = 0
+        loop if index < NUMBERS {
+            text.clear()
+            text.add($"{numbers.read(index).fixed(2)}")
+            index += 1
+        }
+        fixed.stop()
+        kept += text.bytes().get_count()
+
+        scientific.start()
+        index = 0
+        loop if index < NUMBERS {
+            text.clear()
+            text.add($"{numbers.read(index).scientific(6)}")
+            index += 1
+        }
+        scientific.stop()
+        kept += text.bytes().get_count()
+
+        read.start()
+        index = 0
+        loop if index < NUMBERS {
+            if Float64.parse($"{texts.read(index)}") -> value: Float64 {
+                if value == numbers.read(index) {
+                    kept += 1
+                }
+            }
+            index += 1
+        }
+        read.stop()
+
+        write32.start()
+        index = 0
+        loop if index < NUMBERS {
+            text.clear()
+            text.add($"{singles.read(index)}")
+            index += 1
+        }
+        write32.stop()
+        kept += text.bytes().get_count()
+
+        read32.start()
+        index = 0
+        loop if index < NUMBERS {
+            if Float32.parse($"{texts32.read(index)}") -> value: Float32 {
+                if value == singles.read(index) {
+                    kept += 1
+                }
+            }
+            index += 1
+        }
+        read32.stop()
+
+        run += 1
+    }
+
+    write.show()
+    fixed.show()
+    scientific.show()
+    read.show()
+    write32.show()
+    read32.show()
+}
+
+/// One array of floats.
+measure_json: function (numbers: List[Float64]) nothing {
+    write: Timer = Timer.new("JSON write")
+    read: Timer = Timer.new("JSON read")
+
+    run: Int = 0
+    loop if run < RUNS {
+        write.start()
+        out: JsonWriter = JsonWriter.new()
+        out.begin_array()
+
+        index: Int = 0
+        loop if index < NUMBERS {
+            out.float(numbers.read(index))
+            index += 1
+        }
+
+        out.end_array()
+        text: String = out.to_string()
+        write.stop()
+
+        read.start()
+        kept += if read_json(text) -> count: Int then count else 0
+        read.stop()
+        run += 1
+    }
+
+    write.show()
+    read.show()
+}
+
+read_json: function (text: String) count: Int else JsonError {
+    count = 0
+    input: JsonReader = JsonReader.of(text)
+    input.begin_array() else fail
+
+    loop {
+        has_more: Bool = input.next_item() else fail
+
+        if not has_more {
+            break
+        }
+
+        value: Float64 = input.float() else fail
+
+        if value > 1.0 {
+            count += 1
+        }
+    }
+}

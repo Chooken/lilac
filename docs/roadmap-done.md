@@ -3266,6 +3266,19 @@ joined first. A panic in a library that was loaded still ends the program.
 - **50,000 damaged archives** never did more than fail. What is passed over takes time for its bytes only, whatever they claim.
 - **Fixed.** `Bytes.save` panicked for an either with a `save` of its own.
 
+### 30.6 Floats as text, without large integers
+
+- **The same text and the same numbers, sooner.** Russ Cox's method of January 2026: one exact step for the shortest text, for `fixed` and `scientific`,
+  and for reading. What it was chosen from, with links, is in the [math plan](math-plan.md), phase 6.
+- **In nanoseconds**: a float of 17 digits is written in 46 (before 837, Rust 57) and read in 31 (before 664, Rust 14); 1.5 in 45 and 24 (before 92 and 73,
+  Rust 45 and 8). In a Debug build, 17 digits take 342 and 230 (before 9,651 and 3,874). Reading is still slower than in Rust, mostly for the format that
+  `parse` takes: by itself it is 17 against 14.
+- **JSON of 200,000 records** (`bench/saving`): 80 ms to write by hand (before 295) and 188 to read (before 341).
+- **The table has 840 bytes**, and the script that writes it proves that it is exact enough. A program that prints no float is no larger. One that does is 7 KB
+  smaller in Release and 27 KB in Debug, since large integers are only for `fixed` and `scientific`, and one that reads floats is 3 and 14 KB larger.
+- **Checked against Rust and `ryu`:** every `Float32` both ways (4.3 billion, 2 minutes on 16 threads), the middles between them, and 300 million other
+  floats. The test has the inputs that come nearest to rounding wrong, found by the same search as the proof.
+
 ---
 
 ## Stage 32: An API for tools that read and change code
