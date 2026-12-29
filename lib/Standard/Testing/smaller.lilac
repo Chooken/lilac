@@ -276,7 +276,7 @@ private {
             made: ref MadeUp = ref self.test_session().made
             self.best = Input { choices = made.choices, stretches = made.stretches, floats = made.floats }
 
-            line: String = $"{SMALLER_MARK}{self.call}:="
+            line: String = $"{self.call}:="
             index: Int = 0
 
             loop if index < self.best.choices.get_count() {
@@ -284,7 +284,7 @@ private {
                 index += 1
             }
 
-            write_error($"{line}\0")
+            write_mark(SMALLER_MARK, line)
         }
 
         // The ways, each at one place.

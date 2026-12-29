@@ -61,6 +61,7 @@ FoundEntry: structure {
 /// Starts listing the folder at `path`.
 open_folder: function (path: @byte_buffer) folder: OpenFolder else why: Error {
 
+    tell_look(.Names, path)
     value: @bit_native = 0x0
     filled: Int = 0
 
@@ -128,6 +129,7 @@ close_folder: function (folder: OpenFolder) nothing {
 /// missing, `.AlreadyExists` when anything is at `path`.
 create_folder: function (path: @byte_buffer) nothing else why: Error {
 
+    tell_look(.Kind, path)
     failure: Optional[Error] = .None
 
     text: SystemText.path(path) else -> error: Error {
@@ -153,12 +155,15 @@ create_folder: function (path: @byte_buffer) nothing else why: Error {
         why = error
         fail
     }
+
+    tell_look(.Makes, path)
 }
 
 /// Removes the empty folder at `path`: `.DirectoryNotEmpty` when something is
 /// in it.
 remove_folder: function (path: @byte_buffer) nothing else why: Error {
 
+    tell_look(.Names, path)
     failure: Optional[Error] = .None
 
     text: SystemText.path(path) else -> error: Error {
@@ -184,12 +189,16 @@ remove_folder: function (path: @byte_buffer) nothing else why: Error {
         why = error
         fail
     }
+
+    tell_look(.Makes, path)
 }
 
 /// Renames or moves the file or folder at `from` to `to`, on the same drive. A
 /// file at `to` is replaced.
 rename: function (from: @byte_buffer, to: @byte_buffer) nothing else why: Error {
 
+    tell_look(.Tree, from)
+    tell_look(.Kind, to)
     failure: Optional[Error] = .None
 
     source: SystemText.path(from) else -> error: Error {
@@ -220,11 +229,16 @@ rename: function (from: @byte_buffer, to: @byte_buffer) nothing else why: Error 
         why = error
         fail
     }
+
+    tell_look(.Makes, from)
+    tell_look(.Makes, to)
 }
 
 /// Copies the path of the folder the program works in, as UTF-8, into `buffer`,
 /// which holds `capacity` bytes: its length. `.InvalidInput` when it doesn't fit.
 current_folder: function (buffer: ref @bit8, capacity: Int) length: Int else why: Error {
+
+    tell_look(.Here, "")
 
     match PLATFORM {
         .Windows => {
@@ -264,59 +278,74 @@ current_folder: function (buffer: ref @bit8, capacity: Int) length: Int else why
 /// What is at `path`, or at the end of the links there.
 path_info: function (path: @byte_buffer) info: PathInfo else why: Error {
 
-    text: SystemText.path(path) else -> error: Error {
-        why = error
-        fail
-    }
+    tell_look(.About, path)
+    info = info_at(path) else fail
+}
 
-    match PLATFORM {
-        .Windows => {
-            info = windows_path_info(ref text.wide()) else -> error: Error {
-                why = error
-                fail
-            }
-        }
-        .Linux => {
-            status: Linux.Statx = linux_status(Linux.AT_FDCWD, ref text.narrow(), 0x0) else -> error: Error {
-                why = error
-                fail
-            }
+/// What kind of thing is at `path`, or at the end of the links there. For what needs no size or
+/// time: a test that asks only this doesn't run again because a file was written anew.
+path_kind: function (path: @byte_buffer) kind: PathKind else why: Error {
 
-            created: Optional[Int64] = .None
-
-            if @bit_and_32(status.stx_mask, Linux.STATX_BTIME) != 0x0 {
-                created = .Some(unix_nanos(status.stx_btime.tv_sec, @extend_zero(status.stx_btime.tv_nsec)))
-            }
-
-            info = PathInfo {
-                kind = kind_of_mode(status.stx_mode)
-                size = Uint64 { data = status.stx_size }
-                modified = unix_nanos(status.stx_mtime.tv_sec, @extend_zero(status.stx_mtime.tv_nsec))
-                created = created
-            }
-        }
-        .Darwin => {
-            status: MacOs.FileStatus = empty_status()
-
-            if darwin_failure(MacOs.stat(ref text.narrow(), ref status)).get() -> error: Error {
-                why = error
-                fail
-            }
-
-            info = PathInfo {
-                kind = kind_of_mode(status.st_mode)
-                size = Uint64 { data = status.st_size }
-                modified = darwin_nanos(status.st_mtimespec)
-                created = .Some(darwin_nanos(status.st_birthtimespec))
-            }
-        }
-    } else {
-        why = .Unsupported
-        fail
-    }
+    tell_look(.Kind, path)
+    info: PathInfo = info_at(path) else fail
+    kind = info.kind
 }
 
 private {
+
+    info_at: function (path: @byte_buffer) info: PathInfo else why: Error {
+
+        text: SystemText.path(path) else -> error: Error {
+            why = error
+            fail
+        }
+
+        match PLATFORM {
+            .Windows => {
+                info = windows_path_info(ref text.wide()) else -> error: Error {
+                    why = error
+                    fail
+                }
+            }
+            .Linux => {
+                status: Linux.Statx = linux_status(Linux.AT_FDCWD, ref text.narrow(), 0x0) else -> error: Error {
+                    why = error
+                    fail
+                }
+
+                created: Optional[Int64] = .None
+
+                if @bit_and_32(status.stx_mask, Linux.STATX_BTIME) != 0x0 {
+                    created = .Some(unix_nanos(status.stx_btime.tv_sec, @extend_zero(status.stx_btime.tv_nsec)))
+                }
+
+                info = PathInfo {
+                    kind = kind_of_mode(status.stx_mode)
+                    size = Uint64 { data = status.stx_size }
+                    modified = unix_nanos(status.stx_mtime.tv_sec, @extend_zero(status.stx_mtime.tv_nsec))
+                    created = created
+                }
+            }
+            .Darwin => {
+                status: MacOs.FileStatus = empty_status()
+
+                if darwin_failure(MacOs.stat(ref text.narrow(), ref status)).get() -> error: Error {
+                    why = error
+                    fail
+                }
+
+                info = PathInfo {
+                    kind = kind_of_mode(status.st_mode)
+                    size = Uint64 { data = status.st_size }
+                    modified = darwin_nanos(status.st_mtimespec)
+                    created = .Some(darwin_nanos(status.st_birthtimespec))
+                }
+            }
+        } else {
+            why = .Unsupported
+            fail
+        }
+    }
 
     /// What an `OpenFolder` holds: entries, or on Windows one entry, then its
     /// name as UTF-8 at `NAME_BUFFER_AT`.

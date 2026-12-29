@@ -126,8 +126,10 @@ that the edit could break run:
 test result: ok. 4 passed; 0 failed; 0 filtered out; 120 skipped, since nothing they reach changed
 ```
 
-A failed test runs every time, and so does one that reads something outside
-your program, such as a file or the time. `--all` runs every test.
+A file that a test reads counts too: change a picture, and the tests that load
+it run again. A failed test runs every time, and so does one whose answer may
+be another one each time, since it asks for the time, starts a thread or
+starts a program. `--all` runs every test.
 
 ## Trying many inputs
 

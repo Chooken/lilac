@@ -1811,6 +1811,11 @@
   line there, and `lilac test --timings` says what stands in the way.
   `crates/lilac-cli/tests/skipped_tests.rs` has the edits meant to fool it: add new ones there. A Rust test that runs `lilac test`
   passes `--all`, since its build folder outlives a run.
+  Files count by what they hold (`docs/files-tests-read-plan.md`): `Standard`'s `looks.lilac` says on standard error what a test looks at
+  and what it makes, and `lilac-cli/src/looks.rs` has what that was before the test began. **A function of `Os` that takes a path and is
+  `repeatable` calls `tell_look`** before it looks, and after it changed something with `.Makes`; one that doesn't gives old answers.
+  Each mark for `lilac test` is one write (`write_look`, `Testing.write_mark`), or those of two threads mix.
+  When something can't be told, the answer is that the test runs. `tests/files_tests_read.rs` has the edits: add new ones there.
   Made-up inputs (`docs/made-up-inputs-plan.md`; `Testing.for_any`): `made_up.lilac` is a `Loader` format that makes each
   value from choices (numbers from 0, the simplest, to some most), `code.lilac` a `Saver` format that writes Lilac code, and
   `smaller.lilac` the search, which changes choices and never knows what they make. A new way to make a value has to give the

@@ -349,7 +349,7 @@ private {
         // can go wrong with it.
         tell: function (self, input: Format) nothing {
             if self.test().is_told {
-                write_error($"{INPUT_MARK}{input}\0")
+                write_mark(INPUT_MARK, input)
             }
         }
     }

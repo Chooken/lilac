@@ -2,8 +2,8 @@
 
 > Everything still to do, and nothing that is done (last tidied on
 > 2026-12-28). [The record of what is finished](roadmap-done.md) has stages
-> 0 to 10, 12 to 15, 20 to 22, 24 to 28 and 31, plus the finished steps of 11, 16,
-> 17, 23, 29, 30, 32 and 33. Steps keep their numbers when they move there.
+> 0 to 10, 12 to 15, 20 to 28 and 31, plus the finished steps of 11, 16,
+> 17, 29, 30, 32 and 33. Steps keep their numbers when they move there.
 
 The goals behind it:
 
@@ -22,7 +22,6 @@ The goals behind it:
 |---|---|---|---|
 | 11 | CI passes on every system | one more run | M |
 | 29 | Debug, Release and `Map` are quick | nothing | L |
-| 23 | Quicker and better tests, and code that updates itself | nothing | L |
 | 30 | A panic can stay in its thread, and programs can start others | nothing | L |
 | 32 | An API for tools that read and change code | nothing | XL |
 | 33 | Profiling, from Waffle, for every program | 30.2 and 30.3 | XL |
@@ -37,7 +36,7 @@ CI is what shows it working.
 
 17 and 18 wait for hardware.
 
-**23.2, 30, 32 and 33 are next.** None of them needs anybody.
+**30, 32 and 33 are next.** None of them needs anybody.
 [The compiler in Lilac](self-host-plan.md) comes after these, and needs 29 to 31 first.
 
 ## Ground rules
@@ -105,21 +104,6 @@ The next run also has to show what was written since: starting a thread through
 
 Its `.natvis` has only been tried in WinDbg (13.4). Open a program in Visual
 Studio once and look.
-
-## Stage 23: Quicker and better tests, and code that updates itself
-
-Three ideas from looking at Blood (https://blood-lang.org), agreed 2026-12-28.
-
-### 23.4 A test that only reads files can be skipped too (M)
-
-- Agreed: the runtime tells `lilac test` which files and folders a test looked at, and what is in them joins the test's number. Of The Lost
-  Grammar's 326 tests 142 always run for that alone, and they take most of the time.
-- It is one small agreement between `lilac test` and a runtime, like the mark of a panic, so the compiler still knows nothing of `Standard`. A runtime
-  that says nothing has such tests run always, as now.
-- A file that wasn't there counts too, and so does one a test wrote itself. A test that starts a thread or reads a clock always runs.
-- **Done when** a changed picture runs the tests that read it and no others, and a list of edits to files gives the same failures with and without skipping.
-
----
 
 ## Stage 29: Debug, Release and `Map` are quick
 

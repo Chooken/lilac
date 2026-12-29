@@ -912,10 +912,17 @@ and `tests/standard/src/Collections/for_each.lilac`.
   may skip a test that uses nothing else of the system.
 - **Also.** `Testing.run` turns the standard streams' colors off for `lilac test`, so `FORCE_COLOR`
   no longer changes what a test prints.
-- **Not in it.** Reading or opening files, clocks, the environment, random bytes, processes,
+- **Not in it.** Clocks, the environment, random bytes, processes,
   terminals' sizes, and starting threads: a test that uses one always runs.
 - **Why.** Roadmap 23.1.
 - **Tests.** `crates/lilac-cli/tests/skipped_tests.rs`.
+
+## Files that a test reads
+
+- **What.** Under `lilac test`, the functions for files and folders say what they look at, so a test that reads files is
+  skipped while those are as they were. `Os.path_kind` is new: what is at a path, without its size and times.
+- **Why.** Roadmap 23.4, `docs/files-tests-read-plan.md`.
+- **Tests.** `crates/lilac-cli/tests/files_tests_read.rs`.
 
 ## `Standard.Saving`: any type saves itself
 

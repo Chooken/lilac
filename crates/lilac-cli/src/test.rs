@@ -18,6 +18,7 @@ use std::sync::mpsc;
 use lilac_driver::{Session, TestInfo, TestInputs};
 
 use crate::build;
+use crate::looks::looks_of;
 use crate::made_up::{self, Ended, Inputs};
 use crate::passed::{self, Passed};
 use crate::unchanged::searches;
@@ -29,8 +30,9 @@ const PANIC_MARK: &str = "lilac-test expects panic\0";
 /// The exit code of a panic.
 pub const PANIC_CODE: i32 = 101;
 
-/// Whether a test passed, or else what to say of it.
-type Verdict = Result<(), String>;
+/// What a test that passed said it looked at, `None` when that can't be read, or
+/// else what to say of it.
+type Verdict = Result<Option<Vec<Vec<u8>>>, String>;
 
 /// Splits a test's standard error into what it wrote itself and the last
 /// panic it said to expect, with the text after that.
@@ -48,6 +50,13 @@ fn split_expectation(stderr: &str) -> (String, Option<(&str, &str)>) {
     }
     own.push_str(rest);
     (own, expected)
+}
+
+/// Whether `stderr`, without its whole marks, still holds a part of one: what the test
+/// looked at isn't known then.
+pub fn holds_torn_mark(stderr: &str) -> bool {
+    let (own, _) = split_expectation(stderr);
+    own.contains('\0') || own.contains("lilac-test ")
 }
 
 /// Whether `text` holds the panic `message`, from any thread: `panic:
@@ -178,6 +187,28 @@ fn world_report(session: &Session) -> String {
     )
 }
 
+/// How many tests run since something they looked at is another one now, by its path.
+fn changed_report<'p>(changed: impl Iterator<Item = &'p str>) -> String {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for path in changed {
+        *counts.entry(path).or_default() += 1;
+    }
+    if counts.is_empty() {
+        return String::new();
+    }
+
+    let total: usize = counts.values().sum();
+    let mut counts: Vec<(&str, usize)> = counts.into_iter().collect();
+    counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    let rows = counts
+        .iter()
+        .map(|(path, count)| format!("    {count:>8}  {path}\n"));
+    format!(
+        "{total} run again for what they look at, which changed or was new\n{}",
+        rows.collect::<String>()
+    )
+}
+
 pub fn cmd_test(args: &[String]) -> ExitCode {
     let (asked, rest) = match parse_test_flags(args) {
         Ok(parsed) => parsed,
@@ -194,13 +225,18 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
     if built.reporter.is_timing() {
         eprintln!("{}", world_report(&built.session));
     }
-    let mut known = Passed::read(&built.object, passed::key(&built));
     let mut chosen: Vec<usize> = (0..tests.len())
         .filter(|&i| selected(&tests[i], &asked.filters))
         .collect();
     let filtered = tests.len() - chosen.len();
     // Passing with other inputs says nothing of the usual ones.
     let is_usual = !asked.inputs.are_asked();
+    let asked_for = chosen.iter().map(|&i| &tests[i]);
+    let mut known = Passed::read(&built.object, passed::key(&built), asked_for);
+    if built.reporter.is_timing() {
+        let changed = chosen.iter().filter_map(|&i| known.changed_path(&tests[i]));
+        eprint!("{}", changed_report(changed));
+    }
     if is_usual && !asked.all && !searches(&built.settings) {
         chosen.retain(|&i| !known.has(&tests[i]));
     }
@@ -215,16 +251,22 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
         ),
     );
     let mut failures = Vec::new();
+    let mut ended = Vec::new();
     let mut passed = 0;
     let run =
         |index: usize| made_up::run(&built.exe, index, &tests[index].name, &asked.inputs, judge);
     run_each(&chosen, run, |slot, verdict| {
         let test = &tests[chosen[slot]];
         if is_usual {
-            known.note(test, verdict.is_ok());
+            let looked = verdict
+                .as_ref()
+                .ok()
+                .and_then(Option::as_deref)
+                .and_then(looks_of);
+            ended.push((test, looked));
         }
         match verdict {
-            Ok(()) => {
+            Ok(_) => {
                 passed += 1;
                 println!("{} ... ok", title(test));
             }
@@ -235,6 +277,7 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
         }
     });
     if is_usual {
+        known.note(&ended);
         known.write(tests);
     }
     if !failures.is_empty() {
@@ -342,6 +385,22 @@ mod tests {
         assert_eq!(verdict(101, &twice), ("panic: b\n".to_owned(), None));
         assert_eq!(verdict(0, "note\n"), ("note\n".to_owned(), None));
         assert_eq!(verdict(101, "panic: x\n").1.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn a_part_of_a_mark_shows() {
+        assert!(!holds_torn_mark("a line\n"));
+        assert!(!holds_torn_mark(&format!(
+            "a{PANIC_MARK}gone\0panic: gone\n"
+        )));
+        for torn in [
+            format!("{PANIC_MARK}gone"),
+            format!("{}contents a", crate::looks::LOOK_MARK),
+            "lilac-tesomebodyst looks at\0contents a\0".to_owned(),
+            "lilac-test looks".to_owned(),
+        ] {
+            assert!(holds_torn_mark(&torn), "{torn:?}");
+        }
     }
 
     #[test]

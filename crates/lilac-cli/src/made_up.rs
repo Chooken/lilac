@@ -17,6 +17,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
+use crate::looks::LOOK_MARK;
+
 /// The variable that names the test to run (`Standard.Testing.run`).
 const TEST_VAR: &str = "LILAC_TEST";
 
@@ -30,6 +32,9 @@ const INPUT_MARK: &str = "lilac-test tries input\0";
 
 /// The same for a smaller input that fails too.
 const SMALLER_MARK: &str = "lilac-test smaller input\0";
+
+/// All that is no part of what a test writes.
+const MARKS: [&str; 3] = [INPUT_MARK, SMALLER_MARK, LOOK_MARK];
 
 /// How long one made-up input may take.
 const LIMIT: Duration = Duration::from_secs(20);
@@ -94,23 +99,26 @@ pub struct Ended {
     input: Option<String>,
     /// The last smaller input that was found.
     smaller: Option<String>,
+    /// What it said it looked at, in order.
+    looks: Vec<Vec<u8>>,
     /// Whether it was stopped, since one input took too long.
     is_stopped: bool,
 }
 
-/// Runs the test `index` of `exe`, called `name`: why it failed, by `judge`,
-/// if it did.
+/// Runs the test `index` of `exe`, called `name`: what it said it looked at, `None` when
+/// that can't be read, or why it failed, by `judge`.
 pub fn run(
     exe: &Path,
     index: usize,
     name: &str,
     inputs: &Inputs,
     judge: impl Fn(&Ended) -> Result<(), String>,
-) -> Result<(), String> {
+) -> Result<Option<Vec<Vec<u8>>>, String> {
     let words = inputs.words();
     let first = start(exe, index, &words, LIMIT)?;
     let Err(report) = judge(&first) else {
-        return Ok(());
+        let is_whole = !super::test::holds_torn_mark(&first.stderr);
+        return Ok(is_whole.then_some(first.looks));
     };
     let Some(input) = first.input else {
         return Err(report);
@@ -198,6 +206,7 @@ fn start(exe: &Path, index: usize, words: &str, limit: Duration) -> Result<Ended
         },
         input: marks.input,
         smaller: marks.smaller,
+        looks: marks.looks,
         is_stopped: marks.is_stopped,
     })
 }
@@ -209,6 +218,7 @@ struct Marks {
     text: Vec<u8>,
     input: Option<String>,
     smaller: Option<String>,
+    looks: Vec<Vec<u8>>,
     is_stopped: bool,
     /// What came last and may be the start of a mark.
     rest: Vec<u8>,
@@ -219,27 +229,29 @@ impl Marks {
     fn take(&mut self, bytes: &[u8]) {
         self.rest.extend_from_slice(bytes);
         loop {
-            let marks = [(INPUT_MARK, false), (SMALLER_MARK, true)];
-            let first = marks
+            let first = MARKS
                 .iter()
-                .filter_map(|&(mark, is_smaller)| {
-                    find(&self.rest, mark.as_bytes()).map(|at| (at, mark.len(), is_smaller))
-                })
+                .filter_map(|mark| find(&self.rest, mark.as_bytes()).map(|at| (at, *mark)))
                 .min();
-            let Some((at, length, is_smaller)) = first else {
+            let Some((at, mark)) = first else {
                 break;
             };
-            let from = at + length;
+            let from = at + mark.len();
             let Some(end) = self.rest[from..].iter().position(|&byte| byte == 0) else {
                 // The rest of it is still to come.
                 return;
             };
-            let input = String::from_utf8_lossy(&self.rest[from..from + end]).into_owned();
-            let input = Some(input).filter(|input| !input.is_empty());
-            if is_smaller {
-                self.smaller = input;
+            let said = self.rest[from..from + end].to_vec();
+            if mark == LOOK_MARK {
+                self.looks.push(said);
             } else {
-                self.input = input;
+                let input = String::from_utf8_lossy(&said).into_owned();
+                let input = Some(input).filter(|input| !input.is_empty());
+                if mark == SMALLER_MARK {
+                    self.smaller = input;
+                } else {
+                    self.input = input;
+                }
             }
             self.text.extend_from_slice(&self.rest[..at]);
             self.rest.drain(..=from + end);
@@ -251,7 +263,7 @@ impl Marks {
             .rev()
             .find(|&length| {
                 let end = &self.rest[self.rest.len() - length..];
-                INPUT_MARK.as_bytes().starts_with(end) || SMALLER_MARK.as_bytes().starts_with(end)
+                MARKS.iter().any(|mark| mark.as_bytes().starts_with(end))
             })
             .unwrap_or(0);
         let whole = self.rest.len() - kept;

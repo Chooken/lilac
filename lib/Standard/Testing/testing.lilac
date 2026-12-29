@@ -24,6 +24,7 @@ run: function () nothing {
 
             index: @bit_native = test_index((ref text) as ref unknown as ref @bit8, length, count)
             test: ref function () nothing = @test_function(index)
+            tells_looks = true
             current_test = @ptr_to_address(test as ref unknown)
             test()
             return
@@ -43,6 +44,19 @@ run: function () nothing {
 private {
     // The address of the test that this thread runs, for `for_any`. 0 for none.
     current_test: thread_local @bit_native = 0x0
+
+    // Writes `mark`, `said` and a zero for `lilac test`, at once, so that nothing another thread
+    // writes gets between. When that is too long, `mark` goes alone, so that at least it is whole.
+    write_mark: function (mark: @byte_buffer, said: Format) nothing {
+        whole: String = $"{mark}{said}\0"
+
+        if whole.bytes().get_count() > MOST_AT_ONCE {
+            write_at_once(mark)
+            whole = $"{said}\0"
+        }
+
+        write_at_once(whole.bytes().unsafe_slice())
+    }
 }
 
 /// Fails the test, saying `message`: for code a test must not reach.
@@ -96,7 +110,7 @@ expect_text: function (actual: Format, expected: @byte_buffer) nothing {
 /// ```
 expect_panic: function (message: Format) nothing {
     // `lilac test` reads this back from standard error.
-    Io.print_error($"lilac-test expects panic\0{message}\0")
+    write_mark("lilac-test expects panic\0", message)
 }
 
 /// Like `expect_panic`, for one of the checks a `release-unsafe` build leaves

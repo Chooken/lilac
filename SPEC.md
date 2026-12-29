@@ -2971,9 +2971,18 @@ test "adding two numbers" {
   runs, since what is behind those can change unseen. The `lilac.toml` of a
   library or a project may say otherwise of its own functions, under `[test]`:
   `repeatable` lists those that give a test the same answer every time,
-  whatever they call, and `varying` functions and global variables that
-  don't, though they call nothing. Where a function is in its file doesn't
+  whatever they call or say what they look at (below), and `varying` functions and
+  global variables that don't, though they call nothing. Where a function is in its file doesn't
   count, but for a test that uses `@trace_site`.
+
+- **A test may say what it looks at outside**, so that it is skipped while that is as it
+  was too. The runtime writes, to standard error, `lilac-test looks at`, a NUL, a word, a space, the path and a NUL:
+  before it reads a file `contents`, before it lists a folder `names`, before it moves something `tree`, before it asks
+  whether anything is there `kind`, or its size and times too `about`, and for the folder it works in
+  `here` and an empty path. After it wrote, made, removed or renamed something it writes `makes` and the path: from then
+  on what is there, and in it, is the test's own. `lilac test` notes what all of that was before the test began, by contents, and
+  a word it doesn't know makes the test always run, as does a part of a mark. Each mark is one write, since a test may have several threads. `Standard`'s functions for files and folders do this; what a
+  program reads that the test starts, or C code, can't be known, so such a test always runs.
 
 ## 9. Foreign functions and async
 

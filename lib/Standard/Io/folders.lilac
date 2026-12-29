@@ -141,7 +141,13 @@ exists: function (path: Format) found: Bool {
 
     found = false
 
-    if path_info(path) -> info: PathInfo {
+    buffer: PathBuffer.empty()
+
+    buffer.format(path) else {
+        return
+    }
+
+    if Os.path_kind(buffer.text()) -> _kind: PathKind {
         found = true
     }
 }
@@ -239,8 +245,8 @@ private {
 
         found = false
 
-        if Os.path_info(path) -> info: PathInfo {
-            found = info.kind == .Folder
+        if Os.path_kind(path) -> kind: PathKind {
+            found = kind == .Folder
         }
     }
 

@@ -2995,6 +2995,23 @@ the smallest that fails in the same place, as code to paste into a test. The pla
   - [Rules mined from pull requests](https://arxiv.org/html/2308.14687v2) went wrong in a third of cases. Among the
     reasons were types they didn't know and arguments that changed. So a name is looked up with its type here, and arguments are left alone.
 
+### 23.4 A test that only reads files is skipped too
+
+A test that passed is skipped while its code and all it looked at outside are as they were. The plan, what others do and each odd case: `docs/files-tests-read-plan.md`.
+
+| | Tests | Skipped before | Skipped now | Every test | A second run |
+|---|---:|---:|---:|---:|---:|
+| The Lost Grammar | 326 | 176 | 289 | 173 s | 11 s |
+| Waffle | 481 | 255 | 297 | 102 s | 118 s, then 60 to 80 s |
+
+- **The times** are of a computer that others used too, so they only say how large the difference is.
+- **The program under test says what it looks at**, on standard error, and `lilac test` goes by what the files hold: all that The Lost Grammar's tests read is 11 MB.
+- **What counts is what was there before the test began.** So a test that writes a file and reads it again is skipped as well. What it looks at for the first time, just after somebody
+  changed it, is only known after one more run: 38 of Waffle's tests.
+- **Checked** with 28 edits that could fool it, against a run of every test each time (`tests/files_tests_read.rs`), and in The Lost Grammar with a changed character and a
+  changed solid: the four tests that read those ran besides the 37 that always do, and the same five failed as with `--all`.
+- **What always runs in Waffle** mostly uses SDL. A library over C can take part with a list of its own in `lilac.toml`.
+
 ## Stage 25: Less copying, and the rest of the review
 
 ### 25.1 The book and the spec

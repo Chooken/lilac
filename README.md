@@ -317,9 +317,10 @@ each in its own process, in parallel, and prints each result, the output
 of every failure and a summary; it exits 1 when one fails. `--filter=TEXT`
 (repeatable) runs only the tests whose name or namespace contains a
 `TEXT`. A test that passed is skipped while nothing it reaches changes,
-unless it reads something outside the program (a file, a clock, the
+nor any file or folder it looks at,
+unless it reads something else outside the program (a clock, the
 environment, C): the summary counts the skipped ones, `--all` runs them too,
-and `--timings` lists why the others always run. A test
+and `--timings` lists why the others run. A test
 can try made-up inputs (`Testing.for_any`): `--seed=N` picks others and `--inputs=N` so many. Tests of mounted libraries are not run. `Standard`'s own tests
 are `tests/standard`.
 

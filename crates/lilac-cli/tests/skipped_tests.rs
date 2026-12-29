@@ -263,8 +263,9 @@ struct Group {
     runs: &'static [&'static str],
 }
 
-/// The tests that read the world.
-const ALWAYS: [&str; 2] = ["a file", "a variable that varies"];
+/// The test that reads the world. Which files one reads is known
+/// (`files_tests_read.rs`).
+const ALWAYS: [&str; 1] = ["a variable that varies"];
 
 const MAIN_FILE: &str = "src/main.lilac";
 const RULES_FILE: &str = "src/Rules/rules.lilac";
@@ -359,12 +360,12 @@ const GROUPS: &[Group] = &[
         runs: &["new", "where it is"],
     },
     Group {
-        what: "the world, which no number covers",
+        what: "what is outside the program",
         edits: &[
             ("weather.txt", "sun", "rain"),
             (MAIN_FILE, "mood: Int = 1", "mood: Int = 2"),
         ],
-        runs: &[],
+        runs: &["a file"],
     },
 ];
 
@@ -506,6 +507,8 @@ impl Project {
         let first = project.test(&[]);
         assert_eq!(first.failed, [""; 0], "{}", first.said);
         assert!(first.ran.len() > 20, "{}", first.said);
+        // The file is new, so what it was before a test is only known now.
+        project.test(&[]);
         Some(project)
     }
 }
@@ -524,7 +527,7 @@ fn an_edit_runs_only_the_tests_that_reach_it() {
     assert_eq!(project.test(&[]).ran, sorted(&ALWAYS), "nothing changed");
     for Group { what, edits, runs } in GROUPS {
         let (ran, _) = project.try_edits(what, edits);
-        assert_eq!(ran, sorted(&[&ALWAYS, *runs].concat()), "{what}");
+        assert_eq!(ran, sorted(&[&ALWAYS[..], runs].concat()), "{what}");
     }
 }
 

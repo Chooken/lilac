@@ -130,72 +130,11 @@ read: function (handle: Handle, buffer: ref unknown, length: @bit_native) result
 
 /// Opens the file at `path` (UTF-8).
 open: function (path: @byte_buffer, mode: OpenMode) result: Result[Handle, Error] {
-    match PLATFORM {
-        .Windows => {
-            access: @bit32 = Windows.GENERIC_READ
-            disposition: @bit32 = Windows.OPEN_EXISTING
-            match mode {
-                .Write => {
-                    access = Windows.GENERIC_WRITE
-                    disposition = Windows.CREATE_ALWAYS
-                }
-                .Append => {
-                    access = Windows.FILE_APPEND_DATA
-                    disposition = Windows.OPEN_ALWAYS
-                }
-                .ReadWrite => {
-                    access = @bit_or_32(Windows.GENERIC_READ, Windows.GENERIC_WRITE)
-                }
-            }
-            share: @bit32 = @bit_or_32(@bit_or_32(Windows.FILE_SHARE_READ, Windows.FILE_SHARE_WRITE), Windows.FILE_SHARE_DELETE)
-            text: SystemText.path(path) else -> why: Error {
-                result = .Error(why)
-                return
-            }
+    tell_look(if mode == .Write then .Kind else .Contents, path)
+    result = open_file(path, mode)
 
-            opened: ref unknown = Windows.CreateFileW(ref text.wide(), access, share, null(), disposition, Windows.FILE_ATTRIBUTE_NORMAL, null())
-            code: @bit32 = Windows.GetLastError()
-            if @ptr_to_address(opened) == Windows.INVALID_HANDLE_VALUE {
-                result = .Error(error_of_windows(code))
-            } else {
-                result = .Ok(Handle { value = @ptr_to_address(opened) })
-            }
-        }
-        .Linux => {
-            text: SystemText.path(path) else -> why: Error {
-                result = .Error(why)
-                return
-            }
-
-            flags: @bit32 = @bit_or_32(posix_open_flags(mode, Linux.O_RDONLY, Linux.O_WRONLY, Linux.O_RDWR, Linux.O_CREAT, Linux.O_TRUNC, Linux.O_APPEND), Linux.O_CLOEXEC)
-            opened: @bit_native = Linux.openat(Linux.AT_FDCWD, ref text.narrow(), flags, 0x1B6)
-            match linux_result(opened) {
-                .Ok -> descriptor: @bit_native {
-                    result = .Ok(Handle { value = descriptor })
-                }
-                .Error -> why: Error {
-                    result = .Error(why)
-                }
-            }
-        }
-        .Darwin => {
-            text: SystemText.path(path) else -> why: Error {
-                result = .Error(why)
-                return
-            }
-
-            flags: @bit32 = @bit_or_32(posix_open_flags(mode, MacOs.O_RDONLY, MacOs.O_WRONLY, MacOs.O_RDWR, MacOs.O_CREAT, MacOs.O_TRUNC, MacOs.O_APPEND), MacOs.O_CLOEXEC)
-            mode_bits: @bit32 = 0x1B6
-            opened: @bit32 = MacOs.open(ref text.narrow(), flags, mode_bits)
-            code: @bit32 = MacOs.errno()
-            if opened == 0xFFFFFFFF {
-                result = .Error(error_of_errno(code))
-            } else {
-                result = .Ok(Handle { value = @extend_zero(opened) })
-            }
-        }
-    } else {
-        result = .Error(.Unsupported)
+    if mode != .Read and result.is_ok() {
+        tell_look(.Makes, path)
     }
 }
 
@@ -228,45 +167,11 @@ close: function (handle: Handle) error: Optional[Error] {
 /// Removes the file at `path` (UTF-8). A file still open elsewhere goes
 /// once the last handle to it closes.
 remove_file: function (path: @byte_buffer) error: Optional[Error] {
-    error = .None
-    match PLATFORM {
-        .Windows => {
-            text: SystemText.path(path) else -> why: Error {
-                error = .Some(why)
-                return
-            }
+    tell_look(.Kind, path)
+    error = unlink_file(path)
 
-            ok: @bit32 = Windows.DeleteFileW(ref text.wide())
-            code: @bit32 = Windows.GetLastError()
-            if ok == Windows.FALSE {
-                error = .Some(error_of_windows(code))
-            }
-        }
-        .Linux => {
-            text: SystemText.path(path) else -> why: Error {
-                error = .Some(why)
-                return
-            }
-
-            result: @bit_native = Linux.unlinkat(Linux.AT_FDCWD, ref text.narrow(), 0x0)
-            if Linux.is_error(result) {
-                error = .Some(error_of_errno(Linux.errno_of(result)))
-            }
-        }
-        .Darwin => {
-            text: SystemText.path(path) else -> why: Error {
-                error = .Some(why)
-                return
-            }
-
-            removed: @bit32 = MacOs.unlink(ref text.narrow())
-            code: @bit32 = MacOs.errno()
-            if removed == 0xFFFFFFFF {
-                error = .Some(error_of_errno(code))
-            }
-        }
-    } else {
-        error = .Some(.Unsupported)
+    if error.is_none() {
+        tell_look(.Makes, path)
     }
 }
 
@@ -356,6 +261,119 @@ size: function (handle: Handle) result: Result[@bit64, Error] {
 }
 
 private {
+
+    open_file: function (path: @byte_buffer, mode: OpenMode) result: Result[Handle, Error] {
+        match PLATFORM {
+            .Windows => {
+                access: @bit32 = Windows.GENERIC_READ
+                disposition: @bit32 = Windows.OPEN_EXISTING
+                match mode {
+                    .Write => {
+                        access = Windows.GENERIC_WRITE
+                        disposition = Windows.CREATE_ALWAYS
+                    }
+                    .Append => {
+                        access = Windows.FILE_APPEND_DATA
+                        disposition = Windows.OPEN_ALWAYS
+                    }
+                    .ReadWrite => {
+                        access = @bit_or_32(Windows.GENERIC_READ, Windows.GENERIC_WRITE)
+                    }
+                }
+                share: @bit32 = @bit_or_32(@bit_or_32(Windows.FILE_SHARE_READ, Windows.FILE_SHARE_WRITE), Windows.FILE_SHARE_DELETE)
+                text: SystemText.path(path) else -> why: Error {
+                    result = .Error(why)
+                    return
+                }
+
+                opened: ref unknown = Windows.CreateFileW(ref text.wide(), access, share, null(), disposition, Windows.FILE_ATTRIBUTE_NORMAL, null())
+                code: @bit32 = Windows.GetLastError()
+                if @ptr_to_address(opened) == Windows.INVALID_HANDLE_VALUE {
+                    result = .Error(error_of_windows(code))
+                } else {
+                    result = .Ok(Handle { value = @ptr_to_address(opened) })
+                }
+            }
+            .Linux => {
+                text: SystemText.path(path) else -> why: Error {
+                    result = .Error(why)
+                    return
+                }
+
+                flags: @bit32 = @bit_or_32(posix_open_flags(mode, Linux.O_RDONLY, Linux.O_WRONLY, Linux.O_RDWR, Linux.O_CREAT, Linux.O_TRUNC, Linux.O_APPEND), Linux.O_CLOEXEC)
+                opened: @bit_native = Linux.openat(Linux.AT_FDCWD, ref text.narrow(), flags, 0x1B6)
+                match linux_result(opened) {
+                    .Ok -> descriptor: @bit_native {
+                        result = .Ok(Handle { value = descriptor })
+                    }
+                    .Error -> why: Error {
+                        result = .Error(why)
+                    }
+                }
+            }
+            .Darwin => {
+                text: SystemText.path(path) else -> why: Error {
+                    result = .Error(why)
+                    return
+                }
+
+                flags: @bit32 = @bit_or_32(posix_open_flags(mode, MacOs.O_RDONLY, MacOs.O_WRONLY, MacOs.O_RDWR, MacOs.O_CREAT, MacOs.O_TRUNC, MacOs.O_APPEND), MacOs.O_CLOEXEC)
+                mode_bits: @bit32 = 0x1B6
+                opened: @bit32 = MacOs.open(ref text.narrow(), flags, mode_bits)
+                code: @bit32 = MacOs.errno()
+                if opened == 0xFFFFFFFF {
+                    result = .Error(error_of_errno(code))
+                } else {
+                    result = .Ok(Handle { value = @extend_zero(opened) })
+                }
+            }
+        } else {
+            result = .Error(.Unsupported)
+        }
+    }
+
+    unlink_file: function (path: @byte_buffer) error: Optional[Error] {
+        error = .None
+        match PLATFORM {
+            .Windows => {
+                text: SystemText.path(path) else -> why: Error {
+                    error = .Some(why)
+                    return
+                }
+
+                ok: @bit32 = Windows.DeleteFileW(ref text.wide())
+                code: @bit32 = Windows.GetLastError()
+                if ok == Windows.FALSE {
+                    error = .Some(error_of_windows(code))
+                }
+            }
+            .Linux => {
+                text: SystemText.path(path) else -> why: Error {
+                    error = .Some(why)
+                    return
+                }
+
+                result: @bit_native = Linux.unlinkat(Linux.AT_FDCWD, ref text.narrow(), 0x0)
+                if Linux.is_error(result) {
+                    error = .Some(error_of_errno(Linux.errno_of(result)))
+                }
+            }
+            .Darwin => {
+                text: SystemText.path(path) else -> why: Error {
+                    error = .Some(why)
+                    return
+                }
+
+                removed: @bit32 = MacOs.unlink(ref text.narrow())
+                code: @bit32 = MacOs.errno()
+                if removed == 0xFFFFFFFF {
+                    error = .Some(error_of_errno(code))
+                }
+            }
+        } else {
+            error = .Some(.Unsupported)
+        }
+    }
     /// A null pointer.
     null: function () ref unknown => @address_to_ptr(0x0)
 

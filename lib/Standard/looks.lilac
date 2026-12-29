@@ -1,0 +1,99 @@
+// Telling `lilac test` what a test looks at outside the program, so that it can skip the test
+// while that is as it was. `lilac test` reads this from standard error, as `SPEC.md` has it.
+//
+// **Every function of `Os` that takes a path and is `repeatable` in `lilac.toml` says so here**: what
+// it looks at before it does its work, and what it made after that went well.
+
+using Standard.Os as Os
+
+private {
+    // Whether `lilac test` runs this program. Set once, before the test begins.
+    tells_looks: Bool = false
+
+    // What a function does at a path. All but `Makes` are a look, whose answer may be
+    // another one next time.
+    Look: either {
+        // Reads the file.
+        Contents
+        // Lists the folder.
+        Names
+        // Takes it along with all that is in it.
+        Tree
+        // Whether anything is there, and whether that is a file or a folder.
+        Kind
+        // Its size and times too.
+        About
+        // Which folder the program works in. The path is empty.
+        Here
+        // Not a look: what is there and in it is the test's own from now on.
+        Makes
+    }
+
+    tell_look: function (look: Look, path: @byte_buffer) nothing {
+        if tells_looks {
+            write_look(look, path)
+        }
+    }
+
+    write_look: function (look: Look, path: @byte_buffer) nothing {
+        // The system reads a path up to a zero.
+        bytes: UnsafeSlice[Byte] = path
+        length: Int = 0
+
+        loop if length < bytes.get_count() and bytes.get(length) != 0 {
+            length += 1
+        }
+
+        // It leads nowhere, whatever is on the disk.
+        if length == 0 and look != .Here {
+            return
+        }
+
+        name: @byte_buffer = match look {
+            .Contents => "contents "
+            .Names => "names "
+            .Tree => "tree "
+            .Kind => "kind "
+            .About => "about "
+            .Here => "here "
+            .Makes => "makes "
+        }
+
+        mark: Mark = Mark { bytes = @array(@bit8, 4096) {}, length = 0 }
+        mark.add("lilac-test looks at\0")
+
+        // A word that `lilac test` doesn't know has the test always run.
+        if mark.length + name_length(name) + length + 1 > MOST_AT_ONCE {
+            mark.add("long ")
+        } else {
+            mark.add(name)
+            mark.add(bytes.slice(Range.of(0, length)))
+        }
+
+        mark.add("\0")
+        write_at_once(UnsafeSlice[Byte].new(ref @array_at(ref mark.bytes, 0x0) as ref unknown as ref Byte, mark.length))
+    }
+
+    name_length: function (name: @byte_buffer) Int => Int { data = @byte_buffer_len(name) }
+
+    // How many bytes a pipe takes whole, whatever other threads write there: POSIX promises 512,
+    // which is all that macOS gives.
+    MOST_AT_ONCE: Int => if Os.PLATFORM == .Darwin then 512 else 4096
+
+    // A mark for `lilac test`, put together before it is written: in pieces, those of two threads
+    // could mix.
+    Mark: structure {
+        bytes: @array(@bit8, 4096)
+        length: Int
+
+        add: function (self, part: @byte_buffer) nothing {
+            @memcpy(ref @array_at(ref self.bytes, self.length.data) as ref unknown, ref @byte_buffer_ptr(part) as ref unknown, @byte_buffer_len(part))
+            self.length += Int { data = @byte_buffer_len(part) }
+        }
+    }
+
+    // Writes `part` to standard error, whole when it has no more than `MOST_AT_ONCE` bytes.
+    write_at_once: function (part: @byte_buffer) nothing {
+        _failed: Optional[Os.Error] = Os.write_all(Os.standard_error(), ref @byte_buffer_ptr(part) as ref unknown, @byte_buffer_len(part))
+    }
+}
