@@ -1,0 +1,194 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Json
+
+/// A file of code in a [Workspace].
+CodeFile: structure {
+    private {
+        state: Shared[WorkspaceState]
+        path: String
+    }
+
+    /// Its whole path, with `/` between its parts.
+    get_path: function (self: readonly CodeFile) String => self.path
+
+    /// Has the compiler read `text` in place of what the file holds, such as what somebody is
+    /// typing. The file on the disk stays as it is.
+    set_text: function (self, text: String) nothing {
+        state: ref WorkspaceState = ref self.state.value()
+        document: JsonObject = JsonObject.new()
+        document.set("uri", .Text(address_of(self.path)))
+        params: JsonObject = JsonObject.new()
+
+        if state.texts.get(self.path) -> open: ref OpenText {
+            open.text = text
+            open.version += 1
+            document.set("version", .from_int(open.version))
+
+            change: JsonObject = JsonObject.new()
+            change.set("text", .Text(text))
+            changes: List[JsonValue] = List[JsonValue].new()
+            changes.add(.Object(change))
+
+            params.set("textDocument", .Object(document))
+            params.set("contentChanges", .Array(changes))
+            state.tell_change("textDocument/didChange", params)
+            return
+        }
+
+        state.texts.add(self.path, OpenText { text = text, version = 1 })
+        document.set("languageId", .Text("lilac"))
+        document.set("version", .from_int(1))
+        document.set("text", .Text(text))
+        params.set("textDocument", .Object(document))
+        state.tell_change("textDocument/didOpen", params)
+    }
+
+    /// Goes back to what the file holds on the disk.
+    use_saved_text: function (self) nothing {
+        state: ref WorkspaceState = ref self.state.value()
+
+        if not state.texts.contains(self.path) {
+            return
+        }
+
+        state.texts.remove(self.path)
+        state.tell_change("textDocument/didClose", self.params())
+    }
+
+    /// The text that the compiler reads: that of `set_text`, else the file's. Fails when the file
+    /// can't be read.
+    get_text: function (self: readonly CodeFile) text: String else error: Error {
+        if self.state.read().texts.read(self.path) -> open: readonly OpenText {
+            text = open.text
+            return
+        }
+
+        text = read_file(self.path) else fail
+    }
+
+    /// Asks what can stand at `place`: behind a point the fields and functions of what is before
+    /// it, elsewhere all names that can be used there.
+    ask_members: function (self, place: CodePlace) question: Question[List[Member]] {
+        // It says what can stand in a text only when it was given that text.
+        if not self.state.read().texts.contains(self.path) {
+            if self.get_text() -> text: String {
+                self.set_text(text)
+            }
+        }
+
+        params: JsonObject = self.params_at(place)
+        id: Int = self.state.value().ask("textDocument/completion", params)
+        question = Question[List[Member]] { state = self.state, id = id, reader = ref members_in }
+    }
+
+    /// Asks where the name at `place` is declared. There can be several: a hole in a text leads to
+    /// a function for each type it is used with. There are none when no name is there.
+    ///
+    /// While the project is being checked, the answer comes after that.
+    ask_definition: function (self, place: CodePlace) question: Question[List[Definition]] {
+        params: JsonObject = self.params_at(place)
+        id: Int = self.state.value().ask_checked("textDocument/definition", params)
+        question = Question[List[Definition]] {
+            state = self.state
+            id = id
+            reader = ref definitions_in
+        }
+    }
+
+    private {
+        params: function (self: readonly CodeFile) params: JsonObject {
+            document: JsonObject = JsonObject.new()
+            document.set("uri", .Text(address_of(self.path)))
+            params = JsonObject.new()
+            params.set("textDocument", .Object(document))
+        }
+
+        params_at: function (self: readonly CodeFile, place: CodePlace) params: JsonObject {
+            params = self.params()
+            params.set("position", .Object(place.to_json()))
+        }
+    }
+}
+
+/// Something that a [Workspace] was asked. The answer comes a little later:
+///
+/// ```
+/// // In every frame:
+/// if question.take() -> members: List[Member] {
+///     menu.show(members)
+/// }
+/// ```
+///
+/// Dropping it takes the question back.
+Question[T]: structure {
+    private {
+        state: Shared[WorkspaceState]
+        id: Int
+        reader: ref function (answer: readonly JsonValue) T
+    }
+
+    /// The answer, once. Fails until it is there, and after it was taken.
+    take: function (self) answer: T else nothing {
+        json: JsonValue = self.state.value().answer(self.id) else fail
+        answer = self.reader(json)
+    }
+
+    /// The answer, waited for at most so long. Fails when it isn't there by then.
+    wait: function (self, milliseconds: Int) answer: T else nothing {
+        until: Uint64 = time_after(milliseconds)
+
+        loop {
+            if self.take() -> found: T {
+                answer = found
+                return
+            }
+
+            if not self.state.value().wait_until(until) {
+                fail
+            }
+        }
+    }
+
+    @on_drop: function (self) nothing {
+        self.state.value().asked.remove(self.id)
+    }
+}
+
+private {
+    members_in: function (answer: readonly JsonValue) members: List[Member] {
+        members = List[Member].new()
+        items: readonly List[JsonValue] = answer.as_array() else {
+            return
+        }
+
+        row: Int = 0
+        loop if row < items.get_count() {
+            members.add(Member.from_json(items.read(row)))
+            row += 1
+        }
+    }
+
+    definitions_in: function (answer: readonly JsonValue) definitions: List[Definition] {
+        definitions = List[Definition].new()
+
+        if Definition.from_json(answer) -> only: Definition {
+            definitions.add(only)
+            return
+        }
+
+        items: readonly List[JsonValue] = answer.as_array() else {
+            return
+        }
+
+        row: Int = 0
+        loop if row < items.get_count() {
+            if Definition.from_json(items.read(row)) -> definition: Definition {
+                definitions.add(definition)
+            }
+
+            row += 1
+        }
+    }
+}

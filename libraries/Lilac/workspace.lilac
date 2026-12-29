@@ -1,0 +1,164 @@
+using Standard
+using Standard.C
+using Standard.Collections
+using Standard.Io
+using Standard.Json
+
+/// Something that a [Workspace] has to say.
+News: either {
+    /// A check has ended. These are all problems there are now, and none when all is well.
+    Problems: List[Problem]
+    /// The compiler made a mistake of its own. What it said before still holds, and it goes on
+    /// with the next change. The text says what happened, for whoever mends compilers.
+    CompilerFailed: String
+}
+
+/// A project that the Lilac compiler holds open: it checks the project again after each
+/// change, and answers questions about it.
+///
+/// The compiler works on threads of its own. Nothing here waits for it, but `open` for a
+/// moment, and what has `wait` in its name.
+///
+/// ```
+/// code: Workspace = Workspace.open("games/lamp") else -> problem: OpenProblem {
+///     print_line($"{problem}")
+///     return
+/// }
+///
+/// // In every frame:
+/// loop if code.next_news() -> news: News {
+///     match news {
+///         .Problems -> found: List[Problem] => show(found)
+///         .CompilerFailed -> why: String => print_line(why)
+///     }
+/// }
+/// ```
+///
+/// Copies are the same workspace. It closes itself with the last one, and with
+/// the last [CodeFile] and
+/// [Question] of it.
+///
+/// It only reads. `lilac build` makes the program, from what is saved.
+Workspace: structure {
+    private {
+        state: Shared[WorkspaceState]
+    }
+
+    /// Opens the project in `folder`, the one with its `lilac.toml`, with the compiler that
+    /// [CompilerPlace.find] finds. Its first check begins at once.
+    open: function (folder: readonly String) workspace: Workspace else problem: OpenProblem {
+        place: CompilerPlace = CompilerPlace.find() else {
+            problem = .NoCompiler("neither LILAC_LIBRARY nor PATH leads to one")
+            fail
+        }
+
+        workspace = Workspace.open_with(folder, place) else fail
+    }
+
+    /// Opens the project in `folder` with the compiler at `place`.
+    open_with: function (
+        folder: readonly String,
+        place: readonly CompilerPlace
+    ) workspace: Workspace else problem: OpenProblem {
+        workspace = Workspace.open_planted(folder, place, "", "") else fail
+    }
+
+    /// The project's folder, as a whole path with `/` between its parts.
+    folder: function (self: readonly Workspace) String => self.state.read().folder
+
+    /// What is new, the oldest first. Fails when nothing is.
+    next_news: function (self) news: News else nothing {
+        state: ref WorkspaceState = ref self.state.value()
+        state.listen(0)
+        news = state.take_news() else fail
+    }
+
+    /// The next news, waited for at most so long. Fails when there are none by then.
+    wait_for_news: function (self, milliseconds: Int) news: News else nothing {
+        state: ref WorkspaceState = ref self.state.value()
+        until: Uint64 = time_after(milliseconds)
+
+        loop {
+            state.listen(0)
+
+            if state.take_news() -> found: News {
+                news = found
+                return
+            }
+
+            if not state.wait_until(until) {
+                fail
+            }
+        }
+    }
+
+    /// Whether the project is being checked, or is about to be. Then the last problems may be
+    /// older than the code.
+    is_checking: function (self: readonly Workspace) Bool => self.state.read().is_checking
+
+    /// Says that files changed on the disk, so that the project is checked again. The
+    /// workspace doesn't look by itself.
+    look_again: function (self) nothing {
+        self.state.value().look_again()
+    }
+
+    /// The file at `path`, which counts from the project's folder. Fails when it isn't there.
+    file: function (self, path: readonly String) file: CodeFile else nothing {
+        whole: String = path
+
+        if not is_whole(whole) {
+            whole = $"{self.folder()}/{path}"
+        }
+
+        whole = whole_path(whole)
+
+        if not exists(whole) {
+            fail
+        }
+
+        file = CodeFile { state = self.state, path = whole }
+    }
+
+    private {
+        // With a mistake in the compiler, which only one built for tests makes.
+        open_planted: function (
+            folder: readonly String,
+            place: readonly CompilerPlace,
+            planted: String,
+            name: String
+        ) workspace: Workspace else problem: OpenProblem {
+            compiler: Compiler = Compiler.load(place.library) else fail
+            number: CUlongLong = compiler.open()
+
+            if number == 0 {
+                problem = .NoStart("the system gives it no thread")
+                fail
+            }
+
+            state: WorkspaceState = WorkspaceState {
+                compiler = @move(compiler)
+                number = number
+                folder = whole_path(folder)
+                next_id = 1
+                asked = Map[Int, Optional[JsonValue]].new()
+                problems = Map[String, List[Problem]].new()
+                news = List[News].new()
+                texts = Map[String, OpenText].new()
+                changes = 0
+                is_checking = true
+                held = List[HeldQuestion].new()
+            }
+
+            options: JsonObject = JsonObject.new()
+            options.set("reportChecks", .Bool(true))
+            options.set("bundledLibraries", .Text(whole_path(place.bundled_libraries)))
+
+            if planted != "" {
+                options.set(planted, .Text(name))
+            }
+
+            state.begin(options) else fail
+            workspace = Workspace { state = Shared[WorkspaceState].new(@move(state)) }
+        }
+    }
+}

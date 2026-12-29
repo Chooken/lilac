@@ -41,6 +41,11 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Tests.** `Threads/contained.lilac`, `tests/contained` and `tests/run/contained_*`. `lock_models.rs` and
   `channel_model.rs` model a thread that dies.
 
+## `Io.current_folder` (31.1)
+
+The folder that a program works in, for telling another program, or a library, where a file is. `Os.current_folder`
+is the call below it. See `tests/standard/src/Io/folders.lilac`.
+
 ## `UnsafeSlice.unsafe_get` (29.2)
 
 An element without a check, for code that has just made one. `List.get` and `List.read` use it, so they check an index

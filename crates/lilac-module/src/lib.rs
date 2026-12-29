@@ -152,8 +152,8 @@ pub struct FileUnit {
     /// [`FileUnit::held`] but does not set this.)
     pub broken: bool,
     /// The file's `using` directives outside top-level conditionals, in
-    /// source order. A broken file has none, so loading never follows what a
-    /// half-read file seems to say.
+    /// source order. Once loaded, a broken file has only those that lead to a
+    /// folder.
     pub usings: Vec<Using>,
     /// The ones in the arms of its conditionals, whichever arm is picked:
     /// what any of them names is loaded.
@@ -185,12 +185,10 @@ impl FileUnit {
         let program = parser.parse_program(&mut diags);
         held.extend(diags.diagnostics().iter().cloned());
         let broken = parser.had_errors();
-        let (mut usings, mut arm_usings) = (Vec::new(), Vec::new());
-        if !broken {
-            usings = usings_of(&program.items, ns_path);
-            for item in &program.items {
-                collect_arm_usings(item, ns_path, &mut arm_usings);
-            }
+        let usings = usings_of(&program.items, ns_path);
+        let mut arm_usings = Vec::new();
+        for item in &program.items {
+            collect_arm_usings(item, ns_path, &mut arm_usings);
         }
         Self {
             name: name.to_owned(),
@@ -667,11 +665,24 @@ impl Loader<'_> {
         self.namespaces[ns].files.push(files.len());
 
         let mut failed = false;
+        if unit.broken {
+            self.keep_found(&mut unit.usings, fs);
+            self.keep_found(&mut unit.arm_usings, fs);
+        }
         for using in unit.usings.iter().chain(&unit.arm_usings) {
             failed |= self.reach_using(using, fs, diags);
         }
         files.push(unit);
         failed
+    }
+
+    /// Leaves out the `using`s of a broken file that lead to no folder: they may be
+    /// what recovery made of something else.
+    fn keep_found(&mut self, usings: &mut Vec<Using>, fs: &mut dyn Fs) {
+        let mut ignore = Diags::new();
+        usings.retain(|using| {
+            self.reach(&using.path, Some(using.span), fs, &mut ignore) == Reach::Loaded
+        });
     }
 
     /// Reaches a `using`'s target. Returns whether it is missing (`E025`,
@@ -1347,11 +1358,9 @@ mod tests {
     }
 
     #[test]
-    fn parse_broken_file_contributes_no_usings() {
-        // A file with a failed item must not contribute its `using`s: before
-        // item-level recovery a parse failure skipped scanning, so a broken
-        // file's import of a missing folder stayed silent (no `E025`). Recovery
-        // must preserve that strict-mode behavior.
+    fn a_broken_file_misses_no_folder() {
+        // A broken file's import of a missing folder stays silent (no `E025`):
+        // it may be what recovery made of something else.
         let root = PathBuf::from("proj");
         let mut fs = MemFs::new();
         fs.add(&root, "main.lilac", "broken: function (\nusing missing\n");
@@ -1369,6 +1378,24 @@ mod tests {
             .find(|file| file.name == "main.lilac")
             .expect("main file");
         assert!(main.usings.is_empty(), "{:?}", main.usings);
+    }
+
+    /// What else it says holds, or every name it uses would be unknown while a
+    /// line of it is being typed.
+    #[test]
+    fn a_broken_file_keeps_its_usings() {
+        let root = PathBuf::from("proj");
+        let mut fs = MemFs::new();
+        fs.add(&root, "main.lilac", "using util\nbroken: function (\n");
+        fs.add(&root.join("util"), "util.lilac", "a: @bit8 => 0x1\n");
+        let mut diags = Diags::new();
+        let project = load(&root, &mut fs, &mut diags).expect("load succeeds");
+        let main = project
+            .files
+            .iter()
+            .find(|file| file.name == "main.lilac")
+            .expect("main file");
+        assert_eq!(using_paths(main), ["util"]);
     }
 
     #[test]

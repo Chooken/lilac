@@ -117,7 +117,12 @@ impl Checker<'_> {
         let decided = parallel::change(&mut bodies, |_, bodies| {
             let mut rules = checker.layouts.copying.clone();
             let bodies = bodies.iter_mut();
-            let decided = bodies.map(|func| checker.decide_places(func, &mut rules));
+            let decided = bodies.map(|func| {
+                if checker.cancelled() {
+                    return Decided::default();
+                }
+                checker.decide_places(func, &mut rules)
+            });
             decided.collect::<Vec<_>>()
         });
         self.out.funcs = funcs;

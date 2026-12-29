@@ -301,6 +301,30 @@ test "path_info gives the kind, the size and the times" {
     clean(folder, names)
 }
 
+test "a path counts from the folder the program works in" {
+    here: String = current_folder() else -> error: Error {
+        fail_with($"current_folder failed: {error}")
+        return
+    }
+
+    name: @byte_buffer = "a-test-of-current-folder.txt"
+    write(name, "here")
+    expect(exists($"{here}/{name}"))
+
+    remove_file(name) else -> error: Error {
+        fail_with($"remove_file failed: {error}")
+    }
+
+    // One that has no room says so.
+    byte: @bit8 = 0x0
+
+    if Os.current_folder(ref byte, 1) -> length: Int {
+        fail_with($"a byte is enough for {length}")
+    } else -> error: Error {
+        expect(error == .InvalidInput)
+    }
+}
+
 test "the raw structures have the sizes C gives them" {
     expect_equal(@size_of(Os.Windows.BY_HANDLE_FILE_INFORMATION) as Int, 52)
     expect_equal(@size_of(Os.Windows.WIN32_FIND_DATAW) as Int, 592)

@@ -26,12 +26,13 @@
   on `inkwell`, `llvm-sys`, or link LLVM. The
   workspace denies `unsafe_code`, every other crate has
   `#![forbid(unsafe_code)]`, and `lilac-codegen-llvm` allows it in one
-  module, `address.rs` (one function: a `getelementptr`), and `lilac-alloc`,
-  which is one file; `crates/lilac-cli/tests/unsafe_code.rs` checks all of that.
+  module, `address.rs` (one function: a `getelementptr`), and `lilac-alloc` and
+  `lilac-c-api`, which are one file each; `crates/lilac-cli/tests/unsafe_code.rs` checks all of that.
 - **`lilac-alloc` is the compiler's memory allocator** (`lilac` and `lilac-lsp` name it
   as `#[global_allocator]`): size classes up to 1 KiB, two batches of free blocks a
   thread, a store all share; the rest is the system's. Nothing in it may allocate
-  or panic, so no `std` lock: macOS' allocates when first locked. A mistake there breaks the compiler anywhere, so every change needs its tests,
+  or panic, so no `std` lock: macOS' allocates when first locked. The library for other programs (`lilac-c-api`) doesn't use it: it would take a fifth
+  less processor time there, but gives nothing back when a workspace closes. A mistake there breaks the compiler anywhere, so every change needs its tests,
   in debug and release. To see whether one is to blame, take the two statics out.
 
 ## Runtime and symbols
@@ -1999,6 +2000,8 @@
   that site's file (`convert::trace_diagnostics`), linking back to the
   error, and the error lists the sites as related information. So a
   `@compile_error` in a library marks the user's call too.
+- A file with a syntax error keeps the `using`s that lead to a folder (`Loader::keep_found`), or every name
+  from them would be unknown while a line is being typed.
 - Diagnostics: a compile runs once no change has arrived for 200 ms (a
   deadline, so requests never postpone it), on the worker thread
   (`compile.rs`: a `Job` snapshots the documents, root and libraries), so
@@ -2174,6 +2177,30 @@
   copies each stage but `final`, the compile's result, which it moves in.
   `lilac-ir` is now also a `lilac-lsp` dependency (alongside the compiler
   crates).
+
+## The compiler as a library (`lilac-c-api`)
+
+- `lilac_compiler.dll` (`liblilac_compiler.so`, `.dylib`; stage 31) is the language server for
+  other programs: seven C functions (`crates/lilac-c-api/include/lilac_compiler.h`) that pass
+  JSON messages to `lilac_lsp::workspace::Workspace`, which runs `Server::main_loop` on a thread of its
+  own over `Connection::memory`. There is no second server: what it answers goes in `lilac-lsp`. It may not
+  link LLVM (`tests/c.rs` checks).
+- **C sees numbers, not addresses** (`OPEN`), so a closed workspace is only unknown. The unsafe
+  lines are the text C gives and the text it frees. Every function catches its panics (`caught`).
+- `Workspace::close` sets `Server::closing`, cancels the compile and joins both threads, since the
+  caller may unload the library then. **A thread or a long loop that doesn't look at the cancel flag
+  breaks that.** `serve` goes on with `main_loop` after a panic outside a compile.
+- `initializationOptions` has what only it needs (`server::Options`): `bundledLibraries`, since the program's
+  own folder says nothing there, and `reportChecks`, the notification `lilac/checked` with how many
+  changes a check knew of and what went wrong in the compiler. `lilac-lsp` sends nothing new without them.
+- `Config::planted` is a mistake for tests: a panic, or a check without end, at a function of a given
+  name. Only a compiler with debug assertions reads it (`plantedPanic`, `plantedEndless`, `LILAC_PLANTED_PANIC`).
+- `libraries/Lilac` is the safe wrapper: `Workspace`, `CodeFile`, `Question[T]`, `CompilerPlace`. It loads
+  the library while the program runs (`Runtime.load`), so on Linux it needs `--libc`. All that comes in goes through
+  `WorkspaceState.listen`; a question about the last check waits in `held` until that knows the
+  last change. Its `lilac.toml` makes it a project for its own tests,
+  which `crates/lilac-cli/tests/compiler_library.rs` runs, with `examples/workspace`.
+  `tests/program.c` uses the header, unloads the library and counts threads.
 
 ## Pipeline
 

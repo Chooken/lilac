@@ -485,7 +485,8 @@ impl Checker<'_> {
         }
         self.check_constants();
 
-        let is_sound = self.diags.error_count() == 0
+        let is_sound = !self.cancelled()
+            && self.diags.error_count() == 0
             && self.generics.failures.is_empty()
             && self.bad_constants.is_empty();
         if is_sound {

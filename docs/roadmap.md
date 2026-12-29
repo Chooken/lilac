@@ -2,7 +2,7 @@
 
 > Everything still to do, and nothing that is done (last tidied on
 > 2026-12-28). [The record of what is finished](roadmap-done.md) has stages
-> 0 to 10, 12 to 15, 20 to 22 and 24 to 28, plus the finished steps of 11, 16,
+> 0 to 10, 12 to 15, 20 to 22, 24 to 28 and 31, plus the finished steps of 11, 16,
 > 17, 23, 29 and 30. Steps keep their numbers when they move there.
 
 The goals behind it:
@@ -24,8 +24,7 @@ The goals behind it:
 | 29 | Debug, Release and `Map` are quick | nothing | L |
 | 23 | Quicker and better tests, and code that updates itself | nothing | L |
 | 30 | A panic can stay in its thread, and programs can start others | nothing | L |
-| 31 | The compiler is a library | nothing | M |
-| 32 | An API for tools that read and change code | 31 | XL |
+| 32 | An API for tools that read and change code | nothing | XL |
 | 33 | Profiling, from Waffle, for every program | 30.2 and 30.3 | XL |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
 | 18 | Android | 17's surface | XL |
@@ -38,8 +37,7 @@ CI is what shows it working.
 
 17 and 18 wait for hardware.
 
-**29 is next.** Everybody waits for it many times a day. Then 23, 30, 31, 32 and 33. None of them needs anybody.
-31 could come sooner, since the Rust compiler already survives its own panics.
+**23.2, 30, 32 and 33 are next.** None of them needs anybody.
 [The compiler in Lilac](self-host-plan.md) comes after these, and needs 29 to 31 first.
 
 ## Ground rules
@@ -171,18 +169,6 @@ other panic still ends the program.
   values. No old file is kept readable: shaders, world files and spell books are made again.
 - It was tried on a copy with 30.3, where all of Waffle's tests passed. The Lost Grammar's spell books use `binary` too.
 - It waits until nobody has unfinished changes in those files.
-
-## Stage 31: The compiler is a library
-
-### 31.1 A door to the Rust compiler (M)
-
-- A shared library with a small door for C: open a workspace, give it a message, take an answer, close it. The messages are the language
-  server's, which already works on them in memory and survives a panic.
-- Waffle opens it in place of starting `lilac check`. What the door lacks is found there, while it is cheap to change.
-- It reads and checks. Building goes on in a program beside it, so that a crash of LLVM can't take Waffle with it.
-- Its size and memory are measured in Waffle: checking Waffle's own editor takes 1 GB, and a game should take far less.
-- **Done when** Waffle shows errors, members and definitions through it, and a mistake planted in the compiler leaves Waffle running with
-  its last answers.
 
 ## Stage 32: An API for tools that read and change code
 

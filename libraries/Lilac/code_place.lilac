@@ -1,0 +1,86 @@
+using Standard
+using Standard.Json
+using Standard.Testing
+
+/// A place in a file of code.
+CodePlace: structure {
+    /// The line, from 1 on.
+    line: Int
+    /// How far into the line, from 1 on, as other tools for code count it: a letter outside the
+    /// first 65,536 of Unicode, such as an emoji, counts as two.
+    column: Int
+
+    /// The place of the letter at `index` in `text`.
+    of: function (text: readonly String, index: StringIndex) CodePlace =>
+        CodePlace.at_byte(text, index.get_offset())
+
+    /// The place of the letter that begins `count` bytes into `text`, or the
+    /// one after that when none begins there.
+    at_byte: function (text: readonly String, count: Int) place: CodePlace {
+        place = CodePlace { line = 1, column = 1 }
+        letters: StringScalarView = text.scalars()
+        offset: Int = 0
+
+        loop if letters.next() -> letter: Scalar {
+            if offset >= count {
+                return
+            }
+
+            offset += letter.utf8_length()
+            place.go_past(letter)
+        }
+    }
+
+    /// Where the place is in `text`. A column past the end of its line is that
+    /// end, and a line past the last one the end of the text.
+    index_in: function (self: CodePlace, text: readonly String) index: StringIndex {
+        index = text.start_index()
+        place: CodePlace = CodePlace { line = 1, column = 1 }
+
+        loop if index != text.end_index() {
+            next: StringIndex = text.index_after(index)
+            letters: String = text.slice(StringRange.of(index, next))
+
+            is_there: Bool = place.column >= self.column or letters.ends_with("\n")
+
+            if place.line == self.line and is_there {
+                return
+            }
+
+            scalars: StringScalarView = letters.scalars()
+            loop if scalars.next() -> letter: Scalar {
+                place.go_past(letter)
+            }
+
+            index = next
+        }
+    }
+
+    @format: function (self: readonly CodePlace, out: ref Formatter) nothing {
+        out.write($"{self.line}:{self.column}")
+    }
+
+    private {
+        go_past: function (self, letter: Scalar) nothing {
+            if letter == '\n' {
+                self.line += 1
+                self.column = 1
+                return
+            }
+
+            self.column += if letter.value() < 0x10000 then 1 else 2
+        }
+
+        // As a message has it, where both begin at 0.
+        from_json: function (json: readonly JsonValue) CodePlace => CodePlace {
+            line = int_in(json, "line") + 1
+            column = int_in(json, "character") + 1
+        }
+
+        to_json: function (self: CodePlace) json: JsonObject {
+            json = JsonObject.new()
+            json.set("line", .from_int((self.line - 1).max(0)))
+            json.set("character", .from_int((self.column - 1).max(0)))
+        }
+    }
+}

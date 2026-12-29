@@ -284,10 +284,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "lilac-c-api"
+version = "0.2.0"
+dependencies = [
+ "lilac-lsp",
+]
+
+[[package]]
 name = "lilac-cli"
 version = "0.2.0"
 dependencies = [
  "lilac-alloc",
+ "lilac-c-api",
  "lilac-codegen",
  "lilac-codegen-llvm",
  "lilac-driver",

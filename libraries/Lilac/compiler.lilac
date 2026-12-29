@@ -1,0 +1,86 @@
+using Standard
+using Standard.C
+using Standard.Runtime as Runtime
+
+private {
+    // The library's functions (`crates/lilac-c-api/include/lilac_compiler.h`), loaded.
+    Compiler: structure {
+        open_workspace: ref export function () CUlongLong
+        send_message: ref export function (CUlongLong, CString, Uint) CBool
+        receive_message: ref export function (CUlongLong, CUint) CString
+        is_running: ref export function (CUlongLong) CBool
+        free_message: ref export function (CString) nothing
+        close_workspace: ref export function (CUlongLong) nothing
+        // The functions are in it, so it goes last.
+        library: Runtime.Library
+
+        load: function (path: readonly String) compiler: Compiler else problem: OpenProblem {
+            library: Runtime.Library = Runtime.load(path) else {
+                problem = .NoCompiler(path)
+                fail
+            }
+
+            compiler = Compiler.of(@move(library)) else {
+                problem = .OtherVersion(path)
+                fail
+            }
+        }
+
+        // Fails when a function is missing, or the library has another version of them.
+        of: function (library: Runtime.Library) compiler: Compiler else nothing {
+            found: ref unknown = library.find("lilac_compiler_version") else fail
+            version: ref export function () CUint = found as ref export function () CUint
+
+            if version() != VERSION {
+                fail
+            }
+
+            open: ref unknown = library.find("lilac_compiler_open") else fail
+            send: ref unknown = library.find("lilac_compiler_send") else fail
+            receive: ref unknown = library.find("lilac_compiler_receive") else fail
+            is_running: ref unknown = library.find("lilac_compiler_is_running") else fail
+            free: ref unknown = library.find("lilac_compiler_free") else fail
+            close: ref unknown = library.find("lilac_compiler_close") else fail
+
+            compiler = Compiler {
+                open_workspace = open as ref export function () CUlongLong
+                send_message = send as ref export function (CUlongLong, CString, Uint) CBool
+                receive_message = receive as ref export function (CUlongLong, CUint) CString
+                is_running = is_running as ref export function (CUlongLong) CBool
+                free_message = free as ref export function (CString) nothing
+                close_workspace = close as ref export function (CUlongLong) nothing
+                library = @move(library)
+            }
+        }
+
+        open: function (self: readonly Compiler) CUlongLong => self.open_workspace()
+
+        // Whether it was taken.
+        send: function (
+            self: readonly Compiler,
+            workspace: CUlongLong,
+            text: String
+        ) is_taken: Bool {
+            size: Uint = text.bytes().get_count() as Uint
+            is_taken = self.send_message(workspace, text, size)
+        }
+
+        // The next message, waited for at most so long. Fails when there is none.
+        receive: function (
+            self: readonly Compiler,
+            workspace: CUlongLong,
+            milliseconds: Int
+        ) text: String else nothing {
+            message: CString = self.receive_message(workspace, milliseconds as CUint)
+
+            if message.is_null() {
+                fail
+            }
+
+            text = $"{message}"
+            self.free_message(message)
+        }
+    }
+
+    VERSION: CUint => 1
+}

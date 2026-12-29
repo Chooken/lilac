@@ -1,0 +1,19 @@
+using Standard
+using Standard.Io
+
+/// Something that gives light while it has oil.
+Lamp: structure {
+    /// How much is left.
+    oil: Int
+
+    /// Fills it to the top.
+    fill: function (self) nothing {
+        self.oil = 10
+    }
+}
+
+main: function () nothing {
+    lamp: Lamp = Lamp { oil = 2 }
+    lamp.fill()
+    print_line($"The lamp has {lamp.oyl} left")
+}

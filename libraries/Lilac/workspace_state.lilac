@@ -1,0 +1,300 @@
+using Standard
+using Standard.C
+using Standard.Collections
+using Standard.Json
+using Standard.Os as Os
+
+private {
+    // A text that the compiler has in place of the file's.
+    OpenText: structure {
+        text: String
+        // Each change counts one up.
+        version: Int
+    }
+
+    HeldQuestion: structure {
+        id: Int
+        method: String
+        params: JsonObject
+    }
+
+    // One open workspace, and what it said until now.
+    WorkspaceState: structure {
+        compiler: Compiler
+        number: CUlongLong
+        folder: String
+        next_id: Int
+        // The questions that somebody still wants the answer to, by their number.
+        asked: Map[Int, Optional[JsonValue]]
+        // By the file's whole path.
+        problems: Map[String, List[Problem]]
+        news: List[News]
+        texts: Map[String, OpenText]
+        // How many changes it was told of.
+        changes: Int
+        is_checking: Bool
+        // They wait for the check of what they are about.
+        held: List[HeldQuestion]
+
+        // The first words, before which it answers nothing.
+        begin: function (self, options: JsonObject) nothing else problem: OpenProblem {
+            settings: JsonObject = JsonObject.new()
+            settings.set("capabilities", .Object(JsonObject.new()))
+            settings.set("rootUri", .Text(address_of(self.folder)))
+            settings.set("initializationOptions", .Object(options))
+            id: Int = self.ask("initialize", settings)
+            until: Uint64 = time_after(LONGEST_START)
+
+            loop {
+                if self.answer(id) -> _answer: JsonValue {
+                    self.tell("initialized", JsonObject.new())
+                    return
+                }
+
+                if not self.wait_until(until) {
+                    problem = .NoStart(self.last_words())
+                    fail
+                }
+            }
+        }
+
+        // What it said of a mistake, when it said something.
+        last_words: function (self) words: String {
+            words = "it says nothing"
+
+            loop if self.take_news() -> news: News {
+                match news {
+                    .CompilerFailed -> why: String => words = why
+                }
+            }
+        }
+
+        tell: function (self, method: String, params: JsonObject) nothing {
+            message: JsonObject = JsonObject.new()
+            message.set("jsonrpc", .Text("2.0"))
+            message.set("method", .Text(method))
+            message.set("params", .Object(params))
+            self.compiler.send(self.number, JsonValue.Object(message).to_json())
+        }
+
+        // Tells of a change, after which the project is checked again.
+        tell_change: function (self, method: String, params: JsonObject) nothing {
+            self.changes += 1
+            self.is_checking = true
+            self.tell(method, params)
+        }
+
+        // The question's number.
+        ask: function (self, method: String, params: JsonObject) id: Int {
+            id = self.new_question()
+            self.send_question(id, method, params)
+        }
+
+        // The same, for one that is answered from the last check. It waits for the one that knows
+        // the last change.
+        ask_checked: function (self, method: String, params: JsonObject) id: Int {
+            id = self.new_question()
+            self.listen(0)
+
+            if self.is_checking {
+                self.held.add(HeldQuestion { id = id, method = method, params = params })
+            } else {
+                self.send_question(id, method, params)
+            }
+        }
+
+        end_check: function (self) nothing {
+            self.is_checking = false
+
+            row: Int = 0
+            loop if row < self.held.get_count() {
+                question: HeldQuestion = self.held.read(row)
+                self.send_question(question.id, question.method, question.params)
+                row += 1
+            }
+
+            self.held.clear()
+        }
+
+        new_question: function (self) id: Int {
+            id = self.next_id
+            self.next_id += 1
+            self.asked.add(id, .None)
+        }
+
+        send_question: function (self, id: Int, method: String, params: JsonObject) nothing {
+            message: JsonObject = JsonObject.new()
+            message.set("jsonrpc", .Text("2.0"))
+            message.set("id", .from_int(id))
+            message.set("method", .Text(method))
+            message.set("params", .Object(params))
+            self.compiler.send(self.number, JsonValue.Object(message).to_json())
+        }
+
+        // Takes the answer to a question. Fails until it is there.
+        answer: function (self, id: Int) answer: JsonValue else nothing {
+            self.listen(0)
+            slot: readonly Optional[JsonValue] = self.asked.read(id) else fail
+            answer = slot.get() else fail
+            self.asked.remove(id)
+        }
+
+        // Takes all messages there are, the first one after at most so long. Whether there was one.
+        listen: function (self, milliseconds: Int) has_heard: Bool {
+            has_heard = false
+
+            wait: Int = milliseconds
+            loop if self.compiler.receive(self.number, wait) -> text: String {
+                has_heard = true
+                wait = 0
+
+                if JsonValue.parse(text) -> message: JsonValue {
+                    self.take(message)
+                }
+            }
+        }
+
+        // Waits for the next message. Fails when there is none until then, or none ever.
+        wait_until: function (self, until: Uint64) is_worth_it: Bool {
+            now: Uint64 = Os.monotonic_nanos() as Uint64
+
+            if now >= until {
+                is_worth_it = false
+                return
+            }
+
+            left: Int = ((until - now) / NANOS + 1) as Int
+            is_worth_it =
+                self.listen(left.min(LONGEST_WAIT)) or self.compiler.is_running(self.number)
+        }
+
+        take: function (self, message: readonly JsonValue) nothing {
+            method: String = text_in(message, "method")
+
+            if method == "" {
+                self.take_answer(message)
+                return
+            }
+
+            params: readonly JsonValue = message.find("params") else {
+                return
+            }
+
+            if method == "textDocument/publishDiagnostics" {
+                self.take_problems(params)
+            } else if method == "lilac/checked" {
+                self.take_check(params)
+            } else if method == "window/showMessage" and int_in(params, "type") == ERROR {
+                self.news.add(.CompilerFailed(text_in(params, "message")))
+            }
+        }
+
+        // An answer without a result is `Null`. One that nobody waits for any more is dropped.
+        take_answer: function (self, message: readonly JsonValue) nothing {
+            slot: ref Optional[JsonValue] = self.asked.get(int_in(message, "id")) else {
+                return
+            }
+
+            slot = .Some(.Null)
+
+            if message.find("result") -> result: readonly JsonValue {
+                slot = .Some(result)
+            }
+        }
+
+        take_problems: function (self, params: readonly JsonValue) nothing {
+            path: String = path_of(text_in(params, "uri")) else {
+                return
+            }
+
+            found: List[Problem] = List[Problem].new()
+            all: readonly List[JsonValue] = params.find_array("diagnostics") else {
+                return
+            }
+
+            row: Int = 0
+            loop if row < all.get_count() {
+                if Problem.from_json(path, all.read(row)) -> problem: Problem {
+                    found.add(problem)
+                }
+
+                row += 1
+            }
+
+            if found.get_count() == 0 {
+                self.problems.remove(path)
+            } else {
+                self.problems.add(path, found)
+            }
+        }
+
+        // A check has ended, and its problems came before this.
+        take_check: function (self, params: readonly JsonValue) nothing {
+            // Another one is on its way when it didn't know of all.
+            if int_in(params, "changes") != self.changes {
+                return
+            }
+
+            self.end_check()
+
+            if params.find_text("failed") -> why: String {
+                self.news.add(.CompilerFailed(why))
+                return
+            }
+
+            found: List[Problem] = List[Problem].new()
+
+            files: MapIterator[String, List[Problem]] = self.problems.iterator()
+            loop if files.next() -> file: KeyValue[String, List[Problem]] {
+                found.add_view(file.value.view())
+            }
+
+            found.sort_by(comes_first)
+            self.news.add(.Problems(found))
+        }
+
+        take_news: function (self) news: News else nothing {
+            if self.news.get_count() == 0 {
+                fail
+            }
+
+            news = self.news.read(0)
+            self.news.remove(0)
+        }
+
+        look_again: function (self) nothing {
+            changes: JsonObject = JsonObject.new()
+            change: JsonObject = JsonObject.new()
+            change.set("uri", .Text(address_of($"{self.folder}/lilac.toml")))
+            change.set("type", .from_int(CHANGED))
+
+            all: List[JsonValue] = List[JsonValue].new()
+            all.add(.Object(change))
+            changes.set("changes", .Array(all))
+            self.tell_change("workspace/didChangeWatchedFiles", changes)
+        }
+
+        @on_drop: function (self) nothing {
+            self.compiler.close_workspace(self.number)
+        }
+    }
+
+    // The protocol's number (`FileChangeType`).
+    CHANGED: Int => 2
+
+    // In milliseconds. It answers at once, unless the computer is very busy.
+    LONGEST_START: Int => 30000
+
+    // So that one that has ended is noticed.
+    LONGEST_WAIT: Int => 500
+
+    NANOS: Uint64 => 1000000
+
+    time_after: function (milliseconds: Int) Uint64 =>
+        (Os.monotonic_nanos() as Uint64) + (milliseconds.max(0) as Uint64) * NANOS
+
+    comes_first: function (left: readonly Problem, right: readonly Problem) Bool =>
+        if left.path != right.path
+            then left.path < right.path
+        else left.start.line < right.start.line
+}

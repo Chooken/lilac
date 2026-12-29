@@ -1,0 +1,76 @@
+using Standard.Process as Process
+using Lilac
+
+/// Asks the compiler about the project in the folder named, else about `lamp`.
+main: function () nothing {
+    arguments: List[String] = Process.arguments()
+    folder: String = if arguments.get_count() > 0 then arguments.read(0) else "lamp"
+
+    code: Workspace = Workspace.open(folder) else -> problem: OpenProblem {
+        print_error_line($"{problem}")
+        Process.exit(1)
+    }
+
+    print_problems(ref code)
+
+    file: CodeFile = code.file("lamp.lilac") else {
+        return
+    }
+
+    ask_about(ref file)
+}
+
+private {
+    // In milliseconds. A game asks in every frame in place of waiting.
+    LONG: Int => 120000
+
+    print_problems: function (code: ref Workspace) nothing {
+        news: News = code.wait_for_news(LONG) else {
+            print_line("The compiler says nothing")
+            return
+        }
+
+        match news {
+            .Problems -> problems: List[Problem] => {
+                print_line($"{problems.get_count()} problem(s)")
+
+                problems.for_each((problem: ref Problem) {
+                    place: String = problem.path
+                    place.remove_prefix($"{code.folder()}/")
+                    print_line($"{place}:{problem.start}: {problem.text}")
+                })
+            }
+            .CompilerFailed -> why: String => print_line(why)
+        }
+    }
+
+    ask_about: function (file: ref CodeFile) nothing {
+        text: String = file.get_text() else {
+            return
+        }
+
+        // As if somebody had just typed the point.
+        call: StringRange = text.find("lamp.fill()") else {
+            return
+        }
+
+        point: CodePlace = CodePlace.of(text, call.get_start())
+        point.column += 5
+        members: Question[List[Member]] = file.ask_members(point)
+
+        if members.wait(LONG) -> found: List[Member] {
+            print_line("Behind `lamp.`:")
+            found.for_each((member: ref Member) {
+                print_line($"    {member.name}: {member.detail}")
+            })
+        }
+
+        places: Question[List[Definition]] = file.ask_definition(point)
+
+        if places.wait(LONG) -> found: List[Definition] {
+            found.for_each((place: ref Definition) {
+                print_line($"`fill` is declared at line {place.start.line}")
+            })
+        }
+    }
+}

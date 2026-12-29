@@ -4,6 +4,7 @@
 
 use std::error::Error;
 
+use lilac_driver::Planted;
 use lsp_server::Connection;
 use lsp_types::{
     CodeActionKind, CodeActionOptions, CodeActionProviderCapability, CompletionOptions,
@@ -51,12 +52,22 @@ pub mod render;
 mod requirements;
 pub mod roots;
 pub mod server;
+pub mod workspace;
 
 /// Runs the server over `connection` until the client sends `exit`.
 ///
 /// Returns `Ok(())` when `exit` follows a `shutdown`, and an error when `exit`
 /// arrives first (the client violated the protocol).
 pub fn run(connection: Connection) -> Result<(), Box<dyn Error + Send + Sync>> {
+    start(connection)?.main_loop()
+}
+
+/// Answers the client's `initialize`, and gives the server that does the rest.
+///
+/// # Errors
+///
+/// When the client begins with something else.
+pub fn start(connection: Connection) -> Result<server::Server, Box<dyn Error + Send + Sync>> {
     let (id, params) = connection.initialize_start()?;
     let params: InitializeParams = serde_json::from_value(params)?;
 
@@ -131,7 +142,12 @@ pub fn run(connection: Connection) -> Result<(), Box<dyn Error + Send + Sync>> {
         .and_then(|workspace| workspace.semantic_tokens.as_ref())
         .and_then(|tokens| tokens.refresh_support)
         .unwrap_or(false);
-    let mut server = server::Server::new(connection, workspace, libraries, refresh_tokens);
+    let options = params
+        .initialization_options
+        .as_ref()
+        .map_or_else(server::Options::default, options_from);
+    let mut server =
+        server::Server::with_options(connection, workspace, libraries, refresh_tokens, options);
     server.editor.copy_hints = params
         .initialization_options
         .as_ref()
@@ -141,5 +157,30 @@ pub fn run(connection: Connection) -> Result<(), Box<dyn Error + Send + Sync>> {
     if watch_files {
         server.watch_files();
     }
-    server.main_loop()
+    Ok(server)
+}
+
+/// `bundledLibraries` (a folder), `reportChecks`, and in a compiler with debug
+/// assertions `plantedPanic` or `plantedEndless` (a function's name). There the variable
+/// `LILAC_PLANTED_PANIC` is the same as the first, for trying it with a program as it is.
+fn options_from(given: &serde_json::Value) -> server::Options {
+    let text = |name| given.get(name).and_then(serde_json::Value::as_str);
+    let mut options = server::Options::default();
+    if let Some(folder) = text("bundledLibraries") {
+        options.bundled = Some(folder.into());
+    }
+    options.report_checks = given
+        .get("reportChecks")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    if cfg!(debug_assertions) {
+        let named = |kind, option| text(option).map(|name| (kind, name.to_owned()));
+        options.planted = named(Planted::Panic, "plantedPanic")
+            .or_else(|| named(Planted::Endless, "plantedEndless"))
+            .or_else(|| {
+                let name = std::env::var("LILAC_PLANTED_PANIC").ok()?;
+                Some((Planted::Panic, name))
+            });
+    }
+    options
 }

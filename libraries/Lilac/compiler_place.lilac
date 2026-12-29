@@ -1,0 +1,99 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Memory
+using Standard.Process as Process
+
+/// Where Lilac is on this computer: its compiler as a library, and the libraries that come
+/// with it.
+CompilerPlace: structure {
+    /// The library: `lilac_compiler.dll`, `liblilac_compiler.so` or `liblilac_compiler.dylib`.
+    library: String
+    /// The folder with `Standard`, for projects that say `{ bundled = true }`.
+    bundled_libraries: String
+
+    /// Lilac in the folder that has the program `lilac`.
+    in_folder: function (folder: readonly String) CompilerPlace => CompilerPlace {
+        library = $"{folder}/{LIBRARY_NAME}"
+        bundled_libraries = $"{folder}/../lib"
+    }
+
+    /// The one to use: the library that the environment variable `LILAC_LIBRARY` names, else
+    /// the first one in a folder on `PATH`. `LILAC_LIB_DIR` names another folder for the bundled
+    /// libraries, as it does for `lilac`. Fails when there is no library.
+    find: function () place: CompilerPlace else nothing {
+        place = CompilerPlace.first() else fail
+        bundled: String = variable("LILAC_LIB_DIR")
+
+        if bundled != "" {
+            place.bundled_libraries = bundled
+        }
+    }
+
+    private {
+        first: function () place: CompilerPlace else nothing {
+            named: String = variable("LILAC_LIBRARY")
+
+            if named != "" {
+                place = CompilerPlace.in_folder(folder_of(whole_path(named)))
+                place.library = named
+                return
+            }
+
+            folders: List[String] = variable("PATH").split(if IS_WINDOWS then ";" else ":")
+
+            view: MemoryView[String] = folders.view()
+            loop if view.next() -> folder: readonly String {
+                place = CompilerPlace.in_folder(folder)
+
+                if folder != "" and exists(place.library) {
+                    return
+                }
+            }
+
+            fail
+        }
+    }
+}
+
+/// Why a workspace can't be opened.
+OpenProblem: either {
+    /// There is no compiler where one was looked for. The text says where.
+    NoCompiler: String
+    /// The library there is for another version of these functions.
+    OtherVersion: String
+    /// It is there and doesn't start. The text says why, when it said so.
+    NoStart: String
+
+    @format: function (self: readonly OpenProblem, out: ref Formatter) nothing {
+        match self {
+            .NoCompiler -> place: readonly String =>
+                out.write($"There is no Lilac compiler: {place}")
+            .OtherVersion -> library: readonly String =>
+                out.write($"{library} is of another version of Lilac")
+            .NoStart -> why: readonly String => out.write($"The compiler doesn't start: {why}")
+        }
+    }
+}
+
+private {
+    LIBRARY_NAME: String => match @builtin.Target.os {
+        .Windows => "lilac_compiler.dll"
+        .MacOs => "liblilac_compiler.dylib"
+    } else "liblilac_compiler.so"
+
+    folder_of: function (path: readonly String) folder: String {
+        parts: List[String] = path.split("/")
+        parts.remove(parts.get_count() - 1)
+        folder = String.join(parts, "/")
+    }
+
+    // An environment variable, or an empty text.
+    variable: function (name: readonly String) text: String {
+        text = ""
+
+        if Process.environment_variable(name) -> value: String {
+            text = value
+        }
+    }
+}

@@ -582,8 +582,14 @@ impl Checker<'_> {
             ..informed()
         };
         let checked = parallel::each(funcs.len(), start, |facts, at| {
+            if self.cancelled() {
+                return Default::default();
+            }
             walk::check(facts, known, &funcs[at], accessing.contains(&at))
         });
+        if self.cancelled() {
+            return Found::default();
+        }
         for (index, (errors, made)) in checked.into_iter().enumerate() {
             if made.needs_calls() {
                 accesses.push((index, made));

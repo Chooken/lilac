@@ -1,0 +1,9 @@
+# So that the library's own tests run: `lilac test` here. They need the compiler's library, which
+# `LILAC_LIBRARY` names (`crates/lilac-cli/tests/compiler_library.rs` sets it). A project that uses
+# `Lilac` mounts this folder and nothing else.
+
+[project]
+name = "lilac-library"
+
+[libraries]
+Standard = "../../lib/Standard"

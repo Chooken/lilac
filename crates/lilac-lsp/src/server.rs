@@ -6,8 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, Sender};
-use lilac_driver::Target;
+use lilac_driver::{Planted, Target};
 use lilac_manifest::{Manifest, Overrides, Settings};
 use lilac_span::hash::{HashMap, HashSet};
 use lsp_server::{Connection, Message, Notification, Request, Response};
@@ -17,7 +16,7 @@ use lsp_types::{
     PublishDiagnosticsParams, Url,
 };
 
-use crate::compile::{self, Job, Outcome};
+use crate::compile::{self, Job, Outcome, Worker};
 use crate::documents::{Document, Documents, Edit};
 use crate::index::Retained;
 use crate::manifest::{self, ManifestFile};
@@ -102,14 +101,17 @@ pub struct Server {
     deadline: Option<Instant>,
     /// Counts changes; a compile is current when it saw the latest.
     generation: u64,
+    /// The generation before the client changed anything.
+    first_generation: u64,
     /// The cancel token of the compile on the worker (`None` when it is
     /// idle). One compile runs at a time: when the next is due, the running
     /// one is cancelled, and the next starts once it has stopped.
     running: Option<Arc<AtomicBool>>,
-    /// Compile jobs for the worker thread.
-    jobs: Sender<Job>,
-    /// Finished compiles from the worker, by generation.
-    results: Receiver<(u64, Outcome)>,
+    /// The compile thread.
+    worker: Worker,
+    /// Set by whoever wants the server to end now: messages that still wait are
+    /// left.
+    closing: Arc<AtomicBool>,
     /// The generation whose compiler panic the user was told about; cleared
     /// by the next compile that finishes, so a run of failing compiles says
     /// it once.
@@ -134,6 +136,29 @@ pub struct Server {
     parked: Vec<Request>,
     /// Whether compiles keep their IR stages, and whether the one held did.
     ir_view: IrView,
+    options: Options,
+}
+
+/// What a client asks for when it starts the server (`initializationOptions`),
+/// beside the settings that can change later.
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// Where `{ bundled = true }` libraries are.
+    pub bundled: Option<PathBuf>,
+    /// Whether to send `lilac/checked` after each compile.
+    pub report_checks: bool,
+    /// For tests ([`lilac_driver::Config::planted`]).
+    pub planted: Option<(Planted, String)>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            bundled: manifest::bundled_dir(),
+            report_checks: false,
+            planted: None,
+        }
+    }
 }
 
 /// The IR view's state: compiles keep their IR stages
@@ -161,7 +186,25 @@ impl Server {
         setting_libraries: Vec<(String, PathBuf)>,
         refresh_tokens: bool,
     ) -> Self {
-        let (jobs, results) = compile::spawn_worker();
+        let options = Options::default();
+        Self::with_options(
+            connection,
+            workspace,
+            setting_libraries,
+            refresh_tokens,
+            options,
+        )
+    }
+
+    /// [`Server::new`] for a client that asked for `options`.
+    #[must_use]
+    pub fn with_options(
+        connection: Connection,
+        workspace: Option<PathBuf>,
+        setting_libraries: Vec<(String, PathBuf)>,
+        refresh_tokens: bool,
+        options: Options,
+    ) -> Self {
         let mut server = Self {
             connection,
             documents: Documents::new(),
@@ -179,9 +222,10 @@ impl Server {
             next_request: 0,
             deadline: None,
             generation: 0,
+            first_generation: 0,
             running: None,
-            jobs,
-            results,
+            worker: compile::spawn_worker(),
+            closing: Arc::new(AtomicBool::new(false)),
             reported_panic: None,
             published: HashSet::default(),
             shutdown: false,
@@ -191,12 +235,14 @@ impl Server {
             compiled_versions: HashMap::default(),
             parked: Vec::new(),
             ir_view: IrView::Unused,
+            options,
         };
         server.read_manifest();
         // Show the manifest's errors before any document opens.
         if server.manifest.is_some() {
             server.touch();
         }
+        server.first_generation = server.generation;
         server
     }
 
@@ -204,7 +250,10 @@ impl Server {
     /// A workspace with only a `lilac.json` is told once that it is no
     /// longer read.
     fn read_manifest(&mut self) {
-        self.manifest = self.workspace.as_deref().and_then(manifest::read);
+        self.manifest = self
+            .workspace
+            .as_deref()
+            .and_then(|workspace| manifest::read(workspace, self.options.bundled.as_deref()));
         match &self.manifest {
             Some(file) => {
                 if let Some(manifest) = &file.manifest {
@@ -272,6 +321,9 @@ impl Server {
     /// `exit` arrives first (the client violated the protocol).
     pub fn main_loop(&mut self) -> Result<(), Box<dyn Error + Send + Sync>> {
         loop {
+            if self.closing.load(Ordering::Relaxed) {
+                return Ok(());
+            }
             // A deadline, not a timeout per receive: a stream of requests
             // must not keep postponing the compile. Requests are answered
             // from the last compile while the worker runs the next.
@@ -288,7 +340,7 @@ impl Server {
                     Ok(message) => message,
                     Err(_) => return Ok(()),
                 },
-                recv(self.results) -> result => {
+                recv(self.worker.results) -> result => {
                     if let Ok((generation, compiled)) = result {
                         self.finish_compile(generation, compiled);
                     }
@@ -314,6 +366,27 @@ impl Server {
                 Message::Response(_) => {}
             }
         }
+    }
+
+    /// Has [`Server::main_loop`] end once `closing` is set.
+    pub fn close_with(&mut self, closing: Arc<AtomicBool>) {
+        self.closing = closing;
+    }
+
+    /// Tells the client of a panic outside a compile and outside a request, after
+    /// which [`Server::main_loop`] can go on with what it held.
+    pub fn report_panic(&self, panic: &str) {
+        self.show_error(&format!(
+            "The Lilac language server hit an internal error; its answers may be stale. {panic}"
+        ));
+    }
+
+    /// Ends the compile thread, and the compile that runs.
+    pub fn stop(self) {
+        if let Some(running) = &self.running {
+            running.store(true, Ordering::Relaxed);
+        }
+        self.worker.stop();
     }
 
     fn handle_request(&mut self, request: Request) -> Result<(), Box<dyn Error + Send + Sync>> {
@@ -871,8 +944,10 @@ impl Server {
                 .map(|file| (file.uri.clone(), file.diagnostics.clone())),
             cancel: Arc::clone(&cancel),
             capture_lir: self.ir_view != IrView::Unused,
+            bundled: self.options.bundled.clone(),
+            planted: self.options.planted.clone(),
         };
-        if self.jobs.send(job).is_ok() {
+        if self.worker.jobs.send(job).is_ok() {
             self.running = Some(cancel);
         }
     }
@@ -892,10 +967,17 @@ impl Server {
                 return;
             }
             Outcome::Panicked(panic) => {
-                if self.reported_panic.replace(generation).is_none() {
-                    self.show_error(&format!(
-                        "The Lilac compiler hit an internal error; diagnostics may be stale. {panic}"
-                    ));
+                let is_new = self.reported_panic.replace(generation).is_none();
+                let said = format!(
+                    "The Lilac compiler hit an internal error; diagnostics may be stale. {panic}"
+                );
+                if self.options.report_checks {
+                    self.settle_parked();
+                    self.report_check(generation, Some(&said));
+                    return;
+                }
+                if is_new {
+                    self.show_error(&said);
                 }
                 self.settle_parked();
                 return;
@@ -929,13 +1011,11 @@ impl Server {
         }
         self.settle_parked();
 
-        let _ = self
-            .connection
-            .sender
-            .send(Message::Notification(Notification {
-                method: "lilac/lirInvalidated".to_owned(),
-                params: serde_json::Value::Null,
-            }));
+        if self.options.report_checks {
+            self.report_check(generation, None);
+        }
+
+        self.notify("lilac/lirInvalidated", serde_json::Value::Null);
 
         if self.editor.copy_hints && generation == self.generation {
             self.refresh_copy_hints();
@@ -953,14 +1033,32 @@ impl Server {
         }
     }
 
+    /// Says that the check of `generation` ended, or that it `failed` by a mistake of
+    /// the compiler's own.
+    fn report_check(&self, generation: u64, failed: Option<&str>) {
+        let mut params = serde_json::json!({
+            "changes": generation - self.first_generation,
+            "current": generation == self.generation,
+        });
+        if let Some(failed) = failed {
+            params["failed"] = failed.into();
+        }
+        self.notify("lilac/checked", params);
+    }
+
     fn refresh_copy_hints(&self) {
+        self.notify("lilac/copiesChanged", serde_json::Value::Null);
+    }
+
+    fn notify(&self, method: &str, params: serde_json::Value) {
+        let notification = Notification {
+            method: method.to_owned(),
+            params,
+        };
         let _ = self
             .connection
             .sender
-            .send(Message::Notification(Notification {
-                method: "lilac/copiesChanged".to_owned(),
-                params: serde_json::Value::Null,
-            }));
+            .send(Message::Notification(notification));
     }
 
     /// Shows `message` to the user as an error (`window/showMessage`).
@@ -975,13 +1073,7 @@ impl Server {
             message: message.to_owned(),
         };
         if let Ok(params) = serde_json::to_value(params) {
-            let _ = self
-                .connection
-                .sender
-                .send(Message::Notification(Notification {
-                    method: "window/showMessage".to_owned(),
-                    params,
-                }));
+            self.notify("window/showMessage", params);
         }
     }
 
@@ -994,13 +1086,7 @@ impl Server {
             version,
         };
         if let Ok(params) = serde_json::to_value(params) {
-            let _ = self
-                .connection
-                .sender
-                .send(Message::Notification(Notification {
-                    method: "textDocument/publishDiagnostics".to_owned(),
-                    params,
-                }));
+            self.notify("textDocument/publishDiagnostics", params);
         }
     }
 }
@@ -1044,6 +1130,8 @@ mod tests {
             manifest: None,
             cancel: Arc::new(AtomicBool::new(false)),
             capture_lir: server.ir_view != IrView::Unused,
+            bundled: None,
+            planted: None,
         }
     }
 

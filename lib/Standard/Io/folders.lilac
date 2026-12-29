@@ -1,6 +1,7 @@
 // Folders, and what is at a path (`docs/files-plan.md`).
 
 using Standard.Collections
+using Standard.Memory
 using Standard.Os as Os
 
 /// What is at a path: a file, a folder, a link or something else.
@@ -145,7 +146,22 @@ exists: function (path: Format) found: Bool {
     }
 }
 
+/// The folder the program works in, which paths that don't begin at a drive or at
+/// `/` count from.
+///
+///     folder: String = current_folder() else -> error: Error { ... }
+///     print_line($"{folder}/save.txt")
+current_folder: function () path: String else error: Error {
+
+    bytes: Memory[Byte] = Memory[Byte].new(LONGEST_PATH)
+    length: Int = Os.current_folder(ref bytes.get(0).data, LONGEST_PATH) else fail
+    path = String.from_bytes_lossy(bytes.slice(Range.of(0, length)))
+}
+
 private {
+
+    /// In bytes. Windows allows 32,767 units, each at most three bytes.
+    LONGEST_PATH: Int => 98304
 
     SLASH: Byte => 0x2F
     BACKSLASH: Byte => 0x5C

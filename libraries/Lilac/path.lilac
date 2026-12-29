@@ -1,0 +1,153 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Testing
+
+private {
+    IS_WINDOWS: Bool => @builtin.Target.os == .Windows
+
+    // The whole path of `path`, with `/` between its parts and none at its end.
+    whole_path: function (path: readonly String) whole: String {
+        whole = with_slashes(path)
+
+        if not is_whole(whole) {
+            here: String = current_folder() else {
+                return
+            }
+
+            whole = $"{with_slashes(here)}/{whole}"
+        }
+
+        parts: List[String] = List[String].new()
+        given: List[String] = whole.split("/")
+
+        view: MemoryView[String] = given.view()
+        loop if view.next() -> part: readonly String {
+            if part == ".." and parts.get_count() > 1 {
+                parts.remove(parts.get_count() - 1)
+            } else if part != "." and (part != "" or parts.get_count() == 0) {
+                parts.add(part)
+            }
+        }
+
+        whole = String.join(parts, "/")
+        whole = with_large_drive(whole)
+    }
+
+    with_slashes: function (path: String) result: String {
+        result = path
+
+        if IS_WINDOWS {
+            result.replace("\\", "/")
+        }
+    }
+
+    is_whole: function (path: readonly String) Bool => path.starts_with("/") or has_drive(path)
+
+    has_drive: function (path: readonly String) is_there: Bool {
+        bytes: StringByteView = path.bytes()
+        is_there = IS_WINDOWS and bytes.get_count() > 1 and letter_of(bytes.get(1)) == ':'
+    }
+
+    // `d:/a` and `D:/a` are one place, and this is how it is written here.
+    with_large_drive: function (path: String) result: String {
+        result = path
+
+        if has_drive(path) {
+            result = $"{path.prefix(1).uppercased()}{path.dropping_first(1)}"
+        }
+    }
+
+    // The address of a file, as messages have it.
+    address_of: function (whole: readonly String) address: String {
+        address = if whole.starts_with("/") then "file://" else "file:///"
+
+        bytes: StringByteView = whole.bytes()
+        loop if bytes.next() -> byte: Byte {
+            letter: Scalar = letter_of(byte)
+
+            if stands_for_itself(letter) {
+                address.add($"{letter}")
+            } else {
+                address.add($"%{LARGE_DIGITS.character_at((byte / 16) as Int)}")
+                address.add($"{LARGE_DIGITS.character_at((byte % 16) as Int)}")
+            }
+        }
+    }
+
+    LARGE_DIGITS: String => "0123456789ABCDEF"
+
+    stands_for_itself: function (letter: Scalar) Bool =>
+        (letter >= 'a' and letter <= 'z')
+        or (letter >= 'A' and letter <= 'Z')
+        or (letter >= '0' and letter <= '9')
+        or letter == '/'
+        or letter == ':'
+        or letter == '-'
+        or letter == '.'
+        or letter == '_'
+        or letter == '~'
+
+    // The file at an address. Fails when it is no file's.
+    path_of: function (address: readonly String) path: String else nothing {
+        rest: String = address
+
+        if not rest.remove_prefix("file://") {
+            fail
+        }
+
+        bytes: List[Byte] = List[Byte].new()
+
+        given: StringByteView = rest.bytes()
+        loop if given.next() -> byte: Byte {
+            if letter_of(byte) != '%' {
+                bytes.add(byte)
+                continue
+            }
+
+            first: Byte = given.next() else fail
+            second: Byte = given.next() else fail
+            digits: String = $"0x{letter_of(first)}{letter_of(second)}"
+            number: Uint8 = Uint8.parse(digits) else {
+                fail
+            }
+
+            bytes.add(number)
+        }
+
+        path = String.from_bytes_lossy(bytes.get_unsafe_slice())
+
+        // `/c:/a` is `C:/a`.
+        if IS_WINDOWS {
+            path.remove_prefix("/")
+            path = with_large_drive(path)
+        }
+    }
+
+    letter_of: function (byte: Byte) Scalar => byte as Uint32 as @bit32 as Scalar
+}
+
+test "a path and its address lead to each other" {
+    folder: String = if IS_WINDOWS then "C:" else ""
+    path: String = $"{folder}/My Games/été #1/50%.lilac"
+    address: String = address_of(path)
+    expect(address.ends_with("/My%20Games/%C3%A9t%C3%A9%20%231/50%25.lilac"))
+
+    back: String = path_of(address) else {
+        @panic("it has a path")
+    }
+
+    expect_equal(back, path)
+
+    if path_of("untitled:1") -> _path: String {
+        @panic("it is no file")
+    }
+}
+
+test "a path is made whole" {
+    here: String = whole_path(".")
+    expect(is_whole(here))
+    expect(not here.ends_with("/"))
+    expect_equal(whole_path("a/./b/../c/"), $"{here}/a/c")
+    expect_equal(whole_path($"{here}/a"), $"{here}/a")
+}

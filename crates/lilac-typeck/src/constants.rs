@@ -190,7 +190,7 @@ impl Checker<'_> {
         let instance = self.work.instances.get(&func.key);
         let is_checked = instance.is_some_and(|instance| instance.state == State::Done);
         match &func.body {
-            Some(body) if is_checked => eval.answers(body, unsure),
+            Some(body) if is_checked && !self.cancelled() => eval.answers(body, unsure),
             _ => Answers::default(),
         }
     }

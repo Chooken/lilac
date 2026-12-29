@@ -29,39 +29,40 @@ pub struct ManifestFile {
 /// library's (`Manifest::is_library`, such as `Standard`'s `[imports]`)
 /// is passed over, since its files are compiled with what mounts it.
 #[must_use]
-pub fn enclosing(file: &Path) -> Option<PathBuf> {
+pub fn enclosing(file: &Path, bundled: Option<&Path>) -> Option<PathBuf> {
     file.ancestors()
         .skip(1)
         .filter(|dir| dir.join(MANIFEST_FILE).is_file())
         .find(|dir| {
-            !read(dir)
+            !read(dir, bundled)
                 .and_then(|file| file.manifest)
                 .is_some_and(|manifest| manifest.is_library())
         })
         .map(Path::to_path_buf)
 }
 
-/// Reads `workspace/lilac.toml`; `None` when there is none.
+/// Where this program finds `{ bundled = true }` libraries by itself, as `lilac`
+/// does. A program that isn't installed with Lilac says where they are.
 #[must_use]
-pub fn read(workspace: &Path) -> Option<ManifestFile> {
-    let overlay = HashMap::default();
-    let mut fs = OverlayFs { overlay: &overlay };
-    let bundled = lilac_manifest::bundled_dir(
+pub fn bundled_dir() -> Option<PathBuf> {
+    lilac_manifest::bundled_dir(
         std::env::var_os(LIB_DIR_VAR).map(PathBuf::from),
         std::env::current_exe()
             .ok()
             .as_deref()
             .and_then(Path::parent),
-    );
+    )
+}
+
+/// Reads `workspace/lilac.toml`, whose `{ bundled = true }` libraries are in
+/// `bundled`; `None` when there is none.
+#[must_use]
+pub fn read(workspace: &Path, bundled: Option<&Path>) -> Option<ManifestFile> {
+    let overlay = HashMap::default();
+    let mut fs = OverlayFs { overlay: &overlay };
     let mut sources = SourceMap::new();
     let mut diags = Diags::new();
-    let read = Manifest::read(
-        workspace,
-        bundled.as_deref(),
-        &mut fs,
-        &mut sources,
-        &mut diags,
-    )?;
+    let read = Manifest::read(workspace, bundled, &mut fs, &mut sources, &mut diags)?;
     let uri = Url::from_file_path(workspace.join(MANIFEST_FILE)).ok()?;
     // The manifest is the only file in `sources`.
     let uri_of = |_| Some(uri.clone());
@@ -95,9 +96,15 @@ mod tests {
             "[imports]\n\"kernel32.dll\" = [\".\"]\n",
         )
         .expect("writes");
-        assert_eq!(enclosing(&library.join("lib.lilac")), Some(dir.clone()));
+        assert_eq!(
+            enclosing(&library.join("lib.lilac"), None),
+            Some(dir.clone())
+        );
         std::fs::write(library.join("lilac.toml"), "[project]\nname = \"lib\"\n").expect("writes");
-        assert_eq!(enclosing(&library.join("lib.lilac")), Some(library.clone()));
+        assert_eq!(
+            enclosing(&library.join("lib.lilac"), None),
+            Some(library.clone())
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

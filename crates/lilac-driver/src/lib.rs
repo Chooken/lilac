@@ -338,6 +338,18 @@ pub struct Config {
     /// with no diagnostic of its own ([`Session::cancelled`] says why), its
     /// diagnostics are incomplete, and it keeps no analysis.
     pub cancel: Option<Arc<AtomicBool>>,
+    /// For tests of what holds a compiler: what it does wrong when it meets a function
+    /// of this name.
+    pub planted: Option<(Planted, String)>,
+}
+
+/// A mistake for [`Config::planted`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Planted {
+    /// It panics.
+    Panic,
+    /// It goes on until it is cancelled.
+    Endless,
 }
 
 impl Config {
@@ -378,6 +390,7 @@ impl Default for Config {
             keep_analysis: Keep::Nothing,
             progress: None,
             cancel: None,
+            planted: None,
         }
     }
 }
@@ -723,6 +736,7 @@ impl Session {
         if self.config.check_arms {
             self.check_renames(&resolved);
         }
+        self.do_planted(&resolved);
         if let Some(undecided) = undecided {
             self.check_other_builds(&undecided, &resolved, facts);
         }
@@ -742,6 +756,24 @@ impl Session {
             self.output.passes = Some((resolved, unkept));
         }
         result
+    }
+
+    /// Makes the mistake of [`Config::planted`], when its function is there.
+    fn do_planted(&self, resolved: &lilac_resolve::Resolved) {
+        let Some((planted, name)) = &self.config.planted else {
+            return;
+        };
+        if !resolved.ids().any(|id| resolved.def(id).name == *name) {
+            return;
+        }
+        match planted {
+            Planted::Panic => panic!("the planted mistake"),
+            Planted::Endless => {
+                while !self.cancelled() {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            }
+        }
     }
 
     /// The pipeline past type checking: lower `hir` (unless checking

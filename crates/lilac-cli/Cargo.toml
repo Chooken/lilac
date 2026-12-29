@@ -21,6 +21,8 @@ lilac-manifest = { path = "../lilac-manifest" }
 lilac-ty = { path = "../lilac-ty" }
 
 [dev-dependencies]
+# So that the shared library is there for `compiler_library.rs`.
+lilac-c-api = { path = "../lilac-c-api" }
 lilac-target = { path = "../lilac-target" }
 
 [lints]

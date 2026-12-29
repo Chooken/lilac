@@ -1,0 +1,17 @@
+[package]
+name = "lilac-c-api"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "lilac_compiler"
+# The second only so that cargo builds the first for the tests.
+crate-type = ["cdylib", "rlib"]
+doc = false
+test = false
+
+[dependencies]
+lilac-lsp = { path = "../lilac-lsp" }
+
+[lints]
+workspace = true

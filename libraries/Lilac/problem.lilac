@@ -1,0 +1,152 @@
+using Standard
+using Standard.Collections
+using Standard.Json
+
+/// How bad a problem is.
+ProblemKind: either {
+    /// The project doesn't build with it.
+    Error
+    /// It builds, and probably does something else than was meant.
+    Warning
+}
+
+/// Something that is wrong in a project's code.
+Problem: structure {
+    /// How bad it is.
+    kind: ProblemKind
+    /// The whole path of the file.
+    path: String
+    /// Where it begins in the file.
+    start: CodePlace
+    /// The place behind its last letter.
+    end: CodePlace
+    /// What is wrong. It may have several lines.
+    text: String
+    /// The error's number, such as `E021`, which `lilac explain` knows. Empty without one.
+    code: String
+
+    @format: function (self: readonly Problem, out: ref Formatter) nothing {
+        out.write($"{self.path}:{self.start}: {self.text}")
+    }
+
+    private {
+        // Fails for the faded hints that an editor shows, which are no problems.
+        from_json: function (
+            path: readonly String,
+            json: readonly JsonValue
+        ) problem: Problem else nothing {
+            severity: Int = int_in(json, "severity")
+
+            if severity != ERROR and severity != WARNING {
+                fail
+            }
+
+            range: readonly JsonValue = json.find("range") else fail
+            start: readonly JsonValue = range.find("start") else fail
+            end: readonly JsonValue = range.find("end") else fail
+
+            problem = Problem {
+                kind = if severity == ERROR then .Error else .Warning
+                path = path
+                start = CodePlace.from_json(start)
+                end = CodePlace.from_json(end)
+                text = text_in(json, "message")
+                code = text_in(json, "code")
+            }
+        }
+    }
+}
+
+/// What a [Member] is.
+MemberKind: either {
+    /// A function, whether it belongs to a type or not.
+    Function
+    /// A field of a structure.
+    Field
+    /// A variant of an `either`.
+    Variant
+    /// A structure, an `either` or an alias.
+    Type
+    /// A constant.
+    Constant
+    /// A local, a parameter or a global.
+    Variable
+    /// A folder's names.
+    Namespace
+    /// A word of the language.
+    Word
+}
+
+/// A name that can stand at a place.
+Member: structure {
+    /// The name.
+    name: String
+    /// What it is.
+    kind: MemberKind
+    /// Its declaration as Lilac writes it, of a field its type. Empty for a word of the language.
+    detail: String
+    /// Its documentation, in Markdown. Empty without any, and for a field.
+    documentation: String
+
+    private {
+        from_json: function (json: readonly JsonValue) member: Member {
+            member = Member {
+                name = text_in(json, "label")
+                kind = kind_of(int_in(json, "kind"))
+                detail = text_in(json, "detail")
+                documentation = text_in(json, "documentation")
+            }
+
+            // Mostly it is an object that says it is Markdown.
+            if json.find("documentation") -> documentation: readonly JsonValue {
+                if documentation.find_text("value") -> text: String {
+                    member.documentation = text
+                }
+            }
+        }
+
+        // The protocol's numbers (`CompletionItemKind`).
+        kind_of: function (number: Int) MemberKind => match number {
+            2 => .Function
+            3 => .Function
+            5 => .Field
+            6 => .Variable
+            9 => .Namespace
+            20 => .Variant
+            21 => .Constant
+            14 => .Word
+        } else .Type
+    }
+}
+
+/// Where something is declared.
+Definition: structure {
+    /// The whole path of the file.
+    path: String
+    /// Where the declaration begins.
+    start: CodePlace
+    /// The place behind its last letter.
+    end: CodePlace
+
+    private {
+        // Fails when it is in no file.
+        from_json: function (json: readonly JsonValue) definition: Definition else nothing {
+            path: String = path_of(text_in(json, "uri")) else fail
+            range: readonly JsonValue = json.find("range") else fail
+            start: readonly JsonValue = range.find("start") else fail
+            end: readonly JsonValue = range.find("end") else fail
+
+            definition = Definition {
+                path = path
+                start = CodePlace.from_json(start)
+                end = CodePlace.from_json(end)
+            }
+        }
+    }
+}
+
+private {
+    // The protocol's numbers (`DiagnosticSeverity`).
+    ERROR: Int => 1
+    WARNING: Int => 2
+}

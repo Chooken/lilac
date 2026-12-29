@@ -1,0 +1,10 @@
+# Asks the compiler about a project: `lilac run` here. README.md says what it needs.
+
+[project]
+name = "workspace"
+root = "src"
+usings = ["Standard", "Standard.Io", "Standard.Collections"]
+
+[libraries]
+Standard = "../../lib/Standard"
+Lilac = "../../libraries/Lilac"

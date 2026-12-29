@@ -8,10 +8,11 @@ use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 
 use crossbeam_channel::{Receiver, Sender};
 use lilac_ast::{Item, ItemKind};
-use lilac_driver::{Keep, LirStage, Session, Target};
+use lilac_driver::{Keep, LirStage, Planted, Session, Target};
 use lilac_error::{Diagnostic, Diags, ErrorGuaranteed};
 use lilac_ir::LirModule;
 use lilac_lex::{Lexer, TokenKind};
@@ -54,6 +55,10 @@ pub struct Job {
     /// the server sets it once the client has asked for one. Otherwise no
     /// stage is copied.
     pub capture_lir: bool,
+    /// Where `{ bundled = true }` libraries are ([`manifest::bundled_dir`]).
+    pub bundled: Option<PathBuf>,
+    /// For tests ([`lilac_driver::Config::planted`]).
+    pub planted: Option<(Planted, String)>,
 }
 
 /// A finished compile.
@@ -86,18 +91,36 @@ pub enum Outcome {
     Panicked(String),
 }
 
-/// Starts the compile thread: it runs each job it receives and sends back
-/// its [`Outcome`] (the server keeps its previous analysis when the
-/// compile was cancelled or the compiler panicked).
+/// The compile thread: it runs each job it receives and sends back its
+/// [`Outcome`] (the server keeps its previous analysis when the compile was
+/// cancelled or the compiler panicked).
+pub struct Worker {
+    /// Jobs for it.
+    pub jobs: Sender<Job>,
+    /// How each ended, by its generation.
+    pub results: Receiver<(u64, Outcome)>,
+    thread: JoinHandle<()>,
+}
+
+impl Worker {
+    /// Ends the thread, once the job it is at has stopped.
+    pub fn stop(self) {
+        drop(self.jobs);
+        // Its panics were results.
+        let _ = self.thread.join();
+    }
+}
+
+/// Starts a [`Worker`].
 ///
 /// # Panics
 ///
 /// When the operating system cannot start a thread.
 #[must_use]
-pub fn spawn_worker() -> (Sender<Job>, Receiver<(u64, Outcome)>) {
+pub fn spawn_worker() -> Worker {
     let (jobs, job_receiver) = crossbeam_channel::unbounded::<Job>();
     let (result_sender, results) = crossbeam_channel::unbounded();
-    std::thread::Builder::new()
+    let thread = std::thread::Builder::new()
         .name("lilac-compile".to_owned())
         .stack_size(lilac_driver::COMPILE_STACK_BYTES)
         .spawn(move || {
@@ -114,7 +137,11 @@ pub fn spawn_worker() -> (Sender<Job>, Receiver<(u64, Outcome)>) {
             }
         })
         .expect("spawning the compile thread");
-    (jobs, results)
+    Worker {
+        jobs,
+        results,
+        thread,
+    }
 }
 
 /// Runs `f`, turning a panic into its message.
@@ -142,7 +169,7 @@ impl Job {
         let mut covered: HashSet<Url> = HashSet::default();
         let project = match &self.root {
             Some(root) => {
-                let mut session = new_session(&self.settings, &self.cancel);
+                let mut session = self.new_session(&self.settings);
                 let mut fs = OverlayFs { overlay: &overlay };
                 let mut capture = Capture::new(self.capture_lir);
                 let result =
@@ -257,7 +284,9 @@ impl Job {
             .documents
             .iter()
             .filter(|(uri, _)| !covered.contains(&canonical_file_uri(uri)))
-            .filter_map(|(_, document)| manifest::enclosing(&document.path))
+            .filter_map(|(_, document)| {
+                manifest::enclosing(&document.path, self.bundled.as_deref())
+            })
             .filter(|dir| Some(canonical(dir)) != own)
             .collect();
         let overrides = Overrides {
@@ -266,7 +295,7 @@ impl Job {
         };
         let mut per_file: HashMap<Url, Arc<Retained>> = HashMap::default();
         for dir in projects {
-            let Some(file) = manifest::read(&dir) else {
+            let Some(file) = manifest::read(&dir, self.bundled.as_deref()) else {
                 continue;
             };
             by_uri
@@ -285,7 +314,7 @@ impl Job {
             if !any_open {
                 continue;
             }
-            let mut session = new_session(&settings, &self.cancel);
+            let mut session = self.new_session(&settings);
             let mut fs = OverlayFs { overlay };
             let mut capture = Capture::new(self.capture_lir);
             let result = session.compile_project_with_stages(&root, &mut fs, &mut |name, lir| {
@@ -345,7 +374,7 @@ impl Job {
             {
                 continue;
             }
-            let mut session = new_session(&self.settings, &self.cancel);
+            let mut session = self.new_session(&self.settings);
             let mut capture = Capture::new(self.capture_lir);
             let mut on_stage = |name, lir: &LirModule| capture.stage(name, lir);
             let mut fs = OverlayFs { overlay };
@@ -387,20 +416,21 @@ impl Job {
         }
         Some(new_per_file)
     }
-}
 
-/// A compiler session for editor use. It analyzes tolerantly and keeps
-/// the analysis, so hover/definition keep working while the buffer has
-/// syntax or type errors, and stops when `cancel` is set. The settings
-/// give its libraries and, with a manifest, its target, mode and entry;
-/// it never requires the platform hooks, which only a build needs.
-fn new_session(settings: &Settings, cancel: &Arc<AtomicBool>) -> Session {
-    let mut session = Session::new();
-    session.configure(settings);
-    session.config.cancel = Some(Arc::clone(cancel));
-    session.config.keep_analysis = Keep::Partial;
-    session.config.check_arms = true;
-    session
+    /// A compiler session for editor use. It analyzes tolerantly and keeps
+    /// the analysis, so hover/definition keep working while the buffer has
+    /// syntax or type errors, and stops when [`Job::cancel`] is set. The settings
+    /// give its libraries and, with a manifest, its target, mode and entry;
+    /// it never requires the platform hooks, which only a build needs.
+    fn new_session(&self, settings: &Settings) -> Session {
+        let mut session = Session::new();
+        session.configure(settings);
+        session.config.cancel = Some(Arc::clone(&self.cancel));
+        session.config.keep_analysis = Keep::Partial;
+        session.config.check_arms = true;
+        session.config.planted.clone_from(&self.planted);
+        session
+    }
 }
 
 /// A compile's IR stages for the IR view, when [`Job::capture_lir`] asks

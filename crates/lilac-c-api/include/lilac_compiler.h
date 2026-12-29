@@ -1,0 +1,94 @@
+/* The Lilac compiler as a library: it reads and checks projects, and answers
+ * questions about them. It builds nothing: for that, run `lilac build`.
+ *
+ *     uint64_t workspace = lilac_compiler_open();
+ *     lilac_compiler_send(workspace, text, strlen(text));
+ *
+ *     char *message = lilac_compiler_receive(workspace, 100);
+ *     if (message) {
+ *         ...
+ *         lilac_compiler_free(message);
+ *     }
+ *
+ *     lilac_compiler_close(workspace);
+ *
+ * Messages are those of the Language Server Protocol, as JSON without its
+ * `Content-Length` header, and are spoken as `lilac-lsp` speaks them. So the first is
+ * the request `initialize` and the second, after its answer, the notification
+ * `initialized`. `initializationOptions` may hold, all optional:
+ *
+ *     "libraries": { "Name": "folder" }   mounted over the manifest's
+ *     "bundledLibraries": "folder"        where `{ bundled = true }` libraries are.
+ *                                         Without it, `LILAC_LIB_DIR` or `../lib` from
+ *                                         the program's folder
+ *     "reportChecks": true                a notification `lilac/checked` after each
+ *                                         check, behind the problems it found.
+ *                                         Its `changes` counts the notifications of
+ *                                         changes (`didOpen`, `didChange`, `didClose`
+ *                                         and `didChangeWatchedFiles`) that the check
+ *                                         knew of, and its `current` is false when the
+ *                                         workspace has seen more since.
+ *                                         `failed` is there when the compiler made a
+ *                                         mistake, and says what happened
+ *
+ * A mistake in the compiler ends nothing: what was known before stays, and the workspace goes
+ * on with the next change. It is a `window/showMessage` of type 1 (an error), or with
+ * `reportChecks` the `failed` of its check. The standard error output has where it happened.
+ * Two things end the whole program all the same: no memory left, and a stack that ran out, which
+ * the compiler's limit on nesting is there for.
+ *
+ * Memory: what `lilac_compiler_receive` returns is the library's, and goes back to it with
+ * `lilac_compiler_free`. What you give `lilac_compiler_send` stays yours, and isn't
+ * looked at any more once it returns.
+ *
+ * Threads: every function may be called from any thread, and at the same time as every
+ * other, for the same workspace too. Only `lilac_compiler_receive` waits, when you ask it
+ * to, and `lilac_compiler_close`. The library has threads of its own, and never calls you.
+ *
+ * Unloading: close every workspace first, and let every call return.
+ */
+#ifndef LILAC_COMPILER_H
+#define LILAC_COMPILER_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* What `lilac_compiler_version` returns for this header. */
+#define LILAC_COMPILER_VERSION 1
+
+/* The version of the library's interface. Use it only when it is the header's. */
+uint32_t lilac_compiler_version(void);
+
+/* Opens a workspace: its number, or 0 when the system starts no thread. A number is never
+ * given twice, and one that isn't open is no mistake in any function here. */
+uint64_t lilac_compiler_open(void);
+
+/* Gives the workspace a message of `length` bytes. False when it is no message, or the
+ * workspace has ended. */
+bool lilac_compiler_send(uint64_t workspace, const char *message, size_t length);
+
+/* The workspace's next message, waited for at most `milliseconds`: text with a zero at its
+ * end. Null when none came by then, and at once when none will come. */
+char *lilac_compiler_receive(uint64_t workspace, uint32_t milliseconds);
+
+/* Whether the workspace still works. It ends with `exit`, when the first message isn't
+ * `initialize`, and when it is closed. What it said before can still be received. */
+bool lilac_compiler_is_running(uint64_t workspace);
+
+/* Frees a message that `lilac_compiler_receive` returned. Null is allowed. */
+void lilac_compiler_free(char *message);
+
+/* Closes the workspace, whatever it is doing. When it returns, all of the workspace's threads
+ * are gone, and a call that waited in `lilac_compiler_receive` has its null. */
+void lilac_compiler_close(uint64_t workspace);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

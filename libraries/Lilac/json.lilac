@@ -1,0 +1,22 @@
+// Messages say what they need, and one that lacks it says nothing.
+
+using Standard
+using Standard.Json
+
+private {
+    // The text in field `name`, or an empty one.
+    text_in: function (json: readonly JsonValue, name: readonly String) text: String {
+        text = json.find_text(name) else {
+            text = ""
+            return
+        }
+    }
+
+    // The whole number in field `name`, or 0.
+    int_in: function (json: readonly JsonValue, name: readonly String) number: Int {
+        number = json.find_int(name) else {
+            number = 0
+            return
+        }
+    }
+}

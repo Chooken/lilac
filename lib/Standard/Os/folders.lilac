@@ -222,6 +222,45 @@ rename: function (from: @byte_buffer, to: @byte_buffer) nothing else why: Error 
     }
 }
 
+/// Copies the path of the folder the program works in, as UTF-8, into `buffer`,
+/// which holds `capacity` bytes: its length. `.InvalidInput` when it doesn't fit.
+current_folder: function (buffer: ref @bit8, capacity: Int) length: Int else why: Error {
+
+    match PLATFORM {
+        .Windows => {
+            length = windows_current_folder(ref buffer, capacity) else fail
+        }
+        .Linux => {
+            result: @bit_native = Linux.getcwd(ref buffer as ref unknown, capacity.data)
+
+            if linux_failure(result).get() -> error: Error {
+                why = too_small(error)
+                fail
+            }
+
+            // It counts the zero at its end.
+            length = Int { data = result } - 1
+        }
+        .Darwin => {
+            found: ref @bit8 = ref MacOs.getcwd(ref buffer, capacity.data)
+
+            if @ptr_to_address(ref found as ref unknown) == 0x0 {
+                why = too_small(error_of_errno(MacOs.errno()))
+                fail
+            }
+
+            length = 0
+
+            loop if @load_u8(ref buffer, length.data) != 0x0 {
+                length += 1
+            }
+        }
+    } else {
+        why = .Unsupported
+        fail
+    }
+}
+
 /// What is at `path`, or at the end of the links there.
 path_info: function (path: @byte_buffer) info: PathInfo else why: Error {
 
@@ -301,6 +340,34 @@ private {
     FULL_STOP: Byte => 0x2E
 
     NANOS_PER_SECOND: @bit64 => 0x3B9ACA00
+
+    windows_current_folder: function (buffer: ref @bit8, capacity: Int) length: Int else why: Error {
+
+        // At least a byte of UTF-8 for each unit, and a unit for the zero.
+        units: Int = capacity + 1
+        memory: ref unknown = map_pages((units * 2).data) else fail
+        answer: @bit32 = Windows.GetCurrentDirectoryW(@truncate(units.data), memory as ref @bit16)
+        found: Int = Int { data = @extend_zero(answer) }
+        length = 0
+
+        // One that is too long is counted, and not written.
+        if found > 0 and found < units {
+            length = to_utf8(memory as ref @bit16, found, ref buffer, capacity)
+        }
+
+        unmap_pages(memory, (units * 2).data)
+
+        if length == 0 {
+            why = .InvalidInput
+            fail
+        }
+    }
+
+    ERANGE: @bit32 => 0x22
+
+    /// What `getcwd` says of a buffer that is too small (`ERANGE`).
+    too_small: function (error: Error) Error =>
+        if error == .Other(ERANGE) then .InvalidInput else error
 
     /// Why a Windows call that answers a `BOOL` failed, if it did.
     windows_failure: function (ok: @bit32) failure: Optional[Error] {

@@ -3315,6 +3315,35 @@ Checking Waffle's editor, the largest project, took 1.13 s before and about
 
 ---
 
+## Stage 31: The compiler is a library
+
+### 31.1 A door to the Rust compiler
+
+`lilac_compiler.dll` (`crates/lilac-c-api`) has seven C functions: open a workspace, give it a message, take an answer, close
+it, and three small ones. The messages are the language server's, and it is the same server (`lilac_lsp::workspace`), so an editor
+and a program get the same answers. `libraries/Lilac` makes it a few safe types, and `examples/workspace` shows them.
+
+| Checked | `lilac check` | The library, first | After a change | Memory between checks | At most |
+|---|---:|---:|---:|---:|---:|
+| `examples/workspace/lamp` | 0.3 s | 0.7 s | 0.7 s | 160 MB | 260 MB |
+| Waffle's match-3 | 1.7 s | 4.1 s | 4.5 s | 580 MB | 1.3 GB |
+| Waffle's editor | 2.8 s | 5.3 s | 5.3 s | 770 MB | 1.8 GB |
+
+(The best of three runs. `lilac check` takes 130 MB, 860 MB and 1.2 GB at most, and gives it back.) The library is 9.6 MB, and has no LLVM.
+
+- **It takes about twice as long as `lilac check`**: 0.2 s of that are the wait for more typing, and the rest is work for questions
+  and slower memory. A second check needs the most memory, since the answers of the first stay until it is done.
+- **It takes its memory from the system.** The compiler's own allocator would save a fifth of the processor's time, but keep 540 MB
+  after the match-3 is closed. This way 25 MB stay.
+- **Closing in the middle of a check** ends it and leaves no thread. The passes over the whole program didn't look at the flag that
+  cancels, so it took up to 2.2 s. Now the longest stretch without a look is 0.3 s, and giving the memory back comes on top.
+- **A file with a syntax error lost all of its `using`s**, so an editor knew nothing in a file while one typed. It keeps those that
+  lead somewhere now.
+- **Waffle's flow tool uses it** in place of `lilac check`, on a copy so far: what is wrong is on the cards, and the menu of a
+  value has what is inside of it and where it is declared. With a mistake planted in the compiler it says so and still answers.
+
+It has run on Windows only.
+
 ## Appendix: where each old item went
 
 "Roadmap" means it is still open, in [the roadmap](roadmap.md).

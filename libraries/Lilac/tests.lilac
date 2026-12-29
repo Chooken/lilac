@@ -1,0 +1,274 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Os as Os
+using Standard.Testing
+
+private {
+    // In milliseconds, on a very busy computer.
+    LONG: Int => 120000
+
+    LAMP: String => "using Standard\n\n/// How bright it is.\nlight: Int = 0\n\nLamp: structure {\n    /// What it burns.\n    oil: Int\n\n    /// As much as it holds.\n    fill: function (self) nothing {\n        self.oil = 10\n    }\n}\n\nmain: function () nothing {\n    lamp: Lamp { oil = light }\n    lamp.fill()\n}\n"
+
+    // A project in a folder of its own.
+    make_project: function (name: @byte_buffer, code: String) folder: String {
+        temporary: String = variable(if IS_WINDOWS then "TEMP" else "TMPDIR")
+        begin: String = if temporary == "" then "/tmp" else temporary
+        folder = $"{begin}/lilac-{name}-{Os.monotonic_nanos() as Uint64}"
+
+        create_folder(folder) else -> why: Error {
+            @panic($"{folder}: {why}")
+        }
+
+        manifest: String =
+            "[project]\nname = \"lamp\"\n\n[libraries]\nStandard = { bundled = true }\n"
+        write(folder, "lilac.toml", manifest)
+        write(folder, "lamp.lilac", code)
+    }
+
+    write: function (folder: readonly String, name: String, text: String) nothing {
+        write_file($"{folder}/{name}", text) else -> why: Error {
+            @panic($"{folder}/{name}: {why}")
+        }
+    }
+
+    remove_project: function (folder: String) nothing {
+        remove_file($"{folder}/lilac.toml") else -> why: Error {
+            @panic($"{why}")
+        }
+
+        remove_file($"{folder}/lamp.lilac") else -> why: Error {
+            @panic($"{why}")
+        }
+
+        remove_folder(folder) else -> why: Error {
+            @panic($"{why}")
+        }
+    }
+
+    open_project: function (folder: readonly String) code: Workspace {
+        code = Workspace.open(folder) else -> problem: OpenProblem {
+            @panic($"{problem}")
+        }
+    }
+
+    // What the next check finds.
+    next_problems: function (code: ref Workspace) problems: List[Problem] {
+        news: News = code.wait_for_news(LONG) else {
+            @panic("there are no news")
+        }
+
+        problems = List[Problem].new()
+
+        match news {
+            .Problems -> found: List[Problem] => problems = found
+            .CompilerFailed -> why: String => @panic(why)
+        }
+    }
+
+    lamp_file: function (code: ref Workspace) file: CodeFile {
+        file = code.file("lamp.lilac") else {
+            @panic("the file is missing")
+        }
+    }
+
+    // The place of the first letter of `words` in the code, `more` letters further.
+    place_in: function (text: readonly String, words: String, more: Int) place: CodePlace {
+        range: StringRange = text.find(words) else {
+            @panic($"there is no {words}")
+        }
+
+        place = CodePlace.of(text, range.get_start())
+        place.column += more
+    }
+}
+
+test "a project says what is wrong in it, and is checked again when a file changes" {
+    folder: String = make_project("workspace-problems", LAMP)
+    code: Workspace = open_project(folder)
+    expect(code.is_checking())
+    expect_equal(next_problems(ref code).get_count(), 0)
+    expect(not code.is_checking())
+
+    write(folder, "lamp.lilac", LAMP.replacing("lamp.fill()", "lamp.empty()"))
+    code.look_again()
+    expect(code.is_checking())
+    problems: List[Problem] = next_problems(ref code)
+    expect_equal(problems.get_count(), 1)
+    problem: Problem = problems.get(0)
+
+    expect(problem.kind == .Error)
+    expect(problem.text.contains("empty"))
+    expect(problem.code.starts_with("E0"))
+    expect_equal(problem.start.line, 18)
+    expect_equal(problem.path, $"{code.folder()}/lamp.lilac")
+    expect_equal(problem.path, lamp_file(ref code).get_path())
+    remove_project(folder)
+}
+
+test "a text that isn't saved is what is checked" {
+    folder: String = make_project("workspace-typing", LAMP)
+    code: Workspace = open_project(folder)
+    expect_equal(next_problems(ref code).get_count(), 0)
+
+    file: CodeFile = lamp_file(ref code)
+    file.set_text("main: function () nothing {\n    wrong()\n}\n")
+    expect_equal(next_problems(ref code).get_count(), 1)
+    file.set_text("main: function () nothing {\n    wrong()\n    more()\n}\n")
+    expect_equal(next_problems(ref code).get_count(), 2)
+
+    file.use_saved_text()
+    expect_equal(next_problems(ref code).get_count(), 0)
+
+    text: String = file.get_text() else -> why: Error {
+        @panic($"{why}")
+    }
+
+    expect_equal(text, LAMP)
+    remove_project(folder)
+}
+
+test "members and definitions have answers" {
+    folder: String = make_project("workspace-questions", LAMP)
+    code: Workspace = open_project(folder)
+    file: CodeFile = lamp_file(ref code)
+
+    // Asked before the first check has ended.
+    typed: String = LAMP.replacing("lamp.fill()", "lamp.")
+    file.set_text(typed)
+    members: Question[List[Member]] = file.ask_members(place_in(typed, "    lamp.\n", 9))
+    found: List[Member] = members.wait(LONG) else {
+        @panic("there is no answer")
+    }
+
+    expect_equal(found.get_count(), 2)
+    found.sort_by((left: readonly Member, right: readonly Member) Bool => left.name < right.name)
+    expect_equal(found.read(0).name, "fill")
+    expect(found.read(0).kind == .Function)
+    expect(found.read(0).detail.contains("fill: function"))
+    expect(found.read(0).documentation.contains("As much as it holds."))
+    expect_equal(found.read(1).name, "oil")
+    expect(found.read(1).kind == .Field)
+    expect(found.read(1).detail.contains("Int"))
+
+    if members.take() -> _again: List[Member] {
+        @panic("an answer is taken once")
+    }
+
+    file.set_text(LAMP)
+    next_problems(ref code)
+    question: Question[List[Definition]] = file.ask_definition(place_in(LAMP, "lamp.fill", 6))
+    places: List[Definition] = question.wait(LONG) else {
+        @panic("there is no answer")
+    }
+
+    expect_equal(places.get_count(), 1)
+    expect_equal(places.read(0).path, file.get_path())
+    expect_equal(places.read(0).start.line, 11)
+
+    nowhere: Question[List[Definition]] = file.ask_definition(CodePlace { line = 2, column = 1 })
+    none: List[Definition] = nowhere.wait(LONG) else {
+        @panic("there is no answer")
+    }
+
+    expect_equal(none.get_count(), 0)
+
+    // One that nobody waits for is no trouble.
+    file.ask_definition(CodePlace { line = 1, column = 1 })
+    remove_project(folder)
+}
+
+test "a mistake in the compiler is news, and leaves what was known" {
+    folder: String = make_project("workspace-mistake", LAMP)
+
+    place: CompilerPlace = CompilerPlace.find() else {
+        @panic("there is no compiler")
+    }
+
+    code: Workspace = Workspace.open_planted(
+        folder,
+        place,
+        "plantedPanic",
+        "poison"
+    ) else -> problem: OpenProblem {
+        @panic($"{problem}")
+    }
+
+    expect_equal(next_problems(ref code).get_count(), 0)
+    file: CodeFile = lamp_file(ref code)
+    file.set_text(LAMP + "\npoison: function () nothing {\n}\n")
+
+    news: News = code.wait_for_news(LONG) else {
+        @panic("there are no news")
+    }
+
+    match news {
+        .Problems -> _found: List[Problem] => @panic("the mistake isn't made")
+        .CompilerFailed -> why: String => expect(why.contains("the planted mistake"))
+    }
+
+    question: Question[List[Definition]] = file.ask_definition(place_in(LAMP, "lamp.fill", 6))
+    places: List[Definition] = question.wait(LONG) else {
+        @panic("there is no answer")
+    }
+
+    expect_equal(places.get_count(), 1)
+    file.set_text($"{LAMP}\nwrong: What\n")
+    expect_equal(next_problems(ref code).get_count(), 1)
+    remove_project(folder)
+}
+
+test "a workspace closes with its last copy, and another may open" {
+    folder: String = make_project("workspace-copies", LAMP)
+    first: Workspace = open_project(folder)
+    file: CodeFile = lamp_file(ref first)
+    second: Workspace = first
+
+    if true {
+        gone: Workspace = @move(first)
+        expect(gone.is_checking())
+    }
+
+    expect_equal(next_problems(ref second).get_count(), 0)
+
+    // While it is at work.
+    row: Int = 0
+    loop if row < 3 {
+        other: Workspace = open_project(folder)
+        other.look_again()
+        row += 1
+    }
+
+    file.set_text("a")
+    expect(next_problems(ref second).get_count() > 0)
+    remove_project(folder)
+}
+
+test "what is no compiler is said" {
+    place: CompilerPlace = CompilerPlace.in_folder("/no/such/folder")
+
+    if Workspace.open_with(".", place) -> _code: Workspace {
+        @panic("it opened")
+    } else -> problem: OpenProblem {
+        expect(problem == .NoCompiler(place.library))
+        text: String = $"{problem}"
+        expect(text.contains("/no/such/folder"))
+    }
+}
+
+test "places count lines and letters" {
+    text: String = "ab\né\u{1F600}z\r\ncd"
+    range: StringRange = text.find("z") else {
+        @panic("it is there")
+    }
+
+    place: CodePlace = CodePlace.of(text, range.get_start())
+    expect(place == CodePlace { line = 2, column = 4 })
+    expect(place.index_in(text) == range.get_start())
+    expect(CodePlace.of(text, text.end_index()) == CodePlace { line = 3, column = 3 })
+
+    // Past the end of a line, and past the last line.
+    end: CodePlace = CodePlace { line = 1, column = 9 }
+    expect_equal(end.index_in(text).get_offset(), 2)
+    expect(CodePlace { line = 9, column = 1 }.index_in(text) == text.end_index())
+}
