@@ -1,0 +1,701 @@
+// What `Standard.Profiling` says of the memory. Every test also adds up: what is held is used or
+// has a reason, and what is in use was there before or is some type's.
+
+using Standard
+using Standard.Collections
+using Standard.Heap as Heap
+using Standard.Memory
+using Standard.Profiling as Profiling
+using Standard.Sync as Sync
+using Standard.Testing
+using Standard.Threads
+
+/// Of a size that nothing else here has: 80 bytes with what a list keeps before its items.
+Enemy: structure {
+    numbers: Array[Int, 9]
+
+    new: function () Enemy => Enemy { numbers = Array[Int, 9].filled(7) }
+}
+
+/// Memory of 100,000 bytes, which gets pages of its own.
+LARGE: Int => 100000
+
+/// What a report says is right in itself.
+check_sums: function (report: readonly Profiling.MemoryReport) nothing {
+    unused: Profiling.UnusedMemory = report.unused
+    reasons: Int = unused.given_back + unused.untouched + unused.rounding + unused.tables
+        + unused.unexplained
+    expect_equal(report.held.now, report.used.now + reasons)
+    expect(report.held.most.get_or(0) >= report.held.now)
+    expect(report.used.most.get_or(0) >= report.used.now)
+
+    report.allocators.view().for_each((allocator) {
+        its: Profiling.UnusedMemory = allocator.unused
+        expect_equal(
+            allocator.held,
+            allocator.used + its.given_back + its.untouched + its.rounding + its.tables
+                + its.unexplained
+        )
+        expect_with(its.given_back >= 0, $"{allocator.name} has {its.given_back} given back")
+        expect_with(its.untouched >= 0, $"{allocator.name} has {its.untouched} untouched")
+        expect_with(its.rounding >= 0, $"{allocator.name} has {its.rounding} rounding")
+        expect_with(its.unexplained >= 0, $"{allocator.name} has {its.unexplained} unexplained")
+        expect(allocator.most_held >= allocator.held and allocator.most_used >= allocator.used)
+    })
+
+    report.sizes.view().for_each((size) {
+        expect_with(size.in_use >= 0, $"{size.in_use} of {size.size} bytes are in use")
+        expect_with(size.free >= 0, $"{size.free} of {size.size} bytes are free")
+    })
+
+    owned: Int = 0
+
+    report.owners.view().for_each((owner) {
+        owned += owner.bytes
+    })
+
+    if report.owned.get() -> amount: Profiling.MemoryAmount {
+        expect_equal(owned, amount.now)
+    }
+}
+
+/// [check_sums], with the types of a recording: they and what was there before are what is in use,
+/// but for allocators that count no types.
+check_types: function (report: readonly Profiling.MemoryReport, not_counted: Int) nothing {
+    check_sums(report)
+    bytes: Int = report.from_before
+
+    report.types.view().for_each((type) {
+        bytes += type.change()
+    })
+
+    expect_equal(bytes + not_counted, report.used.now)
+}
+
+/// The type with that name, without its namespace.
+type_of: function (
+    report: readonly Profiling.MemoryReport,
+    name: readonly String
+) type: Profiling.TypeReport {
+    type = Profiling.TypeReport {
+        name = ""
+        taken = 0
+        taken_bytes = 0
+        given_back = 0
+        given_back_bytes = 0
+    }
+
+    report.types.view().for_each((found) {
+        if found.name == name {
+            type = found
+        }
+    })
+}
+
+/// What `@type_name` calls the memory of a `List[Enemy]`.
+ROOM: @byte_buffer => @type_name(Memory[Enemy])
+
+allocator_named: function (
+    report: readonly Profiling.MemoryReport,
+    name: readonly String
+) allocator: Profiling.AllocatorReport {
+    allocator = report.allocator(name) else {
+        @panic($"there is no allocator {name}")
+    }
+}
+
+size_of_slots: function (
+    report: readonly Profiling.MemoryReport,
+    bytes: Int
+) size: Profiling.SizeReport {
+    size = Profiling.SizeReport {
+        size = bytes
+        is_slot = true
+        in_use = 0
+        free = 0
+        held = 0
+        taken = 0
+    }
+
+    report.sizes.view().for_each((found) {
+        if found.size == bytes and found.is_slot {
+            size = found
+        }
+    })
+}
+
+fill: function (count: Int, allocator: Heap.Allocator) boxes: List[Box[Enemy]] {
+    boxes = List[Box[Enemy]].new()
+    add_to(ref boxes, count, allocator)
+}
+
+add_to: function (boxes: ref List[Box[Enemy]], count: Int, allocator: Heap.Allocator) nothing {
+    index: Int = 0
+    loop if index < count {
+        boxes.add(Box[Enemy].new_using(Enemy.new(), allocator))
+        index += 1
+    }
+}
+
+test "without a recording there are the four numbers, and no types" {
+    kept: List[Box[Enemy]] = fill(1000, Heap.get_default_allocator())
+    report: Profiling.MemoryReport = Profiling.look_at_memory()
+    check_sums(report)
+    expect_equal(report.types.get_count(), 0)
+    expect(report.used.now >= 1000 * 72)
+    expect(size_of_slots(report, 80).in_use >= 1000)
+    kept.clear()
+
+    after: Profiling.MemoryReport = Profiling.look_at_memory()
+    check_sums(after)
+    expect(after.unused.given_back >= report.unused.given_back + 1000 * 72)
+}
+
+test "a type has what was taken, and what was given back" {
+    recording: Profiling.Recording = Profiling.start()
+    kept: List[Box[Enemy]] = fill(10, Heap.get_default_allocator())
+    fill(5, Heap.get_default_allocator())
+
+    report: Profiling.MemoryReport = recording.memory()
+    check_types(report, 0)
+    enemy: Profiling.TypeReport = type_of(report, @type_name(Enemy))
+
+    expect_equal(enemy.taken, 15)
+    expect_equal(enemy.given_back, 5)
+    expect_equal(enemy.taken_bytes, 15 * 72)
+    expect_equal(enemy.change(), 10 * 72)
+    expect_equal(kept.get_count(), 10)
+}
+
+test "what was taken before the recording is in it, and counts when it goes" {
+    kept: List[Box[Enemy]] = fill(100, Heap.get_default_allocator())
+    large: List[Byte] = List[Byte].new()
+    large.reserve(LARGE)
+
+    recording: Profiling.Recording = Profiling.start()
+    before: Profiling.MemoryReport = recording.memory()
+    check_types(before, 0)
+    expect(before.from_before >= 100 * 72 + LARGE)
+    in_use: Int = size_of_slots(before, 80).in_use
+
+    kept.clear()
+    large = List[Byte].new()
+
+    after: Profiling.MemoryReport = recording.memory()
+    check_types(after, 0)
+    enemy: Profiling.TypeReport = type_of(after, @type_name(Enemy))
+
+    expect_equal(enemy.taken, 0)
+    expect_equal(enemy.given_back, 100)
+    expect_equal(enemy.change(), -7200)
+    expect_equal(size_of_slots(after, 80).in_use, in_use - 100)
+    expect_equal(
+        type_of(after, @type_name(Memory[Byte])).given_back_bytes,
+        type_of(before, @type_name(Memory[Byte])).given_back_bytes + LARGE + 16
+    )
+}
+
+/// Ten more are taken while somebody records, and that is all it knows of.
+check_ten_more: function (kept: ref List[Box[Enemy]]) nothing {
+    recording: Profiling.Recording = Profiling.start()
+    add_to(ref kept, 10, Heap.get_default_allocator())
+    report: Profiling.MemoryReport = recording.memory()
+    check_types(report, 0)
+    expect_equal(type_of(report, @type_name(Enemy)).taken, 10)
+}
+
+test "a new recording begins to count again" {
+    kept: List[Box[Enemy]] = List[Box[Enemy]].new()
+
+    round: Int = 0
+    loop if round < 3 {
+        check_ten_more(ref kept)
+
+        // Nobody counts these.
+        add_to(ref kept, 10, Heap.get_default_allocator())
+        round += 1
+    }
+
+    check_sums(Profiling.look_at_memory())
+}
+
+Giver: structure {
+    boxes: List[Box[Enemy]]
+
+    run: function (self) nothing {
+        self.boxes.clear()
+    }
+}
+
+test "what another thread gives back is given back" {
+    recording: Profiling.Recording = Profiling.start()
+    before: Int = size_of_slots(recording.memory(), 80).in_use
+    group: ThreadGroup[Giver] = ThreadGroup[Giver].new()
+
+    index: Int = 0
+    loop if index < 4 {
+        group.start(Giver { boxes = fill(500, Heap.get_default_allocator()) })
+        index += 1
+    }
+
+    group.join()
+    report: Profiling.MemoryReport = recording.memory()
+    check_types(report, 0)
+    enemy: Profiling.TypeReport = type_of(report, @type_name(Enemy))
+
+    expect_equal(enemy.taken, 2000)
+    expect_equal(enemy.given_back, 2000)
+    expect_equal(enemy.change(), 0)
+    expect_equal(size_of_slots(report, 80).in_use, before)
+}
+
+test "what is resized keeps its type, where it was and where it moves" {
+    recording: Profiling.Recording = Profiling.start()
+    enemies: List[Enemy] = List[Enemy].new()
+
+    // From slots of several sizes to pages of its own, and larger ones.
+    index: Int = 0
+    loop if index < 3000 {
+        enemies.add(Enemy.new())
+        index += 1
+    }
+
+    report: Profiling.MemoryReport = recording.memory()
+    check_types(report, 0)
+    room: Profiling.TypeReport = type_of(report, ROOM)
+    expect_equal(room.change(), 16 + enemies.get_capacity() * 72)
+    expect_equal(room.taken - room.given_back, 1)
+
+    enemies.clear()
+    enemies.trim()
+    check_types(recording.memory(), 0)
+
+    enemies = List[Enemy].new()
+    last: Profiling.MemoryReport = recording.memory()
+    check_types(last, 0)
+    expect_equal(type_of(last, ROOM).change(), 0)
+}
+
+test "an arena is shown by its name, and a reset gives everything back" {
+    recording: Profiling.Recording = Profiling.start()
+    arena: Heap.ArenaAllocator = Heap.ArenaAllocator.new_sized(65536).named("level")
+    kept: List[Box[Enemy]] = fill(100, arena.allocator())
+
+    report: Profiling.MemoryReport = recording.memory()
+    check_types(report, 0)
+    level: Profiling.AllocatorReport = allocator_named(report, "level")
+    expect_equal(level.used, 100 * 72)
+    expect_equal(level.taken, 100)
+    expect_equal(
+        level.held,
+        level.used + level.unused.given_back + level.unused.untouched
+            + level.unused.tables
+    )
+    kept.clear()
+
+    // An arena keeps what was given back.
+    freed: Profiling.AllocatorReport = allocator_named(recording.memory(), "level")
+    expect_equal(freed.used, 0)
+    expect(freed.unused.given_back >= 100 * 72)
+    arena.reset()
+
+    emptied: Profiling.MemoryReport = recording.memory()
+    check_types(emptied, 0)
+    after: Profiling.AllocatorReport = allocator_named(emptied, "level")
+    expect_equal(after.unused.given_back, 0)
+    expect(after.most_used >= 100 * 72)
+}
+
+test "what an arena is reset with is gone, whatever its type" {
+    recording: Profiling.Recording = Profiling.start()
+    arena: Heap.ArenaAllocator = Heap.ArenaAllocator.new().named("scratch")
+
+    index: Int = 0
+    loop if index < 50 {
+        arena.unsafe_create[Enemy](Enemy.new())
+        index += 1
+    }
+
+    expect_equal(type_of(recording.memory(), @type_name(Enemy)).change(), 50 * 72)
+    arena.unsafe_reset()
+
+    report: Profiling.MemoryReport = recording.memory()
+    check_types(report, 0)
+    expect_equal(type_of(report, @type_name(Enemy)).taken, 50)
+    expect_equal(type_of(report, @type_name(Enemy)).change(), 0)
+    expect_equal(allocator_named(report, "scratch").used, 0)
+}
+
+test "an arena from before the recording is seen when it is used again" {
+    arena: Heap.ArenaAllocator = Heap.ArenaAllocator.new_sized(65536)
+    kept: List[Box[Enemy]] = fill(10, arena.allocator())
+    recording: Profiling.Recording = Profiling.start()
+    kept.add(Box[Enemy].new_using(Enemy.new(), arena.allocator()))
+
+    report: Profiling.MemoryReport = recording.memory()
+    check_types(report, 0)
+    seen: Profiling.AllocatorReport = allocator_named(report, "arena")
+    expect(seen.used >= 11 * 72)
+    expect_equal(seen.taken, 1)
+}
+
+test "an arena of one thread says what it has by itself" {
+    recording: Profiling.Recording = Profiling.start()
+    arena: Heap.LocalArena = Heap.LocalArena.new_sized(65536).named("frame")
+
+    index: Int = 0
+    loop if index < 2000 {
+        arena.unsafe_create[Enemy](Enemy.new())
+        index += 1
+    }
+
+    report: Profiling.MemoryReport = recording.memory()
+    check_types(report, 0)
+    frame: Profiling.AllocatorReport = allocator_named(report, "frame")
+    expect_equal(frame.used, 2000 * 72)
+    expect(frame.held >= 3 * 65536)
+    expect_equal(type_of(report, @type_name(Enemy)).change(), 2000 * 72)
+    arena.reset()
+
+    after: Profiling.MemoryReport = recording.memory()
+    check_types(after, 0)
+    expect_equal(allocator_named(after, "frame").used, 0)
+    expect_equal(type_of(after, @type_name(Enemy)).change(), 0)
+}
+
+check_gone: function () nothing {
+    recording: Profiling.Recording = Profiling.start()
+
+    round: Int = 0
+    loop if round < 3 {
+        pages: Heap.GeneralAllocator = Heap.GeneralAllocator.new().named("pages")
+        fill(100 * (round + 1), pages.allocator())
+        round += 1
+    }
+
+    report: Profiling.MemoryReport = recording.memory()
+    check_types(report, 0)
+    gone: Profiling.AllocatorReport = allocator_named(report, "pages")
+
+    expect_equal(gone.count, 0)
+    expect_equal(gone.held, 0)
+    expect(gone.most_held >= 65536)
+    expect_equal(type_of(report, @type_name(Enemy)).taken, 600)
+    expect_equal(type_of(report, @type_name(Enemy)).given_back, 600)
+}
+
+test "an allocator that is gone keeps its row until the next recording" {
+    check_gone()
+
+    next: Profiling.Recording = Profiling.start()
+    next.memory().allocator("pages") else {
+        return
+    }
+
+    @panic("it is still there")
+}
+
+test "allocators with one name are shown together" {
+    recording: Profiling.Recording = Profiling.start()
+    first: Heap.ArenaAllocator = Heap.ArenaAllocator.new_sized(65536).named("worker")
+    second: Heap.ArenaAllocator = Heap.ArenaAllocator.new_sized(65536).named("worker")
+    kept: List[Box[Enemy]] = fill(10, first.allocator())
+    add_to(ref kept, 20, second.allocator())
+
+    report: Profiling.MemoryReport = recording.memory()
+    check_types(report, 0)
+    both: Profiling.AllocatorReport = allocator_named(report, "worker")
+    expect_equal(both.count, 2)
+    expect_equal(both.used, 30 * 72)
+    expect_equal(both.held, 2 * 65536)
+}
+
+/// An allocator of a program's own, over another one: it gives out one block after the other.
+Bricks: structure {
+    source: Heap.Allocator
+    block: Int
+    used: Int
+
+    get_used: function (self) Int => self.used
+
+    get_capacity: function (self) Int => 100000
+
+    @on_drop: function (self) nothing {
+        self.source.free_raw(@address_to_ptr(self.block as @bit_native), 100000, 16)
+    }
+}
+
+test "an allocator of one's own is shown under the one it takes from" {
+    recording: Profiling.Recording = Profiling.start()
+    source: Heap.Allocator = Heap.get_default_allocator()
+    before: Int = recording.memory().used.now
+    bricks: Bricks = Bricks {
+        source = source
+        block = @ptr_to_address(source.allocate_raw(100000, 16)) as Int
+        used = 640
+    }
+    listing: Heap.AllocatorListing =
+        Heap.AllocatorListing.unsafe_new[Bricks]("bricks", ref bricks, .Some(source))
+
+    report: Profiling.MemoryReport = recording.memory()
+    check_types(report, 640 - 100000)
+    row: Profiling.AllocatorReport = allocator_named(report, "bricks")
+    expect_equal(row.inside, "general allocator")
+    expect_equal(row.held, 100000)
+    expect_equal(row.used, 640)
+    expect_equal(row.unused.unexplained, 100000 - 640)
+
+    // Its block counts once: 640 of it are in use, and the rest is kept.
+    expect_equal(report.used.now - before, 640)
+    listing = Heap.AllocatorListing.unsafe_new[Bricks]("other bricks", ref bricks, .None)
+    expect_equal(allocator_named(recording.memory(), "other bricks").inside, "")
+}
+
+/// Another of a program's own. It takes 16 bytes more each time, and nobody told it to say so.
+Padding: structure {
+    source: Heap.Allocator
+
+    allocate: function (self, size: Int, alignment: Int) memory: ref unknown {
+        memory = self.source.allocate_raw(size + 16, alignment)
+    }
+
+    reallocate: function (
+        self,
+        old: ref unknown,
+        old_size: Int,
+        size: Int,
+        alignment: Int
+    ) memory: ref unknown {
+        memory = self.source.reallocate_raw(old, old_size + 16, size + 16, alignment)
+    }
+
+    free: function (self, memory: ref unknown, size: Int, alignment: Int) nothing {
+        self.source.free_raw(memory, size + 16, alignment)
+    }
+
+    ALLOCATOR_TABLE: ref Heap.AllocatorTable[Padding] => ref padding_table
+}
+
+padding_table: Heap.AllocatorTable[Padding] = Heap.AllocatorTable[Padding] {
+    allocate = ref Padding.allocate
+    reallocate = ref Padding.reallocate
+    free = ref Padding.free
+}
+
+test "what is taken for a type in another size is of no type" {
+    recording: Profiling.Recording = Profiling.start()
+    padding: Padding = Padding { source = Heap.get_default_allocator() }
+    before: Profiling.MemoryReport = recording.memory()
+    kept: List[Box[Enemy]] =
+        fill(10, Heap.Allocator.unsafe_from[Padding](ref padding))
+
+    report: Profiling.MemoryReport = recording.memory()
+    check_types(report, 0)
+    expect_equal(type_of(report, @type_name(Enemy)).taken, 0)
+    expect(report.used.now >= before.used.now + 10 * (72 + 16))
+    kept.clear()
+    check_types(recording.memory(), 0)
+}
+
+test "pages asked for by themselves count from the first look on" {
+    before: UnsafeSlice[Enemy] =
+        Heap.PageAllocator.ALLOCATOR.unsafe_allocate[Enemy](1000)
+    recording: Profiling.Recording = Profiling.start()
+    during: UnsafeSlice[Enemy] =
+        Heap.PageAllocator.ALLOCATOR.unsafe_allocate[Enemy](2000)
+
+    report: Profiling.MemoryReport = recording.memory()
+    check_types(report, 0)
+    expect_equal(allocator_named(report, "page allocator").used, 2000 * 72)
+    Heap.PageAllocator.ALLOCATOR.unsafe_deallocate[Enemy](during)
+
+    // It was there all along.
+    Heap.PageAllocator.ALLOCATOR.unsafe_deallocate[Enemy](before)
+    after: Profiling.MemoryReport = recording.memory()
+    check_types(after, 0)
+    expect_equal(allocator_named(after, "page allocator").used, 0)
+    expect_equal(type_of(after, @type_name(Enemy)).change(), -72000)
+}
+
+/// Fills lists in memory of its own, and panics or not.
+Contained: structure {
+    fails: Bool
+    ready: Shared[Sync.Barrier]
+    kept: List[Enemy]
+
+    run: function (self) nothing {
+        index: Int = 0
+        loop if index < 1000 {
+            self.kept.add(Enemy.new())
+            index += 1
+        }
+
+        self.ready.read().wait()
+        self.ready.read().wait()
+
+        if self.fails {
+            @panic("on purpose")
+        }
+    }
+}
+
+test "a contained thread's memory is its own, and goes at once" {
+    recording: Profiling.Recording = Profiling.start()
+    ready: Shared[Sync.Barrier] = Shared[Sync.Barrier].new(Sync.Barrier.new(2))
+    thread: ContainedThread[Contained] =
+        ContainedThread[Contained].unsafe_start_in_own_memory(Contained {
+            fails = true
+            ready = ready
+            kept = List[Enemy].new()
+        })
+
+    ready.read().wait()
+
+    during: Profiling.MemoryReport = recording.memory()
+    check_types(during, 0)
+    own: Profiling.AllocatorReport = allocator_named(during, "a contained thread")
+    expect_equal(own.count, 1)
+    expect(own.used >= 1000 * 72)
+    expect(type_of(during, ROOM).change() >= 1000 * 72)
+    ready.read().wait()
+
+    if thread.join() -> _job: Contained {
+        @panic("it didn't fail")
+    }
+
+    after: Profiling.MemoryReport = recording.memory()
+    check_types(after, 0)
+    expect_equal(allocator_named(after, "a contained thread").held, 0)
+    expect_equal(allocator_named(after, "a contained thread").count, 0)
+
+    // It all went at once, and was of that type.
+    expect(type_of(after, ROOM).taken_bytes >= 1000 * 72)
+    expect_equal(type_of(after, ROOM).change(), 0)
+}
+
+/// Allocates and frees while others do and somebody looks.
+Busy: structure {
+    run: function (self) nothing {
+        kept: List[Box[Enemy]] = List[Box[Enemy]].new()
+
+        index: Int = 0
+        loop if index < 20000 {
+            kept.add(Box[Enemy].new(Enemy.new()))
+
+            if index % 3 != 0 {
+                kept.remove(index % kept.get_count())
+            }
+
+            index += 1
+        }
+    }
+}
+
+test "the numbers belong together while threads go on" {
+    recording: Profiling.Recording = Profiling.start()
+    group: ThreadGroup[Busy] = ThreadGroup[Busy].new()
+
+    index: Int = 0
+    loop if index < 6 {
+        group.start(Busy {})
+        index += 1
+    }
+
+    index = 0
+
+    loop if index < 30 {
+        check_types(recording.memory(), 0)
+        index += 1
+    }
+
+    group.join()
+    enemy: Profiling.TypeReport = type_of(recording.memory(), @type_name(Enemy))
+    expect_equal(enemy.taken, 6 * 20000)
+    expect_equal(enemy.given_back, 6 * 20000)
+}
+
+test "a recording that doesn't watch the memory counts nothing" {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.watches_memory = false
+    recording: Profiling.Recording = Profiling.start_with(options)
+    kept: List[Box[Enemy]] = fill(10, Heap.get_default_allocator())
+    report: Profiling.MemoryReport = recording.memory()
+
+    check_sums(report)
+    expect_equal(report.types.get_count(), 0)
+    expect_equal(kept.get_count(), 10)
+}
+
+/// A type for each three others.
+Three[A, B, C]: structure {
+    first: A
+    second: B
+    third: C
+}
+
+take_three[A, B, C]: function (first: A, second: B, third: C) nothing {
+    Box[Three[A, B, C]].new(Three[A, B, C] { first = first, second = second, third = third })
+}
+
+take_with_two[A, B]: function (first: A, second: B) nothing {
+    take_three(first, second, 1 as Int)
+    take_three(first, second, 1 as Uint)
+    take_three(first, second, 1 as Byte)
+    take_three(first, second, 1.0 as Float)
+    take_three(first, second, true)
+    take_three(first, second, 1 as Uint16)
+}
+
+take_with[A]: function (first: A) nothing {
+    take_with_two(first, 1 as Int)
+    take_with_two(first, 1 as Uint)
+    take_with_two(first, 1 as Byte)
+    take_with_two(first, 1.0 as Float)
+    take_with_two(first, true)
+    take_with_two(first, 1 as Uint16)
+}
+
+test "many types have room" {
+    recording: Profiling.Recording = Profiling.start()
+    take_with(1 as Int)
+    take_with(1 as Uint)
+    take_with(1 as Byte)
+    take_with(1.0 as Float)
+    take_with(true)
+    take_with(1 as Uint16)
+
+    report: Profiling.MemoryReport = recording.memory()
+    check_types(report, 0)
+    expect(report.types.get_count() >= 216)
+}
+
+test "what the process owns is what somebody asked for" {
+    before: Profiling.MemoryReport = Profiling.look_at_memory()
+    owned: Int = before.owned.get_or_panic().now
+
+    // Written to, since macOS counts only that.
+    pages: UnsafeSlice[Byte] =
+        Heap.PageAllocator.ALLOCATOR.unsafe_allocate[Byte](64 * 1024 * 1024)
+    @memset(ref pages.base() as ref unknown, 0x1, 0x4000000)
+
+    after: Profiling.MemoryReport = Profiling.look_at_memory()
+    Heap.PageAllocator.ALLOCATOR.unsafe_deallocate[Byte](pages)
+    more: Int = after.owned.get_or_panic().now - owned
+    expect_with((more - 64 * 1024 * 1024).abs() < 700000, $"it owns {more} more")
+
+    // The system's own part doesn't grow with it: nobody's memory is taken for that.
+    grown: Int = after.owned_by(.System) - before.owned_by(.System)
+    expect_with(grown.abs() < 700000, $"the system's own grew by {grown}")
+    expect(after.in_memory.get_or_panic().now >= 64 * 1024 * 1024)
+    expect(after.reserved.get_or_panic().now >= after.owned.get_or_panic().now)
+}
+
+test "a report can be read" {
+    recording: Profiling.Recording = Profiling.start()
+    kept: List[Box[Enemy]] = fill(10, Heap.get_default_allocator())
+    text: String = $"{recording.memory()}"
+    expect(text.contains("used by the program"))
+    expect(text.contains("general allocator"))
+    expect(text.contains("  Enemy "))
+    expect_equal(kept.get_count(), 10)
+}

@@ -129,29 +129,58 @@ Allocator: structure {
 
     /// A new allocation holding `value`, moved in. Free it with `unsafe_destroy`.
     unsafe_create[T]: function (self, value: T) allocation: ref T {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), @size_of(T))
+        }
+
         allocation = self.functions.allocate(
             self.target, 
             @size_of(T), 
             @align_of(T)
         ) as ref T
         @write(ref allocation, value)
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            forget_type()
+        }
     }
 
     /// Drops the value at `allocation` (from `unsafe_create`) and frees it.
     unsafe_destroy[T]: function (self, allocation: ref T) nothing {
         @drop(ref allocation)
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), @size_of(T))
+        }
+
         self.functions.free(self.target, ref allocation as ref unknown, @size_of(T), @align_of(T))
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            forget_type()
+        }
     }
 
     /// Frees `allocation` (from `unsafe_create`) without dropping anything: its
     /// value was moved out (`@read`).
     unsafe_free[T]: function (self, allocation: ref T) nothing {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), @size_of(T))
+        }
+
         self.functions.free(self.target, ref allocation as ref unknown, @size_of(T), @align_of(T))
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            forget_type()
+        }
     }
 
     /// Room for `count` zeroed `T`s, as a slice of them. Free it with
     /// `unsafe_deallocate`.
     unsafe_allocate[T]: function (self, count: Int) allocation: UnsafeSlice[T] {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), array_size(@size_of(T), count))
+        }
+
         allocation = UnsafeSlice[T].new(
             self.functions.allocate(
                 self.target, 
@@ -160,6 +189,10 @@ Allocator: structure {
             ) as ref T, 
             count
         )
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            forget_type()
+        }
     }
 
     /// `memory` (from `unsafe_allocate` or `unsafe_reallocate`, whole) resized to
@@ -167,6 +200,10 @@ Allocator: structure {
     /// zeroed. The elements may move: use the returned slice, never
     /// `memory` again.
     unsafe_reallocate[T]: function (self, memory: UnsafeSlice[T], new_count: Int) allocation: UnsafeSlice[T] {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), array_size(@size_of(T), new_count))
+        }
+
         allocation = UnsafeSlice[T].new(
             self.functions.reallocate(
                 self.target, 
@@ -177,17 +214,29 @@ Allocator: structure {
             ) as ref T,
             new_count
         )
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            forget_type()
+        }
     }
 
     /// Frees `memory` (from `unsafe_allocate` or `unsafe_reallocate`, whole) without
     /// dropping anything.
     unsafe_deallocate[T]: function (self, memory: UnsafeSlice[T]) nothing {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), array_size(@size_of(T), memory.get_count()))
+        }
+
         self.functions.free(
             self.target, 
             ref memory.base() as ref unknown, 
             array_size(@size_of(T), memory.get_count()), 
             @align_of(T)
         )
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            forget_type()
+        }
     }
 
     allocate_raw: function (self, size: Int, alignment: Int) allocation: ref unknown {
@@ -201,6 +250,11 @@ Allocator: structure {
     free_raw: function (self, memory: ref unknown, size: Int, alignment: Int) nothing {
         self.functions.free(self.target, memory, size, alignment)
     } 
+
+    private {
+        /// Where the allocator is.
+        address: function (self: readonly Allocator) @bit_native => @ptr_to_address(self.target)
+    }
 }
 
 

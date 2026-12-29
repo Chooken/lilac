@@ -13,6 +13,10 @@ PageAllocator: structure {
 
     /// A new allocation holding `value`, moved in. Free it with `unsafe_destroy`.
     unsafe_create[T]: function (self, value: T) allocation: ref T {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), @size_of(T))
+        }
+
         allocation = self.allocate_raw(@size_of(T), @align_of(T))
         @write(allocation, value)
     }
@@ -20,18 +24,31 @@ PageAllocator: structure {
     /// Drops the value at `allocation` (from `unsafe_create`) and frees it.
     unsafe_destroy[T]: function (self, allocation: ref T) nothing {
         @drop(allocation)
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), @size_of(T))
+        }
+
         self.free_raw(allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
     /// Frees `allocation` (from `unsafe_create`) without dropping anything: its
     /// value was moved out (`@read`).
     unsafe_free[T]: function (self, allocation: ref T) nothing {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), @size_of(T))
+        }
+
         self.free_raw(allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
     /// Room for `count` zeroed `T`s, as a slice of them. Free it with
     /// `unsafe_deallocate`.
     unsafe_allocate[T]: function (self, count: Int) allocation: UnsafeSlice[T] {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), array_size(@size_of(T), count))
+        }
+
         allocation = UnsafeSlice[T].new(
             self.allocate_raw(
                 array_size(@size_of(T), count), 
@@ -46,6 +63,10 @@ PageAllocator: structure {
     /// zeroed. The elements may move: use the returned slice, never
     /// `memory` again.
     unsafe_reallocate[T]: function (self, memory: UnsafeSlice[T], new_count: Int) allocation: UnsafeSlice[T] {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), array_size(@size_of(T), new_count))
+        }
+
         allocation = UnsafeSlice[T].new(
             self.reallocate_raw(
                 memory.base() as ref unknown, 
@@ -60,6 +81,10 @@ PageAllocator: structure {
     /// Frees `memory` (from `unsafe_allocate` or `unsafe_reallocate`, whole) without
     /// dropping anything.
     unsafe_deallocate[T]: function (self, memory: UnsafeSlice[T]) nothing {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), array_size(@size_of(T), memory.get_count()))
+        }
+
         self.free_raw(
             memory.base() as ref unknown, 
             array_size(@size_of(T), memory.get_count()), 
@@ -80,6 +105,10 @@ PageAllocator: structure {
             @panic("Out of memory.")
         }
         allocation = pages
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            count_plain_taken(page_place, "page allocator", size, align_up(size, @builtin.Target.page_size))
+        }
     }
 
     /// In place while the size stays within the same pages, else moved to
@@ -104,11 +133,26 @@ PageAllocator: structure {
             if new_size < old_size {
                 @memset(@ptr_add(memory, new_size as @bit_native), 0x0, (old_size - new_size) as @bit_native)
             }
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                count_plain_resized(page_place, "page allocator", old_size, new_size, 0)
+            }
+
             allocation = memory
             return
         }
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            move_said_type(old_size)
+        }
+
         allocation = self.allocate_raw(new_size, alignment)
         @memcpy(allocation, memory, smaller(old_size, new_size) as @bit_native)
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_moved_type()
+        }
+
         self.free_raw(memory, old_size, alignment)
     }
 
@@ -120,6 +164,10 @@ PageAllocator: structure {
         if size == 0 {
             return
         }
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            count_plain_given(page_place, "page allocator", size, align_up(size, @builtin.Target.page_size))
+        }
+
         Os.unmap_pages(memory, size as @bit_native)
     }
 }

@@ -1,6 +1,7 @@
 # Profiling: where the time and the memory go
 
-> **Agreed** (2026-12-29), as stage 33 of the [roadmap](roadmap.md). Nothing is built yet. Most of it exists in Waffle
+> **Agreed** (2026-12-29), as stage 33 of the [roadmap](roadmap.md). Steps 1 and 2 are
+> [done](roadmap-done.md) (33.1, 33.2). Most of the rest exists in Waffle
 > (`src/Waffle/Profiling`, 2,600 lines) and works on Windows. It moves here, for every program and every system, and Waffle's
 > window becomes one way to look at it.
 
@@ -227,6 +228,41 @@ isn't only finer: without it a part couldn't cost under 50 ns.
 thread that ends leaves nothing behind, and thousands of short ones share a few logs. A log fills blocks of 64 KiB, from pages and not from an allocator, since a
 contained thread's allocator may go away. How far a block is written is published with each record, so that a report can be made while
 the others go on, with no lock for them. When the memory allowed is full, the oldest block is used again, but not those of the slowest frames.
+
+## Memory: what others do (looked up on 2026-12-30, for step 2)
+
+Needed: off, an allocation costs nothing one can measure and no program is a byte larger. On, few enough nanoseconds to leave it on. Each byte in
+use has a type or "no type said", and each byte held is used or has a reason. `Standard` stays replaceable.
+
+| | How | What we take |
+|---|---|---|
+| [TCMalloc's statistics](https://google.github.io/tcmalloc/stats.html) (read) | In use, then each cache that holds free memory, then its own tables: they add up to what it took from the system. The peak is a snapshot from when it held the most | All adds up, or the report is wrong. What was used at most is looked at whenever more is taken from the system |
+| [jemalloc](https://jemalloc.net/jemalloc.3.html) (read) | Counts for each size class, kept where the class is, behind its lock. `stats.*` are only as new as the last `epoch` | Counting behind the lock that is held anyway. All locks held at once for a look, so the numbers belong together |
+| [Go](https://pkg.go.dev/runtime/metrics) (read) | `/memory/classes/*` add up to a total by definition. The profiler's own memory is a class of its own. Sizes: taken and freed for each class | The profiler's memory apart; taken and given back for each size |
+| [Linux's own allocator profiling](https://docs.kernel.org/mm/allocation-profiling.html), new in 6.10 (read, with [its costs](https://lwn.net/Articles/974380/)) | The place of the call is put in the task before the allocator is called, and the allocator counts for it: 7% on small ones. Off for good when it isn't chosen at boot. Memory from before it was on brings warnings when it is freed | Exactly this way for the type: put where the thread keeps it, and counted by who gives the memory. So types and bytes can't disagree |
+| [.NET](https://learn.microsoft.com/en-us/dotnet/fundamentals/diagnostics/runtime-garbage-collection-events) (read) | The type of the allocation that crosses each 100 KB | No: exact counts cost us little, since the lock is held |
+| [C++26's typed allocation](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2025/p2719r5.html) (read) | The type is a parameter of `operator new`. Its reason is safety, not measuring | Nothing: a parameter in `AllocatorTable` would break everyone's allocators |
+| [dhat for Rust](https://docs.rs/dhat/latest/dhat/) (read) | A counting allocator around the real one. Memory from before is left out, but counts when it is resized. Slow, for the ways to each place | Around the real one is how Waffle does it now, and it has to be first in `main`. We say what was taken before instead |
+| [Tracy](https://github.com/wolfpld/tracy/blob/master/public/client/TracyProfiler.hpp) (that file read) | Each allocation is an event behind one lock, with named pools, and a pool can be thrown away whole. Nothing is noted while no viewer is there | An allocator's name, and that all of one can go at once. Not an event each |
+| [heaptrack](https://github.com/KDE/heaptrack) (read) | Every `malloc` with its way there. A pool of one's own shows only when its code says so | That is step 4. An allocator of one's own says so here too |
+| [`perf`](https://www.brendangregg.com/FlameGraphs/memoryflamegraphs.html) (read) | It has no allocations. Page faults, `brk` and `mmap` are cheap and show who grows; probes on `malloc` made a program 4 times slower | Nothing for this step. Page faults are for step 9 |
+| [Characterizing a Memory Allocator at Warehouse Scale](https://people.csail.mit.edu/delimitrou/papers/2024.asplos.memory.pdf), ASPLOS 2024 (its parts on waste read) | In Google's programs 22% on top of what is in use is waste: most of it free memory that is kept, 15% of it rounding | Both are shown apart, by size, since the cure isn't the same |
+
+From the system: [Windows](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex) calls what is owned the *commit charge*, and `VirtualQuery` says what each region is. Linux
+says it in [`/proc/self/status`](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html), whose numbers for memory in RAM are [slightly off](https://www.man7.org/linux/man-pages/man5/proc_pid_statm.5.html), and
+`/proc/self/maps`. macOS has `phys_footprint`, which [Chromium](https://chromium.googlesource.com/chromium/src/+/d68025ec/base/process/process_metrics_mac.cc) and others take too, and a tag for each region.
+Unreal's page on its memory tracker can't be read without a browser: only a search's summary says that it keeps two sets of counts, the engine's and the system's, and shows
+the difference as untracked. Bytehound's documentation was opened, but not the part on memory. From memory alone: Instruments' Allocations lists what is alive by size and type, and Superluminal looks at time, not memory.
+
+**What goes wrong,** and so has a test: memory taken before somebody looked and freed later (a count below zero), freed on another thread, resized in place or moved, and given back
+whole. Also numbers that don't belong together since the threads went on between them, and a profiler that counts itself.
+
+**How step 2 works.** An allocator keeps no more than before until somebody looks. Then it gets a *ledger*, pages beside it: a count for each size, and for each type that a call named. Both are
+changed behind the lock that the allocator holds anyway. How much was in use when the ledger began is noted at the same moment, so for each lock *before + taken - given back = in use*, always.
+The type's name is left in a `thread_local` by `unsafe_create[T]` and the others, and by `Memory[T]`, for the call that follows.
+
+No program is larger for it because of a rule in the compiler that knows nothing of memory: **a global that nothing alive ever writes is its first value**. So `if
+watching != 0` is no test and no code in a program that never starts to watch, in Debug too.
 
 ## Decided
 

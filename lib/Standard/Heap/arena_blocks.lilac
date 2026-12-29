@@ -81,6 +81,16 @@ private {
         /// (walks the blocks).
         get_capacity: function (self) Int => capacity_of(Link[ArenaBlock].to(ref self.first_block)) + capacity_of(self.first_custom_block)
 
+        /// Bytes mapped, the headers too (walks the blocks).
+        get_mapped: function (self) Int => mapped_of(Link[ArenaBlock].to(ref self.first_block)) + mapped_of(self.first_custom_block)
+
+        /// A number that is another one after it took a new block.
+        last_blocks: function (self) @bit_native =>
+            @bit_xor_native(
+                @ptr_to_address(ref self.current_block as ref unknown),
+                address_of(self.current_custom_block)
+            )
+
         /// `size` zeroed bytes (more than 0) aligned to `alignment` (a
         /// power of two); fails when out of memory.
         allocate: function (self, size: Int, alignment: Int) allocation: ref unknown else nothing {
@@ -255,6 +265,25 @@ private {
         loop if optional_next.get() -> block: ref ArenaBlock {
             optional_next = block.next
             total = total + (block.used - block.start)
+        }
+    }
+
+    /// Where `link` leads, 0 for nowhere.
+    address_of: function (link: Link[ArenaBlock]) address: @bit_native {
+        address = 0x0
+
+        if link.get() -> block: ref ArenaBlock {
+            address = @ptr_to_address(ref block as ref unknown)
+        }
+    }
+
+    /// All the bytes of `first` and every block after it.
+    mapped_of: function (first: Link[ArenaBlock]) total: Int {
+        total = 0
+        optional_next: Link[ArenaBlock] = first
+        loop if optional_next.get() -> block: ref ArenaBlock {
+            optional_next = block.next
+            total = total + block.size
         }
     }
 

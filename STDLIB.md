@@ -200,6 +200,10 @@ Where a program's time goes, by names that you give.
   it costs less than a nanosecond.
 - **`begin_frame`** marks a game's frames or a server's requests, and **`count`** and `count_float` a number over time.
 - **`add_part`** adds what no thread did, such as the graphics card's work, on the clock of `now`.
+- **`look_at_memory`** says how much memory the program has, at any time, as a `MemoryReport`: a `MemoryAmount` each for what the process
+  reserves, owns and has in RAM, what allocators hold, and what is used. An `OwnerReport` says who has the owned memory
+  (`MemoryOwner`), an `AllocatorReport` what each allocator has, and an `UnusedMemory` why it holds more than is used.
+  **`recording.memory()`** adds a `SizeReport` for each size, and a `TypeReport` for each type taken since the recording began.
 - **`recording.report()`** is a `ProfileReport`: a table in an f-string, and in code a `PartReport` for each name with a `SpreadOfTimes`, a
   `NumberReport` for each number, and a `RecorderUse`, what measuring cost.
 - **`recording.timeline()`** is everything in order, for a program that draws it: a `Timeline` of `TimelinePart`s with a `PartName`,
@@ -316,6 +320,7 @@ Lists, strings and boxes allocate by themselves, so most programs name neither.
 | `LocalArena` | one for a single thread, with no lock |
 | `PageAllocator`, `CAllocator` | whole pages, and C's `malloc` (`--libc`) |
 | `AllocatorTable[T]` | the functions that make a type an allocator |
+| `AllocatorListing` | shows an allocator of your own in `Profiling.look_at_memory`. The others have `named("level")` |
 | `Memory[T]` | room for a number of items, which a `List` is built on |
 | `SharedMemory[T]`, `WeakMemory[T]` | what `Shared` and `Weak` are built on |
 
@@ -341,7 +346,8 @@ How a program starts, ends and reports a panic: the hooks the compiler asks for
 ## `Standard.Os`
 
 One function per thing a system does, the same everywhere: files (`Handle`,
-`OpenMode`, `SeekFrom`), folders (`OpenFolder`, `FoundEntry`), pages of memory, time, randomness, threads (`Thread`,
+`OpenMode`, `SeekFrom`), folders (`OpenFolder`, `FoundEntry`), pages of memory,
+how much memory the process has (`ProcessMemory`) and where (`MemoryRegion`, `RegionKind`), time, randomness, threads (`Thread`,
 `ThreadEntry`), waiting on an address, the terminal (`TerminalSize`,
 `TerminalMode`), shared libraries (`LibraryHandle`), other programs (`ProgramStart`, `Program`,
 `StartError`) and pipes to them (`Pipe`, `PipeEnds`). `Error` names what went

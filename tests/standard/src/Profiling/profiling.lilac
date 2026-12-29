@@ -334,7 +334,10 @@ fill_memory: function (megabytes: Int) nothing {
 
 test "the newest is kept when the memory is full, and what is open stays right" {
     recording: Profiling.Recording =
-        Profiling.start_with(Profiling.RecordingOptions { most_memory = 0x200000 })
+        Profiling.start_with(Profiling.RecordingOptions {
+            most_memory = 0x200000
+            watches_memory = true
+        })
 
     _around: Profiling.Part = Profiling.measure("all of it")
     Profiling.measure("the first").end()
@@ -360,7 +363,10 @@ test "the newest is kept when the memory is full, and what is open stays right" 
 
 test "the slowest frames are kept whole when the memory is full" {
     recording: Profiling.Recording =
-        Profiling.start_with(Profiling.RecordingOptions { most_memory = 0x200000 })
+        Profiling.start_with(Profiling.RecordingOptions {
+            most_memory = 0x200000
+            watches_memory = true
+        })
 
     index: Int = 0
     loop if index < 400 {
@@ -404,7 +410,10 @@ test "the slowest frames are kept whole when the memory is full" {
 
 test "a part whose end was given up does not get another one's" {
     recording: Profiling.Recording =
-        Profiling.start_with(Profiling.RecordingOptions { most_memory = 0x200000 })
+        Profiling.start_with(Profiling.RecordingOptions {
+            most_memory = 0x200000
+            watches_memory = true
+        })
 
     around: Profiling.Part = Profiling.measure("around")
     Profiling.begin_frame()

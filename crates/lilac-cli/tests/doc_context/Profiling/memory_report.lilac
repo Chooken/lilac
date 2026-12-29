@@ -1,0 +1,7 @@
+using Standard
+using Standard.Io
+using Standard.Profiling as Profiling
+
+main: function () nothing {
+    // example
+}

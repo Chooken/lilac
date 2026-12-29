@@ -3363,6 +3363,27 @@ gives a report that prints as a table, a timeline, a trace that Chrome's and Per
   could miss a part's end.
 - **It has run on Windows only.** It is linked for all six native targets.
 
+### 33.2 How much memory, and whose
+
+`Profiling.look_at_memory()` says what the process owns, what allocators hold of that and what the program uses, who has the
+rest, and why allocators hold more than is used. `recording.memory()` adds each size and type: how much was taken since the recording began, and how much
+given back. Both print as tables, and the profile file has them too. An allocator gets a name with `.named("level")`, and one of your own joins with
+`Heap.AllocatorListing`.
+
+- **Everything adds up.** What is held is what is used and five reasons. What is in use is what was there before the recording, plus what was taken, less what was given back.
+  Each is counted behind the lock that the allocator holds anyway, so it stays true while eight threads go on.
+- **Off it costs nothing.** `bench/threads`, `bench/arena` and `bench/list` for Windows in Release are the same machine code as before, instruction for instruction, but for a few
+  sizes in it. For macOS the code has the same size. For Linux one function is 6 bytes longer, since its blocks lie in another order. In Debug all are smaller. The only text that
+  grew is line numbers in panics that have a digit more.
+- **That took a rule in the compiler:** a global that nothing alive writes is its first value, so what stands behind a test of it goes.
+- **On**, taking memory and giving it back costs 8 to 24 ns more on one thread and 13 to 48 on eight (`bench/profiling`, two runs on a busy computer). A look takes
+  2.4 ms, and 3 to 9 after a million allocations were given back.
+- **Tried hard**: a thousand contained threads, a third of which panic, while another thread looked 280 to 1,000 times and added everything up each time. That ran 40 times.
+- **It agrees with Windows' own numbers** to within 1%: a test takes 200 MB and asks `Get-Process`. On Linux it asks `pmap`, and on macOS `vmmap`,
+  but only CI has those: this ran on Windows only.
+- **What it can't say.** An arena made before anybody looked is among "others" until it is used again. The first look at pages asked for directly doesn't
+  know those from before. How much room lists keep for later (a list for 1,000 with 3 in it) isn't said: allocators don't know it.
+
 ---
 
 ## Stage 24: Collections of things that can't be copied

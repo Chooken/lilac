@@ -864,6 +864,9 @@ impl Session {
             &mut self.diags,
         )?;
         lilac_ir::check_live_wide_floats(&lir, &lowered.names, &mut self.diags)?;
+        if !lir.roots.is_empty() {
+            lilac_ir::settle_unwritten_globals(&mut lir);
+        }
         if self.config.testing {
             self.find_test_inputs(&lir, &lowered.symbols, resolved);
         }

@@ -49,6 +49,16 @@ GeneralAllocator: structure {
         allocator = GeneralAllocator { state = ref map_state() }
     }
 
+    /// It under a name, for [Profiling.look_at_memory] and a `Profiling.Recording`. Several may have
+    /// the same one: they are shown together.
+    ///
+    ///     pages: GeneralAllocator = GeneralAllocator.new().named("pages")
+    named: function (self: GeneralAllocator, name: Format) allocator: GeneralAllocator {
+        join_list(ref self.state)
+        name_listed(place_of(ref self.state).listed, name, 0x0)
+        allocator = @move(self)
+    }
+
     /// Bytes of live allocations, as requested.
     get_used: function (self) Int => self.state.get_used()
 
@@ -71,6 +81,10 @@ GeneralAllocator: structure {
 
     /// A new allocation holding `value`, moved in. Free it with `unsafe_destroy`.
     unsafe_create[T]: function (self, value: T) allocation: ref T {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), @size_of(T))
+        }
+
         allocation = self.allocate_raw(@size_of(T), @align_of(T)) as ref T
         @write(ref allocation, value)
     }
@@ -78,18 +92,31 @@ GeneralAllocator: structure {
     /// Drops the value at `allocation` (from `unsafe_create`) and frees it.
     unsafe_destroy[T]: function (self, allocation: ref T) nothing {
         @drop(ref allocation)
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), @size_of(T))
+        }
+
         self.free_raw(ref allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
     /// Frees `allocation` (from `unsafe_create`) without dropping anything: its
     /// value was moved out (`@read`).
     unsafe_free[T]: function (self, allocation: ref T) nothing {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), @size_of(T))
+        }
+
         self.free_raw(allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
     /// Room for `count` zeroed `T`s, as a slice of them. Free it with
     /// `unsafe_deallocate`.
     unsafe_allocate[T]: function (self, count: Int) allocation: UnsafeSlice[T] {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), array_size(@size_of(T), count))
+        }
+
         allocation = UnsafeSlice[T].new(
             self.allocate_raw(
                 array_size(@size_of(T), count), 
@@ -104,6 +131,10 @@ GeneralAllocator: structure {
     /// zeroed. The elements may move: use the returned slice, never
     /// `memory` again.
     unsafe_reallocate[T]: function (self, memory: UnsafeSlice[T], new_count: Int) allocation: UnsafeSlice[T] {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), array_size(@size_of(T), new_count))
+        }
+
         allocation = UnsafeSlice[T].new(
             self.reallocate_raw(
                 memory.base() as ref unknown, 
@@ -118,6 +149,10 @@ GeneralAllocator: structure {
     /// Frees `memory` (from `unsafe_allocate` or `unsafe_reallocate`, whole) without
     /// dropping anything.
     unsafe_deallocate[T]: function (self, memory: UnsafeSlice[T]) nothing {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), array_size(@size_of(T), memory.get_count()))
+        }
+
         self.free_raw(
             ref memory.base() as ref unknown, 
             array_size(@size_of(T), memory.get_count()), 
@@ -150,6 +185,11 @@ GeneralAllocator: structure {
     /// up in the middle.
     unsafe_free_everything: function (self: GeneralAllocator) nothing {
         @discard(self)
+
+        if @atomic_load_relaxed_32(ref listing) != 0x0 {
+            leave_list(ref self.state)
+        }
+
         self.state.unmap_large()
         self.state.unmap()
     }
@@ -161,6 +201,11 @@ GeneralAllocator: structure {
         if used != 0 {
             @check_failed($"a `GeneralAllocator` was dropped while {used} bytes it gave out are still in use")
         }
+
+        if @atomic_load_relaxed_32(ref listing) != 0x0 {
+            leave_list(ref self.state)
+        }
+
         self.state.unmap()
     }
 }
@@ -252,6 +297,11 @@ private {
         /// panics when the request is bad or out of memory.
         allocate_raw: function (self, size: Int, alignment: Int) allocation: ref unknown {
             check_request(size, alignment)
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                prepare_to_count(ref self)
+            }
+
             if size == 0 {
                 allocation = empty_allocation(alignment)
                 return
@@ -273,6 +323,11 @@ private {
         reallocate_raw: function (self, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown {
             check_request(old_size, alignment)
             check_request(new_size, alignment)
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                prepare_to_count(ref self)
+            }
+
             if old_size == 0 {
                 allocation = self.allocate_raw(new_size, alignment)
                 return
@@ -298,8 +353,17 @@ private {
                 }
             }
 
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                move_said_type(old_size)
+            }
+
             allocation = self.allocate_raw(new_size, alignment)
             @memcpy(allocation, memory, smaller(old_size, new_size) as @bit_native)
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                say_moved_type()
+            }
+
             self.free_raw(memory, old_size, alignment)
         }
 
@@ -307,6 +371,11 @@ private {
         /// allocator.
         free_raw: function (self, memory: ref unknown, size: Int, alignment: Int) nothing {
             check_request(size, alignment)
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                prepare_to_count(ref self)
+            }
+
             if size == 0 {
                 return
             }
@@ -369,6 +438,11 @@ private {
                     }
                 }
                 shard.used += new_size - old_size
+
+                if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                    count_resize(ref self, row_of(ref self, ref shard), old_size, new_size)
+                }
+
                 shard.mutex.unlock()
                 resized = true
                 return
@@ -385,6 +459,10 @@ private {
             if resized {
                 header.size = new_size
                 self.large_used += new_size - old_size
+
+                if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                    count_large_resize(ref self, old_size, new_size)
+                }
             }
             self.large_mutex.unlock()
         }
@@ -420,6 +498,11 @@ private {
                     @panic("Out of memory.")
                 }
                 shard.mapped += added
+
+                if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                    count_slab(ref self, row_of(ref self, ref shard), class)
+                }
+
                 slot = carve(ref state, slot_size) else {
                     shard.mutex.unlock()
                     @panic("GeneralAllocator is corrupted: a new slab has no slots.")
@@ -427,6 +510,10 @@ private {
                 is_used = false
             }
             shard.used += size
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                count_taken(ref self, row_of(ref self, ref shard), class, size)
+            }
 
             if @builtin.Build.mode == .Debug {
                 flag: ref @bit8 = ref slot_flag(ref shard, class, slot)
@@ -480,6 +567,11 @@ private {
                 shard.mutex.lock_briefly()
                 if take_free(ref shard, class) -> freed: ref unknown {
                     shard.used += size
+
+                    if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                        count_taken(ref self, row_of(ref self, ref shard), class, size)
+                    }
+
                     shard.mutex.unlock()
                     slot = freed
                     return
@@ -511,6 +603,11 @@ private {
             @write(ref slot, FreeSlot { next = state.free })
             state.free = Link[FreeSlot].to(ref slot)
             shard.used -= size
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                count_given(ref self, row_of(ref self, ref shard), class, size)
+            }
+
             shard.mutex.unlock()
         }
 
@@ -558,6 +655,12 @@ private {
             self.large = Link[LargeHeader].to(ref header)
             self.large_used += size
             self.large_mapped += mapping_size
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                count_taken(ref self, LARGE_ROW, large_group(size), size)
+                note_most(ref self)
+            }
+
             self.large_mutex.unlock()
             allocation = memory
         }
@@ -581,6 +684,11 @@ private {
             mapping_size: Int = header.mapping_size
             self.large_used -= size
             self.large_mapped -= mapping_size
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                count_given(ref self, LARGE_ROW, large_group(size), size)
+            }
+
             self.large_mutex.unlock()
             Os.unmap_pages(mapping, mapping_size as @bit_native)
         }
@@ -753,15 +861,22 @@ private {
         index = (megabyte.wrapping_multiply(0x9E3779B1) / 0x10000000 % 16).to_int_wrapping()
     }
 
+    /// What comes after the shards.
+    ListedState: structure {
+        state: GeneralState
+        place: ListPlace
+    }
+
     /// The bytes the shards take, at the start of an allocator's own pages;
     /// its `GeneralState` comes after them.
     shard_table_size: function () Int => align_up(@size_of(Shard) * SHARD_COUNT, @align_of(GeneralState))
 
     /// The pages an allocator keeps for itself.
-    state_size: function () Int => align_up(shard_table_size() + @size_of(GeneralState), @builtin.Target.page_size)
+    state_size: function () Int => align_up(shard_table_size() + @size_of(ListedState), @builtin.Target.page_size)
 
     /// The state of a new allocator, with empty shards; panics when out of
-    /// memory. All of it is written, so none depends on zeroed memory.
+    /// memory. All of it is written, so none depends on zeroed memory, but for the `ListPlace` after
+    /// it, which starts with nothing in it.
     map_state: function () state: ref GeneralState {
         memory: ref unknown = map_or_panic(state_size())
         shards: ref ShardTable = memory as ref ShardTable

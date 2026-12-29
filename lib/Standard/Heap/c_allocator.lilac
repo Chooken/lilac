@@ -12,6 +12,10 @@ CAllocator: structure {
 
     /// A new allocation holding `value`, moved in. Free it with `unsafe_destroy`.
     unsafe_create[T]: function (self, value: T) allocation: ref T {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), @size_of(T))
+        }
+
         allocation = self.allocate_raw(@size_of(T), @align_of(T))
         @write(allocation, value)
     }
@@ -19,18 +23,31 @@ CAllocator: structure {
     /// Drops the value at `allocation` (from `unsafe_create`) and frees it.
     unsafe_destroy[T]: function (self, allocation: ref T) nothing {
         @drop(allocation)
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), @size_of(T))
+        }
+
         self.free_raw(allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
     /// Frees `allocation` (from `unsafe_create`) without dropping anything: its
     /// value was moved out (`@read`).
     unsafe_free[T]: function (self, allocation: ref T) nothing {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), @size_of(T))
+        }
+
         self.free_raw(allocation as ref unknown, @size_of(T), @align_of(T))
     }
 
     /// Room for `count` zeroed `T`s, as a slice of them. Free it with
     /// `unsafe_deallocate`.
     unsafe_allocate[T]: function (self, count: Int) allocation: UnsafeSlice[T] {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), array_size(@size_of(T), count))
+        }
+
         allocation = UnsafeSlice[T].new(
             self.allocate_raw(
                 array_size(@size_of(T), count), 
@@ -45,6 +62,10 @@ CAllocator: structure {
     /// zeroed. The elements may move: use the returned slice, never
     /// `memory` again.
     unsafe_reallocate[T]: function (self, memory: UnsafeSlice[T], new_count: Int) allocation: UnsafeSlice[T] {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), array_size(@size_of(T), new_count))
+        }
+
         allocation = UnsafeSlice[T].new(
             self.reallocate_raw(
                 memory.base() as ref unknown, 
@@ -59,6 +80,10 @@ CAllocator: structure {
     /// Frees `memory` (from `unsafe_allocate` or `unsafe_reallocate`, whole) without
     /// dropping anything.
     unsafe_deallocate[T]: function (self, memory: UnsafeSlice[T]) nothing {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), array_size(@size_of(T), memory.get_count()))
+        }
+
         self.free_raw(
             memory.base() as ref unknown, 
             array_size(@size_of(T), memory.get_count()), 
@@ -78,6 +103,10 @@ CAllocator: structure {
         allocation = C.calloc(0x1, size as @bit_native)
         if @ptr_to_address(allocation) == 0x0 {
             @panic("Out of memory.")
+        }
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            count_plain_taken(c_place, "C allocator", size, size)
         }
     }
 
@@ -101,6 +130,11 @@ CAllocator: structure {
         if @ptr_to_address(allocation) == 0x0 {
             @panic("Out of memory.")
         }
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            count_plain_resized(c_place, "C allocator", old_size, new_size, new_size - old_size)
+        }
+
         // `realloc` leaves what it adds unset.
         if new_size > old_size {
             @memset(@ptr_add(allocation, old_size as @bit_native), 0x0, (new_size - old_size) as @bit_native)
@@ -115,6 +149,10 @@ CAllocator: structure {
         if size == 0 {
             return
         }
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            count_plain_given(c_place, "C allocator", size, size)
+        }
+
         C.free(memory)
     }
 }

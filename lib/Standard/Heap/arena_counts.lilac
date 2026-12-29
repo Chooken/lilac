@@ -1,0 +1,271 @@
+// What arenas count while somebody watches the memory, and what they say when they are looked at.
+// Nothing of this is in a program that never watches: `allocator_list.lilac`.
+//
+// An arena keeps what is freed until it is reset. So what it uses here is what was allocated and
+// not freed since, and `free` is the rest: freed, or lost between two allocations.
+
+private {
+    arena_place: function (state: ref ArenaState) place: ref ListPlace {
+        listed: ref ListedArena = ref state as ref unknown as ref ListedArena
+        place = ref listed.place
+    }
+
+    /// Puts it in the list, unless it is there. Its lock isn't held.
+    list_arena: function (state: ref ArenaState) nothing {
+        if arena_place(ref state).is_listed() {
+            return
+        }
+
+        list_allocator(
+            ref arena_place(ref state),
+            @ptr_to_address(ref state as ref unknown),
+            ref look_at_arena as ref unknown
+                as ref function (target: ref unknown, into: ref AllocatorLook) nothing,
+            "arena"
+        )
+    }
+
+    /// Its counts, begun for the watch that goes on. Its lock is held, and nothing has changed yet.
+    arena_sheet: function (state: ref ArenaState) sheet: ref CountSheet else nothing {
+        listed: @bit_native = arena_place(ref state).listed
+
+        if listed == 0x0 {
+            fail
+        }
+
+        sheet = ref listed_at(listed).sheet
+
+        if sheet.watch != current_watch() {
+            sheet.begin(current_watch(), state.blocks.get_used())
+        }
+    }
+
+    /// Before it changes, so that the counts begin with what is there now.
+    begin_arena_counts: function (state: ref ArenaState) nothing {
+        arena_sheet(ref state) else {
+            return
+        }
+    }
+
+    /// Its counts after it changed. A watch may have begun since: then these are of the one before,
+    /// and the next change begins them again.
+    begun_sheet: function (state: ref ArenaState) sheet: ref CountSheet else nothing {
+        listed: @bit_native = arena_place(ref state).listed
+
+        if listed == 0x0 {
+            fail
+        }
+
+        sheet = ref listed_at(listed).sheet
+    }
+
+    count_arena_taken: function (state: ref ArenaState, size: Int) nothing {
+        if begun_sheet(ref state) -> sheet: ref CountSheet {
+            sheet.take(size)
+        }
+    }
+
+    count_arena_resized: function (
+        state: ref ArenaState,
+        has_moved: Bool,
+        old_size: Int,
+        new_size: Int
+    ) nothing {
+        if begun_sheet(ref state) -> sheet: ref CountSheet {
+            count_resized(ref sheet, has_moved, old_size, new_size)
+        }
+    }
+
+    count_resized: function (
+        sheet: ref CountSheet,
+        has_moved: Bool,
+        old_size: Int,
+        new_size: Int
+    ) nothing {
+        if not has_moved {
+            sheet.resize(old_size, new_size)
+            return
+        }
+
+        move_said_type(old_size)
+        sheet.take(new_size)
+        say_moved_type()
+        sheet.give(old_size)
+    }
+
+    /// Its lock isn't held.
+    count_arena_given: function (state: ref ArenaState, size: Int) nothing {
+        list_arena(ref state)
+        state.mutex.lock_briefly()
+
+        if arena_sheet(ref state) -> sheet: ref CountSheet {
+            sheet.give(size)
+        }
+
+        state.mutex.unlock()
+    }
+
+    /// Everything goes at once. Its lock is held.
+    count_arena_reset: function (state: ref ArenaState) nothing {
+        listed: @bit_native = arena_place(ref state).listed
+
+        if listed != 0x0 {
+            note_most_of(ref listed_at(listed), state.blocks.get_mapped(), state.blocks.get_used())
+            listed_at(listed).sheet.give_all()
+        }
+    }
+
+    look_at_arena: function (state: ref ArenaState, look: ref AllocatorLook) nothing {
+        state.mutex.lock_briefly()
+        given_out: Int = state.blocks.get_used()
+        look.held = state.blocks.get_mapped()
+        look.used = given_out
+        look.own = look.held - state.blocks.get_capacity()
+        look.ahead = state.blocks.get_capacity() - given_out
+        look.most_used = given_out
+
+        if current_watch() != 0x0 {
+            if arena_sheet(ref state) -> sheet: ref CountSheet {
+                look.used = sheet.get_used()
+                look.free = given_out - look.used
+                sheet.copy_to(ref look)
+            }
+        }
+
+        state.mutex.unlock()
+    }
+
+    // A `LocalArena` has no lock, so nobody else can look into its blocks. It says in the list what
+    // it holds, behind the lock there, each time that it changes.
+
+    local_place: function (blocks: ref ArenaBlocks) place: ref ListPlace {
+        place = blocks.kept_bytes() as ref ListPlace
+    }
+
+    /// Puts it in the list, unless it is there.
+    list_local: function (blocks: ref ArenaBlocks) nothing {
+        if local_place(ref blocks).is_listed() {
+            return
+        }
+
+        list_allocator(
+            ref local_place(ref blocks),
+            @ptr_to_address(ref local_place(ref blocks) as ref unknown),
+            ref look_at_local as ref unknown
+                as ref function (target: ref unknown, into: ref AllocatorLook) nothing,
+            "local arena"
+        )
+
+        if local_place(ref blocks).is_listed() {
+            listed: ref ListedAllocator = ref listed_at(local_place(ref blocks).listed)
+            listed.lock.lock_briefly()
+            say_local(ref blocks, ref listed)
+            listed.lock.unlock()
+        }
+    }
+
+    /// Goes through its blocks and says what they are. The lock in the list is held.
+    say_local: function (blocks: ref ArenaBlocks, listed: ref ListedAllocator) nothing {
+        listed.used = blocks.get_used()
+        listed.held = blocks.get_mapped()
+        listed.own = listed.held - blocks.get_capacity()
+        listed.blocks = blocks.last_blocks()
+    }
+
+    /// Before it changes: puts it in the list, and begins its counts with what is there now.
+    begin_local_counts: function (blocks: ref ArenaBlocks) nothing {
+        list_local(ref blocks)
+        address: @bit_native = local_place(ref blocks).listed
+
+        if address == 0x0 or listed_at(address).sheet.watch == current_watch() {
+            return
+        }
+
+        listed: ref ListedAllocator = ref listed_at(address)
+        listed.lock.lock_briefly()
+        say_local(ref blocks, ref listed)
+        listed.sheet.begin(current_watch(), listed.used)
+        listed.lock.unlock()
+    }
+
+    /// Its row, with the lock there held. `size` more bytes were given out.
+    lock_local: function (
+        blocks: ref ArenaBlocks,
+        size: Int
+    ) listed: ref ListedAllocator else nothing {
+        address: @bit_native = local_place(ref blocks).listed
+
+        if address == 0x0 {
+            fail
+        }
+
+        listed = ref listed_at(address)
+        listed.lock.lock_briefly()
+        listed.used += size
+
+        // Only a new block makes it worth going through all of them.
+        if listed.blocks != blocks.last_blocks() {
+            say_local(ref blocks, ref listed)
+        }
+    }
+
+    count_local_taken: function (blocks: ref ArenaBlocks, size: Int) nothing {
+        if lock_local(ref blocks, size) -> listed: ref ListedAllocator {
+            listed.sheet.take(size)
+            listed.lock.unlock()
+        }
+    }
+
+    count_local_resized: function (
+        blocks: ref ArenaBlocks,
+        has_moved: Bool,
+        old_size: Int,
+        new_size: Int
+    ) nothing {
+        more: Int = if has_moved then new_size else (new_size - old_size).max(0)
+
+        if lock_local(ref blocks, more) -> listed: ref ListedAllocator {
+            count_resized(ref listed.sheet, has_moved, old_size, new_size)
+
+            // The end of the newest block may have come back.
+            if new_size < old_size {
+                listed.used = blocks.get_used()
+            }
+
+            listed.lock.unlock()
+        }
+    }
+
+    /// After a reset.
+    count_local_reset: function (blocks: ref ArenaBlocks) nothing {
+        if lock_local(ref blocks, 0) -> listed: ref ListedAllocator {
+            note_most_of(ref listed, listed.held, listed.used)
+            say_local(ref blocks, ref listed)
+            listed.sheet.give_all()
+            listed.lock.unlock()
+        }
+    }
+
+    look_at_local: function (place: ref ListPlace, look: ref AllocatorLook) nothing {
+        if not place.is_listed() {
+            return
+        }
+
+        listed: ref ListedAllocator = ref listed_at(place.listed)
+        listed.lock.lock_briefly()
+        look.held = listed.held
+        look.used = listed.used
+        look.own = listed.own
+        look.ahead = listed.held - listed.own - listed.used
+        look.most_used = listed.used
+
+        // Its counts are of this watch only when it has changed since.
+        if listed.sheet.watch != 0x0 and listed.sheet.watch == current_watch() {
+            look.used = listed.sheet.get_used()
+            look.free = listed.used - look.used
+            listed.sheet.copy_to(ref look)
+        }
+
+        listed.lock.unlock()
+    }
+}

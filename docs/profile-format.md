@@ -22,6 +22,10 @@ versions add there. A change that an old reader would misread gets a new version
 | 5 | Records | one block of a log: see below. There are many of these |
 | 6 | The recorder | 8 bytes each: bytes of older records given up for newer ones, records lost, bytes held, and nanoseconds that a part costs (a float) |
 | 7 | The end | nothing. A file without it was cut off |
+| 8 | The memory | see below |
+| 9 | Allocators | a count, then for each two texts, its name and that of the one its memory comes from (empty for the system), and 11 numbers: how many there are of that name, bytes held, held at most, in use, in use at most, the five of *not used*, and allocations since the recording began |
+| 10 | Sizes | a count, then for each: its bytes (8), 1 for a slot and 0 for memory with pages of its own (1 byte), and four numbers: in use, slots free, bytes held, taken since the recording began |
+| 11 | Types | a count, then for each its name, a text, empty for memory that no type was said of, and four numbers: how many were taken, their bytes, how many were given back, their bytes |
 
 ## The clock
 
@@ -37,6 +41,17 @@ Records count in ticks of some clock that never goes back. This section says how
 
 **Leave out every record after the moment somebody looked.** The threads went on meanwhile. A thread can change its log, so later records don't fit
 together: one can miss the end of a part that another log shows was over.
+
+## The memory
+
+All are numbers with 8 bytes, as it was when the file was written. -1 is for what the system doesn't say.
+
+- Five times two, bytes now and at most: reserved addresses, owned by the process, in RAM, held by allocators, in use.
+- How much of what is in use was taken before the recording began.
+- *Not used*: what allocators hold and nobody uses. Given back and kept, never given out yet, more than was asked for, their own tables, and no reason known.
+- A count, then who has the owned memory: 1 byte for who, and the bytes. 1 is the allocators, 2 others who asked the system, 3 stacks, 4 global variables, 5 the profiler, 6 what the system keeps for the process.
+
+What is in use is what there was before, and the bytes taken less those given back over all types.
 
 ## Records
 

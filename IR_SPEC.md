@@ -80,6 +80,9 @@ DCE keeps a global that a live `addr.global` names, or that a kept global's
 address points at; an `addr.global` reaches every function the global's
 addresses reach, through other globals too, so a function only a table
 points at stays alive.
+After DCE, a global that no function left writes is a constant: an atomic load
+of it is a `const` of its first value, a `branch.if` that hangs on it is a
+`branch`, and what nothing reaches then is pruned too.
 A `match` value over an index whose arms are the constants for 0, 1, 2, …
 lowers to such a table, `!.lilac.table.N`, read after a bounds check.
 ```lilac-ir

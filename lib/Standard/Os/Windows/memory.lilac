@@ -25,3 +25,32 @@ SYSTEM_INFO: structure {
     wProcessorLevel: @bit16
     wProcessorRevision: @bit16
 }
+
+VirtualQuery: extern function (lpAddress: ref unknown, lpBuffer: ref MEMORY_BASIC_INFORMATION, dwLength: @bit_native) length: @bit_native
+
+K32GetProcessMemoryInfo: extern function (Process: ref unknown, ppsmemCounters: ref PROCESS_MEMORY_COUNTERS_EX, cb: @bit32) ok: @bit32
+
+MEMORY_BASIC_INFORMATION: structure {
+    BaseAddress: @bit_native
+    AllocationBase: @bit_native
+    AllocationProtect: @bit32
+    PartitionId: @bit32
+    RegionSize: @bit_native
+    State: @bit32
+    Protect: @bit32
+    Type: @bit32
+}
+
+PROCESS_MEMORY_COUNTERS_EX: structure {
+    cb: @bit32
+    PageFaultCount: @bit32
+    PeakWorkingSetSize: @bit_native
+    WorkingSetSize: @bit_native
+    QuotaPeakPagedPoolUsage: @bit_native
+    QuotaPagedPoolUsage: @bit_native
+    QuotaPeakNonPagedPoolUsage: @bit_native
+    QuotaNonPagedPoolUsage: @bit_native
+    PagefileUsage: @bit_native
+    PeakPagefileUsage: @bit_native
+    PrivateUsage: @bit_native
+}

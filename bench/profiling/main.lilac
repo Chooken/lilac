@@ -5,7 +5,8 @@
 //     build/release/profiling.exe
 //
 // Each number is nanoseconds for one part, the best of seven runs. The same work without a part is
-// taken off.
+// taken off. For memory (33.2) it is an allocation of 64 bytes and giving it back, all of it: what
+// watching costs is the difference between the two times.
 
 using Standard
 using Standard.Io
@@ -31,6 +32,22 @@ Shape: either {
     WithKind
     /// Each has a text with a hole for a name.
     WithHole
+    /// No part, but an allocation that is given back.
+    Memory
+}
+
+/// What is allocated.
+Item: structure {
+    numbers: Array[Int, 8]
+}
+
+run_memory: function () nothing {
+    index: Int = 0
+    loop if index < PARTS {
+        item: Box[Item] = Box[Item].new(Item { numbers = Array[Int, 8].filled(index) })
+        seen.set_with(item.read().numbers.read(index % 8), .Relaxed)
+        index += 1
+    }
 }
 
 run_nothing: function () nothing {
@@ -88,6 +105,9 @@ run_shape: function (shape: Shape) nothing {
             _around: Profiling.Part = Profiling.measure("around")
             run_holes()
         }
+        .Memory => {
+            run_memory()
+        }
     }
 }
 
@@ -133,9 +153,11 @@ print_shapes: function (threads: Int) nothing {
     alone: Float = measure_shape(.Alone, threads) - nothing_at_all
     with_kind: Float = measure_shape(.WithKind, threads) - nothing_at_all
     with_hole: Float = measure_shape(.WithHole, threads) - nothing_at_all
+    memory: Float = measure_shape(.Memory, threads)
 
     print($"  {threads} threads: inside another {inside.fixed(2)}, alone {alone.fixed(2)}, ")
-    print_line($"with a kind {with_kind.fixed(2)}, with a hole {with_hole.fixed(2)}")
+    print($"with a kind {with_kind.fixed(2)}, with a hole {with_hole.fixed(2)}, ")
+    print_line($"an allocation {memory.fixed(2)}")
 }
 
 main: function () nothing {
@@ -153,6 +175,30 @@ main: function () nothing {
     took: Float = (Profiling.now() - began) as Float / 1000000.0
     memory: Float = report.recorder.memory as Float / 1048576.0
     cost: Float = report.recorder.part_cost
+
     print_line($"A report of {memory.fixed(0)} MiB took {took.fixed(0)} ms.")
     print_line($"It says that a part costs {cost.fixed(1)} ns.")
+    print_looks(recording)
+}
+
+/// What a look at the memory takes, also when much was given back.
+print_looks: function (recording: readonly Profiling.Recording) nothing {
+    print_line($"A look at the memory takes {time_look(recording).fixed(3)} ms.")
+    many: List[Box[Item]] = List[Box[Item]].new()
+
+    index: Int = 0
+    loop if index < 1000000 {
+        many.add(Box[Item].new(Item { numbers = Array[Int, 8].filled(index) }))
+        index += 1
+    }
+
+    many = List[Box[Item]].new()
+    print_line($"With a million slots given back: {time_look(recording).fixed(3)} ms.")
+}
+
+time_look: function (recording: readonly Profiling.Recording) milliseconds: Float {
+    began: Int = Profiling.now()
+    report: Profiling.MemoryReport = recording.memory()
+    milliseconds = (Profiling.now() - began) as Float / 1000000.0
+    seen.set(report.used.now)
 }

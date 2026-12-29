@@ -1,0 +1,105 @@
+// What a test of a global rules out is left out when nothing writes that global
+// (`crates/lilac-ir/src/unwritten.rs`). The rest of the function has to run as before.
+
+using Standard
+using Standard.Testing
+
+/// Nobody writes these.
+off: @bit32 = 0x0
+on: @bit32 = 0x7
+
+/// Somebody writes this one.
+later: @bit32 = 0x0
+
+sum: function (count: Int) total: Int {
+    total = 0
+
+    index: Int = 0
+    loop if index < count {
+        if @atomic_load_relaxed_32(ref off) != 0x0 {
+            total = 1000
+            break
+        } else {
+            total += index
+        }
+
+        index += 1
+
+        if @atomic_load_relaxed_32(ref off) != 0x0 {
+            return
+        }
+
+        if @atomic_load_relaxed_32(ref on) == 0x7 {
+            total += 100
+        }
+    }
+}
+
+test "the loop around it goes on" {
+    expect_equal(sum(5), 510)
+}
+
+pick: function () text: String {
+    if @atomic_load_relaxed_32(ref off) != 0x0 {
+        text = "off"
+        return
+    } else if @atomic_load_relaxed_32(ref on) != 0x0 {
+        text = "on"
+        return
+    }
+
+    text = "neither"
+}
+
+test "the right side of a chain is left" {
+    expect_text($"{pick()}", "on")
+}
+
+wait_once: function () rounds: Int {
+    rounds = 0
+
+    loop if @atomic_load_acquire_32(ref later) == 0x0 {
+        @atomic_store_release_32(ref later, 0x1)
+        rounds += 1
+    }
+
+    // This one never begins.
+    loop if @atomic_load_acquire_32(ref off) != 0x0 {
+        rounds += 100
+    }
+}
+
+test "one that is written is read each time" {
+    expect_equal(wait_once(), 1)
+    expect_equal(wait_once(), 0)
+}
+
+dropped: @bit32 = 0x0
+
+Noted: structure {
+    number: @bit32
+
+    @on_drop: function (self) nothing {
+        @atomic_add_relaxed_32(ref dropped, self.number)
+    }
+}
+
+/// What goes out of scope there drops, whichever way is left.
+leave: function () nothing {
+    first: Noted = Noted { number = 0x1 }
+
+    if @atomic_load_relaxed_32(ref off) != 0x0 {
+        second: Noted = Noted { number = 0x10 }
+        return
+    }
+
+    if @atomic_load_relaxed_32(ref on) != 0x0 {
+        third: Noted = Noted { number = 0x100 }
+        return
+    }
+}
+
+test "what is left drops what it should" {
+    leave()
+    expect(@atomic_load_relaxed_32(ref dropped) == 0x101)
+}

@@ -44,7 +44,7 @@ fn note_first<'a>(
 
 /// The places `inst` reads, writes in part or takes the address of, and the one it
 /// writes all of.
-fn mentions(inst: &LirInst) -> (Vec<&PlaceName>, Option<&PlaceName>) {
+pub(crate) fn mentions(inst: &LirInst) -> (Vec<&PlaceName>, Option<&PlaceName>) {
     fn of(operand: &LirOperand) -> Vec<&PlaceName> {
         match operand {
             LirOperand::Place(place) => vec![place],

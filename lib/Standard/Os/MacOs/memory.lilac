@@ -10,3 +10,38 @@ mmap: extern function (addr: ref unknown, len: @bit_native, prot: @bit32, flags:
 munmap: extern function (addr: ref unknown, len: @bit_native) result: @bit32
 mprotect: extern function (addr: ref unknown, len: @bit_native, prot: @bit32) result: @bit32
 madvise: extern function (addr: ref unknown, len: @bit_native, advice: @bit32) result: @bit32
+
+// What a process needs of the computer (`libproc.h`): `RUSAGE_INFO_V4`, and what
+// `PROC_PIDREGIONINFO` gives.
+proc_pid_rusage: extern function (pid: @bit32, flavor: @bit32, buffer: ref rusage_info_v4) result: @bit32
+proc_pidinfo: extern function (pid: @bit32, flavor: @bit32, arg: @bit64, buffer: ref unknown, buffersize: @bit32) length: @bit32
+
+rusage_info_v4: structure {
+    ri_uuid: @array(@bit64, 2)
+    /// The numbers from `ri_user_time` on, 34 of them.
+    numbers: @array(@bit64, 34)
+}
+
+proc_regioninfo: structure {
+    pri_protection: @bit32
+    pri_max_protection: @bit32
+    pri_inheritance: @bit32
+    pri_flags: @bit32
+    pri_offset: @bit64
+    pri_behavior: @bit32
+    pri_user_wired_count: @bit32
+    pri_user_tag: @bit32
+    pri_pages_resident: @bit32
+    pri_pages_shared_now_private: @bit32
+    pri_pages_swapped_out: @bit32
+    pri_pages_dirtied: @bit32
+    pri_ref_count: @bit32
+    pri_shadow_depth: @bit32
+    pri_share_mode: @bit32
+    pri_private_pages_resident: @bit32
+    pri_shared_pages_resident: @bit32
+    pri_obj_id: @bit32
+    pri_depth: @bit32
+    pri_address: @bit64
+    pri_size: @bit64
+}

@@ -267,6 +267,50 @@ You can leave the parts in your program. When nobody records, one costs less tha
 `recording.save_trace("trace.json")` and open the file at https://ui.perfetto.dev. Measure a release build: a debug build is slow in
 other places.
 
+### Where the memory goes
+
+`Profiling.look_at_memory()` says how much memory your program has right now, and whose it is:
+
+```lilac
+using Standard
+using Standard.Collections
+using Standard.Heap as Heap
+using Standard.Io
+using Standard.Profiling as Profiling
+
+main: function () nothing {
+    level: Heap.ArenaAllocator = Heap.ArenaAllocator.new().named("level")
+    heights: List[Float] = List[Float].new_using(level.allocator())
+
+    x: Int = 0
+    loop if x < 10000 {
+        heights.add(x as Float)
+        x += 1
+    }
+
+    print_line($"{Profiling.look_at_memory()}")
+}
+```
+
+It begins like this:
+
+```text,varies
+Memory                                     now     at most
+  in RAM                               4.3 MiB     4.3 MiB
+  reserved by the process             4.12 GiB
+  owned by the process                 2.7 MiB     2.7 MiB
+  held by allocators                 528.0 KiB   528.0 KiB
+  used by the program                128.0 KiB   128.0 KiB
+```
+
+Read it from the bottom up. Your program *uses* what its lists, texts and boxes have. Allocators *hold* more
+than that, so that the next list doesn't have to ask the system. The process *owns* more again: threads have stacks, and libraries
+take memory for themselves. That is the number the task manager shows. After it, the report says who has each part
+and why allocators hold more than is used. Your arena is in it as `level`.
+
+To find out what your program takes memory *for*, look while you record. `recording.memory()` also lists each type, with how much of it was
+taken since the recording began and how much came back. If a type only ever grows, something keeps it.
+
 ### Quicker builds
 
 A debug build keeps what it made. The next one writes again only the parts of the

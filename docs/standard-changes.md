@@ -18,6 +18,17 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **A library that was loaded** (`Runtime.load`) has a recorder of its own, so the program's recording has nothing of its parts.
 - **Tests.** `tests/standard`'s `Profiling`, `crates/lilac-cli/tests/profiling.rs`, `bench/profiling`.
 
+## How much memory, and whose: `Profiling.look_at_memory` (33.2)
+
+- **What.** `Profiling.look_at_memory()` gives a `MemoryReport` at any time, and `recording.memory()` one with the sizes and types that were taken and given back
+  since the recording began. It prints as tables. `RecordingOptions.watches_memory` turns the counting off, and is on by itself.
+- **Names.** `ArenaAllocator`, `LocalArena` and `GeneralAllocator` have `named("level")`. An allocator of your own is shown by a
+  `Heap.AllocatorListing`, which needs `get_used` and `get_capacity` of it.
+- **Off, there is nothing of it** in a program, whether it is built for Debug or Release.
+- **Changed.** The first block of an arena has a little less room for the program: 16 to 24 bytes.
+- **Below**, `Os` has `process_memory` and `each_region`, which say what the system knows. `Threads.ThreadName` can be compared.
+- **Tests.** `tests/standard`'s `Profiling` (`memory.lilac`), `crates/lilac-cli/tests/profiling.rs`, `bench/profiling`.
+
 ## Starting programs, and environment variables (30.2)
 
 - **What.** `Process.Command` is a program to run: its name or path, its arguments as a list,
@@ -920,7 +931,7 @@ and `tests/standard/src/Collections/for_each.lilac`.
 
 ## A space that carries a mark is no whitespace
 
-- **Changed.** `trim`, `trimmed`, `words` and `Character.is_whitespace` leave a space alone that a combining mark stands on, such as
+- **Changed.** The first block of an arena has a little less room for the program: 16 to 24 bytes.
   `" \u{301}"`. They took both away before.
 - **Tests.** `tests/standard`'s `Strings`.
 

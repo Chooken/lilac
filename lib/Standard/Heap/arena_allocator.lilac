@@ -40,7 +40,7 @@ ArenaAllocator: structure {
     /// An arena of blocks of at least `default_block_size` bytes (rounded
     /// up to whole pages). The first block is mapped now.
     new_sized: function (default_block_size: Int) allocator: ArenaAllocator {
-        blocks: ArenaBlocks.new(default_block_size, @size_of(ArenaState))
+        blocks: ArenaBlocks.new(default_block_size, @size_of(ListedArena))
         state: ref ArenaState = blocks.kept_bytes() as ref ArenaState
         @write(ref state, ArenaState {
             mutex = Sync.RawMutex.UNLOCKED
@@ -49,6 +49,16 @@ ArenaAllocator: structure {
             tracked = .None
         })
         allocator = ArenaAllocator { state = ref state }
+    }
+
+    /// It under a name, for [Profiling.look_at_memory] and a `Profiling.Recording`. Several may have
+    /// the same one: they are shown together.
+    ///
+    ///     level: ArenaAllocator = ArenaAllocator.new().named("level")
+    named: function (self: ArenaAllocator, name: Format) allocator: ArenaAllocator {
+        list_arena(ref self.state)
+        name_listed(arena_place(ref self.state).listed, name, 0x0)
+        allocator = @move(self)
     }
 
     /// This arena as an `Allocator`, for `List[T].new_using` and the other
@@ -138,6 +148,11 @@ ArenaAllocator: structure {
     reset: function (self) nothing {
         self.state.check_none_alive(true)
         self.state.mutex.lock_briefly()
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            count_arena_reset(ref self.state)
+        }
+
         self.state.blocks.reset()
         self.state.mutex.unlock()
     }
@@ -147,6 +162,10 @@ ArenaAllocator: structure {
     /// using one is left pointing at memory the arena hands out again.
     unsafe_reset: function (self) nothing {
         self.state.mutex.lock_briefly()
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            count_arena_reset(ref self.state)
+        }
+
         self.state.live.set(0)
         self.state.tracked = .None
         self.state.blocks.reset()
@@ -157,6 +176,11 @@ ArenaAllocator: structure {
     /// the arena's own state with them.
     @on_drop: function (self) nothing {
         self.state.check_none_alive(false)
+
+        if @atomic_load_relaxed_32(ref listing) != 0x0 {
+            unlist_allocator(ref arena_place(ref self.state))
+        }
+
         self.state.mutex.lock_briefly()
         blocks: ArenaBlocks = self.state.blocks
         blocks.unmap()
@@ -181,7 +205,17 @@ LocalArena: structure {
     /// An arena of blocks of at least `default_block_size` bytes (rounded
     /// up to whole pages). The first block is mapped now.
     new_sized: function (default_block_size: Int) arena: LocalArena {
-        arena = LocalArena { blocks = ArenaBlocks.new(default_block_size, 0) }
+        arena = LocalArena { blocks = ArenaBlocks.new(default_block_size, @size_of(ListPlace)) }
+    }
+
+    /// It under a name, for [Profiling.look_at_memory] and a `Profiling.Recording`. Several may have
+    /// the same one: they are shown together.
+    ///
+    ///     scratch: LocalArena = LocalArena.new().named("scratch")
+    named: function (self: LocalArena, name: Format) arena: LocalArena {
+        list_local(ref self.blocks)
+        name_listed(local_place(ref self.blocks).listed, name, 0x0)
+        arena = @move(self)
     }
 
     /// Bytes the allocations take, alignment padding included (walks the
@@ -194,6 +228,10 @@ LocalArena: structure {
 
     /// A new allocation holding `value`, moved in; it stays until `reset`.
     unsafe_create[T]: function (self, value: T) allocation: ref T {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), @size_of(T))
+        }
+
         allocation = self.allocate_raw(@size_of(T), @align_of(T)) as ref T
         @write(ref allocation, value)
     }
@@ -201,6 +239,10 @@ LocalArena: structure {
     /// Room for `count` zeroed `T`s, as a slice of them; it stays until
     /// `reset`.
     unsafe_allocate[T]: function (self, count: Int) allocation: UnsafeSlice[T] {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), array_size(@size_of(T), count))
+        }
+
         allocation = UnsafeSlice[T].new(
             self.allocate_raw(
                 array_size(@size_of(T), count),
@@ -215,6 +257,10 @@ LocalArena: structure {
     /// elements are zeroed. The elements may move: use the returned slice,
     /// never `memory` again.
     unsafe_reallocate[T]: function (self, memory: UnsafeSlice[T], new_count: Int) allocation: UnsafeSlice[T] {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(T), array_size(@size_of(T), new_count))
+        }
+
         allocation = UnsafeSlice[T].new(
             self.reallocate_raw(
                 ref memory.base() as ref unknown,
@@ -235,8 +281,16 @@ LocalArena: structure {
             allocation = empty_allocation(alignment)
             return
         }
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            begin_local_counts(ref self.blocks)
+        }
+
         allocation = self.blocks.allocate(size, alignment) else {
             @panic("Out of memory.")
+        }
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            count_local_taken(ref self.blocks, size)
         }
     }
 
@@ -254,8 +308,16 @@ LocalArena: structure {
             allocation = empty_allocation(alignment)
             return
         }
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            begin_local_counts(ref self.blocks)
+        }
+
         allocation = self.blocks.reallocate(memory, old_size, new_size, alignment) else {
             @panic("Out of memory.")
+        }
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            count_local_resized(ref self.blocks, @ptr_to_address(allocation) != @ptr_to_address(memory), old_size, new_size)
         }
     }
 
@@ -263,15 +325,30 @@ LocalArena: structure {
     /// the allocations after it; each custom block is unmapped.
     reset: function (self) nothing {
         self.blocks.reset()
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            count_local_reset(ref self.blocks)
+        }
     }
 
     @on_drop: function (self) nothing {
+        if @atomic_load_relaxed_32(ref listing) != 0x0 {
+            unlist_allocator(ref local_place(ref self.blocks))
+        }
+
         blocks: ArenaBlocks = self.blocks
         blocks.unmap()
     }
 }
 
 private {
+
+    /// What an `ArenaAllocator` keeps at the start of its first block. Nobody writes `place` before
+    /// the arena is listed: fresh pages say that it isn't.
+    ListedArena: structure {
+        state: ArenaState
+        place: ListPlace
+    }
 
     /// An `ArenaAllocator`'s state, kept at the start of its first block.
     ArenaState: structure {
@@ -286,6 +363,11 @@ private {
 
         allocate_raw: function (self, size: Int, alignment: Int) allocation: ref unknown {
             check_request(size, alignment)
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                list_arena(ref self)
+            }
+
             if size == 0 {
                 allocation = empty_allocation(alignment)
                 return
@@ -295,10 +377,20 @@ private {
                 return
             }
             self.mutex.lock_briefly()
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                begin_arena_counts(ref self)
+            }
+
             allocation = self.blocks.allocate(size, alignment) else {
                 self.mutex.unlock()
                 @panic("Out of memory.")
             }
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                count_arena_taken(ref self, size)
+            }
+
             self.mutex.unlock()
             self.live.increment()
         }
@@ -319,11 +411,25 @@ private {
                 allocation = self.reallocate_tracked(memory, old_size, new_size, alignment)
                 return
             }
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                list_arena(ref self)
+            }
+
             self.mutex.lock_briefly()
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                begin_arena_counts(ref self)
+            }
+
             allocation = self.blocks.reallocate(memory, old_size, new_size, alignment) else {
                 self.mutex.unlock()
                 @panic("Out of memory.")
             }
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                count_arena_resized(ref self, @ptr_to_address(allocation) != @ptr_to_address(memory), old_size, new_size)
+            }
+
             self.mutex.unlock()
         }
 
@@ -337,6 +443,11 @@ private {
                 self.unlink(ref tracked_header(memory))
                 self.mutex.unlock()
             }
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                count_arena_given(ref self, size)
+            }
+
             self.live.decrement()
         }
 
@@ -359,7 +470,13 @@ private {
         /// linked into the live list with where the allocation was made.
         allocate_tracked: function (self, size: Int, alignment: Int) allocation: ref unknown {
             pad: Int = tracked_padding(size, alignment)
+
             self.mutex.lock_briefly()
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                begin_arena_counts(ref self)
+            }
+
             raw: ref unknown = self.blocks.allocate(size + pad, tracked_alignment(alignment)) else {
                 self.mutex.unlock()
                 @panic("Out of memory.")
@@ -380,6 +497,11 @@ private {
                 i += 1
             }
             self.link(ref header)
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                count_arena_taken(ref self, size)
+            }
+
             self.mutex.unlock()
             self.live.increment()
         }
@@ -387,7 +509,17 @@ private {
         /// Debug's resize: the header moves with the memory.
         reallocate_tracked: function (self, memory: ref unknown, old_size: Int, new_size: Int, alignment: Int) allocation: ref unknown {
             pad: Int = tracked_padding(new_size, alignment)
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                list_arena(ref self)
+            }
+
             self.mutex.lock_briefly()
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                begin_arena_counts(ref self)
+            }
+
             self.unlink(ref tracked_header(memory))
             raw: ref unknown = self.blocks.reallocate(
                 @address_to_ptr(@i_sub_native(@ptr_to_address(memory), pad as @bit_native)),
@@ -401,6 +533,11 @@ private {
             }
             allocation = @ptr_add(raw, pad as @bit_native)
             self.link(ref tracked_header(allocation))
+
+            if @atomic_load_relaxed_32(ref watching) != 0x0 {
+                count_arena_resized(ref self, @ptr_to_address(allocation) != @ptr_to_address(memory), old_size, new_size)
+            }
+
             self.mutex.unlock()
         }
 

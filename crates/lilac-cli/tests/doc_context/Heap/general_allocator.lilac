@@ -1,0 +1,6 @@
+using Standard
+using Standard.Heap
+
+main: function () nothing {
+    // example
+}

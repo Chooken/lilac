@@ -1,0 +1,561 @@
+// How much memory the process has, by the system's own numbers, and what each part of its addresses
+// is.
+
+using Standard
+using Standard.Os.Linux as Linux
+using Standard.Os.MacOs as MacOs
+using Standard.Os.Windows as Windows
+
+/// What the system says of the memory of this process, in bytes. How many addresses it keeps for
+/// itself is what the regions of `each_region` have together.
+ProcessMemory: structure {
+    /// What the system has promised it: Windows' "commit charge", on Linux all memory of its own
+    /// that it may write to, and on macOS its "footprint", which has only what was written to.
+    owned: Int
+
+    /// What is in RAM right now, with what it shares with other processes.
+    in_memory: Int
+
+    /// The most that it owned so far. Linux doesn't say.
+    most_owned: Optional[Int]
+
+    /// The most that was in RAM so far.
+    most_in_memory: Optional[Int]
+}
+
+/// What a part of a process's addresses is.
+RegionKind: either {
+    /// The code and constants of the program and of libraries.
+    Code
+    /// Their global variables.
+    Globals
+    /// The stack of a thread.
+    Stack
+    /// A file, or something shared with another process.
+    File
+    /// Memory that somebody asked the system for.
+    Private
+}
+
+/// One stretch of the process's addresses, of one kind.
+MemoryRegion: structure {
+    /// Where it begins.
+    address: @bit_native
+    /// How many bytes it has.
+    size: Int
+    /// How many of them the process owns, as `ProcessMemory.owned` counts it.
+    owned: Int
+    kind: RegionKind
+}
+
+/// How much memory the process has. Fails where the system doesn't say.
+process_memory: function () memory: ProcessMemory else nothing {
+    match PLATFORM {
+        .Windows => {
+            counters: Windows.PROCESS_MEMORY_COUNTERS_EX = Windows.PROCESS_MEMORY_COUNTERS_EX {
+                cb = @truncate(@size_of(Windows.PROCESS_MEMORY_COUNTERS_EX))
+                PageFaultCount = 0x0
+                PeakWorkingSetSize = 0x0
+                WorkingSetSize = 0x0
+                QuotaPeakPagedPoolUsage = 0x0
+                QuotaPagedPoolUsage = 0x0
+                QuotaPeakNonPagedPoolUsage = 0x0
+                QuotaNonPagedPoolUsage = 0x0
+                PagefileUsage = 0x0
+                PeakPagefileUsage = 0x0
+                PrivateUsage = 0x0
+            }
+
+            if Windows.K32GetProcessMemoryInfo(
+                Windows.GetCurrentProcess(),
+                ref counters,
+                counters.cb
+            ) == Windows.FALSE {
+                fail
+            }
+
+            memory = ProcessMemory {
+                owned = counters.PrivateUsage as Int
+                in_memory = counters.WorkingSetSize as Int
+                most_owned = .Some(counters.PeakPagefileUsage as Int)
+                most_in_memory = .Some(counters.PeakWorkingSetSize as Int)
+            }
+        }
+        .Linux => {
+            memory = linux_process_memory() else fail
+        }
+        .Darwin => {
+            memory = darwin_process_memory() else fail
+        }
+    } else {
+        fail
+    }
+}
+
+/// Goes through the addresses of the process, from the lowest on. `visit` may not ask the system for
+/// memory. Fails where the system doesn't say.
+each_region: function (visit: scoped function (MemoryRegion) nothing) nothing else nothing {
+    match PLATFORM {
+        .Windows => {
+            windows_regions((region) {
+                visit(region)
+            })
+        }
+        .Linux => {
+            linux_regions((region) {
+                visit(region)
+            }) else fail
+        }
+        .Darwin => {
+            darwin_regions((region) {
+                visit(region)
+            })
+        }
+    } else {
+        fail
+    }
+}
+
+private {
+    /// The process whose numbers nobody could read.
+    NO_MEMORY: ProcessMemory => ProcessMemory {
+        owned = 0
+        in_memory = 0
+        most_owned = .None
+        most_in_memory = .None
+    }
+
+    // Windows.
+
+    MEM_FREE: @bit32 => 0x10000
+    MEM_IMAGE: @bit32 => 0x1000000
+    MEM_MAPPED: @bit32 => 0x40000
+
+    /// `PAGE_READWRITE`, `PAGE_WRITECOPY` and the two like them that are code. Windows owns the
+    /// pages of a program's globals before anybody writes to them.
+    MAY_WRITE: @bit32 => 0xCC
+
+    windows_regions: function (visit: scoped function (MemoryRegion) nothing) nothing {
+        address: @bit_native = 0x0
+
+        // The last allocation that had a guard page, as stacks do.
+        stack: @bit_native = 0x0
+
+        loop {
+            found: Windows.MEMORY_BASIC_INFORMATION = Windows.MEMORY_BASIC_INFORMATION {
+                BaseAddress = 0x0
+                AllocationBase = 0x0
+                AllocationProtect = 0x0
+                PartitionId = 0x0
+                RegionSize = 0x0
+                State = 0x0
+                Protect = 0x0
+                Type = 0x0
+            }
+
+            if Windows.VirtualQuery(
+                @address_to_ptr(address),
+                ref found,
+                @size_of(Windows.MEMORY_BASIC_INFORMATION)
+            ) == 0x0 {
+                return
+            }
+
+            if found.State == Windows.MEM_COMMIT and has_bits(found.Protect, Windows.PAGE_GUARD) {
+                stack = found.AllocationBase
+            }
+
+            if found.State != MEM_FREE {
+                visit(windows_region(found, stack))
+            }
+
+            next: @bit_native = @i_add_native(found.BaseAddress, found.RegionSize)
+
+            // The end of all addresses.
+            if not @i_greater_than_u_native(next, address) {
+                return
+            }
+
+            address = next
+        }
+    }
+
+    windows_region: function (
+        found: Windows.MEMORY_BASIC_INFORMATION,
+        stack: @bit_native
+    ) region: MemoryRegion {
+        is_owned: Bool = found.State == Windows.MEM_COMMIT
+        kind: RegionKind = .Private
+
+        if found.Type == MEM_IMAGE {
+            is_owned = is_owned and has_bits(found.Protect, MAY_WRITE)
+            kind = if is_owned then .Globals else .Code
+        } else if found.Type == MEM_MAPPED {
+            is_owned = false
+            kind = .File
+        } else if found.AllocationBase == stack and stack != 0x0 {
+            kind = .Stack
+        }
+
+        region = MemoryRegion {
+            address = found.BaseAddress
+            size = found.RegionSize as Int
+            owned = if is_owned then found.RegionSize as Int else 0
+            kind = kind
+        }
+    }
+
+    has_bits: function (value: @bit32, bits: @bit32) Bool => @bit_and_32(value, bits) != 0x0
+
+    // Linux: two of its text files. They are read a piece at a time, since reading them may not take
+    // memory.
+
+    NEWLINE: Byte => 10
+    SPACE: Byte => 32
+    DASH: Byte => 45
+    DIGIT_ZERO: Byte => 48
+    DIGIT_NINE: Byte => 57
+    LETTER_A: Byte => 97
+    LETTER_P: Byte => 112
+    LETTER_R: Byte => 114
+    LETTER_W: Byte => 119
+    LETTER_X: Byte => 120
+
+    /// Gives `each` every byte of the file at `path`.
+    read_bytes_of: function (
+        path: @byte_buffer,
+        each: scoped function (Byte) nothing
+    ) nothing else nothing {
+        match open(path, .Read) {
+            .Ok -> file: Handle {
+                buffer: @array(Byte, 4096) = @array(Byte, 4096) {}
+                start: ref unknown = ref buffer as ref unknown
+
+                count: Int = 1
+                loop if count > 0 {
+                    count = 0
+
+                    match read(file, start, @array_len(buffer)) {
+                        .Ok -> length: @bit_native {
+                            count = length as Int
+                        }
+                    }
+
+                    index: Int = 0
+                    loop if index < count {
+                        each(@array_at(ref buffer, index as @bit_native))
+                        index += 1
+                    }
+                }
+
+                close(file)
+            }
+        } else {
+            fail
+        }
+    }
+
+    /// A line of `/proc/self/status`: `VmRSS:     1234 kB`.
+    StatusReader: structure {
+        memory: ProcessMemory
+
+        /// The first eight bytes of the line, as a number, and how many bytes it had so far.
+        key: Uint64
+        length: Int
+        value: Int
+
+        take: function (self, byte: Byte) nothing {
+            if byte == NEWLINE {
+                self.end_line()
+                return
+            }
+
+            if self.length < 8 {
+                self.key = self.key.wrapping_multiply(256).wrapping_add(byte)
+            } else if byte >= DIGIT_ZERO and byte <= DIGIT_NINE {
+                self.value = self.value * 10 + (byte as Int - 48)
+            }
+
+            self.length += 1
+        }
+
+        end_line: function (self) nothing {
+            bytes: Int = self.value * 1024
+
+            if self.key == key_of("VmData:\t") or self.key == key_of("VmStk:\t ") {
+                self.memory.owned += bytes
+            } else if self.key == key_of("VmRSS:\t ") {
+                self.memory.in_memory = bytes
+            } else if self.key == key_of("VmHWM:\t ") {
+                self.memory.most_in_memory = .Some(bytes)
+            }
+
+            self.key = 0
+            self.length = 0
+            self.value = 0
+        }
+    }
+
+    key_of: function (text: @byte_buffer) key: Uint64 {
+        key = 0
+
+        index: Int = 0
+        loop if index < 8 {
+            byte: Byte = @load_u8(ref @byte_buffer_ptr(text), index as @bit_native)
+            key = key.wrapping_multiply(256).wrapping_add(byte)
+            index += 1
+        }
+    }
+
+    linux_process_memory: function () memory: ProcessMemory else nothing {
+        reader: StatusReader = StatusReader { memory = NO_MEMORY, key = 0, length = 0, value = 0 }
+        read_bytes_of(
+            "/proc/self/status",
+            (byte) {
+                reader.take(byte)
+            }
+        ) else fail
+
+        memory = reader.memory
+
+        if memory.in_memory == 0 {
+            fail
+        }
+    }
+
+    /// A line of `/proc/self/maps`: `7f01-7f05 rw-p 00000000 00:00 0    [stack]`.
+    MapsReader: structure {
+        /// Which of the fields it is in, from 0 on, and the numbers of the first one.
+        field: Int
+        start: Uint
+        end: Uint
+
+        may_write: Bool
+        may_run: Bool
+        may_read: Bool
+        is_private: Bool
+
+        /// The first two bytes of the name.
+        name: Uint
+        was_space: Bool
+
+        /// Where the last line ended, when that was a guard: some pages that nobody may touch.
+        guard_end: Uint
+
+        NEW: MapsReader => MapsReader {
+            field = 0
+            start = 0
+            end = 0
+            may_write = false
+            may_run = false
+            may_read = false
+            is_private = false
+            name = 0
+            was_space = false
+            guard_end = 0
+        }
+
+        /// Whether the line has ended.
+        take: function (self, byte: Byte) has_ended: Bool {
+            has_ended = byte == NEWLINE
+
+            if has_ended {
+                return
+            }
+
+            if byte == SPACE {
+                self.field += if self.was_space then 0 else 1
+                self.was_space = true
+                return
+            }
+
+            self.was_space = false
+
+            match self.field {
+                0 => {
+                    if byte == DASH {
+                        self.start = self.end
+                        self.end = 0
+                    } else {
+                        digit: Uint =
+                            if byte >= LETTER_A then byte as Uint - 87
+                            else byte as Uint - 48
+                        self.end = self.end.wrapping_multiply(16).wrapping_add(digit)
+                    }
+                }
+                1 => {
+                    self.may_read = self.may_read or byte == LETTER_R
+                    self.may_write = self.may_write or byte == LETTER_W
+                    self.may_run = self.may_run or byte == LETTER_X
+                    self.is_private = self.is_private or byte == LETTER_P
+                }
+                5 => {
+                    if self.name < 256 {
+                        self.name = self.name * 256 + (byte as Uint)
+                    }
+                }
+            }
+        }
+
+        end_line: function (self) region: MemoryRegion {
+            size: Int = (self.end - self.start).to_int_wrapping()
+            is_owned: Bool = self.may_write and self.is_private
+            is_named: Bool = self.name != 0
+
+            // `[s`tack], and what comes right after a guard. A guard has a few pages: a stretch
+            // kept for later has more.
+            is_stack: Bool = self.name == 0x5B73 or not is_named and self.guard_end == self.start
+            is_file: Bool = is_named and self.name / 256 == 0x2F
+            kind: RegionKind = .File
+
+            if is_file and is_owned {
+                kind = .Globals
+            } else if self.may_run {
+                kind = .Code
+            } else if is_owned and is_stack {
+                kind = .Stack
+            } else if not is_file and self.is_private {
+                kind = .Private
+            }
+
+            region = MemoryRegion {
+                address = self.start as @bit_native
+                size = size
+                owned = if is_owned then size else 0
+                kind = kind
+            }
+
+            is_guard: Bool = not self.may_read and not self.may_write and not self.may_run
+            guard_end: Uint = if is_guard and size <= 0x10000 then self.end else 0
+            self = NEW
+            self.guard_end = guard_end
+        }
+    }
+
+    linux_regions: function (
+        visit: scoped function (MemoryRegion) nothing
+    ) nothing else nothing {
+        reader: MapsReader = MapsReader.NEW
+
+        read_bytes_of(
+            "/proc/self/maps",
+            (byte) {
+                if reader.take(byte) {
+                    visit(reader.end_line())
+                }
+            }
+        ) else fail
+    }
+
+    // macOS.
+
+    PROC_PIDREGIONINFO: @bit32 => 0x7
+    RUSAGE_INFO_V4: @bit32 => 0x4
+
+    /// Where a number stands in `rusage_info_v4.numbers`.
+    RESIDENT_SIZE: @bit_native => 0x6
+    PHYS_FOOTPRINT: @bit_native => 0x7
+    LIFETIME_MAX_PHYS_FOOTPRINT: @bit_native => 0x1C
+
+    /// `VM_MEMORY_STACK`, and the way a file is shared.
+    STACK_TAG: @bit32 => 0x1E
+
+    darwin_process_memory: function () memory: ProcessMemory else nothing {
+        use: MacOs.rusage_info_v4 = MacOs.rusage_info_v4 {
+            ri_uuid = @array(@bit64, 2) {}
+            numbers = @array(@bit64, 34) {}
+        }
+
+        if MacOs.proc_pid_rusage(MacOs.getpid(), RUSAGE_INFO_V4, ref use) != 0x0 {
+            fail
+        }
+
+        memory = ProcessMemory {
+            owned = darwin_number(@array_at(ref use.numbers, PHYS_FOOTPRINT))
+            in_memory = darwin_number(@array_at(ref use.numbers, RESIDENT_SIZE))
+            most_owned = .Some(darwin_number(@array_at(
+                ref use.numbers,
+                LIFETIME_MAX_PHYS_FOOTPRINT
+            )))
+            most_in_memory = .None
+        }
+    }
+
+    darwin_number: function (value: @bit64) Int => (value as Uint64).to_int_wrapping()
+
+    darwin_regions: function (visit: scoped function (MemoryRegion) nothing) nothing {
+        address: @bit64 = 0x0
+
+        loop {
+            found: MacOs.proc_regioninfo = NO_REGION
+
+            length: @bit32 = MacOs.proc_pidinfo(
+                MacOs.getpid(),
+                PROC_PIDREGIONINFO,
+                address,
+                ref found as ref unknown,
+                @truncate(@size_of(MacOs.proc_regioninfo))
+            )
+
+            // The end of all addresses, or a system that doesn't say.
+            if @i_less_than_or_equal_32(length, 0x0) or found.pri_size == 0x0 {
+                return
+            }
+
+            visit(darwin_region(found))
+            address = @i_add_64(found.pri_address, found.pri_size)
+        }
+    }
+
+    NO_REGION: MacOs.proc_regioninfo => MacOs.proc_regioninfo {
+        pri_protection = 0x0
+        pri_max_protection = 0x0
+        pri_inheritance = 0x0
+        pri_flags = 0x0
+        pri_offset = 0x0
+        pri_behavior = 0x0
+        pri_user_wired_count = 0x0
+        pri_user_tag = 0x0
+        pri_pages_resident = 0x0
+        pri_pages_shared_now_private = 0x0
+        pri_pages_swapped_out = 0x0
+        pri_pages_dirtied = 0x0
+        pri_ref_count = 0x0
+        pri_shadow_depth = 0x0
+        pri_share_mode = 0x0
+        pri_private_pages_resident = 0x0
+        pri_shared_pages_resident = 0x0
+        pri_obj_id = 0x0
+        pri_depth = 0x0
+        pri_address = 0x0
+        pri_size = 0x0
+    }
+
+    darwin_region: function (found: MacOs.proc_regioninfo) region: MemoryRegion {
+        pages: @bit32 = @i_add_32(found.pri_pages_dirtied, found.pri_pages_swapped_out)
+        owned: @bit_native = @i_mul_native(@extend_zero(pages), @builtin.Target.page_size)
+        may_write: Bool = has_bits(found.pri_protection, MacOs.PROT_WRITE)
+        kind: RegionKind = .File
+
+        // `SM_COW` is what a program and its libraries are, and `SM_PRIVATE` and `SM_EMPTY` what
+        // somebody asked for.
+        if found.pri_user_tag == STACK_TAG {
+            kind = .Stack
+        } else if has_bits(found.pri_protection, MacOs.PROT_EXEC) {
+            kind = .Code
+        } else if found.pri_user_tag == 0x0 and found.pri_share_mode == 0x1 {
+            kind = if may_write then .Globals else .Code
+        } else if found.pri_share_mode == 0x2 or found.pri_share_mode == 0x3 {
+            kind = .Private
+        } else if found.pri_user_tag != 0x0 {
+            kind = .Private
+        }
+
+        region = MemoryRegion {
+            address = @truncate(found.pri_address)
+            size = darwin_number(found.pri_size)
+            owned = owned as Int
+            kind = kind
+        }
+    }
+}

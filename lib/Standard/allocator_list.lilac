@@ -1,0 +1,475 @@
+// The allocators that say how much they hold and use, and what they count while somebody watches
+// the memory: `docs/profiling-plan.md`, "Memory".
+//
+// An allocator is put in the list by its next call once somebody watches, or when it gets a name.
+// Before that it has only a `ListPlace` with nothing in it. Everything here is behind an `if` that
+// asks `watching` or `listing` where it stands, not through a function: nobody writes those in a
+// program that never looks at its memory, so the compiler takes the `if` for no, and nothing of
+// this is in the program.
+//
+// All of it is private to `Standard`: `Heap` counts and `Profiling` reads. What it needs are pages,
+// not memory of an allocator, and its locks are taken by `lock_briefly`, since an allocation can be
+// the last thing that a contained thread does.
+
+using Standard.Heap as Heap
+using Standard.Os as Os
+using Standard.Sync as Sync
+using Standard.Threads as Threads
+
+private {
+    /// The number of the watch that goes on, 0 for none. Each has another one.
+    watching: @bit32 = 0x0
+
+    /// 1 from the first time that an allocator is put in the list.
+    listing: @bit32 = 0x0
+
+    /// How many watch, and the number of the last watch. Behind `list_lock`.
+    watchers: Int
+    last_watch: @bit32
+
+    /// What allocators counted that are gone since. Behind `list_lock`.
+    gone_sheet: CountSheet
+
+    /// The list: blocks of places. Behind `list_lock`.
+    list_blocks: @bit_native
+    list_lock: Sync.RawMutex
+
+    /// How many bytes of pages the list and all that is counted take. They are none of the
+    /// program's.
+    note_bytes: @bit_native
+
+    /// `bytes` of pages for notes: 0 when there is no memory.
+    map_notes: function (bytes: Int) address: @bit_native {
+        address = 0x0
+        pages: ref unknown = Os.map_pages(bytes) else {
+            return
+        }
+
+        address = @ptr_to_address(pages)
+        @atomic_add_relaxed_native(
+            ref note_bytes as ref unknown as ref @bit_native,
+            bytes as @bit_native
+        )
+    }
+
+    unmap_notes: function (address: @bit_native, bytes: Int) nothing {
+        Os.unmap_pages(@address_to_ptr(address), bytes)
+        @atomic_sub_relaxed_native(
+            ref note_bytes as ref unknown as ref @bit_native,
+            bytes as @bit_native
+        )
+    }
+
+    current_watch: function () @bit32 => @atomic_load_relaxed_32(ref watching)
+
+    /// Where an allocator keeps its place in the list, and pages of its own for counting. Both 0
+    /// until it has some, as fresh pages are.
+    ListPlace: structure {
+        listed: @bit_native
+        ledger: @bit_native
+
+        NONE: ListPlace => ListPlace { listed = 0x0, ledger = 0x0 }
+
+        is_listed: function (self: readonly ListPlace) Bool =>
+            @atomic_load_acquire_native(ref self.listed) != 0x0
+    }
+
+    /// What an allocator says when somebody looks at it, in bytes. What it holds and doesn't use
+    /// has a reason, or none is known.
+    AllocatorLook: structure {
+        held: Int
+        used: Int
+
+        /// Given back to it, and kept for later.
+        free: Int
+
+        /// Never given out yet.
+        ahead: Int
+
+        /// The rest of a slot or of pages that were larger than what was asked for.
+        rounding: Int
+
+        /// Its own tables.
+        own: Int
+
+        /// Allocations since the watch began.
+        taken: Int
+
+        /// The most it held and used, as far as somebody watched.
+        most_held: Int
+        most_used: Int
+
+        /// Pages with a `SizeLook` for each size, and a `TypeCount` for each type.
+        sizes: LookBuffer
+        types: LookBuffer
+
+        NONE: AllocatorLook => AllocatorLook {
+            held = 0
+            used = 0
+            free = 0
+            ahead = 0
+            rounding = 0
+            own = 0
+            taken = 0
+            most_held = 0
+            most_used = 0
+            sizes = LookBuffer.NONE
+            types = LookBuffer.NONE
+        }
+    }
+
+    /// Slots of one size, or what was too large for one.
+    SizeLook: structure {
+        /// The bytes of a slot. For large ones, the most bytes that such an allocation has.
+        size: Int
+        is_slot: Bool
+        in_use: Int
+        free: Int
+        held: Int
+        taken: Int
+    }
+
+    add_size: function (look: ref AllocatorLook, size: SizeLook) nothing {
+        place: @bit_native = look.sizes.place_for(@size_of(SizeLook))
+
+        if place != 0x0 {
+            @write(@address_to_ptr(place) as ref SizeLook, size)
+        }
+    }
+
+    /// Items one after the other on pages, for what is copied while locks are held.
+    LookBuffer: structure {
+        address: @bit_native
+        bytes: Int
+        room: Int
+
+        NONE: LookBuffer => LookBuffer { address = 0x0, bytes = 0, room = 0 }
+
+        /// Where the next `bytes` bytes go, 0 when there is no memory.
+        place_for: function (self, bytes: Int) place: @bit_native {
+            place = 0x0
+
+            if self.bytes + bytes > self.room {
+                larger: Int = (self.room * 2).max(0x10000)
+                pages: @bit_native = map_notes(larger)
+
+                if pages == 0x0 {
+                    return
+                }
+
+                if self.address != 0x0 {
+                    @memcpy(@address_to_ptr(pages), @address_to_ptr(self.address), self.bytes)
+                    unmap_notes(self.address, self.room)
+                }
+
+                self.address = pages
+                self.room = larger
+            }
+
+            place = @i_add_native(self.address, self.bytes as @bit_native)
+            self.bytes += bytes
+        }
+
+        free: function (self) nothing {
+            if self.address != 0x0 {
+                unmap_notes(self.address, self.room)
+                self = NONE
+            }
+        }
+    }
+
+    /// An allocator in the list.
+    ListedAllocator: structure {
+        /// Its address, 0 for a place that is free, and what to call with it.
+        target: @bit_native
+        look: ref function (target: ref unknown, into: ref AllocatorLook) nothing
+
+        /// The allocator that its own memory comes from, 0 for the system.
+        inside: @bit_native
+
+        name: Threads.ThreadName
+
+        /// Whether somebody gave it that name. Such a row stays when the allocator goes.
+        is_named: Bool
+
+        /// The most it held and used.
+        most_held: Int
+        most_used: Int
+
+        /// For an allocator that only its thread uses: what it says by itself, behind `lock`.
+        lock: Sync.RawMutex
+        held: Int
+        used: Int
+        own: Int
+
+        /// Which blocks it had then: see `ArenaBlocks.last_blocks`.
+        blocks: @bit_native
+        sheet: CountSheet
+    }
+
+    LIST_BLOCK_SIZE: Int => 0x10000
+
+    /// How many places a block has after the address of the next one.
+    PLACES_IN_BLOCK: Int => (LIST_BLOCK_SIZE - 16) / @size_of(ListedAllocator)
+
+    listed_at: function (address: @bit_native) allocator: ref ListedAllocator {
+        allocator = @address_to_ptr(address) as ref ListedAllocator
+    }
+
+    /// The number `index` of a block at `block`.
+    list_place: function (block: @bit_native, index: Int) @bit_native =>
+        @i_add_native(block, (16 + index * @size_of(ListedAllocator)) as @bit_native)
+
+    /// The block after `block`; the first one for 0.
+    next_list_block: function (block: @bit_native) next: @bit_native {
+        next = list_blocks
+
+        if block != 0x0 {
+            next = @address_to_ptr(block) as ref @bit_native
+        }
+    }
+
+    /// Puts the allocator at `target` in the list, unless it is there. Its place stays 0 when there
+    /// is no memory. Hold none of its locks.
+    list_allocator: function (
+        place: ref ListPlace,
+        target: @bit_native,
+        look: ref function (target: ref unknown, into: ref AllocatorLook) nothing,
+        name: Format
+    ) nothing {
+        text: Threads.ThreadName = Threads.ThreadName.of(name)
+        list_lock.lock_briefly()
+
+        if not place.is_listed() {
+            found: @bit_native = free_place()
+
+            if found != 0x0 {
+                @atomic_store_relaxed_32(ref listing as ref unknown as ref @bit32, 0x1)
+
+                @write(
+                    ref listed_at(found),
+                    ListedAllocator {
+                        target = target
+                        look = look
+                        inside = 0x0
+                        name = text
+                        is_named = false
+                        most_held = 0
+                        most_used = 0
+                        lock = Sync.RawMutex.UNLOCKED
+                        held = 0
+                        used = 0
+                        own = 0
+                        blocks = 0x0
+                        sheet = CountSheet.NONE
+                    }
+                )
+
+                @atomic_store_release_native(ref place.listed, found)
+            }
+        }
+
+        list_lock.unlock()
+    }
+
+    /// A place that nobody has: 0 when there is no memory for another one.
+    free_place: function () found: @bit_native {
+        block: @bit_native = next_list_block(0x0)
+        loop if block != 0x0 {
+            index: Int = 0
+            loop if index < PLACES_IN_BLOCK {
+                found = list_place(block, index)
+
+                if listed_at(found).target == 0x0 and not listed_at(found).is_named {
+                    return
+                }
+
+                index += 1
+            }
+
+            block = next_list_block(block)
+        }
+
+        found = 0x0
+        pages: @bit_native = map_notes(LIST_BLOCK_SIZE)
+
+        if pages == 0x0 {
+            return
+        }
+
+        next: ref @bit_native = @address_to_ptr(pages) as ref @bit_native
+        next = list_blocks
+        blocks: ref @bit_native = ref list_blocks as ref unknown as ref @bit_native
+        blocks = pages
+        found = list_place(pages, 0)
+    }
+
+    /// Names an allocator that is in the list, and says where its memory comes from. The row of
+    /// one that is gone and had the same name goes on with it.
+    name_listed: function (place: @bit_native, name: Format, inside: @bit_native) nothing {
+        text: Threads.ThreadName = Threads.ThreadName.of(name)
+        list_lock.lock_briefly()
+
+        if place != 0x0 {
+            listed: ref ListedAllocator = ref listed_at(place)
+            before: @bit_native = gone_with_name(text)
+
+            if before != 0x0 {
+                listed.most_held = listed.most_held.max(listed_at(before).most_held)
+                listed.most_used = listed.most_used.max(listed_at(before).most_used)
+                listed_at(before).is_named = false
+            }
+
+            listed.name = text
+            listed.is_named = true
+            listed.inside = inside
+        }
+
+        list_lock.unlock()
+    }
+
+    gone_with_name: function (name: Threads.ThreadName) found: @bit_native {
+        block: @bit_native = next_list_block(0x0)
+        loop if block != 0x0 {
+            index: Int = 0
+            loop if index < PLACES_IN_BLOCK {
+                found = list_place(block, index)
+                listed: readonly ListedAllocator = ref listed_at(found)
+
+                if listed.target == 0x0 and listed.is_named and listed.name == name {
+                    return
+                }
+
+                index += 1
+            }
+
+            block = next_list_block(block)
+        }
+
+        found = 0x0
+    }
+
+    /// Takes an allocator that goes away off the list. Nobody looks at it any more after that.
+    unlist_allocator: function (place: ref ListPlace) nothing {
+        list_lock.lock_briefly()
+        address: @bit_native = place.listed
+
+        if address != 0x0 {
+            listed: ref ListedAllocator = ref listed_at(address)
+            look: AllocatorLook = look_at(ref listed)
+            keep_types(look)
+            look.sizes.free()
+            look.types.free()
+            listed.most_held = listed.most_held.max(look.most_held)
+            listed.most_used = listed.most_used.max(look.most_used)
+            listed.sheet.free()
+            listed.target = 0x0
+            @atomic_store_release_native(ref place.listed, 0x0)
+        }
+
+        list_lock.unlock()
+    }
+
+    counts_of_gone: function () ref CountSheet =>
+        ref gone_sheet as ref unknown as ref CountSheet
+
+    /// Keeps what an allocator that goes away counted. What is still in use goes with it.
+    keep_types: function (look: AllocatorLook) nothing {
+        if current_watch() == 0x0 {
+            return
+        }
+
+        index: Int = 0
+        loop if index < look.types.bytes / @size_of(TypeCount) {
+            offset: @bit_native = (index * @size_of(TypeCount)) as @bit_native
+            count: TypeCount =
+                @address_to_ptr(@i_add_native(look.types.address, offset)) as ref TypeCount
+
+            if look.used > 0 {
+                count.give_all()
+            }
+
+            if count.length >= 0 or look.used == 0 {
+                counts_of_gone().add(count)
+            }
+
+            index += 1
+        }
+    }
+
+    /// `held` and `used` may be more than ever before. Two threads can come to this at once.
+    note_most_of: function (listed: ref ListedAllocator, held: Int, used: Int) nothing {
+        @atomic_max_relaxed_native(
+            ref listed.most_held as ref unknown as ref @bit_native,
+            held as @bit_native
+        )
+        @atomic_max_relaxed_native(
+            ref listed.most_used as ref unknown as ref @bit_native,
+            used as @bit_native
+        )
+    }
+
+    look_at: function (listed: ref ListedAllocator) look: AllocatorLook {
+        look = AllocatorLook.NONE
+        ask: ref function (target: ref unknown, into: ref AllocatorLook) nothing = listed.look
+        ask(@address_to_ptr(listed.target), ref look)
+        look.most_held = look.most_held.max(listed.most_held).max(look.held)
+        look.most_used = look.most_used.max(listed.most_used).max(look.used)
+    }
+
+    /// Begins to watch the memory. What was counted before is forgotten when `is_new`, or when
+    /// nobody watched.
+    begin_watch: function (is_new: Bool) nothing {
+        list_lock.lock_briefly()
+        count: ref Int = ref watchers as ref unknown as ref Int
+        count += 1
+
+        if is_new or count == 1 {
+            number: ref @bit32 = ref last_watch as ref unknown as ref @bit32
+            number = @i_add_32(number, 0x1)
+            forget_gone()
+            counts_of_gone().begin(number, 0)
+            @atomic_store_release_32(ref watching as ref unknown as ref @bit32, number)
+        }
+
+        list_lock.unlock()
+
+        // The allocator that everything uses gets into the list by a call for nothing.
+        match Heap.default_allocator {
+            .Some -> allocator: Heap.Allocator {
+                allocator.free_raw(allocator.allocate_raw(0, 8), 0, 8)
+            }
+        }
+    }
+
+    end_watch: function () nothing {
+        list_lock.lock_briefly()
+        count: ref Int = ref watchers as ref unknown as ref Int
+        count -= 1
+
+        if count == 0 {
+            @atomic_store_release_32(ref watching as ref unknown as ref @bit32, 0x0)
+        }
+
+        list_lock.unlock()
+    }
+
+    /// Frees the rows of allocators that are gone.
+    forget_gone: function () nothing {
+        block: @bit_native = next_list_block(0x0)
+        loop if block != 0x0 {
+            index: Int = 0
+            loop if index < PLACES_IN_BLOCK {
+                listed: ref ListedAllocator = ref listed_at(list_place(block, index))
+
+                if listed.target == 0x0 {
+                    listed.is_named = false
+                }
+
+                index += 1
+            }
+
+            block = next_list_block(block)
+        }
+    }
+}

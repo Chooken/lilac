@@ -1,0 +1,434 @@
+// What a `GeneralAllocator` counts while somebody watches the memory, and what it says when it is
+// looked at. Nothing of this is in a program that never watches: `allocator_list.lilac`.
+//
+// Its counts are on pages of their own, the ledger, made the first time. There is a row for each
+// shard and one for the large allocations, and each is changed behind the lock that is held for the
+// allocation itself. They begin with all locks held at once, since a slot can be taken in one shard
+// and given back in another.
+
+using Standard.Os as Os
+
+private {
+    /// The row of the large allocations.
+    LARGE_ROW: Int => 16
+
+    /// How many kinds of size a row has: the size classes, or powers of two for large ones.
+    GROUP_COUNT: Int => 48
+
+    GeneralLedger: structure {
+        /// The watch it is for, 0 before the first.
+        watch: @bit32
+        sheets: @array(CountSheet, 17)
+        groups: @array(GroupCount, 816)
+    }
+
+    /// The slots of one size, or the large allocations of about one size, in one row. One row's
+    /// number alone means nothing: it can be below zero.
+    GroupCount: structure {
+        in_use: Int
+        slabs: Int
+        taken: Int
+    }
+
+    LEDGER_SIZE: Int => align_up(@size_of(GeneralLedger), @builtin.Target.page_size)
+
+    place_of: function (state: ref GeneralState) place: ref ListPlace {
+        place = @ptr_add(ref state as ref unknown, @size_of(GeneralState)) as ref ListPlace
+    }
+
+    /// Its ledger, 0 when it has none.
+    ledger_address: function (state: ref GeneralState) @bit_native =>
+        @atomic_load_acquire_native(ref place_of(ref state).ledger)
+
+    ledger_at: function (address: @bit_native) ledger: ref GeneralLedger {
+        ledger = @address_to_ptr(address) as ref GeneralLedger
+    }
+
+    sheet_of: function (ledger: ref GeneralLedger, row: Int) ref CountSheet =>
+        ref @array_at(ref ledger.sheets, row as @bit_native)
+
+    group_of: function (ledger: ref GeneralLedger, row: Int, group: Int) ref GroupCount =>
+        ref @array_at(ref ledger.groups, (row * GROUP_COUNT + group) as @bit_native)
+
+    /// Which power of two `size` fits in, from 16 KiB on.
+    large_group: function (size: Int) group: Int {
+        group = 0
+
+        most: Int = 0x4000
+        loop if most < size and group < GROUP_COUNT - 1 and most <= Int.MAX / 2 {
+            most *= 2
+            group += 1
+        }
+    }
+
+    /// The most bytes that an allocation of the group has.
+    large_group_size: function (group: Int) Int =>
+        @bit_shift_left_native(0x4000, group as @bit_native)
+
+    row_of: function (state: ref GeneralState, shard: ref Shard) row: Int {
+        from: @bit_native = @ptr_to_address(ref state.shards as ref unknown)
+        offset: Int = @i_sub_native(@ptr_to_address(ref shard as ref unknown), from)
+        row = offset / @size_of(Shard)
+    }
+
+    lock_all: function (state: ref GeneralState) nothing {
+        state.large_mutex.lock_briefly()
+
+        index: Int = 0
+        loop if index < SHARD_COUNT {
+            shard_at(ref state.shards, index).mutex.lock_briefly()
+            index += 1
+        }
+    }
+
+    unlock_all: function (state: ref GeneralState) nothing {
+        index: Int = SHARD_COUNT
+        loop if index > 0 {
+            index -= 1
+            shard_at(ref state.shards, index).mutex.unlock()
+        }
+
+        state.large_mutex.unlock()
+    }
+
+    /// Puts the allocator in the list, and begins to count for the watch that goes on, unless it
+    /// has. No lock is held.
+    prepare_to_count: function (state: ref GeneralState) nothing {
+        address: @bit_native = ledger_address(ref state)
+
+        if address != 0x0 {
+            if @atomic_load_relaxed_32(ref ledger_at(address).watch) == current_watch() {
+                return
+            }
+        }
+
+        @unlikely()
+        join_list(ref state)
+        begin_to_count(ref state)
+    }
+
+    join_list: function (state: ref GeneralState) nothing {
+        list_allocator(
+            ref place_of(ref state),
+            @ptr_to_address(ref state as ref unknown),
+            ref look_at_general as ref unknown
+                as ref function (target: ref unknown, into: ref AllocatorLook) nothing,
+            "general allocator"
+        )
+    }
+
+    /// Without memory for a ledger nothing is counted.
+    begin_to_count: function (state: ref GeneralState) nothing {
+        if ledger_address(ref state) == 0x0 {
+            pages: @bit_native = map_notes(LEDGER_SIZE)
+
+            if pages == 0x0 {
+                return
+            }
+
+            if @atomic_compare_swap_acq_rel_native(
+                ref place_of(ref state).ledger,
+                0x0,
+                pages
+            ) != 0x0 {
+                unmap_notes(pages, LEDGER_SIZE)
+            }
+        }
+
+        ledger: ref GeneralLedger = ref ledger_at(ledger_address(ref state))
+        lock_all(ref state)
+        watch: @bit32 = current_watch()
+
+        if ledger.watch != watch {
+            index: Int = 0
+            loop if index < SHARD_COUNT {
+                begin_row(ref state, ref ledger, index, watch)
+                index += 1
+            }
+
+            begin_large_row(ref state, ref ledger, watch)
+            @atomic_store_relaxed_32(ref ledger.watch, watch)
+        }
+
+        unlock_all(ref state)
+    }
+
+    begin_row: function (
+        state: ref GeneralState,
+        ledger: ref GeneralLedger,
+        row: Int,
+        watch: @bit32
+    ) nothing {
+        shard: ref Shard = ref shard_at(ref state.shards, row)
+        sheet_of(ref ledger, row).begin(watch, shard.used)
+
+        class: Int = 0
+        loop if class < CLASS_COUNT {
+            count: GroupCount = GroupCount { in_use = 0, slabs = 0, taken = 0 }
+
+            next_slab: Link[Slab] = class_at(ref shard, class).slab
+            loop if next_slab.get() -> slab: ref Slab {
+                count.slabs += 1
+                count.in_use += slab.carved / class_size(class)
+                next_slab = slab.next
+            }
+
+            next_slot: Link[FreeSlot] = class_at(ref shard, class).free
+            loop if next_slot.get() -> slot: ref FreeSlot {
+                count.in_use -= 1
+                next_slot = slot.next
+            }
+
+            group_of(ref ledger, row, class) = count
+            class += 1
+        }
+    }
+
+    begin_large_row: function (
+        state: ref GeneralState,
+        ledger: ref GeneralLedger,
+        watch: @bit32
+    ) nothing {
+        sheet_of(ref ledger, LARGE_ROW).begin(watch, state.large_used)
+
+        group: Int = 0
+        loop if group < GROUP_COUNT {
+            group_of(ref ledger, LARGE_ROW, group) =
+                GroupCount { in_use = 0, slabs = 0, taken = 0 }
+            group += 1
+        }
+
+        next: Link[LargeHeader] = state.large
+        loop if next.get() -> header: ref LargeHeader {
+            group_of(ref ledger, LARGE_ROW, large_group(header.size)).in_use += 1
+            next = header.next
+        }
+    }
+
+    /// The ledger, when something is counted in it. The lock of its row is held.
+    ready_ledger: function (state: ref GeneralState) ledger: ref GeneralLedger else nothing {
+        address: @bit_native = ledger_address(ref state)
+
+        if address == 0x0 {
+            fail
+        }
+
+        ledger = ref ledger_at(address)
+
+        if ledger.watch == 0x0 {
+            fail
+        }
+    }
+
+    count_taken: function (state: ref GeneralState, row: Int, group: Int, size: Int) nothing {
+        ledger: ref GeneralLedger = ready_ledger(ref state) else {
+            return
+        }
+
+        sheet_of(ref ledger, row).take(size)
+        group_of(ref ledger, row, group).in_use += 1
+        group_of(ref ledger, row, group).taken += 1
+    }
+
+    count_given: function (state: ref GeneralState, row: Int, group: Int, size: Int) nothing {
+        ledger: ref GeneralLedger = ready_ledger(ref state) else {
+            return
+        }
+
+        sheet_of(ref ledger, row).give(size)
+        group_of(ref ledger, row, group).in_use -= 1
+    }
+
+    count_resize: function (
+        state: ref GeneralState,
+        row: Int,
+        old_size: Int,
+        new_size: Int
+    ) nothing {
+        ledger: ref GeneralLedger = ready_ledger(ref state) else {
+            return
+        }
+
+        sheet_of(ref ledger, row).resize(old_size, new_size)
+    }
+
+    count_large_resize: function (state: ref GeneralState, old_size: Int, new_size: Int) nothing {
+        count_resize(ref state, LARGE_ROW, old_size, new_size)
+
+        ledger: ref GeneralLedger = ready_ledger(ref state) else {
+            return
+        }
+
+        group_of(ref ledger, LARGE_ROW, large_group(old_size)).in_use -= 1
+        group_of(ref ledger, LARGE_ROW, large_group(new_size)).in_use += 1
+    }
+
+    count_slab: function (state: ref GeneralState, row: Int, class: Int) nothing {
+        ledger: ref GeneralLedger = ready_ledger(ref state) else {
+            return
+        }
+
+        group_of(ref ledger, row, class).slabs += 1
+        note_most(ref state)
+    }
+
+    /// Notes how much it holds and uses, when it has just taken more from the system: that is when
+    /// it uses the most, or nearly. The other shards' numbers are read without their locks, so they
+    /// can be a moment old.
+    note_most: function (state: ref GeneralState) nothing {
+        held: Int = state_size() + state.large_mapped
+        used: Int = state.large_used
+
+        index: Int = 0
+        loop if index < SHARD_COUNT {
+            shard: ref Shard = ref shard_at(ref state.shards, index)
+            held += shard.mapped
+            used += shard.used
+            index += 1
+        }
+
+        address: @bit_native = place_of(ref state).listed
+
+        if address != 0x0 {
+            note_most_of(ref listed_at(address), held, used)
+        }
+    }
+
+    /// Takes it off the list before it goes away.
+    leave_list: function (state: ref GeneralState) nothing {
+        unlist_allocator(ref place_of(ref state))
+        address: @bit_native = ledger_address(ref state)
+
+        if address != 0x0 {
+            row: Int = 0
+            loop if row <= LARGE_ROW {
+                sheet_of(ref ledger_at(address), row).free()
+                row += 1
+            }
+
+            place_of(ref state).ledger = 0x0
+            unmap_notes(address, LEDGER_SIZE)
+        }
+    }
+
+    look_at_general: function (state: ref GeneralState, look: ref AllocatorLook) nothing {
+        is_counted: Bool = current_watch() != 0x0
+
+        if is_counted {
+            begin_to_count(ref state)
+            is_counted = ledger_address(ref state) != 0x0
+        }
+
+        lock_all(ref state)
+        look.own = state_size()
+        look.held = state_size() + state.large_mapped
+        look.used = state.large_used
+
+        index: Int = 0
+        loop if index < SHARD_COUNT {
+            look.held += shard_at(ref state.shards, index).mapped
+            look.used += shard_at(ref state.shards, index).used
+            index += 1
+        }
+
+        if is_counted {
+            read_ledger(ref state, ref ledger_at(ledger_address(ref state)), ref look)
+        }
+
+        unlock_all(ref state)
+    }
+
+    read_ledger: function (
+        state: ref GeneralState,
+        ledger: ref GeneralLedger,
+        look: ref AllocatorLook
+    ) nothing {
+        class: Int = 0
+        loop if class < CLASS_COUNT {
+            read_class(ref state, ref ledger, class, ref look)
+            class += 1
+        }
+
+        group: Int = 0
+        loop if group < GROUP_COUNT {
+            count: GroupCount = group_of(ref ledger, LARGE_ROW, group)
+
+            if count.in_use > 0 or count.taken > 0 {
+                add_size(
+                    ref look,
+                    SizeLook {
+                        size = large_group_size(group)
+                        is_slot = false
+                        in_use = count.in_use
+                        free = 0
+                        held = 0
+                        taken = count.taken
+                    }
+                )
+            }
+
+            group += 1
+        }
+
+        row: Int = 0
+        loop if row <= LARGE_ROW {
+            sheet_of(ref ledger, row).copy_to(ref look)
+            row += 1
+        }
+
+        // What is left of the slots and pages in use.
+        look.rounding = look.held - look.used - look.free - look.ahead - look.own
+    }
+
+    /// The slots of one class in all shards.
+    read_class: function (
+        state: ref GeneralState,
+        ledger: ref GeneralLedger,
+        class: Int,
+        look: ref AllocatorLook
+    ) nothing {
+        total: GroupCount = GroupCount { in_use = 0, slabs = 0, taken = 0 }
+        ahead: Int = 0
+        size: Int = 0
+        limit: Int = 0
+
+        row: Int = 0
+        loop if row < SHARD_COUNT {
+            count: GroupCount = group_of(ref ledger, row, class)
+            total.in_use += count.in_use
+            total.slabs += count.slabs
+            total.taken += count.taken
+
+            // Only the newest slab has slots that were never given out. All of a class are alike.
+            if class_at(ref shard_at(ref state.shards, row), class).slab.get() -> slab: ref Slab {
+                ahead += slab.limit - slab.carved
+                size = slab.size
+                limit = slab.limit
+            }
+
+            row += 1
+        }
+
+        if total.slabs == 0 {
+            return
+        }
+
+        slot_size: Int = class_size(class)
+        free: Int = total.slabs * limit - ahead - total.in_use * slot_size
+        look.own += total.slabs * (size - limit)
+        look.ahead += ahead
+        look.free += free
+
+        add_size(
+            ref look,
+            SizeLook {
+                size = slot_size
+                is_slot = true
+                in_use = total.in_use
+                free = free / slot_size
+                held = total.slabs * size
+                taken = total.taken
+            }
+        )
+    }
+}

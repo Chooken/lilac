@@ -31,8 +31,11 @@ program: function () nothing {
     four_pages: Int = page * 4
     arena: LocalArena = LocalArena.new_sized(four_pages - page + 1)
 
-    // One block of four pages, less its header.
+    // One block of four pages, less its header, and less the 24 bytes that the first one keeps for
+    // the arena's place in the list of allocators.
     block: Int = arena.get_capacity()
+    two_blocks: Int = block * 2 + 24
+    three_blocks: Int = block * 3 + 48
     check(block < four_pages and block > four_pages - page, 0x1)
     check(arena.get_used() == 0, 0x2)
 
@@ -84,21 +87,21 @@ program: function () nothing {
     first_half: UnsafeSlice[@bit8] = arena.unsafe_allocate[@bit8](page * 3)
     @store_u8(ref first_half.base(), 0x0, 0x2A)
     spill: UnsafeSlice[@bit8] = arena.unsafe_allocate[@bit8](page * 3)
-    check(arena.get_capacity() == block * 2, 0x12)
+    check(arena.get_capacity() == two_blocks, 0x12)
     @store_u8(ref spill.base(), (page * 3 - 1) as @bit_native, 0x9)
     check(@load_u8(ref spill.base(), (page * 3 - 1) as @bit_native) == 0x9, 0x13)
 
     // An allocation from the first block grows by a copy, here into a
     // third block.
     regrown: UnsafeSlice[@bit8] = arena.unsafe_reallocate[@bit8](first_half, page * 3 + 1)
-    check(@load_u8(ref regrown.base(), 0x0) == 0x2A and arena.get_capacity() == block * 3, 0x14)
+    check(@load_u8(ref regrown.base(), 0x0) == 0x2A and arena.get_capacity() == three_blocks, 0x14)
 
     // Too big for a block: a mapping of its own, all of it usable.
     huge_size: Int = block * 3
     huge: UnsafeSlice[@bit8] = arena.unsafe_allocate[@bit8](huge_size)
     @store_u8(ref huge.base(), 0x0, 0x1)
     @store_u8(ref huge.base(), (huge_size - 1) as @bit_native, 0x2)
-    check(arena.get_capacity() >= block * 3 + huge_size, 0x15)
+    check(arena.get_capacity() >= three_blocks + huge_size, 0x15)
 
     // Too aligned for a block: a mapping of its own, aligned.
     aligned: ref unknown = arena.allocate_raw(8, page * 8)
@@ -112,13 +115,13 @@ program: function () nothing {
 
     // `reset` keeps the three blocks, zeroed, and unmaps the rest.
     arena.reset()
-    check(arena.get_used() == 0 and arena.get_capacity() == block * 3, 0x19)
+    check(arena.get_used() == 0 and arena.get_capacity() == three_blocks, 0x19)
     check(@load_u8(ref spill.base(), (page * 3 - 1) as @bit_native) == 0x0, 0x1A)
 
     // Filling them again maps nothing new.
     again: UnsafeSlice[@bit8] = arena.unsafe_allocate[@bit8](page * 3)
     again_spill: UnsafeSlice[@bit8] = arena.unsafe_allocate[@bit8](page * 3)
-    check(arena.get_capacity() == block * 3, 0x1B)
+    check(arena.get_capacity() == three_blocks, 0x1B)
     check(address(ref again_spill.base() as ref unknown) == address(ref spill.base() as ref unknown), 0x1C)
 
     // The default arena.

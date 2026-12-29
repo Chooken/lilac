@@ -1,0 +1,295 @@
+// What an allocator counts behind one of its locks while somebody watches the memory: how much was
+// taken and given back of each type. See `allocator_list.lilac`.
+//
+// For each sheet, at any moment its lock is free: what was in use when it began, and all that was
+// taken since, less what was given back, is what is in use. So nothing has to be known of memory
+// that was taken earlier, and it doesn't matter which thread gives something back.
+
+private {
+    /// The type that this thread's next call to an allocator is for, and how many bytes it asks
+    /// for: another call can come between when an allocator takes memory for itself.
+    said_type: thread_local TypeSaid = TypeSaid { name = 0x0, length = 0, size = 0 }
+
+    TypeSaid: structure {
+        name: @bit_native
+        length: Int
+        size: Int
+    }
+
+    /// Says what the next allocation of `size` bytes, or giving it back, is for. `name` is a
+    /// literal, so its address stands for it.
+    say_type: function (name: @byte_buffer, size: Int) nothing {
+        say_type_at(
+            @ptr_to_address(ref @byte_buffer_ptr(name) as ref unknown),
+            @byte_buffer_len(name) as Int,
+            size
+        )
+    }
+
+    say_type_at: function (name: @bit_native, length: Int, size: Int) nothing {
+        said_type = TypeSaid { name = name, length = length, size = size }
+    }
+
+    /// What was said of memory that moves: its new place is taken first, and then the old one of
+    /// `old_size` bytes is given back.
+    moved_type: thread_local TypeSaid = TypeSaid { name = 0x0, length = 0, size = 0 }
+
+    move_said_type: function (old_size: Int) nothing {
+        moved_type = said_type
+        moved_type.size = old_size
+    }
+
+    say_moved_type: function () nothing {
+        said_type = moved_type
+    }
+
+    /// Takes back what `say_type` said, where nobody may have asked.
+    forget_type: function () nothing {
+        said_type.name = 0x0
+    }
+
+    /// How often memory for one type was taken and given back, and how many bytes.
+    TypeCount: structure {
+        /// The address of the type's name, 0 when no call named one.
+        name: @bit_native
+        length: Int
+        taken: Int
+        taken_bytes: Int
+        given: Int
+        given_bytes: Int
+
+        NONE: TypeCount => TypeCount {
+            name = 0x0
+            length = 0
+            taken = 0
+            taken_bytes = 0
+            given = 0
+            given_bytes = 0
+        }
+
+        /// Nothing of it is there any more.
+        give_all: function (self) nothing {
+            self.given = self.taken
+            self.given_bytes = self.taken_bytes
+        }
+    }
+
+    CountSheet: structure {
+        /// The watch it is for.
+        watch: @bit32
+
+        /// The bytes that were in use when it began.
+        before: Int
+
+        /// What had no type, or no room for it.
+        untyped: TypeCount
+
+        /// Pages with a `TypeCount` at the place that its name leads to, or after it.
+        types: @bit_native
+        count: Int
+        room: Int
+
+        NONE: CountSheet => CountSheet {
+            watch = 0x0
+            before = 0
+            untyped = TypeCount.NONE
+            types = 0x0
+            count = 0
+            room = 0
+        }
+
+        /// Starts again for the watch `watch`, with `used` bytes in use.
+        begin: function (self, watch: @bit32, used: Int) nothing {
+            if self.types != 0x0 {
+                @memset(@address_to_ptr(self.types), 0x0, self.room * @size_of(TypeCount))
+            }
+
+            self.watch = watch
+            self.before = used
+            self.untyped = TypeCount.NONE
+            self.count = 0
+        }
+
+        /// Notes an allocation of `size` bytes.
+        take: function (self, size: Int) nothing {
+            count: ref TypeCount = ref self.count_for(size)
+            count.taken += 1
+            count.taken_bytes += size
+        }
+
+        /// Notes that one of `size` bytes was given back.
+        give: function (self, size: Int) nothing {
+            count: ref TypeCount = ref self.count_for(size)
+            count.given += 1
+            count.given_bytes += size
+        }
+
+        /// Notes that one was resized where it was, from `old_size` to `new_size` bytes.
+        resize: function (self, old_size: Int, new_size: Int) nothing {
+            count: ref TypeCount = ref self.count_for(new_size)
+
+            if new_size > old_size {
+                count.taken_bytes += new_size - old_size
+            } else {
+                count.given_bytes += old_size - new_size
+            }
+        }
+
+        /// Notes that everything was given back at once.
+        give_all: function (self) nothing {
+            self.before = 0
+            self.untyped.give_all()
+
+            index: Int = 0
+            loop if index < self.room {
+                self.type_at(index).give_all()
+                index += 1
+            }
+        }
+
+        /// The bytes that are in use.
+        get_used: function (self: readonly CountSheet) used: Int {
+            used = self.before + self.untyped.taken_bytes - self.untyped.given_bytes
+
+            index: Int = 0
+            loop if index < self.room {
+                count: readonly TypeCount = ref self.type_at(index)
+                used += count.taken_bytes - count.given_bytes
+                index += 1
+            }
+        }
+
+        /// Adds what another sheet counted of one type, or what was there before it.
+        add: function (self, count: TypeCount) nothing {
+            if count.length < 0 {
+                self.before += count.taken_bytes
+                return
+            }
+
+            mine: ref TypeCount = ref self.untyped
+
+            if count.name != 0x0 {
+                say_type_at(count.name, count.length, 0)
+                mine = ref self.count_for(0)
+            }
+
+            mine.taken += count.taken
+            mine.taken_bytes += count.taken_bytes
+            mine.given += count.given
+            mine.given_bytes += count.given_bytes
+        }
+
+        /// Adds what it counted to `look`.
+        copy_to: function (self: readonly CountSheet, look: ref AllocatorLook) nothing {
+            before: TypeCount = TypeCount.NONE
+            before.length = -1
+            before.taken_bytes = self.before
+            add_count(ref look, before)
+            add_count(ref look, self.untyped)
+
+            index: Int = 0
+            loop if index < self.room {
+                if self.type_at(index).name != 0x0 {
+                    add_count(ref look, self.type_at(index))
+                }
+
+                index += 1
+            }
+        }
+
+        free: function (self) nothing {
+            if self.types != 0x0 {
+                unmap_notes(self.types, self.room * @size_of(TypeCount))
+                self.types = 0x0
+                self.room = 0
+            }
+
+            self.watch = 0x0
+        }
+
+        private {
+            type_at: function (self: readonly CountSheet, index: Int) count: ref TypeCount {
+                offset: @bit_native = (index * @size_of(TypeCount)) as @bit_native
+                count = @address_to_ptr(@i_add_native(self.types, offset)) as ref TypeCount
+            }
+
+            /// The count of the type that was said for `size` bytes.
+            count_for: function (self, size: Int) count: ref TypeCount {
+                said: TypeSaid = said_type
+                said_type.name = 0x0
+                count = ref self.untyped
+
+                if said.name == 0x0 or said.size != size {
+                    return
+                }
+
+                if self.count * 4 >= self.room * 3 and not self.grow() {
+                    return
+                }
+
+                count = ref self.place_of(said.name)
+
+                if count.name == 0x0 {
+                    count.name = said.name
+                    count.length = said.length
+                    self.count += 1
+                }
+            }
+
+            /// Where the type with the name at `name` is, or would be. There is always a free
+            /// place.
+            place_of: function (self: readonly CountSheet, name: @bit_native) count: ref TypeCount {
+                hash: Uint = (name as Uint).wrapping_multiply(0x9E3779B1) / 0x1000
+                index: Int = (hash % (self.room as Uint)).to_int_wrapping()
+
+                loop {
+                    count = ref self.type_at(index)
+
+                    if count.name == name or count.name == 0x0 {
+                        return
+                    }
+
+                    index = (index + 1) % self.room
+                }
+            }
+
+            /// Makes room for more types; false when there is no memory.
+            grow: function (self) has_room: Bool {
+                larger: CountSheet = self
+                larger.room = (self.room * 2).max(128)
+                has_room = false
+
+                larger.types = map_notes(larger.room * @size_of(TypeCount))
+
+                if larger.types == 0x0 {
+                    return
+                }
+
+                index: Int = 0
+                loop if index < self.room {
+                    if self.type_at(index).name != 0x0 {
+                        larger.place_of(self.type_at(index).name) = self.type_at(index)
+                    }
+
+                    index += 1
+                }
+
+                if self.types != 0x0 {
+                    unmap_notes(self.types, self.room * @size_of(TypeCount))
+                }
+
+                self = larger
+                has_room = true
+            }
+        }
+    }
+
+    add_count: function (look: ref AllocatorLook, count: TypeCount) nothing {
+        look.taken += count.taken
+        place: @bit_native = look.types.place_for(@size_of(TypeCount))
+
+        if place != 0x0 {
+            @write(@address_to_ptr(place) as ref TypeCount, count)
+        }
+    }
+}

@@ -400,6 +400,21 @@
   records (`TickScale`); one for each block puts parts out of the ones around them. A name's number
   is found by its literal's address, forgotten when a library went (`Os.libraries_gone`).
   `RecordKind`'s numbers are in files. `bench/profiling` has the costs: under 2 ns off, under 50 on.
+- Memory in `Standard.Profiling` (33.2; `allocator_list.lilac` and `count_sheet.lilac` in
+  `lib/Standard`, `Heap/*_counts.lilac`): **ask `watching` or `listing` where the `if` stands, with the atomic
+  load written out, not through a function**: `settle_unwritten_globals` (below) then takes it out of a
+  program that never looks, in Debug too. So nothing outside such an `if` may change for it: an
+  allocator's place in the list is on pages after its state that nobody writes (`ListPlace`), and
+  its counts on pages of their own. Check with `llvm-size` against the version before. Every count changes behind
+  the allocator's own lock, beside the change it is for, so *before + taken - given back = in use* holds for each
+  `CountSheet`; `GeneralAllocator` begins all its rows with every lock held. A type is said
+  (`say_type`) just before the call, with its size, so that another call in between doesn't take it. `list_lock`
+  comes before any allocator's lock, never after. `tests/standard`'s `Profiling/memory.lilac` adds
+  everything up in each test: use its `check_types` in new ones.
+- A global that no live function writes is its first value (`lilac-ir/src/unwritten.rs`,
+  `settle_unwritten_globals`, after DCE and the live checks): an atomic load of it becomes that number, a branch
+  on it is decided, and what falls away is pruned, until nothing changes. One whose address goes anywhere but to an
+  atomic load is left alone.
 - Reflection tests (`lilac-typeck/src/reflect.rs`, `docs/reflection-plan.md`):
   `@has_field`/`@has_method`/`@has_function`/`@has_constant`
   (`T, name, type`), `@has_variant` (`T, Name`, then the payload type

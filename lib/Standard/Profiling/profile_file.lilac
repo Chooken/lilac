@@ -20,8 +20,14 @@ private {
     SECTION_RECORDS: Byte => 5
     SECTION_RECORDER: Byte => 6
     SECTION_END: Byte => 7
+    SECTION_MEMORY: Byte => 8
+    SECTION_ALLOCATORS: Byte => 9
+    SECTION_SIZES: Byte => 10
+    SECTION_TYPES: Byte => 11
 
     write_profile: function (out: Io.Writer, cost: Float) nothing else error: Io.Error {
+        // First, so that what writing the rest needs isn't in it.
+        memory: MemoryReport = look_at_memory()
         snapshot: Snapshot = Snapshot.take()
         file: ProfileWriter = ProfileWriter { out = out, body = Bytes.ByteWriter.new() }
         out.write_bytes("LILACPRF") else fail
@@ -53,6 +59,19 @@ private {
         file.body.int(snapshot.memory)
         file.body.float64(cost)
         file.end_section(SECTION_RECORDER) else fail
+
+        write_memory(ref file.body, memory)
+        file.end_section(SECTION_MEMORY) else fail
+
+        write_allocators(ref file.body, memory)
+        file.end_section(SECTION_ALLOCATORS) else fail
+
+        write_sizes(ref file.body, memory)
+        file.end_section(SECTION_SIZES) else fail
+
+        write_types(ref file.body, memory)
+        file.end_section(SECTION_TYPES) else fail
+
         file.end_section(SECTION_END) else fail
         out.flush() else fail
     }
@@ -105,7 +124,6 @@ private {
         out.count(snapshot.threads.get_count())
 
         index: Int = 0
-
         loop if index < snapshot.threads.get_count() {
             thread: readonly SeenThread = ref snapshot.threads.read(index)
             out.uint32(thread.number as Uint32)
@@ -125,6 +143,104 @@ private {
             ref records.base() as ref unknown,
             block.count * @size_of(Record)
         ))
+    }
+
+    write_memory: function (out: ref Bytes.ByteWriter, memory: readonly MemoryReport) nothing {
+        write_amount_of(ref out, memory.reserved)
+        write_amount_of(ref out, memory.owned)
+        write_amount_of(ref out, memory.in_memory)
+        write_amount_of(ref out, .Some(memory.held))
+        write_amount_of(ref out, .Some(memory.used))
+        out.int(memory.from_before)
+        write_unused_of(ref out, memory.unused)
+        out.count(memory.owners.get_count())
+
+        index: Int = 0
+        loop if index < memory.owners.get_count() {
+            owner: OwnerReport = memory.owners.read(index)
+            out.byte(match owner.owner {
+                .Allocators => 1
+                .Others => 2
+                .Stacks => 3
+                .Globals => 4
+                .Profiler => 5
+                .System => 6
+            })
+
+            out.int(owner.bytes)
+            index += 1
+        }
+    }
+
+    /// Bytes now and at most, -1 for what isn't known.
+    write_amount_of: function (
+        out: ref Bytes.ByteWriter,
+        amount: Optional[MemoryAmount]
+    ) nothing {
+        known: MemoryAmount = amount.get_or(MemoryAmount { now = -1, most = .None })
+        out.int(known.now)
+        out.int(known.most.get_or(-1))
+    }
+
+    write_unused_of: function (out: ref Bytes.ByteWriter, unused: UnusedMemory) nothing {
+        out.int(unused.given_back)
+        out.int(unused.untouched)
+        out.int(unused.rounding)
+        out.int(unused.tables)
+        out.int(unused.unexplained)
+    }
+
+    write_allocators: function (
+        out: ref Bytes.ByteWriter,
+        memory: readonly MemoryReport
+    ) nothing {
+        out.count(memory.allocators.get_count())
+
+        index: Int = 0
+        loop if index < memory.allocators.get_count() {
+            allocator: readonly AllocatorReport = ref memory.allocators.read(index)
+            out.text(allocator.name)
+            out.text(allocator.inside)
+            out.int(allocator.count)
+            out.int(allocator.held)
+            out.int(allocator.most_held)
+            out.int(allocator.used)
+            out.int(allocator.most_used)
+            write_unused_of(ref out, allocator.unused)
+            out.int(allocator.taken)
+            index += 1
+        }
+    }
+
+    write_sizes: function (out: ref Bytes.ByteWriter, memory: readonly MemoryReport) nothing {
+        out.count(memory.sizes.get_count())
+
+        index: Int = 0
+        loop if index < memory.sizes.get_count() {
+            size: SizeReport = memory.sizes.read(index)
+            out.int(size.size)
+            out.byte(if size.is_slot then 1 else 0)
+            out.int(size.in_use)
+            out.int(size.free)
+            out.int(size.held)
+            out.int(size.taken)
+            index += 1
+        }
+    }
+
+    write_types: function (out: ref Bytes.ByteWriter, memory: readonly MemoryReport) nothing {
+        out.count(memory.types.get_count())
+
+        index: Int = 0
+        loop if index < memory.types.get_count() {
+            type: readonly TypeReport = ref memory.types.read(index)
+            out.text(type.name)
+            out.int(type.taken)
+            out.int(type.taken_bytes)
+            out.int(type.given_back)
+            out.int(type.given_back_bytes)
+            index += 1
+        }
     }
 
     SYSTEM_NAME: String => match @builtin.Target.os {

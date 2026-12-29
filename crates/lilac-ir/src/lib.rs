@@ -28,6 +28,7 @@ pub mod runtime;
 mod test_inputs;
 pub mod trace;
 mod ty;
+mod unwritten;
 mod vectors;
 mod verify;
 mod written;
@@ -44,6 +45,7 @@ pub use runtime::{
 };
 pub use test_inputs::{test_inputs, Outside, TestInputs};
 pub use ty::LirTy;
+pub use unwritten::settle_unwritten_globals;
 pub use vectors::{LaneOp, VectorOp};
 pub use verify::{check_live_compile_errors, check_live_wide_floats, verify};
 pub use written::written_first;

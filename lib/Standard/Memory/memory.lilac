@@ -41,10 +41,18 @@ Memory[T]: structure {
     }
 
     new_using: function (count: Int, allocator: Heap.Allocator) result: Memory[T] {
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(Memory[T]), block_size(count))
+        }
+
         header: ref MemoryHeader = allocator.allocate_raw(
             block_size(count), 
             block_alignment()
         ) as ref MemoryHeader
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            forget_type()
+        }
+
         header = MemoryHeader {
             allocator = allocator
         }
@@ -98,12 +106,20 @@ Memory[T]: structure {
 
         allocator: Heap.Allocator = self.block.header.allocator
 
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(Memory[T]), block_size(new_size))
+        }
+
         header: ref MemoryHeader = allocator.reallocate_raw(
             ref self.block.header as ref unknown, 
             block_size(self.count), 
             block_size(new_size), 
             block_alignment()
         ) as ref MemoryHeader
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            forget_type()
+        }
 
         self.block = MemoryBlock.header(ref header)
         self.count = new_size
@@ -120,11 +136,19 @@ Memory[T]: structure {
 
         allocator: Heap.Allocator = self.block.header.allocator
 
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            say_type(@type_name(Memory[T]), block_size(self.count))
+        }
+
         allocator.free_raw(
             ref self.block.header as ref unknown, 
             block_size(self.count), 
             block_alignment()
         )
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            forget_type()
+        }
 
         self.block = MemoryBlock.address(0x0)
         self.count = 0

@@ -32,6 +32,17 @@ ThreadName: structure {
     /// Whether the thread was given no name.
     is_empty: function (self: readonly ThreadName) Bool => self.count == 0
 
+    /// Whether both are the same text.
+    @eql: function (a: readonly ThreadName, b: readonly ThreadName) is_same: Bool {
+        is_same = a.count == b.count
+
+        index: Int = 0
+        loop if index < a.count and is_same {
+            is_same = a.view().get(index) == b.view().get(index)
+            index += 1
+        }
+    }
+
     @format: function (self: readonly ThreadName, out: ref Formatter) nothing {
         out.write_bytes(self.view().slice(Range.of(0, self.count)) as @byte_buffer)
     }

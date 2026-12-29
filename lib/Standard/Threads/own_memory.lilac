@@ -129,8 +129,14 @@ private {
     /// New memory for a contained thread that this one starts.
     make_memory: function () address: @bit_native {
 
+        allocator: Heap.GeneralAllocator = Heap.GeneralAllocator.new()
+
+        if @atomic_load_relaxed_32(ref watching) != 0x0 {
+            allocator = @move(allocator).named("a contained thread")
+        }
+
         memory: OwnMemory {
-            allocator = Heap.GeneralAllocator.new()
+            allocator = @move(allocator)
             outer = Kinship.inherited().memory
             next = 0x0
             is_left = false

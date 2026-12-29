@@ -1,0 +1,16 @@
+using Standard
+using Standard.Heap as Heap
+
+Bricks: structure {
+    used: Int
+
+    get_used: function (self) Int => self.used
+
+    get_capacity: function (self) Int => 4096
+}
+
+main: function () nothing {
+    allocator: Heap.Allocator = Heap.get_default_allocator()
+    bricks: Bricks = Bricks { used = 0 }
+    // example
+}

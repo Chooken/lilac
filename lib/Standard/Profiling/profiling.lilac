@@ -25,7 +25,12 @@ start_with: function (options: RecordingOptions) recording: Recording {
     // Again, without what that left.
     end_recording()
     begin_only(blocks)
-    recording = Recording { cost = cost }
+
+    if options.watches_memory {
+        begin_watch(true)
+    }
+
+    recording = Recording { cost = cost, watches_memory = options.watches_memory }
 }
 
 /// What [start_with] is told.
@@ -35,8 +40,30 @@ RecordingOptions: structure {
     /// many threads or slow frames may need a little more than it says.
     most_memory: Int
 
-    /// 64 MiB.
-    DEFAULT: RecordingOptions => RecordingOptions { most_memory = 0x4000000 }
+    /// Whether allocators count what is taken and given back, for [Recording.memory]. Each time then
+    /// costs a few nanoseconds more.
+    watches_memory: Bool
+
+    /// 64 MiB of records, and the memory is watched.
+    DEFAULT: RecordingOptions => RecordingOptions {
+        most_memory = 0x4000000
+        watches_memory = true
+    }
+}
+
+/// How much memory the program has right now, whose it is, and why allocators hold more than is
+/// used. Nobody has to record for it.
+///
+///     print_line($"{Profiling.look_at_memory()}")
+///
+/// Allocators are shown by the names that `named` gave them. For how many allocations there were,
+/// and for which types, there has to be a [Recording].
+///
+/// All threads that allocate wait while it looks: a moment, or some milliseconds when millions of
+/// allocations were given back.
+look_at_memory: function () report: MemoryReport {
+    look: MemoryLook = MemoryLook.take()
+    report = MemoryReport.of(look)
 }
 
 /// Whether somebody records. [measure] and the others look by themselves: this is for work that is
@@ -141,6 +168,7 @@ Recording: structure {
     private {
         /// How many nanoseconds one part costs on this computer.
         cost: Float
+        watches_memory: Bool
     }
 
     /// What there is until now: how long each part takes, the frames and the numbers. The threads
@@ -150,6 +178,11 @@ Recording: structure {
     /// [report], about the last `seconds` alone.
     report_last: function (self: readonly Recording, seconds: Float) ProfileReport =>
         self.timeline_last(seconds).report()
+
+    /// How much memory the program has, and whose it is, with what was taken and given back since
+    /// the recording began: see [look_at_memory]. Without [RecordingOptions.watches_memory] that
+    /// part is empty.
+    memory: function (self: readonly Recording) MemoryReport => look_at_memory()
 
     /// Everything that is kept, one thing after the other: for a program that draws it.
     timeline: function (self: readonly Recording) Timeline => Timeline.of_last(Float.MAX, self.cost)
@@ -188,6 +221,10 @@ Recording: structure {
 
     /// It ends once.
     @on_drop: function (self) nothing {
+        if self.watches_memory {
+            end_watch()
+        }
+
         end_recording()
     }
 }

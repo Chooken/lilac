@@ -1,0 +1,704 @@
+// How much memory a program has, whose it is and why: a `MemoryLook` in, lists of numbers out.
+
+using Standard
+using Standard.Collections
+using Standard.Os as Os
+using Standard.Terminal as Terminal
+
+/// How much memory a program has, and whose it is. In an f-string it is tables for people:
+///
+///     print_line($"{Profiling.look_at_memory()}")
+///
+/// There are four answers, each a part of the one before: what the process [reserved], what it
+/// [owned], what allocators [held] of that, and what the program [used]. All sizes are bytes.
+MemoryReport: structure {
+    /// The addresses that the process keeps for itself. They cost nothing yet. None where the
+    /// system doesn't say.
+    reserved: Optional[MemoryAmount]
+
+    /// What the system has promised the process: what the task manager blames it for. On macOS
+    /// memory counts only once something was written to it.
+    owned: Optional[MemoryAmount]
+
+    /// What is in RAM right now, which the system decides.
+    in_memory: Optional[MemoryAmount]
+
+    /// What allocators took from the system.
+    held: MemoryAmount
+
+    /// What the program was given by them, and hasn't given back.
+    used: MemoryAmount
+
+    /// Whose the owned memory is. Together they are all of it.
+    owners: List[OwnerReport]
+
+    /// Why allocators hold more than they gave out.
+    unused: UnusedMemory
+
+    /// The allocators, the one that holds the most first. Those with one name are together.
+    allocators: List[AllocatorReport]
+
+    /// The sizes of what is in use, the smallest first.
+    sizes: List[SizeReport]
+
+    /// The types that memory was taken for since the recording began, the one that grew most first.
+    /// The last one, without a name, is for what no type was said of: text and other bytes, and
+    /// what a library loaded later took. Empty when nobody recorded.
+    types: List[TypeReport]
+
+    /// How much of what is in use was taken before the recording began. Its types aren't known.
+    from_before: Int
+
+    /// The allocator with that name. Fails when there is none.
+    allocator: function (
+        self: readonly MemoryReport,
+        name: readonly String
+    ) allocator: AllocatorReport else nothing {
+        index: Int = 0
+        loop if index < self.allocators.get_count() {
+            if self.allocators.read(index).name == name {
+                allocator = self.allocators.read(index)
+                return
+            }
+
+            index += 1
+        }
+
+        fail
+    }
+
+    /// What is known of the type with that name, as `@type_name` writes it. Fails when none was
+    /// taken or given back.
+    type: function (
+        self: readonly MemoryReport,
+        name: readonly String
+    ) type: TypeReport else nothing {
+        index: Int = 0
+        loop if index < self.types.get_count() {
+            if self.types.read(index).name == name {
+                type = self.types.read(index)
+                return
+            }
+
+            index += 1
+        }
+
+        fail
+    }
+
+    /// What one [MemoryOwner] has of what the process owns.
+    owned_by: function (self: readonly MemoryReport, owner: MemoryOwner) bytes: Int {
+        bytes = 0
+
+        self.owners.view().for_each((report) {
+            if report.owner == owner {
+                bytes += report.bytes
+            }
+        })
+    }
+
+    @format: function (self: readonly MemoryReport, out: ref Formatter) nothing {
+        self.write_amounts(ref out)
+        self.write_owners(ref out)
+        self.write_unused(ref out)
+        self.write_allocators(ref out)
+        self.write_sizes(ref out)
+        self.write_types(ref out)
+    }
+
+    private {
+        of: function (look: readonly MemoryLook) report: MemoryReport {
+            report = MemoryReport {
+                reserved = .None
+                owned = .None
+                in_memory = .None
+                held = MemoryAmount.NONE
+                used = MemoryAmount.NONE
+                owners = List[OwnerReport].new()
+                unused = UnusedMemory.NONE
+                allocators = List[AllocatorReport].new()
+                sizes = List[SizeReport].new()
+                types = List[TypeReport].new()
+                from_before = 0
+            }
+
+            report.add_allocators(look)
+            report.add_process(look)
+            report.sizes.sort_by((a, b) => a.size < b.size)
+            report.sort_types()
+        }
+
+        add_allocators: function (self, look: readonly MemoryLook) nothing {
+            most_held: Int = 0
+            most_used: Int = 0
+
+            index: Int = 0
+            loop if index < look.get_count() {
+                seen: readonly SeenAllocator = ref look.allocator_at(index)
+                self.row_for(look, seen).add(seen.look)
+                self.used.now += seen.look.used
+
+                // What one inside another holds is in use there.
+                if look.is_inside(index) {
+                    self.used.now -= seen.look.held
+                } else {
+                    self.held.now += seen.look.held
+                }
+
+                most_held = most_held.max(seen.look.most_held)
+                most_used = most_used.max(seen.look.most_used)
+                self.add_sizes(seen.look.sizes)
+
+                if look.is_recorded {
+                    self.add_types(seen.look.types)
+                }
+
+                index += 1
+            }
+
+            if look.is_recorded {
+                self.add_types(look.gone.types)
+            }
+
+            self.held.most = .Some(self.held.now.max(most_held))
+            self.used.most = .Some(self.used.now.max(most_used))
+
+            self.allocators.view().for_each((allocator) {
+                self.unused.add(allocator.unused)
+            })
+
+            self.allocators.sort_by((a, b) => a.held > b.held)
+        }
+
+        /// The row of the allocators with the name of `seen`.
+        row_for: function (
+            self,
+            look: readonly MemoryLook,
+            seen: readonly SeenAllocator
+        ) row: ref AllocatorReport {
+            name: String = $"{seen.name}"
+            inside: String = ""
+
+            index: Int = 0
+            loop if index < look.get_count() and seen.inside != 0x0 {
+                if look.allocator_at(index).target == seen.inside {
+                    inside = $"{look.allocator_at(index).name}"
+                }
+
+                index += 1
+            }
+
+            index = 0
+
+            loop if index < self.allocators.get_count() {
+                if self.allocators.read(index).name == name {
+                    row = ref self.allocators.get(index)
+                    row.count += if seen.target == 0x0 then 0 else 1
+                    return
+                }
+
+                index += 1
+            }
+
+            self.allocators.add(AllocatorReport {
+                name = name
+                inside = inside
+                count = if seen.target == 0x0 then 0 else 1
+                held = 0
+                used = 0
+                most_held = 0
+                most_used = 0
+                unused = UnusedMemory.NONE
+                taken = 0
+            })
+
+            row = ref self.allocators.get(index)
+        }
+
+        add_sizes: function (self, sizes: LookBuffer) nothing {
+            index: Int = 0
+            loop if index < sizes.bytes / @size_of(SizeLook) {
+                offset: @bit_native = (index * @size_of(SizeLook)) as @bit_native
+                size: SizeLook =
+                    @address_to_ptr(@i_add_native(sizes.address, offset)) as ref SizeLook
+                self.size_for(size.size, size.is_slot).add(size)
+                index += 1
+            }
+        }
+
+        size_for: function (self, size: Int, is_slot: Bool) row: ref SizeReport {
+            index: Int = 0
+            loop if index < self.sizes.get_count() {
+                row = ref self.sizes.get(index)
+
+                if row.size == size and row.is_slot == is_slot {
+                    return
+                }
+
+                index += 1
+            }
+
+            self.sizes.add(SizeReport {
+                size = size
+                is_slot = is_slot
+                in_use = 0
+                free = 0
+                held = 0
+                taken = 0
+            })
+
+            row = ref self.sizes.get(index)
+        }
+
+        add_types: function (self, types: LookBuffer) nothing {
+            index: Int = 0
+            loop if index < types.bytes / @size_of(TypeCount) {
+                offset: @bit_native = (index * @size_of(TypeCount)) as @bit_native
+                count: TypeCount =
+                    @address_to_ptr(@i_add_native(types.address, offset)) as ref TypeCount
+
+                // What was there when the counting began.
+                if count.length < 0 {
+                    self.from_before += count.taken_bytes
+                } else if count.taken > 0 or count.given > 0 or count.taken_bytes > 0 {
+                    self.type_for(count).add(count)
+                }
+
+                index += 1
+            }
+        }
+
+        type_for: function (self, count: TypeCount) row: ref TypeReport {
+            name: String = ""
+
+            if count.name != 0x0 {
+                bytes: UnsafeSlice[Byte] =
+                    UnsafeSlice[Byte].new(@address_to_ptr(count.name) as ref Byte, count.length)
+                name = String.from_bytes_lossy(bytes)
+            }
+
+            index: Int = 0
+            loop if index < self.types.get_count() {
+                row = ref self.types.get(index)
+
+                if row.name == name {
+                    return
+                }
+
+                index += 1
+            }
+
+            self.types.add(TypeReport {
+                name = name
+                taken = 0
+                taken_bytes = 0
+                given_back = 0
+                given_back_bytes = 0
+            })
+
+            row = ref self.types.get(index)
+        }
+
+        sort_types: function (self) nothing {
+            self.types.sort_by((a, b) =>
+                    if a.name.is_empty() != b.name.is_empty() then b.name.is_empty()
+                    else if a.change() != b.change() then a.change() > b.change()
+                    else a.taken_bytes > b.taken_bytes)
+        }
+
+        add_process: function (self, look: readonly MemoryLook) nothing {
+            process: Os.ProcessMemory = look.process.get() else {
+                return
+            }
+
+            self.reserved = .Some(MemoryAmount { now = look.reserved, most = .None })
+            self.owned = .Some(MemoryAmount { now = process.owned, most = process.most_owned })
+            self.in_memory =
+                .Some(MemoryAmount { now = process.in_memory, most = process.most_in_memory })
+
+            // Not every byte that somebody asked for counts everywhere: see `owned`.
+            allocators: Int = self.held.now.min(look.asked_for)
+            profiler: Int = look.profiler.min(look.asked_for - allocators)
+            others: Int = look.asked_for - allocators - profiler
+            known: Int = look.asked_for + look.stacks + look.globals
+
+            self.add_owner(.Allocators, allocators)
+            self.add_owner(.Others, others)
+            self.add_owner(.Stacks, look.stacks)
+            self.add_owner(.Globals, look.globals)
+            self.add_owner(.Profiler, profiler)
+            self.add_owner(.System, process.owned - known)
+            self.owners.sort_by((a, b) => a.bytes > b.bytes)
+        }
+
+        add_owner: function (self, owner: MemoryOwner, bytes: Int) nothing {
+            self.owners.add(OwnerReport { owner = owner, bytes = bytes })
+        }
+
+        write_amounts: function (self: readonly MemoryReport, out: ref Formatter) nothing {
+            out.write($"{Terminal.pad("Memory", 34)}         now     at most\n")
+            write_amount(ref out, "  in RAM", self.in_memory)
+            write_amount(ref out, "  reserved by the process", self.reserved)
+            write_amount(ref out, "  owned by the process", self.owned)
+            write_amount(ref out, "  held by allocators", .Some(self.held))
+            write_amount(ref out, "  used by the program", .Some(self.used))
+        }
+
+        write_owners: function (self: readonly MemoryReport, out: ref Formatter) nothing {
+            if self.owners.get_count() == 0 {
+                return
+            }
+
+            out.write("\nWhose the owned memory is\n")
+
+            self.owners.view().for_each((report) {
+                write_bytes_line(ref out, $"  {report.owner}", report.bytes)
+            })
+        }
+
+        write_unused: function (self: readonly MemoryReport, out: ref Formatter) nothing {
+            out.write("\nHeld by allocators, and not used\n")
+            write_bytes_line(ref out, "  given back, kept for later", self.unused.given_back)
+            write_bytes_line(ref out, "  never given out yet", self.unused.untouched)
+            write_bytes_line(ref out, "  more than was asked for", self.unused.rounding)
+            write_bytes_line(ref out, "  the allocators' own tables", self.unused.tables)
+
+            if self.unused.unexplained != 0 {
+                write_bytes_line(ref out, "  no reason known", self.unused.unexplained)
+            }
+        }
+
+        write_allocators: function (self: readonly MemoryReport, out: ref Formatter) nothing {
+            out.write($"\n{Terminal.pad("Allocator", 34)}")
+            out.write("        held        used  used at most   times\n")
+
+            self.allocators.view().for_each((allocator) {
+                title: String = allocator.title()
+                out.write($"  {Terminal.pad($"{Terminal.truncate($"{title}", 32)}", 32)}")
+                write_right(ref out, $"{bytes_text(allocator.held)}", 12)
+                write_right(ref out, $"{bytes_text(allocator.used)}", 12)
+                write_right(ref out, $"{bytes_text(allocator.most_used)}", 14)
+                write_right(ref out, $"{allocator.taken}", 8)
+                out.write("\n")
+            })
+        }
+
+        write_sizes: function (self: readonly MemoryReport, out: ref Formatter) nothing {
+            if self.sizes.get_count() == 0 {
+                return
+            }
+
+            out.write($"\n{Terminal.pad("Size", 34)}")
+            out.write("        held      in use          free   times\n")
+
+            self.sizes.view().for_each((size) {
+                title: String =
+                    if size.is_slot then $"{size.size} bytes" else $"up to {bytes_text(size.size)}"
+                out.write($"  {Terminal.pad($"{title}", 32)}")
+                held: String = if size.is_slot then bytes_text(size.held) else "their own"
+
+                write_right(ref out, $"{held}", 12)
+                write_right(ref out, $"{size.in_use}", 12)
+                write_right(ref out, $"{size.free}", 14)
+                write_right(ref out, $"{size.taken}", 8)
+                out.write("\n")
+            })
+        }
+
+        write_types: function (self: readonly MemoryReport, out: ref Formatter) nothing {
+            if self.types.get_count() == 0 {
+                return
+            }
+
+            out.write($"\n{Terminal.pad("Type, since the recording began", 34)}")
+            out.write("      change       taken    given back   times\n")
+
+            count: Int = 0
+            loop if count < self.types.get_count().min(MOST_LINES) {
+                type: readonly TypeReport = ref self.types.read(count)
+                title: String =
+                    if type.name.is_empty() then "no type said" else short_type(type.name)
+                out.write($"  {Terminal.pad($"{Terminal.truncate($"{title}", 32)}", 32)}")
+                write_right(ref out, $"{change_text(type.change())}", 12)
+                write_right(ref out, $"{bytes_text(type.taken_bytes)}", 12)
+                write_right(ref out, $"{bytes_text(type.given_back_bytes)}", 14)
+                write_right(ref out, $"{type.taken}", 8)
+                out.write("\n")
+                count += 1
+            }
+
+            if count < self.types.get_count() {
+                out.write($"  and {self.types.get_count() - count} more\n")
+            }
+
+            out.write($"  {bytes_text(self.from_before)} in use were taken before that.\n")
+        }
+    }
+}
+
+/// How much something is.
+MemoryAmount: structure {
+    /// Bytes right now.
+    now: Int
+    /// The most it has been, as far as somebody knows: the system since the program began, and
+    /// allocators while a recording went on, whenever they took more from the system. None where
+    /// nobody says.
+    most: Optional[Int]
+
+    private {
+        NONE: MemoryAmount => MemoryAmount { now = 0, most = .None }
+    }
+}
+
+/// Who has memory that the process owns.
+MemoryOwner: either {
+    /// The allocators, for what the program uses and what they keep.
+    Allocators
+    /// Whoever else asked the system: C libraries, drivers, and an allocator that nothing has
+    /// called since the program first looked at its memory.
+    Others
+    /// The threads' stacks.
+    Stacks
+    /// The global variables of the program and its libraries.
+    Globals
+    /// What `Profiling` holds.
+    Profiler
+    /// What the system keeps for the process where it can't see it, such as the tables of its
+    /// addresses.
+    System
+
+    @format: function (self: readonly MemoryOwner, out: ref Formatter) nothing {
+        out.write(match self {
+            .Allocators => "allocators"
+            .Others => "C libraries, drivers and others"
+            .Stacks => "threads' stacks"
+            .Globals => "global variables"
+            .Profiler => "the profiler"
+            .System => "the system, for the process"
+        })
+    }
+}
+
+/// How much of the owned memory somebody has.
+OwnerReport: structure {
+    /// Who.
+    owner: MemoryOwner
+    /// How many bytes. The system's own can be a little below zero, since the program goes on while
+    /// somebody looks.
+    bytes: Int
+}
+
+/// Why an allocator holds more than it gave out, in bytes.
+UnusedMemory: structure {
+    /// Given back to it, and kept for later. After a peak this stays: a [Heap.GeneralAllocator] doesn't
+    /// give the memory of small allocations back, and an arena keeps all until it is reset.
+    given_back: Int
+    /// Never given out yet.
+    untouched: Int
+    /// What was given out beyond what was asked for: a slot or pages that were a little larger.
+    rounding: Int
+    /// What the allocator needs itself.
+    tables: Int
+    /// An allocator of your own doesn't say why.
+    unexplained: Int
+
+    private {
+        NONE: UnusedMemory => UnusedMemory {
+            given_back = 0
+            untouched = 0
+            rounding = 0
+            tables = 0
+            unexplained = 0
+        }
+
+        add: function (self, other: UnusedMemory) nothing {
+            self.given_back += other.given_back
+            self.untouched += other.untouched
+            self.rounding += other.rounding
+            self.tables += other.tables
+            self.unexplained += other.unexplained
+        }
+    }
+}
+
+/// An allocator, or all with one name.
+AllocatorReport: structure {
+    /// What `named` called it, or what it is.
+    name: String
+    /// The name of the allocator that its memory comes from, or nothing for the system.
+    inside: String
+    /// How many there are with this name. 0 when all of them are gone.
+    count: Int
+    /// The bytes it took from the system, or from the one it is inside.
+    held: Int
+    /// The bytes that are in use.
+    used: Int
+    /// The most it held at once. For several with one name, the most that one of them did, or all
+    /// of them now.
+    most_held: Int
+    /// The most of it that was in use at once: at least this much, since it is looked at only when
+    /// the allocator takes more from the system, and in a report.
+    most_used: Int
+    /// Why it holds more than is used.
+    unused: UnusedMemory
+    /// How many allocations it made since the recording began.
+    taken: Int
+
+    private {
+        add: function (self, look: AllocatorLook) nothing {
+            self.held += look.held
+            self.used += look.used
+            self.most_held = self.most_held.max(look.most_held).max(self.held)
+            self.most_used = self.most_used.max(look.most_used).max(self.used)
+            self.taken += look.taken
+
+            reasons: Int = look.free + look.ahead + look.rounding + look.own
+            self.unused.add(UnusedMemory {
+                given_back = look.free
+                untouched = look.ahead
+                rounding = look.rounding
+                tables = look.own
+                unexplained = look.held - look.used - reasons
+            })
+        }
+
+        title: function (self: readonly AllocatorReport) title: String {
+            title = self.name
+
+            if self.count != 1 {
+                title = if self.count == 0 then $"{title} (gone)" else $"{title} ({self.count})"
+            }
+
+            if not self.inside.is_empty() {
+                title = $"{title}, in {self.inside}"
+            }
+        }
+    }
+}
+
+/// How much is in use of one size.
+SizeReport: structure {
+    /// The bytes of a slot, which is at least what was asked for. For large ones, the most bytes
+    /// that they have: each size is twice the one before.
+    size: Int
+    /// Whether it is a slot. A large allocation has pages of its own.
+    is_slot: Bool
+    /// How many are in use.
+    in_use: Int
+    /// How many slots were given back, and wait for the next one.
+    free: Int
+    /// The bytes that the allocator holds for this size. 0 for large ones, which hold what they
+    /// need.
+    held: Int
+    /// How many were taken since the recording began.
+    taken: Int
+
+    private {
+        add: function (self, look: SizeLook) nothing {
+            self.in_use += look.in_use
+            self.free += look.free
+            self.held += look.held
+            self.taken += look.taken
+        }
+    }
+}
+
+/// What memory was taken for one type since the recording began.
+TypeReport: structure {
+    /// The type, as `@type_name` writes it. The items of a list, a map or a text are in a
+    /// `Memory` of them. Empty when nobody said a type.
+    name: String
+    /// How many allocations.
+    taken: Int
+    /// How many bytes those had, and what was added to some by making them larger.
+    taken_bytes: Int
+    /// How many were given back. Some may have been taken before the recording began.
+    given_back: Int
+    /// How many bytes those had, and what was taken off some by making them smaller.
+    given_back_bytes: Int
+
+    /// How many bytes more the program has of it than when the recording began, or less.
+    change: function (self: readonly TypeReport) Int => self.taken_bytes - self.given_back_bytes
+
+    private {
+        add: function (self, count: TypeCount) nothing {
+            self.taken += count.taken
+            self.taken_bytes += count.taken_bytes
+            self.given_back += count.given
+            self.given_back_bytes += count.given_bytes
+        }
+    }
+}
+
+private {
+    /// How many types a table lists. The report has all of them.
+    MOST_LINES: Int => 20
+
+    write_amount: function (
+        out: ref Formatter,
+        title: Format,
+        amount: Optional[MemoryAmount]
+    ) nothing {
+        known: MemoryAmount = amount.get() else {
+            return
+        }
+
+        out.write($"{Terminal.pad(title, 34)}")
+        write_right(ref out, $"{bytes_text(known.now)}", 12)
+
+        if known.most.get() -> most: Int {
+            write_right(ref out, $"{bytes_text(most)}", 12)
+        }
+
+        out.write("\n")
+    }
+
+    write_bytes_line: function (out: ref Formatter, title: Format, bytes: Int) nothing {
+        out.write($"{Terminal.pad(title, 34)}")
+        write_right(ref out, $"{bytes_text(bytes)}", 12)
+        out.write("\n")
+    }
+
+    /// Bytes in the unit that suits them: `12.3 MiB`.
+    bytes_text: function (bytes: Int) text: String {
+        value: Float = bytes as Float
+        size: Int = bytes.abs()
+        text = $"{bytes} B"
+
+        if size >= 0x40000000 {
+            text = $"{(value / 1073741824.0).fixed(2)} GiB"
+        } else if size >= 0x100000 {
+            text = $"{(value / 1048576.0).fixed(1)} MiB"
+        } else if size >= 0x400 {
+            text = $"{(value / 1024.0).fixed(1)} KiB"
+        }
+    }
+
+    /// A type without the namespaces: `Memory[Enemy]` for `Standard.Memory.Memory[Game.Enemy]`.
+    short_type: function (name: readonly String) short: String {
+        short = ""
+
+        // What comes before the next dot or bracket.
+        part: String = ""
+
+        characters: StringCharacterView = name.characters()
+        loop if characters.next() -> character: Character {
+            if character == "." {
+                part = ""
+                continue
+            }
+
+            part.add($"{character}")
+
+            if not character.is_letter() and not character.is_digit() and character != "_" {
+                short.add($"{part}")
+                part = ""
+            }
+        }
+
+        short.add($"{part}")
+    }
+
+    change_text: function (bytes: Int) String =>
+        if bytes > 0 then $"+{bytes_text(bytes)}" else bytes_text(bytes)
+}

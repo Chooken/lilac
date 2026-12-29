@@ -125,7 +125,10 @@ test "recordings come and go while threads are at it" {
 
     loop if index < 200 {
         recording: Profiling.Recording =
-            Profiling.start_with(Profiling.RecordingOptions { most_memory = 0x100000 })
+            Profiling.start_with(Profiling.RecordingOptions {
+                most_memory = 0x100000
+                watches_memory = true
+            })
         // The computer may be busy, and none of them at work yet.
         loop if recording.timeline().parts.get_count() < 10 {
             sleep(0)

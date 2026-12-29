@@ -4,8 +4,10 @@
 using Standard
 using Standard.Bytes
 using Standard.Collections
+using Standard.Heap as Heap
 using Standard.Io as Io
 using Standard.Json
+using Standard.Memory
 using Standard.Profiling as Profiling
 using Standard.Testing
 using Standard.Threads
@@ -97,6 +99,26 @@ ReadProfile: structure {
 
     /// The numbers that `enemies` had.
     enemies: List[Float]
+
+    /// Bytes held and in use, and those that were there before.
+    held: Int
+    used: Int
+    from_before: Int
+
+    /// What the unused rest of the held bytes is, and who has the owned memory, each added up.
+    unused: Int
+    owned: Int
+    owners: Int
+
+    /// The same, added up over what is listed.
+    held_by_all: Int
+    used_by_all: Int
+    held_in_slots: Int
+    changed: Int
+
+    /// The types, and how many of each were taken.
+    types: Map[String, Int]
+    allocators: List[String]
     is_ended: Bool
 
     read: function (bytes: readonly List[Byte]) profile: ReadProfile else error: ByteError {
@@ -109,6 +131,18 @@ ReadProfile: structure {
             records = List[Int].new()
             began = List[String].new()
             enemies = List[Float].new()
+            held = 0
+            used = 0
+            from_before = 0
+            unused = 0
+            owned = 0
+            owners = 0
+            held_by_all = 0
+            used_by_all = 0
+            held_in_slots = 0
+            changed = 0
+            types = Map[String, Int].new()
+            allocators = List[String].new()
             is_ended = false
         }
 
@@ -155,6 +189,18 @@ ReadProfile: structure {
                 7 => {
                     profile.is_ended = true
                 }
+                8 => {
+                    profile.read_memory(ref input) else fail
+                }
+                9 => {
+                    profile.read_allocators(ref input) else fail
+                }
+                10 => {
+                    profile.read_sizes(ref input) else fail
+                }
+                11 => {
+                    profile.read_types(ref input) else fail
+                }
             } else {
                 input.skip(end - input.get_place()) else fail
             }
@@ -185,6 +231,66 @@ ReadProfile: structure {
         }
     }
 
+    read_memory: function (self, input: ref ByteReader) nothing else error: ByteError {
+        numbers: List[Int] = read_numbers(ref input, 16) else fail
+        self.owned = numbers.get(2)
+        self.held = numbers.get(6)
+        self.used = numbers.get(8)
+        self.from_before = numbers.get(10)
+        expect(numbers.get(7) >= self.held and numbers.get(9) >= self.used)
+
+        index: Int = 11
+        loop if index < 16 {
+            self.unused += numbers.get(index)
+            index += 1
+        }
+
+        left: Int = input.count(9) else fail
+        loop if left > 0 {
+            who: Byte = input.byte() else fail
+            bytes: Int = input.int() else fail
+            expect(who >= 1 and who <= 6)
+            self.owners += bytes
+            left -= 1
+        }
+    }
+
+    read_allocators: function (self, input: ref ByteReader) nothing else error: ByteError {
+        left: Int = input.count(96) else fail
+        loop if left > 0 {
+            name: String = input.text() else fail
+            _inside: String = input.text() else fail
+            numbers: List[Int] = read_numbers(ref input, 11) else fail
+            self.allocators.add(name)
+            self.held_by_all += numbers.get(1)
+            self.used_by_all += numbers.get(3)
+            left -= 1
+        }
+    }
+
+    read_sizes: function (self, input: ref ByteReader) nothing else error: ByteError {
+        left: Int = input.count(41) else fail
+        loop if left > 0 {
+            _size: Int = input.int() else fail
+            is_slot: Byte = input.byte() else fail
+            numbers: List[Int] = read_numbers(ref input, 4) else fail
+            expect(is_slot <= 1)
+            self.held_in_slots += numbers.get(2)
+            left -= 1
+        }
+    }
+
+    read_types: function (self, input: ref ByteReader) nothing else error: ByteError {
+        left: Int = input.count(36) else fail
+        loop if left > 0 {
+            name: String = input.text() else fail
+            numbers: List[Int] = read_numbers(ref input, 4) else fail
+            self.types.add(name, numbers.get(0))
+            self.changed += numbers.get(1) - numbers.get(3)
+            left -= 1
+        }
+    }
+
     read_records: function (self, input: ref ByteReader) nothing else error: ByteError {
         _log: Int = input.int() else fail
         _sequence: Int = input.int() else fail
@@ -210,6 +316,18 @@ ReadProfile: structure {
 
             left -= 1
         }
+    }
+}
+
+read_numbers: function (
+    input: ref ByteReader,
+    count: Int
+) numbers: List[Int] else error: ByteError {
+    numbers = List[Int].new()
+
+    loop if numbers.get_count() < count {
+        number: Int = input.int() else fail
+        numbers.add(number)
     }
 }
 
@@ -243,6 +361,42 @@ test "a profile is read again as its format says" {
     expect_equal(profile.enemies.get_count(), 3)
     expect_equal(profile.enemies.get(2), 2.0)
     expect_text($"{profile.threads.get(0)}", "the \"main\" one")
+}
+
+test "a profile says how much memory there was" {
+    recording: Profiling.Recording = Profiling.start()
+    arena: Heap.ArenaAllocator = Heap.ArenaAllocator.new().named("level")
+    kept: List[Float32] = List[Float32].new_using(arena.allocator())
+    kept.add(1.0)
+    slot: Box[Float32] = Box[Float32].new(1.0)
+
+    bytes: List[Byte] = List[Byte].new()
+    sink: Io.ByteListWriter = Io.ByteListWriter.over(ref bytes)
+    recording.write_to(sink.writer()) else {
+        @panic("it wasn't written")
+    }
+
+    profile: ReadProfile = ReadProfile.read(bytes) else -> error: ByteError {
+        @panic($"it is wrong: {error}")
+    }
+
+    expect(profile.used > 0)
+    expect_equal(profile.held, profile.used + profile.unused)
+    expect_equal(profile.owned, profile.owners)
+    expect_equal(profile.used, profile.from_before + profile.changed)
+    expect_equal(profile.used_by_all, profile.used)
+    expect_equal(profile.held_by_all, profile.held)
+    expect_with(
+        profile.held_in_slots > 0 and profile.held_in_slots <= profile.held,
+        $"{profile.held_in_slots} of {profile.held}"
+    )
+    expect(profile.allocators.contains("level"))
+    taken: readonly Int = profile.types.read(@type_name(Memory[Float32])) else {
+        @panic("the type isn't in it")
+    }
+
+    expect_equal(taken, 1)
+    expect_equal(slot.read(), 1.0)
 }
 
 /// Takes the first bytes, then is full.

@@ -1,0 +1,179 @@
+// Everything that is known of the memory at one moment, on pages of its own: a report is made from
+// it afterwards, since what a report needs would change what it is about.
+
+using Standard
+using Standard.Heap as Heap
+using Standard.Os as Os
+using Standard.Threads as Threads
+
+private {
+    /// An allocator as it was.
+    SeenAllocator: structure {
+        /// Its address, 0 for one that is gone, and that of the one its memory comes from.
+        target: @bit_native
+        inside: @bit_native
+        name: Threads.ThreadName
+        look: AllocatorLook
+    }
+
+    MemoryLook: structure {
+        /// Pages with a `SeenAllocator` each, and what those that are gone had counted.
+        allocators: LookBuffer
+        gone: AllocatorLook
+
+        /// What the system says; none when it says nothing.
+        process: Optional[Os.ProcessMemory]
+
+        /// The addresses that the process has, and what it owns of each kind.
+        reserved: Int
+        stacks: Int
+        globals: Int
+        asked_for: Int
+
+        /// Whether somebody recorded, so that it is known what was taken.
+        is_recorded: Bool
+
+        /// The bytes that the profiler holds.
+        profiler: Int
+
+        /// Begins a watch for the moment when none goes on.
+        take: function () look: MemoryLook {
+            is_recorded: Bool = current_watch() != 0x0
+            begin_watch(false)
+
+            look = MemoryLook {
+                allocators = LookBuffer.NONE
+                gone = AllocatorLook.NONE
+                process = .None
+                reserved = 0
+                stacks = 0
+                globals = 0
+                asked_for = 0
+                is_recorded = is_recorded
+                profiler = 0
+            }
+
+            look.see_allocators()
+            look.see_process()
+            end_watch()
+        }
+
+        get_count: function (self: readonly MemoryLook) Int =>
+            self.allocators.bytes / @size_of(SeenAllocator)
+
+        allocator_at: function (
+            self: readonly MemoryLook,
+            index: Int
+        ) allocator: ref SeenAllocator {
+            offset: @bit_native = (index * @size_of(SeenAllocator)) as @bit_native
+            allocator = @address_to_ptr(@i_add_native(self.allocators.address, offset))
+                as ref SeenAllocator
+        }
+
+        /// Whether the memory of the allocator `index` comes from another one here.
+        is_inside: function (self: readonly MemoryLook, index: Int) is_inside: Bool {
+            target: @bit_native = self.allocator_at(index).inside
+            is_inside = false
+
+            other: Int = 0
+            loop if other < self.get_count() and target != 0x0 and not is_inside {
+                is_inside = self.allocator_at(other).target == target
+                other += 1
+            }
+        }
+
+        @on_drop: function (self) nothing {
+            index: Int = 0
+            loop if index < self.get_count() {
+                self.allocator_at(index).look.sizes.free()
+                self.allocator_at(index).look.types.free()
+                index += 1
+            }
+
+            self.allocators.free()
+            self.gone.types.free()
+        }
+
+        private {
+            see_allocators: function (self) nothing {
+                list_lock.lock_briefly()
+
+                block: @bit_native = next_list_block(0x0)
+                loop if block != 0x0 {
+                    index: Int = 0
+                    loop if index < PLACES_IN_BLOCK {
+                        self.see_allocator(ref listed_at(list_place(block, index)))
+                        index += 1
+                    }
+
+                    block = next_list_block(block)
+                }
+
+                counts_of_gone().copy_to(ref self.gone)
+                list_lock.unlock()
+            }
+
+            see_allocator: function (self, listed: ref ListedAllocator) nothing {
+                if listed.target == 0x0 and not listed.is_named {
+                    return
+                }
+
+                place: @bit_native = self.allocators.place_for(@size_of(SeenAllocator))
+
+                if place == 0x0 {
+                    return
+                }
+
+                look: AllocatorLook = AllocatorLook.NONE
+                look.most_held = listed.most_held
+                look.most_used = listed.most_used
+
+                if listed.target != 0x0 {
+                    look = look_at(ref listed)
+                    note_most_of(ref listed, look.most_held, look.most_used)
+                }
+
+                @write(
+                    @address_to_ptr(place) as ref SeenAllocator,
+                    SeenAllocator {
+                        target = listed.target
+                        inside = listed.inside
+                        name = listed.name
+                        look = look
+                    }
+                )
+            }
+
+            see_process: function (self) nothing {
+                recorder_lock.lock_briefly()
+                self.profiler =
+                    shared().block_count * BLOCK_SIZE + shared().log_count * @size_of(ThreadLog)
+                recorder_lock.unlock()
+
+                if Os.process_memory() -> memory: Os.ProcessMemory {
+                    self.process = .Some(memory)
+                }
+
+                self.profiler += @atomic_load_relaxed_native(ref note_bytes) as Int
+
+                Os.each_region((region) {
+                    self.reserved += region.size
+
+                    match region.kind {
+                        .Stack => {
+                            self.stacks += region.owned
+                        }
+                        .Globals => {
+                            self.globals += region.owned
+                        }
+                        .Private => {
+                            self.asked_for += region.owned
+                        }
+                    }
+                }) else {
+                    return
+                }
+            }
+        }
+    }
+}

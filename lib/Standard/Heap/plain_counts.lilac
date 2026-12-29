@@ -1,0 +1,115 @@
+// What an allocator without any state counts while somebody watches the memory: `PageAllocator` and
+// `CAllocator`, which hand on to the system or to C. Nothing of this is in a program that never
+// watches: `allocator_list.lilac`.
+//
+// What such an allocator gave out before nobody knows. When it comes back it was there all along,
+// so it is added to what there was in the beginning.
+
+private {
+    page_place: ListPlace = ListPlace.NONE
+    c_place: ListPlace = ListPlace.NONE
+
+    /// The place, to write to.
+    place_to_write: function (place: readonly ListPlace) ref ListPlace =>
+        ref place as ref unknown as ref ListPlace
+
+    count_plain_taken: function (
+        place: readonly ListPlace,
+        name: Format,
+        size: Int,
+        held: Int
+    ) nothing {
+        if lock_plain(place, name) -> listed: ref ListedAllocator {
+            listed.sheet.take(size)
+            change_plain(ref listed, size, held)
+            listed.lock.unlock()
+        }
+    }
+
+    count_plain_given: function (
+        place: readonly ListPlace,
+        name: Format,
+        size: Int,
+        held: Int
+    ) nothing {
+        if lock_plain(place, name) -> listed: ref ListedAllocator {
+            listed.sheet.give(size)
+            change_plain(ref listed, -size, -held)
+            listed.lock.unlock()
+        }
+    }
+
+    count_plain_resized: function (
+        place: readonly ListPlace,
+        name: Format,
+        old_size: Int,
+        new_size: Int,
+        held: Int
+    ) nothing {
+        if lock_plain(place, name) -> listed: ref ListedAllocator {
+            listed.sheet.resize(old_size, new_size)
+            change_plain(ref listed, new_size - old_size, held)
+            listed.lock.unlock()
+        }
+    }
+
+    /// Its row, with the lock there held and its counts begun.
+    lock_plain: function (
+        place: readonly ListPlace,
+        name: Format
+    ) listed: ref ListedAllocator else nothing {
+        if not place.is_listed() {
+            list_allocator(
+                ref place_to_write(place),
+                @ptr_to_address(ref place as ref unknown),
+                ref look_at_plain as ref unknown
+                    as ref function (target: ref unknown, into: ref AllocatorLook) nothing,
+                name
+            )
+        }
+
+        if not place.is_listed() {
+            fail
+        }
+
+        listed = ref listed_at(place.listed)
+        listed.lock.lock_briefly()
+
+        if listed.sheet.watch != current_watch() {
+            listed.sheet.begin(current_watch(), 0)
+            listed.used = 0
+            listed.held = 0
+        }
+    }
+
+    change_plain: function (listed: ref ListedAllocator, more_used: Int, more_held: Int) nothing {
+        listed.used += more_used
+        listed.held += more_held
+
+        if listed.used < 0 {
+            listed.sheet.before -= listed.used
+            listed.used = 0
+        }
+
+        listed.held = listed.held.max(listed.used)
+        note_most_of(ref listed, listed.held, listed.used)
+    }
+
+    look_at_plain: function (place: ref ListPlace, look: ref AllocatorLook) nothing {
+        if not place.is_listed() {
+            return
+        }
+
+        listed: ref ListedAllocator = ref listed_at(place.listed)
+        listed.lock.lock_briefly()
+
+        if listed.sheet.watch != 0x0 and listed.sheet.watch == current_watch() {
+            look.held = listed.held
+            look.used = listed.used
+            look.rounding = listed.held - listed.used
+            listed.sheet.copy_to(ref look)
+        }
+
+        listed.lock.unlock()
+    }
+}

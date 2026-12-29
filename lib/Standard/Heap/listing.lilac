@@ -1,0 +1,62 @@
+// An allocator of one's own in the list that `Profiling` shows.
+
+using Standard
+using Standard.Threads as Threads
+
+/// Shows an allocator of your own to [Profiling.look_at_memory] and a `Profiling.Recording`, under
+/// a name, as `Standard`'s are. Its type needs two functions, which say bytes: `get_used`, what it
+/// gave out and didn't get back, and `get_capacity`, all that it holds.
+///
+///     listing: Heap.AllocatorListing =
+///         Heap.AllocatorListing.unsafe_new[Bricks]("bricks", ref bricks, .Some(allocator))
+///
+/// It is shown until this drops. Keep it beside the allocator, and drop it first.
+AllocatorListing: structure {
+    private {
+        place: ListPlace
+    }
+
+    /// Shows `allocator` as `name`. `inside` is the allocator that it takes its own memory from, so
+    /// that nothing counts twice: `.None` when it asks the system.
+    ///
+    /// It is unsafe in two ways. `allocator` must stay where it is until this drops, as for
+    /// [Allocator.unsafe_from]. And its two functions are called from whichever thread
+    /// looks, so they have to be safe then. They may not make, name or drop an allocator, nor
+    /// wait for a lock that somebody allocates under.
+    unsafe_new[T]: function (
+        name: Format,
+        allocator: ref T,
+        inside: Optional[Allocator]
+    ) listing: AllocatorListing {
+        listing = AllocatorListing { place = ListPlace.NONE }
+
+        list_allocator(
+            ref listing.place,
+            @ptr_to_address(ref allocator as ref unknown),
+            ref look_at_own[T] as ref unknown
+                as ref function (target: ref unknown, into: ref AllocatorLook) nothing,
+            name
+        )
+
+        source: @bit_native = 0x0
+
+        match inside {
+            .Some -> found: Allocator {
+                source = found.address()
+            }
+        }
+
+        name_listed(listing.place.listed, name, source)
+    }
+
+    @on_drop: function (self) nothing {
+        unlist_allocator(ref self.place)
+    }
+}
+
+private {
+    look_at_own[T]: function (allocator: ref T, look: ref AllocatorLook) nothing {
+        look.used = allocator.get_used()
+        look.held = allocator.get_capacity()
+    }
+}
