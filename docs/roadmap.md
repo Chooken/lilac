@@ -212,6 +212,21 @@ other panic still ends the program.
   [saving plan](saving-plan.md). Not needed for the new compiler, so it can wait for a game's saves.
 - **Done when** each row of the plan's table has a test, with a save from before the change.
 
+### 30.6 Quicker floats as text (S-M)
+
+- `Standard` works out a float of many digits with large integers, about 0.65 µs to write one. That is a large part of why
+  JSON is 4 to 6 times slower than Rust's. Writing and reading with a table of powers of ten needs them for hardly any number.
+- Look first at what the quickest libraries do now and at the newest papers, for both directions.
+- Every result stays as it is: `float_format_differential.rs` compares with Rust, and it gets the hardest known inputs.
+- **Done when** `bench/saving` and a benchmark of printed floats show the gain, and no program is larger for a float it doesn't print.
+
+### 30.7 Waffle on `Standard.Bytes` and `Standard.Json` (S)
+
+- Agreed: `Data/binary` goes. `Data/document` keeps its `name = "value"` lines with their `#` remarks, and uses `Standard.Json` for the
+  values. No old file is kept readable: shaders, world files and spell books are made again.
+- It was tried on a copy with 30.3, where all of Waffle's tests passed. The Lost Grammar's spell books use `binary` too.
+- It waits until nobody has unfinished changes in those files.
+
 ## Stage 31: The compiler is a library
 
 ### 31.1 A door to the Rust compiler (M)
