@@ -1,0 +1,213 @@
+// `Testing.for_any` and the values it makes up. That `lilac test` finds and shows a small
+// input of a failure is in `crates/lilac-cli/tests/made_up_inputs.rs`.
+
+using Standard
+using Standard.Collections
+using Standard.Saving
+using Standard.Testing
+
+Shape: either {
+    Empty
+    Round: Float32
+    Named: String
+}
+
+Everything: structure {
+    whole: Int
+    small: Int8
+    letter: Scalar
+    character: Character
+    name: String
+    shape: Shape
+    three: Array[Uint16, 3]
+    names: Map[String, Int]
+    numbers: Map[Int8, List[Byte]]
+    set: Set[Uint8]
+    boxed: Optional[Box[Bits16]]
+}
+
+// One that holds itself.
+Tree: structure {
+    value: Int
+    left: Optional[Box[Tree]]
+    right: Optional[Box[Tree]]
+}
+
+test "a hundred inputs, the simplest first" {
+    seen: List[Int] = List[Int].new()
+
+    for_any((value: Everything) {
+        if seen.get_count() == 0 {
+            expect_equal(value.whole, 0)
+            expect(value.name.is_empty() and value.names.get_count() == 0 and value.boxed.is_none())
+            expect(value.shape == .Empty and value.letter == 'a')
+            expect(value.three == Array[Uint16, 3] { 0, 0, 0 })
+        }
+
+        seen.add(value.whole)
+    })
+
+    expect_equal(seen.get_count(), 100)
+
+    set_input_count(250)
+    count: Int = 0
+    for_any((_value: Bool) { count += 1 })
+    expect_equal(count, 250)
+}
+
+test "values of every kind come up" {
+    negative: Int = 0
+    largest: Int = 0
+    long: Int = 0
+    odd: Int = 0
+    named: Int = 0
+
+    for_any((value: Everything) {
+        negative += if value.whole < 0 then 1 else 0
+        largest += if value.small == Int8.MAX or value.small == Int8.MIN then 1 else 0
+        long += if value.names.get_count() > 5 and value.numbers.get_count() > 5 then 1 else 0
+        odd += if value.letter.value() > 127 then 1 else 0
+        named += match value.shape {
+            .Named => 1
+        } else 0
+    })
+
+    expect_with(negative > 10 and largest > 3, $"{negative} {largest}")
+    expect_with(long > 3 and odd > 5 and named > 10, $"{long} {odd} {named}")
+}
+
+test "a type that holds itself ends" {
+    deepest: Int = 0
+
+    for_any((tree: Tree) {
+        deepest = deepest.max(depth_of(tree))
+    })
+
+    expect_with(deepest > 3, $"{deepest}")
+}
+
+depth_of: function (tree: readonly Tree) depth: Int {
+    depth = 0
+
+    if tree.left.read() -> left: readonly Box[Tree] {
+        depth = depth_of(left.read())
+    }
+
+    if tree.right.read() -> right: readonly Box[Tree] {
+        depth = depth.max(depth_of(right.read()))
+    }
+
+    depth += 1
+}
+
+test "numbers stay in their range" {
+    for_any_from((from: ref MadeUp) {
+        low: Int = from.int_in(Range.of(-1000, 1000))
+        high: Int = from.int_in(Range.of(low, 1001))
+        expect(low >= -1000 and high >= low and high <= 1000)
+
+        share: Float64 = from.float_in(0.25, 0.75)
+        expect(share >= 0.25 and share <= 0.75)
+        expect_equal(from.float_in(3.5, 3.5), 3.5)
+        expect(from.any[Float64]().is_finite() and from.any[Float32]().is_finite())
+    })
+}
+
+test "strange floats are strange" {
+    not_numbers: Int = 0
+    endless: Int = 0
+
+    for_any_from((from: ref MadeUp) {
+        value: Float64 = from.strange_float()
+        not_numbers += if value.is_nan() then 1 else 0
+        endless += if value.is_infinite() then 1 else 0
+    })
+
+    expect(not_numbers > 0 and endless > 0)
+}
+
+test "one of a list" {
+    names: List[String] = List[String] { "Ada", "Grace", "Linus" }
+    counts: Array[Int, 3] { 0, 0, 0 }
+
+    for_any_from((from: ref MadeUp) {
+        name: String = from.pick(names)
+        index: Int = names.index_of(name) else { fail_with("it is in the list") }
+        counts.get(index) += 1
+    })
+
+    expect(counts.get(0) > 10 and counts.get(1) > 10 and counts.get(2) > 10)
+}
+
+// A type whose `load` says what it can be.
+Percentage: structure {
+    private {
+        value: Uint8
+    }
+
+    save: function (self: readonly Percentage, to: ref Saver) nothing {
+        @fields(self, to)
+    }
+
+    load: function (from: ref Loader) made: Percentage else error: LoadError {
+        made = @build(Percentage, from) else fail
+
+        if made.value > 100 {
+            error = from.refuse("a percentage is at most 100")
+            fail
+        }
+    }
+
+    get: function (self: readonly Percentage) Int => self.value as Int
+}
+
+test "a type's own `load` says which values there are" {
+    tried: Int = 0
+
+    for_any((share: Percentage) {
+        expect(share.get() <= 100)
+        tried += 1
+    })
+
+    // Those that were refused are made up for, and an item of a list is left out.
+    expect_equal(tried, 100)
+    for_any((shares: List[Percentage]) { shares.for_each((share: ref Percentage) { expect(share.get() <= 100) }) })
+}
+
+test "inputs that are refused don't count" {
+    even: Int = 0
+
+    for_any_from((from: ref MadeUp) {
+        number: Int = from.int_in(Range.of(0, 50))
+
+        if number % 2 == 1 {
+            from.refuse("it is odd")
+            return
+        }
+
+        even += 1
+    })
+
+    expect_equal(even, 100)
+}
+
+Never: structure {
+    private {
+        value: Int
+    }
+
+    save: function (self: readonly Never, to: ref Saver) nothing {
+        @fields(self, to)
+    }
+
+    load: function (from: ref Loader) made: Never else error: LoadError {
+        made = @build(Never, from) else fail
+        error = from.refuse("there is none")
+        fail
+    }
+}
+
+test "a test that tries nothing fails" {
+    expect_panic("1000 of 1000 made-up inputs were refused, so this test tried next to nothing. The last reason: there is none")
+    for_any((_value: Never) { fail_with("there is none") })
+}

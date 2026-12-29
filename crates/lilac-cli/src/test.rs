@@ -1,7 +1,8 @@
 //! `lilac test`: build the program's `test "name" { … }` blocks into a test
 //! executable (`<name>-test`, in the build folder like `lilac build`'s),
 //! then run it once per test, in parallel, naming the test by its index in
-//! the environment variable `LILAC_TEST`. A test passes when its process
+//! the environment variable `LILAC_TEST` ([`crate::made_up`], which knows
+//! the tests that try made-up inputs). A test passes when its process
 //! exits 0; a panic is an abort, so each test needs a process of its own.
 //! One that called `Standard.Testing.expect_panic` wrote `PANIC_MARK` and
 //! the message to standard error, and passes when it then panicked with
@@ -10,26 +11,26 @@
 //! when nothing it reaches has changed since ([`crate::passed`]).
 
 use std::collections::BTreeMap;
-use std::path::Path;
-use std::process::{Command, ExitCode, Output};
+use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 
 use lilac_driver::{Session, TestInfo, TestInputs};
 
 use crate::build;
+use crate::made_up::{self, Ended, Inputs};
 use crate::passed::{self, Passed};
 use crate::unchanged::searches;
-
-/// The variable the test executable reads (`Standard.Testing.run`).
-const TEST_VAR: &str = "LILAC_TEST";
 
 /// What `Standard.Testing.expect_panic` writes to standard error, before
 /// the message it expects and another NUL.
 const PANIC_MARK: &str = "lilac-test expects panic\0";
 
 /// The exit code of a panic.
-const PANIC_CODE: i32 = 101;
+pub const PANIC_CODE: i32 = 101;
+
+/// Whether a test passed, or else what to say of it.
+type Verdict = Result<(), String>;
 
 /// Splits a test's standard error into what it wrote itself and the last
 /// panic it said to expect, with the text after that.
@@ -77,19 +78,12 @@ fn failure(code: Option<i32>, expected: Option<(&str, &str)>) -> Option<String> 
 }
 
 /// A test that failed: what it wrote, why, and how it ended.
-fn judge(outcome: Result<Output, String>) -> Result<(), String> {
-    let output = outcome.map_err(|err| format!("could not run the test: {err}\n"))?;
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let (own, expected) = split_expectation(&stderr);
-    let Some(why) = failure(output.status.code(), expected) else {
+fn judge(ended: &Ended) -> Result<(), String> {
+    let (own, expected) = split_expectation(&ended.stderr);
+    let Some(why) = failure(ended.code, expected) else {
         return Ok(());
     };
-    let end = match output.status.code() {
-        Some(code) => format!("exit code {code}"),
-        None => output.status.to_string(),
-    };
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    Err(format!("{stdout}{own}{why}({end})\n"))
+    Err(format!("{}{own}{why}({})\n", ended.stdout, ended.how))
 }
 
 /// Which tests to run.
@@ -99,9 +93,13 @@ struct Asked {
     filters: Vec<String>,
     /// `--all`: also those that can only pass again.
     all: bool,
+    /// `--seed=` and `--inputs=`: which made-up inputs, for the tests that
+    /// try any.
+    inputs: Inputs,
 }
 
-/// Splits `--filter=TEXT` (any number) and `--all` off `args`.
+/// Splits `--filter=TEXT` (any number), `--all`, `--seed=N` and `--inputs=N`
+/// off `args`.
 fn parse_test_flags(args: &[String]) -> Result<(Asked, Vec<String>), String> {
     let mut asked = Asked::default();
     let mut rest = Vec::new();
@@ -113,10 +111,17 @@ fn parse_test_flags(args: &[String]) -> Result<(Asked, Vec<String>), String> {
             asked.filters.push(text.to_owned());
         } else if arg == "--all" {
             asked.all = true;
+        } else if let Some(text) = arg.strip_prefix("--seed=") {
+            let seed = text.parse();
+            asked.inputs.seed = Some(seed.map_err(|_| "--seed= needs a whole number")?);
+        } else if let Some(text) = arg.strip_prefix("--inputs=") {
+            let count = text.parse().ok().filter(|&count| count > 0);
+            asked.inputs.count = Some(count.ok_or("--inputs= needs a number from 1 up")?);
         } else {
             rest.push(arg.clone());
         }
     }
+    asked.inputs.others.clone_from(&rest);
     Ok((asked, rest))
 }
 
@@ -194,7 +199,9 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
         .filter(|&i| selected(&tests[i], &asked.filters))
         .collect();
     let filtered = tests.len() - chosen.len();
-    if !asked.all && !searches(&built.settings) {
+    // Passing with other inputs says nothing of the usual ones.
+    let is_usual = !asked.inputs.are_asked();
+    if is_usual && !asked.all && !searches(&built.settings) {
         chosen.retain(|&i| !known.has(&tests[i]));
     }
     let skipped = tests.len() - filtered - chosen.len();
@@ -209,10 +216,13 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
     );
     let mut failures = Vec::new();
     let mut passed = 0;
-    run_each(&built.exe, &chosen, |slot, outcome| {
+    let run =
+        |index: usize| made_up::run(&built.exe, index, &tests[index].name, &asked.inputs, judge);
+    run_each(&chosen, run, |slot, verdict| {
         let test = &tests[chosen[slot]];
-        let verdict = judge(outcome);
-        known.note(test, verdict.is_ok());
+        if is_usual {
+            known.note(test, verdict.is_ok());
+        }
         match verdict {
             Ok(()) => {
                 passed += 1;
@@ -224,7 +234,9 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
             }
         }
     });
-    known.write(tests);
+    if is_usual {
+        known.write(tests);
+    }
     if !failures.is_empty() {
         println!("\nfailures:");
         for (test, report) in &failures {
@@ -248,10 +260,14 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
     }
 }
 
-/// Runs `exe` once per index in `indices`, on as many threads as the
-/// machine has, and hands each outcome to `report` in `indices`' order (by
+/// Calls `run` with each index in `indices`, on as many threads as the
+/// machine has, and hands each verdict to `report` in `indices`' order (by
 /// position) as soon as it and those before it are in.
-fn run_each(exe: &Path, indices: &[usize], mut report: impl FnMut(usize, Result<Output, String>)) {
+fn run_each(
+    indices: &[usize],
+    run: impl Fn(usize) -> Verdict + Sync,
+    mut report: impl FnMut(usize, Verdict),
+) {
     let workers = std::thread::available_parallelism()
         .map_or(1, std::num::NonZero::get)
         .min(indices.len());
@@ -260,29 +276,24 @@ fn run_each(exe: &Path, indices: &[usize], mut report: impl FnMut(usize, Result<
     std::thread::scope(|scope| {
         for _ in 0..workers {
             let send = send.clone();
-            let next = &next;
+            let (next, run) = (&next, &run);
             scope.spawn(move || loop {
                 let slot = next.fetch_add(1, Ordering::Relaxed);
                 let Some(&index) = indices.get(slot) else {
                     break;
                 };
-                let outcome = Command::new(exe)
-                    .env(TEST_VAR, index.to_string())
-                    .output()
-                    .map_err(|err| err.to_string());
-                if send.send((slot, outcome)).is_err() {
+                if send.send((slot, run(index))).is_err() {
                     break;
                 }
             });
         }
         drop(send);
-        let mut waiting: Vec<Option<Result<Output, String>>> =
-            (0..indices.len()).map(|_| None).collect();
+        let mut waiting: Vec<Option<Verdict>> = vec![None; indices.len()];
         let mut shown = 0;
-        for (slot, outcome) in receive {
-            waiting[slot] = Some(outcome);
-            while let Some(outcome) = waiting.get_mut(shown).and_then(Option::take) {
-                report(shown, outcome);
+        for (slot, verdict) in receive {
+            waiting[slot] = Some(verdict);
+            while let Some(verdict) = waiting.get_mut(shown).and_then(Option::take) {
+                report(shown, verdict);
                 shown += 1;
             }
         }
@@ -343,7 +354,14 @@ mod tests {
         assert_eq!(asked.filters, ["add", "sub"]);
         assert!(asked.all);
         assert_eq!(rest, ["--release", "src"]);
-        assert!(parse_test_flags(&["--filter=".to_owned()]).is_err());
+        assert!(!asked.inputs.are_asked());
+        let args = ["--seed=-3", "--inputs=9"].map(str::to_owned);
+        let (asked, rest) = parse_test_flags(&args).expect("valid");
+        assert_eq!((asked.inputs.seed, asked.inputs.count), (Some(-3), Some(9)));
+        assert!(rest.is_empty());
+        for wrong in ["--filter=", "--seed=x", "--inputs=0", "--inputs="] {
+            assert!(parse_test_flags(&[wrong.to_owned()]).is_err(), "{wrong}");
+        }
     }
 
     #[test]

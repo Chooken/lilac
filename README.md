@@ -319,7 +319,8 @@ of every failure and a summary; it exits 1 when one fails. `--filter=TEXT`
 `TEXT`. A test that passed is skipped while nothing it reaches changes,
 unless it reads something outside the program (a file, a clock, the
 environment, C): the summary counts the skipped ones, `--all` runs them too,
-and `--timings` lists why the others always run. Tests of mounted libraries are not run. `Standard`'s own tests
+and `--timings` lists why the others always run. A test
+can try made-up inputs (`Testing.for_any`): `--seed=N` picks others and `--inputs=N` so many. Tests of mounted libraries are not run. `Standard`'s own tests
 are `tests/standard`.
 
 ## Checking a program

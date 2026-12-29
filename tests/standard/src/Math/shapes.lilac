@@ -49,17 +49,14 @@ test "rectangles meet, join and grow" {
 }
 
 test "a turned box is held by the box around it" {
-    samples: Samples = Samples.new(14)
-    count: Int = SAMPLES
-    loop if count > 0 {
-        box: Bounds3D = Bounds3D.new(samples.vector3(), samples.vector3())
-        place: Transform3D = samples.transform3d()
+    for_many((from: ref MadeUp) {
+        box: Bounds3D = Bounds3D.new(any_vector3(ref from), any_vector3(ref from))
+        place: Transform3D = any_transform3d(ref from)
         around: Bounds3D = box.transformed(place).grown(0.001)
         corner: Vector3 = Vector3.new(box.low.x, box.high.y, box.low.z)
         expect(around.contains(place.transform_point(corner)))
         expect(around.contains(place.transform_point(box.high)))
-        count -= 1
-    }
+    })
 
     quarter: Transform2D = Transform2D.new(Vector2.ZERO, Float32.PI / 2.0, Vector2.ONE)
     turned: Rect = area.transformed(quarter)
@@ -102,13 +99,11 @@ test "a plane has a front and a back" {
 }
 
 test "a ray hits where walking along it does" {
-    samples: Samples = Samples.new(15)
     hits: Int = 0
-    count: Int = SAMPLES
-    loop if count > 0 {
-        start: Vector3 = samples.vector3() / 10.0
-        ray: Ray3D = Ray3D.new(start, samples.vector3() / 10.0 - start)
-        ball: Sphere = Sphere.new(samples.vector3() / 25.0, samples.number(0.5, 5.0))
+    for_many((from: ref MadeUp) {
+        start: Vector3 = any_vector3(ref from) / 10.0
+        ray: Ray3D = Ray3D.new(start, any_vector3(ref from) / 10.0 - start)
+        ball: Sphere = Sphere.new(any_vector3(ref from) / 25.0, any_number(ref from, 0.5, 5.0))
         box: Bounds3D = Bounds3D.from_center(ball.center, Vector3.ONE * ball.radius * 2.0)
 
         if ray.hit_sphere(ball) -> distance: Float32 {
@@ -125,9 +120,7 @@ test "a ray hits where walking along it does" {
         } else {
             expect_with(first_step(ray, (point) => box.contains(point)) == MISS, $"{ray} {box}")
         }
-
-        count -= 1
-    }
+    })
 
     expect(hits > 200)
 }
@@ -159,11 +152,9 @@ test "a frustum holds what its matrix puts on the screen" {
     // Reversed depth sees the same.
     reversed: Frustum = Frustum.from_matrix(Matrix4.perspective_left_handed(1.0, 1.5, 90.0, 1.0) * view)
 
-    samples: Samples = Samples.new(16)
     inside: Int = 0
-    count: Int = SAMPLES
-    loop if count > 0 {
-        point: Vector3 = samples.vector3()
+    for_many((from: ref MadeUp) {
+        point: Vector3 = any_vector3(ref from)
         on_screen: Bool = is_on_screen(matrix, point)
         expect_with(seen.contains(point) == on_screen, $"{point}")
         expect_with(reversed.contains(point) == on_screen, $"{point}")
@@ -174,9 +165,7 @@ test "a frustum holds what its matrix puts on the screen" {
             expect(seen.overlaps_bounds(Bounds3D.from_size(point - Vector3.ONE * 0.001, Vector3.ONE * 5.0)))
             inside += 1
         }
-
-        count -= 1
-    }
+    })
 
     expect(inside > 50)
     expect(not seen.overlaps_sphere(Sphere.new(Vector3.Z * -40.0, 5.0)))

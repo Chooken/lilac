@@ -1773,7 +1773,16 @@
   a new wrapper of a system call in `Standard` that every test reaches needs a
   line there, and `lilac test --timings` says what stands in the way.
   `crates/lilac-cli/tests/skipped_tests.rs` has the edits meant to fool it: add new ones there.
-  `LILAC_TEST` and the exit code (and the panic mark below) are the only
+  Made-up inputs (`docs/made-up-inputs-plan.md`; `Testing.for_any`): `made_up.lilac` is a `Loader` format that makes each
+  value from choices (numbers from 0, the simplest, to some most), `code.lilac` a `Saver` format that writes Lilac code, and
+  `smaller.lilac` the search, which changes choices and never knows what they make. A new way to make a value has to give the
+  simpler one for smaller and fewer choices, and record the choice it used, not the one it was given. `for_any` starts the search when
+  `lilac test` asks for one, and it runs the whole test again for each try. So a program with no `for_any` has none of it, and
+  `[test] repeatable` names it: it only runs after a failure. That thread has its turn while the runner waits (`STARTER_WAITS`, `Os.unsafe_spawn_in_turn`), so `E103` isn't told of it.
+  `lilac-cli/src/made_up.rs` runs one test, and knows an input only as text it hands back. A type with a new kind of list
+  whose `load` counts its items needs a line in `MadeUp.begin_list`. `crates/lilac-cli/tests/made_up_inputs.rs` has the
+  planted mistakes, each with the input that has to be shown: add new ones there.
+  `LILAC_TEST` and the exit code (and the marks below) are the only
   agreement between `lilac test` and a runtime: `tests/tiny` runs its
   tests on `tests/libs/TinyRuntime`, which shares nothing with `Standard`
   (`testing.rs`'s `a_second_runtime_runs_tests`; `tests/run/custom_runtime`

@@ -2956,6 +2956,15 @@ test "adding two numbers" {
   standard error (as `Standard.Testing.expect_panic` does) passes only by
   exiting 101 with `panic: <message>` (or `panic in thread "name": <message>`) after them; anything else fails. Any runtime library may run
   tests so (`tests/libs/TinyRuntime` does, with nothing of `Standard`).
+- **A test that tries many inputs** may say so, so that `lilac test` can name the one
+  that failed and look for a smaller one. The runtime writes, to standard error,
+  `lilac-test tries input`, a NUL, the input and a NUL before each, and the same with no
+  input after the last. What an input is, only the runtime knows. When one takes 20 seconds,
+  the test is stopped, and has failed. After a failure `lilac test` runs the test again with `LILAC_TEST_INPUTS`
+  set: `search=` and the input after exit code 101, where the runtime writes `lilac-test smaller
+  input`, a NUL, a smaller one that fails too and a NUL each time it finds one, and then `show=` and the last
+  of them, whose output is the report. `seed=` and `count=` stand before those when they
+  were asked for (`--seed`, `--inputs`). `Standard.Testing.for_any` is such a test.
 - **`lilac test` skips a test that passed** when all it reaches is as it was:
   the functions, global variables, constants and layouts, and what runs around
   every test. A test that reaches an `extern` or an `assembly function` always

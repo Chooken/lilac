@@ -22,13 +22,10 @@ test "wrap goes round" {
     tiny: Float32 = -Float32.MIN_POSITIVE
     expect_equal(tiny.wrap(0.0, 360.0), 0.0)
 
-    samples: Samples = Samples.new(3)
-    count: Int = SAMPLES
-    loop if count > 0 {
-        wrapped: Float32 = samples.number(-9000.0, 9000.0).wrap(-90.0, 270.0)
+    for_many((from: ref MadeUp) {
+        wrapped: Float32 = any_number(ref from, -9000.0, 9000.0).wrap(-90.0, 270.0)
         expect(wrapped >= -90.0 and wrapped < 270.0)
-        count -= 1
-    }
+    })
 }
 
 test "wrap needs a low end below the high one" {

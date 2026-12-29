@@ -1,0 +1,602 @@
+// The search for a smaller input that fails as a made-up one did.
+//
+// It changes the choices that the input was made from, and never knows what they made. Fewer
+// choices are simpler, and of as many, those that are smaller from the first on. The ways to
+// change them are after Hypothesis (`docs/made-up-inputs-plan.md`).
+//
+// The search runs in a contained thread, with the test. So a try that fails ends that thread, in
+// the middle of the search, and a new one goes on from what `Search` holds. A try that
+// passes costs no thread, which counts on a computer that is busy.
+
+using Standard
+using Standard.Collections
+using Standard.Hash as Hash
+using Standard.Os as Os
+using Standard.Threads
+
+private {
+    // The most inputs that one search tries, and how long it looks.
+    MOST_TRIES: Int => 5000
+    MOST_NANOS: Uint64 => 10000000000
+
+    // How far a later choice may be from the one that is changed with it.
+    MOST_APART: Int => 40
+    // Up to where `lower_all` tries every number.
+    MOST_SMALL: Uint64 => 32
+
+    // Looks for the smallest input that fails as the target of `session` does, and says each
+    // better one it finds, so that the best is known when the program dies of the next.
+    search_smaller: function (session: ref TestSession) nothing {
+        search: Search = Search {
+            test = session.test
+            session = @ptr_to_address(ref session as ref unknown)
+            call = session.target.call
+            place = ""
+            best = Input.EMPTY
+            before = List[Uint64].new()
+            way = .Cut
+            at = Int.MAX
+            passed = 0
+            seen = Set[@bit64].new()
+            tries = 0
+            started = Os.monotonic_nanos() as Uint64
+        }
+
+        loop {
+            job: SearchJob = SearchJob { search = @ptr_to_address(ref search as ref unknown) }
+            thread: ContainedThread[SearchJob] = ContainedThread[SearchJob].start(job)
+
+            _done: SearchJob = thread.join() else -> panic: PanicReport {
+                if search.note_failure(ref panic) {
+                    continue
+                }
+
+                break
+            }
+
+            break
+        }
+    }
+
+    SearchJob: structure {
+        // The address of the `Search`, in the thread that waits for this one.
+        search: @bit_native
+
+        // So tests may use globals as if there were no threads, since there is one at a time.
+        STARTER_WAITS: Bool => true
+
+        run: function (self) nothing {
+            search: ref Search = @address_to_ptr(self.search) as ref Search
+            session_address = search.session
+            search.go_on()
+        }
+    }
+
+    // An input that fails: its choices, and what was made from them.
+    Input: structure {
+        choices: List[Choice]
+        stretches: List[Stretch]
+        floats: List[FloatStretch]
+
+        EMPTY: Input => Input {
+            choices = List[Choice].new()
+            stretches = List[Stretch].new()
+            floats = List[FloatStretch].new()
+        }
+
+        values: function (self: readonly Input) List[Uint64] => values_of(ref self.choices)
+    }
+
+    // How the best input is changed, in this order. Each goes over all of it with `Search.at`.
+    SearchWay: either {
+        // Without a value or some items of a list.
+        Cut
+        // Without a few choices in a row, for values that no list is around.
+        CutRow
+        // The simplest value in place of one.
+        Clear
+        // A value in place of the one around it, where both are of one type: a branch for
+        // the whole tree.
+        Unwrap
+        // A float with fewer digits after the point.
+        Float
+        // One choice, as small as it goes.
+        Lower
+        // Choices that are the same, together.
+        LowerSame
+        // One less of something, and something later gone: for a test that chooses how many there
+        // are and then makes them.
+        LowerAndCut
+        // An amount from one number to a later one, for a test that needs a sum.
+        Move
+        // Two items of a list the other way around, the simpler first.
+        Swap
+        // All were tried.
+        Done
+    }
+
+    Search: structure {
+        test: ref function () nothing
+        // The address of the `TestSession`.
+        session: @bit_native
+        call: Int
+        // Where the test has to fail for it to be the same failure. Empty before the first time.
+        place: String
+        best: Input
+        // What was best when the ways were last begun.
+        before: List[Uint64]
+        way: SearchWay
+        at: Int
+        // For `Lower` and `LowerSame`, the largest value at `at` that is known to pass.
+        passed: Uint64
+        seen: Set[@bit64]
+        tries: Int
+        started: Uint64
+
+        test_session: function (self) ref TestSession => @address_to_ptr(self.session) as ref TestSession
+
+        // Tries what is left to try. It ends when all is done, or when a try fails, and
+        // then `note_failure` is next.
+        go_on: function (self) nothing {
+            if self.place.is_empty() {
+                // It has to fail a second time.
+                self.run_test()
+                return
+            }
+
+            loop if not self.is_over() {
+                count: Int = self.best.choices.get_count()
+
+                match self.way {
+                    .Cut => self.over(self.best.stretches.get_count(), true, ref Search.cut)
+                    .CutRow => self.over(count, true, ref Search.cut_row)
+                    .Clear => self.over(self.best.stretches.get_count(), false, ref Search.clear)
+                    .Unwrap => self.over(self.best.stretches.get_count(), false, ref Search.unwrap)
+                    .Float => self.over(self.best.floats.get_count(), false, ref Search.simplify_float)
+                    .Lower => self.over(count, false, ref Search.lower)
+                    .LowerSame => self.over(count, false, ref Search.lower_same)
+                    .LowerAndCut => self.over(count, false, ref Search.lower_and_cut)
+                    .Move => self.over(count, false, ref Search.move)
+                    .Swap => self.over(self.best.stretches.get_count(), false, ref Search.swap)
+                    .Done => {
+                        // Again from the start, as long as that made it any better.
+                        if self.before == self.best.values() {
+                            return
+                        }
+
+                        self.before = self.best.values()
+                    }
+                }
+
+                self.next_way()
+            }
+        }
+
+        // The way after this one, from its start.
+        next_way: function (self) nothing {
+            self.way = match self.way {
+                .Cut => .CutRow
+                .CutRow => .Clear
+                .Clear => .Unwrap
+                .Unwrap => .Float
+                .Float => .Lower
+                .Lower => .LowerSame
+                .LowerSame => .LowerAndCut
+                .LowerAndCut => .Move
+                .Move => .Swap
+                .Swap => .Done
+                .Done => .Cut
+            }
+
+            self.at = if self.way == .Cut or self.way == .CutRow then Int.MAX else 0
+            self.passed = 0
+        }
+
+        // Calls `step` with each place below `count` that is left. The last goes first when
+        // `is_down`: then what comes before it stays where it is.
+        over: function (
+            self,
+            count: Int,
+            is_down: Bool,
+            step: ref function (search: ref Search, at: Int) nothing
+        ) nothing {
+            if is_down {
+                self.at = self.at.min(count - 1)
+            }
+
+            loop if self.at >= 0 and self.at < count and not self.is_over() {
+                step(ref self, self.at)
+                self.at += if is_down then -1 as Int else 1 as Int
+                self.passed = 0
+            }
+        }
+
+        is_over: function (self: readonly Search) Bool =>
+            self.tries >= MOST_TRIES or (Os.monotonic_nanos() as Uint64) - self.started > MOST_NANOS
+
+        run_test: function (self) nothing {
+            session: ref TestSession = ref self.test_session()
+            session.calls = 0
+            session.has_begun = false
+            session.has_ended = false
+            self.tries += 1
+            self.test()
+            session.has_begun = false
+        }
+
+        // Tries the input that `values` make, when it is a smaller one. **This only comes back
+        // when that doesn't fail.**
+        attempt: function (self, values: List[Uint64]) nothing {
+            if self.is_over() or not is_simpler(ref values, ref self.best.choices) {
+                return
+            }
+
+            hash: @bit64 = Hash.hash_of[List[Uint64]](values)
+
+            if self.seen.contains(hash) {
+                return
+            }
+
+            self.seen.add(hash)
+            self.test_session().target = InputTarget { call = self.call, index = -1, choices = values }
+            self.run_test()
+        }
+
+        // After a panic in the thread: whether to go on. The input that was tried is the best one
+        // now, if it failed in the same place.
+        note_failure: function (self, panic: readonly PanicReport) goes_on: Bool {
+            session: ref TestSession = ref self.test_session()
+            is_first: Bool = self.place.is_empty()
+            goes_on = not is_first
+
+            // Before the body, or after it, something else went wrong.
+            if not session.has_begun or session.has_ended {
+                return
+            }
+
+            place: String = failing_line(ref panic.trace)
+
+            if is_first {
+                self.place = place
+                self.keep()
+                goes_on = true
+                return
+            }
+
+            // What was given may be more than was used, or have made the same input again.
+            made: List[Uint64] = values_of(ref session.made.choices)
+
+            if place == self.place and is_simpler(ref made, ref self.best.choices) {
+                self.keep()
+            }
+        }
+
+        // The input that was tried last is the best one.
+        keep: function (self) nothing {
+            made: ref MadeUp = ref self.test_session().made
+            self.best = Input { choices = made.choices, stretches = made.stretches, floats = made.floats }
+
+            line: String = $"{SMALLER_MARK}{self.call}:="
+            index: Int = 0
+
+            loop if index < self.best.choices.get_count() {
+                line.add($"{self.best.choices.read(index).value},")
+                index += 1
+            }
+
+            write_error($"{line}\0")
+        }
+
+        // The ways, each at one place.
+
+        cut: function (self, at: Int) nothing {
+            stretch: Stretch = self.best.stretches.read(at)
+
+            // It and those before it in the list, many at first.
+            some: Int = 16
+
+            loop if some > 0 {
+                from: Int = stretch.from
+                left: Int = some - 1
+                other: Int = at - 1
+
+                loop if left > 0 and other >= 0 {
+                    before: Stretch = self.best.stretches.read(other)
+
+                    if before.to == from and before.type.is_same(stretch.type) {
+                        from = before.from
+                        left -= 1
+                    }
+
+                    other -= 1
+                }
+
+                if left == 0 {
+                    self.attempt_without(from, stretch.to)
+                }
+
+                some = some / 4
+            }
+        }
+
+        cut_row: function (self, at: Int) nothing {
+            length: Int = 4
+
+            loop if length > 0 {
+                if at + length <= self.best.choices.get_count() {
+                    self.attempt_without(at, at + length)
+                }
+
+                length = length / 2
+            }
+        }
+
+        attempt_without: function (self, from: Int, to: Int) nothing {
+            values: List[Uint64] = self.best.values()
+            values.remove_range(Range.of(from, to))
+            self.attempt(values)
+        }
+
+        clear: function (self, at: Int) nothing {
+            stretch: Stretch = self.best.stretches.read(at)
+            values: List[Uint64] = self.best.values()
+            index: Int = stretch.from
+
+            // An item stays: its first choice says that it is there.
+            if stretch.type.is_unknown() {
+                index += 1
+            }
+
+            loop if index < stretch.to {
+                values.get(index) = 0
+                index += 1
+            }
+
+            self.attempt(values)
+        }
+
+        unwrap: function (self, at: Int) nothing {
+            around: Stretch = self.best.stretches.read(at)
+            other: Int = at + 1
+
+            if around.type.is_unknown() {
+                return
+            }
+
+            loop if other < self.best.stretches.get_count() {
+                within: Stretch = self.best.stretches.read(other)
+
+                if within.from >= around.to {
+                    break
+                }
+
+                if within.type.is_same(around.type) {
+                    values: List[Uint64] = self.best.values()
+                    values.remove_range(Range.of(within.to, around.to))
+                    values.remove_range(Range.of(around.from, within.from))
+                    self.attempt(values)
+                }
+
+                other += 1
+            }
+        }
+
+        simplify_float: function (self, at: Int) nothing {
+            float: FloatStretch = self.best.floats.read(at)
+            digits: Uint64 = 0
+
+            loop if digits < self.best.choices.read(float.from).value {
+                scaled: Float64 = float.value * ten_to(digits)
+                self.attempt_float(float, digits, scaled.trunc())
+                self.attempt_float(float, digits, scaled.floor())
+                self.attempt_float(float, digits, scaled.ceil())
+                digits += 1
+            }
+        }
+
+        attempt_float: function (self, float: FloatStretch, digits: Uint64, whole: Float64) nothing {
+            wholes: WholeRange = WholeRange.of(float.low, float.high, digits)
+
+            if not wholes.is_there() {
+                return
+            }
+
+            near: Float64 = whole.max(wholes.low.to_float64_rounded()).min(wholes.high.to_float64_rounded())
+
+            // What `int_between` would choose for it.
+            maker: MadeUp = MadeUp.new()
+            maker.size = 1
+            _digits: Uint64 = maker.choose(4, digits)
+            _whole: Int64 = maker.int_between(wholes.low, wholes.high, near.to_int64_truncated())
+
+            values: List[Uint64] = self.best.values()
+            chosen: List[Uint64] = values_of(ref maker.choices)
+            values.replace_range(Range.of(float.from, float.to), chosen.get_unsafe_slice())
+            self.attempt(values)
+        }
+
+        lower: function (self, at: Int) nothing {
+            self.lower_all(List[Int] { at })
+        }
+
+        lower_same: function (self, at: Int) nothing {
+            value: Uint64 = self.best.choices.read(at).value
+            same: List[Int] = List[Int] { at }
+            other: Int = at + 1
+
+            loop if other < self.best.choices.get_count() {
+                if self.best.choices.read(other).value == value {
+                    same.add(other)
+                }
+
+                other += 1
+            }
+
+            if value > 1 and same.get_count() > 1 {
+                self.lower_all(same)
+            }
+        }
+
+        // The choices at `places`, which are all the same: to 0, else to the smallest power of two
+        // that fails, then to the middle between what passed and what failed. Going up is
+        // quicker than going down, since only what fails takes a new thread.
+        lower_all: function (self, places: List[Int]) nothing {
+            failed: Uint64 = self.best.choices.read(places.get(0)).value
+
+            if self.passed == 0 and failed > 0 {
+                self.attempt_at(ref places, 0)
+            }
+
+            loop if failed > self.passed and failed - self.passed > 1 and not self.is_over() {
+                middle: Uint64 = self.passed + (failed - self.passed) / 2
+
+                if self.passed < failed / 4 {
+                    middle = (self.passed * 2).max(1)
+                }
+
+                self.attempt_at(ref places, middle)
+                self.passed = middle
+            }
+
+            // A smaller one may fail though one between them passes, as when only every seventh does.
+            small: Uint64 = 1
+
+            loop if small < failed and small <= MOST_SMALL {
+                self.attempt_at(ref places, small)
+                small += 1
+            }
+        }
+
+        attempt_at: function (self, places: ref List[Int], value: Uint64) nothing {
+            values: List[Uint64] = self.best.values()
+            index: Int = 0
+
+            loop if index < places.get_count() {
+                values.get(places.get(index)) = value
+                index += 1
+            }
+
+            self.attempt(values)
+        }
+
+        lower_and_cut: function (self, at: Int) nothing {
+            if self.best.choices.read(at).value == 0 {
+                return
+            }
+
+            length: Int = 1
+
+            loop if length <= 4 {
+                from: Int = at + 1
+
+                loop if from + length <= self.best.choices.get_count() and from <= at + MOST_APART {
+                    values: List[Uint64] = self.best.values()
+                    values.get(at) -= 1
+                    values.remove_range(Range.of(from, from + length))
+                    self.attempt(values)
+                    from += 1
+                }
+
+                length += 1
+            }
+        }
+
+        move: function (self, at: Int) nothing {
+            amount: Uint64 = self.best.choices.read(at).value
+            other: Int = at + 1
+
+            loop if other < self.best.choices.get_count() and other <= at + 6 {
+                to: Choice = self.best.choices.read(other)
+                moved: Uint64 = amount.min(to.most - to.value)
+
+                // Not to a yes or no.
+                if moved > 0 and to.most > 1 {
+                    values: List[Uint64] = self.best.values()
+                    values.get(at) -= moved
+                    values.get(other) += moved
+                    self.attempt(values)
+                }
+
+                other += 1
+            }
+        }
+
+        swap: function (self, at: Int) nothing {
+            first: Stretch = self.best.stretches.read(at)
+            other: Int = at + 1
+
+            // The item after it begins where it ends.
+            loop if other < self.best.stretches.get_count() and self.best.stretches.read(other).from < first.to {
+                other += 1
+            }
+
+            if other >= self.best.stretches.get_count() {
+                return
+            }
+
+            second: Stretch = self.best.stretches.read(other)
+
+            if second.from == first.to and second.type.is_same(first.type) {
+                values: List[Uint64] = self.best.values()
+                moved: List[Uint64] = List[Uint64].new()
+                moved.add_slice(values.get_unsafe_slice().slice(Range.of(second.from, second.to)))
+                values.remove_range(Range.of(second.from, second.to))
+                values.replace_range(Range.of(first.from, first.from), moved.get_unsafe_slice())
+                self.attempt(values)
+            }
+        }
+    }
+
+    // Whether `values` are fewer than `best`, or as many and smaller from the first on.
+    is_simpler: function (values: readonly List[Uint64], best: readonly List[Choice]) is: Bool {
+        is = values.get_count() < best.get_count()
+
+        if values.get_count() != best.get_count() {
+            return
+        }
+
+        index: Int = 0
+
+        loop if index < values.get_count() {
+            if values.read(index) != best.read(index).value {
+                is = values.read(index) < best.read(index).value
+                return
+            }
+
+            index += 1
+        }
+    }
+
+    values_of: function (choices: readonly List[Choice]) values: List[Uint64] {
+        values = List[Uint64].new()
+        index: Int = 0
+
+        loop if index < choices.get_count() {
+            values.add(choices.read(index).value)
+            index += 1
+        }
+    }
+
+    // The line of the program that a panic with this trace came from: the innermost one outside of
+    // `Standard`, or else the first.
+    failing_line: function (trace: readonly String) line: String {
+        line = ""
+        lines: StringLineView = trace.line_view()
+
+        loop if lines.next() -> next: StringView {
+            text: String = next.to_string()
+
+            if line.is_empty() {
+                line = text
+            }
+
+            if text.starts_with("  at ") and not text.starts_with("  at Standard.") {
+                line = text
+                return
+            }
+        }
+    }
+
+    // What `lilac test` finds the best input by.
+    SMALLER_MARK: @byte_buffer => "lilac-test smaller input\0"
+}

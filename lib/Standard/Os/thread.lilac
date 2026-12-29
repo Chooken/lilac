@@ -53,6 +53,18 @@ spawn: function (entry: ref ThreadEntry, argument: ref unknown) result: Result[T
 /// `Sync.AtomicInt`.
 spawn_with: function (entry: ref ThreadEntry, argument: ref unknown, stack_size: @bit_native) result: Result[Thread, Error] {
     @starts_thread(entry as ref unknown)
+    result = unsafe_spawn_in_turn(entry, argument, stack_size)
+}
+
+/// `spawn_with` for a thread that has its turn while this one does nothing but wait for it to end. So the two
+/// never use a global at once, and the check of globals (`E103`) isn't told of it.
+///
+/// It is `unsafe` because only you can know that this thread waits.
+unsafe_spawn_in_turn: function (
+    entry: ref ThreadEntry,
+    argument: ref unknown,
+    stack_size: @bit_native
+) result: Result[Thread, Error] {
     if CAN_CHECK {
         // Counted before it runs, since it may end at once.
         @atomic_add_native(ref live_threads, 0x1)

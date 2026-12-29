@@ -1,0 +1,868 @@
+// Values made up from random choices.
+//
+// A choice is a number from 0 to some most, and 0 is always the simplest. Whatever the
+// choices are, they make a value: one that is too large is the most, and after the last they are
+// all 0. So the search for a smaller input (`smaller.lilac`) changes choices and never has to know what is
+// made from them. See `docs/made-up-inputs-plan.md`.
+
+using Standard
+using Standard.Collections
+using Standard.Random
+using Standard.Saving
+
+/// Where a test takes made-up values from, one after the other. [`for_any_from`] gives one to a
+/// test, which hands it on by `ref` to functions that make a value of its own kind:
+///
+///     lap: function (from: ref MadeUp) Lap => Lap {
+///         seconds = from.float_in(40.0, 90.0)
+///         driver = from.any[String]()
+///     }
+MadeUp: structure {
+    private {
+        // What the first choices are to be. Those after them are random, or 0
+        // when only these count.
+        given: List[Uint64]
+        is_only_given: Bool
+
+        // The choices that were made, and what was made from them.
+        choices: List[Choice]
+        stretches: List[Stretch]
+        floats: List[FloatStretch]
+
+        levels: List[ListLevel]
+        // How many values the next one is in.
+        depth: Int
+        // The type of the value that is read next, as far as is known.
+        expected: TypeName
+
+        random: Random
+        // How large values are about to be. 0 is for the simplest input there is.
+        size: Int
+        // Whether to write each value to standard error, for a test that is shown.
+        is_shown: Bool
+        // Why this input doesn't count, if it doesn't.
+        refusal: Optional[String]
+    }
+
+    /// Any `T` at all: every type that can be saved (`Saving.Saver`), with nothing written for
+    /// it. A type's own `load` still refuses what a `T` can't be, and another is made up.
+    ///
+    /// A `Float32` or `Float64` is never infinite or not a number. `strange_float` may be.
+    any[T]: function (self) value: T {
+        value = self.try_any[T]() else -> why: LoadError {
+            @panic($"no `{TypeName.of(@type_name(T))}` could be made up: {why}")
+        }
+
+        self.show[T](value)
+    }
+
+    /// One of the integers that `range` covers.
+    int_in: function (self, range: Range) value: Int {
+        if range.length() == 0 {
+            @panic("a made-up number from an empty range")
+        }
+
+        low: Int64 = range.min() as Int64
+        high: Int64 = (range.max() - 1) as Int64
+        value = self.int_between(low, high, self.likely_int(low, high)).to_int_wrapping()
+        self.show[Int](value)
+    }
+
+    /// A number from `low` to `high`, both included.
+    float_in: function (self, low: Float64, high: Float64) value: Float64 {
+        if not (low <= high) {
+            @panic($"there is no number from {low} to {high}")
+        }
+
+        value = self.float_between(low, high, .Between)
+        self.show[Float64](value)
+    }
+
+    /// Any `Float64`: infinities, `-0.0` and `NAN` too.
+    strange_float: function (self) value: Float64 {
+        kind: Uint64 = self.choose(4, if self.random.next() % 4 == 0 then 1 + self.random.next() % 4 else 0)
+
+        value =
+            if kind == 1 then Float64.INFINITY
+            else if kind == 2 then Float64.NEG_INFINITY
+            else if kind == 3 then -0.0
+            else if kind == 4 then Float64.NAN
+            else self.float_between(-MOST_WHOLE, MOST_WHOLE, .Any)
+
+        self.show[Float64](value)
+    }
+
+    /// One of the items of `list`, the first of them for the simplest. Panics when it has none.
+    pick[T]: function (self, list: readonly List[T]) item: readonly T {
+        if list.get_count() == 0 {
+            @panic("a made-up item of an empty list")
+        }
+
+        item = ref list.read(self.int_in(Range.of(0, list.get_count())))
+    }
+
+    /// Says that these values don't go together, so this input doesn't count. `return` after it.
+    /// When nearly all are refused, the test fails: make up fitting ones then.
+    refuse: function (self, why: Format) nothing {
+        self.refusal = .Some(String.new(why))
+    }
+
+    private {
+        new: function () MadeUp => MadeUp {
+            given = List[Uint64].new()
+            is_only_given = false
+            choices = List[Choice].new()
+            stretches = List[Stretch].new()
+            floats = List[FloatStretch].new()
+            levels = List[ListLevel].new()
+            depth = 0
+            expected = TypeName.UNKNOWN
+            random = Random.seeded(0)
+            size = 0
+            is_shown = false
+            refusal = .None
+        }
+
+        // Starts input `index` of the `call`th `for_any` of a test.
+        begin_input: function (self, seed: Int, call: Int, index: Int) nothing {
+            self.begin()
+            self.given.clear()
+            self.is_only_given = false
+            self.random = Random.seeded(mixed(mixed(seed, call), index))
+            self.size = index.min(MOST_SIZE)
+        }
+
+        // Starts the input that `given` makes.
+        begin_given: function (self, given: List[Uint64]) nothing {
+            self.begin()
+            self.given = given
+            self.is_only_given = true
+        }
+
+        begin: function (self) nothing {
+            self.choices.clear()
+            self.stretches.clear()
+            self.floats.clear()
+            self.levels.clear()
+            self.is_shown = false
+            self.refusal = .None
+        }
+
+        // Whether what nothing says is 0, and not random.
+        is_simplest: function (self: readonly MadeUp) Bool =>
+            self.is_only_given or self.size == 0 or self.choices.get_count() >= MOST_CHOICES
+
+        // The next choice, from 0 to `most`. It is `likely` when nothing says another.
+        choose: function (self, most: Uint64, likely: Uint64) value: Uint64 {
+            index: Int = self.choices.get_count()
+
+            value =
+                if index < self.given.get_count() then self.given.get(index).min(most)
+                else if self.is_simplest() then 0
+                else likely.min(most)
+
+            self.choices.add(Choice { value = value, most = most })
+        }
+
+        // `any`, failing when `load` refuses what is made up each time.
+        try_any[T]: function (self) value: T else why: LoadError {
+            start: Marks = self.marks()
+            cuts: Int = 0
+
+            loop {
+                self.levels.clear()
+                self.depth = 0
+                self.expected = TypeName.of(@type_name(T))
+                from: Loader = Loader.over[MadeUp](ref self, ref made_up_loader)
+
+                value = from.value[T]() else -> reason: LoadError {
+                    if cuts < MOST_CUTS and self.cut_item(start) {
+                        cuts += 1
+                        continue
+                    }
+
+                    why = reason
+                    fail
+                }
+
+                return
+            }
+        }
+
+        // Cuts the list item out that was being made, and goes back to where
+        // the value began: whether there was one.
+        cut_item: function (self, start: Marks) was_there: Bool {
+            was_there = false
+            at: Int = self.stretches.get_count()
+
+            loop if at > start.stretches and not was_there {
+                at -= 1
+                stretch: Stretch = self.stretches.read(at)
+                was_there = stretch.is_open() and stretch.type.is_unknown()
+            }
+
+            if not was_there {
+                return
+            }
+
+            first: Int = self.stretches.read(at).from
+            rest: List[Uint64] = List[Uint64].new()
+            index: Int = 0
+
+            loop if index < first {
+                rest.add(self.choices.read(index).value)
+                index += 1
+            }
+
+            index = self.choices.get_count()
+
+            loop if index < self.given.get_count() {
+                rest.add(self.given.read(index))
+                index += 1
+            }
+
+            self.given = rest
+            self.go_back(start)
+        }
+
+        marks: function (self: readonly MadeUp) Marks => Marks {
+            choices = self.choices.get_count()
+            stretches = self.stretches.get_count()
+            floats = self.floats.get_count()
+        }
+
+        go_back: function (self, to: Marks) nothing {
+            self.choices.remove_range(Range.of(to.choices, self.choices.get_count()))
+            self.stretches.remove_range(Range.of(to.stretches, self.stretches.get_count()))
+            self.floats.remove_range(Range.of(to.floats, self.floats.get_count()))
+        }
+
+        // A number from `low` to `high`, the nearest to 0 for the simplest.
+        int_between: function (self, low: Int64, high: Int64, likely: Int64) value: Int64 {
+            if low > 0 {
+                offset: Uint64 = self.choose(distance(low, high), distance(low, likely))
+                value = low.wrapping_add(offset.to_int64_wrapping())
+                return
+            }
+
+            if high < 0 {
+                offset: Uint64 = self.choose(distance(low, high), distance(likely, high))
+                value = high.wrapping_subtract(offset.to_int64_wrapping())
+                return
+            }
+
+            up: Uint64 = distance(0, high)
+            down: Uint64 = distance(low, 0)
+            is_below: Bool = likely < 0
+            likely_size: Uint64 = if is_below then distance(likely, 0) else distance(0, likely)
+            size: Uint64 = self.choose(up.max(down), likely_size)
+
+
+            // Always a choice, so that a number doesn't get simpler by being the only one of its
+            // size, and stays below 0 when its size gets less.
+            says_below: Bool = self.choose(if size > 0 then 1 else 0, if is_below then 1 else 0) == 1
+            is_negative: Bool = size > up or (says_below and size <= down)
+
+            if size > 0 {
+                // What it is, not what was asked for: only one may be possible.
+                self.choices.get(self.choices.get_count() - 1).value = if is_negative then 1 else 0
+            }
+
+            value = if is_negative then (0 as Int64).wrapping_subtract(size.to_int64_wrapping()) else size.to_int64_wrapping()
+        }
+
+        // A number for `int_between`: often a small one or one that is known
+        // for trouble.
+        likely_int: function (self, low: Int64, high: Int64) value: Int64 {
+            room: Uint64 = distance(low, high)
+            kind: Uint64 = self.random.next() % 16
+            some: Uint64 = self.random.next()
+
+            if kind == 0 {
+                value = low
+            } else if kind == 1 {
+                value = high
+            } else if room < 1000 {
+                value = low.wrapping_add((some % (room + 1)).to_int64_wrapping())
+            } else {
+                // Beside a power of two, or small, or of any length.
+                size: Uint64 = if kind < 4 then power_of_two(some % 63) + some / 64 % 3 - 1
+                    else if kind < 11 then some % (self.size.max(1) * 4).to_uint64_wrapping()
+                    else some / power_of_two(self.random.next() % 63)
+
+                value = (size / 2).to_int64_wrapping()
+
+                if low < 0 and self.random.bool() {
+                    value = 0 - value
+                }
+
+                value = value.max(low).min(high)
+            }
+        }
+
+        // `int_between` for a `Uint64`, which may be more than an `Int64` is.
+        uint_to: function (self, most: Uint64) value: Uint64 {
+            kind: Uint64 = self.random.next() % 16
+            some: Uint64 = self.random.next()
+
+            likely: Uint64 =
+                if kind == 0 then most
+                else if most < 1000 then some % (most + 1)
+                else if kind < 4 then power_of_two(some % 64).wrapping_add(some / 64 % 3).wrapping_subtract(1)
+                else if kind < 11 then some % (self.size.max(1) * 2).to_uint64_wrapping()
+                else some / power_of_two(self.random.next() % 64)
+
+            value = self.choose(most, likely)
+        }
+
+        // A number from `low` to `high`. The first choice says with how many
+        // digits after the point, so that the simplest is one a person would write.
+        float_between: function (self, low: Float64, high: Float64, kind: FloatKind) value: Float64 {
+            start: Int = self.choices.get_count()
+            some: Uint64 = self.random.next()
+            is_any: Bool = kind != .Between
+
+            likely: Uint64 =
+                if is_any then (if some % 8 < 3 then 0 else (some % 8 - 2).min(4))
+                else (if some % 8 < 3 then some % 8 else 4)
+
+            digits: Uint64 = self.choose(4, likely)
+            value = low
+
+            loop if digits < 4 {
+                wholes: WholeRange = WholeRange.of(low, high, digits)
+
+                if wholes.is_there() {
+                    whole: Int64 = self.int_between(wholes.low, wholes.high, self.likely_int(wholes.low, wholes.high))
+                    value = (whole.to_float64_rounded() / ten_to(digits)).max(low).min(high)
+                    break
+                }
+
+                digits += 1
+            }
+
+            if digits == 4 {
+                value = match kind {
+                    .Between => self.fraction_between(low, high)
+                    .Any => self.either_sign(finite(self.uint_bits(0x7FFFFFFFFFFFFFFF)))
+                    .AnySingle => self.either_sign(finite_single(self.uint_bits(0x7FFFFFFF)) as Float64)
+                }
+            }
+
+            self.floats.add(FloatStretch {
+                from = start
+                to = self.choices.get_count()
+                value = value
+                low = low
+                high = high
+            })
+        }
+
+        uint_bits: function (self, most: Uint64) Uint64 => self.choose(most, self.random.next() % most)
+
+        // As many choices as `int_between` takes for the same range, so that a whole number is
+        // simpler than one that isn't.
+        fraction_between: function (self, low: Float64, high: Float64) value: Float64 {
+            parts: Uint64 = 9007199254740992
+            likely: Uint64 = self.random.next() % (parts + 1)
+            share: Float64 = self.choose(parts, likely).to_float64_rounded() / parts.to_float64_rounded()
+
+            value =
+                if low > 0.0 or high < 0.0 then low + share * (high - low)
+                else if self.choose(1, self.random.next() % 2) == 1 then share * low
+                else share * high
+
+            value = value.max(low).min(high)
+        }
+
+        either_sign: function (self, size: Float64) Float64 =>
+            if self.choose(1, self.random.next() % 2) == 1 then -size else size
+
+        // How many items a list is likely to have.
+        likely_count: function (self) count: Int {
+            count = (self.random.next() % (self.size.max(1).to_uint64_wrapping() + 1)).to_int_wrapping()
+
+            // Lists in lists would be too many together.
+            around: Int = self.levels.get_count().max(self.depth - 1)
+
+            loop if around > 0 and count > 0 {
+                count = count / 3
+                around -= 1
+            }
+        }
+
+        scalar: function (self) value: Scalar {
+            some: Uint64 = self.random.next()
+            kind: Uint64 = some % 16
+            place: Uint64 = some / 16
+
+            likely: Uint64 =
+                if kind < 8 then place % 26
+                else if kind < 12 then place % PLAIN_COUNT
+                else if kind < 15 then PLAIN_COUNT + place % (SCALAR_COUNT - PLAIN_COUNT)
+                else SCALAR_COUNT + place % 0x10F800
+
+            value = scalar_at(self.choose(SCALAR_COUNT + 0x10F7FF, likely))
+        }
+
+        // Writes `value` as Lilac code, when the input is shown.
+        show[T]: function (self, value: readonly T) nothing {
+            if self.is_shown {
+                write_error($"    {TypeName.of(@type_name(T))}: {code_of[T](value)}\n")
+            }
+        }
+
+        open: function (self, kind: TypeName, from: Int) nothing {
+            self.stretches.add(Stretch { type = kind, from = from, to = -1 })
+        }
+
+        // Ends the stretch that was begun last and hasn't ended.
+        close: function (self) nothing {
+            at: Int = self.stretches.get_count()
+
+            loop if at > 0 {
+                at -= 1
+
+                if self.stretches.read(at).is_open() {
+                    self.stretches.get(at).to = self.choices.get_count()
+                    return
+                }
+            }
+        }
+
+        // What a `Loader` asks for. It all goes well: only a type's own `load` refuses.
+
+        begin_value: function (self, type_name: @byte_buffer) is_done: Bool {
+            self.open(TypeName.of(type_name), self.choices.get_count())
+            self.depth += 1
+            is_done = true
+        }
+
+        end_value: function (self) is_done: Bool {
+            self.close()
+            self.depth -= 1
+            is_done = true
+        }
+
+        one_value: function (self, type_name: @byte_buffer) is_done: Bool {
+            name: TypeName = TypeName.of(type_name)
+
+            // Else it is a kind of value, such as `a list`.
+            if name.is_type() {
+                self.expected = name
+            }
+
+            is_done = true
+        }
+
+        variant: function (
+            self,
+            names: ref function (index: Int) @byte_buffer,
+            index: ref Int
+        ) is_done: Bool {
+            count: Int = 0
+
+            loop if (names(count) as UnsafeSlice[Byte]).get_count() > 0 {
+                count += 1
+            }
+
+            most: Uint64 = (count - 1).to_uint64_wrapping()
+
+            // The first one more often the deeper, for a type that holds itself: it is the one
+            // that the smallest values have.
+            depth: Uint64 = self.depth.to_uint64_wrapping()
+            some: Uint64 = self.random.next()
+            likely: Uint64 = if some % (depth + 3) < 3 then self.random.next() % (most + 1) else 0
+            index = self.choose(most, likely).to_int_wrapping()
+            is_done = true
+        }
+
+        field: function (
+            self,
+            _name: @byte_buffer,
+            type_name: @byte_buffer,
+            is_there: ref Bool
+        ) is_done: Bool {
+            self.expected = TypeName.of(type_name)
+            is_there = true
+            is_done = true
+        }
+
+        begin_list: function (self, count: ref Optional[Int]) is_done: Bool {
+            type: TypeName = unwrapped(self.expected)
+            level: ListLevel = ListLevel { type = type, kind = .Items, index = 0, goal = 0 }
+
+            if type.is("Array") {
+                level.kind = .Exact
+                level.goal = type.argument(1).number()
+            } else if self.levels.last() -> outer: ref ListLevel {
+                // A `Map` is a list of pairs, each a list of two.
+                if outer.type.is("Map") and self.expected.is("Map") and outer.kind == .Items {
+                    level.kind = .Pair
+                    level.goal = 2
+                }
+            }
+
+            if level.kind == .Items {
+                level.goal = self.likely_count()
+            }
+
+            self.levels.add(level)
+            count = .None
+            is_done = true
+        }
+
+        next_item: function (self, has_more: ref Bool) is_done: Bool {
+            has_more = self.goes_on()
+
+            if self.levels.last() -> level: ref ListLevel {
+                if has_more {
+                    level.index += 1
+
+                    // A pair of a `Map` is told by its place.
+                    is_entry: Bool = level.kind == .Items and level.type.is("Map")
+                    place: Int = if level.kind == .Pair then level.index - 1 else 0
+                    self.expected = if is_entry then level.type else level.type.argument(place)
+                }
+            }
+
+            if not has_more {
+                self.levels.remove(self.levels.get_count() - 1)
+            }
+
+            is_done = true
+        }
+
+        next_key: function (self, key: ref Optional[String]) is_done: Bool {
+            has_more: Bool = false
+            self.next_item(ref has_more)
+            key = .None
+
+            if has_more {
+                key = .Some(self.make_text(false))
+
+                if self.levels.last() -> level: ref ListLevel {
+                    self.expected = level.type.argument(1)
+                }
+            }
+
+            is_done = true
+        }
+
+        // Whether the list has another item. A choice says so before each, so
+        // that cutting the choices of an item cuts the item.
+        goes_on: function (self) has_more: Bool {
+            level: ListLevel = self.levels.read(self.levels.get_count() - 1)
+            is_there: Bool = level.index < level.goal
+
+            if level.kind != .Items {
+                has_more = is_there
+                return
+            }
+
+            if level.index > 0 {
+                self.close()
+            }
+
+            start: Int = self.choices.get_count()
+            has_more = self.choose(1, if is_there then 1 else 0) == 1
+
+            if has_more {
+                self.open(TypeName.UNKNOWN, start)
+            }
+        }
+
+        bool: function (self, value: ref Bool) is_done: Bool {
+            value = self.choose(1, self.random.next() % 2) == 1
+            is_done = true
+        }
+
+        int: function (self, size: Int, value: ref Int64) is_done: Bool {
+            low: Int64 = Int64.MIN
+            high: Int64 = Int64.MAX
+            bytes: Int = if size == 0 then (@size_of(Int) as Int) else size
+
+            if bytes < 8 {
+                high = power_of_two((bytes * 8 - 1).to_uint64_wrapping()).to_int64_wrapping() - 1
+                low = -high - 1
+            }
+
+            value = self.int_between(low, high, self.likely_int(low, high))
+            is_done = true
+        }
+
+        uint: function (self, size: Int, value: ref Uint64) is_done: Bool {
+            bytes: Int = if size == 0 then (@size_of(Int) as Int) else size
+
+            most: Uint64 =
+                if bytes >= 8 then Uint64.MAX
+                else power_of_two((bytes * 8).to_uint64_wrapping()) - 1
+
+            value = self.uint_to(most)
+            is_done = true
+        }
+
+        float: function (self, value: ref Float64) is_done: Bool {
+            value = self.float_between(-MOST_WHOLE, MOST_WHOLE, .Any)
+            is_done = true
+        }
+
+        float32: function (self, value: ref Float32) is_done: Bool {
+            wide: Float64 = self.float_between(-MOST_WHOLE_SINGLE, MOST_WHOLE_SINGLE, .AnySingle)
+            value = wide.to_float32_rounded()
+            is_done = true
+        }
+
+        text: function (self, value: ref String) is_done: Bool {
+            type: TypeName = unwrapped(self.expected)
+            value = self.make_text(type.is("Character") or type.is("Scalar"))
+            is_done = true
+        }
+
+        make_text: function (self, is_one: Bool) text: String {
+            text = ""
+
+            if is_one {
+                text.add($"{self.scalar()}")
+                return
+            }
+
+            goal: Int = self.likely_count()
+            index: Int = 0
+
+            loop {
+                start: Int = self.choices.get_count()
+
+                if self.choose(1, if index < goal then 1 else 0) == 0 {
+                    break
+                }
+
+                self.open(TypeName.UNKNOWN, start)
+                text.add($"{self.scalar()}")
+                self.close()
+                index += 1
+            }
+        }
+
+        // Bytes are a list of numbers here, so that each can be cut.
+        blob: function (self, value: ref Optional[List[Byte]]) is_done: Bool {
+            value = .None
+            is_done = true
+        }
+
+        begin_some: function (self, _may_be_none: Bool, is_there: ref Bool) is_done: Bool {
+            // Fewer the deeper, so that a type that holds itself ends.
+            depth: Uint64 = self.depth.to_uint64_wrapping()
+            likely: Uint64 = if self.random.next() % (depth + 3) < 2 then 1 else 0
+            is_there = self.choose(1, likely) == 1
+            self.expected = unwrapped(self.expected).argument(0)
+            is_done = true
+        }
+
+        end_some: function (self, _may_be_none: Bool) is_done: Bool {
+            is_done = true
+        }
+
+        begin_map: function (self) is_done: Bool {
+            type: TypeName = unwrapped(self.expected)
+            goal: Int = self.likely_count()
+            self.levels.add(ListLevel { type = type, kind = .Items, index = 0, goal = goal })
+            is_done = true
+        }
+
+        problem: function (self) LoadProblem => .Refused("it can't be made up")
+
+        position: function (self) String => ""
+    }
+}
+
+private {
+    // How many choices one input has at most.
+    MOST_CHOICES: Int => 4096
+
+    // How many list items are cut out of one value because `load` refuses them.
+    MOST_CUTS: Int => 200
+
+    // How large inputs grow: about the items of a list.
+    MOST_SIZE: Int => 24
+
+    // The whole numbers that a `Float64` and a `Float32` have all of.
+    MOST_WHOLE: Float64 => 9007199254740992.0
+    MOST_WHOLE_SINGLE: Float64 => 16777216.0
+
+    // How many choices there are for `PLAIN_SCALARS`, and with `ODD_SCALARS`.
+    PLAIN_COUNT: Uint64 => 95
+    SCALAR_COUNT: Uint64 => 121
+
+    Choice: structure {
+        value: Uint64
+        most: Uint64
+    }
+
+    // The choices that made one value or one item of a list, which can go
+    // together. The end is -1 until it is known.
+    Stretch: structure {
+        type: TypeName
+        from: Int
+        to: Int
+
+        is_open: function (self: readonly Stretch) Bool => self.to < 0
+    }
+
+    // The choices that made a float, for the search to try one that is
+    // written with fewer digits.
+    FloatStretch: structure {
+        from: Int
+        to: Int
+        value: Float64
+        low: Float64
+        high: Float64
+    }
+
+    FloatKind: either {
+        Between
+        Any
+        AnySingle
+    }
+
+    LevelKind: either {
+        // As many as are made up.
+        Items
+        // `goal` of them, no more and no fewer.
+        Exact
+        // A key and its value.
+        Pair
+    }
+
+    ListLevel: structure {
+        // The type of the list, or of the map.
+        type: TypeName
+        kind: LevelKind
+        index: Int
+        goal: Int
+    }
+
+    // How much a `MadeUp` had made at some time.
+    Marks: structure {
+        choices: Int
+        stretches: Int
+        floats: Int
+    }
+
+    // The whole numbers which, divided by a power of ten, are in some range.
+    WholeRange: structure {
+        low: Int64
+        high: Int64
+
+        of: function (low: Float64, high: Float64, digits: Uint64) range: WholeRange {
+            scale: Float64 = ten_to(digits)
+            first: Float64 = (low * scale).ceil().max(-MOST_WHOLE).min(MOST_WHOLE)
+            last: Float64 = (high * scale).floor().max(-MOST_WHOLE).min(MOST_WHOLE)
+
+            range = WholeRange {
+                low = first.to_int64_truncated()
+                high = last.to_int64_truncated()
+            }
+        }
+
+        is_there: function (self: readonly WholeRange) Bool => self.low <= self.high
+    }
+
+    // How far `high` is above `low`.
+    distance: function (low: Int64, high: Int64) Uint64 =>
+        high.wrapping_subtract(low).to_uint64_wrapping()
+
+    power_of_two: function (exponent: Uint64) Uint64 =>
+        (1 as Uint64).to_bits().shift_left(exponent.to_int_wrapping()).to_uint64()
+
+    ten_to: function (digits: Uint64) Float64 =>
+        if digits == 0 then 1.0
+        else if digits == 1 then 10.0
+        else if digits == 2 then 100.0
+        else 1000.0
+
+    // The float of these bits, or one half as far along where that is none.
+    finite: function (bits: Uint64) value: Float64 {
+        value = Float64.from_bits(bits)
+
+        if not value.is_finite() {
+            value = Float64.from_bits(bits - 4611686018427387904)
+        }
+    }
+
+    finite_single: function (bits: Uint64) value: Float32 {
+        narrow: Uint32 = bits.to_uint32_wrapping()
+        value = Float32.from_bits(narrow)
+
+        if not value.is_finite() {
+            value = Float32.from_bits(narrow - 1073741824)
+        }
+    }
+
+    mixed: function (seed: Int, next: Int) Int =>
+        Random.seeded(seed.wrapping_multiply(1000003).wrapping_add(next)).next().to_int_wrapping()
+
+    // What is in a `Box`, which says nothing of itself when it is loaded.
+    unwrapped: function (type: TypeName) inner: TypeName {
+        inner = type
+
+        loop if inner.is("Box") {
+            inner = inner.argument(0)
+        }
+    }
+
+    // The scalar of a choice: the letters first, since they are easiest to
+    // read, then what makes trouble, then all there are.
+    scalar_at: function (choice: Uint64) value: Scalar {
+        value = 'a'
+
+        if choice < SCALAR_COUNT {
+            all: String = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,!?-_:;'\"()[]{}<>/\\|@#$%^&*+=~`\n\t\r\0\u{e9}\u{df}\u{130}\u{3a3}\u{3c2}\u{301}\u{308}\u{200d}\u{fe0f}\u{1f600}\u{1f468}\u{1f3fd}\u{1f1e9}\u{1f1ea}\u{4e2d}\u{d55c}\u{1100}\u{5d0}\u{202e}\u{2028}\u{a0}\u{feff}"
+            scalars: StringScalarView = all.scalars()
+            left: Uint64 = choice
+
+            loop if scalars.next() -> next: Scalar {
+                if left == 0 {
+                    value = next
+                    return
+                }
+
+                left -= 1
+            }
+
+            return
+        }
+
+        number: Uint64 = choice - SCALAR_COUNT
+
+        // Past the surrogates.
+        if number >= 0xD800 {
+            number += 0x800
+        }
+
+        value = if Scalar.from(number.to_uint32_wrapping()) -> found: Scalar then found else Scalar.REPLACEMENT
+    }
+
+    made_up_loader: LoaderTable[MadeUp] = LoaderTable[MadeUp] {
+        begin = ref MadeUp.begin_value
+        end = ref MadeUp.end_value
+        one_value = ref MadeUp.one_value
+        variant = ref MadeUp.variant
+        field = ref MadeUp.field
+        begin_list = ref MadeUp.begin_list
+        next_item = ref MadeUp.next_item
+        begin_map = ref MadeUp.begin_map
+        next_key = ref MadeUp.next_key
+        bool = ref MadeUp.bool
+        int = ref MadeUp.int
+        uint = ref MadeUp.uint
+        float = ref MadeUp.float
+        float32 = ref MadeUp.float32
+        text = ref MadeUp.text
+        blob = ref MadeUp.blob
+        begin_some = ref MadeUp.begin_some
+        end_some = ref MadeUp.end_some
+        problem = ref MadeUp.problem
+        position = ref MadeUp.position
+    }
+}

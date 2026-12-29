@@ -129,6 +129,72 @@ test result: ok. 4 passed; 0 failed; 0 filtered out; 120 skipped, since nothing 
 A failed test runs every time, and so does one that reads something outside
 your program, such as a file or the time. `--all` runs every test.
 
+## Trying many inputs
+
+A test like those above checks the cases you thought of. Bugs like the ones
+you didn't. `for_any` makes inputs up, a hundred of them, and you write what
+has to be true of every one:
+
+```lilac
+test "a list turned around twice is as before" {
+    for_any((names: List[String]) {
+        turned: List[String] = names
+        turned.reverse()
+        turned.reverse()
+        expect(turned == names)
+    })
+}
+```
+
+The type after the name says what to make up. It can be any type that can be
+saved to a file, so a structure of your own works with nothing more to
+write. The first input is the simplest there is (here, a list with nothing in
+it), and they grow from there.
+
+Here is one that's wrong. It says that sorting keeps a list as long as it was, and that the
+first number is then the smallest:
+
+```lilac
+test "the first number after sorting is the smallest" {
+    for_any((numbers: List[Int]) {
+        numbers.sort()
+        expect(numbers.get(0) <= numbers.get(numbers.get_count() - 1))
+    })
+}
+```
+
+```text,varies
+---- test "the first number after sorting is the smallest" at main.lilac:14:6 ----
+with this made-up input:
+    input: List[Int] = List[Int].new()
+panic: Tried to get index 0 when the list only has 0
+```
+
+An empty list has no first number. When an input fails, `lilac test` looks for the
+smallest one that fails in the same place, and shows it as code. Paste
+it into a test of its own, and you have the bug to work on, and a test that it stays fixed.
+
+When not every value makes sense, take what you need from a `MadeUp` with `for_any_from`:
+
+```lilac
+test "a percentage is never more than a hundred" {
+    for_any_from((from: ref MadeUp) {
+        total: Int = from.int_in(Range.of(1, 1000))
+        part: Int = from.int_in(Range.of(0, total + 1))
+        expect(part * 100 / total <= 100)
+    })
+}
+```
+
+The inputs are the same every time, so a test that passes keeps passing until
+the code changes. Before a release, try others: `lilac test --seed=7`, or
+`lilac test --inputs=10000` for more of them. What `for_any`'s block changes outside of itself is still changed
+for the next input, so start fresh inside it.
+
+What's worth writing down like this? Doing something and undoing it (save and load, add and
+remove). Doing it twice where once is enough (sorting, trimming). And a
+quick way against a slow, obvious one.
+
 ## Testing private code
 
 A test belongs to the namespace of its file, so it can use that
@@ -218,6 +284,8 @@ runs: write one test per panic.
 - `test "name" { ... }` declares a test; `Standard.Testing`'s `expect`,
   `expect_with`, `expect_equal[T]` and `expect_text` check results,
   `expect_panic` expects a panic, and `fail_with` fails a test outright.
+- `for_any` tries a test with a hundred made-up inputs, and a failure shows the
+  smallest one that fails, as code.
 - `lilac test` builds and runs every test of your project, each on its
   own, but for those that passed before and that nothing has changed for;
   `--filter` picks some, and `--all` runs all.

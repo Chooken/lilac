@@ -280,6 +280,12 @@ In Debug, a program whose threads all wait on each other panics.
 What a `test` calls: `expect`, `expect_equal`, `expect_text`, `expect_with`,
 `expect_panic`, `expect_check_failed`, `fail_with`. `lilac test` runs them.
 
+- `for_any((names: List[String]) { ... })` tries a block with a hundred made-up inputs of any type that can be saved, and
+  a failure shows the smallest input that fails, as code.
+- `for_any_from((from: ref MadeUp) { ... })` takes values one by one, in the ranges that fit: `int_in`, `float_in`, `pick`,
+  `any[T]`, `strange_float`. `refuse` says that some don't go together.
+- `set_input_count` asks for more inputs in one test.
+
 ## `Standard.Heap` and `Standard.Memory`
 
 Lists, strings and boxes allocate by themselves, so most programs name neither.

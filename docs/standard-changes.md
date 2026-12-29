@@ -905,3 +905,10 @@ and `tests/standard/src/Collections/for_each.lilac`.
 - **Fixed.** `Box` has an `==` that compares what is in it. Two boxes were equal only when they were the same one, and so was
   whatever had one in it. A test with made-up inputs (23.2) found that.
 - **Tests.** `tests/standard`'s `Equality`.
+
+## `Testing.for_any`: tests with made-up inputs
+
+- **What.** `for_any`, `for_any_from`, `MadeUp` and `set_input_count` in `Standard.Testing`.
+- **Inside.** `Os.unsafe_spawn_in_turn` starts a thread that has its turn while its starter waits.
+- **Why.** Roadmap 23.2, `docs/made-up-inputs-plan.md`.
+- **Tests.** `tests/standard`'s `MadeUp` and `Math`, `crates/lilac-cli/tests/made_up_inputs.rs`.

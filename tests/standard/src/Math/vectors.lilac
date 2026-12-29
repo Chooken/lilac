@@ -41,12 +41,10 @@ test "a vector is laid out as its numbers" {
 }
 
 test "products, lengths and distances" {
-    samples: Samples = Samples.new(1)
 
-    count: Int = SAMPLES
-    loop if count > 0 {
-        a: Vector3 = samples.vector3()
-        b: Vector3 = samples.vector3()
+    for_many((from: ref MadeUp) {
+        a: Vector3 = any_vector3(ref from)
+        b: Vector3 = any_vector3(ref from)
 
         // Each sum of three rounded products is within 2^-22 of the sum of their sizes.
         sizes: Float64 = Vector3.dot(a.abs(), b.abs()) as Float64
@@ -62,11 +60,9 @@ test "products, lengths and distances" {
         length: Float64 = Float64.sqrt(exact_dot(a, a))
         expect_equal(a.length(), length as Float32)
         expect_equal(Vector3.distance(a, Vector3.ZERO), length as Float32)
-        expect_near(a.normalized().length(), 1.0, 0.0000001)
+        expect_near(a.normalized().length(), if a == Vector3.ZERO then 0.0 else 1.0, 0.0000001)
         expect_near(Vector3.squared_distance(a, b), exact_dot(a - b, a - b), 0.02)
-
-        count -= 1
-    }
+    })
 }
 
 test "a direction is found for tiny and huge vectors, and never a NaN" {
@@ -92,16 +88,17 @@ test "turning on a plane goes from X to Y" {
     expect_equal(Vector2.angle_between(Vector2.Y, Vector2.X), -quarter)
     expect_text($"{Vector2.Y.angle()} {Vector2.ZERO.angle()} {Vector2.cross(Vector2.X, Vector2.Y)}", "1.5707964 0 1")
 
-    samples: Samples = Samples.new(2)
-    count: Int = SAMPLES
-    loop if count > 0 {
-        a: Vector2 = samples.vector2()
-        angle: Float32 = samples.number(-3.0, 3.0)
+    for_many((from: ref MadeUp) {
+        a: Vector2 = any_vector2(ref from)
+        angle: Float32 = any_number(ref from, -3.0, 3.0)
         turned: Vector2 = a.rotated(angle)
         expect_near(turned.length(), a.length() as Float64, 0.00005)
-        expect_near(Vector2.angle_between(a, turned), angle as Float64, 0.00001)
-        count -= 1
-    }
+
+        // `ZERO` points nowhere.
+        if a != Vector2.ZERO {
+            expect_near(Vector2.angle_between(a, turned), angle as Float64, 0.00001)
+        }
+    })
 }
 
 test "angles in space" {

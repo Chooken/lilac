@@ -1,0 +1,359 @@
+// Tests that try many made-up inputs. `docs/made-up-inputs-plan.md` says how the parts work together.
+
+using Standard
+using Standard.Collections
+using Standard.Heap as Heap
+using Standard.Io as Io
+using Standard.Os as Os
+using Standard.Saving
+
+/// Tries `body` with a hundred made-up inputs, from the simplest there is to larger ones. It says
+/// what is so for every one of them:
+///
+/// ```
+/// test "a list turned around twice is as before" {
+///     for_any((names: List[String]) {
+///         turned: List[String] = names
+///         turned.reverse()
+///         turned.reverse()
+///         expect(turned == names)
+///     })
+/// }
+/// ```
+///
+/// When one fails, `lilac test` looks for the smallest that fails in the same
+/// place, and shows it as code to paste into a test of its own.
+///
+/// `T` is any type that can be saved, with nothing written for it (`Saving.Saver`). For several
+/// values, make a structure with a field for each. Where not every value will do, or for a type that can't be saved,
+/// use [`for_any_from`].
+///
+/// The inputs are the same each time. `lilac test --seed=7` tries others, and `--inputs=10000` more.
+/// So `body` has to do the same each time too: what it changes outside of itself is still
+/// changed when it gets the next input.
+for_any[T]: function (body: scoped function (value: T) nothing) nothing {
+    run: InputRun = InputRun.start()
+
+    loop if run.next() {
+        value: T = run.made().try_any[T]() else -> why: LoadError {
+            run.made().refuse($"{why}")
+            continue
+        }
+
+        if run.is_shown() {
+            write_error($"with this made-up input:\n    input: {TypeName.of(@type_name(T))} = {code_of[T](value)}\n")
+        }
+
+        run.begin_body()
+        body(@move(value))
+        run.end_body()
+    }
+}
+
+/// `for_any`, where `body` takes each value it needs from `from`, in the range that fits:
+///
+/// ```
+/// test "a percentage is never more than a hundred" {
+///     for_any_from((from: ref MadeUp) {
+///         total: Int = from.int_in(Range.of(1, 1000))
+///         part: Int = from.int_in(Range.of(0, total + 1))
+///         expect(part * 100 / total <= 100)
+///     })
+/// }
+/// ```
+///
+/// Functions that make a value of your own from a `ref MadeUp` can be shared by tests. What is
+/// shown of a failure is what `from` gave, in order.
+for_any_from: function (body: scoped function (from: ref MadeUp) nothing) nothing {
+    run: InputRun = InputRun.start()
+
+    loop if run.next() {
+        if run.is_shown() {
+            write_error("with these made-up values:\n")
+            run.made().is_shown = true
+        }
+
+        run.begin_body()
+        body(ref run.made())
+        run.end_body()
+    }
+}
+
+/// How many inputs each [`for_any`] after this in the test tries, in place of a hundred. For
+/// what is quick and has many cases. `lilac test --inputs=` still says another number.
+set_input_count: function (count: Int) nothing {
+    if current_session() -> test: ref TestSession {
+        if not test.is_count_asked {
+            test.count = count
+        }
+    }
+}
+
+private {
+    // What `lilac test` asked for.
+    TryMode: either {
+        // Every input there is to try.
+        All
+        // Only `target`, and to show it.
+        Show
+        // Only `target`, in a thread of its own, for the search of a smaller one.
+        Search
+    }
+
+    // One input of a test.
+    InputTarget: structure {
+        // Which `for_any` of the test, counting from 0.
+        call: Int
+        // Which of its inputs, or -1 for the one that `choices` make.
+        index: Int
+        choices: List[Uint64]
+    }
+
+    // What a run of one test needs to know of its made-up inputs. It is there to the end of the
+    // program, so also after a panic.
+    TestSession: structure {
+        // The whole test, for the search to run again.
+        test: ref function () nothing
+        // Whether the search has begun, and this is one of its tries.
+        is_searching: Bool
+        mode: TryMode
+        seed: Int
+        count: Int
+        is_count_asked: Bool
+        // Whether `lilac test` wants to know which input is tried.
+        is_told: Bool
+        target: InputTarget
+        // How many `for_any`s there were.
+        calls: Int
+        made: MadeUp
+        // Whether the body has begun with `target`, and is through with it.
+        has_begun: Bool
+        has_ended: Bool
+
+        new: function () TestSession => TestSession {
+            test = ref no_test
+            is_searching = false
+            mode = .All
+            seed = 1
+            count = 100
+            is_count_asked = false
+            is_told = false
+            target = InputTarget { call = 0, index = -1, choices = List[Uint64].new() }
+            calls = 0
+            made = MadeUp.new()
+            has_begun = false
+            has_ended = false
+        }
+
+        // As `lilac test` wants it, which `LILAC_TEST_INPUTS` says: words such as `seed=7`, `count=500`, and
+        // `show=` or `search=` with one input. That is `0:12` for input 12 of the first `for_any`,
+        // or `0:=1,5,` for the one that these choices make.
+        asked: function () test: TestSession {
+            test = new()
+            test.is_told = true
+            words: List[String] = asked_inputs().words()
+            index: Int = 0
+
+            loop if index < words.get_count() {
+                test.ask(ref words.get(index))
+                index += 1
+            }
+        }
+
+        // Takes one word of what `lilac test` asks for.
+        ask: function (self, word: readonly String) nothing {
+            parts: List[String] = word.split("=")
+            name: String = parts.get(0)
+            value: String = word.dropping_first(name.get_count() + 1)
+
+            if name == "seed" {
+                self.seed = asked_number(value)
+            } else if name == "count" {
+                self.count = asked_number(value)
+                self.is_count_asked = true
+            } else if name == "show" or name == "search" {
+                self.mode = if name == "show" then .Show else .Search
+                self.is_told = false
+                places: List[String] = value.split(":")
+                self.target.call = asked_number(places.get(0))
+                input: String = places.get(1)
+
+                if input.remove_prefix("=") {
+                    choices: List[String] = input.split(",")
+                    index: Int = 0
+
+                    // The last one is empty.
+                    loop if index < choices.get_count() - 1 {
+                        choice: Uint64 = Uint64.parse(choices.get(index)) else {
+                            @panic($"`LILAC_TEST_INPUTS` says \"{word}\"")
+                        }
+
+                        self.target.choices.add(choice)
+                        index += 1
+                    }
+                } else {
+                    self.target.index = asked_number(input)
+                }
+            } else {
+                @panic($"`LILAC_TEST_INPUTS` says \"{word}\"")
+            }
+        }
+    }
+
+    asked_number: function (text: String) number: Int {
+        number = Int.parse(text) else {
+            @panic($"`LILAC_TEST_INPUTS` says \"{text}\" for a number")
+        }
+    }
+
+    // The address of the `TestSession` of the test that this thread runs, 0 before its first
+    // `for_any`.
+    session_address: thread_local @bit_native = 0x0
+
+    // The session of this test, which stays to the end of the program. A thread that
+    // the test started has none.
+    current_session: function () test: ref TestSession else nothing {
+        if session_address == 0x0 {
+            if current_test == 0x0 {
+                fail
+            }
+
+            asked: TestSession = TestSession.asked()
+            asked.test = @address_to_ptr(current_test) as ref function () nothing
+            kept: ref TestSession = ref Heap.get_default_allocator().unsafe_create(@move(asked))
+            session_address = @ptr_to_address(ref kept as ref unknown)
+        }
+
+        test = @address_to_ptr(session_address) as ref TestSession
+    }
+
+    no_test: function () nothing {}
+
+    // What `lilac test` says of made-up inputs, empty when it says nothing.
+    asked_inputs: function () text: String {
+        text = ""
+        room: List[Byte] = List[Byte].new()
+        size: Int = 32768
+
+        loop if room.get_count() < size {
+            room.add(0)
+        }
+
+        found: Optional[@bit_native] = Os.environment_variable("LILAC_TEST_INPUTS", (ref room.get(0)) as ref unknown as ref @bit8, size as @bit_native)
+
+        if found.get() -> length: @bit_native {
+            if (length as Int) <= size {
+                text = String.from_bytes_lossy(room.get_unsafe_slice().slice(Range.of(0, length as Int)))
+            }
+        }
+    }
+
+    write_error: function (text: Format) nothing {
+        Io.print_error(text)
+    }
+
+    // The inputs of one `for_any`.
+    InputRun: structure {
+        // The address of the session. Without one, `own` is it.
+        session: @bit_native
+        own: Optional[Box[TestSession]]
+        call: Int
+        tried: Int
+        refused: Int
+
+        start: function () run: InputRun {
+            run = InputRun { session = 0x0, own = .None, call = 0, tried = 0, refused = 0 }
+
+            if current_session() -> test: ref TestSession {
+                run.session = @ptr_to_address(ref test as ref unknown)
+            } else {
+                own: Box[TestSession] = Box[TestSession].new(TestSession.new())
+                run.session = @ptr_to_address(ref own.value() as ref unknown)
+                run.own = .Some(own)
+            }
+
+            run.call = run.test().calls
+            run.test().calls += 1
+
+            if run.test().mode == .Search and not run.test().is_searching and run.call == run.test().target.call {
+                run.test().is_searching = true
+                search_smaller(ref run.test())
+
+                // It was all this run was for.
+                Os.exit(0)
+            }
+        }
+
+        test: function (self: readonly InputRun) ref TestSession => @address_to_ptr(self.session) as ref TestSession
+
+        made: function (self: readonly InputRun) ref MadeUp => ref self.test().made
+
+        is_shown: function (self: readonly InputRun) Bool => self.test().mode == .Show
+
+        // Goes to the next input: whether there is one.
+        next: function (self) has_more: Bool {
+            test: ref TestSession = ref self.test()
+
+            if test.mode != .All {
+                has_more = self.tried == 0 and self.call == test.target.call
+                self.tried += 1
+
+                if has_more {
+                    self.begin_target()
+                }
+
+                return
+            }
+
+            if self.tried > 0 and test.made.refusal.is_some() {
+                self.refused += 1
+            }
+
+            // Refused ones are made up for, within reason.
+            has_more = self.tried - self.refused < test.count and self.tried < test.count * 10
+
+            if has_more {
+                self.tell($"{self.call}:{self.tried}")
+                test.made.begin_input(test.seed, self.call, self.tried)
+                self.tried += 1
+                return
+            }
+
+            self.tell("")
+
+            if (self.tried - self.refused) * 20 < self.tried {
+                reason: String = if test.made.refusal.get() -> why: String then why else "none is said"
+                @panic($"{self.refused} of {self.tried} made-up inputs were refused, so this test tried next to nothing. The last reason: {reason}")
+            }
+        }
+
+        begin_target: function (self) nothing {
+            test: ref TestSession = ref self.test()
+
+            if test.target.index >= 0 {
+                test.made.begin_input(test.seed, self.call, test.target.index)
+            } else {
+                test.made.begin_given(test.target.choices)
+            }
+        }
+
+        begin_body: function (self) nothing {
+            self.test().has_begun = true
+        }
+
+        end_body: function (self) nothing {
+            self.test().has_ended = true
+        }
+
+        // Says which input is tried next, or that none is, before anything
+        // can go wrong with it.
+        tell: function (self, input: Format) nothing {
+            if self.test().is_told {
+                write_error($"{INPUT_MARK}{input}\0")
+            }
+        }
+    }
+
+    // What `lilac test` finds the input by that a test died with.
+    INPUT_MARK: @byte_buffer => "lilac-test tries input\0"
+}

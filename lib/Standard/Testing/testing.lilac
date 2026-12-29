@@ -24,6 +24,7 @@ run: function () nothing {
 
             index: @bit_native = test_index((ref text) as ref unknown as ref @bit8, length, count)
             test: ref function () nothing = @test_function(index)
+            current_test = @ptr_to_address(test as ref unknown)
             test()
             return
         }
@@ -37,6 +38,11 @@ run: function () nothing {
         index = @i_add_native(index, 0x1)
     }
     Io.print_line($"{count} passed")
+}
+
+private {
+    // The address of the test that this thread runs, for `for_any`. 0 for none.
+    current_test: thread_local @bit_native = 0x0
 }
 
 /// Fails the test, saying `message`: for code a test must not reach.

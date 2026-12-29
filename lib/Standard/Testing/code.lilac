@@ -1,0 +1,348 @@
+// A value as Lilac code that makes it: a format for `Standard.Saving`. It is what a test with made-up
+// inputs shows, to be pasted into a test of its own.
+
+using Standard
+using Standard.Collections
+using Standard.Saving
+using Standard.Unicode as Unicode
+
+private {
+    // The code of `value`, for a place of the type `T`.
+    code_of[T]: function (value: readonly T) code: String {
+        target: CodeSaving = CodeSaving {
+            code = ""
+            expected = TypeName.of(@type_name(T))
+            levels = List[CodeLevel].new()
+        }
+
+        saver: Saver = Saver.over[CodeSaving](ref target, ref code_saver)
+        saver.value[T](value)
+        code = target.code
+    }
+
+    CodeLevelKind: either {
+        // A structure, by its fields.
+        Fields
+        // An either. What is in it comes as a field.
+        Variant
+        // One value in the place of another, or in an `Optional`.
+        One
+        // A list, a set, or a `Map` whose keys are no texts.
+        Items
+        // An entry of such a `Map`: its key and its value.
+        Pair
+        // A `Map` whose keys are texts.
+        Keys
+    }
+
+    CodeLevel: structure {
+        kind: CodeLevelKind
+        type: TypeName
+        // How many parts were written.
+        count: Int
+        // What ends it.
+        end: String
+    }
+
+    CodeSaving: structure {
+        code: String
+        // The type of the value that is written next, as far as is known.
+        expected: TypeName
+        levels: List[CodeLevel]
+
+        // Before every value: a comma between two in a list, and what a box around
+        // it needs, which says nothing of itself. `end` closes that again.
+        begin_part: function (self) end: String {
+            if self.levels.last() -> level: ref CodeLevel {
+                is_item: Bool = level.kind == .Items or level.kind == .Pair
+
+                if is_item {
+                    self.separate()
+                }
+
+                if level.kind == .Pair {
+                    self.expected = level.type.argument(level.count - 1)
+                } else if level.kind == .Items and not level.type.is("Map") {
+                    self.expected = level.type.argument(0)
+                }
+            }
+
+            end = ""
+
+            loop if self.expected.is("Box") {
+                self.code.add($"{self.expected}.new(")
+                end.add(")")
+                self.expected = self.expected.argument(0)
+            }
+        }
+
+        // One value that has no parts.
+        write: function (self, text: Format) nothing {
+            end: String = self.begin_part()
+            self.code.add($"{text}{end}")
+        }
+
+        push: function (self, kind: CodeLevelKind, type: TypeName, end: Format) nothing {
+            self.levels.add(CodeLevel {
+                kind = kind
+                type = type
+                count = 0
+                end = String.new(end)
+            })
+        }
+
+        level: function (self) ref CodeLevel => ref self.levels.get(self.levels.get_count() - 1)
+
+        separate: function (self) nothing {
+            level: ref CodeLevel = ref self.level()
+            level.count += 1
+
+            if level.count > 1 {
+                self.code.add(", ")
+            }
+        }
+
+        pop: function (self) nothing {
+            if self.levels.pop() -> level: CodeLevel {
+                self.code.add($"{level.end}")
+            }
+        }
+
+        begin: function (self, type_name: @byte_buffer) nothing {
+            end: String = self.begin_part()
+            self.push(.Fields, TypeName.of(type_name), end)
+        }
+
+        end: function (self) nothing {
+            level: ref CodeLevel = ref self.level()
+
+            if level.kind == .Fields and level.count == 0 {
+                self.code.add($"{level.type} {{}}")
+            }
+
+            self.pop()
+        }
+
+        one_value: function (self, type_name: @byte_buffer) nothing {
+            self.level().kind = .One
+            name: TypeName = TypeName.of(type_name)
+
+            // Else it is a kind of value, such as `a list`.
+            if name.is_type() {
+                self.expected = name
+            }
+        }
+
+        begin_either: function (self, _names: ref function (index: Int) @byte_buffer) nothing {}
+
+        variant_is: function (self, name: @byte_buffer, _index: Int) nothing {
+            self.level().kind = .Variant
+            self.code.add($".{name}")
+        }
+
+        field: function (self, name: @byte_buffer, type_name: @byte_buffer) nothing {
+            level: ref CodeLevel = ref self.level()
+            is_variant: Bool = level.kind == .Variant
+            self.expected = TypeName.of(type_name)
+
+            if is_variant or level.count == 0 {
+                self.code.add(if is_variant then $"(" else $"{level.type} {{ ")
+                level.end = String.new(if is_variant then $"){level.end}" else $" }}{level.end}")
+            }
+
+            if not is_variant {
+                self.separate()
+                self.code.add($"{name} = ")
+            }
+        }
+
+        begin_list: function (self, count: Int) nothing {
+            end: String = self.begin_part()
+            type: TypeName = self.expected
+
+            if self.levels.last() -> outer: ref CodeLevel {
+                if outer.kind == .Items and outer.type.is("Map") {
+                    self.code.add(".of(")
+                    self.push(.Pair, outer.type, ")")
+                    return
+                }
+            }
+
+            self.begin_items(.Items, type, count, end)
+        }
+
+        begin_map: function (self, count: Int) nothing {
+            end: String = self.begin_part()
+            self.begin_items(.Keys, self.expected, count, end)
+        }
+
+        begin_items: function (self, kind: CodeLevelKind, type: TypeName, count: Int, end: String) nothing {
+            if count == 0 {
+                self.code.add($"{type}.new()")
+                self.push(kind, type, end)
+                return
+            }
+
+            self.code.add($"{type} {{ ")
+            self.push(kind, type, $" }}{end}")
+        }
+
+        key: function (self, key: readonly String) nothing {
+            level: ref CodeLevel = ref self.level()
+
+            if level.count > 0 {
+                self.code.add(")")
+            }
+
+            self.separate()
+            self.code.add($".of({Quoted.of(key)}, ")
+            self.expected = level.type.argument(1)
+        }
+
+        end_map: function (self) nothing {
+            if self.level().count > 0 {
+                self.code.add(")")
+            }
+
+            self.pop()
+        }
+
+        bool: function (self, value: Bool) nothing {
+            self.write($"{value}")
+        }
+
+        int: function (self, value: Int64, _size: Int) nothing {
+            self.write($"{value}")
+        }
+
+        uint: function (self, value: Uint64, size: Int) nothing {
+            end: String = self.begin_part()
+            bits: Int = size * 8
+
+            if self.expected.is_bits() {
+                self.code.add($"({value} as Uint{bits}).to_bits(){end}")
+            } else {
+                self.code.add($"{value}{end}")
+            }
+        }
+
+        float: function (self, value: Float64) nothing {
+            self.write_float($"{value}", value, "Float64")
+        }
+
+        float32: function (self, value: Float32) nothing {
+            self.write_float($"{value}", value as Float64, "Float32")
+        }
+
+        write_float: function (self, digits: Format, value: Float64, type: @byte_buffer) nothing {
+            if value.is_nan() {
+                self.write($"{type}.NAN")
+                return
+            }
+
+            if value.is_infinite() {
+                self.write($"{type}.{if value > 0.0 then "INFINITY" else "NEG_INFINITY"}")
+                return
+            }
+
+            text: String = String.new(digits)
+
+            if not text.contains(".") and not text.contains("e") {
+                text.add(".0")
+            }
+
+            self.write($"{text}")
+        }
+
+        text: function (self, value: readonly String) nothing {
+            end: String = self.begin_part()
+
+            if self.expected.is("Scalar") {
+                self.code.add($"{Quoted.of_scalar(value)}{end}")
+            } else if self.expected.is("Character") {
+                self.code.add($"({Quoted.of(value)} as String).character_at(0){end}")
+            } else {
+                self.code.add($"{Quoted.of(value)}{end}")
+            }
+        }
+
+        blob: function (self, _value: MemoryView[Byte]) Bool => false
+
+        none: function (self) nothing {
+            self.write(".None")
+        }
+
+        begin_some: function (self, _may_be_none: Bool) nothing {
+            end: String = self.begin_part()
+            self.code.add(".Some(")
+            self.push(.One, self.expected, $"){end}")
+            self.expected = self.expected.argument(0)
+        }
+
+        end_some: function (self, _may_be_none: Bool) nothing {
+            self.pop()
+        }
+    }
+
+    // A text as its literal, with an escape for each scalar that doesn't show.
+    Quoted: scoped structure {
+        text: readonly String
+        quote: Scalar
+
+        of: function (text: readonly String) Quoted => Quoted { text = ref text, quote = '"' }
+
+        of_scalar: function (text: readonly String) Quoted => Quoted { text = ref text, quote = '\'' }
+
+        @format: function (self: readonly Quoted, out: ref Formatter) nothing {
+            quote: Scalar = self.quote
+            out.write($"{quote}")
+            scalars: StringScalarView = self.text.scalars()
+
+            loop if scalars.next() -> scalar: Scalar {
+                if scalar == quote or scalar == '\\' {
+                    out.write($"\\{scalar}")
+                } else if scalar == '\n' {
+                    out.write("\\n")
+                } else if scalar == '\r' {
+                    out.write("\\r")
+                } else if scalar == '\t' {
+                    out.write("\\t")
+                } else if is_seen(scalar) {
+                    out.write($"{scalar}")
+                } else {
+                    out.write($"\\u{{{(scalar.value()).hex()}}}")
+                }
+            }
+
+            out.write($"{quote}")
+        }
+    }
+
+    // Whether `scalar` shows as itself on a line of code.
+    is_seen: function (scalar: Scalar) Bool =>
+        Unicode.scalar_width(scalar.value()) > 0 and scalar.value() != 0xA0 and scalar.value() != 0x2028
+
+    code_saver: SaverTable[CodeSaving] {
+        begin = ref CodeSaving.begin
+        end = ref CodeSaving.end
+        one_value = ref CodeSaving.one_value
+        begin_either = ref CodeSaving.begin_either
+        variant = ref CodeSaving.variant_is
+        field = ref CodeSaving.field
+        begin_list = ref CodeSaving.begin_list
+        end_list = ref CodeSaving.pop
+        begin_map = ref CodeSaving.begin_map
+        key = ref CodeSaving.key
+        end_map = ref CodeSaving.end_map
+        bool = ref CodeSaving.bool
+        int = ref CodeSaving.int
+        uint = ref CodeSaving.uint
+        float = ref CodeSaving.float
+        float32 = ref CodeSaving.float32
+        text = ref CodeSaving.text
+        blob = ref CodeSaving.blob
+        none = ref CodeSaving.none
+        begin_some = ref CodeSaving.begin_some
+        end_some = ref CodeSaving.end_some
+    }
+}

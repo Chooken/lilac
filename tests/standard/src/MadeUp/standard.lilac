@@ -1,0 +1,225 @@
+// What is so of `Standard` for every input.
+
+using Standard
+using Standard.Bytes as Bytes
+using Standard.Collections
+using Standard.Json as Json
+using Standard.Saving
+using Standard.Testing
+
+Part: structure {
+    text: String
+    is_on: Bool
+    wide: Float64
+    narrow: Float32
+    choice: Choice
+}
+
+Choice: either {
+    Nothing
+    Number: Float32
+    Many: List[Optional[Optional[Int]]]
+}
+
+Whole: structure {
+    number: Int
+    large: Uint64
+    bits: Bits16
+    letter: Scalar
+    character: Character
+    parts: List[Part]
+    three: Array[Int16, 3]
+    names: Map[String, Int]
+    numbers: Map[Int, List[Byte]]
+    set: Set[String]
+    boxed: Box[Optional[Uint32]]
+}
+
+test "what is saved comes back" {
+    for_any((value: Whole) {
+        from_json: Whole = Json.load[Whole](Json.save(value)) else -> why: LoadError {
+            fail_with($"{why}")
+        }
+        expect(from_json == value)
+
+        from_indented: Whole = Json.load[Whole](Json.save_indented(value)) else -> why: LoadError {
+            fail_with($"{why}")
+        }
+        expect(from_indented == value)
+
+        bytes: List[Byte] = Bytes.save(value)
+        from_bytes: Whole = Bytes.load[Whole](bytes.view()) else -> why: LoadError {
+            fail_with($"{why}")
+        }
+        expect(from_bytes == value)
+    })
+}
+
+test "nothing that is loaded panics" {
+    for_any((bytes: List[Byte]) {
+        if Bytes.load[Whole](bytes.view()) -> value: Whole {
+            expect(Bytes.save(value).get_count() > 0)
+        }
+    })
+
+    for_any((text: String) {
+        if Json.JsonValue.parse(text) -> value: Json.JsonValue {
+            expect(not value.to_json().is_empty())
+        }
+    })
+}
+
+test "a number is read as it was written" {
+    for_any((number: Int64) {
+        again: Int64 = Int64.parse($"{number}") else { fail_with("it is a number") }
+        expect_equal(again, number)
+    })
+
+    for_any((number: Float64) {
+        again: Float64 = Float64.parse($"{number}") else { fail_with("it is a number") }
+        expect_equal(again, number)
+    })
+
+    for_any((number: Float32) {
+        again: Float32 = Float32.parse($"{number}") else { fail_with("it is a number") }
+        expect_equal(again, number)
+    })
+}
+
+// A number that says where it stood.
+Place: structure {
+    number: Uint8
+    at: Int
+}
+
+test "sorting puts all in order, and equal ones as they stood" {
+    for_any((numbers: List[Uint8]) {
+        places: List[Place] = List[Place].new()
+        index: Int = 0
+
+        loop if index < numbers.get_count() {
+            places.add(Place { number = numbers.get(index) % 8, at = index })
+            index += 1
+        }
+
+        places.sort_by((a, b) => a.number < b.number)
+        expect_equal(places.get_count(), numbers.get_count())
+        index = 0
+
+        loop if index < places.get_count() {
+            place: Place = places.get(index)
+            expect_equal(place.number, numbers.get(place.at) % 8)
+
+            if index > 0 {
+                before: Place = places.get(index - 1)
+                expect(before.number < place.number or (before.number == place.number and before.at < place.at))
+            }
+
+            index += 1
+        }
+    })
+}
+
+Step: either {
+    Add: Entry
+    Remove: Uint8
+    Clear
+}
+
+Entry: structure {
+    key: Uint8
+    value: Int
+}
+
+test "a map does as a list of its entries would" {
+    for_any((steps: List[Step]) {
+        map: Map[Uint8, Int] = Map[Uint8, Int].new()
+        entries: List[Entry] = List[Entry].new()
+
+        steps.for_each((step: ref Step) {
+            match step {
+                .Add -> entry: Entry {
+                    remove_key(ref entries, entry.key)
+                    entries.add(entry)
+                    map.add(entry.key, entry.value)
+                }
+                .Remove -> key: Uint8 {
+                    remove_key(ref entries, key)
+                    map.remove(key)
+                }
+                .Clear => {
+                    entries.clear()
+                    map.clear()
+                }
+            }
+        })
+
+        expect_equal(map.get_count(), entries.get_count())
+
+        entries.for_each((entry: ref Entry) {
+            value: Int = map.get(entry.key) else { fail_with("it was added") }
+            expect_equal(value, entry.value)
+        })
+    })
+}
+
+remove_key: function (entries: ref List[Entry], key: Uint8) nothing {
+    index: Int = entries.get_count() - 1
+
+    loop if index >= 0 {
+        if entries.get(index).key == key {
+            entries.remove(index)
+        }
+
+        index -= 1
+    }
+}
+
+Texts: structure {
+    whole: String
+    part: String
+    other: String
+}
+
+test "a text that is split and joined is the same" {
+    for_any((texts: Texts) {
+        if texts.part.is_empty() {
+            return
+        }
+
+        pieces: List[String] = texts.whole.split(texts.part)
+        expect_equal(String.join(pieces, texts.part), texts.whole)
+        expect_equal(pieces.get_count(), texts.whole.count_of(texts.part) + 1)
+        expect_equal(texts.whole.replacing(texts.part, texts.other), String.join(pieces, texts.other))
+
+        if texts.whole.find(texts.part) -> found: StringRange {
+            expect_equal(texts.whole.slice(found), texts.part)
+            expect(texts.whole.contains_ignoring_case(texts.part))
+        } else {
+            expect_equal(pieces.get_count(), 1)
+        }
+    })
+}
+
+test "texts have one order" {
+    for_any((texts: Texts) {
+        a: String = texts.whole
+        b: String = texts.part
+        c: String = texts.other
+        expect_equal(a < b or b < a, a != b)
+        expect(not (a < b and b < a))
+        expect(not (a < b and b < c) or a < c)
+    })
+}
+
+test "a text is the same however its marks are written" {
+    for_any((text: String) {
+        composed: String = text.normalized(.Nfc)
+        apart: String = text.normalized(.Nfd)
+        expect(composed == text and apart == text)
+        expect_equal(composed.hash(), apart.hash())
+        expect_equal(composed.get_count(), text.get_count())
+        expect_equal(text.uppercased().uppercased(), text.uppercased())
+        expect_equal(text.trimmed().trimmed(), text.trimmed())
+    })
+}

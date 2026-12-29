@@ -175,7 +175,13 @@ private {
         header.is_detached = false
         header.is_joined = false
         begin_kin(block)
-        header.thread = Os.spawn_with(ref run_job[T], memory, options.stack_size as @bit_native).get() else -> reason: Os.Error {
+        stack_size: @bit_native = options.stack_size as @bit_native
+        // A job of `Standard`'s own may say that who starts it only waits.
+        started: Result[Os.Thread, Os.Error] =
+            if @has_constant(T, STARTER_WAITS, Bool) then Os.unsafe_spawn_in_turn(ref run_job[T], memory, stack_size)
+            else Os.spawn_with(ref run_job[T], memory, stack_size)
+
+        header.thread = started.get() else -> reason: Os.Error {
             cancel_kin(block)
             @drop(ref job_of[T](block))
             allocator.free_raw(memory, size, alignment)

@@ -1,51 +1,59 @@
 using Standard
 using Standard.Math
-using Standard.Random
 using Standard.Testing
 
-/// How many made-up inputs each property is checked with.
-SAMPLES: Int => 2000
-
-/// Made-up numbers for the tests of `Standard.Math`, the same in every run.
-Samples: structure {
-    random: Random
-
-    new: function (seed: Int) Samples => Samples { random = Random.seeded(seed) }
-
-    /// A number from `low` to `high`.
-    number: function (self, low: Float32, high: Float32) Float32 =>
-        low + self.random.float() as Float32 * (high - low)
-
-    /// A vector with numbers from -100 to 100.
-    vector2: function (self) Vector2 =>
-        Vector2.new(self.number(-100.0, 100.0), self.number(-100.0, 100.0))
-
-    vector3: function (self) Vector3 => self.vector2().with_z(self.number(-100.0, 100.0))
-
-    vector4: function (self) Vector4 => self.vector3().with_w(self.number(-100.0, 100.0))
-
-    matrix2: function (self) Matrix2 => Matrix2.new(self.vector2(), self.vector2())
-
-    matrix3: function (self) Matrix3 => Matrix3.new(self.vector3(), self.vector3(), self.vector3())
-
-    matrix4: function (self) Matrix4 =>
-        Matrix4.new(self.vector4(), self.vector4(), self.vector4(), self.vector4())
-
-    turn: function (self) Quaternion =>
-        Quaternion.from_axis_angle(self.vector3(), self.number(-6.0, 6.0))
-
-    transform2d: function (self) Transform2D => Transform2D.new(
-        self.vector2(),
-        self.number(-3.0, 3.0),
-        Vector2.new(self.number(0.5, 2.0), self.number(-2.0, -0.5)),
-    )
-
-    transform3d: function (self) Transform3D => Transform3D.new(
-        self.vector3(),
-        self.turn(),
-        Vector3.new(self.number(0.5, 2.0), self.number(0.5, 2.0), self.number(0.5, 2.0)),
-    )
+/// Tries `body` with many made-up inputs: there are more ways to turn than a hundred.
+for_many: function (body: scoped function (from: ref MadeUp) nothing) nothing {
+    set_input_count(2000)
+    for_any_from(body)
 }
+
+/// A number from `low` to `high`.
+any_number: function (from: ref MadeUp, low: Float64, high: Float64) Float32 =>
+    from.float_in(low, high) as Float32
+
+/// A vector with numbers from -100 to 100.
+any_vector2: function (from: ref MadeUp) Vector2 =>
+    Vector2.new(any_number(ref from, -100.0, 100.0), any_number(ref from, -100.0, 100.0))
+
+any_vector3: function (from: ref MadeUp) Vector3 =>
+    any_vector2(ref from).with_z(any_number(ref from, -100.0, 100.0))
+
+/// `any_vector3`, but never `ZERO`, which points nowhere.
+any_direction: function (from: ref MadeUp) direction: Vector3 {
+    direction = any_vector3(ref from)
+
+    if direction == Vector3.ZERO {
+        direction = Vector3.X
+    }
+}
+
+any_vector4: function (from: ref MadeUp) Vector4 =>
+    any_vector3(ref from).with_w(any_number(ref from, -100.0, 100.0))
+
+any_matrix2: function (from: ref MadeUp) Matrix2 =>
+    Matrix2.new(any_vector2(ref from), any_vector2(ref from))
+
+any_matrix3: function (from: ref MadeUp) Matrix3 =>
+    Matrix3.new(any_vector3(ref from), any_vector3(ref from), any_vector3(ref from))
+
+any_matrix4: function (from: ref MadeUp) Matrix4 =>
+    Matrix4.new(any_vector4(ref from), any_vector4(ref from), any_vector4(ref from), any_vector4(ref from))
+
+any_turn: function (from: ref MadeUp) Quaternion =>
+    Quaternion.from_axis_angle(any_vector3(ref from), any_number(ref from, -6.0, 6.0))
+
+any_transform2d: function (from: ref MadeUp) Transform2D => Transform2D.new(
+    any_vector2(ref from),
+    any_number(ref from, -3.0, 3.0),
+    Vector2.new(any_number(ref from, 0.5, 2.0), any_number(ref from, -2.0, -0.5)),
+)
+
+any_transform3d: function (from: ref MadeUp) Transform3D => Transform3D.new(
+    any_vector3(ref from),
+    any_turn(ref from),
+    Vector3.new(any_number(ref from, 0.5, 2.0), any_number(ref from, 0.5, 2.0), any_number(ref from, 0.5, 2.0)),
+)
 
 /// Fails unless `found` is within `most` of `wanted`.
 expect_near: function (found: Float32, wanted: Float64, most: Float64) nothing {

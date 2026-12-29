@@ -1,0 +1,11 @@
+using Standard
+using Standard.Testing
+
+Lap: structure {
+    seconds: Float64
+    driver: String
+}
+
+main: function () nothing {
+    // example
+}

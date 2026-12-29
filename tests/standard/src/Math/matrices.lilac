@@ -35,12 +35,10 @@ test "matrices are laid out as their columns" {
 }
 
 test "a product is each column's product" {
-    samples: Samples = Samples.new(6)
-    count: Int = SAMPLES
-    loop if count > 0 {
-        a: Matrix4 = samples.matrix4()
-        b: Matrix4 = samples.matrix4()
-        v: Vector4 = samples.vector4()
+    for_many((from: ref MadeUp) {
+        a: Matrix4 = any_matrix4(ref from)
+        b: Matrix4 = any_matrix4(ref from)
+        v: Vector4 = any_vector4(ref from)
 
         moved: Vector4 = a * v
         rows: Matrix4 = a.transposed()
@@ -48,18 +46,15 @@ test "a product is each column's product" {
         expect_near(moved.w, exact_dot4(rows.w, v), 0.01)
         expect_equal((a * b).z, a * b.z)
         expect((a * b).transposed().approximately_equals(b.transposed() * a.transposed(), 0.00001, 0.01))
-        count -= 1
-    }
+    })
 }
 
 test "an inverse undoes" {
-    samples: Samples = Samples.new(7)
-    count: Int = SAMPLES
-    loop if count > 0 {
+    for_many((from: ref MadeUp) {
         // A large diagonal keeps them far from flat.
-        two: Matrix2 = samples.matrix2() + Matrix2.IDENTITY * 300.0
-        three: Matrix3 = samples.matrix3() + Matrix3.IDENTITY * 400.0
-        four: Matrix4 = samples.matrix4() + Matrix4.IDENTITY * 600.0
+        two: Matrix2 = any_matrix2(ref from) + Matrix2.IDENTITY * 300.0
+        three: Matrix3 = any_matrix3(ref from) + Matrix3.IDENTITY * 400.0
+        four: Matrix4 = any_matrix4(ref from) + Matrix4.IDENTITY * 600.0
 
         undoing2: Matrix2 = two.inverse() else { @panic("no inverse") }
         undoing3: Matrix3 = three.inverse() else { @panic("no inverse") }
@@ -74,8 +69,7 @@ test "an inverse undoes" {
         whole: Float32 = four.determinant()
         expect(whole.approximately_equals(four.transposed().determinant(), 0.000001, 0.0))
         expect(three.to_matrix4().determinant().approximately_equals(three.determinant(), 0.000001, 0.0))
-        count -= 1
-    }
+    })
 }
 
 test "what flattens has no inverse" {

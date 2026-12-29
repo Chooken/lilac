@@ -2926,6 +2926,18 @@ them, and `--all` runs every test.
 - **One gap is known.** The function that lists the tests (`Testing.run`) counts by the text of its file, since
   its code changes with each new test. A constant from another file that only it uses would go unseen. It uses none.
 
+### 23.2 Tests with made-up inputs
+
+`Testing.for_any((numbers: List[Int]) { ... })` tries a block with a hundred made-up inputs, from the simplest to larger ones. When one fails, `lilac test` shows
+the smallest that fails in the same place, as code to paste into a test. The plan and what others do: `docs/made-up-inputs-plan.md`.
+
+- Any type that can be saved can be made up, with nothing written for it. `for_any_from` is for values that have to fit together.
+- The inputs are the same each time. `--seed=N` picks others and `--inputs=N` so many. Such a test is skipped like any other while nothing changed.
+- A trap, a stack that ran out and a loop without end (stopped after 20 seconds) are shown with the input too, but no smaller one is looked for.
+- 36 planted mistakes are each shown with the input a person would have picked. `tests/standard`'s `Math` uses it, and texts, maps, sorting, JSON and bytes.
+- **Found:** `Box == Box` compared addresses. It compares what is in them now.
+- **Found on the way:** the check of globals (`E103`) took a function in an arm that a constant rules out for one that runs, and what a thread pool runs for what a thread starts with.
+
 ### 23.3 `lilac fix` (S-M)
 
 **Done** (2026-12-29).

@@ -110,22 +110,6 @@ Studio once and look.
 
 Three ideas from looking at Blood (https://blood-lang.org), agreed 2026-12-28.
 
-### 23.2 Tests with made-up inputs (M)
-
-A test takes inputs that `Standard.Testing` makes up, and runs many times. When it fails,
-the runner looks for a smaller input that fails too, and shows that one.
-
-- **Written by hand today:** `tests/standard`'s `Math` has a `Samples` structure and a counting
-  loop in each test, and shows whatever input failed first.
-- **It keeps the random choices, not the values.** Making those choices smaller and fewer
-  shrinks any value made from them, so no type has to say how it shrinks.
-- **The same inputs every time**, unless asked: a failure prints a seed, and
-  `lilac test --seed=` runs that one again.
-- It is a library. What the compiler or `lilac test` must know of it is as little as the
-  panic mark is today.
-- **Done when** `tests/standard`'s `Math` uses it, and a planted mistake is shown with an input a
-  person would have picked.
-
 ### 23.4 A test that only reads files can be skipped too (M)
 
 - Agreed: the runtime tells `lilac test` which files and folders a test looked at, and what is in them joins the test's number. Of The Lost

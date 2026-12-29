@@ -1,0 +1,7 @@
+using Standard
+using Standard.Collections
+using Standard.Testing
+
+main: function () nothing {
+    // example
+}

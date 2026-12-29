@@ -1,0 +1,142 @@
+// What `@type_name` says of a type, taken apart: `Standard.Collections.List[Standard.Int]`
+// is a `List` of `Standard.Int`.
+
+using Standard
+using Standard.Memory as Memory
+
+private {
+    TypeName: structure {
+        text: UnsafeSlice[Byte]
+
+        UNKNOWN: TypeName => TypeName { text = "" }
+
+        of: function (name: @byte_buffer) TypeName => TypeName { text = name }
+
+        // Whether it is `name`, with or without type arguments.
+        is: function (self: readonly TypeName, name: @byte_buffer) Bool =>
+            Memory.equal_bytes(self.head(), name)
+
+        // Whether it names a type: a format is told `a list` for a kind of value.
+        is_type: function (self: readonly TypeName) Bool =>
+            not (self.is("a list") or self.is("a map") or self.is("a text"))
+
+        is_unknown: function (self: readonly TypeName) Bool => self.text.get_count() == 0
+
+        is_same: function (self: readonly TypeName, other: TypeName) Bool =>
+            Memory.equal_bytes(self.text, other.text)
+
+        // Whether it is one of `Bits8` to `Bits64`.
+        is_bits: function (self: readonly TypeName) Bool =>
+            self.is("Bits8") or self.is("Bits16") or self.is("Bits32") or self.is("Bits64")
+
+        // The name alone, with no namespace and no type arguments.
+        head: function (self: readonly TypeName) head: UnsafeSlice[Byte] {
+            end: Int = self.name_end()
+            start: Int = end
+
+            loop if start > 0 and self.text.read(start - 1) != DOT {
+                start -= 1
+            }
+
+            head = self.text.slice(Range.of(start, end))
+        }
+
+        // The type argument `index`.
+        argument: function (self: readonly TypeName, index: Int) name: TypeName {
+            name = UNKNOWN
+            depth: Int = 0
+            place: Int = 0
+            at: Int = self.name_end() + 1
+            start: Int = at
+
+            loop if at < self.text.get_count() {
+                byte: Byte = self.text.read(at)
+                is_end: Bool = depth == 0 and (byte == COMMA or byte == CLOSE)
+
+                if is_end {
+                    if place == index {
+                        name = TypeName { text = self.text.slice(Range.of(start, at)) }
+                        return
+                    }
+
+                    // After the comma and its space.
+                    place += 1
+                    start = at + 2
+                } else if byte == OPEN {
+                    depth += 1
+                } else if byte == CLOSE {
+                    depth -= 1
+                }
+
+                at += 1
+            }
+        }
+
+        // The number it is, where the type argument is one.
+        number: function (self: readonly TypeName) number: Int {
+            number = 0
+            at: Int = 0
+
+            loop if at < self.text.get_count() {
+                number = number * 10 + (self.text.read(at) as Int - 48)
+                at += 1
+            }
+        }
+
+        // As a program writes it that has a `using` for each namespace of `Standard`.
+        @format: function (self: readonly TypeName, out: ref Formatter) nothing {
+            at: Int = 0
+
+            loop if at < self.text.get_count() {
+                end: Int = at
+                after_dot: Int = at
+
+                loop if end < self.text.get_count() and is_in_path(self.text.read(end)) {
+                    if self.text.read(end) == DOT {
+                        after_dot = end + 1
+                    }
+
+                    end += 1
+                }
+
+                path: UnsafeSlice[Byte] = self.text.slice(Range.of(at, end))
+
+                if starts_with_standard(path) {
+                    path = self.text.slice(Range.of(after_dot, end))
+                }
+
+                out.write_bytes(path)
+
+                // What stands between two names, such as `[` or `, `.
+                if end < self.text.get_count() {
+                    out.write_bytes(self.text.slice(Range.of(end, end + 1)))
+                    end += 1
+                }
+
+                at = end
+            }
+        }
+
+        private {
+            name_end: function (self: readonly TypeName) end: Int {
+                end = 0
+
+                loop if end < self.text.get_count() and self.text.read(end) != OPEN {
+                    end += 1
+                }
+            }
+        }
+    }
+
+    DOT: Byte => 46
+    COMMA: Byte => 44
+    OPEN: Byte => 91
+    CLOSE: Byte => 93
+    SPACE: Byte => 32
+
+    is_in_path: function (byte: Byte) Bool =>
+        byte != OPEN and byte != CLOSE and byte != COMMA and byte != SPACE
+
+    starts_with_standard: function (path: UnsafeSlice[Byte]) Bool =>
+        path.get_count() > 9 and Memory.equal_bytes(path.slice(Range.of(0, 9)), "Standard.")
+}
