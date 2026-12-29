@@ -114,6 +114,17 @@ test "an optional, a result and a list compare what they hold" {
     Testing.expect(names.contains(name("y", 2)) and not names.contains(name("y", 3)))
 }
 
+test "a box compares what it holds" {
+    Testing.expect(Box[Int].new(3) == Box[Int].new(3))
+    Testing.expect(Box[Int].new(3) != Box[Int].new(4))
+    Testing.expect(Box[String].new("\u{e9}") == Box[String].new("e\u{301}"))
+
+    // And so does whatever has one in it.
+    a: List[Optional[Box[Int]]] = List[Optional[Box[Int]]] { .Some(Box[Int].new(1)), .None }
+    b: List[Optional[Box[Int]]] = List[Optional[Box[Int]]] { .Some(Box[Int].new(1)), .None }
+    Testing.expect(a == b)
+}
+
 test "`@mem_eql` still compares the bits" {
     a: Name = name("x", 1)
     b: Name = name("x", 1)

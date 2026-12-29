@@ -13,6 +13,9 @@ Box[T]: structure {
     @sendable: function () yes: @bit8 => @is_sendable(T)
     @shareable: function () yes: @bit8 => @is_shareable(T)
 
+    /// Two boxes are equal when what they hold is.
+    @eql: function (lhs: readonly Box[T], rhs: readonly Box[T]) Bool => lhs.read() == rhs.read()
+
     /// A box holding `data`, moved onto the heap from
     /// `Heap.default_allocator`.
     new: function(data: T) box: Box[T] {

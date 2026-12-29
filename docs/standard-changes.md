@@ -899,3 +899,9 @@ and `tests/standard/src/Collections/for_each.lilac`.
 - **Also.** `JsonReader.int64` and `uint64`, `JsonWriter.int64` and `uint64`.
 - **Why.** `docs/saving-plan.md`, part 2.
 - **Tests.** `tests/standard`'s `Saving`, `tests/run/FAILS_save_*`, `bench/saving`.
+
+## `Box` compares what it holds
+
+- **Fixed.** `Box` has an `==` that compares what is in it. Two boxes were equal only when they were the same one, and so was
+  whatever had one in it. A test with made-up inputs (23.2) found that.
+- **Tests.** `tests/standard`'s `Equality`.
