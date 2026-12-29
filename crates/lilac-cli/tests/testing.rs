@@ -79,14 +79,14 @@ fn standard_flag() -> String {
 
 /// Runs the test project `tests/<name>` in Debug and Release. One optimized build is
 /// forced into parts, the other is split only when it is large: the results are
-/// the same.
+/// the same. Every test runs, whatever passed in an earlier run of this one.
 fn project_tests_pass(name: &str) {
     let Some(tools) = toolchain() else { return };
     let project = repository().join("tests").join(name);
     let project = project.to_str().expect("UTF-8 path");
     for mode in ["--mode=debug", "--mode=release", "--mode=release-unsafe"] {
         let dir = scratch(&format!("{name}{mode}"));
-        let out = lilac(&tools, &dir, &["test", "-q", mode, project]);
+        let out = lilac(&tools, &dir, &["test", "-q", "--all", mode, project]);
         let stdout = text(&out.stdout);
         assert!(
             out.status.success(),

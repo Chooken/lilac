@@ -623,7 +623,7 @@ fn the_languages_tests_pass_when_noted() {
 
     let build = Path::new(env!("CARGO_TARGET_TMPDIR")).join("notes/language");
     let out = Command::new(env!("CARGO_BIN_EXE_lilac"))
-        .arg("test")
+        .args(["test", "--all"])
         .arg(&tests)
         .arg(format!("--build-dir={}", build.display()))
         .arg(format!(

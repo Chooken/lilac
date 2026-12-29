@@ -1789,7 +1789,8 @@
   unless a manifest's `[test]` calls a function on the way `repeatable` (`outside.rs`);
   a new wrapper of a system call in `Standard` that every test reaches needs a
   line there, and `lilac test --timings` says what stands in the way.
-  `crates/lilac-cli/tests/skipped_tests.rs` has the edits meant to fool it: add new ones there.
+  `crates/lilac-cli/tests/skipped_tests.rs` has the edits meant to fool it: add new ones there. A Rust test that runs `lilac test`
+  passes `--all`, since its build folder outlives a run.
   Made-up inputs (`docs/made-up-inputs-plan.md`; `Testing.for_any`): `made_up.lilac` is a `Loader` format that makes each
   value from choices (numbers from 0, the simplest, to some most), `code.lilac` a `Saver` format that writes Lilac code, and
   `smaller.lilac` the search, which changes choices and never knows what they make. A new way to make a value has to give the

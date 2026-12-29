@@ -105,7 +105,7 @@ fn layout_tests_pass_on_the_host() {
         let mut command = Command::new(env!("CARGO_BIN_EXE_lilac"));
         command
             .current_dir(project_dir(project))
-            .args(["test", "-q", "."])
+            .args(["test", "-q", "--all", "."])
             .arg(format!("--build-dir={}", build.display()))
             .env("LILAC_LINKER", &clang);
         match &sysroot {

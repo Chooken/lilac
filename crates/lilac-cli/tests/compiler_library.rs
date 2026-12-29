@@ -54,7 +54,8 @@ fn the_librarys_tests_pass() {
             return;
         };
         let ran = lilac
-            .arg(format!("--mode={mode}"))
+            // The folder may be from an earlier run, and all of them are to run in each.
+            .args(["--all", &format!("--mode={mode}")])
             .current_dir(repository().join("libraries/Lilac"))
             .output()
             .expect("runs lilac test");
