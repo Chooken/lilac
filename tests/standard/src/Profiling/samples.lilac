@@ -239,16 +239,22 @@ test "a report says in which files the threads worked" {
     })
 
     in_files: Int = 0
+    longest: Int = report.files.get(0).worked
+    has_own: Bool = false
 
     report.files.view().for_each((file) {
         in_files += file.worked
+        expect(file.worked <= longest)
+        longest = file.worked
+        has_own = has_own or file.name().contains("standard")
         expect(not file.name().contains("/") and not file.name().contains("\\"))
         expect(file.path.ends_with(file.name()))
     })
 
-    // This program's own code is the most of it.
+    // This program's own code is in it, but not always the most: on a busy computer one late sample, taken
+    // in a library, can stand for more time than all others.
     expect_equal(in_files, total)
-    expect_with(report.files.get(0).name().contains("standard"), report.files.get(0).path)
+    expect(has_own)
     text: String = $"{report}"
     expect(text.contains(report.files.get(0).name()))
     expect(text.contains("samples of where the threads were"))
