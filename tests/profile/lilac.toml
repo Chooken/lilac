@@ -1,0 +1,10 @@
+# The tests of the library `Profile`, run by `lilac test tests/profile` and by
+# cargo (`crates/lilac-cli/tests/profile.rs`, which has the large ones too).
+
+[project]
+name = "profile"
+root = "src"
+
+[libraries]
+Standard = "../../lib/Standard"
+Profile = "../../lib/Profile"

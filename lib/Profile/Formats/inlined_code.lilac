@@ -1,0 +1,129 @@
+// What was inlined into a function.
+
+using Standard
+using Standard.Collections
+
+/// A call that was replaced by the function's own code.
+InlinedCall: structure {
+    /// The entry of the function that was called.
+    origin: Int
+    /// How many inlined calls it lies in, from 0.
+    depth: Int
+    file: Int
+    line: Int
+    column: Int
+}
+
+/// The inlined calls of one function, and which code each has.
+InlinedCode: structure {
+    private {
+        calls: List[InlinedCall]
+        // For each depth the code of the calls there, with their numbers.
+        depths: List[SpanTable]
+    }
+
+    NONE: InlinedCode =>
+        InlinedCode { calls = List[InlinedCall].new(), depths = List[SpanTable].new() }
+
+    /// Those in the function whose entry in `unit` is at `place`.
+    read: function (
+        data: readonly DwarfData,
+        unit: readonly DwarfUnit,
+        place: Int,
+        allowance: ref Allowance
+    ) code: InlinedCode else damage: Damage {
+        code = NONE
+        cursor: Cursor = data.cursor(data.info, .Functions, place) else fail
+
+        // For each entry around the next one, how many inlined calls that one lies in.
+        around: List[Int] = List[Int].new()
+        depth: Int = 0
+
+        loop if cursor.get_place() < unit.shape.end {
+            found: Optional[Abbreviation] = unit.next_kind(ref cursor) else fail
+
+            kind: Abbreviation = found.get() else {
+                // The end of the children of the entry around it.
+                depth = around.pop() else {
+                    break
+                }
+
+                if around.get_count() == 0 {
+                    break
+                }
+
+                continue
+            }
+
+            inside: Int = depth
+
+            if kind.tag == Tag.INLINED {
+                facts: EntryFacts = EntryFacts.NONE
+                unit.read_entry(data, ref cursor, kind, ref facts, false) else fail
+                code.add(data, unit, facts, depth, ref allowance) else fail
+                inside = depth + 1
+            } else {
+                unit.skip_entry(ref cursor, kind) else fail
+            }
+
+            if kind.has_children {
+                around.add(depth)
+                depth = inside
+            } else if around.get_count() == 0 {
+                break
+            }
+        }
+
+        index: Int = 0
+        loop if index < code.depths.get_count() {
+            code.depths.get(index).finish()
+            index += 1
+        }
+    }
+
+    /// The calls around `address`, the one in no other first.
+    around: function (self: readonly InlinedCode, address: Int) chain: List[InlinedCall] {
+        chain = List[InlinedCall].new()
+
+        loop if chain.get_count() < self.depths.get_count() {
+            spans: readonly SpanTable = ref self.depths.read(chain.get_count())
+            found: Int = spans.find(address) else {
+                break
+            }
+
+            chain.add(self.calls.read(spans.read(found).value))
+        }
+    }
+
+    private {
+        add: function (
+            self,
+            data: readonly DwarfData,
+            unit: readonly DwarfUnit,
+            facts: readonly EntryFacts,
+            depth: Int,
+            allowance: ref Allowance
+        ) nothing else damage: Damage {
+            if depth == self.depths.get_count() {
+                self.depths.add(SpanTable.new())
+            }
+
+            facts.code.add_to(
+                data,
+                unit.shape,
+                unit.code.start(),
+                ref self.depths.get(depth),
+                self.calls.get_count(),
+                ref allowance
+            ) else fail
+
+            self.calls.add(InlinedCall {
+                origin = facts.origin.get_or(NOWHERE)
+                depth = depth
+                file = facts.call_file
+                line = facts.call_line
+                column = facts.call_column
+            })
+        }
+    }
+}

@@ -1,0 +1,80 @@
+// What can be wrong with a program's names and lines.
+
+using Standard
+using Standard.Io as Io
+
+/// Why a program's names can't be read. Printed, it is a sentence.
+SymbolError: either {
+    /// A file can't be read.
+    CannotRead: UnreadFile
+
+    /// The file is no program that this reads.
+    NotAProgram
+
+    /// The program was built without names, or they aren't beside it. What was looked for.
+    NoNames: String
+
+    /// The names are those of another build. The file that has them.
+    OtherBuild: String
+
+    /// What a file says can't be. Nothing else in it can be trusted.
+    Damaged: Damage
+
+    @format: function (self: readonly SymbolError, out: ref Formatter) nothing {
+        match self {
+            .CannotRead -> file: readonly UnreadFile => {
+                out.write($"`{file.path}` can't be read: {file.error}")
+            }
+            .NotAProgram => out.write("it is no program for Windows, Linux or macOS")
+            .NoNames -> wanted: readonly String => {
+                out.write($"it has no names of its functions, and there is no `{wanted}`")
+            }
+            .OtherBuild -> path: readonly String => {
+                out.write($"`{path}` has the names of another build")
+            }
+            .Damaged -> damage: readonly Damage => out.write($"it is damaged: {damage}")
+        }
+    }
+}
+
+/// A file that can't be read, and why.
+UnreadFile: structure {
+    path: String
+    error: Io.Error
+}
+
+/// Where a file with names is damaged.
+Damage: structure {
+    /// What was being read.
+    part: SymbolPart
+    /// How many bytes of that part come before what is wrong.
+    at: Int
+
+    @format: function (self: readonly Damage, out: ref Formatter) nothing {
+        out.write($"{self.part} makes no sense at byte {self.at}")
+    }
+}
+
+/// The parts of a file with names.
+SymbolPart: either {
+    /// Where everything is.
+    Header
+    /// Which code came from which source or object file.
+    Modules
+    /// The functions.
+    Functions
+    /// The lines.
+    Lines
+    /// The names.
+    Names
+
+    @format: function (self: readonly SymbolPart, out: ref Formatter) nothing {
+        match self {
+            .Header => out.write("the list of its parts")
+            .Modules => out.write("the list of its modules")
+            .Functions => out.write("the list of its functions")
+            .Lines => out.write("the list of its lines")
+            .Names => out.write("the list of its names")
+        }
+    }
+}

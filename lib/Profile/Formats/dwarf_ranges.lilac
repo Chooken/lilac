@@ -1,0 +1,202 @@
+// The pieces of code that an entry is about.
+
+using Standard
+using Standard.Collections
+
+/// What an entry says about its code.
+CodeOfEntry: structure {
+    low: DwarfValue
+    high: DwarfValue
+    ranges: DwarfValue
+
+    NONE: CodeOfEntry => CodeOfEntry { low = .Nothing, high = .Nothing, ranges = .Nothing }
+
+    /// Notes `value` if it says something about the code.
+    note: function (self, attribute: Int, value: DwarfValue) nothing {
+        if attribute == Attribute.LOW {
+            self.low = value
+        } else if attribute == Attribute.HIGH {
+            self.high = value
+        } else if attribute == Attribute.RANGES {
+            self.ranges = value
+        }
+    }
+
+    /// Where the code begins, or 0.
+    start: function (self: readonly CodeOfEntry) start: Int {
+        start = 0
+
+        match self.low {
+            .Address -> address: Int => start = address
+        } else {}
+    }
+
+    /// Adds its pieces to `spans`, each with `number`. `base` is where the unit begins.
+    add_to: function (
+        self: readonly CodeOfEntry,
+        data: readonly DwarfData,
+        shape: readonly UnitShape,
+        base: Int,
+        spans: ref SpanTable,
+        number: Int,
+        allowance: ref Allowance
+    ) nothing else damage: Damage {
+        match self.ranges {
+            .Number -> at: Int => {
+                if shape.version >= 5 {
+                    add_list(data, shape, at, base, ref spans, number, ref allowance) else fail
+                } else {
+                    add_pairs(data, shape, at, base, ref spans, number, ref allowance) else fail
+                }
+
+                return
+            }
+            .RangeList -> index: Int => {
+                size: Int = shape.place_size()
+
+                if index < 0 or index > data.range_lists.length() / size {
+                    damage = Damage { part = .Functions, at = 0 }
+                    fail
+                }
+
+                cursor: Cursor = data.cursor(
+                    data.range_lists, .Functions, shape.range_base + index * size
+                ) else fail
+                at: Int = cursor.sized(size) else fail
+                add_list(
+                    data,
+                    shape,
+                    shape.range_base + at,
+                    base,
+                    ref spans,
+                    number,
+                    ref allowance
+                ) else fail
+
+                return
+            }
+        } else {}
+
+        start: Int = self.start()
+
+        match self.high {
+            .Address -> end: Int => add_span(data, ref spans, start, end, number)
+            .Number -> size: Int => add_span(data, ref spans, start, start + size, number)
+        } else {}
+    }
+}
+
+private {
+    /// Linkers keep the entries of code that they left out, before all code or nowhere.
+    add_span: function (
+        data: readonly DwarfData,
+        spans: ref SpanTable,
+        start: Int,
+        end: Int,
+        number: Int
+    ) nothing {
+        if start >= data.code_start and end > start {
+            spans.add(start, end, number)
+        }
+    }
+
+    /// The pairs of addresses at `at`, as DWARF 4 has them.
+    add_pairs: function (
+        data: readonly DwarfData,
+        shape: readonly UnitShape,
+        at: Int,
+        unit_base: Int,
+        spans: ref SpanTable,
+        number: Int,
+        allowance: ref Allowance
+    ) nothing else damage: Damage {
+        base: Int = unit_base
+        is_wide: Bool = shape.address_size == 8
+        cursor: Cursor = data.cursor(data.ranges, .Functions, at) else fail
+
+        loop {
+            allowance.spend(shape.address_size * 2, .Functions) else fail
+            start: Int = cursor.word(is_wide) else fail
+            end: Int = cursor.word(is_wide) else fail
+
+            if start == 0 and end == 0 {
+                break
+            }
+
+            if start != NOWHERE {
+                if base != NOWHERE and end != NOWHERE {
+                    add_span(data, ref spans, base + start, base + end, number)
+                }
+            } else if end != NOWHERE {
+                base = end
+            }
+        }
+    }
+
+    /// The list at `at`, as DWARF 5 has them.
+    add_list: function (
+        data: readonly DwarfData,
+        shape: readonly UnitShape,
+        at: Int,
+        unit_base: Int,
+        spans: ref SpanTable,
+        number: Int,
+        allowance: ref Allowance
+    ) nothing else damage: Damage {
+        base: Int = unit_base
+        is_wide: Bool = shape.address_size == 8
+        cursor: Cursor = data.cursor(data.range_lists, .Functions, at) else fail
+
+        loop {
+            before: Int = cursor.get_place()
+            kind: Int = cursor.byte() else fail
+            start: Int = NOWHERE
+            end: Int = NOWHERE
+
+            match kind {
+                0 => break
+                1 => {
+                    index: Int = cursor.compact() else fail
+                    base = shape.address(data, index) else fail
+                }
+                2 => {
+                    first: Int = cursor.compact() else fail
+                    last: Int = cursor.compact() else fail
+                    start = shape.address(data, first) else fail
+                    end = shape.address(data, last) else fail
+                }
+                3 => {
+                    first: Int = cursor.compact() else fail
+                    size: Int = cursor.compact() else fail
+                    start = shape.address(data, first) else fail
+                    end = start + size
+                }
+                4 => {
+                    first: Int = cursor.compact() else fail
+                    last: Int = cursor.compact() else fail
+
+                    if base != NOWHERE and first != NOWHERE and last != NOWHERE {
+                        start = base + first
+                        end = base + last
+                    }
+                }
+                5 => base = cursor.word(is_wide) else fail
+                6 => {
+                    start = cursor.word(is_wide) else fail
+                    end = cursor.word(is_wide) else fail
+                }
+                7 => {
+                    start = cursor.word(is_wide) else fail
+                    size: Int = cursor.compact() else fail
+                    end = start + size
+                }
+            } else {
+                damage = cursor.damage()
+                fail
+            }
+
+            allowance.spend(cursor.get_place() - before, .Functions) else fail
+            add_span(data, ref spans, start, end, number)
+        }
+    }
+}

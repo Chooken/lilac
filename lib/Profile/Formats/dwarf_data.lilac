@@ -1,0 +1,465 @@
+// The parts of a file that has DWARF, and how its values are written.
+
+using Standard
+using Standard.Collections
+
+/// The sections of a file with DWARF 2 to 5. A section it doesn't have is empty.
+DwarfData: structure {
+    file: List[Byte]
+    /// Every function and type, as a tree (`.debug_info`).
+    info: Range
+    /// What the entries of that tree consist of (`.debug_abbrev`).
+    abbreviations: Range
+    lines: Range
+    text: Range
+    line_text: Range
+    /// Pieces of code in DWARF 4, and in 5.
+    ranges: Range
+    range_lists: Range
+    addresses: Range
+    text_places: Range
+    /// Where the first code can be. What the linker left out keeps its entries, at an address
+    /// before that.
+    code_start: Int
+
+    /// One whose sections aren't known yet.
+    of: function (file: List[Byte]) DwarfData => DwarfData {
+        file = file
+        info = Range.of(0, 0)
+        abbreviations = Range.of(0, 0)
+        lines = Range.of(0, 0)
+        text = Range.of(0, 0)
+        line_text = Range.of(0, 0)
+        ranges = Range.of(0, 0)
+        range_lists = Range.of(0, 0)
+        addresses = Range.of(0, 0)
+        text_places = Range.of(0, 0)
+        code_start = 0
+    }
+
+    /// Notes where the section `name` is, which may begin in either system's way.
+    set_section: function (self, name: readonly String, place: Range) nothing {
+        short: String = name
+        short.remove_prefix(".")
+        short.remove_prefix("__")
+
+        if short == "debug_info" {
+            self.info = place
+        } else if short == "debug_abbrev" {
+            self.abbreviations = place
+        } else if short == "debug_line" {
+            self.lines = place
+        } else if short == "debug_str" {
+            self.text = place
+        } else if short == "debug_line_str" {
+            self.line_text = place
+        } else if short == "debug_ranges" {
+            self.ranges = place
+        } else if short == "debug_rnglists" {
+            self.range_lists = place
+        } else if short == "debug_addr" {
+            self.addresses = place
+        } else if short == "debug_str_offs" or short == "debug_str_offsets" {
+            self.text_places = place
+        }
+    }
+
+    has_units: function (self: readonly DwarfData) Bool =>
+        self.info.length() > 0 and self.abbreviations.length() > 0
+
+    cursor: function (
+        self: readonly DwarfData,
+        section: Range,
+        part: SymbolPart,
+        place: Int
+    ) cursor: Cursor else damage: Damage {
+        cursor = Cursor.at(self.file.view_range(section), part, place) else fail
+    }
+
+    /// The text at `place`.
+    name: function (
+        self: readonly DwarfData,
+        place: TextPlace
+    ) name: String else damage: Damage {
+        section: Range = match place.section {
+            .Info => self.info
+            .Text => self.text
+            .LineText => self.line_text
+            .Lines => self.lines
+        }
+
+        cursor: Cursor = self.cursor(section, .Names, place.at) else fail
+        range: Range = cursor.text() else fail
+        name = name_of(self.file.view_range(section), range)
+    }
+}
+
+/// Where a text is.
+TextPlace: structure {
+    section: TextSection
+    at: Int
+}
+
+TextSection: either {
+    Info
+    Text
+    LineText
+    Lines
+}
+
+/// What an attribute of an entry says.
+DwarfValue: either {
+    /// Nothing that matters for names and lines.
+    Nothing
+    Address: Int
+    Number: Int
+    Text: TextPlace
+    /// Another entry, by its place in `.debug_info`.
+    Entry: Int
+    /// The number of a list of ranges, in DWARF 5.
+    RangeList: Int
+}
+
+/// The numbers of DWARF that are asked for.
+Tag: structure {
+    INLINED: Int => 0x1D
+    FUNCTION: Int => 0x2E
+}
+
+/// The attributes that are asked for by name.
+Attribute: structure {
+    NAME: Int => 0x03
+    LOW: Int => 0x11
+    HIGH: Int => 0x12
+    FOLDER: Int => 0x1B
+    ORIGIN: Int => 0x31
+    SPECIFICATION: Int => 0x47
+    RANGES: Int => 0x55
+    TEXT_BASE: Int => 0x72
+    RANGE_BASE: Int => 0x74
+}
+
+/// How many bytes something is, that depends on what is in them.
+VARIES: Int => -1
+
+/// How a unit writes its numbers, and where its parts are.
+UnitShape: structure {
+    /// Where it begins and ends in `.debug_info`.
+    start: Int
+    end: Int
+    /// Its first entry.
+    first: Int
+    version: Int
+    /// Whether places are 8 bytes.
+    is_wide: Bool
+    address_size: Int
+    /// Where its abbreviations are.
+    abbreviations: Int
+    text_base: Int
+    address_base: Int
+    range_base: Int
+
+    /// Reads the head of the unit at `place`, and whether it may have code: some have types alone.
+    read: function (
+        cursor: ref Cursor,
+        place: Int
+    ) shape: UnitShape, is_code: Bool else damage: Damage {
+        size: Int = cursor.uint32() else fail
+        is_wide: Bool = size == 0xFFFFFFFF
+
+        if is_wide {
+            size = cursor.uint64() else fail
+        }
+
+        if size < 0 or size > cursor.get_left() {
+            damage = cursor.damage()
+            fail
+        }
+
+        end: Int = cursor.get_place() + size
+        version: Int = cursor.uint16() else fail
+        kind: Int = 1
+        abbreviations: Int = 0
+        address_size: Int = 0
+
+        if version >= 5 {
+            kind = cursor.byte() else fail
+            address_size = cursor.byte() else fail
+            abbreviations = cursor.word(is_wide) else fail
+
+            // One that keeps the rest in another file has a number for it.
+            if kind == 4 {
+                cursor.skip(8) else fail
+            }
+        } else {
+            abbreviations = cursor.word(is_wide) else fail
+            address_size = cursor.byte() else fail
+        }
+
+        // Nothing is known of a newer version but where it ends.
+        is_code = version >= 2 and version <= 5 and (kind == 1 or kind == 3 or kind == 4)
+
+        if is_code and address_size != 4 and address_size != 8 {
+            damage = cursor.damage()
+            fail
+        }
+
+        // A list of DWARF 5 begins past its own head.
+        head: Int = if version < 5 then 0 else if is_wide then 16 else 8
+
+        shape = UnitShape {
+            start = place
+            end = end
+            first = cursor.get_place()
+            version = version
+            is_wide = is_wide
+            address_size = address_size
+            abbreviations = abbreviations
+            text_base = head
+            address_base = head
+            range_base = if head == 0 then 0 else head + 4
+        }
+    }
+
+    place_size: function (self: readonly UnitShape) Int => if self.is_wide then 8 else 4
+
+    /// How many bytes a value written in `form` has.
+    size_of: function (self: readonly UnitShape, form: Int) Int => match form {
+        0x01 => self.address_size
+        0x05 => 2
+        0x06 => 4
+        0x07 => 8
+        0x0B => 1
+        0x0C => 1
+        0x0E => self.place_size()
+        0x10 => (if self.version <= 2 then self.address_size else self.place_size())
+        0x11 => 1
+        0x12 => 2
+        0x13 => 4
+        0x14 => 8
+        0x17 => self.place_size()
+        0x19 => 0
+        0x1C => 4
+        0x1D => self.place_size()
+        0x1E => 16
+        0x1F => self.place_size()
+        0x20 => 8
+        0x21 => 0
+        0x24 => 8
+        0x25 => 1
+        0x26 => 2
+        0x27 => 3
+        0x28 => 4
+        0x29 => 1
+        0x2A => 2
+        0x2B => 3
+        0x2C => 4
+        0x1F20 => self.place_size()
+        0x1F21 => self.place_size()
+    } else VARIES
+
+    /// Passes over a value.
+    skip: function (
+        self: readonly UnitShape,
+        cursor: ref Cursor,
+        form: Int
+    ) nothing else damage: Damage {
+        size: Int = self.size_of(form)
+
+        if size == VARIES {
+            match form {
+                0x03 => size = cursor.uint16() else fail
+                0x04 => size = cursor.uint32() else fail
+                0x09 => size = cursor.compact() else fail
+                0x0A => size = cursor.byte() else fail
+                0x18 => size = cursor.compact() else fail
+                0x08 => {
+                    _text: Range = cursor.text() else fail
+                    size = 0
+                }
+                0x0D => size = self.skip_compact(ref cursor) else fail
+                0x0F => size = self.skip_compact(ref cursor) else fail
+                0x15 => size = self.skip_compact(ref cursor) else fail
+                0x1A => size = self.skip_compact(ref cursor) else fail
+                0x1B => size = self.skip_compact(ref cursor) else fail
+                0x22 => size = self.skip_compact(ref cursor) else fail
+                0x23 => size = self.skip_compact(ref cursor) else fail
+                0x1F01 => size = self.skip_compact(ref cursor) else fail
+                0x1F02 => size = self.skip_compact(ref cursor) else fail
+                0x16 => {
+                    real: Int = cursor.compact() else fail
+
+                    // One that leads to itself.
+                    if real == 0x16 {
+                        damage = cursor.damage()
+                        fail
+                    }
+
+                    self.skip(ref cursor, real) else fail
+                    size = 0
+                }
+            } else {
+                damage = cursor.damage()
+                fail
+            }
+        }
+
+        cursor.skip(size) else fail
+    }
+
+    /// Reads a value written in `form`. `constant` is what the abbreviation says, for a form that
+    /// takes it from there.
+    read_value: function (
+        self: readonly UnitShape,
+        data: readonly DwarfData,
+        cursor: ref Cursor,
+        form: Int,
+        constant: Int
+    ) value: DwarfValue else damage: Damage {
+        value = .Nothing
+
+        match form {
+            0x01 => {
+                address: Int = cursor.word(self.address_size == 8) else fail
+                value = .Address(address)
+            }
+            0x08 => {
+                text: Range = cursor.text() else fail
+                value = .Text(TextPlace { section = .Info, at = text.min() })
+            }
+            0x0D => {
+                number: Int = cursor.signed_compact() else fail
+                value = .Number(number)
+            }
+            0x0E => {
+                at: Int = cursor.word(self.is_wide) else fail
+                value = .Text(TextPlace { section = .Text, at = at })
+            }
+            0x0F => {
+                number: Int = cursor.compact() else fail
+                value = .Number(number)
+            }
+            0x10 => {
+                at: Int = cursor.sized(self.size_of(form)) else fail
+                value = .Entry(at)
+            }
+            0x15 => {
+                at: Int = cursor.compact() else fail
+                value = .Entry(self.start + at)
+            }
+            0x16 => {
+                real: Int = cursor.compact() else fail
+
+                if real == 0x16 {
+                    damage = cursor.damage()
+                    fail
+                }
+
+                value = self.read_value(data, ref cursor, real, constant) else fail
+            }
+            0x19 => value = .Number(1)
+            0x1A => value = self.text_at(data, ref cursor, VARIES) else fail
+            0x1B => value = self.address_at(data, ref cursor, VARIES) else fail
+            0x1F => {
+                at: Int = cursor.word(self.is_wide) else fail
+                value = .Text(TextPlace { section = .LineText, at = at })
+            }
+            0x21 => value = .Number(constant)
+            0x23 => {
+                index: Int = cursor.compact() else fail
+                value = .RangeList(index)
+            }
+        } else {
+            if form >= 0x11 and form <= 0x14 {
+                at: Int = cursor.sized(self.size_of(form)) else fail
+                value = .Entry(self.start + at)
+            } else if form >= 0x25 and form <= 0x28 {
+                value = self.text_at(data, ref cursor, form - 0x24) else fail
+            } else if form >= 0x29 and form <= 0x2C {
+                value = self.address_at(data, ref cursor, form - 0x28) else fail
+            } else if (form >= 0x05 and form <= 0x07) or form == 0x0B or form == 0x17 {
+                number: Int = cursor.sized(self.size_of(form)) else fail
+                value = .Number(number)
+            } else {
+                self.skip(ref cursor, form) else fail
+            }
+        }
+    }
+
+    /// Address number `index` of the unit's own list.
+    address: function (
+        self: readonly UnitShape,
+        data: readonly DwarfData,
+        index: Int
+    ) address: Int else damage: Damage {
+        is_wide: Bool = self.address_size == 8
+        address = in_list(data, data.addresses, self.address_base, index, is_wide) else fail
+    }
+
+    private {
+        /// Passes over a number, of which nothing is left then.
+        skip_compact: function (
+            self: readonly UnitShape,
+            cursor: ref Cursor
+        ) left: Int else damage: Damage {
+            _number: Int = cursor.compact() else fail
+            left = 0
+        }
+
+        /// Entry `index` of a list whose entries are places or addresses.
+        in_list: function (
+            data: readonly DwarfData,
+            section: Range,
+            base: Int,
+            index: Int,
+            is_wide: Bool
+        ) value: Int else damage: Damage {
+            if index < 0 or base < 0 or index > section.length() {
+                damage = Damage { part = .Names, at = 0 }
+                fail
+            }
+
+            size: Int = if is_wide then 8 else 4
+            cursor: Cursor = data.cursor(section, .Names, base + index * size) else fail
+            value = cursor.word(is_wide) else fail
+        }
+
+        /// A number of `size` bytes, or one of any length.
+        index: function (
+            self: readonly UnitShape,
+            cursor: ref Cursor,
+            size: Int
+        ) index: Int else damage: Damage {
+            index = 0
+
+            if size == VARIES {
+                index = cursor.compact() else fail
+            } else {
+                index = cursor.sized(size) else fail
+            }
+        }
+
+        text_at: function (
+            self: readonly UnitShape,
+            data: readonly DwarfData,
+            cursor: ref Cursor,
+            size: Int
+        ) value: DwarfValue else damage: Damage {
+            index: Int = self.index(ref cursor, size) else fail
+            at: Int =
+                in_list(data, data.text_places, self.text_base, index, self.is_wide) else fail
+            value = .Text(TextPlace { section = .Text, at = at })
+        }
+
+        address_at: function (
+            self: readonly UnitShape,
+            data: readonly DwarfData,
+            cursor: ref Cursor,
+            size: Int
+        ) value: DwarfValue else damage: Damage {
+            index: Int = self.index(ref cursor, size) else fail
+            found: Int = self.address(data, index) else fail
+            value = .Address(found)
+        }
+    }
+}

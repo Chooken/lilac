@@ -1,0 +1,346 @@
+// `Symbols`: the names and lines of a program.
+
+using Standard
+using Standard.Collections
+using Standard.Io as Io
+using Profile.Formats
+
+/// The names of a program's functions and the lines they come from, by address. It reads what
+/// `lilac build` writes for each system: a `.pdb` for Windows, and DWARF for Linux and macOS. The
+/// program may be for another system than this one.
+///
+///     symbols: Symbols = Symbols.load("build/release/search.exe") else -> error: SymbolError { ... }
+///     places: List[CodePlace] = symbols.find(0x14C0) else -> error: SymbolError { ... }
+///
+///     places.view().for_each((place) {
+///         print_line($"{symbols.function_name(place)} in {symbols.file_path(place)}:{place.line}")
+///     })
+///
+/// Loading reads only where everything is. The rest is read for the first address that needs it,
+/// so one that stays open is quick. What a file says is never trusted: a damaged one is an error.
+Symbols: structure {
+    private {
+        source: SymbolSource
+        names: NameTable
+        start: Int
+    }
+
+    /// Those of the program at `path`. For Windows its `.pdb` has to be where it was made, or
+    /// beside the program. For macOS its object files are read, or the `.dSYM` beside it. The
+    /// path of a `.pdb` works too.
+    load: function (path: Format) symbols: Symbols else error: SymbolError {
+        place: String = String.new(path)
+        bytes: List[Byte] = read_file(place) else fail
+
+        if is_windows_program(bytes) {
+            symbols = load_pdb_of(place, bytes) else fail
+            return
+        }
+
+        if is_mac_program(bytes) {
+            bundle: String = $"{place}.dSYM/Contents/Resources/DWARF/{file_name(place)}"
+
+            if Io.exists(bundle) {
+                bytes = read_file(bundle) else fail
+            }
+        }
+
+        symbols = Symbols.from_bytes(bytes) else fail
+    }
+
+    /// Those in `bytes`, which are a whole `.pdb`, or a program or object file with DWARF.
+    from_bytes: function (bytes: List[Byte]) symbols: Symbols else error: SymbolError {
+        size: Int = bytes.get_count()
+
+        if PdbStreams.is_pdb(bytes) {
+            file: PdbFile = PdbFile.open(bytes) else -> damage: Damage {
+                error = .Damaged(damage)
+                fail
+            }
+
+            symbols = Symbols.of(.Pdb(file), size, 0)
+        } else if is_mac_program(bytes) {
+            file: MachFile = MachFile.read(bytes) else -> damage: Damage {
+                error = .Damaged(damage)
+                fail
+            }
+
+            start: Int = file.image_start
+            symbols = Symbols.of(.Mac(MacProgram.of(file)), size, start)
+        } else if is_linux_program(bytes) {
+            file: ElfFile = ElfFile.read(bytes) else -> damage: Damage {
+                error = .Damaged(damage)
+                fail
+            }
+
+            start: Int = file.image_start
+            symbols = Symbols.of(.Elf(file), size, start)
+        } else {
+            error = .NotAProgram
+            fail
+        }
+    }
+
+    /// Where the code at `offset` comes from, counted in bytes from where the program begins in
+    /// memory. When functions were inlined there, the deepest comes first, and after it each one
+    /// that it was put in. None when nothing is known.
+    find: function (self, offset: Int) places: List[CodePlace] else error: SymbolError {
+        places = List[CodePlace].new()
+
+        if offset < 0 or offset >= LIMIT {
+            return
+        }
+
+        self.source.find(self.start + offset, ref self.names, ref places) else -> damage: Damage {
+            error = .Damaged(damage)
+            fail
+        }
+    }
+
+    /// Every function that something is known of, in the order of their places. All of the file is
+    /// read for it.
+    functions: function (self) functions: List[FunctionPlace] else error: SymbolError {
+        functions = List[FunctionPlace].new()
+        spans: SpanTable = SpanTable.new()
+
+        self.source.add_functions(ref self.names, ref spans) else -> damage: Damage {
+            error = .Damaged(damage)
+            fail
+        }
+
+        functions.reserve(spans.get_count())
+
+        index: Int = 0
+        loop if index < spans.get_count() {
+            span: Span = spans.read(index)
+            functions.add(FunctionPlace {
+                name = span.value
+                start = span.start - self.start
+                size = span.end - span.start
+            })
+            index += 1
+        }
+    }
+
+    /// The name of the function at `place`, as in the source: `Standard.Collections.List[Int].add`.
+    /// "" when it isn't known.
+    function_name: function (self: readonly Symbols, place: readonly CodePlace) readonly String =>
+        ref self.names.read(place.name)
+
+    /// The path of the source file at `place`. "" when it isn't known.
+    file_path: function (self: readonly Symbols, place: readonly CodePlace) readonly String =>
+        ref self.names.read(place.file)
+
+    /// The name with this number, which a [CodePlace] or a [FunctionPlace] has.
+    name: function (self: readonly Symbols, number: Int) readonly String =>
+        ref self.names.read(number)
+
+    /// Where the program expects to begin in memory. An address in its own file is that much more
+    /// than the offset that [Symbols.find] takes.
+    get_start: function (self: readonly Symbols) Int => self.start
+
+    /// Files that lines were looked for in, but that are gone or belong to another build. Only a
+    /// program for macOS has its lines in several.
+    get_missing_files: function (self: readonly Symbols) files: List[String] {
+        files = List[String].new()
+
+        match self.source {
+            .Mac -> program: readonly MacProgram => files = program.missing
+        } else {}
+    }
+
+    private {
+        of: function (source: SymbolSource, size: Int, start: Int) Symbols =>
+            Symbols { source = source, names = NameTable.for_size(size), start = start }
+
+        /// Those of the Windows program in `bytes`, whose names are in a file of their own.
+        load_pdb_of: function (
+            path: readonly String,
+            bytes: readonly List[Byte]
+        ) symbols: Symbols else error: SymbolError {
+            named: Optional[PdbName] = read_pdb_name(bytes) else -> damage: Damage {
+                error = .Damaged(damage)
+                fail
+            }
+
+            wanted: PdbName = named.get() else {
+                error = .NoNames("a `.pdb` file")
+                fail
+            }
+
+            beside: String = join_path(folder_of(path), file_name(wanted.path))
+            place: String = if Io.exists(beside) then beside else wanted.path
+
+            if not Io.exists(place) {
+                error = .NoNames(wanted.path)
+                fail
+            }
+
+            file: List[Byte] = read_file(place) else fail
+            symbols = Symbols.from_bytes(file) else fail
+
+            match symbols.source {
+                .Pdb -> pdb: readonly PdbFile => {
+                    if pdb.build.low != wanted.build.low or pdb.build.high != wanted.build.high {
+                        error = .OtherBuild(place)
+                        fail
+                    }
+                }
+            } else {}
+        }
+    }
+}
+
+/// A function of a program.
+FunctionPlace: structure {
+    /// Its name, which [Symbols.name] has.
+    name: Int
+    /// Where its code begins, counted from where the program does.
+    start: Int
+    /// How many bytes its code has.
+    size: Int
+}
+
+private {
+    /// The file that has the names.
+    SymbolSource: either {
+        Pdb: PdbFile
+        Mac: MacProgram
+        Elf: ElfFile
+
+        find: function (
+            self,
+            address: Int,
+            names: ref NameTable,
+            places: ref List[CodePlace]
+        ) nothing else damage: Damage {
+            match self {
+                .Pdb -> file: ref PdbFile => {
+                    file.find(address, ref names, ref places) else fail
+                }
+                .Mac -> file: ref MacProgram => {
+                    file.find(address, ref names, ref places) else fail
+                    add_plain_name(
+                        file.program.dwarf.data.file.view_range(file.program.text),
+                        file.program.names, "_", address, ref names, ref places
+                    ) else fail
+                }
+                .Elf -> file: ref ElfFile => {
+                    file.dwarf.find(address, ref names, ref places) else fail
+                    add_plain_name(
+                        file.dwarf.data.file.view_range(file.text),
+                        file.names, "", address, ref names, ref places
+                    ) else fail
+                }
+            }
+        }
+
+        /// Adds every function: those that the program's own language says something of, then those
+        /// that only the linker has a name for.
+        add_functions: function (
+            self,
+            names: ref NameTable,
+            functions: ref SpanTable
+        ) nothing else damage: Damage {
+            match self {
+                .Pdb -> file: ref PdbFile => {
+                    file.add_functions(ref names, ref functions) else fail
+                }
+                .Mac -> file: ref MacProgram => {
+                    file.add_functions(ref names, ref functions) else fail
+                    add_plain_functions(
+                        file.program.dwarf.data.file.view_range(file.program.text),
+                        file.program.names, "_", ref names, ref functions
+                    ) else fail
+                }
+                .Elf -> file: ref ElfFile => {
+                    file.dwarf.add_functions(ref names, ref functions) else fail
+                    add_plain_functions(
+                        file.dwarf.data.file.view_range(file.text),
+                        file.names, "", ref names, ref functions
+                    ) else fail
+                }
+            }
+        }
+    }
+
+    /// Gives the outermost place the linker's name, when it has none.
+    add_plain_name: function (
+        text: MemoryView[Byte],
+        plain: readonly PlainNames,
+        skipped: readonly String,
+        address: Int,
+        names: ref NameTable,
+        places: ref List[CodePlace]
+    ) nothing else damage: Damage {
+        count: Int = places.get_count()
+
+        if count > 0 and places.get(count - 1).name != NameTable.UNKNOWN {
+            return
+        }
+
+        place: Int = plain.find(address) else {
+            return
+        }
+
+        name: Int = plain_name(text, place, skipped, ref names) else fail
+
+        if count > 0 {
+            places.get(count - 1).name = name
+        } else {
+            places.add(
+                CodePlace { name = name, file = 0, line = 0, column = 0, is_inlined = false }
+            )
+        }
+    }
+
+    read_file: function (path: readonly String) bytes: List[Byte] else error: SymbolError {
+        bytes = read_whole_file(path) else -> why: Io.Error {
+            error = .CannotRead(UnreadFile { path = path, error = why })
+            fail
+        }
+    }
+
+    starts_with: function (bytes: readonly List[Byte], first: Uint32) Bool =>
+        bytes.get_count() >= 64 and first_four(bytes) == first
+
+    first_four: function (bytes: readonly List[Byte]) Uint32 =>
+        bytes.read(0) as Uint32 + bytes.read(1) as Uint32 * 256
+        + bytes.read(2) as Uint32 * 65536 + bytes.read(3) as Uint32 * 16777216
+
+    is_windows_program: function (bytes: readonly List[Byte]) Bool =>
+        bytes.get_count() >= 64 and bytes.read(0) == 0x4D and bytes.read(1) == 0x5A
+
+    is_linux_program: function (bytes: readonly List[Byte]) Bool => starts_with(bytes, 0x464C457F)
+
+    is_mac_program: function (bytes: readonly List[Byte]) Bool => starts_with(bytes, 0xFEEDFACF)
+
+    /// Where the last slash of either kind ends.
+    name_start: function (path: readonly String) start: Int {
+        bytes: StringByteView = path.bytes()
+        start = bytes.get_count()
+
+        loop if start > 0 and bytes.get(start - 1) != 0x2F and bytes.get(start - 1) != 0x5C {
+            start -= 1
+        }
+    }
+
+    file_name: function (path: readonly String) name: String {
+        name = part_of_path(path, name_start(path), path.bytes().get_count())
+    }
+
+    folder_of: function (path: readonly String) folder: String {
+        folder = part_of_path(path, 0, name_start(path))
+    }
+
+    part_of_path: function (path: readonly String, from: Int, end: Int) part: String {
+        letters: List[Byte] = List[Byte].new()
+
+        bytes: StringByteView = path.bytes().view(Range.of(from, end))
+        loop if bytes.next() -> byte: Byte {
+            letters.add(byte)
+        }
+
+        part = String.from_bytes_lossy(letters.get_unsafe_slice())
+    }
+}

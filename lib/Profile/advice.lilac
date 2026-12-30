@@ -1,0 +1,376 @@
+// What a profile says to somebody who has never read one. Each rule is about something that is so,
+// with its numbers, and has a limit below which it says nothing.
+
+using Standard
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Profile.Formats
+
+/// Something in a profile that is worth a look, as a sentence with its numbers. A profile with
+/// nothing unusual gives none.
+///
+///     Advice.about(profile).view().for_each((advice) {
+///         print_line($"- {advice}")
+///     })
+Advice: structure {
+    /// What it is about, for a program that shows it in a place of its own.
+    kind: AdviceKind
+    /// The name of the part, type or allocator that it is about, a frame's number, or nothing.
+    subject: String
+    /// The sentences.
+    text: String
+
+    /// What there is to say about `profile`: first how far it can be believed, then the time, then
+    /// the memory.
+    about: function (profile: readonly SavedProfile) list: List[Advice] {
+        list = List[Advice].new()
+        judge_build(ref list, profile)
+        list.add_view(about_timeline(profile.timeline).view())
+
+        if profile.memory.read() -> memory: readonly Profiling.MemoryReport {
+            list.add_view(about_memory(memory).view())
+        }
+    }
+
+    /// What there is to say about the times, for a program that looks at its own.
+    about_timeline: function (timeline: readonly Profiling.Timeline) list: List[Advice] {
+        list = List[Advice].new()
+        judge_recorder(ref list, timeline)
+        judge_parts(ref list, timeline)
+        judge_frames(ref list, timeline)
+    }
+
+    /// What there is to say about the memory, for a program that looks at its own.
+    about_memory: function (memory: readonly Profiling.MemoryReport) list: List[Advice] {
+        list = List[Advice].new()
+        judge_owners(ref list, memory)
+        judge_allocators(ref list, memory)
+        judge_types(ref list, memory)
+    }
+
+    @format: function (self: readonly Advice, out: ref Formatter) nothing {
+        out.write($"{self.text}")
+    }
+}
+
+/// What an [Advice] is about.
+AdviceKind: either {
+    /// It was a Debug build.
+    DebugBuild
+    /// The file has no end.
+    CutOff
+    /// Older records were given up, or there was no memory for some.
+    MissingRecords
+    /// Measuring took a good part of the time.
+    CostOfMeasuring
+    /// One part takes half of the time.
+    LargePart
+    /// A frame took ten times as long as others.
+    SlowFrame
+    /// Most of the memory is not the allocators'.
+    OthersMemory
+    /// An allocator holds far more than is used.
+    UnusedMemory
+    /// Memory of one type was taken and hardly given back.
+    GrowingType
+}
+
+private {
+    /// Less memory than this isn't worth a word: 16 MiB.
+    MUCH_MEMORY: Int => 16777216
+
+    /// A share of the time that measuring may take before the short parts look longer than they
+    /// are: a twentieth.
+    MEASURING_LIMIT: Float => 0.05
+
+    /// How many times as long as the middle frame a slow one is, and of how many frames at least.
+    SLOW_FRAME: Int => 10
+    ENOUGH_FRAMES: Int => 10
+
+    judge_build: function (list: ref List[Advice], profile: readonly SavedProfile) nothing {
+        if profile.program.mode == "Debug" {
+            list.add(Advice {
+                kind = .DebugBuild
+                subject = ""
+                text = "This was a Debug build. It is slow in other places than a Release build, so measure that before you change something."
+            })
+        }
+
+        if not profile.is_whole {
+            list.add(Advice {
+                kind = .CutOff
+                subject = ""
+                text = "The file has no end, so the program stopped while it wrote. What came after is missing."
+            })
+        }
+    }
+
+    judge_recorder: function (
+        list: ref List[Advice],
+        timeline: readonly Profiling.Timeline
+    ) nothing {
+        recorder: readonly Profiling.RecorderUse = ref timeline.recorder
+
+        if recorder.given_up > 0 {
+            size: String = bytes_text(recorder.given_up)
+            list.add(Advice {
+                kind = .MissingRecords
+                subject = ""
+                text = $"{size} of older records were given up for newer ones, so this is only the end of the recording. A larger `most_memory` keeps more."
+            })
+        }
+
+        if recorder.lost > 0 {
+            list.add(Advice {
+                kind = .MissingRecords
+                subject = ""
+                text = $"{count_text(recorder.lost)} records are missing, since the system had no memory for them."
+            })
+        }
+
+        all: Int = 0
+        timeline.parts.view().for_each((part) {
+            all += part.own
+        })
+
+        cost: Float = timeline.parts.get_count() as Float * recorder.part_cost
+
+        if all > 0 and cost > all as Float * MEASURING_LIMIT {
+            share: String = percent_text(cost.to_int_truncated(), all)
+            list.add(Advice {
+                kind = .CostOfMeasuring
+                subject = ""
+                text = $"Measuring itself took about {share} of the measured time. Parts that are short look longer than they are: measure what is around them instead."
+            })
+        }
+    }
+
+    /// The part that takes half of the time by itself.
+    judge_parts: function (
+        list: ref List[Advice],
+        timeline: readonly Profiling.Timeline
+    ) nothing {
+        own: List[Int] = List[Int].new()
+        counts: List[Int] = List[Int].new()
+
+        timeline.names.view().for_each((_name) {
+            own.add(0)
+            counts.add(0)
+        })
+
+        all: Int = 0
+
+        timeline.parts.view().for_each((part) {
+            own.get(part.name) += part.own
+            counts.get(part.name) += 1
+            all += part.own
+        })
+
+        largest: Int = find_largest(own) else {
+            return
+        }
+
+        time: Int = own.get(largest)
+
+        // With one part there is nothing that it could be larger than.
+        if count_used(counts) < 2 or time * 2 < all {
+            return
+        }
+
+        name: String = timeline.names.read(largest).name
+        half: String = percent_text(time / 2, all)
+        list.add(Advice {
+            kind = .LargePart
+            subject = name
+            text = $"`{name}` takes {percent_text(time, all)} of the measured time by itself: {time_text(time)}, in {count_text(counts.get(largest))} times. Twice as quick, it would save {half}."
+        })
+    }
+
+    /// The slowest frame, and the part that made it slow.
+    judge_frames: function (
+        list: ref List[Advice],
+        timeline: readonly Profiling.Timeline
+    ) nothing {
+        whole: List[Profiling.TimelineFrame] = List[Profiling.TimelineFrame].new()
+
+        timeline.frames.view().for_each((frame) {
+            if frame.is_whole {
+                whole.add(frame)
+            }
+        })
+
+        if whole.get_count() < ENOUGH_FRAMES {
+            return
+        }
+
+        whole.sort_by((a, b) => a.length < b.length)
+        middle: Int = whole.get((whole.get_count() - 1) / 2).length.max(1)
+        slowest: Profiling.TimelineFrame = whole.get(whole.get_count() - 1)
+
+        if slowest.length / middle < SLOW_FRAME {
+            return
+        }
+
+        slow: Int = 0
+        whole.view().for_each((frame) {
+            if frame.length / middle >= SLOW_FRAME {
+                slow += 1
+            }
+        })
+
+        text: String = $"Frame {slowest.number} took {time_text(slowest.length)}, {count_text(slowest.length / middle)} times as long as the middle one with {time_text(middle)}."
+
+        if slow > 1 {
+            text.add(
+                $" {count_text(slow)} of {count_text(whole.get_count())} frames were {SLOW_FRAME} times as long or more."
+            )
+        }
+
+        text.add($"{reason_for(timeline, slowest, whole.get_count())}")
+        list.add(Advice { kind = .SlowFrame, subject = $"{slowest.number}", text = text })
+    }
+
+    /// The part that took more in `frame` than in others, as a sentence, or nothing when none did.
+    reason_for: function (
+        timeline: readonly Profiling.Timeline,
+        frame: Profiling.TimelineFrame,
+        frame_count: Int
+    ) text: String {
+        text = ""
+        here: List[Int] = List[Int].new()
+        elsewhere: List[Int] = List[Int].new()
+
+        timeline.names.view().for_each((_name) {
+            here.add(0)
+            elsewhere.add(0)
+        })
+
+        timeline.parts.view().for_each((part) {
+            if part.began >= frame.began and part.began < frame.began + frame.length {
+                here.get(part.name) += part.own
+            } else {
+                elsewhere.get(part.name) += part.own
+            }
+        })
+
+        largest: Int = find_largest(here) else {
+            return
+        }
+
+        time: Int = here.get(largest)
+        usual: Int = elsewhere.get(largest) / (frame_count - 1)
+
+        if (time - usual) * 2 < frame.length {
+            return
+        }
+
+        name: String = timeline.names.read(largest).name
+        text = $" `{name}` took {time_text(time)} of it, and {time_text(usual)} in the others."
+    }
+
+    judge_owners: function (
+        list: ref List[Advice],
+        memory: readonly Profiling.MemoryReport
+    ) nothing {
+        all: Int = 0
+        others: Int = 0
+
+        memory.owners.view().for_each((owner) {
+            all += owner.bytes
+
+            if owner.owner == .Others {
+                others += owner.bytes
+            }
+        })
+
+        if others < MUCH_MEMORY * 4 or others * 2 < all {
+            return
+        }
+
+        list.add(Advice {
+            kind = .OthersMemory
+            subject = ""
+            text = $"{bytes_text(others)} of the {bytes_text(all)} that the process owns are of C libraries and drivers. No allocator here has them, so look at what you ask those for."
+        })
+    }
+
+    /// Those that hold twice as much as is used, and more than a little.
+    judge_allocators: function (
+        list: ref List[Advice],
+        memory: readonly Profiling.MemoryReport
+    ) nothing {
+        memory.allocators.view().for_each((allocator) {
+            free: Int = allocator.held - allocator.used
+
+            if free < MUCH_MEMORY or free * 2 < allocator.held {
+                return
+            }
+
+            name: String = allocator.name
+            list.add(Advice {
+                kind = .UnusedMemory
+                subject = name
+                text = $"The allocator `{name}` holds {bytes_text(allocator.held)}, and {bytes_text(allocator.used)} of it are in use. {why_unused(allocator.unused)}"
+            })
+        })
+    }
+
+    why_unused: function (unused: readonly Profiling.UnusedMemory) String =>
+        if unused.given_back >= unused.untouched and unused.given_back >= unused.rounding
+        and unused.given_back > unused.unexplained
+            then "Most of the rest was given back to it, and it keeps that for later. What is only needed for a while is better in an arena, which gives all of it back when it goes."
+        else if unused.untouched >= unused.rounding and unused.untouched > unused.unexplained
+            then "Most of the rest was never needed yet."
+        else if unused.rounding > unused.unexplained
+            then "Most of the rest is because its places are larger than what was asked for."
+        else "It doesn't say why."
+
+    /// Types that take memory and hardly give any back. That can be meant, such as for a level.
+    judge_types: function (
+        list: ref List[Advice],
+        memory: readonly Profiling.MemoryReport
+    ) nothing {
+        memory.types.view().for_each((kind) {
+            more: Int = kind.taken_bytes - kind.given_back_bytes
+
+            if more < MUCH_MEMORY or kind.given_back_bytes > kind.taken_bytes / 10 {
+                return
+            }
+
+            name: String = if kind.name.is_empty() then "no type" else $"`{kind.name}`"
+            list.add(Advice {
+                kind = .GrowingType
+                subject = kind.name
+                text = $"{bytes_text(more)} more are in use for {name} than when the recording began: {count_text(kind.taken)} were taken, and {count_text(kind.given_back)} given back. If it goes on like that, something keeps what it no longer needs."
+            })
+        })
+    }
+
+    /// The place of the largest number, and nothing if none is above 0.
+    find_largest: function (numbers: readonly List[Int]) largest: Int else nothing {
+        largest = 0
+
+        index: Int = 1
+        loop if index < numbers.get_count() {
+            if numbers.read(index) > numbers.read(largest) {
+                largest = index
+            }
+
+            index += 1
+        }
+
+        if numbers.get_count() == 0 or numbers.read(largest) <= 0 {
+            fail
+        }
+    }
+
+    count_used: function (counts: readonly List[Int]) used: Int {
+        used = 0
+
+        counts.view().for_each((count) {
+            if count > 0 {
+                used += 1
+            }
+        })
+    }
+}

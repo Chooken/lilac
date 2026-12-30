@@ -1,0 +1,405 @@
+// `PdbFile`: functions, files and lines from a `.pdb`.
+
+using Standard
+using Standard.Collections
+
+/// A `.pdb`. Which module has which code is read at the start, and a module when somebody asks
+/// for an address in it.
+PdbFile: structure {
+    build: BuildNumber
+
+    private {
+        streams: PdbStreams
+        // Each section of the program: where it begins, counted from the program's start.
+        sections: List[Int]
+        modules: List[PdbModule]
+        by_address: SpanTable
+        // The stream with all file names, and where they begin in it.
+        paths: List[Byte]
+        path_start: Int
+        ids: PdbIds
+        // The names of functions that no module says more about, and the stream with them.
+        public_stream: Int
+        public_bytes: List[Byte]
+        public_names: PlainNames
+        has_public_names: Bool
+    }
+
+    open: function (bytes: List[Byte]) file: PdbFile else damage: Damage {
+        streams: PdbStreams = PdbStreams.open(bytes) else fail
+        first: List[Byte] = streams.read(1) else fail
+        cursor: Cursor = Cursor.at(first.view(), .Header, 12) else fail
+        build: BuildNumber = cursor.build_number() else fail
+        path_stream: Int = find_stream(first.view(), ref cursor, "/names") else fail
+        paths: List[Byte] = streams.read(path_stream) else fail
+
+        list: List[Byte] = streams.read(3) else fail
+        parts: PdbParts = PdbParts.read(list) else fail
+        headers: List[Byte] = streams.read(parts.section_stream) else fail
+        sections: List[Int], ends: List[Int] = read_sections(headers) else fail
+        modules: List[PdbModule] = parts.read_modules(list) else fail
+        by_address: SpanTable =
+            parts.read_places(list, sections, modules.get_count()) else fail
+
+        file = PdbFile {
+            build = build
+            streams = streams
+            sections = sections
+            modules = modules
+            by_address = by_address
+            paths = paths
+            path_start = 12
+            ids = PdbIds.NONE
+            public_stream = parts.symbol_stream
+            public_bytes = List[Byte].new()
+            public_names = PlainNames.NONE
+            has_public_names = false
+        }
+
+        file.ids.end = 0
+        ends.view().for_each((end) {
+            file.ids.end = file.ids.end.max(end)
+        })
+    }
+
+    /// Adds what is known of the code at `address`, counted from the program's start. The
+    /// function that was inlined deepest comes first.
+    find: function (
+        self,
+        address: Int,
+        names: ref NameTable,
+        places: ref List[CodePlace]
+    ) nothing else damage: Damage {
+        if self.by_address.find(address) -> found: Int {
+            number: Int = self.by_address.read(found).value
+            self.load(number) else fail
+            frames: List[PdbFrame] =
+                self.modules.get(number).find(address, self.sections) else fail
+
+            index: Int = 0
+            loop if index < frames.get_count() {
+                frame: PdbFrame = frames.get(index)
+                index += 1
+                file: Int = self.file_number(number, frame.file, ref names) else fail
+                name: Int = NameTable.UNKNOWN
+
+                match frame.name {
+                    .Function -> place: Int => {
+                        name = self.function_name(number, place, ref names) else fail
+                    }
+                    .Inlined -> id: Int => {
+                        name = self.inlined_name(id, ref names) else fail
+                    }
+                } else {}
+
+                places.add(CodePlace {
+                    name = name
+                    file = file
+                    line = frame.line
+                    column = frame.column
+                    is_inlined = index < frames.get_count()
+                })
+            }
+        }
+
+        if places.get_count() == 0 {
+            places.add(
+                CodePlace { name = 0, file = 0, line = 0, column = 0, is_inlined = false }
+            )
+        }
+
+        last: ref CodePlace = ref places.get(places.get_count() - 1)
+
+        if last.name == NameTable.UNKNOWN {
+            last.name = self.public_name(address, ref names) else fail
+
+            if last.name == NameTable.UNKNOWN and last.file == NameTable.UNKNOWN {
+                places.clear()
+            }
+        }
+    }
+
+    /// Adds every function: where it begins and ends, and its name's number.
+    add_functions: function (
+        self,
+        names: ref NameTable,
+        functions: ref SpanTable
+    ) nothing else damage: Damage {
+        number: Int = 0
+        loop if number < self.modules.get_count() {
+            self.load(number) else fail
+
+            index: Int = 0
+            loop if index < self.modules.get(number).functions.get_count() {
+                span: Span = self.modules.get(number).functions.read(index)
+                name: Int = self.function_name(number, span.value, ref names) else fail
+                functions.add(span.start, span.end, name)
+                index += 1
+            }
+
+            number += 1
+        }
+
+        self.read_public_names() else fail
+        add_plain_functions(
+            self.public_bytes.view(), self.public_names, "", ref names, ref functions
+        ) else fail
+    }
+
+    private {
+        /// Reads module `number`, once.
+        load: function (self, number: Int) nothing else damage: Damage {
+            module: ref PdbModule = ref self.modules.get(number)
+
+            if module.is_loaded {
+                module.check() else fail
+                return
+            }
+
+            module.is_loaded = true
+            bytes: List[Byte] = self.streams.read(module.stream) else fail
+            module.load(bytes, self.sections) else fail
+        }
+
+        file_number: function (
+            self: readonly PdbFile,
+            module: Int,
+            file: Int,
+            names: ref NameTable
+        ) number: Int else damage: Damage {
+            number = NameTable.UNKNOWN
+
+            if file == NOWHERE {
+                return
+            }
+
+            place: Int = self.modules.read(module).path_place(file) else fail
+            cursor: Cursor =
+                Cursor.at(self.paths.view(), .Names, self.path_start + place) else fail
+            range: Range = cursor.text() else fail
+            number = names.number(name_of(self.paths.view(), range)) else fail
+        }
+
+        function_name: function (
+            self: readonly PdbFile,
+            module: Int,
+            place: Int,
+            names: ref NameTable
+        ) number: Int else damage: Damage {
+            name: String = self.modules.read(module).function_name(place) else fail
+            number = names.number(name) else fail
+        }
+
+        inlined_name: function (
+            self,
+            id: Int,
+            names: ref NameTable
+        ) number: Int else damage: Damage {
+            if not self.ids.is_loaded {
+                self.ids.is_loaded = true
+                bytes: List[Byte] = self.streams.read(4) else fail
+                self.ids.load(bytes) else fail
+            }
+
+            name: String = self.ids.name(id) else fail
+            number = names.number(name) else fail
+        }
+
+        public_name: function (
+            self,
+            address: Int,
+            names: ref NameTable
+        ) number: Int else damage: Damage {
+            self.read_public_names() else fail
+            number = NameTable.UNKNOWN
+
+            if self.public_names.find(address) -> place: Int {
+                number = plain_name(self.public_bytes.view(), place, "", ref names) else fail
+            }
+        }
+
+        /// Reads them, once.
+        read_public_names: function (self) nothing else damage: Damage {
+            if self.has_public_names {
+                return
+            }
+
+            self.has_public_names = true
+            self.public_bytes = self.streams.read(self.public_stream) else fail
+
+            cursor: Cursor = Cursor.at(self.public_bytes.view(), .Names, 0) else fail
+            loop if cursor.get_left() >= 4 {
+                size: Int = cursor.uint16() else fail
+                next: Int = cursor.get_place() + size
+                kind: Int = cursor.uint16() else fail
+
+                if kind == 0x110E {
+                    flags: Int = cursor.uint32() else fail
+                    offset: Int = cursor.uint32() else fail
+                    section: Int = cursor.uint16() else fail
+
+                    // Code, and not data.
+                    if flags % 4 != 0 and section >= 1 and section <= self.sections.get_count() {
+                        start: Int = self.sections.get(section - 1) + offset
+                        self.public_names.add(start, 0, cursor.get_place())
+                    }
+                }
+
+                cursor.go_to(next) else fail
+            }
+
+            self.public_names.finish(self.ids.end)
+        }
+    }
+}
+
+private {
+    /// The number of the stream `name`. The first stream has a table of those with names.
+    find_stream: function (
+        bytes: MemoryView[Byte],
+        cursor: ref Cursor,
+        name: readonly String
+    ) number: Int else damage: Damage {
+        number = NOWHERE
+        size: Int = cursor.uint32() else fail
+        texts: Int = cursor.get_place()
+        cursor.skip(size) else fail
+        count: Int = cursor.uint32() else fail
+        cursor.skip(4) else fail
+        used: Int = cursor.uint32() else fail
+        cursor.skip(used * 4) else fail
+        gone: Int = cursor.uint32() else fail
+        cursor.skip(gone * 4) else fail
+
+        loop if count > 0 {
+            key: Int = cursor.uint32() else fail
+            value: Int = cursor.uint32() else fail
+            count -= 1
+
+            text: Cursor = Cursor.at(bytes, .Names, texts + key) else fail
+            range: Range = text.text() else fail
+
+            if name_of(bytes, range) == name {
+                number = value
+            }
+        }
+    }
+
+    /// Where each of the program's sections begins and ends, counted from its start.
+    read_sections: function (
+        headers: readonly List[Byte]
+    ) starts: List[Int], ends: List[Int] else damage: Damage {
+        starts = List[Int].new()
+        ends = List[Int].new()
+
+        cursor: Cursor = Cursor.at(headers.view(), .Header, 0) else fail
+        loop if cursor.get_left() >= 40 {
+            cursor.skip(8) else fail
+            size: Int = cursor.uint32() else fail
+            start: Int = cursor.uint32() else fail
+            cursor.skip(24) else fail
+            starts.add(start)
+            ends.add(start + size)
+        }
+    }
+
+    /// The parts of the stream that lists the modules.
+    PdbParts: structure {
+        module_size: Int
+        places_size: Int
+        section_stream: Int
+        symbol_stream: Int
+
+        read: function (list: readonly List[Byte]) parts: PdbParts else damage: Damage {
+            cursor: Cursor = Cursor.at(list.view(), .Modules, 20) else fail
+            symbol_stream: Int = cursor.uint16() else fail
+            cursor.skip(2) else fail
+
+            module_size: Int = cursor.uint32() else fail
+            places_size: Int = cursor.uint32() else fail
+            map_size: Int = cursor.uint32() else fail
+            source_size: Int = cursor.uint32() else fail
+            server_size: Int = cursor.uint32() else fail
+            cursor.skip(4) else fail
+
+            _debug_size: Int = cursor.uint32() else fail
+            names_size: Int = cursor.uint32() else fail
+
+            // The sixth of the numbers of further streams.
+            before: Int =
+                module_size + places_size + map_size + source_size + server_size + names_size
+            cursor.go_to(64 + before + 10) else fail
+            section_stream: Int = cursor.uint16() else fail
+            parts = PdbParts {
+                module_size = module_size
+                places_size = places_size
+                section_stream = section_stream
+                symbol_stream = symbol_stream
+            }
+        }
+
+        read_modules: function (
+            self: readonly PdbParts,
+            list: readonly List[Byte]
+        ) modules: List[PdbModule] else damage: Damage {
+            modules = List[PdbModule].new()
+
+            cursor: Cursor = Cursor.at(list.view(), .Modules, 64) else fail
+            loop if cursor.get_place() < 64 + self.module_size {
+                cursor.skip(34) else fail
+                stream: Int = cursor.uint16() else fail
+                symbols: Int = cursor.uint32() else fail
+                old_lines: Int = cursor.uint32() else fail
+                lines: Int = cursor.uint32() else fail
+                cursor.skip(16) else fail
+
+                _name: Range = cursor.text() else fail
+                _object: Range = cursor.text() else fail
+                cursor.align(4) else fail
+                modules.add(PdbModule.of(stream, symbols, old_lines, lines))
+            }
+        }
+
+        /// Which module each piece of code is from.
+        read_places: function (
+            self: readonly PdbParts,
+            list: readonly List[Byte],
+            sections: readonly List[Int],
+            module_count: Int
+        ) places: SpanTable else damage: Damage {
+            places = SpanTable.new()
+            start: Int = 64 + self.module_size
+            cursor: Cursor = Cursor.at(list.view(), .Modules, start) else fail
+
+            if self.places_size < 4 {
+                return
+            }
+
+            version: Int = cursor.uint32() else fail
+
+            size: Int = if version == 0xEFFE0000 + 20140516 then 32 else 28
+            loop if cursor.get_place() + size <= start + self.places_size {
+                next: Int = cursor.get_place() + size
+                section: Int = cursor.uint16() else fail
+                cursor.skip(2) else fail
+                offset: Int = cursor.uint32() else fail
+                length: Int = cursor.uint32() else fail
+                flags: Int = cursor.uint32() else fail
+                module: Int = cursor.uint16() else fail
+
+                // Only what is code.
+                is_code: Bool = flags % 64 >= 32
+                is_known: Bool = section >= 1 and section <= sections.get_count()
+
+                if is_code and is_known and module < module_count {
+                    first: Int = sections.read(section - 1) + offset
+                    places.add(first, first + length, module)
+                }
+
+                cursor.go_to(next) else fail
+            }
+
+            places.finish()
+        }
+    }
+}

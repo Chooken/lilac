@@ -418,6 +418,12 @@
   `settle_unwritten_globals`, after DCE and the live checks): an atomic load of it becomes that number, a branch
   on it is decided, and what falls away is pruned, until nothing changes. One whose address goes anywhere but to an
   atomic load is left alone.
+- `lib/Profile` (`docs/profiling-plan.md`, step 5) is a library beside `Standard`, for viewers: `Symbols` gives an address its functions and lines, from a
+  PDB, DWARF 2 to 5 or a Mach-O program's objects (`Formats/`), and `SavedProfile`, `PartTree` and `Advice` read a `.profile`. **Nothing in a file is
+  believed**: numbers go through `Cursor`, lists that entries share through an `Allowance`, and what was found damaged stays so (`check`). A unit or module is read at
+  its first address. Its `demangle` is `demangle_text` of `mangle.rs` again: change both. A record or section added in `Standard.Profiling` has to be read in
+  `profile_sections.lilac` or `timeline_maker.lilac`. `crates/lilac-cli/tests/profile.rs` compares it with LLVM's tools on `tests/standard` for each
+  format (for a PDB's lines with its raw records, since LLVM's reader has two mistakes there), and `tests/profile` has the small tests.
 - Reflection tests (`lilac-typeck/src/reflect.rs`, `docs/reflection-plan.md`):
   `@has_field`/`@has_method`/`@has_function`/`@has_constant`
   (`T, name, type`), `@has_variant` (`T, Name`, then the payload type

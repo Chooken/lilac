@@ -1,0 +1,19 @@
+// Where in the source some code comes from.
+
+using Standard
+
+/// A function, and a line in it, that an address belongs to. The names are numbers here, so that
+/// many places are quick to compare: [Symbols.function_name] and [Symbols.file_path] have them.
+CodePlace: structure {
+    /// The function's name: the same number for the same name. 0 when it isn't known.
+    name: Int
+    /// The file. 0 when it isn't known.
+    file: Int
+    /// The line, from 1. 0 for code that belongs to no line.
+    line: Int
+    /// The column, from 1. 0 when it isn't known.
+    column: Int
+    /// Whether the function's code was put in the place of a call to it. The next place is where
+    /// that call was.
+    is_inlined: Bool
+}

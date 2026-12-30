@@ -1,0 +1,231 @@
+// A recording that is written and read again says what the recording says itself.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Standard.Threads
+using Profile
+
+/// Nothing goes on when it returns, so each look at the recording finds the same.
+record_something: function () recording: Profiling.Recording {
+    recording = Profiling.start()
+    set_name("the main one")
+
+    helper: Thread[Helper] = Thread[Helper].start(Helper { frames = 5 })
+    work(20)
+    helper.join()
+    Profiling.add_part("card", "bloom", "drawing", Profiling.now(), 1500)
+}
+
+Helper: structure {
+    frames: Int
+
+    run: function (self) nothing {
+        set_name("the other")
+        work(self.frames)
+    }
+}
+
+work: function (frames: Int) nothing {
+    index: Int = 0
+    loop if index < frames {
+        Profiling.begin_frame()
+        outer: Profiling.Part = Profiling.measure_as("drawing", "a kind")
+        Profiling.measure("shadows").end()
+        Profiling.measure("light").end()
+        Profiling.measure("shadows").end()
+        outer.end()
+        Profiling.count("enemies", index)
+        index += 1
+    }
+}
+
+save: function (recording: readonly Profiling.Recording) bytes: List[Byte] {
+    bytes = List[Byte].new()
+    sink: Io.ByteListWriter = Io.ByteListWriter.over(ref bytes)
+    recording.write_to(sink.writer()) else {
+        @panic("it wasn't written")
+    }
+}
+
+read_back: function (bytes: readonly List[Byte]) profile: SavedProfile {
+    profile = SavedProfile.of_bytes(bytes) else -> error: ProfileError {
+        @panic($"{error}")
+    }
+}
+
+/// The clock is measured again each time that somebody looks, so a time differs by a little.
+expect_near: function (actual: Int, expected: Int) nothing {
+    expect_with(
+        (actual - expected).abs() <= 1000 + expected.abs() / 200,
+        $"{actual} isn't near {expected}"
+    )
+}
+
+test "it has the parts, frames and numbers of the recording" {
+    recording: Profiling.Recording = record_something()
+    kept: Profiling.Timeline = recording.timeline()
+    profile: SavedProfile = read_back(save(recording))
+    read: readonly Profiling.Timeline = ref profile.timeline
+
+    expect(profile.is_whole)
+    expect_equal(read.tracks.get_count(), kept.tracks.get_count())
+    expect_equal(read.parts.get_count(), 101)
+    expect_equal(kept.parts.get_count(), 101)
+    expect_equal(read.frames.get_count(), kept.frames.get_count())
+    expect_equal(read.numbers.get_count(), 25)
+
+    index: Int = 0
+    loop if index < kept.parts.get_count() {
+        ours: Profiling.TimelinePart = read.parts.read(index)
+        theirs: Profiling.TimelinePart = kept.parts.get(index)
+        expect_equal(read.names.read(ours.name).name, kept.names.get(theirs.name).name)
+        expect_equal(read.names.read(ours.name).kind, kept.names.get(theirs.name).kind)
+        expect_equal(read.tracks.read(ours.track).name, kept.tracks.get(theirs.track).name)
+        expect_equal(ours.depth, theirs.depth)
+        expect_equal(ours.is_whole, theirs.is_whole)
+        expect_near(ours.began, theirs.began)
+        expect_near(ours.length, theirs.length)
+        expect_near(ours.own, theirs.own)
+        index += 1
+    }
+
+    index = 0
+
+    loop if index < kept.frames.get_count() {
+        ours: Profiling.TimelineFrame = read.frames.read(index)
+        theirs: Profiling.TimelineFrame = kept.frames.get(index)
+        expect_equal(ours.number, theirs.number)
+        expect_equal(ours.is_whole, theirs.is_whole)
+        expect_near(ours.began, theirs.began)
+        index += 1
+    }
+
+    index = 0
+
+    loop if index < kept.numbers.get_count() {
+        expect_equal(read.numbers.read(index).value, kept.numbers.get(index).value)
+        index += 1
+    }
+}
+
+test "it says which program and has its memory" {
+    recording: Profiling.Recording = record_something()
+    profile: SavedProfile = read_back(save(recording))
+    expect(profile.program.cores > 0)
+    expect(not profile.program.system.is_empty())
+    expect(profile.program.written_at > 0)
+
+    memory: readonly Profiling.MemoryReport = profile.memory.read() else {
+        @panic("it has no memory")
+    }
+
+    now: Profiling.MemoryReport = recording.memory()
+    expect_equal(memory.owners.get_count(), now.owners.get_count())
+    expect_equal(memory.allocators.get_count(), now.allocators.get_count())
+    expect(memory.held.now > 0)
+    expect(memory.used.now <= memory.held.now)
+    text: String = $"{memory}"
+    expect(text.contains("Allocator"))
+}
+
+test "a part that goes on is no whole one" {
+    recording: Profiling.Recording = Profiling.start()
+    outer: Profiling.Part = Profiling.measure("outer")
+    Profiling.measure("inner").end()
+    profile: SavedProfile = read_back(save(recording))
+    outer.end()
+
+    expect_equal(profile.timeline.parts.get_count(), 2)
+    expect(not profile.timeline.parts.get(0).is_whole)
+    expect(profile.timeline.parts.get(1).is_whole)
+    expect_equal(profile.timeline.parts.get(1).depth, 1)
+}
+
+test "older records that were given up leave the rest right" {
+    recording: Profiling.Recording = Profiling.start_with(
+        Profiling.RecordingOptions { most_memory = 200000, watches_memory = false }
+    )
+    outer: Profiling.Part = Profiling.measure("outer")
+
+    index: Int = 0
+    loop if index < 40000 {
+        Profiling.measure("inner").end()
+        index += 1
+    }
+
+    outer.end()
+    kept: Profiling.Timeline = recording.timeline()
+    profile: SavedProfile = read_back(save(recording))
+    read: readonly Profiling.Timeline = ref profile.timeline
+
+    expect(read.recorder.given_up > 0)
+    expect_equal(read.parts.get_count(), kept.parts.get_count())
+    expect_equal(read.names.read(read.parts.read(0).name).name, "outer")
+    expect_equal(read.parts.read(1).depth, 1)
+}
+
+test "one that was cut off has what came before" {
+    bytes: List[Byte] = save(record_something())
+    opened: Int = 0
+
+    size: Int = 0
+    loop if size < bytes.get_count() {
+        short: List[Byte] = List[Byte].new()
+        short.add_view(bytes.view_range(Range.of(0, size)))
+
+        if SavedProfile.of_bytes(short) -> profile: SavedProfile {
+            expect(not profile.is_whole)
+            opened += 1
+        }
+
+        size += 7
+    }
+
+    expect(opened > 10)
+}
+
+test "a damaged one is an error, or a profile that can be shown" {
+    bytes: List[Byte] = save(record_something())
+    index: Int = 0
+    refused: Int = 0
+
+    loop if index < bytes.get_count() {
+        kept: Byte = bytes.get(index)
+        bytes.get(index) = if index % 3 == 0 then 255 else (kept.to_bits().invert()).to_uint8()
+
+        if SavedProfile.of_bytes(bytes) -> profile: SavedProfile {
+            text: String = $"{PartTree.of(profile.timeline)}{profile.timeline.report()}"
+            expect(text.contains("\n"))
+
+            Advice.about(profile).view().for_each((advice) {
+                expect(not advice.text.is_empty())
+            })
+        } else {
+            refused += 1
+        }
+
+        bytes.get(index) = kept
+        index += 1
+    }
+
+    expect(refused > 10)
+}
+
+test "what is no profile says so" {
+    if SavedProfile.of_bytes(List[Byte] { 1, 2, 3 }) -> _profile: SavedProfile {
+        @panic("it was read")
+    } else -> error: ProfileError {
+        expect_text($"{error}", "it is no profile")
+    }
+
+    if SavedProfile.load("there is no such file") -> _profile: SavedProfile {
+        @panic("it was read")
+    } else -> error: ProfileError {
+        text: String = $"{error}"
+        expect(text.contains("can't be read"))
+    }
+}

@@ -1,0 +1,723 @@
+// The names that `lilac` gives functions in a program, as they are in the source
+// (`IR_SPEC.md`, "Symbol names"). `demangle_text` in the compiler (`lilac-ty/src/mangle.rs`) is the
+// same: change both.
+
+using Standard
+using Standard.Collections
+
+/// `symbol`, a function's name in a program, as Lilac writes it: `List[N8Standard3Int].add` is
+/// `List[Standard.Int].add`. A name that has nothing to change comes back as it is. One of more
+/// than 4096 bytes is cut and ends in `...`.
+demangle: function (symbol: readonly String) name: String {
+    if not symbol.contains("[") and not symbol.contains("(") {
+        name = symbol
+        return
+    }
+
+    name = ""
+    letters: List[Byte] = List[Byte].new()
+
+    letter: StringByteView = symbol.bytes()
+    loop if letter.next() -> byte: Byte {
+        letters.add(byte)
+    }
+
+    bytes: MemoryView[Byte] = letters.view()
+    copied: Int = 0
+
+    at: Int = 0
+    loop if at < bytes.get_count() {
+        if opens_region(bytes, at) {
+            region: Region = Region.parse(bytes, at) else {
+                at += 1
+                continue
+            }
+
+            add_plain(ref name, bytes, Range.of(copied, at))
+            region.write_to(ref name)
+            at = region.end
+            copied = at
+        } else {
+            at += 1
+        }
+    }
+
+    add_plain(ref name, bytes, Range.of(copied, at))
+}
+
+private {
+    /// Demangled text is cut past this many bytes.
+    LONGEST: Int => 4096
+
+    /// A letter of a symbol, which is one byte.
+    Letter: alias Uint32
+
+    letter_at: function (bytes: MemoryView[Byte], at: Int) Letter => bytes.read(at)
+
+    /// Whether types may begin at `at`: after a name, or after other types.
+    opens_region: function (bytes: MemoryView[Byte], at: Int) opens: Bool {
+        opens = false
+
+        if at > 0 and (letter_at(bytes, at) == '[' or letter_at(bytes, at) == '(') {
+            before: Letter = letter_at(bytes, at - 1)
+            opens = is_plain(before) or before == '@' or before == ']' or before == ')'
+        }
+    }
+
+    is_digit: function (byte: Letter) Bool => byte >= '0' and byte <= '9'
+
+    is_plain: function (byte: Letter) Bool =>
+        is_digit(byte)
+        or (byte >= 'a' and byte <= 'z')
+        or (byte >= 'A' and byte <= 'Z')
+        or byte == '_'
+
+    /// Adds what is no type. Before the types of a hook, Linux's linker is given a `$` for its `@`.
+    add_plain: function (name: ref String, bytes: MemoryView[Byte], range: Range) nothing {
+        word: Int = range.max()
+        loop if word > range.min() and is_plain(letter_at(bytes, word - 1)) {
+            word -= 1
+        }
+
+        is_hook: Bool =
+            word > range.min() and range.max() < bytes.get_count() and
+            letter_at(bytes, word - 1) == '$' and letter_at(bytes, range.max()) == '('
+
+        if is_hook {
+            add_range(ref name, bytes, Range.of(range.min(), word - 1))
+            name.add("@")
+            add_range(ref name, bytes, Range.of(word, range.max()))
+        } else {
+            add_range(ref name, bytes, range)
+        }
+    }
+
+    add_range: function (name: ref String, bytes: MemoryView[Byte], range: Range) nothing {
+        name.add_bytes_lossy(bytes.unsafe_slice().slice(range))
+    }
+
+    /// Something in the types of a name, which a later place may point back to.
+    Element: structure {
+        /// Whether it is a name, which is a type too.
+        is_path: Bool
+        /// Where it ends.
+        end: Int
+        /// The element that this one stands for, when it points back.
+        target: Optional[Int]
+    }
+
+    /// What is expected next. They wait in a list, so that deep types need no deep stack.
+    Step: either {
+        /// Types until this byte.
+        Types: Letter
+        Type
+        Path
+        /// The type that began here ends.
+        EndType: Int
+        /// The name that began here ends.
+        EndPath: Int
+        Identifier
+        Number
+    }
+
+    /// What is written next.
+    Task: either {
+        Text: String
+        /// The types of a list, which begins here.
+        TypeList: Int
+        /// The rest of one.
+        MoreTypes: Int
+        /// The end of a hook's parameters, and what it gives.
+        HookReturns
+        /// What a function gives, and whether it can fail.
+        FunctionReturns: Bool
+        FunctionFailures
+        Type: Int
+        Path: Int
+        Identifier: Int
+        Number: Int
+    }
+
+    /// The types in one pair of brackets, checked in full.
+    Region: scoped structure {
+        bytes: MemoryView[Byte]
+        /// Where they begin, past the bracket.
+        start: Int
+        /// Past the closing bracket.
+        end: Int
+        is_hook: Bool
+        elements: Map[Int, Element]
+
+        /// Those whose bracket is at `at`. Fails when there are none.
+        parse: function (bytes: MemoryView[Byte], at: Int) region: Region else nothing {
+            region = Region {
+                bytes = bytes
+                start = at + 1
+                end = at + 1
+                is_hook = letter_at(bytes, at) == '('
+                elements = Map[Int, Element].new()
+            }
+
+            steps: List[Step] = List[Step].new()
+
+            if region.is_hook {
+                steps.add(.Types(')'))
+                steps.add(.Types('E'))
+            } else {
+                steps.add(.Types(']'))
+            }
+
+            loop if steps.pop() -> step: Step {
+                region.take(step, ref steps) else fail
+            }
+        }
+
+        /// The byte at `at`, or 0 past the end.
+        peek: function (self: readonly Region, at: Int) Letter =>
+            if at < self.bytes.get_count() then letter_at(self.bytes, at) else 0
+
+        take: function (self, step: Step, steps: ref List[Step]) nothing else nothing {
+            match step {
+                .Types -> last: Letter => {
+                    if self.peek(self.end) == last {
+                        self.end += 1
+                    } else {
+                        steps.add(.Types(last))
+                        steps.add(.Type)
+                    }
+                }
+                .Type => self.take_type(ref steps) else fail
+                .Path => self.take_path(ref steps) else fail
+                .EndType -> at: Int => self.note(at, false, .None)
+                .EndPath -> at: Int => self.note(at, true, .None)
+                .Identifier => {
+                    self.end = self.identifier_end(self.end) else fail
+                }
+                .Number => {
+                    _value: Int, end: Int = self.number(self.end) else fail
+                    self.end = end
+                }
+            }
+        }
+
+        note: function (self, at: Int, is_path: Bool, target: Optional[Int]) nothing {
+            self.elements.add(at, Element { is_path = is_path, end = self.end, target = target })
+        }
+
+        take_type: function (self, steps: ref List[Step]) nothing else nothing {
+            at: Int = self.end
+            tag: Letter = self.peek(at)
+
+            if not basic_name(tag).is_empty() {
+                self.end += 1
+                self.note(at, false, .None)
+                return
+            }
+
+            if is_digit(tag) or tag == 'u' or tag == 'N' {
+                steps.add(.Path)
+                return
+            }
+
+            if tag == 'B' {
+                self.take_back_reference(true) else fail
+                return
+            }
+
+            self.end += 1
+            steps.add(.EndType(at))
+
+            match tag {
+                'R' => steps.add(.Type)
+                'O' => steps.add(.Type)
+                'w' => steps.add(.Type)
+                'I' => {
+                    steps.add(.Types('E'))
+                    steps.add(.Path)
+                }
+                'A' => {
+                    steps.add(.Number)
+                    steps.add(.Type)
+                }
+                'V' => {
+                    steps.add(.Number)
+                    steps.add(.Type)
+                }
+                'C' => {
+                    steps.add(.Identifier)
+                    steps.add(.Type)
+                }
+                'F' => {
+                    if self.peek(self.end) == 'K' and self.peek(self.end + 1) == 'C' {
+                        self.end += 2
+                    }
+
+                    if self.peek(self.end) == 'K' {
+                        if self.peek(self.end + 1) != 'F' {
+                            fail
+                        }
+
+                        self.end += 2
+                        steps.add(.Types('E'))
+                    }
+
+                    steps.add(.Types('E'))
+                    steps.add(.Types('E'))
+                }
+                'p' => {
+                    steps.add(.Identifier)
+                    steps.add(.Number)
+                }
+            } else {
+                fail
+            }
+        }
+
+        take_path: function (self, steps: ref List[Step]) nothing else nothing {
+            at: Int = self.end
+            tag: Letter = self.peek(at)
+
+            if is_digit(tag) or tag == 'u' {
+                self.end = self.identifier_end(at) else fail
+                self.note(at, true, .None)
+            } else if tag == 'N' {
+                self.end += 1
+                steps.add(.EndPath(at))
+                steps.add(.Identifier)
+                steps.add(.Path)
+            } else if tag == 'B' {
+                self.take_back_reference(false) else fail
+            } else {
+                fail
+            }
+        }
+
+        /// A place that points back to a whole element before it.
+        take_back_reference: function (self, may_be_type: Bool) nothing else nothing {
+            at: Int = self.end
+            offset: Int, end: Int = self.number(at + 1) else fail
+
+            if offset >= at - self.start {
+                fail
+            }
+
+            element: Element = self.elements.read(self.start + offset) else fail
+
+            if element.end > at or not (element.is_path or may_be_type) {
+                fail
+            }
+
+            self.end = end
+            self.note(at, element.is_path, .Some(element.target.get_or(self.start + offset)))
+        }
+
+        /// The number to the base of 62 at `at`, and where it ends.
+        number: function (self: readonly Region, at: Int) value: Int, end: Int else nothing {
+            value = 0
+            end = at
+
+            loop {
+                byte: Letter = self.peek(end)
+                end += 1
+
+                if byte == '_' {
+                    break
+                }
+
+                digit: Int = 0
+
+                if is_digit(byte) {
+                    digit = (byte - '0').to_int_wrapping()
+                } else if byte >= 'a' and byte <= 'z' {
+                    digit = (byte - 'a').to_int_wrapping() + 10
+                } else if byte >= 'A' and byte <= 'Z' {
+                    digit = (byte - 'A').to_int_wrapping() + 36
+                } else {
+                    fail
+                }
+
+                if value > (Int.MAX - 62) / 62 {
+                    fail
+                }
+
+                value = value * 62 + digit
+            }
+
+            if end > at + 1 {
+                value += 1
+            }
+        }
+
+        /// Where the letters of the identifier at `at` are, and whether some are written in
+        /// another way.
+        identifier: function (
+            self: readonly Region,
+            at: Int
+        ) letters: Range, is_escaped: Bool else nothing {
+            is_escaped = self.peek(at) == 'u'
+            place: Int = if is_escaped then at + 1 else at
+            first: Letter = self.peek(place)
+            count: Int = 0
+
+            if not is_digit(first) {
+                fail
+            }
+
+            loop if is_digit(self.peek(place)) {
+                count = count * 10 + (self.peek(place) - '0').to_int_wrapping()
+                place += 1
+
+                if count > self.bytes.get_count() {
+                    fail
+                }
+
+                // Nothing else begins with a zero.
+                if first == '0' {
+                    break
+                }
+            }
+
+            if self.peek(place) == '_' {
+                place += 1
+            }
+
+            if count > self.bytes.get_count() - place {
+                fail
+            }
+
+            letters = Range.of(place, place + count)
+        }
+
+        identifier_end: function (self: readonly Region, at: Int) end: Int else nothing {
+            letters: Range, is_escaped: Bool = self.identifier(at) else fail
+            end = letters.max()
+
+            place: Int = letters.min()
+            loop if place < end {
+                byte: Letter = letter_at(self.bytes, place)
+
+                if not is_plain(byte) {
+                    fail
+                }
+
+                if is_escaped and byte == '_' {
+                    if place + 2 >= end {
+                        fail
+                    }
+
+                    _high: Int = hex_digit(self.peek(place + 1)) else fail
+                    _low: Int = hex_digit(self.peek(place + 2)) else fail
+                    place += 2
+                }
+
+                place += 1
+            }
+        }
+
+        /// Adds the types to `name`.
+        write_to: function (self: readonly Region, name: ref String) nothing {
+            text: String = ""
+            tasks: List[Task] = List[Task].new()
+
+            if self.is_hook {
+                tasks.add(.HookReturns)
+                tasks.add(.TypeList(self.start))
+                text.add("(")
+            } else {
+                tasks.add(.Text("]"))
+                tasks.add(.TypeList(self.start))
+                text.add("[")
+            }
+
+            // Past the end of the last list, where what follows it is.
+            after: Int = self.start
+
+            loop if text.bytes().get_count() <= LONGEST {
+                task: Task = tasks.pop() else {
+                    break
+                }
+
+                self.do_task(task, ref tasks, ref after, ref text)
+            }
+
+            if text.bytes().get_count() > LONGEST {
+                cut_text(ref name, text)
+            } else {
+                name.add(text)
+            }
+        }
+
+        do_task: function (
+            self: readonly Region,
+            task: Task,
+            tasks: ref List[Task],
+            after: ref Int,
+            text: ref String
+        ) nothing {
+            match task {
+                .Text -> words: String => text.add(words)
+                .TypeList -> at: Int => self.write_list(at, true, ref tasks, ref after, ref text)
+                .MoreTypes -> at: Int => self.write_list(at, false, ref tasks, ref after, ref text)
+                .HookReturns => {
+                    text.add(")")
+
+                    if self.peek(after) != ')' {
+                        text.add(" -> ")
+                        tasks.add(.TypeList(after))
+                    }
+                }
+                .FunctionReturns -> can_fail: Bool => {
+                    if can_fail {
+                        tasks.add(.FunctionFailures)
+                    }
+
+                    self.write_outs(ref tasks, ref after, ref text)
+                }
+                .FunctionFailures => {
+                    text.add(" else ")
+                    self.write_outs(ref tasks, ref after, ref text)
+                }
+                .Type -> at: Int => self.write_type(self.resolve(at), ref tasks, ref text)
+                .Path -> at: Int => {
+                    place: Int = self.resolve(at)
+
+                    if self.peek(place) == 'N' {
+                        tasks.add(.Identifier(self.end_of(place + 1)))
+                        tasks.add(.Text("."))
+                        tasks.add(.Path(place + 1))
+                    } else {
+                        tasks.add(.Identifier(place))
+                    }
+                }
+                .Identifier -> at: Int => self.write_identifier(at, ref text)
+                .Number -> at: Int => {
+                    if self.number(at) -> value: Int, _end: Int {
+                        text.add($"{value}")
+                    }
+                }
+            }
+        }
+
+        /// The first type of a list, or the next, and then the rest.
+        write_list: function (
+            self: readonly Region,
+            at: Int,
+            is_first: Bool,
+            tasks: ref List[Task],
+            after: ref Int,
+            text: ref String
+        ) nothing {
+            byte: Letter = self.peek(at)
+
+            if byte == 'E' or byte == ']' or byte == ')' or byte == 0 {
+                after = at + 1
+                return
+            }
+
+            tasks.add(.MoreTypes(self.end_of(at)))
+            tasks.add(.Type(at))
+
+            if not is_first {
+                text.add(", ")
+            }
+        }
+
+        write_type: function (
+            self: readonly Region,
+            at: Int,
+            tasks: ref List[Task],
+            text: ref String
+        ) nothing {
+            tag: Letter = self.peek(at)
+
+            if not basic_name(tag).is_empty() {
+                text.add(basic_name(tag))
+                return
+            }
+
+            match tag {
+                'R' => {
+                    text.add("ref ")
+                    tasks.add(.Type(at + 1))
+                }
+                'O' => {
+                    text.add("readonly ")
+                    tasks.add(.Type(at + 1))
+                }
+                'I' => {
+                    tasks.add(.Text("]"))
+                    tasks.add(.TypeList(self.end_of(at + 1)))
+                    tasks.add(.Text("["))
+                    tasks.add(.Path(at + 1))
+                }
+                'A' => {
+                    text.add("@array(")
+                    self.add_length(at, ref tasks)
+                }
+                'V' => {
+                    text.add("@vector(")
+                    self.add_length(at, ref tasks)
+                }
+                'C' => tasks.add(.Identifier(self.end_of(at + 1)))
+                'w' => {
+                    text.add("@format_args(")
+                    tasks.add(.Text(")"))
+                    tasks.add(.Type(at + 1))
+                }
+                'F' => {
+                    parameters: Int = at + 1
+
+                    if self.peek(parameters) == 'K' and self.peek(parameters + 1) == 'C' {
+                        parameters += 2
+                        text.add("export ")
+                    }
+
+                    can_fail: Bool = self.peek(parameters) == 'K'
+
+                    if can_fail {
+                        parameters += 2
+                    }
+
+                    text.add("function (")
+                    tasks.add(.FunctionReturns(can_fail))
+                    tasks.add(.Text(") "))
+                    tasks.add(.TypeList(parameters))
+                }
+                'p' => {
+                    if self.number(at + 1) -> _value: Int, end: Int {
+                        tasks.add(.Identifier(end))
+                    }
+                }
+            } else {
+                tasks.add(.Path(at))
+            }
+        }
+
+        /// What follows `@array(`: the type and how many of it.
+        add_length: function (self: readonly Region, at: Int, tasks: ref List[Task]) nothing {
+            tasks.add(.Text(")"))
+            tasks.add(.Number(self.end_of(at + 1)))
+            tasks.add(.Text(", "))
+            tasks.add(.Type(at + 1))
+        }
+
+        /// What a function gives: `nothing`, one type, or more in parentheses.
+        write_outs: function (
+            self: readonly Region,
+            tasks: ref List[Task],
+            after: ref Int,
+            text: ref String
+        ) nothing {
+            if self.peek(after) == 'E' {
+                text.add("nothing")
+                after += 1
+            } else if self.peek(self.end_of(after)) == 'E' {
+                tasks.add(.TypeList(after))
+            } else {
+                text.add("(")
+                tasks.add(.Text(")"))
+                tasks.add(.TypeList(after))
+            }
+        }
+
+        write_identifier: function (self: readonly Region, at: Int, text: ref String) nothing {
+            letters: Range, is_escaped: Bool = self.identifier(at) else {
+                return
+            }
+
+            if not is_escaped {
+                add_range(ref text, self.bytes, letters)
+                return
+            }
+
+            decoded: List[Byte] = List[Byte].new()
+
+            place: Int = letters.min()
+            loop if place < letters.max() {
+                byte: Letter = letter_at(self.bytes, place)
+
+                if byte == '_' {
+                    high: Int = hex_digit(self.peek(place + 1)) else {
+                        return
+                    }
+
+                    low: Int = hex_digit(self.peek(place + 2)) else {
+                        return
+                    }
+
+                    byte = (high * 16 + low).to_uint32_wrapping()
+                    place += 2
+                }
+
+                decoded.add(byte.to_uint8_wrapping())
+                place += 1
+            }
+
+            text.add_bytes_lossy(decoded.get_unsafe_slice())
+        }
+
+        /// The element that the one at `at` stands for.
+        resolve: function (self: readonly Region, at: Int) place: Int {
+            place = at
+
+            if self.elements.read(at) -> element: readonly Element {
+                place = element.target.get_or(at)
+            }
+        }
+
+        end_of: function (self: readonly Region, at: Int) end: Int {
+            end = self.bytes.get_count()
+
+            if self.elements.read(at) -> element: readonly Element {
+                end = element.end
+            }
+        }
+    }
+
+    /// Adds as many whole letters of `text` as have room, and `...`.
+    cut_text: function (name: ref String, text: readonly String) nothing {
+        kept: List[Byte] = List[Byte].new()
+        bytes: StringByteView = text.bytes()
+
+        end: Int = LONGEST
+        // A letter of several bytes goes on with these.
+        loop if bytes.get(end) >= 0x80 and bytes.get(end) < 0xC0 {
+            end -= 1
+        }
+
+        loop if kept.get_count() < end {
+            kept.add(bytes.get(kept.get_count()))
+        }
+
+        name.add_bytes_lossy(kept.get_unsafe_slice())
+        name.add("...")
+    }
+
+    hex_digit: function (byte: Letter) digit: Int else nothing {
+        digit = 0
+
+        if is_digit(byte) {
+            digit = (byte - '0').to_int_wrapping()
+        } else if byte >= 'a' and byte <= 'f' {
+            digit = (byte - 'a').to_int_wrapping() + 10
+        } else {
+            fail
+        }
+    }
+
+    /// The types that are one letter.
+    basic_name: function (letter: Letter) String => match letter {
+        'h' => "@bit8"
+        't' => "@bit16"
+        'm' => "@bit32"
+        'y' => "@bit64"
+        'j' => "@bit_native"
+        'k' => "@fbit16"
+        'f' => "@fbit32"
+        'd' => "@fbit64"
+        'q' => "@fbit128"
+        'e' => "@byte_buffer"
+        'g' => "unknown"
+        'r' => "<error>"
+    } else ""
+}

@@ -146,8 +146,8 @@ tried (32.5). What is left are changes (L).
 
 The plan is `docs/profiling-plan.md`. Waffle measures functions, memory and named parts of a frame, on Windows. That moves to `Standard`, for
 every program and system, and `lilac profile` runs a program and says where its time went. Waffle keeps what is about games, and ships its
-window as a viewer for any Lilac program. Named parts and how much memory there is are [done](roadmap-done.md) (33.1, 33.2). What is left, in steps: which function each thread is in (L), who
-allocates and who waits (M), names and lines (L), `lilac profile` (M), live (M), Waffle's side (M), and the processor's counters (M).
+window as a viewer for any Lilac program. Named parts and how much memory there is are [done](roadmap-done.md) (33.1, 33.2), and so
+is the reader (33.5). What is left, in steps: which function each thread is in (L), who allocates and who waits (M), `lilac profile` (M), live (M), Waffle's side (M), and the processor's counters (M).
 
 ---
 

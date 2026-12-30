@@ -1,0 +1,122 @@
+// Which line of which file each address comes from.
+
+using Standard
+using Standard.Collections
+
+/// From this address on, up to the next row's, the code comes from this line.
+LineRow: structure {
+    start: Int
+    /// What the module calls the file.
+    file: Uint32
+    /// 0 for code that belongs to no line.
+    line: Uint32
+    column: Uint32
+
+    of: function (start: Int, file: Int, line: Int, column: Int) LineRow => LineRow {
+        start = start
+        file = file.to_uint32_wrapping()
+        line = line.to_uint32_wrapping()
+        column = column.to_uint32_wrapping()
+    }
+}
+
+/// The rows of one module, in runs of code without a gap.
+LineTable: structure {
+    private {
+        rows: List[LineRow]
+        // Each run's number leads to its rows.
+        runs: SpanTable
+        firsts: List[Int]
+        first: Int
+        takes_first: Bool
+    }
+
+    /// An empty one. Where several rows begin at one address, `takes_first` says which counts there:
+    /// debuggers take the first from a `.pdb`, and the last from DWARF.
+    new: function (takes_first: Bool) LineTable => LineTable {
+        takes_first = takes_first
+        rows = List[LineRow].new()
+        runs = SpanTable.new()
+        firsts = List[Int].new()
+        first = 0
+    }
+
+    add: function (self, row: LineRow) nothing {
+        self.rows.add(row)
+    }
+
+    /// The rows since the last run are one, whose code ends at `end`.
+    end_run: function (self, end: Int) nothing {
+        if self.rows.get_count() > self.first {
+            self.sort_run()
+            self.runs.add(self.rows.get(self.first).start, end, self.firsts.get_count())
+            self.firsts.add(self.first)
+        }
+
+        self.first = self.rows.get_count()
+    }
+
+    /// Makes it ready for `find`. Rows after the last run belong to none.
+    finish: function (self) nothing {
+        self.firsts.add(self.first)
+        self.runs.finish()
+    }
+
+    /// The row for `address`.
+    find: function (self: readonly LineTable, address: Int) row: LineRow else nothing {
+        found: Int = self.runs.find(address) else fail
+        run: Int = self.runs.read(found).value
+        low: Int = self.firsts.read(run)
+
+        high: Int = self.firsts.read(run + 1)
+        // The first begins at the address or before.
+        loop if high - low > 1 {
+            middle: Int = low + (high - low) / 2
+
+            if self.rows.read(middle).start <= address {
+                low = middle
+            } else {
+                high = middle
+            }
+        }
+
+        if self.takes_first and self.rows.read(low).start == address {
+            loop if low > self.firsts.read(run) and self.rows.read(low - 1).start == address {
+                low -= 1
+            }
+        }
+
+        row = self.rows.read(low)
+    }
+
+    private {
+        /// Rows of several files may come one file after the other.
+        sort_run: function (self) nothing {
+            index: Int = self.first + 1
+            in_order: Bool = true
+
+            loop if index < self.rows.get_count() {
+                if self.rows.get(index).start < self.rows.get(index - 1).start {
+                    in_order = false
+                    break
+                }
+
+                index += 1
+            }
+
+            if in_order {
+                return
+            }
+
+            run: List[LineRow] = List[LineRow].new()
+            run.add_view(self.rows.view_range(Range.of(self.first, self.rows.get_count())))
+            run.sort_by((a, b) => a.start < b.start)
+            index = 0
+
+            loop if index < run.get_count() {
+                self.rows.get(self.first + index) = run.get(index)
+                index += 1
+            }
+        }
+    }
+}

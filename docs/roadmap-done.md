@@ -3474,6 +3474,24 @@ given back. Both print as tables, and the profile file has them too. An allocato
 - **What it can't say.** An arena made before anybody looked is among "others" until it is used again. The first look at pages asked for directly doesn't
   know those from before. How much room lists keep for later (a list for 1,000 with 3 in it) isn't said: allocators don't know it.
 
+### 33.5 The reader of profiles
+
+The library `Profile`, in Lilac, for viewers and for `lilac profile`. `Symbols.load("game.exe").find(offset)` says which function an address in a program
+belongs to, its file and line, and the functions that were inlined there, on any system for any other: it reads a PDB, DWARF 2 to 5 in an ELF or
+Mach-O file, and the object files that a macOS program names. `SavedProfile.load` reads what a recording saved, `PartTree` adds
+its parts up by where they ran, and `Advice` says in sentences what is worth a look, or nothing.
+
+- **It says what LLVM says.** A test links `tests/standard` for Windows, Linux and macOS, in Debug and Release, and compares up to two
+  places in every function with `llvm-symbolizer`: about 159,000. Names, inlined functions, files and lines are the same. For a PDB the lines
+  are compared with what `llvm-pdbutil` prints of the raw records, since LLVM's own reader gets some wrong in two ways that Windows' reader doesn't.
+  C code with DWARF 3, 4 and 5 is compared too: that found that functions left out by the linker were listed.
+- **It is quick.** All names of `tests/standard` (9,700 functions) take under 0.2 s with the loading, on each format, while other builds ran. The 126 MB PDB of
+  `lilac` itself takes about 0.5 s for 74,000. A profile of 1.8 million parts (58 MB) takes 0.9 s to read.
+- **A damaged file is an error.** 48,000 damaged files in one long run, and 1,000 in each run of the test: no panic, and never more memory than 40 times the file and 4 MiB. A
+  profile is read with each of its bytes changed, and cut off at every seventh.
+- **What isn't there:** samples, and so how sure a share is, come with 33.3. Comparing two profiles comes with `lilac profile` (33.6). Debug information in
+  files of its own (`-gsplit-dwarf`) isn't read, and `scripts/package.sh` doesn't copy the library yet.
+
 ---
 
 ## Stage 24: Collections of things that can't be copied

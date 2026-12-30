@@ -1,0 +1,18 @@
+using Standard
+using Standard.Collections
+using Standard.Io as Io
+
+/// All bytes of the file at `path`.
+read_whole_file: function (path: Format) bytes: List[Byte] else error: Io.Error {
+    file: Io.File = Io.File.open(path) else fail
+    bytes = List[Byte].new()
+
+    // Only a hint: the file can change size while it is read.
+    if file.size() -> size: Uint64 {
+        if size.to_int() -> count: Int {
+            bytes.reserve(count)
+        }
+    }
+
+    file.reader().read_all(ref bytes) else fail
+}

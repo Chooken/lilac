@@ -1,0 +1,113 @@
+// A Mac's clock ticks every 42 ns, and a part may take less. The ticks here are made up, since other
+// clocks don't do that.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Profile
+
+section: function (out: ref ByteWriter, kind: Byte, content: ByteWriter) nothing {
+    out.byte(kind)
+    out.uint32(content.bytes.get_count().to_uint32_wrapping())
+    out.raw(content.bytes.view())
+}
+
+record: function (
+    out: ref ByteWriter,
+    kind: Uint32,
+    depth: Uint32,
+    name: Uint32,
+    ticks: Uint64
+) nothing {
+    out.uint64(ticks)
+    out.uint32(kind + depth * 256)
+    out.uint32(name)
+}
+
+begin: function (out: ref ByteWriter, depth: Uint32, name: Uint32, ticks: Uint64) nothing {
+    record(ref out, 1, depth, name, ticks)
+}
+
+end: function (out: ref ByteWriter, depth: Uint32, ticks: Uint64) nothing {
+    record(ref out, 2, depth, 0, ticks)
+}
+
+/// Twice `short` with `inner` in it, and `long` with `inner` in it, all of which begin at tick 10.
+/// The short ones end there too.
+make_profile: function () bytes: List[Byte] {
+    out: ByteWriter = ByteWriter.new()
+    // "LILACPRF"
+    out.uint64(0x46525043414C494C)
+    out.uint32(1)
+
+    clock: ByteWriter = ByteWriter.new()
+    clock.uint64(0)
+    clock.uint64(0)
+    clock.float64(42.0)
+    clock.uint64(100)
+    clock.int64(0)
+    section(ref out, 2, @move(clock))
+
+    names: ByteWriter = ByteWriter.new()
+    names.count(3)
+
+    List[String] { "short", "inner", "long" }.view().for_each((name) {
+        names.text(name)
+        names.text("")
+    })
+
+    section(ref out, 3, @move(names))
+
+    threads: ByteWriter = ByteWriter.new()
+    threads.count(1)
+    threads.uint32(7)
+    threads.text("main")
+    section(ref out, 4, @move(threads))
+
+    block: ByteWriter = ByteWriter.new()
+    block.uint64(1)
+    block.uint64(1)
+    block.uint32(7)
+    block.count(12)
+
+    times: Int = 0
+    loop if times < 2 {
+        begin(ref block, 1, 1, 10)
+        begin(ref block, 2, 2, 10)
+        end(ref block, 2, 10)
+        end(ref block, 1, 10)
+        times += 1
+    }
+
+    begin(ref block, 1, 3, 10)
+    begin(ref block, 2, 2, 12)
+    end(ref block, 2, 13)
+    end(ref block, 1, 20)
+    section(ref out, 5, @move(block))
+    section(ref out, 7, ByteWriter.new())
+    bytes = out.bytes
+}
+
+test "parts that share a tick stay in the one that they ran in" {
+    profile: SavedProfile = read_back(make_profile())
+    text: String = ""
+
+    profile.timeline.parts.view().for_each((part) {
+        name: String = profile.timeline.names.read(part.name).name
+        text.add($"{part.depth} {name} {part.length} {part.own}; ")
+    })
+
+    expect_text(
+        $"{text}",
+        "0 short 0 0; 1 inner 0 0; 0 short 0 0; 1 inner 0 0; 0 long 420 378; 1 inner 42 42; "
+    )
+
+    text = ""
+    PartTree.of(profile.timeline).nodes.view().for_each((node) {
+        text.add($"{node.depth} {node.name} {node.count}; ")
+    })
+
+    expect_text($"{text}", "0 the program 1; 1 long 1; 2 inner 1; 1 short 2; 2 inner 2; ")
+}

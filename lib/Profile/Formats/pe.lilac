@@ -1,0 +1,96 @@
+// Programs for Windows, which name the file with their names and lines.
+
+using Standard
+using Standard.Collections
+
+/// Which build of a program something belongs to.
+BuildNumber: structure {
+    low: Uint64
+    high: Uint64
+}
+
+/// Which `.pdb` a program has.
+PdbName: structure {
+    build: BuildNumber
+    path: String
+}
+
+/// Reads which `.pdb` the program in `file` was linked with. None when it has none.
+read_pdb_name: function (
+    file: readonly List[Byte]
+) found: Optional[PdbName] else damage: Damage {
+    found = .None
+    cursor: Cursor = Cursor.at(file.view(), .Header, 0x3C) else fail
+    head: Int = cursor.uint32() else fail
+    cursor.go_to(head) else fail
+    signature: Int = cursor.uint32() else fail
+
+    if signature != 0x4550 {
+        damage = cursor.damage()
+        fail
+    }
+
+    cursor.skip(2) else fail
+    section_count: Int = cursor.uint16() else fail
+    cursor.skip(12) else fail
+    optional_size: Int = cursor.uint16() else fail
+    cursor.skip(2) else fail
+    optional: Int = cursor.get_place()
+    magic: Int = cursor.uint16() else fail
+
+    // The seventh of the tables that the head lists.
+    tables: Int = if magic == 0x20B then 112 else 96
+    cursor.go_to(optional + tables + 48) else fail
+    address: Int = cursor.uint32() else fail
+    size: Int = cursor.uint32() else fail
+
+    index: Int = 0
+    loop if index < section_count {
+        cursor.go_to(optional + optional_size + index * 40 + 12) else fail
+        section: Int = cursor.uint32() else fail
+        section_size: Int = cursor.uint32() else fail
+        place: Int = cursor.uint32() else fail
+        index += 1
+
+        if address >= section and address < section + section_size {
+            cursor.go_to(place + (address - section)) else fail
+            found = read_entries_of(file, ref cursor, size / 28) else fail
+            break
+        }
+    }
+}
+
+private {
+    read_entries_of: function (
+        file: readonly List[Byte],
+        cursor: ref Cursor,
+        count: Int
+    ) found: Optional[PdbName] else damage: Damage {
+        found = .None
+
+        left: Int = count
+        loop if left > 0 {
+            cursor.skip(12) else fail
+            kind: Int = cursor.uint32() else fail
+            cursor.skip(8) else fail
+            place: Int = cursor.uint32() else fail
+            left -= 1
+
+            if kind == 2 {
+                cursor.go_to(place) else fail
+                signature: Int = cursor.uint32() else fail
+
+                // "RSDS": the only way of today.
+                if signature == 0x53445352 {
+                    build: BuildNumber = cursor.build_number() else fail
+                    cursor.skip(4) else fail
+                    range: Range = cursor.text() else fail
+                    path: String = name_of(file.view(), range)
+                    found = .Some(PdbName { build = build, path = path })
+                }
+
+                break
+            }
+        }
+    }
+}

@@ -1,0 +1,59 @@
+// Numbers as people read them.
+
+using Standard
+
+/// Writes `text` with spaces before it, to `width` characters.
+write_right: function (out: ref Formatter, text: Format, width: Int) nothing {
+    out.write($"{pad_left(ref text, width)}")
+}
+
+/// Nanoseconds in the unit that suits them: `12.3 ms`.
+time_text: function (nanos: Int) text: String {
+    value: Float = nanos as Float
+
+    if nanos >= 1000000000 {
+        text = $"{(value / 1000000000.0).fixed(2)} s"
+    } else if nanos >= 1000000 {
+        text = $"{(value / 1000000.0).fixed(2)} ms"
+    } else if nanos >= 1000 {
+        text = $"{(value / 1000.0).fixed(2)} µs"
+    } else {
+        text = $"{nanos} ns"
+    }
+}
+
+/// Bytes in the unit that suits them: `1.5 MiB`.
+bytes_text: function (bytes: Int) text: String {
+    value: Float = bytes as Float
+
+    if bytes >= 1073741824 {
+        text = $"{(value / 1073741824.0).fixed(1)} GiB"
+    } else if bytes >= 1048576 {
+        text = $"{(value / 1048576.0).fixed(1)} MiB"
+    } else if bytes >= 1024 {
+        text = $"{(value / 1024.0).fixed(1)} KiB"
+    } else {
+        text = $"{bytes} bytes"
+    }
+}
+
+/// `part` of `all`: `38.2%`.
+percent_text: function (part: Int, all: Int) String =>
+    if all > 0 then $"{(part as Float * 100.0 / all as Float).fixed(1)}%" else "0.0%"
+
+/// A number with a comma for each thousand: `12,000`.
+count_text: function (number: Int) text: String {
+    text = ""
+    digits: String = $"{number}"
+    left: Int = digits.bytes().get_count()
+
+    characters: StringCharacterView = digits.characters()
+    loop if characters.next() -> digit: Character {
+        text.add($"{digit}")
+        left -= 1
+
+        if left > 0 and left % 3 == 0 and digit != "-" {
+            text.add(",")
+        }
+    }
+}

@@ -1,0 +1,241 @@
+// Trees and advice, over timelines whose answers are known.
+
+using Standard
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Profile
+
+/// A timeline with the names `a`, `b` and `c`, on two threads.
+make_timeline: function (parts: List[Profiling.TimelinePart]) Profiling.Timeline =>
+    Profiling.Timeline {
+        start = 0
+        end = 10000
+        tracks = List[Profiling.TimelineTrack] {
+            Profiling.TimelineTrack { name = "one", is_thread = true },
+            Profiling.TimelineTrack { name = "two", is_thread = true }
+        }
+        names = List[Profiling.PartName] { name("a"), name("b"), name("c") }
+        parts = parts
+        frames = List[Profiling.TimelineFrame].new()
+        numbers = List[Profiling.TimelineNumber].new()
+        recorder = Profiling.RecorderUse { part_cost = 0.0, memory = 0, given_up = 0, lost = 0 }
+    }
+
+name: function (text: String) Profiling.PartName =>
+    Profiling.PartName { name = text, kind = "" }
+
+part: function (
+    name: Int,
+    track: Int,
+    depth: Int,
+    began: Int,
+    length: Int,
+    own: Int
+) Profiling.TimelinePart =>
+    Profiling.TimelinePart {
+        name = name
+        track = track
+        depth = depth
+        began = began
+        length = length
+        own = own
+        is_whole = true
+        order = 0
+    }
+
+/// `a` has `b`, which has `c`; `c` runs in `a` too, and `a` on the other thread.
+nested: function () Profiling.Timeline => make_timeline(List[Profiling.TimelinePart] {
+    part(0, 0, 0, 0, 1000, 300),
+    part(1, 0, 1, 100, 500, 400),
+    part(2, 0, 2, 200, 100, 100),
+    part(2, 0, 1, 700, 200, 200),
+    part(0, 1, 0, 0, 3000, 2900),
+    part(2, 1, 1, 500, 100, 100)
+})
+
+outline: function (tree: readonly PartTree) text: String {
+    text = ""
+
+    tree.nodes.view().for_each((node) {
+        text.add($"{node.depth} {node.name} {node.count} {node.total} {node.own}; ")
+    })
+}
+
+test "a part is one for each place that it runs in" {
+    expect_text(
+        $"{outline(PartTree.of(nested()))}",
+        "0 the program 1 4000 0; 1 a 2 4000 3200; 2 b 1 500 400; 3 c 1 100 100; 2 c 2 300 300; "
+    )
+}
+
+test "a tree can be of one thread" {
+    expect_text(
+        $"{outline(PartTree.of_track(nested(), 1))}",
+        "0 the program 1 3000 0; 1 a 1 3000 2900; 2 c 1 100 100; "
+    )
+}
+
+test "a part whose outer one is missing is no child of its neighbour" {
+    timeline: Profiling.Timeline = make_timeline(List[Profiling.TimelinePart] {
+        part(1, 0, 1, 100, 200, 200),
+        part(2, 0, 1, 400, 300, 300),
+        part(1, 1, 2, 500, 100, 100)
+    })
+    expect_text(
+        $"{outline(PartTree.of(timeline))}",
+        "0 the program 1 600 0; 1 c 1 300 300; 1 b 2 300 300; "
+    )
+}
+
+test "a node's children are those right under it" {
+    tree: PartTree = PartTree.of(nested())
+    expect(tree.children(1) == List[Int] { 2, 4 })
+    expect(tree.children(0) == List[Int] { 1 })
+    expect_equal(tree.children(3).get_count(), 0)
+}
+
+test "a tree is written for people" {
+    expect_text(
+        $"{PartTree.of(nested())}",
+        "part            times      with those inside            by itself\nthe program         1       4.00 µs   100.0%        0 ns     0.0%\n  a                 2       4.00 µs   100.0%     3.20 µs    80.0%\n    b               1        500 ns    12.5%      400 ns    10.0%\n      c             1        100 ns     2.5%      100 ns     2.5%\n    c               2        300 ns     7.5%      300 ns     7.5%\n"
+    )
+    empty: Profiling.Timeline = make_timeline(List[Profiling.TimelinePart].new())
+    expect_text($"{PartTree.of(empty)}", "No part ran.\n")
+}
+
+test "a part that takes half of the time is worth a word" {
+    list: List[Advice] = Advice.about_timeline(nested())
+    expect_equal(list.get_count(), 1)
+    expect(list.get(0).kind == .LargePart)
+    expect_text(
+        $"{list.get(0)}",
+        "`a` takes 80.0% of the measured time by itself: 3.20 µs, in 2 times. Twice as quick, it would save 40.0%."
+    )
+
+    even: Profiling.Timeline = make_timeline(List[Profiling.TimelinePart] {
+        part(0, 0, 0, 0, 400, 400), part(1, 0, 0, 400, 300, 300), part(2, 0, 0, 700, 300, 300)
+    })
+    expect_equal(Advice.about_timeline(even).get_count(), 0)
+
+    alone: Profiling.Timeline =
+        make_timeline(List[Profiling.TimelinePart] { part(0, 0, 0, 0, 400, 400) })
+    expect_equal(Advice.about_timeline(alone).get_count(), 0)
+}
+
+/// 20 frames of 100 ns with `a` in each, but the 8th takes `slow`, with `b` in it.
+framed: function (slow: Int) timeline: Profiling.Timeline {
+    timeline = make_timeline(List[Profiling.TimelinePart].new())
+    index: Int = 0
+    began: Int = 0
+
+    loop if index < 20 {
+        is_slow: Bool = index == 7
+        length: Int = if is_slow then slow else 100
+        timeline.frames.add(Profiling.TimelineFrame {
+            number = index + 1
+            began = began
+            length = length
+            is_whole = true
+        })
+
+        timeline.parts.add(part(0, 0, 0, began, 40, 40))
+        timeline.parts.add(part(1, 0, 0, began + 40, length - 70, length - 70))
+        timeline.parts.add(part(2, 0, 0, began + length - 25, 25, 25))
+        began += length
+        index += 1
+    }
+}
+
+test "a frame ten times as long is named, with what made it long" {
+    list: List[Advice] = Advice.about_timeline(framed(1200))
+    expect(list.get(list.get_count() - 1).kind == .SlowFrame)
+    expect_text(
+        $"{list.get(list.get_count() - 1)}",
+        "Frame 8 took 1.20 µs, 12 times as long as the middle one with 100 ns. `b` took 1.13 µs of it, and 30 ns in the others."
+    )
+
+    Advice.about_timeline(framed(900)).view().for_each((advice) {
+        expect(advice.kind != .SlowFrame)
+    })
+}
+
+test "it says when measuring took much of the time, and when records are missing" {
+    timeline: Profiling.Timeline = make_timeline(List[Profiling.TimelinePart] {
+        part(0, 0, 0, 0, 400, 400), part(1, 0, 0, 400, 300, 300), part(2, 0, 0, 700, 300, 300)
+    })
+    timeline.recorder.part_cost = 30.0
+    timeline.recorder.given_up = 3145728
+    timeline.recorder.lost = 12000
+    list: List[Advice] = Advice.about_timeline(timeline)
+
+    expect_equal(list.get_count(), 3)
+    expect(list.get(0).text.starts_with("3.0 MiB of older records"))
+    expect(list.get(1).text.starts_with("12,000 records are missing"))
+    expect(list.get(2).text.starts_with("Measuring itself took about 9.0%"))
+}
+
+mebibytes: function (count: Int) Int => count * 1048576
+
+make_memory: function (used: Int) memory: Profiling.MemoryReport {
+    nothing_yet: Profiling.UnusedMemory = Profiling.UnusedMemory {
+        given_back = mebibytes(100) - used
+        untouched = 0
+        rounding = 0
+        tables = 0
+        unexplained = 0
+    }
+
+    memory = Profiling.MemoryReport {
+        reserved = .None
+        owned = .None
+        in_memory = .None
+        held = Profiling.MemoryAmount { now = mebibytes(100), most = .None }
+        used = Profiling.MemoryAmount { now = used, most = .None }
+        owners = List[Profiling.OwnerReport] {
+            Profiling.OwnerReport { owner = .Allocators, bytes = mebibytes(100) }
+        }
+        unused = nothing_yet
+        allocators = List[Profiling.AllocatorReport] {
+            Profiling.AllocatorReport {
+                name = "level"
+                inside = ""
+                count = 1
+                held = mebibytes(100)
+                used = used
+                most_held = mebibytes(100)
+                most_used = mebibytes(100)
+                unused = nothing_yet
+                taken = 10
+            }
+        }
+        sizes = List[Profiling.SizeReport].new()
+        types = List[Profiling.TypeReport].new()
+        from_before = 0
+    }
+}
+
+test "memory that is held or kept for nothing is worth a word" {
+    expect_equal(Advice.about_memory(make_memory(mebibytes(80))).get_count(), 0)
+
+    memory: Profiling.MemoryReport = make_memory(mebibytes(20))
+    memory.owners.add(Profiling.OwnerReport { owner = .Others, bytes = mebibytes(300) })
+
+    memory.types.add(Profiling.TypeReport {
+        name = "Enemy"
+        taken = 1234567
+        taken_bytes = mebibytes(40)
+        given_back = 5
+        given_back_bytes = 500
+    })
+
+    list: List[Advice] = Advice.about_memory(memory)
+    expect_equal(list.get_count(), 3)
+    expect(list.get(0).text.starts_with("300.0 MiB of the 400.0 MiB that the process owns"))
+    expect(list.get(1).text.starts_with(
+        "The allocator `level` holds 100.0 MiB, and 20.0 MiB of it are in use. Most of the rest was given back"
+    ))
+    expect(list.get(2).text.starts_with(
+        "40.0 MiB more are in use for `Enemy` than when the recording began: 1,234,567 were taken, and 5 given back."
+    ))
+}

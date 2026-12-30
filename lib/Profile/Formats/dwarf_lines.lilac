@@ -1,0 +1,447 @@
+// The lines of a unit, which DWARF keeps as a small program that makes them.
+
+using Standard
+using Standard.Collections
+
+/// The files that a unit's lines come from.
+FileList: structure {
+    private {
+        folders: List[TextPlace]
+        files: List[FileEntry]
+        /// The numbers of the first file and folder: 1 before DWARF 5. There folder 0 is the
+        /// unit's own.
+        first: Int
+    }
+
+    private {
+        /// The folders and files of DWARF 2 to 4.
+        read_old: function (self, cursor: ref Cursor) nothing else damage: Damage {
+            loop {
+                text: Range = cursor.text() else fail
+
+                if text.length() == 0 {
+                    break
+                }
+
+                self.folders.add(TextPlace { section = .Lines, at = text.min() })
+            }
+
+            loop {
+                text: Range = cursor.text() else fail
+
+                if text.length() == 0 {
+                    break
+                }
+
+                folder: Int = cursor.compact() else fail
+                _changed: Int = cursor.compact() else fail
+                _size: Int = cursor.compact() else fail
+                self.files.add(FileEntry {
+                    name = TextPlace { section = .Lines, at = text.min() }
+                    folder = folder
+                })
+            }
+        }
+    }
+
+    /// The path of file `number`, and "" for one that isn't there. `unit_folder` is where the
+    /// compiler ran.
+    path: function (
+        self: readonly FileList,
+        data: readonly DwarfData,
+        number: Int,
+        unit_folder: Optional[TextPlace]
+    ) path: String else damage: Damage {
+        path = ""
+        index: Int = number - self.first
+
+        if index < 0 or index >= self.files.get_count() {
+            return
+        }
+
+        file: FileEntry = self.files.read(index)
+        path = data.name(file.name) else fail
+
+        if is_whole_path(path) {
+            return
+        }
+
+        folder: Int = file.folder - self.first
+
+        if folder >= 0 and folder < self.folders.get_count() {
+            name: String = data.name(self.folders.read(folder)) else fail
+            path = join_path(name, path)
+        }
+
+        if is_whole_path(path) {
+            return
+        }
+
+        if unit_folder.get() -> place: TextPlace {
+            name: String = data.name(place) else fail
+            path = join_path(name, path)
+        }
+    }
+}
+
+FileEntry: structure {
+    name: TextPlace
+    folder: Int
+}
+
+/// `name` in `folder`, with the slash that the folder has.
+join_path: function (folder: readonly String, name: readonly String) path: String {
+    if folder.is_empty() {
+        path = name
+    } else if folder.ends_with("/") or folder.ends_with("\\") {
+        path = $"{folder}{name}"
+    } else if folder.contains("\\") and not folder.contains("/") {
+        path = $"{folder}\\{name}"
+    } else {
+        path = $"{folder}/{name}"
+    }
+}
+
+/// Whether `path` needs no folder in front of it.
+is_whole_path: function (path: readonly String) whole: Bool {
+    bytes: StringByteView = path.bytes()
+    whole = false
+
+    if bytes.get_count() > 0 {
+        first: Byte = bytes.get(0)
+        whole = first == 0x2F or first == 0x5C or (bytes.get_count() > 1 and bytes.get(1) == 0x3A)
+    }
+}
+
+/// The lines of a unit and their files.
+UnitLines: structure {
+    lines: LineTable
+    files: FileList
+
+    NONE: UnitLines => UnitLines {
+        lines = LineTable.new(false)
+        files = FileList {
+            folders = List[TextPlace].new()
+            files = List[FileEntry].new()
+            first = 1
+        }
+    }
+
+    /// Runs the program at `place`.
+    read: function (
+        data: readonly DwarfData,
+        shape: readonly UnitShape,
+        place: Int,
+        allowance: ref Allowance
+    ) result: UnitLines else damage: Damage {
+        result = NONE
+        cursor: Cursor = data.cursor(data.lines, .Lines, place) else fail
+        header: LineHeader = LineHeader.read(ref cursor, shape) else fail
+        allowance.spend(header.end - place, .Lines) else fail
+
+        if header.version >= 5 {
+            result.files.first = 0
+            result.files.folders = read_folders(data, ref cursor, header.shape) else fail
+            result.files.files = read_entries(data, ref cursor, header.shape) else fail
+        } else {
+            result.files.read_old(ref cursor) else fail
+        }
+
+        cursor.go_to(header.program) else fail
+        run_lines(ref cursor, ref header, data.code_start, ref result) else fail
+        result.lines.finish()
+    }
+}
+
+private {
+    /// What stands before the program.
+    LineHeader: structure {
+        version: Int
+        shape: UnitShape
+        /// Where the program begins and ends.
+        program: Int
+        end: Int
+        smallest_step: Int
+        line_base: Int
+        line_range: Int
+        /// How many numbers each of the simple operations takes.
+        operands: List[Int]
+
+        read: function (
+            cursor: ref Cursor,
+            unit: readonly UnitShape
+        ) header: LineHeader else damage: Damage {
+            size: Int = cursor.uint32() else fail
+            shape: UnitShape = unit
+            shape.is_wide = size == 0xFFFFFFFF
+
+            if shape.is_wide {
+                size = cursor.uint64() else fail
+            }
+
+            if size < 0 or size > cursor.get_left() {
+                damage = cursor.damage()
+                fail
+            }
+
+            end: Int = cursor.get_place() + size
+            version: Int = cursor.uint16() else fail
+
+            if version < 2 or version > 5 {
+                damage = cursor.damage()
+                fail
+            }
+
+            if version >= 5 {
+                shape.address_size = cursor.byte() else fail
+                _selector: Int = cursor.byte() else fail
+            }
+
+            before: Int = cursor.word(shape.is_wide) else fail
+
+            if before < 0 or before > end - cursor.get_place() {
+                damage = cursor.damage()
+                fail
+            }
+
+            program: Int = cursor.get_place() + before
+            smallest_step: Int = cursor.byte() else fail
+
+            if version >= 4 {
+                _operations: Int = cursor.byte() else fail
+            }
+
+            _is_statement: Int = cursor.byte() else fail
+            line_base: Int = cursor.byte() else fail
+            line_range: Int = cursor.byte() else fail
+            first_special: Int = cursor.byte() else fail
+
+            operands: List[Int] = List[Int].new()
+            loop if operands.get_count() < first_special - 1 {
+                count: Int = cursor.byte() else fail
+                operands.add(count)
+            }
+
+            if line_range == 0 or first_special == 0 {
+                damage = cursor.damage()
+                fail
+            }
+
+            header = LineHeader {
+                version = version
+                shape = shape
+                program = program
+                end = end
+                smallest_step = smallest_step
+                line_base = if line_base >= 128 then line_base - 256 else line_base
+                line_range = line_range
+                operands = operands
+            }
+        }
+    }
+
+    /// The place in the program: what the next row says.
+    LineState: structure {
+        address: Int
+        file: Int
+        line: Int
+        column: Int
+
+        START: LineState => LineState { address = 0, file = 1, line = 1, column = 0 }
+
+        /// Goes on by some steps. Fails past every address.
+        advance: function (self, steps: Int, size: Int) nothing else nothing {
+            if steps < 0 or steps > LIMIT / 256 {
+                fail
+            }
+
+            if self.address != NOWHERE {
+                self.address += steps * size
+            }
+
+            if self.address > LIMIT {
+                fail
+            }
+        }
+
+        row: function (self: readonly LineState) LineRow =>
+            LineRow.of(self.address, self.file, self.line, self.column)
+    }
+
+    /// Runs the program, which adds the rows.
+    run_lines: function (
+        cursor: ref Cursor,
+        header: ref LineHeader,
+        code_start: Int,
+        result: ref UnitLines
+    ) nothing else damage: Damage {
+        state: LineState = LineState.START
+        first_special: Int = header.operands.get_count() + 1
+        step: Int = header.smallest_step
+        is_wide: Bool = header.shape.address_size == 8
+
+        loop if cursor.get_place() < header.end {
+            code: Int = cursor.byte() else fail
+
+            if code >= first_special {
+                special: Int = code - first_special
+                state.advance(special / header.line_range, step) else {
+                    damage = cursor.damage()
+                    fail
+                }
+
+                state.line += header.line_base + special % header.line_range
+                result.lines.add(state.row())
+                continue
+            }
+
+            match code {
+                0 => {
+                    size: Int = cursor.compact() else fail
+
+                    if size < 1 or size > cursor.get_left() {
+                        damage = cursor.damage()
+                        fail
+                    }
+
+                    next: Int = cursor.get_place() + size
+                    kind: Int = cursor.byte() else fail
+
+                    if kind == 1 {
+                        result.lines.end_run(state.address)
+                        state = LineState.START
+                    } else if kind == 2 {
+                        state.address = cursor.word(is_wide) else fail
+
+                        if state.address < code_start {
+                            state.address = NOWHERE
+                        }
+                    }
+
+                    cursor.go_to(next) else fail
+                }
+                1 => result.lines.add(state.row())
+                2 => {
+                    steps: Int = cursor.compact() else fail
+                    state.advance(steps, step) else {
+                        damage = cursor.damage()
+                        fail
+                    }
+                }
+                3 => {
+                    lines: Int = cursor.signed_compact() else fail
+                    state.line =
+                        state.line.wrapping_add(lines).to_uint32_wrapping().to_int_wrapping()
+                }
+                4 => state.file = cursor.compact() else fail
+                5 => state.column = cursor.compact() else fail
+                8 => {
+                    state.advance((255 - first_special) / header.line_range, step) else {
+                        damage = cursor.damage()
+                        fail
+                    }
+                }
+                9 => {
+                    steps: Int = cursor.uint16() else fail
+                    state.advance(steps, 1) else {
+                        damage = cursor.damage()
+                        fail
+                    }
+                }
+            } else {
+                // One that says nothing about places, or that is newer than this.
+                left: Int = header.operands.get(code - 1)
+                loop if left > 0 {
+                    _operand: Int = cursor.compact() else fail
+                    left -= 1
+                }
+            }
+        }
+    }
+
+    /// The folders of DWARF 5.
+    read_folders: function (
+        data: readonly DwarfData,
+        cursor: ref Cursor,
+        shape: readonly UnitShape
+    ) folders: List[TextPlace] else damage: Damage {
+        folders = List[TextPlace].new()
+        entries: List[FileEntry] = read_entries(data, ref cursor, shape) else fail
+
+        entries.view().for_each((entry) {
+            folders.add(entry.name)
+        })
+    }
+
+    /// The folders or files of DWARF 5, which says first what each consists of.
+    read_entries: function (
+        data: readonly DwarfData,
+        cursor: ref Cursor,
+        shape: readonly UnitShape
+    ) entries: List[FileEntry] else damage: Damage {
+        entries = List[FileEntry].new()
+        kinds: List[Int] = List[Int].new()
+        forms: List[Int] = List[Int].new()
+
+        left: Int = cursor.byte() else fail
+        loop if left > 0 {
+            kind: Int = cursor.compact() else fail
+            form: Int = cursor.compact() else fail
+            kinds.add(kind)
+            forms.add(form)
+            left -= 1
+        }
+
+        left = cursor.compact() else fail
+
+        // Each takes a byte at least, or a few bytes could promise any number.
+        if left < 0 or left > cursor.get_left() {
+            damage = cursor.damage()
+            fail
+        }
+
+        loop if left > 0 {
+            before: Int = cursor.get_place()
+            entry: FileEntry =
+                FileEntry { name = TextPlace { section = .Text, at = NOWHERE }, folder = 0 }
+
+            index: Int = 0
+            loop if index < kinds.get_count() {
+                value: DwarfValue = shape.read_value(
+                    data,
+                    ref cursor,
+                    forms.get(index),
+                    0
+                ) else fail
+
+                match value {
+                    .Text -> place: TextPlace => {
+                        if kinds.get(index) == 1 {
+                            entry.name = place
+
+                            // A text that stands here, and not in a unit.
+                            if forms.get(index) == 0x08 {
+                                entry.name.section = .Lines
+                            }
+                        }
+                    }
+                    .Number -> number: Int => {
+                        if kinds.get(index) == 2 {
+                            entry.folder = number
+                        }
+                    }
+                } else {}
+
+                index += 1
+            }
+
+            if cursor.get_place() == before {
+                damage = cursor.damage()
+                fail
+            }
+
+            entries.add(entry)
+            left -= 1
+        }
+    }
+}

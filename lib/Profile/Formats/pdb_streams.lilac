@@ -1,0 +1,125 @@
+// A `.pdb` is a small file system: numbered streams, each in blocks that lie anywhere.
+
+using Standard
+using Standard.Collections
+
+/// The streams of a `.pdb`.
+PdbStreams: structure {
+    private {
+        file: List[Byte]
+        block_size: Int
+        /// The list of all streams, put together from its own blocks.
+        directory: List[Byte]
+        streams: List[PdbStream]
+    }
+
+    /// Whether `file` begins as a `.pdb` does.
+    is_pdb: function (file: readonly List[Byte]) Bool =>
+        file.get_count() >= 56 and file.read(0) == 0x4D and file.read(1) == 0x69
+        and file.read(24) == 0x0D and file.read(26) == 0x1A
+
+    open: function (file: List[Byte]) streams: PdbStreams else damage: Damage {
+        cursor: Cursor = Cursor.at(file.view(), .Header, 32) else fail
+        block_size: Int = cursor.uint32() else fail
+        cursor.skip(8) else fail
+        size: Int = cursor.uint32() else fail
+        cursor.skip(4) else fail
+        places: Int = cursor.uint32() else fail
+
+        if block_size < 512 or block_size > 65536 or size > file.get_count() {
+            damage = cursor.damage()
+            fail
+        }
+
+        directory: List[Byte] =
+            read_blocks(file, file.view(), places * block_size, size, block_size) else fail
+        list: List[PdbStream] =
+            read_list(directory, block_size, file.get_count()) else fail
+
+        streams = PdbStreams {
+            file = @move(file)
+            block_size = block_size
+            directory = directory
+            streams = list
+        }
+    }
+
+    /// The bytes of the whole file.
+    file_size: function (self: readonly PdbStreams) Int => self.file.get_count()
+
+    /// The bytes of stream `number`. None in one that isn't there.
+    read: function (
+        self: readonly PdbStreams,
+        number: Int
+    ) bytes: List[Byte] else damage: Damage {
+        bytes = List[Byte].new()
+
+        if number >= 0 and number < self.streams.get_count() {
+            stream: PdbStream = self.streams.read(number)
+            bytes = read_blocks(
+                self.file, self.directory.view(), stream.places, stream.size, self.block_size
+            ) else fail
+        }
+    }
+}
+
+private {
+    PdbStream: structure {
+        size: Int
+        /// Where the numbers of its blocks are in the directory.
+        places: Int
+    }
+
+    /// Puts `size` bytes together from the blocks whose numbers are at `at` in `places`.
+    read_blocks: function (
+        file: readonly List[Byte],
+        places: MemoryView[Byte],
+        at: Int,
+        size: Int,
+        block_size: Int
+    ) bytes: List[Byte] else damage: Damage {
+        bytes = List[Byte].new()
+        bytes.reserve(size)
+        cursor: Cursor = Cursor.at(places, .Header, at) else fail
+
+        loop if bytes.get_count() < size {
+            block: Int = cursor.uint32() else fail
+            count: Int = block_size.min(size - bytes.get_count())
+            range: Range = part_of(file, block * block_size, count) else fail
+            bytes.add_slice(file.view_range(range).unsafe_slice())
+        }
+    }
+
+    read_list: function (
+        directory: readonly List[Byte],
+        block_size: Int,
+        file_size: Int
+    ) streams: List[PdbStream] else damage: Damage {
+        streams = List[PdbStream].new()
+        cursor: Cursor = Cursor.at(directory.view(), .Header, 0) else fail
+        count: Int = cursor.uint32() else fail
+
+        if count > cursor.get_left() / 4 {
+            damage = cursor.damage()
+            fail
+        }
+
+        places: Int = cursor.get_place() + count * 4
+        together: Int = 0
+
+        loop if streams.get_count() < count {
+            size: Int = cursor.word(false) else fail
+            size = size.max(0)
+            streams.add(PdbStream { size = size, places = places })
+            places += size.div_ceil(block_size) * 4
+
+            // No two streams share a block, so all of them fit in the file.
+            together += size
+
+            if together > file_size {
+                damage = cursor.damage()
+                fail
+            }
+        }
+    }
+}

@@ -1,0 +1,128 @@
+// What the entries of a unit consist of.
+
+using Standard
+using Standard.Collections
+
+/// The kind of an entry: what it is, and which attributes it has.
+Abbreviation: structure {
+    code: Int
+    tag: Int
+    has_children: Bool
+    /// Its attributes, in the table's list.
+    first: Int
+    count: Int
+    /// How many bytes its attributes take, or `VARIES`.
+    size: Int
+}
+
+AttributeShape: structure {
+    attribute: Int
+    form: Int
+    constant: Int
+}
+
+/// The abbreviations of a unit.
+AbbreviationTable: structure {
+    private {
+        abbreviations: List[Abbreviation]
+        // For codes that don't just count up from 1.
+        by_code: Map[Int, Int]
+    }
+
+    attributes: List[AttributeShape]
+
+    NONE: AbbreviationTable => AbbreviationTable {
+        abbreviations = List[Abbreviation].new()
+        by_code = Map[Int, Int].new()
+        attributes = List[AttributeShape].new()
+    }
+
+    read: function (
+        data: readonly DwarfData,
+        shape: readonly UnitShape,
+        allowance: ref Allowance
+    ) table: AbbreviationTable else damage: Damage {
+        table = NONE
+
+        cursor: Cursor =
+            data.cursor(data.abbreviations, .Functions, shape.abbreviations) else fail
+
+        loop {
+            code: Int = cursor.compact() else fail
+
+            if code == 0 {
+                break
+            }
+
+            table.add(ref cursor, shape, code) else fail
+        }
+
+        allowance.spend(cursor.get_place() - shape.abbreviations, .Functions) else fail
+    }
+
+    find: function (
+        self: readonly AbbreviationTable,
+        code: Int
+    ) abbreviation: readonly Abbreviation else nothing {
+        index: Int = code - 1
+
+        if index < 0 {
+            fail
+        }
+
+        if index >= self.abbreviations.get_count() or self.abbreviations.read(index).code != code {
+            index = self.by_code.read(code) else fail
+        }
+
+        abbreviation = ref self.abbreviations.read(index)
+    }
+
+    private {
+        add: function (
+            self,
+            cursor: ref Cursor,
+            shape: readonly UnitShape,
+            code: Int
+        ) nothing else damage: Damage {
+            tag: Int = cursor.compact() else fail
+            children: Int = cursor.byte() else fail
+            first: Int = self.attributes.get_count()
+            size: Int = 0
+
+            loop {
+                attribute: Int = cursor.compact() else fail
+                form: Int = cursor.compact() else fail
+                constant: Int = 0
+
+                if attribute == 0 and form == 0 {
+                    break
+                }
+
+                if form == 0x21 {
+                    constant = cursor.signed_compact() else fail
+                }
+
+                one: Int = shape.size_of(form)
+                size = if size == VARIES or one == VARIES then VARIES else size + one
+                self.attributes.add(
+                    AttributeShape { attribute = attribute, form = form, constant = constant }
+                )
+            }
+
+            index: Int = self.abbreviations.get_count()
+
+            if code != index + 1 {
+                self.by_code.add(code, index)
+            }
+
+            self.abbreviations.add(Abbreviation {
+                code = code
+                tag = tag
+                has_children = children != 0
+                first = first
+                count = self.attributes.get_count() - first
+                size = size
+            })
+        }
+    }
+}

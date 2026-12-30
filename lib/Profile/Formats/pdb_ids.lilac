@@ -1,0 +1,101 @@
+// The names of inlined functions, which a `.pdb` keeps by number.
+
+using Standard
+using Standard.Collections
+
+/// The stream of numbered functions.
+PdbIds: structure {
+    is_loaded: Bool
+    /// Where the program's last section ends.
+    end: Int
+
+    private {
+        bytes: List[Byte]
+        first: Int
+        /// Where each record is.
+        places: List[Int]
+    }
+
+    NONE: PdbIds => PdbIds {
+        is_loaded = false
+        end = 0
+        bytes = List[Byte].new()
+        first = 0
+        places = List[Int].new()
+    }
+
+    load: function (self, bytes: List[Byte]) nothing else damage: Damage {
+        self.bytes = bytes
+        cursor: Cursor = Cursor.at(self.bytes.view(), .Names, 4) else fail
+        head: Int = cursor.uint32() else fail
+        self.first = cursor.uint32() else fail
+        cursor.go_to(head) else fail
+
+        loop if cursor.get_left() >= 4 {
+            size: Int = cursor.uint16() else fail
+            self.places.add(cursor.get_place())
+            cursor.skip(size) else fail
+        }
+    }
+
+    /// The name of function `id`, or "".
+    name: function (self: readonly PdbIds, id: Int) name: String else damage: Damage {
+        name = ""
+        cursor: Cursor = Cursor.at(self.bytes.view(), .Names, 0) else fail
+        found: Bool = self.go_to(ref cursor, id) else fail
+
+        if not found {
+            return
+        }
+
+        kind: Int = cursor.uint16() else fail
+
+        // A function, or one of a class in another language.
+        if kind != 0x1601 and kind != 0x1602 {
+            return
+        }
+
+        scope: Int = cursor.uint32() else fail
+        cursor.skip(4) else fail
+        range: Range = cursor.text() else fail
+        name = name_of(self.bytes.view(), range)
+
+        if kind == 0x1601 and scope != 0 {
+            around: Bool = self.go_to(ref cursor, scope) else fail
+
+            if around {
+                self.add_scope(ref cursor, ref name) else fail
+            }
+        }
+    }
+
+    private {
+        go_to: function (
+            self: readonly PdbIds,
+            cursor: ref Cursor,
+            id: Int
+        ) found: Bool else damage: Damage {
+            index: Int = id - self.first
+            found = index >= 0 and index < self.places.get_count()
+
+            if found {
+                cursor.go_to(self.places.read(index)) else fail
+            }
+        }
+
+        /// Puts the namespace that `cursor` is at in front of `name`.
+        add_scope: function (
+            self: readonly PdbIds,
+            cursor: ref Cursor,
+            name: ref String
+        ) nothing else damage: Damage {
+            kind: Int = cursor.uint16() else fail
+
+            if kind == 0x1605 {
+                cursor.skip(4) else fail
+                range: Range = cursor.text() else fail
+                name = $"{name_of(self.bytes.view(), range)}::{name}"
+            }
+        }
+    }
+}

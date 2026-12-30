@@ -1,0 +1,414 @@
+// Puts a profile's records in order, as `Standard.Profiling` does for a recording that still goes
+// on.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Profiling as Profiling
+
+/// Reads the records of a profile, and makes a timeline.
+TimelineMaker: structure {
+    private {
+        clock: ProfileClock
+        names: List[Profiling.PartName]
+        timeline: Profiling.Timeline
+        // For each thread's number its track.
+        threads: Map[Uint32, Int]
+        // The places of the parts that are open where it reads.
+        waiting: List[Int]
+        // How many parts began so far.
+        begun: Int
+        track: Int
+        // How long all parts are together. Far more than there is time for would be damage.
+        together: Int
+    }
+
+    of: function (sections: readonly ProfileSections) maker: TimelineMaker {
+        clock: ProfileClock = sections.clock
+
+        maker = TimelineMaker {
+            clock = clock
+            names = sections.names
+            timeline = Profiling.Timeline {
+                start = 0
+                end = clock.nanos_at(clock.looked).max(0)
+                tracks = List[Profiling.TimelineTrack].new()
+                names = sections.names
+                parts = List[Profiling.TimelinePart].new()
+                frames = List[Profiling.TimelineFrame].new()
+                numbers = List[Profiling.TimelineNumber].new()
+                recorder = sections.recorder
+            }
+            threads = Map[Uint32, Int].new()
+            waiting = List[Int].new()
+            begun = 0
+            track = 0
+            together = 0
+        }
+
+        sections.threads.view().for_each((thread) {
+            name: String =
+                if thread.name.is_empty() then $"thread {thread.number}" else thread.name
+            maker.threads.add(thread.number, maker.timeline.tracks.get_count())
+            maker.timeline.tracks.add(Profiling.TimelineTrack { name = name, is_thread = true })
+        })
+    }
+
+    /// Reads all records. A log's blocks belong together, in the order that it filled them.
+    read_blocks: function (
+        self,
+        bytes: readonly List[Byte],
+        blocks: readonly List[ProfileBlock]
+    ) nothing else error: ByteError {
+        count: Int = 0
+        blocks.view().for_each((block) {
+            count += block.count
+        })
+
+        // Most records are a beginning or an end.
+        self.timeline.parts.reserve(count / 2 + 1)
+
+        order: List[ProfileBlock] = blocks
+        order.sort_by((a, b) =>
+                if a.log != b.log then a.log < b.log else a.sequence < b.sequence)
+
+        index: Int = 0
+        loop if index < order.get_count() {
+            block: ProfileBlock = order.get(index)
+            follows: Bool = false
+
+            if index > 0 {
+                last: ProfileBlock = order.get(index - 1)
+                follows =
+                    last.log == block.log and last.sequence.wrapping_add(1) == block.sequence
+
+                if last.log != block.log {
+                    self.finish_log()
+                }
+            }
+
+            if not follows {
+                // Those between are gone, with the ends of these. The block says what goes on.
+                self.waiting.clear()
+            }
+
+            self.go_to_thread(block.thread)
+            self.read_records(bytes, block) else fail
+            index += 1
+        }
+
+        self.finish_log()
+        self.check_together() else fail
+    }
+
+    /// The timeline, once all is read.
+    finish: function (self: TimelineMaker) timeline: Profiling.Timeline {
+        timeline = @move(self.timeline)
+        timeline.numbers.sort_by((a, b) => a.at < b.at)
+        timeline.frames.sort_by((a, b) => a.number < b.number)
+        order_parts(ref timeline)
+        end_frames(ref timeline)
+        nest_parts(ref timeline)
+    }
+
+    private {
+        read_records: function (
+            self,
+            bytes: readonly List[Byte],
+            block: ProfileBlock
+        ) nothing else error: ByteError {
+            size: Int = block.count * RECORD_SIZE
+
+            input: ByteReader =
+                ByteReader.of(bytes.view_range(Range.of(block.start, block.start + size)))
+            loop if input.get_left() >= RECORD_SIZE {
+                record: ProfileRecord = ProfileRecord.read(ref input) else fail
+
+                // The threads went on while somebody looked.
+                if record.has_time() and record.ticks > self.clock.looked {
+                    return
+                }
+
+                match record.kind {
+                    1 => self.open(record)
+                    2 => self.close(record.depth, self.clock.nanos_at(record.ticks))
+                    3 => {
+                        self.timeline.frames.add(Profiling.TimelineFrame {
+                            number = record.name.to_int_wrapping()
+                            began = self.clock.nanos_at(record.ticks)
+                            length = 0
+                            is_whole = false
+                        })
+                    }
+                    4 => {
+                        value: ProfileRecord = ProfileRecord.read(ref input) else {
+                            return
+                        }
+
+                        self.timeline.numbers.add(Profiling.TimelineNumber {
+                            name = self.name_index(record.name)
+                            at = self.clock.nanos_at(record.ticks)
+                            value = Float.from_bits(value.ticks)
+                        })
+                    }
+                    6 => self.go_to_thread(record.name)
+                    7 => {
+                        // Said again at the start of a block, for a reader that has only that.
+                        if self.waiting.get_count() < record.depth {
+                            self.open(record)
+                        }
+                    }
+                    8 => {
+                        part: ProfileRecord = ProfileRecord.read(ref input) else {
+                            return
+                        }
+
+                        self.add_outside(record, part)
+                    }
+                } else {}
+            }
+        }
+
+        /// One that is as deep as others ends them: their end was given up.
+        open: function (self, record: ProfileRecord) nothing {
+            loop if self.waiting.get_count() >= record.depth.max(1) {
+                self.waiting.remove(self.waiting.get_count() - 1)
+            }
+
+            self.begun += 1
+            self.waiting.add(self.timeline.parts.get_count())
+
+            self.timeline.parts.add(Profiling.TimelinePart {
+                name = self.name_index(record.name)
+                track = self.track
+                depth = self.waiting.get_count() - 1
+                began = self.clock.nanos_at(record.ticks)
+                length = NO_END
+                own = 0
+                is_whole = false
+                order = self.begun
+            })
+        }
+
+        close: function (self, depth: Int, ended: Int) nothing {
+            loop if self.waiting.get_count() >= depth.max(1) {
+                self.end_last(ended, true)
+            }
+        }
+
+        /// What is still open goes on.
+        finish_log: function (self) nothing {
+            loop if self.waiting.get_count() > 0 {
+                self.end_last(self.timeline.end, false)
+            }
+        }
+
+        end_last: function (self, ended: Int, is_whole: Bool) nothing {
+            index: Int = self.waiting.pop() else {
+                return
+            }
+
+            part: ref Profiling.TimelinePart = ref self.timeline.parts.get(index)
+            part.length = (ended - part.began).max(0)
+            part.is_whole = is_whole
+            self.together = self.together.saturating_add(part.length)
+        }
+
+        /// A part of something that is no thread. It tells its time by the system's clock.
+        add_outside: function (self, track: ProfileRecord, part: ProfileRecord) nothing {
+            name: String = self.timeline.names.get(self.name_index(track.name)).name
+            began: Int = track.ticks.wrapping_subtract(self.clock.began_nanos).to_int_wrapping()
+            length: Int = part.ticks.to_int_wrapping().clamp(0, LONGEST)
+            self.together = self.together.saturating_add(length)
+
+            self.timeline.parts.add(Profiling.TimelinePart {
+                name = self.name_index(part.name)
+                track = self.track_called(name, false)
+                depth = 0
+                began = began.clamp(-LONGEST, LONGEST)
+                length = length
+                own = 0
+                is_whole = true
+                order = 0
+            })
+        }
+
+        go_to_thread: function (self, number: Uint32) nothing {
+            if self.threads.read(number) -> track: readonly Int {
+                self.track = track
+            } else {
+                self.track = self.track_called("other threads", true)
+            }
+        }
+
+        track_called: function (self, name: readonly String, is_thread: Bool) index: Int {
+            index = self.timeline.tracks.get_count() - 1
+
+            loop if index >= 0 {
+                track: readonly Profiling.TimelineTrack = ref self.timeline.tracks.read(index)
+
+                if track.is_thread == is_thread and track.name == name {
+                    return
+                }
+
+                index -= 1
+            }
+
+            index = self.timeline.tracks.get_count()
+            self.timeline.tracks.add(
+                Profiling.TimelineTrack { name = name, is_thread = is_thread }
+            )
+        }
+
+        /// The place of name `number`, which counts from 1. One that isn't there gets a name.
+        name_index: function (self, number: Uint32) index: Int {
+            index = number.to_int_wrapping() - 1
+
+            if index < 0 or index >= self.names.get_count() {
+                index = self.names.get_count()
+
+                if self.timeline.names.get_count() == index {
+                    self.timeline.names.add(Profiling.PartName { name = "?", kind = "" })
+                }
+            }
+        }
+
+        /// In a whole profile no part is longer than the time there was, and few are inside each
+        /// other. So their sum fits in a number, which those who add them up count on.
+        check_together: function (self: readonly TimelineMaker) nothing else error: ByteError {
+            if self.together > Int.MAX / 4 {
+                error = ByteError { at = 0, problem = .TooLarge }
+                fail
+            }
+        }
+    }
+}
+
+private {
+    LONGEST: Int => 1125899906842624
+
+    /// The length of a part whose end isn't known.
+    NO_END: Int => -1
+
+    ProfileRecord: structure {
+        ticks: Uint64
+        kind: Uint32
+        depth: Int
+        name: Uint32
+
+        read: function (input: ref ByteReader) record: ProfileRecord else error: ByteError {
+            ticks: Uint64 = input.uint64() else fail
+            what: Uint32 = input.uint32() else fail
+            name: Uint32 = input.uint32() else fail
+            record = ProfileRecord {
+                ticks = ticks
+                kind = what % 256
+                depth = (what / 256).to_int_wrapping()
+                name = name
+            }
+        }
+
+        /// Whether `ticks` is a moment by the recorder's clock.
+        has_time: function (self: readonly ProfileRecord) Bool =>
+            self.kind >= 1 and self.kind <= 4
+    }
+
+    /// Leaves out the parts whose end was given up, and puts the others in order. A thread's are,
+    /// mostly.
+    order_parts: function (timeline: ref Profiling.Timeline) nothing {
+        kept: Int = 0
+        index: Int = 0
+        is_in_order: Bool = true
+
+        loop if index < timeline.parts.get_count() {
+            part: Profiling.TimelinePart = timeline.parts.get(index)
+            index += 1
+
+            if part.length == NO_END {
+                continue
+            }
+
+            if kept > 0 and comes_before(part, timeline.parts.get(kept - 1)) {
+                is_in_order = false
+            }
+
+            timeline.parts.get(kept) = part
+            kept += 1
+        }
+
+        timeline.parts.remove_range(Range.of(kept, timeline.parts.get_count()))
+
+        if not is_in_order {
+            timeline.parts.sort_by((a, b) => comes_before(a, b))
+        }
+    }
+
+    /// By track, then by when they began. A part comes before those inside it.
+    comes_before: function (
+        a: readonly Profiling.TimelinePart,
+        b: readonly Profiling.TimelinePart
+    ) Bool =>
+        if a.track != b.track then a.track < b.track
+        else if a.began != b.began then a.began < b.began
+        else if a.order != b.order then a.order < b.order
+        else a.length > b.length
+
+    /// A frame ends where the next one begins. The last one goes on.
+    end_frames: function (timeline: ref Profiling.Timeline) nothing {
+        index: Int = 0
+        loop if index < timeline.frames.get_count() {
+            frame: Profiling.TimelineFrame = timeline.frames.get(index)
+            end: Int = timeline.end
+
+            if index + 1 < timeline.frames.get_count() {
+                next: Profiling.TimelineFrame = timeline.frames.get(index + 1)
+                frame.is_whole = next.number == frame.number + 1
+                end = if frame.is_whole then next.began else frame.began
+            }
+
+            frame.length = (end - frame.began).max(0)
+            timeline.frames.get(index) = frame
+            index += 1
+        }
+    }
+
+    /// How deep each part is, and how much of its time was its own. A thread's parts say how deep
+    /// they are. Their times alone don't: where a clock ticks seldom, one may begin and end at the
+    /// very moment that the one before it ended.
+    nest_parts: function (timeline: ref Profiling.Timeline) nothing {
+        around: List[Int] = List[Int].new()
+
+        index: Int = 0
+        loop if index < timeline.parts.get_count() {
+            part: Profiling.TimelinePart = timeline.parts.get(index)
+            is_thread: Bool = timeline.tracks.get(part.track).is_thread
+
+            loop if around.last() -> outer_index: ref Int {
+                outer: Profiling.TimelinePart = timeline.parts.get(outer_index)
+                is_inside: Bool = outer.track == part.track
+                    and part.began + part.length <= outer.began + outer.length
+                    and (not is_thread or outer.depth < part.depth)
+
+                if is_inside {
+                    break
+                }
+
+                around.remove(around.get_count() - 1)
+            }
+
+            if not is_thread {
+                part.depth = around.get_count()
+            }
+
+            part.own = part.length
+
+            if around.last() -> outer_index: ref Int {
+                timeline.parts.get(outer_index).own -= part.length
+            }
+
+            timeline.parts.get(index) = part
+            around.add(index)
+            index += 1
+        }
+    }
+}

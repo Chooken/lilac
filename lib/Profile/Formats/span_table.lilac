@@ -1,0 +1,111 @@
+// Which of many pieces of code an address lies in.
+
+using Standard
+using Standard.Collections
+
+/// A piece of code, from `start` up to `end`, and a number that says what it is.
+Span: structure {
+    start: Int
+    end: Int
+    value: Int
+}
+
+/// Pieces of code by their place. They may lie in each other.
+SpanTable: structure {
+    private {
+        spans: List[Span]
+        // For each, how far it and those before it reach.
+        reach: List[Int]
+    }
+
+    new: function () SpanTable =>
+        SpanTable { spans = List[Span].new(), reach = List[Int].new() }
+
+    get_count: function (self: readonly SpanTable) Int => self.spans.get_count()
+
+    read: function (self: readonly SpanTable, index: Int) span: readonly Span {
+        span = ref self.spans.read(index)
+    }
+
+    /// Adds one. One that is empty, or that begins nowhere, is left out.
+    add: function (self, start: Int, end: Int, value: Int) nothing {
+        if start >= 0 and end > start {
+            self.spans.add(Span { start = start, end = end, value = value })
+        }
+    }
+
+    /// Makes it ready for `find`, after the last `add`.
+    finish: function (self) nothing {
+        if not self.is_in_order() {
+            self.spans.sort_by((a, b) => a.start < b.start)
+        }
+
+        self.reach.clear()
+        self.reach.reserve(self.spans.get_count())
+        farthest: Int = 0
+
+        self.spans.view().for_each((span) {
+            farthest = farthest.max(span.end)
+            self.reach.add(farthest)
+        })
+    }
+
+    /// The number in the table of the piece around `address` that begins last.
+    find: function (self: readonly SpanTable, address: Int) index: Int else nothing {
+        index = self.find_before(self.count_until(address), address) else fail
+    }
+
+    /// The next one around `address`, before number `limit`.
+    find_before: function (
+        self: readonly SpanTable,
+        limit: Int,
+        address: Int
+    ) index: Int else nothing {
+        index = limit - 1
+
+        loop if index >= 0 {
+            if self.reach.read(index) <= address {
+                break
+            }
+
+            if self.spans.read(index).end > address {
+                return
+            }
+
+            index -= 1
+        }
+
+        fail
+    }
+
+    /// How many begin at `address` or before. None before `finish`.
+    count_until: function (self: readonly SpanTable, address: Int) low: Int {
+        low = 0
+
+        high: Int = self.reach.get_count()
+        loop if low < high {
+            middle: Int = low + (high - low) / 2
+
+            if self.spans.read(middle).start <= address {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+    }
+
+    private {
+        is_in_order: function (self: readonly SpanTable) in_order: Bool {
+            in_order = true
+            last: Int = 0
+
+            self.spans.view().for_each((span) {
+                if span.start < last {
+                    in_order = false
+                }
+
+                last = span.start
+            })
+        }
+    }
+}

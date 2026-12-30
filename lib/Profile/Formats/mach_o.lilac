@@ -1,0 +1,273 @@
+// Programs for macOS and iOS.
+
+using Standard
+using Standard.Collections
+
+/// A Mach-O file: a program, an object file, or the one in a `.dSYM`.
+MachFile: structure {
+    dwarf: DwarfProgram
+    names: PlainNames
+    text: Range
+    image_start: Int
+    /// A program's object files, which have its lines.
+    objects: List[ObjectFile]
+    /// The functions that came from them, with their numbers in `moved`.
+    functions: SpanTable
+    moved: List[MovedFunction]
+
+    read: function (bytes: List[Byte]) file: MachFile else damage: Damage {
+        data: DwarfData = DwarfData.of(bytes)
+        parts: MachParts = MachParts.read(ref data) else fail
+        names: PlainNames = PlainNames.NONE
+        objects: List[ObjectFile] = List[ObjectFile].new()
+        functions: SpanTable = SpanTable.new()
+        moved: List[MovedFunction] = List[MovedFunction].new()
+
+        parts.read_symbols(
+            data.file.view(), ref names, ref objects, ref functions, ref moved
+        ) else fail
+        names.finish(parts.code_end)
+        functions.finish()
+        program: DwarfProgram = DwarfProgram.open(@move(data)) else fail
+
+        file = MachFile {
+            dwarf = program
+            names = names
+            text = parts.text
+            image_start = parts.image_start
+            objects = objects
+            functions = functions
+            moved = moved
+        }
+    }
+
+    /// The name that the linker gave the function whose name is at `place`.
+    symbol: function (self: readonly MachFile, place: Int) name: String else damage: Damage {
+        view: MemoryView[Byte] = self.dwarf.data.file.view_range(self.text)
+        cursor: Cursor = Cursor.at(view, .Names, place) else fail
+        range: Range = cursor.text() else fail
+        name = name_of(view, range)
+    }
+
+    /// Where each function is in an object file, by the linker's names.
+    addresses: function (
+        self: readonly MachFile
+    ) addresses: Map[String, Int] else damage: Damage {
+        addresses = Map[String, Int].new()
+
+        index: Int = 0
+        loop if index < self.names.get_count() {
+            span: Span = self.names.read(index)
+            name: String = self.symbol(span.value) else fail
+            addresses.add(name, span.start)
+            index += 1
+        }
+    }
+}
+
+/// An object file that a program was linked from.
+ObjectFile: structure {
+    path: String
+    /// When it was written, in seconds since 1970, or 0. A later one is of another build.
+    modified: Int
+}
+
+/// A function that the linker took from an object file.
+MovedFunction: structure {
+    object: Int
+    /// Where its name is.
+    name: Int
+}
+
+private {
+    /// Where everything is in a Mach-O file.
+    MachParts: structure {
+        symbols: Int
+        symbol_count: Int
+        text: Range
+        code_start: Int
+        code_end: Int
+        image_start: Int
+
+        read: function (data: ref DwarfData) parts: MachParts else damage: Damage {
+            parts = MachParts {
+                symbols = 0
+                symbol_count = 0
+                text = Range.of(0, 0)
+                code_start = LIMIT
+                code_end = 0
+                image_start = 0
+            }
+
+            cursor: Cursor = Cursor.at(data.file.view(), .Header, 16) else fail
+            count: Int = cursor.uint32() else fail
+            cursor.go_to(32) else fail
+
+            loop if count > 0 {
+                start: Int = cursor.get_place()
+                kind: Int = cursor.uint32() else fail
+                size: Int = cursor.uint32() else fail
+
+                if size < 8 or size > cursor.get_left() + 8 {
+                    damage = cursor.damage()
+                    fail
+                }
+
+                if kind == 0x19 {
+                    parts.read_segment(ref data, cursor.get_place()) else fail
+                } else if kind == 2 {
+                    parts.symbols = cursor.uint32() else fail
+                    parts.symbol_count = cursor.uint32() else fail
+                    text: Int = cursor.uint32() else fail
+                    text_size: Int = cursor.uint32() else fail
+                    parts.text = part_of(data.file, text, text_size) else fail
+                }
+
+                cursor.go_to(start + size) else fail
+                count -= 1
+            }
+        }
+
+        /// Reads the segment whose description goes on at `place`.
+        read_segment: function (
+            self,
+            data: ref DwarfData,
+            place: Int
+        ) nothing else damage: Damage {
+            cursor: Cursor = Cursor.at(data.file.view(), .Header, place) else fail
+            name: String = read_name(data.file.view(), ref cursor) else fail
+            address: Int = cursor.uint64() else fail
+            cursor.skip(32) else fail
+            count: Int = cursor.uint32() else fail
+            cursor.skip(4) else fail
+
+            if name == "__TEXT" and address >= 0 {
+                self.image_start = address
+            }
+
+            sections: List[MachSection] = List[MachSection].new()
+
+            loop if count > 0 {
+                section: MachSection = MachSection.read(data.file.view(), ref cursor) else fail
+                sections.add(section)
+                count -= 1
+            }
+
+            index: Int = 0
+            loop if index < sections.get_count() {
+                section: MachSection = sections.get(index)
+                index += 1
+
+                if section.is_code and section.address >= 0 and section.size >= 0 {
+                    self.code_start = self.code_start.min(section.address)
+                    self.code_end = self.code_end.max(section.address + section.size)
+                }
+
+                if section.name.starts_with("__debug_") and section.size > 0 {
+                    range: Range = part_of(data.file, section.place, section.size) else fail
+                    data.set_section(section.name, range)
+                }
+            }
+        }
+
+        /// Reads the list of names. Between them, for debuggers, it says which object file each
+        /// function came from.
+        read_symbols: function (
+            self: readonly MachParts,
+            file: MemoryView[Byte],
+            names: ref PlainNames,
+            objects: ref List[ObjectFile],
+            functions: ref SpanTable,
+            moved: ref List[MovedFunction]
+        ) nothing else damage: Damage {
+            cursor: Cursor = Cursor.at(file, .Names, self.symbols) else fail
+            text: MemoryView[Byte] = file.view(self.text)
+            left: Int = self.symbol_count
+            function_start: Int = NOWHERE
+            function_name: Int = 0
+
+            loop if left > 0 {
+                name: Int = cursor.uint32() else fail
+                kind: Int = cursor.byte() else fail
+                _section: Int = cursor.byte() else fail
+                _more: Int = cursor.uint16() else fail
+                value: Int = cursor.uint64() else fail
+                left -= 1
+
+                if kind == 0x66 {
+                    // An object file: those after it are from there.
+                    place: Cursor = Cursor.at(text, .Names, name) else fail
+                    range: Range = place.text() else fail
+                    objects.add(ObjectFile { path = name_of(text, range), modified = value })
+                } else if kind == 0x24 {
+                    // A function comes twice: with its name and place, then with its size.
+                    if function_start == NOWHERE {
+                        function_start = value
+                        function_name = name
+                    } else {
+                        if objects.get_count() > 0 and value >= 0 {
+                            functions.add(
+                                function_start, function_start + value, moved.get_count()
+                            )
+                            moved.add(MovedFunction {
+                                object = objects.get_count() - 1
+                                name = function_name
+                            })
+                        }
+
+                        function_start = NOWHERE
+                    }
+                } else if kind < 0x20 and kind % 16 >= 14 {
+                    // A name that stands for a place in this file.
+                    if value >= self.code_start and value < self.code_end {
+                        names.add_from_zero(value, name)
+                    }
+                }
+            }
+        }
+    }
+
+    MachSection: structure {
+        name: String
+        address: Int
+        size: Int
+        place: Int
+        is_code: Bool
+
+        read: function (
+            file: MemoryView[Byte],
+            cursor: ref Cursor
+        ) section: MachSection else damage: Damage {
+            name: String = read_name(file, ref cursor) else fail
+            segment: String = read_name(file, ref cursor) else fail
+            address: Int = cursor.uint64() else fail
+            size: Int = cursor.uint64() else fail
+            place: Int = cursor.uint32() else fail
+            cursor.skip(28) else fail
+
+            section = MachSection {
+                is_code = name == "__text" and segment == "__TEXT"
+                name = name
+                address = address
+                size = size
+                place = place
+            }
+        }
+    }
+
+    /// A name in 16 bytes, which ends earlier when it is shorter.
+    read_name: function (
+        file: MemoryView[Byte],
+        cursor: ref Cursor
+    ) name: String else damage: Damage {
+        start: Int = cursor.get_place()
+        cursor.skip(16) else fail
+
+        end: Int = start
+        loop if end < start + 16 and file.read(end) != 0 {
+            end += 1
+        }
+
+        name = name_of(file, Range.of(start, end))
+    }
+}

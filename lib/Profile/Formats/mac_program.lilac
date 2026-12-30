@@ -1,0 +1,129 @@
+// A program for macOS with the object files that have its lines.
+
+using Standard
+using Standard.Collections
+using Standard.Io as Io
+
+/// A Mach-O program. Its own names are only the linker's. Lines are in a `.dSYM`, or in the
+/// object files, each of which is read when somebody asks for an address from it.
+MacProgram: structure {
+    program: MachFile
+    /// The paths of object files that are gone, or that belong to another build.
+    missing: List[String]
+
+    private {
+        /// For each object file what is in it, once it was read.
+        objects: List[LoadedObject]
+    }
+
+    of: function (program: MachFile) result: MacProgram {
+        result = MacProgram {
+            program = program
+            missing = List[String].new()
+            objects = List[LoadedObject].new()
+        }
+
+        loop if result.objects.get_count() < result.program.objects.get_count() {
+            result.objects.add(LoadedObject {
+                is_looked_at = false
+                file = .None
+                addresses = Map[String, Int].new()
+            })
+        }
+    }
+
+    /// Adds what is known of the code at `address`.
+    find: function (
+        self,
+        address: Int,
+        names: ref NameTable,
+        places: ref List[CodePlace]
+    ) nothing else damage: Damage {
+        self.program.dwarf.find(address, ref names, ref places) else fail
+
+        if places.get_count() > 0 {
+            return
+        }
+
+        if self.program.functions.find(address) -> found: Int {
+            span: Span = self.program.functions.read(found)
+            moved: MovedFunction = self.program.moved.get(span.value)
+            self.load(moved.object) else fail
+            name: String = self.program.symbol(moved.name) else fail
+            object: ref LoadedObject = ref self.objects.get(moved.object)
+            start: Int = object.addresses.read(name) else {
+                return
+            }
+
+            if object.file.get_ref() -> file: ref MachFile {
+                file.dwarf.find(start + (address - span.start), ref names, ref places) else fail
+            }
+        }
+    }
+
+    /// Adds every function that an object file, or this one, says something of.
+    add_functions: function (
+        self,
+        names: ref NameTable,
+        functions: ref SpanTable
+    ) nothing else damage: Damage {
+        self.program.dwarf.add_functions(ref names, ref functions) else fail
+
+        index: Int = 0
+        loop if index < self.program.functions.get_count() {
+            span: Span = self.program.functions.read(index)
+            places: List[CodePlace] = List[CodePlace].new()
+            self.find(span.start, ref names, ref places) else fail
+            index += 1
+
+            if places.last() -> place: ref CodePlace {
+                functions.add(span.start, span.end, place.name)
+            }
+        }
+    }
+
+    private {
+        /// Reads object file `number`, once.
+        load: function (self, number: Int) nothing else damage: Damage {
+            object: ref LoadedObject = ref self.objects.get(number)
+
+            if object.is_looked_at {
+                return
+            }
+
+            object.is_looked_at = true
+            place: ObjectFile = self.program.objects.get(number)
+
+            if not is_of_this_build(place) {
+                self.missing.add(place.path)
+                return
+            }
+
+            bytes: List[Byte] = read_whole_file(place.path) else {
+                self.missing.add(place.path)
+                return
+            }
+
+            file: MachFile = MachFile.read(bytes) else fail
+            object.addresses = file.addresses() else fail
+            object.file = .Some(file)
+        }
+    }
+}
+
+private {
+    LoadedObject: structure {
+        is_looked_at: Bool
+        file: Optional[MachFile]
+        addresses: Map[String, Int]
+    }
+
+    /// Whether the file is as old as the linker saw it.
+    is_of_this_build: function (place: readonly ObjectFile) is: Bool {
+        is = false
+
+        if Io.path_info(place.path) -> info: Io.PathInfo {
+            is = place.modified <= 0 or info.modified / 1000000000 == place.modified as Int64
+        }
+    }
+}

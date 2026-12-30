@@ -1,0 +1,50 @@
+// Names once each, with a number for each.
+
+using Standard
+using Standard.Collections
+
+/// Every name that was asked for, by its number.
+NameTable: structure {
+    private {
+        names: List[String]
+        numbers: Map[String, Int]
+        // How many bytes of names there may still be. Names overlap in a file, so damaged entries
+        // could make far more of them than the file has bytes.
+        room: Int
+    }
+
+    /// One for the names of files that have `size` bytes together.
+    for_size: function (size: Int) NameTable => NameTable {
+        names = List[String] { "" }
+        numbers = Map[String, Int].new()
+        room = 1048576 + size.saturating_multiply(16)
+    }
+
+    /// The number of a name that isn't known.
+    UNKNOWN: Int => 0
+
+    read: function (self: readonly NameTable, number: Int) name: readonly String {
+        name = ref self.names.read(number)
+    }
+
+    get_count: function (self: readonly NameTable) Int => self.names.get_count()
+
+    /// The number of `name`, the same for the same name.
+    number: function (self, name: String) number: Int else damage: Damage {
+        if self.numbers.read(name) -> known: readonly Int {
+            number = known
+            return
+        }
+
+        self.room -= name.bytes().get_count()
+
+        if self.room < 0 {
+            damage = Damage { part = .Names, at = 0 }
+            fail
+        }
+
+        number = self.names.get_count()
+        self.names.add(name)
+        self.numbers.add(name, number)
+    }
+}

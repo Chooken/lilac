@@ -1,0 +1,277 @@
+// `Cursor`: reads the numbers and texts of a file with names, and believes none of them.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+
+/// No place or size in a file is as large as this. So two that were read can be added without a
+/// look at whether the sum fits.
+LIMIT: Int => Int.MAX / 4
+
+/// What stands for an address or a size of `LIMIT` or more. Linkers write such an address for code
+/// that they left out.
+NOWHERE: Int => -1
+
+/// No name is longer. More of one is cut.
+LONGEST_NAME: Int => 4096
+
+/// Reads a part of a file from some place on.
+Cursor: scoped structure {
+    private {
+        input: ByteReader
+        whole: MemoryView[Byte]
+        part: SymbolPart
+    }
+
+    /// One at `place` in `whole`.
+    at: function (
+        whole: MemoryView[Byte],
+        part: SymbolPart,
+        place: Int
+    ) cursor: Cursor else damage: Damage {
+        cursor = Cursor { input = ByteReader.of(whole), whole = whole, part = part }
+
+        cursor.go_to(place) else -> wrong: Damage {
+            damage = wrong
+            fail
+        }
+    }
+
+    get_place: function (self: readonly Cursor) Int => self.input.get_place()
+
+    get_left: function (self: readonly Cursor) Int => self.input.get_left()
+
+    is_at_end: function (self: readonly Cursor) Bool => self.input.is_at_end()
+
+    /// What is wrong here.
+    damage: function (self: readonly Cursor) Damage =>
+        Damage { part = self.part, at = self.input.get_place() }
+
+    go_to: function (self, place: Int) nothing else damage: Damage {
+        if place < 0 or place > self.whole.get_count() {
+            damage = self.damage()
+            fail
+        }
+
+        self.input.seek(place)
+    }
+
+    skip: function (self, count: Int) nothing else damage: Damage {
+        if count < 0 or count > self.input.get_left() {
+            damage = self.damage()
+            fail
+        }
+
+        self.input.seek(self.input.get_place() + count)
+    }
+
+    /// Goes on to the next place that `size` divides, counted from the start of the part.
+    align: function (self, size: Int) nothing else damage: Damage {
+        self.skip((size - self.input.get_place() % size) % size) else fail
+    }
+
+    byte: function (self) value: Int else damage: Damage {
+        read: Byte = self.input.byte() else {
+            damage = self.damage()
+            fail
+        }
+
+        value = read
+    }
+
+    uint16: function (self) value: Int else damage: Damage {
+        read: Uint16 = self.input.uint16() else {
+            damage = self.damage()
+            fail
+        }
+
+        value = read
+    }
+
+    uint32: function (self) value: Int else damage: Damage {
+        read: Uint32 = self.input.uint32() else {
+            damage = self.damage()
+            fail
+        }
+
+        value = read.to_int_wrapping()
+    }
+
+    /// 8 bytes: an address, a place or a size. `NOWHERE` for `LIMIT` or more.
+    uint64: function (self) value: Int else damage: Damage {
+        read: Uint64 = self.input.uint64() else {
+            damage = self.damage()
+            fail
+        }
+
+        value = if read < LIMIT.to_uint64_wrapping() then read.to_int_wrapping() else NOWHERE
+    }
+
+    /// 4 or 8 bytes. The highest number of 4 bytes is `NOWHERE` too.
+    word: function (self, is_wide: Bool) value: Int else damage: Damage {
+        if is_wide {
+            value = self.uint64() else fail
+        } else {
+            value = self.uint32() else fail
+
+            if value >= 0xFFFFFFFE {
+                value = NOWHERE
+            }
+        }
+    }
+
+    /// As many bytes as `size` says: 1, 2, 3, 4 or 8.
+    sized: function (self, size: Int) value: Int else damage: Damage {
+        value = 0
+
+        match size {
+            1 => value = self.byte() else fail
+            2 => value = self.uint16() else fail
+            3 => {
+                low: Int = self.uint16() else fail
+                high: Int = self.byte() else fail
+                value = low + high * 65536
+            }
+            4 => value = self.uint32() else fail
+            8 => value = self.uint64() else fail
+        } else {
+            damage = self.damage()
+            fail
+        }
+    }
+
+    /// DWARF's number of any length, which may be written longer than it has to be. `NOWHERE` for
+    /// `LIMIT` or more.
+    compact: function (self) value: Int else damage: Damage {
+        value = 0
+        scale: Int = 1
+
+        loop {
+            byte: Int = self.byte() else fail
+            piece: Int = byte % 128
+
+            if scale < LIMIT / 128 {
+                value += piece * scale
+                scale *= 128
+            } else if piece != 0 {
+                value = NOWHERE
+            }
+
+            if byte < 128 {
+                break
+            }
+        }
+
+        if value >= LIMIT {
+            value = NOWHERE
+        }
+    }
+
+    /// The same with a sign. Damaged beyond `LIMIT`, on either side.
+    signed_compact: function (self) value: Int else damage: Damage {
+        value = 0
+        scale: Int = 1
+
+        loop {
+            byte: Int = self.byte() else fail
+            is_last: Bool = byte < 128
+            piece: Int = byte % 128
+
+            if is_last and piece >= 64 {
+                piece -= 128
+            }
+
+            if scale >= LIMIT / 128 {
+                // Longer than it has to be, or too large.
+                if piece != 0 and piece != -1 and piece != 127 {
+                    damage = self.damage()
+                    fail
+                }
+            } else {
+                value += piece * scale
+                scale *= 128
+            }
+
+            if is_last {
+                break
+            }
+        }
+    }
+
+    /// 16 bytes, as they are.
+    build_number: function (self) build: BuildNumber else damage: Damage {
+        low: Uint64 = self.input.uint64() else {
+            damage = self.damage()
+            fail
+        }
+
+        high: Uint64 = self.input.uint64() else {
+            damage = self.damage()
+            fail
+        }
+
+        build = BuildNumber { low = low, high = high }
+    }
+
+    /// The bytes until the next zero byte, which it passes.
+    text: function (self) range: Range else damage: Damage {
+        start: Int = self.input.get_place()
+        end: Int = start
+
+        loop {
+            if end >= self.whole.get_count() {
+                damage = self.damage()
+                fail
+            }
+
+            if self.whole.read(end) == 0 {
+                break
+            }
+
+            end += 1
+        }
+
+        self.input.seek(end + 1)
+        range = Range.of(start, end)
+    }
+}
+
+/// The bytes of `range` in `whole` as a name. What isn't valid text in them shows as U+FFFD.
+name_of: function (whole: MemoryView[Byte], range: Range) name: String {
+    end: Int = range.max().min(range.min() + LONGEST_NAME)
+    name = String.from_bytes_lossy(whole.view(Range.of(range.min(), end)).unsafe_slice())
+}
+
+/// The bytes of a file from `start` on. Damaged when the file has no such part.
+part_of: function (
+    file: readonly List[Byte],
+    start: Int,
+    size: Int
+) part: Range else damage: Damage {
+    if start < 0 or size < 0 or start > file.get_count() or size > file.get_count() - start {
+        damage = Damage { part = .Header, at = 0 }
+        fail
+    }
+
+    part = Range.of(start, start + size)
+}
+
+/// How much more may be read of what several things in a file can point at. In a whole file each
+/// part belongs to one thing, so it is read a few times. In a damaged one a small part could stand
+/// for far more than the file has.
+Allowance: structure {
+    left: Int
+
+    for_size: function (size: Int) Allowance =>
+        Allowance { left = 65536 + size.saturating_multiply(16) }
+
+    spend: function (self, bytes: Int, part: SymbolPart) nothing else damage: Damage {
+        self.left -= bytes
+
+        if self.left < 0 {
+            self.left = 0
+            damage = Damage { part = part, at = 0 }
+            fail
+        }
+    }
+}

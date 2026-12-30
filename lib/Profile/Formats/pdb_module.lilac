@@ -1,0 +1,315 @@
+// What one object file has in a `.pdb`: its functions, its lines and what was inlined.
+
+using Standard
+using Standard.Collections
+
+/// Which function a place is in.
+PdbFunction: either {
+    Unknown
+    /// One with code of its own: where the module says so.
+    Function: Int
+    /// An inlined one, by its number.
+    Inlined: Int
+}
+
+/// A function around an address, and where in it that is.
+PdbFrame: structure {
+    name: PdbFunction
+    /// What the module calls the file, or `NOWHERE`.
+    file: Int
+    line: Int
+    column: Int
+}
+
+/// The functions and lines from one object file.
+PdbModule: structure {
+    stream: Int
+    is_loaded: Bool
+    /// What is wrong with it, once that is known.
+    damage: Optional[Damage]
+    functions: SpanTable
+
+    private {
+        symbol_size: Int
+        old_line_size: Int
+        line_size: Int
+        bytes: List[Byte]
+        has_lines: Bool
+        lines: LineTable
+        // Where the list of its files begins, and ends.
+        files: Range
+        // Where each inlined function's lines count from.
+        sources: Map[Int, InlinedSource]
+        // The function that was asked for last, and what was inlined into it.
+        latest: Int
+        inlined: PdbInlined
+    }
+
+    of: function (stream: Int, symbols: Int, old_lines: Int, lines: Int) PdbModule => PdbModule {
+        stream = stream
+        is_loaded = false
+        damage = .None
+        functions = SpanTable.new()
+        symbol_size = symbols
+        old_line_size = old_lines
+        line_size = lines
+        bytes = List[Byte].new()
+        // There are none yet.
+        has_lines = true
+        lines = LineTable.new(true)
+        files = Range.of(0, 0)
+        sources = Map[Int, InlinedSource].new()
+        latest = NOWHERE
+        inlined = PdbInlined.NONE
+    }
+
+    /// Fails when it is known to be damaged.
+    check: function (self: readonly PdbModule) nothing else damage: Damage {
+        if self.damage.get() -> known: Damage {
+            damage = known
+            fail
+        }
+    }
+
+    /// Reads its functions out of its stream. `sections` is where each of the
+    /// program's sections begins.
+    load: function (
+        self,
+        bytes: List[Byte],
+        sections: readonly List[Int]
+    ) nothing else damage: Damage {
+        self.bytes = bytes
+
+        if self.bytes.get_count() > 0 {
+            self.has_lines = false
+            self.read_functions(sections) else -> wrong: Damage {
+                self.damage = .Some(wrong)
+                damage = wrong
+                fail
+            }
+        }
+    }
+
+    /// The functions around `address`, the deepest first.
+    find: function (
+        self,
+        address: Int,
+        sections: readonly List[Int]
+    ) frames: List[PdbFrame] else damage: Damage {
+        frames = List[PdbFrame].new()
+
+        if not self.has_lines {
+            self.has_lines = true
+            self.read_lines(sections) else -> wrong: Damage {
+                self.damage = .Some(wrong)
+                damage = wrong
+                fail
+            }
+        }
+
+        frame: PdbFrame = PdbFrame { name = .Unknown, file = NOWHERE, line = 0, column = 0 }
+
+        if self.lines.find(address) -> row: LineRow {
+            frame.file = row.file.to_int_wrapping()
+            frame.line = row.line.to_int_wrapping()
+            frame.column = row.column.to_int_wrapping()
+        }
+
+        found: Int = self.functions.find(address) else {
+            if frame.file != NOWHERE {
+                frames.add(frame)
+            }
+
+            return
+        }
+
+        code: Span = self.functions.read(found)
+
+        if self.latest != code.value {
+            self.latest = NOWHERE
+            self.inlined =
+                PdbInlined.read(self.bytes, self.symbols(), code, self.sources) else fail
+            self.latest = code.value
+        }
+
+        self.inlined.add_around(address, ref frames)
+        frame.name = .Function(code.value)
+        frames.add(frame)
+    }
+
+    /// The name of the function that the module describes at `place`.
+    function_name: function (
+        self: readonly PdbModule,
+        place: Int
+    ) name: String else damage: Damage {
+        cursor: Cursor = Cursor.at(self.bytes.view(), .Names, place + 39) else fail
+        range: Range = cursor.text() else fail
+        name = name_of(self.bytes.view(), range)
+    }
+
+    /// Where the path of file `number` is among the paths of all.
+    path_place: function (
+        self: readonly PdbModule,
+        number: Int
+    ) place: Int else damage: Damage {
+        view: MemoryView[Byte] = self.bytes.view_range(self.files)
+        cursor: Cursor = Cursor.at(view, .Names, number) else fail
+        place = cursor.uint32() else fail
+    }
+
+    private {
+        symbols: function (self: readonly PdbModule) Range =>
+            Range.of(0, self.symbol_size.min(self.bytes.get_count()))
+
+        read_functions: function (
+            self,
+            sections: readonly List[Int]
+        ) nothing else damage: Damage {
+            view: MemoryView[Byte] = self.bytes.view_range(self.symbols())
+
+            cursor: Cursor = Cursor.at(view, .Functions, 4) else fail
+            loop if cursor.get_left() >= 4 {
+                place: Int = cursor.get_place()
+                size: Int = cursor.uint16() else fail
+                next: Int = cursor.get_place() + size
+                kind: Int = cursor.uint16() else fail
+
+                if is_function(kind) {
+                    cursor.skip(12) else fail
+                    length: Int = cursor.uint32() else fail
+                    cursor.skip(12) else fail
+                    offset: Int = cursor.uint32() else fail
+                    section: Int = cursor.uint16() else fail
+
+                    if section >= 1 and section <= sections.get_count() {
+                        start: Int = sections.read(section - 1) + offset
+                        self.functions.add(start, start + length, place)
+                    }
+                }
+
+                cursor.go_to(next) else fail
+            }
+
+            self.functions.finish()
+        }
+
+        read_lines: function (self, sections: readonly List[Int]) nothing else damage: Damage {
+            start: Int = self.symbol_size + self.old_line_size
+            part: Range = part_of(self.bytes, start, self.line_size) else fail
+
+            cursor: Cursor = Cursor.at(self.bytes.view_range(part), .Lines, 0) else fail
+            loop if cursor.get_left() >= 8 {
+                kind: Int = cursor.uint32() else fail
+                size: Int = cursor.uint32() else fail
+                place: Int = cursor.get_place()
+
+                if kind == 0xF2 {
+                    read_run(ref cursor, place + size, sections, ref self.lines) else fail
+                } else if kind == 0xF4 {
+                    self.files = part_of(self.bytes, start + place, size) else fail
+                } else if kind == 0xF6 {
+                    read_sources(ref cursor, place + size, ref self.sources) else fail
+                }
+
+                cursor.go_to(place + size) else fail
+                cursor.align(4) else fail
+            }
+
+            self.lines.finish()
+        }
+    }
+}
+
+/// Where the lines of an inlined function count from.
+InlinedSource: structure {
+    file: Int
+    line: Int
+}
+
+/// Whether a record of this kind is a function with code of its own.
+is_function: function (kind: Int) Bool =>
+    kind == 0x110F or kind == 0x1110 or kind == 0x1146 or kind == 0x1147
+    or kind == 0x1155 or kind == 0x1156
+
+private {
+    /// Reads the lines of one function, or of several that follow each other.
+    read_run: function (
+        cursor: ref Cursor,
+        end: Int,
+        sections: readonly List[Int],
+        lines: ref LineTable
+    ) nothing else damage: Damage {
+        offset: Int = cursor.uint32() else fail
+        section: Int = cursor.uint16() else fail
+        flags: Int = cursor.uint16() else fail
+        size: Int = cursor.uint32() else fail
+
+        if section < 1 or section > sections.get_count() {
+            return
+        }
+
+        start: Int = sections.read(section - 1) + offset
+        has_columns: Bool = flags % 2 == 1
+
+        loop if cursor.get_place() + 12 <= end {
+            file: Int = cursor.uint32() else fail
+            count: Int = cursor.uint32() else fail
+            cursor.skip(4) else fail
+            first: Int = cursor.get_place()
+            columns: Int = first + count * 8
+
+            index: Int = 0
+            loop if index < count {
+                cursor.go_to(first + index * 8) else fail
+                place: Int = cursor.uint32() else fail
+                line: Int = cursor.uint32() else fail
+                column: Int = 0
+
+                if has_columns {
+                    cursor.go_to(columns + index * 4) else fail
+                    column = cursor.uint16() else fail
+                }
+
+                lines.add(LineRow.of(start + place, file, real_line(line % 0x1000000), column))
+                index += 1
+            }
+
+            cursor.go_to(columns) else fail
+
+            if has_columns {
+                cursor.skip(count * 4) else fail
+            }
+        }
+
+        lines.end_run(start + size)
+    }
+
+    /// Two lines are no lines, but tell a debugger to step into the code, or never to.
+    real_line: function (line: Int) Int =>
+        if line == 0xFEEFEE or line == 0xF00F00 then 0 else line
+
+    read_sources: function (
+        cursor: ref Cursor,
+        end: Int,
+        sources: ref Map[Int, InlinedSource]
+    ) nothing else damage: Damage {
+        kind: Int = cursor.uint32() else fail
+
+        loop if cursor.get_place() + 12 <= end {
+            id: Int = cursor.uint32() else fail
+            file: Int = cursor.uint32() else fail
+            line: Int = cursor.uint32() else fail
+
+            // Functions that have the same name and types share a number. Debuggers take the first.
+            if not sources.contains(id) {
+                sources.add(id, InlinedSource { file = file, line = line })
+            }
+
+            // Functions whose code is in several files say which.
+            if kind == 1 {
+                count: Int = cursor.uint32() else fail
+                cursor.skip(count * 4) else fail
+            }
+        }
+    }
+}

@@ -1,0 +1,201 @@
+// Damages files with names in many ways, and reads what is left. It must never panic, never end
+// up in a circle, and never take much more memory than the file is large.
+//
+//     damage <rounds> <file>...
+
+using Standard
+using Standard.Collections
+using Standard.Heap as Heap
+using Standard.Io
+using Standard.Process as Process
+using Standard.Random
+using Profile
+using Profile.Formats
+
+main: function () nothing {
+    counting.inner = .Some(Heap.get_default_allocator())
+    Heap.default_allocator = .Some(Heap.Allocator.unsafe_from[CountingAllocator](ref counting))
+
+    arguments: List[String] = Process.arguments()
+    rounds: Int = Int.parse(arguments.get(0)) else {
+        @panic("The first argument is a number.")
+    }
+
+    index: Int = 1
+    loop if index < arguments.get_count() {
+        damage(arguments.get(index), rounds)
+        index += 1
+    }
+}
+
+private {
+    /// Hands everything on, and notes how much is in use at most.
+    CountingAllocator: structure {
+        inner: Optional[Heap.Allocator]
+        used: Int
+        most: Int
+
+        ALLOCATOR_TABLE: ref Heap.AllocatorTable[CountingAllocator] => ref counting_table
+
+        note: function (self, size: Int) nothing {
+            self.used += size
+            self.most = self.most.max(self.used)
+        }
+
+        allocate_raw: function (self, size: Int, alignment: Int) allocation: ref unknown {
+            self.note(size)
+            allocation = self.inner.get_or_panic().allocate_raw(size, alignment)
+        }
+
+        reallocate_raw: function (
+            self,
+            memory: ref unknown,
+            old_size: Int,
+            new_size: Int,
+            alignment: Int
+        ) allocation: ref unknown {
+            self.note(new_size - old_size)
+            inner: Heap.Allocator = self.inner.get_or_panic()
+            allocation = inner.reallocate_raw(memory, old_size, new_size, alignment)
+        }
+
+        free_raw: function (self, memory: ref unknown, size: Int, alignment: Int) nothing {
+            self.used -= size
+            self.inner.get_or_panic().free_raw(memory, size, alignment)
+        }
+    }
+
+    counting: CountingAllocator = CountingAllocator { inner = .None, used = 0, most = 0 }
+
+    counting_table: Heap.AllocatorTable[CountingAllocator] = Heap.AllocatorTable {
+        allocate = ref CountingAllocator.allocate_raw
+        reallocate = ref CountingAllocator.reallocate_raw
+        free = ref CountingAllocator.free_raw
+    }
+
+    damage: function (path: readonly String, rounds: Int) nothing {
+        whole: List[Byte] = read_whole_file(path) else {
+            @panic($"There is no `{path}`.")
+        }
+
+        random: Random = Random.seeded(335)
+        opened: Int = 0
+        refused: Int = 0
+        most: Int = 0
+
+        round: Int = 0
+        loop if round < rounds {
+            round += 1
+            bytes: List[Byte] = whole
+            hurt(ref bytes, ref random)
+
+            before: Int = counting.used
+            counting.most = before
+            size: Int = bytes.get_count()
+            symbols: Symbols = Symbols.from_bytes(bytes) else {
+                refused += 1
+                continue
+            }
+
+            opened += 1
+            look_around(ref symbols, size, ref random)
+            most = most.max((counting.most - before) / (size.max(65536) / 100))
+
+            if counting.most - before > size * MOST_TIMES + MOST_MORE {
+                @panic($"{size} bytes made it take {counting.most - before}.")
+            }
+        }
+
+        print_line($"{opened} opened, {refused} refused, at most {most}% of the file's size")
+    }
+
+    /// What reading may take: so many times the file's size, and 4 MiB.
+    MOST_TIMES: Int => 40
+    MOST_MORE: Int => 0x400000
+
+    look_around: function (symbols: ref Symbols, size: Int, random: ref Random) nothing {
+        left: Int = 20
+        loop if left > 0 {
+            left -= 1
+            places: List[CodePlace] = symbols.find(random.int_in(Range.of(0, size))) else {
+                continue
+            }
+
+            places.view().for_each((place) {
+                _name: String = symbols.function_name(place)
+                _path: String = symbols.file_path(place)
+            })
+        }
+
+        functions: List[FunctionPlace] = symbols.functions() else {
+            return
+        }
+
+        left = 20
+
+        loop if left > 0 and functions.get_count() > 0 {
+            left -= 1
+            chosen: FunctionPlace =
+                functions.get(random.int_in(Range.of(0, functions.get_count())))
+            _places: List[CodePlace] = symbols.find(chosen.start) else {
+                continue
+            }
+        }
+    }
+
+    /// Makes a few changes that a broken disk, a cut download or somebody with bad intentions
+    /// could make.
+    hurt: function (bytes: ref List[Byte], random: ref Random) nothing {
+        left: Int = random.int_in(Range.of(1, 12))
+        loop if left > 0 and bytes.get_count() > 16 {
+            left -= 1
+            place: Int = random.int_in(Range.of(0, bytes.get_count() - 16))
+
+            // What is at the start and the end says where everything is.
+            if random.int_in(Range.of(0, 3)) == 0 {
+                place = random.int_in(Range.of(0, (bytes.get_count() - 16).min(1024)))
+            } else if random.int_in(Range.of(0, 3)) == 0 {
+                place = bytes.get_count() - 16
+                    - random.int_in(Range.of(0, (bytes.get_count() - 16).min(4096)))
+            }
+
+            match random.int_in(Range.of(0, 5)) {
+                0 => bytes.get(place) = random.int_in(Range.of(0, 256)).to_uint8_wrapping()
+                1 => put_number(ref bytes, place, random.int_in(Range.of(0, bytes.get_count())))
+                2 => put_number(ref bytes, place, large_number(random.int_in(Range.of(0, 5))))
+                3 => {
+                    // Something from elsewhere, so that two things point to one, or to each other.
+                    from: Int = random.int_in(Range.of(0, bytes.get_count() - 16))
+
+                    index: Int = 0
+                    loop if index < 16 {
+                        bytes.get(place + index) = bytes.get(from + index)
+                        index += 1
+                    }
+                }
+            } else {
+                if random.int_in(Range.of(0, 8)) == 0 {
+                    bytes.remove_range(Range.of(place, bytes.get_count()))
+                }
+            }
+        }
+    }
+
+    large_number: function (which: Int) Int => match which {
+        0 => 0
+        1 => 0xFFFFFFFF
+        2 => 0x7FFFFFFF
+        3 => 0x80000000
+    } else 0xFFFFFFFE
+
+    put_number: function (bytes: ref List[Byte], place: Int, number: Int) nothing {
+        left: Int = number
+
+        index: Int = 0
+        loop if index < 4 {
+            bytes.get(place + index) = (left % 256).to_uint8_wrapping()
+            left /= 256
+            index += 1
+        }
+    }
+}

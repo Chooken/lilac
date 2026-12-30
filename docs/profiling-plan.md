@@ -1,7 +1,7 @@
 # Profiling: where the time and the memory go
 
-> **Agreed** (2026-12-29), as stage 33 of the [roadmap](roadmap.md). Steps 1 and 2 are
-> [done](roadmap-done.md) (33.1, 33.2). Most of the rest exists in Waffle
+> **Agreed** (2026-12-29), as stage 33 of the [roadmap](roadmap.md). Steps 1, 2 and 5 are
+> [done](roadmap-done.md) (33.1, 33.2, 33.5), but for what step 5 says of samples, which come with step 3. Most of the rest exists in Waffle
 > (`src/Waffle/Profiling`, 2,600 lines) and works on Windows. It moves here, for every program and every system, and Waffle's
 > window becomes one way to look at it.
 
@@ -270,3 +270,49 @@ watching != 0` is no test and no code in a program that never starts to watch, i
    the package that isn't Rust.
 2. **The recorder is in `Standard`**, since `Sync`, `Heap`, `Os` and `Runtime` have to talk to it. **The reader is a bundled library**, `Profile`, so that `Standard` doesn't
    grow by a debug format.
+
+## How a reader finds names and lines (looked up on 2026-12-30, for step 5)
+
+**Needed:** from an address in a program to its function, file and line, and to the functions inlined there, for what `lilac` writes on each
+system. A few thousand different addresses out of one large file, in well under a second. Nothing in the file is believed.
+
+| | How | Known faults | What we take |
+|---|---|---|---|
+| [`pdb-addr2line`](https://docs.rs/crate/pdb-addr2line/latest/source/src/lib.rs) (source read), which samply uses through [`wholesym`](https://docs.rs/wholesym/) (summary) | At the start only which part of the code came from which module, and the public names. A module is read at its first address, a function's inlined ones at its first. Inlined pieces are sorted by depth, then by place, so each level is one binary search | Modules whose code interleaves are refused. One bad bound in a file is a panic | All of the laziness, and the order by depth. No panic |
+| [`addr2line`](https://docs.rs/crate/addr2line/latest/source/src/unit.rs) over `gimli` (source read) | The same for DWARF: each unit's ranges at the start, its functions and lines when they are asked for | `.debug_aranges` can leave units out, so all of them have to be looked at anyway. Two units can claim one address | `DW_AT_ranges`, else low and high, else the unit's functions. No `.debug_aranges`: `lilac` writes none. Where units overlap each is asked |
+| `llvm-symbolizer` ([native reader's inline sites](https://llvm.org/docs/doxygen/NativeInlineSiteSymbol_8cpp_source.html), source read) | Everything about a unit at once | [An address that is in no unit made it walk all of them](https://discourse.llvm.org/t/llvm-symbolizer-has-gotten-extremely-slow/67262) (read): 3 times slower for a year | It is what we compare with. A miss looks at the symbol table and at no unit |
+| [`perf`](https://patchew.org/linux/20251122093934.94971-1-irogers@google.com) (first half read), 2025 | Starts `addr2line` for each address: 54 minutes for one recording. With the file kept open: 6 | The new reader disagreed with LLVM on libc, and nobody had a test that compares | One reader stays open. The test compares every function |
+| [RAD Debugger](https://github.com/EpicGamesExt/raddebugger/releases/tag/v0.9.9-alpha) (release notes read) | Turns a whole PDB into a format of its own, on all cores: 8 GB in 30 s on 64 of them | A second file to keep, and nothing before it is done | Nothing: it is for a debugger, which needs types too |
+| [GSYM](https://discourse.llvm.org/t/searching-for-gsym-documentation/85185) and [blazesym](https://docs.rs/crate/blazesym/latest) (summaries) | DWARF made small beforehand, only for names and lines | One more step after each build | Nothing yet. It would pay for programs of gigabytes |
+| Superluminal ([version history](https://superluminal.eu/version-history/), summary) | Closed. It has a PDB reader of its own as an option, said to be quicker than Microsoft's | How isn't published | – |
+
+The newest research is about whether compilers write the truth: [how much of a program's variables the information covers](https://arxiv.org/html/2402.04811v1) (2024,
+summary). About finding lines quicker no paper of the last three years was found.
+
+**The formats.** LLVM's pages on the [container](https://llvm.org/docs/PDB/MsfFile.html), the [list of modules](https://llvm.org/docs/PDB/DbiStream.html),
+[a module](https://llvm.org/docs/PDB/ModiStream.html), [names](https://llvm.org/docs/PDB/PdbStream.html) and [types](https://llvm.org/docs/PDB/TpiStream.html) (read). They
+leave out the tables of lines and of inlined functions, which LLVM's headers have. DWARF 4 and 5 are from the standards, from memory, and compared with `llvm-dwarfdump`. On macOS
+the program names its object files, and says where each function went
+([Apple's note](https://wiki.dwarfstd.org/Apple's_%22Lazy%22_DWARF_Scheme.md), read); a `.dSYM` beside it is read too.
+
+**What goes wrong,** so what the tests have to have: code that the linker left out keeps its entries at address 0, or at
+[the highest](https://lists.llvm.org/pipermail/llvm-branch-commits/2020-December/015141.html) (summary); several lines at one
+address, where the last counts in DWARF and the first in a PDB, as every reader of each has it; line 0, for code that belongs to no line; a `.pdb` of another build; and in a damaged file two things that point to each other, a
+count of things that take no bytes, or many small entries that all point at one large one.
+
+**So nothing is made larger than the file.** A stream of a PDB can't be larger than the file is, nor all together. Each list of
+addresses belongs to one entry, so all of them together have a limit, and names have one too.
+
+## What a reader says in sentences (looked up on 2026-12-30, for step 5)
+
+| | How | Known faults | What we take |
+|---|---|---|---|
+| Visual Studio's [performance rules](https://learn.microsoft.com/en-us/previous-versions/visualstudio/visual-studio-2017/profiling/dotnet-framework-usage-performance-rules?view=vs-2017) (summary) | About 50 rules with numbers of their own, such as "much time in `String.Split`" | They say "a significant proportion" and not how much. Later versions dropped them, and began again with [a few](https://devblogs.microsoft.com/visualstudio/cpu-usage-tool-improvements/) | Few rules, each with its limit written down |
+| Chrome's [insights](https://developer.chrome.com/docs/performance/insights) (summary) | One for each known fault of a page. One that finds nothing is folded away as passed | Only about pages | Nothing is said when nothing is wrong |
+| [Coz](https://hpcforge.eng.uci.edu/publication/sigmetrics19-coz+/sigmetrics19-coz+.pdf) (summary) | Slows everything else down for a moment, to see what a quicker line would bring | It has to run the program, for long | Nothing yet. A saving is named as arithmetic: twice as quick saves half of the part's own time |
+| Uber's [PerfInsights](https://www.uber.com/en-GB/blog/perfinsights/) (2025, summary) | A language model reads the profile and the code | By their own count more than 80% was wrong before other models voted on it | A sentence only says what was measured |
+
+So a rule speaks about something that is so, and has the numbers in it. **The limits:** a part that takes half of the measured time by itself, when there are others; a
+frame ten times as long as the middle one, of ten at least, with the part that took most of what it was longer; measuring that took a twentieth of the time;
+an allocator that holds twice what is used and 16 MiB more; 64 MiB and half of the process that are no allocator's; 16 MiB more of a type than when the
+recording began, with less than a tenth given back. A Debug build, a file without its end and missing records are said first, since they are about whether to believe the rest.

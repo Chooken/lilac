@@ -1,0 +1,616 @@
+// `DwarfProgram`: functions, files and lines from DWARF.
+
+using Standard
+using Standard.Collections
+
+/// A file with DWARF. Of each unit only its code's places are read at the start. The rest waits
+/// until somebody asks for an address in it.
+DwarfProgram: structure {
+    data: DwarfData
+
+    private {
+        units: List[DwarfUnit]
+        by_address: SpanTable
+        allowance: Allowance
+    }
+
+    open: function (data: DwarfData) program: DwarfProgram else damage: Damage {
+        size: Int = data.file.get_count()
+
+        program = DwarfProgram {
+            allowance = Allowance.for_size(size)
+            data = @move(data)
+            units = List[DwarfUnit].new()
+            by_address = SpanTable.new()
+        }
+
+        program.read_units() else fail
+    }
+
+    /// Adds what is known of the code at `address`, the function that was inlined deepest first.
+    /// When nothing says which function it is, but a line is known, that is added alone.
+    find: function (
+        self,
+        address: Int,
+        names: ref NameTable,
+        places: ref List[CodePlace]
+    ) nothing else damage: Damage {
+        limit: Int = self.by_address.count_until(address)
+        line_only: Optional[CodePlace] = .None
+
+        loop {
+            index: Int = self.by_address.find_before(limit, address) else {
+                break
+            }
+
+            number: Int = self.by_address.read(index).value
+            limit = index
+            self.load(number) else fail
+            self.add_from(number, address, ref names, ref places) else fail
+
+            if places.get_count() == 0 {
+                continue
+            }
+
+            if places.get(0).name != NameTable.UNKNOWN {
+                return
+            }
+
+            line_only = .Some(places.get(0))
+            places.clear()
+        }
+
+        if line_only.get() -> place: CodePlace {
+            places.add(place)
+        }
+    }
+
+    /// Adds every function: where it begins and ends, and its name's number.
+    add_functions: function (
+        self,
+        names: ref NameTable,
+        functions: ref SpanTable
+    ) nothing else damage: Damage {
+        index: Int = 0
+        loop if index < self.units.get_count() {
+            self.load(index) else fail
+            self.add_functions_of(index, ref names, ref functions) else fail
+            index += 1
+        }
+    }
+
+    private {
+        read_units: function (self) nothing else damage: Damage {
+            place: Int = 0
+            loop if place < self.data.info.length() {
+                unit: DwarfUnit = DwarfUnit.read(self.data, place, ref self.allowance) else fail
+                place = unit.shape.end
+
+                if unit.is_code {
+                    self.units.add(unit)
+                    self.add_places(self.units.get_count() - 1) else fail
+                }
+            }
+
+            self.by_address.finish()
+        }
+
+        /// Notes which code is unit `number`'s.
+        add_places: function (self, number: Int) nothing else damage: Damage {
+            unit: ref DwarfUnit = ref self.units.get(number)
+            before: Int = self.by_address.get_count()
+
+            unit.code.add_to(
+                self.data,
+                unit.shape,
+                unit.code.start(),
+                ref self.by_address,
+                number,
+                ref self.allowance
+            ) else fail
+
+            if self.by_address.get_count() > before {
+                return
+            }
+
+            // It doesn't say, so its functions have to.
+            self.load(number) else fail
+            loaded: ref DwarfUnit = ref self.units.get(number)
+
+            index: Int = 0
+            loop if index < loaded.functions.get_count() {
+                span: Span = loaded.functions.read(index)
+                self.by_address.add(span.start, span.end, number)
+                index += 1
+            }
+        }
+
+        /// Adds what unit `number` knows of `address`.
+        add_from: function (
+            self,
+            number: Int,
+            address: Int,
+            names: ref NameTable,
+            places: ref List[CodePlace]
+        ) nothing else damage: Damage {
+            unit: ref DwarfUnit = ref self.units.get(number)
+            frames: List[DwarfFrame] =
+                unit.find(self.data, address, ref self.allowance) else fail
+
+            index: Int = 0
+            loop if index < frames.get_count() {
+                frame: DwarfFrame = frames.get(index)
+                path: String = self.units.get(number).path(self.data, frame.file) else fail
+                file: Int = names.number(path) else fail
+                name: Int = self.name_number(frame.entry, ref names) else fail
+                index += 1
+
+                places.add(CodePlace {
+                    name = name
+                    file = file
+                    line = frame.line
+                    column = frame.column
+                    is_inlined = index < frames.get_count()
+                })
+            }
+        }
+
+        add_functions_of: function (
+            self: readonly DwarfProgram,
+            number: Int,
+            names: ref NameTable,
+            functions: ref SpanTable
+        ) nothing else damage: Damage {
+            index: Int = 0
+            loop if index < self.units.read(number).functions.get_count() {
+                span: Span = self.units.read(number).functions.read(index)
+                name: Int = self.name_number(span.value, ref names) else fail
+                functions.add(span.start, span.end, name)
+                index += 1
+            }
+        }
+
+        /// The number of the name that the entry at `place` has, or the one it comes from.
+        name_number: function (
+            self: readonly DwarfProgram,
+            place: Int,
+            names: ref NameTable
+        ) number: Int else damage: Damage {
+            number = NameTable.UNKNOWN
+            entry: Optional[Int] = if place == NOWHERE then .None else .Some(place)
+
+            steps: Int = 0
+            // Entries that name each other in a circle would never end.
+            loop if steps < 16 {
+                at: Int = entry.get() else {
+                    break
+                }
+
+                unit: Int = self.unit_around(at) else {
+                    break
+                }
+
+                facts: EntryFacts = self.units.read(unit).entry(self.data, at) else fail
+
+                if facts.name.get() -> text: TextPlace {
+                    name: String = self.data.name(text) else fail
+                    number = names.number(name) else fail
+                    break
+                }
+
+                entry = facts.origin
+                steps += 1
+            }
+        }
+
+        /// The number of the unit whose entries `place` is among.
+        unit_around: function (self: readonly DwarfProgram, place: Int) low: Int else nothing {
+            low = 0
+
+            high: Int = self.units.get_count()
+            loop if low < high {
+                middle: Int = low + (high - low) / 2
+
+                if self.units.read(middle).shape.end <= place {
+                    low = middle + 1
+                } else {
+                    high = middle
+                }
+            }
+
+            if low == self.units.get_count() or self.units.read(low).shape.first > place {
+                fail
+            }
+        }
+
+        /// Reads the functions of unit `number`, once.
+        load: function (self, number: Int) nothing else damage: Damage {
+            unit: ref DwarfUnit = ref self.units.get(number)
+
+            if unit.is_loaded {
+                unit.check() else fail
+                return
+            }
+
+            unit.is_loaded = true
+            unit.read_functions(self.data, ref self.allowance) else -> wrong: Damage {
+                unit.damage = .Some(wrong)
+                damage = wrong
+                fail
+            }
+        }
+    }
+}
+
+/// A function around an address, and where in it that is.
+DwarfFrame: structure {
+    /// The function's entry, or `NOWHERE`.
+    entry: Int
+    /// What the unit calls the file.
+    file: Int
+    line: Int
+    column: Int
+}
+
+/// What one source file, or a part of a program, was compiled to.
+DwarfUnit: structure {
+    shape: UnitShape
+    /// Whether it is about code, and not only types.
+    is_code: Bool
+    code: CodeOfEntry
+    is_loaded: Bool
+    /// What is wrong with it, once that is known.
+    damage: Optional[Damage]
+    /// Each function's code, and the place of its entry.
+    functions: SpanTable
+
+    private {
+        folder: Optional[TextPlace]
+        // Where its lines are, until they are read.
+        lines_at: Int
+        lines: UnitLines
+        abbreviations: AbbreviationTable
+        // The function that was asked for last, and what was inlined into it: addresses that
+        // are asked for one after the other often lie in one.
+        latest: Int
+        inlined: InlinedCode
+    }
+
+    /// Fails when it is known to be damaged.
+    check: function (self: readonly DwarfUnit) nothing else damage: Damage {
+        if self.damage.get() -> known: Damage {
+            damage = known
+            fail
+        }
+    }
+
+    /// Reads the head of the unit at `place`.
+    read: function (
+        data: readonly DwarfData,
+        place: Int,
+        allowance: ref Allowance
+    ) unit: DwarfUnit else damage: Damage {
+        cursor: Cursor = data.cursor(data.info, .Modules, place) else fail
+        shape: UnitShape, is_code: Bool = UnitShape.read(ref cursor, place) else fail
+
+        unit = DwarfUnit {
+            shape = shape
+            is_code = is_code
+            code = CodeOfEntry.NONE
+            is_loaded = false
+            damage = .None
+            functions = SpanTable.new()
+            folder = .None
+            lines_at = NOWHERE
+            lines = UnitLines.NONE
+            abbreviations = AbbreviationTable.NONE
+            latest = NOWHERE
+            inlined = InlinedCode.NONE
+        }
+
+        if is_code {
+            unit.abbreviations = AbbreviationTable.read(data, shape, ref allowance) else fail
+            unit.read_first(data) else fail
+        }
+    }
+
+    /// Goes through all entries, one after the other, for those that are functions with code.
+    read_functions: function (
+        self,
+        data: readonly DwarfData,
+        allowance: ref Allowance
+    ) nothing else damage: Damage {
+        base: Int = self.code.start()
+
+        cursor: Cursor = data.cursor(data.info, .Functions, self.shape.first) else fail
+        loop if cursor.get_place() < self.shape.end {
+            place: Int = cursor.get_place()
+            found: Optional[Abbreviation] = self.next_kind(ref cursor) else fail
+            kind: Abbreviation = found.get() else {
+                continue
+            }
+
+            if kind.tag != Tag.FUNCTION {
+                self.skip_entry(ref cursor, kind) else fail
+                continue
+            }
+
+            facts: EntryFacts = EntryFacts.NONE
+            self.read_entry(data, ref cursor, kind, ref facts, false) else fail
+            facts.code.add_to(
+                data, self.shape, base, ref self.functions, place, ref allowance
+            ) else fail
+        }
+
+        self.functions.finish()
+    }
+
+    /// The path of what the unit calls file `number`.
+    path: function (
+        self: readonly DwarfUnit,
+        data: readonly DwarfData,
+        number: Int
+    ) path: String else damage: Damage {
+        path = self.lines.files.path(data, number, self.folder) else fail
+    }
+
+    /// The functions around `address`, the deepest first. One without an entry when only the line
+    /// is known, and none when nothing is.
+    find: function (
+        self,
+        data: readonly DwarfData,
+        address: Int,
+        allowance: ref Allowance
+    ) frames: List[DwarfFrame] else damage: Damage {
+        frames = List[DwarfFrame].new()
+        frame: DwarfFrame = DwarfFrame { entry = NOWHERE, file = NOWHERE, line = 0, column = 0 }
+        self.read_lines(data, ref allowance) else fail
+
+        if self.lines.lines.find(address) -> row: LineRow {
+            frame.file = row.file.to_int_wrapping()
+            frame.line = row.line.to_int_wrapping()
+            frame.column = row.column.to_int_wrapping()
+        }
+
+        found: Int = self.functions.find(address) else {
+            if frame.file != NOWHERE {
+                frames.add(frame)
+            }
+
+            return
+        }
+
+        entry: Int = self.functions.read(found).value
+
+        if self.latest != entry {
+            self.latest = NOWHERE
+            self.inlined = InlinedCode.read(data, self, entry, ref allowance) else fail
+            self.latest = entry
+        }
+
+        chain: List[InlinedCall] = self.inlined.around(address)
+        // The deepest function has the line. Each one around it has the line of the call.
+        loop if chain.pop() -> call: InlinedCall {
+            frame.entry = call.origin
+            frames.add(frame)
+
+            frame = DwarfFrame {
+                entry = NOWHERE
+                file = call.file
+                line = call.line
+                column = call.column
+            }
+        }
+
+        frame.entry = entry
+        frames.add(frame)
+    }
+
+    /// What the entry at `place` says.
+    entry: function (
+        self: readonly DwarfUnit,
+        data: readonly DwarfData,
+        place: Int
+    ) facts: EntryFacts else damage: Damage {
+        cursor: Cursor = data.cursor(data.info, .Functions, place) else fail
+        facts = EntryFacts.NONE
+        code: Int = cursor.compact() else fail
+        kind: readonly Abbreviation = self.abbreviations.find(code) else {
+            return
+        }
+
+        self.read_entry(data, ref cursor, kind, ref facts, false) else fail
+    }
+
+    /// The kind of the entry that `cursor` is at, whose attributes come next. None at the end of
+    /// some entry's children.
+    next_kind: function (
+        self: readonly DwarfUnit,
+        cursor: ref Cursor
+    ) kind: Optional[Abbreviation] else damage: Damage {
+        kind = .None
+        code: Int = cursor.compact() else fail
+
+        if code == 0 {
+            return
+        }
+
+        found: readonly Abbreviation = self.abbreviations.find(code) else {
+            damage = cursor.damage()
+            fail
+        }
+
+        kind = .Some(found)
+    }
+
+    /// Passes over the attributes of an entry.
+    skip_entry: function (
+        self: readonly DwarfUnit,
+        cursor: ref Cursor,
+        kind: readonly Abbreviation
+    ) nothing else damage: Damage {
+        if kind.size != VARIES {
+            cursor.skip(kind.size) else fail
+            return
+        }
+
+        index: Int = kind.first
+        loop if index < kind.first + kind.count {
+            self.shape.skip(ref cursor, self.abbreviations.attributes.read(index).form) else fail
+            index += 1
+        }
+    }
+
+    /// Reads the attributes of an entry, or only those that say where the unit's lists are.
+    read_entry: function (
+        self: readonly DwarfUnit,
+        data: readonly DwarfData,
+        cursor: ref Cursor,
+        kind: readonly Abbreviation,
+        facts: ref EntryFacts,
+        only_lists: Bool
+    ) nothing else damage: Damage {
+        index: Int = kind.first
+        loop if index < kind.first + kind.count {
+            shape: AttributeShape = self.abbreviations.attributes.read(index)
+            is_list: Bool = shape.attribute >= Attribute.TEXT_BASE
+                and shape.attribute <= Attribute.RANGE_BASE
+
+            if (only_lists and not is_list) or not EntryFacts.has(shape.attribute) {
+                self.shape.skip(ref cursor, shape.form) else fail
+            } else {
+                value: DwarfValue =
+                    self.shape.read_value(data, ref cursor, shape.form, shape.constant) else fail
+                facts.note(shape.attribute, value)
+            }
+
+            index += 1
+        }
+    }
+
+    private {
+        read_first: function (self, data: readonly DwarfData) nothing else damage: Damage {
+            cursor: Cursor = data.cursor(data.info, .Modules, self.shape.first) else fail
+            found: Optional[Abbreviation] = self.next_kind(ref cursor) else fail
+            kind: Abbreviation = found.get() else {
+                return
+            }
+
+            start: Int = cursor.get_place()
+            facts: EntryFacts = EntryFacts.NONE
+
+            // Its other values may need the lists.
+            self.read_entry(data, ref cursor, kind, ref facts, true) else fail
+            self.shape.text_base = facts.text_base.get_or(self.shape.text_base)
+            self.shape.address_base = facts.address_base.get_or(self.shape.address_base)
+            self.shape.range_base = facts.range_base.get_or(self.shape.range_base)
+
+            cursor.go_to(start) else fail
+            self.read_entry(data, ref cursor, kind, ref facts, false) else fail
+            self.code = facts.code
+            self.folder = facts.folder
+            self.lines_at = facts.lines_at.get_or(NOWHERE)
+        }
+
+        /// Reads its lines, once.
+        read_lines: function (
+            self,
+            data: readonly DwarfData,
+            allowance: ref Allowance
+        ) nothing else damage: Damage {
+            if self.lines_at != NOWHERE {
+                place: Int = self.lines_at
+                self.lines_at = NOWHERE
+
+                self.lines =
+                    UnitLines.read(data, self.shape, place, ref allowance) else -> wrong: Damage {
+                    self.damage = .Some(wrong)
+                    damage = wrong
+                    fail
+                }
+            }
+        }
+    }
+}
+
+/// What an entry says, of what matters here.
+EntryFacts: structure {
+    name: Optional[TextPlace]
+    /// The entry that has the name, for code that came from somewhere else.
+    origin: Optional[Int]
+    code: CodeOfEntry
+    folder: Optional[TextPlace]
+    lines_at: Optional[Int]
+    text_base: Optional[Int]
+    address_base: Optional[Int]
+    range_base: Optional[Int]
+    call_file: Int
+    call_line: Int
+    call_column: Int
+
+    NONE: EntryFacts => EntryFacts {
+        name = .None
+        origin = .None
+        code = CodeOfEntry.NONE
+        folder = .None
+        lines_at = .None
+        text_base = .None
+        address_base = .None
+        range_base = .None
+        call_file = NOWHERE
+        call_line = 0
+        call_column = 0
+    }
+
+    /// Whether `attribute` is one of these.
+    has: function (attribute: Int) Bool => match attribute {
+        0x03 => true
+        0x10 => true
+        0x11 => true
+        0x12 => true
+        0x1B => true
+        0x31 => true
+        0x47 => true
+        0x55 => true
+        0x57 => true
+        0x58 => true
+        0x59 => true
+        0x72 => true
+        0x73 => true
+        0x74 => true
+    } else false
+
+    note: function (self, attribute: Int, value: DwarfValue) nothing {
+        self.code.note(attribute, value)
+
+        match value {
+            .Text -> text: TextPlace => {
+                if attribute == Attribute.NAME {
+                    self.name = .Some(text)
+                } else if attribute == Attribute.FOLDER {
+                    self.folder = .Some(text)
+                }
+            }
+            .Entry -> at: Int => {
+                if attribute == Attribute.ORIGIN or attribute == Attribute.SPECIFICATION {
+                    self.origin = .Some(at)
+                }
+            }
+            .Number -> number: Int => self.note_number(attribute, number)
+        } else {}
+    }
+
+    private {
+        note_number: function (self, attribute: Int, number: Int) nothing {
+            match attribute {
+                0x10 => self.lines_at = .Some(number)
+                0x57 => self.call_column = number
+                0x58 => self.call_file = number
+                0x59 => self.call_line = number
+                0x72 => self.text_base = .Some(number)
+                0x73 => self.address_base = .Some(number)
+                0x74 => self.range_base = .Some(number)
+            } else {}
+        }
+    }
+}

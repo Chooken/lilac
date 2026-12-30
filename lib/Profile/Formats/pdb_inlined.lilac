@@ -1,0 +1,242 @@
+// What was inlined into a function of a `.pdb`. Its code and lines are small steps from the ones
+// before.
+
+using Standard
+using Standard.Collections
+
+/// Code of one line of an inlined function.
+InlinedLine: structure {
+    /// The function's number.
+    function_id: Int
+    file: Int
+    line: Int
+}
+
+/// The inlined code of one function.
+PdbInlined: structure {
+    private {
+        lines: List[InlinedLine]
+        // For each depth the code of the lines there, with their numbers.
+        depths: List[SpanTable]
+    }
+
+    NONE: PdbInlined =>
+        PdbInlined { lines = List[InlinedLine].new(), depths = List[SpanTable].new() }
+
+    /// Reads what is in `code`, a function that the module describes at the place that is its value.
+    read: function (
+        bytes: readonly List[Byte],
+        symbols: Range,
+        code: Span,
+        sources: readonly Map[Int, InlinedSource]
+    ) inlined: PdbInlined else damage: Damage {
+        inlined = NONE
+        view: MemoryView[Byte] = bytes.view_range(symbols)
+        cursor: Cursor = Cursor.at(view, .Functions, code.value) else fail
+
+        // For each thing around the next one, whether it is an inlined function.
+        around: List[Bool] = List[Bool].new()
+        depth: Int = 0
+
+        loop if cursor.get_left() >= 4 {
+            size: Int = cursor.uint16() else fail
+            next: Int = cursor.get_place() + size
+            kind: Int = cursor.uint16() else fail
+
+            if kind == 0x114D or kind == 0x115D {
+                cursor.skip(8) else fail
+                id: Int = cursor.uint32() else fail
+
+                if kind == 0x115D {
+                    cursor.skip(4) else fail
+                }
+
+                source: InlinedSource = InlinedSource { file = NOWHERE, line = 0 }
+
+                if sources.read(id) -> known: readonly InlinedSource {
+                    source = known
+                }
+
+                steps: InlinedSteps =
+                    InlinedSteps.of(
+                        code.start,
+                        InlinedLine {
+                            function_id = id
+                            file = source.file
+                            line = source.line
+                        }
+                    )
+
+                inlined.add(ref cursor, next, steps, depth) else fail
+                around.add(true)
+                depth += 1
+            } else if is_function(kind) or kind == 0x1103 or kind == 0x1102 {
+                around.add(false)
+            } else if kind == 6 or kind == 0x114E or kind == 0x114F {
+                was_inlined: Bool = around.pop() else {
+                    break
+                }
+
+                if was_inlined {
+                    depth -= 1
+                }
+
+                if around.get_count() == 0 {
+                    break
+                }
+            }
+
+            cursor.go_to(next) else fail
+        }
+
+        index: Int = 0
+        loop if index < inlined.depths.get_count() {
+            inlined.depths.get(index).finish()
+            index += 1
+        }
+    }
+
+    /// Adds the inlined functions around `address`, the deepest first.
+    add_around: function (
+        self: readonly PdbInlined,
+        address: Int,
+        frames: ref List[PdbFrame]
+    ) nothing {
+        depth: Int = 0
+        loop if depth < self.depths.get_count() {
+            spans: readonly SpanTable = ref self.depths.read(depth)
+            found: Int = spans.find(address) else {
+                break
+            }
+
+            line: InlinedLine = self.lines.read(spans.read(found).value)
+            depth += 1
+
+            frames.add(PdbFrame {
+                name = .Inlined(line.function_id)
+                file = line.file
+                line = line.line
+                column = 0
+            })
+        }
+
+        frames.reverse()
+    }
+
+    private {
+        /// Follows the steps up to `end`, and adds the code of each line.
+        add: function (
+            self,
+            cursor: ref Cursor,
+            end: Int,
+            steps: InlinedSteps,
+            depth: Int
+        ) nothing else damage: Damage {
+            if depth == self.depths.get_count() {
+                self.depths.add(SpanTable.new())
+            }
+
+            at: InlinedSteps = steps
+
+            loop if cursor.get_place() < end {
+                step: Int = read_packed(ref cursor) else fail
+
+                match step {
+                    // Nothing comes after it but bytes that fill up.
+                    0 => break
+                    3 => {
+                        code: Int = read_packed(ref cursor) else fail
+                        at.address += code
+                        self.begin(ref at, depth)
+                    }
+                    4 => {
+                        code: Int = read_packed(ref cursor) else fail
+                        at.address += code
+                        self.end(ref at, depth)
+                    }
+                    5 => at.now.file = read_packed(ref cursor) else fail
+                    6 => {
+                        lines: Int = read_packed(ref cursor) else fail
+                        at.now.line += signed(lines)
+                    }
+                    11 => {
+                        both: Int = read_packed(ref cursor) else fail
+                        at.address += both % 16
+                        at.now.line += signed(both / 16)
+                        self.begin(ref at, depth)
+                    }
+                    12 => {
+                        length: Int = read_packed(ref cursor) else fail
+                        code: Int = read_packed(ref cursor) else fail
+                        at.address += code
+                        self.begin(ref at, depth)
+                        at.address += length
+                        self.end(ref at, depth)
+                    }
+                } else {
+                    // The others are about columns, or take one number too.
+                    _number: Int = read_packed(ref cursor) else fail
+                }
+            }
+        }
+
+        /// A line begins here, and the one before ends.
+        begin: function (self, at: ref InlinedSteps, depth: Int) nothing {
+            self.end(ref at, depth)
+            at.start = .Some(at.address)
+            at.line = at.now
+        }
+
+        /// The line that began last ends here.
+        end: function (self, at: ref InlinedSteps, depth: Int) nothing {
+            if at.start.get() -> start: Int {
+                if at.address > start {
+                    line: InlinedLine = at.line
+                    line.line = line.line.max(0)
+                    self.depths.get(depth).add(start, at.address, self.lines.get_count())
+                    self.lines.add(line)
+                }
+            }
+
+            at.start = .None
+        }
+    }
+}
+
+private {
+    /// Where the steps have led to.
+    InlinedSteps: structure {
+        address: Int
+        /// What the next line that begins is.
+        now: InlinedLine
+        /// Where the last line began, and what it is.
+        start: Optional[Int]
+        line: InlinedLine
+
+        of: function (address: Int, line: InlinedLine) InlinedSteps =>
+            InlinedSteps { address = address, now = line, start = .None, line = line }
+    }
+
+    /// A number of 1, 2 or 4 bytes. The first bits say which.
+    read_packed: function (cursor: ref Cursor) value: Int else damage: Damage {
+        value = cursor.byte() else fail
+
+        if value >= 0xE0 {
+            damage = cursor.damage()
+            fail
+        }
+
+        if value >= 0xC0 {
+            second: Int = cursor.byte() else fail
+            third: Int = cursor.byte() else fail
+            fourth: Int = cursor.byte() else fail
+            value = (((value - 0xC0) * 256 + second) * 256 + third) * 256 + fourth
+        } else if value >= 0x80 {
+            second: Int = cursor.byte() else fail
+            value = (value - 0x80) * 256 + second
+        }
+    }
+
+    /// The lowest bit is the sign.
+    signed: function (value: Int) Int => if value % 2 == 1 then -(value / 2) else value / 2
+}

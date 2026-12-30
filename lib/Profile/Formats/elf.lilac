@@ -1,0 +1,242 @@
+// Programs for Linux, and for machines without a system.
+
+using Standard
+using Standard.Collections
+
+/// An ELF file.
+ElfFile: structure {
+    dwarf: DwarfProgram
+    names: PlainNames
+    /// Where the texts of `names` are in the file.
+    text: Range
+    /// The address where its first byte would be in memory.
+    image_start: Int
+
+    read: function (bytes: List[Byte]) file: ElfFile else damage: Damage {
+        data: DwarfData = DwarfData.of(bytes)
+        parts: ElfParts = ElfParts.read(ref data) else fail
+        names: PlainNames = PlainNames.NONE
+        parts.add_functions(data.file.view(), ref names) else fail
+        names.finish(parts.code_end)
+        // The file's own head is before any code.
+        data.code_start = parts.image_start + 1
+        program: DwarfProgram = DwarfProgram.open(@move(data)) else fail
+
+        file = ElfFile {
+            dwarf = program
+            names = names
+            text = parts.text
+            image_start = parts.image_start
+        }
+    }
+}
+
+private {
+    ElfSection: structure {
+        name: Int
+        kind: Int
+        flags: Int
+        address: Int
+        place: Int
+        size: Int
+        link: Int
+
+        read: function (
+            cursor: ref Cursor,
+            is_wide: Bool
+        ) section: ElfSection else damage: Damage {
+            name: Int = cursor.uint32() else fail
+            kind: Int = cursor.uint32() else fail
+            flags: Int = cursor.word(is_wide) else fail
+            address: Int = cursor.word(is_wide) else fail
+            place: Int = cursor.word(is_wide) else fail
+            size: Int = cursor.word(is_wide) else fail
+            link: Int = cursor.uint32() else fail
+            section = ElfSection {
+                name = name
+                kind = kind
+                flags = flags
+                address = address
+                place = place
+                size = size
+                link = link
+            }
+        }
+
+        NO_BYTES: Int => 8
+        SYMBOLS: Int => 2
+    }
+
+    /// Where everything is in an ELF file.
+    ElfParts: structure {
+        is_wide: Bool
+        symbols: Range
+        text: Range
+        code_end: Int
+        image_start: Int
+
+        /// Reads them, and gives `data` its sections.
+        read: function (data: ref DwarfData) parts: ElfParts else damage: Damage {
+            cursor: Cursor = Cursor.at(data.file.view(), .Header, 4) else fail
+            is_wide: Bool, sections: List[ElfSection], image_start: Int, names: Int =
+                read_header(ref cursor) else fail
+
+            parts = ElfParts {
+                is_wide = is_wide
+                symbols = Range.of(0, 0)
+                text = Range.of(0, 0)
+                code_end = 0
+                image_start = image_start
+            }
+
+            if names >= sections.get_count() {
+                return
+            }
+
+            table: Range =
+                part_of(data.file, sections.get(names).place, sections.get(names).size) else fail
+
+            index: Int = 0
+            loop if index < sections.get_count() {
+                parts.take(ref data, sections, sections.get(index), table) else fail
+                index += 1
+            }
+        }
+
+        /// Notes a section if it is of use.
+        take: function (
+            self,
+            data: ref DwarfData,
+            sections: readonly List[ElfSection],
+            section: ElfSection,
+            names: Range
+        ) nothing else damage: Damage {
+            // Code that runs has the third flag.
+            if section.flags % 8 >= 4 and section.address >= 0 and section.size >= 0 {
+                self.code_end = self.code_end.max(section.address + section.size)
+            }
+
+            if section.kind == ElfSection.NO_BYTES or section.size <= 0 {
+                return
+            }
+
+            place: Range = part_of(data.file, section.place, section.size) else fail
+
+            if section.kind == ElfSection.SYMBOLS and section.link < sections.get_count() {
+                text: ElfSection = sections.read(section.link)
+                self.text = part_of(data.file, text.place, text.size) else fail
+                self.symbols = place
+            }
+
+            // One that is packed says nothing here.
+            is_packed: Bool = section.flags % 0x1000 >= 0x800
+
+            if not is_packed {
+                view: MemoryView[Byte] = data.file.view_range(names)
+                cursor: Cursor = Cursor.at(view, .Header, section.name) else fail
+                range: Range = cursor.text() else fail
+                name: String = name_of(view, range)
+
+                if name.starts_with(".debug_") {
+                    data.set_section(name, place)
+                }
+            }
+        }
+
+        add_functions: function (
+            self: readonly ElfParts,
+            file: MemoryView[Byte],
+            names: ref PlainNames
+        ) nothing else damage: Damage {
+            cursor: Cursor = Cursor.at(file.view(self.symbols), .Names, 0) else fail
+
+            entry_size: Int = if self.is_wide then 24 else 16
+            loop if cursor.get_left() >= entry_size {
+                name: Int = cursor.uint32() else fail
+                address: Int = 0
+                size: Int = 0
+                info: Int = 0
+                section: Int = 0
+
+                if self.is_wide {
+                    info = cursor.byte() else fail
+                    _other: Int = cursor.byte() else fail
+                    section = cursor.uint16() else fail
+                    address = cursor.uint64() else fail
+                    size = cursor.uint64() else fail
+                } else {
+                    address = cursor.word(false) else fail
+                    size = cursor.word(false) else fail
+                    info = cursor.byte() else fail
+                    _other: Int = cursor.byte() else fail
+                    section = cursor.uint16() else fail
+                }
+
+                // A function that is in this file.
+                if info % 16 == 2 and section != 0 {
+                    names.add(address, size, name)
+                }
+            }
+        }
+    }
+
+    /// Reads the file's head and its list of sections. `names` is the section with their names.
+    read_header: function (
+        cursor: ref Cursor
+    ) is_wide: Bool, sections: List[ElfSection], image_start: Int, names: Int else damage: Damage {
+        class: Int = cursor.byte() else fail
+        order: Int = cursor.byte() else fail
+        is_wide = class == 2
+        sections = List[ElfSection].new()
+        image_start = 0
+
+        // The highest byte first is for no processor that Lilac knows.
+        if order != 1 or (class != 1 and class != 2) {
+            damage = cursor.damage()
+            fail
+        }
+
+        cursor.go_to(if is_wide then 32 else 28) else fail
+        programs: Int = cursor.word(is_wide) else fail
+        places: Int = cursor.word(is_wide) else fail
+        cursor.skip(6) else fail
+
+        program_size: Int = cursor.uint16() else fail
+        program_count: Int = cursor.uint16() else fail
+        section_size: Int = cursor.uint16() else fail
+        section_count: Int = cursor.uint16() else fail
+        names = cursor.uint16() else fail
+
+        index: Int = 0
+        loop if index < program_count {
+            cursor.go_to(programs + index * program_size) else fail
+            kind: Int = cursor.uint32() else fail
+            index += 1
+
+            // The first that is loaded has the file's first bytes.
+            if kind == 1 {
+                if is_wide {
+                    cursor.skip(4) else fail
+                }
+
+                place: Int = cursor.word(is_wide) else fail
+                address: Int = cursor.word(is_wide) else fail
+
+                if place >= 0 and address >= place {
+                    image_start = address - place
+                }
+
+                break
+            }
+        }
+
+        index = 0
+
+        loop if index < section_count {
+            cursor.go_to(places + index * section_size) else fail
+            section: ElfSection = ElfSection.read(ref cursor, is_wide) else fail
+            sections.add(section)
+            index += 1
+        }
+    }
+}

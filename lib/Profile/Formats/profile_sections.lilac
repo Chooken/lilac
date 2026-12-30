@@ -1,0 +1,426 @@
+// The sections of a profile, as `docs/profile-format.md` lists them.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Profiling as Profiling
+
+/// How a profile's ticks become nanoseconds.
+ProfileClock: structure {
+    /// The ticks when the recording began, and the nanoseconds of the system's clock then.
+    began: Uint64
+    began_nanos: Uint64
+    nanos_per_tick: Float
+    /// The ticks when somebody looked.
+    looked: Uint64
+
+    NONE: ProfileClock =>
+        ProfileClock { began = 0, began_nanos = 0, nanos_per_tick = 1.0, looked = 0 }
+
+    /// Nanoseconds since the recording began. What can't be is moved to the nearest that can.
+    nanos_at: function (self: readonly ProfileClock, ticks: Uint64) nanos: Int {
+        since: Int = ticks.wrapping_subtract(self.began).to_int_wrapping()
+        exact: Float = since as Float * self.nanos_per_tick
+        nanos = exact.clamp(-LONGEST_TIME, LONGEST_TIME).to_int_truncated()
+    }
+}
+
+/// A thread's number and name.
+ProfileThread: structure {
+    number: Uint32
+    name: String
+}
+
+/// A run of records, and where they are in the file.
+ProfileBlock: structure {
+    log: Uint64
+    sequence: Uint64
+    thread: Uint32
+    start: Int
+    count: Int
+}
+
+/// What the sections of a profile say, the records not read yet.
+ProfileSections: structure {
+    program: ProgramFacts
+    clock: ProfileClock
+    names: List[Profiling.PartName]
+    threads: List[ProfileThread]
+    blocks: List[ProfileBlock]
+    recorder: Profiling.RecorderUse
+    memory: Optional[Profiling.MemoryReport]
+    is_whole: Bool
+
+    read: function (
+        bytes: readonly List[Byte]
+    ) sections: ProfileSections else error: ProfileError {
+        sections = ProfileSections {
+            program = ProgramFacts.UNKNOWN
+            clock = ProfileClock.NONE
+            names = List[Profiling.PartName].new()
+            threads = List[ProfileThread].new()
+            blocks = List[ProfileBlock].new()
+            recorder = Profiling.RecorderUse { part_cost = 0.0, memory = 0, given_up = 0, lost = 0 }
+            memory = .None
+            is_whole = false
+        }
+
+        input: ByteReader = ByteReader.of(bytes.view())
+        mark: Uint64 = input.uint64() else {
+            error = .NotAProfile
+            fail
+        }
+
+        // "LILACPRF"
+        if mark != 0x46525043414C494C {
+            error = .NotAProfile
+            fail
+        }
+
+        version: Uint32 = input.uint32() else {
+            error = .NotAProfile
+            fail
+        }
+
+        if version != 1 {
+            error = .TooNew(version)
+            fail
+        }
+
+        sections.read_all(bytes, ref input) else -> wrong: ByteError {
+            error = .Damaged(wrong)
+            fail
+        }
+    }
+
+    private {
+        /// Reads one section after the other, until the end or where the file was cut off.
+        read_all: function (
+            self,
+            bytes: readonly List[Byte],
+            input: ref ByteReader
+        ) nothing else error: ByteError {
+            loop if input.get_left() >= 5 {
+                kind: Byte = input.byte() else fail
+                size: Uint32 = input.uint32() else fail
+                start: Int = input.get_place()
+                end: Int = start + size.to_int_wrapping()
+
+                if end > bytes.get_count() {
+                    return
+                }
+
+                if kind == 7 {
+                    self.is_whole = true
+                    return
+                }
+
+                section: ByteReader = ByteReader.of(bytes.view_range(Range.of(start, end)))
+                self.read_section(kind, ref section, start) else -> wrong: ByteError {
+                    error = ByteError { at = start + wrong.at, problem = wrong.problem }
+                    fail
+                }
+
+                input.seek(end)
+            }
+        }
+
+        /// `start` is where the section begins in the file. A kind that isn't known is passed over.
+        read_section: function (
+            self,
+            kind: Byte,
+            input: ref ByteReader,
+            start: Int
+        ) nothing else error: ByteError {
+            match kind {
+                1 => self.read_program(ref input) else fail
+                2 => self.read_clock(ref input) else fail
+                3 => self.read_names(ref input) else fail
+                4 => self.read_threads(ref input) else fail
+                5 => self.read_block(ref input, start) else fail
+                6 => {
+                    given_up: Int = read_amount(ref input) else fail
+                    lost: Int = read_amount(ref input) else fail
+                    memory: Int = read_amount(ref input) else fail
+                    cost: Float = input.float64() else fail
+                    self.recorder = Profiling.RecorderUse {
+                        part_cost = if cost.is_finite() then cost.clamp(0.0, 1000000.0) else 0.0
+                        memory = memory
+                        given_up = given_up
+                        lost = lost
+                    }
+                }
+                8 => {
+                    memory: Profiling.MemoryReport = read_memory(ref input) else fail
+                    self.memory = .Some(memory)
+                }
+                9 => {
+                    if self.memory.get_ref() -> memory: ref Profiling.MemoryReport {
+                        read_allocators(ref input, ref memory) else fail
+                    }
+                }
+                10 => {
+                    if self.memory.get_ref() -> memory: ref Profiling.MemoryReport {
+                        read_sizes(ref input, ref memory) else fail
+                    }
+                }
+                11 => {
+                    if self.memory.get_ref() -> memory: ref Profiling.MemoryReport {
+                        read_types(ref input, ref memory) else fail
+                    }
+                }
+            } else {}
+        }
+
+        read_program: function (self, input: ref ByteReader) nothing else error: ByteError {
+            system: String = input.text() else fail
+            processor: String = input.text() else fail
+            mode: String = input.text() else fail
+            fingerprint: Uint64 = input.uint64() else fail
+            cores: Int = read_amount(ref input) else fail
+
+            self.program.system = system
+            self.program.processor = processor
+            self.program.mode = mode
+            self.program.fingerprint = fingerprint
+            self.program.cores = cores
+        }
+
+        read_clock: function (self, input: ref ByteReader) nothing else error: ByteError {
+            began: Uint64 = input.uint64() else fail
+            began_nanos: Uint64 = input.uint64() else fail
+            place: Int = input.get_place()
+            nanos_per_tick: Float = input.float64() else fail
+            looked: Uint64 = input.uint64() else fail
+            self.program.written_at = input.int64() else fail
+
+            if not nanos_per_tick.is_finite() or nanos_per_tick <= 0.0 {
+                error = ByteError { at = place, problem = .BadNumber }
+                fail
+            }
+
+            self.clock = ProfileClock {
+                began = began
+                began_nanos = began_nanos
+                nanos_per_tick = nanos_per_tick
+                looked = looked
+            }
+        }
+
+        read_names: function (self, input: ref ByteReader) nothing else error: ByteError {
+            left: Int = input.count(2) else fail
+            loop if left > 0 {
+                name: String = input.text() else fail
+                kind: String = input.text() else fail
+                self.names.add(Profiling.PartName { name = name, kind = kind })
+                left -= 1
+            }
+        }
+
+        read_threads: function (self, input: ref ByteReader) nothing else error: ByteError {
+            left: Int = input.count(5) else fail
+            loop if left > 0 {
+                number: Uint32 = input.uint32() else fail
+                name: String = input.text() else fail
+                self.threads.add(ProfileThread { number = number, name = name })
+                left -= 1
+            }
+        }
+
+        read_block: function (
+            self,
+            input: ref ByteReader,
+            start: Int
+        ) nothing else error: ByteError {
+            log: Uint64 = input.uint64() else fail
+            sequence: Uint64 = input.uint64() else fail
+            thread: Uint32 = input.uint32() else fail
+            count: Int = input.count(RECORD_SIZE) else fail
+            self.blocks.add(ProfileBlock {
+                log = log
+                sequence = sequence
+                thread = thread
+                start = start + input.get_place()
+                count = count
+            })
+        }
+    }
+}
+
+/// A record's bytes.
+RECORD_SIZE: Int => 16
+
+private {
+    /// No program ran for 13 days with a profile, and times this long can be added in thousands.
+    LONGEST_TIME: Float => 1125899906842624.0
+
+    /// No memory is larger: more than any processor has addresses for.
+    MOST: Int => 0x1000000000000
+
+    /// A number that can be added to others: one of 48 bits, with a sign.
+    read_amount: function (input: ref ByteReader) amount: Int else error: ByteError {
+        place: Int = input.get_place()
+        amount = input.int() else fail
+
+        if amount < -MOST or amount > MOST {
+            error = ByteError { at = place, problem = .TooLarge }
+            fail
+        }
+    }
+
+    /// Bytes now and at most, and none where the system didn't say.
+    read_known: function (
+        input: ref ByteReader
+    ) amount: Optional[Profiling.MemoryAmount] else error: ByteError {
+        amount = .None
+        now: Int = read_amount(ref input) else fail
+        most: Int = read_amount(ref input) else fail
+
+        if now >= 0 {
+            known: Optional[Int] = if most >= 0 then .Some(most) else .None
+            amount = .Some(Profiling.MemoryAmount { now = now, most = known })
+        }
+    }
+
+    read_unused: function (
+        input: ref ByteReader
+    ) unused: Profiling.UnusedMemory else error: ByteError {
+        given_back: Int = read_amount(ref input) else fail
+        untouched: Int = read_amount(ref input) else fail
+        rounding: Int = read_amount(ref input) else fail
+        tables: Int = read_amount(ref input) else fail
+        unexplained: Int = read_amount(ref input) else fail
+        unused = Profiling.UnusedMemory {
+            given_back = given_back
+            untouched = untouched
+            rounding = rounding
+            tables = tables
+            unexplained = unexplained
+        }
+    }
+
+    read_memory: function (
+        input: ref ByteReader
+    ) memory: Profiling.MemoryReport else error: ByteError {
+        nothing_yet: Profiling.MemoryAmount = Profiling.MemoryAmount { now = 0, most = .None }
+        reserved: Optional[Profiling.MemoryAmount] = read_known(ref input) else fail
+        owned: Optional[Profiling.MemoryAmount] = read_known(ref input) else fail
+        in_memory: Optional[Profiling.MemoryAmount] = read_known(ref input) else fail
+        held: Optional[Profiling.MemoryAmount] = read_known(ref input) else fail
+        used: Optional[Profiling.MemoryAmount] = read_known(ref input) else fail
+        from_before: Int = read_amount(ref input) else fail
+        unused: Profiling.UnusedMemory = read_unused(ref input) else fail
+        left: Int = input.count(9) else fail
+
+        memory = Profiling.MemoryReport {
+            reserved = reserved
+            owned = owned
+            in_memory = in_memory
+            held = held.get_or(nothing_yet)
+            used = used.get_or(nothing_yet)
+            owners = List[Profiling.OwnerReport].new()
+            unused = unused
+            allocators = List[Profiling.AllocatorReport].new()
+            sizes = List[Profiling.SizeReport].new()
+            types = List[Profiling.TypeReport].new()
+            from_before = from_before
+        }
+
+        loop if left > 0 {
+            left -= 1
+            who: Byte = input.byte() else fail
+            bytes: Int = read_amount(ref input) else fail
+
+            if who < 1 or who > 6 {
+                // Somebody that only a newer version knows.
+                continue
+            }
+
+            owner: Profiling.MemoryOwner = match who {
+                1 => .Allocators
+                2 => .Others
+                3 => .Stacks
+                4 => .Globals
+                5 => .Profiler
+            } else .System
+
+            memory.owners.add(Profiling.OwnerReport { owner = owner, bytes = bytes })
+        }
+    }
+
+    read_allocators: function (
+        input: ref ByteReader,
+        memory: ref Profiling.MemoryReport
+    ) nothing else error: ByteError {
+        left: Int = input.count(90) else fail
+        loop if left > 0 {
+            left -= 1
+            name: String = input.text() else fail
+            inside: String = input.text() else fail
+            count: Int = read_amount(ref input) else fail
+            held: Int = read_amount(ref input) else fail
+            most_held: Int = read_amount(ref input) else fail
+            used: Int = read_amount(ref input) else fail
+            most_used: Int = read_amount(ref input) else fail
+            unused: Profiling.UnusedMemory = read_unused(ref input) else fail
+            taken: Int = read_amount(ref input) else fail
+            memory.allocators.add(Profiling.AllocatorReport {
+                name = name
+                inside = inside
+                count = count
+                held = held
+                used = used
+                most_held = most_held
+                most_used = most_used
+                unused = unused
+                taken = taken
+            })
+        }
+    }
+
+    read_sizes: function (
+        input: ref ByteReader,
+        memory: ref Profiling.MemoryReport
+    ) nothing else error: ByteError {
+        left: Int = input.count(41) else fail
+        loop if left > 0 {
+            left -= 1
+            size: Int = read_amount(ref input) else fail
+            is_slot: Bool = input.bool() else fail
+            in_use: Int = read_amount(ref input) else fail
+            free: Int = read_amount(ref input) else fail
+            held: Int = read_amount(ref input) else fail
+            taken: Int = read_amount(ref input) else fail
+            memory.sizes.add(Profiling.SizeReport {
+                size = size
+                is_slot = is_slot
+                in_use = in_use
+                free = free
+                held = held
+                taken = taken
+            })
+        }
+    }
+
+    read_types: function (
+        input: ref ByteReader,
+        memory: ref Profiling.MemoryReport
+    ) nothing else error: ByteError {
+        left: Int = input.count(33) else fail
+        loop if left > 0 {
+            left -= 1
+            name: String = input.text() else fail
+            taken: Int = read_amount(ref input) else fail
+            taken_bytes: Int = read_amount(ref input) else fail
+            given_back: Int = read_amount(ref input) else fail
+            given_back_bytes: Int = read_amount(ref input) else fail
+            memory.types.add(Profiling.TypeReport {
+                name = name
+                taken = taken
+                taken_bytes = taken_bytes
+                given_back = given_back
+                given_back_bytes = given_back_bytes
+            })
+        }
+    }
+}

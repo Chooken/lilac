@@ -1,0 +1,115 @@
+// The names that a linker leaves for each function, for what nothing better is known of.
+
+using Standard
+using Standard.Collections
+
+/// Functions by their place, with where each one's name is.
+PlainNames: structure {
+    private {
+        found: List[Span]
+        spans: SpanTable
+    }
+
+    NONE: PlainNames => PlainNames { found = List[Span].new(), spans = SpanTable.new() }
+
+    /// Adds the function at `start`, whose name is at `name`. With no size it reaches to the next.
+    add: function (self, start: Int, size: Int, name: Int) nothing {
+        if start > 0 {
+            self.found.add(Span { start = start, end = start + size.max(0), value = name })
+        }
+    }
+
+    /// The same for a file whose code may begin at 0. The size isn't known.
+    add_from_zero: function (self, start: Int, name: Int) nothing {
+        if start >= 0 {
+            self.found.add(Span { start = start, end = start, value = name })
+        }
+    }
+
+    /// Makes it ready, after the last `add`. No code comes after `end`.
+    finish: function (self, end: Int) nothing {
+        self.found.sort_by((a, b) => a.start < b.start)
+        next: Int = end
+
+        index: Int = self.found.get_count() - 1
+        loop if index >= 0 {
+            span: ref Span = ref self.found.get(index)
+
+            if span.end == span.start {
+                span.end = next
+            }
+
+            // Several names for one place all reach as far.
+            if index == 0 or self.found.get(index - 1).start < self.found.get(index).start {
+                next = self.found.get(index).start
+            }
+
+            index -= 1
+        }
+
+        self.found.view().for_each((span) {
+            self.spans.add(span.start, span.end, span.value)
+        })
+
+        self.spans.finish()
+        self.found = List[Span].new()
+    }
+
+    /// Where the name of the function around `address` is.
+    find: function (self: readonly PlainNames, address: Int) name: Int else nothing {
+        index: Int = self.spans.find(address) else fail
+        name = self.spans.read(index).value
+    }
+
+    get_count: function (self: readonly PlainNames) Int => self.spans.get_count()
+
+    read: function (self: readonly PlainNames, index: Int) span: readonly Span {
+        span = ref self.spans.read(index)
+    }
+}
+
+/// The number of the name at `place` in `section`, as Lilac writes it. `skipped` is what the
+/// system puts in front of each name.
+plain_name: function (
+    section: MemoryView[Byte],
+    place: Int,
+    skipped: readonly String,
+    names: ref NameTable
+) number: Int else damage: Damage {
+    cursor: Cursor = Cursor.at(section, .Names, place) else fail
+    range: Range = cursor.text() else fail
+    name: String = name_of(section, range)
+    name.remove_prefix(skipped)
+    number = names.number(demangle(name)) else fail
+}
+
+/// Adds the functions in `plain` that `functions` doesn't have yet, and makes that ready.
+add_plain_functions: function (
+    text: MemoryView[Byte],
+    plain: readonly PlainNames,
+    skipped: readonly String,
+    names: ref NameTable,
+    functions: ref SpanTable
+) nothing else damage: Damage {
+    functions.finish()
+    index: Int = 0
+    missing: List[Span] = List[Span].new()
+
+    loop if index < plain.get_count() {
+        span: Span = plain.read(index)
+        index += 1
+
+        if functions.find(span.start) -> _known: Int {
+            continue
+        }
+
+        span.value = plain_name(text, span.value, skipped, ref names) else fail
+        missing.add(span)
+    }
+
+    missing.view().for_each((span) {
+        functions.add(span.start, span.end, span.value)
+    })
+
+    functions.finish()
+}

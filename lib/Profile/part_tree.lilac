@@ -1,0 +1,227 @@
+// Where the time went, as a tree.
+
+using Standard
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Standard.Terminal as Terminal
+using Profile.Formats
+
+/// The parts of a program, each under the one that it ran in. Those with the same name in the same
+/// place are one: a part can be slow in one place and quick in another. In an f-string it is a tree
+/// for people:
+///
+///     print_line($"{PartTree.of(profile.timeline)}")
+///
+/// Threads that did the same work are one too, so a part can have taken longer than the program ran.
+PartTree: structure {
+    /// All of them, each before those inside it. The first stands for the whole program: it has the
+    /// time of the outermost parts.
+    nodes: List[PartNode]
+
+    /// The tree of all threads, and of the tracks that [Profiling.add_part] made.
+    of: function (timeline: readonly Profiling.Timeline) PartTree => tree_of(timeline, -1)
+
+    /// The tree of one thread, by its place in [Timeline.tracks].
+    of_track: function (timeline: readonly Profiling.Timeline, track: Int) PartTree =>
+        tree_of(timeline, track)
+
+    /// The places of the nodes inside node `index`, the one that took longest first.
+    children: function (self: readonly PartTree, index: Int) inside: List[Int] {
+        inside = List[Int].new()
+
+        next: Int = index + 1
+        loop if next < self.nodes.get_count() {
+            if self.nodes.read(next).depth <= self.nodes.read(index).depth {
+                break
+            }
+
+            if self.nodes.read(next).depth == self.nodes.read(index).depth + 1 {
+                inside.add(next)
+            }
+
+            next += 1
+        }
+    }
+
+    @format: function (self: readonly PartTree, out: ref Formatter) nothing {
+        all: Int = self.nodes.read(0).total
+
+        if all == 0 {
+            out.write("No part ran.\n")
+            return
+        }
+
+        width: Int = 4
+
+        self.nodes.view().for_each((node) {
+            if node.is_worth_showing(all) {
+                width = width.max(node.depth * 2 + Terminal.width($"{node.name}"))
+            }
+        })
+
+        width = width.min(60)
+        out.write($"{Terminal.pad("part", width)}")
+        out.write("     times      with those inside            by itself\n")
+        hidden: Int = 0
+
+        self.nodes.view().for_each((node) {
+            if node.is_worth_showing(all) {
+                node.write(ref out, width, all)
+            } else {
+                hidden += 1
+            }
+        })
+
+        if hidden > 0 {
+            out.write($"{hidden} more took less than a thousandth of the time each.\n")
+        }
+    }
+}
+
+/// A part in one place of the tree.
+PartNode: structure {
+    /// The part's name.
+    name: String
+    /// Its kind, or nothing.
+    kind: String
+    /// How many parts it lies in. 0 is the whole program.
+    depth: Int
+    /// How often it ran there.
+    count: Int
+    /// How many nanoseconds that took, with the parts inside it.
+    total: Int
+    /// How many of them no part inside it took.
+    own: Int
+
+    private {
+        is_worth_showing: function (self: readonly PartNode, all: Int) Bool =>
+            self.total as Float * 1000.0 >= all as Float
+
+        write: function (
+            self: readonly PartNode,
+            out: ref Formatter,
+            width: Int,
+            all: Int
+        ) nothing {
+            indent: String = String.repeat("  ", self.depth)
+            title: String = $"{indent}{self.name}"
+            out.write($"{Terminal.pad($"{Terminal.truncate($"{title}", width)}", width)}")
+            write_right(ref out, $"{self.count}", 10)
+            write_right(ref out, $"{time_text(self.total)}", 14)
+            write_right(ref out, $"{percent_text(self.total, all)}", 9)
+            write_right(ref out, $"{time_text(self.own)}", 12)
+            write_right(ref out, $"{percent_text(self.own, all)}", 9)
+            out.write("\n")
+        }
+    }
+}
+
+private {
+    OpenNode: structure {
+        node: Int
+        track: Int
+        depth: Int
+    }
+
+    /// A part while the tree grows.
+    GrowingNode: structure {
+        name: Int
+        depth: Int
+        count: Int
+        total: Int
+        own: Int
+        children: List[Int]
+    }
+
+    /// `track` is the one it is about, or -1 for all.
+    tree_of: function (timeline: readonly Profiling.Timeline, track: Int) tree: PartTree {
+        growing: List[GrowingNode] = List[GrowingNode] {
+            GrowingNode {
+                name = -1
+                depth = 0
+                count = 1
+                total = 0
+                own = 0
+                children = List[Int].new()
+            }
+        }
+
+        // For a node and a name inside it, that node.
+        places: Map[Int, Int] = Map[Int, Int].new()
+        // The parts around the next one, which can be without the ones around them: their ends may
+        // have been given up.
+        around: List[OpenNode] = List[OpenNode].new()
+        name_count: Int = timeline.names.get_count()
+
+        timeline.parts.view().for_each((part) {
+            if track >= 0 and part.track != track {
+                return
+            }
+
+            loop if around.last() -> last: ref OpenNode {
+                if last.track == part.track and last.depth < part.depth {
+                    break
+                }
+
+                around.remove(around.get_count() - 1)
+            }
+
+            parent: Int = 0
+
+            if around.last() -> outer: ref OpenNode {
+                parent = outer.node
+            } else {
+                growing.get(0).total += part.length
+            }
+
+            key: Int = parent * name_count + part.name
+            node: Int = growing.get_count()
+
+            if places.read(key) -> known: readonly Int {
+                node = known
+            } else {
+                places.add(key, node)
+                growing.get(parent).children.add(node)
+
+                growing.add(GrowingNode {
+                    name = part.name
+                    depth = growing.get(parent).depth + 1
+                    count = 0
+                    total = 0
+                    own = 0
+                    children = List[Int].new()
+                })
+            }
+
+            grown: ref GrowingNode = ref growing.get(node)
+            grown.count += 1
+            grown.total += part.length
+            grown.own += part.own
+            around.add(OpenNode { node = node, track = part.track, depth = part.depth })
+        })
+
+        tree = PartTree { nodes = List[PartNode].new() }
+
+        waiting: List[Int] = List[Int] { 0 }
+        // The deepest places wait last, so each node is followed by those inside it.
+        loop if waiting.pop() -> index: Int {
+            node: ref GrowingNode = ref growing.get(index)
+            name: Profiling.PartName =
+                if node.name < 0 then Profiling.PartName { name = "the program", kind = "" }
+            else timeline.names.read(node.name)
+
+            tree.nodes.add(PartNode {
+                name = name.name
+                kind = name.kind
+                depth = node.depth
+                count = node.count
+                total = node.total
+                own = node.own
+            })
+
+            children: List[Int] = node.children
+            children.sort_by((a, b) => growing.get(a).total < growing.get(b).total)
+            waiting.add_view(children.view())
+        }
+    }
+}

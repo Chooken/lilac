@@ -1,0 +1,115 @@
+// `SavedProfile`: a profile that a program wrote, read again (`docs/profile-format.md`).
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Profiling as Profiling
+using Profile.Formats
+
+/// What a program noted of itself: which build it was, how long its parts took, and its memory.
+///
+///     profile: SavedProfile = SavedProfile.load("search.profile") else -> error: ProfileError { ... }
+///     print_line($"{profile.timeline.report()}")
+///     print_line($"{PartTree.of(profile.timeline)}")
+///
+///     Advice.about(profile).view().for_each((advice) {
+///         print_line($"{advice}")
+///     })
+///
+/// The program can be on another computer, or be gone. A damaged file is an error. From one that
+/// was cut off, because the program crashed while it wrote, there is what came before.
+SavedProfile: structure {
+    /// Which program it was, and where it ran.
+    program: ProgramFacts
+    /// The threads, parts, frames and numbers.
+    timeline: Profiling.Timeline
+    /// Its memory. None in a file that was cut off before.
+    memory: Optional[Profiling.MemoryReport]
+    /// Whether the file has its end.
+    is_whole: Bool
+
+    /// The one in the file at `path`, which `Recording.save` wrote.
+    load: function (path: Format) profile: SavedProfile else error: ProfileError {
+        place: String = String.new(path)
+        bytes: List[Byte] = read_whole_file(place) else -> why: Io.Error {
+            error = .CannotRead(UnreadFile { path = place, error = why })
+            fail
+        }
+
+        profile = SavedProfile.of_bytes(bytes) else fail
+    }
+
+    /// The one in `bytes`, a whole file.
+    of_bytes: function (
+        bytes: readonly List[Byte]
+    ) profile: SavedProfile else error: ProfileError {
+        sections: ProfileSections = ProfileSections.read(bytes) else fail
+
+        maker: TimelineMaker = TimelineMaker.of(sections)
+        maker.read_blocks(bytes, sections.blocks) else -> wrong: ByteError {
+            error = .Damaged(wrong)
+            fail
+        }
+
+        profile = SavedProfile {
+            program = sections.program
+            timeline = maker.finish()
+            memory = sections.memory
+            is_whole = sections.is_whole
+        }
+    }
+}
+
+/// Which program a profile is of.
+ProgramFacts: structure {
+    /// `Windows`, `Linux` or `macOS`.
+    system: String
+    /// `x86-64` or `Arm 64`.
+    processor: String
+    /// `Debug`, `Release`, `Release-Small` or `Release-Unsafe`.
+    mode: String
+    /// The same for every run of one build.
+    fingerprint: Uint64
+    /// How many of the processor's cores it could use.
+    cores: Int
+    /// When it was written, in nanoseconds since 1970 began.
+    written_at: Int64
+
+    UNKNOWN: ProgramFacts => ProgramFacts {
+        system = ""
+        processor = ""
+        mode = ""
+        fingerprint = 0
+        cores = 0
+        written_at = 0
+    }
+}
+
+/// Why a profile can't be read. Printed, it is a sentence.
+ProfileError: either {
+    /// The file can't be read.
+    CannotRead: UnreadFile
+
+    /// The file is no profile.
+    NotAProfile
+
+    /// A newer `lilac` wrote it, in this version of the format.
+    TooNew: Uint32
+
+    /// What the file says can't be.
+    Damaged: ByteError
+
+    @format: function (self: readonly ProfileError, out: ref Formatter) nothing {
+        match self {
+            .CannotRead -> file: readonly UnreadFile => {
+                out.write($"`{file.path}` can't be read: {file.error}")
+            }
+            .NotAProfile => out.write("it is no profile")
+            .TooNew -> version: Uint32 => {
+                out.write($"it has version {version} of the format, which a newer `lilac` reads")
+            }
+            .Damaged -> damage: readonly ByteError => out.write($"it is damaged: {damage}")
+        }
+    }
+}

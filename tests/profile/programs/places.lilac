@@ -1,0 +1,92 @@
+// Prints what is known of a program's code, for the test that compares it with LLVM's tools.
+//
+//     places functions <program>      each function: where it begins, its size and its name
+//     places demangle <file>          each symbol in the file, one on a line, as it is in Lilac
+//     places find <program> <file>    for each offset in the file, one on a line: `@` and the
+//                                     offset, then each place there: name, path, line and column
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Process as Process
+using Profile
+
+main: function () nothing {
+    arguments: List[String] = Process.arguments()
+
+    if arguments.get(0) == "demangle" {
+        print_demangled(arguments.get(1))
+        return
+    }
+
+    symbols: Symbols = Symbols.load(arguments.get(1)) else -> error: SymbolError {
+        @panic($"{error}")
+    }
+
+    if arguments.get(0) == "functions" {
+        print_functions(ref symbols)
+    } else {
+        print_places(ref symbols, arguments.get(2))
+    }
+
+    symbols.get_missing_files().view().for_each((path) {
+        @panic($"`{path}` is missing.")
+    })
+}
+
+private {
+    print_demangled: function (path: readonly String) nothing {
+        text: String = read_file(path) else {
+            @panic($"There is no `{path}`.")
+        }
+
+        out: String = ""
+
+        text.lines().view().for_each((line) {
+            out.add($"{demangle(line)}\n")
+        })
+
+        print(out)
+    }
+
+    print_functions: function (symbols: ref Symbols) nothing {
+        functions: List[FunctionPlace] = symbols.functions() else -> error: SymbolError {
+            @panic($"{error}")
+        }
+
+        out: String = ""
+
+        functions.view().for_each((place) {
+            out.add($"{place.start}\t{place.size}\t{symbols.name(place.name)}\n")
+        })
+
+        print(out)
+    }
+
+    print_places: function (symbols: ref Symbols, path: readonly String) nothing {
+        offsets: String = read_file(path) else {
+            @panic($"There is no `{path}`.")
+        }
+
+        out: String = ""
+
+        offsets.lines().view().for_each((line) {
+            offset: Int = Int.parse(line) else {
+                @panic($"`{line}` is no offset.")
+            }
+
+            places: List[CodePlace] = symbols.find(offset) else -> error: SymbolError {
+                @panic($"{error}")
+            }
+
+            out.add($"@{offset}\n")
+
+            places.view().for_each((place) {
+                name: readonly String = ref symbols.function_name(place)
+                out.add($"{name}\t{symbols.file_path(place)}\t{place.line}\t{place.column}\n")
+            })
+        })
+
+        print(out)
+    }
+}
