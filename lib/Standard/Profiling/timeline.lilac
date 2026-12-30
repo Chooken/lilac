@@ -124,30 +124,38 @@ Timeline: structure {
             self.numbers = @move(numbers)
         }
 
-        /// How deep each part is, and how much of its time was its own.
+        /// How deep each part is, and how much of its time was its own. A thread says how deep its
+        /// parts are. Their times alone don't: where a clock ticks seldom, one may begin and end
+        /// at the very moment that the one before it ended.
         nest_parts: function (self) nothing {
             around: List[Int] = List[Int].new()
 
             index: Int = 0
             loop if index < self.parts.get_count() {
                 part: TimelinePart = self.parts.get(index)
+                is_thread: Bool = self.tracks.read(part.track).is_thread
 
                 loop if around.get_count() > 0 {
                     outer: readonly TimelinePart =
                         ref self.parts.read(around.read(around.get_count() - 1))
 
-                    if outer.track == part.track and outer.holds(part) {
+                    if outer.track == part.track
+                            and outer.holds(part)
+                            and (not is_thread or outer.depth < part.depth) {
                         break
                     }
 
                     around.remove(around.get_count() - 1)
                 }
 
-                part.depth = around.get_count()
                 part.own = part.length
 
-                if part.depth > 0 {
-                    self.parts.get(around.read(part.depth - 1)).own -= part.length
+                if not is_thread {
+                    part.depth = around.get_count()
+                }
+
+                if around.get_count() > 0 {
+                    self.parts.get(around.read(around.get_count() - 1)).own -= part.length
                 }
 
                 self.parts.get(index) = part
@@ -191,13 +199,16 @@ TimelinePart: structure {
     /// Whether all of it is there. One that still goes on ends when somebody looked, and one that
     /// began before [Timeline.start] begins there.
     is_whole: Bool
+    /// Which came first of those that one thread began at the same moment, where a clock ticks
+    /// seldom: the one with the smaller number. 0 for one of no thread.
+    order: Int
 
     private {
         comes_before: function (self: readonly TimelinePart, other: readonly TimelinePart) Bool =>
             if self.track != other.track then self.track < other.track
             else if self.began != other.began then self.began < other.began
-            else if self.length != other.length then self.length > other.length
-            else self.depth < other.depth
+            else if self.order != other.order then self.order < other.order
+            else self.length > other.length
 
         holds: function (self: readonly TimelinePart, other: readonly TimelinePart) Bool =>
             other.began >= self.began and other.began + other.length <= self.began + self.length
@@ -244,6 +255,7 @@ private {
     WaitingPart: structure {
         name: Int
         began: Int
+        order: Int
     }
 
     TimelineReader: structure {
@@ -257,6 +269,8 @@ private {
 
         /// The parts that are open where it reads, on this track and in this log.
         waiting: List[WaitingPart]
+        /// How many began so far.
+        begun: Int
         track: Int
         log: Int
 
@@ -284,6 +298,7 @@ private {
                 name_places = List[Int].new()
                 thread_places = List[Int].new()
                 waiting = List[WaitingPart].new()
+                begun = 0
                 track = 0
                 log = 0
                 sequence = 0
@@ -393,7 +408,8 @@ private {
                     self.waiting.remove(self.waiting.get_count() - 1)
                 }
 
-                self.waiting.add(WaitingPart { name = name, began = began })
+                self.begun += 1
+                self.waiting.add(WaitingPart { name = name, began = began, order = self.begun })
             }
 
             close: function (self, depth: Int, ended: Int) nothing {
@@ -413,6 +429,7 @@ private {
                     length = (ended - part.began).max(0)
                     own = 0
                     is_whole = is_whole
+                    order = part.order
                 })
             }
 
@@ -429,6 +446,7 @@ private {
                     length = (part.ticks as Uint64).to_int_wrapping()
                     own = 0
                     is_whole = true
+                    order = 0
                 })
             }
 

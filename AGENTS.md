@@ -399,6 +399,8 @@
   logs, so without that a part's end may be missing. There is one clock scale for all
   records (`TickScale`); one for each block puts parts out of the ones around them. A name's number
   is found by its literal's address, forgotten when a library went (`Os.libraries_gone`).
+  Times alone don't say which part lies in which: a Mac's clock ticks every 42 ns, so a part may begin and end where the one before it
+  ended. A thread's parts keep the depth and the order that the records have (`TimelinePart.order`).
   `RecordKind`'s numbers are in files. `bench/profiling` has the costs: under 2 ns off, under 50 on.
 - Memory in `Standard.Profiling` (33.2; `allocator_list.lilac` and `count_sheet.lilac` in
   `lib/Standard`, `Heap/*_counts.lilac`): **ask `watching` or `listing` where the `if` stands, with the atomic
