@@ -196,6 +196,7 @@ private {
         out.int(use.missed)
         out.int(use.stopped)
         out.int(use.lasted)
+        out.int(use.left_out)
     }
 
     write_memory: function (out: ref Bytes.ByteWriter, memory: readonly MemoryReport) nothing {

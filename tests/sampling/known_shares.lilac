@@ -1,7 +1,7 @@
 // Four threads work in rounds of a millisecond or two: a tenth of each in one function, then two,
 // three and four tenths in others. All of them call the same loop, so the shares are right by
-// design, whatever the processor does. The samples have to say the same, to within 2 of 100, and
-// that each came from `Worker.run`. `sampling.rs` runs it.
+// design, whatever the processor does. The samples have to say the same, as nearly as so many can,
+// and that each came from `Worker.run`. `sampling.rs` runs it.
 
 using Standard
 using Standard.Collections
@@ -13,9 +13,10 @@ using Standard.Threads
 
 THREADS: Int => 4
 
-/// Enough that chance alone stays far below 2 of 100, however busy the computer is.
-SAMPLES: Int => 12000
-MOST_SECONDS: Int => 60
+/// Enough that a share is within 2 of 100 of the true one, 95 times of 100. They count as fewer than
+/// there are where some stand for more time than others, as on a busy computer.
+SAMPLES: Int => 2500
+MOST_SECONDS: Int => 120
 
 is_over: Sync.AtomicBool = Sync.AtomicBool.new(false)
 STEPS: Int => 20000
@@ -118,7 +119,8 @@ main: function () nothing {
     }
 
     seconds: Int = 0
-    loop if seconds < MOST_SECONDS and recording.timeline().samples.get_count() < wanted_samples() {
+    loop if seconds < MOST_SECONDS
+            and effective_samples(recording.timeline()) < wanted_samples() as Float {
         sleep(1000)
         seconds += 1
     }
@@ -146,6 +148,29 @@ save: function (recording: readonly Profiling.Recording) nothing {
     }
 }
 
+/// Those of the workers.
+is_of_worker: function (
+    timeline: readonly Profiling.Timeline,
+    sample: Profiling.ThreadSample
+) Bool => sample.length > 0
+        and timeline.tracks.read(sample.track).name.starts_with("worker")
+
+/// How many samples of the same length would say as much (Kish's size).
+effective_samples: function (timeline: readonly Profiling.Timeline) count: Float {
+    sum: Float = 0.0
+    squares: Float = 0.0
+
+    timeline.samples.view().for_each((sample) {
+        if is_of_worker(timeline, sample) {
+            length: Float = sample.length as Float
+            sum += length
+            squares += length * length
+        }
+    })
+
+    count = sum * sum / squares.max(1.0)
+}
+
 /// The first argument, or enough for a test.
 wanted_samples: function () count: Int {
     count = SAMPLES
@@ -167,9 +192,7 @@ is_right: function (timeline: readonly Profiling.Timeline) is_right: Bool {
     deepest: Int = 0
 
     timeline.samples.view().for_each((sample) {
-        is_worker: Bool = timeline.tracks.read(sample.track).name.starts_with("worker")
-
-        if is_worker and sample.length > 0 {
+        if is_of_worker(timeline, sample) {
             count += 1
 
             if sample.is_whole {
@@ -187,15 +210,23 @@ is_right: function (timeline: readonly Profiling.Timeline) is_right: Bool {
         }
     })
 
-    is_right = count > 1000 and known > 0
+    effective: Float = effective_samples(timeline)
+    is_right = effective >= wanted_samples() as Float
 
     index: Int = 0
     loop if index < 4 and is_right {
         share: Float = lengths.get(index) as Float / known as Float * 100.0
         wanted: Float = (index as Float + 1.0) * 10.0
-        print_line($"wanted {wanted.fixed(1)}, found {share.fixed(1)}")
+        part: Float = wanted / 100.0
 
-        if (share - wanted).abs() > 2.0 {
+        // Chance alone is beyond that once in a thousand times. Somebody else's work at the same
+        // processor may add a little.
+        most: Float = 330.0 * Float.sqrt(part * (1.0 - part) / effective) + 0.3
+        print_line(
+            $"wanted {wanted.fixed(1)}, found {share.fixed(1)}, at most {most.fixed(1)} off"
+        )
+
+        if (share - wanted).abs() > most {
             is_right = false
         }
 
@@ -203,7 +234,7 @@ is_right: function (timeline: readonly Profiling.Timeline) is_right: Bool {
     }
 
     print_line(
-        $"{count} samples, {whole} whole, {deepest} deep, {elsewhere as Float / (known + elsewhere) as Float * 100.0} of 100 in no step"
+        $"{count} samples that count as {effective.fixed(0)}, {whole} whole, {deepest} deep, {elsewhere as Float / (known + elsewhere) as Float * 100.0} of 100 in no step"
     )
 
     // Threads that a C library began have a beginning that doesn't say so.

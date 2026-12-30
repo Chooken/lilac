@@ -74,6 +74,7 @@ ProfileSections: structure {
                 missed = 0
                 stopped = 0
                 lasted = 0
+                left_out = 0
             }
             is_whole = false
         }
@@ -195,12 +196,20 @@ ProfileSections: structure {
                     missed: Int = read_amount(ref input) else fail
                     stopped: Int = read_amount(ref input) else fail
                     lasted: Int = read_amount(ref input) else fail
+                    left_out: Int = 0
+
+                    // It was added later.
+                    if not input.is_at_end() {
+                        left_out = read_amount(ref input) else fail
+                    }
+
                     self.sampler = Profiling.SamplerUse {
                         looks = looks
                         samples = samples
                         missed = missed
                         stopped = stopped
                         lasted = lasted
+                        left_out = left_out
                     }
                 }
             } else {}

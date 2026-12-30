@@ -10,11 +10,12 @@ using Standard.Profiling as Profiling
 /// How many must be sampled before it is judged.
 ENOUGH: Int => 1000
 
-/// On Linux the sampler wakes some time after the thread went on, so shorter turns than that would
-/// say nothing.
-IS_SIGNALED: Bool => @builtin.Target.os == .Linux
-TURNS: Int => if IS_SIGNALED then 160000 else 12000
-MOST_WRONG: Int => if IS_SIGNALED then 20 else 4
+/// How long a turn is: some 10 to 20 microseconds. A sample whose time is that far off is in the
+/// other one.
+TURNS: Int => 12000
+
+/// Of 100. Some are at the very end of a part, where the function's last instructions are.
+MOST_WRONG: Int => 4
 
 value: Float = 1.5
 

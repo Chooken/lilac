@@ -15,6 +15,10 @@ LoadedCode: structure {
     /// build id's first 16 bytes. 0 where it has none.
     identity: @array(@bit64, 2)
 
+    /// The number of the file on its disk on Linux, where most have no identity, else 0. A library that
+    /// was built again is another file.
+    file_number: @bit64
+
     /// On Windows on x86-64, where it says how to find each function's caller, and how many bytes
     /// that has. 0 elsewhere.
     unwind_table: @bit_native
@@ -102,6 +106,7 @@ private {
             address = base
             size = as_int(size)
             identity = @array(@bit64, 2) {}
+            file_number = 0x0
             unwind_table = if table != 0x0 then offset_by(base, table) else 0x0
             unwind_size = as_int(table_size)
             path_length = to_utf8(
@@ -136,6 +141,7 @@ private {
             address = found.file_start
             size = @i_sub_native(found.file_end, found.file_start) as Int
             identity = elf_identity(found.file_start)
+            file_number = found.file_number as Uint64 as @bit64
             unwind_table = 0x0
             unwind_size = 0
             path_length = found.name_length
@@ -225,6 +231,7 @@ private {
             address = found.dli_fbase
             size = 0
             identity = @array(@bit64, 2) {}
+            file_number = 0x0
             unwind_table = 0x0
             unwind_size = 0
             path_length = 0

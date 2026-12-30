@@ -58,7 +58,10 @@ SYSTEM_THREAD_INFORMATION: structure {
 }
 
 /// `ThreadState`, for one that has a processor.
+StateReady: @bit32 => 0x1
 StateRunning: @bit32 => 0x2
+StateStandby: @bit32 => 0x3
+StateDeferredReady: @bit32 => 0x7
 /// `ThreadState`, for one that has ended.
 StateTerminated: @bit32 => 0x4
 

@@ -29,6 +29,7 @@ make_timeline: function (parts: List[Profiling.TimelinePart]) Profiling.Timeline
             missed = 0
             stopped = 0
             lasted = 0
+            left_out = 0
         }
     }
 

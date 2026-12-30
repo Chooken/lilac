@@ -85,6 +85,22 @@ work_until_sampled: function (
     }
 }
 
+/// What was sampled, for whoever has to find out why: each file, how many samples were in it, and when it
+/// was seen first and found to be gone.
+print_files: function (timeline: readonly Profiling.Timeline) nothing {
+    index: Int = 0
+    loop if index < timeline.files.get_count() {
+        file: Profiling.CodeFile = timeline.files.read(index)
+        print($"{file.path} at {file.address}, {file.size} bytes, from {file.first_seen}, ")
+        print($"gone {file.unloaded.get_or(-1)}: {samples_in(timeline, file.path)} samples\n")
+        index += 1
+    }
+
+    use: Profiling.SamplerUse = timeline.sampler
+    print($"{timeline.samples.get_count()} samples, {calls} calls, {use.looks} looks, ")
+    print_line($"{use.missed} missed, {use.left_out} left out, {use.stopped} ns stopped")
+}
+
 check: function (yes: Bool, what: String) nothing {
     if not yes {
         print_line($"not {what}")
@@ -164,6 +180,10 @@ main: function () nothing {
             // The first one may lie where it was before, and is then one file. But it went before the
             // second one was sampled.
             check(gone >= 1, "a library gone")
+        }
+
+        if samples_in(timeline, "first") <= 10 or samples_in(timeline, "second") <= 5 {
+            print_files(timeline)
         }
 
         check(samples_in(timeline, "first") > 10, "samples in the first library")

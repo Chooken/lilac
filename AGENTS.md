@@ -415,7 +415,10 @@
   (`native::keep_frame_pointers`, and `set_frames_first` keeps LLVM from putting them behind a quick way out). Linux stops nobody: the
   thread gets a `SIGURG` and answers in an `assembly function` (`Os/Linux/look.lilac`, offsets of
   `ThreadQuestion` in it). So a system call there may end with `EINTR` though the kernel is asked to go on: **a new wrapper of a
-  waiting one must wait again**. A sample's time is taken as soon as the thread went on (`right_part.lilac`). The looks have a lock (`lock_looks`): a library goes, and the program ends, only
+  waiting one must wait again**. A sample's time is taken while the thread stands still, on Linux by the handler (`right_part.lilac`).
+  On Windows a stopped thread needs a processor to answer, so it goes first while it is held, and ends its turn itself after `TURN`; one that queues for a
+  processor is never stopped. How long a thread is left alone after a stop (`pause`) **may not depend on where the sample was**, or shares go wrong (`full_computer.lilac`).
+  What tells one file from another at its place is `is_still_there`: beginnings alone can be the same. The looks have a lock (`lock_looks`): a library goes, and the program ends, only
   between two of them. A sample stands for the time since the last look when the thread ran, and for none when
   it waited. Every Windows function needs an unwind table (`say_how_to_unwind`), the backend's own too.
   After a change run `tests/sampling/never_hangs.lilac` for ten minutes in both modes (its argument is seconds), and `known_shares.lilac 60000`.

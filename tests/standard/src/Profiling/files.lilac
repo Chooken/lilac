@@ -225,7 +225,7 @@ ReadProfile: structure {
                     profile.read_code_files(ref input) else fail
                 }
                 14 => {
-                    numbers: List[Int] = read_numbers(ref input, 5) else fail
+                    numbers: List[Int] = read_numbers(ref input, 6) else fail
                     profile.looks = numbers.get(0)
                     // Each is counted before it is written, and counted after the records were read.
                     expect(numbers.get(1) >= profile.records.get(10))

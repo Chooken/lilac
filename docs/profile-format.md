@@ -29,7 +29,7 @@ versions add there. A change that an old reader would misread gets a new version
 
 | 12 | Calls | a count, then for each: the number of the call it was made from (4 bytes, 0 for none, always lower than its own), the number of its file (4 bytes, 0 for none), and where in that file's memory it was (8 bytes). The first has the number 1. See *Samples* |
 | 13 | Code files | a count, then for each: its path, a text, its first address in memory and how many bytes it had there (8 bytes each), its identity (16 bytes, 0 for none), and the ticks when it was first seen and when it was found to be unloaded (8 bytes each, 0 for still there). The first has the number 1 |
-| 14 | The sampler | 8 bytes each: how many times somebody looked at the threads, samples, threads that didn't answer, nanoseconds that threads were stopped over all of them, and nanoseconds that the looking lasted |
+| 14 | The sampler | 8 bytes each: how many times somebody looked at the threads, samples, threads that didn't answer, nanoseconds that threads were stopped over all of them, nanoseconds that the looking lasted, and (added later) how many times a thread was due and left alone, since stops had cost it too much |
 
 ## The clock
 

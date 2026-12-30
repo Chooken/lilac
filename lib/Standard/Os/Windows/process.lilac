@@ -33,6 +33,11 @@ SwitchToThread: extern function () switched: @bit32
 GetThreadId: extern function (Thread: ref unknown) id: @bit32
 SetThreadPriority: extern function (hThread: ref unknown, nPriority: @bit32) ok: @bit32
 
+/// `THREAD_PRIORITY_ERROR_RETURN` when it can't say.
+GetThreadPriority: extern function (hThread: ref unknown) priority: @bit32
+THREAD_PRIORITY_TIME_CRITICAL: @bit32 => 0xF
+THREAD_PRIORITY_ERROR_RETURN: @bit32 => 0x7FFFFFFF
+
 /// Asks a thread to stop. It may take a moment: `GetThreadContext` waits until it has.
 SuspendThread: extern function (hThread: ref unknown) previous: @bit32
 ResumeThread: extern function (hThread: ref unknown) previous: @bit32

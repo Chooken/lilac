@@ -88,6 +88,7 @@ private {
         info: MacOs.thread_extended_info = extended_info(thread) else fail
         activity = ThreadActivity {
             is_running = info.pth_run_state == MacOs.TH_STATE_RUNNING
+            is_queued = false
             runs = @i_add_64(info.pth_user_time, info.pth_system_time)
         }
     }
@@ -103,6 +104,8 @@ private {
         count: Int = 0
         copied: @bit_native = 0x0
         is_copied: Bool = false
+
+        began: @bit64 = monotonic_nanos()
 
         if MacOs.thread_suspend(port) != 0x0 {
             fail
@@ -124,7 +127,10 @@ private {
             ) == 0x0
         }
 
+        stopped.at = processor_ticks()
+        stopped.at_nanos = monotonic_nanos()
         MacOs.thread_resume(port)
+        stopped.held = nanos_since(began)
 
         // A thread of the kernel's own making has no stack that anybody knows the end of.
         if not has_state {
