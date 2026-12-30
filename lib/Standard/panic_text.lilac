@@ -1,0 +1,148 @@
+// The text of a panic that ends the program. Its first line is one write, so that nothing another
+// thread writes gets into it: `lilac test` looks for it there.
+//
+// A panic has to work when nothing else does. So this allocates nothing, waits for no lock, and
+// gathers the text on the stack.
+
+using Standard.Io as Io
+using Standard.Os as Os
+using Standard.Threads as Threads
+
+private {
+    /// How far this thread is with its panic. The compiler's panic handler writes the message, a line's
+    /// end, and then the stack trace, each with a call of its own.
+    PanicPhase: either {
+        /// It writes no message.
+        None
+        /// The message comes next.
+        Begun
+        /// The message is being gathered in the text at `panic_text`.
+        Message
+        /// The line's end comes next, which is written already.
+        Written
+    }
+
+    panic_phase: thread_local PanicPhase = .None
+
+    /// The address of the text that this thread gathers, on its stack.
+    panic_text: thread_local @bit_native = 0x0
+
+    begin_panic: function () nothing {
+        panic_phase = .Begun
+    }
+
+    print_panic: function (text: Format) nothing {
+        phase: PanicPhase = panic_phase
+        panic_phase = .None
+
+        match phase {
+            .None => {
+                part: PanicText = PanicText.new()
+                part.write(text)
+                part.flush()
+            }
+            .Begun => {
+                line: PanicText = PanicText.new()
+                panic_text = @ptr_to_address(ref line as ref unknown)
+                panic_phase = .Message
+
+                name: Threads.ThreadName = Threads.current_name()
+
+                if name.is_empty() {
+                    line.write("panic: ")
+                } else {
+                    line.write($"panic in thread \"{name}\": ")
+                }
+
+                line.write(text)
+                line.write("\n")
+                panic_phase = .Written
+                line.flush()
+            }
+            .Message => {
+                // Writing the message panicked too, further down this stack. What there was of it comes first.
+                line: ref PanicText = @address_to_ptr(panic_text) as ref PanicText
+                line.write(text)
+                line.flush()
+            }
+            .Written => {
+                // The end of the line.
+            }
+        }
+    }
+
+    /// Text on its way to standard error, written when it is as much as a pipe takes at once.
+    PanicText: structure {
+        bytes: @array(@bit8, 4096)
+        count: Int
+
+        new: function () PanicText => PanicText { bytes = @array(@bit8, 4096) {}, count = 0 }
+
+        write: function (self, text: Format) nothing {
+            out: Formatter.over_terminal[PanicText](
+                ref self,
+                ref PanicText.push,
+                Io.panic_support()
+            )
+            out.write(text)
+        }
+
+        push: function (self, bytes: UnsafeSlice[Byte]) nothing {
+            index: Int = 0
+            loop if index < bytes.get_count() {
+                count: Int = fitting(
+                    bytes.slice(Range.of(index, bytes.get_count())),
+                    MOST_AT_ONCE - self.count
+                )
+
+                bytes.slice(Range.of(index, index + count)).copy_to(
+                    self.gathered(MOST_AT_ONCE),
+                    self.count
+                )
+                self.count += count
+                index += count
+
+                if index < bytes.get_count() {
+                    self.flush()
+                }
+            }
+        }
+
+        flush: function (self) nothing {
+            text: UnsafeSlice[Byte] = self.gathered(self.count)
+            self.count = 0
+            Io.write_panic(text)
+        }
+
+        gathered: function (self, count: Int) text: UnsafeSlice[Byte] {
+            text = UnsafeSlice[Byte].new(
+                ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte,
+                count
+            )
+        }
+    }
+
+    /// How many of `bytes` go where there is room for `room`: a character isn't cut in two, since a console
+    /// wants whole ones.
+    fitting: function (bytes: UnsafeSlice[Byte], room: Int) count: Int {
+        count = bytes.get_count().min(room)
+
+        if count == bytes.get_count() {
+            return
+        }
+
+        back: Int = 0
+        loop if back < 4 and back <= count {
+            if not is_inside_scalar(bytes.get(count - back)) {
+                count -= back
+                return
+            }
+
+            back += 1
+        }
+
+        // It is no text, so it may be cut anywhere.
+    }
+
+    is_inside_scalar: function (byte: Byte) Bool => @bit_and_8(byte as @bit8, 0xC0) == 0x80
+}

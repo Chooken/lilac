@@ -6,6 +6,13 @@ each can be reviewed apart from the engine. Every one is beginner
 friendly, names no engine, SDL or Slang concept, and is tested in
 `tests/standard` in Debug and Release.
 
+## A panic's first line is written at once
+
+- **What.** `panic: `, the message and the line's end go to standard error in one write, up to what a pipe takes whole (4,096 bytes, 512 on macOS), and
+  the rest after it. When writing the message panics too, what there was of it is written first; before, that was lost.
+- **Why.** They were three writes, so other threads that wrote there got in between, and `expect_panic` failed a good test.
+- **Tests.** `crates/lilac-cli/tests/files_tests_read.rs`, `tests/run/panic_in_message`, `tests/run/panic_message_no_text`.
+
 ## `Testing.tell_look`: other libraries say what they look at (23.5)
 
 - **What.** A library that has C or the system open its files says so with `Testing.tell_look(.Contents, path)`, and names its function under

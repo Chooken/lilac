@@ -108,6 +108,16 @@ standard_support: function (stream: StandardStream) support: TerminalSupport {
     }
 }
 
+// What standard error does with escape sequences, for a panic's text. A panic waits for no lock,
+// so it is plain while another thread finds that out.
+panic_support: function () support: TerminalSupport {
+    support = TerminalSupport.PLAIN
+
+    if error_support.try_lock() -> guard: Sync.MutexGuard[Optional[TerminalSupport]] {
+        support = detected_error_support(ref guard.value())
+    }
+}
+
 private {
 
     /// What standard error supports: `.None` until it is first written.

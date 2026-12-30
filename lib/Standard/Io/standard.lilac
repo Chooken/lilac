@@ -26,6 +26,15 @@ standard_output: function () writer: Writer {
 /// system call and a message is out before a crash.
 standard_error: function () Writer => Writer.over[StandardError](ref standard_error_target, ref error_table)
 
+// Writes part of a panic's text to standard error, in one write. What goes wrong is dropped: there is
+// nowhere left to say it.
+write_panic: function (text: UnsafeSlice[Byte]) nothing {
+    file: File.standard_error()
+    file.write_bytes(text) else {
+        return
+    }
+}
+
 /// Writes out what standard output holds. `Standard.Runtime`'s `@exit`
 /// and `Process.exit` call it. While another thread holds standard
 /// output, it skips the flush and the text is lost, as in C: waiting

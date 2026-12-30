@@ -1,0 +1,20 @@
+// build-arg: --stack-traces=off
+// expect-exit: 101
+// expect-stderr: panic: half of
+// expect-stderr: panic while writing a panic message
+// A value that panics while a panic's message is gathered: what there was of
+// the message is written all the same.
+
+using Standard
+
+Broken: structure {
+    @format: function (self, out: ref Formatter) nothing {
+        out.write_bytes("half of")
+        @panic("no format today")
+    }
+}
+
+main: function () nothing {
+    broken: Broken = Broken {}
+    @panic($"{broken} it")
+}

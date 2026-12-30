@@ -1,0 +1,18 @@
+// expect-exit: 101
+// A message of bytes that are no text, and more of them than are written at
+// once: it is written, wherever it has to be cut.
+
+using Standard
+using Standard.Collections
+
+main: function () nothing {
+    bytes: List[Byte] = List[Byte].new()
+
+    index: Int = 0
+    loop if index < 20000 {
+        bytes.add(0x80)
+        index += 1
+    }
+
+    @panic(bytes.get_unsafe_slice())
+}

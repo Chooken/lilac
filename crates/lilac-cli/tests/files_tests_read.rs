@@ -900,9 +900,14 @@ test "a panic it expects while others talk" {
     number: Int = 7
     expect_panic($"{number} is {number} and no more")
 
-    // The panic's own text is many writes.
-    talkers.join()
+    // They still talk, and go on until the program ends.
     fail_with("7 is 7 and no more")
+}
+
+test "a panic whose message takes several writes" {
+    long: String = String.repeat("a€b", 4000)
+    expect_panic(long)
+    fail_with(long)
 }
 
 test "a path too long to say whole" {
@@ -927,7 +932,7 @@ fn marks_of_threads_stay_whole() {
     let dir = project("threads", THREADS);
     for _ in 0..5 {
         let (ran, failed) = run(&dir, &sysroot, &["--all"]);
-        assert_eq!((ran.len(), failed.len()), (3, 0), "{failed:?}");
+        assert_eq!((ran.len(), failed.len()), (4, 0), "{failed:?}");
     }
 
     let exe = format!("build/debug/threads-test{}", std::env::consts::EXE_SUFFIX);
@@ -955,5 +960,5 @@ fn marks_of_threads_stay_whole() {
     for _ in 0..5 {
         assert!(marks("0") == wanted, "some marks got mixed");
     }
-    assert_eq!(marks("2"), ["long "]);
+    assert_eq!(marks("3"), ["long "]);
 }

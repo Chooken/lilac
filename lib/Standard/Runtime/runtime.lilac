@@ -51,12 +51,8 @@ using Standard.Testing as Testing
         return
     }
     Io.run_exit_hooks()
-    name: Threads.ThreadName = Threads.current_name()
-    if name.is_empty() {
-        Io.print_error("panic: ")
-    } else {
-        Io.print_error($"panic in thread \"{name}\": ")
-    }
+    // Written with the message, in one write.
+    begin_panic()
 }
 
 /// Panic messages and stack traces go to standard error. A message is a
@@ -68,7 +64,7 @@ using Standard.Testing as Testing
         return
     }
     Io.run_exit_hooks()
-    Io.print_error(text)
+    print_panic(text)
 }
 
 /// A shared library the program has loaded (`load`). A Lilac library

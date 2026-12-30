@@ -636,12 +636,17 @@
   `Walk::report_thread_kept` the `E080` of a reference stored where a
   parameter points. A native Linux thread's block is sized at run time
   (`@thread_local_size`), the main thread's from the module
-  (`Lower::thread_local_bytes`). `Standard` keeps two:
+  (`Lower::thread_local_bytes`). `Standard` keeps few, such as
   `Os.current_thread_id`'s answer and `Threads`' name.
 - `@panic_head` (optional platform hook, `lilac_hir::PANIC_HEAD_HOOK`)
   writes a panic message's start in place of `panic: `; `Standard`'s adds
   the thread's name, and `lilac test` accepts both (`test.rs`,
   `wrote_panic`).
+- `Standard`'s panic text is `lib/Standard/panic_text.lilac`: the first line, from `panic: ` to its end, is one write (as much as
+  a pipe takes whole), gathered on the stack with no allocation and no lock, since threads that write to standard error would get into it
+  and `lilac test` looks for that line. It goes by the order in which `panic_runtime` calls the hooks: head, message, line end.
+  A second panic in the message writes what there was of it first (`panic_text` has its address).
+  `tests/files_tests_read.rs` has six threads talking while a test panics.
 - `@trace_site(depth)` (`Intrinsic::TraceSite`, the runtime function
   `.lilac.trace_site`) is line `depth` of the stack trace a panic there
   would write, a data constant's `@byte_buffer`, or empty past the last
