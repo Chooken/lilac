@@ -130,7 +130,7 @@ Most of it [is done](roadmap-done.md). What is left:
 
 The plan is `docs/code-api-plan.md`. Waffle's visual editor has a lexer, a parser, a guess at types and an
 interpreter of its own, because it can't ask. The whole tree of a file is there (32.1), what it means (32.2), and a function can be
-tried (32.5). Waffle's tools use it (32.7). What is left are changes (L).
+tried (32.5). A mistake costs only what it is in (32.8). Waffle's tools use it (32.7). What is left are changes (L).
 
 ---
 

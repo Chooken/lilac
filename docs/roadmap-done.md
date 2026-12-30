@@ -3444,6 +3444,35 @@ statement made last, how often each went by, and where it stopped. It is for an 
   (`noted_code`, `noted_build`) become 60 that say where the cards are.
 - **Also:** an `Optional[T]` had a `@format` whatever `T` was, so asking first was no use (`docs/standard-changes.md`).
 
+### 32.8 One mistake is one error (M)
+
+**Done** (2026-12-30). What the parser drops after a mistake is gone from Waffle's cards. Now a mistake costs what it is in.
+
+- **A missing condition** (`if {`, `if a > {`, `loop if {`, `match {`) and **a mistake in an arm** (`1 -> 2`, `1, 2 => z()`, two captures) are one error
+  each. The block or the body is read, and so is all behind it.
+- **A missing `}`** ends its block where a line is further out than the block's own, so the next function is whole. How far in lines
+  begin counts only in a file with more braces of one kind than of the other.
+- **Beyond the three cases:** a missing `{`, a brace too many, a wrong header (`f: function (n: Int nothing {`), a missing `=` or `,`, a hole
+  in a text that nobody closed.
+- **Measured** with 47,278 made-up mistakes, some in every file here (`crates/lilac-parse/tests/mistakes.rs`):
+
+| | before | now |
+| --- | --- | --- |
+| errors for each mistake | 2.9 | 0.9 |
+| mistakes with several errors | 22,744 | 1,881 |
+| statements, arms and declarations lost before or behind it | 132,730 | 3,403 |
+| what is around it and gone (its `if`, its function) | 30,558 | 8,832 |
+
+  Some mistakes are right programs, so there is less than one error for each. 149 have more errors than before, nearly all of them one, and 610 lose more, mostly one
+  thing on the line of the mistake: the parser used to go on in the middle of that line, which was luck when it
+  helped and gave many errors when it didn't.
+- **How others do it.** [rust-analyzer](https://raw.githubusercontent.com/rust-lang/rust-analyzer/master/crates/parser/src/grammar/expressions/atom.rs)
+  reads an arm's body after a wrong pattern, and [its author](https://matklad.github.io/2023/05/21/resilient-ll-parsing-tutorial.html) says which
+  tokens to stop at. [Swift](https://raw.githubusercontent.com/swiftlang/swift-syntax/main/Sources/SwiftParser/Parser.swift) looks at
+  the indentation of a `}`, but only once its `{` is missing. [rustc](https://doc.rust-lang.org/nightly/nightly-rustc/src/rustc_parse/lexer/diagnostics.rs.html)
+  uses indentation only to say which brace it is. [Bridge parsing](https://eelcovisser.org/publications/2009/JongeNKV09.pdf) finds blocks by layout,
+  which is what `braces.rs` does.
+
 ---
 
 ## Stage 33: Profiling

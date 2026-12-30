@@ -118,8 +118,10 @@ test "a file's code is a tree, whatever is wrong in it" {
     expect_equal(statements.read(4).lanes().get_count(), 2)
 
     last: Node = declared.read(declared.get_count() - 1)
-    expect(last.get_kind() == .Error)
-    expect_equal(tree.functions().get_count(), 2)
+    // A mistake in front of a function's body leaves a function.
+    expect(last.get_kind() == .Function)
+    expect_equal(last.get_name(), "broken")
+    expect_equal(tree.functions().get_count(), 3)
     remove_project(folder)
 }
 
@@ -260,7 +262,8 @@ test "code that is in no file is read at once" {
     expect(found.read(1).get_kind() == .Loop)
 
     file: CodeTree = reader.read_file(HOUSE)
-    expect_equal(file.functions().get_count(), 2)
+    expect_equal(file.functions().get_count(), 3)
+    expect(reader.read_file("5 6").root().children().read(0).get_kind() == .Error)
     expect_equal(reader.read_file("").root().children().get_count(), 0)
 
     // A tree of loose code has nothing to do with another one.

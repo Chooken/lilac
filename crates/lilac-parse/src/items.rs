@@ -11,6 +11,8 @@ use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_lex::{Token, TokenKind};
 use lilac_span::Span;
 
+use crate::expr::starts_expression;
+use crate::types::starts_type;
 use crate::{join_spans, Parser};
 
 /// What a declaration writes in brackets (`[T, N: Int]`), in order.
@@ -29,8 +31,18 @@ impl Parser {
         in_object: bool,
     ) -> Result<Item, ErrorGuaranteed> {
         let first = self.pos;
-        let item = self.parse_item_body(diags, in_object)?;
+        let before = std::mem::replace(&mut self.item_recoveries, self.recoveries);
+        let is_wrong = std::mem::replace(&mut self.header_is_wrong, false);
+        let item = self.parse_item_body(diags, in_object);
+        self.item_recoveries = before;
+        let is_wrong = std::mem::replace(&mut self.header_is_wrong, is_wrong);
+        let item = item?;
         self.item_done(&item, first);
+        if is_wrong {
+            let is_function = matches!(item.kind, ItemKind::Func(_));
+            self.failed_header = Some((item.name, is_function));
+            return Ok(self.error_item(first));
+        }
         Ok(item)
     }
 
@@ -88,7 +100,7 @@ impl Parser {
     fn parse_test(&mut self, diags: &mut lilac_error::Diags) -> Result<Item, ErrorGuaranteed> {
         let keyword = self.bump();
         let literal = self.bump();
-        self.done(NodeKind::Text, self.pos - 1);
+        self.done(NodeKind::Text, self.last_read());
         self.part(Part::Name);
         let name = match String::from_utf8(literal.bytes) {
             Ok(name) if !name.trim().is_empty() && !name.contains(char::is_control) => name,
@@ -125,7 +137,41 @@ impl Parser {
     ) -> Result<Item, ErrorGuaranteed> {
         let (name, name_span) = self.parse_item_name(diags)?;
         let generics = self.parse_generic_params(diags)?;
-        self.expect(diags, TokenKind::Colon, "`:` after declaration name")?;
+        if let Err(failed) = self.expect(diags, TokenKind::Colon, "`:` after declaration name") {
+            // Only it is missing before a word that says what is declared.
+            let next = self.peek();
+            let is_kind = matches!(
+                next.kind,
+                TokenKind::KwFunction
+                    | TokenKind::KwStructure
+                    | TokenKind::KwEither
+                    | TokenKind::KwAlias
+                    | TokenKind::KwExtern
+                    | TokenKind::KwExport
+            );
+            if !is_kind || next.newline_before {
+                return Err(failed);
+            }
+            self.wrong_header();
+        }
+        let is_kind = |token: &Token| {
+            starts_type(token.kind)
+                || matches!(
+                    token.kind,
+                    TokenKind::KwStructure
+                        | TokenKind::KwEither
+                        | TokenKind::KwAlias
+                        | TokenKind::KwExtern
+                )
+        };
+        if !is_kind(self.peek()) && !matches!(self.peek().kind, TokenKind::Eq | TokenKind::FatArrow)
+        {
+            self.pass_extra(diags, "a type", is_kind);
+        }
+        if matches!(self.peek().kind, TokenKind::LBrace | TokenKind::RBrace) {
+            self.failed_header = Some((name, false));
+            return Err(Self::expected(diags, self.peek(), "a type"));
+        }
         let mut kind_token = self.bump();
         let thread_local = self
             .marks_thread_local(&kind_token)
@@ -496,7 +542,7 @@ impl Parser {
         if kind_token.kind == TokenKind::KwEither {
             self.parse_either(diags, name, name_span, generic_params, false)
         } else {
-            let first = self.pos - 1;
+            let first = self.last_read();
             let mut ty = self.parse_type_starting(diags, kind_token)?;
             self.done(NodeKind::Type, first);
             self.part(Part::Type);
@@ -610,8 +656,13 @@ impl Parser {
             let name = format!("@{}", ident.text);
             return Ok((name, join_spans(at.span, ident.span)));
         }
+        if self.peek().kind == TokenKind::Colon && self.peek_at(1).kind == TokenKind::KwFunction {
+            Self::expected(diags, self.peek(), "declaration name");
+            self.wrong_header();
+            return Ok((String::new(), self.peek().span));
+        }
         let ident = self.expect(diags, TokenKind::Ident, "declaration name")?;
-        self.name_done(self.pos - 1);
+        self.name_done(self.last_read());
         let span = ident.span;
         Ok((ident.text, span))
     }
@@ -691,7 +742,7 @@ impl Parser {
         let alias = if self.peek().kind == TokenKind::KwAs {
             self.bump();
             let name = self.expect(diags, TokenKind::Ident, "alias name after `as`")?;
-            self.done(NodeKind::Name, self.pos - 1);
+            self.done(NodeKind::Name, self.last_read());
             self.part(Part::Alias);
             end = name.span;
             Some((name.text, name.span))
@@ -736,26 +787,16 @@ impl Parser {
         what: &str,
     ) -> Result<Vec<Item>, ErrorGuaranteed> {
         let first = self.pos;
+        let recoveries = self.recoveries;
         let open = self.expect(diags, TokenKind::LBrace, &format!("`{{` to open {what}"))?;
         let mut items = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
                 return Err(Self::unclosed(diags, &open, what, self.peek()));
             }
-            let before = self.pos;
-            if let Ok(item) = self.parse_item(diags, in_object) {
-                items.push(item);
-            } else {
-                self.recover();
-                self.synchronize();
-                if self.pos == before {
-                    self.pos += 1;
-                }
-                self.done(NodeKind::Error, before);
-                items.push(self.error_item(before));
-            }
+            items.push(self.parse_item_or_skip(diags, in_object));
         }
-        self.bump();
+        self.close(diags, &open, recoveries, what);
         self.done(NodeKind::Items, first);
         Ok(items)
     }
@@ -806,7 +847,10 @@ impl Parser {
         loop {
             starts.push(self.pos);
             let keyword = self.bump();
-            let cond = self.with_struct_lit(false, |p| p.parse_expr(diags))?;
+            let cond = self.parse_head(diags, "a condition after `if`");
+            if matches!(cond, Expr::Error { .. }) {
+                self.wrong_header();
+            }
             self.part(Part::Condition);
             let items = self.parse_item_block(diags, in_object, "`if` items")?;
             self.part(Part::Body);
@@ -850,9 +894,13 @@ impl Parser {
         diags: &mut lilac_error::Diags,
     ) -> Result<Conditional, ErrorGuaranteed> {
         self.bump();
-        let scrutinee = self.with_struct_lit(false, |p| p.parse_expr(diags))?;
+        let scrutinee = self.parse_head(diags, "a value after `match`");
+        if matches!(scrutinee, Expr::Error { .. }) {
+            self.wrong_header();
+        }
         self.part(Part::Value);
         let first = self.pos;
+        let recoveries = self.recoveries;
         let open = self.expect(diags, TokenKind::LBrace, "`{` to open match arms")?;
         let mut arms = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
@@ -860,8 +908,23 @@ impl Parser {
                 return Err(Self::unclosed(diags, &open, "match", self.peek()));
             }
             let arm = self.pos;
-            let (pattern, start) = self.parse_match_pattern(diags)?;
+            let (pattern, start) = self.parse_match_pattern(diags).unwrap_or_else(|_| {
+                self.wrong_header();
+                self.skip_pattern(arm)
+            });
             let pattern_span = join_spans(start, self.prev_span());
+            let is_behind = !matches!(
+                self.peek().kind,
+                TokenKind::FatArrow | TokenKind::LBrace | TokenKind::RBrace | TokenKind::Eof
+            );
+            if is_behind && !self.peek().newline_before {
+                // Something else is behind the pattern: that is the mistake, and the items are read.
+                if !self.header_is_wrong {
+                    Self::expected(diags, self.peek(), "`=>` or `{` for match arm items");
+                }
+                self.wrong_header();
+                self.skip_on_line(arm, &[TokenKind::FatArrow]);
+            }
             let items = match self.peek().kind {
                 TokenKind::FatArrow if self.peek_at(1).kind == TokenKind::LBrace => {
                     self.bump();
@@ -897,7 +960,7 @@ impl Parser {
                 span: join_spans(start, self.prev_span()),
             });
         }
-        self.bump();
+        self.close(diags, &open, recoveries, "match");
         self.done(NodeKind::Arms, first);
         self.part(Part::Body);
         let els = if self.peek().kind == TokenKind::KwElse {
@@ -920,26 +983,16 @@ impl Parser {
         diags: &mut lilac_error::Diags,
     ) -> Result<Vec<Item>, ErrorGuaranteed> {
         let first = self.pos;
+        let recoveries = self.recoveries;
         let open = self.expect(diags, TokenKind::LBrace, "`{` to open structure body")?;
         let mut members = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
                 return Err(Self::unclosed(diags, &open, "structure body", self.peek()));
             }
-            let before = self.pos;
-            if let Ok(item) = self.parse_item(diags, true) {
-                members.push(item);
-            } else {
-                self.recover();
-                self.synchronize();
-                if self.pos == before {
-                    self.pos += 1;
-                }
-                self.done(NodeKind::Error, before);
-                members.push(self.error_item(before));
-            }
+            members.push(self.parse_item_or_skip(diags, true));
         }
-        self.bump();
+        self.close(diags, &open, recoveries, "structure body");
         self.done(NodeKind::Members, first);
         self.part(Part::Body);
         Ok(members)
@@ -974,6 +1027,7 @@ impl Parser {
         diags: &mut lilac_error::Diags,
     ) -> Result<(Vec<EnumVariant>, Vec<Item>), ErrorGuaranteed> {
         let first = self.pos;
+        let recoveries = self.recoveries;
         let open = self.expect(diags, TokenKind::LBrace, "`{` to open either body")?;
         let mut variants = Vec::new();
         let mut members = Vec::new();
@@ -981,106 +1035,200 @@ impl Parser {
             if self.peek().kind == TokenKind::Eof {
                 return Err(Self::unclosed(diags, &open, "either body", self.peek()));
             }
-            let is_member = self.at_enum_member();
+            let is_nameless = self.peek().kind == TokenKind::Colon
+                && self.peek_at(1).kind == TokenKind::KwFunction;
+            let is_member = is_nameless || self.at_enum_member();
             if is_member {
-                let before = self.pos;
-                if let Ok(item) = self.parse_item(diags, true) {
-                    members.push(item);
-                } else {
-                    self.recover();
-                    self.synchronize();
-                    if self.pos == before {
-                        self.pos += 1;
-                    }
-                    self.done(NodeKind::Error, before);
-                    members.push(self.error_item(before));
+                members.push(self.parse_item_or_skip(diags, true));
+                continue;
+            }
+            let (before, place) = (self.pos, self.place());
+            if self
+                .parse_variant(diags, &mut variants, &mut members)
+                .is_err()
+            {
+                self.recover();
+                self.synchronize(diags, before);
+                if self.place() == place {
+                    self.step();
                 }
-                continue;
+                self.done(NodeKind::Error, before);
             }
-            let doc = self.peek().doc.clone();
-            let start = self.pos;
-            let ident = self.expect(diags, TokenKind::Ident, "variant name")?;
-            let name_span = ident.span;
-            self.name_done(start);
-            // `name: function (…) … { … }` is a method, never a payload: a
-            // function payload is a `ref function`.
-            if self.peek().kind == TokenKind::Colon && self.peek_at(1).kind == TokenKind::KwFunction
-            {
-                self.bump();
-                self.bump();
-                let decl = self.parse_func_rest(diags, Form::Code, Vec::new())?;
-                self.done(NodeKind::Function, start);
-                members.push(Item {
-                    doc,
-                    name: ident.text,
-                    kind: ItemKind::Func(Arc::new(decl)),
-                    span: join_spans(name_span, self.prev_span()),
-                });
-                continue;
-            }
-            let payload = if self.peek().kind == TokenKind::Colon {
-                self.bump();
-                let ty = self.parse_type(diags);
-                self.part(Part::Type);
-                Some(ty)
-            } else {
-                None
-            };
-            // `NAME: Type => value` is a constant, not a variant.
-            if let Some(ty) = payload
-                .as_ref()
-                .filter(|_| self.peek().kind == TokenKind::FatArrow)
-            {
-                self.bump();
-                let value = self.parse_expr(diags)?;
-                self.part(Part::Value);
-                self.done(NodeKind::Constant, start);
-                let mut item =
-                    Self::const_item(diags, ident.text, name_span, &[], ty.clone(), value, true)?;
-                item.doc = doc;
-                members.push(item);
-                continue;
-            }
-            // `QUIT = 0x100`: the variant's tag number.
-            let tag = if self.peek().kind == TokenKind::Eq {
-                self.bump();
-                let tag = self.parse_expr(diags)?;
-                self.part(Part::Value);
-                Some(tag)
-            } else {
-                None
-            };
-            let end = tag.as_ref().map_or_else(
-                || payload.as_ref().map_or(name_span, |ty| ty.span),
-                Expr::span,
-            );
-            self.done(NodeKind::Variant, start);
-            variants.push(EnumVariant {
-                doc,
-                name: ident.text,
-                payload,
-                tag: tag.map(Arc::new),
-                span: join_spans(name_span, end),
-                name_span,
-            });
             if self.peek().kind == TokenKind::Comma {
                 self.bump();
             }
         }
-        self.bump();
+        self.close(diags, &open, recoveries, "either body");
         self.done(NodeKind::Members, first);
         self.part(Part::Body);
         Ok((variants, members))
     }
 
-    pub(crate) fn parse_func_rest(
+    /// A variant, or a method or constant that begins like one.
+    fn parse_variant(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+        variants: &mut Vec<EnumVariant>,
+        members: &mut Vec<Item>,
+    ) -> Result<(), ErrorGuaranteed> {
+        let doc = self.peek().doc.clone();
+        let start = self.pos;
+        let ident = self.expect(diags, TokenKind::Ident, "variant name")?;
+        let name_span = ident.span;
+        self.name_done(start);
+        // `name: function (…) … { … }` is a method, never a payload: a
+        // function payload is a `ref function`.
+        if self.peek().kind == TokenKind::Colon && self.peek_at(1).kind == TokenKind::KwFunction {
+            self.bump();
+            self.bump();
+            let around = std::mem::replace(&mut self.header_is_wrong, false);
+            let decl = self.parse_func_rest(diags, Form::Code, Vec::new());
+            let is_wrong = std::mem::replace(&mut self.header_is_wrong, around);
+            let decl = decl?;
+            self.done(NodeKind::Function, start);
+            if is_wrong {
+                self.failed_header = Some((ident.text, true));
+                members.push(self.error_item(start));
+                return Ok(());
+            }
+            members.push(Item {
+                doc,
+                name: ident.text,
+                kind: ItemKind::Func(Arc::new(decl)),
+                span: join_spans(name_span, self.prev_span()),
+            });
+            return Ok(());
+        }
+        let payload = if self.peek().kind == TokenKind::Colon {
+            self.bump();
+            let ty = self.parse_type(diags);
+            self.part(Part::Type);
+            Some(ty)
+        } else {
+            None
+        };
+        // `NAME: Type => value` is a constant, not a variant.
+        if let Some(ty) = payload
+            .as_ref()
+            .filter(|_| self.peek().kind == TokenKind::FatArrow)
+        {
+            self.bump();
+            let value = self.parse_expr(diags)?;
+            self.part(Part::Value);
+            self.done(NodeKind::Constant, start);
+            let mut item =
+                Self::const_item(diags, ident.text, name_span, &[], ty.clone(), value, true)?;
+            item.doc = doc;
+            members.push(item);
+            return Ok(());
+        }
+        // `QUIT = 0x100`: the variant's tag number.
+        let tag = if self.peek().kind == TokenKind::Eq {
+            self.bump();
+            let tag = self.parse_expr(diags)?;
+            self.part(Part::Value);
+            Some(tag)
+        } else {
+            None
+        };
+        let end = tag.as_ref().map_or_else(
+            || payload.as_ref().map_or(name_span, |ty| ty.span),
+            Expr::span,
+        );
+        self.done(NodeKind::Variant, start);
+        variants.push(EnumVariant {
+            doc,
+            name: ident.text,
+            payload,
+            tag: tag.map(Arc::new),
+            span: join_spans(name_span, end),
+            name_span,
+        });
+        Ok(())
+    }
+
+    /// Whether something stands between a function's outs and the body that begins on this line. A value
+    /// there is the body, and its `=>` is missing.
+    fn is_behind_outs(&self) -> bool {
+        if matches!(
+            self.peek().kind,
+            TokenKind::LBrace | TokenKind::FatArrow | TokenKind::KwIf | TokenKind::KwMatch
+        ) {
+            return false;
+        }
+        for ahead in 0.. {
+            let token = self.peek_at(ahead);
+            if token.newline_before || token.kind == TokenKind::Eof {
+                break;
+            }
+            match token.kind {
+                TokenKind::FatArrow => return true,
+                TokenKind::LBrace => return self.peek_at(ahead + 1).newline_before,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// Notes a mistake before the body of a declaration, which is read on.
+    fn wrong_header(&mut self) {
+        self.recover();
+        self.header_is_wrong = true;
+    }
+
+    /// Skips what is wrong in a list of parameters, from the one that began at `first`: up to the `,` or `)`
+    /// behind it, or to where the list must have ended.
+    fn skip_in_params(&mut self, first: usize, indent: u8) {
+        let begin = self.pos;
+        let mut depth = 0usize;
+        loop {
+            let token = self.peek();
+            match token.kind {
+                TokenKind::Eof
+                | TokenKind::LBrace
+                | TokenKind::RBrace
+                | TokenKind::KwNothing
+                | TokenKind::KwElse => break,
+                TokenKind::FatArrow if self.peek_at(1).kind != TokenKind::RParen => break,
+                TokenKind::Comma | TokenKind::RParen if depth == 0 => break,
+                TokenKind::LParen | TokenKind::LBracket => depth += 1,
+                TokenKind::RParen | TokenKind::RBracket => depth = depth.saturating_sub(1),
+                _ if self.pos > first && self.is_past(indent) => break,
+                _ => {}
+            }
+            self.step();
+        }
+        self.done(NodeKind::Error, begin);
+    }
+
+    /// A function's `(…)`, and whether it ends in `...`. `indent` is how far in the declaration's line begins.
+    fn parse_params(
         &mut self,
         diags: &mut lilac_error::Diags,
         form: Form,
-        generic_params: Vec<String>,
-    ) -> Result<FuncDecl, ErrorGuaranteed> {
-        let is_extern = form != Form::Code;
-        let open = self.expect(diags, TokenKind::LParen, "`(` to open parameter list")?;
+        indent: u8,
+    ) -> Result<(Vec<Param>, bool), ErrorGuaranteed> {
+        if self.peek().kind != TokenKind::LParen && self.peek_at(1).kind == TokenKind::LParen {
+            let starts = |token: &Token| token.kind == TokenKind::LParen;
+            if self.pass_extra(diags, "`(` to open parameter list", starts) {
+                self.wrong_header();
+            }
+        }
+        let open = match self.expect(diags, TokenKind::LParen, "`(` to open parameter list") {
+            Ok(open) => open,
+            Err(failed) => {
+                let next = self.peek();
+                let is_there = matches!(
+                    next.kind,
+                    TokenKind::Ident | TokenKind::KwSelf | TokenKind::RParen | TokenKind::KwNothing
+                );
+                if !is_there || next.newline_before {
+                    return Err(failed);
+                }
+                self.wrong_header();
+                next_or_end(&self.eof, self.tokens.get(self.pos))
+            }
+        };
         let mut params = Vec::new();
         let mut variadic = false;
         while self.peek().kind != TokenKind::RParen {
@@ -1103,19 +1251,81 @@ impl Parser {
             if self.peek().kind == TokenKind::Eof {
                 return Err(Self::unclosed(diags, &open, "parameter list", self.peek()));
             }
-            params.push(self.parse_param(diags)?);
-            self.part(Part::Parameter);
-            if self.peek().kind == TokenKind::Comma {
-                self.bump();
-            } else if self.peek().kind != TokenKind::RParen {
-                return Err(Self::expected(
-                    diags,
-                    self.peek(),
-                    "`,` or `)` in parameter list",
-                ));
+            if self.header_is_wrong && self.is_past(indent) {
+                break;
             }
+            let first = self.pos;
+            let recoveries = self.recoveries;
+            let is_param = |token: &Token| {
+                token.kind == TokenKind::At || Self::is_anonymous_param(token, token)
+            };
+            if !is_param(self.peek()) && self.pass_extra(diags, "parameter name", is_param) {
+                self.wrong_header();
+            }
+            if let Ok(param) = self.parse_param(diags) {
+                params.push(param);
+                self.part(Part::Parameter);
+            } else {
+                self.wrong_header();
+            }
+            if self.peek().kind == TokenKind::RParen {
+                break;
+            }
+            if self.peek().kind != TokenKind::Comma {
+                if self.recoveries == recoveries && !self.header_is_wrong {
+                    Self::expected(diags, self.peek(), "`,` or `)` in parameter list");
+                }
+                self.wrong_header();
+                if self.peek().kind == TokenKind::Ident
+                    && self.peek_at(1).kind == TokenKind::Colon
+                    && !self.peek().newline_before
+                    && self.pos > first
+                {
+                    continue;
+                }
+                self.skip_in_params(first, indent);
+                if self.peek().kind != TokenKind::Comma {
+                    break;
+                }
+            }
+            self.bump();
         }
-        self.bump();
+        if self.peek().kind == TokenKind::RParen {
+            self.bump();
+        }
+        Ok((params, variadic))
+    }
+
+    pub(crate) fn parse_func_rest(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+        form: Form,
+        generic_params: Vec<String>,
+    ) -> Result<FuncDecl, ErrorGuaranteed> {
+        let is_extern = form != Form::Code;
+        let indent = self.line_indent(self.pos.saturating_sub(1));
+        let (params, variadic) = self.parse_params(diags, form, indent)?;
+        // The rest of the declaration is missing, too.
+        let is_over = self.peek().kind == TokenKind::Eof || self.is_past(indent);
+        if self.header_is_wrong && is_over && self.peek().kind != TokenKind::LBrace {
+            return Ok(FuncDecl {
+                generic_params,
+                generic_spans: Vec::new(),
+                generic_types: Vec::new(),
+                params,
+                returns: Vec::new(),
+                failures: None,
+                never: false,
+                body: None,
+                is_extern,
+                is_export: false,
+                link_name: None,
+                variadic,
+                assembly: None,
+                implicit: 0,
+                closures: Vec::new(),
+            });
+        }
         let never = self.parse_never(diags)?;
         let (returns, failures) = if never {
             (Vec::new(), None)
@@ -1125,6 +1335,13 @@ impl Parser {
         let (body, assembly, closures) = if form == Form::Assembly {
             (None, Some(self.parse_assembly_lines(diags)?), Vec::new())
         } else {
+            if !is_extern && !self.header_is_wrong && self.is_behind_outs() {
+                Self::expected(diags, self.peek(), "`{` or `=>` for function body");
+                self.wrong_header();
+            }
+            if self.header_is_wrong {
+                self.skip_on_line(self.pos.saturating_sub(1), &[TokenKind::FatArrow]);
+            }
             let (body, closures) = self.with_closures(|p| p.parse_func_body(diags, is_extern));
             (body?, None, closures)
         };
@@ -1149,7 +1366,10 @@ impl Parser {
     }
 
     /// What `parse`, which reads a body, gives, with the closures in it.
-    fn with_closures<T>(&mut self, parse: impl FnOnce(&mut Self) -> T) -> (T, Vec<Closure>) {
+    pub(crate) fn with_closures<T>(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> T,
+    ) -> (T, Vec<Closure>) {
         let outer = std::mem::take(&mut self.closures);
         let parsed = parse(self);
         (parsed, std::mem::replace(&mut self.closures, outer))
@@ -1166,7 +1386,7 @@ impl Parser {
         let mut lines = Vec::new();
         while self.peek().kind == TokenKind::StringLit {
             let token = self.bump();
-            self.done(NodeKind::Text, self.pos - 1);
+            self.done(NodeKind::Text, self.last_read());
             match String::from_utf8(token.bytes) {
                 Ok(text) if !text.contains(['\0', '\n', '\r']) => lines.push(AssemblyLine {
                     text,
@@ -1224,13 +1444,18 @@ impl Parser {
             TokenKind::LBrace => Ok(Some(FuncBody::Block(self.parse_block(diags)?))),
             TokenKind::FatArrow => {
                 self.bump();
+                if self.peek().kind == TokenKind::FatArrow {
+                    self.pass_extra(diags, "expression", |token| starts_expression(token.kind));
+                }
                 Ok(Some(FuncBody::Inline(self.parse_expr(diags)?)))
             }
             // `name: function (…) …` with no body is most likely meant to
             // hold a function, which is a `ref function` (`E077`).
             _ => {
                 let found = self.peek();
-                Err(diags.emit(
+                let is_there = starts_expression(found.kind)
+                    && !self.is_past(self.line_indent(self.pos.saturating_sub(1)));
+                let failed = Err(diags.emit(
                     Diagnostic::error(
                         codes::E001,
                         format!(
@@ -1243,7 +1468,13 @@ impl Parser {
                         "a function needs a body; a field or global that holds a function \
                          is a `ref function (…) …`",
                     ),
-                ))
+                ));
+                if !is_there {
+                    return failed;
+                }
+                // Only the `=>` is missing.
+                self.recover();
+                Ok(Some(FuncBody::Inline(self.parse_expr(diags)?)))
             }
         }
     }
@@ -1277,8 +1508,7 @@ impl Parser {
         let name = match self.peek().kind {
             TokenKind::Ident | TokenKind::KwSelf => self.bump_name(),
             _ => {
-                let span = self.peek().span;
-                return Err(Self::err(diags, span, "parameter name"));
+                return Err(Self::expected(diags, self.peek(), "parameter name"));
             }
         };
         self.expect(diags, TokenKind::Colon, "`:` after parameter name")?;
@@ -1395,4 +1625,9 @@ pub(crate) enum Form {
     Extern,
     /// Lines of assembly: an `assembly` function.
     Assembly,
+}
+
+/// The token there, or the end of the file.
+fn next_or_end(end: &Token, next: Option<&Token>) -> Token {
+    next.unwrap_or(end).clone()
 }

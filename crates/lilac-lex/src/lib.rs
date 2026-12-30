@@ -181,6 +181,9 @@ pub enum TokenKind {
     LBrace,
     /// `}`.
     RBrace,
+    /// A `}` that closes nothing, or a `{` that opens nothing. Only a parser tells them from the others;
+    /// the lexer never makes one.
+    StrayBrace,
     /// `(`.
     LParen,
     /// `)`.
@@ -232,6 +235,8 @@ pub struct Token {
     /// Lilac has no statement terminator, so the parser uses this to tell
     /// `return x` (an error) from a `return` that ends its line.
     pub newline_before: bool,
+    /// How many bytes stand before it on its line, when it is the first there; 255 for more.
+    pub indent: u8,
     /// The doc comment on the lines just above this token, when it is the
     /// first token after one (the parser gives it to the declaration the
     /// token starts, and drops it anywhere else).
@@ -270,6 +275,7 @@ impl Token {
             text: text.to_owned(),
             bytes: Vec::new(),
             newline_before: false,
+            indent: 0,
             doc: None,
             unclosed: false,
         }
@@ -729,10 +735,17 @@ impl<'a> Lexer<'a> {
         let mut closed = true;
         loop {
             if self.at_eof() || self.peek() == b'\n' {
+                // The `"` that ends an f-string looks like this when the `}` of its last hole is missing, and
+                // the next line is code again either way.
+                let is_in_hole = !std::mem::take(&mut self.hole_depths).is_empty();
                 self.report(
                     start,
                     self.pos,
-                    "unterminated string literal; add a closing `\"`",
+                    if is_in_hole {
+                        "unterminated string in an f-string's hole; close it with `\"`, or the hole with `}`"
+                    } else {
+                        "unterminated string literal; add a closing `\"`"
+                    },
                 );
                 closed = false;
                 break;
@@ -1124,8 +1137,13 @@ impl<'a> Lexer<'a> {
             eof.newline_before = newline;
             return Ok(eof);
         }
+        let start = self.pos;
         self.lex_normal().map(|mut token| {
             token.newline_before = newline;
+            if newline {
+                let line = self.src[..start].rfind('\n').map_or(0, |end| end + 1);
+                token.indent = u8::try_from(start - line).unwrap_or(u8::MAX);
+            }
             token.doc = doc;
             token
         })

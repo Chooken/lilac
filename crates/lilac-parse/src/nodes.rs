@@ -35,6 +35,7 @@ impl Parser {
     /// between them, or statements. What can't be read is an error, and the rest is read on.
     pub fn parse_loose(mut self, code: Loose, diags: &mut Diags) -> Vec<ParsedNode> {
         self = self.with_nodes();
+        self.pass_strays();
         while self.peek().kind != TokenKind::Eof {
             let first = self.pos;
             self.too_deep_reported = false;
@@ -49,23 +50,46 @@ impl Parser {
             if read.is_err() {
                 self.recover();
                 match code {
-                    Loose::Values => self.synchronize_args(),
-                    Loose::Statements => self.synchronize_stmt(),
+                    Loose::Values => self.synchronize_args(0),
+                    Loose::Statements => self.synchronize_stmt(first),
                 }
-                self.pos = self.pos.max(first + 1);
+                if self.pos <= first {
+                    self.step();
+                }
                 self.done(NodeKind::Error, first);
             }
             if matches!(code, Loose::Values) && self.peek().kind == TokenKind::Comma {
                 self.bump();
             }
+            self.report_strays(diags);
+            self.item_recoveries = self.recoveries;
         }
+        self.report_strays(diags);
         self.nodes.take().unwrap_or_default()
+    }
+
+    /// Behind the last token that was read: braces that were passed over since are of nothing.
+    fn end_here(&self) -> usize {
+        let mut end = self.pos;
+        let is_stray = |at: usize| {
+            let token = self.tokens.get(at);
+            token.is_some_and(|token| token.kind == TokenKind::StrayBrace)
+        };
+        while self.braces.is_some() && end > 0 && is_stray(end - 1) {
+            end -= 1;
+        }
+        end
+    }
+
+    /// The place of the last token that was read.
+    pub(crate) fn last_read(&self) -> usize {
+        self.end_here().saturating_sub(1)
     }
 
     /// Notes that the tokens from `first` to here are a `kind`.
     pub(crate) fn done(&mut self, kind: NodeKind, first: usize) {
         // Broken code is read up to the end of the file, and that is no word of it.
-        let end = self.pos.min(self.tokens.len());
+        let end = self.end_here().min(self.tokens.len());
         let is_end = |token: &Token| token.kind == TokenKind::Eof;
         let end = end - usize::from(self.tokens[..end].last().is_some_and(is_end));
         if let Some(nodes) = &mut self.nodes {
@@ -82,7 +106,7 @@ impl Parser {
 
     /// Says what the node that ends here is to the one around it.
     pub(crate) fn part(&mut self, part: Part) {
-        let end = index(self.pos);
+        let end = index(self.end_here());
         if let Some(last) = self.nodes.as_mut().and_then(|nodes| nodes.last_mut()) {
             if last.end == end {
                 last.part = part;
@@ -99,7 +123,7 @@ impl Parser {
     /// Takes a token that is such a name.
     pub(crate) fn bump_name(&mut self) -> Token {
         let token = self.bump();
-        self.name_done(self.pos - 1);
+        self.name_done(self.last_read());
         token
     }
 

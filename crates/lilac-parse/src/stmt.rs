@@ -5,7 +5,7 @@ use lilac_ast::{
     PatternLiteral, Stmt, Type, TypeShape,
 };
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
-use lilac_lex::TokenKind;
+use lilac_lex::{Token, TokenKind};
 use lilac_span::Span;
 
 use crate::expr::{starts_expression, type_expr};
@@ -34,6 +34,7 @@ impl Parser {
         let first = self.pos;
         let open = self.expect(diags, TokenKind::LBrace, "`{` to open block")?;
         let recoveries_at_entry = self.recoveries;
+        let in_head = std::mem::replace(&mut self.in_head, false);
         let mut stmts = Vec::new();
         loop {
             if self.peek().kind == TokenKind::RBrace {
@@ -49,32 +50,115 @@ impl Parser {
                 if self.recoveries > recoveries_at_entry {
                     break;
                 }
+                self.in_head = in_head;
                 return Err(Self::unclosed(diags, &open, "block", self.peek()));
             }
-            let before = self.pos;
-            if let Ok(stmt) = self.parse_stmt(diags) {
-                stmts.push(stmt);
-            } else {
-                self.recover();
-                let span = self.error_span(before);
-                if self.peek().kind != TokenKind::RBrace && self.peek().kind != TokenKind::Eof {
-                    self.synchronize_stmt();
-                    if self.pos == before {
-                        self.pos += 1;
-                    }
-                }
-                self.done(NodeKind::Error, before);
-                stmts.push(Stmt::Error { span });
-            }
+            stmts.push(self.parse_stmt_or_skip(diags));
         }
+        self.in_head = in_head;
         if self.peek().kind == TokenKind::RBrace {
-            self.bump();
+            self.close(diags, &open, recoveries_at_entry, "block");
         }
         self.done(NodeKind::Block, first);
         Ok(Block {
             stmts,
             span: join_spans(open.span, self.prev_span()),
         })
+    }
+
+    /// The next statement, or what is there in its place, up to where one may start again.
+    fn parse_stmt_or_skip(&mut self, diags: &mut lilac_error::Diags) -> Stmt {
+        let (before, place) = (self.pos, self.place());
+        let (kind, span) = (self.peek().kind, self.peek().span);
+        if matches!(kind, TokenKind::FStrMid | TokenKind::FStrEnd) && self.had_errors {
+            // The rest of a text whose hole went wrong.
+            self.step();
+            self.done(NodeKind::Error, before);
+            return Stmt::Error { span };
+        }
+        if kind == TokenKind::KwElse && self.missing_brace().is_none() {
+            // Of an `if` that went wrong, or of none.
+            if self.is_block_else() {
+                if self.recoveries == self.item_recoveries {
+                    Self::expected(diags, self.peek(), "expression");
+                }
+                self.recover();
+                self.step();
+                self.done(NodeKind::Error, before);
+                return Stmt::Error { span };
+            }
+        }
+        let starts = |token: &Token| starts_stmt(token.kind);
+        if kind == TokenKind::Comma && self.peek().newline_before && starts(self.peek_at(1)) {
+            // Before a statement that is right.
+            if self.recoveries == self.item_recoveries {
+                Self::expected(diags, self.peek(), "expression");
+            }
+            self.recover();
+            self.step();
+            self.done(NodeKind::Error, before);
+            return Stmt::Error { span };
+        }
+        if !starts_stmt(kind) && self.pass_extra(diags, "expression", starts) {
+            return Stmt::Error { span };
+        }
+        let recoveries = self.recoveries;
+        if let Ok(stmt) = self.parse_stmt(diags) {
+            let next = self.peek();
+            let is_behind = !next.newline_before
+                && !matches!(
+                    next.kind,
+                    TokenKind::RBrace | TokenKind::KwElse | TokenKind::Eof
+                );
+            if self.recoveries > recoveries && is_behind {
+                // The rest of the line of a mistake.
+                let first = self.pos;
+                self.synchronize_stmt(first);
+                self.done(NodeKind::Error, first);
+            }
+            return stmt;
+        }
+        self.recover();
+        self.synchronize_stmt(before);
+        if self.place() == place && !matches!(self.peek().kind, TokenKind::RBrace | TokenKind::Eof)
+        {
+            self.step();
+        }
+        self.done(NodeKind::Error, before);
+        let span = if self.pos == before {
+            self.peek().span
+        } else {
+            self.error_span(before)
+        };
+        Stmt::Error { span }
+    }
+
+    /// The condition of an `if`, or the value of a `match`, up to the `{` behind it. When it can't be read
+    /// or isn't there, it is an error, and what is in the braces is read all the same.
+    pub(crate) fn parse_head(&mut self, diags: &mut lilac_error::Diags, what: &str) -> Expr {
+        let before = self.pos;
+        let span = self.peek().span;
+        let read = if starts_expression(self.peek().kind) {
+            let outer = std::mem::replace(&mut self.in_head, true);
+            let head = self.with_struct_lit(false, |p| p.parse_expr(diags));
+            self.in_head = outer;
+            head.ok()
+        } else {
+            Self::expected(diags, self.peek(), what);
+            None
+        };
+        if let Some(head) = read {
+            return head;
+        }
+        self.recover();
+        self.skip_on_line(before, &[]);
+        Expr::Error {
+            span: if self.pos == before {
+                span
+            } else {
+                self.error_span(before)
+            },
+        }
     }
 
     pub(crate) fn parse_stmt(
@@ -150,9 +234,15 @@ impl Parser {
     ) -> Result<Stmt, ErrorGuaranteed> {
         let keyword = self.bump();
         let recoveries = self.recoveries;
-        let cond = self.with_struct_lit(false, |p| p.parse_expr(diags))?;
+        let first = self.pos;
+        let cond = self.parse_head(diags, "a condition after `if`");
         self.part(Part::Condition);
-        let captures = self.parse_captures(diags, Part::Capture)?;
+        let captures = self
+            .parse_captures(diags, Part::Capture)
+            .unwrap_or_else(|_| {
+                self.recover();
+                Vec::new()
+            });
         if self.peek().kind != TokenKind::LBrace {
             // An `if` still waiting for its block (mid-edit): keep it with
             // an empty one, so its condition is checked (and completes).
@@ -161,6 +251,9 @@ impl Parser {
                 Self::expected(diags, self.peek(), "`{` after `if` condition");
                 self.recover();
             }
+            self.skip_on_line(first, &[]);
+        }
+        if self.peek().kind != TokenKind::LBrace {
             let end = self.prev_span();
             return Ok(Stmt::If {
                 cond,
@@ -177,11 +270,21 @@ impl Parser {
         let then = self.parse_block(diags)?;
         self.part(Part::Body);
         let mut else_captures = Vec::new();
+        if !self.peek().newline_before {
+            self.pass_extra(diags, "`else` or the next line", |token| {
+                token.kind == TokenKind::KwElse
+            });
+        }
         let els = if self.peek().kind == TokenKind::KwElse {
             self.bump();
+            if !starts_stmt(self.peek().kind) && self.peek().kind != TokenKind::Arrow {
+                self.pass_extra(diags, "`{` or `if` after `else`", |token| {
+                    matches!(token.kind, TokenKind::KwIf | TokenKind::LBrace)
+                });
+            }
             else_captures = self.parse_captures(diags, Part::ElseCapture)?;
             let els = if else_captures.is_empty() {
-                Some(Box::new(self.parse_stmt(diags)?))
+                Some(Box::new(self.parse_stmt_or_skip(diags)))
             } else {
                 Some(Box::new(Stmt::Block(self.parse_capture_block(diags)?)))
             };
@@ -305,19 +408,9 @@ impl Parser {
         diags: &mut lilac_error::Diags,
     ) -> Result<Stmt, ErrorGuaranteed> {
         let keyword = self.bump();
-        let scrutinee = self.with_struct_lit(false, |p| p.parse_expr(diags))?;
+        let scrutinee = self.parse_head(diags, "a value after `match`");
         self.part(Part::Value);
-        let first = self.pos;
-        let open = self.expect(diags, TokenKind::LBrace, "`{` to open match arms")?;
-        let mut arms = Vec::new();
-        while self.peek().kind != TokenKind::RBrace {
-            if self.peek().kind == TokenKind::Eof {
-                return Err(Self::unclosed(diags, &open, "match", self.peek()));
-            }
-            arms.push(self.parse_match_arm(diags)?);
-        }
-        self.bump();
-        self.done(NodeKind::Arms, first);
+        let arms = self.parse_arms(diags)?;
         self.part(Part::Body);
         let els = if self.peek().kind == TokenKind::KwElse {
             self.bump();
@@ -338,63 +431,104 @@ impl Parser {
         })
     }
 
-    pub(crate) fn parse_match_arm(
+    /// The `{ … }` of a `match`.
+    pub(crate) fn parse_arms(
         &mut self,
         diags: &mut lilac_error::Diags,
-    ) -> Result<MatchArm, ErrorGuaranteed> {
+    ) -> Result<Vec<MatchArm>, ErrorGuaranteed> {
         let first = self.pos;
-        let (pattern, start) = self.parse_match_pattern(diags)?;
+        let recoveries = self.recoveries;
+        let open = self.expect(diags, TokenKind::LBrace, "`{` to open match arms")?;
+        let mut arms = Vec::new();
+        while self.peek().kind != TokenKind::RBrace {
+            if self.peek().kind == TokenKind::Eof {
+                return Err(Self::unclosed(diags, &open, "match", self.peek()));
+            }
+            arms.push(self.parse_match_arm(diags));
+        }
+        self.close(diags, &open, recoveries, "match");
+        self.done(NodeKind::Arms, first);
+        Ok(arms)
+    }
+
+    /// Skips a pattern that can't be read, which began at `first`. It is the tag without a name that a lone
+    /// `.` is too.
+    pub(crate) fn skip_pattern(&mut self, first: usize) -> (MatchPattern, Span) {
+        self.recover();
+        self.skip_on_line(first, &[TokenKind::FatArrow]);
+        let span = if self.pos == first {
+            self.peek().span
+        } else {
+            self.error_span(first)
+        };
+        let pattern = MatchPattern::Tag {
+            qualifier: None,
+            name: String::new(),
+            span,
+        };
+        (pattern, span)
+    }
+
+    /// One arm. A mistake in front of its body costs only that: the body is read.
+    fn parse_match_arm(&mut self, diags: &mut lilac_error::Diags) -> MatchArm {
+        let (first, place) = (self.pos, self.place());
+        let recoveries = self.recoveries;
+        let (pattern, start) = self
+            .parse_match_pattern(diags)
+            .unwrap_or_else(|_| self.skip_pattern(first));
         let capture = if self.peek().kind == TokenKind::Arrow {
             self.bump();
-            let capture = self.parse_param(diags)?;
+            let read = if self.peek().kind == TokenKind::Ident {
+                self.parse_param(diags)
+            } else {
+                Err(Self::expected(diags, self.peek(), "capture name"))
+            };
             self.part(Part::Capture);
-            Some(capture)
+            if read.is_err() {
+                self.recover();
+            }
+            read.ok()
         } else {
             None
         };
-        let (body, end) = if self.peek().kind == TokenKind::FatArrow {
-            self.bump();
-            if self.peek().kind == TokenKind::LBrace {
-                let block = self.parse_block(diags)?;
-                let end = block.span;
-                (MatchArmBody::Block(block), end)
-            } else {
-                let stmt = self.parse_stmt(diags)?;
-                let end = stmt.span();
-                (MatchArmBody::Inline(Box::new(stmt)), end)
-            }
-        } else if self.peek().kind == TokenKind::LBrace {
-            let block = self.parse_block(diags)?;
-            let end = block.span;
-            (MatchArmBody::Block(block), end)
-        } else if let MatchPattern::Tag { name, span, .. } = &pattern {
-            // A tag still being typed: an arm with no body, so the rest of
-            // the `match` still parses (an empty tag already reported).
-            if !name.is_empty() {
+        if !matches!(self.peek().kind, TokenKind::FatArrow | TokenKind::LBrace) {
+            // An arm still being typed has no body, and the rest of the `match` still parses.
+            if self.recoveries == recoveries {
                 Self::expected(diags, self.peek(), "`=>` or `{` for match arm body");
                 self.recover();
             }
-            let end = *span;
-            let block = Block {
-                stmts: Vec::new(),
-                span: end,
-            };
-            (MatchArmBody::Block(block), end)
+            self.skip_on_line(first, &[TokenKind::FatArrow]);
+        }
+        let is_inline = self.peek().kind == TokenKind::FatArrow;
+        if is_inline {
+            self.bump();
+        }
+        let body = if self.peek().kind == TokenKind::LBrace {
+            self.parse_block(diags).ok().map(MatchArmBody::Block)
+        } else if is_inline {
+            let stmt = self.parse_stmt_or_skip(diags);
+            Some(MatchArmBody::Inline(Box::new(stmt)))
         } else {
-            return Err(Self::expected(
-                diags,
-                self.peek(),
-                "`=>` or `{` for match arm body",
-            ));
+            None
         };
+        let body = body.unwrap_or_else(|| {
+            self.had_errors = true;
+            MatchArmBody::Block(Block {
+                stmts: Vec::new(),
+                span: self.prev_span(),
+            })
+        });
         self.part(Part::Body);
+        if self.place() == place {
+            self.step();
+        }
         self.done(NodeKind::Arm, first);
-        Ok(MatchArm {
+        MatchArm {
             pattern,
             capture,
+            span: join_spans(start, self.prev_span()),
             body,
-            span: join_spans(start, end),
-        })
+        }
     }
 
     /// A match arm's pattern (`.Tag`, `Enum.Tag` or a literal) and the span
@@ -444,7 +578,7 @@ impl Parser {
                 };
                 let tag = if let Some(tag) = swallowed {
                     self.shorten_type(self.pos - 2);
-                    self.name_done(self.pos - 1);
+                    self.name_done(self.last_read());
                     tag
                 } else {
                     self.expect(
@@ -453,7 +587,7 @@ impl Parser {
                         "`.` after the either name in a pattern",
                     )?;
                     let tag = self.expect(diags, TokenKind::Ident, "match tag after `.`")?;
-                    self.name_done(self.pos - 1);
+                    self.name_done(self.last_read());
                     tag.text
                 };
                 (
@@ -507,19 +641,10 @@ impl Parser {
         diags: &mut lilac_error::Diags,
         keyword_span: Span,
     ) -> Result<Expr, ErrorGuaranteed> {
-        let scrutinee = self.with_struct_lit(false, |p| p.parse_expr(diags))?;
+        let scrutinee = self.parse_head(diags, "a value after `match`");
         self.part(Part::Value);
-        let first = self.pos;
-        let open = self.expect(diags, TokenKind::LBrace, "`{` to open match arms")?;
-        let mut arms = Vec::new();
-        while self.peek().kind != TokenKind::RBrace {
-            if self.peek().kind == TokenKind::Eof {
-                return Err(Self::unclosed(diags, &open, "match", self.peek()));
-            }
-            arms.push(self.parse_match_arm(diags)?);
-        }
-        let mut span = join_spans(keyword_span, self.bump().span);
-        self.done(NodeKind::Arms, first);
+        let arms = self.parse_arms(diags)?;
+        let mut span = join_spans(keyword_span, self.prev_span());
         self.part(Part::Body);
         let mut els = None;
         if self.peek().kind == TokenKind::KwElse {
@@ -661,7 +786,9 @@ impl Parser {
                 span: bindings[0].ty.span,
             }
         } else {
-            self.expect(diags, TokenKind::Eq, "`=` after variable type")?;
+            if !self.take_equals(diags, "`=` after variable type") {
+                return Err(diags.already_reported());
+            }
             self.parse_expr_recover(diags)?
         };
         self.finish_let(diags, bindings, value)

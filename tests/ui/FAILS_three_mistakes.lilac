@@ -1,0 +1,29 @@
+// Three mistakes are three errors: each costs only what it is in.
+condition: function () nothing {
+    if {
+        arm()
+    }
+    brace()
+}
+
+arm: function () nothing {
+    number: @bit8 = 0x1
+    match number {
+        0x1 -> 0x2
+        0x2 => brace()
+    } else {}
+    brace()
+}
+
+unclosed: function () nothing {
+    if 0x1 {
+        arm()
+    brace()
+}
+
+brace: function () nothing {}
+
+main: function () nothing {
+    condition()
+    unclosed()
+}

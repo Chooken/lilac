@@ -3121,6 +3121,18 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   secondary label. `object`/`enum` opening a body (the keywords before
   `structure`/`either`, now plain names) is an `E001` whose fix is the new
   keyword (`Parser::old_type_keyword`); the body still parses.
+- After a mistake the parser goes on as near to it as it can (32.8), since what it drops is gone from every tool. **One mistake is one
+  error**: `Parser::recover` counts them, and whoever would say another compares with the count at its own beginning.
+  - `braces.rs` finds missing and extra braces before the parse, by how far in lines begin (`Token::indent`), and only in a file with more of
+    one kind. **Nothing else may look at `indent` unless there was an error**: a program that parses never goes by it (`mistakes.rs`
+    scrambles every file). A missing brace is a token that `peek` gives and `step` takes; an extra one is a
+    `StrayBrace`, which `step` passes over. So move on by `step` or `bump`, never by `pos += 1`.
+  - A head that can't be read (`parse_head`) or a pattern (`skip_pattern`) costs itself: the block behind it is read. `pass_extra`
+    is for one token too many. `back_to_line` goes back when a mistake only shows on a later line.
+  - A declaration whose header is wrong has all its nodes, and is an `ItemKind::Error` (`wrong_header`), so
+    that nobody goes by its types.
+  - After a change, run `LILAC_MISTAKES=<file> cargo test -p lilac-parse --test mistakes -- --nocapture` before and after
+    it and compare the two files: 47,000 made-up mistakes, each with what it cost. `recovery.rs` has the cases to read.
 - Lex errors (`E000`) never stop the lexer, and one typo is one error.
   `Lexer` yields `Err` only for bytes that form no token (an unexpected
   character, named as "`#`" or by code point "U+FEFF", or a lone `$`); an

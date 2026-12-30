@@ -2314,13 +2314,20 @@ fn a_failed_item_keeps_its_own_header() {
         header("f: extern \"\" function ()\n"),
         Some(("f".to_owned(), true))
     );
-    // A member that failed inside it is not the object's header.
-    assert_eq!(
-        header("Holder: structure {\n    main: function (\n"),
-        Some(("Holder".to_owned(), false))
-    );
-    // `}` where a name belongs: no header was read.
-    assert_eq!(header("}\n"), Some((String::new(), false)));
+    // A member that failed inside it is not the object's header: the object is there, with that member.
+    let (program, _, _) = parse("Holder: structure {\n    main: function (\n");
+    let holder = program.items.last().expect("an item");
+    assert_eq!(holder.name, "Holder");
+    let ItemKind::Object { members, .. } = &holder.kind else {
+        panic!("a structure: {holder:?}");
+    };
+    assert_eq!(members[0].name, "main");
+    assert!(matches!(
+        members[0].kind,
+        ItemKind::Error { function: true }
+    ));
+    // `:` where a name belongs: no header was read.
+    assert_eq!(header(": Int\n"), Some((String::new(), false)));
 }
 
 #[test]

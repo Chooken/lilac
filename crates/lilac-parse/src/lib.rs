@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+mod braces;
 mod expr;
 mod items;
 mod nodes;
@@ -21,6 +22,7 @@ use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
 use lilac_lex::{Token, TokenKind};
 use lilac_span::{FileId, Span};
 
+use crate::braces::Braces;
 use crate::stmt::starts_stmt;
 use crate::types::error_type;
 
@@ -33,6 +35,7 @@ use crate::types::error_type;
 pub const MAX_NESTING: usize = 256;
 
 /// Recursive-descent parser over an owned token buffer.
+#[allow(clippy::struct_excessive_bools)] // Each is about something else.
 pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
@@ -43,6 +46,21 @@ pub struct Parser {
     /// anything inside them recovered, so an unterminated-block diagnostic is
     /// not emitted on top of an already-reported failure.
     recoveries: usize,
+    /// How many there were when the declaration began that is being read.
+    item_recoveries: usize,
+    /// The braces that are missing; none when as many open as close.
+    braces: Option<Braces>,
+    /// How many of those before a token were taken: its number, then that.
+    taken: (usize, usize),
+    /// The tokens before this one were looked at for braces that open or close nothing.
+    looked_at: usize,
+    /// Whether a group is only looked at ([`Parser::try_group`]).
+    is_trying: bool,
+    /// Whether an `if` or a `match` waits for the next `{`.
+    in_head: bool,
+    /// Whether what stands before the body of the declaration being read has a mistake: its nodes are
+    /// right, but nobody may go by its types.
+    header_is_wrong: bool,
     /// Whether `Ident { ... }` parses as a structure literal (Rust-style
     /// brace restriction: `if`/`loop` heads and `match` scrutinees parse
     /// with this off, so a trailing `{` opens a block; parentheses and
@@ -78,7 +96,8 @@ struct Chain {
 impl Parser {
     /// Creates a parser; `file` must be the id the tokens were lexed with.
     #[must_use]
-    pub fn new(tokens: Vec<Token>, file: FileId) -> Self {
+    pub fn new(mut tokens: Vec<Token>, file: FileId) -> Self {
+        let braces = braces::find(&mut tokens);
         Self {
             tokens,
             pos: 0,
@@ -92,6 +111,13 @@ impl Parser {
             ),
             had_errors: false,
             recoveries: 0,
+            item_recoveries: 0,
+            braces,
+            taken: (0, 0),
+            looked_at: 0,
+            is_trying: false,
+            in_head: false,
+            header_is_wrong: false,
             allow_struct_lit: true,
             depth: 0,
             too_deep_reported: false,
@@ -121,20 +147,26 @@ impl Parser {
     /// records that a construct failed.
     pub fn parse_program(&mut self, diags: &mut lilac_error::Diags) -> Program {
         let mut items = Vec::new();
+        self.pass_strays();
         while self.peek().kind != TokenKind::Eof {
-            let before = self.pos;
-            self.too_deep_reported = false;
-            if let Ok(item) = self.parse_item(diags, false) {
-                items.push(item);
-            } else {
-                self.recover();
-                self.synchronize();
-                if self.pos == before {
-                    self.pos += 1;
-                }
-                self.done(NodeKind::Error, before);
-                items.push(self.error_item(before));
+            // Of a block that was given up.
+            let is_text = matches!(self.peek().kind, TokenKind::FStrMid | TokenKind::FStrEnd);
+            if self.missing_brace().is_some() || (is_text && self.had_errors) {
+                self.step();
+                continue;
             }
+            self.item_recoveries = self.recoveries;
+            self.too_deep_reported = false;
+            items.push(self.parse_item_or_skip(diags, false));
+            self.report_strays(diags);
+        }
+        self.item_recoveries = self.recoveries;
+        self.pos = self.pos.max(self.tokens.len().saturating_sub(1));
+        self.report_strays(diags);
+        if self.braces.is_some() && !self.had_errors {
+            let span = self.prev_span();
+            Self::err(diags, span, "a brace is missing");
+            self.recover();
         }
         let span = items
             .first()
@@ -151,6 +183,81 @@ impl Parser {
             old_words,
             nodes: self.nodes.take().unwrap_or_default(),
         }
+    }
+
+    /// The next item, or what is there in its place, up to where one may start again.
+    fn parse_item_or_skip(&mut self, diags: &mut lilac_error::Diags, in_object: bool) -> Item {
+        let (before, place) = (self.pos, self.place());
+        let kind = self.peek().kind;
+        if !matches!(
+            kind,
+            TokenKind::KwPrivate | TokenKind::KwIf | TokenKind::KwMatch
+        ) && !self.peek().starts_item()
+            && self.pass_extra(diags, "declaration name", Token::starts_item)
+        {
+            return self.error_item(before);
+        }
+        let recoveries = self.recoveries;
+        if let Ok(item) = self.parse_item(diags, in_object) {
+            let next = self.peek();
+            let is_behind = !next.newline_before
+                && !matches!(
+                    next.kind,
+                    TokenKind::Comma | TokenKind::RBrace | TokenKind::Eof
+                );
+            if self.recoveries > recoveries && is_behind {
+                // The rest of the line of a mistake.
+                let first = self.pos;
+                self.synchronize(diags, first);
+                self.done(NodeKind::Error, first);
+            }
+            return item;
+        }
+        self.recover();
+        self.synchronize(diags, before);
+        if self.place() == place {
+            self.step();
+        }
+        self.done(NodeKind::Error, before);
+        self.error_item(before)
+    }
+
+    /// When all that is wrong is one token that nobody waits for, right before one that `starts` what is
+    /// expected here (`what`), it is reported and passed over.
+    fn pass_extra(
+        &mut self,
+        diags: &mut lilac_error::Diags,
+        what: &str,
+        starts: fn(&Token) -> bool,
+    ) -> bool {
+        let (token, next) = (self.peek(), self.peek_at(1));
+        let is_awaited = matches!(
+            token.kind,
+            TokenKind::LBrace
+                | TokenKind::RBrace
+                | TokenKind::Eof
+                | TokenKind::KwElse
+                | TokenKind::KwThen
+                | TokenKind::Comma
+                | TokenKind::FStrMid
+                | TokenKind::FStrEnd
+        );
+        // What begins a line is not of the one before it.
+        let is_next_line = token.newline_before && starts_stmt(token.kind);
+        if is_awaited
+            || is_next_line
+            || !starts(next)
+            || next.newline_before
+            || self.missing_brace().is_some()
+        {
+            return false;
+        }
+        Self::expected(diags, token, what);
+        self.recover();
+        let first = self.pos;
+        self.step();
+        self.done(NodeKind::Error, first);
+        true
     }
 
     /// An [`ItemKind::Error`] item spanning the tokens consumed for a failed
@@ -287,7 +394,7 @@ impl Parser {
                 _ if open > 0 => {}
                 _ => break,
             }
-            self.pos += 1;
+            self.step();
             if open == 0 {
                 break;
             }
@@ -334,7 +441,7 @@ impl Parser {
                 TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => open -= 1,
                 _ => {}
             }
-            self.pos += 1;
+            self.step();
         }
     }
 
@@ -364,22 +471,30 @@ impl Parser {
                 }
                 _ => {}
             }
-            self.pos += 1;
+            self.step();
         }
     }
 
     fn peek(&self) -> &Token {
+        if let Some(brace) = self.missing_brace() {
+            return brace;
+        }
         self.tokens.get(self.pos).unwrap_or(&self.eof)
     }
 
     fn peek_at(&self, ahead: usize) -> &Token {
+        if self.braces.is_some() {
+            let behind = self.tokens.get(self.pos..).unwrap_or_default().iter();
+            let mut behind = behind.filter(|token| token.kind != TokenKind::StrayBrace);
+            return behind.nth(ahead).unwrap_or(&self.eof);
+        }
         self.tokens.get(self.pos + ahead).unwrap_or(&self.eof)
     }
 
     fn bump(&mut self) -> Token {
         let token = self.peek().clone();
-        if self.pos < self.tokens.len() {
-            self.pos += 1;
+        if self.missing_brace().is_some() || self.pos < self.tokens.len() {
+            self.step();
         }
         token
     }
@@ -404,6 +519,11 @@ impl Parser {
         what: &str,
     ) -> Result<Token, ErrorGuaranteed> {
         if self.peek().kind == kind {
+            if self.missing_brace().is_some() && self.recoveries == self.item_recoveries {
+                let behind = self.tokens.get(self.pos).unwrap_or(&self.eof);
+                Self::expected(diags, behind, what);
+                self.recover();
+            }
             Ok(self.bump())
         } else {
             Err(Self::expected(diags, self.peek(), what))
@@ -433,7 +553,15 @@ impl Parser {
                 true,
                 format!("this `{}` is never closed", open.text),
             )
-            .label(eof.span, false, "the file ends here"),
+            .label(
+                eof.span,
+                false,
+                if eof.kind == TokenKind::Eof {
+                    "the file ends here"
+                } else {
+                    "it should end before this"
+                },
+            ),
         )
     }
 
@@ -460,81 +588,259 @@ impl Parser {
         Self::err(diags, found.span, &msg)
     }
 
-    fn synchronize(&mut self) {
-        // Leaves a depth-0 `}` unconsumed so the enclosing block/object parser
-        // sees its own terminator; the caller guarantees progress instead.
-        let mut depth = 0;
-        while self.peek().kind != TokenKind::Eof {
-            match self.peek().kind {
-                TokenKind::LBrace => {
-                    depth += 1;
-                    self.pos += 1;
+    /// Skips the rest of an item that can't be read, which began at `before`: up to the first line that may
+    /// start another one, or the `}` around it. A body is read all the same, so what is in it is in the tree.
+    fn synchronize(&mut self, diags: &mut lilac_error::Diags, before: usize) {
+        self.back_to_line(before, self.line_indent(before), Token::starts_item);
+        loop {
+            let token = self.peek();
+            match token.kind {
+                TokenKind::Eof | TokenKind::RBrace => break,
+                TokenKind::LBrace => self.skip_body(diags, before),
+                kind if self.pos > before
+                    && token.newline_before
+                    && (token.starts_item()
+                        || matches!(
+                            kind,
+                            TokenKind::KwPrivate | TokenKind::KwIf | TokenKind::KwMatch
+                        )) =>
+                {
+                    break;
                 }
-                TokenKind::RBrace => {
-                    if depth == 0 {
-                        break;
-                    }
-                    depth -= 1;
-                    self.pos += 1;
-                }
-                _ => {
-                    if depth == 0 && self.peek().starts_item() {
-                        break;
-                    }
-                    self.pos += 1;
-                }
+                _ => self.step(),
             }
         }
     }
 
-    /// Skips to the next statement boundary inside a block: the closing `}` or
-    /// a token that can start a statement. Leaves the boundary unconsumed.
-    fn synchronize_stmt(&mut self) {
-        let mut depth = 0;
-        while self.peek().kind != TokenKind::Eof {
-            match self.peek().kind {
-                TokenKind::LBrace => {
-                    depth += 1;
-                    self.pos += 1;
-                }
-                TokenKind::RBrace => {
-                    if depth == 0 {
-                        break;
-                    }
-                    depth -= 1;
-                    self.pos += 1;
-                }
-                _ => {
-                    if depth == 0 && starts_stmt(self.peek().kind) {
-                        break;
-                    }
-                    self.pos += 1;
-                }
-            }
+    /// Reads the `{ … }` of an item that began at `before` and can't be read.
+    fn skip_body(&mut self, diags: &mut lilac_error::Diags, before: usize) {
+        let head = &self.tokens[before..self.pos.max(before)];
+        let has = |kind: TokenKind| head.iter().any(|token| token.kind == kind);
+        let place = self.place();
+        // What it is part of has its error, so what comes of it here is of no use.
+        if has(TokenKind::KwStructure) {
+            let _ = self.parse_object_members(diags);
+        } else if has(TokenKind::KwEither) {
+            let _ = self.parse_enum_body(diags);
+        } else if has(TokenKind::KwFunction) {
+            let _ = self.with_closures(|p| p.parse_block(diags));
+        }
+        let reads: [Reading; 2] = [
+            |p, diags| {
+                let _ = p.parse_object_members(diags);
+            },
+            |p, diags| {
+                let _ = p.parse_enum_body(diags);
+            },
+        ];
+        if self.place() == place && !self.try_group(&reads) {
+            self.keep_group();
         }
     }
 
-    /// Skips to the next `,` or `)` at bracket depth zero (leaving it), for
-    /// recovering a failed call argument.
-    fn synchronize_args(&mut self) {
+    /// Skips the rest of a statement that can't be read, which began at `before`: up to the first line
+    /// behind it that may start another one, or the `}` around it.
+    fn synchronize_stmt(&mut self, before: usize) {
+        let indent = self.line_indent(before);
+        self.back_to_line(before, indent, |token| starts_stmt(token.kind));
+        // Lines further in, inside of a `(…)`, are of it.
         let mut depth = 0usize;
-        while self.peek().kind != TokenKind::Eof {
+        loop {
+            let token = self.peek();
+            match token.kind {
+                TokenKind::Eof | TokenKind::RBrace => break,
+                TokenKind::LBrace => {
+                    self.keep_group();
+                    continue;
+                }
+                TokenKind::KwElse if self.pos > before && depth == 0 && self.is_block_else() => {
+                    break
+                }
+                kind if self.pos > before
+                    && token.newline_before
+                    && starts_stmt(kind)
+                    && (depth == 0 || token.indent <= indent) =>
+                {
+                    break;
+                }
+                TokenKind::LParen | TokenKind::LBracket => depth += 1,
+                TokenKind::RParen | TokenKind::RBracket => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            self.step();
+        }
+    }
+
+    /// Whether the `else` here is one of a statement, not of a value.
+    pub(crate) fn is_block_else(&self) -> bool {
+        matches!(
+            self.peek_at(1).kind,
+            TokenKind::LBrace | TokenKind::KwIf | TokenKind::KwFail | TokenKind::Arrow
+        )
+    }
+
+    /// Goes back to the first line behind `before` that is no further in than `indent` and begins with what
+    /// `starts` says: a mistake before it only showed itself there.
+    fn back_to_line(&mut self, before: usize, indent: u8, starts: fn(&Token) -> bool) {
+        let end = self.pos.min(self.tokens.len().saturating_sub(1));
+        let line = (before + 1..end).find(|at| {
+            let token = &self.tokens[*at];
+            token.newline_before && token.indent <= indent
+        });
+        let Some(line) = line.filter(|at| starts(&self.tokens[*at])) else {
+            return;
+        };
+        if self
+            .braces
+            .as_ref()
+            .is_some_and(|braces| braces.contains_key(&line))
+        {
+            return;
+        }
+        self.pos = line;
+        let begin = self.tokens[line].span.lo;
+        self.closures.retain(|closure| closure.span.lo < begin);
+        self.old_words.retain(|word| word.lo < begin);
+        if let Some(nodes) = &mut self.nodes {
+            nodes.retain(|node| node.end as usize <= line);
+        }
+    }
+
+    /// Skips a `{ … }` whose place says nothing any more. When all of it reads as statements or as
+    /// arms, it is kept as that in the tree.
+    fn keep_group(&mut self) {
+        let reads: [Reading; 2] = [
+            |p, diags| {
+                let _ = p.parse_block(diags);
+            },
+            |p, diags| {
+                let _ = p.parse_arms(diags);
+            },
+        ];
+        if !self.try_group(&reads) {
+            self.skip_group();
+        }
+    }
+
+    /// Reads a `{ … }` the first way of `reads` that finds no mistake in it, and whether there was one.
+    fn try_group(&mut self, reads: &[Reading]) -> bool {
+        if self.is_trying {
+            return false;
+        }
+        let nodes = self.nodes.as_ref().map(Vec::len);
+        let (closures, old_words) = (self.closures.len(), self.old_words.len());
+        let state = (self.pos, self.taken, self.recoveries, self.had_errors);
+        let (depth, reported) = (self.depth, self.too_deep_reported);
+        let header_is_wrong = self.header_is_wrong;
+        self.is_trying = true;
+        for read in reads {
+            let mut diags = lilac_error::Diags::new();
+            read(self, &mut diags);
+            self.closures.truncate(closures);
+            self.depth = depth;
+            self.too_deep_reported = reported;
+            self.header_is_wrong = header_is_wrong;
+            if diags.diagnostics().is_empty() {
+                self.is_trying = false;
+                return true;
+            }
+            (self.pos, self.taken, self.recoveries, self.had_errors) = state;
+            self.old_words.truncate(old_words);
+            if let (Some(nodes), Some(count)) = (&mut self.nodes, nodes) {
+                nodes.truncate(count);
+            }
+        }
+        self.is_trying = false;
+        false
+    }
+
+    /// How far in the line of the token at `at` begins.
+    fn line_indent(&self, at: usize) -> u8 {
+        let behind = self.tokens.iter().take(at + 1).rev();
+        let mut first = behind.filter(|token| token.newline_before);
+        first.next().map_or(0, |token| token.indent)
+    }
+
+    /// Whether the next token is on a line no further in than `indent`, so behind what began on such a line.
+    fn is_past(&self, indent: u8) -> bool {
+        let token = self.peek();
+        token.newline_before && token.indent <= indent
+    }
+
+    /// Skips to the next `,` or `)` of a call that began on a line `indent` far in (leaving it), or to
+    /// the line where it must have ended.
+    fn synchronize_args(&mut self, indent: u8) {
+        let mut depth = 0usize;
+        loop {
+            if self.is_past(indent) && self.peek().kind != TokenKind::RParen {
+                break;
+            }
             match self.peek().kind {
-                TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace => {
+                TokenKind::Eof | TokenKind::KwElse | TokenKind::KwThen => break,
+                TokenKind::LBrace if self.in_head => break,
+                TokenKind::LBrace => self.keep_group(),
+                TokenKind::LParen | TokenKind::LBracket => {
                     depth += 1;
-                    self.pos += 1;
+                    self.step();
                 }
                 TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => {
-                    if depth == 0 {
+                    if depth == 0 || self.peek().kind == TokenKind::RBrace {
                         break;
                     }
                     depth -= 1;
-                    self.pos += 1;
+                    self.step();
                 }
                 TokenKind::Comma if depth == 0 => break,
-                _ => self.pos += 1,
+                // The `)` before it is missing, when there is none behind it.
+                TokenKind::Eq
+                | TokenKind::PlusEq
+                | TokenKind::MinusEq
+                | TokenKind::StarEq
+                | TokenKind::SlashEq
+                | TokenKind::PercentEq
+                    if depth == 0 && !self.closes_on_line() =>
+                {
+                    break;
+                }
+                _ => self.step(),
             }
         }
+    }
+
+    /// Whether a `)` on this line closes what was opened before here.
+    fn closes_on_line(&self) -> bool {
+        let mut depth = 0usize;
+        for ahead in 0.. {
+            let token = self.peek_at(ahead);
+            if token.kind == TokenKind::Eof || (ahead > 0 && token.newline_before) {
+                break;
+            }
+            match token.kind {
+                TokenKind::LParen => depth += 1,
+                TokenKind::RParen if depth == 0 => return true,
+                TokenKind::RParen => depth -= 1,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// Skips the rest of the line that began at `before`, up to a token of one of `kinds`, a brace or the
+    /// next line, and notes what was skipped as an error.
+    fn skip_on_line(&mut self, before: usize, kinds: &[TokenKind]) {
+        let first = self.pos;
+        loop {
+            let token = self.peek();
+            let ends = matches!(
+                token.kind,
+                TokenKind::Eof | TokenKind::LBrace | TokenKind::RBrace
+            );
+            if ends || kinds.contains(&token.kind) || (self.pos > before && token.newline_before) {
+                break;
+            }
+            self.step();
+        }
+        self.done(NodeKind::Error, first);
     }
 
     fn prev_span(&self) -> Span {
@@ -567,3 +873,6 @@ fn join_spans(first: Span, last: Span) -> Span {
 
 #[cfg(test)]
 mod tests;
+
+/// A way to read a `{ … }` ([`Parser::try_group`]).
+type Reading = fn(&mut Parser, &mut lilac_error::Diags);

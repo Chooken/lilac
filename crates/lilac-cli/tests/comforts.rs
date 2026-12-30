@@ -46,9 +46,25 @@ fn unclosed_block_points_at_its_brace() {
     let output = lilac(&["check", &ui("FAILS_unclosed_block.lilac")]);
     assert!(!output.status.success());
     let text = stderr(&output);
-    assert!(text.contains("FAILS_unclosed_block.lilac:2:27"), "{text}");
+    // Of the two that are open at the end of the file, it is the one whose lines ended before a `}`.
+    assert!(text.contains("FAILS_unclosed_block.lilac:4:17"), "{text}");
     assert!(text.contains("this `{` is never closed"), "{text}");
-    assert!(text.contains("the file ends here"), "{text}");
+    assert!(text.contains("it should end before this"), "{text}");
+}
+
+#[test]
+fn each_mistake_is_one_error() {
+    let output = lilac(&["check", &ui("FAILS_three_mistakes.lilac")]);
+    assert!(!output.status.success());
+    let text = stderr(&output);
+    for error in [
+        "expected a condition after `if`, found `{`",
+        "expected capture name, found `0x2`",
+        "unterminated block; add a closing `}`",
+        "aborting due to 3 previous errors",
+    ] {
+        assert!(text.contains(error), "no `{error}` in {text}");
+    }
 }
 
 /// An operator on raw bits names the intrinsic, and the types that wrap

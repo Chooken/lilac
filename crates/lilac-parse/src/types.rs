@@ -43,7 +43,14 @@ impl Parser {
         diags: &mut lilac_error::Diags,
     ) -> Result<Type, ErrorGuaranteed> {
         if !starts_type(self.peek().kind) {
-            return Err(Self::expected(diags, self.peek(), "a type"));
+            let is_awaited = matches!(
+                self.peek().kind,
+                TokenKind::RParen | TokenKind::RBracket | TokenKind::Eq | TokenKind::FatArrow
+            );
+            let starts = |token: &Token| starts_type(token.kind);
+            if is_awaited || !self.pass_extra(diags, "a type", starts) {
+                return Err(Self::expected(diags, self.peek(), "a type"));
+            }
         }
         let start = self.pos;
         let first = self.bump();
@@ -650,7 +657,9 @@ impl Parser {
                 self.peek_at(after).kind,
                 TokenKind::RParen | TokenKind::Comma | TokenKind::Eof
             ) {
-                self.pos += after;
+                for _ in 0..after {
+                    self.step();
+                }
                 return Err(no_body(self, diags));
             }
         }
@@ -762,6 +771,14 @@ impl Parser {
         &mut self,
         diags: &mut lilac_error::Diags,
     ) -> Result<Token, ErrorGuaranteed> {
+        let kind = self.peek().kind;
+        let is_name = matches!(
+            kind,
+            TokenKind::At | TokenKind::Ident | TokenKind::KwUnknown | TokenKind::KwSelf
+        );
+        if !is_name {
+            return Err(Self::expected(diags, self.peek(), "a type name"));
+        }
         let token = self.bump();
         self.type_name_from(diags, token)
     }
