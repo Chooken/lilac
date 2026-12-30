@@ -30,9 +30,14 @@ def annotate(title, message):
 
 
 def output_of(name, log):
-    """What the test `name` printed, up to the next test's part of the log."""
+    """What the test `name` printed, up to the next test's part of the log.
+
+    What `lilac test` prints has a `failures:` and `----` lines of its own. Only cargo's
+    `failures:` is followed by names.
+    """
     part = re.search(
-        rf"^---- {re.escape(name)} stdout ----$\n(?P<text>.*?)(?=^---- |^failures:$|^successes:$|\Z)",
+        rf"^---- {re.escape(name)} stdout ----$\n"
+        r"(?P<text>.*?)(?=^---- \S+ stdout ----$|^failures:\n    \S|^successes:$|\Z)",
         log,
         re.MULTILINE | re.DOTALL,
     )

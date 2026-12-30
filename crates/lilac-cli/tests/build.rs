@@ -451,14 +451,20 @@ fn debug_builds_say_where_the_code_came_from() {
                 .arg(pdb)
                 .output()
         } else {
-            let file = if cfg!(target_os = "macos") {
-                debug.join("obj").join(obj("squares"))
+            let files = if cfg!(target_os = "macos") {
+                // It stays in the objects, one for each part of the program.
+                let first = debug.join("obj").join(obj("squares"));
+                let others = (1..).map(|part| first.with_file_name(format!("squares.{part}.o")));
+                std::iter::once(first.clone())
+                    .chain(others)
+                    .take_while(|file| file.is_file())
+                    .collect()
             } else {
-                debug.join("squares")
+                vec![debug.join("squares")]
             };
             Command::new(&tool)
                 .args(["--debug-info", "--debug-line"])
-                .arg(file)
+                .args(files)
                 .output()
         }
         .expect("runs the reader");
