@@ -1,21 +1,30 @@
 //! `lilac-interpret` gives what a build does: the tests of `tests/language` and `tests/standard`, which
 //! `testing.rs` runs compiled, run here with no build. (`numeric_differential.rs` and
-//! `vectors.rs` compare the numbers.)
+//! `vectors.rs` compare the numbers.) They go for each system, since what a program does before it asks
+//! the system for anything is another thing on each, and none of it needs that system here.
 
 mod support;
 
 #[path = "support/interpret.rs"]
 mod interpret;
 
+use lilac_driver::Target;
 use lilac_interpret::{End, Interpreter, Limits};
 
 /// How a test ended: `None` when it passed.
 type Failure = Option<(String, End)>;
 
-/// Runs each test of the project in `tests/<name>`.
-fn run_tests(name: &str, steps: u64) -> Vec<Failure> {
+const SYSTEMS: [&str; 3] = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+];
+
+/// Runs each test of the project in `tests/<name>`, as compiled for `system`.
+fn run_tests(name: &str, system: &str, steps: u64) -> Vec<Failure> {
     let root = interpret::repository().join("tests").join(name).join("src");
-    let (module, session) = interpret::compile(&root, true);
+    let (module, session) =
+        interpret::compile(&root, Target::parse(system).expect("a target"), true);
     let is_test = |symbol: &&str| {
         let index = symbol.rsplit_once(".test.").map(|(_, index)| index);
         index.is_some_and(|index| index.bytes().all(|byte| byte.is_ascii_digit()))
@@ -56,16 +65,22 @@ fn panicked_as_expected(written: &str) -> bool {
 
 #[test]
 fn every_test_of_the_language_passes() {
-    let failures: Vec<_> = run_tests("language", 500_000_000)
-        .into_iter()
-        .flatten()
-        .collect();
-    assert!(failures.is_empty(), "{failures:#?}");
+    for system in SYSTEMS {
+        let ends = run_tests("language", system, 500_000_000);
+        let failures: Vec<_> = ends.into_iter().flatten().collect();
+        assert!(failures.is_empty(), "{system}: {failures:#?}");
+    }
 }
 
 #[test]
 fn no_test_of_the_library_has_another_outcome() {
-    let ends = run_tests("standard", 20_000_000);
+    for system in SYSTEMS {
+        check_the_library(system);
+    }
+}
+
+fn check_the_library(system: &str) {
+    let ends = run_tests("standard", system, 20_000_000);
     let all = ends.len();
     let passed = ends.iter().filter(|end| end.is_none()).count();
     let mut wrong: Vec<_> = ends.into_iter().flatten().collect();
@@ -76,7 +91,7 @@ fn no_test_of_the_library_has_another_outcome() {
         let wants_more = place.starts_with("MadeUp/") || place.starts_with("Math/shapes.lilac");
         !(wants_more && matches!(end, End::Panicked(_)))
     });
-    assert!(wrong.is_empty(), "{wrong:#?}");
-    println!("{passed} of {all} tests ran to their end");
-    assert!(passed > 600, "only {passed} passed");
+    assert!(wrong.is_empty(), "{system}: {wrong:#?}");
+    println!("{system}: {passed} of {all} tests ran to their end");
+    assert!(passed > 600, "{system}: only {passed} passed");
 }

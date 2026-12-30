@@ -847,6 +847,8 @@ impl Server {
             overlay: self.documents.overlay(),
             root: root.clone(),
             settings: self.settings.clone(),
+            // It runs here.
+            target: Target::host(),
             cancel: Arc::new(AtomicBool::new(false)),
             wanted,
         };

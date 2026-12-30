@@ -5,7 +5,7 @@
 
 use lilac_ir::Leaf;
 
-use crate::code::{Op, Place, Rare, Slot};
+use crate::code::{Given, Op, Place, Rare, Slot};
 use crate::memory::Memory;
 use crate::{Answer, End};
 
@@ -89,27 +89,56 @@ impl Interpreter<'_> {
         true
     }
 
-    /// Nobody knows what a foreign function gives, nor what it left in the variables that it was
-    /// handed the address of.
+    /// Nobody knows what a foreign function gives, nor what it left in the variables that it can
+    /// reach: those that it was handed the address of, and those whose address is in one of them.
+    ///
+    /// An address may also be handed over as a number, as Linux' system calls have it.
     pub(super) fn foreign(
         &mut self,
         name: &str,
         args: u32,
-        ins: &[bool],
+        ins: &[Given],
         outs: &[u32],
     ) -> Result<(), Stop> {
+        let does = || End::NotKnown(format!("what `{name}` does with memory"));
+        let pointer = self.program.pointer_size();
         let places = self.arguments(args, ins.len() + outs.len());
-        for (place, is_reference) in places.iter().zip(ins) {
-            if !is_reference {
-                continue;
+        let mut to_look_at = Vec::new();
+        for (place, given) in places.iter().zip(ins) {
+            if given.may_lead && self.memory.is_unknown(*place, u64::from(pointer)) {
+                return Err(does().into());
             }
-            let address = self.memory.read(*place, self.program.pointer_size())?;
-            if address == 0 {
-                continue;
+            if given.is_reference {
+                let address = self.memory.read(*place, pointer)?;
+                if address != 0 && !self.memory.is_there(address) {
+                    return Err(does().into());
+                }
             }
-            let (start, size) = self
-                .variable_at(address)
-                .ok_or_else(|| End::NotKnown(format!("what `{name}` does with memory")))?;
+            to_look_at.push((*place, u64::from(given.size)));
+        }
+        let mut reached: Vec<(u64, u64)> = Vec::new();
+        while let Some((start, size)) = to_look_at.pop() {
+            for word in 0..size / u64::from(pointer) {
+                let place = start + word * u64::from(pointer);
+                // What isn't known inside of a variable is what came from outside: a number or a handle.
+                if self.memory.is_unknown(place, u64::from(pointer)) {
+                    continue;
+                }
+                let address = self.memory.read(place, pointer)?;
+                if self.program.is_function(address) {
+                    return Err(does().into());
+                }
+                if !self.memory.is_there(address) {
+                    continue;
+                }
+                let variable = self.variable_at(address).ok_or_else(does)?;
+                if !reached.contains(&variable) {
+                    reached.push(variable);
+                    to_look_at.push(variable);
+                }
+            }
+        }
+        for (start, size) in reached {
             self.memory.set_unknown(start, size, true);
         }
         for (place, size) in places[ins.len()..].iter().zip(outs) {
@@ -132,6 +161,7 @@ impl Interpreter<'_> {
 
     /// Does what an instruction does to what isn't known, before it runs. Whether that was all of it,
     /// since one of its operands isn't known.
+    #[inline]
     pub(super) fn is_passed_on(&mut self, op: &Op, pointer: u8) -> Result<bool, Stop> {
         let first = self.frame.registers;
         let is_unknown = |slot: Slot| self.unknown[first + slot as usize];
@@ -289,7 +319,7 @@ impl Interpreter<'_> {
             Rare::Answer {
                 answer, args, ins, ..
             } => {
-                let places = self.arguments(*args, *ins as usize);
+                let places = self.arguments(*args, ins.len());
                 let text = match answer {
                     Answer::Write => 1,
                     Answer::Text => 2,
@@ -304,8 +334,9 @@ impl Interpreter<'_> {
                         return Err(not_known("what is written"));
                     }
                 }
-                let some = |place: &u64| self.memory.is_unknown(*place, u64::from(pointer));
-                if places[..*ins as usize].iter().any(some) {
+                let some =
+                    |(place, size): (&u64, &u32)| self.memory.is_unknown(*place, u64::from(*size));
+                if places.iter().zip(ins).any(some) {
                     return Err(not_known("what a call is given"));
                 }
                 return Ok(false);

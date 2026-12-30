@@ -228,16 +228,27 @@ pub enum Rare {
     Answer {
         answer: Answer,
         args: u32,
-        ins: u32,
+        /// The sizes of its `in`s and `out`s.
+        ins: Vec<u32>,
         outs: Vec<u32>,
     },
     /// A function that isn't Lilac's.
     Foreign {
         name: String,
         args: u32,
-        ins: Vec<bool>,
+        ins: Vec<Given>,
         outs: Vec<u32>,
     },
+}
+
+/// What a function that isn't Lilac's is given as one of its `in`s.
+#[derive(Debug, Clone, Copy)]
+pub struct Given {
+    pub size: u32,
+    pub is_reference: bool,
+    /// Whether it may be an address: a reference, or a number of that size that goes to code for the
+    /// processor, such as a system call.
+    pub may_lead: bool,
 }
 
 /// A function that is ready to run.

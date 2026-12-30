@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use lilac_driver::Target;
 use lilac_interpret::{End, Host, Interpreter, Limits};
 use lilac_lsp::manifest;
 use lilac_lsp::trying::{TryJob, Wanted};
@@ -27,8 +28,44 @@ fn wanted(path: PathBuf, position: Position, inputs: &[&str]) -> Wanted {
     Wanted::from_json(path, &params).expect("the parameters")
 }
 
-/// Tries the function `name` of `code`, a file of a project.
+/// This computer's system, then the others that `Standard` is for.
+fn systems() -> Vec<Target> {
+    let others = [
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-apple-darwin",
+    ];
+    let host = Target::host();
+    let others = others.map(|system| Target::parse(system).expect("a target"));
+    let others = others.into_iter().filter(|other| other.os != host.os);
+    std::iter::once(host).chain(others).collect()
+}
+
+/// Tries the function `name` of `code`, a file of a project. The answer is the same on every system.
 fn try_in(test: &str, code: &str, name: &str, inputs: &[&str]) -> Value {
+    let mut answers = answers_in(test, code, name, inputs).into_iter();
+    let (_, answer) = answers.next().expect("this computer's");
+    for (system, other) in answers {
+        if answer["end"] == "tooLong" {
+            // Where that was differs with what goes before.
+            assert_eq!(other["end"], "tooLong", "{system}");
+            continue;
+        }
+        // Each says in its own words what it is that isn't known.
+        let without_reason = |answer: &Value| {
+            let mut answer = answer.clone();
+            if answer["end"] == "notKnown" {
+                answer["message"] = Value::Null;
+            }
+            answer
+        };
+        assert_eq!(without_reason(&other), without_reason(&answer), "{system}");
+    }
+    answer
+}
+
+/// What a try gives on each system, this computer's first.
+fn answers_in(test: &str, code: &str, name: &str, inputs: &[&str]) -> Vec<(String, Value)> {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("try-{test}"));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("creates");
@@ -52,22 +89,30 @@ fn try_in(test: &str, code: &str, name: &str, inputs: &[&str]) -> Value {
         line.try_into().expect("small"),
         character.try_into().expect("small"),
     );
-    let job = TryJob {
-        overlay: lilac_span::hash::HashMap::default(),
-        settings: settings(&folder),
-        root: folder,
-        cancel: std::sync::Arc::default(),
-        wanted: wanted(path, position, inputs),
-    };
-    std::thread::Builder::new()
-        .stack_size(lilac_driver::COMPILE_STACK_BYTES)
-        .spawn(move || {
+    let systems = systems();
+    let answers = systems.iter().map(|system| {
+        let job = TryJob {
+            overlay: lilac_span::hash::HashMap::default(),
+            settings: settings(&folder),
+            target: *system,
+            root: folder.clone(),
+            cancel: std::sync::Arc::default(),
+            wanted: wanted(path.clone(), position, inputs),
+        };
+        let run = move || {
             job.run(&mut lilac_module::ParsedFiles::default())
                 .expect("an answer")
-        })
-        .expect("a thread")
-        .join()
-        .expect("no panic")
+        };
+        std::thread::Builder::new()
+            .stack_size(lilac_driver::COMPILE_STACK_BYTES)
+            .spawn(run)
+            .expect("a thread")
+    });
+    let answers: Vec<_> = answers.collect();
+    let answers = answers
+        .into_iter()
+        .map(|answer| answer.join().expect("no panic"));
+    systems.iter().map(Target::to_triple).zip(answers).collect()
 }
 
 /// What it gives, when it returned.
@@ -336,6 +381,103 @@ overwrite: function (path: String) nothing {
     assert_eq!(std::fs::read_to_string(&file).expect("reads"), "kept");
 }
 
+/// Whatever only the system knows, however `Standard` comes by it there: a function of the system, one of the
+/// processor's instructions, or what the program was started with.
+#[test]
+fn nothing_that_only_the_system_knows_is_made_up() {
+    let given = [
+        "Process.arguments().get_count()",
+        "Process.program_name()",
+        "if Process.environment_variable(\"PATH\") -> path: String then path else \"none\"",
+        "if current_folder() -> path: String then path else \"none\"",
+        "exists(\"lilac.toml\")",
+        "if Terminal.size() -> size: Terminal.TerminalSize then size.columns else 0",
+        "if Os.process_memory() -> _: Os.ProcessMemory then 1 else 0",
+        "Threads.available_parallelism()",
+        "Random.Random.new().next()",
+        "Os.processor_ticks() as Uint64",
+        "Os.wall_clock_nanos() as Uint64",
+        "Os.monotonic_nanos() as Uint64",
+    ];
+    let types = [
+        "Int", "String", "String", "String", "Bool", "Int", "Int", "Int", "Uint64", "Uint64",
+        "Uint64", "Uint64",
+    ];
+    let mut code = "\
+using Standard
+using Standard.Io
+using Standard.Os as Os
+using Standard.Process as Process
+using Standard.Random as Random
+using Standard.Terminal as Terminal
+using Standard.Threads as Threads
+"
+    .to_owned();
+    for (index, (given, ty)) in given.iter().zip(types).enumerate() {
+        let function = format!("\nf{index}: function () value: {ty} {{\n    value = {given}\n}}\n");
+        code.push_str(&function);
+    }
+    for (index, given) in given.iter().enumerate() {
+        for (system, answer) in answers_in("system", &code, &format!("f{index}"), &[]) {
+            let end = answer["end"].as_str();
+            assert!(
+                matches!(end, Some("returned" | "notKnown")),
+                "{given} for {system}: {answer:#}"
+            );
+            assert_eq!(
+                answer["gives"][0]["made"],
+                Value::Null,
+                "{given} for {system}: {answer:#}"
+            );
+        }
+    }
+}
+
+/// A foreign function may write to whatever it is told of, in whatever way it is told.
+#[test]
+fn what_a_foreign_function_can_reach_is_not_known() {
+    let code = "\
+using Standard
+
+fill: extern function (where: @bit_native) nothing
+fill_all: extern function (where: ref Pair) nothing
+
+Pair: structure {
+    first: unsafe ref Int
+    count: Int
+}
+
+by_number: function () seen: Int {
+    seen = 1
+    other: Int = 2
+    fill(@ptr_to_address(ref seen as ref unknown))
+    left: Int = other
+    changed: Int = seen
+}
+
+by_a_variable: function () seen: Int {
+    seen = 1
+    pair: Pair = Pair { first = ref seen, count = 65600 }
+    fill_all(ref pair)
+    changed: Int = seen
+}
+
+by_a_count: function () seen: Int {
+    seen = 1
+    fill(65600)
+}
+";
+    let answer = try_in("foreign", code, "by_number", &[]);
+    assert_eq!(answer["end"], "returned", "{answer:#}");
+    assert_eq!(noted(&answer, code, "left: Int")["made"], "2");
+    assert_eq!(noted(&answer, code, "changed: Int")["made"], Value::Null);
+    let answer = try_in("foreign", code, "by_a_variable", &[]);
+    assert_eq!(answer["end"], "returned", "{answer:#}");
+    assert_eq!(answer["gives"][0]["made"], Value::Null);
+    let answer = try_in("foreign", code, "by_a_count", &[]);
+    assert_eq!(answer["gives"][0]["made"], "1", "{answer:#}");
+}
+
 #[test]
 fn a_mistake_is_said_where_it_is() {
     let answer = try_in("mistakes", LAMP, "light_of", &["\"four\""]);
@@ -494,46 +636,62 @@ fn programs_of_the_language_are_tried() {
         let inside = inside.map(|file| file.path());
         files.extend(inside.filter(|path| path.is_file()));
     }
+    // All of them for this computer, and a quarter for each other system, which is another one for each.
+    let systems = systems();
+    let shares = (0..4).map(|share| (systems[0], share));
+    let others = systems[1..].iter().copied().zip(0..);
+    let threads: Vec<_> = shares
+        .chain(others)
+        .map(|(system, share)| {
+            let files: Vec<PathBuf> = files.iter().skip(share).step_by(4).cloned().collect();
+            std::thread::Builder::new()
+                .stack_size(lilac_driver::COMPILE_STACK_BYTES)
+                .spawn(move || try_programs(&files, system))
+                .expect("a thread")
+        })
+        .collect();
+    for thread in threads {
+        thread.join().expect("all are tried");
+    }
+}
+
+/// Tries the `program` of each file that has one.
+fn try_programs(files: &[PathBuf], system: Target) {
     let project = repository().join("tests/language");
     let mut tried = 0;
     let mut wrong = Vec::new();
-    std::thread::Builder::new()
-        .stack_size(lilac_driver::COMPILE_STACK_BYTES)
-        .spawn(move || {
-            let mut parsed = lilac_module::ParsedFiles::default();
-            for path in files {
-                let code = std::fs::read_to_string(&path).expect("reads");
-                let Some(line) = code
-                    .lines()
-                    .position(|line| line.starts_with("program: function ()"))
-                else {
-                    continue;
-                };
-                let position = Position::new(line.try_into().expect("small"), 0);
-                let job = TryJob {
-                    overlay: lilac_span::hash::HashMap::default(),
-                    settings: settings(&project),
-                    root: project.join("src"),
-                    cancel: std::sync::Arc::default(),
-                    wanted: wanted(path.clone(), position, &[]),
-                };
-                let answer = job.run(&mut parsed).expect("an answer");
-                tried += 1;
-                if answer["end"] != "returned" {
-                    wrong.push(format!("{}: {:.600}", path.display(), answer.to_string()));
-                }
-            }
-            assert!(tried > 80, "{tried}");
-            assert!(
-                wrong.is_empty(),
-                "{} of {tried}\n{}",
-                wrong.len(),
-                wrong.join("\n")
-            );
-        })
-        .expect("a thread")
-        .join()
-        .expect("all are tried");
+    let mut parsed = lilac_module::ParsedFiles::default();
+    for path in files {
+        let code = std::fs::read_to_string(path).expect("reads");
+        let Some(line) = code
+            .lines()
+            .position(|line| line.starts_with("program: function ()"))
+        else {
+            continue;
+        };
+        let position = Position::new(line.try_into().expect("small"), 0);
+        let job = TryJob {
+            overlay: lilac_span::hash::HashMap::default(),
+            settings: settings(&project),
+            target: system,
+            root: project.join("src"),
+            cancel: std::sync::Arc::default(),
+            wanted: wanted(path.clone(), position, &[]),
+        };
+        let answer = job.run(&mut parsed).expect("an answer");
+        tried += 1;
+        if answer["end"] != "returned" {
+            wrong.push(format!("{}: {:.600}", path.display(), answer.to_string()));
+        }
+    }
+    assert!(tried > 15, "{tried}");
+    assert!(
+        wrong.is_empty(),
+        "{} of {tried} for {}\n{}",
+        wrong.len(),
+        system.to_triple(),
+        wrong.join("\n")
+    );
 }
 
 /// Its `lilac.toml`'s.
@@ -542,6 +700,6 @@ fn settings(folder: &Path) -> lilac_manifest::Settings {
     lilac_manifest::Settings::resolve(
         read.manifest.as_ref(),
         &lilac_manifest::Overrides::default(),
-        lilac_driver::Target::host(),
+        Target::host(),
     )
 }

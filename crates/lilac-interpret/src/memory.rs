@@ -2,8 +2,9 @@
 //! addresses are numbers from [`FIRST`] on. Nothing outside of it has an address, so
 //! nothing outside of it can be reached.
 
-/// The first address, where the places of functions begin, so that 0 and what is close to it are nothing.
-pub const FIRST: u64 = 0x1_0000;
+/// The first address, where the places of functions begin. 0 and what is close to it are nothing, and it is
+/// larger than what programs count, so that a number is seldom taken for an address ([`Memory::is_there`]).
+pub const FIRST: u64 = 0x1000_0000;
 
 /// Something at an address that isn't there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,6 +110,11 @@ impl Memory {
         Ok(&mut self.bytes[range])
     }
 
+    /// Whether there is a byte at `address`.
+    pub fn is_there(&self, address: u64) -> bool {
+        self.range(address, 1).is_ok()
+    }
+
     /// Copies bytes, which may overlap.
     pub fn copy(&mut self, to: u64, from: u64, size: u64) -> Result<(), NoSuchAddress> {
         let size = usize::try_from(size).map_err(|_| NoSuchAddress)?;
@@ -125,11 +131,21 @@ impl Memory {
     }
 
     /// Notes whether anybody knows what is in these bytes. What isn't there is left alone.
+    #[inline]
     pub fn set_unknown(&mut self, address: u64, size: u64, is_unknown: bool) {
         if is_unknown && self.unknown.is_empty() {
             self.unknown = vec![false; self.bytes.len()];
         }
         if self.unknown.is_empty() {
+            return;
+        }
+        if size == 8 {
+            // Most are so large, and one word is much quicker than eight bytes.
+            let start = usize::try_from(address.wrapping_sub(FIRST)).unwrap_or(usize::MAX);
+            let flags = self.unknown.get_mut(start..);
+            if let Some(flags) = flags.and_then(<[bool]>::first_chunk_mut) {
+                *flags = [is_unknown; 8];
+            }
             return;
         }
         let range = usize::try_from(size)
@@ -141,9 +157,16 @@ impl Memory {
     }
 
     /// Whether any of these bytes isn't known.
+    #[inline]
     pub fn is_unknown(&self, address: u64, size: u64) -> bool {
         if self.unknown.is_empty() {
             return false;
+        }
+        if size == 8 {
+            let start = usize::try_from(address.wrapping_sub(FIRST)).unwrap_or(usize::MAX);
+            let flags = self.unknown.get(start..);
+            let flags = flags.and_then(<[bool]>::first_chunk);
+            return flags.is_some_and(|flags: &[bool; 8]| *flags != [false; 8]);
         }
         let range = usize::try_from(size)
             .map_err(|_| NoSuchAddress)

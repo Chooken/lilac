@@ -316,6 +316,10 @@ gives isn't known, nor are the variables it was lent; so `now + 1` is not known,
 function itself stops where its own way hangs on it. A wrong answer is possible in one case: a function of another file that is left halfway may
 have changed what a `Shared` holds, and would have changed it further.
 
+What a program is started with isn't known either: its arguments and its environment, which Linux and macOS hand to `@entry`.
+And a foreign function may write to whatever address it gets: as a reference, as a number (Linux' system calls take nothing else), or
+inside of a variable that it was given the address of. Each of those variables isn't known afterwards.
+
 
 ### How others run code that isn't compiled
 

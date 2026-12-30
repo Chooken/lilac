@@ -172,7 +172,8 @@ impl<'a> Interpreter<'a> {
         (outcome, second)
     }
 
-    /// Runs the function with the symbol `name`. All its `in`s are 0.
+    /// Runs the function with the symbol `name`. Nobody knows its `in`s: for a program's first function, they
+    /// are what the system says of its arguments and its environment.
     pub fn run(&mut self, name: &str) -> Outcome {
         let end = match self.begin(name) {
             Err(Stop::End(end)) => end,
@@ -256,7 +257,13 @@ impl<'a> Interpreter<'a> {
             let address = self.memory.take(u64::from(size), align);
             addresses.push(address.ok_or(End::TooMuchMemory)?);
         }
-        self.enter(number, &addresses)
+        self.enter(number, &addresses)?;
+        for ((_, ty), address) in func.ins.iter().zip(&addresses) {
+            let (size, _) = self.program.size_align(ty).map_err(End::CantRun)?;
+            self.memory.set_unknown(*address, u64::from(size), true);
+            self.unknown = vec![false; self.registers.len()];
+        }
+        Ok(())
     }
 
     fn is_guarded(&self, number: u32) -> bool {
@@ -680,7 +687,10 @@ impl<'a> Interpreter<'a> {
                     let at = array + index * u64::from(pointer);
                     self.memory.write(at, pointer, self.get(*hole))?;
                 }
+                self.memory
+                    .set_unknown(array, holes.len() as u64 * u64::from(pointer), false);
                 let view = self.address(*view);
+                self.memory.set_unknown(view, 2 * u64::from(pointer), false);
                 self.memory.write(view, pointer, *template)?;
                 let array = if holes.is_empty() { 0 } else { array };
                 self.memory
@@ -692,7 +702,7 @@ impl<'a> Interpreter<'a> {
                 args,
                 ins,
                 outs,
-            } => self.answer(*answer, *args, *ins as usize, outs)?,
+            } => self.answer(*answer, *args, ins.len(), outs)?,
             Rare::Foreign {
                 name,
                 args,

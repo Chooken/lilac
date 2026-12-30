@@ -3394,6 +3394,9 @@ statement made last, how often each went by, and where it stopped. It is for an 
 - **Size.** 3,200 lines, and 0.3 MB more in the compiler's library (10.5 to 10.8). `lilac` has none of it.
 - **How quick.** A try takes 0.14 s for a small file and 0.4 s for one in Waffle, most of it the compile. The first is 0.2 and 0.8. These are the best of twelve, on a
   computer that was busy. The function itself runs 100 to 500 times slower than compiled in Debug: 150 million steps a second, and at most 50 million of them.
+  Since the fix below it is about 90 million.
+- **The same on every system.** On Linux and macOS a try took the arguments and the environment for empty, and on Linux a clock for 0: there `@entry` is given
+  the first two, and a system call takes the address it writes to as a number. Now none of these is known. The tests compile for all three systems, wherever they run.
 - **What can't be tried:** a function that is generic or belongs to a generic type.
 - **Waffle's cards.** The functions tried of `Waffle/Audio`, `Waffle/Characters` and `Flow` give what they should. `trying.lilac` knows numbers, texts and
   17 functions of `Standard`; this knows whatever the function calls.

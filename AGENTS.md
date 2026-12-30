@@ -2322,8 +2322,12 @@
   `crates/lilac-cli/tests/interpret.rs` runs the tests of `tests/language` and `tests/standard` in it, and `numeric_differential.rs` and `vectors.rs` have it run their programs.
 - Its memory is one row of bytes whose addresses are numbers (`memory.rs`), so nothing it does can reach the program around it. Every loop in it
   that a function can make long counts `steps`, and whatever takes memory asks `Memory::take`.
-- What isn't known has a flag beside its byte or register (`run/unknown.rs`), and `is_passed_on` asks before each instruction, but only once there
-  is something unknown (`KEEPS`). A new `Op` needs its line there.
+- What isn't known has a flag beside its byte or register (`run/unknown.rs`), and `is_passed_on` asks before each instruction, once there
+  is something unknown (`KEEPS`): in a program from the start, since nobody knows what `@entry` is given. A new `Op` needs its line there, and whatever
+  writes to memory without one clears the flags (`set_unknown`). `foreign` follows every address that a foreign function can reach, those handed over as numbers
+  too (`lilac_system_call`), so a word that looks like an address in there counts as one: `FIRST` is large for that.
+- **Each system has its own way to the same thing**, so `trying.rs` and `interpret.rs` compile for all three and want one answer
+  (`nothing_that_only_the_system_knows_is_made_up`): add what `Standard` asks of a system in a new way.
 - It names nothing of `Standard`: `libraries/Lilac/answers.json` says which functions aren't run and what comes of them, and `reporter.txt` has the
   `@note`s. **A change to `Os.map_pages`, `Os.write` or another one named there has to fit what `Answer` says it gives.**
 

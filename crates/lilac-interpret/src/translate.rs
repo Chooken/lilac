@@ -7,7 +7,7 @@ use lilac_ir::{
 use lilac_span::hash::{HashMap, HashSet};
 use lilac_span::Span;
 
-use crate::code::{Function, Op, Place, Rare, Shape, Slot};
+use crate::code::{Function, Given, Op, Place, Rare, Shape, Slot};
 use crate::memory::Memory;
 use crate::{Host, FUNCTIONS};
 
@@ -110,6 +110,12 @@ impl<'a> Program<'a> {
                 None => true,
             },
         }
+    }
+
+    /// Whether `address` is that of a function.
+    pub fn is_function(&self, address: u64) -> bool {
+        let end = FUNCTIONS + self.module.funcs.len() as u64 * 16;
+        (FUNCTIONS..end).contains(&address)
     }
 
     /// The number that stands for the address of `name`.
@@ -901,7 +907,7 @@ impl<'a> Translator<'_, 'a> {
                 };
                 if let Some(answer) = self.program.host.answers.get(name) {
                     let outs = sizes(outs)?;
-                    let ins = u32::try_from(ins.len()).unwrap_or(u32::MAX);
+                    let ins = sizes(ins)?;
                     self.rare(Rare::Answer {
                         answer: *answer,
                         args,
@@ -923,9 +929,20 @@ impl<'a> Translator<'_, 'a> {
                     self.push(Op::Call { function, args });
                 } else {
                     let outs = sizes(outs)?;
+                    let mut assembly = self.program.module.assembly.iter();
+                    let is_assembly = assembly.any(|assembly| assembly.symbol == name);
                     let ins = ins
                         .iter()
-                        .map(|name| Ok(self.place(name)?.1.is_ref()))
+                        .map(|name| {
+                            let ty = self.place(name)?.1;
+                            let size = self.program.size_align(&ty)?.0;
+                            let is_word = size == u32::from(self.program.pointer_size());
+                            Ok(Given {
+                                size,
+                                is_reference: ty.is_ref(),
+                                may_lead: ty.is_ref() || is_assembly && is_word,
+                            })
+                        })
                         .collect::<Result<Vec<_>, Missing>>()?;
                     self.rare(Rare::Foreign {
                         name: name.to_owned(),

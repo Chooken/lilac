@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use lilac_driver::{Session, COMPILE_STACK_BYTES};
+use lilac_driver::{Session, Target, COMPILE_STACK_BYTES};
 use lilac_interpret::{Answer, End, Host, Interpreter, Limits};
 use lilac_ir::{Entry, LirModule};
 
@@ -31,10 +31,10 @@ pub fn host() -> Host {
     host
 }
 
-/// The LIR of the program in the folder `root`, for this computer. `testing` as `lilac test` makes it.
-pub fn compile(root: &Path, testing: bool) -> (LirModule, Session) {
+/// The LIR of the program in the folder `root`, for `system`. `testing` as `lilac test` makes it.
+pub fn compile(root: &Path, system: Target, testing: bool) -> (LirModule, Session) {
     let mut session = Session::new();
-    session.config.target = session.config.host;
+    session.config.target = system;
     session.config.entry = Entry::Native;
     session.config.require_entry = true;
     session.config.testing = testing;
@@ -62,7 +62,7 @@ pub fn compile(root: &Path, testing: bool) -> (LirModule, Session) {
 /// What the program in the folder `root` prints, up to its end.
 #[allow(dead_code)]
 pub fn output(root: &Path) -> String {
-    let (module, _) = compile(root, false);
+    let (module, _) = compile(root, Target::host(), false);
     let host = host();
     let limits = Limits {
         steps: u64::MAX,

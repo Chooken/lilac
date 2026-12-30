@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use crossbeam_channel::{Receiver, Sender};
-use lilac_driver::Session;
+use lilac_driver::{Session, Target};
 use lilac_interpret::{Answer, End, Host, Interpreter, Limits, Note};
 use lilac_ir::{Entry, LirModule};
 use lilac_manifest::{Settings, Spanned};
@@ -42,6 +42,8 @@ pub struct TryJob {
     pub root: PathBuf,
     /// Its settings.
     pub settings: Settings,
+    /// The system it is compiled for, whatever the project is made for: this computer's, but in tests.
+    pub target: Target,
     /// Set when nobody wants the answer any more.
     pub cancel: Arc<AtomicBool>,
     /// What was asked for.
@@ -266,8 +268,7 @@ impl TryJob {
         };
         let mut session = Session::new();
         session.configure(&self.settings);
-        // It runs here, whatever the project is made for.
-        session.config.target = session.config.host;
+        session.config.target = self.target;
         session.config.entry = Entry::Native;
         session.config.require_entry = true;
         session.config.check_unused = false;
