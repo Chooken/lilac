@@ -23,6 +23,10 @@ ProfileClock: structure {
         exact: Float = since as Float * self.nanos_per_tick
         nanos = exact.clamp(-LONGEST_TIME, LONGEST_TIME).to_int_truncated()
     }
+
+    /// How long so many ticks are.
+    nanos_of: function (self: readonly ProfileClock, ticks: Float) Int =>
+        (ticks * self.nanos_per_tick).clamp(0.0, LONGEST_TIME).to_int_truncated()
 }
 
 /// A thread's number and name.

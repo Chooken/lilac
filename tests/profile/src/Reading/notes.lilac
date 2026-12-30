@@ -128,8 +128,8 @@ test "waits are those of the recording" {
         theirs: Profiling.ThreadWait = read.waits.read(index)
         expect_equal(theirs.track, wait.track)
         expect(theirs.kind == wait.kind)
-        expect_equal(theirs.length, wait.length)
-        expect_equal(theirs.stands_for, wait.stands_for)
+        expect_near(theirs.length, wait.length)
+        expect_near(theirs.stands_for, wait.stands_for)
         expect_equal(theirs.call, wait.call)
         expect_equal(theirs.name, wait.name)
         expect_equal(theirs.target, wait.target)
@@ -144,6 +144,7 @@ test "waits are those of the recording" {
         expect_equal(read.wakes.read(index).track, ours.wakes.get(index).track)
         expect_equal(read.wakes.read(index).target, ours.wakes.get(index).target)
         expect_equal(read.wakes.read(index).call, ours.wakes.get(index).call)
+        expect_near(read.wakes.read(index).had_it, ours.wakes.get(index).had_it)
         index += 1
     }
 }
@@ -180,13 +181,14 @@ make_notes: function (call: Uint32, kind: Uint32) bytes: List[Byte] {
     block.uint64(1)
     block.uint64(1)
     block.uint32(1)
-    block.count(6)
+    block.count(7)
     record(ref block, 12, kind, call, 50000)
     record(ref block, 13, 0, 1, 40000)
     record(ref block, 14, 0, 0, 0x7000)
     record(ref block, 6, 0, 2, 0)
     record(ref block, 15, 0, call, 49000)
     record(ref block, 14, 0, 0, 0x7000)
+    record(ref block, 16, 0, 0, 30000)
     section(ref out, 5, @move(block))
 
     calls: ByteWriter = ByteWriter.new()
@@ -246,7 +248,11 @@ test "a made up file says who waited for whom, and what was allocated" {
     expect_text(place.what.title(), "a lock: Lock[Int]")
     expect_equal(place.what.total, 40000)
     expect_equal(place.blamed.read(0).threads.read(0), "other")
-    expect_equal(place.blamed.read(0).time, 39000)
+
+    // It waited since 10000, and the other one had the lock from 19000 to 49000.
+    expect_equal(place.blamed.read(0).time, 30000)
+    expect(place.blamed.read(1).is_unknown())
+    expect_equal(place.blamed.read(1).time, 10000)
     expect_equal(place.blamed.read(0).place.name, "program.exe+0x10")
     expect_equal(place.waiting.read(0).threads.read(0), "main")
 

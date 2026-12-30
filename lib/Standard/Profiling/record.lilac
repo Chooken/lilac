@@ -34,14 +34,15 @@ private {
         /// A wait is over, that the thread was in the call `name` for. The depth is its
         /// `WaitReason`. The next two records belong to it.
         WaitEnds = 12
-        /// It took `ticks` nanoseconds, for what is called `name`. The depth is 1 for a short one that
-        /// stands for others too.
+        /// It took `ticks` ticks, for what is called `name`. The depth isn't 0 for a short one that stands
+        /// for others too: for two to that power of ticks.
         WaitLasted = 13
         /// `ticks` is the address of what was waited for, or how many bytes were read or written.
         WaitTarget = 14
-        /// The thread let another one go on, in the call `name`. The next record says who waited for
-        /// what.
+        /// The thread let another one go on, in the call `name`. The next two records belong to it.
         Wakes = 15
+        /// It had the lock for `ticks` ticks then.
+        Held = 16
 
         /// Whether `ticks` is when it was.
         has_time: function (self: RecordKind) Bool => match self {
@@ -51,6 +52,7 @@ private {
             .SampleCall => false
             .WaitLasted => false
             .WaitTarget => false
+            .Held => false
         } else true
     }
 

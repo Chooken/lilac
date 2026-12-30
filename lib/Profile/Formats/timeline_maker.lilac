@@ -220,7 +220,11 @@ TimelineMaker: structure {
                             return
                         }
 
-                        self.add_wake(record, target) else fail
+                        held: ProfileRecord = ProfileRecord.read(ref input) else {
+                            return
+                        }
+
+                        self.add_wake(record, target, held) else fail
                     }
                 } else {}
             }
@@ -340,8 +344,14 @@ TimelineMaker: structure {
                 return
             }
 
-            length: Int = lasted.ticks.to_int_wrapping().clamp(0, LONGEST)
-            stands_for: Int = if lasted.depth == 0 then length else SHORT_WAIT
+            length: Int = self.clock.nanos_of(lasted.ticks as Float)
+            stands_for: Int = length
+
+            // How many ticks it stands for, as a power of two. A processor counts to 64 bits.
+            if lasted.depth > 0 {
+                stands_for = self.clock.nanos_of(Float.pow(2.0, lasted.depth.min(64) as Float))
+            }
+
             self.waited = self.waited.saturating_add(stands_for)
 
             is_file: Bool = kind == .Reading or kind == .Writing
@@ -370,12 +380,14 @@ TimelineMaker: structure {
         add_wake: function (
             self,
             wake: ProfileRecord,
-            target: ProfileRecord
+            target: ProfileRecord,
+            held: ProfileRecord
         ) nothing else error: ByteError {
             call: Int = self.call_index(wake.name) else fail
 
             self.timeline.wakes.add(Profiling.ThreadWake {
                 at = self.clock.nanos_at(wake.ticks)
+                had_it = self.clock.nanos_of(held.ticks as Float)
                 track = self.track
                 call = call
                 target = target.ticks.to_int_wrapping()
@@ -477,9 +489,6 @@ private {
             15 => true
         } else false
     }
-
-    /// How long a short wait stands for, in nanoseconds.
-    SHORT_WAIT: Int => 10000
 
     wait_kind: function (number: Int) kind: Profiling.WaitKind else nothing {
         match number {

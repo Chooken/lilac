@@ -143,17 +143,18 @@ came_out: function (
     expect_text(name_of(timeline, place.threads.get(0)), "the waiting one")
     expect_text(name_of(timeline, place.waiting.get(0).track), "the waiting one")
     expect_equal(place.waiting.get(0).time, place.total)
-    expect_equal(place.blamed.get_count(), 1)
-    blame: Profiling.WaitBlame = place.blamed.get(0)
-    is_known = false
+    known: Int = 0
 
-    if blame.track >= 0 {
-        expect_text(name_of(timeline, blame.track), "the holder")
-        expect(blame.time <= place.total + 2000)
+    // The rest is the time to wake up, which is nobody's.
+    place.blamed.view().for_each((blame) {
+        if blame.track >= 0 {
+            expect_text(name_of(timeline, blame.track), "the holder")
+            known += blame.time
+        }
+    })
 
-        // The rest is the time to wake up.
-        is_known = blame.time * 2 > place.total
-    }
+    expect(known <= place.total)
+    is_known = known * 2 > place.total
 }
 
 test "whoever has a mutex is to blame for who waits for it" {
@@ -419,7 +420,8 @@ test "a wait that lasts from one recording to the next is none of the second" {
     wait_for(is_waiting)
     expect_equal(of_kind(second.waits(), .Signal).get_count(), 0)
 
-    // And from then on it is counted right again.
+    // And from then on it is counted right again. A long wait is always noted.
+    sleep(20)
     change_it()
     sleeper.join()
     place: Profiling.WaitPlace = only(second.waits(), .Signal)
@@ -427,11 +429,16 @@ test "a wait that lasts from one recording to the next is none of the second" {
     expect_equal(place.count, 1)
     expect_equal(place.blamed.get_count(), 1)
 
-    // Nobody waits any more, so nobody is let go on.
-    wakes: Int = second.timeline().wakes.get_count()
+    // Nobody waits any more, so whoever gives a signal keeps nobody waiting.
     change_it()
     changed.notify_one()
-    expect_equal(second.timeline().wakes.get_count(), wakes)
+    after: Profiling.WaitPlace = only(second.waits(), .Signal)
+    expect_equal(after.count, 1)
+    expect_equal(after.blamed.get_count(), 1)
+
+    // How long a tick is, is known better each time somebody looks.
+    expect((after.total - place.total).abs() < 1000)
+    expect((after.blamed.get(0).time - place.blamed.get(0).time).abs() < 1000)
 }
 
 /// The sleeper has the lock until it sleeps.
@@ -493,10 +500,18 @@ test "short waits are noted by chance, and add up to no more than there was time
     group.join()
     length: Int = Profiling.now() - began
     timeline: Profiling.Timeline = recording.timeline()
+    stretch: Int = 0
 
     timeline.waits.view().for_each((wait) {
         expect(wait.length <= wait.stands_for)
-        expect(wait.length >= 10000 or wait.stands_for == 10000)
+
+        // A short one stands for a stretch, which is as long for all.
+        if wait.length < wait.stands_for {
+            expect(wait.stands_for > MILLISECOND / 2 and wait.stands_for <= 2 * MILLISECOND)
+            expect(stretch == 0 or stretch == wait.stands_for)
+            stretch = wait.stands_for
+        }
+
         expect(wait.began >= 0 and wait.began + wait.length <= timeline.end)
     })
 
@@ -572,4 +587,228 @@ test "more places than anybody has are put together" {
     expect_equal(place.waiting.read(0).time, 2000000000)
     expect_equal(place.waiting.read(0).call, -1)
     expect_equal(place.total, 3000000000)
+}
+
+test "a lock that is wanted all the time is noted a few times in a millisecond" {
+    recording: Profiling.Recording = record_waits()
+    began: Int = Profiling.now()
+
+    // Until there was enough to wait for: on a full computer the threads may come one after the other.
+    rounds: Int = 0
+    loop if rounds < 5 {
+        group: ThreadGroup[Quick] = ThreadGroup[Quick].new()
+
+        index: Int = 0
+        loop if index < 8 {
+            group.start(Quick {})
+            index += 1
+        }
+
+        group.join()
+        rounds += 1
+    }
+
+    // The shortest stretch, and one more for the end that isn't whole.
+    stretches: Int = (Profiling.now() - began) / (MILLISECOND / 2) + 1
+    timeline: Profiling.Timeline = recording.timeline()
+
+    // Each of eight threads may wait across the end of a stretch, and one lets others go on after it. This
+    // thread waits for theirs to end.
+    expect(timeline.waits.get_count() <= stretches * 8 + 5 * 8)
+    expect(timeline.wakes.get_count() <= stretches)
+}
+
+/// A lock that `cashier`, the track 0, had from the beginning on and until 200 ms. The tracks 1 and 2
+/// wanted it since 10 ms, and each had it for 5 microseconds then.
+queue_at_the_till: function (has_cashier: Bool) timeline: Profiling.Timeline {
+    timeline = Profiling.start().timeline()
+    timeline.waits.clear()
+    timeline.wakes.clear()
+    first: Int = 200 * MILLISECOND
+
+    if has_cashier {
+        timeline.wakes.add(wake_at(first, first, 0))
+    }
+
+    timeline.wakes.add(wake_at(first + 10000, 5000, 1))
+    timeline.waits.add(wait_until(first + 5000, 1))
+    timeline.wakes.add(wake_at(first + 20000, 5000, 2))
+    timeline.waits.add(wait_until(first + 15000, 2))
+}
+
+wake_at: function (at: Int, had_it: Int, track: Int) Profiling.ThreadWake => Profiling.ThreadWake {
+    at = at
+    had_it = had_it
+    track = track
+    call = track
+    target = 8
+}
+
+wait_until: function (end: Int, track: Int) Profiling.ThreadWait => Profiling.ThreadWait {
+    track = track
+    began = 10 * MILLISECOND
+    length = end - 10 * MILLISECOND
+    stands_for = end - 10 * MILLISECOND
+    kind = .Lock
+    call = track
+    name = "Mutex[Int]"
+    target = 8
+    bytes = 0
+}
+
+time_of: function (place: readonly Profiling.WaitPlace, track: Int) time: Int {
+    time = 0
+
+    place.blamed.view().for_each((blame) {
+        if blame.track == track {
+            time += blame.time
+        }
+    })
+}
+
+test "each one that had a lock is to blame for that time" {
+    report: Profiling.WaitReport = Profiling.WaitReport.of(queue_at_the_till(true))
+    place: Profiling.WaitPlace = only(report, .Lock)
+    expect_equal(time_of(place, 0), 380 * MILLISECOND)
+
+    // The second one of the queue waited for the first one too.
+    expect_equal(time_of(place, 1), 5000)
+    expect_equal(time_of(place, 2), 0)
+    expect_equal(time_of(place, -1), 0)
+}
+
+test "when an unlock is missing nobody else is to blame for that time" {
+    report: Profiling.WaitReport = Profiling.WaitReport.of(queue_at_the_till(false))
+    place: Profiling.WaitPlace = only(report, .Lock)
+    expect_equal(time_of(place, 1), 5000)
+    expect_equal(time_of(place, 2), 0)
+    expect_equal(time_of(place, -1), 380 * MILLISECOND + 15000)
+    expect_equal(place.total, 380 * MILLISECOND + 20000)
+}
+
+test "a short wait's blame stands for as much as the wait" {
+    timeline: Profiling.Timeline = queue_at_the_till(false)
+    timeline.waits.clear()
+    timeline.wakes.clear()
+    wait: Profiling.ThreadWait = wait_until(10 * MILLISECOND + 4000, 1)
+
+    wait.stands_for = MILLISECOND
+    timeline.waits.add(wait)
+    timeline.wakes.add(wake_at(10 * MILLISECOND + 3000, MILLISECOND, 2))
+    place: Profiling.WaitPlace = only(Profiling.WaitReport.of(timeline), .Lock)
+
+    expect_equal(time_of(place, 2), 750000)
+    expect_equal(time_of(place, -1), 250000)
+    expect_equal(place.total, MILLISECOND)
+}
+
+/// When somebody surely had it.
+kept_since: Sync.AtomicInt = Sync.AtomicInt.new(0)
+desk: Sync.ReentrantMutex[Int] = Sync.ReentrantMutex[Int].new(0)
+
+/// Has the lock for a while in each way there is to get one, and says so just before it lets go.
+KeepsAnyWay: structure {
+    way: Int
+
+    run: function (self) nothing {
+        set_name("the keeper")
+
+        if self.way == 0 {
+            guard: Sync.MutexGuard[Int] = guarded.try_lock() else {
+                @panic("it is free")
+            }
+
+            self.keep()
+            guard.value() += 1
+        } else if self.way == 1 {
+            guard: Sync.MutexGuard[Int] = guarded.lock_timeout(1000000000) else {
+                @panic("it is free")
+            }
+
+            self.keep()
+            guard.value() += 1
+        } else if self.way == 2 {
+            guard: Sync.WriteGuard[Int] = readable.try_write() else {
+                @panic("it is free")
+            }
+
+            self.keep()
+            guard.value() += 1
+        } else if self.way == 3 {
+            guard: Sync.ReadGuard[Int] = readable.try_read() else {
+                @panic("it is free")
+            }
+
+            self.keep()
+            expect(guard.value() >= 0)
+        } else if self.way == 4 {
+            guard: Sync.ReentrantMutexGuard[Int] = desk.try_lock() else {
+                @panic("it is free")
+            }
+
+            self.keep()
+
+            // It has the lock already, and has had it for as long.
+            again: Sync.ReentrantMutexGuard[Int] = desk.lock()
+            again.value() += guard.value()
+        } else {
+            // It lets go of the lock for the time that it waits for a signal.
+            before: Sync.MutexGuard[Int] = guarded.lock()
+            guard: Sync.MutexGuard[Int], _is_late: Bool =
+                @move(before).wait_timeout(ref changed, 100000000)
+            self.keep()
+            guard.value() += 1
+        }
+    }
+
+    keep: function (self) nothing {
+        kept_since.set(Profiling.now())
+        has_lock.set(true)
+        wait_for_asking(1)
+        sleep(20)
+    }
+}
+
+/// Asks for what [KeepsAnyWay] has.
+ask_for: function (way: Int) nothing {
+    if way == 2 or way == 3 {
+        guard: Sync.WriteGuard[Int] = readable.write()
+        guard.value() += 1
+    } else if way == 4 {
+        guard: Sync.ReentrantMutexGuard[Int] = desk.lock()
+        guard.value() += 1
+    } else {
+        guard: Sync.MutexGuard[Int] = guarded.lock()
+        guard.value() += 1
+    }
+}
+
+test "however somebody got a lock, it is known how long it had it" {
+    way: Int = 0
+    loop if way < 6 {
+        until_it_came_out(() => time_is_known(way))
+        way += 1
+    }
+}
+
+time_is_known: function (way: Int) is_known: Bool {
+    recording: Profiling.Recording = record_waits()
+    has_lock.set(false)
+    asking.set(0)
+    keeper: Thread[KeepsAnyWay] = Thread[KeepsAnyWay].start(KeepsAnyWay { way = way })
+
+    wait_for(has_lock)
+    asking.set(1)
+    ask_for(way)
+    keeper.join()
+    kept: Int = Profiling.now() - kept_since.get()
+
+    is_known = false
+
+    // Not less than it had it, and not much more: the time that it waited for a signal is none.
+    recording.timeline().wakes.view().for_each((wake) {
+        if wake.had_it >= 20 * MILLISECOND and wake.had_it <= kept + 50 * MILLISECOND {
+            is_known = true
+        }
+    })
 }

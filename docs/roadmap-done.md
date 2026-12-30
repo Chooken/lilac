@@ -3637,8 +3637,9 @@ reports, the profile file has both, and `Profile` names the functions (`Allocati
 - **A planted lock is named by who has it.** Six threads wait while one works with the lock for 200 ms: `held in count_the_money (planted.lilac:96), by the cashier: 1.27 s`, of 1.27 s that were waited.
 - **Used but empty.** Every allocator gives zeroed memory, so what is still zero at a block's end was never written. The report shows it for each place. A list that was full once isn't found so.
 - **What it costs.** A program that never records has the same instructions as before, in Release. A recording that doesn't ask costs what it did: 23.7 and 24.2 ns for an allocation, 94 and 90 with eight
-  threads, 3.2 for a lock, before and after, by the best of eight runs in turn. With one allocation in 512 KiB noted an allocation takes 27 ns, where watching the memory alone took 25. Noting each one takes 510 ns, 2,400 with eight threads. A lock that is free costs
-  the same while waits are noted. The computer was busy with much else.
+  threads, 3.2 for a lock, before and after, by the best of eight runs in turn. With one allocation in 512 KiB noted an allocation takes 27 ns, where watching the memory alone took 25. Noting each one takes 510 ns, 2,400 with eight threads. While waits are noted a lock
+  that is free takes 10 ns in place of 4, since it looks at the processor's counter: 1 of 100 for a thread that takes 1.5 million locks a second. Locks that others wait for cost nothing that shows (within 1.5%, 31 pairs of runs in
+  turn, four programs of eight threads and one lock). Threads that do nothing but pass a number back and forth through two channels, one in 0.4 microseconds, take 20% longer. The computer was busy with much else.
 - **What isn't there.** A wait that still goes on. Waits for an allocator's own lock, or for a `RawMutex` that stands alone. That a thread was ready and waited for a processor. A lock has no name, only its type and the places that use it. On Linux
   and macOS a program needs `--frame-pointers=on` for the places, and there it was linked and never ran.
 - **Old mistakes that turned up:** `PageAllocator`'s and `CAllocator`'s typed functions didn't compile when they were used. On Windows two generic functions of different closures had each other's lines in a debugger, since all closures have one name.

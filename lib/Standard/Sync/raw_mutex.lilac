@@ -137,6 +137,10 @@ RawMutex: structure {
         /// notify, so a contained one doesn't end here: another waiter would
         /// sleep on. The room to note the lock is there from when it had it.
         lock_after_wait: function (self: readonly RawMutex) nothing {
+            if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                hold_again(@ptr_to_address(ref self.state as ref unknown))
+            }
+
             self.lock_briefly()
             self.keep()
         }
@@ -158,7 +162,7 @@ RawMutex: structure {
             }
             if has(left, contended) {
                 if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
-                    begin_wake()
+                    begin_wake(@ptr_to_address(ref self.state as ref unknown))
                 }
 
                 Os.wake_one(ref self.state)
@@ -180,31 +184,34 @@ RawMutex: structure {
         /// The slow half of `lock`: spin briefly, then sleep on the state
         /// until it is free.
         lock_contended: function (self: readonly RawMutex) nothing {
-            if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
-                begin_lock_wait(@ptr_to_address(ref self.state as ref unknown))
-            }
-
+            // Not before it sleeps: a thread that spins is at work.
+            wait: LockWait = LockWait.NONE
             state: @bit32 = self.spin()
             if state == unlocked {
                 state = @atomic_compare_swap_acquire_32(ref self.state_cell(), unlocked, locked)
                 if state == unlocked {
-                    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
-                        end_lock_wait(@ptr_to_address(ref self.state as ref unknown))
-                    }
-
                     return
                 }
             }
             loop {
                 if self.takes_or_waits(ref state) {
-                    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
-                        end_lock_wait(@ptr_to_address(ref self.state as ref unknown))
+                    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 and wait.is_to_note {
+                        wait.is_over(@ptr_to_address(ref self.state as ref unknown))
                     }
 
                     return
                 }
                 if has(state, contended) {
+                    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                        wait.sleeps(@ptr_to_address(ref self.state as ref unknown))
+                    }
+
                     Os.wait_on_address(ref self.state, state)
+
+                    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                        wait.woke(@ptr_to_address(ref self.state as ref unknown))
+                    }
+
                     state = self.spin()
                 }
             }
@@ -235,26 +242,19 @@ RawMutex: structure {
 
         /// `lock_contended` with a deadline on `Os.monotonic_nanos`.
         lock_contended_until: function (self: readonly RawMutex, deadline: @bit64) acquired: Bool {
-            if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
-                begin_lock_wait(@ptr_to_address(ref self.state as ref unknown))
-            }
-
+            wait: LockWait = LockWait.NONE
             acquired = true
             state: @bit32 = self.spin()
             if state == unlocked {
                 state = @atomic_compare_swap_acquire_32(ref self.state_cell(), unlocked, locked)
                 if state == unlocked {
-                    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
-                        end_lock_wait(@ptr_to_address(ref self.state as ref unknown))
-                    }
-
                     return
                 }
             }
             loop {
                 if self.takes_or_waits(ref state) {
-                    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
-                        end_lock_wait(@ptr_to_address(ref self.state as ref unknown))
+                    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 and wait.is_to_note {
+                        wait.is_over(@ptr_to_address(ref self.state as ref unknown))
                     }
 
                     return
@@ -268,13 +268,23 @@ RawMutex: structure {
                     // spare wake.
                     acquired = false
 
-                    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
-                        end_lock_wait(@ptr_to_address(ref self.state as ref unknown))
+                    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 and wait.is_to_note {
+                        wait.is_over(@ptr_to_address(ref self.state as ref unknown))
                     }
 
                     return
                 }
+
+                if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                    wait.sleeps(@ptr_to_address(ref self.state as ref unknown))
+                }
+
                 Os.wait_on_address_timeout(ref self.state, state, @i_sub_64(deadline, now))
+
+                if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                    wait.woke(@ptr_to_address(ref self.state as ref unknown))
+                }
+
                 state = self.spin()
             }
         }

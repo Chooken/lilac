@@ -104,9 +104,10 @@ lowest byte of `what` is the kind, and the other three are how deep a part is: 1
 | 10 | a sample. Its depth is 1 when its calls go back to the thread's beginning, else 0 | the thread's number | when |
 | 11 | that sample: always right after 10 | the number of its call | how many nanoseconds of work it stands for |
 | 12 | a thread waited, and is done. Its depth says for what: 1 a lock, 2 a signal, 3 a channel, 4 another thread's end, 5 sleep, 6 reading, 7 writing, 8 work in a pool | the number of its call | when it was over |
-| 13 | that wait: always right after 12. Its depth is 1 for a short one | what it waited for: a type, a file's path, or 0 | how many nanoseconds it took |
+| 13 | that wait: always right after 12. Its depth is 0 for a long one, else it stands for two to the power of the depth in ticks | what it waited for: a type, a file's path, or 0 | how many ticks it took |
 | 14 | that wait or wake: always right after 13 or 15 | 0 | the address of the lock, signal or channel, 0 for none. For reading and writing, how many bytes |
-| 15 | the thread let others go on that waited: it unlocked, or gave a signal | the number of its call | when |
+| 15 | the thread let others go on that waited: it unlocked, or gave a signal. For each lock that is the first one after a stretch, and each that had it for longer than one. Nobody may have waited any more | the number of its call | when |
+| 16 | that one: always right after 15 and its 14 | 0 | how many ticks it had the lock, or a whole stretch for one that had it when the stretch ended. 0 for a signal, and when that isn't known |
 
 **To read them,** take the blocks by log, and in each by how many it had. Keep a stack of open parts. A block starts with a
 7 for each part that is open there, the outermost first, up to 32 deep. When the block before is there, you know them already. When it is
@@ -134,8 +135,10 @@ entry of its own. One that was unloaded and loaded again has another one too, un
 
 ## Waits
 
-A wait of 10 microseconds or more is always there. Of the shorter ones some are, picked by chance in proportion to their length, and each of those stands for 10 microseconds. A wait inside another one,
+Time is cut into stretches of about a millisecond, a power of two of ticks, and a wait is there when it lies across the end of one. So a wait that is as long as a stretch is always there. Of the shorter ones some are, by chance in proportion to
+their length, and each of those stands for a whole stretch. A wait inside another one,
 such as a channel's for its lock, isn't there by itself. One that still goes on isn't either.
 
-**Who was to blame** for a wait for a lock: take the 15s with the same address between its beginning and its end, in order. The first one had the lock until then, the next one from
-there on, and so on. What is left after the last is how long the thread took to wake up. For a signal or a channel it is the last one alone. An address can be another lock's later.
+**Who was to blame** for a wait for a lock: take the 15s with the same address from its beginning on, in order. Each one had the lock for the time that its 16 says, until then, and is to blame for as much of that as lies in the wait and after
+the 15 before it. **The rest is nobody's**: an unlock can be missing, and a little is left over always, the time to wake up. Don't give it to the next one: most likely that one waited itself. For a short wait that stands for a stretch, all
+of it stands for as much more. For a signal or a channel it is the last one in the wait alone. An address can be another lock's later.

@@ -476,8 +476,12 @@ private {
                         }
                     }
                     .Wakes => {
-                        if index < records.get_count() {
-                            self.add_wake(record, records.unsafe_get(index))
+                        if index + 1 < records.get_count() {
+                            self.add_wake(
+                                record,
+                                records.unsafe_get(index),
+                                records.unsafe_get(index + 1)
+                            )
                         }
                     }
                     .Track => {
@@ -567,7 +571,8 @@ private {
                 }
 
                 ended: Int = self.scale.nanos_at(wait.ticks)
-                length: Int = (lasted.ticks as Uint64).to_int_wrapping()
+                length: Int = self.scale.nanos_of(lasted.ticks as Uint64 as Float64)
+                power: Int = depth_of(lasted.what)
                 last: Int = (target.ticks as Uint64).to_int_wrapping()
                 is_file: Bool = kind == .Reading or kind == .Writing
 
@@ -575,7 +580,7 @@ private {
                     track = self.track
                     began = ended - length
                     length = length
-                    stands_for = if depth_of(lasted.what) == 0 then length else LONG_WAIT
+                    stands_for = if power == 0 then length else self.scale.nanos_of(ticks_at(power))
                     kind = kind
                     call = number_as_int(wait.name) - 1
                     name = if lasted.name == 0x0 then "" else name_text(lasted.name)
@@ -584,9 +589,10 @@ private {
                 })
             }
 
-            add_wake: function (self, wake: Record, target: Record) nothing {
+            add_wake: function (self, wake: Record, target: Record, held: Record) nothing {
                 self.timeline.wakes.add(ThreadWake {
                     at = self.scale.nanos_at(wake.ticks)
+                    had_it = self.scale.nanos_of(held.ticks as Uint64 as Float64)
                     track = self.track
                     call = number_as_int(wake.name) - 1
                     target = (target.ticks as Uint64).to_int_wrapping()

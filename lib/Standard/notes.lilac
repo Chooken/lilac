@@ -9,11 +9,15 @@
 // The quick part of a recording that takes one allocation in so many bytes is here: a countdown for
 // each thread, and a filter that says which addresses surely aren't noted.
 
+using Standard.Os as Os
+
 private {
     /// 1 while allocations are noted. Only read behind `watching`, or once after an allocation.
     noting: @bit32 = 0x0
 
-    /// 1 while waits are noted.
+    /// While waits are noted, how long a stretch of time is (`Profiling/wait_notes.lilac`): which power of two
+    /// of ticks. With `BY_CLOCK` those of the system's clock count. So a lock learns all that it needs
+    /// from the one word that it reads anyway.
     noting_waits: @bit32 = 0x0
 
     /// The address of the `Noters` to tell. A library that records with its program has the
@@ -27,11 +31,18 @@ private {
         undone: ref function (address: @bit_native) nothing
         all_given: ref function (owner: @bit_native) nothing
 
-        name_wait: ref function (name: @byte_buffer, target: @bit_native) nothing
+        name_wait: ref function (name: @bit_native, length: Int, target: @bit_native) nothing
+        begin_lock_wait: ref function (target: @bit_native) nothing
+        find_call: ref function () @bit32
+        note_lock_wait: ref function (
+            target: @bit_native,
+            began: @bit64,
+            ended: @bit64,
+            call: @bit32
+        ) nothing
         begin_wait: ref function (kind: WaitReason, target: @bit_native) nothing
         end_wait: ref function (amount: Int) nothing
-        begin_wake: ref function () nothing
-        woke: ref function (target: @bit_native) nothing
+        woke: ref function (target: @bit_native, ticks: @bit64, held: @bit64) nothing
     }
 
     /// What a thread waits for. The numbers are in every profile (`docs/profile-format.md`).
@@ -142,25 +153,125 @@ private {
     /// Says what the lock at `target` guards, which this thread may have to wait for. `name` is a
     /// literal.
     name_wait: function (name: @byte_buffer, target: @bit_native) nothing {
-        named_lock = target
-        told().name_wait(name, target)
+        named_lock.target = target
+        named_lock.name = @ptr_to_address(ref @byte_buffer_ptr(name) as ref unknown)
+        named_lock.length = @byte_buffer_len(name) as Int
+        hold_since(target, ticks_for(@atomic_load_relaxed_32(ref noting_waits)))
     }
 
-    /// The address of the lock that this thread said last what it guards.
-    named_lock: thread_local @bit_native = 0x0
+    /// Since when this thread has had some locks, in ticks, each at the place that its address says. So whoever
+    /// had one is blamed for that time and no more.
+    held_locks: thread_local @array(HeldLock, 8) = @array(HeldLock, 8) {}
 
-    /// For a `RawMutex` that isn't free. Those that nobody named are in the inside of something, such as
-    /// an allocator, or the recorder itself: they aren't noted.
-    begin_lock_wait: function (target: @bit_native) nothing {
-        if named_lock == target {
-            told().begin_wait(.Lock, target)
+    HeldLock: structure {
+        target: @bit_native
+        since: @bit64
+    }
+
+    held_lock: function (target: @bit_native) held: ref HeldLock {
+        place: @bit_native = @bit_and_native(@bit_shift_right_u_native(target, 0x4), 0x7)
+        held = ref @array_at(ref held_locks, place)
+    }
+
+    /// This thread is about to have the lock at `target`, or will ask for it at `ticks`. **Every way to get a lock
+    /// that has a name says so**, or an older time counts.
+    hold_since: function (target: @bit_native, ticks: @bit64) nothing {
+        held: ref HeldLock = ref held_lock(target)
+        held.target = target
+        held.since = ticks
+    }
+
+    /// `hold_since` now, for a lock that this thread let go for a while.
+    hold_again: function (target: @bit_native) nothing {
+        if held_lock(target).target == target {
+            hold_since(target, ticks_for(@atomic_load_relaxed_32(ref noting_waits)))
         }
     }
 
-    end_lock_wait: function (target: @bit_native) nothing {
-        if named_lock == target {
-            told().end_wait(0)
+    /// The lock that this thread said last what it guards. Each use of a lock says that, so it goes no further
+    /// before a wait is noted.
+    named_lock: thread_local NamedLock = NamedLock { target = 0x0, name = 0x0, length = 0 }
+
+    NamedLock: structure {
+        target: @bit_native
+        name: @bit_native
+        length: Int
+    }
+
+    /// A wait for a lock, which the lock keeps itself until it is known whether it is noted. The thread that has
+    /// waited is about to have what others wait for, so whatever takes time is done before that.
+    LockWait: structure {
+        /// When it first slept, in ticks, and when it woke last. 0 for not yet.
+        began: @bit64
+        ended: @bit64
+        /// The number of the call that waits, once that is needed.
+        call: @bit32
+        /// Whether it lies across the end of a stretch of time.
+        is_to_note: Bool
+
+        NONE: LockWait =>
+            LockWait { began = 0x0, ended = 0x0, call = 0x0, is_to_note = false }
+
+        /// The thread is about to sleep until the lock at `target` is free. Before that it spins, which is
+        /// work. A lock that nobody named is in the inside of something, such as an allocator, or the
+        /// recorder itself: these aren't noted.
+        sleeps: function (self, target: @bit_native) nothing {
+            if self.began != 0x0 or named_lock.target != target {
+                return
+            }
+
+            word: ref @bit32 = ref word_of(ref told_waited, target)
+
+            if @atomic_load_relaxed_32(ref word) == 0x0 {
+                @atomic_store_relaxed_32(ref word, 0x1)
+                told().begin_lock_wait(target)
+            }
+
+            self.began = ticks_for(@atomic_load_relaxed_32(ref noting_waits))
         }
+
+        woke: function (self, target: @bit_native) nothing {
+            noted_with: @bit32 = @atomic_load_relaxed_32(ref noting_waits)
+
+            if self.began == 0x0 or noted_with == 0x0 {
+                return
+            }
+
+            self.ended = ticks_for(noted_with)
+            hold_since(target, self.ended)
+
+            if stretch_of(noted_with, self.began) != stretch_of(noted_with, self.ended)
+                    and self.call == 0x0 {
+                @unlikely()
+                self.is_to_note = true
+                self.call = told().find_call()
+            }
+        }
+
+        /// The thread has the lock at `target` now.
+        is_over: function (self: readonly LockWait, target: @bit_native) nothing {
+            @unlikely()
+            told().name_wait(named_lock.name, named_lock.length, target)
+            told().note_lock_wait(target, self.began, self.ended, self.call)
+        }
+    }
+
+    /// In `noting_waits`: the processor has no counter that goes at one pace.
+    BY_CLOCK: @bit32 => 0x100
+
+    /// The ticks now, by the clock that `noted_with`, a value of `noting_waits`, says.
+    ticks_for: function (noted_with: @bit32) ticks: @bit64 {
+        if @bit_and_32(noted_with, BY_CLOCK) == 0x0 {
+            ticks = Os.processor_ticks()
+        } else {
+            ticks = Os.monotonic_nanos()
+        }
+    }
+
+    /// The number of the stretch of time that `ticks` is in.
+    stretch_of: function (noted_with: @bit32, ticks: @bit64) number: @bit64 {
+        shift: @bit64 = @extend_zero(@bit_and_32(noted_with, 0x3F))
+        number = @bit_shift_right_u_64(ticks, shift)
     }
 
     begin_noted_wait: function (kind: WaitReason, target: @bit_native) nothing {
@@ -169,7 +280,8 @@ private {
 
     /// For a wait at a channel's end, which is called `name`. The channel sleeps at `signal`.
     begin_channel_wait: function (name: @byte_buffer, signal: @bit_native) nothing {
-        told().name_wait(name, signal)
+        text: @bit_native = @ptr_to_address(ref @byte_buffer_ptr(name) as ref unknown)
+        told().name_wait(text, @byte_buffer_len(name) as Int, signal)
         told().begin_wait(.Channel, 0x0)
     }
 
@@ -178,13 +290,78 @@ private {
         told().end_wait(amount)
     }
 
-    /// This thread is about to let another one go on.
-    begin_wake: function () nothing {
-        told().begin_wake()
+    /// This thread is about to let another one go on that may wait for `target`. Whether that is noted is
+    /// decided now, since those that wait may be gone before this thread comes to it: the first one is
+    /// after each stretch of time, and everyone who had a lock for longer than that.
+    begin_wake: function (target: @bit_native) nothing {
+        noted_with: @bit32 = @atomic_load_relaxed_32(ref noting_waits)
+        ticks: @bit64 = ticks_for(noted_with)
+        stretch: @bit64 = @bit_shift_left_64(0x1, @extend_zero(@bit_and_32(noted_with, 0x3F)))
+        held: @bit64 = 0x0
+        had_it_at_the_end: Bool = false
+        waking.ticks = 0x0
+
+        if held_lock(target).target == target {
+            since: @bit64 = held_lock(target).since
+            held = @i_sub_64(ticks, since)
+            had_it_at_the_end = stretch_of(noted_with, since) != stretch_of(noted_with, ticks)
+        }
+
+        current: @bit32 = @truncate(stretch_of(noted_with, ticks))
+        word: ref @bit32 = ref word_of(ref noted_wakes, target)
+        before: @bit32 = @atomic_load_relaxed_32(ref word)
+
+        // Of several threads at once one is enough.
+        if @i_less_than_u_64(held, stretch) {
+            if before == current
+                    or @atomic_compare_swap_32(ref word, before, current) != before {
+                return
+            }
+
+            // It stands for all that had it in between.
+            if had_it_at_the_end {
+                held = stretch
+            }
+        }
+
+        waking.ticks = ticks
+        waking.held = held
     }
 
-    /// It has, and that one waited for `target`.
+    /// It has.
     note_woke: function (target: @bit_native) nothing {
-        told().woke(target)
+        if waking.ticks != 0x0 {
+            @unlikely()
+            ticks: @bit64 = waking.ticks
+            waking.ticks = 0x0
+            told().woke(target, ticks, waking.held)
+        }
+    }
+
+    waking: thread_local Waking = Waking { ticks = 0x0, held = 0x0 }
+
+    Waking: structure {
+        /// When this thread began to let another one go on, if that is to be noted, else 0.
+        ticks: @bit64
+        /// For how many ticks it had the lock then, 0 for a signal.
+        held: @bit64
+    }
+
+    /// A word for all addresses with the same few bits.
+    WaitWords: alias @array(@bit32, 0x400)
+
+    /// 1 where the recorder was told that somebody waits.
+    told_waited: WaitWords = @array(@bit32, 0x400) {}
+
+    /// The stretch in which a thread that let others go on was noted last.
+    noted_wakes: WaitWords = @array(@bit32, 0x400) {}
+
+    /// The word of `target`.
+    word_of: function (words: ref WaitWords, target: @bit_native) word: ref @bit32 {
+        mixed: @bit_native = @i_mul_native(@bit_shift_right_u_native(target, 0x2), 0x9E3779B1)
+        word = ref @array_at(
+            ref words,
+            @bit_and_native(@bit_shift_right_u_native(mixed, 0x10), 0x3FF)
+        )
     }
 }

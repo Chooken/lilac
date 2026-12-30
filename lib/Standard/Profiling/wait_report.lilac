@@ -45,7 +45,7 @@ ThreadWait: structure {
     /// When it began, in nanoseconds since the recording did, and how many nanoseconds it took.
     began: Int
     length: Int
-    /// How much of the time it stands for: its length, or 10 microseconds for a shorter one. Of those
+    /// How much of the time it stands for: its length, or about a millisecond for a shorter one. Of those
     /// one in some is noted, picked by chance, which stands for the others.
     stands_for: Int
     kind: WaitKind
@@ -60,10 +60,15 @@ ThreadWait: structure {
     bytes: Int
 }
 
-/// A thread let others go on that waited: it unlocked, or gave a signal.
+/// A thread let others go on that waited: it unlocked, or gave a signal. Of many in a row one in about a
+/// millisecond is noted, for each lock. Nobody may have waited any more.
 ThreadWake: structure {
     /// When, in nanoseconds since the recording began.
     at: Int
+    /// For how many nanoseconds until then it had the lock. For one that was picked by chance it is a
+    /// millisecond or so, since it stands for all that had the lock in that time. 0 for a signal, and when
+    /// it isn't known.
+    had_it: Int
     /// The index of the thread in [Timeline.tracks].
     track: Int
     /// The index of the call that did it in [Timeline.calls], -1 for unknown.
@@ -212,9 +217,10 @@ WaitPlace: structure {
     bytes: Int
     /// The threads that waited, by their index in [Timeline.tracks].
     threads: List[Int]
-    /// Who kept them waiting, the one that took the most time first. For a lock: who had it, and the
-    /// place is where that one unlocked. For a signal and a channel: who ended the wait. A
-    /// [WaitBlame.track] of -1 is for what nobody knows.
+    /// Who kept them waiting, the one that took the most time first. For a lock: who had it, for as long as
+    /// that one had it, and the place is where it unlocked. For a signal and a channel: who ended the
+    /// wait, or, when many give one in a millisecond, one of those. A [WaitBlame.track] of -1 is for the
+    /// time that nobody is known for.
     blamed: List[WaitBlame]
     /// Where they waited, the place that took the most time first. The [WaitBlame.track] is who waited.
     waiting: List[WaitBlame]
@@ -262,14 +268,68 @@ WaitPlace: structure {
             }
         }
 
-        /// Until the first one unlocked, that one had it. From then on it was the next one that unlocked,
-        /// who had come before this thread. What is left after the last one is the time to wake up.
         add_blame: function (self, wait: ThreadWait, wakes: readonly List[ThreadWake]) nothing {
+            if self.kind == .Lock {
+                self.blame_holders(wait, wakes)
+            } else {
+                self.blame_waker(wait, wakes)
+            }
+        }
+
+        /// Each one that had the lock is to blame for that time, and for none before it had it: until then it may
+        /// have waited itself. An unlock can be missing, so the rest is nobody's.
+        blame_holders: function (
+            self,
+            wait: ThreadWait,
+            wakes: readonly List[ThreadWake]
+        ) nothing {
             index: Int = first_wake(wakes, wait.target, wait.began)
             end: Int = wakes.get_count().min(index + MOST_WAKES_OF_ONE)
             until: Int = wait.began + wait.length
+            stands_for: Float = wait.stands_for as Float / wait.length.max(1) as Float
+            rest: Int = wait.length
+
             from: Int = wait.began
-            last: Int = -1
+            loop if index < end and from < until {
+                wake: ThreadWake = wakes.read(index)
+
+                if wake.target != wait.target {
+                    break
+                }
+
+                if wake.track != wait.track {
+                    // Its clock was read after it unlocked, so that may be a little late.
+                    had_until: Int = wake.at.min(until)
+                    time: Int = had_until - from.max(wake.at.saturating_subtract(wake.had_it))
+
+                    if time > 0 {
+                        nanos: Int = (time as Float * stands_for).to_int_truncated()
+                        blame(ref self.blamed, wake.track, wake.call, nanos)
+                        rest -= time
+                    }
+                }
+
+                from = from.max(wake.at)
+                index += 1
+            }
+
+            // A little is left over always: the time to wake up.
+            if rest * 10 > wait.length {
+                nanos: Int = (rest as Float * stands_for).to_int_truncated()
+                blame(ref self.blamed, -1, -1, nanos)
+            }
+        }
+
+        /// Whoever gave the last signal ended the wait.
+        blame_waker: function (
+            self,
+            wait: ThreadWait,
+            wakes: readonly List[ThreadWake]
+        ) nothing {
+            index: Int = first_wake(wakes, wait.target, wait.began)
+            end: Int = wakes.get_count().min(index + MOST_WAKES_OF_ONE)
+            until: Int = wait.began + wait.length
+            last: ThreadWake = NOBODY
 
             loop if index < end {
                 wake: ThreadWake = wakes.read(index)
@@ -279,24 +339,13 @@ WaitPlace: structure {
                 }
 
                 if wake.track != wait.track {
-                    if self.kind == .Lock and wait.stands_for == wait.length {
-                        blame(ref self.blamed, wake.track, wake.call, wake.at - from)
-                        from = wake.at
-                    }
-
-                    last = index
+                    last = wake
                 }
 
                 index += 1
             }
 
-            if last < 0 {
-                blame(ref self.blamed, -1, -1, wait.stands_for)
-            } else if from == wait.began {
-                // A signal, or a short wait that stands for others: whoever ended it.
-                wake: ThreadWake = wakes.read(last)
-                blame(ref self.blamed, wake.track, wake.call, wait.stands_for)
-            }
+            blame(ref self.blamed, last.track, last.call, wait.stands_for)
         }
     }
 }
@@ -334,6 +383,9 @@ ThreadWaits: structure {
 }
 
 private {
+    NOBODY: ThreadWake =>
+        ThreadWake { at = 0, had_it = 0, track = -1, call = -1, target = 0 }
+
     MOST_PLACES_SHOWN: Int => 20
 
     /// How many places a list of blames keeps apart, and how many wakes are looked at for one wait. No

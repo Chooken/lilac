@@ -77,11 +77,14 @@ NamedWait: structure {
 /// themselves.
 NamedBlame: structure {
     place: CallPlace
-    /// The names of the threads.
+    /// The names of the threads, none for the time that nobody is known for.
     threads: List[String]
     /// How many nanoseconds, and how many times.
     time: Int
     times: Int
+
+    /// Whether it is the time that nobody is known for.
+    is_unknown: function (self: readonly NamedBlame) Bool => self.threads.get_count() == 0
 }
 
 private {
@@ -97,11 +100,6 @@ private {
 
         blames.view().for_each((blame) {
             place: CallPlace = calls.find(blame.call)
-            thread: String = "?"
-
-            if blame.track >= 0 {
-                thread = timeline.tracks.read(blame.track).name
-            }
 
             index: Int = 0
             loop if index < named.get_count() and named.read(index).place != place {
@@ -121,8 +119,12 @@ private {
             known.time += blame.time
             known.times += blame.times
 
-            if not known.threads.contains(thread) {
-                known.threads.add(thread)
+            if blame.track >= 0 {
+                thread: String = timeline.tracks.read(blame.track).name
+
+                if not known.threads.contains(thread) {
+                    known.threads.add(thread)
+                }
             }
         })
 
@@ -137,6 +139,13 @@ private {
         index: Int = 0
         loop if index < blames.get_count().min(MOST_BLAMED_SHOWN) {
             blame: readonly NamedBlame = ref blames.read(index)
+            index += 1
+
+            if blame.is_unknown() {
+                out.write($"  who that was isn't known: {time_text(blame.time)}\n")
+                continue
+            }
+
             who: String = $"{blame.threads.get_count()} threads"
 
             if blame.threads.get_count() == 1 {
@@ -144,7 +153,6 @@ private {
             }
 
             out.write($"  {title} {blame.place}, by {who}: {time_text(blame.time)}\n")
-            index += 1
         }
     }
 }

@@ -52,6 +52,8 @@ repeatable = [
     "Os.wait_on_address_unless",
     "Os.wake_one",
     "Os.wake_all",
+    # A lock only looks at the time while a recording notes waits, and to start one looks at a clock.
+    "ticks_for",
     # Tests with made-up inputs. The search for a smaller one starts threads, but only runs
     # when `lilac test` looks for it after a failure, and `lilac test` says itself which
     # inputs it wants. What passes with others than the usual is never noted. A

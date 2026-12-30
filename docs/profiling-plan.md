@@ -372,9 +372,9 @@ for WebKit, which wrote it into its own `Vector` ([a bug report](https://bugs.we
 needs pages of its own. Every allocator of Lilac may be noted here, so there is a table by address and a filter before it: one more load for what isn't in it. With a distance of 1 every
 allocation is noted, which is what finds one of 16 bytes among a million.
 
-**Chosen for waits: Go's, on both sides.** The slow way of a lock asks for the clock anyway little beside what it costs, and the quick way has nothing in it. A waiter notes how long and where. One who
-unlocks and knows that somebody waits notes where it was: that is the holder. A reader puts the two together by the lock and the time, so it also knows which waiter lost what to whom. A wait of 10 microseconds or
-more is always noted. A shorter one by chance, in proportion, and then counts for 10. So a program can't lose more than a part of what it waits.
+**Chosen for waits: Go's, on both sides.** A waiter notes how long and where. One who unlocks while others wait notes where it was: that is the holder. A reader puts the two together by the lock and the time, so it also
+knows which waiter lost what to whom. Not each one is noted, but what goes on at the end of each stretch of about a millisecond: the waits that lie across it, and the first unlock after it. So a long wait is always noted, a
+short one by chance, in proportion to its length, and a lock that is waited for a million times a second costs as much as one with a thousand.
 
 **What goes wrong,** and so has a test: a block that is freed on another thread, that moves, or whose arena goes as a whole; sizes near the distance and far above it; the sum in place of each; a recording
 that ends or begins while a thread waits; a lock that several had while one waited; a wait inside another one (a channel is a lock and a signal); the recorder's own locks, which would note themselves without end;
@@ -385,6 +385,11 @@ needs no word from the collection. What it doesn't find: a list that was full on
 
 ### What came out otherwise (step 4)
 
+- **The slow way of a lock is no place to take one's time.** The first version noted every wait of 10 microseconds or more, and asked for the clock three times for each. Eight threads that use one lock every 1.2 microseconds
+  took 8 times as long. Without a counter that all of them change it was 1.5 times, with the processor's counter in place of the system's clock 1.2, and with nothing left to do once a thread has the lock 1.01. What counts is the
+  thread that just woke: its cache has nothing of the recorder's, and everybody waits for it.
+- **Blame needs a beginning.** At first whoever unlocked was blamed for all the time since the unlock before, so one that was missing gave 200 ms to somebody who had the lock for microseconds, and who had waited too. (On a full
+  computer the holder lost its processor right after it woke the first one, and all were gone by the time it looked whether anybody waits.) Now that is decided before it wakes anybody, and it notes since when it had the lock.
 - **Memory that grows in place** is as if it had always been that large. Counted as given back and taken again, a list that grows a little a million times was a million allocations.
 - **What the recorder itself allocates isn't noted,** nor what it waits for: a report would be the first line of the next one.
 - **Only a lock that has a type is noted.** Allocators and the recorder have locks too, and to note a wait for those takes memory and locks. The slow way of a lock looks whether it was told a type.

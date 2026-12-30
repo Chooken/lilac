@@ -437,7 +437,10 @@
   system. A new way to give memory back calls `note_given` before another thread can have it, one that grows in place `note_resizes`, and one that lets go of all at once `note_all_given`.
   What the recorder allocates while it makes a report is behind a `Quiet`. A block is noted by chance (`1 - e^(-(size + 1) / distance)`) and
   stands for one over that. Waits are noted in the slow ways alone, the outermost only, and a lock's by the name that `name_wait` gave it: a new wait
-  in `Standard` calls `begin_noted_wait` and `end_noted_wait`, and who ends one notes that (`begin_wake`, `note_woke`). `enter_notes` and `leave_notes` stand around all
+  in `Standard` calls `begin_noted_wait` and `end_noted_wait`, and who ends one notes that (`begin_wake`, `note_woke`). A lock has a `LockWait` instead: **whatever a thread does between waking and
+  unlocking keeps all others waiting**, so the choice what to note (`stretch_of`: one moment in about a millisecond), the clock (`noting_waits` says which) and the following of calls come before it takes
+  the lock, and nothing there changes a word that several threads look at. Measure eight threads on one lock after a change: it was 8 times as slow once. **Each way to get a lock that has a name says so** (`name_wait`, `hold_again` after a `Condvar`), since
+  that is the beginning of what its holder is blamed for (`HeldLock`); what isn't known is nobody's. `enter_notes` and `leave_notes` stand around all
   that uses the tables, since the end of a recording waits for whoever is in there. `known_code.lilac` and `call_tree.lilac` are shared with the sampler: no lock is
   held there while the system is asked.
 - A loaded library records with its program (`Profiling/host.lilac`): the program sets each library's own `recording` and

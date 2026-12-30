@@ -60,6 +60,10 @@ RwLock[T]: structure {
             fail
         }
 
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            name_wait(@type_name(RwLock[T]), @ptr_to_address(ref self.raw as ref unknown))
+        }
+
         guard = ReadGuard[T] { lock = ref self }
     }
 
@@ -79,6 +83,10 @@ RwLock[T]: structure {
 
         if not self.raw.try_write() {
             fail
+        }
+
+        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+            name_wait(@type_name(RwLock[T]), @ptr_to_address(ref self.raw as ref unknown))
         }
 
         guard = WriteGuard[T] { lock = ref self }
@@ -214,10 +222,8 @@ private {
                 return
             }
 
-            if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
-                begin_noted_wait(.Lock, @ptr_to_address(ref self as ref unknown))
-            }
-
+            // Not before it sleeps: a thread that spins is at work.
+            wait: LockWait = LockWait.NONE
             seen: @bit32 = self.spin_for_read()
 
             loop {
@@ -227,8 +233,8 @@ private {
                     if found == seen {
                         self.keep(ref leave_reading)
 
-                        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
-                            end_noted_wait(0)
+                        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 and wait.is_to_note {
+                            wait.is_over(@ptr_to_address(ref self as ref unknown))
                         }
 
                         return
@@ -256,7 +262,16 @@ private {
                     }
                 }
 
+                if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                    wait.sleeps(@ptr_to_address(ref self as ref unknown))
+                }
+
                 Os.wait_on_address(ref self.state, expected)
+
+                if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                    wait.woke(@ptr_to_address(ref self as ref unknown))
+                }
+
                 seen = self.spin_for_read()
             }
         }
@@ -311,15 +326,7 @@ private {
             self.check_not_writer()
 
             if @atomic_compare_swap_acquire_32(ref self.state_cell(), 0x0, WRITE_LOCKED) != 0x0 {
-                if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
-                    begin_noted_wait(.Lock, @ptr_to_address(ref self as ref unknown))
-                }
-
                 self.write_contended()
-
-                if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
-                    end_noted_wait(0)
-                }
             }
 
             self.set_writer(writer_id())
@@ -378,7 +385,7 @@ private {
         /// The slow half of `write`: spin briefly, then sleep until the lock is
         /// free.
         write_contended: function (self: readonly RawRwLock) nothing {
-
+            wait: LockWait = LockWait.NONE
             seen: @bit32 = self.spin_for_write()
 
             // `WRITERS_WAITING` once this thread has slept: others may sleep
@@ -391,6 +398,10 @@ private {
                     found: @bit32 = @atomic_compare_swap_acquire_32(ref self.state_cell(), seen, held)
 
                     if found == seen {
+                        if @atomic_load_relaxed_32(ref noting_waits) != 0x0 and wait.is_to_note {
+                            wait.is_over(@ptr_to_address(ref self as ref unknown))
+                        }
+
                         return
                     }
 
@@ -421,7 +432,16 @@ private {
                     continue
                 }
 
+                if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                    wait.sleeps(@ptr_to_address(ref self as ref unknown))
+                }
+
                 Os.wait_on_address(ref self.writer_wakes, wakes)
+
+                if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                    wait.woke(@ptr_to_address(ref self as ref unknown))
+                }
+
                 seen = self.spin_for_write()
             }
         }
@@ -431,7 +451,7 @@ private {
         /// unlock.
         wake_waiting: function (self: readonly RawRwLock, state: @bit32) nothing {
             if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
-                begin_wake()
+                begin_wake(@ptr_to_address(ref self as ref unknown))
             }
 
             seen: @bit32 = state

@@ -3,18 +3,49 @@
 // a signal, notes where it was too, but only when somebody is known to wait for that address. A
 // reader puts the two together: `wait_report.lilac`.
 //
-// A short wait costs more to note than it lasts. So one shorter than `LONG_WAIT` is noted by chance,
-// in proportion, and then stands for that long.
+// To note one costs some microseconds, and a busy lock may be waited for a million times a second. So the time
+// is cut into stretches of about a millisecond, and what is noted is what goes on while one ends: each wait
+// that lies across such a moment, and of each lock the first unlock after it, which is of the thread that
+// had the lock then. A wait that is as long as a stretch lies across one for sure. A shorter one does by
+// chance, in proportion to its length, and stands for a stretch.
+//
+// All of this is on the slow way of a lock that others wait for, and a thread that is slow there keeps all of them
+// waiting. So it only reads the processor's counter: to ask the system's clock three times made eight
+// threads on one lock a third slower. And nothing is changed there that several threads look at.
 
 using Standard
 using Standard.Os as Os
 
 private {
-    /// In nanoseconds: 10 microseconds.
-    LONG_WAIT: Int => 10000
+    /// How long a stretch is at most, in nanoseconds. It is a power of two of ticks, so at least half of that.
+    LONGEST_STRETCH: Int => 1500000
 
-    /// How many waits inside each other have an address of their own.
-    MOST_TARGETS: Int => 4
+    /// What `noting_waits` is for a recording that begins. How long a tick is nobody says, so it looks how
+    /// many there are in some microseconds.
+    measure_stretch: function () noted_with: @bit32 {
+        began: Moment = Moment.now()
+
+        ended: Moment = began
+        loop if ended.nanos.saturating_subtract(began.nanos) < 50000 {
+            ended = Moment.now()
+        }
+
+        scale: TickScale = TickScale.between(began, ended)
+
+        shift: Int32 = 10
+        loop if shift < 40
+                and ticks_at(shift as Int + 1) * scale.nanos_per_tick
+                <= LONGEST_STRETCH as Float64 {
+            shift += 1
+        }
+
+        noted_with = @bit_or_32(shift as @bit32, if has_counter() then 0x0 else BY_CLOCK)
+    }
+
+    /// Two to the power `shift`.
+    ticks_at: function (shift: Int) ticks: Float64 {
+        ticks = Bits64.bit(shift).to_uint64() as Float64
+    }
 
     WaitState: structure {
         /// The recording that the rest is of. A wait may last longer than one.
@@ -24,16 +55,13 @@ private {
         depth: Int
         kind: WaitReason
         target: @bit_native
-        began: Int
-        targets: @array(@bit_native, 4)
+        /// In ticks.
+        began: @bit64
 
         /// What `name_wait` said last: of what address, and a literal.
         named: @bit_native
         name: @bit_native
         name_length: Int
-
-        /// The ticks when it let another thread go on last.
-        woke: @bit64
     }
 
     wait_state: thread_local WaitState = WaitState {
@@ -41,42 +69,28 @@ private {
         depth = 0
         kind = .Lock
         target = 0x0
-        began = 0
-        targets = @array(@bit_native, 4) {}
+        began = 0x0
         named = 0x0
         name = 0x0
         name_length = 0
-        woke = 0x0
     }
 
-    /// How many threads wait for the addresses with the same few bits.
-    waiters: @array(@bit32, 0x400) = @array(@bit32, 0x400) {}
+    /// 1 where a thread has waited for one of the addresses with the same few bits. How many wait isn't
+    /// counted: to change a number that all look at costs a busy lock more than all the rest.
+    waited: @array(@bit32, 0x400) = @array(@bit32, 0x400) {}
 
-    waiters_at: function (target: @bit_native) count: ref @bit32 {
-        all: ref @array(@bit32, 0x400) =
-            ref waiters as ref unknown as ref @array(@bit32, 0x400)
-        mixed: @bit_native = @i_mul_native(@bit_shift_right_u_native(target, 0x2), 0x9E3779B1)
-        count = ref @array_at(
-            ref all,
-            @bit_and_native(@bit_shift_right_u_native(mixed, 0x10), 0x3FF)
-        )
-    }
+    note_waited: function (target: @bit_native) nothing {
+        word: ref @bit32 = ref word_of(ref waited, target)
 
-    /// For a recording that begins: those that still wait since an earlier one don't count.
-    forget_waiters: function () nothing {
-        index: @bit_native = 0x0
-        loop if index != 0x400 {
-            all: ref @array(@bit32, 0x400) =
-                ref waiters as ref unknown as ref @array(@bit32, 0x400)
-            @atomic_store_relaxed_32(ref @array_at(ref all, index), 0x0)
-            index = @i_add_native(index, 0x1)
+        if @atomic_load_relaxed_32(ref word) == 0x0 {
+            @atomic_store_relaxed_32(ref word, 0x1)
         }
     }
 
-    name_next_wait: function (name: @byte_buffer, target: @bit_native) nothing {
+    name_next_wait: function (name: @bit_native, length: Int, target: @bit_native) nothing {
         wait_state.named = target
-        wait_state.name = @ptr_to_address(ref @byte_buffer_ptr(name) as ref unknown)
-        wait_state.name_length = @byte_buffer_len(name) as Int
+        wait_state.name = name
+        wait_state.name_length = length
     }
 
     note_wait_begins: function (kind: WaitReason, target: @bit_native) nothing {
@@ -96,19 +110,14 @@ private {
             prepare_to_hold()
             wait_state.kind = kind
             wait_state.target = target
-            wait_state.began = now()
+            wait_state.began = now_ticks()
         } else if wait_state.target == 0x0 {
             wait_state.target = target
         }
 
-        if wait_state.depth < MOST_TARGETS {
-            // Only a thread can let another one go on.
-            waited_for: @bit_native = if is_shared(kind) then target else 0x0
-            @array_at(ref wait_state.targets, wait_state.depth as @bit_native) = waited_for
-
-            if waited_for != 0x0 {
-                @atomic_add_relaxed_32(ref waiters_at(waited_for), 0x1)
-            }
+        // Only a thread can let another one go on.
+        if target != 0x0 and is_shared(kind) {
+            note_waited(target)
         }
 
         wait_state.depth += 1
@@ -131,37 +140,69 @@ private {
 
         wait_state.depth -= 1
 
-        if wait_state.depth < MOST_TARGETS {
-            waited_for: @bit_native =
-                @array_at(ref wait_state.targets, wait_state.depth as @bit_native)
-
-            if waited_for != 0x0 {
-                @atomic_sub_relaxed_32(ref waiters_at(waited_for), 0x1)
-            }
-        }
-
         if wait_state.depth > 0 {
             return
         }
 
-        length: Int = (now() - wait_state.began).max(0)
-        is_long: Bool = length >= LONG_WAIT
+        ended: @bit64 = now_ticks()
 
-        if not is_long and draw_part() > length as Float64 / LONG_WAIT as Float64 {
+        noted_with: @bit32 = @atomic_load_relaxed_32(ref noting_waits)
+
+        if stretch_of(noted_with, ended) == stretch_of(noted_with, wait_state.began) {
             return
         }
 
         if enter_notes() {
-            note_wait(length, is_long, amount)
+            note_wait(ended, own_call(), amount)
             leave_notes()
         }
     }
 
-    note_wait: function (length: Int, is_long: Bool, amount: Int) nothing {
-        // First, since the rest takes time.
-        ticks: @bit64 = now_ticks()
+    find_waiting_call: function () call: @bit32 {
+        call = 0x0
+
+        if not is_quiet and enter_notes() {
+            call = own_call()
+            leave_notes()
+        }
+    }
+
+    note_lock_wait_begins: function (target: @bit_native) nothing {
+        if not is_quiet {
+            note_waited(target)
+        }
+    }
+
+    /// Only once it is known that it is to be noted. Until then a lock keeps the little there is itself.
+    note_waited_for_lock: function (
+        target: @bit_native,
+        began: @bit64,
+        ended: @bit64,
+        call: @bit32
+    ) nothing {
+        // It may have begun before the recording did, or be part of a wait for a channel or a signal.
+        is_old: Bool = @i_less_than_u_64(began, shared().began.ticks)
+        is_inside: Bool = wait_state.depth > 0 and wait_state.recording == current_recording()
+
+        if is_in_notes or is_quiet or is_old or is_inside {
+            return
+        }
+
+        if enter_notes() {
+            wait_state.kind = .Lock
+            wait_state.target = target
+            wait_state.began = began
+            wait_state.depth = 0
+            note_wait(ended, call, 0)
+            leave_notes()
+        }
+    }
+
+    note_wait: function (ended: @bit64, call: @bit32, amount: Int) nothing {
+        length: @bit64 = @i_sub_64(ended, wait_state.began)
+        shift: Int = number_as_int(@bit_and_32(@atomic_load_relaxed_32(ref noting_waits), 0x3F))
+        is_long: Bool = length as Uint64 as Float64 >= ticks_at(shift)
         kind: WaitReason = wait_state.kind
-        call: @bit32 = own_call()
 
         if not has_quiet_log() {
             return
@@ -171,11 +212,11 @@ private {
         last: @bit_native = if by_handle then amount as @bit_native else wait_state.target
         log: ref ThreadLog = ref log_at(state.log)
 
-        if make_room(ref log, 3, ticks) {
+        if make_room(ref log, 3, ended) {
             write_record(
                 ref log,
                 Record {
-                    ticks = ticks
+                    ticks = ended
                     what = what_of(.WaitEnds, number_of_reason(kind))
                     name = call
                 }
@@ -184,8 +225,8 @@ private {
             write_record(
                 ref log,
                 Record {
-                    ticks = (length as Int64) as @bit64
-                    what = what_of(.WaitLasted, if is_long then 0 else 1)
+                    ticks = length
+                    what = what_of(.WaitLasted, if is_long then 0 else shift)
                     name = name_of_wait(kind)
                 }
             )
@@ -238,28 +279,21 @@ private {
         end = path.slice(Range.of(start, path.get_count()))
     }
 
-    note_wake_begins: function () nothing {
-        if not is_in_notes {
-            wait_state.woke = now_ticks()
-        }
-    }
-
-    note_waker: function (target: @bit_native) nothing {
-        if is_quiet {
+    note_waker: function (target: @bit_native, ticks: @bit64, held: @bit64) nothing {
+        if is_in_notes or @atomic_load_relaxed_32(ref word_of(ref waited, target)) == 0x0 {
             return
         }
 
-        if @atomic_load_relaxed_32(ref waiters_at(target)) == 0x0 or not enter_notes() {
+        if is_quiet or not enter_notes() {
             return
         }
 
-        ticks: @bit64 = wait_state.woke
         call: @bit32 = own_call()
 
         if has_quiet_log() {
             log: ref ThreadLog = ref log_at(state.log)
 
-            if make_room(ref log, 2, ticks) {
+            if make_room(ref log, 3, ticks) {
                 write_record(
                     ref log,
                     Record { ticks = ticks, what = what_of(.Wakes, 0), name = call }
@@ -272,6 +306,11 @@ private {
                         what = what_of(.WaitTarget, 0)
                         name = 0x0
                     }
+                )
+
+                write_record(
+                    ref log,
+                    Record { ticks = held, what = what_of(.Held, 0), name = 0x0 }
                 )
             }
 

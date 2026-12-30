@@ -79,8 +79,8 @@ private {
         }
 
         if options.watches_waits {
-            forget_waiters()
-            @atomic_store_release_32(ref noting_waits as ref unknown as ref @bit32, 0x1)
+            noted_with: @bit32 = measure_stretch()
+            @atomic_store_release_32(ref noting_waits as ref unknown as ref @bit32, noted_with)
         }
 
         tell_libraries(current_recording())
@@ -110,9 +110,11 @@ private {
         undone = ref note_block_undone
         all_given = ref note_owner_gone
         name_wait = ref name_next_wait
+        begin_lock_wait = ref note_lock_wait_begins
+        find_call = ref find_waiting_call
+        note_lock_wait = ref note_waited_for_lock
         begin_wait = ref note_wait_begins
         end_wait = ref note_wait_ends
-        begin_wake = ref note_wake_begins
         woke = ref note_waker
     }
 

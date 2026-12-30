@@ -57,6 +57,10 @@ Mutex[T]: structure {
     /// is held (by this thread too).
     try_lock: function (self: readonly Mutex[T]) guard: MutexGuard[T] else nothing {
         if self.raw.try_lock() {
+            if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                name_wait(@type_name(Mutex[T]), @ptr_to_address(ref self.raw as ref unknown))
+            }
+
             guard = MutexGuard[T] { mutex = ref self }
             return
         }
