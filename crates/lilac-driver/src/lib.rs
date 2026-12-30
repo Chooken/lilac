@@ -938,6 +938,8 @@ impl Session {
         }
         if !lir.roots.is_empty() {
             lilac_ir::settle_unwritten_globals(&mut lir);
+            // Some was only named in what fell away with that.
+            self.drop_assembly(&mut lir);
         }
         if self.config.testing {
             self.find_test_inputs(&lir, &lowered.symbols, resolved);
@@ -1194,10 +1196,14 @@ impl Session {
                 .collect();
             lilac_ir::prune_unreachable(lir);
         }
+        self.drop_assembly(lir);
+        Ok(())
+    }
+
+    fn drop_assembly(&self, lir: &mut LirModule) {
         if self.config.drop_unused_assembly {
             lilac_ir::drop_unused_assembly(lir, |assembly| self.is_own_file(assembly.span.file));
         }
-        Ok(())
     }
 
     /// A shared library's roots: each `export` the project declares

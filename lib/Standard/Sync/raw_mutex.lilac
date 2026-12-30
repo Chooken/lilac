@@ -195,8 +195,10 @@ RawMutex: structure {
             }
             loop {
                 if self.takes_or_waits(ref state) {
-                    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 and wait.is_to_note {
-                        wait.is_over(@ptr_to_address(ref self.state as ref unknown))
+                    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                        if wait.is_to_note {
+                            wait.is_over(@ptr_to_address(ref self.state as ref unknown))
+                        }
                     }
 
                     return
@@ -253,8 +255,10 @@ RawMutex: structure {
             }
             loop {
                 if self.takes_or_waits(ref state) {
-                    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 and wait.is_to_note {
-                        wait.is_over(@ptr_to_address(ref self.state as ref unknown))
+                    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                        if wait.is_to_note {
+                            wait.is_over(@ptr_to_address(ref self.state as ref unknown))
+                        }
                     }
 
                     return
@@ -268,8 +272,10 @@ RawMutex: structure {
                     // spare wake.
                     acquired = false
 
-                    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 and wait.is_to_note {
-                        wait.is_over(@ptr_to_address(ref self.state as ref unknown))
+                    if @atomic_load_relaxed_32(ref noting_waits) != 0x0 {
+                        if wait.is_to_note {
+                            wait.is_over(@ptr_to_address(ref self.state as ref unknown))
+                        }
                     }
 
                     return
