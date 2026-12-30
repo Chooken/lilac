@@ -222,7 +222,7 @@ make_notes: function (call: Uint32, kind: Uint32) bytes: List[Byte] {
     allocations.uint32(0)
     allocations.uint32(call)
     allocations.text("Token")
-    List[Int] { 3, 3, 48, 1, 16, 1, 2, 32, 8, 500, 500 }.view().for_each((number) {
+    List[Int] { 3, 3, 48, 1, 16, 1, 2, 32, 8, 500, 500, 16, 0, 0, 16 }.view().for_each((number) {
         allocations.int(number)
     })
 
@@ -259,6 +259,7 @@ test "a made up file says who waited for whom, and what was allocated" {
     allocations: AllocationPlaces = AllocationPlaces.of(profile)
     expect_equal(allocations.places.get(0).amounts.in_use_bytes, 32)
     expect_equal(allocations.places.get(0).amounts.type, "Token")
+    expect(allocations.places.get(0).amounts.in_use_by_age == Array[Int, 4] { 16, 0, 0, 16 })
     expect_equal(profile.allocations.threads.get(0).track, 1)
 }
 

@@ -383,6 +383,13 @@ a thread that ends while it notes something.
 **Used but empty.** Every allocator gives zeroed memory, so what is still zero at the end of a block was never written, or zeros were. That is a guess that costs nothing until somebody looks, and it
 needs no word from the collection. What it doesn't find: a list that was full once. The report says "never written" and not "unused".
 
+### What to say of it in words (added to step 6 on 2026-12-31)
+
+- **A leak** can be told by growth or by age. LeakBot and Cork go by types that grow, which is wrong for a type that only grows for a while; SWAT and Hound by memory that nobody touched for long, which needs a look at each access (summaries
+  of the papers, not read). JFR keeps when each sampled object was taken. Here it is growth over the whole time, by function: some of what is there is from each quarter of it. A
+  sixteenth is enough for one, since a full computer gave a program that did the same all the time between 11 and 40 of 100 for a quarter. The sentence says what was seen and that it may be right so.
+- **A wait** is only a problem when a thread had something to do. For a lock and a file that is so. For a signal or a channel nobody can tell from outside, so nothing is said.
+
 ### What came out otherwise (step 4)
 
 - **The slow way of a lock is no place to take one's time.** The first version noted every wait of 10 microseconds or more, and asked for the clock three times for each. Eight threads that use one lock every 1.2 microseconds
@@ -594,10 +601,7 @@ others are one sum. A thread that a C library started can't say it: the report h
 
 **What it costs.** A program that never records is as large as before, to the byte. A recorded thread costs what it did (65 µs to start and end one, and no difference beside that). A look takes 38 µs, and 6 more for each thread. A part costs nothing more.
 
-**What `lilac profile` should say** (33.6; not built yet, `WorkReport` has the numbers):
+**What `lilac profile` says of it** (since 2026-12-31): for more than one thread "3.4 of 16 cores on average", and how long they waited for one where the system says it; the page faults under the memory's table, with those that read from a
+disk. Under *Worth a look*: more than a tenth of the work waited for a core, and more than 1,000 page faults in a frame. Nothing about what the system doesn't say.
 
-- Under "Its 9 threads worked for 1.23 s", when it was more than one: "3.4 of 16 cores on average".
-- "12,345 page faults, 3 of them read from a disk", in the memory's table. Under *Worth a look* when there are more than 1,000 in a frame, or more than 100 from a disk: "memory is given back and taken again".
-- "Its threads waited 210 ms for a core" where the system says it, and under *Worth a look* when that is more than a tenth of their work: "there are more busy threads than cores".
-- A table of threads only with `--threads`: `WorkReport`'s own.
-- Nothing about what the system doesn't say, but for `--threads`, where one line says so.
+**Left out:** a word on more than 100 page faults that read from a disk, since a healthy program has those when it starts for the first time. And a table of threads with `--threads`, `WorkReport`'s own: it needs a flag, and isn't built.

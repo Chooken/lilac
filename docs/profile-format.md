@@ -66,9 +66,9 @@ One in some was noted, picked by chance, and stands for others: all numbers but 
 
 - When, in nanoseconds since the recording began. How many bytes there are between two that were noted, on average. How many are missing since there was no memory to note them.
 - A count, then how long those lived that were given back: below how many nanoseconds (-1 for all others), and how many. The shortest first.
-- A count, then each place: its number (4 bytes, the same in every profile of one run), the number of its call (4 bytes, 0 for unknown), its type, a text, empty when no type was said, and eleven numbers: how
+- A count, then each place: its number (4 bytes, the same in every profile of one run), the number of its call (4 bytes, 0 for unknown), its type, a text, empty when no type was said, and fifteen numbers: how
   many were noted; how many were taken, and their bytes; how many were given back, their bytes, and how many of those by another thread; how many there are now, their bytes, and how many bytes at their ends are still zero;
-  how long those lived that were given back, on average and at most, in nanoseconds.
+  how long those lived that were given back, on average and at most, in nanoseconds; and how many of the bytes that are there now were taken in each quarter of the time since the recording began.
 
 Memory that was moved to grow counts as given back and taken again. What was taken before the recording isn't here.
 

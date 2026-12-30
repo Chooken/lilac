@@ -1047,7 +1047,8 @@ and `tests/standard/src/Collections/for_each.lilac`.
   program had a core, by the system's count (`ProgramFacts.worked`).
 - **In `Standard.Os`.** `hold_interrupts` and `take_interrupt` keep Ctrl+C from ending a program. `process_work` and `counts_work_in_ticks` say how long it has worked.
 - **In `Profile`.** `Comparison`, `Changes`, `FunctionChange`, `Change`, `Difference` and `NOT_YOURS`, and `FunctionTimes.of_folder`, `FunctionTime.is_yours`, `with_others` and
-  `is_whole_file`.
+  `is_whole_file`. `Advice.about_allocations`, `about_waits` and `about_work` say what looks like a leak, which lock keeps the threads from working, and when there are too few cores, and `Changes.taken` how much memory was taken.
+- **In `Standard.Profiling`.** `AllocationSite.in_use_by_age`: from which quarter of the time that is which is still there.
 - **Fixed.** A program with raw keys (`Terminal.RawMode`) that had started a thread before got an `E103` in `Standard`'s own code.
 - **Why.** Roadmap 33.6, `docs/profiling-plan.md`.
 - **Tests.** `crates/lilac-cli/tests/profile_command.rs`, `tests/profile`'s `Telling/comparing`, `tests/standard`'s `Os/process_work`, `globals.rs`.

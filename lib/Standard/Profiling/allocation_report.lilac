@@ -42,7 +42,8 @@ AllocationReport: structure {
     }
 
     /// What changed since `earlier`, an older report of the same recording: what was taken and given
-    /// back in between, and how much more there is. A slow leak is the first one, once the program
+    /// back in between, and how much more there is. [AllocationSite.in_use_by_age] stays that of all that is
+    /// there now. A slow leak is the first one, once the program
     /// did the same thing often enough in between.
     ///
     ///     before: Profiling.AllocationReport = recording.allocations()
@@ -163,7 +164,7 @@ AllocationReport: structure {
                 return
             }
 
-            look: AllocationLook = AllocationLook.take()
+            look: AllocationLook = AllocationLook.take(began.nanos.to_int_wrapping())
             _quiet: Quiet = Quiet.begin()
             report.at = (look.at - began.nanos.to_int_wrapping()).max(0)
             report.bytes_per_sample = look.distance
@@ -231,6 +232,9 @@ AllocationSite: structure {
     /// Those that are there now.
     in_use: Int
     in_use_bytes: Int
+    /// How many of these bytes were taken in each quarter of the time since the recording began, the oldest
+    /// first. When each has about as many, there are more the longer the program runs.
+    in_use_by_age: Array[Int, 4]
     /// How many of these bytes, at the ends of the allocations, were never written: room that a
     /// collection has and never needed. A little of it may be zeros that were written. Of each
     /// allocation 1 MiB is looked at.
@@ -256,6 +260,12 @@ AllocationSite: structure {
         self.in_use += other.in_use
         self.in_use_bytes += other.in_use_bytes
         self.never_written += other.never_written
+
+        quarter: Int = 0
+        loop if quarter < 4 {
+            self.in_use_by_age.get(quarter) += other.in_use_by_age.read(quarter)
+            quarter += 1
+        }
     }
 
     private {
@@ -272,6 +282,7 @@ AllocationSite: structure {
                 given_back_elsewhere = rounded(site.elsewhere)
                 in_use = rounded(now.count)
                 in_use_bytes = rounded(now.bytes)
+                in_use_by_age = Array[Int, 4].from((quarter) => rounded(now.by_age.read(quarter)))
                 never_written = rounded(now.never_written)
                 lived = if site.given > 0.0 then rounded(site.lived / site.given) else 0
                 lived_longest = site.longest
@@ -348,6 +359,7 @@ private {
         count: Float64
         bytes: Float64
         never_written: Float64
+        by_age: Array[Float64, 4]
     }
 
     /// A copy of the notes, on pages.
@@ -362,7 +374,7 @@ private {
         pages: @bit_native
         size: Int
 
-        take: function () look: AllocationLook {
+        take: function (began: Int) look: AllocationLook {
             look = AllocationLook {
                 at = now()
                 distance = notes().distance
@@ -398,7 +410,7 @@ private {
                     @address_to_ptr(notes().threads),
                     THREAD_NOTES_SIZE
                 )
-                look.add_blocks()
+                look.add_blocks(began)
             }
 
             blocks_lock.unlock()
@@ -429,7 +441,8 @@ private {
         private {
             /// Adds up what is there. Whoever gives one back waits for the lock before the memory goes,
             /// so each can be read.
-            add_blocks: function (self) nothing {
+            add_blocks: function (self, began: Int) nothing {
+                length: Int = (self.at - began).max(1)
                 left: Int = MOST_LOOKED_AT_ALL
 
                 index: Int = 0
@@ -448,6 +461,10 @@ private {
                         now.count += block.weight
                         now.bytes += block.weight * block.size as Float64
                         now.never_written += block.weight * zeros as Float64
+
+                        quarter: Int = (block.taken - began).max(0) / (length / 4 + 1)
+                        now.by_age.get(quarter.clamp(0, 3)) += block.weight
+                            * block.size as Float64
                     }
 
                     index += 1

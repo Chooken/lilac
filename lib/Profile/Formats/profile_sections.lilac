@@ -550,7 +550,7 @@ private {
             report.lives.add(Profiling.LifeGroup { below = limit, count = count })
         }
 
-        left = input.count(97) else fail
+        left = input.count(129) else fail
         // Whoever adds them up may count on it that the sum is a number.
         together: Int = 0
 
@@ -565,6 +565,10 @@ private {
             bytes: Int = site.taken_bytes + site.given_back_bytes
                 + site.in_use_bytes
                 + site.never_written
+            site.in_use_by_age.view().for_each((quarter) {
+                bytes = bytes.saturating_add(quarter)
+            })
+
             together = together.saturating_add(counts + bytes)
 
             if together > Int.MAX / 4 {
@@ -594,6 +598,13 @@ private {
         never_written: Int = read_number(ref input) else fail
         lived: Int = read_number(ref input) else fail
         lived_longest: Int = read_number(ref input) else fail
+        by_age: Array[Int, 4] = Array[Int, 4].filled(0)
+
+        quarter: Int = 0
+        loop if quarter < 4 {
+            by_age.get(quarter) = read_number(ref input) else fail
+            quarter += 1
+        }
 
         site = Profiling.AllocationSite {
             number = number.to_int_wrapping()
@@ -607,6 +618,7 @@ private {
             given_back_elsewhere = given_back_elsewhere
             in_use = in_use
             in_use_bytes = in_use_bytes
+            in_use_by_age = by_age
             never_written = never_written
             lived = lived
             lived_longest = lived_longest

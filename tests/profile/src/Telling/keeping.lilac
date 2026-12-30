@@ -1,0 +1,208 @@
+// What is said of who took memory and of who waited, with numbers that are made up.
+
+using Standard
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Profile
+
+MEBIBYTE: Int => 1048576
+MILLISECOND: Int => 1000000
+
+/// `remember` has so many MiB of each quarter of the time.
+places_of: function (a: Int, b: Int, c: Int, d: Int) AllocationPlaces => AllocationPlaces {
+    places = List[AllocationPlace] {
+        AllocationPlace {
+            place = place_named("remember", 20)
+            amounts = Profiling.AllocationSite {
+                number = 0
+                call = 0
+                type = "Standard.Memory.Memory[Standard.Int]"
+                noted = 100
+                taken = 1000
+                taken_bytes = (a + b + c + d + 50) * MEBIBYTE
+                given_back = 500
+                given_back_bytes = 50 * MEBIBYTE
+                given_back_elsewhere = 0
+                in_use = 500
+                in_use_bytes = (a + b + c + d) * MEBIBYTE
+                in_use_by_age = Array[Int, 4] {
+                    a * MEBIBYTE, b * MEBIBYTE, c * MEBIBYTE, d * MEBIBYTE
+                }
+                never_written = 0
+                lived = 0
+                lived_longest = 0
+            }
+        }
+    }
+    problems = ""
+}
+
+place_named: function (name: String, line: Int) CallPlace =>
+    CallPlace { name = name, source = "src/main.lilac", line = line, through = "" }
+
+/// A profile of an empty recording that notes one allocation in 512 KiB.
+some_profile: function () profile: SavedProfile {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.bytes_per_allocation_sample = 524288
+    recording: Profiling.Recording = Profiling.start_with(options)
+    bytes: List[Byte] = List[Byte].new()
+    writer: Io.ByteListWriter = Io.ByteListWriter.over(ref bytes)
+    recording.write_to(writer.writer()) else {
+        @panic("it can't be written")
+    }
+
+    profile = SavedProfile.of_bytes(bytes) else -> error: ProfileError {
+        @panic($"{error}")
+    }
+}
+
+count_leaks: function (places: AllocationPlaces) Int =>
+    Advice.about_allocations(some_profile(), places).get_count()
+
+test "memory that grows all the time looks like a leak" {
+    list: List[Advice] = Advice.about_allocations(some_profile(), places_of(10, 9, 11, 10))
+    expect_equal(list.get_count(), 1)
+    expect(list.get(0).kind == .Leak)
+    expect_text(list.get(0).subject, "remember")
+    expect_text(
+        $"{list.get(0)}",
+        "This looks like a leak: 40.0 MiB of `Memory[Int]` that `remember` (main.lilac:20) took are still there, and some are from each quarter of the time. So the longer the program runs, the more there will be. If it needs all of that, nothing is wrong."
+    )
+
+    // A computer that was busy with something else for a while.
+    expect_equal(count_leaks(places_of(20, 3, 14, 3)), 1)
+}
+
+test "what was taken once, or gives way to newer, is no leak" {
+    // A level, which is needed from the beginning on.
+    expect_equal(count_leaks(places_of(100, 0, 0, 0)), 0)
+    expect_equal(count_leaks(places_of(60, 40, 0, 0)), 0)
+    // A store that keeps the newest.
+    expect_equal(count_leaks(places_of(0, 0, 0, 40)), 0)
+    expect_equal(count_leaks(places_of(0, 2, 10, 28)), 0)
+    // And hardly anything.
+    expect_equal(count_leaks(places_of(1, 0, 1, 1)), 0)
+    expect_equal(count_leaks(places_of(0, 0, 0, 0)), 0)
+}
+
+/// Threads waited for so many milliseconds, `known` of them while `work` had the lock.
+waits_of: function (kind: Profiling.WaitKind, total: Int, known: Int) waits: WaitPlaces {
+    blamed: List[NamedBlame] = List[NamedBlame] {
+        NamedBlame {
+            place = place_named("work", 7)
+            threads = List[String] { "one" }
+            time = known * MILLISECOND
+            times = 1
+        },
+        NamedBlame {
+            place = CallPlace { name = "", source = "", line = 0, through = "" }
+            threads = List[String].new()
+            time = (total - known) * MILLISECOND
+            times = 1
+        }
+    }
+
+    blamed.sort_by((a, b) => a.time > b.time)
+
+    waits = WaitPlaces {
+        places = List[NamedWait] {
+            NamedWait {
+                what = Profiling.WaitPlace {
+                    kind = kind
+                    name = "Standard.Sync.Mutex[Standard.Int]"
+                    target = 8
+                    count = 3
+                    total = total * MILLISECOND
+                    longest = MILLISECOND
+                    bytes = 0
+                    threads = List[Int] { 1 }
+                    blamed = List[Profiling.WaitBlame].new()
+                    waiting = List[Profiling.WaitBlame].new()
+                }
+                blamed = blamed
+                waiting = List[NamedBlame].new()
+            }
+        }
+        problems = ""
+    }
+}
+
+test "a lock that takes a good part of the time is worth a word" {
+    list: List[Advice] = Advice.about_waits(waits_of(.Lock, 400, 390), 1000 * MILLISECOND)
+    expect_equal(list.get_count(), 1)
+    expect(list.get(0).kind == .BusyLock)
+    expect_text(
+        $"{list.get(0)}",
+        "The threads waited 400.00 ms for a lock: Mutex[Int], and worked for 1.00 s. `work` (main.lilac:7) had it for 390.00 ms of that. Do less while a thread has it, or let each thread work on something of its own."
+    )
+}
+
+test "nobody is named whom nobody knows" {
+    list: List[Advice] = Advice.about_waits(waits_of(.Lock, 400, 10), 1000 * MILLISECOND)
+    text: String = $"{list.get(0)}"
+    expect(text.contains("Most of that time nobody is known to have had it."))
+    expect(not text.contains("`work`"))
+
+    said: String = $"{waits_of(.Lock, 400, 10)}"
+    expect(said.contains("  nobody is known to have had it: 390.00 ms\n"))
+    expect(said.contains("  held in work (main.lilac:7), by one: 10.00 ms\n"))
+}
+
+test "little waiting is no problem, and neither is a thread with nothing to do" {
+    expect_equal(Advice.about_waits(waits_of(.Lock, 9, 9), MILLISECOND).get_count(), 0)
+    expect_equal(Advice.about_waits(waits_of(.Lock, 40, 40), 1000 * MILLISECOND).get_count(), 0)
+
+    List[Profiling.WaitKind] { .Sleep, .Work, .Signal, .Channel, .Thread }.view().for_each((kind) {
+        waits: WaitPlaces = waits_of(kind, 4000, 4000)
+        expect_equal(Advice.about_waits(waits, 1000 * MILLISECOND).get_count(), 0)
+    })
+}
+
+/// What a system counted that says all of it.
+work_of: function (worked: Int, waited: Optional[Int], faults: Int) Profiling.WorkReport =>
+    Profiling.WorkReport {
+        lasted = 1000 * MILLISECOND
+        cores = 4
+        program = Profiling.WorkDone {
+            worked = .Some(worked * MILLISECOND)
+            page_faults = .Some(faults)
+            disk_faults = .None
+            lost_core = .None
+            waited_for_core = waited
+        }
+        profiler = .None
+        threads = List[Profiling.ThreadWork].new()
+        more_count = 0
+        more = Profiling.WorkDone.NONE
+    }
+
+test "more busy threads than cores are worth a word" {
+    work: Profiling.WorkReport = work_of(1000, .Some(400 * MILLISECOND), 0)
+    list: List[Advice] = Advice.about_work(work, 0)
+    expect_equal(list.get_count(), 1)
+    expect(list.get(0).kind == .BusyCores)
+    expect_text(
+        $"{list.get(0)}",
+        "The threads waited 400.00 ms for a core, and worked for 1.00 s: there are more busy threads than cores. Start fewer threads, or close other programs and measure again."
+    )
+
+    work = work_of(1000, .Some(90 * MILLISECOND), 0)
+    expect_equal(Advice.about_work(work, 0).get_count(), 0)
+
+    // Windows doesn't say.
+    expect_equal(Advice.about_work(work_of(1000, .None, 0), 0).get_count(), 0)
+}
+
+test "frames that need new memory each time are worth a word" {
+    list: List[Advice] = Advice.about_work(work_of(1000, .None, 250000), 100)
+    expect_equal(list.get_count(), 1)
+    expect(list.get(0).kind == .PageFaults)
+    expect(list.get(0).text.starts_with("There are 2,500 page faults for each frame"))
+
+    // A program without frames may load whatever it likes, and so may the first few of a game.
+    expect_equal(Advice.about_work(work_of(1000, .None, 250000), 0).get_count(), 0)
+    expect_equal(Advice.about_work(work_of(1000, .None, 250000), 3).get_count(), 0)
+    expect_equal(Advice.about_work(work_of(1000, .None, 50000), 100).get_count(), 0)
+}

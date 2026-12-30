@@ -204,6 +204,7 @@ fn it_says_where_the_time_went() {
             "main.lilac",
             "Working hard",
             "owned by the process",
+            " page faults",
             "Kept in ",
         ],
     );
@@ -214,6 +215,166 @@ fn it_says_where_the_time_went() {
     let said = text(&out);
     assert!(out.status.success(), "{said}");
     expect_all(&said, &["and ended with code 3", "mix"]);
+}
+
+/// What `code` says of itself, from the memory's table on.
+fn told_of(name: &str, code: &str) -> Option<String> {
+    let project = Project::new(name, code)?;
+    let out = project.profile(&["-q"], &[]);
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    let at = said.find("\nMemory\n").expect("a table of the memory");
+    Some(said[at..].to_owned())
+}
+
+/// It keeps something of all that it does, for half a second or longer.
+#[test]
+fn a_leak_is_told_with_who_took_it() {
+    let code = r#"using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Threads
+
+answers: List[String] = List[String].new()
+
+remember: function (answer: readonly String) nothing {
+    answers.add(answer)
+}
+
+forget: function (answer: readonly String) nothing {
+    copy: String = answer
+    print(if copy.is_empty() then "!" else "")
+}
+
+main: function () nothing {
+    answer: String = String.repeat("so it is. ", 20000)
+    question: Int = 0
+    loop if question < 250 {
+        remember(answer)
+        forget(answer)
+        sleep(2)
+        question += 1
+    }
+}
+"#;
+    let Some(said) = told_of("leak", code) else {
+        return;
+    };
+    expect_all(
+        &said,
+        &[
+            "Who took memory, by one allocation in 512.0 KiB",
+            "remember (main.lilac:9)",
+            "forget (main.lilac:13)",
+            "This looks like a leak: ",
+            "that `remember` (main.lilac:9) took are still there",
+        ],
+    );
+    assert_eq!(said.matches("looks like a leak").count(), 1, "{said}");
+    assert!(!said.contains("waited"), "{said}");
+}
+
+/// Six threads want one lock, and each has it for some milliseconds at once.
+#[test]
+fn a_lock_is_told_with_who_had_it() {
+    let code = r#"using Standard
+using Standard.Io
+using Standard.Sync as Sync
+using Standard.Threads
+
+till: Sync.Mutex[Int] = Sync.Mutex[Int].new(0)
+
+Clerk: structure {
+    number: Int
+
+    run: function (self) nothing {
+        times: Int = 0
+        loop if times < 10 {
+            count_money()
+            times += 1
+        }
+    }
+}
+
+count_money: function () nothing {
+    money: Sync.MutexGuard[Int] = till.lock()
+    sleep(5)
+    money.value() += 1
+}
+
+main: function () nothing {
+    clerks: ThreadGroup[Clerk] = ThreadGroup[Clerk].new()
+    number: Int = 0
+    loop if number < 6 {
+        clerks.start(Clerk { number = number })
+        number += 1
+    }
+    clerks.join()
+    print_line($"{till.lock().value()}")
+}
+"#;
+    let Some(said) = told_of("lock", code) else {
+        return;
+    };
+    expect_all(
+        &said,
+        &[
+            "What the threads waited for, all together",
+            " for a lock: Mutex[Int], ",
+            "    held in count_money (main.lilac:",
+            "    waited in count_money (main.lilac:",
+            "The threads waited ",
+            "`count_money` (main.lilac:",
+        ],
+    );
+    assert!(!said.contains("Who took memory"), "{said}");
+}
+
+/// Threads that sleep, that have nothing to do, or that wait for one another as
+/// they should lose nothing, and a few small allocations are none of anybody's business.
+#[test]
+fn a_healthy_program_is_told_nothing_of_it() {
+    let code = r#"using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Sync as Sync
+using Standard.Threads
+
+Baker: structure {
+    orders: Sync.Receiver[Int]
+
+    run: function (self) nothing {
+        loop if self.orders.receive() -> order: Int {
+            sleep(1)
+            print_line($"bread {order}")
+        }
+    }
+}
+
+main: function () nothing {
+    pool: ThreadPool = ThreadPool.with_count(3)
+    orders: Sync.Sender[Int], to_bake: Sync.Receiver[Int] = Sync.Channel[Int].new()
+    baker: Thread[Baker] = .start(Baker { orders = @move(to_bake) })
+    order: Int = 0
+    loop if order < 20 {
+        sleep(10)
+        expect_order: Bool = orders.send(order)
+        pool.start(() { sleep(1) })
+        if not expect_order {
+            print_line("closed")
+        }
+        order += 1
+    }
+    orders.close()
+    _baker: Baker = baker.join()
+}
+"#;
+    let Some(said) = told_of("healthy", code) else {
+        return;
+    };
+    for unwanted in ["waited", "Who took memory", "leak"] {
+        assert!(!said.contains(unwanted), "`{unwanted}` in\n{said}");
+    }
 }
 
 /// The recorder has threads of its own from the beginning on, and samples may be
@@ -301,7 +462,14 @@ fn it_says_whether_a_change_did_anything() {
     let out = project.profile(&["-q", "--compare", "--runs=6"], &[]);
     let said = text(&out);
     assert!(out.status.success(), "{said}");
-    expect_all(&said, &["sample, by 6 runs of each version", "mix"]);
+    expect_all(
+        &said,
+        &[
+            "sample, by 6 runs of each version",
+            "mix",
+            "  memory taken  ",
+        ],
+    );
     let work = said
         .lines()
         .find(|line| line.contains("work of all threads"))

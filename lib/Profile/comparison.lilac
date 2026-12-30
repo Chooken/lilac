@@ -29,6 +29,7 @@ Comparison: structure {
         lengths: Pairs
         worked: Pairs
         memory: Pairs
+        taken: Pairs
         middle_frames: Pairs
         slow_frames: Pairs
         /// Whether every run had frames.
@@ -45,6 +46,7 @@ Comparison: structure {
         lengths = Pairs.new()
         worked = Pairs.new()
         memory = Pairs.new()
+        taken = Pairs.new()
         middle_frames = Pairs.new()
         slow_frames = Pairs.new()
         has_frames = true
@@ -69,6 +71,7 @@ Comparison: structure {
             length = self.lengths.change()
             worked = self.worked.change()
             memory = self.memory.change()
+            taken = self.taken.change()
             middle_frame = .None
             slow_frame = .None
             functions = List[FunctionChange].new()
@@ -128,6 +131,7 @@ Comparison: structure {
             nanos: Float = worked / times.worked.max(1) as Float / shared
             self.worked.set(self.count, is_after, worked / shared)
             self.memory.set(self.count, is_after, most_owned(profile) as Float)
+            self.taken.set(self.count, is_after, all_taken(profile) as Float / shared)
             others: Int = times.worked
 
             times.functions.view().for_each((time) {
@@ -164,6 +168,9 @@ Changes: structure {
     worked: Change
     /// The most memory that the process owned, in bytes.
     memory: Change
+    /// How much memory it took from its allocators in all, however soon it gave it back. This is counted,
+    /// not estimated.
+    taken: Change
     /// How long the middle frame took, and the slowest of a hundred. None without frames.
     middle_frame: Optional[Change]
     slow_frame: Optional[Change]
@@ -222,6 +229,16 @@ private {
                     bytes = most
                 }
             }
+        }
+    }
+
+    all_taken: function (profile: readonly SavedProfile) bytes: Int {
+        bytes = 0
+
+        if profile.memory.read() -> memory: readonly Profiling.MemoryReport {
+            memory.types.view().for_each((type) {
+                bytes = bytes.saturating_add(type.taken_bytes)
+            })
         }
     }
 

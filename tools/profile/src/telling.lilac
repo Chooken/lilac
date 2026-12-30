@@ -18,9 +18,23 @@ tell: function (options: readonly Options, run: readonly Run) nothing {
 
     if profile.memory.read() -> memory: readonly Profiling.MemoryReport {
         tell_memory(memory)
+
+        if profile.work.read() -> work: readonly Profiling.WorkReport {
+            tell_page_faults(work.program)
+        }
     }
 
-    tell_advice(profile, times)
+    places: AllocationPlaces = AllocationPlaces.of(profile)
+    waits: WaitPlaces = WaitPlaces.of(profile)
+    worked: Int = profile.program.worked.get_or(times.worked)
+    tell_allocations(profile.allocations, places)
+    tell_waits(profile.timeline, waits, worked)
+
+    advice: List[Advice] = Advice.about(profile)
+    advice.add_view(Advice.about_functions(times).view())
+    advice.add_view(Advice.about_allocations(profile, places).view())
+    advice.add_view(Advice.about_waits(waits, worked).view())
+    tell_advice(advice)
 }
 
 private {
@@ -51,7 +65,29 @@ private {
         if threads == 0 {
             print_line($". It worked for {time_text(worked)}, too short to say where.")
         } else {
-            print_line($". Its {threads_text(threads)} worked for {time_text(worked)}.")
+            print($". Its {threads_text(threads)} worked for {time_text(worked)}")
+
+            if threads > 1 {
+                tell_cores(run.profile, worked, length)
+            }
+
+            print_line(".")
+        }
+    }
+
+    /// How much of the computer that was, and how long the threads waited for some of it.
+    tell_cores: function (profile: readonly SavedProfile, worked: Int, length: Int) nothing {
+        work: readonly Profiling.WorkReport = profile.work.read() else {
+            return
+        }
+
+        used: Float = worked as Float / length.max(1) as Float
+        print($", {used.fixed(1)} of {work.cores} cores on average")
+
+        if work.program.waited_for_core.get() -> waited: Int {
+            if waited >= LEAST_WAITING and waited * 100 >= worked {
+                print($", and waited {time_text(waited)} for one")
+            }
         }
     }
 
@@ -233,6 +269,23 @@ private {
         tell_amount("    used by the program", memory.used)
     }
 
+    /// How often the system had to put memory there first.
+    tell_page_faults: function (work: Profiling.WorkDone) nothing {
+        faults: Int = work.page_faults.get() else {
+            return
+        }
+
+        print($"  {count_text(faults)} page faults")
+
+        if work.disk_faults.get() -> from_disk: Int {
+            if from_disk > 0 {
+                print($", {count_text(from_disk)} of them read from a disk")
+            }
+        }
+
+        print_line("")
+    }
+
     tell_amount: function (name: String, amount: Profiling.MemoryAmount) nothing {
         now: String = bytes_text(amount.now)
         most: String = ""
@@ -244,13 +297,101 @@ private {
         print_line($"  {Terminal.pad(name, 30)}  {right(most, 12)}{right(now, 12)}")
     }
 
-    tell_advice: function (
-        profile: readonly SavedProfile,
-        times: readonly FunctionTimes
-    ) nothing {
-        advice: List[Advice] = Advice.about(profile)
-        advice.add_view(Advice.about_functions(times).view())
+    /// A program that takes less than this in all, and has less at the end, has nothing to gain.
+    MUCH_TAKEN: Int => 16777216
+    MUCH_KEPT: Int => 4194304
 
+    MOST_ALLOCATING: Int => 8
+
+    /// Who took memory, the most first, and what of it is still there.
+    tell_allocations: function (
+        report: readonly Profiling.AllocationReport,
+        places: AllocationPlaces
+    ) nothing {
+        taken: Int = 0
+        kept: Int = 0
+
+        places.places.view().for_each((place) {
+            taken += place.amounts.taken_bytes
+            kept += place.amounts.in_use_bytes
+        })
+
+        if taken < MUCH_TAKEN and kept < MUCH_KEPT {
+            return
+        }
+
+        shown: List[AllocationPlace] = places.places
+        shown.sort_by((a, b) => a.amounts.taken_bytes > b.amounts.taken_bytes)
+
+        // A hundredth of what was taken, or of what is there if that is much.
+        index: Int = 0
+        loop if index < shown.get_count() {
+            amounts: readonly Profiling.AllocationSite = ref shown.read(index).amounts
+            is_large: Bool = amounts.taken_bytes * 100 >= taken
+                or kept >= MUCH_KEPT and amounts.in_use_bytes * 100 >= kept
+
+            if is_large and index < MOST_ALLOCATING {
+                index += 1
+            } else {
+                shown.remove(index)
+            }
+        }
+
+        width: Int = 8
+
+        shown.view().for_each((place) {
+            width = width.max(width_of($"{place.place}")).min(MOST_WIDTH)
+        })
+
+        heading($"Who took memory, by one allocation in {bytes_text(report.bytes_per_sample)}")
+        print_line($"  {Terminal.pad("", width)}       taken  still there   of")
+
+        shown.view().for_each((place) {
+            name: String = shown_name($"{place.place}")
+            print($"  {Terminal.pad($"{Terminal.truncate(name, width)}", width)}")
+            print($"  {right(bytes_text(place.amounts.taken_bytes), 10)}")
+            print($"   {right(bytes_text(place.amounts.in_use_bytes), 10)}")
+            print_line($"   {place.amounts.type_name()}")
+        })
+    }
+
+    /// Locks, and files that a good part of the time went to. That a thread sleeps, or waits for something to do,
+    /// for a signal or for another one to end, is as it should be.
+    tell_waits: function (
+        timeline: readonly Profiling.Timeline,
+        waits: readonly WaitPlaces,
+        worked: Int
+    ) nothing {
+        length: Int = timeline.end - timeline.start
+        has_heading: Bool = false
+
+        waits.places.view().for_each((wait) {
+            is_worth_it: Bool = match wait.what.kind {
+                .Lock => wait.what.total >= worked / 100
+                .Reading => not wait.what.name.is_empty() and wait.what.total >= length / 20
+                .Writing => not wait.what.name.is_empty() and wait.what.total >= length / 20
+            } else false
+
+            if not is_worth_it or wait.what.total < LEAST_WAITING {
+                return
+            }
+
+            if not has_heading {
+                heading("What the threads waited for, all together")
+                has_heading = true
+            }
+
+            text: String = $"{wait}"
+            text.remove_suffix("\n")
+            text.replace("\n", "\n  ")
+            print_line($"  {text}")
+        })
+    }
+
+    /// 5 ms. Less than that is noted too seldom to say much.
+    LEAST_WAITING: Int => 5000000
+
+    tell_advice: function (advice: readonly List[Advice]) nothing {
         if advice.get_count() == 0 {
             return
         }

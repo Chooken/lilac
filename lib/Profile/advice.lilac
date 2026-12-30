@@ -28,7 +28,17 @@ Advice: structure {
         list.add_view(about_timeline(profile.timeline).view())
 
         if profile.memory.read() -> memory: readonly Profiling.MemoryReport {
-            list.add_view(about_memory(memory).view())
+            about_memory(memory).view().for_each((advice) {
+                // With the allocations it is known whose they are, which `about_allocations` says.
+                if advice.kind != .GrowingType or profile.allocations.noted == 0 {
+                    list.add(advice)
+                }
+            })
+        }
+
+        if profile.work.read() -> work: readonly Profiling.WorkReport {
+            frames: Int = profile.timeline.report().frames.count
+            list.add_view(about_work(work, frames).view())
         }
     }
 
@@ -45,6 +55,30 @@ Advice: structure {
     about_functions: function (times: readonly FunctionTimes) list: List[Advice] {
         list = List[Advice].new()
         judge_functions(ref list, times)
+    }
+
+    /// What there is to say about who allocates. It is apart from [Advice.about], as the functions are.
+    about_allocations: function (
+        profile: readonly SavedProfile,
+        places: readonly AllocationPlaces
+    ) list: List[Advice] {
+        list = List[Advice].new()
+        judge_leaks(ref list, profile.allocations.bytes_per_sample, places)
+    }
+
+    /// What there is to say about who waits. It is apart from [Advice.about], as the functions are.
+    /// `worked` is how many nanoseconds all threads worked. Sleep, and a thread that waits for work, for a
+    /// signal or for another thread to end, are no problem.
+    about_waits: function (waits: readonly WaitPlaces, worked: Int) list: List[Advice] {
+        list = List[Advice].new()
+        judge_locks(ref list, waits, worked)
+    }
+
+    /// What there is to say about what the system counted, in a recording of so many frames.
+    about_work: function (work: readonly Profiling.WorkReport, frames: Int) list: List[Advice] {
+        list = List[Advice].new()
+        judge_cores(ref list, work)
+        judge_page_faults(ref list, work, frames)
     }
 
     /// What there is to say about the memory, for a program that looks at its own.
@@ -86,6 +120,14 @@ AdviceKind: either {
     UnusedMemory
     /// Memory of one type was taken and hardly given back.
     GrowingType
+    /// A function took memory all the time, and it is still there.
+    Leak
+    /// The threads waited for a lock, for a good part of the time that they worked.
+    BusyLock
+    /// The threads waited for a core, for a good part of the time that they worked.
+    BusyCores
+    /// Each frame needs much memory that the system has to put there first.
+    PageFaults
 }
 
 private {
@@ -161,6 +203,126 @@ private {
             $". Twice as quick, it would save {percent_text(largest.own / 2, times.worked)}."
         )
         list.add(Advice { kind = .LargeFunction, subject = largest.name, text = text })
+    }
+
+    /// What is less than this and still there isn't worth a word: 4 MiB. And how many of the noted
+    /// allocations have to agree.
+    MUCH_KEPT: Int => 4194304
+    ENOUGH_KEPT: Int => 8
+
+    MOST_LEAKS: Int => 3
+
+    /// What a program needs from the beginning on, such as a level, was taken in one part of the time.
+    /// What is there of each quarter grows with the time.
+    judge_leaks: function (
+        list: ref List[Advice],
+        bytes_per_sample: Int,
+        places: readonly AllocationPlaces
+    ) nothing {
+        least: Int = MUCH_KEPT.max(bytes_per_sample.saturating_multiply(ENOUGH_KEPT))
+        said: Int = 0
+
+        places.places.view().for_each((place) {
+            amounts: readonly Profiling.AllocationSite = ref place.amounts
+            grows: Bool = amounts.in_use_bytes >= least
+
+            amounts.in_use_by_age.view().for_each((quarter) {
+                // It would be a fourth each if a program did the same all the time, on a computer that
+                // does nothing else.
+                if quarter < amounts.in_use_bytes / 16 {
+                    grows = false
+                }
+            })
+
+            if not grows or said == MOST_LEAKS {
+                return
+            }
+
+            said += 1
+            what: String = if amounts.type.is_empty() then "memory" else $"`{amounts.type_name()}`"
+            list.add(Advice {
+                kind = .Leak
+                subject = place.place.name
+                text = $"This looks like a leak: {bytes_text(amounts.in_use_bytes)} of {what} that `{place.place.name}`{place_text(place.place)} took are still there, and some are from each quarter of the time. So the longer the program runs, the more there will be. If it needs all of that, nothing is wrong."
+            })
+        })
+    }
+
+    place_text: function (place: readonly CallPlace) String =>
+        if place.line > 0 then $" ({file_name(place.source)}:{place.line})" else ""
+
+    /// Less than 10 ms of waiting isn't worth a word.
+    MUCH_WAITING: Int => 10000000
+
+    judge_locks: function (
+        list: ref List[Advice],
+        waits: readonly WaitPlaces,
+        worked: Int
+    ) nothing {
+        waits.places.view().for_each((wait) {
+            total: Int = wait.what.total
+
+            if wait.what.kind != .Lock or total < MUCH_WAITING or total < worked / 20 {
+                return
+            }
+
+            text: String = $"The threads waited {time_text(total)} for {wait.what.title()}, and worked for {time_text(worked)}."
+
+            if wait.blamed.get_count() > 0 {
+                holder: readonly NamedBlame = ref wait.blamed.read(0)
+
+                if holder.is_unknown() {
+                    text.add(" Most of that time nobody is known to have had it.")
+                } else {
+                    text.add(
+                        $" `{holder.place.name}`{place_text(holder.place)} had it for {time_text(holder.time)} of that."
+                    )
+                }
+            }
+
+            text.add(
+                " Do less while a thread has it, or let each thread work on something of its own."
+            )
+            list.add(Advice { kind = .BusyLock, subject = wait.what.name, text = text })
+        })
+    }
+
+    /// Not every system says how long a thread waited for a core.
+    judge_cores: function (list: ref List[Advice], work: readonly Profiling.WorkReport) nothing {
+        waited: Int = work.program.waited_for_core.get_or(0)
+        worked: Int = work.program.worked.get_or(0)
+
+        if waited < MUCH_WAITING or waited <= worked / 10 {
+            return
+        }
+
+        list.add(Advice {
+            kind = .BusyCores
+            subject = ""
+            text = $"The threads waited {time_text(waited)} for a core, and worked for {time_text(worked)}: there are more busy threads than cores. Start fewer threads, or close other programs and measure again."
+        })
+    }
+
+    MUCH_FAULTS: Int => 1000
+
+    /// A page is put there when it is used for the first time, so a program that goes on as it did needs
+    /// few new ones.
+    judge_page_faults: function (
+        list: ref List[Advice],
+        work: readonly Profiling.WorkReport,
+        frames: Int
+    ) nothing {
+        faults: Int = work.program.page_faults.get_or(0)
+
+        if frames < ENOUGH_FRAMES or faults / frames <= MUCH_FAULTS {
+            return
+        }
+
+        list.add(Advice {
+            kind = .PageFaults
+            subject = ""
+            text = $"There are {count_text(faults / frames)} page faults for each frame: the system has to put new memory there each time. So memory is given back and taken again. Keep it for the next frame."
+        })
     }
 
     judge_build: function (list: ref List[Advice], profile: readonly SavedProfile) nothing {

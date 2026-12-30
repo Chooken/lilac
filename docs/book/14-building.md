@@ -319,6 +319,7 @@ Memory
   owned by the process                10.2 MiB    10.2 MiB
     held by the allocators           152.0 KiB   152.0 KiB
       used by the program            247 bytes   247 bytes
+  382 page faults
 
 Worth a look
   `Standard.Int.@mod` takes 68.0% of the work by itself, give or take 7.0: 151.02 ms, 100.0% of that for `is_prime`. Twice as quick, it would save 34.0%.
@@ -349,10 +350,38 @@ Which of your functions did it, with the library functions they call
 Two runs of one program never take equally long, so it only says "less" or "more" when that is more than chance does. Otherwise it says "not
 sure", and between what the change may be. Then try `--runs=30`, or close other programs.
 
+A program can be slow because it takes much memory, or because its threads wait for one another. Then `lilac profile` says so, and otherwise nothing. Here is
+one that keeps every answer it ever gave:
+
+```text,varies
+Who took memory, by one allocation in 512.0 KiB
+                                    taken  still there   of
+  make_answer (main.lilac:14)   208.0 MiB      0 bytes   Memory[Uint8]
+  remember (main.lilac:20)       55.0 MiB     55.0 MiB   Memory[Uint8]
+
+Worth a look
+  This looks like a leak: 55.0 MiB of `Memory[Uint8]` that `remember` (main.lilac:20) took are still there, and some are from each quarter of the time. So the longer the program runs, the more there will be. If it needs all of that, nothing is wrong.
+```
+
+`Memory[Uint8]` is where a `String` has its text. What a function took and gave back cost time, and what is still there costs memory. And here six threads want one lock, and each does all its work while it has it:
+
+```text,varies
+What the threads waited for, all together
+  3.13 s for a lock: Mutex[Int], 779 times, 86.45 ms at the longest
+    held in count_hundred (main.lilac:46), by 6 threads: 2.09 s
+    nobody is known to have had it: 996.30 ms
+    waited in count_hundred (main.lilac:36), by 6 threads: 3.13 s
+```
+
+"Held in" is where to look: do less there before the guard drops. Nobody is known where the lock was free already and the thread that wanted it had yet to wake up, which takes long on a busy computer. That a
+thread sleeps, or waits for something to do, is as it should be, so it isn't told.
+
 - Arguments for the program come after `--`: `lilac profile -- input.txt`.
 - For a game, or a server that never ends: `--seconds=10` ends it after ten seconds, and `--after=5` begins to look after the first five. Ctrl+C
   ends it too, and you still see what there was.
 - The profile stays in `build/profile`.
+- All of this makes most programs less than a hundredth slower. One that does nothing but allocate can take some 3% longer, and two threads that only pass small things back and forth through a channel 20%. Look at how the
+  parts compare then, not at how long it all took.
 
 You can name parts of your own, too, and `lilac profile` shows them. A part begins where you write it and ends with its block. Without
 `lilac profile` a program can record itself:

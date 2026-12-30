@@ -57,6 +57,15 @@ check: function (report: readonly Profiling.AllocationReport) nothing {
         expect_equal(site.in_use_bytes, site.taken_bytes - site.given_back_bytes)
         expect(site.in_use >= 0 and site.in_use_bytes >= 0)
         expect(site.never_written >= 0 and site.never_written <= site.in_use_bytes)
+        by_age: Int = 0
+
+        site.in_use_by_age.view().for_each((bytes) {
+            expect(bytes >= 0)
+            by_age += bytes
+        })
+
+        // Each of the four is rounded.
+        expect((by_age - site.in_use_bytes).abs() <= 4)
         expect(site.given_back_elsewhere <= site.given_back)
         expect(site.lived <= site.lived_longest)
         count += site.given_back
@@ -434,4 +443,23 @@ test "what a contained thread had goes with it" {
     expect_equal(of_type(report, "Coin").taken, 1)
     expect_equal(of_type(report, "Coin").in_use, 0)
     expect_equal(of_type(report, "Memory[Coin]").in_use, 0)
+}
+
+test "what is still there says from which quarter of the time it is" {
+    until_it_came_out(() => is_from_both_ends())
+}
+
+/// One is as old as the recording and one is new. A computer that did something else in between makes
+/// other quarters of it.
+is_from_both_ends: function () is_right: Bool {
+    recording: Profiling.Recording = record(1)
+    old: Box[Coin] = Box[Coin].new(Coin.NEW)
+    sleep(60)
+    new: Box[Coin] = Box[Coin].new(Coin.NEW)
+
+    found: Profiling.AllocationSite = of_type(recording.allocations(), "Coin")
+    expect_equal(found.in_use, 2)
+    half: Int = found.in_use_bytes / 2
+    is_right = found.in_use_by_age == Array[Int, 4] { half, 0, 0, half }
+    expect(old.read().a == new.read().a)
 }

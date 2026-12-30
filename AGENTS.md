@@ -467,6 +467,8 @@
   save it, after a panic too, on a thread of its own: the one that panicked may hold a lock that saving needs.
   What is compared is the time the system counted (`Os.process_work`, `ProgramFacts.worked`): samples miss much on a full computer, so they only share it out. The statistics
   are `change.lilac` (ranks) and `comparison.lilac` (Student's t), with their known values in `tests/profile`. `profile_command.rs` runs it all, Ctrl+C too.
+  `telling.lilac` says only what is worth it, and each sentence is an `Advice` in `lib/Profile`, so that a viewer has it too: **one that a healthy program gets is a mistake**
+  (`a_healthy_program_is_told_nothing_of_it`). A leak goes by `AllocationSite.in_use_by_age`.
 - How much each thread worked (33.9; `Profiling/thread_work.lilac`, `work_report.lilac`, `Os/work_counts.lilac`): **what a system doesn't say is `.None`, and a number that means something else on one
   system is one it doesn't say** (its file says which). A thread tells its counts right before it ends (`thread_notes.lilac`), so a new way for a thread to end calls `note_thread_ends`. It has a lock of its own,
   and nobody holds that and `recorder_lock` together.

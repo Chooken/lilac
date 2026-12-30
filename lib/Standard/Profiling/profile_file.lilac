@@ -251,6 +251,11 @@ private {
             out.int(site.never_written)
             out.int(site.lived)
             out.int(site.lived_longest)
+
+            site.in_use_by_age.view().for_each((bytes) {
+                out.int(bytes)
+            })
+
             index += 1
         }
     }

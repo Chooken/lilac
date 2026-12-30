@@ -68,8 +68,14 @@ NamedWait: structure {
         what: readonly Profiling.WaitPlace = ref self.what
         out.write($"{time_text(what.total)} for {what.title()}, {count_text(what.count)} times, ")
         out.write($"{time_text(what.longest)} at the longest\n")
-        write_blames(ref out, if what.kind == .Lock then "held in" else "ended by", self.blamed)
-        write_blames(ref out, "waited in", self.waiting)
+
+        if what.kind == .Lock {
+            write_blames(ref out, "held in", "had it", self.blamed)
+        } else {
+            write_blames(ref out, "ended by", "ended it", self.blamed)
+        }
+
+        write_blames(ref out, "waited in", "waited", self.waiting)
     }
 }
 
@@ -134,6 +140,7 @@ private {
     write_blames: function (
         out: ref Formatter,
         title: Format,
+        done: Format,
         blames: readonly List[NamedBlame]
     ) nothing {
         index: Int = 0
@@ -142,7 +149,7 @@ private {
             index += 1
 
             if blame.is_unknown() {
-                out.write($"  who that was isn't known: {time_text(blame.time)}\n")
+                out.write($"  nobody is known to have {done}: {time_text(blame.time)}\n")
                 continue
             }
 

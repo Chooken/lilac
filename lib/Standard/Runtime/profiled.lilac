@@ -34,6 +34,9 @@ if @builtin.Build.is_profiled != 0x0 {
         /// 1000 looks a second. More would cost more than they say.
         LOOKS: Int => 1000
 
+        /// One allocation in 512 KiB is noted. That costs nothing that shows.
+        BYTES_PER_ALLOCATION: Int => 0x80000
+
         /// How often it looks whether it is time to end, in milliseconds.
         PATIENCE: Int => 20
 
@@ -89,6 +92,8 @@ if @builtin.Build.is_profiled != 0x0 {
         start_profile: function () nothing {
             options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
             options.samples_per_second = LOOKS
+            options.bytes_per_allocation_sample = BYTES_PER_ALLOCATION
+            options.watches_waits = true
             recording: Profiling.Recording = Profiling.start_with(options)
             profile_recording.lock().value() = .Some(@move(recording))
         }
