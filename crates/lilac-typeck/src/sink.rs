@@ -35,6 +35,22 @@ pub(crate) struct Sink<'a> {
     /// The token of an error kept to report at the end, folded into its
     /// instance's `E042` (`Checker::emit_failures`).
     kept: Option<ErrorGuaranteed>,
+    /// How often the body being checked met something that failed elsewhere, whose
+    /// error isn't among those held: a type, or the function of a call.
+    poisoned: usize,
+}
+
+/// What was held before a [`Sink::hold`], for the matching [`Sink::release`].
+pub(crate) struct Outer {
+    held: Option<Vec<Pending>>,
+    poisoned: usize,
+}
+
+impl Outer {
+    /// Whether that hold is inside another body.
+    pub(crate) fn is_body(&self) -> bool {
+        self.held.is_some()
+    }
 }
 
 impl<'a> Sink<'a> {
@@ -43,6 +59,7 @@ impl<'a> Sink<'a> {
             diags,
             held: None,
             kept: None,
+            poisoned: 0,
         }
     }
 
@@ -102,19 +119,33 @@ impl<'a> Sink<'a> {
         self.diags.error_count()
     }
 
-    /// How many errors were reported or are held: code that checked without
-    /// one leaves it as it was.
+    /// How many errors were reported or are held, and how often one was met
+    /// again ([`Sink::note_poison`]): code that checked leaves it as it was.
     pub(crate) fn errors(&self) -> usize {
         let held = self.held.iter().flatten();
         self.diags.error_count()
+            + self.poisoned
             + held
                 .filter(|pending| pending.diagnostic.level == Level::Error)
                 .count()
     }
 
-    /// Whether an error is held.
+    /// Whether the body being checked failed: an error is held, or it met one.
     pub(crate) fn holds_error(&self) -> bool {
-        self.held.as_deref().is_some_and(has_error)
+        self.poisoned > 0 || self.held.as_deref().is_some_and(has_error)
+    }
+
+    /// Notes that the body being checked uses what failed, which is reported where
+    /// that is. What follows in the body from having no type for it is no news.
+    pub(crate) fn note_poison(&mut self) {
+        if self.held.is_some() {
+            self.poisoned += 1;
+        }
+    }
+
+    /// Whether the code checked since the last [`Sink::hold`] uses what failed elsewhere.
+    pub(crate) fn met_failure(&self) -> bool {
+        self.poisoned > 0
     }
 
     /// Notes `diagnostic`, an error of a failed instance, which is reported
@@ -140,21 +171,30 @@ impl<'a> Sink<'a> {
 
     /// Starts holding diagnostics. Returns what was held so far, for the
     /// matching [`Sink::release`] to restore.
-    pub(crate) fn hold(&mut self) -> Option<Vec<Pending>> {
-        self.held.replace(Vec::new())
+    pub(crate) fn hold(&mut self) -> Outer {
+        Outer {
+            held: self.held.replace(Vec::new()),
+            poisoned: std::mem::take(&mut self.poisoned),
+        }
     }
 
     /// Ends a [`Sink::hold`]: returns the diagnostics held since, and holds
     /// `outer` again.
-    pub(crate) fn release(&mut self, outer: Option<Vec<Pending>>) -> Vec<Pending> {
-        std::mem::replace(&mut self.held, outer).unwrap_or_default()
+    pub(crate) fn release(&mut self, outer: Outer) -> Vec<Pending> {
+        self.poisoned = outer.poisoned;
+        std::mem::replace(&mut self.held, outer.held).unwrap_or_default()
     }
 
     /// Ends a [`Sink::hold`] around a look at the code at `span`, whose own errors
     /// are reported elsewhere. Others are passed on: a type the code names
     /// may have been laid out just then, and that reports once.
-    pub(crate) fn release_outside(&mut self, outer: Option<Vec<Pending>>, span: Span) {
-        for pending in self.release(outer) {
+    ///
+    /// Every look whose errors are dropped goes through here: an error lost for good
+    /// leaves a program that seems to be right. Gives whether there was one.
+    pub(crate) fn release_outside(&mut self, outer: Outer, span: Span) -> bool {
+        let held = self.release(outer);
+        let failed = has_error(&held);
+        for pending in held {
             let mut labels = pending.diagnostic.labels.iter();
             let at = labels.find(|label| label.primary).map(|label| label.span);
             let is_inside = at.is_some_and(|at| {
@@ -164,6 +204,7 @@ impl<'a> Sink<'a> {
                 self.push(pending);
             }
         }
+        failed
     }
 }
 

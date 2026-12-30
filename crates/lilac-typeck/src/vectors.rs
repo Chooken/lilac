@@ -55,8 +55,13 @@ impl Checker<'_> {
         let Some(len) = self.vector_length(len) else {
             return TypeRef::ERROR;
         };
+        let id = self.types.intern_vector(elem.id, len);
+        // Here, since nothing lays out a generic argument that is only pointed at.
+        if self.check_vector_type(id, ty.span).is_err() {
+            return TypeRef::ERROR;
+        }
         TypeRef {
-            id: self.types.intern_vector(elem.id, len),
+            id,
             is_ref: ty.is_ref,
             is_readonly: false,
         }

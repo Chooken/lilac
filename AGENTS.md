@@ -2900,6 +2900,11 @@ The book is a test too (`crates/lilac-cli/tests/book.rs`): each listing in
   every argument against the error type, so errors inside them are
   reported. A silent `Err(ErrorGuaranteed::new())`
   carries a comment naming the diagnostic that covers it.
+- Nor may one lead to others. A body that uses what failed elsewhere (a poisoned value,
+  a call that isn't found, a local of a failed type) says so with `Sink::note_poison`,
+  and fails like one with an error of its own: no ownership pass, no lowering. And an error may never be
+  lost: a look at code whose own errors are dropped ends with `Sink::release_outside`, since a type may be laid out
+  for the first time there. `robustness.rs`'s `unknown_field_type_*` have the cases.
 - Generic limits (`request`, `ensure_type`): recursion is counted per
   definition, as rustc does. `Instance::recursion` counts each generic
   definition on the instance's first-origin chain; one appearing past

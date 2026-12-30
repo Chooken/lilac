@@ -118,6 +118,22 @@ impl Checker<'_> {
         span: Span,
         expected: Option<TypeId>,
     ) -> Result<Called, ErrorGuaranteed> {
+        let result = self.call(fcx, callee, generic_args, args, span, expected);
+        if result.is_err() {
+            self.diags.note_poison();
+        }
+        result
+    }
+
+    fn call(
+        &mut self,
+        fcx: &mut FnCx,
+        callee: &Expr,
+        generic_args: &[AstType],
+        args: &[Expr],
+        span: Span,
+        expected: Option<TypeId>,
+    ) -> Result<Called, ErrorGuaranteed> {
         match callee {
             Expr::Ident(name, name_span) => {
                 self.check_named_call(fcx, name, *name_span, generic_args, args, span, expected)
@@ -877,7 +893,7 @@ impl Checker<'_> {
         args.iter().map(|arg| self.probe(fcx, arg)).collect()
     }
 
-    /// The type an expression would have, without keeping its diagnostics.
+    /// The type an expression would have, without keeping the diagnostics about it.
     pub(crate) fn probe_type(&mut self, fcx: &mut FnCx, expr: &Expr) -> Option<TypeRef> {
         self.probe(fcx, expr)
     }
@@ -886,7 +902,7 @@ impl Checker<'_> {
     fn probe(&mut self, fcx: &mut FnCx, expr: &Expr) -> Option<TypeRef> {
         let outer = self.diags.hold();
         let ty = self.check_expr(fcx, expr, None).ty;
-        let _ = self.diags.release(outer);
+        self.diags.release_outside(outer, expr.span());
         (!ty.is_error()).then_some(ty)
     }
 

@@ -94,6 +94,9 @@ impl Checker<'_> {
         expected: Option<TypeId>,
     ) -> HirExpr {
         let value = self.check_named(fcx, expr, expected);
+        if value.ty.is_error() {
+            self.diags.note_poison();
+        }
         if let Expr::RefOf { .. } = expr {
             // `ref r` is the reference itself.
             return value;
@@ -2273,7 +2276,7 @@ impl Checker<'_> {
             checked.push((pattern, capture, by_ref, value, arm.span));
         }
         let els = els.map(|els| self.check_expr(fcx, els, expected.or(first.map(|t| t.id))));
-        if els.is_none() && patterns_hold {
+        if els.is_none() && patterns_hold && !scrutinee.ty.is_error() {
             let patterns = checked.iter().map(|(pattern, ..)| pattern);
             let missing = self.missing_variants(scrutinee.ty.id, patterns);
             self.check_no_else(&scrutinee, missing);

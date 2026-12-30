@@ -134,9 +134,10 @@ impl Checker<'_> {
 
     /// The function type `func` spells, failure outs included. Only an
     /// alias's target may be one without `ref`, and only it may fail;
-    /// every other caller checks both ([`Checker::function_value`]).
+    /// every other caller checks both ([`Checker::function_value`]). One of a type
+    /// that failed is the error type, as a list of it is.
     pub(crate) fn resolve_function(&mut self, func: &FuncType) -> TypeId {
-        let params = func
+        let params: Vec<TypeRef> = func
             .params
             .iter()
             .map(|slot| self.resolve_slot_syntax(&slot.ty))
@@ -149,6 +150,13 @@ impl Checker<'_> {
         };
         let returns = slots(&func.returns);
         let failures = func.failures.as_deref().map(slots);
+        let mut all = params
+            .iter()
+            .chain(&returns)
+            .chain(failures.iter().flatten());
+        if all.any(|ty| ty.is_error()) {
+            return TypeId::ERROR;
+        }
         self.types
             .intern_function(params, returns, failures, func.is_export)
     }
@@ -737,10 +745,13 @@ impl Checker<'_> {
                 continue;
             };
             let ty = ty.clone();
-            let resolved = if scoped && !failed {
-                self.resolve_slot_type(&ty)
-            } else {
-                self.slot_type(&ty, failed)
+            let resolved = match (scoped, failed) {
+                (true, false) => self.resolve_slot_type(&ty),
+                (true, true) => {
+                    let _ = self.resolve_slot_syntax(&ty);
+                    TypeRef::ERROR
+                }
+                (false, _) => self.slot_type(&ty, failed),
             };
             failed |= resolved.is_error();
             if !scoped {

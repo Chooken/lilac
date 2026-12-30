@@ -291,7 +291,7 @@ impl Checker<'_> {
         let locals = std::mem::take(&mut self.lengths.body_locals);
         self.lengths.checking.push(key.def);
         // One checked inside another body is needed at once.
-        let is_urgent = outer.is_some();
+        let is_urgent = outer.is_body();
         let func = self.with_env(env, |c| {
             let mut func = c.check_func(key, &decl, &sig, span);
             if is_urgent && !c.diags.holds_error() {
@@ -299,6 +299,7 @@ impl Checker<'_> {
             }
             func
         });
+        let met_failure = self.diags.met_failure();
         let held = self.diags.release(outer);
         self.lengths.checking.pop();
         self.lengths.body_locals = locals;
@@ -313,7 +314,12 @@ impl Checker<'_> {
             return;
         }
         self.out.roots.extend(roots);
-        let failed = has_error(&held);
+        let is_template = key.args.iter().any(|arg| self.types.contains_param(arg.id));
+        if met_failure && !has_error(&held) && !is_template {
+            // What failed elsewhere was reported there: debug builds check it.
+            let _ = self.diags.already_reported();
+        }
+        let failed = met_failure || has_error(&held);
         if let Some(instance) = self.work.instances.get_mut(key) {
             instance.state = if failed {
                 State::BodyFailed
@@ -556,6 +562,9 @@ impl Checker<'_> {
         ty: TypeRef,
         span: Span,
     ) -> LocalId {
+        if ty.is_error() {
+            self.diags.note_poison();
+        }
         let id = fcx.hidden(ty, span);
         name.clone_into(&mut fcx.locals[id.0 as usize].name);
         self.record_semantic(leading(span, name), SemanticKind::Local);
@@ -901,6 +910,10 @@ impl Checker<'_> {
         span: Span,
         out: &mut Vec<HirStmt>,
     ) {
+        // Whether it writes or rebinds isn't known.
+        if value_hir.ty.is_error() {
+            return;
+        }
         let place = match place.kind {
             HirExprKind::Deref(inner) if is_variable(&inner) && value_hir.ty.is_ref => *inner,
             kind => HirExpr { kind, ..place },
@@ -994,6 +1007,21 @@ impl Checker<'_> {
         }
     }
 
+    /// Declares `bindings`, whose call failed: the code after it still knows them.
+    fn declare_without_values(
+        &mut self,
+        fcx: &mut FnCx,
+        bindings: &[lilac_ast::LetBinding],
+        declared: &[TypeRef],
+        out: &mut Vec<HirStmt>,
+    ) {
+        for (binding, ty) in bindings.iter().zip(declared) {
+            let local = self.declare_binding(fcx, binding, *ty);
+            let value = HirExpr::poison(binding.span);
+            out.push(HirStmt::Let { local, value });
+        }
+    }
+
     /// `a: T, b: U = f()`.
     fn check_multi_let(
         &mut self,
@@ -1024,11 +1052,13 @@ impl Checker<'_> {
                 )
                 .label(span, true, "not a call"),
             );
+            self.declare_without_values(fcx, bindings, &declared, out);
             return;
         };
         let Ok(Called::Call { callee, args, outs }) =
             self.check_call(fcx, callee, generic_args, args, *call_span, None)
         else {
+            self.declare_without_values(fcx, bindings, &declared, out);
             return;
         };
         // The bindings take the outs left to right; outs past them drop.
@@ -1045,6 +1075,7 @@ impl Checker<'_> {
                 .label(extra.span, true, "no value for this binding")
                 .label(*call_span, false, "this call"),
             );
+            self.declare_without_values(fcx, bindings, &declared, out);
             return;
         }
         let mut call = HirExpr::new(

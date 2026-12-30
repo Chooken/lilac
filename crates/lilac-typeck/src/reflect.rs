@@ -453,7 +453,7 @@ impl Checker<'_> {
         let outer = self.diags.hold();
         let mut fcx = FnCx::new(body.span());
         let (cond, facts) = self.with_env(env, |c| c.check_condition(&mut fcx, &body, "if"));
-        let failed = crate::sink::has_error(&self.diags.release(outer));
+        let failed = self.diags.release_outside(outer, body.span());
         self.assumed.reading.pop();
 
         // A hidden local of the body's has no place in this one.

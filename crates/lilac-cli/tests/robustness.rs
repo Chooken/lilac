@@ -303,6 +303,137 @@ fn self_containing_enum_reports_once() {
 /// Problem 13 at every kind of use (`tests/ui/FAILS_failed_type_cascade`):
 /// bindings, assignments, a constant and a global, a comparison, an `if`
 /// value, a cast, an inferred structure literal and a call through a local.
+/// A type first laid out for the condition of another one's hook (`List` asks whether
+/// its elements copy) has its error reported. It was lost with that look's own, and
+/// lowering met what was left.
+#[test]
+fn unknown_field_type_behind_a_map_is_reported() {
+    let dir = scratch("unknown_field_type_map");
+    let library = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../lib/Standard");
+    let standard = format!("--lib=Standard={}", library.display());
+    write(
+        &dir,
+        "main.lilac",
+        "\
+using Standard
+using Standard.Collections
+
+Art: structure {
+    loaded: Map[String, Loaded]
+}
+
+Loaded: structure {
+    look: Look
+}
+
+Look: structure {
+    tone: Missing
+}
+
+count_of: function (art: readonly Art) Int => art.loaded.get_count()
+
+main: function () nothing {}
+",
+    );
+    let args = ["check", &standard, "main.lilac"];
+    let out = lilac_within(&dir, &args, Duration::from_secs(30)).expect("ends in time");
+    assert_eq!(error_codes(&out.stderr), ["E023"], "{}", out.stderr);
+}
+
+/// A field of an unknown type is one error, whatever is done with the structure: a
+/// function that uses it knows less, which is no mistake of its own.
+#[test]
+fn unknown_field_type_is_the_only_error() {
+    let dir = scratch("unknown_field_type");
+    let library = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../lib/Standard");
+    let standard = format!("--lib=Standard={}", library.display());
+    let types = [
+        "Nowhere",
+        "Standard.Nowhere",
+        "List[Nowhere]",
+        "ref function (Nowhere) nothing",
+        "ref function (Int) Nowhere",
+        "@array(Nowhere, 3)",
+    ];
+    for (index, ty) in types.iter().enumerate() {
+        let file = format!("field{index}.lilac");
+        write(
+            &dir,
+            &file,
+            format!(
+                "\
+using Standard
+using Standard.Collections
+using Standard.Io
+
+Thing: structure {{
+    part: {ty}
+    count: Int
+    name: String
+
+    pair: function (self: readonly Thing) (first: Int, second: Int) {{
+        first = self.count
+        second = 2
+    }}
+
+    read_name: function (self: readonly Thing) readonly String => ref self.name
+
+    find: function (self: readonly Thing) found: Int else problem: String {{
+        found = 1
+        problem = self.name
+    }}
+}}
+
+View: scoped structure {{
+    thing: readonly Thing
+    name: readonly String
+    count: readonly Int
+}}
+
+Kind: either {{
+    Whole: Thing
+    None
+}}
+
+pass_on: function (thing: readonly Thing) found: Int else problem: String {{
+    found = thing.find() else fail
+}}
+
+describe: function (kind: Kind) @byte_buffer => match kind {{
+    .Whole => \"whole\"
+    .None => \"none\"
+}}
+
+two: function (thing: Thing, text: readonly String) nothing {{
+    first: Int, second: Int = thing.pair()
+    print_line($\"{{first + second}}\")
+
+    name: readonly String = ref thing.read_name()
+    name = ref thing.read_name()
+    print_line($\"{{name}}\")
+
+    known: Int = thing.find() else {{
+        @panic($\"{{thing.count}} isn't there\")
+    }}
+
+    if thing.find() -> found: Int {{
+        print_line($\"{{found + known}}\")
+    }}
+
+    thing.part = thing.part
+    _copy: Thing = thing
+}}
+
+main: function () nothing {{}}
+"
+            ),
+        );
+        let out = lilac_within(&dir, &["check", &standard, &file], Duration::from_secs(30))
+            .expect("ends in time");
+        assert_eq!(error_codes(&out.stderr), ["E023"], "{ty}:\n{}", out.stderr);
+    }
+}
+
 #[test]
 fn failed_type_cascade_reports_once() {
     let ui = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/ui");
