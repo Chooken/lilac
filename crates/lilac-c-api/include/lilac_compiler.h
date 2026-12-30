@@ -42,7 +42,9 @@
  *                      before, its length, and its kind. `nodes` has five for each
  *                      node, one around others before them: its kind, what it is to the one
  *                      around it, how much its number and its first piece are past those of
- *                      the node before, and how many pieces it has. The numbers are
+ *                      the node before, and how many pieces it has. `mistakes` has the nodes
+ *                      in which the parser reported something that is in none of the nodes
+ *                      inside of them: of each how many nodes it is behind the last. The numbers are
  *                      written as in source maps (Base64 VLQ), and the kinds are in
  *                      `libraries/Lilac/node_kind.lilac`. A node keeps its number while the
  *                      text changes. `workspace` is the same in all trees whose numbers
@@ -128,7 +130,7 @@ extern "C" {
 #endif
 
 /* What `lilac_compiler_version` returns for this header. */
-#define LILAC_COMPILER_VERSION 4
+#define LILAC_COMPILER_VERSION 5
 
 /* The version of the library's interface. Use it only when it is the header's. */
 uint32_t lilac_compiler_version(void);

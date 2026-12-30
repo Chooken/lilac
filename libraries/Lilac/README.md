@@ -41,6 +41,9 @@ if statements.first() -> first: ref Node {
 }
 ```
 
+Code that is still being typed has a tree too, and says where it isn't whole: `node.has_mistake()` for one in the node itself,
+`node.contains_mistake()` for one anywhere in it, and `node.has_mistake_in_head()` for one in front of a function's or an `if`'s body.
+
 What a function does with some values, without a build:
 
 ```lilac

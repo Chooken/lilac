@@ -2344,6 +2344,10 @@
   (`lilac-parse/src/nodes.rs`), and nothing else pays for it but one `if` each. **New syntax calls `done` with its `NodeKind` and
   `part` for what each part is to it**; the matches in `stmt_done`, `expr_done` and `item_done` don't compile without. Names
   there, in `PieceKind` and in `libraries/Lilac/node_kind.lilac` go as numbers, in one order (`the_lilac_library_has_the_same_kinds`).
+- `Node::has_mistake` is a mistake of its own, not one in a node inside of it. **All the parser says goes through `Parser::report`**, which notes the
+  token and how many nodes were done (`Mistake`); the first node done later that reaches there has it, so of `f(1 2)` it is the call.
+  One that shows itself on a later line is before that line. Whatever drops nodes does so by `keep_nodes`. `lilac-parse/tests/mistakes.rs` checks
+  each one that is reported there.
 - `Known` keeps a number for each node over edits (`same.rs`, whose head has the rules): by comparing the two trees, never by
   what the edit was. **When nothing says which one a node was, it is gone**: a wrong one is worse. What went away is
   remembered, so it has its number again after an undo. `tests/edits.rs` makes thousands of edits and

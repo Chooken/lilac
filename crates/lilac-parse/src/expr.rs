@@ -34,7 +34,7 @@ impl Parser {
         if !starts_expression(self.peek().kind) {
             let starts = |token: &Token| starts_expression(token.kind);
             if !self.pass_extra(diags, "expression", starts) {
-                return Err(Self::expected(diags, self.peek(), "expression"));
+                return Err(self.expected(diags, self.peek(), "expression"));
             }
         }
         if let Ok(expr) = self.parse_expr(diags) {
@@ -302,7 +302,7 @@ impl Parser {
         let mut args = Vec::new();
         while self.peek().kind != TokenKind::RParen {
             if self.peek().kind == TokenKind::Eof {
-                return Err(Self::unclosed(diags, &open, "call", self.peek()));
+                return Err(self.unclosed(diags, &open, "call", self.peek()));
             }
             let before = self.pos;
             if let Ok(arg) = self.with_struct_lit(true, |p| p.parse_argument(diags)) {
@@ -313,7 +313,7 @@ impl Parser {
                 } else if self.peek().kind != TokenKind::RParen {
                     // An argument that couldn't be read is mostly why.
                     if self.recoveries == recoveries {
-                        Self::expected(diags, self.peek(), "`,` or `)` in call arguments");
+                        self.expected(diags, self.peek(), "`,` or `)` in call arguments");
                     }
                     self.recover();
                     self.back_to_line(opened, indent, starts);
@@ -417,7 +417,7 @@ impl Parser {
             );
             let starts = |token: &Token| starts_expression(token.kind);
             if is_awaited || !self.pass_extra(diags, "expression", starts) {
-                return Err(Self::expected(diags, self.peek(), "expression"));
+                return Err(self.expected(diags, self.peek(), "expression"));
             }
         }
         let token = self.bump();
@@ -468,7 +468,7 @@ impl Parser {
                 let span = join_spans(token.span, tag.span);
                 Ok(Expr::Tag(tag.text, span))
             }
-            _ => Err(Self::expected(diags, &token, "expression")),
+            _ => Err(self.expected(diags, &token, "expression")),
         }
     }
 
@@ -493,7 +493,7 @@ impl Parser {
         self.done(NodeKind::Type, first);
         self.part(Part::Type);
         if self.peek().kind != TokenKind::LBrace {
-            return Err(Self::err(
+            return Err(self.err(
                 diags,
                 ty.span,
                 &format!("a value of this type is written `{name}(T, N) {{}}`"),
@@ -521,7 +521,7 @@ impl Parser {
         if self.missing_brace().is_some() && !names_field {
             // Whatever it opens, it is no literal.
             let behind = self.tokens.get(self.pos).unwrap_or(&self.eof);
-            return Err(Self::expected(diags, behind, "`{`"));
+            return Err(self.expected(diags, behind, "`{`"));
         }
         let open = self.expect(diags, TokenKind::LBrace, "`{` to open the literal")?;
         let names_a_field = self.peek().kind == TokenKind::Ident
@@ -544,17 +544,12 @@ impl Parser {
         let mut fields = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
-                return Err(Self::unclosed(
-                    diags,
-                    open,
-                    "structure literal",
-                    self.peek(),
-                ));
+                return Err(self.unclosed(diags, open, "structure literal", self.peek()));
             }
             let first = self.pos;
             if self.peek().kind != TokenKind::Ident {
                 self.not_a_block(diags, begin)?;
-                Self::expected(diags, self.peek(), "field name");
+                self.expected(diags, self.peek(), "field name");
                 self.skip_field(first);
                 continue;
             }
@@ -574,7 +569,8 @@ impl Parser {
                 // In `x: Int = 3` the `:` does declare a type.
                 let is_sure = value.is_ok() && self.peek().kind != TokenKind::Eq;
                 let equals = if name.span.hi == colon.lo { " =" } else { "=" };
-                diags.emit(
+                self.report(
+                    diags,
                     Diagnostic::error(codes::E001, "a field's value is written with `=`")
                         .label(colon, true, "`:` declares a type")
                         .fix_if(
@@ -621,7 +617,7 @@ impl Parser {
         let mut values = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
-                return Err(Self::unclosed(diags, open, "list of values", self.peek()));
+                return Err(self.unclosed(diags, open, "list of values", self.peek()));
             }
             let first = self.pos;
             if !starts_expression(self.peek().kind) {
@@ -652,7 +648,7 @@ impl Parser {
                     if self.are_fields(begin) {
                         return self.parse_fields(diags, ty, open, begin);
                     }
-                    Self::expected(diags, self.peek(), "`,` or `}` after a value");
+                    self.expected(diags, self.peek(), "`,` or `}` after a value");
                     self.skip_part(self.pos);
                 }
             }
@@ -720,7 +716,7 @@ impl Parser {
                 .parse_block(diags)
                 .is_ok_and(|block| block.stmts.iter().any(is_plainly_stmt));
             if !is_plain {
-                Self::err(diags, Span::dummy(), "no block");
+                p.err(diags, Span::dummy(), "no block");
             }
         }]);
         if !is_block {
@@ -728,10 +724,9 @@ impl Parser {
             return Ok(());
         }
         (self.pos, self.taken) = (begin.at, begin.taken);
-        if let Some(nodes) = &mut self.nodes {
-            nodes.truncate(begin.nodes);
-        }
-        Err(diags.emit(
+        self.keep_nodes(begin.nodes);
+        Err(self.report(
+            diags,
             Diagnostic::error(
                 codes::E001,
                 "a structure's values are read here, and these are statements",
@@ -757,9 +752,7 @@ impl Parser {
                 if is_field {
                     (self.pos, self.taken) = (begin.at, begin.taken);
                     self.step();
-                    if let Some(nodes) = &mut self.nodes {
-                        nodes.truncate(begin.nodes);
-                    }
+                    self.keep_nodes(begin.nodes);
                 }
                 return is_field;
             }
@@ -850,7 +843,7 @@ impl Parser {
         self.part(Part::Condition);
         let captures = self.parse_captures(diags, Part::Capture)?;
         if self.peek().kind == TokenKind::LBrace {
-            return Err(Self::err(
+            return Err(self.err(
                 diags,
                 self.peek().span,
                 "block `if` is a statement; an `if` value is written `if c then x else y`",
@@ -862,7 +855,7 @@ impl Parser {
         // (`if a.`) was reported.
         let missing = |p: &mut Self, diags: &mut lilac_error::Diags, what: &str| {
             if p.recoveries == recoveries {
-                Self::expected(diags, p.peek(), what);
+                p.expected(diags, p.peek(), what);
                 p.recover();
             }
             Expr::Error {
@@ -944,7 +937,7 @@ impl Parser {
                         // The lexer said it already of a string whose end is missing.
                         let behind = self.tokens.get(self.pos).unwrap_or(&self.eof);
                         if self.recoveries == recoveries && !behind.unclosed {
-                            Self::expected(diags, behind, "`}` to close f-string hole");
+                            self.expected(diags, behind, "`}` to close f-string hole");
                         }
                         self.recover();
                         if is_missing {
@@ -972,7 +965,7 @@ impl Parser {
                 }
                 TokenKind::Eof => {
                     let span = self.peek().span;
-                    return Err(Self::err(diags, span, "unterminated f-string"));
+                    return Err(self.err(diags, span, "unterminated f-string"));
                 }
                 // Behind a hole that nobody closed.
                 _ if self.recoveries > recoveries => {
@@ -982,7 +975,7 @@ impl Parser {
                     });
                 }
                 _ => {
-                    return Err(Self::expected(
+                    return Err(self.expected(
                         diags,
                         self.peek(),
                         "f-string chunk, `{hole}`, or closing `\"`",
@@ -1115,7 +1108,8 @@ impl Parser {
             self.bump();
         }
         let span = join_spans(start, self.prev_span());
-        diags.emit(
+        self.report(
+            diags,
             Diagnostic::error(codes::E001, "an f-string hole takes no format spec")
                 .label(span, true, "not part of the hole")
                 .help(

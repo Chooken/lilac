@@ -3,7 +3,7 @@
 //! compile pays for a test and nothing else.
 
 use lilac_ast::{Expr, Item, ItemKind, NodeKind, Param, ParsedNode, Part, Stmt, TypeShape};
-use lilac_error::Diags;
+use lilac_error::{Diagnostic, Diags};
 use lilac_lex::{Token, TokenKind};
 use lilac_span::Span;
 
@@ -23,7 +23,125 @@ fn index(at: usize) -> u32 {
     u32::try_from(at).unwrap_or(u32::MAX)
 }
 
+/// Something that was reported.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Mistake {
+    /// What was read from the token `first` to `last` is wrong.
+    Of { first: usize, last: usize },
+    /// Something is missing before the token `at`. The first `done` nodes were read by then, so
+    /// they lack nothing.
+    Before { at: usize, done: usize },
+}
+
+impl Mistake {
+    /// Which of `nodes` it is in: the smallest one, which was done before those around it.
+    fn find_in(self, nodes: &[ParsedNode]) -> Option<usize> {
+        let is_around = |node: &ParsedNode| {
+            let (begin, end) = (node.first as usize, node.end as usize);
+            match self {
+                Self::Of { first, last } => begin <= first && last < end,
+                // What begins at the token was read after it, but for what could not be read.
+                Self::Before { at, .. } => {
+                    let is_there = begin == at && node.kind == NodeKind::Error;
+                    is_there || (begin < at && at <= end)
+                }
+            }
+        };
+        let from = match self {
+            Self::Of { .. } => 0,
+            Self::Before { done, .. } => done,
+        };
+        let found = nodes[from..].iter().position(is_around)?;
+        Some(from + found)
+    }
+}
+
 impl Parser {
+    pub(crate) fn note_mistake(&self, problem: &Diagnostic) {
+        let Some(nodes) = &self.nodes else {
+            return;
+        };
+        let Some(label) = problem.labels.iter().find(|label| label.primary) else {
+            return;
+        };
+        let place = label.span;
+        let tokens = &self.tokens;
+        // The end of the file has no width.
+        let is_past = |token: &Token| token.span.hi <= place.lo && token.span.lo < place.lo;
+        let first = tokens.partition_point(is_past);
+        let behind = tokens.partition_point(|token| token.span.lo < place.hi);
+        let is_end = |token: &Token| token.kind == TokenKind::Eof;
+
+        let is_unread = first >= self.pos || tokens.get(first).is_none_or(is_end);
+        let mistake = if is_unread {
+            Mistake::Before {
+                at: first,
+                done: nodes.len(),
+            }
+        } else {
+            Mistake::Of {
+                first,
+                last: behind.saturating_sub(1).max(first),
+            }
+        };
+        self.mistakes.borrow_mut().push(mistake);
+    }
+
+    /// Forgets all nodes but the first `count`: their code is read again.
+    pub(crate) fn keep_nodes(&mut self, count: usize) {
+        if let Some(nodes) = &mut self.nodes {
+            nodes.truncate(count);
+        }
+        for mistake in self.mistakes.get_mut() {
+            if let Mistake::Before { done, .. } = mistake {
+                *done = count.min(*done);
+            }
+        }
+    }
+
+    /// Forgets all nodes that go past the token `line`, where the parser reads on. A mistake that
+    /// showed itself later is one before it.
+    pub(crate) fn keep_nodes_before(&mut self, line: usize) {
+        let Some(nodes) = &mut self.nodes else {
+            return;
+        };
+        nodes.retain(|node| node.end as usize <= line);
+        let count = nodes.len();
+        for mistake in self.mistakes.get_mut() {
+            match mistake {
+                Mistake::Before { at, .. } => *at = line.min(*at),
+                Mistake::Of { last, .. } if *last >= line => {
+                    *mistake = Mistake::Before {
+                        at: line,
+                        done: count,
+                    };
+                }
+                Mistake::Of { .. } => {}
+            }
+        }
+        self.keep_nodes(count);
+    }
+
+    /// The nodes with their mistakes. The last one is the file.
+    pub(crate) fn finish_nodes(&mut self) -> Vec<ParsedNode> {
+        let Some(mut nodes) = self.nodes.take() else {
+            return Vec::new();
+        };
+        let mut file = ParsedNode {
+            kind: NodeKind::File,
+            part: Part::Item,
+            first: 0,
+            end: index(self.tokens.len()),
+            has_mistake: false,
+        };
+        for mistake in self.mistakes.take() {
+            let own = mistake.find_in(&nodes);
+            own.map_or(&mut file, |own| &mut nodes[own]).has_mistake = true;
+        }
+        nodes.push(file);
+        nodes
+    }
+
     /// The same parser, which also makes [`Program::nodes`](lilac_ast::Program::nodes).
     #[must_use]
     pub fn with_nodes(mut self) -> Self {
@@ -65,7 +183,7 @@ impl Parser {
             self.item_recoveries = self.recoveries;
         }
         self.report_strays(diags);
-        self.nodes.take().unwrap_or_default()
+        self.finish_nodes()
     }
 
     /// Behind the last token that was read: braces that were passed over since are of nothing.
@@ -99,6 +217,7 @@ impl Parser {
                     part: Part::Item,
                     first: index(first),
                     end: index(end),
+                    has_mistake: false,
                 });
             }
         }

@@ -49,7 +49,7 @@ impl Parser {
             );
             let starts = |token: &Token| starts_type(token.kind);
             if is_awaited || !self.pass_extra(diags, "a type", starts) {
-                return Err(Self::expected(diags, self.peek(), "a type"));
+                return Err(self.expected(diags, self.peek(), "a type"));
             }
         }
         let start = self.pos;
@@ -81,7 +81,7 @@ impl Parser {
             TokenKind::KwRef => {
                 if self.peek().kind == TokenKind::KwRef {
                     let span = self.peek().span;
-                    return Err(Self::err(
+                    return Err(self.err(
                         diags,
                         span,
                         "double references are invalid unless wrapped inside a structure",
@@ -106,14 +106,14 @@ impl Parser {
                 (false, self.type_name_from(diags, first)?)
             }
             TokenKind::KwNothing => {
-                return Err(Self::err(
+                return Err(self.err(
                     diags,
                     first.span,
                     "`nothing` is not a type; it only marks an empty return slot",
                 ));
             }
             _ => {
-                return Err(Self::expected(diags, &first, "a type"));
+                return Err(self.expected(diags, &first, "a type"));
             }
         };
         let takes_length = matches!(name_token.text.as_str(), "@array" | "@vector");
@@ -142,7 +142,7 @@ impl Parser {
         }
         let shape = if name_token.kind == TokenKind::KwSelf {
             if !generic_args.is_empty() {
-                return Err(Self::err(
+                return Err(self.err(
                     diags,
                     join_spans(name_token.span, end),
                     "`self` takes no generic arguments",
@@ -209,7 +209,7 @@ impl Parser {
             None
         };
         if let Some(problem) = problem {
-            return Err(Self::err(diags, join_spans(start, ty.span), &problem));
+            return Err(self.err(diags, join_spans(start, ty.span), &problem));
         }
         ty.is_ref = true;
         if word == "lent" {
@@ -242,7 +242,7 @@ impl Parser {
             None
         };
         if let Some(problem) = problem {
-            return Err(Self::err(diags, join_spans(start, ty.span), problem));
+            return Err(self.err(diags, join_spans(start, ty.span), problem));
         }
         ty.is_unsafe = true;
         ty.span = join_spans(start, ty.span);
@@ -268,7 +268,7 @@ impl Parser {
                     return Ok(args);
                 }
                 _ => {
-                    return Err(Self::expected(
+                    return Err(self.expected(
                         diags,
                         self.peek(),
                         "`,` or `]` in generic argument list",
@@ -410,7 +410,8 @@ impl Parser {
         if self.at_never() {
             // Read as `nothing`, so the rest parses.
             let never = self.bump().span;
-            diags.emit(
+            self.report(
+                diags,
                 Diagnostic::error(codes::E001, "only a declaration's out is `never`")
                     .label(never, true, "")
                     .fix(never, "nothing", "a function type's is `nothing`"),
@@ -427,13 +428,14 @@ impl Parser {
                 let mut outs = Vec::new();
                 loop {
                     if self.peek().kind == TokenKind::Eof {
-                        return Err(Self::unclosed(diags, &open, "out list", self.peek()));
+                        return Err(self.unclosed(diags, &open, "out list", self.peek()));
                     }
                     if self.peek().kind == TokenKind::RParen && outs.is_empty() {
                         // Read as `nothing`, so the rest parses.
                         let close = self.bump().span;
                         let list = join_spans(open.span, close);
-                        diags.emit(
+                        self.report(
+                            diags,
                             Diagnostic::error(codes::E001, "an empty out list is `nothing`")
                                 .label(list, true, "")
                                 .fix(list, "nothing", "write `nothing`"),
@@ -451,7 +453,7 @@ impl Parser {
                             return Ok(outs);
                         }
                         _ => {
-                            return Err(Self::expected(
+                            return Err(self.expected(
                                 diags,
                                 self.peek(),
                                 "`,` or `)` in a function type's outs",
@@ -515,22 +517,14 @@ impl Parser {
         while self.peek().kind != TokenKind::RParen {
             if self.peek().kind == TokenKind::Eof {
                 let span = self.peek().span;
-                return Err(Self::err(
-                    diags,
-                    span,
-                    "unterminated function type; add a closing `)`",
-                ));
+                return Err(self.err(diags, span, "unterminated function type; add a closing `)`"));
             }
             params.push(self.parse_param(diags)?);
             self.part(Part::Parameter);
             if self.peek().kind == TokenKind::Comma {
                 self.bump();
             } else if self.peek().kind != TokenKind::RParen {
-                return Err(Self::expected(
-                    diags,
-                    self.peek(),
-                    "`,` or `)` in function type",
-                ));
+                return Err(self.expected(diags, self.peek(), "`,` or `)` in function type"));
             }
         }
         self.bump();
@@ -649,7 +643,7 @@ impl Parser {
         }
 
         let no_body = |p: &Self, diags: &mut lilac_error::Diags| {
-            Self::expected(diags, p.peek(), "`=>` or `{` to start the closure's body")
+            p.expected(diags, p.peek(), "`=>` or `{` to start the closure's body")
         };
         if let Some(after) = self.after_group(0) {
             start = join_spans(start, self.peek_at(after - 1).span);
@@ -685,7 +679,8 @@ impl Parser {
         let is_closure =
             body == Some(TokenKind::FatArrow) || (is_empty && body == Some(TokenKind::LBrace));
         if is_closure {
-            diags.emit(
+            self.report(
+                diags,
                 Diagnostic::error(codes::E001, "a closure here starts with `function`")
                     .label(open, true, "only an argument of a call may leave it out")
                     .fix(open, "function (", "write `function` before the `(`"),
@@ -777,7 +772,7 @@ impl Parser {
             TokenKind::At | TokenKind::Ident | TokenKind::KwUnknown | TokenKind::KwSelf
         );
         if !is_name {
-            return Err(Self::expected(diags, self.peek(), "a type name"));
+            return Err(self.expected(diags, self.peek(), "a type name"));
         }
         let token = self.bump();
         self.type_name_from(diags, token)
@@ -798,7 +793,7 @@ impl Parser {
             }
             TokenKind::Ident => (token.text, token.span),
             TokenKind::KwUnknown | TokenKind::KwSelf => return Ok(token),
-            _ => return Err(Self::expected(diags, &token, "a type name")),
+            _ => return Err(self.expected(diags, &token, "a type name")),
         };
         // A path (`A.B.Type`, `@builtin.Os`). A `.` on a new line starts a
         // match arm (`.Tag`), not a segment.

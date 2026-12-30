@@ -84,6 +84,8 @@ show_cards: function (body: Node) nothing {
 
 - **Tree:** `get_kind`, `parent`, `children`, `get_text`, `get_range`, and the parts of each kind by name: `condition`, `value`, `lanes`, or
   `child_as(.Left)`.
+- **Mistakes** (32.9): `has_mistake` for one in the node itself, `contains_mistake`, and `has_mistake_in_head` for one in front of its body. What only
+  the checker finds is none.
 - **Around it:** `comments_before`, `has_empty_line_before`.
 - **Places:** `tree.node_at(offset)`, and `tree.node_around(range)` for a selection.
 - **Declarations:** `tree.functions()`, `code.ask_public_items("Waffle.Game")` with documentation. A doc's lines can be asked for by their

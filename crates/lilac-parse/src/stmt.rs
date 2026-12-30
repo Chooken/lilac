@@ -51,7 +51,7 @@ impl Parser {
                     break;
                 }
                 self.in_head = in_head;
-                return Err(Self::unclosed(diags, &open, "block", self.peek()));
+                return Err(self.unclosed(diags, &open, "block", self.peek()));
             }
             stmts.push(self.parse_stmt_or_skip(diags));
         }
@@ -80,7 +80,7 @@ impl Parser {
             // Of an `if` that went wrong, or of none.
             if self.is_block_else() {
                 if self.recoveries == self.item_recoveries {
-                    Self::expected(diags, self.peek(), "expression");
+                    self.expected(diags, self.peek(), "expression");
                 }
                 self.recover();
                 self.step();
@@ -92,7 +92,7 @@ impl Parser {
         if kind == TokenKind::Comma && self.peek().newline_before && starts(self.peek_at(1)) {
             // Before a statement that is right.
             if self.recoveries == self.item_recoveries {
-                Self::expected(diags, self.peek(), "expression");
+                self.expected(diags, self.peek(), "expression");
             }
             self.recover();
             self.step();
@@ -144,7 +144,7 @@ impl Parser {
             self.in_head = outer;
             head.ok()
         } else {
-            Self::expected(diags, self.peek(), what);
+            self.expected(diags, self.peek(), what);
             None
         };
         if let Some(head) = read {
@@ -184,7 +184,8 @@ impl Parser {
             TokenKind::KwReturn => {
                 let keyword = self.bump();
                 if !self.peek().newline_before && starts_expression(self.peek().kind) {
-                    return Err(diags.emit(
+                    return Err(self.report(
+                        diags,
                         Diagnostic::error(codes::E001, "`return` takes no value")
                             .label(self.peek().span, true, String::new())
                             .help(
@@ -202,7 +203,7 @@ impl Parser {
             TokenKind::KwFail => {
                 let keyword = self.bump();
                 if !self.peek().newline_before && starts_expression(self.peek().kind) {
-                    return Err(Self::err(
+                    return Err(self.err(
                         diags,
                         self.peek().span,
                         "`fail` takes no arguments; assign the failure outs instead",
@@ -248,7 +249,7 @@ impl Parser {
             // an empty one, so its condition is checked (and completes).
             // A condition that already recovered (`if a.`) was reported.
             if self.recoveries == recoveries {
-                Self::expected(diags, self.peek(), "`{` after `if` condition");
+                self.expected(diags, self.peek(), "`{` after `if` condition");
                 self.recover();
             }
             self.skip_on_line(first, &[]);
@@ -343,11 +344,7 @@ impl Parser {
         diags: &mut lilac_error::Diags,
     ) -> Result<Block, ErrorGuaranteed> {
         if self.peek().kind != TokenKind::LBrace {
-            return Err(Self::expected(
-                diags,
-                self.peek(),
-                "`{` after `else` captures",
-            ));
+            return Err(self.expected(diags, self.peek(), "`{` after `else` captures"));
         }
         self.parse_block(diags)
     }
@@ -442,7 +439,7 @@ impl Parser {
         let mut arms = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
-                return Err(Self::unclosed(diags, &open, "match", self.peek()));
+                return Err(self.unclosed(diags, &open, "match", self.peek()));
             }
             arms.push(self.parse_match_arm(diags));
         }
@@ -481,7 +478,7 @@ impl Parser {
             let read = if self.peek().kind == TokenKind::Ident {
                 self.parse_param(diags)
             } else {
-                Err(Self::expected(diags, self.peek(), "capture name"))
+                Err(self.expected(diags, self.peek(), "capture name"))
             };
             self.part(Part::Capture);
             if read.is_err() {
@@ -494,7 +491,7 @@ impl Parser {
         if !matches!(self.peek().kind, TokenKind::FatArrow | TokenKind::LBrace) {
             // An arm still being typed has no body, and the rest of the `match` still parses.
             if self.recoveries == recoveries {
-                Self::expected(diags, self.peek(), "`=>` or `{` for match arm body");
+                self.expected(diags, self.peek(), "`=>` or `{` for match arm body");
                 self.recover();
             }
             self.skip_on_line(first, &[TokenKind::FatArrow]);
@@ -627,7 +624,7 @@ impl Parser {
                 )
             }
             _ => {
-                return Err(Self::expected(
+                return Err(self.expected(
                     diags,
                     self.peek(),
                     "`.Tag`, `Either.Tag`, or a literal pattern for match arm",
@@ -855,7 +852,8 @@ impl Parser {
                 "expected `=` after variable type, found {}",
                 found.describe()
             );
-            return Err(diags.emit(
+            return Err(self.report(
+                diags,
                 Diagnostic::error(codes::E001, msg)
                     .label(found.span, true, String::new())
                     .help("`Type { ... }` and `Type.function(...)` shorthands need a named type"),

@@ -39,6 +39,51 @@ Node: structure {
     /// gets. So it can be a key for what a program keeps about nodes.
     get_id: function (self: readonly Node) Int => self.own().id
 
+    /// Whether the compiler couldn't read something in it that is in none of the nodes inside of
+    /// it: `if {` has no condition, `x(1` no `)`. Of `x(1 +)` only the `1 +` has the mistake.
+    ///
+    /// What is right code but means nothing, such as a name that nobody declared, is no such
+    /// mistake: the compiler's check finds that later.
+    has_mistake: function (self: readonly Node) Bool => self.own().has_mistake
+
+    /// Whether it or any node inside of it has one, at any depth.
+    contains_mistake: function (self: readonly Node) is_there: Bool {
+        is_there = false
+
+        row: Int = self.row
+        loop if row < self.own().next {
+            if self.data().nodes.read(row).has_mistake {
+                is_there = true
+                return
+            }
+
+            row += 1
+        }
+    }
+
+    /// Whether there is one in front of its body: in a function's name, parameters and outs, or in
+    /// what an `if` asks. When there is, a function's body can still be fine.
+    ///
+    /// ```
+    /// if function.has_mistake_in_head() {
+    ///     show_as_text(function)
+    ///     return
+    /// }
+    /// ```
+    has_mistake_in_head: function (self: readonly Node) is_there: Bool {
+        is_there = self.has_mistake()
+        parts: List[Node] = self.children()
+
+        view: MemoryView[Node] = parts.view()
+        loop if view.next() -> part: readonly Node {
+            is_behind: Bool = part.get_part() == .Body or part.get_part() == .Else
+
+            if not is_behind and part.contains_mistake() {
+                is_there = true
+            }
+        }
+    }
+
     /// Its code, with the comments in it.
     get_text: function (self: readonly Node) String => self.data().text_in(self.get_range())
 

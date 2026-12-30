@@ -59,7 +59,7 @@ impl Parser {
         }
         if matches!(self.peek().kind, TokenKind::KwIf | TokenKind::KwMatch) {
             if in_object && self.peek().kind == TokenKind::KwMatch {
-                return Err(Self::err(
+                return Err(self.err(
                     diags,
                     self.peek().span,
                     "a `match` over items is top-level only: a type has only an `if` around a hook",
@@ -69,7 +69,7 @@ impl Parser {
         }
         if self.at_test() {
             if in_object {
-                return Err(Self::err(
+                return Err(self.err(
                     diags,
                     self.peek().span,
                     "a `test` is declared only at the top level of a file",
@@ -105,7 +105,8 @@ impl Parser {
         let name = match String::from_utf8(literal.bytes) {
             Ok(name) if !name.trim().is_empty() && !name.contains(char::is_control) => name,
             _ => {
-                return Err(diags.emit(
+                return Err(self.report(
+                    diags,
                     Diagnostic::error(
                         codes::E001,
                         "a test's name is text on one line: not empty, no control characters",
@@ -170,7 +171,7 @@ impl Parser {
         }
         if matches!(self.peek().kind, TokenKind::LBrace | TokenKind::RBrace) {
             self.failed_header = Some((name, false));
-            return Err(Self::expected(diags, self.peek(), "a type"));
+            return Err(self.expected(diags, self.peek(), "a type"));
         }
         let mut kind_token = self.bump();
         let thread_local = self
@@ -189,7 +190,7 @@ impl Parser {
             kind_token,
         );
         if let Some(marker) = thread_local {
-            item = item.and_then(|item| Self::as_thread_local(diags, item, marker));
+            item = item.and_then(|item| self.as_thread_local(diags, item, marker));
         }
         match &mut item {
             Ok(Item {
@@ -252,6 +253,7 @@ impl Parser {
     /// `item`, declared with `thread_local` at `marker`: a global variable,
     /// `E001` for anything else.
     fn as_thread_local(
+        &self,
         diags: &mut lilac_error::Diags,
         mut item: Item,
         marker: Span,
@@ -260,7 +262,8 @@ impl Parser {
             *thread_local = true;
             return Ok(item);
         }
-        Err(diags.emit(
+        Err(self.report(
+            diags,
             Diagnostic::error(codes::E001, "only a global variable can be `thread_local`")
                 .label(marker, true, "this declares no global variable")
                 .help("each thread's own value starts from a constant: `name: thread_local Type = constant`, at the top level"),
@@ -286,7 +289,8 @@ impl Parser {
         if exclusive {
             let word = std::mem::replace(&mut kind_token, self.bump());
             if kind_token.kind == TokenKind::KwStructure {
-                diags.emit(
+                self.report(
+                    diags,
                     Diagnostic::error(codes::E001, "only a scoped structure can be `exclusive`")
                         .label(word.span, true, "an ordinary structure borrows nothing")
                         .suggest(word.span, "exclusive scoped"),
@@ -314,7 +318,8 @@ impl Parser {
             } else {
                 "either"
             };
-            diags.emit(
+            self.report(
+                diags,
                 Diagnostic::error(
                     codes::E001,
                     format!(
@@ -398,7 +403,7 @@ impl Parser {
             match String::from_utf8(token.bytes) {
                 Ok(name) if !name.is_empty() && !name.contains('\0') => Some(name),
                 _ => {
-                    return Err(Self::err(
+                    return Err(self.err(
                         diags,
                         token.span,
                         &format!("an `{keyword}` link name must be non-empty UTF-8 with no NUL"),
@@ -445,21 +450,17 @@ impl Parser {
         let ty = self.parse_type(diags);
         self.part(Part::Type);
         if name.starts_with('@') && name != "@condition" {
-            return Err(Self::err(
-                diags,
-                name_span,
-                "a hook is a function, not an alias",
-            ));
+            return Err(self.err(diags, name_span, "a hook is a function, not an alias"));
         }
         if !generic_params.is_empty() {
-            return Err(Self::err(
+            return Err(self.err(
                 diags,
                 name_span,
                 "an alias takes no generic parameters; it may name an instance (`alias List[@bit8]`)",
             ));
         }
         if ty.is_ref {
-            return Err(Self::err(
+            return Err(self.err(
                 diags,
                 ty.span,
                 "an alias names a type, not a reference; write `ref` where the alias is used",
@@ -486,7 +487,8 @@ impl Parser {
             self.part(Part::Type);
             self.expect(diags, TokenKind::RParen, "`)` after the tag type")?;
             if tagless {
-                diags.emit(
+                self.report(
+                    diags,
                     Diagnostic::error(codes::E001, "a `tagless either` has no tag type")
                         .label(
                             join_spans(open.span, self.prev_span()),
@@ -506,7 +508,8 @@ impl Parser {
         if tagless {
             for variant in &mut variants {
                 if let Some(tag) = variant.tag.take() {
-                    diags.emit(
+                    self.report(
+                        diags,
                         Diagnostic::error(codes::E001, "a `tagless either` has no tag numbers")
                             .label(tag.span(), true, "no tag to number")
                             .help("remove the `= …`, or remove `tagless` to keep a tag"),
@@ -550,14 +553,15 @@ impl Parser {
                 self.bump();
                 let value = self.parse_expr(diags)?;
                 self.part(Part::Value);
-                return Self::const_item(diags, name, name_span, &generic_params, ty, value, true);
+                return self.const_item(diags, name, name_span, &generic_params, ty, value, true);
             }
             if self.peek().kind == TokenKind::Eq {
                 let eq = self.bump();
                 let value = self.parse_expr(diags)?;
                 self.part(Part::Value);
                 if in_object {
-                    return Err(diags.emit(
+                    return Err(self.report(
+                        diags,
                         Diagnostic::error(codes::E001, "a type's body declares no globals")
                             .label(eq.span, true, "`=` declares a global only at the top level")
                             .help(format!(
@@ -565,17 +569,17 @@ impl Parser {
                             )),
                     ));
                 }
-                return Self::const_item(diags, name, name_span, &generic_params, ty, value, false);
+                return self.const_item(diags, name, name_span, &generic_params, ty, value, false);
             }
             if !in_object && self.at_decl_shorthand() {
                 let value = self.parse_decl_shorthand(diags, &mut ty)?;
                 self.part(Part::Value);
-                return Self::const_item(diags, name, name_span, &generic_params, ty, value, false);
+                return self.const_item(diags, name, name_span, &generic_params, ty, value, false);
             }
             if !in_object {
                 // `name: Type` at the top level: a zeroed global.
                 if !generic_params.is_empty() {
-                    return Err(Self::err(
+                    return Err(self.err(
                         diags,
                         name_span,
                         "only `structure`, `function`, and `either` declarations take generic parameters",
@@ -593,11 +597,7 @@ impl Parser {
                 });
             }
             if !generic_params.is_empty() {
-                return Err(Self::err(
-                    diags,
-                    name_span,
-                    "fields take no generic parameters",
-                ));
+                return Err(self.err(diags, name_span, "fields take no generic parameters"));
             }
             Ok(Item {
                 doc: None,
@@ -608,7 +608,9 @@ impl Parser {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn const_item(
+        &self,
         diags: &mut lilac_error::Diags,
         name: String,
         name_span: Span,
@@ -618,7 +620,7 @@ impl Parser {
         is_inline: bool,
     ) -> Result<Item, ErrorGuaranteed> {
         if !generic_params.is_empty() {
-            return Err(Self::err(
+            return Err(self.err(
                 diags,
                 name_span,
                 "only `structure`, `function`, and `either` declarations take generic parameters",
@@ -657,7 +659,7 @@ impl Parser {
             return Ok((name, join_spans(at.span, ident.span)));
         }
         if self.peek().kind == TokenKind::Colon && self.peek_at(1).kind == TokenKind::KwFunction {
-            Self::expected(diags, self.peek(), "declaration name");
+            self.expected(diags, self.peek(), "declaration name");
             self.wrong_header();
             return Ok((String::new(), self.peek().span));
         }
@@ -705,7 +707,7 @@ impl Parser {
                     return Ok(params);
                 }
                 _ => {
-                    return Err(Self::expected(
+                    return Err(self.expected(
                         diags,
                         self.peek(),
                         "`,` or `]` in generic parameter list",
@@ -792,7 +794,7 @@ impl Parser {
         let mut items = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
-                return Err(Self::unclosed(diags, &open, what, self.peek()));
+                return Err(self.unclosed(diags, &open, what, self.peek()));
             }
             items.push(self.parse_item_or_skip(diags, in_object));
         }
@@ -863,7 +865,7 @@ impl Parser {
                 break;
             }
             if in_object {
-                return Err(Self::err(
+                return Err(self.err(
                     diags,
                     self.peek().span,
                     "an `if` around a hook has no `else`: where it is false, the hook is not there",
@@ -905,7 +907,7 @@ impl Parser {
         let mut arms = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
-                return Err(Self::unclosed(diags, &open, "match", self.peek()));
+                return Err(self.unclosed(diags, &open, "match", self.peek()));
             }
             let arm = self.pos;
             let (pattern, start) = self.parse_match_pattern(diags).unwrap_or_else(|_| {
@@ -920,7 +922,7 @@ impl Parser {
             if is_behind && !self.peek().newline_before {
                 // Something else is behind the pattern: that is the mistake, and the items are read.
                 if !self.header_is_wrong {
-                    Self::expected(diags, self.peek(), "`=>` or `{` for match arm items");
+                    self.expected(diags, self.peek(), "`=>` or `{` for match arm items");
                 }
                 self.wrong_header();
                 self.skip_on_line(arm, &[TokenKind::FatArrow]);
@@ -939,13 +941,13 @@ impl Parser {
                 // tag already reported).
                 _ if matches!(&pattern, MatchPattern::Tag { .. }) => {
                     if matches!(&pattern, MatchPattern::Tag { name, .. } if !name.is_empty()) {
-                        Self::expected(diags, self.peek(), "`=>` or `{` for match arm items");
+                        self.expected(diags, self.peek(), "`=>` or `{` for match arm items");
                         self.recover();
                     }
                     Vec::new()
                 }
                 _ => {
-                    return Err(Self::expected(
+                    return Err(self.expected(
                         diags,
                         self.peek(),
                         "`=>` or `{` for match arm items",
@@ -988,7 +990,7 @@ impl Parser {
         let mut members = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
-                return Err(Self::unclosed(diags, &open, "structure body", self.peek()));
+                return Err(self.unclosed(diags, &open, "structure body", self.peek()));
             }
             members.push(self.parse_item_or_skip(diags, true));
         }
@@ -1033,7 +1035,7 @@ impl Parser {
         let mut members = Vec::new();
         while self.peek().kind != TokenKind::RBrace {
             if self.peek().kind == TokenKind::Eof {
-                return Err(Self::unclosed(diags, &open, "either body", self.peek()));
+                return Err(self.unclosed(diags, &open, "either body", self.peek()));
             }
             let is_nameless = self.peek().kind == TokenKind::Colon
                 && self.peek_at(1).kind == TokenKind::KwFunction;
@@ -1117,7 +1119,7 @@ impl Parser {
             self.part(Part::Value);
             self.done(NodeKind::Constant, start);
             let mut item =
-                Self::const_item(diags, ident.text, name_span, &[], ty.clone(), value, true)?;
+                self.const_item(diags, ident.text, name_span, &[], ty.clone(), value, true)?;
             item.doc = doc;
             members.push(item);
             return Ok(());
@@ -1235,7 +1237,7 @@ impl Parser {
             if self.peek().kind == TokenKind::Ellipsis {
                 let dots = self.bump();
                 if form != Form::Extern {
-                    return Err(Self::err(
+                    return Err(self.err(
                         diags,
                         dots.span,
                         "only `extern` functions can take `...`",
@@ -1243,13 +1245,13 @@ impl Parser {
                 }
                 if self.peek().kind != TokenKind::RParen {
                     let span = self.peek().span;
-                    return Err(Self::err(diags, span, "`...` must be the last parameter"));
+                    return Err(self.err(diags, span, "`...` must be the last parameter"));
                 }
                 variadic = true;
                 break;
             }
             if self.peek().kind == TokenKind::Eof {
-                return Err(Self::unclosed(diags, &open, "parameter list", self.peek()));
+                return Err(self.unclosed(diags, &open, "parameter list", self.peek()));
             }
             if self.header_is_wrong && self.is_past(indent) {
                 break;
@@ -1273,7 +1275,7 @@ impl Parser {
             }
             if self.peek().kind != TokenKind::Comma {
                 if self.recoveries == recoveries && !self.header_is_wrong {
-                    Self::expected(diags, self.peek(), "`,` or `)` in parameter list");
+                    self.expected(diags, self.peek(), "`,` or `)` in parameter list");
                 }
                 self.wrong_header();
                 if self.peek().kind == TokenKind::Ident
@@ -1336,7 +1338,7 @@ impl Parser {
             (None, Some(self.parse_assembly_lines(diags)?), Vec::new())
         } else {
             if !is_extern && !self.header_is_wrong && self.is_behind_outs() {
-                Self::expected(diags, self.peek(), "`{` or `=>` for function body");
+                self.expected(diags, self.peek(), "`{` or `=>` for function body");
                 self.wrong_header();
             }
             if self.header_is_wrong {
@@ -1393,7 +1395,7 @@ impl Parser {
                     span: token.span,
                 }),
                 _ => {
-                    return Err(Self::err(
+                    return Err(self.err(
                         diags,
                         token.span,
                         "an assembly line is UTF-8 with no NUL or line break",
@@ -1406,9 +1408,9 @@ impl Parser {
                 self.bump();
                 self.done(NodeKind::Block, first);
             }
-            TokenKind::Eof => return Err(Self::unclosed(diags, &open, "assembly", self.peek())),
+            TokenKind::Eof => return Err(self.unclosed(diags, &open, "assembly", self.peek())),
             _ => {
-                return Err(Self::expected(
+                return Err(self.expected(
                     diags,
                     self.peek(),
                     "a string (one line of assembly) or `}`",
@@ -1416,7 +1418,7 @@ impl Parser {
             }
         }
         if lines.is_empty() {
-            return Err(Self::err(
+            return Err(self.err(
                 diags,
                 open.span,
                 "an `assembly` function needs at least one line",
@@ -1436,7 +1438,7 @@ impl Parser {
         if is_extern {
             if has_body {
                 let span = self.peek().span;
-                return Err(Self::err(diags, span, "`extern` declarations have no body"));
+                return Err(self.err(diags, span, "`extern` declarations have no body"));
             }
             return Ok(None);
         }
@@ -1455,7 +1457,8 @@ impl Parser {
                 let found = self.peek();
                 let is_there = starts_expression(found.kind)
                     && !self.is_past(self.line_indent(self.pos.saturating_sub(1)));
-                let failed = Err(diags.emit(
+                let failed = Err(self.report(
+                    diags,
                     Diagnostic::error(
                         codes::E001,
                         format!(
@@ -1508,7 +1511,7 @@ impl Parser {
         let name = match self.peek().kind {
             TokenKind::Ident | TokenKind::KwSelf => self.bump_name(),
             _ => {
-                return Err(Self::expected(diags, self.peek(), "parameter name"));
+                return Err(self.expected(diags, self.peek(), "parameter name"));
             }
         };
         self.expect(diags, TokenKind::Colon, "`:` after parameter name")?;
@@ -1541,7 +1544,7 @@ impl Parser {
             // Read and left out, so the rest parses.
             let start = self.bump().span;
             self.parse_out_slots(diags, Part::Failure)?;
-            Self::err(
+            self.err(
                 diags,
                 join_spans(start, self.prev_span()),
                 "a function that never returns has no failure outs",
@@ -1581,7 +1584,7 @@ impl Parser {
             self.peek().kind,
             TokenKind::LBrace | TokenKind::FatArrow | TokenKind::Eof
         ) {
-            return Err(Self::expected(
+            return Err(self.expected(
                 diags,
                 self.peek(),
                 "failure outs or `nothing` after `else`",

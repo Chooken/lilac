@@ -15,6 +15,8 @@ mod nodes;
 mod stmt;
 mod types;
 
+use std::cell::RefCell;
+
 pub use nodes::Loose;
 
 use lilac_ast::{Expr, Item, ItemKind, NodeKind, ParsedNode, Program, Type};
@@ -23,6 +25,7 @@ use lilac_lex::{Token, TokenKind};
 use lilac_span::{FileId, Span};
 
 use crate::braces::Braces;
+use crate::nodes::Mistake;
 use crate::stmt::starts_stmt;
 use crate::types::error_type;
 
@@ -82,6 +85,8 @@ pub struct Parser {
     old_words: Vec<Span>,
     /// [`Program::nodes`], when somebody wants them ([`Parser::with_nodes`]).
     nodes: Option<Vec<ParsedNode>>,
+    /// What was reported, when somebody wants the nodes.
+    mistakes: RefCell<Vec<Mistake>>,
 }
 
 /// A chain being built left to right in a loop (`a + b + c`, `a.b().c`,
@@ -125,6 +130,7 @@ impl Parser {
             closures: Vec::new(),
             old_words: Vec::new(),
             nodes: None,
+            mistakes: RefCell::default(),
         }
     }
 
@@ -165,7 +171,7 @@ impl Parser {
         self.report_strays(diags);
         if self.braces.is_some() && !self.had_errors {
             let span = self.prev_span();
-            Self::err(diags, span, "a brace is missing");
+            self.err(diags, span, "a brace is missing");
             self.recover();
         }
         let span = items
@@ -181,7 +187,7 @@ impl Parser {
             items,
             span,
             old_words,
-            nodes: self.nodes.take().unwrap_or_default(),
+            nodes: self.finish_nodes(),
         }
     }
 
@@ -252,7 +258,7 @@ impl Parser {
         {
             return false;
         }
-        Self::expected(diags, token, what);
+        self.expected(diags, token, what);
         self.recover();
         let first = self.pos;
         self.step();
@@ -302,7 +308,8 @@ impl Parser {
             if std::mem::replace(&mut self.too_deep_reported, true) {
                 return false;
             }
-            diags.emit(
+            self.report(
+                diags,
                 Diagnostic::error(
                     codes::E001,
                     format!("nested too deeply; the limit is {MAX_NESTING} levels"),
@@ -499,8 +506,20 @@ impl Parser {
         token
     }
 
-    fn err(diags: &mut lilac_error::Diags, span: Span, msg: &str) -> ErrorGuaranteed {
-        diags.emit(Diagnostic::error(codes::E001, msg).label(span, true, String::new()))
+    fn err(&self, diags: &mut lilac_error::Diags, span: Span, msg: &str) -> ErrorGuaranteed {
+        let problem = Diagnostic::error(codes::E001, msg).label(span, true, String::new());
+        self.report(diags, problem)
+    }
+
+    /// Reports `problem`, and notes for the nodes where it is.
+    fn report(&self, diags: &mut lilac_error::Diags, problem: Diagnostic) -> ErrorGuaranteed {
+        let count = diags.diagnostics().len();
+        let reported = diags.emit(problem);
+        // One that is there already isn't reported again.
+        if let Some(problem) = diags.diagnostics().get(count) {
+            self.note_mistake(problem);
+        }
+        reported
     }
 
     /// Runs `f` with structure literals allowed or disallowed, restoring the
@@ -521,18 +540,19 @@ impl Parser {
         if self.peek().kind == kind {
             if self.missing_brace().is_some() && self.recoveries == self.item_recoveries {
                 let behind = self.tokens.get(self.pos).unwrap_or(&self.eof);
-                Self::expected(diags, behind, what);
+                self.expected(diags, behind, what);
                 self.recover();
             }
             Ok(self.bump())
         } else {
-            Err(Self::expected(diags, self.peek(), what))
+            Err(self.expected(diags, self.peek(), what))
         }
     }
 
     /// An `open` delimiter the file ends inside: reported at `open`, with the
     /// end of file as a secondary label.
     fn unclosed(
+        &self,
         diags: &mut lilac_error::Diags,
         open: &Token,
         what: &str,
@@ -543,7 +563,8 @@ impl Parser {
         } else {
             "}"
         };
-        diags.emit(
+        self.report(
+            diags,
             Diagnostic::error(
                 codes::E001,
                 format!("unterminated {what}; add a closing `{close}`"),
@@ -578,14 +599,19 @@ impl Parser {
     /// name. The caller goes on with an empty name.
     fn nameless(&mut self, diags: &mut lilac_error::Diags, dot: Span, what: &str) {
         let msg = format!("expected {what}, found {}", self.peek().describe());
-        Self::err(diags, dot, &msg);
+        self.err(diags, dot, &msg);
         self.recover();
     }
 
     /// "expected {what}, found {token}", at `found`.
-    fn expected(diags: &mut lilac_error::Diags, found: &Token, what: &str) -> ErrorGuaranteed {
+    fn expected(
+        &self,
+        diags: &mut lilac_error::Diags,
+        found: &Token,
+        what: &str,
+    ) -> ErrorGuaranteed {
         let msg = format!("expected {what}, found {}", found.describe());
-        Self::err(diags, found.span, &msg)
+        self.err(diags, found.span, &msg)
     }
 
     /// Skips the rest of an item that can't be read, which began at `before`: up to the first line that may
@@ -701,9 +727,7 @@ impl Parser {
         let begin = self.tokens[line].span.lo;
         self.closures.retain(|closure| closure.span.lo < begin);
         self.old_words.retain(|word| word.lo < begin);
-        if let Some(nodes) = &mut self.nodes {
-            nodes.retain(|node| node.end as usize <= line);
-        }
+        self.keep_nodes_before(line);
     }
 
     /// Skips a `{ … }` whose place says nothing any more. When all of it reads as statements or as
@@ -727,7 +751,8 @@ impl Parser {
         if self.is_trying {
             return false;
         }
-        let nodes = self.nodes.as_ref().map(Vec::len);
+        let nodes = self.nodes.as_ref().map_or(0, Vec::len);
+        let mistakes = self.mistakes.get_mut().len();
         let (closures, old_words) = (self.closures.len(), self.old_words.len());
         let state = (self.pos, self.taken, self.recoveries, self.had_errors);
         let (depth, reported) = (self.depth, self.too_deep_reported);
@@ -746,9 +771,8 @@ impl Parser {
             }
             (self.pos, self.taken, self.recoveries, self.had_errors) = state;
             self.old_words.truncate(old_words);
-            if let (Some(nodes), Some(count)) = (&mut self.nodes, nodes) {
-                nodes.truncate(count);
-            }
+            self.mistakes.get_mut().truncate(mistakes);
+            self.keep_nodes(nodes);
         }
         self.is_trying = false;
         false

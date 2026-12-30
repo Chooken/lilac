@@ -93,6 +93,8 @@ pub struct Node {
     pub end: u32,
     /// The node behind all that are in it.
     pub next: u32,
+    /// Whether the parser reported a mistake in it that is in none of the nodes inside of it.
+    pub has_mistake: bool,
 }
 
 /// A file's tree.
@@ -144,9 +146,33 @@ impl Tree {
         let comments = lexer.take_comments();
         let pieces: Vec<Piece> = tokens.iter().map(piece_of).collect();
         let parsed = parse(Parser::new(tokens, file), &mut diags);
+        let mut tree = Self::from_pieces(text, &pieces, &comments, parsed);
+        tree.mark_words(&mistakes);
         mistakes.extend(diags.diagnostics().iter().cloned());
-        let tree = Self::from_pieces(text, &pieces, &comments, parsed);
         (tree, mistakes)
+    }
+
+    /// Marks the nodes that words with a mistake are in, which the parser never hears of.
+    fn mark_words(&mut self, mistakes: &[Diagnostic]) {
+        for label in mistakes.iter().flat_map(|mistake| &mistake.labels) {
+            if label.primary {
+                let node = self.node_around(label.span.lo.0, label.span.hi.0);
+                self.nodes[node].has_mistake = true;
+            }
+        }
+    }
+
+    /// The smallest node around the bytes from `start` to `end`.
+    fn node_around(&self, start: u32, end: u32) -> usize {
+        let is_around = |node: &usize| {
+            let (first, behind) = self.place(*node);
+            first <= start as usize && end as usize <= behind
+        };
+        let mut node = 0;
+        while let Some(inner) = self.children(node).find(is_around) {
+            node = inner;
+        }
+        node
     }
 
     /// The tree of `text`, which has these tokens and comments, from what a parser said of
@@ -271,10 +297,12 @@ fn all_pieces(
         while let Some(comment) = comments.next_if(|comment| comment.start < token.start) {
             add(&mut pieces, comment);
         }
-        token_at.push(count(pieces.len()));
         // Tokens with no bytes end a text that nobody ended, and the file.
         if token.start < token.end {
             add(&mut pieces, *token);
+            token_at.push(count(pieces.len() - 1));
+        } else {
+            token_at.push(count(pieces.len()));
         }
     }
     for comment in comments {
@@ -322,9 +350,14 @@ fn nest(token_at: &[u32], pieces: usize, mut parsed: Vec<ParsedNode>) -> Vec<Nod
         first: 0,
         end: count(pieces),
         next: 0,
+        has_mistake: false,
     });
     let mut open: Vec<(usize, u32)> = vec![(0, u32::MAX)];
     for node in &parsed {
+        if node.kind == NodeKind::File {
+            nodes[0].has_mistake = node.has_mistake;
+            continue;
+        }
         while let Some((done, _)) = open.pop_if(|(_, end)| *end <= node.first) {
             nodes[done].next = count(nodes.len());
         }
@@ -337,6 +370,7 @@ fn nest(token_at: &[u32], pieces: usize, mut parsed: Vec<ParsedNode>) -> Vec<Nod
             .get(node.end as usize)
             .map_or(last + 1, |next| (last + 1).min(*next));
         if first >= end {
+            nodes[parent].has_mistake |= node.has_mistake;
             continue;
         }
         open.push((nodes.len(), node.end.min(around)));
@@ -347,6 +381,7 @@ fn nest(token_at: &[u32], pieces: usize, mut parsed: Vec<ParsedNode>) -> Vec<Nod
             first,
             end,
             next: 0,
+            has_mistake: node.has_mistake,
         });
     }
     let all = count(nodes.len());

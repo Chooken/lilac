@@ -271,6 +271,7 @@ fn written(workspace: &str, text: &str, tree: &Tree, ids: &[u32]) -> serde_json:
         "text": text,
         "pieces": pieces(tree),
         "nodes": nodes(tree, ids),
+        "mistakes": mistakes(tree),
     })
 }
 
@@ -301,6 +302,19 @@ fn nodes(tree: &Tree, ids: &[u32]) -> String {
         put(&mut out, i64::from(node.end - node.first));
         last_id = i64::from(*id);
         last_first = i64::from(node.first);
+    }
+    out
+}
+
+/// Of each node with a mistake of its own how far it is behind the one before.
+fn mistakes(tree: &Tree) -> String {
+    let mut out = String::new();
+    let mut last = 0;
+    for (row, node) in (0..).zip(&tree.nodes) {
+        if node.has_mistake {
+            put(&mut out, row - last);
+            last = row;
+        }
     }
     out
 }

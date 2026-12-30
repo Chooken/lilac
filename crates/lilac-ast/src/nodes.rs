@@ -201,4 +201,6 @@ pub struct ParsedNode {
     pub first: u32,
     /// The token behind its last one.
     pub end: u32,
+    /// Whether a mistake was reported in it that is in none of the nodes inside of it.
+    pub has_mistake: bool,
 }

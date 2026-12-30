@@ -24,7 +24,8 @@ pub struct Program {
     pub span: Span,
     /// Where it says `lent`, the old name for `ref`.
     pub old_words: Vec<Span>,
-    /// Everything the parser read, when it was asked for that; each after what is in it.
+    /// Everything the parser read, when it was asked for that; each after what is in it,
+    /// and the file last.
     pub nodes: Vec<ParsedNode>,
 }
 

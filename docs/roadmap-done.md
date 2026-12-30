@@ -3498,6 +3498,23 @@ statement made last, how often each went by, and where it stopped. It is for an 
   uses indentation only to say which brace it is. [Bridge parsing](https://eelcovisser.org/publications/2009/JongeNKV09.pdf) finds blocks by layout,
   which is what `braces.rs` does.
 
+### 32.9 A node says that it has a mistake (S)
+
+**Done** (2026-12-30). Since 32.8 a function with a broken first line is a function in the tree, and Waffle needed 100 lines that know Lilac's grammar to
+see that it isn't whole. Now the tree says so.
+
+- **`node.has_mistake()`** is true where the parser reported something that is in none of the nodes inside: the `if` of `if {`, the call of `x(1`, the
+  function of `broken: function ( nothing {`. **`contains_mistake()`** is for one anywhere in it, and **`has_mistake_in_head()`** for one in front of a body.
+  The door is at version 5.
+- **What shows itself only on a later line** is marked where it is: `program(` has the mistake, though the message is at the `}` below it.
+- **What the parser can read has no mark:** `for i in 3 {` is three names, a number and a block, and the checker finds that nobody declared `for`. `x = 1 2` is two
+  statements, which is right Lilac.
+- **Checked** with the 50,080 made-up mistakes of 32.8: each one that is reported marks a node in the smallest thing that wasn't finished there, and no file
+  without errors has a mark.
+- **Also:** a character that no code has (`3 # 4`) took the place of the number behind it in the tree.
+- **What 32.8 cost:** lexing and parsing `lib` takes about 5% more processor cycles than before it (15 and 25 alternating runs), a few thousandths of a second for
+  4 MB. No one place is behind it. The marks add nothing that could be measured.
+
 ---
 
 ## Stage 33: Profiling

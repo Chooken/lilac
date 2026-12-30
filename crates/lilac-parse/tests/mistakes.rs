@@ -40,6 +40,8 @@ struct Read {
     tokens: Vec<Token>,
     nodes: Vec<ParsedNode>,
     errors: usize,
+    /// The first byte of each thing that the parser reported.
+    reported: Vec<usize>,
 }
 
 fn read(text: &str) -> Read {
@@ -51,6 +53,12 @@ fn read(text: &str) -> Read {
         tokens,
         nodes: program.nodes,
         errors: errors.len() + diags.diagnostics().len(),
+        reported: diags
+            .diagnostics()
+            .iter()
+            .filter_map(|error| error.labels.iter().find(|label| label.primary))
+            .map(|label| label.span.lo.0 as usize)
+            .collect(),
     }
 }
 
@@ -61,6 +69,32 @@ impl Read {
         let last = self.tokens[node.end as usize - 1].span;
         (first.lo.0 as usize, last.hi.0 as usize)
     }
+}
+
+/// How many reports marked nothing in the smallest thing that was being read there. No node of a file
+/// without any may have a mark.
+fn marked_elsewhere(read: &Read) -> usize {
+    let marked: Vec<_> = read.nodes.iter().filter(|node| node.has_mistake).collect();
+    assert_eq!(marked.is_empty(), read.reported.is_empty());
+    assert!(marked.len() <= read.reported.len());
+    let is_elsewhere = |place: &&usize| {
+        let at = read
+            .tokens
+            .partition_point(|token| (token.span.lo.0 as usize) < **place);
+        let at = u32::try_from(at).expect("small");
+        // Something of it before the place and something behind it: so it wasn't done.
+        let around = |node: &&ParsedNode| node.first < at && at + 1 < node.end;
+        let around = read.nodes.iter().filter(around);
+        let smallest = around.min_by_key(|node| node.end - node.first);
+        let (first, end) = smallest.map_or((0, u32::MAX), |node| (node.first, node.end));
+        !marked.iter().any(|node| {
+            let is_in = node.first >= first && node.end <= end;
+            // What isn't finished on its line mostly shows itself on a later one.
+            let is_before = node.end < at && read.tokens[node.end as usize].newline_before;
+            is_before || (is_in && node.first <= at && at <= node.end)
+        })
+    };
+    read.reported.iter().filter(is_elsewhere).count()
 }
 
 /// What stands by itself: a declaration, a statement, an arm.
@@ -240,6 +274,8 @@ fn mistakes(text: &str, whole: &Read, random: &mut Random) -> Vec<Mistake> {
 /// What a mistake cost.
 struct Cost {
     errors: usize,
+    /// See [`marked_elsewhere`].
+    elsewhere: usize,
     /// Whether there are as many `{` as `}`, and never more of the second.
     is_balanced: bool,
     /// What stands before or behind it and isn't in the tree.
@@ -267,6 +303,7 @@ fn cost(text: &str, whole: &Read, mistake: &Mistake) -> Cost {
     }
     let mut cost = Cost {
         errors: broken.errors,
+        elsewhere: marked_elsewhere(&broken),
         is_balanced: is_balanced && depth == 0,
         lost: 0,
         around: 0,
@@ -296,6 +333,7 @@ fn a_mistake_costs_only_what_it_is_in() {
     };
     for (path, text) in files().into_iter().step_by(every) {
         let whole = read(&text);
+        assert!(whole.errors > 0 || marked_elsewhere(&whole) == 0);
         if whole.errors > 0 || whole.tokens.len() < 20 {
             continue;
         }
@@ -310,6 +348,14 @@ fn a_mistake_costs_only_what_it_is_in() {
                 path.display()
             );
             let sum = all.entry(mistake.name).or_default();
+            assert_eq!(
+                cost.elsewhere,
+                0,
+                "no node has the mistake: {} at {} of {}",
+                mistake.name,
+                mistake.start,
+                path.display()
+            );
             sum[0] += 1;
             sum[1] += cost.errors;
             sum[2] += usize::from(cost.errors > 1);

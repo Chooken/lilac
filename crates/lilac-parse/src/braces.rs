@@ -350,7 +350,7 @@ impl Parser {
         let is_missing = self.missing_brace().is_some();
         if is_missing && self.recoveries == recoveries {
             let behind = self.tokens.get(self.pos).unwrap_or(&self.eof).clone();
-            Self::unclosed(diags, open, what, &behind);
+            self.unclosed(diags, open, what, &behind);
             self.recover();
         }
         self.bump()
@@ -375,7 +375,10 @@ impl Parser {
                 "this `}` closes nothing"
             };
             let label = (token.span, true, String::new());
-            diags.emit(Diagnostic::error(codes::E001, message).label(label.0, label.1, label.2));
+            self.report(
+                diags,
+                Diagnostic::error(codes::E001, message).label(label.0, label.1, label.2),
+            );
             self.recover();
         }
     }

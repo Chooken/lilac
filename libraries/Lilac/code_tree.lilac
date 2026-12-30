@@ -151,6 +151,7 @@ private {
         end: Int
         // The row behind all that are in it.
         next: Int
+        has_mistake: Bool
     }
 
     PieceRow: structure {
@@ -182,6 +183,7 @@ private {
 
             data.read_pieces(text_in(json, "pieces"))
             data.read_nodes(text_in(json, "nodes"))
+            data.read_mistakes(text_in(json, "mistakes"))
             data.find_lines()
         }
 
@@ -232,6 +234,7 @@ private {
                     first = first
                     end = first + numbers.read(at + 4)
                     next = 0
+                    has_mistake = false
                 })
 
                 open.add(row)
@@ -250,10 +253,23 @@ private {
                     first = 0
                     end = 0
                     next = 1
+                    has_mistake = false
                 })
             }
 
             self.close_until(ref open, Int.MAX)
+        }
+
+        // Each says how far it is behind the one before.
+        read_mistakes: function (self, written: String) nothing {
+            numbers: List[Int] = numbers_in(written)
+            row: Int = 0
+
+            view: MemoryView[Int] = numbers.view()
+            loop if view.next() -> distance: readonly Int {
+                row += distance
+                self.nodes.get(row).has_mistake = true
+            }
         }
 
         // Takes out those that end before piece `first`: all behind them is in none of them.

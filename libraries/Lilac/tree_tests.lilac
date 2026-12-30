@@ -122,7 +122,50 @@ test "a file's code is a tree, whatever is wrong in it" {
     expect(last.get_kind() == .Function)
     expect_equal(last.get_name(), "broken")
     expect_equal(tree.functions().get_count(), 3)
+    expect(last.has_mistake())
     remove_project(folder)
+}
+
+test "a node says whether there is a mistake in it, and where" {
+    reader: CodeReader = CodeReader.open() else -> problem: OpenProblem {
+        @panic($"{problem}")
+    }
+
+    written: String = "if {\n    a()\n}\nb(1, c(2)\nif ready { d( }\ne()"
+    statements: List[Node] = reader.read_statements(written).root().children()
+    expect_equal(statements.get_count(), 4)
+
+    // It asks nothing.
+    unasked: Node = statements.read(0)
+    expect(unasked.get_kind() == .If)
+    expect(unasked.has_mistake())
+    expect(unasked.has_mistake_in_head())
+    expect(not unasked.statements().read(0).contains_mistake())
+
+    // It never ends, and what is in it does.
+    call: Node = statements.read(1)
+    expect(call.get_kind() == .Call)
+    expect(call.has_mistake())
+    expect(not call.arguments().read(1).contains_mistake())
+
+    // Only what is in its block.
+    choice: Node = statements.read(2)
+    expect(choice.contains_mistake())
+    expect(not choice.has_mistake())
+    expect(not choice.has_mistake_in_head())
+    expect(choice.statements().read(0).has_mistake())
+
+    expect(not statements.read(3).contains_mistake())
+
+    declared: String = "a: function ( nothing {\n    b()\n}\n\nc: function (d: ) nothing {\n}\n\ne: function () nothing {\n    f(\n}\n\ng: function () nothing {\n}\n"
+    functions: List[Node] = reader.read_file(declared).functions()
+    expect_equal(functions.get_count(), 4)
+    expect(functions.read(0).has_mistake_in_head())
+    expect(functions.read(1).has_mistake_in_head())
+    expect(not functions.read(1).has_mistake())
+    expect(not functions.read(2).has_mistake_in_head())
+    expect(functions.read(2).contains_mistake())
+    expect(not functions.read(3).contains_mistake())
 }
 
 test "a node is found at a place, and around what is selected" {
