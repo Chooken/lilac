@@ -41,7 +41,6 @@ private {
             recorder_lock.lock_briefly()
             shared().readers += 1
             seen: Recorder = shared()
-            first_thread: @bit_native = threads().first
             recorder_lock.unlock()
 
             snapshot = Snapshot {
@@ -54,33 +53,48 @@ private {
                 memory = seen.block_count * BLOCK_SIZE + seen.log_count * @size_of(ThreadLog)
             }
 
-            // Room first: nothing may be allocated under the lock. What comes meanwhile is too new.
-            snapshot.blocks.reserve(seen.block_count + seen.log_count)
-            most: Int = snapshot.blocks.get_capacity()
+            // Room first: nothing may be allocated under the lock.
+            count: Int = seen.block_count
 
-            // Before the first look at a block. A thread may have moved from one log to another
-            // between the looks at them, so only what is older than this fits together: whoever
-            // reads the records leaves out the rest.
-            snapshot.now = Moment.now()
+            loop {
+                snapshot.blocks.reserve(count * 2 + 16)
+
+                // Before the first look at a block. A thread may have moved from one log to another
+                // between the looks at them, so only what is older than this fits together: whoever
+                // reads the records leaves out the rest.
+                snapshot.now = Moment.now()
+                recorder_lock.lock_briefly()
+                count = shared().block_count
+
+                if count <= snapshot.blocks.get_capacity() {
+                    break
+                }
+
+                // This thread had to wait, and the others filled more than there is room for.
+                recorder_lock.unlock()
+            }
+
             snapshot.scale = TickScale.between(seen.began, snapshot.now)
-            recorder_lock.lock_briefly()
+
+            // With the blocks, so that every thread that wrote to one of them is there.
+            first_thread: @bit_native = threads().first
 
             address: @bit_native = shared().oldest
-            loop if address != 0x0 and snapshot.blocks.get_count() < most {
+            loop if address != 0x0 {
                 snapshot.blocks.add(see_block(address))
                 address = block_at(address).next
             }
 
             address = shared().kept
 
-            loop if address != 0x0 and snapshot.blocks.get_count() < most {
+            loop if address != 0x0 {
                 snapshot.blocks.add(see_block(address))
                 address = block_at(address).next
             }
 
             address = shared().logs
 
-            loop if address != 0x0 and snapshot.blocks.get_count() < most {
+            loop if address != 0x0 {
                 log: readonly ThreadLog = ref log_at(address)
 
                 if log.recording == current_recording() and log.block != 0x0 {

@@ -97,6 +97,33 @@ test "a thousand short threads share the memory of a few" {
     expect(timeline.recorder.memory < 0x80000)
 }
 
+/// A thread does one thing after the other, and every one that wrote something is known.
+check_apart: function (timeline: readonly Profiling.Timeline) nothing {
+    before: Int = -1
+
+    index: Int = 0
+    loop if index < timeline.parts.get_count() {
+        part: readonly Profiling.TimelinePart = ref timeline.parts.read(index)
+
+        if part.depth == 0 {
+            if before >= 0 {
+                last: readonly Profiling.TimelinePart = ref timeline.parts.read(before)
+                expect(last.track != part.track or last.began + last.length <= part.began)
+            }
+
+            before = index
+        }
+
+        index += 1
+    }
+
+    row: Int = 0
+    loop if row < timeline.tracks.get_count() {
+        expect(timeline.tracks.read(row).name != "other threads")
+        row += 1
+    }
+}
+
 /// Records without an end, while recordings come and go.
 Restless: structure {
     is_over: Shared[Sync.AtomicBool]
@@ -129,6 +156,10 @@ test "recordings come and go while threads are at it" {
                 most_memory = 0x100000
                 watches_memory = true
             })
+
+        // Some of them write their first record while this looks.
+        check_apart(recording.timeline())
+
         // The computer may be busy, and none of them at work yet.
         loop if recording.timeline().parts.get_count() < 10 {
             sleep(0)
@@ -146,6 +177,7 @@ test "recordings come and go while threads are at it" {
             at += 1
         }
 
+        check_apart(timeline)
         index += 1
     }
 
