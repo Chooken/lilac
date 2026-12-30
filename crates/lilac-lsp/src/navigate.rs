@@ -5,7 +5,7 @@
 //! `using … as` alias (its declaration's name span, through `aliases`).
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use lilac_hir::HoleSite;
 use lilac_resolve::DefId;
@@ -16,6 +16,7 @@ use lsp_types::{
     SymbolKind, TextEdit, Url, WorkspaceEdit, WorkspaceSymbol,
 };
 
+use crate::changing;
 use crate::convert::{span_range, LineIndex};
 use crate::handlers::{contains, file_for, smallest_expr};
 use crate::index::{DefInfo, Retained};
@@ -346,7 +347,7 @@ pub fn prepare_rename(
     let Some((span, target)) = target_at(retained, uri, position) else {
         return Ok(None);
     };
-    renamable(retained, uri, target, libraries)?;
+    changing::renamable(retained, url_to_path(uri).as_deref(), target, libraries)?;
     Ok(span_range(&retained.session.source_map, span))
 }
 
@@ -362,23 +363,16 @@ pub fn rename(
     new_name: &str,
     libraries: &[(String, PathBuf)],
 ) -> Result<Option<WorkspaceEdit>, Refusal> {
-    let Some((span, target)) = target_at(retained, uri, position) else {
+    let Some((_, target)) = target_at(retained, uri, position) else {
         return Ok(None);
     };
     if !crate::context::is_identifier(new_name) {
         return Err(format!("`{new_name}` is not an identifier"));
     }
-    let spans = renamable(retained, uri, target, libraries)?;
-    let Some(old) = text(retained, span) else {
-        return Ok(None);
-    };
+    let home = url_to_path(uri);
+    let renamed = changing::rename(retained, home.as_deref(), target, new_name, libraries)?;
     let mut changes: HashMap<Url, Vec<TextEdit>> = HashMap::new();
-    for span in spans {
-        // Only a name spelled out is renamed (a `.Variant` tag also records
-        // its enum).
-        if text(retained, span) != Some(old) {
-            continue;
-        }
+    for span in renamed.places.into_iter().flat_map(|(_, spans)| spans) {
         if let Some(location) = location(retained, span) {
             changes.entry(location.uri).or_default().push(TextEdit {
                 range: location.range,
@@ -390,44 +384,6 @@ pub fn rename(
         changes: Some(changes),
         ..WorkspaceEdit::default()
     }))
-}
-
-/// The spans a rename of `target` edits, or why it is refused.
-fn renamable(
-    retained: &Retained,
-    uri: &Url,
-    target: Target,
-    libraries: &[(String, PathBuf)],
-) -> Result<Vec<Span>, Refusal> {
-    if let Target::Item(def) = target {
-        let info = retained.index.defs.get(&def).ok_or("unknown definition")?;
-        if info.kind == "hook" {
-            return Err(format!("`{}` is a hook; its name is fixed", info.name));
-        }
-    }
-    let spans = reference_spans(retained, target);
-    let home = url_to_path(uri).and_then(|path| library_of(&path, libraries));
-    for span in &spans {
-        let Some(path) = retained.file_uris.get(&span.file).and_then(url_to_path) else {
-            return Err("it is defined by the compiler".to_owned());
-        };
-        if let Some(library) = library_of(&path, libraries) {
-            if home.as_deref() != Some(library.as_str()) {
-                return Err(format!("it is used in the library `{library}`"));
-            }
-        }
-    }
-    Ok(spans)
-}
-
-/// The mounted library holding `path`, by name.
-fn library_of(path: &Path, libraries: &[(String, PathBuf)]) -> Option<String> {
-    let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    let path = canonical(path);
-    libraries
-        .iter()
-        .find(|(_, dir)| path.starts_with(canonical(dir)))
-        .map(|(name, _)| name.clone())
 }
 
 /// `textDocument/documentSymbol`: `uri`'s items, members nested under their

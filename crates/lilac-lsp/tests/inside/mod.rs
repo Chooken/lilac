@@ -1,6 +1,8 @@
 //! What the tests of the server inside another program share.
 #![allow(dead_code)] // Each uses some of it.
 
+pub mod whole;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -61,13 +63,18 @@ pub fn is_checked(message: &Value) -> bool {
 }
 
 pub fn open(folder: &Path, options: &Value) -> Workspace {
+    open_as(folder, &json!({}), options)
+}
+
+/// The same for a client that says it can do `capabilities`.
+pub fn open_as(folder: &Path, capabilities: &Value, options: &Value) -> Workspace {
     let workspace = Workspace::open().expect("a thread");
     let mut options = options.clone();
     options["reportChecks"] = json!(true);
     let libraries = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib");
     options["bundledLibraries"] = json!(libraries.display().to_string());
     let params = json!({
-        "capabilities": {},
+        "capabilities": capabilities,
         "rootUri": uri(folder),
         "initializationOptions": options,
     });
@@ -104,4 +111,36 @@ pub fn numbers(text: &str) -> Vec<i64> {
         }
     }
     found
+}
+
+/// A node of a tree: its number and its bytes.
+#[derive(Clone, Debug)]
+pub struct Node {
+    pub id: i64,
+    pub start: usize,
+    pub end: usize,
+}
+
+pub fn nodes(tree: &Value) -> Vec<Node> {
+    let mut pieces = Vec::new();
+    let mut end = 0;
+    for piece in numbers(tree["pieces"].as_str().expect("pieces")).chunks(3) {
+        let start = end + piece[0];
+        end = start + piece[1];
+        pieces.push((start, end));
+    }
+    let (mut id, mut first) = (0, 0);
+    let rows = numbers(tree["nodes"].as_str().expect("nodes"));
+    let rows = rows.chunks(5).map(|row| {
+        id += row[2];
+        first += row[3];
+        let at = |piece: i64| pieces[usize::try_from(piece).expect("a piece")];
+        let byte = |byte: i64| usize::try_from(byte).expect("a byte");
+        Node {
+            id,
+            start: byte(at(first).0),
+            end: byte(at(first + row[4] - 1).1),
+        }
+    });
+    rows.collect()
 }

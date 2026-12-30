@@ -296,7 +296,12 @@ fn capabilities_advertise_editing() {
     );
     assert_eq!(
         capabilities["codeActionProvider"]["codeActionKinds"],
-        serde_json::json!(["quickfix", "refactor.rewrite", "source.fixAll.lilac"])
+        serde_json::json!([
+            "quickfix",
+            "refactor.rewrite",
+            "refactor.extract",
+            "source.fixAll.lilac"
+        ])
     );
     shutdown(&client);
     handle.join().expect("server thread");

@@ -12,7 +12,7 @@
 
 use lilac_ast::{Block, Expr, LetBinding, Param, Stmt};
 use lilac_error::{codes, Diagnostic, ErrorGuaranteed};
-use lilac_hir::{HirBlock, HirCallee, HirExpr, HirExprKind, HirOld, HirStmt, LocalId};
+use lilac_hir::{HirBlock, HirCallee, HirExpr, HirExprKind, HirOld, HirStmt, LocalId, ValueSite};
 use lilac_span::Span;
 use lilac_ty::{Builtin, TypeId, TypeKind, TypeRef};
 
@@ -320,6 +320,10 @@ impl Checker<'_> {
                     HirExpr::poison(call.span)
                 }
                 Ok(Subject::Call { call, .. } | Subject::Value(call)) => {
+                    if self.options.meaning {
+                        let (span, ty) = (call.span, call.ty);
+                        self.out.meaning.values.push(ValueSite { span, ty });
+                    }
                     let (cond, proved) = self.read_through(call, "if");
                     facts = proved;
                     cond

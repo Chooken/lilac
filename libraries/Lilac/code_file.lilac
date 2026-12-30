@@ -190,17 +190,79 @@ CodeFile: structure {
         }
     }
 
+    /// Asks for the text with `edit`. Nothing changes yet: [Workspace.apply] takes the change.
+    ///
+    /// It is answered at once, from the text of now. What the new code means isn't looked at, only
+    /// that it is code and that nothing else becomes something else. [Workspace.ask_would_accept]
+    /// asks the compiler. When a name in it needs a `using`, that comes with it.
+    ask_change: function (self, edit: readonly CodeEdit) question: Question[Reply[CodeChange]] {
+        question = self.ask_changes(List[CodeEdit] { edit })
+    }
+
+    /// The same for several edits, which become one change. Each is about the text of now, and no
+    /// two may touch the same place.
+    ask_changes: function (
+        self,
+        edits: readonly List[CodeEdit]
+    ) question: Question[Reply[CodeChange]] {
+        written: List[JsonValue] = List[JsonValue].new()
+
+        view: MemoryView[CodeEdit] = edits.view()
+        loop if view.next() -> edit: readonly CodeEdit {
+            written.add(.Object(edit.json))
+        }
+
+        params: JsonObject = self.params()
+        params.set("edits", .Array(written))
+        id: Int = self.state.value().ask("lilac/change", params)
+        question = self.change_question(id)
+    }
+
+    /// Asks for the change that gives what `node` names another name, wherever that is used. It is
+    /// refused when the new name would mean something else somewhere, or hide something.
+    ///
+    /// This and the two below wait for the check of the text of now.
+    ask_rename: function (
+        self,
+        node: readonly Node,
+        name: String
+    ) question: Question[Reply[CodeChange]] {
+        params: JsonObject = self.params_about(node, node)
+        params.set("name", .Text(name))
+        id: Int = self.state.value().ask_checked("lilac/rename", params)
+        question = self.change_question(id)
+    }
+
+    /// Asks for the change that makes a function called `name` of the statements from `first` to
+    /// `last`, with a call of it in their place. What they need goes in, and what is needed after
+    /// them comes out. The compiler has checked the result.
+    ask_extract_function: function (
+        self,
+        first: readonly Node,
+        last: readonly Node,
+        name: String
+    ) Question[Reply[CodeChange]] => self.ask_extract("function", first, last, name)
+
+    /// Asks for the change that gives the value `node` a name of its own, in a line before the
+    /// statement that it is in. The compiler has checked the result.
+    ask_extract_variable: function (
+        self,
+        node: readonly Node,
+        name: String
+    ) Question[Reply[CodeChange]] => self.ask_extract("variable", node, node, name)
+
     /// Runs the function whose name is at `place`, without building anything, to see what it does
-    /// with `inputs`. Each is Lilac code that could stand behind `name: Type =` in this file, in the
-    /// order of the function's inputs. The object that a method belongs to comes first.
+    /// with `inputs`. Each is Lilac code that could stand behind `name: Type =` in this file, in
+    /// the order of the function's inputs. The object that a method belongs to comes first.
     ///
     /// ```
     /// asked: Question[Trial] = file.ask_try(place, List[String] { "4.0", "\"a lamp\"" })
     /// ```
     ///
     /// Nothing outside of the function changes: no file is written, nothing is sent and no program
-    /// starts. Whatever hangs on such a thing isn't known. It takes the texts of now, and only what the
-    /// function uses needs to be right. One that belongs to a generic type, or is generic itself, can't be tried.
+    /// starts. Whatever hangs on such a thing isn't known. It takes the texts of now, and only what
+    /// the function uses needs to be right. One that belongs to a generic type, or is generic
+    /// itself, can't be tried.
     ask_try: function (
         self,
         place: CodePlace,
@@ -219,6 +281,23 @@ CodeFile: structure {
             params = JsonObject.new()
             params.set("textDocument", .Object(document))
         }
+
+        ask_extract: function (
+            self,
+            what: String,
+            first: readonly Node,
+            last: readonly Node,
+            name: String
+        ) question: Question[Reply[CodeChange]] {
+            params: JsonObject = self.params_about(first, last)
+            params.set("as", .Text(what))
+            params.set("name", .Text(name))
+            id: Int = self.state.value().ask_checked("lilac/extract", params)
+            question = self.change_question(id)
+        }
+
+        change_question: function (self, id: Int) Question[Reply[CodeChange]] =>
+            Question[Reply[CodeChange]] { state = self.state, id = id, reader = ref change_in }
 
         ask_about: function (
             self,

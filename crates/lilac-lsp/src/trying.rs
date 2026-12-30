@@ -92,12 +92,25 @@ impl Wanted {
     }
 }
 
-/// The thread that tries functions, one after the other, beside the one that checks.
+/// What answers a question that takes a compile of its own, with what the files parsed to for the
+/// one before: the answer, or why there is none. It gives nothing when it was cancelled.
+pub type Work = Box<dyn FnOnce(&mut ParsedFiles) -> Option<Result<Value, String>> + Send>;
+
+/// What came of one, or the message of a panic.
+pub type TryResult = Result<Option<Result<Value, String>>, String>;
+
+struct Question {
+    id: RequestId,
+    cancel: Arc<AtomicBool>,
+    work: Work,
+}
+
+/// The thread that tries functions and changes, one after the other, beside the one that checks.
 pub struct TryWorker {
-    jobs: Sender<(RequestId, TryJob)>,
+    jobs: Sender<Question>,
     /// The answers. There is none for what was cancelled, and the message of a panic for
     /// what the compiler failed at.
-    pub results: Receiver<(RequestId, Result<Option<Value>, String>)>,
+    pub results: Receiver<(RequestId, TryResult)>,
     /// What isn't answered yet.
     waiting: HashMap<RequestId, Arc<AtomicBool>>,
     thread: JoinHandle<()>,
@@ -107,22 +120,16 @@ impl TryWorker {
     /// Starts the thread. `None` when the system has none left.
     #[must_use]
     pub fn start() -> Option<Self> {
-        let (jobs, job_receiver) = crossbeam_channel::unbounded::<(RequestId, TryJob)>();
+        let (jobs, job_receiver) = crossbeam_channel::unbounded::<Question>();
         let (result_sender, results) = crossbeam_channel::unbounded();
         let thread = std::thread::Builder::new()
             .name("lilac-try".to_owned())
             .stack_size(lilac_driver::COMPILE_STACK_BYTES)
             .spawn(move || {
                 let mut parsed = ParsedFiles::default();
-                for (id, job) in job_receiver {
-                    let is_wanted = !job.cancel.load(Ordering::Relaxed);
-                    let result = guarded(|| {
-                        if is_wanted {
-                            job.run(&mut parsed)
-                        } else {
-                            None
-                        }
-                    });
+                for Question { id, cancel, work } in job_receiver {
+                    let is_wanted = !cancel.load(Ordering::Relaxed);
+                    let result = guarded(|| if is_wanted { work(&mut parsed) } else { None });
                     if result_sender.send((id, result)).is_err() {
                         break;
                     }
@@ -137,11 +144,11 @@ impl TryWorker {
         })
     }
 
-    /// Has `job` answered some time later.
-    pub fn ask(&mut self, id: RequestId, job: TryJob) {
-        self.waiting.insert(id.clone(), Arc::clone(&job.cancel));
+    /// Has `work`, which stops once `cancel` is set, answered some time later.
+    pub fn ask(&mut self, id: RequestId, cancel: Arc<AtomicBool>, work: Work) {
+        self.waiting.insert(id.clone(), Arc::clone(&cancel));
         // It fails when the thread is gone, which only `stop` ends.
-        let _ = self.jobs.send((id, job));
+        let _ = self.jobs.send(Question { id, cancel, work });
     }
 
     /// Nobody wants the answer to `id` any more.

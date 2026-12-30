@@ -1,0 +1,143 @@
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Testing
+
+private {
+    change_from: function (question: Question[Reply[CodeChange]]) change: CodeChange {
+        reply: Reply[CodeChange] = question.wait(LONG) else {
+            @panic("there is no answer")
+        }
+
+        expect_text($"{reply.missing}", "")
+        change = reply.value
+    }
+
+    why_not: function (question: Question[Reply[CodeChange]]) why: String {
+        reply: Reply[CodeChange] = question.wait(LONG) else {
+            @panic("there is no answer")
+        }
+
+        why = reply.missing
+    }
+
+    tree_now: function (file: ref CodeFile) tree: CodeTree {
+        tree = file.ask_tree().wait(LONG) else {
+            @panic("there is no answer")
+        }
+    }
+
+    text_now: function (file: readonly CodeFile) text: String {
+        text = file.get_text() else {
+            @panic("the file can't be read")
+        }
+    }
+
+    take: function (code: ref Workspace, change: readonly CodeChange) nothing {
+        code.apply(change) else -> why: String {
+            @panic(why)
+        }
+    }
+
+    count_of: function (code: ref Workspace, change: readonly CodeChange) count: Int {
+        question: Question[Reply[List[Problem]]] = code.ask_would_accept(change)
+        reply: Reply[List[Problem]] = question.wait(LONG) else {
+            @panic("there is no answer")
+        }
+
+        expect_text($"{reply.missing}", "")
+        count = reply.value.get_count()
+    }
+}
+
+test "code is changed by its nodes, and all of it is taken back at once" {
+    folder: String = make_project("changing", LAMP)
+    code: Workspace = open_project(folder)
+    expect_equal(next_problems(ref code).get_count(), 0)
+    file: CodeFile = lamp_file(ref code)
+    before: CodeTree = tree_now(ref file)
+    ten: Node = node_of(before, "10")
+    fill: Node = node_of(before, "lamp.fill()")
+
+    change: CodeChange = change_from(file.ask_changes(List[CodeEdit] {
+        .replace(ten, "light+1"),
+        .insert_after(fill, "print_line(\"full\")")
+    }))
+    expect_equal(text_now(file), LAMP)
+    expect_equal(count_of(ref code, change), 0)
+    take(ref code, change)
+
+    text: String = LAMP.replacing("= 10", "= light + 1")
+    text = text.replacing("lamp.fill()\n", "lamp.fill()\n    print_line(\"full\")\n")
+    text = text.replacing("using Standard\n", "using Standard\nusing Standard.Io\n")
+    expect_equal(text_now(file), text)
+
+    after: CodeTree = tree_now(ref file)
+    made: Node = change.node_in(after) else {
+        @panic("something was made")
+    }
+
+    expect_equal(made.get_text(), "light + 1")
+    expect_equal(change.nodes_in(after).get_count(), 2)
+    kept: Node = after.same(fill) else {
+        @panic("nobody touched it")
+    }
+
+    expect_equal(kept.get_text(), "lamp.fill()")
+
+    // It fits only what it was made for.
+    code.apply(change) else -> why: String {
+        expect(why.contains("has changed since"))
+        take(ref code, change.reversed())
+        expect_equal(text_now(file), LAMP)
+        remove_project(folder)
+        return
+    }
+
+    @panic("it was made for another text")
+}
+
+test "a change that the compiler has something against says so" {
+    folder: String = make_project("changing-refused", LAMP)
+    code: Workspace = open_project(folder)
+    expect_equal(next_problems(ref code).get_count(), 0)
+    file: CodeFile = lamp_file(ref code)
+    tree: CodeTree = tree_now(ref file)
+    ten: Node = node_of(tree, "10")
+
+    expect_equal(count_of(ref code, change_from(file.ask_change(.replace(ten, "\"much\"")))), 1)
+    expect(why_not(file.ask_change(.replace(ten, "1 +"))) != "")
+    expect(why_not(file.ask_rename(node_of(tree, "lamp.fill"), "oil")).contains("already"))
+    remove_project(folder)
+}
+
+test "a name is changed everywhere, and statements become a function" {
+    folder: String = make_project("changing-names", LAMP)
+    code: Workspace = open_project(folder)
+    file: CodeFile = lamp_file(ref code)
+    fill: Node = node_of(tree_now(ref file), "lamp.fill()")
+
+    // Both wait for the check.
+    renamed: CodeChange = change_from(file.ask_rename(fill, "fill_up"))
+    take(ref code, renamed)
+    expect_equal(text_now(file), LAMP.replacing("fill", "fill_up"))
+
+    fill = node_of(tree_now(ref file), "lamp.fill_up()")
+    taken: CodeChange = change_from(file.ask_extract_function(fill, fill, "light_up"))
+    take(ref code, taken)
+    text: String = text_now(file)
+    expect(text.contains(
+        "    light_up(ref lamp)\n}\n\nlight_up: function (lamp: ref Lamp) nothing {\n"
+    ))
+
+    ten: Node = node_of(tree_now(ref file), "10")
+    named: CodeChange = change_from(file.ask_extract_variable(ten, "most"))
+    take(ref code, named)
+    expect(text_now(file).contains("        most: Int = 10\n        self.oil = most\n"))
+
+    take(ref code, named.reversed())
+    take(ref code, taken.reversed())
+    take(ref code, renamed.reversed())
+    expect_equal(text_now(file), LAMP)
+    remove_project(folder)
+}

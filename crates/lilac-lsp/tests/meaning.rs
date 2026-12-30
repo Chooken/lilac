@@ -5,7 +5,7 @@ mod inside;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use inside::{ask, errors, hear, is_checked, numbers, open, project, say, uri};
+use inside::{ask, errors, hear, is_checked, nodes, numbers, open, project, say, uri};
 use lilac_lsp::workspace::Workspace;
 use serde_json::{json, Value};
 
@@ -112,38 +112,6 @@ fn start(name: &str, main: &str, mistakes: usize) -> Asked {
         folder,
         text: main.to_owned(),
     }
-}
-
-/// A node of a tree: its number and its bytes.
-#[derive(Clone, Debug)]
-struct Node {
-    id: i64,
-    start: usize,
-    end: usize,
-}
-
-fn nodes(tree: &Value) -> Vec<Node> {
-    let mut pieces = Vec::new();
-    let mut end = 0;
-    for piece in numbers(tree["pieces"].as_str().expect("pieces")).chunks(3) {
-        let start = end + piece[0];
-        end = start + piece[1];
-        pieces.push((start, end));
-    }
-    let (mut id, mut first) = (0, 0);
-    let rows = numbers(tree["nodes"].as_str().expect("nodes"));
-    let rows = rows.chunks(5).map(|row| {
-        id += row[2];
-        first += row[3];
-        let at = |piece: i64| pieces[usize::try_from(piece).expect("a piece")];
-        let byte = |byte: i64| usize::try_from(byte).expect("a byte");
-        Node {
-            id,
-            start: byte(at(first).0),
-            end: byte(at(first + row[4] - 1).1),
-        }
-    });
-    rows.collect()
 }
 
 impl Asked {
@@ -268,6 +236,11 @@ fn values_have_types_and_names_have_declarations() {
 
     // In a generic function a parameter is what it is.
     assert_eq!(meaning.type_of(asked.node("T => value", "value")), "T");
+    // A call that is all of a condition.
+    let main = MAIN.replace("lamp.is_lit() and count < DAYS", "lamp.is_lit()");
+    let asked = start("condition", &main, 0);
+    let lit = asked.node("if lamp.is_lit() {", "lamp.is_lit()");
+    assert_eq!(Meaning::of(&asked).type_of(lit), "Bool");
 
     let pour = meaning.target(asked.node("lamp.pour(count)", "lamp.pour(count)"));
     assert_eq!(pour["name"], "pour");

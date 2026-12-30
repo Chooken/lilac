@@ -1,5 +1,6 @@
-//! What a compile leaves out when it only has to try one function ([`crate::Tried`]): every hook that
-//! drops or copies a type, and every global, that this function doesn't come to.
+//! What a compile leaves out when it only has to try one function ([`crate::Tried`]), or to check a few
+//! ([`crate::Options::focus`]): every hook that drops or copies a type, and every global, that these
+//! don't come to.
 
 use lilac_hir::HirExpr;
 use lilac_resolve::{DefId, DefKind, Origin};
@@ -15,7 +16,7 @@ impl Checker<'_> {
     /// Whether a type's `@on_drop`, `@on_copy` and `@on_override` are checked with it. Else
     /// they are parked until [`Self::use_glue`] finds a value of the type.
     pub(crate) fn checks_glue(&self) -> bool {
-        !self.work.park_hooks && self.options.tried.is_none()
+        !self.work.park_hooks && !self.options.is_partial()
     }
 
     /// Whether the code being checked is what says, in a try, what a value of the project's type
@@ -33,6 +34,18 @@ impl Checker<'_> {
         let is_other_entry = ["@test_entry", "@connect", "@disconnect"].contains(&name);
         lilac_hir::platform_hook_symbol(name).is_some()
             && !(is_other_entry && self.options.tried.is_some())
+            && self.options.focus.is_none()
+    }
+
+    /// Whether `id` is one of the functions that are checked, of [`crate::Options::focus`].
+    pub(crate) fn is_in_focus(&self, id: DefId) -> bool {
+        let def = self.res.def(id);
+        let name = def.name_span;
+        let is_code = matches!(def.kind, DefKind::Func(_) | DefKind::Hook(_));
+        let mut places = self.options.focus.iter().flatten();
+        is_code
+            && places
+                .any(|place| place.file == name.file && place.lo <= name.lo && name.hi <= place.hi)
     }
 
     /// Checks what drops and copies the values in the bodies that were checked, and in
@@ -83,6 +96,6 @@ impl Checker<'_> {
 
     /// Whether `def` is a global that is only made once something names it.
     pub(crate) fn is_waiting_global(&self, def: DefId) -> bool {
-        self.options.tried.is_some() && matches!(self.res.def(def).kind, DefKind::Global { .. })
+        self.options.is_partial() && matches!(self.res.def(def).kind, DefKind::Global { .. })
     }
 }

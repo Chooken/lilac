@@ -78,7 +78,24 @@
  *                      itself, and 3 when `as` has to
  *     "lilac/membersOf"  { "textDocument", "type": "List[Int]" }: what such a value has
  *
- * Those from `lilac/meaning` on are about the text that the last check read, and answered at
+ *     "lilac/change"   { "textDocument", "edits": [{ "do": …, "node": …, … }] }: the text with some
+ *                      edits. Nothing changes: `files` has each file's `uri` and its `edits`, each
+ *                      with its `start` and `end` in the text's bytes, the `old` text and the `new`.
+ *                      `before` and `after` tell the text without them and with them from others
+ *                      (FNV-1a, 64 bits, in decimal). `made` are the nodes that are new, with the numbers they
+ *                      have once the file has that text. The edits are `replace`,
+ *                      `replaceHead`, `wrap` (to `last`), `insert`, `move` (to `at`), `remove`, `comment`,
+ *                      `document` and `invert`, with their `code`, and with a `place`:
+ *                      `before`, `after`, `first` or `last`
+ *     "lilac/rename"   { "textDocument", "nodes": [node], "name": text }: the same, in all files.
+ *                      `unseen` is where the old name stands in code that this build leaves out
+ *     "lilac/extract"  { "textDocument", "nodes": [first, last], "name": text, "as": "function" }: the
+ *                      same for a function of some statements, or with `variable` for a name of a
+ *                      value. The compiler has checked it
+ *     "lilac/accepts"  { "files": […] }: the `problems` that the project would have with the `files` of
+ *                      one of the above and doesn't have now
+ *
+ * Those from `lilac/meaning` to `lilac/membersOf` are about the text that the last check read, and answered at
  * once. `current` is false when something changed since. `why` says why there is no answer, for
  * a node that was written after the check too. A type is named by its `text`, or by its `full`
  * text with its namespaces when several are called the same.
@@ -111,7 +128,7 @@ extern "C" {
 #endif
 
 /* What `lilac_compiler_version` returns for this header. */
-#define LILAC_COMPILER_VERSION 3
+#define LILAC_COMPILER_VERSION 4
 
 /* The version of the library's interface. Use it only when it is the header's. */
 uint32_t lilac_compiler_version(void);

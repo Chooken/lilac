@@ -12,6 +12,8 @@
 mod fits;
 mod uses;
 
+pub(crate) use uses::Taken;
+
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -121,7 +123,7 @@ impl Index {
         }
     }
 
-    fn values_at(&self, span: Span) -> &[ValueSite] {
+    pub(crate) fn values_at(&self, span: Span) -> &[ValueSite] {
         let first = self
             .values
             .partition_point(|site| place(site.span) < place(span));
@@ -168,21 +170,21 @@ fn starters(analysis: &Analysis) -> HashSet<DefId> {
 
 /// A file as the last check saw it.
 pub struct Asked<'a> {
-    retained: &'a Retained,
-    analysis: &'a Analysis,
+    pub(crate) retained: &'a Retained,
+    pub(crate) analysis: &'a Analysis,
     index: &'a Index,
-    file: FileId,
-    ns: NsId,
-    view: &'a View,
+    pub(crate) file: FileId,
+    pub(crate) ns: NsId,
+    pub(crate) view: &'a View,
     /// Whether it still is what the project says.
-    is_current: bool,
+    pub(crate) is_current: bool,
     types: RefCell<Rows<TypeRef>>,
     declarations: RefCell<Rows<Target>>,
 }
 
 /// What a name means.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Target {
+pub(crate) enum Target {
     /// Something declared.
     Item(DefId),
     /// A local, by its declaration.
@@ -207,7 +209,7 @@ impl<K> Default for Rows<K> {
 }
 
 /// Whether nodes of `kind` stand for a value.
-fn is_value(kind: NodeKind) -> bool {
+pub(crate) fn is_value(kind: NodeKind) -> bool {
     matches!(
         kind,
         NodeKind::Name
@@ -293,38 +295,46 @@ impl<'a> Asked<'a> {
         reply
     }
 
-    fn tree(&self) -> &'a Tree {
+    pub(crate) fn tree(&self) -> &'a Tree {
         &self.view.tree
     }
 
-    fn node(&self, id: u32) -> Option<usize> {
+    pub(crate) fn node(&self, id: u32) -> Option<usize> {
         self.view.ids.iter().position(|own| *own == id)
     }
 
-    fn span(&self, node: usize) -> Span {
+    /// The rows of the nodes with the numbers in `ids`.
+    pub(crate) fn nodes(&self, ids: &Value) -> Result<Vec<usize>, String> {
+        let ids = ids.as_array().into_iter().flatten();
+        let ids = ids.filter_map(|id| u32::try_from(id.as_u64()?).ok());
+        let nodes: Option<Vec<usize>> = ids.map(|id| self.node(id)).collect();
+        nodes.ok_or_else(|| "That isn't in the code any more".to_owned())
+    }
+
+    pub(crate) fn span(&self, node: usize) -> Span {
         let (start, end) = self.tree().place(node);
         let at = |byte: usize| u32::try_from(byte).unwrap_or(u32::MAX);
         Span::new(at(start), at(end), self.file)
     }
 
-    fn text(&self, node: usize) -> &'a str {
+    pub(crate) fn text(&self, node: usize) -> &'a str {
         let (start, end) = self.tree().place(node);
         &self.view.text[start..end]
     }
 
-    fn kind(&self, node: usize) -> NodeKind {
+    pub(crate) fn kind(&self, node: usize) -> NodeKind {
         self.tree().nodes[node].kind
     }
 
-    fn part(&self, node: usize) -> Part {
+    pub(crate) fn part(&self, node: usize) -> Part {
         self.tree().nodes[node].part
     }
 
-    fn parent(&self, node: usize) -> usize {
+    pub(crate) fn parent(&self, node: usize) -> usize {
         self.tree().nodes[node].parent as usize
     }
 
-    fn child(&self, node: usize, part: Part) -> Option<usize> {
+    pub(crate) fn child(&self, node: usize, part: Part) -> Option<usize> {
         let mut children = self.tree().children(node);
         children.find(|child| self.part(*child) == part)
     }
@@ -486,7 +496,7 @@ impl<'a> Asked<'a> {
         all.get(first).filter(|site| site.span == decl)
     }
 
-    fn source(&self, span: Span) -> &'a str {
+    pub(crate) fn source(&self, span: Span) -> &'a str {
         let sources = &self.retained.session.source_map;
         sources.span_text(span).unwrap_or_default()
     }
@@ -655,6 +665,18 @@ impl<'a> Asked<'a> {
             || self.error_at(node).is_some()
     }
 
+    /// How the type of the value `node` may be written: without namespaces, and with them.
+    pub(crate) fn type_texts(&self, node: usize) -> Result<Vec<String>, String> {
+        const UNKNOWN: &str = "It isn't known what type it has";
+        let ty = self.type_of(node).ok_or(UNKNOWN)??;
+        let full = self.analysis.types.display(ty.id);
+        let mut texts = vec![short(&full)];
+        if texts[0] != full {
+            texts.push(full);
+        }
+        Ok(texts)
+    }
+
     fn type_of(&self, node: usize) -> Option<Result<TypeRef, String>> {
         if !is_value(self.kind(node)) || matches!(self.part(node), Part::Name | Part::Type) {
             return None;
@@ -776,7 +798,7 @@ impl<'a> Asked<'a> {
 
     /// What `node` means: the declaration of what it names, calls or makes, and of a
     /// declaration itself.
-    fn target(&self, node: usize) -> Option<Target> {
+    pub(crate) fn target(&self, node: usize) -> Option<Target> {
         let child = |part: Part| self.child(node, part);
         match self.kind(node) {
             NodeKind::Name | NodeKind::Type | NodeKind::Tag => self.named(self.span(node), node),

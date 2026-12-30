@@ -2373,6 +2373,24 @@
   To change one, run that test in Release with `LILAC_MEANING_PROJECT` on a large project before and after, and on another one that you didn't look at.
 - A column in a trace or a note counts whole letters, one of the editor's protocol UTF-16. `statement_at` takes the first.
 
+## Changing code (`lilac-lsp/src/changing.rs`)
+
+- What tools ask for that change code (`docs/code-api-plan.md`, "Changing"): `lilac/change`, `rename`, `extract` and `accepts`. Nothing here
+  writes a file or a document: the reply says what would be where.
+- **An edit is a list of `Cut`s, places in the text, and all else is never written again.** `Code::apply` parses the result and wants the old tree
+  but for what the edit says (`Want`): each untouched node in its place, no new mistake, and new code that is what was asked for. An edit that isn't sure
+  gives several ways, the best first, and that decides: there is no table of what needs brackets. New code is laid out by `lilac-format` in a small file of its own
+  between its neighbours (`layout.rs`).
+- **A change that keeps what the code means has to keep it or be refused**: `rename.rs` looks at each use for what the new name would hide or be
+  hidden by, and what `extract.rs` makes is checked by the compiler before it is offered.
+- `accepting.rs` checks the texts as they would be. When only functions differ, it checks those alone (`Options::focus`, which has all else wait
+  for a use, as `tried` does); when a declaration does, the whole project. **What a focused check can't see** (a caller that a summary breaks,
+  `E103`) is told in `ask_would_accept`'s documentation: say it there when there is more.
+- `Trees::numbers_after` keeps the numbers of a change until the file has that text, so `made` still names what was put in.
+- An editor gets its offers from the text alone (`offers.rs`), and the one that is picked is worked out by `codeAction/resolve` in a check of its own.
+- `tests/changes_on_projects.rs` makes random changes of every kind, and what was accepted has to compile. Run it in Release with
+  `LILAC_CHANGE_COUNT=1000` after a change here, on Waffle too (`LILAC_CHANGE_PROJECT`). A new edit needs a row there.
+
 ## Pipeline
 
 `lilac-module` load, which lexes and parses each file once

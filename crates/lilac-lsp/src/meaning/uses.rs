@@ -22,7 +22,7 @@ use crate::navigate;
 
 /// What happens to a name where it stands.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub(super) struct Touch {
+pub(crate) struct Touch {
     /// Its value is looked at.
     pub is_read: bool,
     /// It, or a part of it, is something else afterwards.
@@ -212,31 +212,51 @@ impl Walk<'_> {
     }
 }
 
-/// A variable outside of some statements that they use.
-#[derive(Default)]
+/// What happens in some statements to a variable outside of them.
+#[derive(Clone, Copy, Default)]
 struct Flows {
     is_read: bool,
     is_changed: bool,
     is_lent: bool,
 }
 
+/// A variable outside of some statements that they use.
+#[allow(clippy::struct_excessive_bools)] // Each can be, whatever the others are.
+pub(crate) struct Taken {
+    pub site: LocalSite,
+    pub is_read: bool,
+    pub is_changed: bool,
+    pub is_lent: bool,
+    pub is_used_after: bool,
+}
+
+/// What some statements take, give and do.
+pub(crate) struct Flow {
+    pub takes: Vec<Taken>,
+    /// What they make that is used after them.
+    pub gives: Vec<LocalSite>,
+    pub exits: Exits,
+    /// Whether something can come after them.
+    pub goes_on: bool,
+}
+
 /// How some statements can leave.
 #[derive(Default)]
 #[allow(clippy::struct_excessive_bools)] // Each can be, whatever the others are.
-struct Exits {
-    returns: bool,
-    fails: bool,
-    breaks: bool,
-    continues: bool,
+pub(crate) struct Exits {
+    pub returns: bool,
+    pub fails: bool,
+    pub breaks: bool,
+    pub continues: bool,
 }
 
 impl Asked<'_> {
     /// Whether the check knew what each function changes.
-    fn knows_changes(&self) -> bool {
+    pub(crate) fn knows_changes(&self) -> bool {
         !self.analysis.hir.effects.is_empty()
     }
 
-    fn touch(&self, span: Span) -> Touch {
+    pub(crate) fn touch(&self, span: Span) -> Touch {
         let found = self.index.touches.get(&(span.file, span.hi.0));
         found.copied().unwrap_or_default()
     }
@@ -327,13 +347,46 @@ impl Asked<'_> {
 
     // ---- lilac/flow ----
 
+    /// The reply to `lilac/flow`.
+    pub(super) fn flow(&self, first: usize, last: usize) -> Value {
+        let flow = match self.flow_of(first, last) {
+            Ok(flow) => flow,
+            Err(why) => return json!({ "why": why }),
+        };
+        let row = |site: &LocalSite| {
+            json!({
+                "name": self.source(site.decl),
+                "type": self.type_row(site.ty),
+                "declaration": self.declaration_row(Target::Local(site.decl)),
+            })
+        };
+        let takes = flow.takes.iter().map(|taken| {
+            let mut row = row(&taken.site);
+            row["read"] = json!(taken.is_read);
+            row["changed"] = json!(taken.is_changed);
+            row["lent"] = json!(taken.is_lent && !taken.is_changed);
+            row["after"] = json!(taken.is_used_after);
+            row
+        });
+        json!({
+            "takes": takes.collect::<Vec<_>>(),
+            "gives": flow.gives.iter().map(row).collect::<Vec<_>>(),
+            "returns": flow.exits.returns,
+            "fails": flow.exits.fails,
+            "breaks": flow.exits.breaks,
+            "continues": flow.exits.continues,
+            "goesOn": flow.goes_on,
+            "sure": self.knows_changes(),
+        })
+    }
+
     /// What the statements from `first` to `last` take from around them, what they give,
     /// and how they leave.
-    pub(super) fn flow(&self, first: usize, last: usize) -> Value {
+    pub(crate) fn flow_of(&self, first: usize, last: usize) -> Result<Flow, String> {
         let around = self.parent(first);
         let is_block = matches!(self.kind(around), NodeKind::Block);
         if !is_block || self.parent(last) != around || last < first {
-            return json!({ "why": "These aren't statements one after the other" });
+            return Err("These aren't statements one after the other".to_owned());
         }
         let region = Span::new(self.span(first).lo.0, self.span(last).hi.0, self.file);
         let is_in =
@@ -374,32 +427,20 @@ impl Asked<'_> {
             }
         }
 
-        let row = |site: &LocalSite| {
-            json!({
-                "name": self.source(site.decl),
-                "type": self.type_row(site.ty),
-                "declaration": self.declaration_row(Target::Local(site.decl)),
-            })
-        };
-        let takes = outside.values().map(|(site, flows)| {
-            let mut row = row(site);
-            row["read"] = json!(flows.is_read);
-            row["changed"] = json!(flows.is_changed);
-            row["lent"] = json!(flows.is_lent && !flows.is_changed);
-            row["after"] = json!(self.is_used_after(site, first, region));
-            row
+        let takes = outside.values().map(|(site, flows)| Taken {
+            site: *site,
+            is_read: flows.is_read,
+            is_changed: flows.is_changed,
+            is_lent: flows.is_lent,
+            is_used_after: self.is_used_after(site, first, region),
         });
         let mut exits = Exits::default();
         self.find_exits(first, last, &mut exits);
-        json!({
-            "takes": takes.collect::<Vec<_>>(),
-            "gives": made.values().map(row).collect::<Vec<_>>(),
-            "returns": exits.returns,
-            "fails": exits.fails,
-            "breaks": exits.breaks,
-            "continues": exits.continues,
-            "goesOn": !self.always_leaves(last),
-            "sure": self.knows_changes(),
+        Ok(Flow {
+            takes: takes.collect(),
+            gives: made.values().copied().collect(),
+            exits,
+            goes_on: !self.always_leaves(last),
         })
     }
 

@@ -49,12 +49,42 @@ static SERVERS: AtomicU64 = AtomicU64::new(0);
 /// How many other texts of one file have a tree.
 const MOST_VIEWS: usize = 2;
 
+/// How many changes of one file are remembered.
+const MOST_CHANGES: usize = 4;
+
 struct Kept {
     known: Known,
     asked: u64,
     /// Other texts of the file that were asked about, the newest last: that of the last check,
     /// and one that a program was built from.
     views: Vec<Arc<View>>,
+    /// The file with changes that were asked for, from what it is now. When it
+    /// becomes one of them, the nodes have the numbers that the answer named.
+    changed: Vec<Known>,
+}
+
+impl Kept {
+    fn new(known: Known, asked: u64) -> Self {
+        Self {
+            known,
+            asked,
+            views: Vec::new(),
+            changed: Vec::new(),
+        }
+    }
+
+    /// Has it hold `text`.
+    fn update(&mut self, text: &str, next_id: &mut u32) {
+        if self.known.text() == text {
+            return;
+        }
+        let mut changed = std::mem::take(&mut self.changed).into_iter();
+        if let Some(known) = changed.find(|known| known.text() == text) {
+            self.known = known;
+        } else {
+            self.known.update(text, next_id);
+        }
+    }
 }
 
 /// A text of a file, and its tree with the numbers of the nodes.
@@ -95,24 +125,48 @@ impl Trees {
         text: &str,
         is_open: impl Fn(&Url) -> bool,
     ) -> serde_json::Value {
-        self.asked += 1;
-        let asked = self.asked;
-        if let Some(kept) = self.by_file.get_mut(uri) {
-            kept.asked = asked;
-            kept.known.update(text, &mut self.next_id);
-        } else {
-            let known = Known::new(text.to_owned(), &mut self.next_id);
-            let kept = Kept {
-                known,
-                asked,
-                views: Vec::new(),
-            };
-            self.by_file.insert(uri.clone(), kept);
-        }
+        self.kept(uri, text);
         let known = &self.by_file[uri].known;
         let answer = written(&self.workspace, known.text(), known.tree(), known.ids());
         self.forget(is_open);
         answer
+    }
+
+    /// The tree of the file at `uri`, which holds `text`.
+    pub fn known(&mut self, uri: &Url, text: &str, is_open: impl Fn(&Url) -> bool) -> &Known {
+        self.kept(uri, text);
+        self.forget(is_open);
+        &self.by_file[uri].known
+    }
+
+    fn kept(&mut self, uri: &Url, text: &str) -> &mut Kept {
+        self.asked += 1;
+        let asked = self.asked;
+        let next_id = &mut self.next_id;
+        let kept = self
+            .by_file
+            .entry(uri.clone())
+            .or_insert_with(|| Kept::new(Known::new(text.to_owned(), next_id), asked));
+        kept.asked = asked;
+        kept.update(text, &mut self.next_id);
+        kept
+    }
+
+    /// The numbers of all nodes of the file at `uri` once it holds `after` in place of `text`.
+    pub fn numbers_after(&mut self, uri: &Url, text: &str, after: &str) -> Vec<u32> {
+        self.kept(uri, text);
+        let next_id = &mut self.next_id;
+        let Some(kept) = self.by_file.get_mut(uri) else {
+            return Vec::new();
+        };
+        let mut changed = kept.known.clone();
+        changed.update(after, next_id);
+        let ids = changed.ids().to_vec();
+        if kept.changed.len() == MOST_CHANGES {
+            kept.changed.remove(0);
+        }
+        kept.changed.push(changed);
+        ids
     }
 
     /// The tree of `text`, which the file held a little earlier or later than what its
@@ -128,11 +182,10 @@ impl Trees {
         self.asked += 1;
         let asked = self.asked;
         let next_id = &mut self.next_id;
-        let kept = self.by_file.entry(uri.clone()).or_insert_with(|| Kept {
-            known: Known::new(now.to_owned(), next_id),
-            asked,
-            views: Vec::new(),
-        });
+        let kept = self
+            .by_file
+            .entry(uri.clone())
+            .or_insert_with(|| Kept::new(Known::new(now.to_owned(), next_id), asked));
         kept.asked = asked;
         let known = kept.views.iter().position(|view| view.text == text);
         let view = if let Some(at) = known {

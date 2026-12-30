@@ -88,6 +88,35 @@ A place that a running program names, in a stack trace or a note (`build.notes`)
 has the tree of the text it was built from, `built.statement_at(line, column)` the statement there, and `tree.same(statement)` finds
 that in the text of now.
 
+### Changing it
+
+A change is asked for by the nodes it is about, and comes back as places in the text. Everything else stays as it is, comments
+and spaces too, and it is one step to take back.
+
+```lilac
+asked: Question[Reply[CodeChange]] = file.ask_change(.replace(value, "speed * 2.0"))
+
+// Later, when `asked` has its answer:
+code.apply(change) else -> why: String {
+    print_line(why)
+    return
+}
+
+```
+
+`change.reversed()` is a change too, the one that takes it back.
+
+| Ask | For |
+|---|---|
+| `ask_change(edit)`, `ask_changes(edits)` | Other code in a node's place, around it, before or behind it; moving and removing one; its comments (`CodeEdit`) |
+| `ask_rename(node, name)` | Another name in all files, or why that would change what something means |
+| `ask_extract_function(first, last, name)` | A function of some statements, with a call in their place |
+| `ask_extract_variable(node, name)` | A name for a value, in a line before |
+| `code.ask_would_accept(change)` | The problems that the project would have with it |
+
+`apply` gives the compiler the texts, as `set_text` does. Writing them to the disk is up to you: `file.get_text()` has each.
+A program that keeps the texts itself takes `change.files` instead, whose `apply_to(text)` gives the new one.
+
 `examples/workspace` is a whole program. Its README says where the compiler's shared library is looked for.
 
 - **It closes itself** with the last copy of a `Workspace`, and unloads the compiler with it.

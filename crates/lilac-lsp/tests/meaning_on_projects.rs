@@ -10,58 +10,15 @@
 mod inside;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
+use std::path::PathBuf;
 use std::time::Instant;
 
 use inside::numbers;
-use lilac_lsp::compile::Job;
-use lilac_lsp::documents::Documents;
-use lilac_lsp::index::Retained;
-use lilac_lsp::manifest;
+use inside::whole::{check, repository};
 use lilac_lsp::meaning::Asked;
 use lilac_lsp::trees::{Trees, View};
-use lilac_manifest::{Overrides, Settings};
 use lilac_tree::{NodeKind, Part};
 use serde_json::{json, Value};
-
-fn repository() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-fn check(folder: &Path) -> Retained {
-    let bundled = repository().join("lib");
-    let given = std::env::var("LILAC_MEANING_LIBRARIES").unwrap_or_default();
-    let libraries = given.split(';').filter_map(|one| one.split_once('='));
-    let libraries: Vec<(String, PathBuf)> = libraries
-        .map(|(name, folder)| (name.to_owned(), PathBuf::from(folder)))
-        .collect();
-    let file = manifest::read(folder, Some(&bundled)).expect("it has a lilac.toml");
-    let overrides = Overrides {
-        libraries: libraries.clone(),
-        ..Overrides::default()
-    };
-    let target = lilac_driver::Target::host();
-    let settings = Settings::resolve(file.manifest.as_ref(), &overrides, target);
-    let job = Job {
-        generation: 0,
-        documents: Documents::default(),
-        root: settings.root.clone().or_else(|| Some(folder.to_owned())),
-        settings,
-        setting_libraries: libraries,
-        manifest: None,
-        cancel: Arc::new(AtomicBool::new(false)),
-        capture_lir: false,
-        bundled: Some(bundled),
-        keep_meaning: std::env::var_os("LILAC_MEANING_OFF").is_none(),
-        planted: None,
-    };
-    let start = Instant::now();
-    let compiled = job.run().expect("nobody cancels it");
-    println!("checked in {:.2} s", start.elapsed().as_secs_f64());
-    compiled.project.expect("a project")
-}
 
 /// The code before the first bracket, without white space and generic arguments.
 fn head(code: &str) -> String {
@@ -229,7 +186,7 @@ fn what_is_known_of_a_project() {
         .map_or_else(|| repository().join("examples/assets"), PathBuf::from);
     let every = std::env::var("LILAC_MEANING_EVERY");
     let every = every.map_or(1, |every| every.parse().expect("a number"));
-    let retained = check(&folder);
+    let (retained, _) = check(&folder);
     let errors = retained.session.diags.error_count();
     println!("{errors} errors");
     if std::env::var_os("LILAC_MEANING_OFF").is_some() {

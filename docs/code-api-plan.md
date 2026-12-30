@@ -1,7 +1,7 @@
 # Code as data: an API for tools that read and change Lilac
 
-> **Agreed** (2026-12-29), as stage 32 of the [roadmap](roadmap.md). All of it is built but the changes (step 4). It stands
-> on stage 31, the compiler as a library. The names in the parts that aren't built are a first try.
+> **Agreed** (2026-12-29), as stage 32 of the [roadmap](roadmap.md). All of it is built. It stands
+> on stage 31, the compiler as a library.
 
 Waffle's visual editor shows Lilac code as cards. To do that it reads Lilac by itself, with a lexer, a parser, a guess at
 types and an interpreter of its own. Whatever Lilac learns, Waffle has to learn again, and where the
@@ -156,12 +156,12 @@ Built (step 2), but for `would_accept`:
 | `file.ask_type_members(type)` | Fields and functions, also those of other files | The menu |
 | **`file.ask_fits(node, most)`** | What could stand here: values, functions, variants, conversions, the likeliest first | The menu of a slot |
 | **`file.ask_fitting_places(type)`** | All places in the file where such a value can go | What glows while one drags |
-| **`file.would_accept(change)`** | The problems the project would have with it. Nothing is changed. It comes with step 4 | Whether a block may be dropped |
+| **`code.ask_would_accept(change)`** | The problems the project would have with it. Nothing is changed ("Changing") | Whether a block may be dropped |
 | `file.ask_uses(node)` | Everywhere it is used, and who changes it | Lighting a value up |
 | `file.ask_flow(first, last)` | What some statements take, what they give, and how they leave | Several cards as one function |
 
 The first two are asked of a `Meaning`, which `file.ask_meaning()` gives for a whole file. The others give a `Reply`.
-`would_accept` is a real check of the edited function, for when the pointer lets go. Until then the types alone answer.
+`ask_would_accept` is a real check of the edited function, for when the pointer lets go. Until then the types alone answer.
 
 ### How others do it
 
@@ -266,27 +266,80 @@ now: Node = tree.same(statement) else {
 
 ## Changing
 
-```lilac
-change: CodeChange = file.replace(slot, "speed * 2.0")
-change: CodeChange = file.insert_after(statement, "count += 1")
-change: CodeChange = file.move_after(statement, other)
-change: CodeChange = file.wrap(slot, "max({}, 0)")
-change: CodeChange = code.rename(function, "light_up")
+**Built** (2026-12-30, `roadmap-done.md`, 32.4). The names are picked to be short where they are used.
 
-change: CodeChange = file.extract_function(statements, "light_up") else -> why: String {
+```lilac
+asked: Question[Reply[CodeChange]] = file.ask_change(.replace(slot, "speed * 2.0"))
+asked = file.ask_change(.insert_after(statement, "count += 1"))
+asked = file.ask_change(.wrap(slot, "max({}, 0)"))
+
+// A block that is dragged from one place to another: two edits, one change.
+asked = file.ask_changes(List[CodeEdit] { .replace(from, "0.0"), .replace(slot, from.get_text()) })
+
+asked = file.ask_rename(function, "light_up")
+asked = file.ask_extract_function(first, last, "light_up")
+asked = file.ask_extract_variable(value, "speed")
+
+// Later, when `asked` has its answer:
+code.apply(change) else -> why: String {
     show_note(why)
     return
 }
+
+// To undo all of it, there is `change.reversed()`.
 ```
 
-- A `CodeChange` is a list of texts and their places, by file, and where the new node is afterwards.
-- Comments and empty lines stay with what they were at. New code is laid out like the code around it, and nothing else is.
-- What needs a `using` brings it along.
-- What can't be done says why in plain words.
-- `extract_function`, "a name for this part", and turning conditions around are useful in any editor, so VS Code gets them too.
+- **A `CodeChange` is a list of texts and their places, by file.** Everything else stays, to the last space: it is never written again.
+- It knows its own way back, `reversed()`, which is a `CodeChange` too. So any number of edits, in any number of files, is one step to undo.
+- `change.node_in(tree)` is what was put there, in the tree of afterwards. All other nodes keep their numbers.
+- It fits only the text that it was made for. `apply` says so when somebody has typed since, and then changes nothing in any file.
+- What can't be done says why in plain words (`Reply.missing`).
+- New code is laid out by `lilac fmt`'s rules, as far in as its neighbours, with their line endings. An empty line is added only where that style wants
+  one. **A line that gets too long stays one line**: breaking it would change what nobody asked to change. That is `lilac fmt`'s job.
+- What needs a `using` brings it along, when one namespace has the name.
 
-**A formatter** comes first, since new code has to be laid out somehow: `lilac fmt` and `file.formatted()`. `Waffle/docs/style.md` and
-`tools/format.py` are where its rules start. It has no settings. Whether a project must be formatted is the project's choice.
+| `CodeEdit` | What it does |
+|---|---|
+| `replace(node, code)` | Something else in its place, with brackets when it needs them |
+| `replace_head(statement, code)` | Another first line for an `if`, a `loop`, a function; what is in its braces stays |
+| `wrap(node, code)`, `wrap_statements(first, last, code)` | Puts it where `code` has its first `{}` |
+| `insert_before`, `insert_after(node, code)` | A statement, member, arm, argument or field beside another |
+| `insert_first`, `insert_last(node, code)` | The same at the beginning or the end of what is in a node, also when that is empty |
+| `move_before`, `move_after(node, other)`, `move_first`, `move_last(node, around)` | With its comments |
+| `remove(node)` | With its comments, and with one of the two empty lines around it |
+| `set_comment(node, text)`, `set_documentation(node, text)` | The `//` or `///` lines above it; an empty text takes them away |
+| `invert(node)` | Turns an `if` with an `else` around |
+
+### How others do it
+
+Looked up on 2026-12-30, before it was built. *Read* is the page itself, *summary* only what a search said of it.
+
+| Who | What it does | What was taken |
+|---|---|---|
+| [rust-analyzer's `SyntaxEditor`](https://raw.githubusercontent.com/rust-lang/rust-analyzer/master/crates/syntax/src/syntax_editor.rs) (read), after Roslyn's | Collects edits on one tree and does them at once. Nothing adds white space unless asked, and new nodes can be found afterwards | One list of edits on one tree, one change. But two edits at one place are refused here, where there the last wins |
+| [recast](https://raw.githubusercontent.com/benjamn/recast/master/README.md) (read) | Prints only what changed, and copies the rest from the old text. What it can't patch it prints anew, in another style | The rest is never printed at all, only cut and put |
+| Roslyn (summary) | [Marks new nodes](https://source.dot.net/Microsoft.CodeAnalysis.CSharp.Workspaces.UnitTests/Formatting/FormattingElasticTriviaTests.cs.html) and lays out only those. Comments belong to nodes, so they are lost when somebody forgets to copy them | Only new code is laid out. Comments go with the lines that they are about, and nobody has to remember that |
+| [rust-analyzer's extract function](https://raw.githubusercontent.com/rust-lang/rust-analyzer/master/crates/ide-assists/src/handlers/extract_function.rs) (read) | What is used becomes parameters, by reference where it is changed; what is needed later is given back; `return` and `break` become a value that the caller looks at | The first two. Ways out only where the function has them anyway (`fail`, and `return` at the very end): what a card stands for must not be code that nobody would write |
+| [Schäfer and others, 2008](https://researchr.org/publication/SchaferEM08) (summary), and [2011](https://dominoweb.draco.res.ibm.com/reports/rc25201.pdf) (summary) | A rename is right when each name still leads where it led. Too few checks change the program, too many refuse good renames | What the new name would hide, or be hidden by, is looked for at each use |
+| [518 mistakes in Eclipse, IntelliJ and NetBeans, 2024](https://arxiv.org/abs/2409.14610v1) (summary) | Extracting goes wrong most, 29% of all, mostly since the result is wrong and nobody notices | An extracted function is checked by the compiler before it is offered |
+| [Lossless trees and small edits, ECOOP 2026](https://drops.dagstuhl.de/storage/00lipics/lipics-vol372-ecoop2026/html/LIPIcs.ECOOP.2026.5/LIPIcs.ECOOP.2026.5.html) (summary) | A structure and its text stay the same thing only when all white space is kept and the parser has read the result | The result is read again, and has to be the old tree but for what was asked |
+| Waffle's `FlowEdit` (read) | Text in, text out, with a table of the signs that need brackets | Its cases are tests here. No table: the parser says whether brackets are needed |
+
+### How it is known to be right
+
+1. The edits become texts and places. Two that overlap are refused.
+2. The new text is parsed. Every node that wasn't touched has to be there, in the same place in the tree, and the new code has to be one node where one was asked for. When
+   it isn't, a value gets brackets and it is tried again. So `a + b` in `{} * 2` gets them, and in `max({}, 2)` it doesn't.
+3. When there are more mistakes in the text than before, the answer is why, in the parser's words.
+4. That says nothing about types: `ask_would_accept` does.
+
+### `ask_would_accept`
+
+`code.ask_would_accept(change)` gives the problems that the project would have with a change and doesn't have now. An empty list is a yes. Nothing is changed.
+
+It is a real check, on a thread of its own. When only the insides of functions change, or functions are added, only those are checked with all that they use. When a
+declaration changes, it is the whole project. Two things only the check after the change finds, when only functions were looked at: that a caller
+holds a reference which the function now makes invalid, and that two threads meet.
 
 ## Trying a function
 
@@ -409,10 +462,9 @@ can be given.
 ## Steps
 
 1. **The tree** (M). Done: `roadmap-done.md`, 32.1.
-2. **Meaning** (M). Done but for `would_accept`, which needs step 4: `roadmap-done.md`, 32.2.
+2. **Meaning** (M). Done: `roadmap-done.md`, 32.2.
 3. **The formatter** (M). Done: `roadmap-done.md`, 32.3. Waffle's `format.py` can go once Waffle uses it.
-4. **Changes** (L), `would_accept` among them. *Done when* a thousand random changes from each function here to real files compile, or say
-   why not, and nothing but the chosen words differs.
+4. **Changes** (L), `ask_would_accept` among them. Done: `roadmap-done.md`, 32.4. Waffle's `editing.lilac` can go once Waffle uses it.
 5. **Trying** (L, after a trial). Done: `roadmap-done.md`, 32.5. Waffle's `trying.lilac` can go once Waffle uses it.
 6. **Notes** (M). Done: `roadmap-done.md`, 32.6. Waffle's `noted_code` and `noted_build` can go once Waffle uses it: the editor gives the
    running game a table from places to cards, and `@note` looks there.

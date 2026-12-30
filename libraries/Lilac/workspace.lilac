@@ -135,6 +135,70 @@ Workspace: structure {
         }
     }
 
+    /// Has the compiler read the texts with `change` from now on, as [CodeFile.set_text] does.
+    /// Nothing is written to the disk. When one of the files holds something else by now, none
+    /// changes, and it fails with why, in plain words.
+    ///
+    /// `change.reversed()` takes all of it back.
+    apply: function (self, change: readonly CodeChange) nothing else why: String {
+        files: List[CodeFile] = List[CodeFile].new()
+        texts: List[String] = List[String].new()
+
+        view: MemoryView[FileChange] = change.files.view()
+        loop if view.next() -> own: readonly FileChange {
+            file: CodeFile = self.file(own.path) else {
+                why = $"{own.path} isn't there any more"
+                fail
+            }
+
+            text: String = file.get_text() else -> error: Error {
+                why = $"{own.path} can't be read: {error}"
+                fail
+            }
+
+            changed: String = own.apply_to(text) else {
+                why = $"{own.path} has changed since, so this change doesn't fit any more"
+                fail
+            }
+
+            texts.add(changed)
+            files.add(file)
+        }
+
+        row: Int = 0
+        loop if row < files.get_count() {
+            files.get(row).set_text(texts.read(row))
+            row += 1
+        }
+    }
+
+    /// Asks which problems the project would have with `change` and doesn't have now. None is a
+    /// yes. Nothing changes.
+    ///
+    /// The compiler checks the changed functions with all that they use, and the whole project when
+    /// a declaration changes. For changed functions alone, two things only show after the change:
+    /// that a caller keeps a reference which the function now breaks, and that two threads meet.
+    ask_would_accept: function (
+        self,
+        change: readonly CodeChange
+    ) question: Question[Reply[List[Problem]]] {
+        files: List[JsonValue] = List[JsonValue].new()
+
+        view: MemoryView[FileChange] = change.files.view()
+        loop if view.next() -> file: readonly FileChange {
+            files.add(.Object(file.to_json()))
+        }
+
+        params: JsonObject = JsonObject.new()
+        params.set("files", .Array(files))
+        id: Int = self.state.value().ask("lilac/accepts", params)
+        question = Question[Reply[List[Problem]]] {
+            state = self.state
+            id = id
+            reader = ref problems_in
+        }
+    }
+
     private {
         // With a mistake in the compiler, which only one built for tests makes.
         open_planted: function (

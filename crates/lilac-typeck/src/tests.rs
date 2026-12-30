@@ -32,6 +32,7 @@ fn run_noting(
     let options = crate::Options {
         retain: false,
         tried: None,
+        focus: None,
         meaning,
         target: target_of_width(native_bits),
         require_entry: false,
@@ -3328,6 +3329,7 @@ fn a_cancelled_check_stops() {
     let options = crate::Options {
         retain: false,
         tried: None,
+        focus: None,
         meaning: false,
         target: lilac_target::Target::default(),
         require_entry: false,
@@ -4216,6 +4218,7 @@ fn bad_constants(src: &str) -> Vec<(String, BadKind)> {
     let options = crate::Options {
         retain: false,
         tried: None,
+        focus: None,
         meaning: false,
         target: target_of_width(64),
         require_entry: false,

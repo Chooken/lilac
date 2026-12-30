@@ -13,7 +13,7 @@ mod known;
 mod same;
 
 use lilac_ast::ParsedNode;
-use lilac_error::Diags;
+use lilac_error::{Diagnostic, Diags};
 use lilac_lex::{Comment, Lexer, Token, TokenKind};
 use lilac_parse::Parser;
 use lilac_span::FileId;
@@ -108,6 +108,12 @@ impl Tree {
     /// Reads a file's `text`, whatever is wrong with it.
     #[must_use]
     pub fn read(text: &str) -> Self {
+        Self::read_with_mistakes(text).0
+    }
+
+    /// The same, and what is wrong with it.
+    #[must_use]
+    pub fn read_with_mistakes(text: &str) -> (Self, Vec<Diagnostic>) {
         Self::parse(text, |parser, diags| {
             let mut parser = parser.with_nodes();
             parser.parse_program(diags).nodes
@@ -117,20 +123,30 @@ impl Tree {
     /// Reads code that is no file. The first node is around all of it, as a file's is.
     #[must_use]
     pub fn read_loose(text: &str, code: Loose) -> Self {
-        Self::parse(text, |parser, diags| parser.parse_loose(code, diags))
+        Self::parse(text, |parser, diags| parser.parse_loose(code, diags)).0
     }
 
-    fn parse(text: &str, parse: impl FnOnce(Parser, &mut Diags) -> Vec<ParsedNode>) -> Self {
+    fn parse(
+        text: &str,
+        parse: impl FnOnce(Parser, &mut Diags) -> Vec<ParsedNode>,
+    ) -> (Self, Vec<Diagnostic>) {
         // Nobody asks where in which file: every place in the tree is one in `text`.
         let file = FileId(0);
         let mut diags = Diags::new();
         let mut lexer = Lexer::new(text, file);
         // What makes no token is an unknown piece.
-        let tokens: Vec<Token> = lexer.by_ref().filter_map(Result::ok).collect();
+        let mut mistakes = Vec::new();
+        let tokens: Vec<Token> = lexer
+            .by_ref()
+            .filter_map(|token| token.map_err(|mistake| mistakes.push(mistake)).ok())
+            .collect();
+        mistakes.extend(lexer.take_diagnostics());
         let comments = lexer.take_comments();
         let pieces: Vec<Piece> = tokens.iter().map(piece_of).collect();
         let parsed = parse(Parser::new(tokens, file), &mut diags);
-        Self::from_pieces(text, &pieces, &comments, parsed)
+        mistakes.extend(diags.diagnostics().iter().cloned());
+        let tree = Self::from_pieces(text, &pieces, &comments, parsed);
+        (tree, mistakes)
     }
 
     /// The tree of `text`, which has these tokens and comments, from what a parser said of

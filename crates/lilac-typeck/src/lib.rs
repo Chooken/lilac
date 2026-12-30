@@ -160,6 +160,9 @@ pub struct Options {
     pub notes: HashMap<FileId, Arc<SourceFile>>,
     /// Set when one function is tried and nothing else is wanted.
     pub tried: Option<Tried>,
+    /// Set when only the functions whose names are in these places are checked, with all
+    /// that they use: whether some changes would do.
+    pub focus: Option<Vec<Span>>,
     /// Whether to keep what is known for the next check ([`recheck()`]).
     pub retain: bool,
     /// Whether to list what each value is and what its place wants
@@ -181,6 +184,12 @@ pub struct Tried {
 }
 
 impl Options {
+    /// Whether everything waits until one of a few functions comes to it.
+    #[must_use]
+    pub fn is_partial(&self) -> bool {
+        self.tried.is_some() || self.focus.is_some()
+    }
+
     /// Whether [`Options::cancel`] is set.
     #[must_use]
     pub fn cancelled(&self) -> bool {
@@ -520,8 +529,8 @@ impl Checker<'_> {
     /// place is made whether or not it is named. All waits when one function is tried.
     pub(crate) fn waits_for_use(&self, id: DefId) -> bool {
         let def = self.res.def(id);
-        if self.options.tried.is_some() {
-            return true;
+        if self.options.is_partial() {
+            return !self.is_in_focus(id);
         }
         let is_library = self.res.origin(def.ns) == Origin::Library;
         if self.options.check_unused || !is_library {
@@ -553,8 +562,8 @@ impl Checker<'_> {
             && self.diags.error_count() == 0
             && self.generics.failures.is_empty()
             && self.bad_constants.is_empty();
-        // One that is tried starts no thread.
-        if is_sound && self.options.tried.is_none() {
+        // One that is tried starts no thread, and a few functions don't say which ones run.
+        if is_sound && !self.options.is_partial() {
             self.check_races();
         }
 
@@ -583,6 +592,9 @@ impl Checker<'_> {
             if wanted && !generic {
                 let span = def.span;
                 let _ = self.request(FuncKey::plain(id), span);
+                if self.options.focus.is_some() {
+                    self.out.roots.push(id);
+                }
             }
         }
         self.finish_bodies();
@@ -591,7 +603,7 @@ impl Checker<'_> {
     /// Checks every queued body, and what is known once all are.
     pub(crate) fn finish_bodies(&mut self) {
         self.drain_queue();
-        if self.options.tried.is_some() {
+        if self.options.is_partial() {
             self.use_glue();
         }
         if self.cancelled() {

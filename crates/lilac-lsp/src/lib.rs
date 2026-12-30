@@ -35,6 +35,7 @@ pub(crate) const TOKEN_MODIFIERS: [SemanticTokenModifier; 2] = [
 ];
 
 pub mod actions;
+pub mod changing;
 pub mod compile;
 pub mod complete;
 pub mod context;
@@ -92,8 +93,10 @@ pub fn start(connection: Connection) -> Result<server::Server, Box<dyn Error + S
             code_action_kinds: Some(vec![
                 CodeActionKind::QUICKFIX,
                 CodeActionKind::REFACTOR_REWRITE,
+                CodeActionKind::REFACTOR_EXTRACT,
                 CodeActionKind::from(actions::FIX_ALL),
             ]),
+            resolve_provider: Some(true),
             ..CodeActionOptions::default()
         })),
         definition_provider: Some(OneOf::Left(true)),
@@ -145,10 +148,15 @@ pub fn start(connection: Connection) -> Result<server::Server, Box<dyn Error + S
         .and_then(|workspace| workspace.semantic_tokens.as_ref())
         .and_then(|tokens| tokens.refresh_support)
         .unwrap_or(false);
-    let options = params
+    let mut options = params
         .initialization_options
         .as_ref()
         .map_or_else(server::Options::default, options_from);
+    let actions = params.capabilities.text_document.as_ref();
+    let actions = actions.and_then(|document| document.code_action.as_ref());
+    options.resolves_actions = actions
+        .and_then(|actions| actions.resolve_support.as_ref())
+        .is_some_and(|support| support.properties.iter().any(|name| name == "edit"));
     let mut server =
         server::Server::with_options(connection, workspace, libraries, refresh_tokens, options);
     server.editor.copy_hints = params

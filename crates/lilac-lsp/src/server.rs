@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use lilac_driver::{Planted, Target};
 use lilac_manifest::{Manifest, Overrides, Settings};
+use lilac_module::ParsedFiles;
 use lilac_span::hash::{HashMap, HashSet};
 use lsp_server::{Connection, Message, Notification, Request, RequestId, Response};
 use lsp_types::{
@@ -16,13 +17,16 @@ use lsp_types::{
     PublishDiagnosticsParams, Url,
 };
 
+use crate::changing::{
+    self, known_of, AcceptJob, Code, Extract, ExtractJob, FileChange, NewText, Way,
+};
 use crate::compile::{self, Job, Outcome, Worker};
 use crate::documents::{Document, Documents, Edit};
 use crate::index::Retained;
 use crate::manifest::{self, ManifestFile};
 use crate::roots::{self, canonical_file_uri};
 use crate::trees::Trees;
-use crate::trying::{TryJob, TryWorker, Wanted};
+use crate::trying::{TryJob, TryResult, TryWorker, Wanted};
 
 /// Quiet time after the last change before recompiling. Requests (hover,
 /// tokens) do not extend it.
@@ -155,6 +159,8 @@ pub struct Options {
     pub report_checks: bool,
     /// Whether checks keep what `lilac/meaning` and its questions are answered from.
     pub keep_meaning: bool,
+    /// Whether the client asks for the edits of a code action once somebody picked it.
+    pub resolves_actions: bool,
     /// For tests ([`lilac_driver::Config::planted`]).
     pub planted: Option<(Planted, String)>,
 }
@@ -165,6 +171,7 @@ impl Default for Options {
             bundled: manifest::bundled_dir(),
             report_checks: false,
             keep_meaning: false,
+            resolves_actions: false,
             planted: None,
         }
     }
@@ -440,6 +447,22 @@ impl Server {
         if request.method == "lilac/try" {
             self.start_try(request);
             return Ok(());
+        }
+        if request.method == "codeAction/resolve" {
+            self.start_offer(request);
+            return Ok(());
+        }
+        if matches!(&*request.method, "lilac/change" | "lilac/rename") {
+            let result = compile::guarded(|| self.change_response(&request));
+            return self.answer(request, result.map(|change| Some(Ok(change))));
+        }
+        if request.method == "lilac/extract" {
+            let ways = compile::guarded(|| self.extract_ways(&request));
+            return self.start_check(request, ways, false);
+        }
+        if request.method == "lilac/accepts" {
+            let ways = compile::guarded(|| self.ways_of_change(&request));
+            return self.start_check(request, ways, true);
         }
         if MEANING.contains(&request.method.as_str()) {
             let result = compile::guarded(|| self.meaning_response(&request));
@@ -775,6 +798,12 @@ impl Server {
                     actions.extend(crate::actions::missing_arms(&params, retained, &lines));
                     actions.extend(crate::actions::fix_all(&params, retained, &lines));
                 }
+                if let Some(document) = self.documents.get(uri) {
+                    let can_resolve = self.options.resolves_actions;
+                    let offers = changing::offers(&params, &document.lines(), can_resolve);
+                    let offers = offers.into_iter();
+                    actions.extend(offers.map(lsp_types::CodeActionOrCommand::CodeAction));
+                }
                 value!(Some(actions))
             }
             _ => return None,
@@ -830,10 +859,7 @@ impl Server {
     fn start_try(&mut self, request: Request) {
         let uri = request.params.pointer("/textDocument/uri");
         let uri = uri.and_then(|uri| Url::parse(uri.as_str()?).ok());
-        let path = uri.and_then(|uri| {
-            let open = self.documents.path_of(&uri).map(Path::to_path_buf);
-            open.or_else(|| roots::url_to_path(&uri))
-        });
+        let path = uri.and_then(|uri| self.path_of(&uri));
         let wanted = path.and_then(|path| Wanted::from_json(path, &request.params));
         if self.tries.is_none() {
             self.tries = TryWorker::start();
@@ -843,24 +869,282 @@ impl Server {
             let _ = self.connection.sender.send(Message::Response(response));
             return;
         };
+        let cancel = Arc::new(AtomicBool::new(false));
         let job = TryJob {
             overlay: self.documents.overlay(),
             root: root.clone(),
             settings: self.settings.clone(),
             // It runs here.
             target: Target::host(),
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::clone(&cancel),
             wanted,
         };
-        tries.ask(request.id, job);
+        let work = Box::new(move |parsed: &mut ParsedFiles| job.run(parsed).map(Ok));
+        tries.ask(request.id, cancel, work);
     }
 
-    fn end_try(&mut self, id: RequestId, result: Result<Option<serde_json::Value>, String>) {
+    /// Works out what `codeAction/resolve` asks for, on the thread that tries functions.
+    fn start_offer(&mut self, request: Request) {
+        if self.tries.is_none() {
+            self.tries = TryWorker::start();
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut check = self.compile_job(&cancel);
+        check.keep_meaning = true;
+        check.capture_lir = false;
+        let job = ExtractJob {
+            action: request.params,
+            check,
+        };
+        if let Some(tries) = &mut self.tries {
+            let work = Box::new(move |parsed: &mut ParsedFiles| job.run(parsed));
+            tries.ask(request.id, cancel, work);
+        } else {
+            let why = "The system has no thread left".to_owned();
+            let refusal = Response::new_err(request.id, REQUEST_FAILED, why);
+            let _ = self.connection.sender.send(Message::Response(refusal));
+        }
+    }
+
+    /// Has the compiler say what it has against `ways` to change the code, on the thread that tries
+    /// functions.
+    fn start_check(
+        &mut self,
+        request: Request,
+        ways: Result<Result<Vec<Way>, String>, String>,
+        is_question: bool,
+    ) -> Result<(), Box<dyn Error + Send + Sync>> {
+        let why = |why: String| Some(Ok(serde_json::json!({ "why": why, "current": true })));
+        let ways = match ways {
+            Ok(Ok(ways)) => ways,
+            Ok(Err(reason)) => return self.answer(request, Ok(why(reason))),
+            Err(panic) => return self.answer(request, Err(panic)),
+        };
+        if self.tries.is_none() {
+            self.tries = TryWorker::start();
+        }
+        let (Some(root), Some(tries)) = (&self.root, &mut self.tries) else {
+            let reason = "It is in no project".to_owned();
+            return self.answer(request, Ok(why(reason)));
+        };
+        let project = self.project.as_ref().map(|project| &project.session);
+        let known = project.map(|session| known_of(session.diags.diagnostics()));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let job = AcceptJob {
+            overlay: self.documents.overlay(),
+            root: root.clone(),
+            settings: self.settings.clone(),
+            cancel: Arc::clone(&cancel),
+            ways,
+            read: project.map(changing::files_read).unwrap_or_default(),
+            known: known.unwrap_or_default(),
+            is_question,
+        };
+        let work = Box::new(move |parsed: &mut ParsedFiles| {
+            let mut reply = job.run(parsed)?;
+            reply["current"] = serde_json::json!(true);
+            Some(Ok(reply))
+        });
+        tries.ask(request.id, cancel, work);
+        Ok(())
+    }
+
+    /// The file that a request names, and what it holds.
+    fn text_of(&self, request: &Request) -> Result<(Url, String), String> {
+        let uri = request.params["textDocument"]["uri"].as_str();
+        let uri = uri.and_then(|uri| Url::parse(uri).ok());
+        let uri = uri.ok_or("It names no file")?;
+        let text = self.text_at(&uri).ok_or("The file can't be read")?;
+        Ok((uri, text))
+    }
+
+    fn text_at(&self, uri: &Url) -> Option<String> {
+        if let Some(document) = self.documents.get(uri) {
+            return Some(document.text.clone());
+        }
+        std::fs::read_to_string(roots::url_to_path(uri)?).ok()
+    }
+
+    /// The replies to `lilac/change` and `lilac/rename` ([`crate::changing`]).
+    fn change_response(&mut self, request: &Request) -> serde_json::Value {
+        let is_current = self.compiled == Some(self.generation);
+        let result = if request.method == "lilac/change" {
+            self.change(request)
+        } else {
+            self.renaming(request)
+        };
+        let mut reply = result.unwrap_or_else(|why| serde_json::json!({ "why": why }));
+        reply["current"] = serde_json::json!(is_current || reply["why"].is_null());
+        reply
+    }
+
+    fn change(&mut self, request: &Request) -> Result<serde_json::Value, String> {
+        let (uri, text) = self.text_of(request)?;
+        let documents = &self.documents;
+        let is_open = |file: &Url| documents.get(file).is_some();
+        let known = self.trees.known(&uri, &text, is_open);
+        let code = Code::new(&text, known.tree());
+        let row = |json: &serde_json::Value| {
+            let id = u32::try_from(json.as_u64()?).ok()?;
+            known.ids().iter().position(|own| *own == id)
+        };
+        let edits = request.params["edits"].as_array().into_iter().flatten();
+        let edits: Result<Vec<changing::Edit>, String> = edits
+            .map(|edit| changing::Edit::from_json(edit, row))
+            .collect();
+        let retained = self.per_file.get(&canonical_file_uri(&uri));
+        let retained = retained
+            .map(|retained| &**retained)
+            .or(self.project.as_ref());
+        let checked = retained.and_then(|retained| {
+            let file = crate::handlers::file_for(retained, &uri)?;
+            Some((&retained.session.analysis()?.resolved, file))
+        });
+        let change = changing::edited(uri, &code, &edits?, checked)?;
+        Ok(self.written_change(&change))
+    }
+
+    /// The reply for a change of one file, with the numbers of what it makes.
+    fn written_change(&mut self, change: &FileChange) -> serde_json::Value {
+        let ids = self
+            .trees
+            .numbers_after(&change.uri, &change.before, &change.changed.text);
+        let made = change.changed.made.iter().filter_map(|node| ids.get(*node));
+        serde_json::json!({ "files": [change.written()], "made": made.collect::<Vec<_>>() })
+    }
+
+    /// Looks at the file that `request` names as the last check did, which has to be as it is now.
+    fn with_checked<T>(
+        &mut self,
+        request: &Request,
+        look: impl FnOnce(&crate::meaning::Asked, &Url) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let (uri, text) = self.text_of(request)?;
+        if self.compiled != Some(self.generation) {
+            return Err(changing::NOT_CURRENT.to_owned());
+        }
+        let retained = self.per_file.get(&canonical_file_uri(&uri));
+        let retained = retained
+            .map(|retained| &**retained)
+            .or(self.project.as_ref());
+        let retained = retained.ok_or(crate::meaning::NOT_CHECKED)?;
+        let file = crate::handlers::file_for(retained, &uri).ok_or(crate::meaning::NOT_CHECKED)?;
+        let checked = retained.session.source_map.file(file).map(|file| &file.src);
+        if checked.is_none_or(|checked| **checked != *text) {
+            return Err(changing::NOT_CURRENT.to_owned());
+        }
+        let documents = &self.documents;
+        let view = self
+            .trees
+            .view(&uri, &text, &text, |file| documents.get(file).is_some());
+        let asked = crate::meaning::Asked::new(retained, file, &view, true);
+        look(&asked.ok_or(crate::meaning::NOT_CHECKED)?, &uri)
+    }
+
+    fn renaming(&mut self, request: &Request) -> Result<serde_json::Value, String> {
+        let new = request.params["name"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let nodes = request.params["nodes"].clone();
+        self.with_checked(request, |asked, uri| {
+            let [node] = asked.nodes(&nodes)?[..] else {
+                return Err("One thing gets another name at a time".to_owned());
+            };
+            let target = changing::target_of(asked, node).ok_or("It has no name of its own")?;
+            let retained = asked.retained;
+            let home = roots::url_to_path(uri);
+            let libraries = &retained.session.config.libraries;
+            let renamed = changing::rename(retained, home.as_deref(), target, &new, libraries)
+                .map_err(|why| format!("It can't be called `{new}`: {why}"))?;
+            let mut files = Vec::new();
+            for (file, spans) in renamed.places {
+                let uri = retained.file_uris.get(&file).ok_or("It is in no file")?;
+                let source = retained
+                    .session
+                    .source_map
+                    .file(file)
+                    .ok_or("It is in no file")?;
+                files.push(
+                    changing::renamed_file(uri.clone(), &source.src, &spans, &new)?.written(),
+                );
+            }
+            let unseen = renamed.unseen.iter();
+            let unseen = unseen.filter_map(|span| crate::navigate::location(retained, *span));
+            Ok(serde_json::json!({
+                "files": files,
+                "made": [],
+                "unseen": unseen.collect::<Vec<_>>(),
+            }))
+        })
+    }
+
+    /// The ways to do what `lilac/extract` asks for.
+    fn extract_ways(&mut self, request: &Request) -> Result<Vec<Way>, String> {
+        if !self.options.keep_meaning {
+            return Err("`keepMeaning` was not asked for".to_owned());
+        }
+        let name = request.params["name"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let nodes = request.params["nodes"].clone();
+        let what = match request.params["as"].as_str() {
+            Some("variable") => Extract::Variable,
+            _ => Extract::Function,
+        };
+        let changes = self.with_checked(request, |asked, uri| {
+            let nodes = asked.nodes(&nodes)?;
+            let (Some(first), Some(last)) = (nodes.first(), nodes.last()) else {
+                return Err("It names nothing in the code".to_owned());
+            };
+            let code = Code::new(&asked.view.text, &asked.view.tree);
+            changing::extraction(asked, uri, &code, what, (*first, *last), &name)
+        })?;
+        let mut ways = Vec::new();
+        for change in changes {
+            let path = self.path_of(&change.uri).ok_or("It is in no file")?;
+            ways.push(Way {
+                files: vec![change.new_text(path)],
+                reply: self.written_change(&change),
+            });
+        }
+        Ok(ways)
+    }
+
+    fn path_of(&self, uri: &Url) -> Option<PathBuf> {
+        let open = self.documents.path_of(uri).map(Path::to_path_buf);
+        open.or_else(|| roots::url_to_path(uri))
+    }
+
+    /// The change that `lilac/accepts` asks about.
+    fn ways_of_change(&self, request: &Request) -> Result<Vec<Way>, String> {
+        let mut files = Vec::new();
+        for file in request.params["files"].as_array().into_iter().flatten() {
+            let uri = file["uri"].as_str().and_then(|uri| Url::parse(uri).ok());
+            let uri = uri.ok_or("It names no file")?;
+            let before = self.text_at(&uri).ok_or("The file can't be read")?;
+            let after = changing::put_back(&before, file).ok_or(changing::IS_OLD)?;
+            let path = self.path_of(&uri).ok_or("It is in no file")?;
+            files.push(NewText {
+                path,
+                before,
+                after,
+            });
+        }
+        Ok(vec![Way {
+            files,
+            reply: serde_json::Value::Null,
+        }])
+    }
+
+    fn end_try(&mut self, id: RequestId, result: TryResult) {
         if let Some(tries) = &mut self.tries {
             tries.end(&id);
         }
         let response = match result {
-            Ok(Some(answer)) => Response::new_ok(id, answer),
+            Ok(Some(Ok(answer))) => Response::new_ok(id, answer),
+            Ok(Some(Err(why))) => Response::new_err(id, REQUEST_FAILED, why),
             Ok(None) => Response::new_err(id, REQUEST_CANCELLED, "cancelled".to_owned()),
             Err(panic) => Response::new_err(
                 id,
@@ -1111,7 +1395,15 @@ impl Server {
     fn start_compile(&mut self) {
         self.deadline = None;
         let cancel = Arc::new(AtomicBool::new(false));
-        let job = Job {
+        let job = self.compile_job(&cancel);
+        if self.worker.jobs.send(job).is_ok() {
+            self.running = Some(cancel);
+        }
+    }
+
+    /// A compile of the current state, which stops once `cancel` is set.
+    fn compile_job(&self, cancel: &Arc<AtomicBool>) -> Job {
+        Job {
             generation: self.generation,
             documents: self.documents.clone(),
             root: self.root.clone(),
@@ -1121,14 +1413,11 @@ impl Server {
                 .manifest
                 .as_ref()
                 .map(|file| (file.uri.clone(), file.diagnostics.clone())),
-            cancel: Arc::clone(&cancel),
+            cancel: Arc::clone(cancel),
             capture_lir: self.ir_view != IrView::Unused,
             bundled: self.options.bundled.clone(),
             keep_meaning: self.options.keep_meaning,
             planted: self.options.planted.clone(),
-        };
-        if self.worker.jobs.send(job).is_ok() {
-            self.running = Some(cancel);
         }
     }
 

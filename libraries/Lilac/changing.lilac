@@ -1,0 +1,369 @@
+using Standard
+using Standard.Collections
+using Standard.Json
+
+/// One thing to do to the code of a file ([CodeFile.ask_change]).
+///
+/// The code that is given is Lilac, laid out as anybody likes: it is written as `lilac fmt` would,
+/// and gets brackets where it needs them. Comments go with what they are about.
+///
+/// ```
+/// asked: Question[Reply[CodeChange]] = file.ask_change(.replace(value, "speed * 2.0"))
+/// ```
+CodeEdit: structure {
+    private {
+        json: JsonObject
+    }
+
+    /// Puts `code` in the place of `node`.
+    replace: function (node: readonly Node, code: String) CodeEdit =>
+        CodeEdit.with_code("replace", node, code)
+
+    /// Gives an `if`, a `loop`, a `match`, a function or a type another first line. What is in its
+    /// braces stays.
+    replace_head: function (node: readonly Node, code: String) CodeEdit =>
+        CodeEdit.with_code("replaceHead", node, code)
+
+    /// Puts `node` into `code`, where that says `{}`: `max({}, 0)`.
+    wrap: function (node: readonly Node, code: String) CodeEdit =>
+        CodeEdit.with_code("wrap", node, code)
+
+    /// The same with the statements from `first` to `last`: `if is_lit { {} }`.
+    wrap_statements: function (
+        first: readonly Node,
+        last: readonly Node,
+        code: String
+    ) edit: CodeEdit {
+        edit = CodeEdit.with_code("wrap", first, code)
+        edit.json.set("last", .from_int(last.get_id()))
+    }
+
+    /// Puts `code` before `node`: a statement, a declaration, a field, a variant, an arm, an
+    /// argument or a parameter.
+    insert_before: function (node: readonly Node, code: String) CodeEdit =>
+        CodeEdit.insert(node, "before", code)
+
+    /// Puts `code` behind `node`.
+    insert_after: function (node: readonly Node, code: String) CodeEdit =>
+        CodeEdit.insert(node, "after", code)
+
+    /// Puts `code` at the beginning of what is in `node`, such as a [Node.body] or a call.
+    insert_first: function (node: readonly Node, code: String) CodeEdit =>
+        CodeEdit.insert(node, "first", code)
+
+    /// Puts `code` at the end of what is in `node`.
+    insert_last: function (node: readonly Node, code: String) CodeEdit =>
+        CodeEdit.insert(node, "last", code)
+
+    /// Moves `node` before `other`.
+    move_before: function (node: readonly Node, other: readonly Node) CodeEdit =>
+        CodeEdit.move(node, "before", other)
+
+    /// Moves `node` behind `other`.
+    move_after: function (node: readonly Node, other: readonly Node) CodeEdit =>
+        CodeEdit.move(node, "after", other)
+
+    /// Moves `node` to the beginning of what is in `around`.
+    move_first: function (node: readonly Node, around: readonly Node) CodeEdit =>
+        CodeEdit.move(node, "first", around)
+
+    /// Moves `node` to the end of what is in `around`.
+    move_last: function (node: readonly Node, around: readonly Node) CodeEdit =>
+        CodeEdit.move(node, "last", around)
+
+    /// Takes `node` away.
+    remove: function (node: readonly Node) CodeEdit => CodeEdit.of("remove", node)
+
+    /// Has the `//` lines above `node` say `text`. An empty one takes them away.
+    set_comment: function (node: readonly Node, text: String) CodeEdit =>
+        CodeEdit.with_code("comment", node, text)
+
+    /// Has the documentation of the declaration `node` say `text`. An empty one takes it away.
+    set_documentation: function (node: readonly Node, text: String) CodeEdit =>
+        CodeEdit.with_code("document", node, text)
+
+    /// Turns an `if` with an `else` around: the other condition, and the two parts swapped.
+    invert: function (node: readonly Node) CodeEdit => CodeEdit.of("invert", node)
+
+    private {
+        of: function (name: String, node: readonly Node) edit: CodeEdit {
+            edit = CodeEdit { json = JsonObject.new() }
+            edit.json.set("do", .Text(name))
+            edit.json.set("node", .from_int(node.get_id()))
+        }
+
+        with_code: function (name: String, node: readonly Node, code: String) edit: CodeEdit {
+            edit = CodeEdit.of(name, node)
+            edit.json.set("code", .Text(code))
+        }
+
+        insert: function (node: readonly Node, place: String, code: String) edit: CodeEdit {
+            edit = CodeEdit.with_code("insert", node, code)
+            edit.json.set("place", .Text(place))
+        }
+
+        move: function (
+            node: readonly Node,
+            place: String,
+            other: readonly Node
+        ) edit: CodeEdit {
+            edit = CodeEdit.of("move", node)
+            edit.json.set("place", .Text(place))
+            edit.json.set("at", .from_int(other.get_id()))
+        }
+    }
+}
+
+/// A place of a text, and what stands there with a change.
+TextEdit: structure {
+    /// What is taken away, in the text before.
+    range: Range
+    /// What was there.
+    old: String
+    /// What is there instead.
+    new: String
+}
+
+/// What a [CodeChange] does to one file.
+FileChange: structure {
+    /// The file's whole path.
+    path: String
+    /// The places, the first one first. All else stays as it is.
+    edits: List[TextEdit]
+
+    private {
+        // What the text is known by, without the change and with it.
+        before: String
+        after: String
+    }
+
+    /// `text` with the change. Fails when that isn't the text that the change was made for.
+    apply_to: function (
+        self: readonly FileChange,
+        text: readonly String
+    ) changed: String else nothing {
+        if stamp_of(text) != self.before {
+            fail
+        }
+
+        parts: String = ""
+        copied: Int = 0
+
+        edits: MemoryView[TextEdit] = self.edits.view()
+        loop if edits.next() -> edit: readonly TextEdit {
+            parts.add(bytes_of(text, copied, edit.range.from))
+            parts.add(edit.new)
+            copied = edit.range.to
+        }
+
+        parts.add(bytes_of(text, copied, text.bytes().get_count()))
+
+        if stamp_of(parts) != self.after {
+            fail
+        }
+
+        changed = parts
+    }
+
+    private {
+        reversed: function (self: readonly FileChange) reversed: FileChange {
+            reversed = FileChange {
+                path = self.path
+                edits = List[TextEdit].new()
+                before = self.after
+                after = self.before
+            }
+
+            // How much further everything is by now.
+            moved: Int = 0
+
+            edits: MemoryView[TextEdit] = self.edits.view()
+            loop if edits.next() -> edit: readonly TextEdit {
+                start: Int = edit.range.from + moved
+                length: Int = edit.new.bytes().get_count()
+                range: Range = Range.of(start, start + length)
+                reversed.edits.add(TextEdit { range = range, old = edit.new, new = edit.old })
+                moved += length - (edit.range.to - edit.range.from)
+            }
+        }
+
+        from_json: function (json: readonly JsonValue) change: FileChange else nothing {
+            path: String = path_of(text_in(json, "uri")) else fail
+            rows: readonly List[JsonValue] = json.find_array("edits") else fail
+
+            change = FileChange {
+                path = path
+                edits = List[TextEdit].new()
+                before = text_in(json, "before")
+                after = text_in(json, "after")
+            }
+
+            row: Int = 0
+            loop if row < rows.get_count() {
+                edit: readonly JsonValue = ref rows.read(row)
+                change.edits.add(TextEdit {
+                    range = Range.of(int_in(edit, "start"), int_in(edit, "end"))
+                    old = text_in(edit, "old")
+                    new = text_in(edit, "new")
+                })
+                row += 1
+            }
+        }
+
+        to_json: function (self: readonly FileChange) json: JsonObject {
+            edits: List[JsonValue] = List[JsonValue].new()
+
+            view: MemoryView[TextEdit] = self.edits.view()
+            loop if view.next() -> edit: readonly TextEdit {
+                own: JsonObject = JsonObject.new()
+                own.set("start", .from_int(edit.range.from))
+                own.set("end", .from_int(edit.range.to))
+                own.set("new", .Text(edit.new))
+                edits.add(.Object(own))
+            }
+
+            json = JsonObject.new()
+            json.set("uri", .Text(address_of(self.path)))
+            json.set("before", .Text(self.before))
+            json.set("edits", .Array(edits))
+        }
+    }
+}
+
+/// A change of the code that somebody asked for, in one file or in several. It is only a proposal:
+/// nothing changes before [Workspace.apply].
+///
+/// It fits only the texts that it was made for.
+CodeChange: structure {
+    /// What it does, by file. There is none when all is as it was asked for already.
+    files: List[FileChange]
+    /// Where a renamed name stands in code that is for another system or mode, so nobody could
+    /// tell what it means there. Those places keep the old name.
+    unseen: List[Definition]
+
+    private {
+        made: List[Int]
+    }
+
+    /// The way back, which takes all of it back at once.
+    reversed: function (self: readonly CodeChange) reversed: CodeChange {
+        reversed = CodeChange {
+            files = List[FileChange].new()
+            unseen = List[Definition].new()
+            made = List[Int].new()
+        }
+
+        files: MemoryView[FileChange] = self.files.view()
+        loop if files.next() -> file: readonly FileChange {
+            reversed.files.add(file.reversed())
+        }
+    }
+
+    /// What was put into the code, in the order of the edits. `tree` is the file's tree with the
+    /// change.
+    nodes_in: function (self: readonly CodeChange, tree: readonly CodeTree) nodes: List[Node] {
+        nodes = List[Node].new()
+
+        made: MemoryView[Int] = self.made.view()
+        loop if made.next() -> id: Int {
+            if tree.with_id(id) -> node: Node {
+                nodes.add(node)
+            }
+        }
+    }
+
+    /// The first thing that was put into the code. Fails when it only took something away.
+    node_in: function (
+        self: readonly CodeChange,
+        tree: readonly CodeTree
+    ) node: Node else nothing {
+        nodes: List[Node] = self.nodes_in(tree)
+
+        if nodes.get_count() == 0 {
+            fail
+        }
+
+        node = nodes.read(0)
+    }
+
+    private {
+        from_json: function (json: readonly JsonValue) change: CodeChange {
+            change = CodeChange {
+                files = List[FileChange].new()
+                unseen = List[Definition].new()
+                made = List[Int].new()
+            }
+
+            if json.find_array("files") -> files: readonly List[JsonValue] {
+                row: Int = 0
+                loop if row < files.get_count() {
+                    if FileChange.from_json(files.read(row)) -> file: FileChange {
+                        change.files.add(file)
+                    }
+
+                    row += 1
+                }
+            }
+
+            if json.find("unseen") -> unseen: readonly JsonValue {
+                change.unseen = definitions_in(unseen)
+            }
+
+            if json.find_array("made") -> made: readonly List[JsonValue] {
+                row: Int = 0
+                loop if row < made.get_count() {
+                    if made.read(row).as_int() -> id: Int {
+                        change.made.add(id)
+                    }
+
+                    row += 1
+                }
+            }
+        }
+    }
+}
+
+private {
+    change_in: function (answer: readonly JsonValue) Reply[CodeChange] =>
+        reply_of[CodeChange](answer, CodeChange.from_json(answer))
+
+    problems_in: function (answer: readonly JsonValue) reply: Reply[List[Problem]] {
+        problems: List[Problem] = List[Problem].new()
+
+        if answer.find_array("problems") -> rows: readonly List[JsonValue] {
+            row: Int = 0
+            loop if row < rows.get_count() {
+                own: readonly JsonValue = ref rows.read(row)
+                path: Optional[String] = .None
+
+                if path_of(text_in(own, "uri")) -> found: String {
+                    path = .Some(found)
+                }
+
+                if Problem.from_json(path.get_or(""), own) -> problem: Problem {
+                    problems.add(problem)
+                }
+
+                row += 1
+            }
+        }
+
+        reply = reply_of[List[Problem]](answer, problems)
+    }
+
+    bytes_of: function (text: readonly String, start: Int, end: Int) String =>
+        String.from_bytes_lossy(text.bytes().view(Range.of(start, end)).unsafe_slice())
+
+    // What tells one text from another, as the compiler works it out (FNV-1a).
+    stamp_of: function (text: readonly String) stamp: String {
+        sum: Uint64 = 0xcbf29ce484222325
+
+        bytes: StringByteView = text.bytes()
+        loop if bytes.next() -> byte: Byte {
+            mixed: Bits64 = sum.to_bits().toggle((byte as Uint64).to_bits())
+            sum = mixed.to_uint64().wrapping_multiply(0x100000001b3)
+        }
+
+        stamp = $"{sum}"
+    }
+}

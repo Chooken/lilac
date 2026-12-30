@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0
+
+- "Make a function of this" for selected statements, and "Give this a name" for a selected value. The compiler checks
+  the result before it is offered, and says why when it can't be done.
+- "Turn this `if` around" on the first line of an `if` with an `else`.
+- Renaming says why a name can't be had: it exists there already, or would hide another one. Links in the documentation are
+  renamed too.
+
 ## 0.12.2
 
 - `scoped` is highlighted before `function` too.

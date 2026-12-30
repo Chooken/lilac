@@ -301,6 +301,9 @@ pub struct Config {
     /// Compiles one function to try it, and only what that uses: the name of a function
     /// of the program, which nothing else has, and the library whose `@note` it calls.
     pub tried: Option<(String, String)>,
+    /// Set to check only the functions whose names are in these places of these files, with all
+    /// that they use ([`lilac_typeck::Options::focus`]).
+    pub focus: Option<Vec<(PathBuf, std::ops::Range<usize>)>>,
     /// Whether the next compile may start from what this one knew
     /// ([`Session::last`]): that of a compiler that stays open.
     pub keep_compile: bool,
@@ -402,6 +405,7 @@ impl Default for Config {
             notes: Vec::new(),
             drop_unused_assembly: false,
             tried: None,
+            focus: None,
             keep_compile: false,
             keep_meaning: false,
             libraries: Vec::new(),
@@ -737,6 +741,7 @@ impl Session {
             check_unused: self.config.check_unused,
             notes: self.noted_files(&project),
             tried: None,
+            focus: None,
             retain: self.config.keep_compile,
             meaning: self.config.keep_meaning,
             cancel: self.config.cancel.clone(),
@@ -754,6 +759,7 @@ impl Session {
                 notes: notes.clone(),
             });
         }
+        options.focus = self.focus();
         if !options.notes.is_empty() {
             self.check_note_hooks(&resolved);
         }
@@ -797,6 +803,18 @@ impl Session {
             self.output.passes = Some((resolved, unkept));
         }
         result
+    }
+
+    /// The places of [`Config::focus`] in the files that were loaded.
+    fn focus(&self) -> Option<Vec<lilac_span::Span>> {
+        let files = &self.output.project_files;
+        let places = self.config.focus.as_ref()?.iter();
+        let places = places.filter_map(|(path, place)| {
+            let (file, _) = files.iter().find(|(_, own)| own == path)?;
+            let at = |byte: usize| u32::try_from(byte).unwrap_or(u32::MAX);
+            Some(lilac_span::Span::new(at(place.start), at(place.end), *file))
+        });
+        Some(places.collect())
     }
 
     /// Makes the mistake of [`Config::planted`], when its function is there.
@@ -2463,6 +2481,35 @@ main: function () nothing {
                 ))
             }
         }
+    }
+
+    /// Which of the mistakes in this file are found when only the function `name` is checked.
+    #[test]
+    fn only_what_functions_in_focus_use_is_checked() {
+        let code = "main: function () nothing {\n    in_main()\n}\n\nfirst: function () nothing {\n    second()\n}\n\nsecond: function () nothing {\n    in_second()\n}\n\nholder[T]: function () nothing {\n    @compile_error(\"held\")\n}\n\nthird: function () nothing {\n    holder[@bit8]()\n}\n\nalone: function () nothing {\n}\n";
+        let mistakes = |name: &str| {
+            let root = PathBuf::from("proj");
+            let file = root.join("a.lilac");
+            let start = code.find(&format!("\n{name}:")).expect("it is there") + 1;
+            let mut fs = TestFs {
+                files: std::iter::once((file.clone(), code.to_owned())).collect(),
+                dirs: std::iter::once((root.clone(), vec![file.clone()])).collect(),
+            };
+            let mut session = Session::new();
+            session.config.keep_analysis = Keep::Partial;
+            session.config.focus = Some(vec![(file, start..start + name.len())]);
+            let _ = session.compile_project(&root, &mut fs);
+            let found = session.render_diagnostics();
+            let all = ["in_main", "in_second", "held"];
+            all.into_iter()
+                .filter(|name| {
+                    found.contains(&format!("`{name}`")) || found.contains(&format!(": {name}"))
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(mistakes("first"), ["in_second"]);
+        assert_eq!(mistakes("third"), ["held"]);
+        assert_eq!(mistakes("alone"), [""; 0]);
     }
 
     #[test]
