@@ -22,6 +22,10 @@ using Standard.Profiling as Profiling
     record_arguments(count, arguments, environment)
     Heap.default_allocator = .Some(Heap.GeneralAllocator.new().keep_forever())
 
+    if @builtin.Build.is_profiled != 0x0 {
+        begin_profile()
+    }
+
     @root.main()
 }
 

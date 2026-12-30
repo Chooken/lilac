@@ -118,6 +118,7 @@ private {
         out.float64(snapshot.scale.nanos_per_tick)
         out.uint64(snapshot.now.ticks as Uint64)
         out.uint64(Os.wall_clock_nanos() as Uint64)
+        out.int(snapshot.worked.get_or(-1))
     }
 
     /// Every name there is, in the order of their numbers: the first has the number 1.

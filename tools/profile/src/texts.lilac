@@ -1,0 +1,52 @@
+// Pieces of the text that people see.
+
+using Standard.Os as Os
+using Standard.Terminal as Terminal
+
+/// A line above what belongs together.
+heading: function (text: String) nothing {
+    print_line($"\n{Terminal.bold(text)}")
+}
+
+/// `text` with spaces before it, `width` columns wide.
+right: function (text: String, width: Int) padded: String {
+    padded = String.repeat(" ", (width - width_of(text)).max(0))
+    padded.add(text)
+}
+
+width_of: function (text: String) Int => Terminal.width($"{text}")
+
+/// A name without what every reader knows.
+shown_name: function (name: String) shown: String {
+    shown = name
+    shown.replace("Standard.", "")
+
+    // What stands for a function of the system's where a program brings none of its own.
+    if shown.remove_prefix(".weak.") {
+        parts: List[String] = shown.split(".default.")
+        shown = parts.get(0)
+    }
+}
+
+/// A path's last part, whichever slash it has.
+last_part: function (path: readonly String) part: String {
+    parts: List[String] = path.split("/")
+    parts = parts.get(parts.get_count() - 1).split("\\")
+    part = parts.get(parts.get_count() - 1)
+}
+
+/// `path` as it is written on this system, and without the folder that this program runs in.
+shown_path: function (path: readonly String) shown: String {
+    shown = path
+
+    if current_folder() -> folder: String {
+        if shown.remove_prefix(folder) {
+            shown.remove_prefix("/")
+            shown.remove_prefix("\\")
+        }
+    }
+
+    if Os.PLATFORM == .Windows {
+        shown.replace("/", "\\")
+    }
+}

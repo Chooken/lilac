@@ -26,8 +26,8 @@
   on `inkwell`, `llvm-sys`, or link LLVM. The
   workspace denies `unsafe_code`, every other crate has
   `#![forbid(unsafe_code)]`, and `lilac-codegen-llvm` allows it in one
-  module, `address.rs` (one function: a `getelementptr`), and `lilac-alloc` and
-  `lilac-c-api`, which are one file each; `crates/lilac-cli/tests/unsafe_code.rs` checks all of that.
+  module, `address.rs` (one function: a `getelementptr`), and `lilac-alloc`,
+  `lilac-c-api` and `lilac-interrupt` (Ctrl+C on Windows while `lilac profile` waits), which are one file each; `crates/lilac-cli/tests/unsafe_code.rs` checks all of that.
 - **`lilac-alloc` is the compiler's memory allocator** (`lilac` and `lilac-lsp` name it
   as `#[global_allocator]`): size classes up to 1 KiB, two batches of free blocks a
   thread, a store all share; the rest is the system's. Nothing in it may allocate
@@ -319,8 +319,8 @@
 - Deadlocks (`Os/deadlock.lilac`): in Debug, `Os.wait_on_address` with no
   time limit and `Os.join` count the thread as waiting, and a waiter looks
   four times a second: all live threads waiting and no wait begun or ended
-  for two seconds is a panic. Only where `CAN_CHECK`: the one `export` in
-  the program is `thread_start` (`@builtin.Build.export_count`, counted
+  for two seconds is a panic. Only where `CAN_CHECK`: the only `export`s in
+  the program are `Standard`'s two (`thread_start` and `lilac profile`'s; `@builtin.Build.export_count`, counted
   over every arm by the driver), since a foreign thread could end a wait;
   loading a library turns it off (`expect_outside_threads`).
 - `Sync.Channel` (`channel.lilac`): a `Shared` state of one `Mutex`ed
@@ -449,6 +449,13 @@
   `settle_unwritten_globals`, after DCE and the live checks): an atomic load of it becomes that number, a branch
   on it is decided, and what falls away is pruned, until nothing changes. One whose address goes anywhere but to an
   atomic load is left alone.
+- `lilac profile` (`docs/profiling-plan.md`, step 6) is in two halves. `lilac-cli/src/profile.rs` builds the program (`Purpose::Profile`: `<name>-profile`, or
+  `<name>-profile-new` for `--compare`, in the ordinary build folder, so that the version before keeps its names) and starts the tool, which is written in Lilac: `tools/profile`, beside `lld` in a
+  package, else built from the checkout into `lilac-tools` beside `lilac`. The program records itself: `Runtime/profiled.lilac`, only where `@builtin.Build.is_profiled` is set, so
+  **nothing outside an arm on it may name what is there**. It saves in memory first, since opening a file would be a large part of a short program. The exit hooks
+  save it, after a panic too, on a thread of its own: the one that panicked may hold a lock that saving needs.
+  What is compared is the time the system counted (`Os.process_work`, `ProgramFacts.worked`): samples miss much on a full computer, so they only share it out. The statistics
+  are `change.lilac` (ranks) and `comparison.lilac` (Student's t), with their known values in `tests/profile`. `profile_command.rs` runs it all, Ctrl+C too.
 - `lib/Profile` (`docs/profiling-plan.md`, step 5) is a library beside `Standard`, for viewers: `Symbols` gives an address its functions and lines, from a
   PDB, DWARF 2 to 5 or a Mach-O program's objects (`Formats/`), and `SavedProfile`, `PartTree` and `Advice` read a `.profile`. **Nothing in a file is
   believed**: numbers go through `Cursor`, lists that entries share through an `Allowance`, and what was found damaged stays so (`check`). A unit or module is read at

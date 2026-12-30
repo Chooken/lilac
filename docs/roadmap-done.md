@@ -3636,6 +3636,26 @@ every type said "nothing". So `Int + Int` could be shown at the line of `Int + @
 
 ### 33.6 `lilac profile`
 
+`lilac profile` builds the program in Release with its names, runs it, and says in words where the time and the memory went. The program needs no change: it records itself, and no other build has anything of that. Two tables:
+your own functions, each with what libraries did for it, and all functions. The tool is the first of Lilac's own that is written in Lilac (`tools/profile`, 765 lines). `scripts/package.sh`
+builds it and copies the library `Profile`, which `lilac init` writes as a comment. The book's part on where the time goes begins with it (chapter 14).
+
+**`lilac profile --compare`** runs the program that was profiled last and the new one in turn, ten times each, and says "less", "more", "the same" or "not sure", with what the change may be. On a
+computer with all cores taken, a program compared with itself had 198.42 and 201.45 ms of work: not sure, from -1.7% to +3.4%. A `split` that became a
+`split_view` was found by its work (-10.2%), its length and its memory (-59.3%), and by the function it was in.
+
+Of 60 answers about a program compared with itself, in 30 comparisons, 3 said that something had changed, as many as it announces, and none named a function.
+
+**A program that doesn't end by itself:** `--seconds=` and `--after=`, or Ctrl+C, and the profile is there all the same.
+
+**What came out otherwise than thought.**
+
+- *Samples can't say how long a program worked* when all cores are taken: 174 ms once, 76 ms another time. The system's own count can, so a profile has that now too.
+- *To save the profile was a tenth of a short program.* It is made in memory first, and the file comes after.
+- *A wait for Ctrl+C by ignoring it is inherited* on Windows by the program that should get it. So `lilac` and the tool each have a function that answers.
+
+**What isn't there:** a function whose last act is a call can be missing above it, since optimized code jumps there. Names of functions in Windows' own libraries, which would have to be downloaded.
+
 **A Linux program says which build it is.** `lilac build` asks `lld` for a build id (`--build-id=sha1`, 20 bytes), for shared libraries too, and through a C compiler
 with `--libc`. It is made from what the file holds, so building the same code twice still gives the same file. `lld`'s quicker `fast` has 8 bytes,
 and a recording keeps 16. A `--link-arg` can ask for another kind. A program for a machine with no OS has none. Before, `Profile` could only go by the time when the program was written.

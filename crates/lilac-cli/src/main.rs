@@ -1,5 +1,5 @@
 //! The `lilac` binary: `check` / `emit-ir` / `emit-llvm` / `build` /
-//! `run` / `test` / `fix` / `fmt` / `init` / `explain` / `demangle`.
+//! `run` / `test` / `profile` / `fix` / `fmt` / `init` / `explain` / `demangle`.
 
 #![forbid(unsafe_code)]
 
@@ -16,6 +16,7 @@ mod linked;
 mod looks;
 mod made_up;
 mod passed;
+mod profile;
 mod progress;
 mod report;
 mod run;
@@ -42,13 +43,14 @@ static ALLOCATOR: lilac_alloc::Allocator = lilac_alloc::Allocator;
 use std_fs::StdFs;
 
 /// The commands, for did-you-mean.
-const COMMANDS: [&str; 14] = [
+const COMMANDS: [&str; 15] = [
     "check",
     "emit-ir",
     "emit-llvm",
     "build",
     "run",
     "test",
+    "profile",
     "fix",
     "fmt",
     "init",
@@ -60,7 +62,7 @@ const COMMANDS: [&str; 14] = [
 ];
 
 /// Every flag any command takes (without its `=value`), for did-you-mean.
-const FLAGS: [&str; 33] = [
+const FLAGS: [&str; 37] = [
     "--error-format",
     "--verify-ir",
     "--color",
@@ -91,6 +93,10 @@ const FLAGS: [&str; 33] = [
     "--seed",
     "--inputs",
     "--device",
+    "--compare",
+    "--runs",
+    "--seconds",
+    "--after",
     watch::WATCH_FLAG,
     "-h",
     "--help",
@@ -125,6 +131,7 @@ fn usage() -> &'static str {
   lilac build [<file-or-dir>] [--watch[=until-input-ends]] [-o <path>] [--build-dir=<dir>] [--mode=debug|release|release-small|release-unsafe] [--release] [--cpu=<name>|native] [--stack-traces=on|off] [--overflow-checks=on|off] [--nan-checks=on|off] [--frame-pointers=on|off] [--debug-info=on|off] [--check-unused=on|off] [--notes=<file>]... [--target=<triple>|host] [--lib=<Name>=<dir>]... [--libc[=on|off]] [--linker=<path>] [--link-arg=<arg>]... [--timings] [--verify-ir] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never] [--dump-lir=<dir>]
   lilac run [<file-or-dir>] [--device=<id>] and `lilac build`'s options [-- <arguments>...]
   lilac test [<file-or-dir>] [--filter=<text>]... [--all] [--seed=<n>] [--inputs=<n>] and `lilac build`'s options
+  lilac profile [<file-or-dir>] [--compare[=<program>]] [--runs=<n>] [--seconds=<n>] [--after=<n>] and `lilac build`'s options [-- <arguments>...]
   lilac fix [<file-or-dir>] [--check] and `lilac check`'s options
   lilac fmt [<file-or-dir>] [--check] [-q|--quiet] [--error-format=human|json] [--color=auto|always|never]
   lilac init [<dir>] [-q|--quiet]
@@ -146,6 +153,10 @@ app in the Simulator or on the device (`--device` picks one).
 but for those that passed before when nothing they reach has changed since:
 `--all` runs these too. `--filter` runs those whose name contains its text.
 For tests with made-up inputs, `--seed` tries others, and `--inputs` so many.
+`lilac profile` builds for speed, runs the program and says where its time went.
+After a change `--compare` runs the version before and the new one in turn
+(`--runs` times each) and says whether it helped. A program without an end is
+ended after `--seconds`, or by Ctrl+C. `--after` skips the first seconds.
 `lilac fix` makes every fix the compiler is sure of in the project's own files
 (a missing `ref` or `using`, an old keyword), and lists the errors left.
 `--check` shows what it would do, writes nothing, and fails if there is anything.
@@ -191,6 +202,7 @@ fn run() -> ExitCode {
         "build" => build::cmd_build(&args[1..]),
         "run" => run::cmd_run(&args[1..]),
         "test" => test::cmd_test(&args[1..]),
+        "profile" => profile::cmd_profile(&args[1..]),
         "fix" => fix::cmd_fix(&args[1..]),
         "fmt" => fmt::cmd_fmt(&args[1..]),
         "init" => init::cmd_init(&args[1..]),

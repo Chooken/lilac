@@ -105,7 +105,7 @@ pub fn watch(args: &[String], until: Until) -> ExitCode {
     let mut watch = Watch::default();
     loop {
         watch.seen.clear();
-        let built = build::build(args, false, Some(&mut watch));
+        let built = build::build(args, build::Purpose::Use, Some(&mut watch));
         if watch.seen.is_empty() {
             return built.err().unwrap_or(ExitCode::SUCCESS);
         }

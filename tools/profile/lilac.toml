@@ -1,0 +1,15 @@
+# `lilac profile`'s second half: it runs the program and says where the time
+# went (`docs/profiling-plan.md`). `scripts/package.sh` puts it beside the linker, and
+# in a checkout `lilac profile` builds it when it needs it.
+
+[project]
+name = "lilac-profile"
+root = "src"
+usings = ["Standard", "Standard.Io", "Standard.Collections"]
+
+[build]
+mode = "release"
+
+[libraries]
+Standard = "../../lib/Standard"
+Profile = "../../lib/Profile"

@@ -1,0 +1,37 @@
+// The half of `lilac profile` that runs the program: `lilac` built it.
+
+using Standard.Process as Process
+using Profile
+
+main: function () nothing {
+    options: Options = Options.of_command_line() else -> problem: String {
+        stop_with(problem)
+    }
+
+    wait_for_programs()
+
+    if options.before.get() -> before: String {
+        compare(options, before) else -> problem: String {
+            stop_with(problem)
+        }
+
+        return
+    }
+
+    place: String = $"{options.folder}/{options.name()}.profile"
+    run: Run = Run.of(options.program, options, place, false) else -> problem: String {
+        stop_with(problem)
+    }
+
+    tell(options, run)
+    print_line(
+        $"\nKept in {shown_path(place)}. After a change, `lilac profile --compare` says what it did."
+    )
+}
+
+private {
+    stop_with: function (problem: String) never {
+        print_error_line($"error: {problem}")
+        Process.exit(1)
+    }
+}

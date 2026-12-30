@@ -106,14 +106,14 @@ fn object_layout(paths: &Layout, output: Option<&Path>, name: &str, info: &LinkI
 fn product(
     settings: &Settings,
     target: lilac_driver::Target,
-    testing: bool,
+    purpose: Purpose,
 ) -> Result<(Emit, LinkInfo), ExitCode> {
-    let emit = if testing {
-        Emit::Program
-    } else {
+    let emit = if purpose == Purpose::Use {
         settings.emit
+    } else {
+        Emit::Program
     };
-    let command = if testing { "test" } else { "build" };
+    let command = purpose.command();
     let Some(info) = link_info(target, emit) else {
         eprintln!(
             "error: `lilac {command}` cannot link executables for `{target}`; `--emit=object` stops at the object file"
@@ -282,7 +282,7 @@ pub fn cmd_build(args: &[String]) -> ExitCode {
         None => {}
     }
 
-    match build(args, false, None) {
+    match build(args, Purpose::Use, None) {
         Ok(built) => {
             // The process ends here, and takes all of it at once.
             std::mem::forget(built);
@@ -292,12 +292,55 @@ pub fn cmd_build(args: &[String]) -> ExitCode {
     }
 }
 
+/// What a build is for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Purpose {
+    /// `lilac build`, `lilac run`: what the settings say.
+    Use,
+    /// `lilac test`: its entry runs the tests.
+    Test,
+    /// `lilac profile`: it records itself.
+    Profile,
+    /// `lilac profile --compare`: the same beside the last one, which it is
+    /// compared with.
+    Compare,
+}
+
+impl Purpose {
+    /// What comes after the program's name in the file's.
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Self::Use => "",
+            Self::Test => "-test",
+            Self::Profile => "-profile",
+            Self::Compare => "-profile-new",
+        }
+    }
+
+    /// The command that builds for it.
+    fn command(self) -> &'static str {
+        match self {
+            Self::Use => "build",
+            Self::Test => "test",
+            Self::Profile | Self::Compare => "profile",
+        }
+    }
+
+    fn is_profile(self) -> bool {
+        matches!(self, Self::Profile | Self::Compare)
+    }
+}
+
 /// A linked executable.
 pub struct Built {
     /// Where it is.
     pub exe: PathBuf,
     /// Its first object file.
     pub object: PathBuf,
+    /// What was compiled for it: the folder of its code, or one file.
+    pub input: PathBuf,
+    /// The folder that builds go in.
+    pub build_dir: PathBuf,
     /// The app bundle holding it, for an iOS target.
     pub app: Option<PathBuf>,
     /// The target it is for.
@@ -330,7 +373,7 @@ struct Plan {
 }
 
 impl Plan {
-    fn new(args: &[String], testing: bool, watch: Option<&mut Watch>) -> Result<Self, ExitCode> {
+    fn new(args: &[String], purpose: Purpose, watch: Option<&mut Watch>) -> Result<Self, ExitCode> {
         let (output, mut common) = parse_args(args)?;
         let verbosity = common.verbosity(Some(Verbosity::Normal));
         let verbosity = verbosity.unwrap_or(Verbosity::Normal);
@@ -341,15 +384,15 @@ impl Plan {
 
         let (settings, input) = common.configure()?;
         let mut session = common.session;
-        set_defaults(&mut session, &settings, testing);
+        set_defaults(&mut session, &settings, purpose);
         if settings.target.is_none() {
             session.config.target = session.config.host;
         }
         crate::check_cpu(&session)?;
         let target = session.config.target;
-        let (emit, info) = product(&settings, target, testing)?;
+        let (emit, info) = product(&settings, target, purpose)?;
 
-        let (name, build_dir) = name_and_folder(&settings, &input, testing);
+        let (name, build_dir) = name_and_folder(&settings, &input, purpose);
         let mode = session.config.optimize.name();
         let triple = target.to_triple();
         let cross = (target != session.config.host).then_some(triple.as_str());
@@ -361,7 +404,7 @@ impl Plan {
             Emit::Program => {}
         }
         let app = if emit == Emit::Program {
-            App::prepare(&settings, target, testing, &name, &mut paths)?
+            App::prepare(&settings, target, purpose, &name, &mut paths)?
         } else {
             None
         };
@@ -371,7 +414,7 @@ impl Plan {
             paths = paths.absolute();
         }
 
-        set_product(&mut session, &settings, emit, testing);
+        set_product(&mut session, &settings, emit, purpose);
         Ok(Self {
             settings,
             session,
@@ -455,7 +498,9 @@ impl Plan {
         }
         Built {
             exe,
+            input: self.input,
             object: self.paths.obj,
+            build_dir: self.build_dir,
             app,
             target: self.session.config.target,
             settings: self.settings,
@@ -466,15 +511,15 @@ impl Plan {
     }
 }
 
-/// Compiles and links the program `args` name; with `testing`, its test
-/// executable (`<name>-test`), whose entry runs the tests. A build of a
+/// Compiles and links the program `args` name for `purpose`: for tests
+/// `<name>-test`, whose entry runs them. A build of a
 /// `watch` takes what the last one left, and leaves the same.
 pub fn build(
     args: &[String],
-    testing: bool,
+    purpose: Purpose,
     mut watch: Option<&mut Watch>,
 ) -> Result<Built, ExitCode> {
-    let mut plan = Plan::new(args, testing, watch.as_deref_mut())?;
+    let mut plan = Plan::new(args, purpose, watch.as_deref_mut())?;
     let shows_steps = plan.reporter.is_timing() || plan.dump_dir.is_some();
     // A watch builds even so: it is to have the files parsed by the first
     // change.
@@ -520,13 +565,11 @@ pub fn build(
 }
 
 /// The program's name, and the folder builds of it go in.
-fn name_and_folder(settings: &Settings, input: &Path, testing: bool) -> (String, PathBuf) {
+fn name_and_folder(settings: &Settings, input: &Path, purpose: Purpose) -> (String, PathBuf) {
     let is_dir = crate::is_dir(input);
     let name = settings.name.clone();
     let mut name = name.unwrap_or_else(|| program_name(input, is_dir));
-    if testing {
-        name.push_str("-test");
-    }
+    name.push_str(purpose.suffix());
 
     let build_dir = settings.build_dir.clone();
     let build_dir = build_dir.unwrap_or_else(|| {
@@ -576,15 +619,16 @@ fn compile(
 
 /// Sets what `session` compiles: a program, its tests, or a shared
 /// library, and how it enters.
-fn set_product(session: &mut Session, settings: &Settings, emit: Emit, testing: bool) {
+fn set_product(session: &mut Session, settings: &Settings, emit: Emit, purpose: Purpose) {
     let library = emit == Emit::Library;
     // A linker script and an entry may name one, and so may what an object is linked with.
     session.config.drop_unused_assembly =
         emit != Emit::Object && settings.link_script.is_none() && settings.link_entry.is_none();
     session.config.require_entry = !library;
     session.config.library = library;
-    session.config.testing = testing;
-    session.config.check_arms = testing;
+    session.config.testing = purpose == Purpose::Test;
+    session.config.check_arms = purpose == Purpose::Test;
+    session.config.is_profiled = purpose.is_profile();
     if library && session.config.target.os == Os::Linux {
         // A Linux library goes through the C library (`library_problem`).
         session.config.entry = Entry::CMain;
@@ -626,17 +670,19 @@ impl App {
     fn prepare(
         settings: &Settings,
         target: lilac_driver::Target,
-        testing: bool,
+        purpose: Purpose,
         name: &str,
         paths: &mut Layout,
     ) -> Result<Option<Self>, ExitCode> {
         if target.os != lilac_driver::Os::Ios {
             return Ok(None);
         }
-        let problem = if testing {
+        let problem = if purpose == Purpose::Test {
             Some(format!(
                 "`lilac test` runs tests on this machine: build them for the host, not `{target}`"
             ))
+        } else if purpose.is_profile() {
+            Some("`lilac profile` runs programs on this machine, not on a phone".to_owned())
         } else if settings.libc == Some(true) {
             Some("an iOS app links natively, against Xcode's SDK: turn `libc` off".to_owned())
         } else {
@@ -937,11 +983,11 @@ fn link_command(
 /// Stack traces and debug information: as the settings say, else on in a
 /// debug build only. What a library declares and nothing uses: checked unless
 /// they say not to, and always for tests.
-fn set_defaults(session: &mut Session, settings: &Settings, testing: bool) {
+fn set_defaults(session: &mut Session, settings: &Settings, purpose: Purpose) {
     let debug = session.config.optimize == OptimizeMode::Debug;
     session.config.stack_traces = settings.stack_traces.unwrap_or(debug);
     session.config.debug_info = settings.debug_info.unwrap_or(debug);
-    session.config.check_unused = testing || settings.check_unused.unwrap_or(true);
+    session.config.check_unused = purpose == Purpose::Test || settings.check_unused.unwrap_or(true);
 }
 
 /// The last compile's debug sources, its relative paths placed in the

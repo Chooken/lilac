@@ -1,0 +1,179 @@
+// How many times as much a number became, by pairs of runs.
+//
+// Times are skewed: a run that something else held up takes twice as long, and none takes half. So
+// what is looked at is how many times as long the second one of each pair took. When nothing changed,
+// more and less are equally likely there, whatever the times are like, and that is all that Wilcoxon's
+// signed ranks ask for. A run that took a hundred times as long counts no more than one that took the
+// longest of all, though with ten runs that can still be enough for nothing to be sure.
+
+using Standard
+using Standard.Collections
+
+/// A number of two versions, such as how long they took. In an f-string it says what is sure:
+/// `less, by 12.4% (3.1% to 20.0%)`, `the same, within 0.4%`, or `not sure: from -80.0% to +12.0% is
+/// possible`.
+Change: structure {
+    /// The middle one of all runs, before and after.
+    before: Float
+    after: Float
+    /// By how much it changed, as a part of what it was: -0.5 for half as much. It is the middle of what all
+    /// pairs say, so `before` and `after` can differ by a little more or less.
+    part: Float
+    /// Between these the true change is, in 95 of 100 comparisons.
+    least: Float
+    most: Float
+
+    /// The first number of `before` and of `after` belong together, and so on. Below six pairs nothing
+    /// is sure.
+    of: function (before: readonly List[Float], after: readonly List[Float]) change: Change {
+        change = Change {
+            before = middle_of(before)
+            after = middle_of(after)
+            part = 0.0
+            least = -1.0
+            most = Float.INFINITY
+        }
+
+        count: Int = before.get_count().min(after.get_count())
+
+        if count == 0 {
+            return
+        }
+
+        ratios: List[Float] = List[Float].new()
+
+        index: Int = 0
+        loop if index < count {
+            // Both are times or bytes, so less than one of them is none.
+            ratios.add(Float.ln(after.read(index).max(1.0) / before.read(index).max(1.0)))
+            index += 1
+        }
+
+        means: List[Float] = means_of_pairs(ratios)
+        change.part = Float.exp(middle_of(means)) - 1.0
+        left_out: Int = ranks_left_out(count)
+
+        if left_out >= 0 {
+            change.least = Float.exp(means.get(left_out)) - 1.0
+            change.most = Float.exp(means.get(means.get_count() - 1 - left_out)) - 1.0
+        }
+    }
+
+    /// Whether it changed: by more than chance does, and by a hundredth or more. A program that is built
+    /// again can be a little quicker or slower by where its code came to lie, so less than that says
+    /// nothing about what was changed in it.
+    is_sure: function (self: readonly Change) Bool =>
+        (self.least > 0.0 or self.most < 0.0) and self.part.abs() >= SMALLEST_CHANGE
+
+    /// Whether it is sure that nothing changed by a hundredth.
+    is_same: function (self: readonly Change) Bool =>
+        self.least > -SMALLEST_CHANGE and self.most < SMALLEST_CHANGE
+
+    @format: function (self: readonly Change, out: ref Formatter) nothing {
+        if self.is_same() {
+            within: Float = self.least.abs().max(self.most.abs()) * 100.0
+            // Rounded up, so that it is never too good.
+            within = (within * 10.0).ceil().max(1.0) / 10.0
+            out.write($"the same, within {within.fixed(1)}%")
+        } else if self.is_sure() and self.part < 0.0 {
+            out.write(
+                $"less, by {percent(-self.part)} ({percent(-self.most)} to {percent(-self.least)})"
+            )
+        } else if self.is_sure() {
+            out.write(
+                $"more, by {percent(self.part)} ({percent(self.least)} to {percent(self.most)})"
+            )
+        } else if self.most.is_finite() {
+            out.write($"not sure: from {signed(self.least)} to {signed(self.most)} is possible")
+        } else {
+            out.write("not sure: these are too few runs")
+        }
+    }
+}
+
+private {
+    /// Less than a hundredth is too little to say that somebody's change did it.
+    SMALLEST_CHANGE: Float => 0.01
+
+    percent: function (part: Float) String => $"{(part * 100.0).fixed(1)}%"
+
+    signed: function (part: Float) String =>
+        if part > 0.0 then $"+{percent(part)}"
+        else percent(part)
+
+    middle_of: function (values: readonly List[Float]) middle: Float {
+        count: Int = values.get_count()
+
+        if count == 0 {
+            middle = 0.0
+            return
+        }
+
+        sorted: List[Float] = values
+        sorted.sort()
+        middle = (sorted.get((count - 1) / 2) + sorted.get(count / 2)) / 2.0
+    }
+
+    /// The mean of each two of them, and of each with itself, in order: whether many of these lie
+    /// above 0 is what signed ranks ask.
+    means_of_pairs: function (values: readonly List[Float]) means: List[Float] {
+        means = List[Float].new()
+
+        index: Int = 0
+        loop if index < values.get_count() {
+            other: Int = index
+            loop if other < values.get_count() {
+                means.add((values.read(index) + values.read(other)) / 2.0)
+                other += 1
+            }
+
+            index += 1
+        }
+
+        means.sort()
+    }
+
+    /// How many of those means may be left out at each end, for what is in between to have the true
+    /// change in 95 of 100 cases: -1 when there are too few numbers for that.
+    ranks_left_out: function (count: Int) left_out: Int {
+        most: Int = count * (count + 1) / 2
+
+        if count > MOST_COUNTED {
+            // Near enough to a normal distribution.
+            square: Float = (most * (2 * count + 1)) as Float / 12.0
+            left_out = (most as Float / 2.0 - 1.96 * Float.sqrt(square)).to_int_truncated() - 1
+            return
+        }
+
+        // In how many of all ways to give `count` ranks a sign the positive ones add up to each sum.
+        ways: List[Float] = List[Float].new()
+        loop if ways.get_count() <= most {
+            ways.add(0.0)
+        }
+
+        ways.get(0) = 1.0
+        all: Float = 1.0
+
+        rank: Int = 1
+        loop if rank <= count {
+            sum: Int = most
+            loop if sum >= rank {
+                ways.get(sum) += ways.get(sum - rank)
+                sum -= 1
+            }
+
+            all *= 2.0
+            rank += 1
+        }
+
+        left_out = -1
+
+        below: Float = ways.get(0)
+        loop if below / all <= 0.025 {
+            left_out += 1
+            below += ways.get(left_out + 1)
+        }
+    }
+
+    MOST_COUNTED: Int => 40
+}

@@ -1,0 +1,174 @@
+// `lilac profile --compare`: two versions run in turn, and what is sure to have changed.
+
+using Standard.Profiling as Profiling
+using Standard.Terminal as Terminal
+using Profile
+using Profile.Formats
+
+/// Runs `before` and the new program in turn, and says how they differ.
+compare: function (
+    options: readonly Options,
+    before: readonly String
+) nothing else problem: String {
+    // Neither counts: both read their files for the first time.
+    began: Int = Profiling.now()
+    first: Run = run_quietly(before, options, "before") else fail
+    second: Run = run_quietly(options.program, options, "after") else fail
+    took: Int = Profiling.now() - began
+
+    print_error_line(
+        $"Running each version {options.runs} times, in turn: about {time_text(took * options.runs)}. Ctrl+C ends it earlier."
+    )
+
+    comparison: Comparison = Comparison.new(options.source)
+    loop if comparison.get_count() < options.runs and not was_stopped() {
+        // The second one of a pair may be better off: something is still in memory, say.
+        if comparison.get_count() % 2 == 0 {
+            first = run_quietly(before, options, "before") else fail
+            second = run_quietly(options.program, options, "after") else fail
+        } else {
+            second = run_quietly(options.program, options, "after") else fail
+            first = run_quietly(before, options, "before") else fail
+        }
+
+        // A run that somebody ended isn't as long as the others.
+        if was_stopped() or first.code == INTERRUPTED or second.code == INTERRUPTED {
+            break
+        }
+
+        comparison.add(first.profile, second.profile)
+    }
+
+    if comparison.get_count() < FEWEST_RUNS {
+        problem = $"that was too short: it takes at least {FEWEST_RUNS} runs of each version to be sure of anything"
+        fail
+    }
+
+    if first.code != second.code {
+        print_error_line(
+            $"note: the one before ended with code {first.code}, and the new one with {second.code}"
+        )
+    }
+
+    tell_changes(options, comparison.finish())
+}
+
+private {
+    /// How many functions are shown.
+    MOST_CHANGES: Int => 15
+
+    run_quietly: function (
+        program: readonly String,
+        options: readonly Options,
+        which: String
+    ) run: Run else problem: String {
+        run = Run.of(
+            program,
+            options,
+            $"{options.folder}/{options.name()}-{which}.profile",
+            true
+        ) else fail
+    }
+
+    tell_changes: function (options: readonly Options, changes: Changes) nothing {
+        frame: String = ""
+        print_line(
+            $"\n{options.name()}, by {changes.count} runs of each version. What is said to be sure is wrong in 5 of 100 such comparisons."
+        )
+        print_line("\n                                before         now")
+
+        // With a time that was asked for, or a game, how long it ran says nothing.
+        if changes.middle_frame.get() -> middle: Change {
+            tell_time("the middle frame", middle)
+            frame = " for a frame"
+        }
+
+        if changes.slow_frame.get() -> slow: Change {
+            tell_time("slowest frame of 100", slow)
+        }
+
+        if changes.middle_frame.is_none() and options.length == 0 {
+            tell_time("from beginning to end", changes.length)
+        }
+
+        tell_time($"work of all threads{frame}", changes.worked)
+
+        tell_line(
+            "memory at most",
+            bytes_of(changes.memory.before),
+            bytes_of(changes.memory.after),
+            changes.memory
+        )
+
+        tell_functions_changed(changes)
+    }
+
+    tell_time: function (name: String, time: Change) nothing {
+        tell_line(name, nanos_of(time.before), nanos_of(time.after), time)
+    }
+
+    tell_line: function (
+        name: String,
+        before: String,
+        after: String,
+        change: Change
+    ) nothing {
+        print_line(
+            $"  {Terminal.pad(name, 26)}{right(before, 10)}  {right(after, 10)}   {change}"
+        )
+    }
+
+    nanos_of: function (nanos: Float) String => time_text(nanos.round().to_int_truncated())
+
+    bytes_of: function (bytes: Float) String => bytes_text(bytes.round().to_int_truncated())
+
+    /// Your functions whose time changed for sure, as parts of all the work there was before.
+    tell_functions_changed: function (changes: readonly Changes) nothing {
+        whole: Float = changes.worked.before
+        width: Int = 8
+        shown: List[Int] = List[Int].new()
+
+        index: Int = 0
+        loop if index < changes.functions.get_count() {
+            change: readonly FunctionChange = ref changes.functions.read(index)
+
+            if change.time.is_sure_of(whole) and shown.get_count() < MOST_CHANGES {
+                shown.add(index)
+                width = width.max(width_of(shown_name(change.name))).min(48)
+            }
+
+            index += 1
+        }
+
+        if shown.get_count() == 0 {
+            print_line(
+                "\nNo function of yours changed by a hundredth of all work or more that is sure."
+            )
+            return
+        }
+
+        heading("Which of your functions did it, with the library functions they call")
+        print_line($"  {Terminal.pad("", width)}      before         now   of all the work before")
+
+        shown.view().for_each((index) {
+            change: readonly FunctionChange = ref changes.functions.read(index)
+            name: String = shown_name(change.name)
+            note: String = ""
+
+            if change.time.before == 0.0 {
+                note = "   new"
+            } else if change.time.after == 0.0 {
+                note = "   gone"
+            }
+
+            print(
+                $"  {Terminal.pad($"{Terminal.truncate(name, width)}", width)}  {right(nanos_of(change.time.before), 10)}  {right(nanos_of(change.time.after), 10)}"
+            )
+            print_line($"   {change.time.share_of(whole)}{note}")
+        })
+
+        if not changes.worked.is_sure() {
+            print_line("  All work together is as before, so it went from some of these to others.")
+        }
+    }
+}

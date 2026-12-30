@@ -1014,3 +1014,14 @@ and `tests/standard/src/Collections/for_each.lilac`.
 - **Not.** The vectors of `Standard.Simd`, whose lanes are worked out before a program picks among them.
 - **Why.** Roadmap stage 34, `docs/nan-checks-plan.md`.
 - **Tests.** `tests/standard`'s `Floats/nan_checks` and `Simd`, `tests/run/nan_checks_*` and `FAILS_nan_constant`.
+
+## `lilac profile`
+
+- **What.** A program that `lilac profile` builds records itself (`Runtime/profiled.lilac`). No other program has anything of it. A saved profile also says how long the
+  program had a core, by the system's count (`ProgramFacts.worked`).
+- **In `Standard.Os`.** `hold_interrupts` and `take_interrupt` keep Ctrl+C from ending a program. `process_work` and `counts_work_in_ticks` say how long it has worked.
+- **In `Profile`.** `Comparison`, `Changes`, `FunctionChange`, `Change`, `Difference` and `NOT_YOURS`, and `FunctionTimes.of_folder`, `FunctionTime.is_yours`, `with_others` and
+  `is_whole_file`.
+- **Fixed.** A program with raw keys (`Terminal.RawMode`) that had started a thread before got an `E103` in `Standard`'s own code.
+- **Why.** Roadmap 33.6, `docs/profiling-plan.md`.
+- **Tests.** `crates/lilac-cli/tests/profile_command.rs`, `tests/profile`'s `Telling/comparing`, `tests/standard`'s `Os/process_work`, `globals.rs`.

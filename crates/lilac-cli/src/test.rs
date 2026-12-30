@@ -217,7 +217,7 @@ pub fn cmd_test(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let built = match build::build(&rest, true, None) {
+    let built = match build::build(&rest, build::Purpose::Test, None) {
         Ok(built) => built,
         Err(code) => return code,
     };

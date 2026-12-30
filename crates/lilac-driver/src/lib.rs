@@ -271,6 +271,9 @@ pub struct Config {
     /// Whether every function keeps where its caller is
     /// (`build.frame-pointers`), which `@builtin.Build.frame_pointers` says.
     pub frame_pointers: bool,
+    /// Whether `lilac profile` runs it, which `@builtin.Build.is_profiled`
+    /// says: a runtime then records it.
+    pub is_profiled: bool,
     /// The processor to build for, which says what
     /// `@builtin.Target.Features` holds.
     pub cpu: Cpu,
@@ -407,6 +410,7 @@ impl Default for Config {
             overflow_checks: None,
             nan_checks: None,
             frame_pointers: false,
+            is_profiled: false,
             cpu: Cpu::default(),
             entry: Entry::CMain,
             stack_traces: false,
@@ -732,6 +736,7 @@ impl Session {
             overflow_checks: self.config.checks_overflow(),
             nan_checks: self.config.checks_nan(),
             frame_pointers: self.config.frame_pointers,
+            is_profiled: self.config.is_profiled,
             fingerprint: builtin::fingerprint(
                 (self.config.target, self.config.cpu),
                 self.config.entry,
@@ -1353,6 +1358,7 @@ mod tests {
             overflow_checks: mode.checks_overflow(),
             nan_checks: mode.checks_nan(),
             frame_pointers: false,
+            is_profiled: false,
             fingerprint: 0x1234,
             export_count: 2,
         };
@@ -2629,6 +2635,7 @@ main: function () nothing {
             overflow_checks: true,
             nan_checks: true,
             frame_pointers: false,
+            is_profiled: false,
             fingerprint: 0,
             export_count: 0,
         };

@@ -243,6 +243,10 @@ args = ["-lm", "vendor/libgreet.a"]
 `lilac run` builds the program, then runs it with the arguments after
 `--` (`lilac run -- input.txt`), and exits with its code.
 
+`lilac profile` builds the program in release mode, runs it and says where
+its time went. After a change, `lilac profile --compare` says whether it
+made the program quicker ([chapter 14](docs/book/14-building.md)).
+
 ## iOS apps
 
 With an iOS target (`aarch64-apple-ios`, or `aarch64-apple-ios-simulator`

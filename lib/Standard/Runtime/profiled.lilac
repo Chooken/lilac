@@ -1,0 +1,183 @@
+// A program that `lilac profile` built records itself, and nobody has to change it for that. An
+// ordinary program has nothing of what is here.
+//
+// It is told in the environment which folder the profile goes to (`LILAC_PROFILE`), and which part of the time is
+// wanted: how many milliseconds after its beginning (`LILAC_PROFILE_AFTER`), and how many of them
+// (`LILAC_PROFILE_LENGTH`). When these are over the program ends, and when somebody presses Ctrl+C too.
+//
+// The profile is saved however the program ends, in a panic too. That thread may hold a lock then
+// that the saving needs, so another thread saves, and nobody waits for it forever.
+
+using Standard
+using Standard.Collections
+using Standard.Io as Io
+using Standard.Os as Os
+using Standard.Process as Process
+using Standard.Profiling as Profiling
+using Standard.Sync as Sync
+using Standard.Threads as Threads
+
+if @builtin.Build.is_profiled != 0x0 {
+    /// Windows calls it when somebody presses Ctrl+C or closes the console.
+    lilac_profile_interrupted: export function (kind: @bit32) is_handled: @bit32 {
+        profile_is_interrupted.set(true)
+
+        // Once this returns for a console that closes, the system ends the program.
+        if @i_greater_than_u_32(kind, 0x1) {
+            Threads.sleep(LONGEST_SAVE)
+        }
+
+        is_handled = 0x1
+    }
+
+    private {
+        /// 1000 looks a second. More would cost more than they say.
+        LOOKS: Int => 1000
+
+        /// How often it looks whether it is time to end, in milliseconds.
+        PATIENCE: Int => 20
+
+        /// How long a thread that ends the program waits for the profile, in milliseconds.
+        LONGEST_SAVE: Int => 20000
+
+        profile_is_interrupted: Sync.AtomicBool = Sync.AtomicBool.new(false)
+        profile_recording: Sync.Mutex[Optional[Profiling.Recording]] =
+            Sync.Mutex[Optional[Profiling.Recording]].new(.None)
+
+        /// 0 until somebody saves the profile, 1 while, and 2 after that.
+        save_state: @bit32 = 0x0
+
+        /// Called at the program's beginning.
+        begin_profile: function () nothing {
+            path: String = Process.environment_variable("LILAC_PROFILE") else {
+                return
+            }
+
+            // A program that this one starts has the same variable. The first one is meant, and
+            // only one can make the folder.
+            Io.create_folder(path) else {
+                return
+            }
+
+            Os.hold_interrupts(ref lilac_profile_interrupted)
+            Io.at_exit(ref save_profile)
+
+            if asked_time("LILAC_PROFILE_AFTER") == 0 {
+                start_profile()
+            }
+
+            // It runs the exit hooks when it ends the program, beside whatever the others do then, as
+            // the system does when it ends one. The check of globals would hold that against a program
+            // that is right without it, so it isn't told of this thread.
+            _watcher: Result[Os.Thread, Os.Error] = Os.unsafe_spawn_in_turn(
+                ref watch_profile,
+                @address_to_ptr(0x0),
+                Os.default_stack_size
+            )
+        }
+
+        asked_time: function (name: String) milliseconds: Int {
+            milliseconds = 0
+
+            if Process.environment_variable(name) -> text: String {
+                milliseconds = Int.parse(text) else {
+                    return
+                }
+            }
+        }
+
+        start_profile: function () nothing {
+            options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+            options.samples_per_second = LOOKS
+            recording: Profiling.Recording = Profiling.start_with(options)
+            profile_recording.lock().value() = .Some(@move(recording))
+        }
+
+        watch_profile: function (_nothing: ref unknown) nothing {
+            after: Int = asked_time("LILAC_PROFILE_AFTER")
+            length: Int = asked_time("LILAC_PROFILE_LENGTH")
+            passed: Int = 0
+            began: Int = Profiling.now()
+
+            loop if not is_interrupted() {
+                Threads.sleep(PATIENCE)
+                before: Int = passed
+                passed = (Profiling.now() - began) / 1000000
+
+                if before < after and passed >= after {
+                    start_profile()
+                }
+
+                if length > 0 and passed >= after + length {
+                    break
+                }
+            }
+
+            save_profile()
+            Process.exit(if is_interrupted() then 130 else 0)
+        }
+
+        is_interrupted: function () is_interrupted: Bool {
+            if Os.take_interrupt() {
+                profile_is_interrupted.set(true)
+            }
+
+            is_interrupted = profile_is_interrupted.get()
+        }
+
+        /// Saves the profile, or waits until another thread has.
+        save_profile: function () nothing {
+            if @atomic_compare_swap_32(ref save_state, 0x0, 0x1) == 0x0 {
+                // This one waits for it.
+                _saver: Result[Os.Thread, Os.Error] = Os.unsafe_spawn_in_turn(
+                    ref write_profile,
+                    @address_to_ptr(0x0),
+                    Os.default_stack_size
+                )
+            }
+
+            began: Int = Profiling.now()
+            loop if @atomic_load_32(ref save_state) != 0x2 {
+                if Profiling.now() - began > LONGEST_SAVE * 1000000 {
+                    return
+                }
+
+                Os.wait_on_address_timeout(ref save_state, 0x1, 0x5F5E100)
+            }
+        }
+
+        write_profile: function (_nothing: ref unknown) nothing {
+            write_what_is_recorded()
+            @atomic_store_32(ref save_state, 0x2)
+            Os.wake_all(ref save_state)
+        }
+
+        write_what_is_recorded: function () nothing {
+            path: String = Process.environment_variable("LILAC_PROFILE") else {
+                return
+            }
+
+            if profile_recording.lock().value().read() -> recording: readonly Profiling.Recording {
+                // To open a file can take longer than all that a small program does, and is no part of
+                // it. Who started the program sees when nothing is there.
+                bytes: List[Byte] = List[Byte].new()
+                in_memory: Io.ByteListWriter = Io.ByteListWriter.over(ref bytes)
+                recording.write_to(in_memory.writer()) else {
+                    return
+                }
+
+                file: Io.File = Io.File.create(path + "/program.profile") else {
+                    return
+                }
+
+                file.writer().write_bytes(bytes.get_unsafe_slice()) else {
+                    return
+                }
+            }
+        }
+    }
+} else {
+    private {
+        begin_profile: function () nothing {}
+    }
+}

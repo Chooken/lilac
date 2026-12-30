@@ -13,7 +13,7 @@ pub fn cmd_run(args: &[String]) -> ExitCode {
         Some(at) => (&args[..at], &args[at + 1..]),
         None => (args, &[][..]),
     };
-    let built = match build::build(ours, false, None) {
+    let built = match build::build(ours, build::Purpose::Use, None) {
         Ok(built) => built,
         Err(code) => return code,
     };

@@ -1,0 +1,67 @@
+// How long this program has worked, by the system's own count. Unlike what a clock on the wall says, it
+// doesn't depend on what else the computer does.
+
+using Standard.Os.Linux as Linux
+using Standard.Os.MacOs as MacOs
+using Standard.Os.Windows as Windows
+
+/// How long all threads of this program together have had a core, those that ended too: 0 where
+/// nobody says. In nanoseconds, or in ticks of [processor_ticks] where [counts_work_in_ticks] says so.
+process_work: function () work: @bit64 {
+    work = 0x0
+
+    match PLATFORM {
+        .Windows => {
+            work = windows_work()
+        }
+        .Linux => {
+            work = linux_clock(Linux.CLOCK_PROCESS_CPUTIME_ID)
+        }
+        .Darwin => {
+            work = MacOs.clock_gettime_nsec_np(MacOs.CLOCK_PROCESS_CPUTIME_ID)
+        }
+    }
+}
+
+/// Whether [process_work] is in ticks. Windows has a time too, but adds to it only 64 times a second,
+/// a whole step for whoever has the core just then.
+counts_work_in_ticks: function () is_in_ticks: Bool {
+    is_in_ticks = false
+
+    if PLATFORM == .Windows and @builtin.Target.arch == .X86_64 {
+        is_in_ticks = has_steady_ticks()
+    }
+}
+
+private {
+    windows_work: function () work: @bit64 {
+        work = 0x0
+        process: ref unknown = Windows.GetCurrentProcess()
+
+        if counts_work_in_ticks() {
+            Windows.QueryProcessCycleTime(process, ref work)
+            return
+        }
+
+        began: Windows.FILETIME = Windows.FILETIME { dwLowDateTime = 0x0, dwHighDateTime = 0x0 }
+        ended: Windows.FILETIME = began
+        in_system: Windows.FILETIME = began
+        in_program: Windows.FILETIME = began
+
+        if Windows.GetProcessTimes(
+            process,
+            ref began,
+            ref ended,
+            ref in_system,
+            ref in_program
+        ) != 0x0 {
+            // In steps of 100 nanoseconds.
+            work = @i_mul_64(@i_add_64(steps_of(in_system), steps_of(in_program)), 0x64)
+        }
+    }
+
+    steps_of: function (time: Windows.FILETIME) steps: @bit64 {
+        high: @bit64 = @bit_shift_left_64(@extend_zero(time.dwHighDateTime), 0x20)
+        steps = @bit_or_64(high, @extend_zero(time.dwLowDateTime))
+    }
+}

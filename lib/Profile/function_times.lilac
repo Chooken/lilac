@@ -40,7 +40,16 @@ FunctionTimes: structure {
 
     /// Those of a profile. It takes as long as reading the program's names does.
     of: function (profile: readonly SavedProfile) FunctionTimes =>
-        times_of(profile.timeline, profile.program.written_at)
+        times_of(profile.timeline, profile.program.written_at, "")
+
+    /// [FunctionTimes.of], with which of them are your own: those whose source is in `folder`, a whole
+    /// path. [FunctionTime.with_others] is then how long the threads worked for each of these in code
+    /// that isn't yours, which most of a program's time is often in. This is for people, so all places
+    /// in a file without names are one function here, called like the file.
+    of_folder: function (
+        profile: readonly SavedProfile,
+        folder: readonly String
+    ) FunctionTimes => times_of(profile.timeline, profile.program.written_at, folder)
 
     /// How much of the work took `nanos`, such as a function's [FunctionTime.own].
     share: function (self: readonly FunctionTimes, nanos: Int) Share =>
@@ -148,11 +157,20 @@ FunctionTime: structure {
     own: Int
     /// The same with all that it called. One that calls itself counts once.
     total: Int
+    /// Whether its source is in the folder that [FunctionTimes.of_folder] was told.
+    is_yours: Bool
+    /// The same as `total`, but only up to the next function of yours. Over all of yours that adds up to
+    /// all of the work that was for any of them. 0 when it isn't yours.
+    with_others: Int
     /// The function that it worked for longest by itself: the one that called it, or that it was
     /// inlined into. "" when nobody knows.
     caller: String
     /// How many nanoseconds of [FunctionTime.own] that was.
     own_for_caller: Int
+
+    /// Whether it stands for all of a file without names ([FunctionTimes.of_folder]).
+    is_whole_file: function (self: readonly FunctionTime) Bool =>
+        not self.file.is_empty() and self.name == file_name(self.file)
 }
 
 /// A part of the work, by samples. In an f-string it is `38.2% ±2.9`.
@@ -196,7 +214,8 @@ private {
 
     times_of: function (
         timeline: readonly Profiling.Timeline,
-        written_at: Int64
+        written_at: Int64,
+        folder: readonly String
     ) times: FunctionTimes {
         times = FunctionTimes {
             functions = List[FunctionTime].new()
@@ -242,8 +261,10 @@ private {
             index -= 1
         }
 
-        names: FunctionNames = FunctionNames.of(timeline, written_at)
+        names: FunctionNames = FunctionNames.of(timeline, written_at, folder)
         places: List[FunctionsAt] = List[FunctionsAt].new()
+        // For each call the function of yours that it is in, or that it was made for. -1 for none.
+        yours: List[Int] = List[Int].new()
 
         index = 0
 
@@ -255,12 +276,27 @@ private {
                 places.add(FunctionsAt { first = 0, count = 0 })
             }
 
+            caller: Int = timeline.calls.read(index).caller
+            around_yours: Int = if caller >= 0 then yours.get(caller) else -1
+            yours.add(names.innermost_yours(places.get(index), around_yours))
+
+            if yours.get(index) >= 0 {
+                names.functions.get(yours.get(index)).with_others += own.get(index)
+            }
+
             if own.get(index) > 0 {
                 call: Profiling.SampledCall = timeline.calls.read(index)
                 around: Optional[FunctionsAt] = .None
 
-                if call.caller >= 0 {
-                    around = .Some(places.get(call.caller))
+                // Who asked a file without names says more than which file did.
+                caller = call.caller
+
+                loop if caller >= 0 and names.is_whole_file(places.get(caller)) {
+                    caller = timeline.calls.read(caller).caller
+                }
+
+                if caller >= 0 {
+                    around = .Some(places.get(caller))
                 }
 
                 names.add_own(places.get(index), around, call.file, own.get(index))
@@ -353,10 +389,13 @@ private {
         nameless: Map[String, Int]
         /// How long one function worked for another, by the numbers of both.
         for_callers: Map[Int, Int]
+        /// Where the functions of yours are from, with one kind of slash. "" for nowhere.
+        folder: String
 
         of: function (
             timeline: readonly Profiling.Timeline,
-            written_at: Int64
+            written_at: Int64,
+            folder: readonly String
         ) names: FunctionNames {
             names = FunctionNames {
                 functions = List[FunctionTime].new()
@@ -367,6 +406,7 @@ private {
                 known = Map[String, FunctionsAt].new()
                 nameless = Map[String, Int].new()
                 for_callers = Map[Int, Int].new()
+                folder = as_folder(folder)
             }
 
             places: Map[String, Int] = Map[String, Int].new()
@@ -414,6 +454,10 @@ private {
             self.known.add(key, found)
         }
 
+        /// Whether all places in that file without names are one function.
+        is_whole_file: function (self: readonly FunctionNames, place: FunctionsAt) Bool =>
+            place.count == 1 and self.functions.read(self.numbers.read(place.first)).is_whole_file()
+
         named: function (self, file: Int, place: CodePlace) number: Int {
             opened: ref OpenFile = ref self.files.get(file)
 
@@ -425,13 +469,16 @@ private {
             number = self.functions.get_count()
             opened.functions.add(place.name, number)
             symbols: ref Symbols = ref opened.symbols.get_ref_unchecked()
+            source: String = symbols.file_path(place)
 
             self.functions.add(FunctionTime {
                 name = symbols.name(place.name)
                 file = opened.path
-                source = symbols.file_path(place)
+                source = source
                 own = 0
                 total = 0
+                is_yours = is_in(source, self.folder)
+                with_others = 0
                 caller = ""
                 own_for_caller = 0
             })
@@ -443,7 +490,9 @@ private {
 
             if file >= 0 {
                 path = self.files.get(file).path
-                name = $"{file_name(path)}+{name}"
+                name =
+                    if self.folder.is_empty() then $"{file_name(path)}+{name}"
+                    else file_name(path)
             }
 
             // Two files can be called the same.
@@ -463,9 +512,36 @@ private {
                 source = ""
                 own = 0
                 total = 0
+                is_yours = false
+                with_others = 0
                 caller = ""
                 own_for_caller = 0
             })
+        }
+
+        /// The first of yours at `place`, from the deepest one outwards, or else `around`. A closure is
+        /// part of the function that it is written in: it is only named when nothing of yours is
+        /// around it, as on a thread.
+        innermost_yours: function (self, place: FunctionsAt, around: Int) number: Int {
+            closure: Int = -1
+
+            index: Int = place.first
+            loop if index < place.first + place.count {
+                found: Int = self.numbers.get(index)
+
+                if self.functions.get(found).is_yours {
+                    if self.functions.get(found).name != "closure" {
+                        number = found
+                        return
+                    }
+
+                    closure = found
+                }
+
+                index += 1
+            }
+
+            number = if around >= 0 then around else closure
         }
 
         /// `around` is where the call to `place` was.
@@ -594,6 +670,28 @@ private {
     /// Two numbers of functions are one number: the first times this, and the second. There are
     /// never so many functions.
     PAIRS: Int => 2147483648
+
+    /// `path` with one kind of slash, and one at its end.
+    as_folder: function (path: readonly String) folder: String {
+        folder = one_kind_of_slash(path)
+
+        if not folder.is_empty() and not folder.ends_with("/") {
+            folder.add("/")
+        }
+    }
+
+    /// Windows takes both slashes, and letters in both cases.
+    one_kind_of_slash: function (path: readonly String) text: String {
+        text = path
+
+        if path.contains("\\") or path.contains(":") {
+            text.replace("\\", "/")
+            text = text.lowercased()
+        }
+    }
+
+    is_in: function (source: readonly String, folder: readonly String) Bool =>
+        not folder.is_empty() and one_kind_of_slash(source).starts_with(folder)
 
     zeros: function (count: Int) numbers: List[Int] {
         numbers = List[Int].new()

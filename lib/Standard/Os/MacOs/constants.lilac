@@ -118,6 +118,9 @@ WNOHANG: @bit32 => 0x1
 // Signals.
 SIGHUP: @bit32 => 0x1
 SIGINT: @bit32 => 0x2
+
+/// `pthread_sigmask` adds a set of signals to those that a thread keeps from itself.
+SIG_BLOCK: @bit32 => 0x1
 SIGQUIT: @bit32 => 0x3
 SIGILL: @bit32 => 0x4
 SIGTRAP: @bit32 => 0x5

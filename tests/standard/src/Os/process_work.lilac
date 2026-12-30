@@ -1,0 +1,35 @@
+// How long the program worked, by the system's count.
+
+using Standard
+using Standard.Os as Os
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Standard.Threads
+
+/// Works until a thread that has a core all the time would have had it for `nanos`.
+spin: function (nanos: Int) nothing {
+    began: Int = Profiling.now()
+    loop if Profiling.now() - began < nanos {}
+}
+
+Spinner: structure {
+    run: function (self) nothing { spin(50000000) }
+}
+
+test "work goes on while a thread works, and hardly while all sleep" {
+    before: Uint64 = Os.process_work()
+    expect(before > 0)
+    sleep(100)
+    asleep: Uint64 = (Os.process_work() as Uint64) - before
+
+    before = Os.process_work()
+    thread: Thread[Spinner] = Thread[Spinner].start(Spinner {})
+    thread.join()
+    awake: Uint64 = (Os.process_work() as Uint64) - before
+
+    // The thread has ended, and counts all the same.
+    expect(awake > 0)
+
+    // On a full computer the thread has a core for a part of the time only.
+    expect_with(awake > asleep, $"{awake} at work, {asleep} asleep")
+}

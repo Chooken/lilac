@@ -7,6 +7,7 @@ use std::num::NonZero;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::OnceLock;
 
 /// Builds `source` (a file or a project folder) as `exe` with `lilac build
 /// --libc`, `Standard` mounted for the platform hooks and `clang` as the
@@ -61,6 +62,12 @@ pub fn clang() -> Option<PathBuf> {
 /// tree's `lld` as `bin/lld`, under cargo's test scratch folder (a build
 /// writes its own import stubs). `None` when the LLVM tree has no `lld`.
 pub fn sysroot() -> Option<PathBuf> {
+    // Once in each test binary: its tests run at the same time.
+    static SYSROOT: OnceLock<Option<PathBuf>> = OnceLock::new();
+    SYSROOT.get_or_init(make_sysroot).clone()
+}
+
+fn make_sysroot() -> Option<PathBuf> {
     let prefix = std::env::var_os("LLVM_SYS_181_PREFIX")?;
     let lld_name = format!("lld{}", std::env::consts::EXE_SUFFIX);
     let lld = Path::new(&prefix).join("bin").join(&lld_name);

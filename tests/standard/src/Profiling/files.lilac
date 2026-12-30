@@ -193,6 +193,8 @@ ReadProfile: structure {
                     profile.nanos_per_tick = input.float64() else fail
                     _now: Uint64 = input.uint64() else fail
                     _date: Uint64 = input.uint64() else fail
+                    worked: Int = input.int() else fail
+                    expect(worked > 0)
                 }
                 3 => {
                     profile.read_names(ref input) else fail

@@ -1,0 +1,348 @@
+// Whether two versions of a program differ, by several runs of each.
+//
+// The runs go in turn, so whatever else the computer does meets both, and each pair of runs is one
+// answer: how much longer the second version took. How long the threads worked is what the system
+// counted. Samples miss some of it on a computer that is full: they say how it is shared out.
+//
+// What all pairs say together of a function has a margin by Student's t. One question asked a hundred
+// times is wrong five times when it is wrong once in twenty, so with many functions each has to be
+// surer. Ranks, as in `change.lilac`, can't be that sure with ten runs.
+
+using Standard
+using Standard.Collections
+using Standard.Profiling as Profiling
+
+/// Two versions of a program, side by side: [Comparison.add] takes a run of each, and
+/// [Comparison.finish] says what they tell together.
+///
+///     comparison: Comparison = Comparison.new("C:/search/src")
+///     // For each pair of runs, with the older version first:
+///     comparison.add(before, after)
+///
+///     changes: Changes = comparison.finish()
+///     if changes.worked.is_sure() {
+///         print_line($"The threads worked for {changes.worked.after} ns: {changes.worked}.")
+///     }
+Comparison: structure {
+    private {
+        folder: String
+        lengths: Pairs
+        worked: Pairs
+        memory: Pairs
+        middle_frames: Pairs
+        slow_frames: Pairs
+        /// Whether every run had frames.
+        has_frames: Bool
+        /// By the name of each function of yours, or by what stands for all others.
+        functions: Map[String, Pairs]
+        count: Int
+    }
+
+    /// Without a run yet. `folder` has the sources of your own functions, as for
+    /// [FunctionTimes.of_folder].
+    new: function (folder: String) Comparison => Comparison {
+        folder = folder
+        lengths = Pairs.new()
+        worked = Pairs.new()
+        memory = Pairs.new()
+        middle_frames = Pairs.new()
+        slow_frames = Pairs.new()
+        has_frames = true
+        functions = Map[String, Pairs].new()
+        count = 0
+    }
+
+    /// A run of each version, which came one right after the other.
+    add: function (self, before: readonly SavedProfile, after: readonly SavedProfile) nothing {
+        self.add_run(before, false)
+        self.add_run(after, true)
+        self.count += 1
+    }
+
+    /// How many pairs of runs there are.
+    get_count: function (self: readonly Comparison) Int => self.count
+
+    /// What they say together. With fewer than six pairs nothing is sure.
+    finish: function (self) changes: Changes {
+        changes = Changes {
+            count = self.count
+            length = self.lengths.change()
+            worked = self.worked.change()
+            memory = self.memory.change()
+            middle_frame = .None
+            slow_frame = .None
+            functions = List[FunctionChange].new()
+        }
+
+        if self.has_frames and self.count > 0 {
+            changes.middle_frame = .Some(self.middle_frames.change())
+            changes.slow_frame = .Some(self.slow_frames.change())
+        }
+
+        // Those too small to be told of ask no question.
+        least: Float = changes.worked.before.max(changes.worked.after) * SMALLEST_CHANGE
+        questions: Int = 0
+
+        pairs: MapIterator[String, Pairs] = self.functions.iterator()
+        loop if pairs.next() -> function_pair: KeyValue[String, Pairs] {
+            if function_pair.value.is_as_large(self.count, least) {
+                questions += 1
+            }
+        }
+
+        pairs = self.functions.iterator()
+
+        loop if pairs.next() -> function_pair: KeyValue[String, Pairs] {
+            if function_pair.value.is_as_large(self.count, least) {
+                changes.functions.add(FunctionChange {
+                    name = function_pair.key
+                    time = function_pair.value.difference(self.count, questions)
+                })
+            }
+        }
+
+        changes.functions.sort_by((a, b) =>
+                a.time.change().abs() > b.time.change().abs())
+    }
+
+    private {
+        add_run: function (self, profile: readonly SavedProfile, is_after: Bool) nothing {
+            times: FunctionTimes = FunctionTimes.of_folder(profile, self.folder)
+            timeline: readonly Profiling.Timeline = ref profile.timeline
+            self.lengths.set(self.count, is_after, (timeline.end - timeline.start) as Float)
+
+            // A game draws as long as somebody plays, so its work is counted by the frame.
+            frames: Profiling.SpreadOfTimes = timeline.report().frames
+            shared: Float = 1.0
+
+            if frames.count > 0 {
+                shared = frames.count as Float
+                self.middle_frames.set(self.count, is_after, frames.middle as Float)
+                self.slow_frames.set(self.count, is_after, frames.slow as Float)
+            } else {
+                self.has_frames = false
+            }
+
+            // With no samples there is nothing to share out.
+            worked: Float = profile.program.worked.get_or(times.worked) as Float
+            nanos: Float = worked / times.worked.max(1) as Float / shared
+            self.worked.set(self.count, is_after, worked / shared)
+            self.memory.set(self.count, is_after, most_owned(profile) as Float)
+            others: Int = times.worked
+
+            times.functions.view().for_each((time) {
+                if time.with_others > 0 {
+                    others -= time.with_others
+                    self.add_time(time.name, is_after, time.with_others as Float * nanos)
+                }
+            })
+
+            self.add_time(NOT_YOURS, is_after, others as Float * nanos)
+        }
+
+        add_time: function (self, name: String, is_after: Bool, nanos: Float) nothing {
+            if self.functions.get(name) -> known: ref Pairs {
+                known.set(self.count, is_after, nanos)
+                return
+            }
+
+            pairs: Pairs = Pairs.new()
+            pairs.set(self.count, is_after, nanos)
+            self.functions.add(name, pairs)
+        }
+    }
+}
+
+/// What changed from one version to the other. Times are nanoseconds, and of one frame in a program
+/// that says when frames begin ([Profiling.begin_frame]).
+Changes: structure {
+    /// How many pairs of runs that is from.
+    count: Int
+    /// From the beginning to the end.
+    length: Change
+    /// How long all threads worked together.
+    worked: Change
+    /// The most memory that the process owned, in bytes.
+    memory: Change
+    /// How long the middle frame took, and the slowest of a hundred. None without frames.
+    middle_frame: Optional[Change]
+    slow_frame: Optional[Change]
+    /// Your functions, each with what it had others do ([FunctionTime.with_others]), the one that changed
+    /// most first. All of them together, and [NOT_YOURS], are `worked`. Those of less than a hundredth of
+    /// that are left out.
+    functions: List[FunctionChange]
+}
+
+/// A function in both versions. One that only one of them has took no time in the other.
+FunctionChange: structure {
+    name: String
+    time: Difference
+}
+
+/// The name that stands for all work that was for no function of yours, such as a driver's threads.
+NOT_YOURS: String => "(none of your functions)"
+
+/// How long a function took in both versions, by the mean of all runs.
+Difference: structure {
+    before: Float
+    after: Float
+    /// How far the true change may be from [Difference.change], on either side: in 95 of 100
+    /// comparisons it is no further, for all that is compared together.
+    margin: Float
+
+    /// How much larger it became: below 0 it is smaller.
+    change: function (self: readonly Difference) Float => self.after - self.before
+
+    /// Whether it changed: by more than chance does, and by a hundredth or more of `whole`. A program that is
+    /// built again can be a little quicker or slower by where its code came to lie, so less than that
+    /// says nothing about what was changed in it.
+    is_sure_of: function (self: readonly Difference, whole: Float) Bool =>
+        self.change().abs() > self.margin and self.change().abs() >= whole * SMALLEST_CHANGE
+
+    /// `change` and `margin` as parts of `whole`: `-14.1% ±1.0`.
+    share_of: function (self: readonly Difference, whole: Float) text: String {
+        // Nothing can't become so many times as much.
+        divisor: Float = if whole > 0.0 then whole else 1.0
+        change: Float = self.change() * 100.0 / divisor
+        margin: Float = self.margin * 100.0 / divisor
+        sign: String = if change > 0.0 then "+" else ""
+        text = $"{sign}{change.fixed(1)}% ±{margin.fixed(1)}"
+    }
+}
+
+private {
+    most_owned: function (profile: readonly SavedProfile) bytes: Int {
+        bytes = 0
+
+        if profile.memory.read() -> memory: readonly Profiling.MemoryReport {
+            if memory.owned.get() -> owned: Profiling.MemoryAmount {
+                bytes = owned.now
+
+                if owned.most.get() -> most: Int {
+                    bytes = most
+                }
+            }
+        }
+    }
+
+    /// A number of each run, 0 where a run says none.
+    Pairs: structure {
+        before: List[Float]
+        after: List[Float]
+
+        new: function () Pairs => Pairs { before = List[Float].new(), after = List[Float].new() }
+
+        /// Adds to what is there: two functions can have one name.
+        set: function (self, index: Int, is_after: Bool, value: Float) nothing {
+            list: ref List[Float] = ref self.before
+
+            if is_after {
+                list = ref self.after
+            }
+
+            loop if list.get_count() <= index {
+                list.add(0.0)
+            }
+
+            list.get(index) += value
+        }
+
+        is_as_large: function (self: readonly Pairs, count: Int, least: Float) Bool =>
+            mean(self.before, count) >= least or mean(self.after, count) >= least
+
+        change: function (self: readonly Pairs) Change => Change.of(self.before, self.after)
+
+        /// `questions` is how many differences are looked at together.
+        difference: function (
+            self: readonly Pairs,
+            count: Int,
+            questions: Int
+        ) difference: Difference {
+            before: Float = mean(self.before, count)
+            after: Float = mean(self.after, count)
+            difference = Difference { before = before, after = after, margin = Float.INFINITY }
+
+            if count < 2 {
+                return
+            }
+
+            squares: Float = 0.0
+
+            index: Int = 0
+            loop if index < count {
+                off: Float = value_at(self.after, index) - value_at(self.before, index)
+                off -= after - before
+                squares += off * off
+                index += 1
+            }
+
+            error: Float = Float.sqrt(squares / (count - 1) as Float / count as Float)
+            difference.margin = error * t_limit(count - 1, 0.05 / questions.max(1) as Float)
+        }
+    }
+
+    value_at: function (values: readonly List[Float], index: Int) Float =>
+        if index < values.get_count() then values.read(index) else 0.0
+
+    mean: function (values: readonly List[Float], count: Int) mean: Float {
+        sum: Float = 0.0
+
+        values.view().for_each((value) {
+            sum += value
+        })
+
+        mean = if count > 0 then sum / count as Float else 0.0
+    }
+
+    /// How many standard errors a mean of `freedom + 1` numbers may be off, on either side, for that to
+    /// happen by chance no more often than `chance`: Student's t.
+    t_limit: function (freedom: Int, chance: Float) limit: Float {
+        low: Float = 0.0
+
+        high: Float = 1.0
+        loop if t_outside(freedom, high) > chance {
+            high *= 2.0
+        }
+
+        tries: Int = 0
+        loop if tries < 60 {
+            limit = (low + high) / 2.0
+
+            if t_outside(freedom, limit) > chance {
+                low = limit
+            } else {
+                high = limit
+            }
+
+            tries += 1
+        }
+
+        limit = high
+    }
+
+    /// How often it is further off than `t`. With whole numbers it is a finite sum (Abramowitz and
+    /// Stegun, 26.7.3 and 26.7.4).
+    t_outside: function (freedom: Int, t: Float) chance: Float {
+        angle: Float = Float.atan(t / Float.sqrt(freedom as Float))
+        cosine: Float = Float.cos(angle)
+        square: Float = cosine * cosine
+        is_odd: Bool = freedom % 2 == 1
+        term: Float = if is_odd then cosine else 1.0
+        sum: Float = 0.0
+
+        step: Int = if is_odd then 3 else 2
+        loop if step <= freedom {
+            sum += term
+            term *= square * (step - 1) as Float / step as Float
+            step += 2
+        }
+
+        inside: Float = Float.sin(angle) * sum
+
+        if is_odd {
+            inside = (angle + inside) * 2.0 / Float.PI
+        }
+
+        chance = 1.0 - inside
+    }
+}

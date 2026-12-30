@@ -42,6 +42,7 @@ Records count in ticks of some clock that never goes back. This section says how
 | 8 | nanoseconds for one tick, a float |
 | 8 | the ticks when somebody looked |
 | 8 | about that moment as a date, in nanoseconds since 1970 |
+| 8 | how many nanoseconds all threads together had a core in between, by the system's count, -1 where it doesn't say. Older files end before this |
 
 **Leave out every record after the moment somebody looked.** The threads went on meanwhile. A thread can change its log, so later records don't fit
 together: one can miss the end of a part that another log shows was over.

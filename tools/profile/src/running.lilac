@@ -1,0 +1,127 @@
+// Running a program that records itself (`Standard`'s `Runtime/profiled.lilac` is the other side).
+
+using Standard.Os as Os
+using Standard.Process
+using Standard.Sync as Sync
+using Standard.Terminal as Terminal
+using Profile
+
+/// Windows calls it when somebody presses Ctrl+C. This program goes on, since the one that it runs
+/// ends then and leaves its profile.
+lilac_profile_waits: export function (kind: @bit32) is_handled: @bit32 {
+    is_stopped.set(true)
+    is_handled = if kind == 0x0 or kind == 0x1 then 0x1 else 0x0
+}
+
+/// How a program ends that somebody ended with Ctrl+C. A shell can keep that from this one, so the code
+/// says it for sure.
+INTERRUPTED: Int32 => 130
+
+/// Whether somebody pressed Ctrl+C.
+was_stopped: function () was_stopped: Bool {
+    if Os.take_interrupt() {
+        is_stopped.set(true)
+    }
+
+    was_stopped = is_stopped.get()
+}
+
+/// Has Ctrl+C end the program that is run, and not this one.
+wait_for_programs: function () nothing {
+    Os.hold_interrupts(ref lilac_profile_waits)
+}
+
+/// One run of a program.
+Run: structure {
+    /// What it noted of itself.
+    profile: SavedProfile
+    /// How it ended: 0 says it worked.
+    code: Int32
+
+    /// Runs `program` as `options` say, and keeps its profile at `place`. What it prints is lost when
+    /// it is to be quiet.
+    of: function (
+        program: readonly String,
+        options: readonly Options,
+        place: readonly String,
+        is_quiet: Bool
+    ) run: Run else problem: String {
+        folder: String = $"{options.folder}/running"
+        left: String = $"{folder}/program.profile"
+        prepare(options.folder, folder, left) else fail
+
+        command: Command = Command.new(program, options.arguments)
+        command.set_variable("LILAC_PROFILE", folder)
+        command.set_variable("LILAC_PROFILE_AFTER", $"{options.after}")
+        command.set_variable("LILAC_PROFILE_LENGTH", $"{options.length}")
+
+        if is_quiet {
+            command.output = .Discard
+        }
+
+        result: ProgramResult = command.run() else -> error: CommandError {
+            problem = $"{error}"
+            fail
+        }
+
+        // A program can leave the terminal as it needs it, when it is ended from outside.
+        Terminal.flush()
+
+        if not exists(left) {
+            problem = $"`{program}` ended with code {result.code} and left no profile. {why_nothing(result.code)}"
+            fail
+        }
+
+        rename(left, place) else -> error: Error {
+            problem = $"`{place}` can't be written: {error}"
+            fail
+        }
+
+        profile: SavedProfile = SavedProfile.load(place) else -> error: ProfileError {
+            problem = $"the profile of `{program}` can't be read: {error}"
+            fail
+        }
+
+        run = Run { profile = @move(profile), code = result.code }
+    }
+}
+
+private {
+    is_stopped: Sync.AtomicBool = Sync.AtomicBool.new(false)
+
+    /// Makes the folder that profiles are kept in, and takes away what a run before left that didn't
+    /// end well. The program makes its own.
+    prepare: function (
+        folder: readonly String,
+        running: readonly String,
+        left: readonly String
+    ) nothing else problem: String {
+        if exists(left) {
+            remove_file(left) else -> error: Error {
+                problem = $"`{left}` can't be removed: {error}"
+                fail
+            }
+        }
+
+        if exists(running) {
+            remove_folder(running) else -> error: Error {
+                problem = $"`{running}` can't be removed: {error}"
+                fail
+            }
+        }
+
+        create_folder(folder) else -> error: Error {
+            if error == .AlreadyExists {
+                return
+            }
+
+            problem = $"`{folder}` can't be made: {error}"
+            fail
+        }
+    }
+
+    why_nothing: function (code: Int32) String =>
+        if code == 0
+            then "Did it end by a call of C's or the system's own? Only a program whose runtime is `Standard`, and that ends by `main` or `Process.exit`, can write one."
+        else "It crashed, or was ended from outside."
+}

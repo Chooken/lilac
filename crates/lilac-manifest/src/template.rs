@@ -78,6 +78,19 @@ pub struct Fill<'a> {
     pub libraries: &'a [String],
 }
 
+/// Bundled libraries that few programs need, and what for. A new project has them as
+/// comments: every library that is mounted is checked.
+const SELDOM_NEEDED: [(&str, &str); 1] = [("Profile", "for programs that read profiles")];
+
+/// The line that mounts a bundled library.
+fn mount(library: &str) -> String {
+    let line = format!("{library} = {{ bundled = true }}");
+    match SELDOM_NEEDED.iter().find(|(name, _)| *name == library) {
+        Some((_, what)) => format!("# {line} # {what}"),
+        None => line,
+    }
+}
+
 /// `text` with its placeholders filled in.
 #[must_use]
 pub fn fill(text: &str, fill: &Fill<'_>) -> String {
@@ -96,7 +109,7 @@ pub fn fill(text: &str, fill: &Fill<'_>) -> String {
             } else {
                 fill.libraries
                     .iter()
-                    .map(|library| format!("{library} = {{ bundled = true }}"))
+                    .map(|library| mount(library))
                     .collect()
             };
             out.push_str(&mounts.join(if end.is_empty() { "\n" } else { end }));

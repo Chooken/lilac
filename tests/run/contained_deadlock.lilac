@@ -3,7 +3,7 @@
 // expect-stdout: 5 panics later
 // build-arg: --stack-traces=off
 // expect-stderr: panic: deadlock: this thread waits for another one, and there is none left to end the wait
-// expect-stderr:   at Standard.Os.report_deadlock (Standard/Os/deadlock.lilac:104:13)
+// expect-stderr:   at Standard.Os.report_deadlock (Standard/Os/deadlock.lilac:105:13)
 // expect-stderr:   (stack trace disabled; build with --stack-traces=on)
 // A Debug build notices a deadlock in a contained thread, which ends only that
 // one, and still counts the threads right after some have ended by a panic.

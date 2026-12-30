@@ -1,0 +1,68 @@
+// Ctrl+C in a terminal, for a program that wants to end in its own way: it goes on, and asks now and
+// then whether somebody pressed it.
+//
+// Linux and macOS send a signal, which every thread keeps from itself here, so that it waits until
+// somebody takes it. No handler runs, so nothing is limited to what a handler may do. Windows calls
+// a function on a thread of its own, which has to be an `export` of the program's.
+
+using Standard.Os.Linux as Linux
+using Standard.Os.MacOs as MacOs
+using Standard.Os.Windows as Windows
+
+/// Keeps Ctrl+C from ending the program. Call it before other threads start, since each has from its
+/// beginning what the one that started it had. Programs that this one starts on Linux and macOS
+/// keep it from themselves too, unless they say otherwise.
+///
+/// Windows calls `handler` with 0 for Ctrl+C. It answers 1 when the program is to go on. The others
+/// call nobody: see [take_interrupt].
+hold_interrupts: function (
+    handler: ref export function (kind: @bit32) @bit32
+) nothing {
+    match PLATFORM {
+        .Windows => Windows.SetConsoleCtrlHandler(handler as ref unknown, 0x1)
+        .Linux => {
+            set: @bit64 = INTERRUPT
+            Linux.rt_sigprocmask(Linux.SIG_BLOCK, ref set as ref unknown, null(), 0x8)
+        }
+        .Darwin => {
+            set: @bit32 = @truncate(INTERRUPT)
+            MacOs.pthread_sigmask(MacOs.SIG_BLOCK, ref set, null())
+        }
+    }
+}
+
+/// Whether somebody pressed Ctrl+C since the last time, after [hold_interrupts]. It doesn't wait. Never
+/// on Windows, where the handler knows.
+take_interrupt: function () was_pressed: Bool {
+    was_pressed = false
+
+    match PLATFORM {
+        .Windows => {}
+        .Linux => {
+            set: @bit64 = INTERRUPT
+            none: Linux.Timespec = Linux.Timespec { tv_sec = 0x0, tv_nsec = 0x0 }
+            taken: @bit_native = Linux.rt_sigtimedwait(
+                ref set as ref unknown,
+                null(),
+                ref none as ref unknown,
+                0x8
+            )
+            was_pressed = not Linux.is_error(taken)
+        }
+        .Darwin => {
+            waiting: @bit32 = 0x0
+            MacOs.sigpending(ref waiting)
+            set: @bit32 = @truncate(INTERRUPT)
+
+            if @bit_and_32(waiting, set) != 0x0 {
+                signal: @bit32 = 0x0
+                was_pressed = MacOs.sigwait(ref set, ref signal) == 0x0
+            }
+        }
+    }
+}
+
+private {
+    /// The set of signals that has `SIGINT` alone, which is number 2.
+    INTERRUPT: @bit64 => 0x2
+}

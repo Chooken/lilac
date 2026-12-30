@@ -504,6 +504,7 @@ user code. Its names are always written qualified:
 @builtin.Build.nan_checks: @bit8          // whether a calculation that makes a NaN from numbers is to panic (`build.nan-checks`; by default, in Debug alone)
 @builtin.Build.runtime_checks: @bit8      // 0x0 in `release-unsafe`, which leaves out the checks for mistakes (`@check_failed`)
 @builtin.Build.frame_pointers: @bit8      // whether every function keeps where its caller is (`build.frame-pointers`; off unless asked for)
+@builtin.Build.is_profiled: @bit8         // 0x1 in a program that `lilac profile` builds, so that its runtime records it
 @builtin.Build.fingerprint: @bit64        // a hash of the compiler's version, the target, the processor, libc, the mode, the overflow and NaN checks and every mounted library's sources
 @builtin.Build.export_count: @bit_native  // how many `export`s the program and its libraries declare, in every arm
 ```

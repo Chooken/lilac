@@ -2,6 +2,7 @@
 
 using Standard
 using Standard.Collections
+using Standard.Os as Os
 using Standard.Threads as Threads
 
 private {
@@ -31,6 +32,9 @@ private {
 
         /// Records after this moment don't count.
         now: Moment
+
+        /// How many nanoseconds the program had a core until then: none where the system doesn't say.
+        worked: Optional[Int]
         blocks_given_up: Int
         lost_records: Int
 
@@ -49,6 +53,7 @@ private {
                 threads = List[SeenThread].new()
                 scale = TickScale { began = seen.began, nanos_per_tick = 1.0 }
                 now = seen.began
+                worked = .None
                 blocks_given_up = 0
                 lost_records = 0
                 memory = 0
@@ -77,6 +82,7 @@ private {
             }
 
             snapshot.scale = TickScale.between(seen.began, snapshot.now)
+            snapshot.worked = work_since(seen.work_before, snapshot.scale)
 
             // With the blocks, so that every thread that wrote to one of them is there.
             first_thread: @bit_native = threads().first
@@ -157,6 +163,17 @@ private {
 
                 self.threads.sort_by((a, b) => @i_less_than_u_32(a.number, b.number))
             }
+        }
+    }
+
+    work_since: function (before: @bit64, scale: TickScale) worked: Optional[Int] {
+        worked = .None
+        now: @bit64 = Os.process_work()
+
+        if now != 0x0 {
+            passed: Float64 = (now as Uint64).saturating_subtract(before) as Float64
+            length: Float64 = if Os.counts_work_in_ticks() then scale.nanos_per_tick else 1.0
+            worked = .Some((passed * length).to_int_truncated())
         }
     }
 

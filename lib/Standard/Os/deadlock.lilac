@@ -22,8 +22,9 @@ expect_outside_threads: function () nothing {
 }
 
 private {
-    /// Whether a deadlock can be told: `thread_start` is the one export.
-    CAN_CHECK: @bit8 => @builtin.Build.mode == .Debug and @builtin.Build.export_count == 0x1
+    /// Whether a deadlock can be told: its exports are `thread_start` and
+    /// `Runtime`'s for `lilac profile`.
+    CAN_CHECK: @bit8 => @builtin.Build.mode == .Debug and @builtin.Build.export_count == 0x2
 
     has_outside_threads: @bit32 = 0x0
     /// Threads that have started and not finished, the main one too.

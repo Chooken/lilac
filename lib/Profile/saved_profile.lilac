@@ -75,6 +75,10 @@ ProgramFacts: structure {
     cores: Int
     /// When it was written, in nanoseconds since 1970 began.
     written_at: Int64
+    /// How many nanoseconds all threads together had a core while it was recorded, as the system
+    /// counted: with the profiler's own thread, and right on a computer that is full too, where
+    /// samples miss some. None where the system doesn't say.
+    worked: Optional[Int]
 
     UNKNOWN: ProgramFacts => ProgramFacts {
         system = ""
@@ -83,6 +87,7 @@ ProgramFacts: structure {
         fingerprint = 0
         cores = 0
         written_at = 0
+        worked = .None
     }
 }
 

@@ -1,0 +1,264 @@
+// What one run says, in words.
+
+using Standard.Profiling as Profiling
+using Standard.Terminal as Terminal
+using Profile
+using Profile.Formats
+
+/// Says where the time and the memory went.
+tell: function (options: readonly Options, run: readonly Run) nothing {
+    profile: readonly SavedProfile = ref run.profile
+    times: FunctionTimes = FunctionTimes.of_folder(profile, options.source)
+
+    print_line("")
+    tell_length(options, run, times)
+    tell_your_functions(options, times)
+    tell_functions(times)
+    tell_parts(profile.timeline)
+
+    if profile.memory.read() -> memory: readonly Profiling.MemoryReport {
+        tell_memory(memory)
+    }
+
+    tell_advice(profile, times)
+}
+
+private {
+    /// How many functions are shown: what comes after them is seldom worth a look.
+    MOST_FUNCTIONS: Int => 12
+
+    MOST_PARTS: Int => 15
+
+    /// The widest name.
+    MOST_WIDTH: Int => 48
+
+    tell_length: function (
+        options: readonly Options,
+        run: readonly Run,
+        times: readonly FunctionTimes
+    ) nothing {
+        timeline: readonly Profiling.Timeline = ref run.profile.timeline
+        threads: Int = count_working(timeline, times.worked)
+        length: Int = timeline.end - timeline.start
+        // The system counts right on a computer that is full too.
+        worked: Int = run.profile.program.worked.get_or(times.worked)
+        print($"{options.name()} ran for {time_text(length)}")
+
+        if run.code != 0 and run.code != INTERRUPTED {
+            print($", and ended with code {run.code}")
+        }
+
+        if threads == 0 {
+            print_line($". It worked for {time_text(worked)}, too short to say where.")
+        } else {
+            print_line($". Its {threads_text(threads)} worked for {time_text(worked)}.")
+        }
+    }
+
+    /// How many threads did a hundredth of the work or more. A system starts some of its own.
+    count_working: function (timeline: readonly Profiling.Timeline, worked: Int) count: Int {
+        each: List[Int] = List[Int].new()
+
+        timeline.tracks.view().for_each((_track) {
+            each.add(0)
+        })
+
+        timeline.samples.view().for_each((sample) {
+            each.get(sample.track) += sample.length
+        })
+
+        count = 0
+
+        each.view().for_each((nanos) {
+            if nanos > 0 and nanos * 100 >= worked {
+                count += 1
+            }
+        })
+    }
+
+    threads_text: function (count: Int) String =>
+        if count == 1 then "one thread" else $"{count} threads together"
+
+    /// How long each of the program's own functions took with what it had others do.
+    tell_your_functions: function (
+        options: readonly Options,
+        times: readonly FunctionTimes
+    ) nothing {
+        yours: List[Int] = List[Int].new()
+        width: Int = 8
+
+        index: Int = 0
+        loop if index < times.functions.get_count() {
+            if is_worth_showing(times, times.functions.read(index).with_others) {
+                yours.add(index)
+            }
+
+            index += 1
+        }
+
+        yours.sort_by((a, b) =>
+                times.functions.read(a).with_others > times.functions.read(b).with_others)
+
+        loop if yours.get_count() > MOST_FUNCTIONS {
+            yours.remove(yours.get_count() - 1)
+        }
+
+        yours.view().for_each((index) {
+            width = width.max(width_of(shown_name(times.functions.read(index).name)))
+        })
+
+        if yours.get_count() == 0 {
+            return
+        }
+
+        width = width.min(MOST_WIDTH)
+        heading(
+            $"Where the time went in the code of {options.name()}, with the library functions it calls"
+        )
+        print_line($"  {Terminal.pad("", width)}         itself   with all calls   in")
+
+        yours.view().for_each((index) {
+            time: readonly FunctionTime = ref times.functions.read(index)
+            itself: String = $"{times.share(time.with_others)}"
+            total: String = $"{times.share(time.total)}"
+            name: String = shown_name(time.name)
+            print(
+                $"  {Terminal.pad($"{Terminal.truncate(name, width)}", width)}  {right(itself, 13)}    {right(total, 13)}"
+            )
+            print_line($"   {last_part(time.source)}")
+        })
+    }
+
+    tell_functions: function (times: readonly FunctionTimes) nothing {
+        if times.worked == 0 {
+            return
+        }
+
+        heading("The functions that took most by themselves, those of libraries too")
+        width: Int = 8
+        shown: Int = 0
+
+        times.functions.view().for_each((time) {
+            if shown < MOST_FUNCTIONS and is_worth_showing(times, time.own) {
+                width = width.max(width_of(shown_name(time.name))).min(MOST_WIDTH)
+                shown += 1
+            }
+        })
+
+        print_line($"  {Terminal.pad("", width)}      by itself      with calls   mostly for")
+        rest: Int = 0
+
+        index: Int = 0
+        loop if index < times.functions.get_count() {
+            time: readonly FunctionTime = ref times.functions.read(index)
+
+            if index < shown {
+                own: String = $"{times.share(time.own)}"
+                // Every thread begins in the system's own.
+                total: String = if time.is_whole_file() then "" else $"{times.share(time.total)}"
+                name: String = $"{Terminal.truncate(shown_name(time.name), width)}"
+                print($"  {Terminal.pad(name, width)}  {right(own, 13)}   {right(total, 13)}")
+                print_line($"   {Terminal.truncate(shown_name(time.caller), MOST_WIDTH)}")
+            } else {
+                rest += time.own
+            }
+
+            index += 1
+        }
+
+        if rest > 0 {
+            print_line(
+                $"  The other {count_text(times.functions.get_count() - shown)} functions took {percent_text(rest, times.worked)}."
+            )
+        }
+    }
+
+    is_worth_showing: function (times: readonly FunctionTimes, nanos: Int) Bool =>
+        nanos * 100 >= times.worked
+
+    tell_parts: function (timeline: readonly Profiling.Timeline) nothing {
+        if timeline.parts.get_count() == 0 and timeline.frames.get_count() == 0 {
+            return
+        }
+
+        report: Profiling.ProfileReport = timeline.report()
+        heading("The parts it names")
+
+        if report.frames.count > 0 {
+            print_line($"  {count_text(report.frames.count)} frames: {report.frames}")
+        }
+
+        tree: PartTree = PartTree.of(timeline)
+        shown: Int = 0
+        width: Int = 8
+
+        tree.nodes.view().for_each((node) {
+            if shown < MOST_PARTS and is_part_worth_showing(tree, node) {
+                width = width.max(node.depth * 2 + width_of(node.name)).min(MOST_WIDTH)
+                shown += 1
+            }
+        })
+
+        shown = 0
+        print_line($"  {Terminal.pad("", width - 2)}       times        each   of the time")
+
+        tree.nodes.view().for_each((node) {
+            if shown < MOST_PARTS and is_part_worth_showing(tree, node) {
+                shown += 1
+                indent: String = String.repeat("  ", node.depth)
+                name: String = $"{Terminal.truncate($"{indent}{node.name}", width)}"
+                times: String = count_text(node.count)
+                each: String = time_text(node.total / node.count)
+                share: String = percent_text(node.total, tree.nodes.read(0).total)
+                print_line(
+                    $"{Terminal.pad(name, width)}  {right(times, 10)}  {right(each, 10)}  {right(share, 12)}"
+                )
+            }
+        })
+    }
+
+    /// Not the first, which stands for the whole program.
+    is_part_worth_showing: function (tree: readonly PartTree, node: readonly PartNode) Bool =>
+        node.depth > 0 and node.total * 100 >= tree.nodes.read(0).total
+
+    tell_memory: function (memory: readonly Profiling.MemoryReport) nothing {
+        heading("Memory")
+        print_line("                                       at most  at the end")
+
+        if memory.owned.get() -> owned: Profiling.MemoryAmount {
+            tell_amount("owned by the process", owned)
+        }
+
+        tell_amount("  held by the allocators", memory.held)
+        tell_amount("    used by the program", memory.used)
+    }
+
+    tell_amount: function (name: String, amount: Profiling.MemoryAmount) nothing {
+        now: String = bytes_text(amount.now)
+        most: String = ""
+
+        if amount.most.get() -> bytes: Int {
+            most = bytes_text(bytes)
+        }
+
+        print_line($"  {Terminal.pad(name, 30)}  {right(most, 12)}{right(now, 12)}")
+    }
+
+    tell_advice: function (
+        profile: readonly SavedProfile,
+        times: readonly FunctionTimes
+    ) nothing {
+        advice: List[Advice] = Advice.about(profile)
+        advice.add_view(Advice.about_functions(times).view())
+
+        if advice.get_count() == 0 {
+            return
+        }
+
+        heading("Worth a look")
+
+        advice.view().for_each((advice) {
+            print_line($"  {advice}")
+        })
+    }
+}

@@ -302,6 +302,7 @@ dependencies = [
  "lilac-error",
  "lilac-format",
  "lilac-interpret",
+ "lilac-interrupt",
  "lilac-ir",
  "lilac-manifest",
  "lilac-module",
@@ -404,6 +405,10 @@ dependencies = [
  "lilac-ir",
  "lilac-span",
 ]
+
+[[package]]
+name = "lilac-interrupt"
+version = "0.2.0"
 
 [[package]]
 name = "lilac-ir"

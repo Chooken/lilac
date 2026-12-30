@@ -1106,6 +1106,36 @@ fn the_template_is_the_defaults() {
     assert!(!text.contains("{{"), "{text}");
 }
 
+/// A library that few programs need is there to be found, and isn't mounted.
+#[test]
+fn the_template_only_names_the_profile_library() {
+    let text = filled(&["Profile".to_owned(), "Standard".to_owned()]);
+    assert!(
+        text.contains("\n# Profile = { bundled = true } # for programs that read profiles"),
+        "{text}"
+    );
+    assert!(text.contains("\nStandard = { bundled = true }\n"), "{text}");
+    assert!(text.lines().all(|line| line.len() <= 72), "{text}");
+    // Without the first `#` it is the setting.
+    let line = text
+        .lines()
+        .find_map(|line| line.strip_prefix("# Profile"))
+        .expect("the line");
+    let mut fs = MemFs::default();
+    fs.add("proj/lilac.toml", &format!("[libraries]\nProfile{line}\n"));
+    fs.add("bundled/Profile/", "");
+    let mut diags = Diags::new();
+    let read = Manifest::read(
+        Path::new(DIR),
+        Some(Path::new("bundled")),
+        &mut fs,
+        &mut SourceMap::new(),
+        &mut diags,
+    );
+    let read = read.expect("a manifest").expect("read");
+    assert_eq!(read.libraries.len(), 1, "{:?}", diags.diagnostics());
+}
+
 /// Every key of [`SETTINGS`] is in the template, under its section, with
 /// its flag named, and no line is wider than 72 columns.
 #[test]

@@ -1,0 +1,362 @@
+//! `lilac profile`: it builds the program so that it records itself, runs it,
+//! says where the time went, and says whether a change did anything. What is
+//! said of given numbers is tested in `tests/profile`.
+
+mod support;
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::OnceLock;
+
+/// `work` takes as long as `ROUNDS` says, and the program ends by itself.
+const PROGRAM: &str = r#"using Standard
+using Standard.Io
+using Standard.Collections
+using Standard.Process as Process
+using Standard.Profiling as Profiling
+
+ROUNDS: Int => 1500000
+
+mix: function (last: Int) total: Int {
+    total = 0
+    loop if last > 0 {
+        total = (total * 31 + last) % 1000003
+        last -= 1
+    }
+}
+
+work_hard: function () nothing {
+    _part: Profiling.Part = Profiling.measure("Working hard")
+    seed: Int = 0
+    round: Int = 0
+    loop if round < 40 {
+        seed += mix(ROUNDS + seed % 7)
+        round += 1
+    }
+
+    print_line($"worked: {seed > 0}")
+}
+
+main: function () nothing {
+    Process.arguments().view().for_each((argument) {
+        if argument == "fail" {
+            work_hard()
+            Process.exit(3)
+        }
+    })
+
+    work_hard()
+}
+"#;
+
+/// It never ends by itself. Told so, it presses Ctrl+C after a while: for all
+/// programs of its terminal on Windows, else for its group of processes.
+const ENDLESS: &str = r"using Standard
+using Standard.Io
+using Standard.Collections
+using Standard.Process as Process
+using Standard.Profiling as Profiling
+using Standard.Threads
+using Standard.Os.Linux as Linux
+using Standard.Os.MacOs as MacOs
+
+if @builtin.Target.os == .Windows {
+    private {
+        SetConsoleCtrlHandler: extern function (HandlerRoutine: ref unknown, Add: @bit32) ok: @bit32
+        GenerateConsoleCtrlEvent: extern function (dwCtrlEvent: @bit32, dwProcessGroupId: @bit32) ok: @bit32
+    }
+
+    press_ctrl_c: function () nothing {
+        // Whoever started the tests may have it ignored.
+        SetConsoleCtrlHandler(@address_to_ptr(0x0), 0x0)
+        GenerateConsoleCtrlEvent(0x0, 0x0)
+    }
+} else if @builtin.Target.os == .Linux {
+    press_ctrl_c: function () nothing {
+        Linux.kill(0x0, 0x2)
+    }
+} else {
+    press_ctrl_c: function () nothing {
+        MacOs.kill(0x0, 0x2)
+    }
+}
+
+spin: function () nothing {
+    began: Int = Profiling.now()
+    loop if Profiling.now() - began < 10000000 {}
+}
+
+main: function () nothing {
+    presses: Bool = Process.arguments().get_count() > 0
+    rounds: Int = 0
+
+    loop {
+        spin()
+        rounds += 1
+
+        if presses and rounds == 30 {
+            press_ctrl_c()
+        }
+
+        // Nobody ended it for a minute.
+        if rounds > 6000 {
+            Process.exit(9)
+        }
+    }
+}
+";
+
+struct Project {
+    dir: PathBuf,
+    sysroot: PathBuf,
+}
+
+impl Project {
+    /// A project in a folder of its own. The first one waits for the tool to be built.
+    fn new(name: &str, code: &str) -> Option<Self> {
+        static TOOL: OnceLock<()> = OnceLock::new();
+        let Some(sysroot) = support::sysroot() else {
+            eprintln!("skipping: no lld in LLVM_SYS_181_PREFIX");
+            return None;
+        };
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join("profile-command")
+            .join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("creates the scratch folder");
+        let standard = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/Standard");
+        let manifest = format!(
+            "[project]\nname = \"sample\"\n[libraries]\nStandard = '{}'\n\
+             [imports]\n\"kernel32.dll\" = [\".\"]\n",
+            standard.display()
+        );
+        std::fs::write(dir.join("lilac.toml"), manifest).expect("writes the manifest");
+        let project = Self { dir, sysroot };
+
+        TOOL.get_or_init(|| {
+            project.write(PROGRAM);
+            let out = project.profile(&["-q"], &[]);
+            assert!(out.status.success(), "{}", text(&out));
+            let _ = std::fs::remove_dir_all(project.dir.join("build"));
+        });
+        project.write(code);
+        Some(project)
+    }
+
+    fn write(&self, code: &str) {
+        std::fs::write(self.dir.join("main.lilac"), code).expect("writes the program");
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_lilac"));
+        command
+            .current_dir(&self.dir)
+            .env("LILAC_SYSROOT", &self.sysroot)
+            .stdin(Stdio::null());
+        command
+    }
+
+    fn profile(&self, flags: &[&str], arguments: &[&str]) -> Output {
+        self.command()
+            .arg("profile")
+            .args(flags)
+            .arg("--")
+            .args(arguments)
+            .output()
+            .expect("runs lilac")
+    }
+
+    fn has_profile(&self) -> bool {
+        self.dir.join("build/profile/sample.profile").is_file()
+    }
+}
+
+fn text(out: &Output) -> String {
+    let all = [&out.stdout[..], &out.stderr[..]].concat();
+    String::from_utf8_lossy(&all).replace("\r\n", "\n")
+}
+
+fn expect_all(text: &str, wanted: &[&str]) {
+    for wanted in wanted {
+        assert!(text.contains(wanted), "no `{wanted}` in\n{text}");
+    }
+}
+
+#[test]
+fn it_says_where_the_time_went() {
+    let Some(project) = Project::new("tells", PROGRAM) else {
+        return;
+    };
+    let out = project.profile(&["-q"], &[]);
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    expect_all(
+        &said,
+        &[
+            "worked: true",
+            "sample ran for ",
+            "Where the time went in the code of sample",
+            "mix",
+            "main.lilac",
+            "Working hard",
+            "owned by the process",
+            "Kept in ",
+        ],
+    );
+    assert!(project.has_profile());
+
+    // How the program ends is told, and that `lilac profile` worked.
+    let out = project.profile(&["-q"], &["fail"]);
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    expect_all(&said, &["and ended with code 3", "mix"]);
+}
+
+/// A program that is built as ever has nothing of all that.
+#[test]
+fn an_ordinary_program_records_nothing() {
+    let Some(project) = Project::new("ordinary", PROGRAM) else {
+        return;
+    };
+    let out = project
+        .command()
+        .args(["build", "-q", "--release"])
+        .output()
+        .expect("runs lilac");
+    assert!(out.status.success(), "{}", text(&out));
+    let program = project
+        .dir
+        .join("build/release")
+        .join(format!("sample{}", std::env::consts::EXE_SUFFIX));
+    let place = project.dir.join("recorded");
+    let out = Command::new(&program)
+        .env("LILAC_PROFILE", &place)
+        .output()
+        .expect("runs the program");
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(!place.exists());
+    let code = std::fs::read(&program).expect("reads the program");
+    assert!(!code.windows(13).any(|part| part == b"LILAC_PROFILE"));
+}
+
+#[test]
+fn it_says_whether_a_change_did_anything() {
+    let Some(project) = Project::new("compares", PROGRAM) else {
+        return;
+    };
+    let out = project.profile(&["-q", "--compare"], &[]);
+    assert_eq!(out.status.code(), Some(1));
+    expect_all(&text(&out), &["to compare with: run `lilac profile` first"]);
+
+    assert!(project.profile(&["-q"], &[]).status.success());
+    project.write(&PROGRAM.replace("=> 1500000", "=> 4500000"));
+    let out = project.profile(&["-q", "--compare", "--runs=6"], &[]);
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    expect_all(&said, &["sample, by 6 runs of each version", "mix"]);
+    let work = said
+        .lines()
+        .find(|line| line.contains("work of all threads"))
+        .expect("a line about the work");
+    assert!(work.contains("more, by "), "{said}");
+
+    // What the programs print is no part of it.
+    assert!(!said.contains("worked: true"), "{said}");
+}
+
+#[test]
+fn it_ends_an_endless_program_in_time() {
+    let Some(project) = Project::new("window", ENDLESS) else {
+        return;
+    };
+    let out = project.profile(&["-q", "--after=0.2", "--seconds=0.5"], &[]);
+    let said = text(&out);
+    assert!(out.status.success(), "{said}");
+    assert!(!said.contains("ended with code"), "{said}");
+    expect_all(&said, &["sample ran for ", "Kept in "]);
+    assert!(project.has_profile());
+}
+
+#[test]
+fn ctrl_c_ends_the_program_and_keeps_its_profile() {
+    let Some(project) = Project::new("interrupted", ENDLESS) else {
+        return;
+    };
+    let mut command = project.command();
+    // Apart from the terminal and the group of these tests, which would end too.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        command.process_group(0);
+    }
+    let out = command
+        .args(["profile", "-q", "--", "press"])
+        .output()
+        .expect("runs lilac");
+    let said = text(&out);
+    assert!(out.status.success(), "{:?}\n{said}", out.status);
+    assert!(!said.contains("ended with code"), "{said}");
+    expect_all(&said, &["sample ran for ", "Kept in "]);
+    assert!(project.has_profile());
+}
+
+/// What each system needs for it is only compiled in such a build. One for another
+/// machine is linked, and then refused.
+#[test]
+fn what_other_systems_need_links() {
+    let Some(project) = Project::new("systems", ENDLESS) else {
+        return;
+    };
+    for target in [
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux",
+        "aarch64-unknown-linux",
+        "aarch64-apple-darwin",
+    ] {
+        let target = format!("--target={target}");
+        let out = project.profile(&["-q", "--seconds=0.2", &target], &[]);
+        let said = text(&out);
+        let is_refused = said.contains("runs programs for this machine");
+        assert!(out.status.success() || is_refused, "{target}:\n{said}");
+    }
+}
+
+#[test]
+fn a_program_without_standard_says_why_there_is_nothing() {
+    let Some(project) = Project::new("tiny", "start: function () nothing {}\n") else {
+        return;
+    };
+    let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/libs/TinyRuntime");
+    let manifest = format!(
+        "[project]\nname = \"sample\"\n[libraries]\nTinyRuntime = '{}'\n",
+        runtime.display()
+    );
+    std::fs::write(project.dir.join("lilac.toml"), manifest).expect("writes the manifest");
+    let out = project.profile(&["-q"], &[]);
+    let said = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{said}");
+    expect_all(&said, &["left no profile", "whose runtime is `Standard`"]);
+}
+
+#[test]
+fn what_it_cannot_take_is_said_at_once() {
+    for flags in [
+        &["--runs=2.5"][..],
+        &["--seconds=never"],
+        &["-o", "x"],
+        &["--emit=object"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_lilac"))
+            .arg("profile")
+            .args(flags)
+            .output()
+            .expect("runs lilac");
+        assert_eq!(out.status.code(), Some(2), "{flags:?}: {}", text(&out));
+    }
+}

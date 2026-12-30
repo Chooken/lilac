@@ -1,7 +1,7 @@
 # Profiling: where the time and the memory go
 
-> **Agreed** (2026-12-29), as stage 33 of the [roadmap](roadmap.md). Steps 1, 2, 3 and 5 are
-> [done](roadmap-done.md) (33.1 to 33.3, 33.5). Most of the rest exists in Waffle
+> **Agreed** (2026-12-29), as stage 33 of the [roadmap](roadmap.md). Steps 1, 2, 3, 5 and 6 are
+> [done](roadmap-done.md) (33.1 to 33.3, 33.5, 33.6). Most of the rest exists in Waffle
 > (`src/Waffle/Profiling`, 2,600 lines) and works on Windows. It moves here, for every program and every system, and Waffle's
 > window becomes one way to look at it.
 
@@ -360,6 +360,12 @@ turn when it goes on, as on Windows, and there is no priority to lend it that la
    shows it.
 5. **A recording takes no samples unless it is asked to** (2026-12-30). Looked at again once CI has run the sampler on Linux and macOS.
 6. **No normal build keeps frame pointers** (2026-12-30). `lilac profile` turns them on for the builds that it makes itself.
+7. **`lilac profile` shows two tables** (2026-12-30): your own functions, each with what libraries did for it, and all functions. All places in a file without
+   names are one row there, called like the file (`ntdll.dll`).
+8. **`--compare` runs both programs in turn** (2026-12-30). Two kept profiles aren't compared: from one run of each nobody can tell how much runs differ by
+   themselves. It takes the program that was profiled last, or `--compare=<program>`.
+9. **Ctrl+C on Windows** (2026-12-30): `lilac` waits until the profile is told, by one call of the system's in a crate of its own, `lilac-interrupt`, and only while the
+   profiled program runs.
 
 ## How a reader finds names and lines (looked up on 2026-12-30, for step 5)
 
@@ -429,3 +435,34 @@ recording began, with less than a tenth given back. A Debug build, a file withou
 
 **By samples:** a function that takes half of the work by itself, with how sure that is and for whom it worked. With so few samples that a half may be off by 10 of 100, it says that instead. A
 tenth of the work in a file without names is said too, with the reason.
+
+## Comparing two versions (looked up on 2026-12-30, for step 6)
+
+**Needed:** did my change make it quicker, by how much, how sure is that, and which function did it. Two runs of one program differ by themselves.
+
+| | How | Known faults | What we take |
+|---|---|---|---|
+| [`benchstat`](https://pkg.go.dev/golang.org/x/perf/cmd/benchstat) (read) | The middle of 10 runs or more, 20 better, with an interval, and a rank test. `~` where nothing is sure. It advises to run both in turn | One question in twenty is answered wrong by chance, so among many benchmarks some always are | Ten runs of each in turn. With many functions each has to be surer (Bonferroni) |
+| [Kalibera and Jones](https://ar5iv.labs.arxiv.org/html/2007.10899) (the first two fifths read), 2020 | How much quicker, with an interval, instead of only whether | With no smallest size that counts, up to 60% false alarms (from a search's summary) | An interval beside each number, and a change under a hundredth isn't told |
+| [Differential flame graphs](https://www.brendangregg.com/blog/2014-11-09/differential-flame-graphs.html) (read) | The new profile, colored by what grew and shrank | What is gone can't be seen. Functions without names look like differences | What is new or gone is said. Functions without names are one line together |
+| [FBDetect](https://tangchq74.github.io/FBDetect-SOSP24.pdf), SOSP 2024 (its parts on functions and on moved cost read) | Compares by function, since one function varies less than a program. It throws out what only moved from one function to another | Needs a fleet of servers | Both. Each function of yours has what it calls in libraries with it, so a function that the compiler puts into another one moves nothing |
+| [Isolated pairs](https://arxiv.org/html/2511.03533v1), 2025 (summary) | Both versions at the same moment on one machine, so that both have the same trouble | They disturb each other | One right after the other instead, and the difference of each pair is what counts |
+| Firefox's profiler ([a bug of its](https://bugzilla.mozilla.org/show_bug.cgi?id=2047692), read) | A view of two profiles with how sure each difference is, planned | – | The same wish |
+| [Coz](https://hpcforge.eng.uci.edu/publication/sigmetrics19-coz+/sigmetrics19-coz+.pdf) (summary, for step 5) | What a quicker function would bring, before anybody writes it | Another question | Nothing here |
+
+**How it works.** `lilac profile` builds `<name>-profile`, and `lilac profile --compare` builds `<name>-profile-new` beside it, so the version before is still there with its names. Each runs once
+for nothing, then ten times in turn, the first of each pair changing. A frame is what is compared in a program that has frames, since a game does as much as somebody plays.
+
+*The length, the work and the memory* are compared by how many times as much each pair has, with an interval by
+[signed ranks](https://en.wikipedia.org/wiki/Wilcoxon_signed-rank_test) (from memory, its limits compared with tables). Times are skewed: a run that something held up can take
+twice as long, and none takes half. When nothing changed, more and less are equally likely in a pair whatever the times are like, and that is all that the ranks ask for. On made-up times with one
+run in five held up, it said "changed" wrongly in 3.5 of 100 comparisons of 6 pairs, and in 5.1 of 100 with 10. Fewer than 6 pairs can't be sure of anything. *A function* can be new or gone,
+so there it is the difference of each pair, with an interval by Student's t: ranks can't be sure enough for many questions at once.
+
+*The work is what the system counted*, and samples only share it out. By samples alone the same program worked for 174 ms once and 76 ms another time on a computer with all cores taken: a sample stands
+for the time since the last look, if the thread has a core just then, and the sampler itself often took that core away (33.3 has made that rarer since). Windows' times for a process are no help, since they go up 64 times a second:
+off by 11% for the same work, where the count of cycles was off by 1%.
+
+**Ending a program.** [samply](https://docs.rs/crate/samply/0.13.1/source/src/shared/ctrl_c.rs) (read) goes on when Ctrl+C is pressed, and the program ends. The same here, but the program records itself, so it must
+end by itself too: on Windows [a function is called on a new thread](https://learn.microsoft.com/en-us/windows/console/handlerroutine) (read), with no limit to what it does. On Linux and macOS
+all threads keep the signal from themselves, and one takes it when it looks, so no handler runs at all.

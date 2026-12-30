@@ -259,8 +259,103 @@ The condition is known while compiling, so in a release build the whole
 
 ### Where the time goes
 
-When a program is too slow, measure before you change anything. `Standard.Profiling` measures the parts that you
-name. A part begins where you write it and ends with its block:
+When a program is too slow, measure before you change anything. `lilac profile` needs no change to the program: it builds it in
+release mode, runs it, and says where the time went. Here is one that counts primes, and tries far too many divisors:
+
+```lilac
+using Standard
+using Standard.Io
+
+is_prime: function (number: Int) is_prime: Bool {
+    is_prime = true
+
+    divisor: Int = 2
+    loop if divisor < number {
+        if number % divisor == 0 {
+            is_prime = false
+            return
+        }
+
+        divisor += 1
+    }
+}
+
+count_primes: function (limit: Int) count: Int {
+    count = 0
+
+    number: Int = 2
+    loop if number < limit {
+        if is_prime(number) {
+            count += 1
+        }
+
+        number += 1
+    }
+}
+
+main: function () nothing {
+    print_line($"{count_primes(60000)} primes")
+}
+```
+
+```text
+6057 primes
+```
+
+```text,varies
+primes ran for 231.24 ms. Its one thread worked for 228.64 ms.
+
+Where the time went in the code of primes, with the library functions it calls
+                   itself   with all calls   in
+  is_prime    100.0% ±2.0      100.0% ±2.0   main.lilac
+
+The functions that took most by themselves, those of libraries too
+                by itself      with calls   mostly for
+  Int.@mod     68.0% ±7.0      68.0% ±7.0   is_prime
+  is_prime     32.0% ±7.0     100.0% ±2.0   count_primes
+
+Memory
+                                       at most  at the end
+  owned by the process                10.2 MiB    10.2 MiB
+    held by the allocators           152.0 KiB   152.0 KiB
+      used by the program            247 bytes   247 bytes
+
+Worth a look
+  `Standard.Int.@mod` takes 68.0% of the work by itself, give or take 7.0: 151.02 ms, 100.0% of that for `is_prime`. Twice as quick, it would save 34.0%.
+
+Kept in build/profile/primes.profile. After a change, `lilac profile --compare` says what it did.
+```
+
+The first table has your own functions. What a library did for one of them counts for it, since that is where you can change something. "With all calls" adds
+what the other functions of yours did that it called. Behind each share stands how far it may be off: about a thousand times a second somebody
+looks where each thread is, and that is a sample, not a count. A longer run makes it less.
+
+So it is all in `is_prime`. No divisor above the root of a number has to be tried, so its loop can end there: `loop if divisor * divisor <= number`. Did
+that help? `lilac profile --compare` builds the program as it is now, and runs it and the one that was profiled in turn, ten times each:
+
+```text,varies
+primes, by 10 runs of each version. What is said to be sure is wrong in 5 of 100 such comparisons.
+
+                                before         now
+  from beginning to end      244.43 ms     4.08 ms   less, by 98.2% (96.8% to 98.6%)
+  work of all threads        227.91 ms     3.62 ms   less, by 98.4% (98.4% to 98.5%)
+  memory at most              10.2 MiB    10.2 MiB   not sure: from -1.0% to +0.1% is possible
+
+Which of your functions did it, with the library functions they call
+                before         now   of all the work before
+  is_prime   227.21 ms     1.12 ms   -99.2% ±0.5
+```
+
+Two runs of one program never take equally long, so it only says "less" or "more" when that is more than chance does. Otherwise it says "not
+sure", and between what the change may be. Then try `--runs=30`, or close other programs.
+
+- Arguments for the program come after `--`: `lilac profile -- input.txt`.
+- For a game, or a server that never ends: `--seconds=10` ends it after ten seconds, and `--after=5` begins to look after the first five. Ctrl+C
+  ends it too, and you still see what there was.
+- The profile stays in `build/profile`.
+
+You can name parts of your own, too, and `lilac profile` shows them. A part begins where you write it and ends with its block. Without
+`lilac profile` a program can record itself:
 
 ```lilac
 using Standard
@@ -310,50 +405,8 @@ You can leave the parts in your program. When nobody records, one costs less tha
 `recording.save_trace("trace.json")` and open the file at https://ui.perfetto.dev. Measure a release build: a debug build is slow in
 other places.
 
-Which functions a part's time goes to, you can have sampled: about a thousand times a second, somebody looks where each thread is, and who called.
-
-```lilac
-using Standard
-using Standard.Io
-using Standard.Profiling as Profiling
-
-count_primes: function (limit: Int) count: Int {
-    count = 0
-
-    number: Int = 2
-    loop if number < limit {
-        divisor: Int = 2
-        loop if divisor * divisor <= number and number % divisor != 0 {
-            divisor += 1
-        }
-
-        if divisor * divisor > number {
-            count += 1
-        }
-
-        number += 1
-    }
-}
-
-main: function () nothing {
-    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
-    options.samples_per_second = 1000
-    recording: Profiling.Recording = Profiling.start_with(options)
-
-    print_line($"{count_primes(3000000)} primes")
-    print_line($"{recording.report()}")
-}
-```
-
-The report then says how long the threads worked in your program, and in each library:
-
-```text,varies
-   worked              in
-490.01 ms  100.0%  primes.exe
-```
-
-`recording.save("it.profile")` keeps every sample. The library `Profile` reads that file, finds the names in your program, and says how long the
-threads worked in each function, by itself and with all that it called:
+The program can take samples as well, with `Profiling.start_with` and the option `samples_per_second`. `recording.save("it.profile")` keeps
+everything, and the library `Profile` reads that file in a program of yours:
 
 ```lilac,ignore
 profile: SavedProfile = SavedProfile.load("it.profile") else -> error: ProfileError {
@@ -363,11 +416,8 @@ profile: SavedProfile = SavedProfile.load("it.profile") else -> error: ProfileEr
 print_line($"{FunctionTimes.of(profile)}")
 ```
 
-Behind each share stands how far it may be off: `38.2% ±2.9`. More samples make that less. The program has to be the one that ran, not a newer build
-of it, and one with names: a Debug build, or `--debug-info=on`.
-
-On Linux and macOS, build with `--frame-pointers=on`, or a sample has the function alone, without who called it. That
-makes a program about 2% slower. Windows doesn't need it.
+For the names of the functions it needs the very program that ran, built in debug mode or with `--debug-info=on`. On Linux and macOS add
+`--frame-pointers=on`, or a sample doesn't say who called the function. That makes a program about 2% slower. `lilac profile` does both by itself.
 
 ### Where the memory goes
 
@@ -661,6 +711,8 @@ library. Chapter 19 covers using C code.
   that. Debug mode keeps stack traces, and `--stack-traces` changes that. Use `wrapping_`, `checked_`, `saturating_` and
   `overflowing_` methods to say what overflow should do.
 - Debug panics when a calculation has no answer, such as `0.0 / 0.0`. In release that is a NaN.
+- `lilac profile` says where a program's time goes, and `lilac profile --compare`
+  whether your change made it quicker.
 - `lilac build --watch` builds again each time you save.
 - A build redoes only what your change reached. For a quicker one still,
   `--check-unused=off` skips checking the parts of libraries you don't use.

@@ -118,6 +118,7 @@ test "it says which program and has its memory" {
     expect(profile.program.cores > 0)
     expect(not profile.program.system.is_empty())
     expect(profile.program.written_at > 0)
+    expect(profile.program.worked.get_or(0) > 0)
 
     memory: readonly Profiling.MemoryReport = profile.memory.read() else {
         @panic("it has no memory")

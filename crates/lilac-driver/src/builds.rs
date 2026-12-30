@@ -291,6 +291,10 @@ fn other_options(facts: Facts) -> Vec<Facts> {
         frame_pointers: !facts.frame_pointers,
         ..facts
     });
+    builds.push(Facts {
+        is_profiled: !facts.is_profiled,
+        ..facts
+    });
     for mode in modes {
         if mode != facts.mode {
             builds.push(Facts {
@@ -360,6 +364,9 @@ fn described(facts: Facts, this: Facts) -> String {
         } else {
             " with `--frame-pointers=off`"
         });
+    }
+    if facts.is_profiled && !this.is_profiled {
+        text.push_str(" by `lilac profile`");
     }
     if facts.entry != this.entry {
         text.push_str(match facts.entry {

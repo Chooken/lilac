@@ -261,8 +261,12 @@ impl Request<'_> {
             config.frame_pointers
         ));
         add(&format!(
-            "{} {} {} {}",
-            config.stack_traces, config.debug_info, config.check_unused, config.verify_ir
+            "{} {} {} {} {}",
+            config.is_profiled,
+            config.stack_traces,
+            config.debug_info,
+            config.check_unused,
+            config.verify_ir
         ));
         for name in VARIABLES {
             add(&format!("{:?}", std::env::var_os(name)));

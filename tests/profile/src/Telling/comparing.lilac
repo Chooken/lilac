@@ -1,0 +1,150 @@
+// Whether two versions differ: with numbers whose answers were worked out elsewhere, and with runs
+// that are made up.
+
+using Standard
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Profile
+
+/// `count` runs that took 1000 before. After it each is `e^(i²/1000)` times as much.
+spread: function (count: Int, before: ref List[Float], after: ref List[Float]) nothing {
+    index: Int = 1
+    loop if index <= count {
+        before.add(1000.0)
+        after.add(1000.0 * Float.exp((index * index) as Float * 0.001))
+        index += 1
+    }
+}
+
+expect_change: function (count: Int, part: Float, least: Float, most: Float) nothing {
+    before: List[Float] = List[Float].new()
+    after: List[Float] = List[Float].new()
+    spread(count, ref before, ref after)
+    change: Change = Change.of(before, after)
+
+    expect_with((change.part * 100.0 - part).abs() < 0.0001, $"{count} runs: {change}")
+    expect_with((change.least * 100.0 - least).abs() < 0.0001, $"{count} runs: {change}")
+    expect_with((change.most * 100.0 - most).abs() < 0.0001, $"{count} runs: {change}")
+}
+
+test "a change is the middle of all pairs, between the ranks that tables give" {
+    expect_change(6, 1.4606, 0.1001, 3.6656)
+    expect_change(10, 3.7174, 1.2578, 6.6092)
+    expect_change(20, 14.6255, 7.0901, 22.6911)
+    // Beyond 40 runs by the normal distribution.
+    expect_change(50, 126.7097, 74.5428, 195.0575)
+}
+
+test "with fewer than six runs nothing is sure" {
+    before: List[Float] = List[Float] { 100.0, 100.0, 100.0, 100.0, 100.0 }
+    after: List[Float] = List[Float] { 900.0, 900.0, 900.0, 900.0, 900.0 }
+    change: Change = Change.of(before, after)
+    expect(not change.is_sure() and not change.is_same())
+    expect_text($"{change}", "not sure: these are too few runs")
+
+    before.add(100.0)
+    after.add(900.0)
+    expect(Change.of(before, after).is_sure())
+    expect(not Change.of(List[Float].new(), List[Float].new()).is_sure())
+}
+
+test "one run that took fifty times as long doesn't hide a change" {
+    before: List[Float] = List[Float] {
+        101.0, 99.0, 100.0, 102.0, 98.0, 100.0, 101.0, 99.0, 100.0, 100.0,
+        100.0, 101.0
+    }
+    after: List[Float] = List[Float] {
+        80.0, 81.0, 79.0, 80.0, 82.0, 78.0, 80.0, 5000.0, 81.0, 79.0,
+        80.0, 81.0
+    }
+    change: Change = Change.of(before, after)
+    expect(change.is_sure())
+    expect(change.most < -0.1)
+    text: String = $"{change}"
+    expect(text.starts_with("less, by "))
+}
+
+test "a change says in words what is sure" {
+    expect_text($"{Change.of(
+        List[Float] { 1000.0, 1000.0, 1000.0, 1000.0, 1000.0, 1000.0 },
+        List[Float] { 2000.0, 2000.0, 2000.0, 2000.0, 2000.0, 2000.0 }
+    )}", "more, by 100.0% (100.0% to 100.0%)")
+    expect_text($"{Change.of(
+        List[Float] { 1000.0, 1000.0, 1000.0, 1000.0, 1000.0, 1000.0 },
+        List[Float] { 1001.0, 999.0, 1000.0, 1002.0, 1000.0, 999.0 }
+    )}", "the same, within 0.3%")
+    expect_text($"{Change.of(
+        List[Float] { 1000.0, 1000.0, 1000.0, 1000.0, 1000.0, 1000.0 },
+        List[Float] { 1500.0, 500.0, 1000.0, 1000.0, 1100.0, 900.0 }
+    )}", "not sure: from -50.0% to +50.0% is possible")
+}
+
+/// A run in which the threads worked for `worked` by the system's count. The samples saw `seen` of that.
+run_of: function (worked: Int, seen: Int) profile: SavedProfile {
+    profile = with_samples(
+        List[Profiling.ThreadSample] { sample(0, 0, seen) },
+        List[Profiling.SampledCall] { call(-1, 16) }
+    )
+    profile.program.worked = .Some(worked)
+}
+
+test "work that the samples missed on a full computer is no change" {
+    comparison: Comparison = Comparison.new("C:/nowhere")
+
+    // What the samples saw goes down by half.
+    index: Int = 0
+    loop if index < 10 {
+        comparison.add(
+            run_of(1000000 + index * 1000, 900000),
+            run_of(1000000 + (9 - index) * 1000, 400000 + index * 30000)
+        )
+        index += 1
+    }
+
+    changes: Changes = comparison.finish()
+    expect_equal(changes.count, 10)
+    expect(not changes.worked.is_sure())
+    expect_equal(changes.functions.get_count(), 1)
+    expect_equal(changes.functions.get(0).name, NOT_YOURS)
+    expect(not changes.functions.get(0).time.is_sure_of(changes.worked.before))
+}
+
+test "how much a function's time can be off is by Student's t" {
+    comparison: Comparison = Comparison.new("C:/nowhere")
+
+    // Longer by 100,000 and 200,000 in turn: 150,000, with a standard error of 100,000 / 6.
+    index: Int = 0
+    loop if index < 10 {
+        longer: Int = if index % 2 == 0 then 100000 else 200000
+        comparison.add(run_of(1000000, 10), run_of(1000000 + longer, 10))
+        index += 1
+    }
+
+    time: Difference = comparison.finish().functions.get(0).time
+    expect((time.change() - 150000.0).abs() < 1.0)
+    // 2.262157 for nine degrees of freedom, as in every table.
+    expect_with(
+        (time.margin - 2.262157 * 100000.0 / 6.0).abs() < 1.0,
+        $"{time.margin}"
+    )
+    expect(time.is_sure_of(1000000.0))
+    expect_text(time.share_of(1000000.0), "+15.0% ±3.8")
+}
+
+test "places in a file without names are one row for people" {
+    calls: List[Profiling.SampledCall] = List[Profiling.SampledCall] {
+        call(-1, 16), call(0, 32), call(1, 48)
+    }
+    samples: List[Profiling.ThreadSample] = List[Profiling.ThreadSample] {
+        sample(0, 0, 100), sample(0, 1, 200), sample(0, 2, 300)
+    }
+    profile: SavedProfile = with_samples(samples, calls)
+    times: FunctionTimes = FunctionTimes.of_folder(profile, "C:/nowhere")
+
+    expect_equal(summary(times), "lib.dll 600 600; ")
+    expect(times.functions.get(0).is_whole_file())
+    // It doesn't work for itself.
+    expect_equal(times.functions.get(0).caller, "")
+    expect_equal(FunctionTimes.of(profile).functions.get_count(), 3)
+}

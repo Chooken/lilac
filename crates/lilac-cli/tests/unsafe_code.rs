@@ -1,5 +1,6 @@
-//! Only three files of the compiler may say `unsafe`: the backend's pointer
-//! arithmetic, the memory allocator, and the functions that C calls. The workspace lint is `deny`, which an `allow` overrides, so
+//! Only four files of the compiler may say `unsafe`: the backend's pointer
+//! arithmetic, the memory allocator, the functions that C calls, and the call
+//! that holds Ctrl+C back on Windows. The workspace lint is `deny`, which an `allow` overrides, so
 //! every other crate forbids it, which nothing overrides.
 
 use std::path::{Path, PathBuf};
@@ -8,7 +9,12 @@ const FORBID: &str = "#![forbid(unsafe_code)]";
 const ALLOW: &str = "allow(unsafe_code)";
 
 /// The crates with such a file.
-const MAY_ALLOW: [&str; 3] = ["lilac-alloc", "lilac-c-api", "lilac-codegen-llvm"];
+const MAY_ALLOW: [&str; 4] = [
+    "lilac-alloc",
+    "lilac-c-api",
+    "lilac-codegen-llvm",
+    "lilac-interrupt",
+];
 
 /// Every `*.rs` file under `dir`.
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -23,7 +29,7 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 #[test]
-fn three_files_may_say_unsafe() {
+fn four_files_may_say_unsafe() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut allowing = Vec::new();
     for entry in std::fs::read_dir(&crates).expect("crates").flatten() {
@@ -56,6 +62,7 @@ fn three_files_may_say_unsafe() {
         "lilac-alloc/src/lib.rs",
         "lilac-c-api/src/lib.rs",
         "lilac-codegen-llvm/src/address.rs",
+        "lilac-interrupt/src/lib.rs",
     ];
     assert_eq!(allowing, wanted);
 }

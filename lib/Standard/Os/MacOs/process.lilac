@@ -7,6 +7,15 @@ _exit: extern function (status: @bit32) never
 abort: extern function () never
 getpid: extern function () pid: @bit32
 kill: extern function (pid: @bit32, sig: @bit32) result: @bit32
+
+/// Sets of signals are a `@bit32`: signal `n` is bit `n - 1`. 0, or an error's number.
+pthread_sigmask: extern function (how: @bit32, set: ref @bit32, oldset: ref unknown) result: @bit32
+
+/// Which signals wait for a thread that keeps them from itself.
+sigpending: extern function (set: ref @bit32) result: @bit32
+
+/// Takes one of `set`, or waits for one. 0, or an error's number.
+sigwait: extern function (set: ref @bit32, sig: ref @bit32) result: @bit32
 waitpid: extern function (pid: @bit32, stat_loc: ref @bit32, options: @bit32) result: @bit32
 getenv: extern function (name: ref @bit8) value: ref @bit8
 sysconf: extern function (name: @bit32) value: @bit_native

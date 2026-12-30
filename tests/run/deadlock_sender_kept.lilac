@@ -2,7 +2,7 @@
 // expect-exit: 101
 // expect-stdout: 1
 // expect-stderr: panic: deadlock: every thread waits for another one, and one of them for a thread to finish (a channel's receiver goes on once every sender is closed)
-// expect-stderr:   at Standard.Os.report_deadlock (Standard/Os/deadlock.lilac:107:13)
+// expect-stderr:   at Standard.Os.report_deadlock (Standard/Os/deadlock.lilac:108:13)
 // expect-stderr:   (stack trace disabled; build with --stack-traces=on)
 // `thread` is joined at the end of `main`, before `sender` drops, so each
 // waits for the other. A Debug build says so.

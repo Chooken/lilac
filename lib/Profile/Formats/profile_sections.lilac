@@ -236,6 +236,16 @@ ProfileSections: structure {
             nanos_per_tick: Float = input.float64() else fail
             looked: Uint64 = input.uint64() else fail
             self.program.written_at = input.int64() else fail
+            // A `lilac` before this one didn't write it.
+            worked: Int = -1
+
+            if input.get_left() >= 8 {
+                worked = read_amount(ref input) else fail
+            }
+
+            if worked >= 0 {
+                self.program.worked = .Some(worked)
+            }
 
             if not nanos_per_tick.is_finite() or nanos_per_tick <= 0.0 {
                 error = ByteError { at = place, problem = .BadNumber }

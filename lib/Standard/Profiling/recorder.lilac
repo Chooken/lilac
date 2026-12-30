@@ -52,6 +52,9 @@ private {
 
         began: Moment
 
+        /// `Os.process_work` at that moment.
+        work_before: @bit64
+
         /// The last frame that began, and the slowest ones that ended.
         frame: Int
         frame_began: Moment
@@ -328,6 +331,7 @@ private {
 
     /// Begins a recording that keeps `most_blocks` blocks; false when one goes on already.
     begin_recording: function (most_blocks: Int) has_begun: Bool {
+        work: @bit64 = Os.process_work()
         moment: Moment = Moment.now()
         recorder_lock.lock_briefly()
         has_begun = current_recording() == 0x0
@@ -349,6 +353,7 @@ private {
                 blocks_given_up = 0
                 lost_records = 0
                 began = moment
+                work_before = work
                 frame = 0
                 frame_began = moment
                 slow = @array(SlowFrame, 8) {}

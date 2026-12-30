@@ -13,7 +13,14 @@ LoadLibraryW: extern function (lpLibFileName: ref @bit16) module: ref unknown
 GetProcAddress: extern function (hModule: ref unknown, lpProcName: ref @bit8) address: ref unknown
 FreeLibrary: extern function (hLibModule: ref unknown) ok: @bit32
 
+/// `HandlerRoutine` gets the kind of an event (0 for Ctrl+C, 1 for Ctrl+Break, 2 when the console closes)
+/// on a thread of its own, and answers whether that was all there is to do about it.
+SetConsoleCtrlHandler: extern function (HandlerRoutine: ref unknown, Add: @bit32) ok: @bit32
+
 GetCurrentProcess: extern function () process: ref unknown
+/// How many cycles all threads of the process have had.
+QueryProcessCycleTime: extern function (ProcessHandle: ref unknown, CycleTime: ref @bit64) ok: @bit32
+GetProcessTimes: extern function (hProcess: ref unknown, lpCreationTime: ref FILETIME, lpExitTime: ref FILETIME, lpKernelTime: ref FILETIME, lpUserTime: ref FILETIME) ok: @bit32
 GetCurrentProcessId: extern function () id: @bit32
 GetCurrentThread: extern function () thread: ref unknown
 GetCurrentThreadId: extern function () id: @bit32

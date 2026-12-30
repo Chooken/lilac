@@ -10,7 +10,11 @@
 #   package/lib/lilac/bin/lld[.exe]    the linker, from the LLVM tree (on
 #                                      macOS built from its static libraries,
 #                                      scripts/build-lld.sh)
+#   package/lib/lilac/bin/lilac-profile[.exe]
+#                                      what `lilac profile` starts, from
+#                                      tools/profile, built by the new `lilac`
 #   package/lib/Standard/...           the standard library
+#   package/lib/Profile/...            the library that reads profiles
 #   package/templates/project/...      what `lilac init` copies (templates/)
 #
 # `lilac` finds `lib/lilac` and `templates` relative to its own executable.
@@ -65,6 +69,9 @@ if [ "$os" = Darwin ]; then
         fi
     done
 fi
-cp -R "$repo/lib/Standard" "$out/lib/"
+cp -R "$repo/lib/Standard" "$repo/lib/Profile" "$out/lib/"
+# With the linker and the libraries that are in the package.
+"$out/bin/lilac$exe" build -q --release --build-dir="$target/lilac-tools" \
+    -o "$out/lib/lilac/bin/lilac-profile$exe" "$repo/tools/profile"
 cp -R "$repo/templates" "$out/"
 echo "packaged into $out"
