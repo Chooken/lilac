@@ -154,6 +154,18 @@ test "threads that were looked at together say no more than one" {
     expect_equal(two.share(two.worked / 2).margin, one.share(one.worked / 2).margin)
 }
 
+test "threads that only waited worked in no function and no file" {
+    calls: List[Profiling.SampledCall] = List[Profiling.SampledCall] { call(-1, 16), call(0, 32) }
+    samples: List[Profiling.ThreadSample] = List[Profiling.ThreadSample] {
+        sample(0, 0, 0), sample(0, 1, 0), sample(0, 1, 0)
+    }
+    times: FunctionTimes = FunctionTimes.of(with_samples(samples, calls))
+
+    expect_equal(times.functions.get_count(), 0)
+    expect_equal(times.files.get_count(), 0)
+    expect_text($"{times}", "There are no samples of threads that worked.\n")
+}
+
 test "a function that takes half of the work is worth a word, with how sure that is" {
     calls: List[Profiling.SampledCall] = List[Profiling.SampledCall] {
         call(-1, 16), call(0, 32), call(0, 48)

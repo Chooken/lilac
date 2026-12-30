@@ -22,14 +22,26 @@ working_samples: function (timeline: readonly Profiling.Timeline) count: Int {
     })
 }
 
+/// How long a test works for its samples, in nanoseconds. On a full computer a thread may wait for a processor
+/// for most of its time, and those samples stand for no work.
+LONGEST_WAIT: Int => 60000000000
+
 /// A recording with `count` samples of work, and parts beside them.
 record_samples: function (count: Int) recording: Profiling.Recording {
     options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
     options.samples_per_second = 1000
     recording = Profiling.start_with(options)
 
-    tries: Int = 0
-    loop if tries < 30000 and working_samples(recording.timeline()) < count {
+    start: Int = Profiling.now()
+
+    loop if working_samples(recording.timeline()) < count {
+        if Profiling.now() - start > LONGEST_WAIT {
+            timeline: Profiling.Timeline = recording.timeline()
+            fail_with(
+                $"{working_samples(timeline)} of {count} samples of work, {timeline.samples.get_count()} in all, in {timeline.sampler.looks} looks"
+            )
+        }
+
         part: Profiling.Part = Profiling.measure("working")
 
         // Nearly all of the time is spent here, and little on looking at the recording. So samples without
@@ -41,10 +53,7 @@ record_samples: function (count: Int) recording: Profiling.Recording {
         }
 
         part.end()
-        tries += 1
     }
-
-    expect(working_samples(recording.timeline()) >= count)
 }
 
 test "samples, calls and files are those of the recording" {
