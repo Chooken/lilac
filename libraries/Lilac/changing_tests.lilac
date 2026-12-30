@@ -97,6 +97,24 @@ test "code is changed by its nodes, and all of it is taken back at once" {
     @panic("it was made for another text")
 }
 
+test "neighbours go in one change, with the empty line between them" {
+    lines: String = LAMP.replacing("lamp.fill()\n", "lamp.fill()\n\n    lamp.oil = 3\n")
+    folder: String = make_project("changing-neighbours", lines)
+    code: Workspace = open_project(folder)
+    file: CodeFile = lamp_file(ref code)
+    tree: CodeTree = tree_now(ref file)
+
+    change: CodeChange = change_from(file.ask_changes(List[CodeEdit] {
+        .remove(node_of(tree, "lamp.fill()")),
+        .remove(node_of(tree, "lamp.oil = 3"))
+    }))
+    take(ref code, change)
+    expect_equal(text_now(file), LAMP.replacing("    lamp.fill()\n", ""))
+    take(ref code, change.reversed())
+    expect_equal(text_now(file), lines)
+    remove_project(folder)
+}
+
 test "a change that the compiler has something against says so" {
     folder: String = make_project("changing-refused", LAMP)
     code: Workspace = open_project(folder)

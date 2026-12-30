@@ -475,16 +475,16 @@ Who held it, with Waffle's editor (949 files, 42,181 functions with every instan
 | Checked bodies of all functions | 369 | 0 | Read once, for the lists below. Now they go as soon as these are made |
 | Syntax trees | 169 | 123 | Lists had room for four and mostly held one |
 | The names each file can see | 87 | 37 | Files of a folder that import the same share them |
-| Names, types and places for questions | 215 | 81 | Most lists were there twice, once as the check made them |
-| What code means (`lilac/meaning`) | 49 | 33 | |
-| Everything else | 29 | 23 | |
-| **Between two checks** | **918** | **297** | |
+| Names, types and places for questions | 149 | 55 | Most lists were there twice, once as the check made them |
+| What code means (`lilac/meaning`) | 103 | 41 | The same |
+| Everything else | 40 | 33 | Names for a debugger, which nobody asks for in an editor |
+| **Between two checks** | **918** | **289** | |
 
 And while one is made:
 
 | | Before | After | |
 |---|---:|---:|---|
-| At the end of checking | 822 | 645 | The same lists of four, in the checked bodies |
+| At the end of checking | 822 | 610 | The same lists of four, in the checked bodies |
 | Code of the program, which only a build needs | 661 | 122 | The checks after it ask who calls whom, and what can't be compiled. Nothing else is kept |
 | The trees and texts of the check before | twice | once | |
 
