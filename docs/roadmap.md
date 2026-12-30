@@ -128,7 +128,7 @@ Most of it [is done](roadmap-done.md). What is left:
 
 ## Stage 32: An API for tools that read and change code
 
-The plan is `docs/code-api-plan.md`, and all of its steps are [done](roadmap-done.md), Waffle's move (32.7) and what a mistake costs (32.8) and where it is (32.9) among them. What is left is
+The plan is `docs/code-api-plan.md`, and all of its steps are [done](roadmap-done.md), Waffle's move (32.7), what a mistake costs (32.8), where it is (32.9) and how much memory the library takes (32.10) among them. What is left is
 in Waffle: its cards still change code in their own way (`src/Flow/editing.lilac`), in place of asking for it (32.4) (M).
 
 ---

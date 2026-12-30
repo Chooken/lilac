@@ -3435,7 +3435,15 @@ It has run on Windows only.
 
 With Waffle's editor open, 949 files, as the same program asked both versions of the library:
 
-@TABLE@
+| | Before | Now |
+|---|---:|---:|
+| Between two checks, after edits | 1.2 to 2.3 GB | 415 MB |
+| At most, while the next check runs | 2.8 GB | 1.1 to 1.2 GB |
+| `ask_would_accept`, at most | 1.6 to 1.7 GB | 560 MB |
+| A check, in seconds of all processors | 18 to 20 | 13 to 15 |
+| The longest wait for a small change while a check runs | 0.9 to 1.6 s | 0.04 to 0.18 s |
+
+(Two runs of each by turns, with six checks and about a thousand changes in each, on a computer that others used too.)
 
 - **Most of what it held nobody asked for.** The checked bodies of all functions (369 MB) were kept for lists that were made from them at once, the lists were
   there twice, and lists in trees and bodies had room for four things and held one.
