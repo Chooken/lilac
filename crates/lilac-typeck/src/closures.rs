@@ -643,7 +643,11 @@ impl Checker<'_> {
                 _ if !matches!(param.ty.shape, TypeShape::Omitted) => {
                     self.resolve_slot_type(&param.ty)
                 }
-                Some(want) => *want,
+                // Nothing may have come to a value of the type before.
+                Some(want) => match self.ensure_type(*want, param.span) {
+                    Ok(()) => *want,
+                    Err(_) => TypeRef::ERROR,
+                },
                 None => {
                     let name = &param.name;
                     let message = format!("cannot tell what type `{name}` has");

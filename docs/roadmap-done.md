@@ -3398,6 +3398,23 @@ style is that of Waffle's guide and of the script that kept it there.
   were in their script's style, 68 of 194,750 lines changed.
 - `Standard` and the examples are not laid out yet: the owner looks at the style first.
 
+### 32.4 Changing code (L)
+
+**Done** (2026-12-30). A program changes code by its nodes: other code in one's place or around it, before or behind it, moving it, taking it
+away. The answer is a list of places in the text. Nothing else is written again, to the last space, and one step takes all of it back.
+
+- **`libraries/Lilac` has it**: `file.ask_change(.replace(node, "speed * 2.0"))` and the other edits of `CodeEdit`, `ask_rename`,
+  `ask_extract_function`, `ask_extract_variable`, then `code.apply(change)` and `change.reversed()`. The door is at version 4.
+- **`code.ask_would_accept(change)`** says which problems the project would have with it. It is a real check, of only the changed functions and what
+  they use when no declaration changes.
+- **What it can't do it says.** A value gets brackets where it needs them, a new name its `using`. A name that would hide
+  another one is refused, and so is a function made of statements that leave a loop.
+MEASURED
+- **VS Code** has "Make a function of this", "Give this a name" and "Turn this `if` around". The first two are only worked out when somebody picks them.
+- **Also:** `self` could be renamed in an editor, which broke the code. The type of a call that is all of an `if`'s condition is known now.
+
+It has run on Windows only.
+
 ### 32.5 Trying a function (L)
 
 **Done** (2026-12-30). `file.ask_try(place, List[String] { "4.0", "\"a lamp\"" })` runs a function without a build, and says what it gave, what each

@@ -421,6 +421,26 @@ fn rename_a_variant_leaves_its_enum_alone() {
 }
 
 #[test]
+fn rename_a_variant_in_the_arms_of_a_match() {
+    let text = "Answer: either {\n    Yes\n    No: @bit8\n}\nmain: function () nothing {\n    answer: Answer = .Yes\n    match answer {\n        .Yes => {}\n        Answer.No -> _: @bit8 => {}\n    }\n    number: @bit8 = match answer {\n        .Yes => 1\n        .No -> given: @bit8 => given\n    }\n}\n";
+    let (client, handle) = start_server();
+    initialize(&client, serde_json::json!({ "capabilities": {} }));
+    let uri = Url::parse("file:///c:/main.lilac").expect("uri");
+    did_open(&client, &uri, text);
+    let _ = publish_for(&client, &uri);
+    for (name, new, count) in [("Yes", "Sure", 4), ("No", "Never", 3)] {
+        let mut params = position(&uri, at(text, name, 0, 1));
+        params["newName"] = serde_json::json!(new);
+        let edit = request(&client, "textDocument/rename", params).expect("rename");
+        let edit: WorkspaceEdit = serde_json::from_value(edit).expect("edit");
+        let places = (0..count).map(|nth| (at(text, name, nth, 0), new.to_owned()));
+        assert_eq!(edits_by_start(&edit), places.collect::<Vec<_>>());
+    }
+    shutdown(&client);
+    handle.join().expect("server thread");
+}
+
+#[test]
 fn rename_refuses_keywords_and_hooks() {
     let (client, handle) = start_server();
     initialize(&client, serde_json::json!({ "capabilities": {} }));

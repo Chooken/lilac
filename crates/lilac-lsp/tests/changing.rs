@@ -479,6 +479,41 @@ fn the_compiler_is_asked_before_a_change() {
     );
 }
 
+/// A function that starts a thread and then changes what it uses.
+#[test]
+fn a_change_may_not_let_threads_meet() {
+    let main = r"using Standard
+using Standard.Threads
+
+score: Int = 0
+
+Job: structure {
+    seen: Int
+
+    run: function (self) nothing {
+        self.seen = score
+    }
+}
+
+main: function () nothing {
+    score = 1
+    thread: Thread[Job] = Thread[Job].start(Job { seen = 0 })
+    thread.join()
+}
+";
+    let project = Project::start("threads", main);
+    let add = |before: &str, code: &str| {
+        let node = project.node(MAIN_FILE, before, before);
+        let edit = json!([{ "do": "insert", "place": "before", "node": node, "code": code }]);
+        let reply = project.ask("lilac/change", MAIN_FILE, &json!({ "edits": edit }));
+        project.problems(&reply)
+    };
+    assert_eq!(add("score = 1", "score = 2"), [""; 0]);
+    let problems = add("thread.join()", "score = 2");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].starts_with("`score` changes while a thread may be using it"));
+}
+
 /// What VS Code offers for a selection, without keeping what the code means.
 #[test]
 fn an_editor_offers_changes_and_works_out_the_one_that_is_picked() {

@@ -190,9 +190,13 @@ impl AcceptJob {
             if session.cancelled() {
                 return None;
             }
-            // One in code that this build leaves out was not looked at.
             let problems = self.new_problems(&session);
-            if !problems.is_empty() || has_all(&session, &focus) {
+            // Which functions run in threads is only known of a whole program.
+            let is_of_threads =
+                |problem: &Value| matches!(problem["code"].as_str(), Some("E101" | "E103"));
+            let is_sure = problems.iter().any(|problem| !is_of_threads(problem));
+            // One in code that this build leaves out was not looked at.
+            if is_sure || problems.is_empty() && has_all(&session, &focus) {
                 return Some(Some(problems));
             }
         }

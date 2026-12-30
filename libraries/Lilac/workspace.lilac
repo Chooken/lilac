@@ -177,7 +177,8 @@ Workspace: structure {
     ///
     /// The compiler checks the changed functions with all that they use, and the whole project when
     /// a declaration changes. For changed functions alone, two things only show after the change:
-    /// that a caller keeps a reference which the function now breaks, and that two threads meet.
+    /// that a caller keeps a reference which the function now breaks, and that the function meets a
+    /// thread which another one started.
     ask_would_accept: function (
         self,
         change: readonly CodeChange

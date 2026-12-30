@@ -1258,6 +1258,9 @@ impl Checker<'_> {
                     self.declare_unmatched(fcx, arm);
                     return poison;
                 };
+                if matches!(pattern, HirPattern::Variant(_)) {
+                    self.record_variant_use(scrutinee, name, tail_span(*span, name));
+                }
                 let Some(capture) = &arm.capture else {
                     return (pattern, None, false);
                 };

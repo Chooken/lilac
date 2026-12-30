@@ -161,7 +161,8 @@ pub struct Options {
     /// Set when one function is tried and nothing else is wanted.
     pub tried: Option<Tried>,
     /// Set when only the functions whose names are in these places are checked, with all
-    /// that they use: whether some changes would do.
+    /// that they use: whether some changes would do. An `E103` or `E101` may then be wrong, since
+    /// all that is used doesn't say which functions a value may be: that needs the whole program.
     pub focus: Option<Vec<Span>>,
     /// Whether to keep what is known for the next check ([`recheck()`]).
     pub retain: bool,
@@ -562,8 +563,8 @@ impl Checker<'_> {
             && self.diags.error_count() == 0
             && self.generics.failures.is_empty()
             && self.bad_constants.is_empty();
-        // One that is tried starts no thread, and a few functions don't say which ones run.
-        if is_sound && !self.options.is_partial() {
+        // One that is tried starts no thread.
+        if is_sound && self.options.tried.is_none() {
             self.check_races();
         }
 
@@ -1386,6 +1387,17 @@ impl Checker<'_> {
     pub(crate) fn record_use(&mut self, span: Span, def: DefId) {
         if def != DefId::ERROR && !span.is_dummy() {
             self.out.uses.push(lilac_hir::NameSite { span, def });
+        }
+    }
+
+    /// Records a use of `ty`'s variant `name`, which is one of the either too.
+    pub(crate) fn record_variant_use(&mut self, ty: TypeId, name: &str, span: Span) {
+        let Some((def, _)) = self.type_parts(ty) else {
+            return;
+        };
+        self.record_use(span, def);
+        if let Some(variant) = self.res.member(def, name) {
+            self.record_use(span, variant);
         }
     }
 

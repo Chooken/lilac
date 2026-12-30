@@ -1338,11 +1338,8 @@ impl Checker<'_> {
             return HirExpr::poison(span);
         };
         self.record_semantic(tag_span, SemanticKind::Variant);
-        if let Some((def, _)) = self.type_parts(ty).filter(|_| index.is_some()) {
-            self.record_use(tag_span, def);
-            if let Some(variant) = self.res.member(def, name) {
-                self.record_use(tag_span, variant);
-            }
+        if index.is_some() {
+            self.record_variant_use(ty, name, tag_span);
         }
         let value = match (payload_ty, payload) {
             (None, None | Some((_, []))) => None,

@@ -12,6 +12,7 @@ mod inside;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -257,8 +258,20 @@ impl Project {
             "rename" => return self.rename(&code, file, dice),
             _ => return self.extract(kind, &code, file, dice),
         };
-        // The white space around it may be another one.
+        // The white space around it may be another one, and in all of a block that was on one line.
         let text = code.text;
+        let block = match &edit {
+            Edit::Insert(place, _) | Edit::Move(_, place) => Some(place),
+            _ => None,
+        };
+        let block = block.map(|place| match place {
+            Place::Before(node) | Place::After(node) => code.place(code.parent(*node)),
+            Place::First(node) | Place::Last(node) => code.place(*node),
+        });
+        if let Some((start, end)) = block.filter(|(start, end)| !text[*start..*end].contains('\n'))
+        {
+            allowed = allowed.map(|(from, to)| (from.min(start), to.max(end)));
+        }
         allowed = allowed.map(|(start, end)| {
             // An argument has its comma, too.
             let is_between = |letter: char| letter.is_whitespace() || letter == ',';
@@ -611,7 +624,12 @@ fn random_changes_compile_or_say_why_not() {
             } else {
                 change.ways.iter().map(std::slice::from_ref).collect()
             };
-            let answer = project.ask(&ways, is_question, &mut parsed);
+            let ask = AssertUnwindSafe(|| project.ask(&ways, is_question, &mut parsed));
+            let Ok(answer) = catch_unwind(ask) else {
+                let edits: Vec<_> = ways.iter().map(|files| files[0].written()).collect();
+                unsound.push(format!("{kind}: the compiler failed at {edits:?}"));
+                continue;
+            };
             let time = start.elapsed().as_secs_f64();
             counted.all += time;
             counted.slowest = counted.slowest.max(time);

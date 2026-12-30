@@ -405,11 +405,19 @@ impl<'c, 'a> Program<'c, 'a> {
     }
 
     /// What enters the program with no thread running: its `@entry`, or a
-    /// library's `@connect` and the project's exports.
+    /// library's `@connect` and the project's exports. Or the functions that
+    /// are checked alone, as if no thread ran before them.
     fn roots(&self) -> impl Iterator<Item = usize> + '_ {
         let hooks = ["@entry", "@test_entry", "@connect"].into_iter();
         let hooks = hooks.filter_map(|name| self.hook(name));
-        hooks.chain(self.library_exports())
+        let focus = self.c.options.focus.iter();
+        let focus = focus.flat_map(|_| (0..self.funcs.len()).filter(|at| self.is_in_focus(*at)));
+        hooks.chain(self.library_exports()).chain(focus)
+    }
+
+    fn is_in_focus(&self, index: usize) -> bool {
+        let func = &self.funcs[index];
+        func.body.is_some() && self.c.is_in_focus(func.key.def)
     }
 
     /// The project's exports, when it has no `@entry`: what a program calls

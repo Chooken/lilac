@@ -23,7 +23,7 @@ The goals behind it:
 | 11 | CI passes on every system | one more run | M |
 | 29 | Debug, Release and `Map` are quick | nothing | L |
 | 30 | A panic can stay in its thread, and programs can start others | nothing | L |
-| 32 | An API for tools that read and change code | nothing | XL |
+| 32 | An API for tools that read and change code: the rest of Waffle's side | nothing | M |
 | 33 | Profiling, from Waffle, for every program | 30.2 and 30.3 | XL |
 | 17 | iPhone: notifications and purchases | a Mac and a phone | L |
 | 18 | Android | 17's surface | XL |
@@ -128,9 +128,8 @@ Most of it [is done](roadmap-done.md). What is left:
 
 ## Stage 32: An API for tools that read and change code
 
-The plan is `docs/code-api-plan.md`. Waffle's visual editor has a lexer, a parser, a guess at types and an
-interpreter of its own, because it can't ask. The whole tree of a file is there (32.1), what it means (32.2), and a function can be
-tried (32.5). A mistake costs only what it is in (32.8). Waffle's tools use it (32.7). What is left are changes (L).
+The plan is `docs/code-api-plan.md`, and all of its steps are [done](roadmap-done.md), Waffle's move (32.7) and what a mistake costs (32.8) among them. What is left is
+in Waffle: its cards still change code in their own way (`src/Flow/editing.lilac`), in place of asking for it (32.4) (M).
 
 ---
 

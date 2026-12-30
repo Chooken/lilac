@@ -339,7 +339,8 @@ Looked up on 2026-12-30, before it was built. *Read* is the page itself, *summar
 
 It is a real check, on a thread of its own. When only the insides of functions change, or functions are added, only those are checked with all that they use. When a
 declaration changes, it is the whole project. Two things only the check after the change finds, when only functions were looked at: that a caller
-holds a reference which the function now makes invalid, and that two threads meet.
+holds a reference which the function now makes invalid, and that it meets a thread which another function started. A thread that it starts itself, or that
+what it uses starts, is seen.
 
 ## Trying a function
 

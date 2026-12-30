@@ -109,6 +109,36 @@ fn a_librarys_unused_mistakes_wait() {
     }
 }
 
+/// Nothing but what the function it is given to says names the type of a closure's
+/// parameter, which nobody has asked for yet.
+#[test]
+fn a_closure_is_the_first_to_use_a_type() {
+    let program = "using Parts
+
+main: function () nothing {
+    total: @bit32 = 0x0
+    visit((place) {
+        total = @i_add_32(total, place.x)
+    })
+}
+";
+    let dir = project("closure", program, "check-unused = false");
+    let library = format!(
+        "{LIBRARY}
+Place: structure {{
+    x: @bit32
+}}
+
+visit: function (work: scoped function (Place) nothing) nothing {{
+    work(Place {{ x = 0x1 }})
+}}
+"
+    );
+    std::fs::write(dir.join("Parts/parts.lilac"), library).expect("writes");
+    let (built, said) = lilac(&dir, &["build", "-q"]);
+    assert!(built, "{said}");
+}
+
 #[test]
 fn a_used_mistake_is_found() {
     for (case, used, mistake) in [
