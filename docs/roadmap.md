@@ -117,28 +117,21 @@ first").
 The design is in `docs/self-host-plan.md`, "A panic that stays in its thread". It changes the decision of 2026-12-21 for a thread that asks for it. Any
 other panic still ends the program.
 
-30.1, a contained thread, 30.2, starting programs, 30.3, bytes and JSON, 30.4, any type saves itself, 30.5, bytes that survive a change, and 30.6, quicker floats as text, [are done](roadmap-done.md).
+30.1, a contained thread, 30.2, starting programs, 30.3, bytes and JSON, 30.4, any type saves itself, 30.5, bytes that survive a change, 30.6, quicker floats as text, and 30.7, Waffle on `Standard.Bytes` and `Standard.Json`, [are done](roadmap-done.md).
 
-### 30.7 Waffle on `Standard.Bytes` and `Standard.Json` (S)
+## Stage 23: Tests that needn't run again
 
-- Agreed: `Data/binary` goes. `Data/document` keeps its `name = "value"` lines with their `#` remarks, and uses `Standard.Json` for the
-  values. No old file is kept readable: shaders, world files and spell books are made again.
-- It was tried on a copy with 30.3, where all of Waffle's tests passed. The Lost Grammar's spell books use `binary` too.
-- It waits until nobody has unfinished changes in those files.
+Most of it [is done](roadmap-done.md). What is left:
 
-### 32.7 Waffle's tools on the compiler's library (S)
-
-- Agreed: the editor, the character tool and the flow tool may need `lilac_compiler` beside them, and Waffle's own second reader of Lilac goes.
-  Finished games don't need it.
-- Tried on copies, and kept as `waffle.patch` (31.1), then `waffle-tree.patch` (32.1), in `G:/lilac-work/library`. With 32.6, `noted_code` and
-  `noted_build` can go too.
-- It waits for the same as 30.7, and both are best done together.
+- **23.6, in work:** `lilac check`, `lilac test` and the editor report a `@compile_error` that a project's own function reaches, also when nothing calls it.
+- **23.7, later (S):** a library's `lilac.toml` names the variables that its functions read (`[test] variables`), and they count as files do. For SDL's scaling and converting of
+  pictures and its sound files: about 20 of Waffle's tests.
 
 ## Stage 32: An API for tools that read and change code
 
 The plan is `docs/code-api-plan.md`. Waffle's visual editor has a lexer, a parser, a guess at types and an
 interpreter of its own, because it can't ask. The whole tree of a file is there (32.1), what it means (32.2), and a function can be
-tried (32.5). What is left are changes (L).
+tried (32.5). Waffle's tools use it (32.7). What is left are changes (L).
 
 ---
 

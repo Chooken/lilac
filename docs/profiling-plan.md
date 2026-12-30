@@ -191,7 +191,7 @@ another runtime can do the same.
    bytes in a million allocations is named by function and type, and a planted lock that everybody waits for by its holder.
 5. **The reader** (L): the library `Profile`: names and lines from `.pdb` and DWARF, inlined functions too, trees, sums, how sure they are, and the
    advice. *Done when* it agrees with `llvm-symbolizer` on every function of `tests/standard`, on each system.
-6. **`lilac profile`** (M): build, run, say it in words, keep it, compare two. It is written in Lilac: the first tool here that
+6. **`lilac profile`** (M, and `scripts/package.sh` then copies the library `Profile`, which `lilac init` writes as a commented line: agreed on 2026-12-30): build, run, say it in words, keep it, compare two. It is written in Lilac: the first tool here that
    is, built by `scripts/package.sh`, and `lilac profile` starts it. In Rust the reader would have to be written twice. *Done when* the book's chapter that makes a program
    faster uses it.
 7. **Live** (M): the same profile over a pipe while the program runs. *Done when* a second program shows the first one's functions half a

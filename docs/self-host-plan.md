@@ -469,4 +469,6 @@ script that goes from the last Rust compiler to today's. Until that day none of 
 
 1. **Which build the compiler ships as.** I would take Release, with its checks. `release-unsafe` was up to a third quicker, but an
    index out of range would become wrong code.
-2. **The names for a contained thread**, once it is built and used in a program or two.
+2. **Whether `@note` stays in the language** (agreed on 2026-12-30: asked again at stage 9). Something has to say what a running program makes, and that isn't
+   the compiler. But when it is a Lilac library, an editor could hand it the code that reports, as a try of a function has its own today. Then no program
+   defines the hook, and there needn't be one of it for each.

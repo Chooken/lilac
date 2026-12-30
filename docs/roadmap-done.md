@@ -3316,6 +3316,11 @@ joined first. A panic in a library that was loaded still ends the program.
 
 The rest of it is on the roadmap.
 
+### 30.7 Waffle on `Standard.Bytes` and `Standard.Json`
+
+`Data/binary` is gone from Waffle. `Data/document` keeps its `name = "value"` lines and their remarks, with values in JSON. Nothing old is kept readable. The Lost
+Grammar's spell books changed with it.
+
 ### 32.1 The tree of a file (M)
 
 **Done** (2026-12-29). A program can ask for all of a file as a tree: its statements, values and names, with the comments, and with
@@ -3431,6 +3436,13 @@ statement made last, how often each went by, and where it stopped. It is for an 
 ## Stage 33: Profiling
 
 The rest of it is on the roadmap.
+
+### 32.7 Waffle's tools on the compiler's library
+
+Waffle's cards take the tree of a file, its meaning, the live values of a script (`@note`) and what a function gives (`ask_try`) from `lilac_compiler`. Its
+interpreter and the changed copies of a project are gone. A guess at types is left, for text that no check has
+seen yet. Finished games have none of it. What it found here: one mistake in a file hides much of the code around it from the tree, for
+which the parser is being changed.
 
 ### 33.1 Parts, frames and numbers
 
