@@ -18,6 +18,9 @@ const TOOL: &str = "lilac-profile";
 /// Where the tool's code is in a checkout.
 const TOOL_PROJECT: &str = "tools/profile";
 
+/// The folder of that checkout, for a `lilac` that wasn't built inside it.
+const CHECKOUT_VAR: &str = "LILAC_CHECKOUT";
+
 /// What was asked for.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Asked {
@@ -205,8 +208,11 @@ fn find_tool() -> Result<PathBuf, String> {
 
     let missing = || format!("`{TOOL}` is missing from this install of Lilac");
     let lilac = std::env::current_exe().map_err(|_| missing())?;
-    let project = lilac
-        .ancestors()
+    let checkout = std::env::var_os(CHECKOUT_VAR).map(PathBuf::from);
+    let project = checkout
+        .iter()
+        .map(PathBuf::as_path)
+        .chain(lilac.ancestors())
         .map(|dir| dir.join(TOOL_PROJECT))
         .find(|project| project.join("lilac.toml").is_file())
         .ok_or_else(missing)?;

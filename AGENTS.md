@@ -451,7 +451,7 @@
   atomic load is left alone.
 - `lilac profile` (`docs/profiling-plan.md`, step 6) is in two halves. `lilac-cli/src/profile.rs` builds the program (`Purpose::Profile`: `<name>-profile`, or
   `<name>-profile-new` for `--compare`, in the ordinary build folder, so that the version before keeps its names) and starts the tool, which is written in Lilac: `tools/profile`, beside `lld` in a
-  package, else built from the checkout into `lilac-tools` beside `lilac`. The program records itself: `Runtime/profiled.lilac`, only where `@builtin.Build.is_profiled` is set, so
+  package, else built from the checkout (the one around `lilac`, or `LILAC_CHECKOUT`) into `lilac-tools` beside `lilac`. The program records itself: `Runtime/profiled.lilac`, only where `@builtin.Build.is_profiled` is set, so
   **nothing outside an arm on it may name what is there**. It saves in memory first, since opening a file would be a large part of a short program. The exit hooks
   save it, after a panic too, on a thread of its own: the one that panicked may hold a lock that saving needs.
   What is compared is the time the system counted (`Os.process_work`, `ProgramFacts.worked`): samples miss much on a full computer, so they only share it out. The statistics

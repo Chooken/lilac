@@ -152,6 +152,10 @@ impl Project {
         command
             .current_dir(&self.dir)
             .env("LILAC_SYSROOT", &self.sysroot)
+            .env(
+                "LILAC_CHECKOUT",
+                concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+            )
             .stdin(Stdio::null());
         command
     }
