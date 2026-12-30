@@ -205,9 +205,13 @@ Where a program's time goes, by names that you give.
   (`MemoryOwner`), an `AllocatorReport` what each allocator has, and an `UnusedMemory` why it holds more than is used.
   **`recording.memory()`** adds a `SizeReport` for each size, and a `TypeReport` for each type taken since the recording began.
 - **`recording.report()`** is a `ProfileReport`: a table in an f-string, and in code a `PartReport` for each name with a `SpreadOfTimes`, a
-  `NumberReport` for each number, and a `RecorderUse`, what measuring cost.
+  `NumberReport` for each number, a `FileReport` for each file the threads worked in, and a `RecorderUse`, what measuring cost.
+- **`samples_per_second`** in the `RecordingOptions` has it look where every thread is, about a thousand times a second, with who called whom. The
+  timeline then has `ThreadSample`s, the `SampledCall`s they are in and the `CodeFile`s of those, and `SamplerUse` says what that cost.
 - **`recording.timeline()`** is everything in order, for a program that draws it: a `Timeline` of `TimelinePart`s with a `PartName`,
   `TimelineTrack`s, `TimelineFrame`s and `TimelineNumber`s.
+- **A library that `Runtime.load` loaded** records with its program: what it measures is in the program's recording. `SharedRecorder`, `use_recorder` and
+  `stop_using_recorder` do that, and a program never needs them.
 - **`recording.save_trace("it.json")`** is for https://ui.perfetto.dev, and `save` writes [Lilac's own format](docs/profile-format.md).
 
 ## `Standard.Json`
@@ -350,7 +354,8 @@ How a program starts, ends and reports a panic: the hooks the compiler asks for
 One function per thing a system does, the same everywhere: files (`Handle`,
 `OpenMode`, `SeekFrom`), folders (`OpenFolder`, `FoundEntry`), pages of memory,
 how much memory the process has (`ProcessMemory`) and where (`MemoryRegion`, `RegionKind`), time, randomness, threads (`Thread`,
-`ThreadEntry`), waiting on an address, the terminal (`TerminalSize`,
+`ThreadEntry`), looking at other threads (`OtherThread`, `ThreadActivity`, `StoppedThread`), the file that code is from (`LoadedCode`),
+waiting for a millisecond (`PaceTimer`), waiting on an address, the terminal (`TerminalSize`,
 `TerminalMode`), shared libraries (`LibraryHandle`), other programs (`ProgramStart`, `Program`,
 `StartError`) and pipes to them (`Pipe`, `PipeEnds`). `Error` names what went
 wrong. Prefer the namespaces above, which are built on it.
@@ -360,7 +365,7 @@ failures too:
 
 | Namespace | What it calls | How it fails |
 |---|---|---|
-| `Os.Windows` | `kernel32`, with a namespace for each other DLL (`Synchronization`, `BcryptPrimitives`) | `GetLastError` |
+| `Os.Windows` | `kernel32`, with a namespace for each other DLL (`Synchronization`, `BcryptPrimitives`, `Nt`) | `GetLastError` |
 | `Os.Linux` | the kernel, with no C library, on x86-64 and 64-bit Arm | a negative `errno`: `is_error`, `errno_of` |
 | `Os.MacOs` | `libSystem`, also on iOS | -1 or null, then `errno()` |
 

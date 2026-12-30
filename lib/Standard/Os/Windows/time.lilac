@@ -4,6 +4,11 @@ QueryPerformanceCounter: extern function (lpPerformanceCount: ref @bit64) ok: @b
 QueryPerformanceFrequency: extern function (lpFrequency: ref @bit64) ok: @bit32
 GetSystemTimePreciseAsFileTime: extern function (lpSystemTimeAsFileTime: ref FILETIME) nothing
 GetTickCount64: extern function () milliseconds: @bit64
+/// A timer that goes off once it is set. With `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`, since
+/// Windows 10 1803, it is good to about a millisecond.
+CreateWaitableTimerExW: extern function (lpTimerAttributes: ref unknown, lpTimerName: ref unknown, dwFlags: @bit32, dwDesiredAccess: @bit32) timer: ref unknown
+/// `lpDueTime` counts in 100 nanoseconds, from now on when it is negative.
+SetWaitableTimer: extern function (hTimer: ref unknown, lpDueTime: ref @bit64, lPeriod: @bit32, pfnCompletionRoutine: ref unknown, lpArgToCompletionRoutine: ref unknown, fResume: @bit32) ok: @bit32
 Sleep: extern function (dwMilliseconds: @bit32) nothing
 
 // Slim reader/writer locks and condition variables: an `SRWLOCK` and a

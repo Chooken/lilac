@@ -1,0 +1,486 @@
+// The thread that looks where the others are, about a thousand times a second.
+//
+// It asks each whether it runs. One that runs is stopped, its registers and stack are copied, and
+// it goes on; its calls are followed on the copy. A sample stands for the time since the last look,
+// so all samples together say how long each function worked. One that waits is only looked at when
+// it did something since: that says where it waits, and stands for no time.
+//
+// While a thread is stopped it may hold any lock. So nothing here takes a lock or memory between
+// stopping it and letting it go (`Os.copy_thread`), and records are only written after that.
+
+using Standard
+using Standard.Os as Os
+using Standard.Sync as Sync
+using Standard.Threads as Threads
+
+private {
+    MOST_THREADS: Int => 1024
+
+    /// As much of a stack as is copied: what is deeper is missing in a sample.
+    MOST_STACK: Int => 0x40000
+
+    /// Every how many looks it asks which threads there are, and which files are still there.
+    LOOKS_AT_THREADS: Int => 16
+    LOOKS_AT_FILES: Int => 128
+
+    /// Shorter than a waiting thread takes to answer a signal, in nanoseconds.
+    LONGEST_ANSWER: @bit64 => 0x30D40
+
+    SampledThread: structure {
+        thread: Os.OtherThread
+
+        /// Its number in the recording.
+        number: @bit32
+
+        /// `Os.ThreadActivity.runs` when it was found waiting, and whether that is still to be
+        /// known: answering counts as running.
+        runs: @bit64
+        is_settling: Bool
+
+        /// When it was looked at last.
+        looked: @bit64
+
+        /// Whether it was there when the threads were listed last, and whether its name is known.
+        is_there: Bool
+        is_named: Bool
+    }
+
+    /// All that the thread needs. It has pages of its own, so that it asks nobody for memory while
+    /// it works.
+    Sampler: structure {
+        memory: @bit_native
+
+        stack: @bit_native
+        threads: @bit_native
+        files: @bit_native
+        near_files: @bit_native
+        unwinds: @bit_native
+        calls: @bit_native
+        call_slots: @bit_native
+
+        thread_count: Int
+        file_count: Int
+        call_count: @bit32
+        is_tree_full: Bool
+
+        /// How many libraries had gone when it checked the files last.
+        libraries_gone: @bit32
+
+        /// Nanoseconds between two looks, and the state of the chance that varies them.
+        interval: Int
+        chance: @bit64
+
+        worker: Os.Thread
+        use: SamplerUse
+    }
+
+    sampler_state: Sampler
+
+    /// 1 while it is to go on, in `sampler_goes_on`.
+    sampler_goes_on: @bit32 = 0x0
+
+    sampler: function () ref Sampler => ref sampler_state as ref unknown as ref Sampler
+
+    /// Whether there is one, with its memory.
+    is_sampling: function () Bool => @atomic_load_relaxed_32(ref sampler_goes_on) != 0x0
+
+    /// How much memory it has.
+    sampler_memory: function () size: Int {
+        size = if is_sampling() then SAMPLER_SIZE else 0
+    }
+
+    STACK_AT: Int => 0
+    THREADS_AT: Int => MOST_STACK
+    FILES_AT: Int => 0x60000
+    NEAR_FILES_AT: Int => 0xC0000
+    UNWINDS_AT: Int => 0xD0000
+    CALLS_AT: Int => 0x120000
+    CALL_SLOTS_AT: Int => 0x520000
+    SAMPLER_SIZE: Int => 0x720000
+
+    /// Starts it. Nothing happens where a program can't look at its own threads.
+    begin_samples: function (samples_per_second: Int) nothing {
+        if not Os.begin_looks() {
+            return
+        }
+
+        pages: ref unknown = Os.map_pages(SAMPLER_SIZE) else {
+            Os.end_looks()
+            return
+        }
+
+        start: @bit_native = @ptr_to_address(pages)
+        rate: Int = samples_per_second.clamp(10, 10000)
+        sampler() = Sampler {
+            memory = start
+            stack = at_offset(start, STACK_AT)
+            threads = at_offset(start, THREADS_AT)
+            files = at_offset(start, FILES_AT)
+            near_files = at_offset(start, NEAR_FILES_AT)
+            unwinds = at_offset(start, UNWINDS_AT)
+            calls = at_offset(start, CALLS_AT)
+            call_slots = at_offset(start, CALL_SLOTS_AT)
+            thread_count = 0
+            file_count = 0
+            call_count = 0x0
+            is_tree_full = false
+            libraries_gone = Os.libraries_gone()
+            interval = 1000000000 / rate
+            chance = @bit_or_64(now_ticks(), 0x1)
+            worker = Os.Thread { value = 0x0, memory = pages, size = 0x0 }
+            use = SamplerUse.NONE
+        }
+
+        @atomic_store_release_32(ref sampler_goes_on as ref unknown as ref @bit32, 0x1)
+
+        match Os.spawn(ref look_at_threads, @address_to_ptr(0x0)) {
+            .Ok -> worker: Os.Thread {
+                sampler().worker = worker
+            }
+            .Error -> _error: Os.Error {
+                @atomic_store_release_32(ref sampler_goes_on as ref unknown as ref @bit32, 0x0)
+                Os.unmap_pages(pages, SAMPLER_SIZE)
+                Os.end_looks()
+            }
+        }
+    }
+
+    at_offset: function (address: @bit_native, offset: Int) @bit_native =>
+        @i_add_native(address, offset as @bit_native)
+
+    /// Stops it, and gives its memory back.
+    end_samples: function () nothing {
+        if not is_sampling() {
+            return
+        }
+
+        @atomic_store_release_32(ref sampler_goes_on as ref unknown as ref @bit32, 0x0)
+        _error: Optional[Os.Error] = Os.join(sampler().worker)
+        Os.end_looks()
+        forget_files()
+
+        index: Int = 0
+        loop if index < sampler().thread_count {
+            Os.forget_thread(sampled(index).thread)
+            index += 1
+        }
+
+        recorder_lock.lock_briefly()
+        sampler().thread_count = 0
+        recorder_lock.unlock()
+        Os.unmap_pages(@address_to_ptr(sampler().memory), SAMPLER_SIZE)
+    }
+
+    sampled: function (index: Int) thread: ref SampledThread {
+        offset: @bit_native = @i_mul_native(index as @bit_native, @size_of(SampledThread))
+        thread = @address_to_ptr(
+            @i_add_native(sampler().threads, offset)
+        ) as ref SampledThread
+    }
+
+    look_at_threads: function (_argument: ref unknown) nothing {
+        Os.hurry_this_thread()
+        timer: Os.PaceTimer = Os.PaceTimer.new()
+        me: @bit64 = Os.current_thread_id()
+
+        // It is none of the threads that a recording has.
+        state.recording = current_recording()
+        state.number = 0x0
+
+        began: Int = now()
+        next: Int = began
+
+        loop if is_sampling() {
+            if sampler().use.looks % LOOKS_AT_THREADS == 0 {
+                list_threads(me)
+            }
+
+            look_once()
+            sampler().use.looks += 1
+
+            // By chance half as long to half as long again, so that it doesn't fall into step with
+            // what the program does. One that comes late doesn't hurry after that.
+            next = (next + vary(sampler().interval)).max(now() - sampler().interval)
+            wait_until(timer, next)
+            sampler().use.lasted = now() - began
+        }
+    }
+
+    vary: function (interval: Int) varied: Int {
+        chance: @bit64 = sampler().chance
+        chance = @bit_xor_64(chance, @bit_shift_left_64(chance, 0xD))
+        chance = @bit_xor_64(chance, @bit_shift_right_u_64(chance, 0x7))
+        chance = @bit_xor_64(chance, @bit_shift_left_64(chance, 0x11))
+        sampler().chance = chance
+
+        part: @bit64 = @i_mod_u_64(chance, (interval as Int64) as @bit64)
+        varied = interval / 2 + (part as Int64) as Int
+    }
+
+    wait_until: function (timer: readonly Os.PaceTimer, moment: Int) nothing {
+        left: Int = moment - now()
+
+        if left > 0 {
+            timer.wait(left)
+        }
+    }
+
+    /// Looks at each thread once. The lock keeps libraries from being unloaded meanwhile, and the
+    /// program from ending with a thread stopped.
+    look_once: function () nothing {
+        Os.lock_looks()
+
+        if sampler().use.looks % LOOKS_AT_FILES == 0
+                or sampler().libraries_gone != Os.libraries_gone() {
+            sampler().libraries_gone = Os.libraries_gone()
+            check_files()
+        }
+
+        index: Int = 0
+        loop if index < sampler().thread_count {
+            look_at_thread(ref sampled(index))
+            index += 1
+        }
+
+        Os.unlock_looks()
+    }
+
+    look_at_thread: function (sampled: ref SampledThread) nothing {
+        activity: Os.ThreadActivity = Os.thread_activity(sampled.thread) else {
+            return
+        }
+
+        moment: @bit64 = (now() as Int64) as @bit64
+        passed: @bit64 = @i_sub_64(moment, sampled.looked)
+        sampled.looked = moment
+
+        if not activity.is_running {
+            // It has only answered since.
+            if sampled.is_settling
+                    and @i_less_than_u_64(
+                        @i_sub_64(activity.runs, sampled.runs),
+                        LONGEST_ANSWER
+                    ) {
+                sampled.runs = activity.runs
+            }
+
+            sampled.is_settling = false
+
+            if activity.runs == sampled.runs {
+                return
+            }
+        }
+
+        stopped: Os.StoppedThread = Os.copy_thread(
+            ref sampled.thread,
+            @address_to_ptr(sampler().stack),
+            MOST_STACK
+        ) else {
+            sampler().use.missed += 1
+            return
+        }
+
+        // The moment that it goes on is the sample's time: nothing happened in it while it stood still.
+        // Before it stopped it worked for some time after it was asked to.
+        ticks: @bit64 = now_ticks()
+        after: @bit64 = (now() as Int64) as @bit64
+        sampler().use.stopped += (@i_sub_64(after, moment) as Int64) as Int
+        sampler().use.samples += 1
+
+        if not activity.is_running {
+            sampled.is_settling = stopped.runs == 0x0
+            sampled.runs = if sampled.is_settling then activity.runs else stopped.runs
+        }
+
+        note_sample(
+            ref sampled,
+            ref stopped,
+            ticks,
+            if activity.is_running then at_least_one(passed) else 0x0
+        )
+    }
+
+    /// 0 says that a thread waited. Where a clock ticks seldom, one that works may have done so for
+    /// no tick yet.
+    at_least_one: function (nanos: @bit64) @bit64 => if nanos == 0x0 then 0x1 else nanos
+
+    note_sample: function (
+        sampled: ref SampledThread,
+        stopped: ref Os.StoppedThread,
+        ticks: @bit64,
+        length: @bit64
+    ) nothing {
+        calls: FoundCalls {
+            addresses = @array(@bit_native, 256) {}
+            count = 0
+            is_whole = false
+            end = 0x0
+        }
+
+        follow_calls(ref stopped, ref calls)
+
+        // Nothing past the first function's frame says who called. Linux says no more than in which
+        // piece of memory a stack is, which may be much longer.
+        if calls.is_whole and @builtin.Target.os == .Linux {
+            sampled.thread.stack_end = calls.end
+        }
+
+        // From the outermost on, since each is known by its caller.
+        call: @bit32 = 0x0
+
+        index: Int = calls.count
+        loop if index > 0 {
+            index -= 1
+            call = call_of(call, @array_at(ref calls.addresses, index as @bit_native))
+        }
+
+        with_log((log) {
+            add_pair(
+                ref log,
+                Record {
+                    ticks = ticks
+                    what = what_of(.Sample, if calls.is_whole then 1 else 0)
+                    name = sampled.number
+                },
+                Record { ticks = length, what = what_of(.SampleCall, 0), name = call }
+            )
+        })
+    }
+
+    // Which threads there are.
+
+    list_threads: function (me: @bit64) nothing {
+        index: Int = 0
+        loop if index < sampler().thread_count {
+            sampled(index).is_there = false
+            index += 1
+        }
+
+        Os.each_thread((thread) is_kept: Bool {
+            is_kept = thread.id != me and is_new(thread)
+        })
+
+        forget_ended()
+        name_threads()
+    }
+
+    /// Adds a thread, unless it is known.
+    is_new: function (thread: Os.OtherThread) is_added: Bool {
+        is_added = false
+
+        index: Int = 0
+        loop if index < sampler().thread_count {
+            if sampled(index).thread.id == thread.id {
+                sampled(index).is_there = true
+                return
+            }
+
+            index += 1
+        }
+
+        if sampler().thread_count == MOST_THREADS {
+            return
+        }
+
+        is_added = true
+        // Others look for their number among these.
+        recorder_lock.lock_briefly()
+
+        @write(
+            ref sampled(sampler().thread_count),
+            SampledThread {
+                thread = thread
+                number = number_of_thread(thread.id)
+                runs = 0x0
+                is_settling = false
+                looked = (now() as Int64) as @bit64
+                is_there = true
+                is_named = false
+            }
+        )
+
+        sampler().thread_count += 1
+        recorder_lock.unlock()
+    }
+
+    forget_ended: function () nothing {
+        index: Int = sampler().thread_count
+        loop if index > 0 {
+            index -= 1
+
+            if not sampled(index).is_there {
+                Os.forget_thread(sampled(index).thread)
+                recorder_lock.lock_briefly()
+                end_thread(sampled(index).number)
+                sampled(index) = sampled(sampler().thread_count - 1)
+                sampler().thread_count -= 1
+                recorder_lock.unlock()
+            }
+        }
+    }
+
+    /// Asks the system for the names of those that said none themselves.
+    name_threads: function () nothing {
+        index: Int = 0
+        loop if index < sampler().thread_count {
+            if not sampled(index).is_named {
+                bytes: @array(Byte, 256) = @array(Byte, 256) {}
+                text: ref unknown = ref bytes as ref unknown
+                length: Int = Os.thread_name(sampled(index).thread, text, 256)
+
+                if length > 0 {
+                    name: Threads.ThreadName = Threads.ThreadName.of_bytes(bytes_of(text, length))
+                    recorder_lock.lock_briefly()
+                    rename_thread(sampled(index).number, name)
+                    sampled(index).is_named = true
+                    recorder_lock.unlock()
+                }
+            }
+
+            index += 1
+        }
+    }
+
+    /// The number that a thread has as one of those that are sampled, 0 for none. With
+    /// `recorder_lock` held. From then on it says its name itself.
+    sampled_number: function (id: @bit64) number: @bit32 {
+        number = 0x0
+
+        index: Int = 0
+        loop if index < sampler().thread_count {
+            if sampled(index).thread.id == id {
+                number = sampled(index).number
+                sampled(index).is_named = not Threads.current_name().is_empty()
+                return
+            }
+
+            index += 1
+        }
+    }
+}
+
+/// What it took to sample the threads, for [RecordingOptions.samples_per_second].
+SamplerUse: structure {
+    /// How many times somebody looked at the threads. 0 when nobody did: it wasn't asked for, or
+    /// the system doesn't let a program look at its own threads.
+    looks: Int
+    /// How many times a thread was stopped, over all threads.
+    samples: Int
+    /// How many times a thread didn't answer.
+    missed: Int
+    /// How many nanoseconds threads were kept from their work at most, over all threads. When the
+    /// computer has more to do than cores, a thread also waits for one in that time.
+    stopped: Int
+    /// How many nanoseconds the looking lasted.
+    lasted: Int
+
+    private {
+        NONE: SamplerUse => SamplerUse {
+            looks = 0
+            samples = 0
+            missed = 0
+            stopped = 0
+            lasted = 0
+        }
+    }
+}

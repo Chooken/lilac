@@ -1,0 +1,72 @@
+// While somebody looks at this program's threads from inside it (`Profiling`), one thread may be
+// stopped for a moment. This lock is held for as long. A library is unloaded between two looks,
+// so that what was copied is looked up while the library is still there. And the process ends
+// between two looks: Windows ends all other threads first, and if one of them had just stopped the
+// thread that ends the process, nobody would let that one go again.
+//
+// A program that never looks has only the reading of `is_looked_at`, which the compiler
+// knows the answer of.
+
+/// Says that somebody looks from here on: false when somebody else does already, or where nobody
+/// can.
+begin_looks: function () has_begun: Bool {
+    has_begun = false
+
+    if not CAN_LOOK {
+        return
+    }
+
+    lock_looks()
+
+    if @atomic_load_relaxed_32(ref is_looked_at) == 0x0 and prepare_looks() {
+        has_begun = true
+        @atomic_store_release_32(ref is_looked_at as ref unknown as ref @bit32, 0x1)
+    }
+
+    unlock_looks()
+}
+
+/// Says that nobody looks any more.
+end_looks: function () nothing {
+    lock_looks()
+    @atomic_store_release_32(ref is_looked_at as ref unknown as ref @bit32, 0x0)
+    finish_looks()
+    unlock_looks()
+}
+
+/// Waits until nobody looks, and keeps others from it until `unlock_looks`. Keep it short, and
+/// don't wait for another thread meanwhile.
+lock_looks: function () nothing {
+    word: ref @bit32 = ref look_word as ref unknown as ref @bit32
+    loop if @atomic_compare_swap_acquire_32(ref word, 0x0, 0x1) != 0x0 {
+        yield_thread()
+    }
+
+    @atomic_store_relaxed_64(
+        ref look_owner as ref unknown as ref @bit64,
+        current_thread_id()
+    )
+}
+
+/// Ends what `lock_looks` began.
+unlock_looks: function () nothing {
+    @atomic_store_relaxed_64(ref look_owner as ref unknown as ref @bit64, 0x0)
+    @atomic_store_release_32(ref look_word as ref unknown as ref @bit32, 0x0)
+}
+
+private {
+    /// 1 while somebody looks. Read it in place, never through a function: see
+    /// `lilac_ir::unwritten`.
+    is_looked_at: @bit32 = 0x0
+
+    look_word: @bit32 = 0x0
+    look_owner: @bit64 = 0x0
+
+    /// Stops the looks for good, since the process ends. The one who looks may be the one who ends
+    /// it.
+    end_looks_for_good: function () nothing {
+        if @atomic_load_relaxed_64(ref look_owner) != current_thread_id() {
+            lock_looks()
+        }
+    }
+}

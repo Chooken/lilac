@@ -22,8 +22,15 @@ ProfileReport: structure {
     /// Each name that [count] was told.
     numbers: List[NumberReport]
 
+    /// The program and the libraries that the threads worked in, the one that took the most time
+    /// first. Empty unless [RecordingOptions.samples_per_second] asked for it.
+    files: List[FileReport]
+
     /// What it cost to record that, and what is missing.
     recorder: RecorderUse
+
+    /// What it cost to look where the threads are.
+    sampler: SamplerUse
 
     /// How long the parts of a [Timeline] take.
     of: function (timeline: readonly Timeline) report: ProfileReport {
@@ -32,12 +39,15 @@ ProfileReport: structure {
             parts = List[PartReport].new()
             frames = SpreadOfTimes.NONE
             numbers = List[NumberReport].new()
+            files = List[FileReport].new()
             recorder = timeline.recorder
+            sampler = timeline.sampler
         }
 
         report.add_parts(timeline)
         report.add_frames(timeline)
         report.add_numbers(timeline)
+        report.add_files(timeline)
     }
 
     /// What is known of the part `name`, of any kind. Fails when there was none.
@@ -73,6 +83,10 @@ ProfileReport: structure {
 
         if self.numbers.get_count() > 0 {
             self.write_numbers(ref out)
+        }
+
+        if self.files.get_count() > 0 {
+            self.write_files(ref out)
         }
 
         self.write_recorder(ref out)
@@ -165,6 +179,59 @@ ProfileReport: structure {
             })
         }
 
+        /// By where each thread was itself, not by who called.
+        add_files: function (self, timeline: readonly Timeline) nothing {
+            // One more, for code that is in no file.
+            worked: List[Int] = List[Int].new()
+            loop if worked.get_count() <= timeline.files.get_count() {
+                worked.add(0)
+            }
+
+            timeline.samples.view().for_each((sample) {
+                file: Int = -1
+
+                if sample.call >= 0 {
+                    file = timeline.calls.read(sample.call).file
+                }
+
+                worked.get(file + 1) += sample.length
+            })
+
+            index: Int = 0
+            loop if index < worked.get_count() {
+                if worked.get(index) > 0 {
+                    path: String = "code in no file"
+
+                    if index > 0 {
+                        path = timeline.files.read(index - 1).path
+                    }
+
+                    self.files.add(FileReport { path = path, worked = worked.get(index) })
+                }
+
+                index += 1
+            }
+
+            self.files.sort_by((a, b) => a.worked > b.worked)
+        }
+
+        write_files: function (self: readonly ProfileReport, out: ref Formatter) nothing {
+            total: Int = 0
+
+            self.files.view().for_each((file) {
+                total += file.worked
+            })
+
+            out.write("\n   worked              in\n")
+
+            self.files.view().for_each((file) {
+                share: Float = file.worked as Float * 100.0 / total as Float
+                write_right(ref out, $"{time_text(file.worked)}", 9)
+                write_right(ref out, $"{share.fixed(1)}%", 8)
+                out.write($"  {file.name()}\n")
+            })
+        }
+
         write_parts: function (self: readonly ProfileReport, out: ref Formatter) nothing {
             width: Int = 4
 
@@ -215,6 +282,12 @@ ProfileReport: structure {
             out.write(
                 $"\nRecording cost about {time_text(cost)}, and holds {memory.fixed(1)} MiB.\n"
             )
+
+            if self.sampler.looks > 0 {
+                out.write(
+                    $"{self.sampler.samples} samples of where the threads were, which were stopped for at most {time_text(self.sampler.stopped)}.\n"
+                )
+            }
 
             if self.recorder.given_up > 0 {
                 given_up: Float = self.recorder.given_up as Float / 1048576.0
@@ -299,6 +372,20 @@ SpreadOfTimes: structure {
     }
 }
 
+/// How long the threads worked in one file: the program, or a library.
+FileReport: structure {
+    /// Where the file is.
+    path: String
+    /// How many nanoseconds they worked in it, over all threads.
+    worked: Int
+
+    /// The file's name without its folders.
+    name: function (self: readonly FileReport) name: String {
+        // Windows writes both kinds.
+        name = after_last(after_last(self.path, "\\"), "/")
+    }
+}
+
 /// What a number was over time.
 NumberReport: structure {
     /// Its name.
@@ -317,6 +404,14 @@ private {
     /// Writes `text` with spaces before it, to `width` characters.
     write_right: function (out: ref Formatter, text: Format, width: Int) nothing {
         out.write($"{pad_left(ref text, width)}")
+    }
+
+    after_last: function (text: String, separator: Format) rest: String {
+        rest = text
+
+        if text.find_last(separator) -> found: StringRange {
+            rest = text.slice(StringRange.of(found.get_end(), text.end_index()))
+        }
     }
 
     /// Nanoseconds in the unit that suits them: `12.3 ms`.

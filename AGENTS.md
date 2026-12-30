@@ -401,8 +401,26 @@
   is found by its literal's address, forgotten when a library went (`Os.libraries_gone`).
   Times alone don't say which part lies in which: a Mac's clock ticks every 42 ns, so a part may begin and end where the one before it
   ended. A thread's parts keep the depth and the order that the records have (`TimelinePart.order`).
-  All that a `Snapshot` reads together (blocks, logs, threads) is read under one hold of `recorder_lock`: a thread may begin between two.
+  All that a `Snapshot` reads together (blocks, logs, threads, counts) is read under one hold of `recorder_lock`: a thread may begin between two.
+  What it reads has its number (`Block.look`) and stays. Other full blocks are used again meanwhile, or quick threads fill gigabytes while one looks, and the next look takes longer still.
+  The calls and files of samples are read after it: these only grow, and each is there before a sample names it.
   `RecordKind`'s numbers are in files. `bench/profiling` has the costs: under 2 ns off, under 50 on.
+- Samples of where threads are (33.3; `Profiling/sampler.lilac`, `follow_calls.lilac`, `call_tree.lilac`, `known_code.lilac`,
+  and below them `Os/other_thread*.lilac`, `code_file.lilac` and `look_lock.lilac`). **A stopped thread may hold
+  any lock there is**, so between stopping one and letting it go (`Os.copy_thread`) there are only system calls and
+  copying: no lock, no memory, no other function of the system's, nothing that may panic. Calls are followed afterwards, on the copy, where every address is
+  looked up in it or read by `Os.read_memory`, which fails where a plain read would crash. Windows x86-64: by each
+  function's own table (`leave_function`; a function that is ending is known by its instructions), without `RtlVirtualUnwind`,
+  which takes locks. Elsewhere by frame pointers, which `build.frame-pointers` keeps
+  (`native::keep_frame_pointers`, and `set_frames_first` keeps LLVM from putting them behind a quick way out). Linux stops nobody: the
+  thread gets a `SIGURG` and answers in an `assembly function` (`Os/Linux/look.lilac`, offsets of
+  `ThreadQuestion` in it). So a system call there may end with `EINTR` though the kernel is asked to go on: **a new wrapper of a
+  waiting one must wait again**. A sample's time is taken as soon as the thread went on (`right_part.lilac`). The looks have a lock (`lock_looks`): a library goes, and the program ends, only
+  between two of them. A sample stands for the time since the last look when the thread ran, and for none when
+  it waited. Every Windows function needs an unwind table (`say_how_to_unwind`), the backend's own too.
+  After a change run `tests/sampling/never_hangs.lilac` for ten minutes in both modes (its argument is seconds), and `known_shares.lilac 60000`.
+- A loaded library records with its program (`Profiling/host.lilac`): the program sets each library's own `recording` and
+  `host_functions` (`tell_libraries`), and whatever writes a record there asks `host_functions` first.
 - Memory in `Standard.Profiling` (33.2; `allocator_list.lilac` and `count_sheet.lilac` in
   `lib/Standard`, `Heap/*_counts.lilac`): **ask `watching` or `listing` where the `if` stands, with the atomic
   load written out, not through a function**: `settle_unwritten_globals` (below) then takes it out of a

@@ -21,6 +21,21 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Why.** Only `Standard` could say this, so every test that loaded a file through SDL ran each time.
 - **Tests.** `crates/lilac-cli/tests/files_tests_read.rs`, `a_library_says_what_it_looks_at`.
 
+## Which function each thread is in: `Profiling.samples_per_second` (33.3)
+
+- **What.** With `samples_per_second` in the `RecordingOptions`, somebody looks where every thread is, those of C libraries too, and at who
+  called whom. The `Timeline` has the samples, the calls and the files, `docs/profile-format.md` says how they are written, and the report
+  says how long the threads worked in the program and in each library. Names of functions come with step 5: until then they are places in a file.
+- **Off unless asked for**, and then there is nothing of it.
+- **A library that was loaded records with its program** now. What it measures is in the program's recording, and it can't start one of its own.
+- **`Threads.set_name` tells the system**, so debuggers show the name too. Linux keeps 15 bytes of it.
+- **Changed.** `RecordingOptions` has a field more, for whoever writes all of them out.
+- **Below**, `Os` can look at other threads (`each_thread`, `thread_activity`, `copy_thread`, `lock_looks`), read memory that may not be there (`read_memory`), say
+  which file code is from (`find_code`), name this thread (`name_this_thread`) and wait for a millisecond (`PaceTimer`).
+- **Mended.** On Linux, waiting for a key with a time limit became waiting without one when a signal came. And a recording took more and more memory while somebody
+  looked at it, whatever `most_memory` said: now it is twice that at most.
+- **Tests.** `tests/standard`'s `Profiling` (`samples.lilac`), `crates/lilac-cli/tests/sampling.rs` with `tests/sampling`, and `shared_library.rs`.
+
 ## Named parts, frames and numbers: `Standard.Profiling` (33.1)
 
 - **What.** `Profiling.start()` records until its `Recording` drops. `Profiling.measure("a name")` measures until its block ends, on any
@@ -30,7 +45,6 @@ friendly, names no engine, SDL or Slang concept, and is tested in
 - **Off, it is one look at a global.** A program that uses none of it has none of it.
 - **The memory has a limit**, 64 MiB unless you say otherwise. Then the oldest goes, but not the eight slowest frames, which may keep half of it.
 - **Below**, `Os` has `processor_ticks` and `has_steady_ticks`, the processor's own counter, and `libraries_gone`.
-- **A library that was loaded** (`Runtime.load`) has a recorder of its own, so the program's recording has nothing of its parts.
 - **Tests.** `tests/standard`'s `Profiling`, `crates/lilac-cli/tests/profiling.rs`, `bench/profiling`.
 
 ## How much memory, and whose: `Profiling.look_at_memory` (33.2)

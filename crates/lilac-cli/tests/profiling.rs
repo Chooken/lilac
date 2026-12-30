@@ -30,7 +30,9 @@ work: function (index: Int) nothing {
 }
 
 main: function () nothing {
-    recording: Profiling.Recording = Profiling.start()
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 1000
+    recording: Profiling.Recording = Profiling.start_with(options)
     Profiling.begin_frame()
     work(3)
     Profiling.add_part(\"card\", \"shadows\", \"\", Profiling.now(), 5)
@@ -130,9 +132,13 @@ fn profiling_links_natively() {
 }
 
 /// What only a program that records, or looks at its memory, has.
-const RECORDER_NAMES: [&str; 8] = [
+const RECORDER_NAMES: [&str; 12] = [
     "Profiling",
     "unloaded_libraries",
+    "is_looked_at",
+    "look_word",
+    "OtherThread",
+    "copy_thread",
     "ListedAllocator",
     "AllocatorLook",
     "CountSheet",

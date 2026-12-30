@@ -8,6 +8,10 @@ private {
     KnownThread: structure {
         next: @bit_native
         number: @bit32
+
+        /// What `Os.current_thread_id` says in it, 0 once it has ended: another one may have that
+        /// number then.
+        id: @bit64
         name: Threads.ThreadName
     }
 
@@ -33,10 +37,87 @@ private {
     /// Gives this thread its number in the recording `current`. 0, for no name, when there is no
     /// memory.
     number_thread: function (current: @bit32) nothing {
+        id: @bit64 = Os.current_thread_id()
+        name: Threads.ThreadName = name_of_this_thread()
         recorder_lock.lock_briefly()
-        threads().count = @i_add_32(threads().count, 0x1)
-        state.number = threads().count
+
+        // Who samples may have met it before.
+        state.number = sampled_number(id)
         state.recording = current
+
+        if state.number == 0x0 {
+            state.number = add_thread(id, name)
+        } else if not name.is_empty() {
+            rename_thread(state.number, name)
+        }
+
+        recorder_lock.unlock()
+    }
+
+    /// What it called itself, or else what a library or the system calls it.
+    name_of_this_thread: function () name: Threads.ThreadName {
+        name = Threads.current_name()
+
+        if name.is_empty() {
+            bytes: @array(Byte, 256) = @array(Byte, 256) {}
+            text: ref unknown = ref bytes as ref unknown
+            name = Threads.ThreadName.of_bytes(bytes_of(text, Os.this_thread_name(text, 256)))
+        }
+    }
+
+    /// Another thread, with `recorder_lock` held: its number.
+    add_thread: function (id: @bit64, name: Threads.ThreadName) number: @bit32 {
+        threads().count = @i_add_32(threads().count, 0x1)
+        number = threads().count
+        keep_thread(number, id, name)
+    }
+
+    /// Gives a thread another name, with `recorder_lock` held. What was said before stays as it is,
+    /// since somebody may be reading it: the newest counts.
+    rename_thread: function (number: @bit32, name: Threads.ThreadName) nothing {
+        id: @bit64 = 0x0
+
+        address: @bit_native = threads().first
+        loop if address != 0x0 and id == 0x0 {
+            if thread_at(address).number == number {
+                id = thread_at(address).id
+            }
+
+            address = thread_at(address).next
+        }
+
+        keep_thread(number, id, name)
+    }
+
+    /// The number of the thread that the system calls `id`, a new one if nobody met it yet. With
+    /// `recorder_lock` held.
+    number_of_thread: function (id: @bit64) number: @bit32 {
+        address: @bit_native = threads().first
+        loop if address != 0x0 {
+            if thread_at(address).id == id {
+                number = thread_at(address).number
+                return
+            }
+
+            address = thread_at(address).next
+        }
+
+        number = add_thread(id, Threads.ThreadName.NONE)
+    }
+
+    /// Says that a thread has ended, with `recorder_lock` held.
+    end_thread: function (number: @bit32) nothing {
+        address: @bit_native = threads().first
+        loop if address != 0x0 {
+            if thread_at(address).number == number {
+                thread_at(address).id = 0x0
+            }
+
+            address = thread_at(address).next
+        }
+    }
+
+    keep_thread: function (number: @bit32, id: @bit64, name: Threads.ThreadName) nothing {
         place: @bit_native = room_for_thread()
 
         if place != 0x0 {
@@ -44,15 +125,14 @@ private {
                 ref thread_at(place),
                 KnownThread {
                     next = threads().first
-                    number = state.number
-                    name = Threads.current_name()
+                    number = number
+                    id = id
+                    name = name
                 }
             )
 
             threads().first = place
         }
-
-        recorder_lock.unlock()
     }
 
     /// The pages are a list too: each begins with the address of the ones before.

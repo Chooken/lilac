@@ -736,6 +736,7 @@ fn emit_and_link(
     let mut backend = lilac_codegen_llvm::LlvmBackend::new(session.config.target, opt)
         .with_code_model(link.settings.code_model)
         .with_cpu(session.config.cpu)
+        .with_frame_pointers(session.config.frame_pointers)
         .with_verify(session.config.verify_ir)
         .with_debug(debug)
         .with_parts(if link.emit == Emit::Object {

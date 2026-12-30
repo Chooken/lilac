@@ -282,6 +282,10 @@ fn other_options(facts: Facts) -> Vec<Facts> {
         overflow_checks: !facts.overflow_checks,
         ..facts
     }];
+    builds.push(Facts {
+        frame_pointers: !facts.frame_pointers,
+        ..facts
+    });
     for mode in modes {
         if mode != facts.mode {
             builds.push(Facts {
@@ -335,6 +339,13 @@ fn described(facts: Facts, this: Facts) -> String {
             " with `--overflow-checks=on`"
         } else {
             " with `--overflow-checks=off`"
+        });
+    }
+    if facts.frame_pointers != this.frame_pointers {
+        text.push_str(if facts.frame_pointers {
+            " with `--frame-pointers=on`"
+        } else {
+            " with `--frame-pointers=off`"
         });
     }
     if facts.entry != this.entry {

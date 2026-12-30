@@ -1,0 +1,682 @@
+// From a copy of a thread's registers and stack to the calls that led there. The thread goes on
+// meanwhile, and nothing here trusts what it reads: every address is looked up in the copy, or read
+// in a way that can't crash.
+//
+// On x86-64 Windows each file says how to leave each of its functions ("x64 exception handling" in
+// Microsoft's documentation), so nothing is guessed. Its own functions for that aren't used: they
+// take locks, and crash on a stack that isn't as it should be. Elsewhere the frame pointers are
+// followed, which a program has when it is built with them.
+
+using Standard
+using Standard.Os as Os
+
+private {
+    /// The calls of one sample, the innermost first.
+    MOST_FRAMES: Int => 256
+
+    FoundCalls: structure {
+        addresses: @array(@bit_native, 256)
+        count: Int
+
+        /// Whether the last one is where the thread began.
+        is_whole: Bool
+
+        /// Where the last frame ends, 0 when that isn't known.
+        end: @bit_native
+
+        add: function (self, address: @bit_native) has_room: Bool {
+            has_room = self.count < MOST_FRAMES
+
+            if has_room {
+                @array_at(ref self.addresses, self.count as @bit_native) = address
+                self.count += 1
+            }
+        }
+    }
+
+    HAS_UNWIND_TABLES: Bool =>
+        @builtin.Target.os == .Windows and @builtin.Target.arch == .X86_64
+
+    HAS_FRAME_POINTERS: Bool => @builtin.Build.frame_pointers != 0x0
+
+    /// 8 bytes of the stack at `address`, by the copy. Fails outside of it.
+    stack_word: function (
+        stopped: readonly Os.StoppedThread,
+        address: @bit_native
+    ) word: @bit_native else nothing {
+        offset: @bit_native = @i_sub_native(address, stopped.stack)
+        end: @bit_native = stopped.copied as @bit_native
+
+        if @i_less_than_u_native(end, 0x8)
+                or @i_greater_than_u_native(offset, @i_sub_native(end, 0x8)) {
+            fail
+        }
+
+        word = @address_to_ptr(@i_add_native(sampler().stack, offset)) as ref @bit_native
+    }
+
+    follow_calls: function (stopped: ref Os.StoppedThread, calls: ref FoundCalls) nothing {
+        calls.count = 0
+        calls.is_whole = false
+        calls.end = 0x0
+        calls.add(stopped.code)
+
+        if HAS_UNWIND_TABLES {
+            follow_tables(ref stopped, ref calls)
+        } else if HAS_FRAME_POINTERS {
+            follow_frames(stopped, ref calls)
+        }
+    }
+
+    // Frame pointers. `[frame]` is the caller's, and `[frame + 8]` is where it goes on.
+
+    follow_frames: function (stopped: readonly Os.StoppedThread, calls: ref FoundCalls) nothing {
+        frame: @bit_native = stopped.frame()
+
+        // A function that has just begun, or is about to end, has the frame of its caller. Without
+        // this that one would be missing.
+        if caller_without_frame(stopped) -> caller: @bit_native {
+            if not calls.add(before(caller)) {
+                return
+            }
+        }
+
+        loop {
+            if frame == 0x0 {
+                calls.is_whole = true
+                return
+            }
+
+            next: @bit_native = stack_word(stopped, frame) else {
+                return
+            }
+
+            caller: @bit_native = stack_word(stopped, @i_add_native(frame, 0x8)) else {
+                return
+            }
+
+            caller = code_address(caller)
+            calls.end = @i_add_native(frame, 0x10)
+
+            if caller == 0x0 {
+                calls.is_whole = true
+                return
+            }
+
+            // Whatever is in no file was no address of code: some function has no frame.
+            if file_of(caller) == 0 or not calls.add(before(caller)) {
+                return
+            }
+
+            if next != 0x0 and not @i_greater_than_u_native(next, frame) {
+                return
+            }
+
+            frame = next
+        }
+    }
+
+    /// The last byte of a call that returns to `caller`.
+    before: function (caller: @bit_native) @bit_native => @i_sub_native(caller, 0x1)
+
+    /// Without the signature that 64-bit Arm keeps in the highest bits.
+    code_address: function (address: @bit_native) place: @bit_native {
+        place = address
+
+        if @builtin.Target.arch == .Aarch64 {
+            // The lowest 48.
+            place = @bit_and_native(
+                address,
+                @bit_shift_right_u_native(@bit_not_native(0x0), 0x10)
+            )
+        }
+    }
+
+    caller_without_frame: function (
+        stopped: readonly Os.StoppedThread
+    ) caller: @bit_native else nothing {
+        code: @array(@bit8, 48) = @array(@bit8, 48) {}
+        // One byte more, which was there before.
+        start: @bit_native = @i_sub_native(stopped.code, 0x4)
+
+        if not Os.read_memory(start, ref code as ref unknown, 44) {
+            fail
+        }
+
+        if @builtin.Target.arch == .Aarch64 {
+            if not is_between_frames(ref code) {
+                fail
+            }
+
+            caller = code_address(stopped.link)
+            return
+        }
+
+        first: @bit8 = @array_at(ref code, 0x4)
+        second: @bit8 = @array_at(ref code, 0x5)
+        third: @bit8 = @array_at(ref code, 0x6)
+        last: @bit8 = @array_at(ref code, 0x3)
+
+        // `push rbp`, the first of every function; `ret`; and a jump to another function, right
+        // after `pop rbp`.
+        is_jump: Bool = first == 0xE9 or first == 0xEB
+            or first == 0xFF and @bit_and_8(second, 0x38) == 0x20
+        is_outside: Bool = first == 0x55 or first == 0xC3 or last == 0x5D and is_jump
+        // `mov rbp, rsp`, with the caller's frame pushed.
+        is_pushed: Bool = first == 0x48 and second == 0x89 and third == 0xE5
+
+        if is_outside {
+            caller = stack_word(stopped, stopped.stack) else fail
+        } else if is_pushed {
+            caller = stack_word(stopped, @i_add_native(stopped.stack, 0x8)) else fail
+        } else {
+            fail
+        }
+    }
+
+    /// Whether the frame register isn't this function's own, by the next ten instructions of 64-bit
+    /// Arm: it is set first, or the function returns without giving its caller's back first.
+    is_between_frames: function (code: ref @array(@bit8, 48)) is_between: Bool {
+        is_between = is_frame_given_back(instruction_at(ref code, 0))
+
+        index: Int = 1
+        loop if index <= 10 and not is_between {
+            word: @bit32 = instruction_at(ref code, index)
+
+            // `mov x29, sp` and `add x29, sp, #n`.
+            if @bit_and_32(word, 0xFFC003FF) == 0x910003FD {
+                is_between = true
+                return
+            }
+
+            // `ret`.
+            if word == 0xD65F03C0 {
+                is_between = true
+                return
+            }
+
+            // Any branch leads elsewhere.
+            if is_frame_given_back(word) or @bit_and_32(word, 0x1C000000) == 0x14000000 {
+                return
+            }
+
+            index += 1
+        }
+    }
+
+    instruction_at: function (code: ref @array(@bit8, 48), index: Int) word: @bit32 {
+        word = @ptr_add(ref code as ref unknown, (index * 4) as @bit_native) as ref @bit32
+    }
+
+    /// `ldp x29, x30, [sp…]`.
+    is_frame_given_back: function (word: @bit32) Bool =>
+        @bit_and_32(word, 0x7FFF) == 0x7BFD and @bit_and_32(word, 0xFE400000) == 0xA8400000
+
+    // Windows' tables. A function has an entry: where it begins and ends, and where it says what it
+    // did to the stack at its beginning.
+
+    FunctionEntry: structure {
+        begin: @bit32
+        end: @bit32
+        unwind: @bit32
+    }
+
+    /// `UNWIND_INFO` with its codes, of the entry that `key` says.
+    UnwindInfo: structure {
+        key: @bit64
+        bytes: @array(@bit8, 520)
+    }
+
+    UNWIND_BYTES: Int => 516
+    KNOWN_UNWINDS: @bit64 => 0x200
+
+    follow_tables: function (stopped: ref Os.StoppedThread, calls: ref FoundCalls) nothing {
+        code: @bit_native = stopped.code
+        is_innermost: Bool = true
+
+        loop {
+            before_stack: @bit_native = @array_at(ref stopped.registers, 0x4)
+            leave_function(ref stopped, code, is_innermost) else {
+                return
+            }
+
+            stack: @bit_native = @array_at(ref stopped.registers, 0x4)
+            code = stack_word(stopped, stack) else {
+                return
+            }
+
+            @array_at(ref stopped.registers, 0x4) = @i_add_native(stack, 0x8)
+
+            if code == 0x0 {
+                calls.is_whole = true
+                return
+            }
+
+            if not @i_greater_than_u_native(@array_at(ref stopped.registers, 0x4), before_stack)
+                    or not calls.add(before(code)) {
+                return
+            }
+
+            is_innermost = false
+        }
+    }
+
+    /// Undoes what the function at `code` did to the registers, so that the stack is at the address
+    /// it returns to.
+    leave_function: function (
+        stopped: ref Os.StoppedThread,
+        code: @bit_native,
+        is_innermost: Bool
+    ) nothing else nothing {
+        // A caller may end with its call. So it is looked up by that.
+        file: Int = file_of(if is_innermost then code else before(code))
+
+        if file == 0 {
+            fail
+        }
+
+        base: @bit_native = file_at(file).code.address
+        offset: @bit32 = @truncate(@i_sub_native(code, base))
+        looked_up: @bit32 = if is_innermost then offset else @i_sub_32(offset, 0x1)
+
+        if find_function(file, looked_up) -> entry: FunctionEntry {
+            if is_innermost {
+                if end_function(ref stopped, entry, offset) -> _is_ending: Bool {
+                    return
+                }
+            }
+
+            undo_beginning(
+                ref stopped,
+                file,
+                entry.unwind,
+                if is_innermost then @i_sub_32(offset, entry.begin) else 0xFFFFFFFF
+            ) else fail
+        } else if not is_innermost {
+            // Only a function that calls nothing and has nothing on the stack has no entry.
+            fail
+        }
+    }
+
+    find_function: function (
+        file: Int,
+        offset: @bit32
+    ) entry: FunctionEntry else nothing {
+        table: @bit_native = file_at(file).functions
+        low: Int = 0
+
+        high: Int = file_at(file).function_count
+        loop if low < high {
+            middle: Int = (low + high) / 2
+            entry = @address_to_ptr(
+                @i_add_native(table, (middle * 12) as @bit_native)
+            ) as ref FunctionEntry
+
+            if @i_less_than_u_32(offset, entry.begin) {
+                high = middle
+            } else if @i_less_than_u_32(offset, entry.end) {
+                return
+            } else {
+                low = middle + 1
+            }
+        }
+
+        fail
+    }
+
+    /// The bytes that say how to undo a function's beginning. They are kept, since the same
+    /// functions come again and again.
+    unwind_info: function (file: Int, offset: @bit32) info: ref UnwindInfo else nothing {
+        key: @bit64 = @bit_or_64(
+            @bit_shift_left_64((file as Int64) as @bit64, 0x20),
+            @extend_zero(offset)
+        )
+        mixed: @bit64 = @i_mul_64(key, 0x9E3779B97F4A7C15)
+        index: @bit64 = @bit_shift_right_u_64(mixed, 0x37)
+        info = @address_to_ptr(@i_add_native(
+            sampler().unwinds,
+            @i_mul_native(@truncate(index), @size_of(UnwindInfo))
+        )) as ref UnwindInfo
+
+        if info.key == key {
+            return
+        }
+
+        address: @bit_native = @i_add_native(
+            file_at(file).code.address,
+            @extend_zero(offset)
+        )
+        info.key = 0x0
+
+        // The first four bytes say how many there are.
+        if not Os.read_memory(address, ref info.bytes as ref unknown, 4) {
+            fail
+        }
+
+        // Two for each code, an even number of them, and 12 for one that goes on elsewhere.
+        count: Int = byte_as_int(@array_at(ref info.bytes, 0x2))
+        size: Int = 4 + (count + 1) / 2 * 4
+        has_more: Bool = @bit_and_8(@array_at(ref info.bytes, 0x0), 0x20) != 0x0
+
+        if has_more {
+            size += 12
+        }
+
+        if size > UNWIND_BYTES or not Os.read_memory(address, ref info.bytes as ref unknown, size) {
+            fail
+        }
+
+        info.key = key
+    }
+
+    byte_as_int: function (byte: @bit8) value: Int {
+        wide: @bit_native = @extend_zero(byte)
+        value = wide as Int
+    }
+
+    /// `done` is how far into the function the thread was: what comes after that hasn't happened.
+    undo_beginning: function (
+        stopped: ref Os.StoppedThread,
+        file: Int,
+        unwind: @bit32,
+        done: @bit32
+    ) nothing else nothing {
+        next: @bit32 = unwind
+        reached: @bit32 = done
+
+        // A function whose beginning is in several pieces has a chain of them.
+        links: Int = 0
+        loop if links < 16 {
+            info: ref UnwindInfo = unwind_info(file, next) else fail
+            undo_codes(ref stopped, ref info, reached) else fail
+
+            if @bit_and_8(@array_at(ref info.bytes, 0x0), 0x20) == 0x0 {
+                return
+            }
+
+            count: Int = byte_as_int(@array_at(ref info.bytes, 0x2))
+            chained: ref unknown = @ptr_add(
+                ref info.bytes as ref unknown,
+                (4 + (count + 1) / 2 * 4) as @bit_native
+            )
+            entry: FunctionEntry = chained as ref FunctionEntry
+            next = entry.unwind
+            reached = 0xFFFFFFFF
+            links += 1
+        }
+
+        fail
+    }
+
+    undo_codes: function (
+        stopped: ref Os.StoppedThread,
+        info: ref UnwindInfo,
+        reached: @bit32
+    ) nothing else nothing {
+        count: Int = byte_as_int(@array_at(ref info.bytes, 0x2))
+        frame: UnwindFrame = UnwindFrame.of(ref info, stopped, reached)
+
+        index: Int = 0
+        loop if index < count {
+            code: UnwindCode = UnwindCode.at(ref info, index)
+
+            // The codes are the function's beginning backwards.
+            if not @i_greater_than_u_32(@extend_zero(code.offset), reached) {
+                undo(ref stopped, code, frame) else fail
+            }
+
+            index += code.slots()
+        }
+    }
+
+    UnwindCode: structure {
+        /// Where in the function it was done.
+        offset: @bit8
+
+        /// What: the numbers are Microsoft's.
+        kind: @bit8
+
+        /// A register, or a small number.
+        detail: @bit8
+
+        /// The numbers in the two places behind it.
+        first: @bit16
+        second: @bit16
+
+        at: function (info: ref UnwindInfo, index: Int) code: UnwindCode {
+            place: ref unknown = @ptr_add(
+                ref info.bytes as ref unknown,
+                (4 + index * 2) as @bit_native
+            )
+            what: @bit8 = @load_u8(place as ref @bit8, 0x1)
+            code = UnwindCode {
+                offset = @load_u8(place as ref @bit8, 0x0)
+                kind = @bit_and_8(what, 0xF)
+                detail = @bit_shift_right_u_8(what, 0x4)
+                first = @ptr_add(place, 0x2) as ref @bit16
+                second = @ptr_add(place, 0x4) as ref @bit16
+            }
+        }
+
+        /// How many places it takes.
+        slots: function (self: readonly UnwindCode) Int => match self.kind {
+            0x1 => (if self.detail == 0x0 then 2 else 3)
+            0x4 => 2
+            0x5 => 3
+            0x7 => 2
+            0x8 => 2
+            0x9 => 3
+        } else 1
+
+        /// The number behind it, in units of 8 bytes when it is short.
+        size: function (self: readonly UnwindCode, is_short: Bool) size: @bit_native {
+            low: @bit_native = @extend_zero(self.first)
+            high: @bit_native = @extend_zero(self.second)
+            size = if is_short
+                    then @i_mul_native(low, 0x8)
+                else @bit_or_native(low, @bit_shift_left_native(high, 0x10))
+        }
+    }
+
+    /// Where the function's own memory begins.
+    UnwindFrame: structure {
+        register: @bit_native
+        offset: @bit_native
+        base: @bit_native
+
+        of: function (
+            info: ref UnwindInfo,
+            stopped: readonly Os.StoppedThread,
+            reached: @bit32
+        ) frame: UnwindFrame {
+            word: @bit8 = @array_at(ref info.bytes, 0x3)
+            register: @bit_native = @extend_zero(@bit_and_8(word, 0xF))
+            offset: @bit_native = @extend_zero(@bit_and_8(word, 0xF0))
+            frame = UnwindFrame {
+                register = register
+                offset = offset
+                base = @array_at(ref stopped.registers, 0x4)
+            }
+
+            // It has set its frame register once its beginning is over.
+            prolog: @bit32 = @extend_zero(@array_at(ref info.bytes, 0x1))
+
+            if register != 0x0 and not @i_less_than_u_32(reached, prolog) {
+                frame.base = @i_sub_native(@array_at(ref stopped.registers, register), offset)
+            }
+        }
+    }
+
+    undo: function (
+        stopped: ref Os.StoppedThread,
+        code: UnwindCode,
+        frame: UnwindFrame
+    ) nothing else nothing {
+        stack: ref @bit_native = ref @array_at(ref stopped.registers, 0x4)
+        detail: @bit_native = @extend_zero(code.detail)
+
+        match code.kind {
+            // A register was pushed.
+            0x0 => {
+                @array_at(ref stopped.registers, detail) = stack_word(stopped, stack) else fail
+                stack = @i_add_native(stack, 0x8)
+            }
+            // Much of the stack was taken, or a little.
+            0x1 => {
+                stack = @i_add_native(stack, code.size(code.detail == 0x0))
+            }
+            0x2 => {
+                stack = @i_add_native(stack, @i_add_native(@i_mul_native(detail, 0x8), 0x8))
+            }
+            // The frame register was set.
+            0x3 => {
+                stack = @i_sub_native(
+                    @array_at(ref stopped.registers, frame.register),
+                    frame.offset
+                )
+            }
+            // A register was saved in the function's memory.
+            0x4 => {
+                @array_at(ref stopped.registers, detail) =
+                    stack_word(stopped, @i_add_native(frame.base, code.size(true))) else fail
+            }
+            0x5 => {
+                @array_at(ref stopped.registers, detail) =
+                    stack_word(stopped, @i_add_native(frame.base, code.size(false))) else fail
+            }
+            // The processor itself pushed where it was. No caller is known behind that.
+            0xA => {
+                fail
+            }
+        }
+    }
+
+    /// A function that is about to end has undone some of its beginning already. Its last
+    /// instructions may only be these, so they are carried out: give the stack back, take back
+    /// registers, and return or jump to another function. Fails when it isn't ending.
+    end_function: function (
+        stopped: ref Os.StoppedThread,
+        entry: FunctionEntry,
+        offset: @bit32
+    ) is_ending: Bool else nothing {
+        is_ending = true
+        bytes: @array(@bit8, 48) = @array(@bit8, 48) {}
+        left: Int = number_as_int(@i_sub_32(entry.end, offset)).min(40)
+
+        if not Os.read_memory(stopped.code, ref bytes as ref unknown, left) {
+            fail
+        }
+
+        registers: @array(@bit_native, 16) = stopped.registers
+        at: Int = give_back_stack(ref registers, ref bytes)
+
+        loop {
+            byte: @bit8 = byte_of(ref bytes, at)
+            high: @bit_native = 0x0
+
+            if byte == 0x41 {
+                high = 0x8
+                at += 1
+                byte = byte_of(ref bytes, at)
+            }
+
+            // `pop`.
+            if @bit_and_8(byte, 0xF8) != 0x58 {
+                if high != 0x0 {
+                    fail
+                }
+
+                break
+            }
+
+            number: @bit_native = @i_add_native(@extend_zero(@bit_and_8(byte, 0x7)), high)
+            stack: @bit_native = @array_at(ref registers, 0x4)
+            @array_at(ref registers, number) = stack_word(stopped, stack) else fail
+            @array_at(ref registers, 0x4) = @i_add_native(stack, 0x8)
+            at += 1
+        }
+
+        if not leaves_function(ref bytes, at, entry, offset) {
+            fail
+        }
+
+        stopped.registers = registers
+    }
+
+    byte_of: function (bytes: ref @array(@bit8, 48), at: Int) byte: @bit8 {
+        byte = @array_at(ref bytes, at as @bit_native)
+    }
+
+    number_of_bytes: function (
+        bytes: ref @array(@bit8, 48),
+        at: Int,
+        is_long: Bool
+    ) number: @bit_native {
+        place: ref unknown = @ptr_add(ref bytes as ref unknown, at as @bit_native)
+
+        if is_long {
+            wide: @bit32 = place as ref @bit32
+            number = @extend_sign(wide)
+        } else {
+            short: @bit8 = place as ref @bit8
+            number = @extend_sign(short)
+        }
+    }
+
+    /// `add rsp, n` or `lea rsp, [rbp + n]`, if it is there: how many bytes it takes.
+    give_back_stack: function (
+        registers: ref @array(@bit_native, 16),
+        bytes: ref @array(@bit8, 48)
+    ) length: Int {
+        length = 0
+
+        if byte_of(ref bytes, 0) != 0x48 {
+            return
+        }
+
+        second: @bit8 = byte_of(ref bytes, 1)
+        third: @bit8 = byte_of(ref bytes, 2)
+        is_long: Bool = second == 0x81 or third == 0xA5
+        from: @bit_native = 0x4
+
+        if second == 0x8D and (third == 0x65 or third == 0xA5) {
+            from = 0x5
+        } else if third != 0xC4 or second != 0x81 and second != 0x83 {
+            return
+        }
+
+        @array_at(ref registers, 0x4) = @i_add_native(
+            @array_at(ref registers, from),
+            number_of_bytes(ref bytes, 3, is_long)
+        )
+        length = if is_long then 7 else 4
+    }
+
+    leaves_function: function (
+        bytes: ref @array(@bit8, 48),
+        at: Int,
+        entry: FunctionEntry,
+        offset: @bit32
+    ) is_left: Bool {
+        byte: @bit8 = byte_of(ref bytes, at)
+        next: @bit8 = byte_of(ref bytes, at + 1)
+
+        // `ret`, one of two bytes, and one that takes arguments off.
+        is_left = byte == 0xC3 or byte == 0xC2 or byte == 0xF3 and next == 0xC3
+        // A jump through a register or memory, as only the end of a function has it. Without
+        // its third byte it could be `inc`.
+            or byte == 0x48 and next == 0xFF
+            and @bit_and_8(byte_of(ref bytes, at + 2), 0x38) == 0x20
+
+        // A jump whose target is in another function.
+        if byte == 0xE9 or byte == 0xEB {
+            is_long: Bool = byte == 0xE9
+            length: Int = if is_long then 5 else 2
+            after: @bit32 = @i_add_32(offset, @truncate((at + length) as @bit_native))
+            distance: @bit32 = @truncate(number_of_bytes(ref bytes, at + 1, is_long))
+            target: @bit32 = @i_add_32(after, distance)
+            is_left = @i_less_than_u_32(target, entry.begin)
+                or not @i_less_than_u_32(target, entry.end)
+        }
+    }
+}

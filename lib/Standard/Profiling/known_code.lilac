@@ -1,0 +1,212 @@
+// The files that code was seen in: the program and its libraries. A call is noted as a file and a
+// place in it, so it stays right when the library is unloaded and another one lies there.
+//
+// Only the thread that samples changes any of this. Others read what has been published.
+
+using Standard
+using Standard.Os as Os
+
+private {
+    MOST_FILES: Int => 512
+    LONGEST_PATH: Int => 512
+
+    /// How much of a file's beginning is compared to know whether it is still there.
+    MARK_BYTES: Int => 512
+
+    /// A file's own tables above this are left alone, and its functions called ones without a
+    /// caller.
+    LARGEST_TABLE: Int => 0x4000000
+
+    KnownFile: structure {
+        code: Os.LoadedCode
+
+        /// A copy of the table that says how to leave each function, so that nothing crashes when
+        /// the library goes: its entries, 12 bytes each. 0 where there is none.
+        functions: @bit_native
+        function_count: Int
+
+        /// Of its first bytes.
+        mark: @bit64
+
+        /// When it was first seen, and when it was found to be gone: 0 while it is there.
+        first_seen: @bit64
+        gone: @bit64
+
+        path: @array(Byte, 512)
+
+        path_text: function (self: readonly KnownFile) String => String.from_bytes_lossy(
+            bytes_of(ref self.path as ref unknown, self.code.path_length)
+        )
+    }
+
+    /// How many files there are to read, 0 when nobody samples. Those are there for good.
+    known_files: function () count: Int {
+        count = 0
+
+        if sampler_memory() > 0 {
+            count = @atomic_load_acquire_native(
+                ref sampler().file_count as ref unknown as ref @bit_native
+            ) as Int
+        }
+    }
+
+    /// The file of the code around one address, for the next one near it. A number of 0 is code of
+    /// no file.
+    NearFile: structure {
+        /// `address` without its lowest 12 bits, plus 1. 0 for an empty place.
+        page: @bit_native
+        number: Int
+    }
+
+    NEAR_FILES: @bit_native => 0x400
+
+    file_at: function (number: Int) file: ref KnownFile {
+        offset: Int = (number - 1) * @size_of(KnownFile)
+        file = @address_to_ptr(
+            @i_add_native(sampler().files, offset as @bit_native)
+        ) as ref KnownFile
+    }
+
+    /// The number of the file that `address` is in, 0 for none.
+    file_of: function (address: @bit_native) number: Int {
+        page: @bit_native = @i_add_native(@bit_shift_right_u_native(address, 0xC), 0x1)
+        near: ref NearFile = ref near_file(page)
+
+        if near.page != page {
+            @unlikely()
+            near = NearFile { page = page, number = look_up_file(address) }
+        }
+
+        number = near.number
+    }
+
+    near_file: function (page: @bit_native) near: ref NearFile {
+        index: @bit_native = @bit_and_native(page, @i_sub_native(NEAR_FILES, 0x1))
+        near = @address_to_ptr(@i_add_native(
+            sampler().near_files,
+            @i_mul_native(index, @size_of(NearFile))
+        )) as ref NearFile
+    }
+
+    look_up_file: function (address: @bit_native) number: Int {
+        number = sampler().file_count
+
+        loop if number > 0 {
+            if file_at(number).gone == 0x0 and holds(file_at(number).code, address) {
+                return
+            }
+
+            number -= 1
+        }
+
+        if sampler().file_count == MOST_FILES {
+            return
+        }
+
+        place: ref KnownFile = ref file_at(sampler().file_count + 1)
+        code: Os.LoadedCode = Os.find_code(
+            address,
+            ref place.path as ref unknown,
+            LONGEST_PATH
+        ) else {
+            return
+        }
+
+        if not holds(code, address) {
+            return
+        }
+
+        place.code = code
+        place.mark = mark_of(code.address)
+        place.first_seen = now_ticks()
+        place.gone = 0x0
+        copy_functions(ref place)
+
+        number = sampler().file_count + 1
+        @atomic_store_release_native(
+            ref sampler().file_count as ref unknown as ref @bit_native,
+            number as @bit_native
+        )
+    }
+
+    holds: function (code: readonly Os.LoadedCode, address: @bit_native) Bool =>
+        not @i_less_than_u_native(address, code.address)
+        and @i_less_than_u_native(@i_sub_native(address, code.address), code.size as @bit_native)
+
+    copy_functions: function (file: ref KnownFile) nothing {
+        file.functions = 0x0
+        file.function_count = 0
+        size: Int = file.code.unwind_size
+
+        if size == 0 or size > LARGEST_TABLE {
+            return
+        }
+
+        pages: ref unknown = Os.map_pages(size) else {
+            return
+        }
+
+        if not Os.read_memory(file.code.unwind_table, pages, size) {
+            Os.unmap_pages(pages, size)
+            return
+        }
+
+        file.functions = @ptr_to_address(pages)
+        file.function_count = size / 12
+    }
+
+    /// A number of a file's first bytes, 0 when they aren't there.
+    mark_of: function (address: @bit_native) mark: @bit64 {
+        words: @array(@bit64, 64) = @array(@bit64, 64) {}
+        mark = 0x0
+
+        if not Os.read_memory(address, ref words as ref unknown, MARK_BYTES) {
+            return
+        }
+
+        mark = 0xCBF29CE484222325
+
+        index: @bit_native = 0x0
+        loop if index != 0x40 {
+            mark = @i_mul_64(@bit_xor_64(mark, @array_at(ref words, index)), 0x100000001B3)
+            index = @i_add_native(index, 0x1)
+        }
+    }
+
+    /// Finds out which files have gone, and forgets which code was near.
+    check_files: function () nothing {
+        number: Int = 1
+        loop if number <= sampler().file_count {
+            file: ref KnownFile = ref file_at(number)
+
+            if file.gone == 0x0 and mark_of(file.code.address) != file.mark {
+                @atomic_store_release_64(ref file.gone, now_ticks())
+                forget_functions(ref file)
+            }
+
+            number += 1
+        }
+
+        index: @bit_native = 0x0
+        loop if index != NEAR_FILES {
+            near_file(index) = NearFile { page = 0x0, number = 0 }
+            index = @i_add_native(index, 0x1)
+        }
+    }
+
+    forget_functions: function (file: ref KnownFile) nothing {
+        if file.functions != 0x0 {
+            Os.unmap_pages(@address_to_ptr(file.functions), file.code.unwind_size)
+            file.functions = 0x0
+            file.function_count = 0
+        }
+    }
+
+    forget_files: function () nothing {
+        number: Int = 1
+        loop if number <= sampler().file_count {
+            forget_functions(ref file_at(number))
+            number += 1
+        }
+    }
+}

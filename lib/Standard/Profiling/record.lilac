@@ -26,12 +26,18 @@ private {
         Track = 8
         /// It was the part `name`, and took `ticks` nanoseconds.
         TrackPart = 9
+        /// A sample: where the thread `name` was. The next record belongs to it.
+        Sample = 10
+        /// The sample stands for `ticks` nanoseconds of work, 0 for a thread that waited. It was in
+        /// the call `name`.
+        SampleCall = 11
 
         /// Whether `ticks` is when it was.
         has_time: function (self: RecordKind) Bool => match self {
             .NumberValue => false
             .Track => false
             .TrackPart => false
+            .SampleCall => false
         } else true
     }
 
@@ -80,6 +86,9 @@ private {
         /// The ticks of the first record made for it, and of the last one once it is full.
         first: @bit64
         last: @bit64
+
+        /// The last look that read it: `Recorder.look`.
+        look: @bit32
     }
 
     block_at: function (address: @bit_native) block: ref Block {

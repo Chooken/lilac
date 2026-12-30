@@ -1,0 +1,329 @@
+// Where threads are, by looking at them from outside. How exact that is, and that it never hangs,
+// is tested by `crates/lilac-cli/tests/sampling.rs`.
+
+using Standard
+using Standard.Collections
+using Standard.Os as Os
+using Standard.Profiling as Profiling
+using Standard.Sync as Sync
+using Standard.Testing
+using Standard.Threads
+
+/// What `Working` works on, so that it can't be left out.
+value: thread_local Float = 1.5
+
+is_over: Sync.AtomicBool = Sync.AtomicBool.new(false)
+
+/// Works until it is over.
+Working: structure {
+    run: function (self) nothing {
+        set_name("the busy one")
+
+        loop if not is_over.get() {
+            work_for(1)
+        }
+    }
+}
+
+/// Works until there are so many samples of threads that work. How long that takes hangs on what
+/// else the computer does.
+work_until: function (recording: readonly Profiling.Recording, count: Int) nothing {
+    tries: Int = 0
+    loop if tries < 3000 {
+        found: Int = 0
+
+        recording.timeline().samples.view().for_each((sample) {
+            if sample.length > 0 {
+                found += 1
+            }
+        })
+
+        if found >= count {
+            return
+        }
+
+        work_for(10)
+        tries += 1
+    }
+
+    @panic("nobody looks")
+}
+
+work_for: function (millis: Int) nothing {
+    end: Int = Profiling.now() + millis * 1000000
+    loop if Profiling.now() < end {
+        index: Int = 0
+        loop if index < 1000 {
+            value = value * 0.9999999 + 0.5
+            index += 1
+        }
+    }
+}
+
+record_samples: function () recording: Profiling.Recording {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 1000
+    recording = Profiling.start_with(options)
+}
+
+/// How many samples found the thread that is called so at work, not in wait for a processor.
+work_samples: function (
+    timeline: readonly Profiling.Timeline,
+    name: String
+) count: Int {
+    count = 0
+
+    samples_of(timeline, name).view().for_each((sample) {
+        if sample.length > 0 {
+            count += 1
+        }
+    })
+}
+
+/// The samples of the thread that is called so.
+samples_of: function (
+    timeline: readonly Profiling.Timeline,
+    name: String
+) samples: List[Profiling.ThreadSample] {
+    samples = List[Profiling.ThreadSample].new()
+
+    timeline.samples.view().for_each((sample) {
+        if timeline.tracks.read(sample.track).name == name {
+            samples.add(sample)
+        }
+    })
+}
+
+test "a thread that works has samples as long as its work" {
+    recording: Profiling.Recording = record_samples()
+    working: Thread[Working] = Thread[Working].start(Working {})
+
+    tries: Int = 0
+    loop if tries < 3000 and work_samples(recording.timeline(), "the busy one") < 50 {
+        sleep(10)
+        tries += 1
+    }
+
+    is_over.set(true)
+    working.join()
+    timeline: Profiling.Timeline = recording.timeline()
+    samples: List[Profiling.ThreadSample] = samples_of(timeline, "the busy one")
+    total: Int = 0
+
+    samples.view().for_each((sample) {
+        expect(sample.call >= 0 and sample.call < timeline.calls.get_count())
+        expect(sample.at >= 0 and sample.at <= timeline.end)
+        call: Profiling.SampledCall = timeline.calls.get(sample.call)
+        expect(call.caller < sample.call)
+        total += sample.length
+    })
+
+    // It may have had to wait for a processor. Longer than there was time it can't have worked.
+    expect_with(samples.get_count() >= 50, $"{samples.get_count()} samples")
+    expect_with(total > 5000000 and total <= timeline.end, $"{total} of {timeline.end}")
+    expect(timeline.sampler.looks >= 50 and timeline.sampler.samples >= samples.get_count())
+
+    // Nothing else is measured, and the thread that looks isn't among them.
+    expect_equal(timeline.parts.get_count(), 0)
+    expect(timeline.files.get_count() > 0 and timeline.files.get(0).size > 0)
+}
+
+/// Works for a moment, in a part of its own.
+Brief: structure {
+    run: function (self) nothing {
+        _part: Profiling.Part = Profiling.measure("brief")
+        work_for(2)
+    }
+}
+
+test "threads that begin while somebody samples and looks are known" {
+    recording: Profiling.Recording = record_samples()
+
+    round: Int = 0
+    loop if round < 30 {
+        threads: ThreadGroup[Brief] = ThreadGroup[Brief].new()
+
+        index: Int = 0
+        loop if index < 8 {
+            threads.start(Brief {})
+            index += 1
+        }
+
+        timeline: Profiling.Timeline = recording.timeline()
+        check_apart(timeline)
+
+        timeline.samples.view().for_each((sample) {
+            expect(sample.call < timeline.calls.get_count())
+        })
+
+        timeline.calls.view().for_each((call) {
+            expect(call.caller < timeline.calls.get_count())
+            expect(call.file < timeline.files.get_count())
+        })
+
+        threads.join()
+        round += 1
+    }
+}
+
+/// Waits until somebody lets it go.
+Waiting: structure {
+    gate: Shared[Sync.Semaphore]
+
+    run: function (self) nothing {
+        set_name("the waiting one")
+        _pass: Sync.SemaphorePass = self.gate.value().enter()
+    }
+}
+
+test "a thread that waits is seldom looked at, and stands for no time" {
+    gate: Shared[Sync.Semaphore] = Shared[Sync.Semaphore].new(Sync.Semaphore.new(1))
+    pass: Sync.SemaphorePass = gate.value().enter()
+    waiting: Thread[Waiting] = Thread[Waiting].start(Waiting { gate = gate })
+    sleep(50)
+    recording: Profiling.Recording = record_samples()
+    work_until(recording, 200)
+
+    timeline: Profiling.Timeline = recording.timeline()
+    samples: List[Profiling.ThreadSample] = samples_of(timeline, "the waiting one")
+    looks: Int = timeline.sampler.looks
+
+    pass.leave()
+    waiting.join()
+
+    // Once, and again whenever it had to wait for a processor to answer.
+    expect_with(
+        samples.get_count() > 0 and samples.get_count() * 8 < looks,
+        $"{samples.get_count()} samples in {looks} looks"
+    )
+
+    // On a busy computer it may be seen while it still answers the look before.
+    total: Int = 0
+    samples.view().for_each((sample) {
+        total += sample.length
+    })
+
+    expect_with(total * 10 < timeline.end, $"{total} of {timeline.end}")
+}
+
+test "the last seconds have only the work that was done in them" {
+    recording: Profiling.Recording = record_samples()
+    work_until(recording, 30)
+    timeline: Profiling.Timeline = recording.timeline_last(0.01)
+    total: Int = 0
+
+    before: Int = timeline.start
+    timeline.samples.view().for_each((sample) {
+        expect(sample.at > timeline.start and sample.at <= timeline.end and sample.at >= before)
+        expect(sample.length <= sample.at - timeline.start)
+        before = sample.at
+    })
+
+    // Of this thread, since others have the same time to work in.
+    samples_of(timeline, timeline.tracks.get(0).name).view().for_each((sample) {
+        total += sample.length
+    })
+
+    expect_with(total <= timeline.end - timeline.start, $"{total}")
+}
+
+test "a report says in which files the threads worked" {
+    recording: Profiling.Recording = record_samples()
+    work_until(recording, 30)
+    timeline: Profiling.Timeline = recording.timeline()
+    report: Profiling.ProfileReport = timeline.report()
+    total: Int = 0
+
+    timeline.samples.view().for_each((sample) {
+        total += sample.length
+    })
+
+    in_files: Int = 0
+
+    report.files.view().for_each((file) {
+        in_files += file.worked
+        expect(not file.name().contains("/") and not file.name().contains("\\"))
+        expect(file.path.ends_with(file.name()))
+    })
+
+    // This program's own code is the most of it.
+    expect_equal(in_files, total)
+    expect_with(report.files.get(0).name().contains("standard"), report.files.get(0).path)
+    text: String = $"{report}"
+    expect(text.contains(report.files.get(0).name()))
+    expect(text.contains("samples of where the threads were"))
+}
+
+test "nobody looks unless somebody asks" {
+    recording: Profiling.Recording = Profiling.start()
+    work_for(20)
+    timeline: Profiling.Timeline = recording.timeline()
+    expect_equal(timeline.samples.get_count(), 0)
+    expect_equal(timeline.calls.get_count(), 0)
+    expect_equal(timeline.files.get_count(), 0)
+    expect_equal(timeline.sampler.looks, 0)
+}
+
+test "one recording after the other can look" {
+    round: Int = 0
+    loop if round < 20 {
+        recording: Profiling.Recording = record_samples()
+        work_for(3)
+        round += 1
+    }
+
+    recording: Profiling.Recording = record_samples()
+    work_until(recording, 5)
+}
+
+test "the last part of a recording has only its own samples" {
+    recording: Profiling.Recording = record_samples()
+    work_until(recording, 5)
+    middle: Float = recording.timeline().end as Float
+    work_until(recording, 10)
+
+    all: Profiling.Timeline = recording.timeline()
+    seconds: Float = (all.end as Float - middle) / 1000000000.0
+    last: Profiling.Timeline = recording.timeline_last(seconds)
+    expect(last.samples.get_count() < all.samples.get_count())
+
+    last.samples.view().for_each((sample) {
+        expect(sample.at >= last.start)
+    })
+}
+
+test "a thread's name and its samples find each other, whichever came first" {
+    recording: Profiling.Recording = record_samples()
+    set_name("before")
+    work_until(recording, 20)
+
+    // From here on it says its name itself.
+    Profiling.measure("a part").end()
+    set_name("after")
+    work_until(recording, 40)
+    timeline: Profiling.Timeline = recording.timeline()
+    expect_equal(timeline.parts.get_count(), 1)
+    track: Int = timeline.parts.get(0).track
+    expect_text($"{timeline.tracks.get(track).name}", "before")
+    is_sampled: Bool = false
+
+    timeline.samples.view().for_each((sample) {
+        if sample.track == track and sample.length > 0 {
+            is_sampled = true
+        }
+    })
+
+    expect(is_sampled)
+}
+
+test "memory that isn't there is no crash" {
+    number: Int = 42
+    copy: Int = 0
+    expect(Os.read_memory(address_of(ref number as ref unknown), ref copy as ref unknown, 8))
+    expect_equal(copy, 42)
+    expect(not Os.read_memory(0x10, ref copy as ref unknown, 8))
+}
+
+address_of: function (place: ref unknown) address: @bit_native {
+    address = @ptr_to_address(place)
+}

@@ -25,6 +25,10 @@ target = "host"
 # Panic when a number overflows, instead of wrapping around
 # (--overflow-checks=). By default, in every mode but release-unsafe.
 # overflow-checks = false
+# Keep in every function where its caller is, so that a profiler on
+# Linux and macOS can say who called whom (--frame-pointers=). It makes
+# a program about 2% slower.
+frame-pointers = false
 # Write debug information, so a debugger can step through the code
 # (--debug-info=). By default, in debug builds only.
 # debug-info = true

@@ -3528,6 +3528,27 @@ given back. Both print as tables, and the profile file has them too. An allocato
 - **What it can't say.** An arena made before anybody looked is among "others" until it is used again. The first look at pages asked for directly doesn't
   know those from before. How much room lists keep for later (a list for 1,000 with 3 in it) isn't said: allocators don't know it.
 
+### 33.3 Which function each thread is in
+
+With `samples_per_second = 1000` in the `RecordingOptions`, a thread looks a thousand times a second where all others are, those of C libraries too, and
+who called whom. The timeline has the samples, the profile file too, and the report says how long the threads worked in the program and in each library. The names of functions
+come with the reader (step 5).
+
+- **It holds no lock and takes no memory while a thread is stopped.** The stack is copied, the thread goes on, and only then are the calls followed, on the copy.
+- **It is right.** A program whose four functions take 10, 20, 30 and 40 of 100 is measured within 2 of them in Debug and Release: 8.5, 21.0, 31.1 and 39.3 in Debug, 9.6, 18.7, 31.2 and 40.5 in Release, while the computer was busy with much else.
+- **It never hangs.** Eight threads allocated and locked for ten minutes while they were sampled, in Debug and in Release: 3.5 million stops in Debug and 0.7 million in Release. In 116 and 129 cases a thread didn't answer, and the look went on without it.
+- **What it costs.** Stopping a thread, copying and letting it go took 14 µs. A program that doesn't record is the same machine code as before in Release (`bench/threads`, `bench/arena` and `bench/string`, for
+  three systems). On Windows up to 512 bytes were added to every program, since the backend's own functions now say how to find their caller.
+- **Frame pointers are off** unless you build with `--frame-pointers=on`. They cost about 2%: 1.6% by the best of eleven runs, 2.2% by the middle ones, over eight benchmarks, on a busy computer where single rows moved by a fifth both ways. Windows doesn't need them. Elsewhere a sample without them has
+  the function alone.
+- **A library that was loaded** records with its program now.
+- **A mistake of 33.1 that turned up:** while somebody looked at a recording, no memory of it was used again. Quick threads and a slow look made 8.6 GB of a recording that may have 1 MB. Now it
+  is twice what was allowed at most, and what is too much goes when the look is over.
+- **It has run on Windows only.** On Linux and macOS it is linked and never ran. The Linux handler for x86-64 ran on Windows with a made-up signal, and the one for Arm was only read. CI
+  will run the tests on all three.
+- **What it can't say.** On a computer with more to do than it has cores, a sampled program loses some of its turns. Linux keeps 15 bytes of a thread's name. A stack
+  deeper than 256 KiB is cut off. An arena of a library that was loaded isn't in the program's look at the memory.
+
 ### 33.5 The reader of profiles
 
 The library `Profile`, in Lilac, for viewers and for `lilac profile`. `Symbols.load("game.exe").find(offset)` says which function an address in a program

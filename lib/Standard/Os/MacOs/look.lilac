@@ -1,0 +1,94 @@
+// Other threads of this process, as the kernel knows them (`<mach/mach.h>`), and which library an
+// address is in. A `kern_return_t` is 0 for success, and a port is a number that is given back
+// once.
+
+mach_task_self: extern function () task: @bit32
+
+/// The threads of `target_task`, in memory that `vm_deallocate` gives back. Each port is given back
+/// too.
+task_threads: extern function (
+    target_task: @bit32,
+    act_list: ref @bit_native,
+    act_listCnt: ref @bit32
+) result: @bit32
+mach_port_deallocate: extern function (task: @bit32, name: @bit32) result: @bit32
+vm_deallocate: extern function (
+    target_task: @bit32,
+    address: @bit_native,
+    size: @bit_native
+) result: @bit32
+
+/// Fails where the memory isn't there, in this process too.
+vm_read_overwrite: extern function (
+    target_task: @bit32,
+    address: @bit_native,
+    size: @bit_native,
+    data: @bit_native,
+    outsize: ref @bit_native
+) result: @bit32
+
+thread_suspend: extern function (target_act: @bit32) result: @bit32
+thread_resume: extern function (target_act: @bit32) result: @bit32
+
+/// The counts are in units of four bytes.
+thread_get_state: extern function (
+    target_act: @bit32,
+    flavor: @bit32,
+    old_state: ref unknown,
+    old_stateCnt: ref @bit32
+) result: @bit32
+thread_info: extern function (
+    target_act: @bit32,
+    flavor: @bit32,
+    thread_info_out: ref unknown,
+    thread_info_outCnt: ref @bit32
+) result: @bit32
+
+/// 0 for a thread that is none of the C library's.
+pthread_from_mach_thread_np: extern function (thread: @bit32) pthread: @bit_native
+
+/// The port of a thread, which isn't given back.
+pthread_mach_thread_np: extern function (thread: @bit_native) port: @bit32
+
+/// Where a thread's stack ends: its highest address.
+pthread_get_stackaddr_np: extern function (thread: @bit_native) address: ref unknown
+
+/// Names the thread that calls it.
+pthread_setname_np: extern function (name: ref @bit8) result: @bit32
+
+/// Which library `addr` is in: 0 for none.
+dladdr: extern function (addr: ref unknown, info: ref Dl_info) found: @bit32
+
+THREAD_IDENTIFIER_INFO: @bit32 => 0x4
+THREAD_EXTENDED_INFO: @bit32 => 0x5
+TH_STATE_RUNNING: @bit32 => 0x1
+x86_THREAD_STATE64: @bit32 => 0x4
+ARM_THREAD_STATE64: @bit32 => 0x6
+
+thread_identifier_info: structure {
+    thread_id: @bit64
+    thread_handle: @bit64
+    dispatch_qaddr: @bit64
+}
+
+thread_extended_info: structure {
+    /// In nanoseconds.
+    pth_user_time: @bit64
+    pth_system_time: @bit64
+    pth_cpu_usage: @bit32
+    pth_policy: @bit32
+    pth_run_state: @bit32
+    pth_flags: @bit32
+    pth_sleep_time: @bit32
+    pth_curpri: @bit32
+    pth_priority: @bit32
+    pth_maxpriority: @bit32
+    pth_name: @array(@bit8, 64)
+}
+
+Dl_info: structure {
+    dli_fname: @bit_native
+    dli_fbase: @bit_native
+    dli_sname: @bit_native
+    dli_saddr: @bit_native
+}

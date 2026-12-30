@@ -4,7 +4,7 @@
 // `@exit(101)`. Mounting Standard supplies them all.
 //
 // A shared library has its own copy of `Standard`, with its own default
-// allocator, standard output and exit hooks. `load` hands the program's
+// allocator, standard output, exit hooks and recorder. `load` hands the program's
 // to it (`@connect`, which a library build exports), and dropping the
 // `Library` takes them back (`@disconnect`).
 
@@ -13,6 +13,7 @@ using Standard.Threads as Threads
 using Standard.Io as Io
 using Standard.Heap as Heap
 using Standard.Testing as Testing
+using Standard.Profiling as Profiling
 
 /// Records the process arguments (`record_arguments`), sets
 /// `Heap.default_allocator` to a general allocator that lives as long as
@@ -69,8 +70,8 @@ using Standard.Testing as Testing
 
 /// A shared library the program has loaded (`load`). A Lilac library
 /// built with `Standard` uses the program's runtime while it is loaded:
-/// its default allocator, its standard output and its exit hooks. So
-/// values the two share are allocated and printed alike, lines from their
+/// its default allocator, its standard output, its exit hooks and its
+/// recording (`Profiling`). So values the two share are allocated and printed alike, lines from their
 /// threads don't mix, and a panic in the library gives a terminal back.
 /// Dropping it (or `unload`) gives back what the library took and unloads
 /// it; it panics then if a thread the library started has not been
@@ -197,6 +198,7 @@ load: function (path: Format) library: Library else error: LoadError {
     }
     Heap.default_allocator = .Some(given.allocator)
     Io.use_streams(given.streams)
+    Profiling.use_recorder(given.recorder)
     connected = 0x1
 }
 
@@ -211,6 +213,7 @@ load: function (path: Format) library: Library else error: LoadError {
         @panic("unloading a library while a thread it started has not been joined")
     }
     Io.stop_using_streams()
+    Profiling.stop_using_recorder()
     // Through an address, since the compiler cannot see that no thread is
     // left: that was checked above.
     address: ref unknown = ref Heap.default_allocator as ref unknown
@@ -229,6 +232,8 @@ private {
         allocator: Heap.Allocator
         /// The program's standard output and exit hooks.
         streams: Io.SharedStreams
+        /// Where the program says that it records.
+        recorder: Profiling.SharedRecorder
     }
 
     /// This program's runtime. It is no `=>` function, whose value a type may
@@ -239,6 +244,7 @@ private {
             fingerprint = @builtin.Build.fingerprint
             allocator = Heap.get_default_allocator()
             streams = Io.shared_streams()
+            recorder = Profiling.shared_recorder()
         }
     }
 

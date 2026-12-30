@@ -147,8 +147,13 @@ test "a part that goes on is no whole one" {
 
 test "older records that were given up leave the rest right" {
     recording: Profiling.Recording = Profiling.start_with(
-        Profiling.RecordingOptions { most_memory = 200000, watches_memory = false }
+        Profiling.RecordingOptions {
+            most_memory = 200000
+            watches_memory = false
+            samples_per_second = 0
+        }
     )
+
     outer: Profiling.Part = Profiling.measure("outer")
 
     index: Int = 0
@@ -169,7 +174,7 @@ test "older records that were given up leave the rest right" {
 }
 
 test "one that was cut off has what came before" {
-    bytes: List[Byte] = save(record_something())
+    bytes: List[Byte] = save(record_samples(20))
     opened: Int = 0
 
     size: Int = 0
@@ -189,7 +194,8 @@ test "one that was cut off has what came before" {
 }
 
 test "a damaged one is an error, or a profile that can be shown" {
-    bytes: List[Byte] = save(record_something())
+    bytes: List[Byte] = save(record_samples(20))
+    expect(read_back(bytes).timeline.samples.get_count() >= 20)
     index: Int = 0
     refused: Int = 0
 

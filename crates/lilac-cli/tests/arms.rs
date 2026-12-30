@@ -65,6 +65,20 @@ main: function () nothing {
 }
 
 #[test]
+fn an_arm_with_frame_pointers_names_the_flag() {
+    let source = "if @builtin.Build.frame_pointers != 0x0 {
+    walk: function () n: @bit32 => followed_typo
+}
+main: function () nothing {
+}
+";
+    let found = found(&check("arms_frame_pointers", source));
+    assert_eq!(found.len(), 1, "{found:?}");
+    let note = "when built with `--frame-pointers=on`";
+    assert!(found[0].1.contains(note), "{found:?}");
+}
+
+#[test]
 fn every_arm_is_checked_as_a_build_that_picks_it() {
     let stderr = check(
         "arms_builds",

@@ -1,0 +1,201 @@
+// Where the threads were, read again from a file. Some of the files here are made up, with numbers
+// in them that a program doesn't write.
+
+using Standard
+using Standard.Bytes
+using Standard.Collections
+using Standard.Profiling as Profiling
+using Standard.Testing
+using Profile
+
+/// What `work_until` works on, so that it can't be left out.
+value: thread_local Float = 1.5
+
+/// A recording with `count` samples of work, and parts beside them.
+record_samples: function (count: Int) recording: Profiling.Recording {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 1000
+    recording = Profiling.start_with(options)
+
+    tries: Int = 0
+    loop if tries < 30000 and recording.timeline().samples.get_count() < count {
+        part: Profiling.Part = Profiling.measure("working")
+
+        index: Int = 0
+        loop if index < 100000 {
+            value = value * 0.9999999 + 0.5
+            index += 1
+        }
+
+        part.end()
+        tries += 1
+    }
+
+    expect(recording.timeline().samples.get_count() >= count)
+}
+
+test "samples, calls and files are those of the recording" {
+    recording: Profiling.Recording = record_samples(10)
+    kept: Profiling.Timeline = recording.timeline()
+    profile: SavedProfile = read_back(save(recording))
+    read: readonly Profiling.Timeline = ref profile.timeline
+
+    // The looking goes on while it is written.
+    expect(read.samples.get_count() >= kept.samples.get_count())
+    expect(read.calls.get_count() >= kept.calls.get_count())
+    expect(read.files.get_count() >= kept.files.get_count())
+    expect(read.sampler.looks >= kept.sampler.looks and kept.sampler.looks > 0)
+    expect(read.sampler.samples >= kept.sampler.samples)
+    expect(read.sampler.lasted >= kept.sampler.lasted)
+
+    index: Int = 0
+    loop if index < kept.samples.get_count() {
+        ours: Profiling.ThreadSample = read.samples.read(index)
+        theirs: Profiling.ThreadSample = kept.samples.get(index)
+        expect_equal(ours.call, theirs.call)
+        expect_equal(ours.length, theirs.length)
+        expect_equal(ours.is_whole, theirs.is_whole)
+        expect_equal(read.tracks.read(ours.track).name, kept.tracks.get(theirs.track).name)
+        expect_near(ours.at, theirs.at)
+        index += 1
+    }
+
+    index = 0
+
+    loop if index < kept.calls.get_count() {
+        expect_equal(read.calls.read(index).caller, kept.calls.get(index).caller)
+        expect_equal(read.calls.read(index).file, kept.calls.get(index).file)
+        expect_equal(read.calls.read(index).place, kept.calls.get(index).place)
+        index += 1
+    }
+
+    index = 0
+
+    loop if index < kept.files.get_count() {
+        ours: readonly Profiling.CodeFile = ref read.files.read(index)
+        theirs: readonly Profiling.CodeFile = ref kept.files.read(index)
+        expect_equal(ours.path, theirs.path)
+        expect_equal(ours.identity, theirs.identity)
+        expect_equal(ours.address, theirs.address)
+        expect_equal(ours.size, theirs.size)
+        expect(ours.unloaded.is_none())
+        index += 1
+    }
+}
+
+/// A profile with one thread, two calls in one file, and one sample.
+make_samples: function (
+    caller: Uint32,
+    file: Uint32,
+    call: Uint32,
+    has_calls: Bool
+) bytes: List[Byte] {
+    out: ByteWriter = ByteWriter.new()
+    // "LILACPRF"
+    out.uint64(0x46525043414C494C)
+    out.uint32(1)
+
+    clock: ByteWriter = ByteWriter.new()
+    clock.uint64(0)
+    clock.uint64(0)
+    clock.float64(2.0)
+    clock.uint64(100)
+    clock.int64(0)
+    section(ref out, 2, @move(clock))
+
+    threads: ByteWriter = ByteWriter.new()
+    threads.count(1)
+    threads.uint32(7)
+    threads.text("main")
+    section(ref out, 4, @move(threads))
+
+    block: ByteWriter = ByteWriter.new()
+    block.uint64(1)
+    block.uint64(1)
+    block.uint32(0)
+    block.count(4)
+    record(ref block, 10, 1, 7, 50)
+    record(ref block, 11, 0, call, 30)
+
+    // After the moment that somebody looked.
+    record(ref block, 10, 1, 7, 101)
+    record(ref block, 11, 0, call, 30)
+    section(ref out, 5, @move(block))
+
+    if has_calls {
+        calls: ByteWriter = ByteWriter.new()
+        calls.count(2)
+        calls.uint32(0)
+        calls.uint32(1)
+        calls.uint64(0x10)
+        calls.uint32(caller)
+        calls.uint32(file)
+        calls.uint64(0x20)
+        section(ref out, 12, @move(calls))
+
+        files: ByteWriter = ByteWriter.new()
+        files.count(1)
+        files.text("a/program.exe")
+        files.uint64(0x140000000)
+        files.uint64(0x1000)
+        files.uint64(0xA1)
+        files.uint64(0)
+        files.uint64(10)
+        files.uint64(60)
+        section(ref out, 13, @move(files))
+        section(ref out, 7, ByteWriter.new())
+    }
+
+    bytes = out.bytes
+}
+
+refuses: function (bytes: List[Byte]) is_refused: Bool {
+    is_refused = false
+
+    if SavedProfile.of_bytes(bytes) -> _profile: SavedProfile {
+    } else -> error: ProfileError {
+        text: String = $"{error}"
+        is_refused = text.contains("damaged")
+    }
+}
+
+test "a sample says when, how long and where" {
+    profile: SavedProfile = read_back(make_samples(1, 1, 2, true))
+    timeline: readonly Profiling.Timeline = ref profile.timeline
+    expect_equal(timeline.samples.get_count(), 1)
+    expect_equal(timeline.tracks.get_count(), 1)
+
+    sample: Profiling.ThreadSample = timeline.samples.read(0)
+    expect_equal(sample.at, 100)
+    expect_equal(sample.length, 30)
+    expect_equal(sample.call, 1)
+    expect_equal(sample.track, 0)
+    expect(sample.is_whole)
+    expect_equal(timeline.calls.read(1).caller, 0)
+    expect_equal(timeline.calls.read(0).caller, -1)
+
+    file: readonly Profiling.CodeFile = ref timeline.files.read(0)
+    expect_equal(file.identity, "a1000000000000000000000000000000")
+    expect_equal(file.first_seen, 20)
+    expect_equal(file.unloaded.get_or(0), 120)
+}
+
+test "a call from itself or a later one is damage" {
+    expect(refuses(make_samples(2, 1, 2, true)))
+    expect(refuses(make_samples(0xFFFFFFFF, 1, 2, true)))
+}
+
+test "a file or a call that isn't there is damage" {
+    expect(refuses(make_samples(1, 2, 2, true)))
+    expect(refuses(make_samples(1, 0xFFFFFFFF, 2, true)))
+    expect(refuses(make_samples(1, 1, 3, true)))
+    expect(refuses(make_samples(1, 1, 0xFFFFFFFF, true)))
+}
+
+test "a file that was cut off before the calls has samples of unknown places" {
+    profile: SavedProfile = read_back(make_samples(1, 1, 2, false))
+    expect(not profile.is_whole)
+    expect_equal(profile.timeline.samples.get_count(), 1)
+    expect_equal(profile.timeline.samples.get(0).call, -1)
+    expect_equal(profile.timeline.samples.get(0).length, 30)
+}

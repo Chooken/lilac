@@ -1,0 +1,170 @@
+// One recording for a program and the libraries it loads (`Standard.Runtime.load`). Each library
+// has a copy of this namespace, with a `recording` of its own that `measure` looks at. The program
+// keeps a list of those, and sets them with its own. What a library then records goes through the
+// program's functions, so a thread's parts are in one log, whichever code began them.
+//
+// A program that never records has the empty list, and nothing else of this.
+
+using Standard
+using Standard.Sync as Sync
+
+/// Where a program tells its libraries that it records, to hand to a library that it loads.
+SharedRecorder: structure {
+    private {
+        list: ref unknown
+    }
+}
+
+/// This program's recorder, for a library that it loads.
+shared_recorder: function () SharedRecorder =>
+    SharedRecorder { list = ref connected_libraries as ref unknown }
+
+/// Records with `recorder`, another program's, from now on: its recording is this one's. Nobody may
+/// record here before that.
+use_recorder: function (recorder: SharedRecorder) nothing {
+    me: ref LibraryRecorder = ref this_library as ref unknown as ref LibraryRecorder
+
+    if me.list != 0x0 {
+        @panic("use_recorder: already using another program's recorder")
+    }
+
+    list: ref RecorderList = recorder.list as ref RecorderList
+    me.list = @ptr_to_address(ref list as ref unknown)
+    me.recording = @ptr_to_address(ref recording as ref unknown)
+    me.functions = @ptr_to_address(ref host_functions as ref unknown)
+
+    list.lock.lock_briefly()
+    me.next = list.first
+    list.first = @ptr_to_address(ref me as ref unknown)
+    tell(ref me, list.recording, list.functions)
+    list.lock.unlock()
+}
+
+/// Goes back to this library's own recorder, before it is unloaded.
+stop_using_recorder: function () nothing {
+    me: ref LibraryRecorder = ref this_library as ref unknown as ref LibraryRecorder
+
+    if me.list == 0x0 {
+        return
+    }
+
+    list: ref RecorderList = @address_to_ptr(me.list) as ref RecorderList
+    address: @bit_native = @ptr_to_address(ref me as ref unknown)
+    list.lock.lock_briefly()
+
+    if list.first == address {
+        list.first = me.next
+    } else {
+        before: @bit_native = list.first
+        loop if before != 0x0 and library_at(before).next != address {
+            before = library_at(before).next
+        }
+
+        if before != 0x0 {
+            library_at(before).next = me.next
+        }
+    }
+
+    tell(ref me, 0x0, 0x0)
+    me.list = 0x0
+    list.lock.unlock()
+}
+
+private {
+    /// The program's functions that write records.
+    RecorderFunctions: structure {
+        open_part: ref function (name: Format, kind: Format) Part
+        close_part: ref function (
+            address: @bit_native,
+            part_recording: @bit32,
+            depth: Int
+        ) nothing
+        record_frame: ref function () nothing
+        record_number: ref function (name: Format, value: Float) nothing
+        record_outside: ref function (
+            track: Format,
+            name: Format,
+            kind: Format,
+            began: Int,
+            length: Int
+        ) nothing
+    }
+
+    recorder_functions: RecorderFunctions = RecorderFunctions {
+        open_part = ref open_part
+        close_part = ref close_part
+        record_frame = ref record_frame
+        record_number = ref record_number
+        record_outside = ref record_outside
+    }
+
+    /// The program's list of the libraries that record with it.
+    RecorderList: structure {
+        lock: Sync.RawMutex
+
+        /// The program's recording, 0 for none, and where its functions are: 0 until it has
+        /// recorded.
+        recording: @bit32
+        functions: @bit_native
+
+        /// The newest library, 0 for none.
+        first: @bit_native
+    }
+
+    /// A library in that list. It lies in the library.
+    LibraryRecorder: structure {
+        next: @bit_native
+
+        /// The list, 0 for a program, and for a library that isn't in one.
+        list: @bit_native
+
+        /// Where the library's `recording` and `host_functions` are.
+        recording: @bit_native
+        functions: @bit_native
+    }
+
+    connected_libraries: RecorderList
+    this_library: LibraryRecorder
+
+    /// The program's functions, in a library that records with it: 0 elsewhere. Read it in place:
+    /// see `lilac_ir::unwritten`.
+    host_functions: @bit_native = 0x0
+
+    library_at: function (address: @bit_native) library: ref LibraryRecorder {
+        library = @address_to_ptr(address) as ref LibraryRecorder
+    }
+
+    host: function () functions: ref RecorderFunctions {
+        functions = @address_to_ptr(
+            @atomic_load_acquire_native(ref host_functions)
+        ) as ref RecorderFunctions
+    }
+
+    /// Whether this is a library that records with its program.
+    has_host: function () Bool => this_library.list != 0x0
+
+    tell: function (library: ref LibraryRecorder, number: @bit32, functions: @bit_native) nothing {
+        // The functions first: whoever sees the number uses them.
+        @atomic_store_release_native(
+            @address_to_ptr(library.functions) as ref @bit_native,
+            functions
+        )
+        @atomic_store_release_32(@address_to_ptr(library.recording) as ref @bit32, number)
+    }
+
+    /// Tells the libraries that the program's recording is `number`, 0 for none.
+    tell_libraries: function (number: @bit32) nothing {
+        list: ref RecorderList = ref connected_libraries as ref unknown as ref RecorderList
+        list.lock.lock_briefly()
+        list.recording = number
+        list.functions = @ptr_to_address(ref recorder_functions as ref unknown)
+
+        library: @bit_native = list.first
+        loop if library != 0x0 {
+            tell(ref library_at(library), number, list.functions)
+            library = library_at(library).next
+        }
+
+        list.lock.unlock()
+    }
+}

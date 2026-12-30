@@ -1,0 +1,185 @@
+// `Os.copy_thread` and the others on macOS and iOS.
+
+using Standard.Os.MacOs as MacOs
+
+private {
+    darwin_threads: function (take: scoped function (OtherThread) Bool) nothing {
+        task: @bit32 = MacOs.mach_task_self()
+        list: @bit_native = 0x0
+        count: @bit32 = 0x0
+
+        if MacOs.task_threads(task, ref list, ref count) != 0x0 {
+            return
+        }
+
+        length: @bit_native = @extend_zero(count)
+
+        index: @bit_native = 0x0
+        loop if index != length {
+            place: @bit_native = @i_add_native(list, @i_mul_native(index, 0x4))
+            port: @bit32 = @address_to_ptr(place) as ref @bit32
+
+            if not take(darwin_thread(port)) {
+                MacOs.mach_port_deallocate(task, port)
+            }
+
+            index = @i_add_native(index, 0x1)
+        }
+
+        MacOs.vm_deallocate(task, list, @i_mul_native(length, 0x4))
+    }
+
+    darwin_thread: function (port: @bit32) thread: OtherThread {
+        thread = OtherThread { id = 0x0, handle = @extend_zero(port), stack_end = 0x0 }
+        info: MacOs.thread_identifier_info = MacOs.thread_identifier_info {
+            thread_id = 0x0
+            thread_handle = 0x0
+            dispatch_qaddr = 0x0
+        }
+        count: @bit32 = 0x6
+
+        if MacOs.thread_info(
+            port,
+            MacOs.THREAD_IDENTIFIER_INFO,
+            ref info as ref unknown,
+            ref count
+        ) == 0x0 {
+            thread.id = info.thread_id
+        }
+
+        // Asked now, with no thread stopped: it takes a lock.
+        pthread: @bit_native = MacOs.pthread_from_mach_thread_np(port)
+
+        if pthread != 0x0 {
+            thread.stack_end = @ptr_to_address(MacOs.pthread_get_stackaddr_np(pthread))
+        }
+    }
+
+    extended_info: function (
+        thread: OtherThread
+    ) info: MacOs.thread_extended_info else nothing {
+        info = MacOs.thread_extended_info {
+            pth_user_time = 0x0
+            pth_system_time = 0x0
+            pth_cpu_usage = 0x0
+            pth_policy = 0x0
+            pth_run_state = 0x0
+            pth_flags = 0x0
+            pth_sleep_time = 0x0
+            pth_curpri = 0x0
+            pth_priority = 0x0
+            pth_maxpriority = 0x0
+            pth_name = @array(@bit8, 64) {}
+        }
+
+        count: @bit32 = 0x1C
+
+        if MacOs.thread_info(
+            @truncate(thread.handle),
+            MacOs.THREAD_EXTENDED_INFO,
+            ref info as ref unknown,
+            ref count
+        ) != 0x0 {
+            fail
+        }
+    }
+
+    darwin_activity: function (thread: OtherThread) activity: ThreadActivity else nothing {
+        info: MacOs.thread_extended_info = extended_info(thread) else fail
+        activity = ThreadActivity {
+            is_running = info.pth_run_state == MacOs.TH_STATE_RUNNING
+            runs = @i_add_64(info.pth_user_time, info.pth_system_time)
+        }
+    }
+
+    darwin_copy: function (
+        thread: OtherThread,
+        into: ref unknown,
+        room: Int
+    ) stopped: StoppedThread else nothing {
+        port: @bit32 = @truncate(thread.handle)
+        task: @bit32 = MacOs.mach_task_self()
+        state: @array(@bit64, 40) = @array(@bit64, 40) {}
+        count: Int = 0
+        copied: @bit_native = 0x0
+        is_copied: Bool = false
+
+        if MacOs.thread_suspend(port) != 0x0 {
+            fail
+        }
+
+        // From here on only the kernel is asked, until the thread goes on.
+        has_state: Bool = has_state_of(port, ref state as ref unknown)
+        stopped = stopped_of(ref state as ref unknown)
+
+        if has_state and @i_greater_than_u_native(thread.stack_end, stopped.stack) {
+            count = (@i_sub_native(thread.stack_end, stopped.stack) as Int).min(room)
+
+            is_copied = MacOs.vm_read_overwrite(
+                task,
+                stopped.stack,
+                count as @bit_native,
+                @ptr_to_address(into),
+                ref copied
+            ) == 0x0
+        }
+
+        MacOs.thread_resume(port)
+
+        // A thread of the kernel's own making has no stack that anybody knows the end of.
+        if not has_state {
+            fail
+        }
+
+        stopped.copied = if is_copied then count else 0
+    }
+
+    has_state_of: function (port: @bit32, state: ref unknown) has_state: Bool {
+        flavor: @bit32 = MacOs.x86_THREAD_STATE64
+        count: @bit32 = 0x2A
+
+        if @builtin.Target.arch == .Aarch64 {
+            flavor = MacOs.ARM_THREAD_STATE64
+            count = 0x44
+        }
+
+        has_state = MacOs.thread_get_state(port, flavor, state, ref count) == 0x0
+    }
+
+    stopped_of: function (state: ref unknown) stopped: StoppedThread {
+        stopped = StoppedThread.NONE
+
+        // By 8 bytes. On 64-bit Arm: 29 registers, the frame pointer, where to return to, the stack
+        // and the code. On x86-64: rax, rbx, rcx, rdx, rdi, rsi, rbp, rsp, r8 to r15, rip.
+        if @builtin.Target.arch == .Aarch64 {
+            @array_at(ref stopped.registers, 0x5) = state_word(state, 0x1D)
+            stopped.link = state_word(state, 0x1E)
+            stopped.stack = state_word(state, 0x1F)
+            stopped.code = state_word(state, 0x20)
+        } else {
+            @array_at(ref stopped.registers, 0x5) = state_word(state, 0x6)
+            stopped.stack = state_word(state, 0x7)
+            stopped.code = state_word(state, 0x10)
+        }
+
+        @array_at(ref stopped.registers, 0x4) = stopped.stack
+    }
+
+    state_word: function (state: ref unknown, index: @bit_native) word: @bit_native {
+        word = @ptr_add(state, @i_mul_native(index, 0x8)) as ref @bit_native
+    }
+
+    darwin_name: function (thread: OtherThread, into: ref unknown, room: Int) length: Int {
+        length = 0
+
+        info: MacOs.thread_extended_info = extended_info(thread) else {
+            return
+        }
+        loop if length < room.min(64)
+                and @array_at(ref info.pth_name, length as @bit_native) != 0x0 {
+            length += 1
+        }
+
+        @memcpy(into, ref info.pth_name as ref unknown, length as @bit_native)
+    }
+}

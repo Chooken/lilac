@@ -814,6 +814,6 @@ channel, or `join`, is usually the way. `Standard.Sync` has a few more:
   no lock.
 - A global that threads use may not change once one is running: set it up
   first, guard it, or make it `thread_local`.
-- `set_name` names a thread for its panics.
+- `set_name` names a thread for its panics, and for debuggers and profilers.
 - `sleep(milliseconds)` pauses a thread, and `Standard.Os` has the
   operating system's threads underneath, for library code.

@@ -27,6 +27,10 @@ versions add there. A change that an old reader would misread gets a new version
 | 10 | Sizes | a count, then for each: its bytes (8), 1 for a slot and 0 for memory with pages of its own (1 byte), and four numbers: in use, slots free, bytes held, taken since the recording began |
 | 11 | Types | a count, then for each its name, a text, empty for memory that no type was said of, and four numbers: how many were taken, their bytes, how many were given back, their bytes |
 
+| 12 | Calls | a count, then for each: the number of the call it was made from (4 bytes, 0 for none, always lower than its own), the number of its file (4 bytes, 0 for none), and where in that file's memory it was (8 bytes). The first has the number 1. See *Samples* |
+| 13 | Code files | a count, then for each: its path, a text, its first address in memory and how many bytes it had there (8 bytes each), its identity (16 bytes, 0 for none), and the ticks when it was first seen and when it was found to be unloaded (8 bytes each, 0 for still there). The first has the number 1 |
+| 14 | The sampler | 8 bytes each: how many times somebody looked at the threads, samples, threads that didn't answer, nanoseconds that threads were stopped over all of them, and nanoseconds that the looking lasted |
+
 ## The clock
 
 Records count in ticks of some clock that never goes back. This section says how long they are:
@@ -70,9 +74,29 @@ lowest byte of `what` is the kind, and the other three are how deep a part is: 1
 | 7 | a part goes on that began in an earlier block | its name | when it began |
 | 8 | a part of a track that is no thread | the track's name | when it began, by the system's clock in nanoseconds |
 | 9 | that part: always right after 8 | the part's name | how many nanoseconds it took |
+| 10 | a sample. Its depth is 1 when its calls go back to the thread's beginning, else 0 | the thread's number | when |
+| 11 | that sample: always right after 10 | the number of its call | how many nanoseconds of work it stands for |
 
 **To read them,** take the blocks by log, and in each by how many it had. Keep a stack of open parts. A block starts with a
 7 for each part that is open there, the outermost first, up to 32 deep. When the block before is there, you know them already. When it is
 missing, forget the stack and take these: where the older parts ended was given up.
 
 What is still open at the end goes on.
+
+## Samples
+
+Somebody looked where a thread was, about as often as was asked for, at times that vary by chance. A sample names one call, and that names the one it was
+made from, and so on to where the thread began. To know how long a function worked, add up the nanoseconds of all samples in it. To know how long it
+worked with all that it called, add those of the samples that have it on the way. For a function that calls itself, count each sample once.
+
+Its time is when the thread went on after it was stopped, and it stands for the time before that. The same thread's parts are in another log, and a clock may tick as seldom as every 42 ns, so a sample with
+the very time at which a part begins or ends may be from either side of it. Samples with the same time are in the order in which they were taken.
+
+A sample of 0 nanoseconds is a thread that waited. It is there until its next sample: a thread that doesn't run in between isn't looked at again.
+
+A call's place counts from its file's first address in memory. For the innermost call it is the next instruction. For the others it is the last byte of
+the call, not where that returns to, so that it is on the line that calls. In a file without number, it is an address.
+
+A file's identity tells it from another one built of the same source: on Windows the `TimeDateStamp` and the `SizeOfImage` of its header, 8 bytes each,
+on macOS its `LC_UUID`, and on Linux its build id, the first 16 bytes. Another library that lay at the same addresses later has an
+entry of its own. One that was unloaded and loaded again has another one too, unless it came back to the same place before anybody looked.

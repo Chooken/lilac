@@ -24,6 +24,9 @@ private {
     SECTION_ALLOCATORS: Byte => 9
     SECTION_SIZES: Byte => 10
     SECTION_TYPES: Byte => 11
+    SECTION_CALLS: Byte => 12
+    SECTION_FILES: Byte => 13
+    SECTION_SAMPLER: Byte => 14
 
     write_profile: function (out: Io.Writer, cost: Float) nothing else error: Io.Error {
         // First, so that what writing the rest needs isn't in it.
@@ -59,6 +62,16 @@ private {
         file.body.int(snapshot.memory)
         file.body.float64(cost)
         file.end_section(SECTION_RECORDER) else fail
+
+        // Every sample above was written after its calls, so all of them are here.
+        write_calls(ref file.body)
+        file.end_section(SECTION_CALLS) else fail
+
+        write_files(ref file.body)
+        file.end_section(SECTION_FILES) else fail
+
+        write_sampler(ref file.body, snapshot.sampler)
+        file.end_section(SECTION_SAMPLER) else fail
 
         write_memory(ref file.body, memory)
         file.end_section(SECTION_MEMORY) else fail
@@ -143,6 +156,46 @@ private {
             ref records.base() as ref unknown,
             block.count * @size_of(Record)
         ))
+    }
+
+    write_calls: function (out: ref Bytes.ByteWriter) nothing {
+        count: Int = known_calls()
+        out.count(count)
+
+        number: Int = 1
+        loop if number <= count {
+            call: KnownCall = call_at(@truncate(number as @bit_native))
+            out.uint32(call.caller as Uint32)
+            out.uint32(call.file as Uint32)
+            out.uint64(call.place as Uint64)
+            number += 1
+        }
+    }
+
+    write_files: function (out: ref Bytes.ByteWriter) nothing {
+        count: Int = known_files()
+        out.count(count)
+
+        number: Int = 1
+        loop if number <= count {
+            file: readonly KnownFile = ref file_at(number)
+            out.text(file.path_text())
+            out.uint64((file.code.address as Uint) as Uint64)
+            out.int(file.code.size)
+            out.uint64(@array_at(ref file.code.identity, 0x0) as Uint64)
+            out.uint64(@array_at(ref file.code.identity, 0x1) as Uint64)
+            out.uint64(file.first_seen as Uint64)
+            out.uint64(@atomic_load_acquire_64(ref file.gone) as Uint64)
+            number += 1
+        }
+    }
+
+    write_sampler: function (out: ref Bytes.ByteWriter, use: SamplerUse) nothing {
+        out.int(use.looks)
+        out.int(use.samples)
+        out.int(use.missed)
+        out.int(use.stopped)
+        out.int(use.lasted)
     }
 
     write_memory: function (out: ref Bytes.ByteWriter, memory: readonly MemoryReport) nothing {

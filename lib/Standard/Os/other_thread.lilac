@@ -1,0 +1,368 @@
+// The other threads of this program, seen from outside: which there are, whether they run, and
+// where each is. For profilers. What stops a thread takes no lock and no memory until it lets it
+// go: the thread may hold any lock there is. So no stack is followed here. It is copied, and
+// whoever asked follows the copy.
+
+using Standard.Os.Linux as Linux
+using Standard.Os.MacOs as MacOs
+using Standard.Os.Windows as Windows
+
+/// Whether this program can look at its other threads.
+CAN_LOOK: Bool => CAN_READ_REGISTERS and match PLATFORM {
+    .Windows => true
+    .Linux => true
+    .Darwin => true
+} else false
+
+/// Another thread of this program.
+OtherThread: structure {
+    /// What `current_thread_id` says in it.
+    id: @bit64
+
+    /// A Windows handle, a macOS port, and on Linux nothing. `forget_thread` gives it back.
+    handle: @bit_native
+
+    /// Where its stack ends, the highest address, 0 as long as that isn't known. On Windows where
+    /// the system keeps that.
+    stack_end: @bit_native
+}
+
+/// What a thread does right now.
+ThreadActivity: structure {
+    /// Whether it has a processor.
+    is_running: Bool
+
+    /// Goes up when it runs. One that doesn't run, with the same number as before, hasn't run
+    /// meanwhile.
+    runs: @bit64
+}
+
+/// A thread that was stopped for a moment, as it was then.
+StoppedThread: structure {
+    /// The next instruction.
+    code: @bit_native
+
+    /// The lowest address of its stack, and how many bytes from there on were copied.
+    stack: @bit_native
+    copied: Int
+
+    /// On x86-64 all registers by their numbers, 4 for the stack and 5 for the frame pointer. Where
+    /// only those two are known the others are 0. On 64-bit Arm these two have the same places.
+    registers: @array(@bit_native, 16)
+
+    /// Where a function returns to that called nothing yet, on 64-bit Arm.
+    link: @bit_native
+
+    /// `ThreadActivity.runs` as it will be when the thread has done nothing but stop and go on: 0
+    /// for unknown.
+    runs: @bit64
+
+    frame: function (self: readonly StoppedThread) @bit_native =>
+        @array_at(ref self.registers, 0x5)
+
+    private {
+        NONE: StoppedThread => StoppedThread {
+            code = 0x0
+            stack = 0x0
+            copied = 0
+            registers = @array(@bit_native, 16) {}
+            link = 0x0
+            runs = 0x0
+        }
+    }
+}
+
+/// Gives `take` each thread of this program, the one that calls it too, and those that a C library
+/// started. It says whether it keeps the thread: then `forget_thread` it once.
+each_thread: function (take: scoped function (OtherThread) Bool) nothing {
+    match PLATFORM {
+        .Windows => {
+            windows_threads((thread) => take(thread))
+        }
+        .Linux => {
+            linux_threads((thread) => take(thread))
+        }
+        .Darwin => {
+            darwin_threads((thread) => take(thread))
+        }
+    }
+}
+
+/// Gives back what `each_thread` gave.
+forget_thread: function (thread: OtherThread) nothing {
+    match PLATFORM {
+        .Windows => {
+            Windows.CloseHandle(@address_to_ptr(thread.handle))
+        }
+        .Darwin => {
+            MacOs.mach_port_deallocate(MacOs.mach_task_self(), @truncate(thread.handle))
+        }
+    }
+}
+
+/// What a thread does. Fails when it has ended.
+thread_activity: function (thread: OtherThread) activity: ThreadActivity else nothing {
+    match PLATFORM {
+        .Windows => {
+            activity = windows_activity(thread) else fail
+        }
+        .Linux => {
+            activity = linux_activity(thread) else fail
+        }
+        .Darwin => {
+            activity = darwin_activity(thread) else fail
+        }
+    } else {
+        fail
+    }
+}
+
+/// Stops a thread, copies its registers and at most `room` bytes of its stack to `into`, and lets
+/// it go on. `room` is a multiple of 16. Never the thread that calls it. Fails when the thread has
+/// ended or doesn't answer. Only between `begin_looks` and `end_looks`, with `lock_looks` held.
+copy_thread: function (
+    thread: ref OtherThread,
+    into: ref unknown,
+    room: Int
+) stopped: StoppedThread else nothing {
+    match PLATFORM {
+        .Windows => {
+            stopped = windows_copy(thread, into, room) else fail
+        }
+        .Linux => {
+            stopped = linux_copy(ref thread, into, room) else fail
+        }
+        .Darwin => {
+            stopped = darwin_copy(thread, into, room) else fail
+        }
+    } else {
+        fail
+    }
+}
+
+/// Copies what the system calls a thread to `into`, at most `room` bytes: how many, 0 for no name.
+/// Linux cuts names after 15 bytes.
+thread_name: function (thread: OtherThread, into: ref unknown, room: Int) length: Int {
+    length = 0
+
+    match PLATFORM {
+        .Windows => {
+            length = windows_name(thread, into, room)
+        }
+        .Linux => {
+            length = linux_name(thread, into, room)
+        }
+        .Darwin => {
+            length = darwin_name(thread, into, room)
+        }
+    }
+}
+
+/// `thread_name`, of the thread that calls it.
+this_thread_name: function (into: ref unknown, room: Int) length: Int {
+    thread: OtherThread = OtherThread {
+        id = current_thread_id()
+        handle = 0x0
+        stack_end = 0x0
+    }
+
+    match PLATFORM {
+        .Windows => {
+            thread.handle = @ptr_to_address(Windows.GetCurrentThread())
+        }
+        .Darwin => {
+            thread.handle = @extend_zero(MacOs.pthread_mach_thread_np(MacOs.pthread_self()))
+        }
+    }
+
+    length = thread_name(thread, into, room)
+}
+
+/// Tells the system what this thread is called, so that debuggers and profilers say it: at most 64
+/// bytes.
+name_this_thread: function (name: @byte_buffer) nothing {
+    match PLATFORM {
+        .Windows => {
+            windows_name_this(name)
+        }
+        .Linux => {
+            text: @array(Byte, 16) = narrow_name(name)
+            Linux.prctl(Linux.PR_SET_NAME, @ptr_to_address(ref text as ref unknown))
+        }
+        .Darwin => {
+            text: @array(Byte, 80) = @array(Byte, 80) {}
+            @memcpy(
+                ref text as ref unknown,
+                ref @byte_buffer_ptr(name) as ref unknown,
+                cut_length(name, 64)
+            )
+            MacOs.pthread_setname_np(ref text as ref unknown as ref @bit8)
+        }
+    }
+}
+
+/// Copies `size` bytes of this program's memory. False where some of them aren't there: then
+/// nothing crashes, and what is at `into` means nothing.
+read_memory: function (from: @bit_native, into: ref unknown, size: Int) is_read: Bool {
+    is_read = false
+
+    match PLATFORM {
+        .Windows => {
+            count: @bit_native = 0x0
+            is_read = Windows.ReadProcessMemory(
+                Windows.GetCurrentProcess(),
+                @address_to_ptr(from),
+                into,
+                size as @bit_native,
+                ref count
+            ) != Windows.FALSE
+        }
+        .Linux => {
+            // Each an `iovec`: an address and a size.
+            local: @array(@bit_native, 2) = @array(@bit_native, 2) {}
+            remote: @array(@bit_native, 2) = @array(@bit_native, 2) {}
+            @array_at(ref local, 0x0) = @ptr_to_address(into)
+            @array_at(ref local, 0x1) = size as @bit_native
+            @array_at(ref remote, 0x0) = from
+            @array_at(ref remote, 0x1) = size as @bit_native
+
+            is_read = Linux.process_vm_readv(
+                @truncate(Linux.getpid()),
+                ref local as ref unknown,
+                0x1,
+                ref remote as ref unknown,
+                0x1
+            ) == size as @bit_native
+        }
+        .Darwin => {
+            count: @bit_native = 0x0
+            is_read = MacOs.vm_read_overwrite(
+                MacOs.mach_task_self(),
+                from,
+                size as @bit_native,
+                @ptr_to_address(into),
+                ref count
+            ) == 0x0
+        }
+    }
+}
+
+/// A clock that wakes the thread that waits for it, as exactly as the system can: Windows to about
+/// a millisecond, the others to less than a tenth of that.
+PaceTimer: structure {
+    private {
+        /// A Windows handle, 0 for none.
+        handle: @bit_native
+    }
+
+    new: function () timer: PaceTimer {
+        timer = PaceTimer { handle = 0x0 }
+
+        match PLATFORM {
+            .Windows => {
+                created: ref unknown = Windows.CreateWaitableTimerExW(
+                    null(),
+                    null(),
+                    HIGH_RESOLUTION,
+                    TIMER_ALL_ACCESS
+                )
+
+                timer.handle = @ptr_to_address(created)
+            }
+        }
+    }
+
+    /// Waits for about that many nanoseconds.
+    wait: function (self: readonly PaceTimer, nanos: Int) nothing {
+        match PLATFORM {
+            .Windows => {
+                due: @bit64 = @i_negate_64((nanos / 100).max(1) as Int64 as @bit64)
+                timer: ref unknown = @address_to_ptr(self.handle)
+
+                if self.handle != 0x0
+                        and Windows.SetWaitableTimer(timer, ref due, 0x0, null(), null(), 0x0)
+                        != Windows.FALSE {
+                    Windows.WaitForSingleObject(timer, Windows.INFINITE)
+                    return
+                }
+            }
+        }
+
+        sleep(nanos as Int64 as @bit64)
+    }
+
+    @on_drop: function (self) nothing {
+        match PLATFORM {
+            .Windows => {
+                if self.handle != 0x0 {
+                    Windows.CloseHandle(@address_to_ptr(self.handle))
+                }
+            }
+        }
+    }
+}
+
+/// Has this thread run before others when there are more than processors, where a program may say
+/// that.
+hurry_this_thread: function () nothing {
+    match PLATFORM {
+        .Windows => {
+            // `THREAD_PRIORITY_HIGHEST`.
+            Windows.SetThreadPriority(Windows.GetCurrentThread(), 0x2)
+        }
+    }
+}
+
+private {
+    CAN_READ_REGISTERS: Bool => match @builtin.Target.arch {
+        .X86_64 => true
+        .Aarch64 => true
+    } else false
+
+    HIGH_RESOLUTION: @bit32 => 0x2
+    TIMER_ALL_ACCESS: @bit32 => 0x1F0003
+
+    prepare_looks: function () is_ready: Bool {
+        is_ready = true
+
+        match PLATFORM {
+            .Linux => {
+                is_ready = linux_prepare()
+            }
+        }
+    }
+
+    finish_looks: function () nothing {
+        match PLATFORM {
+            .Linux => {
+                linux_finish()
+            }
+        }
+    }
+
+    /// How many bytes of `name` are taken: no more than `most`, and whole scalars.
+    cut_length: function (name: @byte_buffer, most: @bit_native) length: @bit_native {
+        length = @byte_buffer_len(name)
+
+        if not @i_greater_than_u_native(length, most) {
+            return
+        }
+
+        length = most
+
+        // A scalar's first byte is no `10xxxxxx`.
+        loop if length != 0x0
+                and @bit_and_8(@load_u8(ref @byte_buffer_ptr(name), length), 0xC0) == 0x80 {
+            length = @i_sub_native(length, 0x1)
+        }
+    }
+
+    narrow_name: function (name: @byte_buffer) text: @array(Byte, 16) {
+        text = @array(Byte, 16) {}
+        @memcpy(
+            ref text as ref unknown,
+            ref @byte_buffer_ptr(name) as ref unknown,
+            cut_length(name, 0xF)
+        )
+    }
+}

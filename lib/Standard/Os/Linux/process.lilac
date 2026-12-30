@@ -14,6 +14,11 @@ gettid: function () @bit_native => system_call(call_number(186, 178), 0x0, 0x0, 
 
 kill: function (pid: @bit32, sig: @bit32) @bit_native => system_call(call_number(62, 129), @extend_sign(pid), @extend_sign(sig), 0x0, 0x0, 0x0, 0x0)
 
+/// Sends the thread `tid` a signal with a `siginfo_t` of the caller's making.
+rt_tgsigqueueinfo: function (tgid: @bit32, tid: @bit32, sig: @bit32, uinfo: ref unknown) @bit_native => system_call(call_number(297, 240), @extend_sign(tgid), @extend_sign(tid), @extend_sign(sig), @ptr_to_address(uinfo), 0x0, 0x0)
+prctl: function (option: @bit32, argument: @bit_native) @bit_native => system_call(call_number(157, 167), @extend_zero(option), argument, 0x0, 0x0, 0x0, 0x0)
+/// Reads another process's memory, or this one's: what isn't there is an error, not a crash.
+process_vm_readv: function (pid: @bit32, local_iov: ref unknown, liovcnt: @bit_native, remote_iov: ref unknown, riovcnt: @bit_native) @bit_native => system_call(call_number(310, 270), @extend_sign(pid), @ptr_to_address(local_iov), liovcnt, @ptr_to_address(remote_iov), riovcnt, 0x0)
 tgkill: function (tgid: @bit32, tid: @bit32, sig: @bit32) @bit_native => system_call(call_number(234, 131), @extend_sign(tgid), @extend_sign(tid), @extend_sign(sig), 0x0, 0x0, 0x0)
 
 wait4: function (pid: @bit32, wstatus: ref unknown, options: @bit32, rusage: ref unknown) @bit_native => system_call(call_number(61, 260), @extend_sign(pid), @ptr_to_address(wstatus), @extend_zero(options), @ptr_to_address(rusage), 0x0, 0x0)

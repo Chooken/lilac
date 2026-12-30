@@ -1,0 +1,191 @@
+// What a thread does when another one asks where it is (`Os.copy_thread`): it copies its registers
+// and its stack, from inside a signal. This can't be a function in Lilac: the thread may be in the
+// middle of anything, or be a C library's, with no `thread_local` memory of Lilac's. So it takes no
+// lock and no memory, and reads nothing but its own stack.
+
+/// What `ask_thread` has a thread fill in. The offsets are in the assembly below.
+ThreadQuestion: structure {
+    /// The number of the question. The thread that answers takes it, or who asked takes it back, so
+    /// that a late signal does nothing.
+    asked: @bit32
+
+    /// That number, once the answer is here.
+    answered: @bit32
+
+    /// Where the thread's stack ends, 0 for unknown: then only its page is copied.
+    stack_end: @bit_native
+
+    /// How many bytes there is room for, a multiple of 16, and where.
+    room: @bit_native
+    into: @bit_native
+
+    /// The answer: how many bytes were copied, and four registers.
+    copied: @bit_native
+    code: @bit_native
+    stack: @bit_native
+    frame: @bit_native
+    link: @bit_native
+}
+
+/// What the kernel wants of a signal handler (`struct kernel_sigaction`).
+SignalAction: structure {
+    sa_handler: @bit_native
+    sa_flags: @bit_native
+    sa_restorer: @bit_native
+    sa_mask: @bit64
+}
+
+/// A `siginfo_t` as `sigqueue` makes one. `si_errno` comes through as it is.
+QueuedSignal: structure {
+    si_signo: @bit32
+    si_errno: @bit32
+    si_code: @bit32
+    padding: @bit32
+    si_pid: @bit32
+    si_uid: @bit32
+    si_value: @bit_native
+    rest: @array(@bit64, 12)
+}
+
+SIGURG: @bit32 => 0x17
+SI_QUEUE: @bit32 => 0xFFFFFFFF
+SA_SIGINFO: @bit_native => 0x4
+SA_RESTORER: @bit_native => 0x4000000
+SA_ONSTACK: @bit_native => 0x8000000
+SA_RESTART: @bit_native => 0x10000000
+PR_SET_NAME: @bit32 => 0xF
+
+/// The handler of the signal that `ask_thread` sends.
+answer_signal: function () @bit_native => @ptr_to_address(ref lilac_answer_signal as ref unknown)
+
+/// Where a handler returns to.
+return_from_signal: function () @bit_native =>
+    @ptr_to_address(ref lilac_return_from_signal as ref unknown)
+
+private {
+    if @builtin.Target.os == .Linux and @builtin.Target.arch == .X86_64 {
+        // The signal's number, its `siginfo_t` and the `ucontext_t` with the registers.
+        lilac_answer_signal: assembly function (
+            signal: @bit32,
+            info: ref unknown,
+            context: ref unknown
+        ) nothing {
+            "cmpl $-1, 8(%rsi)"
+            "jne 9f"
+            "movq 24(%rsi), %r8"
+            "movl 4(%rsi), %eax"
+            "testl %eax, %eax"
+            "je 9f"
+            "movl %eax, %r9d"
+            "xorl %ecx, %ecx"
+            "lock cmpxchgl %ecx, (%r8)"
+            "jne 9f"
+            "movq 168(%rdx), %rax"
+            "movq %rax, 40(%r8)"
+            "movq 120(%rdx), %rax"
+            "movq %rax, 56(%r8)"
+            "movq 160(%rdx), %rsi"
+            "movq %rsi, 48(%r8)"
+            "movq 8(%r8), %rcx"
+            "cmpq %rsi, %rcx"
+            "ja 1f"
+            "movq %rsi, %rcx"
+            "orq $4095, %rcx"
+            "incq %rcx"
+            "1:"
+            "subq %rsi, %rcx"
+            "cmpq 16(%r8), %rcx"
+            "jbe 2f"
+            "movq 16(%r8), %rcx"
+            "2:"
+            "movq %rcx, 32(%r8)"
+            "movq 24(%r8), %rdi"
+            "cld"
+            "rep movsb"
+            "movl %r9d, 4(%r8)"
+            "leaq 4(%r8), %rdi"
+            "movl $129, %esi"
+            "movl $1, %edx"
+            "movl $202, %eax"
+            "syscall"
+            "9:"
+            "retq"
+        }
+
+        lilac_return_from_signal: assembly function () nothing {
+            "movl $15, %eax"
+            "syscall"
+        }
+    } else if @builtin.Target.os == .Linux and @builtin.Target.arch == .Aarch64 {
+        lilac_answer_signal: assembly function (
+            signal: @bit32,
+            info: ref unknown,
+            context: ref unknown
+        ) nothing {
+            "ldr w3, [x1, #8]"
+            "cmn w3, #1"
+            "b.ne 9f"
+            "ldr x4, [x1, #24]"
+            "ldr w5, [x1, #4]"
+            "cbz w5, 9f"
+            "1:"
+            "ldaxr w6, [x4]"
+            "cmp w6, w5"
+            "b.ne 8f"
+            "stlxr w7, wzr, [x4]"
+            "cbnz w7, 1b"
+            "ldr x6, [x2, #440]"
+            "str x6, [x4, #40]"
+            "ldr x9, [x2, #432]"
+            "str x9, [x4, #48]"
+            "ldr x6, [x2, #416]"
+            "str x6, [x4, #56]"
+            "ldr x6, [x2, #424]"
+            "str x6, [x4, #64]"
+            "ldr x10, [x4, #8]"
+            "cmp x10, x9"
+            "b.hi 2f"
+            "orr x10, x9, #4095"
+            "add x10, x10, #1"
+            "2:"
+            "sub x10, x10, x9"
+            "ldr x11, [x4, #16]"
+            "cmp x10, x11"
+            "csel x10, x10, x11, ls"
+            "str x10, [x4, #32]"
+            "ldr x12, [x4, #24]"
+            "3:"
+            "cbz x10, 4f"
+            "ldp x6, x7, [x9], #16"
+            "stp x6, x7, [x12], #16"
+            "subs x10, x10, #16"
+            "b.hi 3b"
+            "4:"
+            "add x13, x4, #4"
+            "stlr w5, [x13]"
+            "mov x0, x13"
+            "mov x1, #129"
+            "mov x2, #1"
+            "mov x8, #98"
+            "svc #0"
+            "ret"
+            "8:"
+            "clrex"
+            "9:"
+            "ret"
+        }
+
+        lilac_return_from_signal: assembly function () nothing {
+            "mov x8, #139"
+            "svc #0"
+        }
+    } else {
+        lilac_answer_signal: function (
+            _signal: @bit32,
+            _info: ref unknown,
+            _context: ref unknown
+        ) nothing {}
+
+        lilac_return_from_signal: function () nothing {}
+    }
+}

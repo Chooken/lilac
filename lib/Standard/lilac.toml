@@ -5,6 +5,7 @@
 
 [imports]
 "kernel32.dll" = ["Os.Windows"]
+"ntdll.dll" = ["Os.Windows.Nt"]
 "bcryptprimitives.dll" = ["Os.Windows.BcryptPrimitives"]
 "api-ms-win-core-synch-l1-2-0.dll" = ["Os.Windows.Synchronization"]
 "/usr/lib/libSystem.B.dylib" = ["Os", "Os.MacOs", "C"]

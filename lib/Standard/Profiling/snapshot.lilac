@@ -22,7 +22,7 @@ private {
         name: String
     }
 
-    /// While there is one, no full block is used again.
+    /// While there is one, none of its blocks is used again.
     Snapshot: structure {
         /// By log, and in each by age.
         blocks: List[SeenBlock]
@@ -36,10 +36,11 @@ private {
 
         /// The bytes that the recorder holds.
         memory: Int
+        sampler: SamplerUse
 
         take: function () snapshot: Snapshot {
             recorder_lock.lock_briefly()
-            shared().readers += 1
+            begin_reading()
             seen: Recorder = shared()
             recorder_lock.unlock()
 
@@ -48,9 +49,10 @@ private {
                 threads = List[SeenThread].new()
                 scale = TickScale { began = seen.began, nanos_per_tick = 1.0 }
                 now = seen.began
-                blocks_given_up = seen.blocks_given_up
-                lost_records = seen.lost_records
-                memory = seen.block_count * BLOCK_SIZE + seen.log_count * @size_of(ThreadLog)
+                blocks_given_up = 0
+                lost_records = 0
+                memory = 0
+                sampler = SamplerUse.NONE
             }
 
             // Room first: nothing may be allocated under the lock.
@@ -85,6 +87,7 @@ private {
                 address = block_at(address).next
             }
 
+            shared().last_read = shared().newest
             address = shared().kept
 
             loop if address != 0x0 {
@@ -104,6 +107,13 @@ private {
                 address = log.next
             }
 
+            // After the blocks: a sample is counted before it is written.
+            snapshot.sampler = sampler().use
+            seen = shared()
+            snapshot.blocks_given_up = seen.blocks_given_up
+            snapshot.lost_records = seen.lost_records
+            snapshot.memory = seen.block_count * BLOCK_SIZE + seen.log_count * @size_of(ThreadLog)
+                + sampler_memory()
             recorder_lock.unlock()
 
             snapshot.blocks.sort_by((a, b) =>
@@ -116,28 +126,44 @@ private {
             @i_greater_than_u_64(ticks, self.now.ticks)
 
         @on_drop: function (self) nothing {
-            recorder_lock.lock_briefly()
-            shared().readers -= 1
-            recorder_lock.unlock()
+            end_reading()
         }
 
         private {
-            // The threads are never changed once they are in the list.
+            // A thread's number and name are never changed once they are in the list. The newest
+            // comes first, and one that got another name later is there twice.
             add_threads: function (self, first: @bit_native) nothing {
+                known: List[Bool] = List[Bool].new()
+
                 address: @bit_native = first
                 loop if address != 0x0 {
                     thread: readonly KnownThread = ref thread_at(address)
-                    self.threads.add(SeenThread { number = thread.number, name = $"{thread.name}" })
+
+                    number: Int = number_as_int(thread.number)
+                    loop if known.get_count() <= number {
+                        known.add(false)
+                    }
+
+                    if not known.get(number) {
+                        known.get(number) = true
+                        self.threads.add(SeenThread {
+                            number = thread.number
+                            name = $"{thread.name}"
+                        })
+                    }
+
                     address = thread.next
                 }
 
-                self.threads.reverse()
+                self.threads.sort_by((a, b) => @i_less_than_u_32(a.number, b.number))
             }
         }
     }
 
+    /// With `recorder_lock` held.
     see_block: function (address: @bit_native) seen: SeenBlock {
-        block: readonly Block = ref block_at(address)
+        block: ref Block = ref block_at(address)
+        block.look = shared().look
         used: @bit_native = @extend_zero(@atomic_load_acquire_32(ref block.used))
 
         seen = SeenBlock {

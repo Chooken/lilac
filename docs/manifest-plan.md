@@ -109,6 +109,7 @@ args = ["-lm", "vendor/libgreet.a"]
 | `build.target` | a triple, or `"host"` | `"host"` | `--target=`, which now also takes `host` | all |
 | `build.stack-traces` | a boolean | on in `debug` only | `--stack-traces=on\|off` | `build` |
 | `build.debug-info` | a boolean | on in `debug` only | `--debug-info=on\|off` | `build` |
+| `build.frame-pointers` | a boolean | `false` | `--frame-pointers=on\|off` | every command |
 | `build.check-unused` | a boolean | `true` | `--check-unused=on\|off` | `build` |
 | `build.notes` | an array of files | `[]` | `--notes=`, instead of the array | `build` and `check` |
 | `build.dir` | a folder | `"build"` | `--build-dir=` | `build`; every load skips it |

@@ -1,0 +1,106 @@
+// Every way that a thread was seen to be reached: each call once, with the one it was made from. So
+// a sample is one number, however deep it is.
+
+using Standard
+
+private {
+    KnownCall: structure {
+        /// The number of the call that this one was made from, 0 for none.
+        caller: @bit32
+
+        /// The number of its file, 0 for none.
+        file: @bit32
+
+        /// Its place from the file's first address on, or its address when it is in no file. For a
+        /// caller that is the last byte of the call, so that it belongs to the line that calls.
+        place: @bit64
+    }
+
+    /// A power of two, and twice as many places to find them by.
+    MOST_CALLS: Int => 0x40000
+    CALL_SLOTS: @bit64 => 0x80000
+
+    /// How many calls there are to read, 0 when nobody samples. Those stay as they are.
+    known_calls: function () count: Int {
+        count = 0
+
+        if sampler_memory() > 0 {
+            count = number_as_int(@atomic_load_acquire_32(ref sampler().call_count))
+        }
+    }
+
+    call_at: function (number: @bit32) call: ref KnownCall {
+        index: @bit_native = @extend_zero(@i_sub_32(number, 0x1))
+        call = @address_to_ptr(@i_add_native(
+            sampler().calls,
+            @i_mul_native(index, @size_of(KnownCall))
+        )) as ref KnownCall
+    }
+
+    call_slot: function (index: @bit64) slot: ref @bit32 {
+        slot = @address_to_ptr(@i_add_native(
+            sampler().call_slots,
+            @i_mul_native(@truncate(index), 0x4)
+        )) as ref @bit32
+    }
+
+    /// The number of the call at `address` made from `caller`. That of `caller` when there is no
+    /// room for more: then the sample ends there.
+    call_of: function (caller: @bit32, address: @bit_native) number: @bit32 {
+        file: Int = file_of(address)
+        place: @bit_native = address
+
+        if file > 0 {
+            place = @i_sub_native(address, file_at(file).code.address)
+        }
+
+        call: KnownCall = KnownCall {
+            caller = caller
+            file = @truncate(file as @bit_native)
+            place = (place as Uint) as Uint64 as @bit64
+        }
+
+        slot: @bit64 = slot_of(call)
+
+        loop {
+            number = call_slot(slot)
+
+            if number == 0x0 {
+                break
+            }
+
+            known: readonly KnownCall = ref call_at(number)
+
+            if known.caller == call.caller and known.file == call.file
+                    and known.place == call.place {
+                return
+            }
+
+            slot = @i_mod_u_64(@i_add_64(slot, 0x1), CALL_SLOTS)
+        }
+
+        if number_as_int(sampler().call_count) == MOST_CALLS {
+            sampler().is_tree_full = true
+            number = caller
+            return
+        }
+
+        number = @i_add_32(sampler().call_count, 0x1)
+        call_at(number) = call
+        call_slot(slot) = number
+        // Whoever reads a sample with this number finds the call.
+        @atomic_store_release_32(ref sampler().call_count, number)
+    }
+
+    slot_of: function (call: KnownCall) slot: @bit64 {
+        numbers: @bit64 = @bit_or_64(
+            @bit_shift_left_64(@extend_zero(call.caller), 0x20),
+            @extend_zero(call.file)
+        )
+        mixed: @bit64 = @i_mul_64(
+            @bit_xor_64(@i_mul_64(numbers, 0x9E3779B97F4A7C15), call.place),
+            0xD6E8FEB86659FD93
+        )
+        slot = @i_mod_u_64(@bit_xor_64(mixed, @bit_shift_right_u_64(mixed, 0x20)), CALL_SLOTS)
+    }
+}

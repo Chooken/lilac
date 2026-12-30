@@ -1,0 +1,252 @@
+// `Os.copy_thread` and the others on Windows.
+
+using Standard.Os.Windows as Windows
+using Standard.Os.Windows.Nt as Nt
+
+private {
+    /// `THREAD_SUSPEND_RESUME`, `THREAD_GET_CONTEXT` and `THREAD_QUERY_INFORMATION`.
+    THREAD_ACCESS: @bit32 => 0x4A
+
+    windows_threads: function (take: scoped function (OtherThread) Bool) nothing {
+        // Each is found from the one before, whose handle is kept until then.
+        last: @bit_native = 0x0
+        is_last_kept: Bool = true
+
+        loop {
+            next: @bit_native = 0x0
+            status: @bit32 = Nt.NtGetNextThread(
+                Windows.GetCurrentProcess(),
+                @address_to_ptr(last),
+                THREAD_ACCESS,
+                0x0,
+                0x0,
+                ref next
+            )
+
+            if not is_last_kept {
+                Windows.CloseHandle(@address_to_ptr(last))
+            }
+
+            if status != 0x0 {
+                return
+            }
+
+            id: @bit32 = Windows.GetThreadId(@address_to_ptr(next))
+            is_last_kept = take(OtherThread {
+                id = @extend_zero(id)
+                handle = next
+                stack_end = stack_end_place(next)
+            })
+            last = next
+        }
+    }
+
+    /// Where the thread's own block says where its stack ends. It is asked each time, since a
+    /// thread may go to another stack (a fiber's).
+    stack_end_place: function (handle: @bit_native) place: @bit_native {
+        information: Nt.THREAD_BASIC_INFORMATION = Nt.THREAD_BASIC_INFORMATION {
+            ExitStatus = 0x0
+            TebBaseAddress = 0x0
+            UniqueProcess = 0x0
+            UniqueThread = 0x0
+            AffinityMask = 0x0
+            Priority = 0x0
+            BasePriority = 0x0
+        }
+
+        length: @bit32 = 0x0
+        place = 0x0
+
+        if Nt.NtQueryInformationThread(
+            @address_to_ptr(handle),
+            Nt.ThreadBasicInformation,
+            ref information as ref unknown,
+            @truncate(@size_of(Nt.THREAD_BASIC_INFORMATION)),
+            ref length
+        ) == 0x0 {
+            // `NT_TIB.StackBase`.
+            place = @i_add_native(information.TebBaseAddress, 0x8)
+        }
+    }
+
+    windows_activity: function (
+        thread: OtherThread
+    ) activity: ThreadActivity else nothing {
+        information: Nt.SYSTEM_THREAD_INFORMATION = Nt.SYSTEM_THREAD_INFORMATION {
+            KernelTime = 0x0
+            UserTime = 0x0
+            CreateTime = 0x0
+            WaitTime = 0x0
+            StartAddress = 0x0
+            UniqueProcess = 0x0
+            UniqueThread = 0x0
+            Priority = 0x0
+            BasePriority = 0x0
+            ContextSwitches = 0x0
+            ThreadState = 0x0
+            WaitReason = 0x0
+        }
+
+        length: @bit32 = 0x0
+
+        if Nt.NtQueryInformationThread(
+            @address_to_ptr(thread.handle),
+            Nt.ThreadSystemThreadInformation,
+            ref information as ref unknown,
+            @truncate(@size_of(Nt.SYSTEM_THREAD_INFORMATION)),
+            ref length
+        ) != 0x0 or information.ThreadState == Nt.StateTerminated {
+            fail
+        }
+
+        activity = ThreadActivity {
+            is_running = information.ThreadState == Nt.StateRunning
+            runs = @extend_zero(information.ContextSwitches)
+        }
+    }
+
+    if @builtin.Target.arch == .Aarch64 {
+        CONTEXT_SIZE: @bit_native => 0x390
+        CONTEXT_FLAGS_AT: @bit_native => 0x0
+
+        /// `CONTEXT_CONTROL` and `CONTEXT_INTEGER` of 64-bit Arm.
+        CONTEXT_FLAGS: @bit32 => 0x400003
+    } else {
+        CONTEXT_SIZE: @bit_native => 0x4D0
+        CONTEXT_FLAGS_AT: @bit_native => 0x30
+
+        /// `CONTEXT_CONTROL` and `CONTEXT_INTEGER` of x86-64.
+        CONTEXT_FLAGS: @bit32 => 0x100003
+    }
+
+    windows_copy: function (
+        thread: OtherThread,
+        into: ref unknown,
+        room: Int
+    ) stopped: StoppedThread else nothing {
+        // A `CONTEXT` is at a multiple of 16. All is ready before the thread stops.
+        storage: @array(@bit64, 160) = @array(@bit64, 160) {}
+        start: @bit_native = @ptr_to_address(ref storage as ref unknown)
+        aligned: @bit_native = @bit_and_native(@i_add_native(start, 0xF), @bit_not_native(0xF))
+        context: ref unknown = @address_to_ptr(aligned)
+        flags: ref @bit32 = @ptr_add(context, CONTEXT_FLAGS_AT) as ref @bit32
+        flags = CONTEXT_FLAGS
+
+        handle: ref unknown = @address_to_ptr(thread.handle)
+        stack_end: @bit_native = 0x0
+        has_end: Bool = read_memory(thread.stack_end, ref stack_end as ref unknown, 8)
+        is_copied: Bool = false
+        count: Int = 0
+        runs: @bit64 = 0x0
+
+        if Windows.SuspendThread(handle) == 0xFFFFFFFF {
+            fail
+        }
+
+        // From here on only the kernel is asked. It holds none of its own locks for a stopped
+        // thread.
+        has_registers: Bool = Windows.GetThreadContext(handle, context) != Windows.FALSE
+        stopped = registers_of(context)
+
+        if has_registers and has_end and @i_greater_than_u_native(stack_end, stopped.stack) {
+            size: Int = @i_sub_native(stack_end, stopped.stack) as Int
+            count = size.min(room)
+            is_copied = read_memory(stopped.stack, into, count)
+        }
+
+        if windows_activity(thread) -> activity: ThreadActivity {
+            // Going on is one more.
+            runs = @i_add_64(activity.runs, 0x1)
+        }
+
+        Windows.ResumeThread(handle)
+
+        if not is_copied {
+            fail
+        }
+
+        stopped.copied = count
+        stopped.runs = runs
+    }
+
+    registers_of: function (context: ref unknown) stopped: StoppedThread {
+        stopped = StoppedThread.NONE
+
+        if @builtin.Target.arch == .Aarch64 {
+            @array_at(ref stopped.registers, 0x5) = context_word(context, 0xF0)
+            stopped.link = context_word(context, 0xF8)
+            stopped.stack = context_word(context, 0x100)
+            stopped.code = context_word(context, 0x108)
+            @array_at(ref stopped.registers, 0x4) = stopped.stack
+            return
+        }
+
+        index: @bit_native = 0x0
+        loop if index != 0x10 {
+            @array_at(ref stopped.registers, index) =
+                context_word(context, @i_add_native(0x78, @i_mul_native(index, 0x8)))
+            index = @i_add_native(index, 0x1)
+        }
+
+        stopped.stack = @array_at(ref stopped.registers, 0x4)
+        stopped.code = context_word(context, 0xF8)
+    }
+
+    context_word: function (context: ref unknown, at: @bit_native) word: @bit_native {
+        word = @ptr_add(context, at) as ref @bit_native
+    }
+
+    windows_name: function (thread: OtherThread, into: ref unknown, room: Int) length: Int {
+        length = 0
+
+        // A `UNICODE_STRING` with its text behind it.
+        storage: @array(@bit64, 66) = @array(@bit64, 66) {}
+        answer: ref unknown = ref storage as ref unknown
+        size: @bit32 = 0x0
+
+        if Nt.NtQueryInformationThread(
+            @address_to_ptr(thread.handle),
+            Nt.ThreadNameInformation,
+            answer,
+            0x210,
+            ref size
+        ) != 0x0 {
+            return
+        }
+
+        text: Nt.UNICODE_STRING = answer as ref Nt.UNICODE_STRING
+        bytes: @bit_native = @extend_zero(text.Length)
+        units: Int = bytes as Int / 2
+
+        if units > 0 {
+            length = to_utf8(
+                text.Buffer as ref @bit16,
+                units.min(room / 3),
+                into as ref @bit8,
+                room
+            )
+        }
+    }
+
+    windows_name_this: function (name: @byte_buffer) nothing {
+        units: @array(@bit16, 64) = @array(@bit16, 64) {}
+        bytes: UnsafeSlice[Byte] = UnsafeSlice[Byte].new(
+            ref @byte_buffer_ptr(name) as ref unknown as ref Byte,
+            cut_length(name, 0x40) as Int
+        )
+        count: Int = to_utf16(bytes as @byte_buffer, ref units as ref unknown)
+        size: @bit16 = @truncate((count * 2) as @bit_native)
+        text: Nt.UNICODE_STRING = Nt.UNICODE_STRING {
+            Length = size
+            MaximumLength = size
+            Buffer = ref units as ref unknown
+        }
+
+        Nt.NtSetInformationThread(
+            Windows.GetCurrentThread(),
+            Nt.ThreadNameInformation,
+            ref text as ref unknown,
+            @truncate(@size_of(Nt.UNICODE_STRING))
+        )
+    }
+}

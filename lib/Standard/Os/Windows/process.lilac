@@ -30,6 +30,15 @@ CreateThread: extern function (lpThreadAttributes: ref unknown, dwStackSize: @bi
 ExitThread: extern function (dwExitCode: @bit32) nothing
 GetExitCodeThread: extern function (hThread: ref unknown, lpExitCode: ref @bit32) ok: @bit32
 SwitchToThread: extern function () switched: @bit32
+GetThreadId: extern function (Thread: ref unknown) id: @bit32
+SetThreadPriority: extern function (hThread: ref unknown, nPriority: @bit32) ok: @bit32
+
+/// Asks a thread to stop. It may take a moment: `GetThreadContext` waits until it has.
+SuspendThread: extern function (hThread: ref unknown) previous: @bit32
+ResumeThread: extern function (hThread: ref unknown) previous: @bit32
+/// `lpContext` is a `CONTEXT`, at a multiple of 16.
+GetThreadContext: extern function (hThread: ref unknown, lpContext: ref unknown) ok: @bit32
+QueryThreadCycleTime: extern function (ThreadHandle: ref unknown, CycleTime: ref @bit64) ok: @bit32
 
 WaitForSingleObject: extern function (hHandle: ref unknown, dwMilliseconds: @bit32) result: @bit32
 WaitForMultipleObjects: extern function (nCount: @bit32, lpHandles: ref unknown, bWaitAll: @bit32, dwMilliseconds: @bit32) result: @bit32

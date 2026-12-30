@@ -1,0 +1,137 @@
+// Two functions take turns, each in a part of its own. A sample says which function it found, and
+// its time says which part went on then: these must agree. `sampling.rs` runs it.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Process as Process
+using Standard.Profiling as Profiling
+
+/// How many must be sampled before it is judged.
+ENOUGH: Int => 1000
+
+/// On Linux the sampler wakes some time after the thread went on, so shorter turns than that would
+/// say nothing.
+IS_SIGNALED: Bool => @builtin.Target.os == .Linux
+TURNS: Int => if IS_SIGNALED then 160000 else 12000
+MOST_WRONG: Int => if IS_SIGNALED then 20 else 4
+
+value: Float = 1.5
+
+one: function () nothing {
+    index: Int = 0
+    loop if index < TURNS {
+        value = value * 0.999 + 0.5
+        index += 1
+    }
+}
+
+two: function () nothing {
+    index: Int = 0
+    loop if index < TURNS {
+        value = value * 0.998 + 0.25
+        index += 1
+    }
+}
+
+/// Called through these, they stay functions of their own.
+call_one: ref function () nothing = ref one
+call_two: ref function () nothing = ref two
+
+take_turns: function (millis: Int) nothing {
+    began: Int = Profiling.now()
+    loop if Profiling.now() - began < millis * 1000000 {
+        first: Profiling.Part = Profiling.measure("one")
+        call_one()
+        first.end()
+
+        second: Profiling.Part = Profiling.measure("two")
+        call_two()
+        second.end()
+    }
+}
+
+/// How many samples agree with their part.
+Agreement: structure {
+    right: Int
+    wrong: Int
+
+    of: function (timeline: readonly Profiling.Timeline) found: Agreement {
+        found = Agreement { right = 0, wrong = 0 }
+        part: Int = 0
+
+        index: Int = 0
+        loop if index < timeline.samples.get_count() {
+            sample: Profiling.ThreadSample = timeline.samples.read(index)
+            index += 1
+            name: String = function_of(timeline, sample) else {
+                continue
+            }
+
+            loop if part + 1 < timeline.parts.get_count()
+                    and timeline.parts.read(part + 1).began <= sample.at {
+                part += 1
+            }
+
+            if timeline.names.read(timeline.parts.read(part).name).name == name {
+                found.right += 1
+            } else {
+                found.wrong += 1
+            }
+        }
+    }
+}
+
+/// Which of the two a sample found. Neither is longer than what lies between them.
+function_of: function (
+    timeline: readonly Profiling.Timeline,
+    sample: Profiling.ThreadSample
+) name: String else nothing {
+    name = ""
+
+    if sample.call < 0 {
+        fail
+    }
+
+    call: Profiling.SampledCall = timeline.calls.read(sample.call)
+
+    if call.file < 0 {
+        fail
+    }
+
+    address: Int = timeline.files.read(call.file).address + call.place
+    first: Int = @ptr_to_address(call_one as ref unknown) as Int
+    second: Int = @ptr_to_address(call_two as ref unknown) as Int
+    size: Int = (first - second).abs()
+
+    if address >= first and address < first + size {
+        name = "one"
+    } else if address >= second and address < second + size {
+        name = "two"
+    } else {
+        fail
+    }
+}
+
+main: function () nothing {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 2000
+    options.watches_memory = false
+    recording: Profiling.Recording = Profiling.start_with(options)
+    found: Agreement = Agreement { right = 0, wrong = 0 }
+
+    // However long that takes on a busy computer.
+    tries: Int = 0
+    loop if tries < 120 and found.right + found.wrong < ENOUGH {
+        take_turns(500)
+        found = Agreement.of(recording.timeline())
+        tries += 1
+    }
+
+    total: Int = found.right + found.wrong
+    print_line($"{found.right} right, {found.wrong} wrong")
+
+    if total < ENOUGH or found.wrong * 100 > total * MOST_WRONG {
+        Process.exit(1)
+    }
+}

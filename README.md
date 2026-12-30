@@ -108,6 +108,7 @@ Common flags:
 | `--debug-info=on\|off` | Write debug information, so a debugger can step through the code; on by default in debug builds. |
 | `--watch` | Stay open and build again each time a file is saved (`lilac build` only). |
 | `--watch=until-input-ends` | The same for a program that starts `lilac`, such as an editor: it stops when its standard input ends, and prints `build finished` or `build failed` on standard output after each build. |
+| `--frame-pointers=on` | Keep in every function where its caller is, so that a profiler on Linux and macOS can say who called whom. |
 | `--check-unused=off` | Leave out the parts of libraries the program doesn't use when checking: a quicker build. `lilac check` and `lilac test` always check everything. |
 | `--notes=<file>` | Have this file say what it does as it runs, by calling the program's `@note`: for an editor that shows it. May be given again for more files; `--notes=` alone notes none. |
 | `-q`, `--timings` | Print nothing, or print how long each stage took, and which generics and functions are the biggest. |

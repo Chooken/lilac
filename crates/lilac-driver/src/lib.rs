@@ -264,6 +264,9 @@ pub struct Config {
     /// but `release-unsafe`
     /// ([`Config::checks_overflow`]).
     pub overflow_checks: Option<bool>,
+    /// Whether every function keeps where its caller is
+    /// (`build.frame-pointers`), which `@builtin.Build.frame_pointers` says.
+    pub frame_pointers: bool,
     /// The processor to build for, which says what
     /// `@builtin.Target.Features` holds.
     pub cpu: Cpu,
@@ -389,6 +392,7 @@ impl Default for Config {
             opts: Opts::default(),
             optimize: OptimizeMode::default(),
             overflow_checks: None,
+            frame_pointers: false,
             cpu: Cpu::default(),
             entry: Entry::CMain,
             stack_traces: false,
@@ -711,6 +715,7 @@ impl Session {
             entry: self.config.entry,
             mode: self.config.optimize,
             overflow_checks: self.config.checks_overflow(),
+            frame_pointers: self.config.frame_pointers,
             fingerprint: builtin::fingerprint(
                 (self.config.target, self.config.cpu),
                 self.config.entry,
@@ -1312,6 +1317,7 @@ mod tests {
             entry,
             mode,
             overflow_checks: mode.checks_overflow(),
+            frame_pointers: false,
             fingerprint: 0x1234,
             export_count: 2,
         };
@@ -2555,6 +2561,7 @@ main: function () nothing {
             entry: session.config.entry,
             mode: session.config.optimize,
             overflow_checks: true,
+            frame_pointers: false,
             fingerprint: 0,
             export_count: 0,
         };

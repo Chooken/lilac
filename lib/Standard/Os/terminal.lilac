@@ -311,9 +311,15 @@ wait_readable: function (handle: Handle, millis: @bit32) ready: Bool {
                 tv_sec = @extend_zero(@i_div_u_32(millis, 0x3E8))
                 tv_nsec = @i_mul_64(@extend_zero(@i_mod_u_32(millis, 0x3E8)), 0xF4240)
             }
-            answer: @bit_native = Linux.ppoll(ref poll as ref unknown, 0x1, ref timeout as ref unknown, null(), 0x8)
-            if answer == 0x0 {
-                ready = false
+
+            loop {
+                answer: @bit_native = Linux.ppoll(ref poll as ref unknown, 0x1, ref timeout as ref unknown, null(), 0x8)
+                ready = answer != 0x0
+
+                // A signal came, such as a profiler's. The kernel has left in `timeout` what remains.
+                if not Linux.is_error(answer) or Linux.errno_of(answer) != Linux.EINTR {
+                    return
+                }
             }
         }
         .Darwin => {

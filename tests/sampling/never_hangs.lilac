@@ -1,0 +1,174 @@
+// Eight threads allocate, lock, wait, start others and let some fail, for as many seconds as the
+// argument says, while a recording stops each of them up to thousands of times a second. For 0
+// seconds a thread ends the program in the middle of all that. A thread that is stopped keeps its
+// locks: whoever samples must want none of them. `sampling.rs` runs it, with a limit to its time.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Process as Process
+using Standard.Profiling as Profiling
+using Standard.Sync as Sync
+using Standard.Threads
+
+WORKERS: Int => 8
+
+is_over: Sync.AtomicBool = Sync.AtomicBool.new(false)
+rounds: Sync.AtomicInt = Sync.AtomicInt.new(0)
+shared: Sync.Mutex[List[String]] = Sync.Mutex[List[String]].new(List[String].new())
+
+Short: structure {
+    number: Int
+
+    run: function (self) nothing {
+        set_name($"short {self.number}")
+        words: List[Int] = List[Int] { self.number }
+        rounds.get_then_add(words.get_count())
+    }
+}
+
+/// It panics with a lock and memory in hand.
+Failing: structure {
+    run: function (self) nothing {
+        words: List[Int] = List[Int] { 1, 2, 3 }
+        _part: Profiling.Part = Profiling.measure("fails")
+        lock: Sync.Mutex[Int] = Sync.Mutex[Int].new(words.get_count())
+        _guard: Sync.MutexGuard[Int] = lock.lock()
+        @panic("on purpose")
+    }
+}
+
+/// Ends the program from the middle of it.
+Leaving: structure {
+    run: function (self) nothing {
+        sleep(20)
+        Process.exit(7)
+    }
+}
+
+Worker: structure {
+    number: Int
+
+    run: function (self) nothing {
+        set_name($"worker {self.number}")
+
+        round: Int = 0
+
+        loop if not is_over.get() {
+            _part: Profiling.Part = Profiling.measure("a round")
+            self.allocate(round)
+            self.lock_and_grow(round)
+
+            if round % 64 == self.number {
+                Thread[Short].start(Short { number = round }).join()
+            }
+
+            if round % 128 == self.number {
+                if ContainedThread[Failing].start(Failing {}).join() -> _job: Failing {
+                    @panic("it should have failed")
+                }
+            }
+
+            if round % 256 == 0 {
+                sleep(1)
+            }
+
+            rounds.get_then_add(1)
+            round += 1
+        }
+    }
+
+    allocate: function (self, round: Int) nothing {
+        kept: List[List[Int]] = List[List[Int]].new()
+
+        index: Int = 0
+        loop if index < 20 {
+            numbers: List[Int] = List[Int].new()
+            numbers.reserve((round * 37 + index * 11) % 3000 + 1)
+            numbers.add(index)
+            kept.add(numbers)
+            index += 1
+        }
+    }
+
+    lock_and_grow: function (self, round: Int) nothing {
+        words: Sync.MutexGuard[List[String]] = shared.lock()
+
+        if words.value().get_count() > 200 {
+            words.value().clear()
+        }
+
+        words.value().add($"round {round} of worker {self.number}, long enough for the heap")
+    }
+}
+
+main: function () nothing {
+    seconds: Int = 5
+
+    if Process.arguments().get_count() > 0 {
+        seconds = Int.parse(Process.arguments().read(0)) else {
+            print_line("say how many seconds")
+            return
+        }
+    }
+
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 5000
+    recording: Profiling.Recording = Profiling.start_with(options)
+    workers: ThreadGroup[Worker] = ThreadGroup[Worker].new()
+
+    number: Int = 0
+    loop if number < WORKERS {
+        workers.start(Worker { number = number })
+        number += 1
+    }
+
+    if seconds == 0 {
+        leaving: Thread[Leaving] = Thread[Leaving].start(Leaving {})
+        leaving.detach()
+        seconds = 60
+    }
+
+    began: Int = Profiling.now()
+    idle: Int = 0
+    said: Int = 0
+
+    loop if Profiling.now() - began < seconds * 1000000000 {
+        before: Int = rounds.get()
+        sleep(1000)
+
+        // Seconds may pass so on a computer that has far more to do than it can.
+        idle = if rounds.get() == before then idle + 1 else 0
+
+        if idle == 60 {
+            @panic("nobody did anything for a minute")
+        }
+
+        recording.report()
+        minutes: Int = (Profiling.now() - began) / 60000000000
+
+        // So that a slow one and one that hangs look different.
+        if minutes > said {
+            said = minutes
+            print_line($"{minutes} minutes, {rounds.get()} rounds")
+        }
+    }
+
+    is_over.set(true)
+    workers.join()
+
+    timeline: Profiling.Timeline = recording.timeline()
+    whole: Int = 0
+    timeline.samples.view().for_each((sample) {
+        if sample.is_whole {
+            whole += 1
+        }
+    })
+
+    print_line(
+        $"{timeline.sampler.looks} looks, {timeline.sampler.samples} samples, {timeline.sampler.missed} missed, {timeline.sampler.stopped} ns stopped"
+    )
+    print_line(
+        $"{timeline.samples.get_count()} kept, {whole} of them whole, {timeline.calls.get_count()} calls, {rounds.get()} rounds"
+    )
+}

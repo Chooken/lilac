@@ -267,6 +267,52 @@ You can leave the parts in your program. When nobody records, one costs less tha
 `recording.save_trace("trace.json")` and open the file at https://ui.perfetto.dev. Measure a release build: a debug build is slow in
 other places.
 
+Which functions a part's time goes to, you can have sampled: about a thousand times a second, somebody looks where each thread is, and who called.
+
+```lilac
+using Standard
+using Standard.Io
+using Standard.Profiling as Profiling
+
+count_primes: function (limit: Int) count: Int {
+    count = 0
+
+    number: Int = 2
+    loop if number < limit {
+        divisor: Int = 2
+        loop if divisor * divisor <= number and number % divisor != 0 {
+            divisor += 1
+        }
+
+        if divisor * divisor > number {
+            count += 1
+        }
+
+        number += 1
+    }
+}
+
+main: function () nothing {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 1000
+    recording: Profiling.Recording = Profiling.start_with(options)
+
+    print_line($"{count_primes(3000000)} primes")
+    print_line($"{recording.report()}")
+}
+```
+
+The report then says how long the threads worked in your program, and in each library:
+
+```text,varies
+   worked              in
+490.01 ms  100.0%  primes.exe
+```
+
+`recording.save("it.profile")` keeps every sample. A viewer that turns them into the names of functions is on its way.
+On Linux and macOS, build with `--frame-pointers=on`, or a sample has the function alone, without who called it. That
+makes a program about 2% slower. Windows doesn't need it.
+
 ### Where the memory goes
 
 `Profiling.look_at_memory()` says how much memory your program has right now, and whose it is:

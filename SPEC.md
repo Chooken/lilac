@@ -500,6 +500,7 @@ user code. Its names are always written qualified:
 @builtin.Build.mode: Mode
 @builtin.Build.overflow_checks: @bit8     // whether arithmetic that overflows is to panic (`build.overflow-checks`; by default, in every mode but `release-unsafe`)
 @builtin.Build.runtime_checks: @bit8      // 0x0 in `release-unsafe`, which leaves out the checks for mistakes (`@check_failed`)
+@builtin.Build.frame_pointers: @bit8      // whether every function keeps where its caller is (`build.frame-pointers`; off unless asked for)
 @builtin.Build.fingerprint: @bit64        // a hash of the compiler's version, the target, the processor, libc, the mode, the overflow checks and every mounted library's sources
 @builtin.Build.export_count: @bit_native  // how many `export`s the program and its libraries declare, in every arm
 ```

@@ -251,8 +251,13 @@ impl Request<'_> {
             add(&path.to_string_lossy());
         }
         add(&format!(
-            "{:?} {:?} {:?} {:?} {:?}",
-            config.target, config.cpu, config.optimize, config.entry, config.overflow_checks
+            "{:?} {:?} {:?} {:?} {:?} {}",
+            config.target,
+            config.cpu,
+            config.optimize,
+            config.entry,
+            config.overflow_checks,
+            config.frame_pointers
         ));
         add(&format!(
             "{} {} {} {}",

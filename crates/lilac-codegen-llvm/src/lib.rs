@@ -44,6 +44,7 @@ pub struct LlvmBackend {
     target: Target,
     optimize: OptLevel,
     code_model: Option<lilac_target::CodeModel>,
+    frame_pointers: bool,
     cpu: Cpu,
     /// A shared library's visible names (`build.emit = "library"`), its
     /// own `export`s' C symbols; `None` for a program.
@@ -69,6 +70,7 @@ impl LlvmBackend {
             target,
             optimize,
             code_model: None,
+            frame_pointers: false,
             cpu: Cpu::Baseline,
             library: None,
             verify: true,
@@ -133,6 +135,15 @@ impl LlvmBackend {
     #[must_use]
     pub fn with_code_model(mut self, model: Option<lilac_target::CodeModel>) -> Self {
         self.code_model = model;
+        self
+    }
+
+    /// Whether every function keeps where its caller is
+    /// (`build.frame-pointers`), so that who stops a thread can follow the
+    /// calls with no table of the program.
+    #[must_use]
+    pub fn with_frame_pointers(mut self, keeps: bool) -> Self {
+        self.frame_pointers = keeps;
         self
     }
 
@@ -318,6 +329,12 @@ impl LlvmBackend {
         if self.target.os == Os::None && self.target.arch == lilac_target::Arch::X86_64 {
             native::no_red_zone(context, &module);
         }
+        if self.target.os == Os::Windows {
+            native::say_how_to_unwind(context, &module);
+        }
+        if self.frame_pointers {
+            native::keep_frame_pointers(context, &module);
+        }
         if let Some(exports) = &self.library {
             library::hide(&module, self.target, lir, exports, first);
         }
@@ -489,6 +506,9 @@ impl LlvmBackend {
 
         let mut objects = kept;
         for (index, origin, module, machine) in made {
+            if self.frame_pointers {
+                native::set_frames_first(module.get_context(), &module);
+            }
             let bytes = machine
                 .write_to_memory_buffer(&module, FileType::Object)
                 .map_err(|e| format!("object emission failed: {e}"))?;
@@ -502,10 +522,11 @@ impl LlvmBackend {
     /// told but the program.
     fn settings(&self, entry: Entry) -> String {
         format!(
-            "{} {:?} {:?} {:?} {:?} {:?} {:?} {}",
+            "{} {:?} {:?} {} {:?} {:?} {:?} {:?} {}",
             self.target.to_triple(),
             self.optimize,
             self.code_model,
+            self.frame_pointers,
             self.cpu,
             self.cpu.features(self.target.arch),
             self.library,
@@ -518,12 +539,13 @@ impl LlvmBackend {
     /// told to write it.
     fn code(&self, module: &Module<'_>, machine: &TargetMachine) -> u128 {
         let settings = format!(
-            "{:?} {} {} {:?} {:?} {:?}",
+            "{:?} {} {} {:?} {:?} {} {:?}",
             machine.get_triple(),
             machine.get_cpu().to_string_lossy(),
             machine.get_feature_string().to_string_lossy(),
             self.optimize,
             self.code_model,
+            self.frame_pointers,
             self.object_reloc(),
         );
         let code = module.write_bitcode_to_memory();
@@ -603,6 +625,9 @@ impl Backend for LlvmBackend {
             self.build_module(&context, lir, self.object_reloc(), entry, true, on_step)?;
         on_step(CodegenStep::Emit);
         elf::spell_symbols(&module, lir, self.target);
+        if self.frame_pointers {
+            native::set_frames_first(module.get_context(), &module);
+        }
         let buffer = machine
             .write_to_memory_buffer(&module, FileType::Object)
             .map_err(|e| format!("object emission failed: {e}"))?;
@@ -3045,6 +3070,53 @@ mod tests {
         assert!(!arm.contains("noredzone"), "{arm}");
     }
 
+    /// The attributes of each function that `text` defines, with its line.
+    fn attributes_of(text: &str) -> Vec<(String, String)> {
+        let group = |line: &str| {
+            let (_, rest) = line.rsplit_once('#')?;
+            let start = format!("attributes #{} ", rest.split_whitespace().next()?);
+            text.lines().find(|line| line.starts_with(&start))
+        };
+        text.lines()
+            .filter(|line| line.starts_with("define "))
+            .map(|line| {
+                let attributes = group(line).unwrap_or_default();
+                (line.to_owned(), attributes.to_owned())
+            })
+            .collect()
+    }
+
+    /// Each function of a Windows program says how to find its caller, the
+    /// backend's own too: a profiler and a debugger go no further than one that
+    /// doesn't.
+    #[test]
+    fn every_windows_function_says_how_to_unwind() {
+        let text = native_text("x86_64-pc-windows-msvc", thread_insts());
+        let defined = attributes_of(&text);
+        assert!(text.contains("@memset("), "{text}");
+        for (line, attributes) in defined {
+            assert!(attributes.contains("uwtable"), "{line}: {attributes}");
+        }
+    }
+
+    /// Frame pointers are kept in every function, and only when asked for.
+    #[test]
+    fn frame_pointers_are_kept_when_asked_for() {
+        let triple = "x86_64-unknown-linux-gnu";
+        let module = executable_module(triple, thread_insts());
+        for keeps in [false, true] {
+            let backend = lilac_codegen_llvm::LlvmBackend::new(target(triple), OptLevel::O2)
+                .with_frame_pointers(keeps);
+            let text = backend.emit_llvm(&module).expect("lowers");
+            let defined = attributes_of(&text);
+            assert!(!defined.is_empty());
+            for (line, attributes) in defined {
+                let has = attributes.contains("\"frame-pointer\"=\"all\"");
+                assert_eq!(has, keeps, "{line}: {attributes}");
+            }
+        }
+    }
+
     /// A code model reaches the target machine, which emits the object.
     #[test]
     fn a_code_model_reaches_the_machine() {
@@ -3433,6 +3505,63 @@ mod target_tests {
         let text = String::from_utf8_lossy(assembly.as_slice());
         assert!(text.contains("addsd"), "{text}");
         assert!(!text.contains("%st"), "{text}");
+    }
+
+    /// Only a rare way in this function calls anything. LLVM alone sets its frame
+    /// there, so the loop has none, and a profiler would miss who called it.
+    #[test]
+    fn a_function_that_calls_nothing_sets_its_frame_first() {
+        let text = "
+            define i64 @f(i64 %n) {
+            entry:
+              %none = icmp slt i64 %n, 1
+              br i1 %none, label %rare, label %loop, !prof !0
+            rare:
+              call void @g()
+              ret i64 0
+            loop:
+              %i = phi i64 [ 0, %entry ], [ %next, %loop ]
+              %x = phi i64 [ 7, %entry ], [ %mixed, %loop ]
+              %times = mul i64 %x, 31
+              %mixed = xor i64 %times, %i
+              %next = add i64 %i, 1
+              %done = icmp eq i64 %next, %n
+              br i1 %done, label %out, label %loop
+            out:
+              ret i64 %mixed
+            }
+            declare void @g()
+            !0 = !{!\"branch_weights\", i32 1, i32 1000000}";
+        let first_instruction = |sets_first: bool| {
+            let context = Context::create();
+            let target = Target::parse("x86_64-unknown-linux-gnu").expect("a triple");
+            let backend = super::LlvmBackend::new(target, OptLevel::O2);
+            let (_, machine) = backend
+                .prepare_module(&context, RelocMode::PIC)
+                .expect("a machine");
+            let buffer = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range_copy(
+                text.as_bytes(),
+                "f",
+            );
+            let module = context.create_module_from_ir(buffer).expect("parses");
+            super::native::keep_frame_pointers(&context, &module);
+            if sets_first {
+                super::native::set_frames_first(module.get_context(), &module);
+            }
+            let assembly = machine
+                .write_to_memory_buffer(&module, inkwell::targets::FileType::Assembly)
+                .expect("assembly");
+            let assembly = String::from_utf8_lossy(assembly.as_slice()).into_owned();
+            let (_, body) = assembly.split_once("\nf:").expect("the function");
+            body.lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty() && !line.starts_with(['.', '#']))
+                .expect("an instruction")
+                .to_owned()
+        };
+        assert_eq!(first_instruction(true), "pushq\t%rbp");
+        // Otherwise the mark isn't needed any more.
+        assert_ne!(first_instruction(false), "pushq\t%rbp");
     }
 
     #[test]

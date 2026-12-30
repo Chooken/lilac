@@ -29,8 +29,21 @@ Timeline: structure {
     /// What [count] was told, by when it was.
     numbers: List[TimelineNumber]
 
+    /// Where the threads were, by when somebody looked: empty unless
+    /// [RecordingOptions.samples_per_second] asked for it.
+    samples: List[ThreadSample]
+
+    /// The calls that the samples are in, each once for each way that leads to it.
+    calls: List[SampledCall]
+
+    /// The files that those calls are in: the program, and its libraries.
+    files: List[CodeFile]
+
     /// What it cost, and what is missing.
     recorder: RecorderUse
+
+    /// What the samples cost.
+    sampler: SamplerUse
 
     /// How long each part takes, the frames and the numbers.
     report: function (self: readonly Timeline) ProfileReport => ProfileReport.of(self)
@@ -48,6 +61,8 @@ Timeline: structure {
 
             reader.finish_parts()
             timeline = @move(reader.timeline)
+            timeline.add_calls(snapshot)
+            timeline.samples.sort_by((a, b) => a.at < b.at)
             timeline.sort_parts()
             timeline.end_frames()
 
@@ -65,6 +80,30 @@ Timeline: structure {
             self.frames.sort_by((a, b) => a.number < b.number)
 
             self.parts.sort_by((a, b) => a.comes_before(b))
+        }
+
+        /// The calls and files as they are now. Every sample here was written after its calls.
+        add_calls: function (self, snapshot: readonly Snapshot) nothing {
+            count: Int = known_calls()
+            self.calls.reserve(count)
+
+            number: Int = 1
+            loop if number <= count {
+                call: KnownCall = call_at(@truncate(number as @bit_native))
+                self.calls.add(SampledCall {
+                    caller = number_as_int(call.caller) - 1
+                    file = number_as_int(call.file) - 1
+                    place = (call.place as Uint64).to_int_wrapping()
+                })
+                number += 1
+            }
+
+            number = 1
+
+            loop if number <= known_files() {
+                self.files.add(CodeFile.of(ref file_at(number), snapshot.scale))
+                number += 1
+            }
         }
 
         /// A frame ends where the next one begins. The last one goes on.
@@ -118,7 +157,19 @@ Timeline: structure {
                 }
             })
 
+            samples: List[ThreadSample] = List[ThreadSample].new()
+
+            self.samples.view().for_each((sample) {
+                if sample.at > start {
+                    // It stands for the time before it.
+                    rest: ThreadSample = sample
+                    rest.length = sample.length.min(sample.at - start)
+                    samples.add(rest)
+                }
+            })
+
             self.start = start
+            self.samples = @move(samples)
             self.parts = @move(parts)
             self.frames = @move(frames)
             self.numbers = @move(numbers)
@@ -287,6 +338,10 @@ private {
                     parts = List[TimelinePart].new()
                     frames = List[TimelineFrame].new()
                     numbers = List[TimelineNumber].new()
+                    samples = List[ThreadSample].new()
+                    calls = List[SampledCall].new()
+                    files = List[CodeFile].new()
+                    sampler = snapshot.sampler
                     recorder = RecorderUse {
                         part_cost = cost
                         memory = snapshot.memory
@@ -369,6 +424,11 @@ private {
                             })
                         }
                     }
+                    .Sample => {
+                        if index < records.get_count() {
+                            self.add_sample(record, records.unsafe_get(index))
+                        }
+                    }
                     .Track => {
                         if index < records.get_count() {
                             self.add_outside(record, records.unsafe_get(index))
@@ -387,6 +447,11 @@ private {
 
         private {
             go_to_thread: function (self, number: @bit32) nothing {
+                // The one that samples has no parts.
+                if number == 0x0 {
+                    return
+                }
+
                 place: Int = place_of_number(self.thread_places, number)
                 self.track = if place > 0 then place - 1 else self.unknown_track()
             }
@@ -430,6 +495,18 @@ private {
                     own = 0
                     is_whole = is_whole
                     order = part.order
+                })
+            }
+
+            add_sample: function (self, sample: Record, call: Record) nothing {
+                place: Int = place_of_number(self.thread_places, sample.name)
+
+                self.timeline.samples.add(ThreadSample {
+                    at = self.scale.nanos_at(sample.ticks)
+                    track = if place > 0 then place - 1 else self.unknown_track()
+                    call = number_as_int(call.name) - 1
+                    length = (call.ticks as Uint64).to_int_wrapping()
+                    is_whole = depth_of(sample.what) != 0
                 })
             }
 

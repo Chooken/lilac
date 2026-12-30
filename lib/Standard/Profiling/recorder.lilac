@@ -38,8 +38,12 @@ private {
         block_count: Int
         most_blocks: Int
 
-        /// While somebody reads, no full block is used again.
+        /// While somebody reads, no block that they read is used again. `look` is the number of
+        /// the readers there are, which `Block.look` has in those, and `last_read` the newest full
+        /// one of them: all before it are read too.
         readers: Int
+        look: @bit32
+        last_read: @bit_native
 
         /// Blocks of records that were given up for newer ones, and records with no memory left for
         /// them.
@@ -89,8 +93,8 @@ private {
             return
         }
 
-        if shared().block_count >= shared().most_blocks and shared().readers == 0 {
-            address = take_oldest()
+        if shared().block_count >= most_blocks_now() {
+            address = if shared().readers == 0 then take_oldest() else take_unread()
 
             if address != 0x0 {
                 shared().blocks_given_up += 1
@@ -104,6 +108,83 @@ private {
 
         address = @ptr_to_address(pages)
         shared().block_count += 1
+    }
+
+    /// Twice as many while somebody reads: they keep theirs, and the newest ones stay as well.
+    most_blocks_now: function () Int =>
+        if shared().readers == 0 then shared().most_blocks else shared().most_blocks * 2
+
+    /// Takes the oldest full block that nobody reads, 0 for none. One from a slow frame only when
+    /// there is no other.
+    take_unread: function () address: @bit_native {
+        address = 0x0
+        before_it: @bit_native = 0x0
+        is_slow: Bool = true
+
+        before: @bit_native = shared().last_read
+
+        block: @bit_native = if before == 0x0 then shared().oldest else block_at(before).next
+        loop if block != 0x0 and is_slow {
+            // Those that a thread was still filling when somebody looked came to the list later.
+            if block_at(block).look != shared().look {
+                is_slow = is_of_slow_frame(block)
+
+                if address == 0x0 or not is_slow {
+                    address = block
+                    before_it = before
+                }
+            }
+
+            before = block
+            block = block_at(block).next
+        }
+
+        if address == 0x0 {
+            return
+        }
+
+        if before_it == 0x0 {
+            shared().oldest = block_at(address).next
+        } else {
+            block_at(before_it).next = block_at(address).next
+        }
+
+        if shared().newest == address {
+            shared().newest = before_it
+        }
+    }
+
+    /// Somebody begins to read, with `recorder_lock` held.
+    begin_reading: function () nothing {
+        if shared().readers == 0 {
+            shared().look = @i_add_32(shared().look, 0x1)
+            shared().last_read = 0x0
+        }
+
+        shared().readers += 1
+    }
+
+    /// Somebody has read all. The last one gives back what there was only room for because of them.
+    end_reading: function () nothing {
+        extra: @bit_native = 0x0
+        recorder_lock.lock_briefly()
+        shared().readers -= 1
+
+        loop if shared().readers == 0 and shared().block_count > shared().most_blocks {
+            address: @bit_native = take_oldest()
+
+            if address == 0x0 {
+                break
+            }
+
+            block_at(address).next = extra
+            extra = address
+            shared().block_count -= 1
+            shared().blocks_given_up += 1
+        }
+
+        recorder_lock.unlock()
+        unmap_all(extra)
     }
 
     /// Takes the oldest full block that has nothing of the slowest frames; 0 for none. Those may
@@ -263,6 +344,8 @@ private {
                 block_count = 0
                 most_blocks = most_blocks
                 readers = 0
+                look = 0x0
+                last_read = 0x0
                 blocks_given_up = 0
                 lost_records = 0
                 began = moment
@@ -279,11 +362,16 @@ private {
         }
 
         recorder_lock.unlock()
+
+        if has_begun {
+            tell_libraries(current_recording())
+        }
     }
 
     /// Ends the recording and gives its memory back. A thread in the middle of a part gives its own
     /// block back when that ends.
     end_recording: function () nothing {
+        tell_libraries(0x0)
         recorder_lock.lock_briefly()
         @atomic_store_release_32(ref recording as ref unknown as ref @bit32, 0x0)
         unmap_all(shared().oldest)

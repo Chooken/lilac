@@ -155,6 +155,7 @@ test "recordings come and go while threads are at it" {
             Profiling.start_with(Profiling.RecordingOptions {
                 most_memory = 0x100000
                 watches_memory = true
+                samples_per_second = 0
             })
 
         // Some of them write their first record while this looks.
@@ -183,6 +184,65 @@ test "recordings come and go while threads are at it" {
 
     is_over.read().set(true)
     group.join()
+}
+
+/// How often `Watching` has looked.
+times_watched: Sync.AtomicInt = Sync.AtomicInt.new(0)
+
+/// Keeps the most memory that the recorder had, seen from outside.
+Watching: structure {
+    is_over: Shared[Sync.AtomicBool]
+    most: Int
+
+    run: function (self) nothing {
+        loop if not self.is_over.read().get() {
+            Profiling.look_at_memory().owners.view().for_each((owner) {
+                if owner.owner == .Profiler {
+                    self.most = self.most.max(owner.bytes)
+                }
+            })
+
+            times_watched.get_then_add(1)
+            sleep(1)
+        }
+    }
+}
+
+test "looking at a recording again and again needs no more memory" {
+    is_over: Shared[Sync.AtomicBool] = Shared[Sync.AtomicBool].new(Sync.AtomicBool.new(false))
+
+    recording: Profiling.Recording =
+        Profiling.start_with(Profiling.RecordingOptions {
+            most_memory = 0x100000
+            watches_memory = false
+            samples_per_second = 0
+        })
+
+    group: ThreadGroup[Restless] = ThreadGroup[Restless].new()
+    watching: Thread[Watching] = Thread[Watching].start(Watching { is_over = is_over, most = 0 })
+
+    index: Int = 0
+    loop if index < 6 {
+        group.start(Restless { is_over = is_over })
+        index += 1
+    }
+
+    // While one is read, the threads write far more than there may be.
+    index = 0
+
+    loop if index < 12 or times_watched.get() < 20 {
+        check_apart(recording.timeline())
+        index += 1
+    }
+
+    is_over.read().set(true)
+    group.join()
+    most: Int = watching.join().most
+
+    // Twice as much, and what the threads are filling just then.
+    expect_with(most > 0 and most < 0x300000, $"{most} bytes")
+    after: Profiling.Timeline = recording.timeline()
+    expect_with(after.recorder.memory < 0x200000, $"{after.recorder.memory} bytes")
 }
 
 /// Panics in the middle of a part, or waits there until it is stopped.

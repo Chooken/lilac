@@ -1,0 +1,91 @@
+// Where the threads were, for a program that reads a `Timeline`.
+
+using Standard
+using Standard.Collections
+using Standard.Os as Os
+
+/// Where a thread was when somebody looked.
+ThreadSample: structure {
+    /// When it was, in nanoseconds since the recording began.
+    at: Int
+    /// The index of the thread in [Timeline.tracks].
+    track: Int
+    /// The index of the call in [Timeline.calls], -1 for unknown.
+    call: Int
+    /// How many nanoseconds of work it stands for. All samples of a thread together say how
+    /// long that worked, and those in one function how long it was in there. 0 for a thread that
+    /// waited: it waits there until its next sample.
+    length: Int
+    /// Whether the calls go back to where the thread began. The others end where nothing said who
+    /// called, or where there were too many.
+    is_whole: Bool
+}
+
+/// A function that was called from another one.
+SampledCall: structure {
+    /// The index of the call that this one was made from in [Timeline.calls], -1 for none. It is
+    /// always lower than its own.
+    caller: Int
+    /// The index of its file in [Timeline.files], -1 for code that is in none.
+    file: Int
+    /// Where in the file's memory it was, from [CodeFile.address] on, or the address itself for
+    /// code that is in no file. For a caller it is the last byte of its call.
+    place: Int
+}
+
+/// The program's own file, or a library's.
+CodeFile: structure {
+    /// Where it lies on the disk.
+    path: String
+    /// Where it was in memory, and how many bytes of it.
+    address: Int
+    size: Int
+    /// What tells it from others built of the same source, in hexadecimal: the time and the size
+    /// inside a Windows file, macOS' `LC_UUID`, or the first 16 bytes of Linux' build id. Empty
+    /// when it has none.
+    identity: String
+    /// When code in it was seen first, in nanoseconds since the recording began.
+    first_seen: Int
+    /// When it was found to be unloaded, `.None` while it is there.
+    unloaded: Optional[Int]
+
+    private {
+        of: function (known: readonly KnownFile, scale: readonly TickScale) file: CodeFile {
+            gone: @bit64 = @atomic_load_acquire_64(ref known.gone)
+
+            file = CodeFile {
+                path = known.path_text()
+                address = known.code.address as Int
+                size = known.code.size
+                identity = identity_of(known.code)
+                first_seen = scale.nanos_at(known.first_seen)
+                unloaded = if gone == 0x0 then .None else .Some(scale.nanos_at(gone))
+            }
+        }
+
+        identity_of: function (code: readonly Os.LoadedCode) text: String {
+            text = ""
+
+            if @array_at(ref code.identity, 0x0) == 0x0 {
+                return
+            }
+
+            identity: @array(@bit64, 2) = code.identity
+            digits: List[Byte] = List[Byte].new()
+
+            index: @bit_native = 0x0
+            loop if index != 0x10 {
+                byte: Uint8 = @load_u8(ref identity as ref unknown as ref @bit8, index)
+                digits.add(hex_digit(byte / 16))
+                digits.add(hex_digit(byte % 16))
+                index = @i_add_native(index, 0x1)
+            }
+
+            text = String.from_bytes_lossy(digits.view().unsafe_slice())
+        }
+    }
+}
+
+private {
+    hex_digit: function (value: Uint8) Byte => if value < 10 then value + 48 else value + 87
+}

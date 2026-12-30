@@ -1,0 +1,70 @@
+// `ntdll.dll`, what kernel32 is made of. Only what kernel32 doesn't say: which threads this process
+// has, and what one of them does right now. Microsoft doesn't document these calls, but every
+// profiler and debugger uses them, and they have been the same since Windows 8.1.
+
+/// The next thread of `ProcessHandle` after `ThreadHandle`, the first one for null, as a handle of
+/// its own. Negative when there are no more.
+NtGetNextThread: extern function (
+    ProcessHandle: ref unknown,
+    ThreadHandle: ref unknown,
+    DesiredAccess: @bit32,
+    HandleAttributes: @bit32,
+    Flags: @bit32,
+    NewThreadHandle: ref @bit_native
+) status: @bit32
+
+NtQueryInformationThread: extern function (
+    ThreadHandle: ref unknown,
+    ThreadInformationClass: @bit32,
+    ThreadInformation: ref unknown,
+    ThreadInformationLength: @bit32,
+    ReturnLength: ref @bit32
+) status: @bit32
+
+NtSetInformationThread: extern function (
+    ThreadHandle: ref unknown,
+    ThreadInformationClass: @bit32,
+    ThreadInformation: ref unknown,
+    ThreadInformationLength: @bit32
+) status: @bit32
+
+ThreadBasicInformation: @bit32 => 0x0
+ThreadNameInformation: @bit32 => 0x26
+ThreadSystemThreadInformation: @bit32 => 0x28
+
+THREAD_BASIC_INFORMATION: structure {
+    ExitStatus: @bit32
+    TebBaseAddress: @bit_native
+    UniqueProcess: @bit_native
+    UniqueThread: @bit_native
+    AffinityMask: @bit_native
+    Priority: @bit32
+    BasePriority: @bit32
+}
+
+SYSTEM_THREAD_INFORMATION: structure {
+    KernelTime: @bit64
+    UserTime: @bit64
+    CreateTime: @bit64
+    WaitTime: @bit32
+    StartAddress: @bit_native
+    UniqueProcess: @bit_native
+    UniqueThread: @bit_native
+    Priority: @bit32
+    BasePriority: @bit32
+    ContextSwitches: @bit32
+    ThreadState: @bit32
+    WaitReason: @bit32
+}
+
+/// `ThreadState`, for one that has a processor.
+StateRunning: @bit32 => 0x2
+/// `ThreadState`, for one that has ended.
+StateTerminated: @bit32 => 0x4
+
+/// Text of `Length` bytes, not units.
+UNICODE_STRING: structure {
+    Length: @bit16
+    MaximumLength: @bit16
+    Buffer: ref unknown
+}

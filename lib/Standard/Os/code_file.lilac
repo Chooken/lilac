@@ -1,0 +1,279 @@
+// Which file the code at an address is from: the program itself, or a library that is loaded.
+
+using Standard.Os.Linux as Linux
+using Standard.Os.MacOs as MacOs
+using Standard.Os.Windows as Windows
+
+/// The program's own file or a library's, where it lies in memory now.
+LoadedCode: structure {
+    /// Its first address, and how many bytes it has from there.
+    address: @bit_native
+    size: Int
+
+    /// What tells this file from others built of the same source. On Windows the time and the size
+    /// that are in it, as its symbol servers use them, on macOS its `LC_UUID`, and on Linux its
+    /// build id's first 16 bytes. 0 where it has none.
+    identity: @array(@bit64, 2)
+
+    /// On Windows on x86-64, where it says how to find each function's caller, and how many bytes
+    /// that has. 0 elsewhere.
+    unwind_table: @bit_native
+    unwind_size: Int
+
+    /// How many bytes of its path were written.
+    path_length: Int
+}
+
+/// The file that the code at `address` is from. Its path goes to `path`, at most `room` bytes.
+/// Fails for code that is from none, such as what a browser made while it ran. It may take locks of
+/// the system's: no thread may be stopped meanwhile.
+find_code: function (
+    address: @bit_native,
+    path: ref unknown,
+    room: Int
+) code: LoadedCode else nothing {
+    match PLATFORM {
+        .Windows => {
+            code = windows_code(address, path, room) else fail
+        }
+        .Linux => {
+            code = linux_code(address, path, room) else fail
+        }
+        .Darwin => {
+            code = darwin_code(address, path, room) else fail
+        }
+    } else {
+        fail
+    }
+}
+
+private {
+    /// 2 or 4 bytes at an address, 0 where nothing is.
+    word_at: function (address: @bit_native, size: Int) word: @bit32 {
+        value: @bit32 = 0x0
+        word = if read_memory(address, ref value as ref unknown, size) then value else 0x0
+    }
+
+    offset_by: function (address: @bit_native, offset: @bit32) @bit_native =>
+        @i_add_native(address, @extend_zero(offset))
+
+    windows_code: function (
+        address: @bit_native,
+        path: ref unknown,
+        room: Int
+    ) code: LoadedCode else nothing {
+        found: Windows.MEMORY_BASIC_INFORMATION = Windows.MEMORY_BASIC_INFORMATION {
+            BaseAddress = 0x0
+            AllocationBase = 0x0
+            AllocationProtect = 0x0
+            PartitionId = 0x0
+            RegionSize = 0x0
+            State = 0x0
+            Protect = 0x0
+            Type = 0x0
+        }
+
+        if Windows.VirtualQuery(
+            @address_to_ptr(address),
+            ref found,
+            @size_of(Windows.MEMORY_BASIC_INFORMATION)
+        ) == 0x0 or found.Type != MEM_IMAGE {
+            fail
+        }
+
+        base: @bit_native = found.AllocationBase
+
+        // `IMAGE_DOS_HEADER.e_lfanew`, then the fields of `IMAGE_NT_HEADERS64`.
+        header: @bit_native = offset_by(base, word_at(@i_add_native(base, 0x3C), 4))
+        time: @bit32 = word_at(@i_add_native(header, 0x8), 4)
+        size: @bit32 = word_at(@i_add_native(header, 0x50), 4)
+        table: @bit32 = word_at(@i_add_native(header, 0xA0), 4)
+        table_size: @bit32 = word_at(@i_add_native(header, 0xA4), 4)
+
+        units: @array(@bit16, 1024) = @array(@bit16, 1024) {}
+        length: @bit32 = Windows.GetModuleFileNameW(
+            @address_to_ptr(base),
+            ref units as ref unknown as ref @bit16,
+            0x400
+        )
+        wide_length: @bit_native = @extend_zero(length)
+
+        code = LoadedCode {
+            address = base
+            size = as_int(size)
+            identity = @array(@bit64, 2) {}
+            unwind_table = if table != 0x0 then offset_by(base, table) else 0x0
+            unwind_size = as_int(table_size)
+            path_length = to_utf8(
+                ref units as ref unknown as ref @bit16,
+                (wide_length as Int).min(room / 3),
+                path as ref @bit8,
+                room
+            )
+        }
+
+        @array_at(ref code.identity, 0x0) = @extend_zero(time)
+        @array_at(ref code.identity, 0x1) = @extend_zero(size)
+    }
+
+    as_int: function (number: @bit32) value: Int {
+        wide: @bit_native = @extend_zero(number)
+        value = wide as Int
+    }
+
+    linux_code: function (
+        address: @bit_native,
+        path: ref unknown,
+        room: Int
+    ) code: LoadedCode else nothing {
+        found: Mapping = find_mapping(address, path, room) else fail
+
+        if found.name_length == 0 {
+            fail
+        }
+
+        code = LoadedCode {
+            address = found.file_start
+            size = @i_sub_native(found.file_end, found.file_start) as Int
+            identity = elf_identity(found.file_start)
+            unwind_table = 0x0
+            unwind_size = 0
+            path_length = found.name_length
+        }
+    }
+
+    /// The build id: the note of kind 3 in a segment of kind `PT_NOTE`.
+    elf_identity: function (base: @bit_native) identity: @array(@bit64, 2) {
+        identity = @array(@bit64, 2) {}
+
+        // `Elf64_Ehdr.e_phoff`, and the number of `Elf64_Phdr`s, 56 bytes each.
+        header: @bit_native = offset_by(base, word_at(@i_add_native(base, 0x20), 4))
+        count: Int = as_int(word_at(@i_add_native(base, 0x38), 2))
+
+        index: Int = 0
+        loop if index < count {
+            if word_at(header, 4) == 0x4 {
+                // `p_vaddr` counts from the file's first address where that is 0.
+                at: @bit_native = elf_address(base, word_at(@i_add_native(header, 0x10), 4))
+                size: Int = as_int(word_at(@i_add_native(header, 0x28), 4))
+
+                if build_id_in(at, size) -> found: @array(@bit64, 2) {
+                    identity = found
+                    return
+                }
+            }
+
+            header = @i_add_native(header, 0x38)
+            index += 1
+        }
+    }
+
+    /// A program at a fixed place says whole addresses, whose lowest four bytes are enough here.
+    elf_address: function (base: @bit_native, address: @bit32) place: @bit_native {
+        low: @bit32 = @truncate(base)
+        is_fixed: Bool = low != 0x0 and not @i_less_than_u_32(address, low)
+        place = offset_by(base, if is_fixed then @i_sub_32(address, low) else address)
+    }
+
+    build_id_in: function (
+        start: @bit_native,
+        size: Int
+    ) identity: @array(@bit64, 2) else nothing {
+        at: @bit_native = start
+
+        end: @bit_native = @i_add_native(start, size as @bit_native)
+        loop if @i_less_than_u_native(at, end) {
+            name: Int = as_int(word_at(at, 4))
+            length: Int = as_int(word_at(@i_add_native(at, 0x4), 4))
+            kind: @bit32 = word_at(@i_add_native(at, 0x8), 4)
+            text: @bit_native = @i_add_native(at, ((name + 3) / 4 * 4 + 12) as @bit_native)
+
+            if kind == 0x3 and length > 0 {
+                identity = @array(@bit64, 2) {}
+                is_read: Bool = read_memory(text, ref identity as ref unknown, length.min(16))
+
+                if is_read {
+                    return
+                }
+
+                fail
+            }
+
+            at = @i_add_native(text, ((length + 3) / 4 * 4) as @bit_native)
+        }
+
+        fail
+    }
+
+    darwin_code: function (
+        address: @bit_native,
+        path: ref unknown,
+        room: Int
+    ) code: LoadedCode else nothing {
+        found: MacOs.Dl_info = MacOs.Dl_info {
+            dli_fname = 0x0
+            dli_fbase = 0x0
+            dli_sname = 0x0
+            dli_saddr = 0x0
+        }
+
+        if MacOs.dladdr(@address_to_ptr(address), ref found) == 0x0 {
+            fail
+        }
+
+        code = LoadedCode {
+            address = found.dli_fbase
+            size = 0
+            identity = @array(@bit64, 2) {}
+            unwind_table = 0x0
+            unwind_size = 0
+            path_length = 0
+        }
+
+        name: ref @bit8 = @address_to_ptr(found.dli_fname) as ref @bit8
+        loop if code.path_length < room
+                and @load_u8(ref name, code.path_length as @bit_native) != 0x0 {
+            code.path_length += 1
+        }
+
+        @memcpy(path, ref name as ref unknown, code.path_length as @bit_native)
+        read_load_commands(ref code)
+    }
+
+    /// How long the file's code is, and its identity, from the commands behind a `mach_header_64`.
+    read_load_commands: function (code: ref LoadedCode) nothing {
+        count: Int = as_int(word_at(@i_add_native(code.address, 0x10), 4))
+        command: @bit_native = @i_add_native(code.address, 0x20)
+
+        index: Int = 0
+        loop if index < count {
+            kind: @bit32 = word_at(command, 4)
+
+            // `LC_SEGMENT_64`, of which `__TEXT` alone begins where the file does. Its `vmsize`.
+            if kind == 0x19 and word_at(@i_add_native(command, 0x8), 4) == TEXT_NAME
+                    and word_at(@i_add_native(command, 0xC), 4) == TEXT_NAME_REST {
+                code.size = as_int(word_at(@i_add_native(command, 0x20), 4))
+            }
+
+            // `LC_UUID`.
+            if kind == 0x1B {
+                is_read: Bool = read_memory(
+                    @i_add_native(command, 0x8),
+                    ref code.identity as ref unknown,
+                    16
+                )
+
+                if not is_read {
+                    code.identity = @array(@bit64, 2) {}
+                }
+            }
+
+            command = offset_by(command, word_at(@i_add_native(command, 0x4), 4))
+            index += 1
+        }
+    }
+
+    /// `__TEXT`, in two words.
+    TEXT_NAME: @bit32 => 0x45545F5F
+    TEXT_NAME_REST: @bit32 => 0x5458
+}

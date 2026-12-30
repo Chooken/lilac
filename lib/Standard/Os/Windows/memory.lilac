@@ -28,6 +28,9 @@ SYSTEM_INFO: structure {
 
 VirtualQuery: extern function (lpAddress: ref unknown, lpBuffer: ref MEMORY_BASIC_INFORMATION, dwLength: @bit_native) length: @bit_native
 
+/// Fails where the memory isn't there, in this process too.
+ReadProcessMemory: extern function (hProcess: ref unknown, lpBaseAddress: ref unknown, lpBuffer: ref unknown, nSize: @bit_native, lpNumberOfBytesRead: ref @bit_native) ok: @bit32
+
 K32GetProcessMemoryInfo: extern function (Process: ref unknown, ppsmemCounters: ref PROCESS_MEMORY_COUNTERS_EX, cb: @bit32) ok: @bit32
 
 MEMORY_BASIC_INFORMATION: structure {

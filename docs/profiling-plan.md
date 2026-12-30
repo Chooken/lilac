@@ -1,7 +1,7 @@
 # Profiling: where the time and the memory go
 
-> **Agreed** (2026-12-29), as stage 33 of the [roadmap](roadmap.md). Steps 1, 2 and 5 are
-> [done](roadmap-done.md) (33.1, 33.2, 33.5), but for what step 5 says of samples, which come with step 3. Most of the rest exists in Waffle
+> **Agreed** (2026-12-29), as stage 33 of the [roadmap](roadmap.md). Steps 1, 2, 3 and 5 are
+> [done](roadmap-done.md) (33.1 to 33.3, 33.5). Most of the rest exists in Waffle
 > (`src/Waffle/Profiling`, 2,600 lines) and works on Windows. It moves here, for every program and every system, and Waffle's
 > window becomes one way to look at it.
 
@@ -264,12 +264,66 @@ The type's name is left in a `thread_local` by `unsafe_create[T]` and the others
 No program is larger for it because of a rule in the compiler that knows nothing of memory: **a global that nothing alive ever writes is its first value**. So `if
 watching != 0` is no test and no code in a program that never starts to watch, in Debug too.
 
+## Which function: what others do (looked up on 2026-12-30, for step 3)
+
+Needed: about a thousand looks a second at every thread of the program, from inside it, on three systems. It may never hang or crash the program, needs no rights that
+an ordinary user lacks, and costs nothing in a program that nobody samples.
+
+| | How | What we take |
+|---|---|---|
+| [`SuspendThread`](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-suspendthread) (read), and [Microsoft's own warning](https://devblogs.microsoft.com/oldnewthing/20250411-00/?p=111066) (read) | A stopped thread keeps its locks. Who stops it and then wants one of them waits forever, and walking a stack takes one | Between stopping and letting go there are only calls into the kernel and copying |
+| [Firefox](https://bugzilla.mozilla.org/show_bug.cgi?id=1839299) (read) | It hung for years in `RtlLookupFunctionEntry`, which takes two locks of `ntdll`. It now finds these locks by single steps, and tries them first | Not that. The stack is copied, the thread goes on, and only then does anybody look for callers |
+| Chromium's sampler, on [Windows and macOS](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/base/profiler/stack_copier_suspend.cc) and on [Linux](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/base/profiler/stack_copier_signal.cc) (read) | Copies registers and stack, resumes, and turns what points into the stack to the copy. "No heap allocations" in between. On Linux by `SIGURG`, whose handler copies; it waits for that without a limit | The same on Windows. `SIGURG` too: it does nothing when it comes too late. But a limit to the waiting |
+| [async-profiler](https://github.com/async-profiler/async-profiler/blob/master/docs/CpuSamplingEngines.md) (read) | Three ways on Linux. `perf_events` is best, and often forbidden in containers. `setitimer` favors some threads. A timer for each thread is as coarse as the kernel's own tick, 4 to 10 ms | A signal to one thread at a time, so no thread is favored, and as fine as we like |
+| [Go](https://felixge.de/2022/02/11/profiling-improvements-in-go-1.18/) (read) | With `setitimer` it said 2.4 busy cores where there were 20, since signals don't queue. A timer for each thread cured it | Each look is waited for before the next |
+| [`perf_event_open`](https://docs.kernel.org/admin-guide/perf-security.html) (read) | The kernel samples, so nothing is stopped and no call is cut short. At level 2 a program may look at its own threads. Some distributions go higher and allow nothing (from memory) | Not needed. It stays the way out if signals make trouble |
+| [samply](https://docs.rs/crate/samply/0.13.1/source/src/mac/thread_profiler.rs) (read) | On macOS it asks first how long the thread has worked. When that didn't change, the thread is where it was, and isn't stopped | Taken for all systems. It also means that a signal seldom cuts a waiting call short |
+| [framehop](https://docs.rs/framehop/latest/framehop/) (read) | Follows frame pointers, but looks at the instructions when a function has just begun or is about to end | Taken for Linux and macOS |
+| [What frame pointers miss](https://developers.redhat.com/articles/2024/10/30/limitations-frame-pointer-unwinding) (read) | 5 to 6% of the samples are at a function's beginning, where the caller is skipped. So it is in assembly functions | Both cases are known here, and cured |
+| [What frame pointers cost](https://www.brendangregg.com/blog/2024-03-17/the-return-of-the-frame-pointers.html) (read) | Mostly under 1%, now and then 2%, 10% at worst | Measured on `bench/` before anybody gets them |
+| [Superluminal](https://www.superluminal.eu/docs/documentation.html) (most of it read) | 8,000 looks a second through Windows' own tracing, which needs an administrator (that part from memory). A stack that can't be followed to its end is shown as such | A sample says when it isn't whole |
+| Java's newest, [JEP 509](https://openjdk.org/jeps/509) and [518](https://openjdk.org/jeps/518) (only summaries; the pages refused) | 509 samples by processor time on Linux, since the older sampler was only roughly right | How long the thread worked is in each sample |
+
+**How right are profilers?** Four for Java [didn't agree](https://stefan-marr.de/downloads/mplr23-burchell-et-al-dont-trust-your-profiler.pdf) which method was the hottest (a summary). [The cure of 2025](https://stefan-marr.de/2025/10/can-we-know-whether-a-profiler-is-accurate/) (read) is a
+program whose answer one knows, by making one part slower by a known amount. So the test here has parts whose shares are known. Looking at even times can fall into step with a program that works in even
+rounds, so the times between two looks vary by chance. Linux may get another way without frame pointers, [SFrame](https://lwn.net/Articles/1029189/) (a summary), which wasn't part of the kernel by the newest message found.
+
+**What it can't avoid.** A look takes the function that was at work, after the compiler put functions into each other: which one was inlined is for the reader (step 5). And who is looked at is stopped, so it runs a
+little slower than without.
+
+**How step 3 works.** One thread looks. It asks the system which threads there are, so those of C libraries are in it too, and no thread has to say that it began. Of each it asks whether it runs. One that runs is
+stopped and copied, and goes on. Then the callers are found, and where the thread was becomes one number: all ways that a thread can be reached at are kept as a tree, so each call is kept once, with the file its code is in.
+A library that is unloaded waits until the look is over, and so does a program that ends.
+
+| System | Stopping | Who called |
+|---|---|---|
+| Windows | `SuspendThread`, copy registers and stack, `ResumeThread` | Every function says there how to find its caller, so **Windows needs no frame pointers**. These tables are read by our own code: it takes no lock, and nothing it finds on a broken stack can crash it |
+| macOS | `thread_suspend`, `thread_get_state`, copy, `thread_resume` | Frame pointers, on the copy. Apple's libraries all have them |
+| Linux | `SIGURG` to that thread. Its handler is an `assembly function` that copies, and takes no lock and no memory. After a tenth of a second nobody waits for it any more | Frame pointers, on the copy. Without them a sample has the function alone |
+
+**What came out otherwise than thought.**
+
+- *Time by processor time is wrong for a thread that waits a lot.* One that works for 50 µs in each millisecond is nearly always found waiting, and all of its work would go to where it waits. So
+  a sample stands for the time since the last look when the thread runs right then, and for none when it waits.
+- *Windows' cycle counter needn't be asked.* The system says whether one thread runs, and how often it was switched. A stop adds exactly two, so a waiting thread is looked at once.
+- *Frame pointers alone aren't enough.* LLVM leaves them out on the usual way through a function whose rare ways need one, small loops too: 473 of 59,003 instructions had none. They are told to set them first. All of it costs about 2% (1.6% by the best runs of `bench/`, 2.2% by the middle ones), so it stays off unless asked for.
+- *The backend's own `memset` had no table on Windows*, so the callers ended there. It has one now, which debuggers need too.
+- *A sample's time is when the thread goes on*, not when somebody asks it to stop: it still works for a while after that. With the time from before, 16 of 100 samples were in the wrong part of 15 µs. Now it is about 1.
+- *A coarse clock* (a Mac's ticks every 42 ns) does samples no harm: all are in one log, so those with the same time keep their order. One right at a part's edge may be from either side.
+- *A key press on Linux:* waiting for one with a time limit became waiting without one when a signal came. It goes on waiting now.
+
 ## Decided
 
 1. **`lilac profile` is written in Lilac.** Waffle needs the reader in Lilac anyway. It is also the first real test of 30.2, and of a tool in
    the package that isn't Rust.
 2. **The recorder is in `Standard`**, since `Sync`, `Heap`, `Os` and `Runtime` have to talk to it. **The reader is a bundled library**, `Profile`, so that `Standard` doesn't
    grow by a debug format.
+3. **Parts in a loaded library belong in the program's recording** (2026-12-30). The program hands its recorder over when it loads a library, as it does
+   with standard output. Part of step 3.
+4. **"Used but empty" waits for step 4** (2026-12-30): an allocator doesn't know how full a list is, and step 4 knows each allocation. Until then no report
+   shows it.
+5. **A recording takes no samples unless it is asked to** (2026-12-30). Looked at again once CI has run the sampler on Linux and macOS.
+6. **No normal build keeps frame pointers** (2026-12-30). `lilac profile` turns them on for the builds that it makes itself.
 
 ## How a reader finds names and lines (looked up on 2026-12-30, for step 5)
 

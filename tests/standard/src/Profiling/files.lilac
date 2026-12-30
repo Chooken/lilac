@@ -119,6 +119,16 @@ ReadProfile: structure {
     /// The types, and how many of each were taken.
     types: Map[String, Int]
     allocators: List[String]
+
+    /// By number: who made each call, its file, and each file's path. How long the samples are
+    /// together, and how many are in a call that isn't there.
+    callers: List[Int]
+    call_files: List[Int]
+    code_files: List[String]
+    sampled: Int
+    last_call: Int
+    lost_samples: Int
+    looks: Int
     is_ended: Bool
 
     read: function (bytes: readonly List[Byte]) profile: ReadProfile else error: ByteError {
@@ -143,10 +153,17 @@ ReadProfile: structure {
             changed = 0
             types = Map[String, Int].new()
             allocators = List[String].new()
+            callers = List[Int].new()
+            call_files = List[Int].new()
+            code_files = List[String].new()
+            sampled = 0
+            last_call = 0
+            lost_samples = 0
+            looks = 0
             is_ended = false
         }
 
-        loop if profile.records.get_count() < 10 {
+        loop if profile.records.get_count() < 12 {
             profile.records.add(0)
         }
 
@@ -200,6 +217,18 @@ ReadProfile: structure {
                 }
                 11 => {
                     profile.read_types(ref input) else fail
+                }
+                12 => {
+                    profile.read_calls(ref input) else fail
+                }
+                13 => {
+                    profile.read_code_files(ref input) else fail
+                }
+                14 => {
+                    numbers: List[Int] = read_numbers(ref input, 5) else fail
+                    profile.looks = numbers.get(0)
+                    // Each is counted before it is written, and counted after the records were read.
+                    expect(numbers.get(1) >= profile.records.get(10))
                 }
             } else {
                 input.skip(end - input.get_place()) else fail
@@ -291,6 +320,38 @@ ReadProfile: structure {
         }
     }
 
+    read_calls: function (self, input: ref ByteReader) nothing else error: ByteError {
+        left: Int = input.count(16) else fail
+        loop if left > 0 {
+            caller: Uint32 = input.uint32() else fail
+            file: Uint32 = input.uint32() else fail
+            _place: Uint64 = input.uint64() else fail
+            self.callers.add((caller as Uint64).to_int_wrapping())
+            self.call_files.add((file as Uint64).to_int_wrapping())
+            expect(self.callers.get(self.callers.get_count() - 1) < self.callers.get_count())
+            left -= 1
+        }
+
+        // The samples came before.
+        self.lost_samples = if self.last_call > self.callers.get_count() then 1 else 0
+    }
+
+    read_code_files: function (self, input: ref ByteReader) nothing else error: ByteError {
+        left: Int = input.count(49) else fail
+        loop if left > 0 {
+            path: String = input.text() else fail
+            _address: Uint64 = input.uint64() else fail
+            size: Int = input.int() else fail
+            _identity: List[Byte] = input.raw(16) else fail
+            _first_seen: Uint64 = input.uint64() else fail
+            unloaded: Uint64 = input.uint64() else fail
+
+            expect(size > 0 and unloaded == 0)
+            self.code_files.add(path)
+            left -= 1
+        }
+    }
+
     read_records: function (self, input: ref ByteReader) nothing else error: ByteError {
         _log: Int = input.int() else fail
         _sequence: Int = input.int() else fail
@@ -312,6 +373,9 @@ ReadProfile: structure {
                 last_name = self.names.get(name)
             } else if kind == 5 and last_name == "enemies" {
                 self.enemies.add(@bits_to_fbit_64(ticks as @bit64) as Float)
+            } else if kind == 11 {
+                self.sampled += ticks.to_int_wrapping()
+                self.last_call = self.last_call.max(name + 1)
             }
 
             left -= 1
@@ -361,6 +425,32 @@ test "a profile is read again as its format says" {
     expect_equal(profile.enemies.get_count(), 3)
     expect_equal(profile.enemies.get(2), 2.0)
     expect_text($"{profile.threads.get(0)}", "the \"main\" one")
+}
+
+test "a profile says where the threads were" {
+    recording: Profiling.Recording = record_samples()
+    work_until(recording, 20)
+    bytes: List[Byte] = List[Byte].new()
+    sink: Io.ByteListWriter = Io.ByteListWriter.over(ref bytes)
+    recording.write_to(sink.writer()) else {
+        @panic("it wasn't written")
+    }
+
+    profile: ReadProfile = ReadProfile.read(bytes) else -> error: ByteError {
+        @panic($"it is wrong: {error}")
+    }
+
+    expect(profile.is_ended and profile.looks > 0)
+    expect_equal(profile.records.get(10), profile.records.get(11))
+    expect(profile.records.get(10) > 5 and profile.sampled > 10000000)
+    expect_equal(profile.lost_samples, 0)
+    expect(profile.callers.get_count() > 0 and profile.code_files.get_count() > 0)
+
+    index: Int = 0
+    loop if index < profile.call_files.get_count() {
+        expect(profile.call_files.get(index) <= profile.code_files.get_count())
+        index += 1
+    }
 }
 
 test "a profile says how much memory there was" {

@@ -120,7 +120,41 @@ const ENTRY_AARCH64: &str = r#"
 /// bytes below the stack pointer that x86-64 code may otherwise use.
 pub(crate) fn no_red_zone<'ctx>(context: &'ctx Context, module: &Module<'ctx>) {
     let kind = inkwell::attributes::Attribute::get_named_enum_kind_id("noredzone");
-    let attribute = context.create_enum_attribute(kind, 0);
+    mark_all(module, context.create_enum_attribute(kind, 0));
+}
+
+/// Has every function `module` defines say how to find its caller, as each of
+/// Windows' does. The backend's own (`memset`) are `nounwind`, and a debugger
+/// or a profiler could go no further than those.
+pub(crate) fn say_how_to_unwind<'ctx>(context: &'ctx Context, module: &Module<'ctx>) {
+    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id("uwtable");
+    // `sync`: where a function calls another, which is all that Windows knows.
+    mark_all(module, context.create_enum_attribute(kind, 1));
+}
+
+/// Has every function `module` defines keep a frame pointer, those that call
+/// nothing too.
+pub(crate) fn keep_frame_pointers<'ctx>(context: &'ctx Context, module: &Module<'ctx>) {
+    mark_all(
+        module,
+        context.create_string_attribute("frame-pointer", "all"),
+    );
+}
+
+/// Has every function `module` defines set its frame before anything else, once
+/// all passes are over. LLVM would put that behind a quick way out ("shrink
+/// wrapping"), and nowhere at all in a loop that calls nothing, so a profiler would miss
+/// who called it. It leaves that alone in functions that a memory
+/// checker is to change, and after the passes the mark means nothing else.
+pub(crate) fn set_frames_first<'ctx>(
+    context: inkwell::context::ContextRef<'ctx>,
+    module: &Module<'ctx>,
+) {
+    let kind = inkwell::attributes::Attribute::get_named_enum_kind_id("sanitize_memory");
+    mark_all(module, context.create_enum_attribute(kind, 0));
+}
+
+fn mark_all(module: &Module<'_>, attribute: inkwell::attributes::Attribute) {
     let mut function = module.get_first_function();
     while let Some(current) = function {
         if current.count_basic_blocks() > 0 {

@@ -6,7 +6,8 @@
 //
 // Each number is nanoseconds for one part, the best of seven runs. The same work without a part is
 // taken off. For memory (33.2) it is an allocation of 64 bytes and giving it back, all of it: what
-// watching costs is the difference between the two times.
+// watching costs is the difference between the two times. For samples (33.3) it is how much longer the same work takes
+// while somebody looks a thousand times a second where the threads are.
 
 using Standard
 using Standard.Io
@@ -161,6 +162,12 @@ print_shapes: function (threads: Int) nothing {
 }
 
 main: function () nothing {
+    print_parts()
+    print_samples()
+}
+
+/// Its recording ends with it: there is only one at a time.
+print_parts: function () nothing {
     print_line("While nobody records:")
     print_shapes(1)
     print_shapes(8)
@@ -179,6 +186,49 @@ main: function () nothing {
     print_line($"A report of {memory.fixed(0)} MiB took {took.fixed(0)} ms.")
     print_line($"It says that a part costs {cost.fixed(1)} ns.")
     print_looks(recording)
+}
+
+SAMPLE_ROUNDS: Int => 9
+SAMPLE_WORK: Int => 300
+
+/// The best of a few rounds each, in turns, since other programs run too.
+print_samples: function () nothing {
+    alone: Int = Int.MAX
+    sampled: Int = Int.MAX
+    stopped: Float = 0.0
+    looking: Float = 0.0
+
+    round: Int = 0
+    loop if round < SAMPLE_ROUNDS {
+        alone = alone.min(time_work())
+        options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+        options.samples_per_second = 1000
+        recording: Profiling.Recording = Profiling.start_with(options)
+        sampled = sampled.min(time_work())
+        use: Profiling.SamplerUse = recording.timeline().sampler
+
+        stopped = use.stopped as Float / use.samples.max(1) as Float / 1000.0
+        looking = use.looks as Float / use.lasted.max(1) as Float * 1000000000.0
+        round += 1
+    }
+
+    more: Float = (sampled - alone) as Float * 100.0 / alone as Float
+    print_line(
+        $"Work takes {more.fixed(1)}% longer while it is sampled {looking.fixed(0)} times a second."
+    )
+    print_line($"A sample stopped a thread for {stopped.fixed(1)} µs in the last round.")
+}
+
+time_work: function () took: Int {
+    began: Int = Profiling.now()
+
+    round: Int = 0
+    loop if round < SAMPLE_WORK {
+        run_nothing()
+        round += 1
+    }
+
+    took = Profiling.now() - began
 }
 
 /// What a look at the memory takes, also when much was given back.

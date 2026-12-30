@@ -19,7 +19,17 @@ make_timeline: function (parts: List[Profiling.TimelinePart]) Profiling.Timeline
         parts = parts
         frames = List[Profiling.TimelineFrame].new()
         numbers = List[Profiling.TimelineNumber].new()
+        samples = List[Profiling.ThreadSample].new()
+        calls = List[Profiling.SampledCall].new()
+        files = List[Profiling.CodeFile].new()
         recorder = Profiling.RecorderUse { part_cost = 0.0, memory = 0, given_up = 0, lost = 0 }
+        sampler = Profiling.SamplerUse {
+            looks = 0
+            samples = 0
+            missed = 0
+            stopped = 0
+            lasted = 0
+        }
     }
 
 name: function (text: String) Profiling.PartName =>

@@ -49,6 +49,10 @@ ProfileSections: structure {
     blocks: List[ProfileBlock]
     recorder: Profiling.RecorderUse
     memory: Optional[Profiling.MemoryReport]
+    /// Where the samples were, and the files of that code. None in a file that was cut off before.
+    calls: List[Profiling.SampledCall]
+    files: Optional[List[Profiling.CodeFile]]
+    sampler: Profiling.SamplerUse
     is_whole: Bool
 
     read: function (
@@ -62,6 +66,15 @@ ProfileSections: structure {
             blocks = List[ProfileBlock].new()
             recorder = Profiling.RecorderUse { part_cost = 0.0, memory = 0, given_up = 0, lost = 0 }
             memory = .None
+            calls = List[Profiling.SampledCall].new()
+            files = .None
+            sampler = Profiling.SamplerUse {
+                looks = 0
+                samples = 0
+                missed = 0
+                stopped = 0
+                lasted = 0
+            }
             is_whole = false
         }
 
@@ -88,6 +101,11 @@ ProfileSections: structure {
         }
 
         sections.read_all(bytes, ref input) else -> wrong: ByteError {
+            error = .Damaged(wrong)
+            fail
+        }
+
+        sections.check_calls() else -> wrong: ByteError {
             error = .Damaged(wrong)
             fail
         }
@@ -169,6 +187,22 @@ ProfileSections: structure {
                         read_types(ref input, ref memory) else fail
                     }
                 }
+                12 => self.read_calls(ref input) else fail
+                13 => self.read_files(ref input) else fail
+                14 => {
+                    looks: Int = read_amount(ref input) else fail
+                    samples: Int = read_amount(ref input) else fail
+                    missed: Int = read_amount(ref input) else fail
+                    stopped: Int = read_amount(ref input) else fail
+                    lasted: Int = read_amount(ref input) else fail
+                    self.sampler = Profiling.SamplerUse {
+                        looks = looks
+                        samples = samples
+                        missed = missed
+                        stopped = stopped
+                        lasted = lasted
+                    }
+                }
             } else {}
         }
 
@@ -244,6 +278,87 @@ ProfileSections: structure {
                 count = count
             })
         }
+
+        /// Each names one before it, so whoever follows them comes to an end.
+        read_calls: function (self, input: ref ByteReader) nothing else error: ByteError {
+            left: Int = input.count(16) else fail
+            loop if left > 0 {
+                at: Int = input.get_place()
+                caller: Uint32 = input.uint32() else fail
+                file: Uint32 = input.uint32() else fail
+                place: Uint64 = input.uint64() else fail
+                left -= 1
+
+                if caller.to_int_wrapping() > self.calls.get_count() {
+                    error = ByteError { at = at, problem = .BadNumber }
+                    fail
+                }
+
+                self.calls.add(Profiling.SampledCall {
+                    caller = caller.to_int_wrapping() - 1
+                    file = file.to_int_wrapping() - 1
+                    place = place.to_int_wrapping()
+                })
+            }
+        }
+
+        read_files: function (self, input: ref ByteReader) nothing else error: ByteError {
+            files: List[Profiling.CodeFile] = List[Profiling.CodeFile].new()
+
+            left: Int = input.count(49) else fail
+            loop if left > 0 {
+                left -= 1
+                path: String = input.text() else fail
+                address: Uint64 = input.uint64() else fail
+                place: Int = input.get_place()
+                size: Int = read_amount(ref input) else fail
+                identity: String = read_identity(ref input) else fail
+                first_seen: Uint64 = input.uint64() else fail
+                gone: Uint64 = input.uint64() else fail
+
+                if size < 0 {
+                    error = ByteError { at = place, problem = .BadNumber }
+                    fail
+                }
+
+                unloaded: Optional[Int] = .None
+
+                if gone != 0 {
+                    unloaded = .Some(self.clock.nanos_at(gone))
+                }
+
+                files.add(Profiling.CodeFile {
+                    path = path
+                    address = address.to_int_wrapping()
+                    size = size
+                    identity = identity
+                    first_seen = self.clock.nanos_at(first_seen)
+                    unloaded = unloaded
+                })
+            }
+
+            self.files = .Some(files)
+        }
+
+        /// A call is in one of the files that there are. Without their section, which comes after
+        /// the calls, nothing is known of where they were.
+        check_calls: function (self) nothing else error: ByteError {
+            files: readonly List[Profiling.CodeFile] = self.files.read() else {
+                self.calls = List[Profiling.SampledCall].new()
+                return
+            }
+
+            index: Int = 0
+            loop if index < self.calls.get_count() {
+                call: Profiling.SampledCall = self.calls.get(index)
+                index += 1
+
+                if call.file >= files.get_count() {
+                    error = ByteError { at = 0, problem = .BadNumber }
+                    fail
+                }
+            }
+        }
     }
 }
 
@@ -266,6 +381,30 @@ private {
             error = ByteError { at = place, problem = .TooLarge }
             fail
         }
+    }
+
+    /// 16 bytes in hexadecimal, as `CodeFile.identity` has them, or nothing when they are 0.
+    read_identity: function (input: ref ByteReader) text: String else error: ByteError {
+        text = ""
+        is_known: Bool = false
+
+        left: Int = 16
+        loop if left > 0 {
+            byte: Byte = input.byte() else fail
+            is_known = is_known or byte != 0
+            text.add($"{hex_digit(byte / 16)}{hex_digit(byte % 16)}")
+            left -= 1
+        }
+
+        if not is_known {
+            text = ""
+        }
+    }
+
+    hex_digit: function (value: Byte) String => HEX_DIGITS.read(value as Int)
+
+    HEX_DIGITS: Array[String, 16] => Array[String, 16] {
+        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"
     }
 
     /// Bytes now and at most, and none where the system didn't say.

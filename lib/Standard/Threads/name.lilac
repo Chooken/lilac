@@ -3,6 +3,7 @@
 // allocation and no lock.
 
 using Standard
+using Standard.Os as Os
 
 /// A thread's name: at most 64 bytes of text, kept in place.
 ThreadName: structure {
@@ -25,6 +26,18 @@ ThreadName: structure {
         out.write(text)
         name = writer.name
         if writer.is_cut {
+            name.drop_last_scalar()
+        }
+    }
+
+    /// `text`, which is UTF-8, as a name, cut like `of` does.
+    of_bytes: function (text: UnsafeSlice[Byte]) name: ThreadName {
+        name = NONE
+        name.count = text.get_count().min(64)
+        text.slice(Range.of(0, name.count)).copy_to(name.view(), 0)
+
+        // The first byte that didn't fit goes on with a scalar: that one is cut in two.
+        if text.get_count() > 64 and @bit_and_8(text.get(64) as @bit8, 0xC0) == 0x80 {
             name.drop_last_scalar()
         }
     }
@@ -66,7 +79,8 @@ ThreadName: structure {
 }
 
 /// Names the thread that calls it, as a panic in it will say: `panic in
-/// thread "worker 3": …`. A job can name its own thread first thing in
+/// thread "worker 3": …`, and as debuggers and profilers do, which hear of it from the system (Linux
+/// keeps the first 15 bytes). A job can name its own thread first thing in
 /// `run`, in a `ThreadGroup` and a `ScopedThread` too.
 ///
 ///     Worker: structure {
@@ -78,6 +92,7 @@ ThreadName: structure {
 ///     }
 set_name: function (name: Format) nothing {
     thread_name = ThreadName.of(name)
+    Os.name_this_thread(thread_name.view().slice(Range.of(0, thread_name.count)) as @byte_buffer)
 }
 
 /// The name of the thread that calls it, empty when it has none. The main

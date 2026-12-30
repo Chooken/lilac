@@ -21,6 +21,8 @@ TimelineMaker: structure {
         track: Int
         // How long all parts are together. Far more than there is time for would be damage.
         together: Int
+        // The same for the samples.
+        worked: Int
     }
 
     of: function (sections: readonly ProfileSections) maker: TimelineMaker {
@@ -37,13 +39,18 @@ TimelineMaker: structure {
                 parts = List[Profiling.TimelinePart].new()
                 frames = List[Profiling.TimelineFrame].new()
                 numbers = List[Profiling.TimelineNumber].new()
+                samples = List[Profiling.ThreadSample].new()
+                calls = sections.calls
+                files = sections.files.get_or(List[Profiling.CodeFile].new())
                 recorder = sections.recorder
+                sampler = sections.sampler
             }
             threads = Map[Uint32, Int].new()
             waiting = List[Int].new()
             begun = 0
             track = 0
             together = 0
+            worked = 0
         }
 
         sections.threads.view().for_each((thread) {
@@ -106,6 +113,8 @@ TimelineMaker: structure {
         timeline = @move(self.timeline)
         timeline.numbers.sort_by((a, b) => a.at < b.at)
         timeline.frames.sort_by((a, b) => a.number < b.number)
+        // Those with the same time stay in the order that they were taken in.
+        timeline.samples.sort_by((a, b) => a.at < b.at)
         order_parts(ref timeline)
         end_frames(ref timeline)
         nest_parts(ref timeline)
@@ -164,6 +173,13 @@ TimelineMaker: structure {
                         }
 
                         self.add_outside(record, part)
+                    }
+                    10 => {
+                        call: ProfileRecord = ProfileRecord.read(ref input) else {
+                            return
+                        }
+
+                        self.add_sample(record, call) else fail
                     }
                 } else {}
             }
@@ -233,11 +249,48 @@ TimelineMaker: structure {
             })
         }
 
+        add_sample: function (
+            self,
+            sample: ProfileRecord,
+            call: ProfileRecord
+        ) nothing else error: ByteError {
+            index: Int = call.name.to_int_wrapping() - 1
+            known: Int = self.timeline.calls.get_count()
+
+            if index >= known {
+                // In a file that was cut off before its calls, nothing says where it was.
+                if known > 0 {
+                    error = ByteError { at = 0, problem = .BadNumber }
+                    fail
+                }
+
+                index = -1
+            }
+
+            length: Int = call.ticks.to_int_wrapping().clamp(0, LONGEST)
+            self.worked = self.worked.saturating_add(length)
+
+            self.timeline.samples.add(Profiling.ThreadSample {
+                at = self.clock.nanos_at(sample.ticks)
+                track = self.track_of(sample.name)
+                call = index
+                length = length
+                is_whole = sample.depth != 0
+            })
+        }
+
+        /// 0 is the thread that takes samples, which has no parts.
         go_to_thread: function (self, number: Uint32) nothing {
-            if self.threads.read(number) -> track: readonly Int {
-                self.track = track
+            if number != 0 {
+                self.track = self.track_of(number)
+            }
+        }
+
+        track_of: function (self, number: Uint32) track: Int {
+            if self.threads.read(number) -> known: readonly Int {
+                track = known
             } else {
-                self.track = self.track_called("other threads", true)
+                track = self.track_called("other threads", true)
             }
         }
 
@@ -276,7 +329,7 @@ TimelineMaker: structure {
         /// In a whole profile no part is longer than the time there was, and few are inside each
         /// other. So their sum fits in a number, which those who add them up count on.
         check_together: function (self: readonly TimelineMaker) nothing else error: ByteError {
-            if self.together > Int.MAX / 4 {
+            if self.together > Int.MAX / 4 or self.worked > Int.MAX / 4 {
                 error = ByteError { at = 0, problem = .TooLarge }
                 fail
             }
@@ -310,7 +363,7 @@ private {
 
         /// Whether `ticks` is a moment by the recorder's clock.
         has_time: function (self: readonly ProfileRecord) Bool =>
-            self.kind >= 1 and self.kind <= 4
+            self.kind >= 1 and self.kind <= 4 or self.kind == 10
     }
 
     /// Leaves out the parts whose end was given up, and puts the others in order. A thread's are,

@@ -1,0 +1,258 @@
+// Four threads work in rounds of a millisecond or two: a tenth of each in one function, then two,
+// three and four tenths in others. All of them call the same loop, so the shares are right by
+// design, whatever the processor does. The samples have to say the same, to within 2 of 100, and
+// that each came from `Worker.run`. `sampling.rs` runs it.
+
+using Standard
+using Standard.Collections
+using Standard.Io
+using Standard.Process as Process
+using Standard.Profiling as Profiling
+using Standard.Sync as Sync
+using Standard.Threads
+
+THREADS: Int => 4
+
+/// Enough that chance alone stays far below 2 of 100, however busy the computer is.
+SAMPLES: Int => 12000
+MOST_SECONDS: Int => 60
+
+is_over: Sync.AtomicBool = Sync.AtomicBool.new(false)
+STEPS: Int => 20000
+
+/// What the loop works on, so that it can't be left out.
+value: thread_local Float = 1.5
+
+/// A tenth of a round. Each thread has another one: with the same they would work in step, and four
+/// samples of one look would say the same.
+steps_of_thread: thread_local Int = STEPS
+
+work: function (steps: Int) nothing {
+    index: Int = 0
+    loop if index < steps {
+        value = value * 0.9999999 + 0.5
+        index += 1
+    }
+}
+
+// What comes after the call keeps it from being a jump.
+
+one_tenth: function () nothing {
+    work(steps_of_thread)
+    value += 1.0
+}
+
+two_tenths: function () nothing {
+    work(2 * steps_of_thread)
+    value += 2.0
+}
+
+three_tenths: function () nothing {
+    work(3 * steps_of_thread)
+    value += 3.0
+}
+
+four_tenths: function () nothing {
+    work(4 * steps_of_thread)
+    value += 4.0
+}
+
+/// Goes down for a while before it works, for samples with many callers.
+deep: function (depth: Int, step: ref function () nothing) nothing {
+    if depth > 0 {
+        deep(depth - 1, step)
+        value += 0.5
+        return
+    }
+
+    step()
+}
+
+/// One of the four. It is called by its address, so that it stays a function.
+Step: structure {
+    run: ref function () nothing
+
+    address: function (self: readonly Step) Int => address_of(self.run as ref unknown)
+}
+
+address_of: function (place: ref unknown) address: Int {
+    native: @bit_native = @ptr_to_address(place)
+    address = native as Int
+}
+
+all_steps: function () List[Step] => List[Step] {
+    Step { run = ref one_tenth },
+    Step { run = ref two_tenths },
+    Step { run = ref three_tenths },
+    Step { run = ref four_tenths }
+}
+
+Worker: structure {
+    number: Int
+
+    run: function (self) nothing {
+        set_name($"worker {self.number}")
+        steps_of_thread = STEPS + self.number * 3777
+        steps: List[Step] = all_steps()
+
+        loop if not is_over.get() {
+            index: Int = 0
+            loop if index < steps.get_count() {
+                deep(self.number * 10, steps.get(index).run)
+                index += 1
+            }
+        }
+    }
+}
+
+main: function () nothing {
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 1000
+    recording: Profiling.Recording = Profiling.start_with(options)
+    group: ThreadGroup[Worker] = ThreadGroup[Worker].new()
+
+    number: Int = 0
+    loop if number < THREADS {
+        group.start(Worker { number = number })
+        number += 1
+    }
+
+    seconds: Int = 0
+    loop if seconds < MOST_SECONDS and recording.timeline().samples.get_count() < wanted_samples() {
+        sleep(1000)
+        seconds += 1
+    }
+
+    is_over.set(true)
+    group.join()
+    timeline: Profiling.Timeline = recording.timeline()
+
+    if not is_right(timeline) {
+        Process.exit(1)
+    }
+
+    print_line("right")
+}
+
+/// The first argument, or enough for a test.
+wanted_samples: function () count: Int {
+    count = SAMPLES
+
+    if Process.arguments().get_count() > 0 {
+        count = Int.parse(Process.arguments().read(0)) else {
+            @panic("the argument is how many samples to take")
+        }
+    }
+}
+
+is_right: function (timeline: readonly Profiling.Timeline) is_right: Bool {
+    steps: List[Step] = all_steps()
+    lengths: List[Int] = List[Int] { 0, 0, 0, 0 }
+    known: Int = 0
+    elsewhere: Int = 0
+    whole: Int = 0
+    count: Int = 0
+    deepest: Int = 0
+
+    timeline.samples.view().for_each((sample) {
+        is_worker: Bool = timeline.tracks.read(sample.track).name.starts_with("worker")
+
+        if is_worker and sample.length > 0 {
+            count += 1
+
+            if sample.is_whole {
+                whole += 1
+            }
+
+            deepest = deepest.max(depth_of(timeline, sample.call))
+
+            if step_of(timeline, sample.call, steps) -> index: Int {
+                lengths.get(index) += sample.length
+                known += sample.length
+            } else {
+                elsewhere += sample.length
+            }
+        }
+    })
+
+    is_right = count > 1000 and known > 0
+
+    index: Int = 0
+    loop if index < 4 and is_right {
+        share: Float = lengths.get(index) as Float / known as Float * 100.0
+        wanted: Float = (index as Float + 1.0) * 10.0
+        print_line($"wanted {wanted.fixed(1)}, found {share.fixed(1)}")
+
+        if (share - wanted).abs() > 2.0 {
+            is_right = false
+        }
+
+        index += 1
+    }
+
+    print_line(
+        $"{count} samples, {whole} whole, {deepest} deep, {elsewhere as Float / (known + elsewhere) as Float * 100.0} of 100 in no step"
+    )
+
+    // Threads that a C library began have a beginning that doesn't say so.
+    is_followed: Bool = whole * 100 > count * 98 or not BEGINS_THREADS
+
+    // Some are between two steps, or were stopped where nobody says who called.
+    is_right = is_right and is_followed and elsewhere * 100 < known * 3 and deepest > 32
+}
+
+/// Whether Lilac's own code, or Windows, is where a thread begins.
+BEGINS_THREADS: Bool => @builtin.Target.os == .Windows or @builtin.Target.libc == 0x0
+
+depth_of: function (timeline: readonly Profiling.Timeline, call: Int) depth: Int {
+    depth = 0
+
+    next: Int = call
+    loop if next >= 0 {
+        depth += 1
+        next = timeline.calls.read(next).caller
+    }
+}
+
+/// Which of the steps the call is in, or was made from: a step begins at most this far before it.
+LONGEST_STEP: Int => 256
+
+step_of: function (
+    timeline: readonly Profiling.Timeline,
+    call: Int,
+    steps: readonly List[Step]
+) index: Int else nothing {
+    index = 0
+
+    next: Int = call
+    loop if next >= 0 {
+        found: Profiling.SampledCall = timeline.calls.read(next)
+        address: Int = found.place
+
+        if found.file >= 0 {
+            address += timeline.files.read(found.file).address
+        }
+
+        nearest: Int = LONGEST_STEP
+
+        candidate: Int = 0
+        loop if candidate < steps.get_count() {
+            distance: Int = address - steps.read(candidate).address()
+
+            if distance >= 0 and distance < nearest {
+                nearest = distance
+                index = candidate
+            }
+
+            candidate += 1
+        }
+
+        if nearest < LONGEST_STEP {
+            return
+        }
+
+        next = found.caller
+    }
+
+    fail
+}

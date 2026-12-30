@@ -216,6 +216,14 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         section: "build",
+        key: "frame-pointers",
+        kind: Kind::Bool,
+        default: Some("false"),
+        flag: Some("--frame-pointers="),
+        about: "Keep in every function where its caller is, so that a profiler on Linux and macOS can say who called whom. It makes a program about 2% slower.",
+    },
+    Setting {
+        section: "build",
         key: "debug-info",
         kind: Kind::Bool,
         default: None,
@@ -584,6 +592,8 @@ pub struct Manifest {
     pub stack_traces: Option<Spanned<bool>>,
     /// `build.overflow-checks`.
     pub overflow_checks: Option<Spanned<bool>>,
+    /// `build.frame-pointers`.
+    pub frame_pointers: Option<Spanned<bool>>,
     /// `build.debug-info`.
     pub debug_info: Option<Spanned<bool>>,
     /// `build.check-unused`.
@@ -638,6 +648,7 @@ impl Manifest {
             target: None,
             stack_traces: None,
             overflow_checks: None,
+            frame_pointers: None,
             debug_info: None,
             check_unused: None,
             notes: None,
@@ -851,21 +862,10 @@ impl Reader<'_> {
                 let read = self.target(&name, value);
                 self.manifest.target = read.map(|value| Spanned { value, span });
             }
-            "stack-traces" => {
+            "stack-traces" | "overflow-checks" | "frame-pointers" | "debug-info"
+            | "check-unused" => {
                 let read = self.boolean(&name, value);
-                self.manifest.stack_traces = read.map(|value| Spanned { value, span });
-            }
-            "overflow-checks" => {
-                let read = self.boolean(&name, value);
-                self.manifest.overflow_checks = read.map(|value| Spanned { value, span });
-            }
-            "debug-info" => {
-                let read = self.boolean(&name, value);
-                self.manifest.debug_info = read.map(|value| Spanned { value, span });
-            }
-            "check-unused" => {
-                let read = self.boolean(&name, value);
-                self.manifest.check_unused = read.map(|value| Spanned { value, span });
+                *self.manifest.switch(setting.key) = read.map(|value| Spanned { value, span });
             }
             "notes" => self.manifest.notes = self.noted_files(&name, value),
             "dir" => {
@@ -1455,6 +1455,8 @@ pub struct Overrides {
     pub stack_traces: Option<bool>,
     /// `--overflow-checks=`.
     pub overflow_checks: Option<bool>,
+    /// `--frame-pointers=`.
+    pub frame_pointers: Option<bool>,
     /// `--debug-info=`.
     pub debug_info: Option<bool>,
     /// `--check-unused=`.
@@ -1510,6 +1512,9 @@ pub struct Settings {
     /// Overflow checks: `--overflow-checks=` over `build.overflow-checks`.
     /// The driver defaults it from the mode.
     pub overflow_checks: Option<bool>,
+    /// Frame pointers: `--frame-pointers=` over `build.frame-pointers`, off
+    /// by default.
+    pub frame_pointers: Option<bool>,
     /// Debug information: `--debug-info=` over `build.debug-info`. `build`
     /// defaults it from the mode.
     pub debug_info: Option<bool>,
@@ -1568,6 +1573,7 @@ impl Settings {
             target: overrides.target.map(choose),
             stack_traces: overrides.stack_traces,
             overflow_checks: overrides.overflow_checks,
+            frame_pointers: overrides.frame_pointers,
             debug_info: overrides.debug_info,
             check_unused: overrides.check_unused,
             notes: NotedFiles::from_flags(&overrides.notes),
@@ -1605,13 +1611,7 @@ impl Settings {
                 let choice = spanned_value(manifest.target.as_ref()).unwrap_or(TargetChoice::Host);
                 settings.target = Some(choose(choice));
             }
-            settings.stack_traces =
-                or_written(settings.stack_traces, manifest.stack_traces.as_ref());
-            settings.overflow_checks =
-                or_written(settings.overflow_checks, manifest.overflow_checks.as_ref());
-            settings.debug_info = or_written(settings.debug_info, manifest.debug_info.as_ref());
-            settings.check_unused =
-                or_written(settings.check_unused, manifest.check_unused.as_ref()).or(Some(true));
+            settings.resolve_switches(manifest);
             if settings.build_dir.is_none() {
                 let build = manifest
                     .build_dir
@@ -1662,7 +1662,32 @@ impl Settings {
     }
 }
 
+impl Manifest {
+    /// What `[build]` says for `key`, which is on or off.
+    fn switch(&mut self, key: &str) -> &mut Option<Spanned<bool>> {
+        match key {
+            "stack-traces" => &mut self.stack_traces,
+            "overflow-checks" => &mut self.overflow_checks,
+            "frame-pointers" => &mut self.frame_pointers,
+            "debug-info" => &mut self.debug_info,
+            "check-unused" => &mut self.check_unused,
+            _ => unreachable!("`{key}` is on or off"),
+        }
+    }
+}
+
 impl Settings {
+    /// What `[build]` turns on or off, each under its flag.
+    fn resolve_switches(&mut self, manifest: &Manifest) {
+        self.stack_traces = or_written(self.stack_traces, manifest.stack_traces.as_ref());
+        self.overflow_checks = or_written(self.overflow_checks, manifest.overflow_checks.as_ref());
+        self.frame_pointers =
+            or_written(self.frame_pointers, manifest.frame_pointers.as_ref()).or(Some(false));
+        self.debug_info = or_written(self.debug_info, manifest.debug_info.as_ref());
+        self.check_unused =
+            or_written(self.check_unused, manifest.check_unused.as_ref()).or(Some(true));
+    }
+
     /// The project's list of renames, then what to make and how to link it: `build.emit`,
     /// `build.code-model`, `link.script` and `link.entry`, each under its flag.
     fn resolve_output(&mut self, manifest: &Manifest, overrides: &Overrides) {

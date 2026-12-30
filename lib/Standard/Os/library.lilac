@@ -79,6 +79,13 @@ find_symbol: function (library: LibraryHandle, name: @byte_buffer) address: ref 
 
 /// Unloads `library`. Every address found in it is gone after this.
 unload_library: function (library: LibraryHandle) nothing {
+    if @atomic_load_relaxed_32(ref is_looked_at) != 0x0 {
+        @unlikely()
+        // What was copied so far is looked up by then.
+        lock_looks()
+        unlock_looks()
+    }
+
     match PLATFORM {
         .Windows => {
             freed: @bit32 = Windows.FreeLibrary(@address_to_ptr(library.value))

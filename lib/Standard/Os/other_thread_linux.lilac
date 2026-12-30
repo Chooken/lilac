@@ -1,0 +1,464 @@
+// `Os.copy_thread` and the others on Linux. No call there stops another thread, so it gets a signal
+// and answers in it (`Linux.answer_signal`). `SIGURG` is one that nobody uses, and that does
+// nothing when it comes too late.
+
+using Standard.Os.Linux as Linux
+
+private {
+    /// Never unmapped, since a signal may come late.
+    thread_question: Linux.ThreadQuestion = Linux.ThreadQuestion {
+        asked = 0x0
+        answered = 0x0
+        stack_end = 0x0
+        room = 0x0
+        into = 0x0
+        copied = 0x0
+        code = 0x0
+        stack = 0x0
+        frame = 0x0
+        link = 0x0
+    }
+
+    last_question: @bit32 = 0x0
+
+    /// What was done with the signal before.
+    replaced_action: Linux.SignalAction = NO_ACTION
+
+    NO_ACTION: Linux.SignalAction => Linux.SignalAction {
+        sa_handler = 0x0
+        sa_flags = 0x0
+        sa_restorer = 0x0
+        sa_mask = 0x0
+    }
+
+    /// How long a thread has to answer: 100 milliseconds, looked at every 5. One that keeps the
+    /// signal from itself never does.
+    LOOK_FOR_ANSWER: @bit64 => 0x4C4B40
+    MOST_LOOKS: Int => 20
+
+    question: function () ref Linux.ThreadQuestion =>
+        ref thread_question as ref unknown as ref Linux.ThreadQuestion
+
+    linux_prepare: function () is_ready: Bool {
+        action: Linux.SignalAction = Linux.SignalAction {
+            sa_handler = Linux.answer_signal()
+            // System calls that can go on do so.
+            sa_flags = @bit_or_native(
+                @bit_or_native(Linux.SA_SIGINFO, Linux.SA_RESTART),
+                @bit_or_native(Linux.SA_ONSTACK, Linux.SA_RESTORER)
+            )
+            sa_restorer = Linux.return_from_signal()
+            sa_mask = 0x0
+        }
+
+        before: Linux.SignalAction = NO_ACTION
+        is_ready = false
+
+        if Linux.is_error(
+            Linux.rt_sigaction(Linux.SIGURG, null(), ref before as ref unknown, 0x8)
+        ) {
+            return
+        }
+
+        // Somebody else uses it, and would not hear of it any more. 1 is to ignore it.
+        if @i_greater_than_u_native(before.sa_handler, 0x1) {
+            return
+        }
+
+        replaced: ref Linux.SignalAction =
+            ref replaced_action as ref unknown as ref Linux.SignalAction
+        replaced = before
+        is_ready = not Linux.is_error(
+            Linux.rt_sigaction(Linux.SIGURG, ref action as ref unknown, null(), 0x8)
+        )
+    }
+
+    linux_finish: function () nothing {
+        Linux.rt_sigaction(Linux.SIGURG, ref replaced_action as ref unknown, null(), 0x8)
+    }
+
+    linux_threads: function (take: scoped function (OtherThread) Bool) nothing {
+        folder: Handle = open("/proc/self/task", .Read).get() else {
+            return
+        }
+
+        buffer: @array(@bit64, 256) = @array(@bit64, 256) {}
+        start: ref unknown = ref buffer as ref unknown
+
+        loop {
+            count: @bit_native = Linux.getdents64(@truncate(folder.value), start, 0x800)
+
+            if Linux.is_error(count) or count == 0x0 {
+                break
+            }
+
+            at: @bit_native = 0x0
+            loop if @i_less_than_u_native(at, count) {
+                here: ref unknown = @ptr_add(start, at)
+                entry: ref Linux.linux_dirent64 = here as ref Linux.linux_dirent64
+                id: Int = number_at(@ptr_add(here, Linux.linux_dirent64.NAME_OFFSET.data))
+
+                // Not `.` and `..`.
+                if id > 0 {
+                    _is_kept: Bool = take(OtherThread {
+                        id = id as Int64 as @bit64
+                        handle = 0x0
+                        stack_end = 0x0
+                    })
+                }
+
+                at = @i_add_native(at, @extend_zero(entry.d_reclen))
+            }
+        }
+
+        close(folder)
+    }
+
+    /// The number that a text begins with, 0 for none.
+    number_at: function (text: ref unknown) number: Int {
+        number = 0
+
+        at: @bit_native = 0x0
+
+        loop {
+            digit: Byte = @load_u8(text as ref @bit8, at)
+
+            if digit < DIGIT_ZERO or digit > DIGIT_NINE {
+                return
+            }
+
+            number = number * 10 + (digit as Int - 48)
+            at = @i_add_native(at, 0x1)
+        }
+    }
+
+    /// How long a thread has worked, in nanoseconds. That goes on while it runs, so two looks in a
+    /// row say whether it does.
+    linux_activity: function (thread: OtherThread) activity: ThreadActivity else nothing {
+        first: @bit64 = thread_work(thread.id) else fail
+        second: @bit64 = thread_work(thread.id) else fail
+        activity = ThreadActivity { is_running = first != second, runs = second }
+    }
+
+    thread_work: function (id: @bit64) nanos: @bit64 else nothing {
+        // `CPUCLOCK_SCHED` of one thread, as `pthread_getcpuclockid` puts it together.
+        clock: @bit32 = @bit_or_32(@bit_shift_left_32(@bit_not_32(@truncate(id)), 0x3), 0x6)
+        time: Linux.Timespec = Linux.Timespec { tv_sec = 0x0, tv_nsec = 0x0 }
+
+        if Linux.is_error(Linux.clock_gettime(clock, ref time)) {
+            fail
+        }
+
+        nanos = @i_add_64(@i_mul_64(time.tv_sec, nanos_per_second), time.tv_nsec)
+    }
+
+    linux_copy: function (
+        thread: ref OtherThread,
+        into: ref unknown,
+        room: Int
+    ) stopped: StoppedThread else nothing {
+        ask_thread(thread, into, room) else fail
+        answer: Linux.ThreadQuestion = question()
+
+        // Known from the second time on. A thread may go to another stack.
+        if not @i_greater_than_u_native(thread.stack_end, answer.stack) {
+            thread.stack_end = end_of_mapping(answer.stack)
+        }
+
+        stopped = StoppedThread.NONE
+        stopped.code = answer.code
+        stopped.stack = answer.stack
+        stopped.copied = answer.copied as Int
+        stopped.link = answer.link
+        @array_at(ref stopped.registers, 0x4) = answer.stack
+        @array_at(ref stopped.registers, 0x5) = answer.frame
+    }
+
+    /// Has a thread fill in `question`, and waits for it.
+    ask_thread: function (
+        thread: readonly OtherThread,
+        into: ref unknown,
+        room: Int
+    ) nothing else nothing {
+        last: ref @bit32 = ref last_question as ref unknown as ref @bit32
+        number: @bit32 = @i_add_32(last, 0x1)
+
+        if number == 0x0 {
+            number = 0x1
+        }
+
+        last = number
+        answered: @bit32 = question().answered
+        question().stack_end = thread.stack_end
+        question().room = room as @bit_native
+        question().into = @ptr_to_address(into)
+        @atomic_store_release_32(ref question().asked, number)
+
+        process: @bit32 = @truncate(Linux.getpid())
+        signal: Linux.QueuedSignal = Linux.QueuedSignal {
+            si_signo = Linux.SIGURG
+            si_errno = number
+            si_code = Linux.SI_QUEUE
+            padding = 0x0
+            si_pid = process
+            si_uid = 0x0
+            si_value = @ptr_to_address(ref question() as ref unknown)
+            rest = @array(@bit64, 12) {}
+        }
+
+        if Linux.is_error(Linux.rt_tgsigqueueinfo(
+            process,
+            @truncate(thread.id),
+            Linux.SIGURG,
+            ref signal as ref unknown
+        )) {
+            @atomic_store_32(ref question().asked, 0x0)
+            fail
+        }
+
+        looks: Int = 0
+
+        loop if @atomic_load_acquire_32(ref question().answered) != number {
+            wait_on_address_timeout(ref question().answered, answered, LOOK_FOR_ANSWER)
+            looks += 1
+
+            // Taken back, unless it answers right now: then it is done in a moment.
+            if looks >= MOST_LOOKS
+                    and @atomic_compare_swap_32(ref question().asked, number, 0x0) == number {
+                fail
+            }
+        }
+    }
+
+    linux_name: function (thread: OtherThread, into: ref unknown, room: Int) length: Int {
+        length = 0
+        path: NumberedPath = NumberedPath.new()
+        path.add_text("/proc/self/task/")
+        path.add_number((thread.id as Uint64).to_int_wrapping())
+        path.add_text("/comm")
+
+        file: Handle = open(path.text() as @byte_buffer, .Read).get() else {
+            return
+        }
+
+        if read(file, into, room as @bit_native).get() -> count: @bit_native {
+            // It ends with a new line.
+            length = (count as Int - 1).max(0)
+        }
+
+        close(file)
+
+        // Every thread begins with the name of the one that started it, at first the program's.
+        process: @bit64 = @extend_zero(Linux.getpid())
+
+        if thread.id != process and is_programs_name(into, length) {
+            length = 0
+        }
+    }
+
+    is_programs_name: function (name: ref unknown, length: Int) is_same: Bool {
+        is_same = false
+        text: @array(@bit64, 2) = @array(@bit64, 2) {}
+        own: @array(@bit64, 2) = @array(@bit64, 2) {}
+
+        if length > 15 {
+            return
+        }
+
+        @memcpy(ref own as ref unknown, name, length as @bit_native)
+        main: OtherThread = OtherThread {
+            id = @extend_zero(Linux.getpid())
+            handle = 0x0
+            stack_end = 0x0
+        }
+        count: Int = linux_name(main, ref text as ref unknown, 16)
+
+        // The new line that `read` left there.
+        @store_u8(ref text as ref unknown as ref @bit8, count.min(15) as @bit_native, 0x0)
+        is_same = count == length and text == own
+    }
+
+    /// Text put together with no memory of an allocator.
+    NumberedPath: structure {
+        bytes: @array(Byte, 64)
+        count: Int
+
+        new: function () NumberedPath =>
+            NumberedPath { bytes = @array(Byte, 64) {}, count = 0 }
+
+        text: function (self) UnsafeSlice[Byte] => UnsafeSlice[Byte].new(
+            ref @array_at(ref self.bytes, 0x0) as ref unknown as ref Byte,
+            self.count
+        )
+
+        add: function (self, byte: Byte) nothing {
+            @array_at(ref self.bytes, self.count as @bit_native) = byte
+            self.count += 1
+        }
+
+        add_text: function (self, text: @byte_buffer) nothing {
+            index: @bit_native = 0x0
+            loop if index != @byte_buffer_len(text) {
+                self.add(@load_u8(ref @byte_buffer_ptr(text), index))
+                index = @i_add_native(index, 0x1)
+            }
+        }
+
+        add_number: function (self, number: Int) nothing {
+            place: Int = 1
+            loop if number / place >= 10 {
+                place *= 10
+            }
+
+            loop if place > 0 {
+                self.add((number / place % 10 + 48).to_uint8_wrapping())
+                place /= 10
+            }
+        }
+    }
+
+    /// Where the piece of memory around `address` ends, 0 for unknown.
+    end_of_mapping: function (address: @bit_native) end: @bit_native {
+        end = 0x0
+        path: @array(@bit64, 1) = @array(@bit64, 1) {}
+
+        if find_mapping(address, ref path as ref unknown, 0) -> found: Mapping {
+            end = found.end
+        }
+    }
+
+    Mapping: structure {
+        end: @bit_native
+
+        /// Where the first piece of the same file begins, and the last one ends.
+        file_start: @bit_native
+        file_end: @bit_native
+
+        /// How many bytes the file's name has.
+        name_length: Int
+    }
+
+    /// The line of `/proc/self/maps` that `address` is in, with its file's name at `name`.
+    find_mapping: function (
+        address: @bit_native,
+        name: ref unknown,
+        room: Int
+    ) mapping: Mapping else nothing {
+        reader: MappingReader = MappingReader {
+            wanted = address as Uint
+            field = 0
+            start = 0
+            end = 0
+            offset = 0
+            length = 0
+            name = name
+            room = room
+            is_same = true
+            file_start = 0
+            found = .None
+        }
+
+        read_bytes_of(
+            "/proc/self/maps",
+            (byte) {
+                reader.take(byte)
+            }
+        ) else fail
+
+        mapping = reader.found.get() else fail
+    }
+
+    /// `7f01-7f05 r-xp 00001000 08:01 1234    /usr/lib/libc.so.6`, a byte at a time. The names of
+    /// files are compared while they are read: each is written over the one before.
+    MappingReader: structure {
+        wanted: Uint
+        field: Int
+        start: Uint
+        end: Uint
+        offset: Uint
+
+        /// How many bytes of this line's name there were, and whether they are those of the line
+        /// before.
+        length: Int
+        name: ref unknown
+        room: Int
+        is_same: Bool
+
+        file_start: Uint
+        found: Optional[Mapping]
+
+        take: function (self, byte: Byte) nothing {
+            if byte == NEWLINE {
+                self.end_line()
+                return
+            }
+
+            if self.field == 5 and (byte != SPACE or self.length > 0) {
+                self.take_name(byte)
+                return
+            }
+
+            if byte == SPACE {
+                self.field = (self.field + 1).min(5)
+                return
+            }
+
+            if self.field == 0 and byte == DASH {
+                self.start = self.end
+                self.end = 0
+                return
+            }
+
+            if self.field == 0 {
+                self.end = self.end.wrapping_multiply(16).wrapping_add(hex_digit(byte))
+            } else if self.field == 2 {
+                self.offset = self.offset.wrapping_multiply(16).wrapping_add(hex_digit(byte))
+            }
+        }
+
+        take_name: function (self, byte: Byte) nothing {
+            // Once the file is found its name stays.
+            if self.length < self.room and self.found.is_none() {
+                place: ref Byte = @ptr_add(self.name, self.length as @bit_native) as ref Byte
+                self.is_same = self.is_same and place == byte
+                place = byte
+            }
+
+            self.length += 1
+        }
+
+        end_line: function (self) nothing {
+            named: Int = self.length.min(self.room)
+
+            if self.found.get() -> found: Mapping {
+                if self.start == found.file_end as Uint and self.length == found.name_length {
+                    found.file_end = self.end as @bit_native
+                    self.found = .Some(found)
+                }
+            } else {
+                if self.offset == 0 or not self.is_same {
+                    self.file_start = self.start
+                }
+
+                if self.wanted >= self.start and self.wanted < self.end {
+                    self.found = .Some(Mapping {
+                        end = self.end as @bit_native
+                        file_start = self.file_start as @bit_native
+                        file_end = self.end as @bit_native
+                        name_length = named
+                    })
+                }
+            }
+
+            self.field = 0
+            self.start = 0
+            self.end = 0
+            self.offset = 0
+            self.length = 0
+            self.is_same = true
+        }
+    }
+
+    hex_digit: function (byte: Byte) Uint =>
+        if byte >= LETTER_A then byte as Uint - 87 else byte as Uint - 48
+}

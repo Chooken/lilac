@@ -300,6 +300,7 @@ private {
                         used = 0x0
                         first = ticks
                         last = ticks
+                        look = 0x0
                     }
                 )
 

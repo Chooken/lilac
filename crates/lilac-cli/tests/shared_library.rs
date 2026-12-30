@@ -28,12 +28,159 @@ fn plugin(amount: u32) -> String {
     )
 }
 
+/// A library that measures its work, and says a number and a frame. It is
+/// longer than a few samples.
+const MEASURES: &str = r#"using Standard
+using Standard.Profiling as Profiling
+
+value: thread_local Float = 1.5
+
+work: export function () nothing {
+    Profiling.begin_frame()
+    _part: Profiling.Part = Profiling.measure("the NAME one")
+    Profiling.count("NAME", 7)
+    end: Int = Profiling.now() + 100000000
+
+    loop if Profiling.now() < end {
+        index: Int = 0
+        loop if index < 1000 {
+            value = value * 0.9999999 + 0.5
+            index += 1
+        }
+    }
+}
+"#;
+
+/// Records before, while and after a library is there.
+const RECORDS: &str = r#"
+use_library: function (recording: readonly Profiling.Recording, path: @byte_buffer, name: String) nothing {
+    library: Runtime.Library = open(path)
+    work: ref export function () nothing = need(library, "work") as ref export function () nothing
+    work_until_sampled(recording, work, name)
+}
+
+/// How often `work` was called, over all libraries.
+calls: Int = 0
+
+/// Has a library work until somebody saw it, however busy the computer is.
+work_until_sampled: function (
+    recording: readonly Profiling.Recording,
+    work: ref export function () nothing,
+    name: String
+) nothing {
+    before: Int = samples_in(recording.timeline(), name)
+    tries: Int = 0
+
+    loop {
+        part: Profiling.Part = Profiling.measure("around")
+        work()
+        part.end()
+        calls += 1
+        tries += 1
+        timeline: Profiling.Timeline = recording.timeline()
+
+        if samples_in(timeline, name) > before + 5 or tries == 300 {
+            return
+        }
+    }
+}
+
+check: function (yes: Bool, what: String) nothing {
+    if not yes {
+        print_line($"not {what}")
+        exit(0x5)
+    }
+}
+
+/// How many samples were in the file whose path ends so.
+samples_in: function (timeline: readonly Profiling.Timeline, name: String) count: Int {
+    count = 0
+    timeline.samples.view().for_each((sample) {
+        call: Int = sample.call
+        is_there: Bool = false
+
+        loop if call >= 0 {
+            found: Profiling.SampledCall = timeline.calls.read(call)
+
+            if found.file >= 0 and timeline.files.read(found.file).path.contains(name) {
+                is_there = true
+            }
+
+            call = found.caller
+        }
+
+        if is_there and sample.length > 0 {
+            count += 1
+        }
+    })
+}
+
+main: function () nothing {
+    // One that is there already hears of the recording when it begins.
+    early: Runtime.Library = open(FIRST)
+    options: Profiling.RecordingOptions = Profiling.RecordingOptions.DEFAULT
+    options.samples_per_second = 1000
+    recording: Profiling.Recording = Profiling.start_with(options)
+    work: ref export function () nothing = need(early, "work") as ref export function () nothing
+    work_until_sampled(recording, work, "first")
+    early.unload()
+    use_library(recording, FIRST, "first")
+    first_calls: Int = calls
+    use_library(recording, SECOND, "second")
+
+    report: Profiling.ProfileReport = recording.report()
+    timeline: Profiling.Timeline = recording.timeline()
+    first: Int = 0
+    inside: Int = 0
+    other: Int = 0
+
+    timeline.parts.view().for_each((part) {
+        name: String = timeline.names.read(part.name).name
+
+        if name == "the first one" {
+            first += 1
+            inside += part.depth
+        } else if name == "the other one" {
+            other += 1
+            inside += part.depth
+        }
+    })
+
+    check(first == first_calls and other == calls - first_calls, "every part of the libraries")
+    check(inside == calls, "all of them inside the program's parts")
+    check(timeline.frames.get_count() == calls, "a frame each time")
+    check(timeline.numbers.get_count() == calls, "a number each time")
+
+    if timeline.sampler.looks > 0 {
+        // macOS never takes a library with `thread_local` memory away.
+        gone: Int = 0
+        timeline.files.view().for_each((file) {
+            if file.unloaded.is_some() {
+                gone += 1
+            }
+        })
+
+        if @builtin.Target.os == .Windows {
+            // The first one may lie where it was before, and is then one file. But it went before the
+            // second one was sampled.
+            check(gone >= 1, "a library gone")
+        }
+
+        check(samples_in(timeline, "first") > 10, "samples in the first library")
+        check(samples_in(timeline, "second") > 5, "samples in the second library")
+    }
+
+    print_line("done")
+}
+"#;
+
 /// What every host has: loading a library and finding a name in it through
 /// `Standard.Runtime`, and keeping an unloaded library's addresses taken
 /// (`extent`, `reserve`), so the next library cannot land where it was.
 const LOADER: &str = r#"using Standard
 using Standard.Io
 using Standard.Process
+using Standard.Profiling as Profiling
 using Standard.Runtime as Runtime
 
 /// The library at `path`; exits when it cannot be loaded.
@@ -565,6 +712,16 @@ fn run(case: &str, [first, second]: [&str; 2], main: &str, other_mode: bool, exp
 #[test]
 fn a_program_swaps_a_library() {
     swap("swap", &plugin(42), &plugin(99), SWAP);
+}
+
+/// What a library measures is in the program's recording: its parts inside the
+/// program's, by the names of its own literals, though the second library may lie
+/// where the first one did. Its code stays its own after it is gone.
+#[test]
+fn a_library_is_in_the_recording() {
+    let first = MEASURES.replace("NAME", "first");
+    let second = MEASURES.replace("NAME", "other");
+    swap("recording", &first, &second, RECORDS);
 }
 
 /// An empty `List` the first library made outlives it: the second one,

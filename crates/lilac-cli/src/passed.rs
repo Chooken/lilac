@@ -160,12 +160,13 @@ pub fn key(built: &Built) -> u128 {
     };
     add(&format!("{settings:?}"));
     add(&format!(
-        "{:?} {:?} {:?} {:?} {} {} {}",
+        "{:?} {:?} {:?} {:?} {} {} {} {}",
         config.target,
         config.cpu.features(config.target.arch),
         config.optimize,
         config.entry,
         config.checks_overflow(),
+        config.frame_pointers,
         config.stack_traces,
         config.debug_info,
     ));
