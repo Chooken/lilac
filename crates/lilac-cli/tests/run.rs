@@ -15,7 +15,8 @@
 //! - `// expect-stdout: <line>` — one expected stdout line (repeatable; lines
 //!   are joined with `\n`, and the program's `\r\n` is normalized to `\n`).
 //! - `// expect-stderr: <line>` — one expected stderr line, like
-//!   `expect-stdout`. With none, stderr is not checked.
+//!   `expect-stdout`. With none, stderr is not checked. Lines and columns in
+//!   `Standard`'s own files are not compared: they move with every edit there.
 //! - `// expect-exit: <n>` — the expected exit code (default `0`).
 //!   `expect-exit: trap` instead expects the program to stop on a trap
 //!   instruction (a signal on Unix, an exception status on Windows).
@@ -238,6 +239,28 @@ fn compile_c(file: &Path, toolchain: &Toolchain, scratch: &Path) -> Result<PathB
     Ok(object)
 }
 
+/// `text` with no line and column behind the name of a file of `Standard`.
+fn without_library_places(text: &str) -> String {
+    let (name, end) = ("Standard/", ".lilac:");
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(file) = rest.find(name) {
+        let length = rest[file..].find(|c: char| c.is_whitespace() || c == ')');
+        let place = &rest[file..length.map_or(rest.len(), |length| file + length)];
+        let kept = place.find(end).map_or(place.len(), |at| at + end.len());
+        out.push_str(&rest[..file + kept]);
+        rest = rest[file + kept..].trim_start_matches(|c: char| c.is_ascii_digit() || c == ':');
+    }
+    out + rest
+}
+
+#[test]
+fn only_places_in_the_library_are_left_out() {
+    let text = "  at Standard.f (Standard/Heap/a.lilac:10:3)\n  at main (b.lilac:20:5)\n --> Standard/c.lilac:7:1\n";
+    let want = "  at Standard.f (Standard/Heap/a.lilac:)\n  at main (b.lilac:20:5)\n --> Standard/c.lilac:\n";
+    assert_eq!(without_library_places(text), want);
+}
+
 /// That `out` (of `what`) failed with diagnostic `code`, each of `lines` a
 /// line of its output.
 fn failed_with(out: &Output, code: &str, lines: &[String], what: &str) -> Result<(), String> {
@@ -249,7 +272,11 @@ fn failed_with(out: &Output, code: &str, lines: &[String], what: &str) -> Result
         return Err(format!("expected {code}, got:\n{stderr}"));
     }
     for line in lines {
-        if !stderr.lines().any(|got| got == line) {
+        let line = without_library_places(line);
+        if !stderr
+            .lines()
+            .any(|got| without_library_places(got) == line)
+        {
             return Err(format!("expected the line {line:?} in:\n{stderr}"));
         }
     }
@@ -335,7 +362,7 @@ fn run_one(
     if !expect.stderr.is_empty() {
         let stderr = String::from_utf8_lossy(&run.stderr).replace("\r\n", "\n");
         let want = expect.stderr.join("\n") + "\n";
-        if stderr != want {
+        if without_library_places(&stderr) != without_library_places(&want) {
             return Err(format!(
                 "stderr mismatch:\n got: {stderr:?}\nwant: {want:?}"
             ));
